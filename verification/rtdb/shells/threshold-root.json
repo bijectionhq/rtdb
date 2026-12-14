@@ -38,7 +38,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/verbs.rs"
+        "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
         "grant roots passes the decoded pool to the public directory": "let DecodedGrantRoots\\(pool\\) = DecodedGrantRoots::try_from\\(request\\)\\?;\\s*let outcome = match heads\\.grant_roots\\(&pool\\)"

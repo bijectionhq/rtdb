@@ -270,7 +270,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/verbs.rs"
+        "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
         "positioned witnesses drain the observation before invalidation ends their row stream": "(?s)let\\s+delivered\\s+=\\s+pending_invalidations\\.extract_if\\(\\.\\.,\\s+\\|id,\\s+invalidated\\|\\s+\\{\\s+let\\s+Some\\(Target::Witnessed\\(witness\\)\\)\\s+=\\s+interests\\.target\\(\\*id\\)\\s+else\\s+\\{\\s+return\\s+true;\\s+\\};\\s+let\\s+observed\\s+=\\s+invalidated\\.observed\\.as_ref\\(\\)\\.expect\\(\"checked\\s+witness\\s+cut\"\\)\\.position;\\s+witness\\.interest\\.drained\\(position,\\s+after_event\\.is_some\\(\\),\\s+observed\\)\\s+\\}\\)\\.collect::<Vec<_>>\\(\\);\\s+owed\\s+\\|=\\s+progressed\\s+\\&\\&\\s+!pending_invalidations\\.is_empty\\(\\);\\s+for\\s+\\(id,\\s+invalidated\\)\\s+in\\s+delivered\\s+\\{\\s+if\\s+interests\\.unregister\\(id\\)\\s+\\{\\s+yield\\s+reply\\(Reply::WitnessInvalidated\\(invalidated\\)\\);"
@@ -320,7 +320,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/verbs.rs"
+        "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
         "witness progress is the judged version and advances separately from the row cursor (R43)": "(?s)let\\s+witnessed\\s+=\\s+interests\\.has_witnesses\\(\\)\\.then_some\\(witness_position\\);.*?let\\s+read\\s+=\\s+FeedRead\\s+\\{\\s+interests:\\s+\\&interests,\\s+after:\\s+position,\\s+after_event:\\s+after_event\\.as_ref\\(\\),\\s+open:\\s+\\&open,\\s+witness_after:\\s+witnessed,\\s+drain_through,\\s+\\};.*?advanced\\s+=\\s+port\\.advanced\\(read,\\s+witnessed\\),\\s+if\\s+reading\\s+\\&\\&\\s+!owed\\s+=>\\s+Step::Advanced\\(advanced\\),.*?if\\s+let\\s+Some\\(observed\\)\\s+=\\s+advances\\.observed\\s+\\{\\s+witness_position\\s+=\\s+witness_position\\.max\\(observed\\);\\s+\\}"

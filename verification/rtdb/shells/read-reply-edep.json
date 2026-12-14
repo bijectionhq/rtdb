@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/verbs.rs"
+        "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
         "R103 both live refusal exits carry examined evidence": "(?s)let\\s+mut\\s+responses\\s+=\\s+match\\s+started\\s+\\{.*?yield\\s+reply\\(Outcome::Refusal\\(read_refusal_with_work\\(Verb::Read,\\s+reason,\\s+\\&work\\)\\)\\);.*?let\\s+page\\s+=\\s+match\\s+response\\s+\\{.*?yield\\s+reply\\(Outcome::Refusal\\(read_refusal_with_work\\(Verb::Read,\\s+reason,\\s+\\&work\\)\\)\\);",
@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/pages.rs"
+        "rust/crates/adapter-protocol/src/pages.rs"
       ],
       "require": {
         "R103 every typed page and its witnesses carry the observed maximum": "(?s)let\\s+edep_evidence\\s+=\\s+edep::encode\\(read\\.custody_edep,\\s+opening\\).*?set_witness_edep\\(\\&mut\\s+wire,\\s+edep_evidence\\.as_ref\\(\\)\\);.*?Ok\\(proto::ReadPage\\s+\\{.*?edep_evidence,"
@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/status.rs"
+        "rust/crates/adapter-protocol/src/status.rs"
       ],
       "require": {
         "R103 status refusals preserve the serving peer and local maxima": "(?s)relayed_read_evidence\\(\\&refusal,\\s+report\\.evidence\\(\\)\\).*?attach_read_evidence\\(\\&mut\\s+refusal,\\s+evidence\\).*?edep::admit\\(refusal\\.edep_evidence\\.as_ref\\(\\),\\s+None\\)\\?.*?local\\.cover\\s+=\\s+local\\.cover\\.max\\(Some\\(dependency\\)\\);"

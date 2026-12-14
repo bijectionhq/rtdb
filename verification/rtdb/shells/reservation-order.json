@@ -93,7 +93,7 @@
         "rust/crates/adapter-server/src/data/adapter/publication.rs"
       ],
       "require": {
-        "a hosted Publish orders under exactly its decoded dedicated ticket (SHARD-v2 R40)": "let turn = crate::protocol::dedicated_turn\\(request\\.dedicated_turn\\.as_ref\\(\\)\\)\\s*\\.map_err\\(\\|reason\\| refusal\\(Verb::Publish, reason, false\\)\\)\\?;[\\s\\S]+?adapter_publish\\([\\s\\S]+?id, manifest, terminal\\.as_ref\\(\\), within, visibility, seal, turn, require_turn_support, custody_edep,"
+        "a hosted Publish orders under exactly its decoded dedicated ticket (SHARD-v2 R40)": "let turn = rtdb_adapter_protocol::dedicated_turn\\(request\\.dedicated_turn\\.as_ref\\(\\)\\)\\s*\\.map_err\\(\\|reason\\| refusal\\(Verb::Publish, reason, false\\)\\)\\?;[\\s\\S]+?adapter_publish\\([\\s\\S]+?id, manifest, terminal\\.as_ref\\(\\), within, visibility, seal, turn, require_turn_support, custody_edep,"
       }
     },
     {
@@ -273,7 +273,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/native.rs"
+        "rust/crates/adapter-protocol/src/native.rs"
       ],
       "require": {
         "hosted submit decodes its exact dedicated ticket once": "turn: dedicated_turn\\(request\\.dedicated_turn\\.as_ref\\(\\)\\),[\\s\\S]+?fn dedicated_turn\\([^\\n]+\\{[\\s\\S]+?if ticket\\.sequence == 0 \\{ return Err\\(invalid\\(\\)\\); \\}\\s*let database = ticket\\.database_id\\.as_ref\\(\\)\\.try_into\\(\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;\\s*let lapse = Timestamp\\(ticket\\.lapse_micros\\.ok_or_else\\(invalid\\)\\?\\);\\s*Ok\\(Ticket::new\\(database, ticket\\.sequence, lapse\\)\\)[\\s\\S]+?Ok\\(Turn \\{ attempt \\}\\)"
@@ -392,7 +392,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "Submit requires dedicated authority for either a ticket or a grant request before ordering (P11)": "if \\(turn\\.attempt\\.is_some\\(\\) \\|\\| reserve_dedicated_turn_before\\.is_some\\(\\)\\)\\s*&& let Err\\(error\\) = self\\.attachment\\(\\)\\.require_dedicated_turn\\(writer\\.epoch\\.0, &self\\.cancellation\\)\\.await\\s*\\{\\s*return Ok\\(crate::protocol::status::indeterminate_submit\\(&error\\)\\);\\s*\\}[\\s\\S]+?\\.adapter_submit_ordered\\("
+        "Submit requires dedicated authority for either a ticket or a grant request before ordering (P11)": "if \\(turn\\.attempt\\.is_some\\(\\) \\|\\| reserve_dedicated_turn_before\\.is_some\\(\\)\\)\\s*&& let Err\\(error\\) = self\\.attachment\\(\\)\\.require_dedicated_turn\\(writer\\.epoch\\.0, &self\\.cancellation\\)\\.await\\s*\\{\\s*return Ok\\(rtdb_adapter_protocol::status::indeterminate_submit\\(&error\\)\\);\\s*\\}[\\s\\S]+?\\.adapter_submit_ordered\\("
       }
     },
     {

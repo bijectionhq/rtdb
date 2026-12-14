@@ -4761,8 +4761,8 @@ No shared descriptor source changed in S3E.
 - `database-runtime` · only the authenticated opening selects the factory · `rust/crates/writer/src/runtime.rs`
 - `drop-deadline` · the control process's desk takes the deployment's stated legal erasure bound (K11) · `rust/crates/host/src/control.rs`
 - `erase-retirement` · the collector reads an archived receipt and publishes the retirement before deleting its entry · `rust/crates/erasure/src/passes/collection/erase_retirement.rs`
-- `fork-filter-opening` · custody verifies the singleton birth at the genesis position · `rust/crates/adapter-server/src/protocol/seal_evidence.rs`
-- `fork-filter-opening` · public birth evidence only copies the checked opening and seal · `rust/crates/adapter-server/src/protocol/seal_evidence.rs`
+- `fork-filter-opening` · custody verifies the singleton birth at the genesis position · `rust/crates/adapter-protocol/src/seal_evidence.rs`
+- `fork-filter-opening` · public birth evidence only copies the checked opening and seal · `rust/crates/adapter-protocol/src/seal_evidence.rs`
 - `hold-private-rewind` · G10 G11 a settled member's capture, a rewinding one's base included, covers its undone intervals (§2.10-H.19 G11 step 3) · `rust/crates/writer/src/pipeline/erasure/hold.rs`
 - `hold-undone-everywhere` · G10 every settled descendant member's undone intervals are captured over its retained history at its settled cut (§2.10-H.19 G10) · `rust/crates/writer/src/pipeline/erasure/hold.rs`
 - `hold-undone-everywhere` · G10 the issuer's undone intervals are captured as before (§2.10-H.19 G10) · `rust/crates/writer/src/pipeline/erasure/hold.rs`
@@ -4839,7 +4839,7 @@ No shared descriptor source changed in S3E.
 - `erase-follow-up-dues` · the issuer arms Home router retirement for a ledger entry naming a router model · `rust/crates/writer/src/pipeline/erasure.rs`
 - `expiry-folded-total` · compaction combines an exact count per place strictly below the floor · `rust/crates/fold-persisted/src/history/erasure.rs`
 - `fold-subfolds` · fork carries shared state at its selected cut and starts local state fresh · `rust/crates/fold-persisted/src/history/fork_child.rs`
-- `fork-filter-opening` · fork admission constructs the filter before returning the decoded order · `rust/crates/adapter-server/src/protocol/decode/cell.rs`
+- `fork-filter-opening` · fork admission constructs the filter before returning the decoded order · `rust/crates/adapter-protocol/src/decode/cell.rs`
 - `hold-close-due` · A hold-close visit reparks a transient seat and retries only an unreachable Home · `rust/crates/cell/src/due_runner/node_executor.rs`
 - `hold-close-due` · a one-log hold close leaves no placed fence work · `rust/crates/cell/src/due_runner/node_executor.rs`
 - `home-unit-prefix` · Place publishes the prefix from the same authorized cell capture (HP-4) · `rust/crates/adapter-server/src/data/service.rs`
@@ -4862,7 +4862,7 @@ No shared descriptor source changed in S3E.
 - `restorable-floor` · the collection receipt is bounded by the settled segment frontier · `rust/crates/erasure/src/passes/collection/history_floor.rs`
 - `restorable-floor` · the signed floor uses the aligned stream position for its version · `rust/crates/tx/src/replay.rs`
 - `restorable-floor` · the readback takes the head and annex from the requested database key · `rust/crates/log/src/scoped_head.rs`
-- `restore-receipt-coordinates` · the ordinary cold receipt requires successor epoch, exact source and signed marker · `rust/crates/adapter-server/src/protocol/verbs/lifecycle.rs`
+- `restore-receipt-coordinates` · the ordinary cold receipt requires successor epoch, exact source and signed marker · `rust/crates/adapter-server/src/verbs/lifecycle.rs`
 - `shard-due-route` · a held or registered Home owns its row deadline slots · `rust/crates/cell/src/due_runner/node_executor.rs`
 - `shard-lifecycle-guard` · a loss successor of a Fork or Empty durable point passes the lost log through the unplaced proof before its successor root is written (SHARD-v2 R60 H3) · `rust/crates/cell/src/lifecycle/seats.rs`
 - `shard-records` · replay refuses a shard record one stream never appends before its witness folds · `rust/crates/tx/src/replay.rs`
@@ -5323,16 +5323,16 @@ No shared descriptor source changed in S3E.
 
 | Shell and law | Classification | Live binding and control |
 | --- | --- | --- |
-| `answer-guard` · a held answer enters the same positioned Changes witness index under its own authority | MOVED | `adapter-server/src/protocol/verbs.rs::register` resolves the registration handle, passes its admission and reservation to the held witness opener, and installs the charged target under that handle. The mutant selects the ordinary witness opener. |
+| `answer-guard` · a held answer enters the same positioned Changes witness index under its own authority | MOVED | `adapter-server/src/verbs.rs::register` resolves the registration handle, passes its admission and reservation to the held witness opener, and installs the charged target under that handle. The mutant selects the ordinary witness opener. |
 | `answer-guard` · the recipe-backed wire arm carries both tokens to the same charged interest admission | MOVED | The same registration passes the held handle and recipe to the charged opener. The mutant omits the recipe. |
 | `change-feed` · the erased address wire shape requires its receipt and carries only its table | MOVED | `adapter-api/src/typed/changes.rs` emits empty place, id and image data and the decoder refuses any of those fields or a missing receipt. Mutants omit the receipt and image checks. |
-| `change-feed` · positioned erased images reuse their receipt after interest and visibility admission | MOVED | `adapter-server/src/protocol/pages.rs` selects row matches with their image context, then checks the reading scope and visibility before making the original writer receipt. Mutants bypass visibility or substitute the receipt key. |
+| `change-feed` · positioned erased images reuse their receipt after interest and visibility admission | MOVED | `adapter-protocol/src/pages.rs` selects row matches with their image context, then checks the reading scope and visibility before making the original writer receipt. Mutants bypass visibility or substitute the receipt key. |
 | `change-feed` · a partial hosted page bounds event count and encoded row groups | REBOUND | The hosted projector counts each original receipt and interest once and selects complete fragments at that coordinate. The encoded prefix includes shared before and put images, and the cursor names the last delivery. Controls overrun the delivery limit, charge fragments instead of deliveries, merge different interests, skip the byte limit or choose the first cursor. |
 | `change-feed` · exposed positioned page count and byte limits | STRENGTHENED | Reply validation counts the same ordered receipt and interest pairs and checks the full event and image fields through the shared size codec. Controls charge fragments instead of deliveries or omit the image fields. |
 | `change-feed` · the live stream emits cursor progress at the same commit | MOVED | `verbs.rs` compares the commit and event position and advances the cursor before delivering the page. The mutant ignores the event position. |
 | `change-feed` · idle placed-owner certificate progress and certificate reuse clauses of the same-commit law | GONE WITH MECHANISM | S3E/P7 and the certificate cutover `48657d9f12` removed the placed-owner certificate state from this feed. Home cursor progress keeps the preceding binding. |
-| `change-feed` · failed authority checks are collected by handle | MOVED | `protocol/interests.rs::authorities_lapsed` passes the authority through the async check and returns failures with their handle. The mutant drops the failure. |
-| `change-feed` · a table-only marker requires a whole table interest with no row filter | MOVED | `protocol/interests.rs::reading_markers` reads only every-place interests without a predicate and keeps the held handle's scope. The mutant accepts filtered interests. |
+| `change-feed` · failed authority checks are collected by handle | MOVED | `adapter-protocol/src/interests.rs::authorities_lapsed` passes the authority through the async check and returns failures with their handle. The mutant drops the failure. |
+| `change-feed` · a table-only marker requires a whole table interest with no row filter | MOVED | `adapter-protocol/src/interests.rs::reading_markers` reads only every-place interests without a predicate and keeps the held handle's scope. The mutant accepts filtered interests. |
 | `change-feed` · hosted redacted events keep the receipt of the writer event without reading its images | MOVED CONTROL | `database/src/feeds/adapter_changes.rs` checks the resume and scan limits before disclosing a redacted image. The original mutants now change each limit around the live redaction-disclosure step. |
 | `derived-read-footprint` · live registration redeems the seal under its own authority before admitting its read | MOVED | `data/adapter/change_feed.rs::admit_witness` rechecks the supplied registered admission before opening the seal under its scope and after evaluating the witness. Mutants bypass the opener or substitute the incarnation. |
 | `derived-read-footprint` · positioned pages judge a witnessed interest independently of its row receipt | MOVED | `change_feed.rs::change_page` selects the witness head from the index independently of the row cursor and passes the witnessed scan position to judgment. Mutants suppress the head on partial pages or drop it from the read. |
@@ -5422,7 +5422,7 @@ No shared descriptor source changed in S3E.
 | --- | --- | --- |
 | `derived-read-footprint` · the ordered decision routes authenticated witness evidence to its complete-commit judge | MOVED CONTROL | `tx/src/transact/adapter_resolve/predecessor.rs` matches the derived variant of the opened evidence. The mutant bypasses its judge. |
 | `decisions-refuse` · a typed submit places the admitted principal scope on the writer decision | MOVED CONTROL | `adapter-server/src/data/adapter.rs` sends the previously checked decision visibility directly. The mutant still substitutes unrestricted visibility. |
-| `read-reply-edep` · R103 both live refusal exits and the sealed refusal carry the examined evidence | MOVED CONTROL | `adapter-server/src/protocol/verbs.rs` shares a verifier-free response encoder. Mutants now bypass each live exit independently and omit the evidence from the shared encoder. |
+| `read-reply-edep` · R103 both live refusal exits and the sealed refusal carry the examined evidence | MOVED CONTROL | `adapter-server/src/verbs.rs` shares a verifier-free response encoder. Mutants now bypass each live exit independently and omit the evidence from the shared encoder. |
 | `edep-merge-final-register` and `edep-xact-share` · PO-1 empty cover registers are omitted | MOVED CONTROL | `fold-persisted/src/history.rs` now checks a nonempty register at encoding and at validation. The mutant targets the encoding branch and makes it write an empty register. Both shells now require the guard on encoding itself. |
 | `shard-tenure-fences` · an unavailable register refuses a fresh claim with indeterminate prior use | MOVED CONTROL | `tx/src/transact/fences.rs` contains the production error and now also an assertion using its constant. The mutant substitutes the production code only. |
 | `home-unit-prefix` · Place publishes the prefix from the same authorized cell capture | MOVED CONTROL | `adapter-server/src/data/service.rs` passes the authorized cell into the owner-hint-free reply. The mutant substitutes Home for the captured cell. |

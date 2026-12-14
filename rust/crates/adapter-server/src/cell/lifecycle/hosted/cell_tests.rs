@@ -17,8 +17,8 @@ use rtdb_value::error::Result;
 use uuid::Uuid;
 
 use super::*;
-use crate::protocol::decode::cell::{DecodedCreate, DecodedDrop, DecodedResume, DecodedSealTerminal};
-use crate::protocol::proto;
+use rtdb_adapter_protocol::decode::cell::{DecodedCreate, DecodedDrop, DecodedResume, DecodedSealTerminal};
+use rtdb_adapter_protocol::proto;
 
 #[derive(Default)]
 struct RecordingDispatcher {

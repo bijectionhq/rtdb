@@ -3,8 +3,8 @@ pub mod collaborators;
 use bytes::Bytes;
 use rtdb_cell::head_evidence::{ConfirmedHead, ConfirmedKind, FloorEvidence, NameGone, ParkedEvidence};
 
-use crate::protocol::{Outcome, gone, proto::{self, head_evidence::Head as Kind, refusal::{Gone, GoneCause, Moved, Reason, Rescope}}};
-use crate::protocol::seal_evidence::{birth_evidence, fence_backed, fork_birth, frame_evidence, last_restore_evidence, seal_evidence};
+use rtdb_adapter_protocol::{Outcome, gone, proto::{self, head_evidence::Head as Kind, refusal::{Gone, GoneCause, Moved, Reason, Rescope}}};
+use rtdb_adapter_protocol::seal_evidence::{birth_evidence, fence_backed, fork_birth, frame_evidence, last_restore_evidence, seal_evidence};
 
 /// A confirmed head's evidence. A carried placed certificate (a fork birth's parent cut) is encoded by the installed verifier.
 pub fn confirmed(

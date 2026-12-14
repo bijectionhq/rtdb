@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/verbs/data.rs"
+        "rust/crates/adapter-server/src/verbs/data.rs"
       ],
       "require": {
         "the exposed positioned page enforces its delivery and full encoded field budgets": "(?s)let deliveries = change_groups\\(page, interests, through, open\\.event_limits\\.is_some\\(\\)\\)\\?;\\s*if let Some\\(limits\\) = open\\.event_limits \\{\\s*let bytes = rtdb_adapter_api::typed::changes::encoded_fields_len\\(&page\\.groups, &page\\.rows\\);\\s*if deliveries > limits\\.event_limit\\(\\) \\|\\| bytes > limits\\.byte_limit\\(\\) \\{\\s*return Err\\(invalid\\(\\)\\);"
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/fields.rs"
+        "rust/crates/adapter-protocol/src/fields.rs"
       ],
       "require": {
         "the exposed positioned page counts one delivery per ordered receipt and interest": "(?s)let position = \\(receipt\\.event_key\\.as_ref\\(\\), event\\.interest\\);.*?if event_pages && \\(after\\.is_some_and\\(\\|after\\| position <= after\\) \\|\\| last_position\\.is_some_and\\(\\|last\\| position < last\\)\\) \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*if event_pages && last_position != Some\\(position\\) \\{\\s*deliveries \\+= 1;\\s*\\}\\s*last_position = Some\\(position\\);"
@@ -26,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/pages.rs"
+        "rust/crates/adapter-protocol/src/pages.rs"
       ],
       "require": {
         "a positioned page merges only through the earliest table or scope frontier": "(?s)frontier = frontier\\.min\\(\\(table_through, through_event\\.map_or\\(CommitEnd::Complete, CommitEnd::Event\\)\\)\\);.*?&& \\(at, CommitEnd::Event\\(key\\)\\) <= frontier",
@@ -85,7 +85,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/verbs.rs"
+        "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
         "a hosted cursor pin advances only on a valid acknowledgement through delivered coverage": "(?s)Some\\(Command::AcknowledgeCursor\\(cursor\\)\\).*?if !partial_ok \\|\\| !cursor_covers\\(&cursor, &acknowledged\\) \\|\\| !cursor_covers\\(&delivered, &cursor\\).*?CursorPinCommand::Acknowledge.*?port\\.update_cursor_pin\\(id, command\\)\\.await.*?acknowledged = cursor\\.clone\\(\\);",
@@ -94,7 +94,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/fields.rs"
+        "rust/crates/adapter-protocol/src/fields.rs"
       ],
       "require": {
         "a hosted change receipt agrees with its page database and event commit": "receipt\\.event_key\\.len\\(\\) != 32 \\|\\| receipt\\.commit\\.as_ref\\(\\)\\.is_none_or\\(\\|cut\\| \\{\\s*cut\\.database_id != \\*database \\|\\| cut\\.position != group\\.at",
@@ -111,7 +111,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/pages.rs"
+        "rust/crates/adapter-protocol/src/pages.rs"
       ],
       "require": {
         "positioned erased images reuse their receipt after interest and visibility admission": "(?s)AdapterChange::ErasedImage\\s+if\\s+read\\.event_pages\\.is_some\\(\\)\\s+=>\\s+HostedChange::ErasedAddress\\s+\\{\\s+table:\\s+name\\.clone\\(\\)\\s+\\},.*?let\\s+ordinary\\s+=\\s+keyed\\.is_none\\(\\)\\.then\\(\\|\\|\\s+read\\.interests\\.reading\\(name,\\s+place,\\s+images\\)\\)\\.into_iter\\(\\)\\.flatten\\(\\);\\s+for\\s+\\(interest,\\s+selection,\\s+read_as\\)\\s+in\\s+selected\\.into_iter\\(\\)\\.chain\\(ordinary\\)\\s+\\{\\s+if\\s+read_as\\s+!=\\s+scope\\s+\\{\\s+continue;\\s+\\}.*?HostedChange::ErasedRange\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+HostedChange::ErasedAddress\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+touch\\.visible\\.then\\(\\|\\|\\s+change\\.clone\\(\\)\\),\\s+\\};\\s+if\\s+let\\s+Some\\(selected\\)\\s+=\\s+selected\\s+\\{\\s+groups\\.entry\\(touch\\.at\\)\\.or_default\\(\\)\\.push\\(InterestChange\\s+\\{\\s+interest,\\s+change:\\s+selected,\\s+writer_receipt:\\s+Some\\(writer_receipt\\(touch\\.at,\\s+touch\\.event_key\\)\\?\\),",
@@ -141,7 +141,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/verbs.rs"
+        "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
         "the live stream emits cursor progress at the same commit": "(?s)let\\s+progressed\\s+=\\s+through\\s+>\\s+position\\s+\\|\\|\\s+page\\.through_event\\s+!=\\s+after_event;\\s+owed\\s+=\\s+progressed\\s+\\&\\&\\s+page\\.through_event\\.is_some\\(\\);\\s+if\\s+progressed\\s+\\{\\s+position\\s+=\\s+through;\\s+after_event\\s+=\\s+page\\.through_event\\.clone\\(\\);\\s+yield\\s+reply\\(Reply::Page\\(page\\)\\);"
@@ -244,15 +244,15 @@
         "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
       ],
       "require": {
-        "the adapter change feed re-checks scope and reader authority after the snapshot, before delivery": "(?s)impl FeedPort \\{(?:(?!\\nimpl ).)*?pub\\(crate\\) async fn change_page\\(&self, request: FeedRead<'_, ReadCall>\\) -> Outcome<FeedPage> \\{\\s*let lapsed = interests_lapsed\\(request\\.interests, None\\)\\.await;\\s*if !lapsed\\.is_empty\\(\\) \\{ return Ok\\(FeedPage::AuthorityLapsed\\(lapsed\\)\\); \\}\\s*let lapsed = self\\.keyed_lapsed\\(request\\.interests\\)\\.await;\\s*if !lapsed\\.is_empty\\(\\) \\{ return Ok\\(FeedPage::lapsed\\(lapsed\\)\\); \\}\\s*self\\.require_feed_family\\(\\)\\.await\\?;\\s*self\\.require_history_pin\\(request\\.after\\)\\.await\\?;\\s*let attachment = self\\.opened\\.attachment\\(\\);\\s*let head = if request\\.interests\\.has_witnesses\\(\\) \\{\\s*Some\\(attachment\\.adapter_witness_head\\(\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?\\)\\s*\\} else \\{\\s*None\\s*\\};\\s*let page = self\\.opened\\.poll_changes\\(request, head\\.as_ref\\(\\)\\)\\.await;\\s*let lapsed = self\\.keyed_lapsed\\(request\\.interests\\)\\.await;\\s*if !lapsed\\.is_empty\\(\\) \\{ return Ok\\(FeedPage::lapsed\\(lapsed\\)\\); \\}\\s*let witness_head = head\\.as_ref\\(\\)\\.filter\\(\\|_\\| matches!\\(&page, Ok\\(RowChangeResponse::Page\\(_\\)\\)\\)\\);\\s*let \\(advances, invalid\\) = self\\.witness_advances\\(request\\.interests, witness_head, request\\.witness_after\\.unwrap_or\\(request\\.after\\)\\)\\.await;\\s*let snapshot = self\\.opened\\.monotonic\\.now\\(\\);\\s*let lapsed = interests_lapsed\\(request\\.interests, Some\\(snapshot\\)\\)\\.await;\\s*if !lapsed\\.is_empty\\(\\) \\{ return Ok\\(FeedPage::AuthorityLapsed\\(lapsed\\)\\); \\}\\s*if !invalid\\.is_empty\\(\\) \\{ return Ok\\(FeedPage::Lapsed\\(invalid\\)\\); \\}\\s*self\\.require_feed_family\\(\\)\\.await\\?;\\s*self\\.require_history_pin\\(request\\.after\\)\\.await\\?;\\s*page\\.map\\(\\|page\\| FeedPage::Read\\(page, advances\\)\\).*?async fn interests_lapsed\\([^)]*\\) -> Vec<\\(crate::protocol::interests::AuthorityHandle, Reason\\)> \\{\\s*interests\\.authorities_lapsed\\(\\|call\\| async move \\{ match snapshot \\{\\s*Some\\(snapshot\\) => call\\.interest_scope_after_snapshot\\(snapshot\\)\\.await,\\s*None => call\\.interest_scope\\(\\)\\.await,\\s*\\} \\}\\)\\.await\\s*\\}.*?async fn interest_scope\\(&self\\) -> Outcome<\\(\\)> \\{\\s*self\\.attachment\\(\\)\\.authorize_provisioned\\(self\\.principal\\.tenant_member\\(\\)\\)\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*self\\.bound_scope\\(\\)\\.await\\s*\\}\\s*async fn interest_scope_after_snapshot\\(&self, snapshot: rtdb_effects::Tick\\) -> Outcome<\\(\\)> \\{\\s*self\\.attachment\\(\\)\\.authorize_provisioned\\(self\\.principal\\.tenant_member\\(\\)\\)\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*self\\.bound_scope_after_snapshot\\(snapshot\\)\\.await\\s*\\}"
+        "the adapter change feed re-checks scope and reader authority after the snapshot, before delivery": "(?s)impl FeedPort \\{(?:(?!\\nimpl ).)*?pub\\(crate\\) async fn change_page\\(&self, request: FeedRead<'_, ReadCall>\\) -> Outcome<FeedPage> \\{\\s*let lapsed = interests_lapsed\\(request\\.interests, None\\)\\.await;\\s*if !lapsed\\.is_empty\\(\\) \\{ return Ok\\(FeedPage::AuthorityLapsed\\(lapsed\\)\\); \\}\\s*let lapsed = self\\.keyed_lapsed\\(request\\.interests\\)\\.await;\\s*if !lapsed\\.is_empty\\(\\) \\{ return Ok\\(FeedPage::lapsed\\(lapsed\\)\\); \\}\\s*self\\.require_feed_family\\(\\)\\.await\\?;\\s*self\\.require_history_pin\\(request\\.after\\)\\.await\\?;\\s*let attachment = self\\.opened\\.attachment\\(\\);\\s*let head = if request\\.interests\\.has_witnesses\\(\\) \\{\\s*Some\\(attachment\\.adapter_witness_head\\(\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?\\)\\s*\\} else \\{\\s*None\\s*\\};\\s*let page = self\\.opened\\.poll_changes\\(request, head\\.as_ref\\(\\)\\)\\.await;\\s*let lapsed = self\\.keyed_lapsed\\(request\\.interests\\)\\.await;\\s*if !lapsed\\.is_empty\\(\\) \\{ return Ok\\(FeedPage::lapsed\\(lapsed\\)\\); \\}\\s*let witness_head = head\\.as_ref\\(\\)\\.filter\\(\\|_\\| matches!\\(&page, Ok\\(RowChangeResponse::Page\\(_\\)\\)\\)\\);\\s*let \\(advances, invalid\\) = self\\.witness_advances\\(request\\.interests, witness_head, request\\.witness_after\\.unwrap_or\\(request\\.after\\)\\)\\.await;\\s*let snapshot = self\\.opened\\.monotonic\\.now\\(\\);\\s*let lapsed = interests_lapsed\\(request\\.interests, Some\\(snapshot\\)\\)\\.await;\\s*if !lapsed\\.is_empty\\(\\) \\{ return Ok\\(FeedPage::AuthorityLapsed\\(lapsed\\)\\); \\}\\s*if !invalid\\.is_empty\\(\\) \\{ return Ok\\(FeedPage::Lapsed\\(invalid\\)\\); \\}\\s*self\\.require_feed_family\\(\\)\\.await\\?;\\s*self\\.require_history_pin\\(request\\.after\\)\\.await\\?;\\s*page\\.map\\(\\|page\\| FeedPage::Read\\(page, advances\\)\\).*?async fn interests_lapsed\\([^)]*\\) -> Vec<\\(rtdb_adapter_protocol::interests::AuthorityHandle, Reason\\)> \\{\\s*interests\\.authorities_lapsed\\(\\|call\\| async move \\{ match snapshot \\{\\s*Some\\(snapshot\\) => call\\.interest_scope_after_snapshot\\(snapshot\\)\\.await,\\s*None => call\\.interest_scope\\(\\)\\.await,\\s*\\} \\}\\)\\.await\\s*\\}.*?async fn interest_scope\\(&self\\) -> Outcome<\\(\\)> \\{\\s*self\\.attachment\\(\\)\\.authorize_provisioned\\(self\\.principal\\.tenant_member\\(\\)\\)\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*self\\.bound_scope\\(\\)\\.await\\s*\\}\\s*async fn interest_scope_after_snapshot\\(&self, snapshot: rtdb_effects::Tick\\) -> Outcome<\\(\\)> \\{\\s*self\\.attachment\\(\\)\\.authorize_provisioned\\(self\\.principal\\.tenant_member\\(\\)\\)\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*self\\.bound_scope_after_snapshot\\(snapshot\\)\\.await\\s*\\}"
       }
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/interests.rs"
+        "rust/crates/adapter-protocol/src/interests.rs"
       ],
       "require": {
-        "failed authority checks are collected by handle": "(?s)pub\\(crate\\)\\s+async\\s+fn\\s+authorities_lapsed<'a,\\s+R,\\s+F>\\(\\s+\\&'a\\s+self,\\s+mut\\s+check:\\s+impl\\s+FnMut\\(\\&'a\\s+A\\)\\s+\\->\\s+F,\\s+\\)\\s+\\->\\s+Vec<\\(AuthorityHandle,\\s+R\\)>\\s+where\\s+F:\\s+std::future::Future<Output\\s+=\\s+Result<\\(\\),\\s+R>>,\\s+\\{\\s+let\\s+mut\\s+lapsed\\s+=\\s+Vec::new\\(\\);\\s+for\\s+\\(handle,\\s+authority,\\s+_\\)\\s+in\\s+self\\.active_authorities\\(\\)\\s+\\{\\s+if\\s+let\\s+Err\\(reason\\)\\s+=\\s+check\\(authority\\)\\.await\\s+\\{\\s+lapsed\\.push\\(\\(handle,\\s+reason\\)\\);\\s+\\}\\s+\\}\\s+lapsed\\s+\\}"
+        "failed authority checks are collected by handle": "(?s)pub\\s+async\\s+fn\\s+authorities_lapsed<'a,\\s+R,\\s+F>\\(\\s+\\&'a\\s+self,\\s+mut\\s+check:\\s+impl\\s+FnMut\\(\\&'a\\s+A\\)\\s+\\->\\s+F,\\s+\\)\\s+\\->\\s+Vec<\\(AuthorityHandle,\\s+R\\)>\\s+where\\s+F:\\s+std::future::Future<Output\\s+=\\s+Result<\\(\\),\\s+R>>,\\s+\\{\\s+let\\s+mut\\s+lapsed\\s+=\\s+Vec::new\\(\\);\\s+for\\s+\\(handle,\\s+authority,\\s+_\\)\\s+in\\s+self\\.active_authorities\\(\\)\\s+\\{\\s+if\\s+let\\s+Err\\(reason\\)\\s+=\\s+check\\(authority\\)\\.await\\s+\\{\\s+lapsed\\.push\\(\\(handle,\\s+reason\\)\\);\\s+\\}\\s+\\}\\s+lapsed\\s+\\}"
       }
     },
     {
@@ -281,7 +281,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/interests.rs"
+        "rust/crates/adapter-protocol/src/interests.rs"
       ],
       "require": {
         "a table-only marker requires a whole table interest with no row filter": "(?s)pub\\s+fn\\s+reading_markers<'a>\\(\\&'a\\s+self,\\s+table:\\s+\\&TableName\\).*?self\\.tables\\.get\\(table\\)\\.into_iter\\(\\)\\.flat_map\\(\\|interests\\|\\s+interests\\.every_place\\.all\\.iter\\(\\)\\.copied\\(\\)\\)\\s+\\.filter_map\\(\\|id\\|\\s+\\{\\s+let\\s+registered\\s+=\\s+self\\.interests\\.get\\(\\&id\\)\\?;\\s+let\\s+selection\\s+=\\s+registered\\.target\\.selection\\(\\)\\?;\\s+selection\\.filter\\.is_none\\(\\)\\.then_some\\(\\(id,\\s+\\&self\\.held_admission\\(registered\\)\\.scope\\)\\)"

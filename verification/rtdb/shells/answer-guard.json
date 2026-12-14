@@ -198,7 +198,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/verbs.rs"
+        "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
         "a held answer enters the same positioned Changes witness index under its own authority": "(?s)let\\s+positioned\\s+=\\s+open\\.event_limits\\.is_some\\(\\);.*?let\\s+handle\\s+=\\s+registration\\.authority_handle\\.ok_or_else\\(invalid\\)\\?;\\s+let\\s+admission\\s+=\\s+interests\\.admission\\(handle\\)\\.ok_or_else\\(invalid\\)\\?;\\s+let\\s+mut\\s+charge\\s+=\\s+memory\\.try_reserve\\(4\\s+\\*\\s+\\(INTEREST_OVERHEAD\\s+\\+\\s+bytes\\)\\)\\.ok_or_else\\(change_feed_bytes_refusal\\)\\?;\\s+let\\s+reservation\\s+=\\s+Arc::get_mut\\(\\&mut\\s+charge\\)\\.expect\\(\"the\\s+registration\\s+owns\\s+its\\s+new\\s+reservation\"\\);.*?proto::interest::Target::HeldAnswer\\(sealed\\)\\s+=>\\s+\\{\\s+let\\s+witness\\s+=\\s+port\\.admit_held_witness\\(admission,\\s+sealed,\\s+None,\\s+positioned,\\s+reservation,\\s+report\\)\\.await\\?;\\s+Target::Witnessed\\(witness\\)\\s+\\}.*?interests\\.register_target\\(interest\\.id,\\s+target,\\s+handle,\\s+Some\\(charge\\)\\)\\.map_err\\(\\|_\\|\\s+invalid\\(\\)\\)\\?;",

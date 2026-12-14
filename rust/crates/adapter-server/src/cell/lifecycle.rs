@@ -1,7 +1,7 @@
 mod hosted;
 
 use hosted::LifecycleApi;
-use crate::protocol::decode::cell::{DecodedAttach, DecodedCreate, DecodedDrop, DecodedFork, DecodedReadSuspension, DecodedRestore, DecodedResume, DecodedSealTerminal, DecodedSuspend};
+use rtdb_adapter_protocol::decode::cell::{DecodedAttach, DecodedCreate, DecodedDrop, DecodedFork, DecodedReadSuspension, DecodedRestore, DecodedResume, DecodedSealTerminal, DecodedSuspend};
 
 use std::sync::Arc;
 
@@ -14,9 +14,9 @@ use rtdb_wire::admin::v1 as admin;
 use rtdb_trust::{access::AccessVerb, trust_roots::AdmittedCapability};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
 
-use crate::protocol::proto::refusal::Reason;
-use crate::protocol::proto::{self, Empty};
-use crate::protocol::{Outcome as Reply, SuspensionRead, lifecycle::{refusal, unavailable}};
+use rtdb_adapter_protocol::proto::refusal::Reason;
+use rtdb_adapter_protocol::proto::{self, Empty};
+use rtdb_adapter_protocol::{Outcome as Reply, SuspensionRead, lifecycle::{refusal, unavailable}};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Verb {
@@ -283,10 +283,10 @@ impl crate::admin::installation::InstallationLifecycle for PoolLifecycle {
 /// The `Installation` a create answers: the database it created, which is the request's id when it named one.
 fn installation(request: admin::CreateInstallationRequest, created: proto::Created) -> Result<admin::Installation> {
     if request.database_id.as_deref().is_some_and(|id| id != created.database_id.as_ref()) {
-        return Err(Anomaly::from_code(crate::errors::CREATED_DATABASE_ID, "The pool created another database than the id asked"));
+        return Err(Anomaly::from_code(rtdb_adapter_protocol::errors::CREATED_DATABASE_ID, "The pool created another database than the id asked"));
     }
-    let scope = created.scope.ok_or_else(|| Anomaly::from_code(crate::errors::CREATE_SCOPE, "The created installation has no serving scope"))?;
-    let reference = scope.r#ref.ok_or_else(|| Anomaly::from_code(crate::errors::CREATE_SCOPE, "The created installation has no scope reference"))?;
+    let scope = created.scope.ok_or_else(|| Anomaly::from_code(rtdb_adapter_protocol::errors::CREATE_SCOPE, "The created installation has no serving scope"))?;
+    let reference = scope.r#ref.ok_or_else(|| Anomaly::from_code(rtdb_adapter_protocol::errors::CREATE_SCOPE, "The created installation has no scope reference"))?;
     Ok(admin::Installation {
         installation: request.installation,
         basis: None,
@@ -308,23 +308,23 @@ fn erasure_proof(installation: String, dropped: &proto::Dropped) -> admin::Erasu
 fn admin_refusal(reason: &Reason) -> Anomaly {
     let busy = |kind| Anomaly::from_code(Kind::Busy(kind).code(), "The pool is busy");
     match reason {
-        Reason::NameTaken(taken) => Anomaly::from_code(crate::errors::NAME_TAKEN, format!("{} binds another database", taken.name))
+        Reason::NameTaken(taken) => Anomaly::from_code(rtdb_adapter_protocol::errors::NAME_TAKEN, format!("{} binds another database", taken.name))
             .with_context("name", taken.name.clone().into()),
-        Reason::KeyConflict(_) => Anomaly::from_code(crate::errors::RETRY_KEY_REUSED, "The database id was asked for another installation"),
-        Reason::Gone(_) => Anomaly::from_code(crate::errors::INSTALLATION_GONE, "The installation, or the database its id names, no longer exists"),
-        Reason::Unauthorized(_) => Anomaly::from_code(crate::errors::UNAUTHORIZED, "This node's authority does not cover the request"),
-        Reason::Forbidden(_) => Anomaly::from_code(crate::errors::INSTALLATION_FORBIDDEN, "The database id is another installation's, or the installation is in a pool this node may not administer"),
-        Reason::Unsupported(unsupported) => Anomaly::from_code(crate::errors::POOL_UNSUPPORTED, format!("The pool refused {}", unsupported.feature))
+        Reason::KeyConflict(_) => Anomaly::from_code(rtdb_adapter_protocol::errors::RETRY_KEY_REUSED, "The database id was asked for another installation"),
+        Reason::Gone(_) => Anomaly::from_code(rtdb_adapter_protocol::errors::INSTALLATION_GONE, "The installation, or the database its id names, no longer exists"),
+        Reason::Unauthorized(_) => Anomaly::from_code(rtdb_adapter_protocol::errors::UNAUTHORIZED, "This node's authority does not cover the request"),
+        Reason::Forbidden(_) => Anomaly::from_code(rtdb_adapter_protocol::errors::INSTALLATION_FORBIDDEN, "The database id is another installation's, or the installation is in a pool this node may not administer"),
+        Reason::Unsupported(unsupported) => Anomaly::from_code(rtdb_adapter_protocol::errors::POOL_UNSUPPORTED, format!("The pool refused {}", unsupported.feature))
             .with_context("feature", unsupported.feature.clone().into()),
-        Reason::LimitExceeded(limit) => Anomaly::from_code(crate::errors::LIMIT_EXCEEDED, format!("The pool refused limit {:?}", limit.kind())),
-        Reason::InvalidRequest(_) => Anomaly::from_code(crate::errors::INVALID_REQUEST, "The pool refused an invalid request"),
+        Reason::LimitExceeded(limit) => Anomaly::from_code(rtdb_adapter_protocol::errors::LIMIT_EXCEEDED, format!("The pool refused limit {:?}", limit.kind())),
+        Reason::InvalidRequest(_) => Anomaly::from_code(rtdb_adapter_protocol::errors::INVALID_REQUEST, "The pool refused an invalid request"),
         Reason::Busy(refusal) => busy(BusyKind::Busy).with_busy_code(refusal.code.clone()),
         Reason::SpanBusy(_) => busy(BusyKind::SpanBusy),
         Reason::StagingExhausted(_) => busy(BusyKind::StagingExhausted),
         Reason::ErasureBehind(_) => busy(BusyKind::ErasureBehind),
         Reason::EraseStagingHeld(_) => busy(BusyKind::EraseStagingHeld),
         Reason::ErasureFenced(_) => busy(BusyKind::ErasureFenced),
-        _ => Anomaly::from_code(crate::errors::ADMIN_UNAVAILABLE, "The pool did not decide the request; retry"),
+        _ => Anomaly::from_code(rtdb_adapter_protocol::errors::ADMIN_UNAVAILABLE, "The pool did not decide the request; retry"),
     }
 }
 
@@ -339,6 +339,6 @@ pub(super) fn placed_ref(scope: Option<&proto::ServingScope>) -> Option<&proto::
 pub fn custody_seal(sealed: Option<&[u8]>) -> Result<Option<proto::SealEvidence>> {
     let Some(sealed) = sealed else { return Ok(None) };
     let seal = rtdb_log::writer_seal::WriterSeal::decode(sealed)
-        .ok_or_else(|| Anomaly::from_code(crate::errors::CUSTODY_SEAL, "A node's exact seal does not decode"))?;
-    Ok(Some(crate::protocol::seal_evidence::seal_evidence(&seal.genesis, seal.seal.as_ref(), proto::SealKind::Exact)))
+        .ok_or_else(|| Anomaly::from_code(rtdb_adapter_protocol::errors::CUSTODY_SEAL, "A node's exact seal does not decode"))?;
+    Ok(Some(rtdb_adapter_protocol::seal_evidence::seal_evidence(&seal.genesis, seal.seal.as_ref(), proto::SealKind::Exact)))
 }

@@ -46,7 +46,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/verbs.rs"
+        "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
         "Capabilities publishes the constant under the advertised feature (HP-4)": "data_features\\(\\)\\.iter\\(\\)\\.any\\(\\|name\\| name == \"units\\.home-prefix\"\\)[\\s\\S]*?home_unit_prefix: advertises_home_unit_prefix\\(\\)\\.then_some\\(rtdb_value::unit_digest::HOME_UNIT_PREFIX\\),"

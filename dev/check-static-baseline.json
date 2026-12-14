@@ -1,13 +1,11 @@
 {
   "shell": [
     "change-feed: missing the adapter change feed re-checks scope and reader authority after the snapshot, before delivery in rust/crates/adapter-server/src/data/adapter/change_feed.rs",
-    "owner-idle-time-floor: missing R96 the live feed emits only a higher time at the same cut in rust/crates/adapter-server/src/protocol/verbs.rs",
+    "owner-idle-time-floor: missing R96 the live feed emits only a higher time at the same cut in rust/crates/adapter-server/src/verbs.rs",
     "registry-discovery-edep: missing R103 a refused live witness carries the report of its own discovery in rust/crates/adapter-server/src/data/adapter/change_feed.rs",
     "sliced-places: missing PO-3 replay requires the exact admissions of the inherited root in rust/crates/tx/src/replay.rs"
   ],
-  "layering": [
-    "crate-graph: forbidden normal rtdb-adapter-server -> rtdb-keys"
-  ],
+  "layering": [],
   "cycles": [],
   "persisted": [
     "persisted: error.code rtdb.catalog/unknown-procedure changed or disappeared",

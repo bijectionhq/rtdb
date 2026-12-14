@@ -12,7 +12,7 @@ The deciding reader merges the first retained put for each place across its runs
 At most 256 places in the interval occupied the page's cut, so the first 257 distinct places at the predecessor suffice to detect a newly occupied place.
 The caller can take the existing reservation after a conflict on a passed range.
 
-Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-typed`, `rtdb-tx`, `rtdb-embedded`, `rtdb-session`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
+Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-typed`, `rtdb-tx`, `rtdb-embedded`, `rtdb-session`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-adapter-protocol`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
 
 ## Scope and invariants
 
@@ -75,7 +75,7 @@ A grouped condition can prove a narrower domain through equality on the governed
 A caller lacking clearance receives `ConstraintAboveWriter`.
 The SQL resolver carries each update row's original IID into its mutation batch, then deletes that IID over the put's valid interval when the new locality gives the row a different IID.
 The mutation columns stay in their original order when the resolver projects off the `RETURNING` columns, so response aliases cannot change the IID used for the move.
-`rtdb-adapter-server` serves `rtdb.data.v1` and `rtdb.cell.v1` over a shared protocol module.
+`rtdb-adapter-server` serves `rtdb.data.v1` and `rtdb.cell.v1` using `rtdb-adapter-protocol`.
 `rtdb-adapter-api` publishes both message families.
 `rtdb.data.v1` serves typed tables (`rtdb_tx::typed`): declared columns over the system columns `_id`, `_place` and `_units`, native valid time, and an optional `_expires`.
 Submit and publication ingress admit exact put attachments in `Put.generation_units` and refuse the retired `Put.generation_unit` field before Protobuf decoding discards it.

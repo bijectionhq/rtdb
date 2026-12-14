@@ -45,7 +45,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/verbs/directory.rs"
+        "rust/crates/adapter-server/src/verbs/directory.rs"
       ],
       "require": {
         "A head observation uses the Home verifier": "verify_head_observation\\(evidence, database\\)"
@@ -53,7 +53,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/verbs.rs"
+        "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
         "Head, restore-chain, fork, attach and restore replies check aligned evidence": "directory::head_evidence\\(&request, &heads, backend\\.frame_facts\\(\\)\\)[\\s\\S]*?directory::restore_chain_reply\\(decoded, &page, backend\\.frame_facts\\(\\)\\)[\\s\\S]*?lifecycle::forked\\(&forked, child, parent, cut, filtered\\)[\\s\\S]*?lifecycle::attached\\(attached, child\\.as_bytes\\(\\)\\)[\\s\\S]*?lifecycle::restore_done\\([^;]*backend\\.frame_facts\\(\\)\\)"

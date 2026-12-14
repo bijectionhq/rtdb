@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/verbs.rs"
+        "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
         "handoff dispatches the admitted predecessor and checks the returned successor": "(?s)let predecessor = request\\.predecessor;\\s*let after_handoff = request\\.database == bound;\\s*let handed_off = if after_handoff \\{\\s*hand_off\\(predecessor\\)\\.await.*?data::handoff_cut\\(handoff\\.cut\\.as_ref\\(\\), &bound\\.0\\)\\.map_err\\(post\\)\\?;\\s*if predecessor\\.is_some_and\\(\\|epoch\\| epoch != observed\\)\\s*\\|\\| observed\\.0\\.checked_add\\(1\\) != Some\\(handoff\\.epoch\\)",
@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/verbs/data.rs"
+        "rust/crates/adapter-server/src/verbs/data.rs"
       ],
       "require": {
         "raise floor reply binds its requested cut, bounds and database": "(?s)answer\\(raised\\.requested == request\\.floor\\.0, [^\\n]+\\)\\?;\\s*answer\\(raised\\.raised_to <= raised\\.requested, [^\\n]+\\)\\?;.*?clamp\\.at < raised\\.requested && clamp\\.at == raised\\.raised_to.*?floor\\.database_id\\.as_ref\\(\\) == request\\.database\\.0"

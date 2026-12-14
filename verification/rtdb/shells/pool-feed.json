@@ -48,7 +48,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/decode/cell.rs"
+        "rust/crates/adapter-protocol/src/decode/cell.rs"
       ],
       "require": {
         "replay starts at the decoded continuation when it is present": "let resume = match request\\.continuation \\{\\s*Some\\(bytes\\) => Some\\(FeedPosition::decode\\(&bytes\\)\\.map_err\\(\\|_\\| invalid_request_status\\(\\\"invalid head replay continuation\\\"\\)\\)\\?\\),\\s*None => after_cursor,\\s*\\};"

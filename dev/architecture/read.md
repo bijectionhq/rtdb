@@ -296,7 +296,7 @@ It drops before-images and keeps schema, range and address-only erasure events i
 The coalescer holds one address per distinct point and does not change the resumable cursor, including partial commits.
 Embedded `MemoryDatabase::latest_rows` applies the same page projection after the embedded authority and mask.
 Admission checks the Write right for a cursor pin before opening the writer route, and the decoded cursor, limits and seal requirement drive the feed and its reply checks.
-Its Active Object (`rtdb_adapter_server::protocol::verbs::change_feed`) holds a persistent interest index (`rtdb_adapter_server::protocol::interests::InterestIndex`).
+Its Active Object (`rtdb_adapter_server::verbs::change_feed`) holds a persistent interest index (`rtdb_adapter_protocol::interests::InterestIndex`).
 Authority entries and interests share the feed's 64 MiB residency limit.
 The client registers and unregisters interest IDs individually and refreshes credentials by authority handle.
 With `typed.byte-budgeted-selectors`, a Changes selection registration and a complete SealedChanges request use the shared 4 MiB Read envelope.
@@ -451,7 +451,7 @@ The event carries the same `RetainedFloor` snapshot and signer domain as the una
 A newly registered interest receives the latest observed nonzero watermark so collection between an earlier unary read and registration cannot leave it waiting.
 A `SealedChanges` read builds the same index from its 1 to 64 interests, every one under the request's own authority and scope.
 It decodes those selections once before opening the history and uses the resulting scoped index to check the reply.
-A `SealedRead` answers 1 to 64 typed queries at one exact cut of a terminally sealed database (a split's sealed parent) within its retention hold, from its pinned floor through its terminal cut; it opens the sealed head as `SealedChanges` does and builds its page with the live read's `rtdb_adapter_server::protocol::pages::typed_read_page`.
+A `SealedRead` answers 1 to 64 typed queries at one exact cut of a terminally sealed database (a split's sealed parent) within its retention hold, from its pinned floor through its terminal cut; it opens the sealed head as `SealedChanges` does and builds its page with the live read's `rtdb_adapter_protocol::pages::typed_read_page`.
 The evidence route receives the admitted database and typed queries, and opens their authenticated section cursors under the captured head.
 `erase_status` answers whether the erase a typed submit recorded is purged: once the database's erase job covered its position, and otherwise pending with its legal deadline.
 

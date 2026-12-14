@@ -74,7 +74,7 @@ impl BoundHeads {
             if cursor.incarnation.as_ref() != incarnation
                 || cursor.writer_epoch != epoch
             {
-                return Err(crate::protocol::pages::cursor_expired(
+                return Err(rtdb_adapter_protocol::pages::cursor_expired(
                     proto::Cut {
                         database_id: request.database_id,
                         position: archive.home().cut().basis.position(),

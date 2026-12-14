@@ -22,7 +22,7 @@ impl DataService {
             return Err(forbidden_status("A forced lineage swap requires the cell operator listener"));
         }
         let _charged = charge(admitted.memory(), body.encoded_len(), 2)?;
-        let proposal = crate::protocol::fences::proposal(&body)?;
+        let proposal = rtdb_adapter_protocol::fences::proposal(&body)?;
         let heads = self.heads(&admitted, None)?;
         let refused = |reason| status_from_refusal(
             proto::Refusal::new(reason, RefusalEffect::NotApplied), "Fence lineage swap refused",
@@ -36,12 +36,12 @@ impl DataService {
                 return relayed_reply(run(&admitted, client.swap_fence_lineage(relayed(&metadata, body)), RefusalEffect::MayHaveApplied).await);
             }
         };
-        crate::protocol::database::admit(call.database_id(), &proposal.next.ledger.0).map_err(refused)?;
+        rtdb_adapter_protocol::database::admit(call.database_id(), &proposal.next.ledger.0).map_err(refused)?;
         self.check(&admitted, call.database(), RefusalEffect::NotApplied)?;
         run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
         let swap = run(&admitted, heads.swap_fence_lineage(&proposal, call.database().placed()), RefusalEffect::MayHaveApplied)
             .await?.map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;
-        Ok(Response::new(crate::protocol::fences::reply(swap)))
+        Ok(Response::new(rtdb_adapter_protocol::fences::reply(swap)))
     }
 
     pub(super) async fn list_fence_enrollments(
@@ -91,7 +91,7 @@ impl DataService {
         let refused = |reason| status_from_refusal(
             proto::Refusal::new(reason, RefusalEffect::NotApplied), "Fence read refused",
         );
-        crate::protocol::database::admit(call.database_id(), &body.database_id).map_err(refused)?;
+        rtdb_adapter_protocol::database::admit(call.database_id(), &body.database_id).map_err(refused)?;
         let (cut, incarnation, register) = run(&admitted, call.confirmed_fences(), RefusalEffect::NotApplied).await?
             .map_err(refused)?;
         let page = page(cut, incarnation, &register, namespace, after, limit);

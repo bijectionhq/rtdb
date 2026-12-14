@@ -3,7 +3,7 @@
 use rtdb_adapter_api::evidence::edep;
 use super::*;
 use rtdb_adapter_api::typed::changes::keyed::KeyedRows;
-use crate::protocol::{interests::WatchedWitness, change_feed::changes_read_refusal};
+use rtdb_adapter_protocol::{interests::WatchedWitness, change_feed::changes_read_refusal};
 use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::Lane},
     read::ReadReport,
@@ -47,7 +47,7 @@ impl FeedPort {
         self.opened.bound_scope().await?;
         let name = principal_pin_name(&self.opened.principal, id);
         let hold = self.opened.attachment().live_feed_hold(&name, after).await
-            .map_err(|error| crate::protocol::pages::feed_pin_refusal(self.database_id(), &error))?;
+            .map_err(|error| rtdb_adapter_protocol::pages::feed_pin_refusal(self.database_id(), &error))?;
         self.history_pin = Some(hold);
         Ok(())
     }
@@ -55,9 +55,9 @@ impl FeedPort {
     async fn require_history_pin(&self, after: u64) -> Outcome<()> {
         if let Some(expected) = &self.history_pin {
             let held = self.opened.attachment().live_feed_hold(&expected.name, after).await
-                .map_err(|error| crate::protocol::pages::feed_pin_refusal(self.database_id(), &error))?;
+                .map_err(|error| rtdb_adapter_protocol::pages::feed_pin_refusal(self.database_id(), &error))?;
             if held != *expected {
-                return Err(crate::protocol::pages::feed_pin_replaced(self.database_id(), held.from.0));
+                return Err(rtdb_adapter_protocol::pages::feed_pin_replaced(self.database_id(), held.from.0));
             }
         }
         Ok(())
@@ -207,7 +207,7 @@ impl FeedPort {
 /// Check each live handle at the pre-read or post-snapshot authorization boundary.
 async fn interests_lapsed(
     interests: &InterestIndex<ReadCall>, snapshot: Option<rtdb_effects::Tick>,
-) -> Vec<(crate::protocol::interests::AuthorityHandle, Reason)> {
+) -> Vec<(rtdb_adapter_protocol::interests::AuthorityHandle, Reason)> {
     interests.authorities_lapsed(|call| async move { match snapshot {
         Some(snapshot) => call.interest_scope_after_snapshot(snapshot).await,
         None => call.interest_scope().await,
@@ -356,7 +356,7 @@ impl ChangeFeedPort for FeedPort {
             sealed, recipe, &head, &admission.scope, charge,
         ).await.map_err(|error| {
             if error.code == rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED {
-                crate::protocol::change_feed::change_feed_bytes_refusal()
+                rtdb_adapter_protocol::change_feed::change_feed_bytes_refusal()
             } else {
                 refusal_of(&error)
             }
@@ -378,7 +378,7 @@ impl ChangeFeedPort for FeedPort {
             .await.map_err(|error| refusal_of(&error))?;
         let captured = interest.captured_bytes().map_err(|error| refusal_of(&error))?;
         charge.grow_to(charge.bytes().saturating_add(captured.saturating_mul(4)))
-            .map_err(|_| crate::protocol::change_feed::change_feed_bytes_refusal())?;
+            .map_err(|_| rtdb_adapter_protocol::change_feed::change_feed_bytes_refusal())?;
         let head = attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?;
         attachment.adapter_live_witness(&head, &interest.evidence, &admission.scope, now, report).await
             .map_err(|error| refusal_of(&error))?;

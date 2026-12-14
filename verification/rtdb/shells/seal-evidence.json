@@ -87,7 +87,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/fields.rs"
+        "rust/crates/adapter-protocol/src/fields.rs"
       ],
       "require": {
         "the exact seal's batch holds the requested cut, every seal's span is valid, and the covering seal reaches at least it": "let\\s+exact\\s+=\\s+sealed\\.kind\\(\\)\\s+==\\s+proto::SealKind::Exact;\\s+let\\s+valid\\s+=\\s+match\\s+seal\\s+\\{\\s+Some\\(seal\\)\\s+if\\s+!seal\\.span_valid\\(genesis\\.base\\)\\s+=>\\s+false,\\s+Some\\(seal\\)\\s+if\\s+exact\\s+=>\\s+seal\\.holds\\(logkeeper_contract::Lsn\\(covers\\)\\),\\s+Some\\(seal\\)\\s+=>\\s+seal\\.last\\.0\\s+>=\\s+covers,\\s+None\\s+=>\\s+!exact\\s+\\&\\&\\s+genesis\\.predecessor_end\\(\\)\\.0\\s+>=\\s+covers,\\s+\\};",
@@ -97,7 +97,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/verbs/lifecycle.rs"
+        "rust/crates/adapter-server/src/verbs/lifecycle.rs"
       ],
       "require": {
         "a custody seal when present is exact and holds the cut": "fn\\s+custody_seal\\(sealed:\\s*Option<&proto::SealEvidence>,\\s*at:\\s*u64\\)\\s*->\\s*Result<\\(\\),\\s*Status>\\s*\\{\\s*let\\s+Some\\(sealed\\)\\s*=\\s*sealed\\s+else\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\)\\s*\\};\\s*exact_custody_seal\\(sealed,\\s*at\\)\\.map\\(\\|_\\|\\s*\\(\\)\\)\\s*\\}\\s*pub\\(crate\\)\\s+fn\\s+exact_custody_seal\\(sealed:\\s*&proto::SealEvidence,\\s*at:\\s*u64\\)\\s*->\\s*Result<WriterSeal,\\s*Status>\\s*\\{\\s*let \\(writer, verified\\) = verified_exact_seal\\(sealed\\)\\?;\\s*if !verified\\.holds\\(Lsn\\(at\\)\\) \\{[^}]*\\}\\s*Ok\\(writer\\)\\s*\\}"
@@ -141,7 +141,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/verbs.rs"
+        "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
         "submit validates the requested seal kind": "fields::seal_kind\\(applied\\.sealed\\.as_ref\\(\\),\\s+seal_kind\\)\\?;",
@@ -225,7 +225,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/verbs.rs"
+        "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
         "submit deduplicates genesis only for covering seals": "if\\s+let\\s+Some\\(sealed\\)\\s+=\\s+applied\\.sealed\\.as_mut\\(\\)\\.filter\\(\\|sealed\\|\\s+sealed\\.kind\\(\\)\\s+==\\s+proto::SealKind::Covering\\)\\s+\\{[\\s\\S]*?true\\s+=>\\s+sealed\\.genesis\\s+=\\s+Bytes::new\\(\\),"
@@ -275,7 +275,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/anomaly.rs"
+        "rust/crates/adapter-protocol/src/anomaly.rs"
       ],
       "forbid": {
         "the retired terminal refusal": "TERMINAL_UNSEALED_FENCE_ONLY|TerminalUnsealedFenceOnly"
@@ -326,7 +326,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/seal_evidence.rs"
+        "rust/crates/adapter-protocol/src/seal_evidence.rs"
       ],
       "require": {
         "a terminal fence receipt verifies against trusted keeper identities offline": "let\\s+checkpoint\\s+=\\s+terminal_fence\\(receipt\\)\\?;\\s+checkpoint\\.verify_evidence\\(verifier\\)\\.map_err\\(\\|_\\|\\s+SealRefused::BadSignature\\)\\?;",
@@ -336,7 +336,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/seal_evidence.rs"
+        "rust/crates/adapter-protocol/src/seal_evidence.rs"
       ],
       "require": {
         "a terminal fence check uses the receipt database and the decision's epoch cut and chain": "fn terminal_fence\\([\\s\\S]*?let cut = receipt\\.r#final\\.as_ref\\(\\)\\.filter\\(\\|cut\\| cut\\.database_id == receipt\\.database_id && cut\\.position > 0\\)\\s*\\.ok_or\\(SealRefused::Malformed\\)\\?;\\s*let writer_epoch = receipt\\.writer_epoch\\.ok_or\\(SealRefused::Malformed\\)\\?;\\s*let checkpoint = fence_checkpoint\\(evidence, &receipt\\.database_id, writer_epoch, cut\\.position, &receipt\\.fenced_chain\\)\\?;\\s*\\(checkpoint\\.through < checkpoint\\.genesis\\(\\)\\.base\\)\\.then_some\\(checkpoint\\)",

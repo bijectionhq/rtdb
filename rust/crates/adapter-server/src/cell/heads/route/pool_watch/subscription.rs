@@ -1,8 +1,8 @@
 use std::collections::VecDeque;
 
 use prost::Message;
-use crate::protocol::decode::cell::DecodedWatchPosition;
-use crate::protocol::{Outcome, Subscription, watch_bytes_refusal, watch_subscription_refusal};
+use rtdb_adapter_protocol::decode::cell::DecodedWatchPosition;
+use rtdb_adapter_protocol::{Outcome, Subscription, watch_bytes_refusal, watch_subscription_refusal};
 use rtdb_cell::pool_feed::{ADVANCE_WAIT, AdvanceWait, FeedPosition};
 use rtdb_log::feed_key::MAX_FEED_KEY;
 
@@ -20,7 +20,7 @@ struct Resume {
 
 impl Resume {
     fn encode_for_session(&self) -> Outcome<Bytes> {
-        if self.encoded_len() > crate::protocol::watch::watch_resume_bytes() {
+        if self.encoded_len() > rtdb_adapter_protocol::watch::watch_resume_bytes() {
             return Err(watch_bytes_refusal());
         }
         Ok(self.encode_to_vec().into())
@@ -241,7 +241,7 @@ impl Subscriber {
     fn rescan(&mut self, reason: Reason) {
         self.ended = true;
         self.emit(Event::Rescan(proto::SubscriptionRescan {
-            refusal: Some(proto::Refusal::new(reason, crate::protocol::RefusalEffect::NotApplied)),
+            refusal: Some(proto::Refusal::new(reason, rtdb_adapter_protocol::RefusalEffect::NotApplied)),
         }));
     }
 
@@ -302,10 +302,10 @@ fn feed_wait_error(error: FeedPollError) -> Anomaly {
     }
 }
 
-fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::SUBSCRIPTION_CURSOR, message) }
+fn invalid(message: &str) -> Anomaly { Anomaly::from_code(rtdb_adapter_protocol::errors::SUBSCRIPTION_CURSOR, message) }
 fn denied(message: &str) -> Anomaly { Anomaly::from_code(rtdb_trust::errors::WORKLOAD_GRANT, message) }
 fn feed_unavailable(message: &str) -> Anomaly {
-    Anomaly::from_code(crate::errors::SUBSCRIPTION_FEED, message)
+    Anomaly::from_code(rtdb_adapter_protocol::errors::SUBSCRIPTION_FEED, message)
 }
 
 #[cfg(test)]
@@ -314,7 +314,7 @@ mod tests {
 
     #[test]
     fn a_database_watch_reports_definite_keeper_wait_refusals() {
-        use crate::protocol::watch_subscription_refusal;
+        use rtdb_adapter_protocol::watch_subscription_refusal;
         use logkeeper_contract::Refusal;
         use rtdb_value::error::Retry;
 
@@ -338,7 +338,7 @@ mod tests {
 
     #[test]
     fn a_subscription_only_emits_resume_tokens_that_fit_its_next_request() {
-        let bound = crate::protocol::watch::watch_resume_bytes();
+        let bound = rtdb_adapter_protocol::watch::watch_resume_bytes();
         let mut resume = Resume {
             position: Some(proto::PoolWatchPosition {
                 feed_position: Bytes::from(vec![1; bound - 32]), ..Default::default()

@@ -7,7 +7,7 @@ use rtdb_database::feeds::read_typed;
 use rtdb_value::error::{Kind, NotFoundKind};
 use rtdb_value::labels::ReaderScope;
 
-use crate::protocol::pages::{cut_evidence, sealed_exactly, typed_read_page};
+use rtdb_adapter_protocol::pages::{cut_evidence, sealed_exactly, typed_read_page};
 
 use super::sealed_changes::sealed_error;
 use super::*;
@@ -23,7 +23,7 @@ impl BoundHeads {
         let reader = self.heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
         let sealed = self.heads.access.open_sealed_changes(reader, &pool, id).await.map_err(sealed_error())?;
         let tokens = sealed.read_tokens();
-        let queries = crate::protocol::read_cursors::open_section_cursors(queries, &tokens).await?;
+        let queries = rtdb_adapter_protocol::read_cursors::open_section_cursors(queries, &tokens).await?;
         let at = request.at;
         let named = proto::Cut { database_id: Bytes::copy_from_slice(&request.database.0), position: at, time_micros: None };
         if at > sealed.terminal() {
@@ -41,7 +41,7 @@ impl BoundHeads {
                     refusal(&error)
                 }
             })?;
-            let cut = crate::protocol::pages::read_cut(request.database, &read);
+            let cut = rtdb_adapter_protocol::pages::read_cut(request.database, &read);
             let evidence = if cut.position == 0 {
                 cut_evidence(None, None)
             } else {

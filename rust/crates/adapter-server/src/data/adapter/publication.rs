@@ -14,14 +14,15 @@ use rtdb_value::{cell::CellRange, coord::DatabaseId, error::Anomaly, hash::Diges
 use sha2::{Digest as _, Sha256};
 use tonic::Status;
 
+use crate::verbs::data;
 use super::{WriteCall, refusal_of, submit_grant};
-use crate::protocol::decode::data::database;
-use crate::protocol::{
+use rtdb_adapter_protocol::decode::data::database;
+use rtdb_adapter_protocol::{
     DataSubmitError, RefusalEffect, SubmitResult, Verb, WriterBinding,
     database::{rebound, to_wire}, lower_publication_part,
     proto::{self, refusal::Reason, submit_reply},
     status::{RefusalVerbExt as _, decode_status_refusal, effect_for, reason_for_anomaly, status_from_anomaly, status_from_external, status_from_refusal, status_with_metadata, unsupported_status},
-    fields, verbs::data,
+    fields,
 };
 
 pub(in crate::data) struct PublicationTarget {
@@ -217,7 +218,7 @@ impl WriteCall {
             proto::SealKind::Exact => SubmitSeal::Exact,
         };
         // SHARD-v2 R40: the reservation turn the assembled decision is ordered by, decoded as Submit's is.
-        let turn = crate::protocol::dedicated_turn(request.dedicated_turn.as_ref())
+        let turn = rtdb_adapter_protocol::dedicated_turn(request.dedicated_turn.as_ref())
             .map_err(|reason| refusal(Verb::Publish, reason, false))?;
         let reserve_dedicated_turn_before = request.reserve_dedicated_turn_before_micros.map(Timestamp);
         let require_turn_support = turn.attempt.is_some() || reserve_dedicated_turn_before.is_some();
@@ -328,8 +329,8 @@ fn publish_reply(
             fields::outcome_cut(validated.cut.as_ref(), &database_id)?;
             submit_reply::Outcome::Validated(validated)
         }
-        SubmitResult::FenceNoop(_) => return Err(crate::protocol::status::internal_status(
-            "Publications must settle their staged parts", crate::protocol::RefusalEffect::MayHaveApplied,
+        SubmitResult::FenceNoop(_) => return Err(rtdb_adapter_protocol::status::internal_status(
+            "Publications must settle their staged parts", rtdb_adapter_protocol::RefusalEffect::MayHaveApplied,
         )),
         SubmitResult::Refused { recorded_at, reason, site, effect } => {
             refusal_site = site.map(|site| site as i32);
@@ -364,9 +365,9 @@ mod tests {
         assert_eq!(decoded.writer_epoch, Some(12));
         assert_eq!(decoded.key, key);
 
-        let wire_bytes = crate::protocol::APPEND_ENVELOPE.max_bytes as usize + 1;
+        let wire_bytes = rtdb_adapter_protocol::APPEND_ENVELOPE.max_bytes as usize + 1;
         let error = stage_body(&decoded, proto::PublicationPart::default(), wire_bytes).err().unwrap();
-        let refusal = crate::protocol::decode_status_refusal(&error).unwrap();
+        let refusal = rtdb_adapter_protocol::decode_status_refusal(&error).unwrap();
         assert!(matches!(refusal.reason, Some(Reason::AppendEnvelopeExceeded(_))));
 
         wire.database_id = Bytes::from_static(&[6; 15]);
@@ -407,7 +408,7 @@ mod tests {
 
         let error = rtdb_tx::errors::staged_binding_closed(location);
         let status = stage_refusal(error, &bindings);
-        assert_eq!(crate::protocol::decode_status_refusal(&status).unwrap().reason,
+        assert_eq!(rtdb_adapter_protocol::decode_status_refusal(&status).unwrap().reason,
             Some(Reason::BindingClosed(proto::refusal::BindingClosed {
                 mutation_ordinal: Some(1), binding_ref_index: Some(1),
                 binding_ref: Some(rtdb_adapter_api::typed::append::binding_ref_to_wire(&closed)),
@@ -416,7 +417,7 @@ mod tests {
         let closure_without_location = Anomaly::from_code(rtdb_tx::errors::BINDING_CLOSURE, "Closure has no Stage reference");
         for error in [rtdb_tx::errors::binding_replan(), closure_without_location] {
             let status = stage_refusal(error, &bindings);
-            assert!(!matches!(crate::protocol::decode_status_refusal(&status).and_then(|refusal| refusal.reason),
+            assert!(!matches!(rtdb_adapter_protocol::decode_status_refusal(&status).and_then(|refusal| refusal.reason),
                 Some(Reason::BindingClosed(_))));
         }
     }

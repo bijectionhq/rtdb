@@ -51,7 +51,7 @@ Production correspondence (`shells/suspension.json`):
 - `adapter-server/src/data/service.rs` `suspended_submit_purpose` and the Serving-wake retry (`suspendedRetry`): `a suspended
   submit exchange wakes for erasure only on an erase-only first submit`; `tx/src/adapter_request.rs` `erases_only`
   (`erasesOnly`): `a submit erases only when it has an operation and every operation of either branch erases`;
-  `adapter-server/src/data/service.rs` `suspended_submit_purpose` over `adapter-server/src/protocol/native.rs` `lower_submit_branches`
+  `adapter-server/src/data/service.rs` `suspended_submit_purpose` over `adapter-protocol/src/native.rs` `lower_submit_branches`
   (`submitFrameErasesOnly`, `lowerSubmitBranches`): `the wake and the writer classify erasure by one function`;
   `adapter-server` `lower_data_submit` (`WireSubmit.lowered`): `the writer lowers a submit's branches as the wake lowers
   them`.

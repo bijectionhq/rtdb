@@ -54,7 +54,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/native.rs"
+        "rust/crates/adapter-protocol/src/native.rs"
       ],
       "require": {
         "the public refusal renders both source lists and the qualified crossing only within a disclosure": "capacity\\.disclosure\\.as_ref\\(\\)\\.map_or_else\\(refusal::CapacityExceeded::default,\\s+\\|disclosure\\|\\s+refusal::CapacityExceeded\\s+\\{\\s+table:\\s+Some\\(typed_wire::table_to_wire\\(\\&disclosure\\.table\\)\\),\\s+index:\\s+disclosure\\.index\\.clone\\(\\),\\s+scope:\\s+disclosure\\.scope\\.iter\\(\\)\\.map\\(typed_wire::value_to_wire\\)\\.collect\\(\\),\\s+full:\\s+Some\\(disclosure\\.full\\),\\s+contributing_mutation_indices:\\s+disclosure\\.contributors\\.mutations\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\),\\s+contributing_condition_add_indices:\\s+disclosure\\.contributors\\.condition_adds\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\),\\s+first_crossing:\\s+disclosure\\.first_crossing\\.map\\(\\|crossing\\|\\s+refusal::capacity_exceeded::Crossing\\s+\\{\\s+mutation_index:\\s+crossing\\.mutation_index,\\s+headroom:\\s+crossing\\.headroom,\\s+site:\\s+wire_site\\(crossing\\.site\\) as i32,\\s+\\}\\),"

@@ -21,7 +21,7 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/protocol/ports.rs"],
+      "paths": ["rust/crates/adapter-protocol/src/ports.rs"],
       "require": {
         "pending dues carries typed marker versions to the wire renderer": "pub enum PendingRowDuesResponse \\{[\\s\\S]*?Restored \\{\\s*cap: Version,\\s*at: Version,"
       }

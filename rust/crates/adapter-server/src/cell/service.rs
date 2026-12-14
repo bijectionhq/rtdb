@@ -4,7 +4,7 @@
 //! served on the pool's one HTTP/2 listener behind the shared admission ([`rtdb_grpc::admission`]).
 //!
 //! Each RPC decodes its typed request, binds the cell route it drives to the admitted principal (and, for a directory
-//! read, the request's `writer_epoch`), and answers through the transport-free verbs ([`crate::protocol::verbs`]). A
+//! read, the request's `writer_epoch`), and answers through the transport-free verbs ([`crate::verbs`]). A
 //! directory read goes directly to its evidence route and wakes no database.
 
 use std::{
@@ -35,13 +35,14 @@ use tonic::{
 use tonic_prost::ProstCodec;
 use tower::Service;
 
-use crate::protocol::{
-    RefusalEffect, Verb, WatchRequest, WatchSubscription, anomaly_refusal, proto,
+use crate::verbs::{self, WatchRequest, WatchSubscription};
+use rtdb_adapter_protocol::{
+    RefusalEffect, Verb, anomaly_refusal, proto,
     status::{
         RefusalVerbExt, cancelled_status, forbidden_status, status_from_anomaly, status_from_external, status_from_refusal,
         unauthorized_status, unsupported_status,
     },
-    verbs, watch_bytes_refusal, watch_memory, watch_subscription_refusal,
+    watch_bytes_refusal, watch_memory, watch_subscription_refusal,
 };
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::{BoundLifecycle, PoolLifecycle};
@@ -593,7 +594,7 @@ impl Service<http::Request<Body>> for CellService {
                 Box::pin(async move {
                     // A command larger than a watch session admits is refused before it is decoded.
                     let mut grpc = Grpc::new(ProstCodec::default())
-                        .max_decoding_message_size(crate::protocol::watch::MAX_WATCH_COMMAND_BYTES)
+                        .max_decoding_message_size(rtdb_adapter_protocol::watch::MAX_WATCH_COMMAND_BYTES)
                         .max_encoding_message_size(MAX_MESSAGE_BYTES);
                     Ok(grpc.streaming(Method(service), request).await)
                 })
@@ -641,12 +642,12 @@ impl Service<http::Request<Body>> for CellService {
             cell_paths::CONFIRM_SCOPES => {
                 unary!(service, request, confirm_scopes, proto::ConfirmScopesRequest, proto::ConfirmScopesReply)
             }
-            cell_paths::CREATE => unary!(service, request, create, proto::CreateRequest, proto::CreateReply, crate::protocol::decode::data::CheckedRequestCodec::default()),
+            cell_paths::CREATE => unary!(service, request, create, proto::CreateRequest, proto::CreateReply, rtdb_adapter_protocol::decode::data::CheckedRequestCodec::default()),
             cell_paths::DROP => unary!(service, request, drop_database, proto::DropRequest, proto::DropReply),
-            cell_paths::FORK => unary!(service, request, fork, proto::ForkRequest, proto::ForkReply, crate::protocol::decode::data::CheckedRequestCodec::default()),
-            cell_paths::DISCARD_FORK => unary!(service, request, discard_fork, proto::ForkRequest, proto::ForkDiscardReply, crate::protocol::decode::data::CheckedRequestCodec::default()),
+            cell_paths::FORK => unary!(service, request, fork, proto::ForkRequest, proto::ForkReply, rtdb_adapter_protocol::decode::data::CheckedRequestCodec::default()),
+            cell_paths::DISCARD_FORK => unary!(service, request, discard_fork, proto::ForkRequest, proto::ForkDiscardReply, rtdb_adapter_protocol::decode::data::CheckedRequestCodec::default()),
             cell_paths::ATTACH => unary!(service, request, attach, proto::AttachRequest, proto::AttachReply),
-            cell_paths::RESTORE => unary!(service, request, restore, proto::RestoreRequest, proto::RestoreReply, crate::protocol::decode::data::CheckedRequestCodec::default()),
+            cell_paths::RESTORE => unary!(service, request, restore, proto::RestoreRequest, proto::RestoreReply, rtdb_adapter_protocol::decode::data::CheckedRequestCodec::default()),
             cell_paths::SEAL_TERMINAL => {
                 unary!(service, request, seal_terminal, proto::SealTerminalRequest, proto::SealTerminalReply)
             }

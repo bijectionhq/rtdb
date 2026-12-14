@@ -8,17 +8,17 @@ use std::sync::{Arc, OnceLock};
 use bytes::Bytes;
 use futures::{StreamExt, stream};
 use logkeeper_contract::Refusal;
-use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
-use crate::protocol::{Outcome as Reply, gone, seal_evidence::seal_evidence};
+use rtdb_adapter_protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
+use rtdb_adapter_protocol::{Outcome as Reply, gone, seal_evidence::seal_evidence};
 use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
 use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, SealedChangesReader, ServingEpoch};
 use rtdb_cell::{head_evidence::BindingRefusal, records::Pool};
-use crate::protocol::decode::cell::{DecodedArmedDeadlines, DecodedFeedPosition, DecodedFiredDeadlines, DecodedPoolHeadReplay, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter, HeadQuery};
-use crate::protocol::decode::data::{CensusQuery, DecodedPendingRowDues, DecodedReactionDebt, DecodedSealedChanges, DecodedSealedRead, FootprintQuery};
+use rtdb_adapter_protocol::decode::cell::{DecodedArmedDeadlines, DecodedFeedPosition, DecodedFiredDeadlines, DecodedPoolHeadReplay, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter, HeadQuery};
+use rtdb_adapter_protocol::decode::data::{CensusQuery, DecodedPendingRowDues, DecodedReactionDebt, DecodedSealedChanges, DecodedSealedRead, FootprintQuery};
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::protocol::lifecycle::refusal;
+use rtdb_adapter_protocol::lifecycle::refusal;
 
 use super::basis_bytes;
 
@@ -172,7 +172,7 @@ fn authorize_whole_name(principal: &Principal, name: Option<&str>, right: Right)
 }
 
 fn refused(reason: Reason) -> Kind {
-    Kind::Refusal(proto::Refusal::new(reason, crate::protocol::RefusalEffect::NotApplied))
+    Kind::Refusal(proto::Refusal::new(reason, rtdb_adapter_protocol::RefusalEffect::NotApplied))
 }
 
 /// [`NodeHeads`] for one authenticated principal.
@@ -251,7 +251,7 @@ impl BoundHeads {
         self.restore_chain_page(request).await
     }
 
-    pub(crate) async fn pending_row_dues(&self, request: DecodedPendingRowDues) -> Reply<crate::protocol::PendingRowDuesResponse> {
+    pub(crate) async fn pending_row_dues(&self, request: DecodedPendingRowDues) -> Reply<rtdb_adapter_protocol::PendingRowDuesResponse> {
         self.read_pending_row_dues(request).await
     }
 
@@ -265,7 +265,7 @@ impl BoundHeads {
 
     pub(crate) async fn sealed_changes(
         &self, request: DecodedSealedChanges,
-    ) -> Reply<(crate::protocol::SealedChangeResponse, crate::protocol::interests::InterestIndex)> {
+    ) -> Reply<(rtdb_adapter_protocol::SealedChangeResponse, rtdb_adapter_protocol::interests::InterestIndex)> {
         self.sealed_changes_read(request).await
     }
 
@@ -315,7 +315,7 @@ impl BoundHeads {
 
     pub(crate) async fn subscribe_feed(
         &self, selection: DecodedPoolWatch, memory: Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Reply<crate::protocol::PoolFeedSubscription> {
+    ) -> Reply<rtdb_adapter_protocol::PoolFeedSubscription> {
         if self.writer_epoch.is_some() {
             return Err(Reason::Forbidden(Empty {}));
         }
@@ -323,11 +323,11 @@ impl BoundHeads {
         watch.subscribe_feed(Arc::clone(&self.heads), Arc::clone(&self.principal), selection, memory).await
     }
 
-    pub async fn subscribe(&self, request: proto::SubscribeRequest, memory: Arc<rtdb_budget::memory::MemoryBudget>) -> Result<crate::protocol::Subscription> {
+    pub async fn subscribe(&self, request: proto::SubscribeRequest, memory: Arc<rtdb_budget::memory::MemoryBudget>) -> Result<rtdb_adapter_protocol::Subscription> {
         if self.writer_epoch.is_some() {
-            return Err(Anomaly::from_code(crate::errors::SUBSCRIPTION_EPOCH, "Subscriptions bind a feed grant"));
+            return Err(Anomaly::from_code(rtdb_adapter_protocol::errors::SUBSCRIPTION_EPOCH, "Subscriptions bind a feed grant"));
         }
-        let watch = self.heads.pool_watch.get().ok_or_else(|| Anomaly::from_code(crate::errors::SUBSCRIPTION_FEED, "The pool change feed is unavailable"))?;
+        let watch = self.heads.pool_watch.get().ok_or_else(|| Anomaly::from_code(rtdb_adapter_protocol::errors::SUBSCRIPTION_FEED, "The pool change feed is unavailable"))?;
         watch.subscribe(Arc::clone(&self.heads), Arc::clone(&self.principal), request, memory).await
     }
 

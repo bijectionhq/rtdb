@@ -354,7 +354,7 @@ A lower Store envelope imposed solely to fit today's frame is an owner decision.
 Place the typed page finalizer in Database serving below both Embedded and Adapter Server callers.
 Keep `rtdb_typed::changes::retain_latest_rows` and `RowChange::coalescing_key` as the shared operators.
 The present embedded entry validates the table, bounds the ordinary page, then coalesces it. Hosted does the equivalent with the event-page projection and an interest-qualified key.
-See `rust/crates/embedded/src/memory.rs:658–684,3542–3569`, `rust/crates/typed/src/changes.rs:137–176` and `rust/crates/adapter-server/src/protocol/pages.rs:88–97,230–265`.
+See `rust/crates/embedded/src/memory.rs:658–684,3542–3569`, `rust/crates/typed/src/changes.rs:137–176` and `rust/crates/adapter-protocol/src/pages.rs:88–97,230–265`.
 
 Admit the interest against captured table definitions and reject valid-time tables. Preserve the hosted event-pages requirement for this mode.
 Resolve authorized, masked changes and choose the ordinary bounded prefix before compaction, including group, event and byte limits applicable to that caller.

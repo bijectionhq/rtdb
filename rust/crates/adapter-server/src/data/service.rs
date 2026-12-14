@@ -5,7 +5,7 @@
 //! Each RPC decodes its typed request, resolves the database its `database` field names (on this node's catalog, or
 //! through pool ingress, which may relay a writer call to the writer's node over [`rtdb_adapter_api::DataClient`]),
 //! binds the call to that database under the admitted principal and the request's `writer_epoch`, and answers through
-//! the transport-free verbs ([`crate::protocol::verbs`]). Every reply is re-checked against the call's
+//! the transport-free verbs ([`crate::verbs`]). Every reply is re-checked against the call's
 //! attachment before it leaves, and every read page is handed to the connection's answer egress under its custody
 //! delivery grant.
 
@@ -18,9 +18,9 @@ mod reaction_lanes;
 mod family_subjects;
 
 use rtdb_adapter_api::evidence::edep;
-use crate::protocol::status::observe_wire_edep;
+use rtdb_adapter_protocol::status::observe_wire_edep;
 use rtdb_adapter_api::status::invalid_request_status;
-use crate::protocol::database::to_wire;
+use rtdb_adapter_protocol::database::to_wire;
 use std::{
     convert::Infallible,
     future::Future,
@@ -37,14 +37,14 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_database::ReadConsistency;
 use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, egress::{ConnectionEgress, routed_answer_cutoff}};
 use crate::cell::heads::route::{BoundHeads, NodeHeads, OwnerFeedOpen, OwnerFeedPort};
-use crate::protocol::{
+use crate::verbs;
+use rtdb_adapter_protocol::{
     DecodedSubmit, ReadStream, RefusalEffect,
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
         cancelled_status, forbidden_status, internal_status, read_status, status_from_anomaly,
         status_from_external, status_from_refusal, unavailable_status, unsupported_status,
     },
-    verbs,
 };
 use rtdb_auth::chain::ChainAdmission;
 use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
@@ -66,7 +66,7 @@ use tonic_prost::ProstCodec;
 use tower::Service;
 
 use super::adapter::{AdapterIngress, Call, FeedPort, FollowerFanout, PublicationTarget, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterPurpose, WriterTarget, publication_target};
-use crate::protocol::decode::data::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, require_read_request_budget};
+use rtdb_adapter_protocol::decode::data::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, require_read_request_budget};
 use rtdb_adapter_api::typed::ReadAt;
 
 /// The largest request or reply message the service decodes or encodes.
@@ -173,7 +173,7 @@ enum Placed<C = WriteCall> {
 }
 
 fn pre(error: Anomaly) -> Status {
-    crate::protocol::status::status_from_anomaly(error, RefusalEffect::NotApplied)
+    rtdb_adapter_protocol::status::status_from_anomaly(error, RefusalEffect::NotApplied)
 }
 
 /// Charges a request's bytes, `expansion` times over, to the call's memory scope for as long as the reservation lives.
@@ -235,7 +235,7 @@ fn require_features(metadata: &MetadataMap, owner_feeds: bool, family_subjects: 
                     Reason::Unsupported(proto::refusal::Unsupported { feature: name.into() }),
                     RefusalEffect::NotApplied,
                 );
-                let status = crate::protocol::status::status_with_metadata(
+                let status = rtdb_adapter_protocol::status::status_with_metadata(
                     tonic::Code::FailedPrecondition, message, refusal, MetadataMap::new(),
                 );
                 use rtdb_wire::error::v1::{Error, ErrorDiagnostics, ErrorKind, OutcomeEffect};
@@ -428,7 +428,7 @@ impl DataService {
         };
         let refused = |reason| status_from_refusal(proto::Refusal::new(reason, RefusalEffect::NotApplied), "Place refused");
         if let Some(requested) = &body.database_id {
-            crate::protocol::database::admit(call.database_id(), requested).map_err(refused)?;
+            rtdb_adapter_protocol::database::admit(call.database_id(), requested).map_err(refused)?;
         }
         let cell = run(&admitted, call.place_row(&table, &body.key), RefusalEffect::NotApplied).await?.map_err(refused)?;
         self.check(&admitted, call.database(), RefusalEffect::NotApplied)?;
@@ -476,7 +476,7 @@ impl DataService {
         };
         let refused = |reason| status_from_refusal(proto::Refusal::new(reason, RefusalEffect::NotApplied), "Place census refused");
         let database = call.database_id();
-        crate::protocol::database::admit(database, &body.database_id).map_err(refused)?;
+        rtdb_adapter_protocol::database::admit(database, &body.database_id).map_err(refused)?;
         let limit = std::num::NonZeroUsize::new(body.limit as usize).filter(|limit| limit.get() <= rtdb_index::occupancy::MAX_PAGE_PLACES)
             .ok_or_else(|| invalid_request_status("Place census limit must be from 1 to 256"))?;
         let table = rtdb_adapter_api::typed::table(body.table.as_ref())?;
@@ -543,7 +543,7 @@ impl DataService {
         let ReaderTarget::Replica(attachment) = target else {
             return Err(unavailable_status("The certified follower did not admit the read", RefusalEffect::NotApplied));
         };
-        crate::protocol::database::admit(DatabaseId(attachment.database_id()), &basis.database_id()).map_err(read_index_refusal)?;
+        rtdb_adapter_protocol::database::admit(DatabaseId(attachment.database_id()), &basis.database_id()).map_err(read_index_refusal)?;
         let binding = Reading::Replica { attachment, read, name: request.name.clone(), covering_seal };
         let call = self.unbound(admitted, request.writer_epoch).bind(binding, Right::Read).map_err(pre)?;
         Ok((call, Held { _ingress: None }))
@@ -916,7 +916,7 @@ impl DataService {
                 Arc::clone(admitted.principal()), origin.clone(), self.0.chains.clone()), RefusalEffect::NotApplied).await?
                 .map_err(|reason| owner_feed_refusal(reason, "Changes owner scope refused"))?;
             let commands = commands.map(|command| command.map_err(|error| status_from_external(error, RefusalEffect::NotApplied)));
-            let memory = crate::protocol::change_feed::change_feed_memory(admitted.memory());
+            let memory = rtdb_adapter_protocol::change_feed::change_feed_memory(admitted.memory());
             let mut replies = verbs::change_feed(open.database, open, Arc::new(port), commands, memory);
             let replies: Replies<proto::ChangesReply> = Box::pin(async_stream::try_stream! {
                 while let Some(reply) = next(&admitted, &mut replies, RefusalEffect::NotApplied).await? {
@@ -938,14 +938,14 @@ impl DataService {
         let mut port = FeedPort::new(call, self.0.chains.clone(), admitted.origin(), pool, floors);
         let bound = port.database_id();
         if let Some(id) = open.pin_id {
-            crate::protocol::database::admit(bound, &open.database.0)
+            rtdb_adapter_protocol::database::admit(bound, &open.database.0)
                 .map_err(|reason| owner_feed_refusal(reason, "Changes pin refused"))?;
             run(&admitted, port.bind_history_pin(id, open.starting.position), RefusalEffect::NotApplied).await?
                 .map_err(|reason| owner_feed_refusal(reason, "Changes pin refused"))?;
         }
         let reading = port.database().clone();
         let commands = commands.map(|command| command.map_err(|error| status_from_external(error, RefusalEffect::NotApplied)));
-        let memory = crate::protocol::change_feed::change_feed_memory(admitted.memory());
+        let memory = rtdb_adapter_protocol::change_feed::change_feed_memory(admitted.memory());
         let mut replies = verbs::change_feed(bound, open, Arc::new(port), commands, memory);
         let service = self.clone();
         let replies: Replies<proto::ChangesReply> = Box::pin(async_stream::try_stream! {
@@ -1009,7 +1009,7 @@ impl DataService {
             while let Some(reply) = next(&admitted, &mut replies, RefusalEffect::NotApplied).await? {
                 match &reply.outcome {
                     Some(proto::read_reply::Outcome::Page(page)) => {
-                        crate::protocol::status::observe_read_edep(&report, page)?;
+                        rtdb_adapter_protocol::status::observe_read_edep(&report, page)?;
                     }
                     Some(proto::read_reply::Outcome::Refusal(refusal)) => {
                         observe_wire_edep(&report, refusal.edep_evidence.as_ref(), None)?;
@@ -1429,7 +1429,7 @@ fn place_reply(cell: Cell) -> proto::PlaceReply {
 
 /// The answer to a path this service does not serve.
 fn unimplemented() -> http::Response<Body> {
-    crate::protocol::status::unsupported_status("rtdb.data.v1.Data", "Unknown rtdb.data.v1.Data method").into_http()
+    rtdb_adapter_protocol::status::unsupported_status("rtdb.data.v1.Data", "Unknown rtdb.data.v1.Data method").into_http()
 }
 
 macro_rules! unary {
@@ -1725,7 +1725,7 @@ mod tests {
         let wire = error.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap();
         let detail = rtdb_wire::error::v1::Error::decode(wire).unwrap();
         assert_eq!(detail.feature.as_deref(), Some("typed.future"));
-        let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
+        let refusal = rtdb_adapter_protocol::status::decode_status_refusal(&error).unwrap();
         assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == "typed.future"));
         assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
     }
@@ -1870,7 +1870,7 @@ mod tests {
             let reply = advertised_capabilities(false, false, owner_counters);
             assert!(reply.features.iter().all(|name| name != OWNER_RELAY_FEATURE));
             let error = require_features(&metadata, false, false, owner_counters).unwrap_err();
-            let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
+            let refusal = rtdb_adapter_protocol::status::decode_status_refusal(&error).unwrap();
             assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == OWNER_RELAY_FEATURE));
             assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
         }
@@ -1890,7 +1890,7 @@ mod tests {
         assert!(advertised_capabilities(false, true, false).features.iter().any(|name| name == FAMILY_RELAY_FEATURE));
         assert!(advertised_capabilities(true, false, false).features.iter().all(|name| name != FAMILY_RELAY_FEATURE));
         let error = require_features(&metadata, true, false, false).unwrap_err();
-        let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
+        let refusal = rtdb_adapter_protocol::status::decode_status_refusal(&error).unwrap();
         assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == FAMILY_RELAY_FEATURE));
         assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
     }
@@ -2002,5 +2002,5 @@ mod tests {
 }
 
 fn member_edep_status(error: rtdb_value::error::Anomaly) -> Status {
-    crate::protocol::status::status_from_anomaly(error, RefusalEffect::NotApplied)
+    rtdb_adapter_protocol::status::status_from_anomaly(error, RefusalEffect::NotApplied)
 }

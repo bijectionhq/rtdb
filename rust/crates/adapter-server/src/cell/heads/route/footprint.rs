@@ -52,7 +52,7 @@ impl BoundHeads {
             };
             let outcome = match answer {
                 Ok(footprint) => Outcome::Footprint(footprint),
-                Err(reason) => Outcome::Refusal(proto::Refusal::new(reason, crate::protocol::RefusalEffect::NotApplied)),
+                Err(reason) => Outcome::Refusal(proto::Refusal::new(reason, rtdb_adapter_protocol::RefusalEffect::NotApplied)),
             };
             proto::RetainedFootprintEntry { database_id, outcome: Some(outcome) }
         }).buffered(IN_FLIGHT).collect().await
@@ -203,7 +203,7 @@ impl BoundHeads {
         stream::iter(queries).map(|query| async move {
             let database_id = Bytes::copy_from_slice(&query.database.0);
             let outcome = self.census(query, &database_id, grant).await.unwrap_or_else(|reason| {
-                Outcome::Refusal(proto::Refusal::new(reason, crate::protocol::RefusalEffect::NotApplied))
+                Outcome::Refusal(proto::Refusal::new(reason, rtdb_adapter_protocol::RefusalEffect::NotApplied))
             });
             proto::LogicalCensusEntry { database_id, outcome: Some(outcome) }
         }).buffered(IN_FLIGHT).collect().await

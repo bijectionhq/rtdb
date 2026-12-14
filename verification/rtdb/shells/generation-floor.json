@@ -62,7 +62,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/decode/data.rs"
+        "rust/crates/adapter-protocol/src/decode/data.rs"
       ],
       "require": {
         "write frames reject retired fields before Prost discards them": "(?s)fn decode_checked_request[^\\n]*\\n\\s*check_request_fields::<M>\\(&frame\\).*?\\?;\\s*M::decode\\(frame\\)"

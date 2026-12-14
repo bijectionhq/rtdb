@@ -34,7 +34,7 @@ use tonic::{
 use tonic_prost::ProstCodec;
 use tower::Service;
 
-use crate::protocol::{
+use rtdb_adapter_protocol::{
     RefusalEffect,
     status::{cancelled_status, status_from_anomaly, status_from_external, unsupported_status},
 };
@@ -77,9 +77,9 @@ impl AdminService {
         let lifecycle = self.admit(&admitted, InstallationAdminAction::Create { installation: &request.installation })?;
         request.database_id.as_deref().map(database_id).transpose()?;
         let creator = admitted.principal().user_id()
-            .ok_or_else(|| crate::protocol::status::forbidden_status("Installation creation requires an account"))?;
+            .ok_or_else(|| rtdb_adapter_protocol::status::forbidden_status("Installation creation requires an account"))?;
         let member = admitted.principal().tenant_member()
-            .ok_or_else(|| crate::protocol::status::forbidden_status("Installation creation requires a proved account"))?;
+            .ok_or_else(|| rtdb_adapter_protocol::status::forbidden_status("Installation creation requires a proved account"))?;
         let created = admitted.cancellation().run_until_cancelled(lifecycle.create_installation(request, creator, member)).await
             .ok_or_else(|| cancelled_status(RefusalEffect::MayHaveApplied))?
             .map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/verbs.rs"
+        "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
         "history evidence directory calls pass decoded database identities": "let DecodedFloorRequest\\(database\\) = DecodedFloorRequest::try_from\\(request\\)\\?;[\\s\\S]*?backend\\.restorable_floors\\(database\\)\\.await[\\s\\S]*?let DecodedFloorRequest\\(database\\) = DecodedFloorRequest::try_from\\(request\\)\\?;[\\s\\S]*?backend\\.retained_floor\\(database\\)\\.await",

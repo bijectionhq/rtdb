@@ -16112,7 +16112,7 @@ class ShellTests(unittest.TestCase):
     def test_read_refusals_keep_admitted_work_but_no_returned_rows(self):
         for law, original in (
             ("read refusals carry the same logical work projection as pages",
-             "refusal.work = work.refused().iter().map(super::pages::query_work).collect();"),
+             "refusal.work = work.refused().iter().map(rtdb_adapter_protocol::pages::query_work).collect();"),
             ("a refused read carries no returned row count", "report.rows_returned = 0;"),
         ):
             self.check_rejected_replacements("read-consistency", law, original, ("",))
@@ -18925,7 +18925,7 @@ class ShellTests(unittest.TestCase):
              "request.require_database(DatabaseId(cut.database_id())).map_err(read_index_refusal)?;",
              ("",)),
             ("the certified read is bound to the peer basis before it is opened",
-             "crate::protocol::database::admit(DatabaseId(attachment.database_id()), &basis.database_id()).map_err(read_index_refusal)?;",
+             "rtdb_adapter_protocol::database::admit(DatabaseId(attachment.database_id()), &basis.database_id()).map_err(read_index_refusal)?;",
              ("",)),
             ("certified reads count once after writer and attachment validation",
              "        let fanout = routing.count_certified(database, self.0.monotonic.now());",
@@ -19459,7 +19459,7 @@ class ShellTests(unittest.TestCase):
             ("the place hint rechecks the caller around the catalog capture (R87 R91)",
              "self.bound_scope().await?;\n        Ok(cell)", ("Ok(cell)",)),
             ("the Place call checks the database binding before returning a hint (R87 R91)",
-             "crate::protocol::database::admit(call.database_id(), requested).map_err(refused)?;", ("let _ = requested;",)),
+             "rtdb_adapter_protocol::database::admit(call.database_id(), requested).map_err(refused)?;", ("let _ = requested;",)),
             ("Home and cell zero are distinct in the Place response (R87 R91)",
              "optional fixed64 cell = 1;", ("fixed64 cell = 1;",)),
         ):

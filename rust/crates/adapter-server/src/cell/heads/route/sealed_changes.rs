@@ -12,10 +12,10 @@ use rtdb_value::coord::{Cut, TimedCut, Version};
 use rtdb_value::timestamp::Timestamp;
 
 use crate::data::adapter::principal_pin_name;
-use crate::protocol::decode::data::SealedChangeRange;
-use crate::protocol::pages::{TypedChangeSource, TypedChangesRead, cursor_expired, feed_pin_refusal, feed_pin_replaced,
+use rtdb_adapter_protocol::decode::data::SealedChangeRange;
+use rtdb_adapter_protocol::pages::{TypedChangeSource, TypedChangesRead, cursor_expired, feed_pin_refusal, feed_pin_replaced,
     frame_sealed_exactly, project_typed_changes, sealed_exactly};
-use crate::protocol::{RowChangeResponse, SealedChangeResponse, interests::InterestIndex};
+use rtdb_adapter_protocol::{RowChangeResponse, SealedChangeResponse, interests::InterestIndex};
 
 use super::*;
 
@@ -176,8 +176,8 @@ impl BoundHeads {
     }
 
     async fn sealed_owner_changes(
-        &self, reader: &SealedChangesReader, request: crate::protocol::decode::data::SealedChangeRange, pool: &str,
-        scope: &ReaderScope, interests: &InterestIndex, owner: crate::protocol::decode::data::DecodedOwnerScope,
+        &self, reader: &SealedChangesReader, request: rtdb_adapter_protocol::decode::data::SealedChangeRange, pool: &str,
+        scope: &ReaderScope, interests: &InterestIndex, owner: rtdb_adapter_protocol::decode::data::DecodedOwnerScope,
     ) -> Reply<RowChangeResponse> {
         if self.writer_epoch.is_some() || !interests.tables().eq(std::iter::once(&owner.table)) {
             return Err(Reason::InvalidRequest(Empty {}));
@@ -228,7 +228,7 @@ impl BoundHeads {
 
 pub(super) async fn render_owner_page<A: Sync>(
     archive: &OwnerArchive, certificate: ArchiveOwnerCut, database: DatabaseId,
-    owner: &crate::protocol::decode::data::DecodedOwnerScope, read: TypedChangesRead<'_, A>,
+    owner: &rtdb_adapter_protocol::decode::data::DecodedOwnerScope, read: TypedChangesRead<'_, A>,
     live: Option<(&rtdb_cell::head_access::LiveOwner, &CapturedHead)>,
 ) -> Reply<RowChangeResponse> {
     let ArchiveOwnerCut { certificate, owner: verified } = certificate;
@@ -305,11 +305,11 @@ impl TypedChangeSource for SealedChanges<'_> {
         edep::Opening::SingleLog
     }
 
-    async fn definition(&self, table: &TableName) -> crate::protocol::Outcome<Defined> {
+    async fn definition(&self, table: &TableName) -> rtdb_adapter_protocol::Outcome<Defined> {
         read_definition(self.sealed.head(), &self.sealed.files(), table).await.map_err(|error| refusal(&error))
     }
 
-    async fn touches(&self, request: AdapterChangesRequest) -> crate::protocol::Outcome<AdapterChanges> {
+    async fn touches(&self, request: AdapterChangesRequest) -> rtdb_adapter_protocol::Outcome<AdapterChanges> {
         read_adapter_changes_from_floor(self.sealed.head(), &self.sealed.files(), &request, self.sealed.pinned_floor().position)
             .await.map_err(|error| refusal(&error))
     }
@@ -339,11 +339,11 @@ impl LineClock for OwnerChanges<'_> {
 impl TypedChangeSource for OwnerChanges<'_> {
     fn edep_opening(&self, _: u64) -> edep::Opening { self.opening }
 
-    async fn definition(&self, table: &TableName) -> crate::protocol::Outcome<Defined> {
+    async fn definition(&self, table: &TableName) -> rtdb_adapter_protocol::Outcome<Defined> {
         read_definition(self.catalog, &self.archive.files(), table).await.map_err(|error| refusal(&error))
     }
 
-    async fn touches(&self, request: AdapterChangesRequest) -> crate::protocol::Outcome<AdapterChanges> {
+    async fn touches(&self, request: AdapterChangesRequest) -> rtdb_adapter_protocol::Outcome<AdapterChanges> {
         read_adapter_owner_changes(self.archive.home(), self.head,
             self.cells, &self.archive.files(), &request, self.certificate.version(), self.archive.floor().position, self)
             .await.map_err(archive_refusal)

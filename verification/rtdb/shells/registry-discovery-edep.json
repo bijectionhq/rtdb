@@ -18,20 +18,20 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/status.rs"
+        "rust/crates/adapter-protocol/src/status.rs"
       ],
       "require": {
         "R103 refusal metadata carries every observed owner and preserves relayed observations": "(?s)for\\s+owner\\s+in\\s+\\&refusal\\.registry_owners\\s+\\{.*?let\\s+observed\\s+=\\s+local\\.registry_covers\\.entry\\(owner\\.owner\\)\\.or_default\\(\\);.*?\\*observed\\s+=\\s+\\(\\*observed\\)\\.max\\(relayed\\);.*?refusal\\.registry_owners\\s+=\\s+evidence\\.registry_covers\\.into_iter\\(\\)\\.map\\(\\|\\(owner,\\s+dependency\\)\\|"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/protocol/change_feed.rs"],
+      "paths": ["rust/crates/adapter-protocol/src/change_feed.rs"],
       "require": {
         "R103 Changes discovery refusals use the same read evidence encoder": "(?s)fn\\s+changes_read_refusal\\(.*?if\\s+evidence\\.cover\\.is_some\\(\\)\\s+\\|\\|\\s+!evidence\\.registry_covers\\.is_empty\\(\\)\\s+\\{.*?attach_read_evidence\\(\\&mut\\s+refusal,\\s+evidence\\)"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/protocol/verbs.rs"],
+      "paths": ["rust/crates/adapter-server/src/verbs.rs"],
       "require": {
         "R103 the Changes verb encodes discovery refusals with their report": "(?s)let\\s+interest_refused\\s+=\\s+\\|id,\\s+reason,\\s+report:\\s+\\&ReadReport\\|\\s*Reply::InterestRefused\\(proto::InterestRefused \\{\\s*id,\\s*refusal: Some\\(changes_read_refusal\\(reason, report\\)\\)"
       }

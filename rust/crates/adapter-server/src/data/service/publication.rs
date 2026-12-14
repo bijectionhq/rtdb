@@ -1,7 +1,8 @@
 //! Publication-part admission and publication delivery at the data service.
 
 use super::*;
-use crate::{data::adapter::{publish_indeterminate, publish_route_failure}, protocol::Verb};
+use crate::data::adapter::{publish_indeterminate, publish_route_failure};
+use rtdb_adapter_protocol::Verb;
 
 impl DataService {
     async fn publication<R: Message, T, L, P>(

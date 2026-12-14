@@ -14,18 +14,19 @@ use futures::StreamExt;
 use std::fmt::Debug;
 use std::sync::Arc;
 use std::time::Duration;
-use crate::protocol::decode::data::{DecodedEraseStatus, DecodedRead};
+use rtdb_adapter_protocol::decode::data::{DecodedEraseStatus, DecodedRead};
 #[cfg(test)]
-use crate::protocol::{lower_data_submit, proto::SubmitRequest, dedicated_turn};
+use rtdb_adapter_protocol::{lower_data_submit, proto::SubmitRequest, dedicated_turn};
 #[cfg(test)]
-use crate::protocol::proto::ReadRequest;
+use rtdb_adapter_protocol::proto::ReadRequest;
 
-use crate::protocol::pages::{
+use rtdb_adapter_protocol::pages::{
     TypedChangeSource, TypedChangesRead, frame_sealed_exactly, project_typed_changes, read_cut, sealed_exactly,
     typed_read_page,
 };
-use crate::protocol::{
-    ChangeFeedPort, DataSubmitError, database::to_wire, verbs, EraseStatus, FeedPage, FeedRead, Outcome, ReadStream,
+use crate::verbs;
+use rtdb_adapter_protocol::{
+    ChangeFeedPort, DataSubmitError, database::to_wire, EraseStatus, FeedPage, FeedRead, Outcome, ReadStream,
     RowChangeResponse, SubmitAnswer, SubmitOrder, SubmitResult, WriterBinding, anomaly_refusal,
     proto::{self, refusal::Reason},
     receipt_submit,
@@ -489,9 +490,9 @@ impl ReadCall {
             .await.map_err(|error| read_cut_refusal(database, at, &error))?;
         let cut = read_cut(database, &read);
         let sealed = if cut.position == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
-        let frame = read.frame.as_ref().map(crate::protocol::seal_evidence::frame_evidence).transpose()
+        let frame = read.frame.as_ref().map(rtdb_adapter_protocol::seal_evidence::frame_evidence).transpose()
             .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?;
-        let evidence = proto::ReadCutEvidence { frame, ..crate::protocol::pages::cut_evidence(read.frame_digest, sealed) };
+        let evidence = proto::ReadCutEvidence { frame, ..rtdb_adapter_protocol::pages::cut_evidence(read.frame_digest, sealed) };
         let held = read.global_generations.ok_or_else(|| Reason::Unavailable(proto::Empty {}))?;
         let entries = held.entries.iter().map(|(record, generation)| {
             let record = typed_wire::global_ref_to_wire(record).map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
@@ -563,7 +564,7 @@ impl ReadCall {
         }
         self.admit_every_place(queries.iter().filter(|query| !query.query.is_describe()).flat_map(|query| query.query.predicates()).any(|predicate| predicate.every_place()))?;
         let tokens = self.attachment().read_tokens();
-        let queries = crate::protocol::read_cursors::open_section_cursors(queries, &tokens).await?;
+        let queries = rtdb_adapter_protocol::read_cursors::open_section_cursors(queries, &tokens).await?;
         let redeems_count = queries.iter().any(|query| matches!(query.shape, rtdb_typed::query::Shape::CountContributors(_)));
         let retained_refusal = |error: Anomaly| {
             if redeems_count && (error.is(&Kind::NotFound(NotFoundKind::CutRetired))
@@ -622,7 +623,7 @@ impl ReadCall {
         let page = async {
             let cut = read_cut(database, &read);
             let (mut evidence, scan_opening) = if let Some(scan) = &read.scan {
-                let (evidence, opening) = crate::protocol::pages::strict_scan_evidence(&read, scan)
+                let (evidence, opening) = rtdb_adapter_protocol::pages::strict_scan_evidence(&read, scan)
                     .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?;
                 (Some(evidence), opening)
             } else {
@@ -630,7 +631,7 @@ impl ReadCall {
                     AdapterReadEvidence::None => None,
                     asked => {
                         let exact = if cut.position == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
-                        let frame = read.frame.as_ref().map(crate::protocol::seal_evidence::frame_evidence).transpose()
+                        let frame = read.frame.as_ref().map(rtdb_adapter_protocol::seal_evidence::frame_evidence).transpose()
                             .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?;
                         let (sealed, frame_sealed) = if asked == AdapterReadEvidence::Digest && cut.position > 0 {
                             let covering = match &self.database {
@@ -642,7 +643,7 @@ impl ReadCall {
                         } else {
                             (exact, None)
                         };
-                        Some(proto::ReadCutEvidence { frame, frame_sealed, ..crate::protocol::pages::cut_evidence(read.frame_digest, sealed) })
+                        Some(proto::ReadCutEvidence { frame, frame_sealed, ..rtdb_adapter_protocol::pages::cut_evidence(read.frame_digest, sealed) })
                     }
                 };
                 (evidence, None)
@@ -825,7 +826,7 @@ impl ReadCall {
                     RowChangeResponse::Restored { cap, at, cap_time_micros: cap_time.map(|time| time.0) },
                 AdapterChanges::Expired { floor, floor_time, last_restore } => {
                     let floor = proto::Cut { database_id: to_wire(database), position: floor, time_micros: floor_time.map(|time| time.0) };
-                    return Err(crate::protocol::pages::cursor_expired(floor, last_restore));
+                    return Err(rtdb_adapter_protocol::pages::cursor_expired(floor, last_restore));
                 }
                 AdapterChanges::Touches { through, times, owner_evidence, .. } => RowChangeResponse::Page(proto::RowChangePage {
                     edep_evidence: edep::encode(
@@ -968,7 +969,7 @@ impl WriteCall {
                 .adapter_scope(writer.epoch.0, self.principal.capability().map(|capability| capability.pool().as_str()))
                 .await
         {
-            return Ok(crate::protocol::status::indeterminate_submit(&error));
+            return Ok(rtdb_adapter_protocol::status::indeterminate_submit(&error));
         }
         let epoch = self.writer_epoch.unwrap_or(writer.epoch.0);
         let grant = submit_grant(&self.principal);
@@ -977,7 +978,7 @@ impl WriteCall {
         if (turn.attempt.is_some() || reserve_dedicated_turn_before.is_some())
             && let Err(error) = self.attachment().require_dedicated_turn(writer.epoch.0, &self.cancellation).await
         {
-            return Ok(crate::protocol::status::indeterminate_submit(&error));
+            return Ok(rtdb_adapter_protocol::status::indeterminate_submit(&error));
         }
         let every = submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place());
         let span = self.span_for_guard(every)?;
@@ -997,7 +998,7 @@ impl WriteCall {
         let (receipt, exact) = match result {
             Ok(answer) => answer,
             Err(error) if error.prior_use_unknown() => {
-                return Ok(crate::protocol::status::indeterminate_submit(&error));
+                return Ok(rtdb_adapter_protocol::status::indeterminate_submit(&error));
             }
             Err(error) => return Err(refusal_of(&error)),
         };
@@ -1305,7 +1306,7 @@ pub(crate) fn principal_pin_name(principal: &Principal, pin_id: u64) -> String {
 /// writer's to give, and its absence refuses nothing.
 async fn tip_evidence(attachment: &HostedDatabase, cancellation: &CancellationToken) -> Option<proto::SealEvidence> {
     let tip = attachment.adapter_tip_seal(cancellation).await.ok()??;
-    Some(crate::protocol::seal_evidence::seal_evidence(&tip.genesis, tip.seal.as_ref(), proto::SealKind::Covering))
+    Some(rtdb_adapter_protocol::seal_evidence::seal_evidence(&tip.genesis, tip.seal.as_ref(), proto::SealKind::Covering))
 }
 
 fn unsealable_cut(cut: proto::Cut) -> Reason {
@@ -1461,7 +1462,7 @@ mod tests {
         use std::time::Duration;
 
         use prost::Message as _;
-        use crate::protocol::proto::refusal::WriterEpochStale;
+        use rtdb_adapter_protocol::proto::refusal::WriterEpochStale;
         use rtdb_cell::{registers::Registers, seat::Seat};
         use rtdb_typed::submit::AdapterReceipt;
         use rtdb_value::timestamp::Timestamp;
@@ -1582,8 +1583,8 @@ mod tests {
             Some(Reason::Busy(proto::refusal::Busy { code: rtdb_fold_persisted::errors::BASIS_AHEAD.name.into() }))
         }
 
-        fn typed_changes() -> crate::protocol::decode::data::DecodedChangesOpen {
-            crate::protocol::decode::data::DecodedChangesOpen::try_from(&proto::ChangesOpen {
+        fn typed_changes() -> rtdb_adapter_protocol::decode::data::DecodedChangesOpen {
+            rtdb_adapter_protocol::decode::data::DecodedChangesOpen::try_from(&proto::ChangesOpen {
                 database_id: to_wire(TENANT), ..Default::default()
             }).unwrap()
         }
@@ -1656,7 +1657,7 @@ mod tests {
 
         #[tokio::test]
         async fn unsharded_held_membership_interest_wakes_and_checks_scoped_erasure() {
-            use crate::protocol::{ChangeFeedPort, interests::Target};
+            use rtdb_adapter_protocol::{ChangeFeedPort, interests::Target};
             use rtdb_database::DatabaseHandle;
             use rtdb_typed::{
                 filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion, Predicate, ValidSelect},
@@ -1784,7 +1785,7 @@ mod tests {
             let mut exhausted = rtdb_budget::memory::MemoryBudget::new(0).try_reserve(0).unwrap();
             assert_eq!(port.admit_held_witness(
                 interests.admission(1).unwrap(), &held_answer, Some(recipe), true, Arc::get_mut(&mut exhausted).unwrap(), &Default::default(),
-            ).await.err().unwrap(), crate::protocol::change_feed::change_feed_bytes_refusal());
+            ).await.err().unwrap(), rtdb_adapter_protocol::change_feed::change_feed_bytes_refusal());
             let grant = typed::Mutation::Put {
                 table: registry,
                 row: typed::PutRow {
@@ -1796,7 +1797,7 @@ mod tests {
             };
             let (grant, _) = send(2, vec![grant], Vec::new()).await.unwrap();
             assert!(grant.basis.position() > before);
-            let open = crate::protocol::decode::data::DecodedChangesOpen::try_from(&proto::ChangesOpen {
+            let open = rtdb_adapter_protocol::decode::data::DecodedChangesOpen::try_from(&proto::ChangesOpen {
                 database_id: to_wire(DatabaseId(raw.database_id())), after: before,
                 event_pages: Some(proto::ChangePageOptions {
                     after: Some(proto::ChangeEventPosition { event_key: vec![7; 32].into(), interest: 8 }),
@@ -1877,7 +1878,7 @@ mod tests {
 
         #[tokio::test]
         async fn a_sealed_total_guard_ignores_another_group_and_rejects_tampering() {
-            use crate::protocol::{ChangeFeedPort, interests::Target};
+            use rtdb_adapter_protocol::{ChangeFeedPort, interests::Target};
             use rtdb_typed::{submit as typed, model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value}};
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, _) = writer(&cell, &Registers::in_memory()).await;
@@ -2183,7 +2184,7 @@ mod tests {
 
         #[tokio::test]
         async fn an_applied_write_outside_the_watched_table_or_place_does_not_open_a_page() {
-            use crate::protocol::ChangeFeedPort;
+            use rtdb_adapter_protocol::ChangeFeedPort;
             use rtdb_typed::{model::{TableDef, TableName}, submit as typed};
 
             let registers = Registers::in_memory();
@@ -2309,7 +2310,7 @@ mod tests {
         async fn typed_visibility_at_the_place_protects_reads_followers_changes_and_decisions() {
             use rtdb_typed::submit as typed;
             use rtdb_typed::model::TableName;
-            use crate::protocol::ChangeFeedPort;
+            use rtdb_adapter_protocol::ChangeFeedPort;
 
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let registers = Registers::in_memory();

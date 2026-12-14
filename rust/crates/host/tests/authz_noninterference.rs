@@ -318,7 +318,7 @@ impl World {
 
     async fn sealed_ranked_page(&self, queries: Vec<data::Query>) -> data::ReadPage {
         use fixtures::sealed::{CellLogs, register_database, seal_with_hold};
-        use rtdb_adapter_server::{cell::heads::route::NodeHeads, protocol::verbs};
+        use rtdb_adapter_server::{cell::heads::route::NodeHeads, verbs};
         use rtdb_cell::{head_access::{HeadAccess, SealedChangesReader}, registers::Registers};
         use rtdb_store::register::{Cell, Db, Pool};
         use rtdb_value::timestamp::Timestamp;

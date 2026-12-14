@@ -368,7 +368,7 @@ struct MemberPage<R = proto::FamilyMemberPageReply> {
 }
 
 fn member_error(error: Anomaly) -> Status {
-    use crate::protocol::status::reason_for_anomaly;
+    use rtdb_adapter_protocol::status::reason_for_anomaly;
     let reason = match error.kind {
         Kind::NotFound(NotFoundKind::CutRetired) => {
             Reason::BasisRetired(proto::refusal::BasisRetired {
@@ -472,7 +472,7 @@ impl DataService {
             .await
             .map_err(member_error)?;
         if let Some(id) = &body.database_id {
-            crate::protocol::database::admit(root, id).map_err(read_index_refusal)?;
+            rtdb_adapter_protocol::database::admit(root, id).map_err(read_index_refusal)?;
         }
         routing
             .admit_family_member(root, admitted.principal().tenant_member(), capability.coverage())

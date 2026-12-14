@@ -179,7 +179,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/verbs.rs"
+        "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
         "the wire keyed selector cannot fall through to ordinary Changes without certified routing (R74)": "(?s)proto::interest::Target::KeyedRows\\(selection\\) => \\{\\s*if !positioned \\{ return Err\\(invalid\\(\\)\\); \\}\\s*let rows = typed_wire::changes::keyed::keyed_rows\\(selection\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;.*?let lane = port\\.admit_keyed\\(admission, &rows, after\\)\\.await\\?;[^{}]*Target::Keyed\\(KeyedInterest \\{ rows, lane \\}\\)\\s*\\}"

@@ -3943,6 +3943,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-adapter-protocol"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "futures",
+ "logkeeper-contract",
+ "logkeeper-testkit",
+ "prost",
+ "rtdb-adapter-api",
+ "rtdb-auth",
+ "rtdb-budget",
+ "rtdb-cell",
+ "rtdb-database",
+ "rtdb-effects",
+ "rtdb-erasure",
+ "rtdb-fold-persisted",
+ "rtdb-format",
+ "rtdb-grpc",
+ "rtdb-history",
+ "rtdb-index",
+ "rtdb-keys",
+ "rtdb-log",
+ "rtdb-tx",
+ "rtdb-typed",
+ "rtdb-value",
+ "rtdb-wire",
+ "rtdb-writer",
+ "serde_json",
+ "tokio",
+ "tonic",
+ "tonic-prost",
+ "uuid",
+]
+
+[[package]]
 name = "rtdb-adapter-server"
 version = "0.1.0"
 dependencies = [
@@ -3959,6 +3995,7 @@ dependencies = [
  "parking_lot",
  "prost",
  "rtdb-adapter-api",
+ "rtdb-adapter-protocol",
  "rtdb-auth",
  "rtdb-blob",
  "rtdb-budget",
@@ -3998,7 +4035,6 @@ dependencies = [
  "tonic",
  "tonic-prost",
  "tower",
- "tracing",
  "uuid",
 ]
 
@@ -4218,7 +4254,7 @@ dependencies = [
  "futures",
  "prost",
  "rtdb-adapter-api",
- "rtdb-adapter-server",
+ "rtdb-adapter-protocol",
  "rtdb-embedded",
  "rtdb-history",
  "rtdb-index",
@@ -4747,6 +4783,7 @@ dependencies = [
  "rcgen",
  "regex",
  "rtdb-adapter-api",
+ "rtdb-adapter-protocol",
  "rtdb-adapter-server",
  "rtdb-auth",
  "rtdb-blob",

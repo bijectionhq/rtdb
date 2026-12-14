@@ -8,7 +8,7 @@ use tonic::{Request, Response, Status, body::Body, server::{Grpc, NamedService, 
 use tonic_prost::ProstCodec;
 use tower::Service;
 
-use crate::protocol::{RefusalEffect, fences, status::{status_from_anomaly, unsupported_status}};
+use rtdb_adapter_protocol::{RefusalEffect, fences, status::{status_from_anomaly, unsupported_status}};
 
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 

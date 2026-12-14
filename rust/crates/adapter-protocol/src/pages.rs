@@ -1,0 +1,1114 @@
+//! The typed change feed's projection of a database's touches, shared by the live feed and the sealed feed; the typed
+//! read's page, shared by the live read and the sealed read; and the refusals and seals the adapter routes share.
+//!
+//! A page reads the touches after the cursor of each table an interest reads, under the table's definition: only the
+//! key ranges of the interests' places, unless an interest on the table follows every place or a place family, once for
+//! each label scope its interests read under. It finds the interests that read each touched row through the feed's
+//! interest index, keeps those whose own scope the touch was read under, matches their filters, and pages the events by
+//! batch, or returns the marker of the restore the cursor sits in.
+
+use rtdb_adapter_api::evidence::edep;
+use rtdb_adapter_api::typed::{self as typed_wire, changes::{EncodedChanges, HostedChange, InterestChange}};
+use std::{collections::BTreeMap, sync::Arc};
+
+use {
+    rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows},
+};
+use rtdb_value::{coord::{DatabaseId, Version}, id::TableRef};
+use rtdb_typed::changes::{ChangeAction, ChangeGroup, ChangeLimits, RowChange, group_limit, retain_latest_rows};
+use rtdb_typed::model::{Defined, Row, TableName};
+
+type SharedChange = InterestChange<Arc<Row>>;
+
+use crate::{
+    Outcome, RowChangeResponse, database::to_wire, interests::{InterestIndex, KeyedInterest, TableRead, Target}, proto::{self, refusal::Reason},
+};
+
+/// The head a typed change page reads: an attached database's, or a terminally sealed history's.
+#[async_trait::async_trait]
+pub trait TypedChangeSource: Send + Sync {
+    fn edep_opening(&self, _version: u64) -> edep::Opening { edep::Opening::SingleLog }
+
+    /// The definition of a typed table at the head; an undefined table is refused `UnknownTable`.
+    async fn definition(&self, table: &TableName) -> Outcome<Defined>;
+
+    /// The touches of one table the request selects.
+    async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges>;
+
+    async fn keyed_touches(&self, _request: AdapterChangesRequest, _interest: &KeyedInterest) -> Outcome<AdapterChanges> {
+        Err(Reason::Unindexed(proto::Empty {}))
+    }
+}
+
+/// One typed change page's selection: the feed's interests, each under its own admission, the exclusive cursor, the
+/// optional inclusive upper cut and the group limit (zero selects the server default).
+pub struct TypedChangesRead<'a, A> {
+    pub interests: &'a InterestIndex<A>,
+    pub after: u64,
+    pub through: Option<u64>,
+    pub limit_groups: u32,
+    pub after_event: Option<&'a proto::ChangeEventPosition>,
+    pub event_pages: Option<ChangeLimits>,
+}
+
+/// The typed change page `read` selects from `source`, each interest's events read as its own label scope reads them,
+/// or as an unscoped principal does. A page reaching past the head is refused `Unindexed`; an index with no interest
+/// reads no table and is refused `InvalidRequest`.
+pub async fn project_typed_changes<A>(
+    source: &dyn TypedChangeSource,
+    database: DatabaseId,
+    read: TypedChangesRead<'_, A>,
+) -> Outcome<RowChangeResponse> {
+    if read.interests.is_empty() {
+        return Err(Reason::InvalidRequest(proto::Empty {}));
+    }
+    let mut scanned = None;
+    let mut mask_covers = Vec::new();
+    loop {
+        match project_change_window(source, database, &read, scanned, &mut mask_covers).await? {
+            ProjectedChanges::Answer(answer) => return Ok(answer),
+            ProjectedChanges::Continue(end) => {
+                if scanned.is_some_and(|previous| end <= previous) {
+                    return Err(Reason::IncompleteHistory(proto::Empty {}));
+                }
+                scanned = Some(end);
+            }
+        }
+    }
+}
+
+enum ProjectedChanges {
+    Answer(RowChangeResponse),
+    Continue((u64, [u8; 32])),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum CommitEnd {
+    Event([u8; 32]),
+    Complete,
+}
+
+async fn project_change_window<A>(
+    source: &dyn TypedChangeSource, database: DatabaseId, read: &TypedChangesRead<'_, A>, scanned: Option<(u64, [u8; 32])>,
+    mask_covers: &mut Vec<u64>,
+) -> Outcome<ProjectedChanges> {
+    let after_event = read.after_event.map(|after| after.event_key.as_ref().try_into()).transpose()
+        .map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
+    let scan_after = scanned.map_or(read.after, |(at, _)| at);
+    let scan_receipt = scanned.map(|(_, key)| key).or(after_event);
+    let mut tables = BTreeMap::new();
+    let keyed = || read.interests.keyed();
+    for table in read.interests.tables().chain(keyed().map(|(_, interest, _)| &interest.rows.selection.table)) {
+        if tables.contains_key(table) { continue; }
+        let def = source.definition(table).await?;
+        tables.insert(table.clone(), def);
+    }
+    let coalesced = read.interests.latest_rows().next().is_some();
+    if read.interests.latest_rows().any(|rows| read.event_pages.is_none() || tables[&rows.selection().table].def.valid_time) {
+        return Err(Reason::InvalidRequest(proto::Empty {}));
+    }
+    let mut seen = u64::MAX;
+    let mut frontier = (u64::MAX, CommitEnd::Complete);
+    let mut touched = Vec::with_capacity(tables.len());
+    let mut touch_memory = Vec::new();
+    let mut owners = Vec::new();
+    let mut times = BTreeMap::new();
+    let mut scans = Vec::new();
+    for name in read.interests.tables() {
+        // Each scope reads the table once: a touch it withholds or hides reaches none of that scope's interests.
+        for scope in read.interests.scopes(name) {
+            scans.push((name, scope, None));
+        }
+    }
+    for (id, interest, admission) in keyed() {
+        scans.push((&interest.rows.selection.table, &admission.scope, Some((id, interest))));
+    }
+    for (name, scope, keyed) in scans {
+        let ranges = if keyed.is_some() {
+            Vec::new()
+        } else {
+            match read.interests.table_read(name) {
+                TableRead::Whole => Vec::new(),
+                TableRead::Places(ranges) => ranges,
+            }
+        };
+        let request = AdapterChangesRequest {
+            table: name.table_ref(), ranges, after: scan_after, after_event: scan_receipt,
+            through: read.through, scope: scope.clone(), scan_events: read.event_pages.map(ChangeLimits::event_limit),
+        };
+        let changes = match keyed {
+            Some((_, interest)) => source.keyed_touches(request, interest).await?,
+            None => source.touches(request).await?,
+        };
+        match changes {
+            AdapterChanges::Restored { cap, at, cap_time } => {
+                return Ok(ProjectedChanges::Answer(RowChangeResponse::Restored { cap, at, cap_time_micros: cap_time.map(|time| time.0) }));
+            }
+            AdapterChanges::Expired { floor, floor_time, last_restore } => {
+                let floor = proto::Cut { database_id: to_wire(database), position: floor, time_micros: floor_time.map(|time| time.0) };
+                return Err(cursor_expired(floor, last_restore));
+            }
+            // A place that moved owners changes where its touches were read, never which touches the page holds: interests
+            // select by place, so the placement events (`placements`) need no re-routing here and the page's wire shape is unchanged.
+            AdapterChanges::Touches { seen: table_seen, through: table_through, through_event, touches, markers, times: table_times, memory, owner_evidence, .. } => {
+                if let Some(owner) = owner_evidence {
+                    mask_covers.extend(owner.mask_covers());
+                    owners.push(owner);
+                }
+                seen = seen.min(table_seen);
+                frontier = frontier.min((table_through, through_event.map_or(CommitEnd::Complete, CommitEnd::Event)));
+                times.extend(table_times);
+                touched.push((name, scope, keyed, touches, markers));
+                touch_memory.push(memory);
+            }
+        }
+    }
+    if read.through.is_some_and(|requested| requested > seen) {
+        return Err(Reason::Unindexed(proto::Empty {}));
+    }
+    let (mut through, end) = frontier;
+    let within_scan = |at, key| {
+        scanned.is_none_or(|position| (at, key) > position)
+            && (at, CommitEnd::Event(key)) <= frontier
+    };
+    let incomplete = || Reason::IncompleteHistory(proto::Empty {});
+    let mut groups = BTreeMap::<u64, Vec<SharedChange>>::new();
+    let writer_receipt = |at, event_key: [u8; 32]| -> Outcome<proto::ChangeWriterReceipt> {
+        let time = times.get(&at).ok_or_else(incomplete)?;
+        Ok(proto::ChangeWriterReceipt {
+            commit: Some(proto::Cut { database_id: to_wire(database), position: at, time_micros: Some(time.0) }),
+            event_key: event_key.to_vec().into(),
+        })
+    };
+    for (name, scope, keyed, touches, markers) in touched {
+        let def = &tables[name];
+        for touch in touches {
+            if touch.at < read.after || (touch.at == read.after && read.after_event.is_none())
+                || !within_scan(touch.at, touch.event_key) || touch.withheld || (!touch.visible && touch.before.is_empty())
+            {
+                continue;
+            }
+            let (place, id) = rtdb_value::place::split_key(&touch.key).ok_or_else(incomplete)?;
+            let into_row = |valid, cells| rtdb_tx::typed::cells::row(def, &touch.key, valid, cells).map(Arc::new).map_err(|_| incomplete());
+            let row_change = |action| {
+                let before = touch.before.iter().map(|(valid, cells)| into_row(*valid, cells)).collect::<Outcome<Vec<_>>>()?;
+                Ok::<_, Reason>(HostedChange::Row(RowChange {
+                    table: name.clone(), place: place.to_vec(), id: id.to_vec(), before, action,
+                }))
+            };
+            let change = match &touch.change {
+                AdapterChange::ErasedImage if read.event_pages.is_some() => HostedChange::ErasedAddress { table: name.clone() },
+                AdapterChange::ErasedDelete => row_change(ChangeAction::ErasedAddress)?,
+                AdapterChange::Erase { end } if !end.as_deref().is_some_and(|end| end.strip_suffix(&[0]) == Some(touch.key.as_slice())) => {
+                    HostedChange::ErasedRange { table: name.clone(), place: place.to_vec(), id: id.to_vec(), end: end.clone() }
+                }
+                AdapterChange::Put { cells, valid } => row_change(ChangeAction::Put(into_row(*valid, cells)?))?,
+                AdapterChange::Delete => row_change(ChangeAction::Delete)?,
+                AdapterChange::Erase { .. } | AdapterChange::ErasedImage => row_change(ChangeAction::Erased)?,
+            };
+            let selected = keyed.map(|(id, interest)| (id, &interest.rows.selection, scope));
+            let images = match &change {
+                HostedChange::Row(RowChange { before, action: ChangeAction::Put(after), .. }) => Some((id, before.as_slice(), after)),
+                _ => None,
+            };
+            let ordinary = keyed.is_none().then(|| read.interests.reading(name, place, images)).into_iter().flatten();
+            for (interest, selection, read_as) in selected.into_iter().chain(ordinary) {
+                if read_as != scope { continue; }
+                if touch.at == read.after && read.after_event.is_some_and(|after| {
+                    (touch.event_key.as_slice(), interest) <= (after.event_key.as_ref(), after.interest)
+                }) {
+                    continue;
+                }
+                let time = times.get(&touch.at).ok_or_else(incomplete)?;
+                let selected = match &change {
+                    HostedChange::Row(change) => change.clone()
+                        .select_valid_with(selection, read.interests.valid(interest), touch.visible, time.0, Arc::as_ref).map(HostedChange::Row),
+                    HostedChange::ErasedRange { .. } | HostedChange::ErasedAddress { .. } => touch.visible.then(|| change.clone()),
+                };
+                if let Some(selected) = selected {
+                    groups.entry(touch.at).or_default().push(InterestChange {
+                        interest, change: selected, writer_receipt: Some(writer_receipt(touch.at, touch.event_key)?),
+                    });
+                }
+            }
+        }
+        for marker in markers {
+            let at = marker.position.at.0;
+            let key = marker.position.key;
+            if marker.table != name.table_ref() || !within_scan(at, key) || at < read.after
+                || (at == read.after && read.after_event.is_none())
+            {
+                continue;
+            }
+            let selected = keyed.map(|(id, _)| (id, scope));
+            let ordinary = keyed.is_none().then(|| read.interests.reading_markers(name)).into_iter().flatten();
+            for (interest, read_as) in selected.into_iter().chain(ordinary) {
+                if read_as != scope || (at == read.after && read.after_event.is_some_and(|after| {
+                    (key.as_slice(), interest) <= (after.event_key.as_ref(), after.interest)
+                })) {
+                    continue;
+                }
+                groups.entry(at).or_default().push(InterestChange {
+                    interest, change: HostedChange::ErasedAddress { table: name.clone() },
+                    writer_receipt: Some(writer_receipt(at, key)?),
+                });
+            }
+        }
+    }
+    if let CommitEnd::Event(key) = end
+        && groups.is_empty()
+    {
+        // A private scan boundary may name an event no interest can read. Resume it internally.
+        return Ok(ProjectedChanges::Continue((through, key)));
+    }
+    let limit = group_limit(read.limit_groups);
+    if groups.len() > limit {
+        let last = *groups.keys().nth(limit - 1).expect("a group within the limit");
+        groups.retain(|at, _| *at <= last);
+        through = last;
+    }
+    let (mut encoded, mut last, mut through_event) = match read.event_pages {
+        Some(limits) => bounded_groups(&mut groups, &tables, limits, through)?,
+        None => {
+            let groups = encode_groups(groups.iter().map(|(&at, events)| (Version(at), events.as_slice())), &tables)?;
+            (groups, through, None)
+        }
+    };
+    if matches!(end, CommitEnd::Event(_)) && last == frontier.0 && through_event.is_none() {
+        let group = encoded.groups.last().ok_or_else(incomplete)?;
+        let event = group.events.last().ok_or_else(incomplete)?;
+        let receipt = event.writer_receipt.as_ref().ok_or_else(incomplete)?;
+        last = group.at;
+        through_event = Some(proto::ChangeEventPosition { event_key: receipt.event_key.clone(), interest: event.interest });
+    }
+    if coalesced {
+        // The ordinary bounds chose the resumable prefix. Compact only inside it, so a dropped image
+        // always has a successor in this same page, including when the page stopped inside a commit.
+        let mut covered = encoded.groups.iter().map(|group| {
+            let mut events = groups.remove(&group.at).expect("an encoded group came from the projected events");
+            events.truncate(group.events.len());
+            ChangeGroup { at: Version(group.at), events }
+        }).collect::<Vec<_>>();
+        retain_latest_rows(&mut covered, |event| match (&mut event.change, read.interests.target(event.interest)) {
+            (HostedChange::Row(row), Some(Target::LatestRows(_))) => {
+                row.coalescing_key().map(|key| (event.interest, key))
+            }
+            _ => None,
+        });
+        encoded = encode_groups(covered.iter().map(|group| (group.at, group.events.as_slice())), &tables)?;
+    }
+    let time = times.get(&last).ok_or_else(incomplete)?;
+    let range_completeness = read.interests.range_completeness(last, through_event.is_some()).collect();
+    let opening = source.edep_opening(last);
+    let page = proto::RowChangePage {
+        edep_evidence: edep::encode(
+            owners.iter().flat_map(|owner| owner.covers_at(Version(last))).chain(mask_covers.iter().copied()).max(),
+            opening,
+        ).map_err(|error| crate::lifecycle::refusal(&error))?,
+        certificate: None, frame: None, frame_sealed: None, owner_complete_through: None,
+        after: read.after,
+        through: Some(proto::Cut { database_id: to_wire(database), position: last, time_micros: (last > 0).then_some(time.0) }),
+        groups: encoded.groups,
+        rows: encoded.rows,
+        sealed: None,
+        after_event: read.after_event.cloned(),
+        through_event,
+        range_completeness,
+    };
+    Ok(ProjectedChanges::Answer(RowChangeResponse::Page(page)))
+}
+
+fn encode_groups<'a>(
+    groups: impl IntoIterator<Item = (Version, &'a [SharedChange])>, tables: &BTreeMap<TableName, Defined>,
+) -> Outcome<EncodedChanges> {
+    typed_wire::changes::to_wire(groups, tables).map_err(|_| Reason::Unavailable(proto::Empty {}))
+}
+
+fn delivery_position(event: &SharedChange) -> (&[u8], u64) {
+    (event.writer_receipt.as_ref().expect("projected writer receipt").event_key.as_ref(), event.interest)
+}
+
+fn same_delivery(left: &SharedChange, right: &SharedChange) -> bool {
+    delivery_position(left) == delivery_position(right)
+}
+
+fn bounded_groups(
+    groups: &mut BTreeMap<u64, Vec<SharedChange>>, tables: &BTreeMap<TableName, Defined>,
+    limits: ChangeLimits, through: u64,
+) -> Outcome<(EncodedChanges, u64, Option<proto::ChangeEventPosition>)> {
+    for events in groups.values_mut() {
+        events.sort_by(|left, right| delivery_position(left).cmp(&delivery_position(right)));
+        events.dedup();
+    }
+    let total = groups.values().map(|events| events.chunk_by(same_delivery).count()).sum::<usize>();
+    let mut limit = limits.event_limit().min(total);
+    loop {
+        let mut remaining = limit;
+        let mut prefix = Vec::new();
+        for (&at, events) in groups.iter() {
+            if remaining == 0 { break; }
+            let mut end = 0;
+            for delivery in events.chunk_by(same_delivery).take(remaining) {
+                end += delivery.len();
+                remaining -= 1;
+            }
+            if end > 0 { prefix.push((Version(at), &events[..end])); }
+        }
+        let count = limit - remaining;
+        let wire = encode_groups(prefix.iter().copied(), tables)?;
+        if wire.encoded_len() > limits.byte_limit() {
+            if count == 1 {
+                return Err(super::change_feed::change_feed_bytes_refusal());
+            }
+            limit = count / 2;
+            continue;
+        }
+        if count == total { return Ok((wire, through, None)); }
+
+        let (at, events) = prefix.last().expect("a bounded prefix is nonempty");
+        let cursor = (events.len() < groups[&at.0].len()).then(|| {
+            let (event_key, interest) = delivery_position(events.last().expect("a nonempty receipt prefix"));
+            proto::ChangeEventPosition { event_key: event_key.to_vec().into(), interest }
+        });
+        return Ok((wire, at.0, cursor));
+    }
+}
+
+pub fn feed_pin_refusal(database: DatabaseId, error: &rtdb_value::error::Anomaly) -> Reason {
+    if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::CutRetired)) {
+        let position = error.context.get("position").and_then(|position| position.as_u64()).unwrap_or(0);
+        return cursor_expired(proto::Cut { database_id: to_wire(database), position, time_micros: None }, None);
+    }
+    crate::anomaly_refusal(error).unwrap_or(Reason::Unavailable(proto::Empty {}))
+}
+
+pub fn feed_pin_replaced(database: DatabaseId, from: u64) -> Reason {
+    cursor_expired(proto::Cut { database_id: to_wire(database), position: from, time_micros: None }, None)
+}
+
+/// The refusal of a cursor below the floor, with the newest restore it missed, or the confirmation that it missed none.
+pub fn cursor_expired(floor: proto::Cut, last_restore: Option<rtdb_database::feeds::ExpiredRestore>) -> Reason {
+    use proto::refusal::cursor_expired::Restores;
+    let restores = match last_restore {
+        Some(restore) => Restores::LastRestore(proto::ChangesRestored {
+            cap: Some(restore.cap),
+            at: Some(restore.at),
+            cap_time_micros: restore.cap_time.map(|time| time.0),
+        }),
+        None => Restores::NoRestore(proto::Empty {}),
+    };
+    Reason::CursorExpired(proto::refusal::CursorExpired { floor: Some(floor), restores: Some(restores) })
+}
+
+/// `exact` as a reply carries it, its genesis inlined so that it verifies with nothing else, or `SealUnavailable`.
+pub fn sealed_exactly(exact: Option<rtdb_log::writer_seal::WriterSeal>, cut: &proto::Cut) -> Outcome<proto::SealEvidence> {
+    let unavailable = || Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut.clone()) });
+    let exact = exact.filter(|exact| exact.seal.is_some()).ok_or_else(unavailable)?;
+    Ok(crate::seal_evidence::seal_evidence(&exact.genesis, exact.seal.as_ref(), proto::SealKind::Exact))
+}
+
+/// An applied submit's Exact evidence as its reply carries it: the seal of the batch holding its frame, genesis
+/// inlined, and the inclusion proof of the frame itself under that seal; or `SealUnavailable`.
+pub fn frame_sealed_exactly(
+    exact: Option<rtdb_log::sealed_frame::SealedFrame>, cut: &proto::Cut,
+) -> Outcome<(proto::SealEvidence, proto::FrameEvidence)> {
+    let unavailable = || Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut.clone()) });
+    let exact = exact.ok_or_else(unavailable)?;
+    let frame = crate::seal_evidence::frame_evidence(&exact.frame).map_err(|_| unavailable())?;
+    Ok((sealed_exactly(Some(exact.witness), cut)?, frame))
+}
+
+/// The cut a typed read answered at, as its page names it: its time is absent at the empty prefix.
+pub fn read_cut(database: DatabaseId, read: &AdapterRows) -> proto::Cut {
+    let position = read.cut.basis.position();
+    proto::Cut { database_id: to_wire(database), position, time_micros: (position > 0).then_some(read.cut.system_time.0) }
+}
+
+/// A typed read's one page at `cut`: each query's answer in request order, the definition of each table the queries
+/// name, the cut's evidence and any requested logical work. Live and sealed reads use the same projection.
+pub async fn typed_read_page(
+    cut: proto::Cut, read: &AdapterRows, evidence: Option<proto::ReadCutEvidence>,
+    witnesses: &[Option<Vec<u8>>], tokens: &rtdb_database::read_tokens::ReadTokens,
+) -> Outcome<proto::ReadPage> {
+    use rtdb_typed::query::Answer;
+    let opening = match evidence.as_ref().and_then(|evidence| evidence.certificate.as_ref()) {
+        Some(certificate) => edep::Opening::of(certificate).map_err(|error| crate::lifecycle::refusal(&error))?,
+        None => edep::Opening::SingleLog,
+    };
+    let edep_evidence = edep::encode(read.custody_edep, opening)
+        .map_err(|error| crate::lifecycle::refusal(&error))?;
+    let mut answers = Vec::with_capacity(read.answers.len());
+    for (index, answer) in read.answers.iter().enumerate() {
+        let resume = match &answer.answer {
+            Answer::SectionRows { resume, .. } | Answer::SectionAggregate { resume: Some(resume), .. } => {
+                let token = tokens.seal_section_cursor(resume).await.map_err(|error| crate::lifecycle::refusal(&error))?;
+                Some(proto::SectionCursor { cut: Some(cut.clone()), token: token.into() })
+            }
+            _ => None,
+        };
+        let mut wire = typed_wire::sealed_answer_to_wire(answer, witnesses.get(index).and_then(Option::as_deref), resume)
+            .map_err(|_| Reason::Unavailable(proto::Empty {}))?;
+        set_witness_edep(&mut wire, edep_evidence.as_ref());
+        answers.push(wire);
+    }
+    let mut defined = std::collections::BTreeSet::new();
+    let definitions = read.answers.iter()
+        .filter(|answer| defined.insert(answer.def.table.clone()))
+        .map(|answer| typed_wire::definition_with_coverage_to_wire(&answer.def, answer.visibility_column.as_deref(), &answer.uncovered_fields))
+        .collect();
+    Ok(proto::ReadPage {
+        cut: Some(cut),
+        answers,
+        complete: read.scan.is_none() || !read.answers.iter().any(|answer| matches!(answer.answer, Answer::SectionRows { .. })),
+        evidence,
+        work: read.work.iter().map(query_work).collect(),
+        register_version: read.register.version(),
+        register_digest: bytes::Bytes::copy_from_slice(&read.register.digest()),
+        definitions,
+        speculative: None,
+        edep_evidence,
+    })
+}
+
+fn set_witness_edep(answer: &mut proto::Answer, dependency: Option<&proto::EdepEvidence>) {
+    use proto::answer::Answer;
+    if let Some(footprint) = &mut answer.summary_footprint {
+        footprint.edep_evidence = dependency.cloned();
+    }
+    let footprint = match &mut answer.answer {
+        Some(Answer::Rows(rows) | Answer::Ranked(rows)) => rows.footprint.as_mut(),
+        Some(Answer::Nearest(rows)) => rows.footprint.as_mut(),
+        Some(Answer::Fused(rows)) => {
+            for component in &mut rows.components {
+                if let Some(footprint) = &mut component.footprint {
+                    footprint.edep_evidence = dependency.cloned();
+                }
+            }
+            rows.footprint.as_mut()
+        }
+        Some(Answer::SectionPage(page)) => match &mut page.fragment {
+            Some(proto::answer::section_page::Fragment::Rows(rows)) => rows.footprint.as_mut(),
+            _ => None,
+        },
+        _ => None,
+    };
+    if let Some(footprint) = footprint {
+        footprint.edep_evidence = dependency.cloned();
+    }
+}
+
+pub fn query_work(work: &rtdb_typed::read::QueryWork) -> proto::QueryWork {
+    use proto::query_work::AccessPath as Wire;
+    use rtdb_typed::read::AccessPath;
+
+    let access = match work.access {
+        AccessPath::NoAccess => Wire::NoAccess,
+        AccessPath::PlaceSeek => Wire::PlaceSeek,
+        AccessPath::PrimaryKeySeek => Wire::PrimaryKeySeek,
+        AccessPath::OrderedIndexSeek => Wire::OrderedIndexSeek,
+        AccessPath::UnitsSeek => Wire::UnitsSeek,
+        AccessPath::WholeTable => Wire::WholeTable,
+        AccessPath::Text => Wire::Text,
+        AccessPath::VectorExact => Wire::VectorExact,
+        AccessPath::VectorApproximate => Wire::VectorApproximate,
+        AccessPath::Spatial => Wire::Spatial,
+        AccessPath::Fuse => Wire::Fuse,
+        AccessPath::Total => Wire::Total,
+    };
+    proto::QueryWork {
+        access: access as i32,
+        index: work.index.clone(),
+        secondary_index: work.secondary_index.clone(),
+        index_entries: work.index_entries,
+        rows_examined: work.rows_examined,
+        rows_returned: work.rows_returned,
+        ranked_candidates: work.ranked_candidates,
+        sections_read: work.sections_read,
+        serve_ns: work.serve_ns,
+        exact: work.exact,
+        member_roots: work.member_roots,
+        submit: None,
+    }
+}
+
+/// The frame identity of a cut: its frame's digest, or genesis at position zero, with the writer's seal of a tip at or
+/// above it.
+pub fn cut_evidence(frame_digest: Option<[u8; 32]>, sealed: Option<proto::SealEvidence>) -> proto::ReadCutEvidence {
+    use proto::read_cut_evidence::{Anchor, Record};
+    let anchor = match frame_digest {
+        Some(digest) => Anchor::Record(Record { frame_digest: bytes::Bytes::copy_from_slice(&digest) }),
+        None => Anchor::Genesis(proto::Empty {}),
+    };
+    proto::ReadCutEvidence { frame_sealed: None, anchor: Some(anchor), sealed, certificate: None, frame: None }
+}
+
+/// Encodes both strict scan evidence forms without an independent cut anchor.
+pub fn strict_scan_evidence(
+    read: &AdapterRows, scan: &rtdb_database::feeds::ScanPage,
+) -> rtdb_value::error::Result<(proto::ReadCutEvidence, Option<rtdb_typed::query::ScanCertificateOpening>)> {
+    use rtdb_adapter_api::evidence::certificate;
+    use rtdb_history::certificate::{Invalid, SealedFrame};
+    let position = read.cut.basis.position();
+    let frame = read.frame.as_ref().ok_or_else(|| Invalid::SingleLog.anomaly())?;
+    let witness = read.exact_seal.as_ref().ok_or_else(|| Invalid::SingleLog.anomaly())?;
+    let seal = witness.seal.clone().ok_or_else(|| Invalid::SingleLog.anomaly())?;
+    let mut certificate = certificate::encode_single_log(position, &SealedFrame {
+        genesis: witness.genesis.clone(), seal, opening: frame.opening.clone(), path: frame.path.clone(),
+    })?;
+    let opening = certificate::reduce_scan(&mut certificate, scan.window, scan.predecessor.as_ref());
+    Ok((proto::ReadCutEvidence { certificate: Some(certificate), ..Default::default() }, opening))
+}
+
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use rtdb_typed::model::TableDef;
+    use rtdb_value::{time::Interval, timestamp::Timestamp};
+
+    use super::*;
+    use std::sync::Arc;
+    use crate::interests::Admission;
+    use rtdb_value::labels::{LabelScope, ReaderScope};
+
+    /// A source that records the key ranges each table's read asks for.
+    #[derive(Default)]
+    struct Recording(
+        Mutex<Vec<(String, Vec<(Vec<u8>, Option<Vec<u8>>)>)>>,
+        Vec<rtdb_database::feeds::AdapterTouch>,
+        Vec<rtdb_database::feeds::events::Marker>,
+    );
+
+    #[async_trait::async_trait]
+    impl TypedChangeSource for Recording {
+        async fn definition(&self, table: &TableName) -> Outcome<Defined> {
+            Ok(Defined::fresh(TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false, place_by: None }))
+        }
+
+        async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {
+            self.0.lock().unwrap().push((request.table.table.clone(), request.ranges));
+            let through = self.1.last().map_or(0, |touch| touch.at)
+                .max(self.2.last().map_or(0, |marker| marker.position.at.0));
+            let times = self.1.iter().map(|touch| (touch.at, Timestamp(7)))
+                .chain(self.2.iter().map(|marker| (marker.position.at.0, Timestamp(7))))
+                .chain([(through, Timestamp(7))]).collect();
+            Ok(AdapterChanges::Touches {
+                seen: through, through, through_event: None, touches: self.1.clone(), markers: self.2.clone(), times,
+                owner_evidence: None,
+                memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()),
+            })
+        }
+    }
+
+    fn selection(name: &str, places: &[&[u8]]) -> rtdb_typed::interest::Selection {
+        rtdb_typed::interest::Selection {
+            table: TableName::new("app", name).unwrap(),
+            places: places.iter().map(|place| place.to_vec()).collect(),
+            families: Default::default(),
+            filter: None,
+            ids_only: false,
+        }
+    }
+
+    fn place_range(place: &[u8]) -> (Vec<u8>, Option<Vec<u8>>) {
+        let start = rtdb_value::place::row_key(place, &[]);
+        let mut end = start.clone();
+        *end.last_mut().unwrap() += 1;
+        (start, Some(end))
+    }
+
+    async fn read(interests: &InterestIndex) -> Vec<(String, Vec<(Vec<u8>, Option<Vec<u8>>)>)> {
+        let source = Recording::default();
+        let read = TypedChangesRead { interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None };
+        project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap();
+        source.0.into_inner().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_keyed_feed_delivers_its_signed_marker_without_opening_the_ordinary_scan() {
+        use rtdb_typed::changes::{KeySelector, WriterChangeCursor, lanes::Lane};
+        use rtdb_value::cell::KeyHashRange;
+
+        struct KeyedMarkers(Recording);
+        #[async_trait::async_trait]
+        impl TypedChangeSource for KeyedMarkers {
+            async fn definition(&self, table: &TableName) -> Outcome<Defined> { self.0.definition(table).await }
+
+            async fn touches(&self, _: AdapterChangesRequest) -> Outcome<AdapterChanges> {
+                panic!("a keyed interest never opens an ordinary scan");
+            }
+
+            async fn keyed_touches(&self, request: AdapterChangesRequest, interest: &KeyedInterest) -> Outcome<AdapterChanges> {
+                assert_eq!(interest.place(), b"home");
+                assert_eq!(interest.rows.key, KeySelector::RowId);
+                self.0.touches(request).await
+            }
+        }
+
+        let range = KeyHashRange::new(0, 100).unwrap();
+        let lane = Lane::uniform(range, WriterChangeCursor::commit(Version(0)), Version(1));
+        let mut interests = InterestIndex::default();
+        assert!(interests.register_authority(21, Admission::request(ReaderScope::Unrestricted), None));
+        interests.register_target(21, Target::Keyed(KeyedInterest {
+            rows: typed_wire::changes::keyed::KeyedRows {
+                selection: selection("items", &[b"home"]), lane_range: range, key: KeySelector::RowId, binding: None,
+            },
+            lane,
+        }), 21, None).unwrap();
+        let receipt = [7; 32];
+        let marker = rtdb_database::feeds::events::Marker {
+            position: rtdb_database::feeds::events::EventPosition { at: Version(2), key: receipt },
+            table: TableRef::new("app", "items"),
+        };
+        let source = KeyedMarkers(Recording(Mutex::default(), Vec::new(), vec![marker]));
+        let read = TypedChangesRead {
+            interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(ChangeLimits::default()),
+        };
+        let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
+            else { panic!("expected a keyed page"); };
+        assert!(page.range_completeness.is_empty());
+        let event = &page.groups[0].events[0];
+        assert_eq!(event.interest, 21);
+        assert_eq!(event.writer_receipt.as_ref().unwrap().event_key.as_ref(), &receipt[..]);
+    }
+
+    #[tokio::test]
+    async fn a_feed_whose_interests_name_two_places_reads_only_their_keys() {
+        let mut interests = InterestIndex::default();
+        interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
+        interests.register_scoped(2, selection("items", &[b"away"]), ReaderScope::Unrestricted, None).unwrap();
+        assert_eq!(read(&interests).await, vec![("items".to_owned(), vec![place_range(b"away"), place_range(b"home")])]);
+    }
+
+    #[tokio::test]
+    async fn an_every_place_interest_widens_its_table_to_every_key() {
+        let mut interests = InterestIndex::default();
+        interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
+        interests.register_scoped(2, selection("items", &[]), ReaderScope::Unrestricted, None).unwrap();
+        interests.register_scoped(3, selection("other", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
+        assert_eq!(read(&interests).await, vec![
+            ("items".to_owned(), Vec::new()),
+            ("other".to_owned(), vec![place_range(b"home")]),
+        ]);
+    }
+
+    #[tokio::test]
+    async fn hosted_changes_keep_the_storage_bounds_of_a_range_erase() {
+        let place = b"a\xff";
+        let (start, end) = rtdb_value::place::place_key_range(place).unwrap();
+        let point = rtdb_value::place::row_key(place, b"id");
+        let point_end = [point.as_slice(), &[0u8]].concat();
+        let erase = |ordinal, key, end| rtdb_database::feeds::AdapterTouch {
+            at: 1, event_key: [ordinal; 32], key, change: AdapterChange::Erase { end },
+            before: Vec::new(), visible: true, withheld: false, latest_erasure: Some(1),
+        };
+        let source = Recording(Mutex::default(), vec![
+            erase(1, start.clone(), end.clone()),
+            erase(2, point, Some(point_end)),
+        ], Vec::new());
+        let mut interests = InterestIndex::default();
+        interests.register_scoped(1, selection("items", &[place]), ReaderScope::Unrestricted, None).unwrap();
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None };
+        let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
+            else { panic!("expected a page") };
+        let [range, point] = page.groups[0].events.as_slice() else { panic!("expected a range and a point") };
+        assert_eq!(range.place.as_ref(), place);
+        assert!(range.id.is_empty());
+        assert_eq!(range.event, Some(proto::row_event::Event::ErasedRange(proto::ByteRange {
+            start: start.into(), end: end.clone().map(Into::into),
+        })));
+        assert_eq!(point.id.as_ref(), b"id");
+        assert!(matches!(point.event, Some(proto::row_event::Event::Erased(_))));
+
+        let table = TableName::new("app", "items").unwrap();
+        let decoded = typed_wire::changes::from_wire(&page, &BTreeMap::new()).unwrap().remove(0);
+        assert_eq!(decoded.events[0].change, HostedChange::ErasedRange {
+            table, place: place.to_vec(), id: Vec::new(), end,
+        });
+    }
+
+    /// A source whose one table holds one delete at `home` in batch 1, which a scope reading the label `red` is denied.
+    #[derive(Default)]
+    struct Labelled(Mutex<Vec<ReaderScope>>, u8);
+
+    #[async_trait::async_trait]
+    impl TypedChangeSource for Labelled {
+        async fn definition(&self, table: &TableName) -> Outcome<Defined> {
+            Ok(Defined::fresh(TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false, place_by: None }))
+        }
+
+        async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {
+            let denied = !request.scope.for_table(true).admits(Some(b"blue"));
+            self.0.lock().unwrap().push(request.scope);
+            let touches = (1..=self.1.max(1)).rev().map(|id| rtdb_database::feeds::AdapterTouch {
+                at: 1,
+                event_key: [id; 32],
+                key: rtdb_value::place::row_key(b"home", &[id]),
+                change: AdapterChange::Delete,
+                before: Vec::new(),
+                visible: !denied,
+                withheld: false,
+                latest_erasure: None,
+            }).collect();
+            Ok(AdapterChanges::Touches {
+                seen: 1, through: 1, through_event: None, touches, markers: Vec::new(), times: BTreeMap::from([(1, Timestamp(7))]),
+                owner_evidence: None,
+                memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn each_interest_reads_a_touch_only_as_its_own_scope_reads_it() {
+        let red = LabelScope { read: [b"red".to_vec()].into(), write: Default::default() };
+        let mut interests = InterestIndex::default();
+        interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
+        interests.register_scoped(2, selection("items", &[b"home"]), ReaderScope::scoped(red.clone()), None).unwrap();
+        interests.register_scoped(3, selection("items", &[b"home"]), ReaderScope::PublicOnly, None).unwrap();
+        let source = Labelled::default();
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None };
+        let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap() else {
+            panic!("expected a page")
+        };
+        assert_eq!(source.0.into_inner().unwrap(), [ReaderScope::Unrestricted, ReaderScope::scoped(red), ReaderScope::PublicOnly], "the table is read once per scope");
+        assert_eq!(page.groups.len(), 1);
+        assert_eq!(page.groups[0].events.iter().map(|event| event.interest).collect::<Vec<_>>(), [1], "the denied scope's interest has no event");
+        let receipt = page.groups[0].events[0].writer_receipt.as_ref().unwrap();
+        assert_eq!(receipt.event_key.as_ref(), &[1; 32]);
+        assert_eq!(receipt.commit.as_ref().unwrap().position, 1);
+    }
+
+    #[tokio::test]
+    async fn full_interests_share_an_image_across_the_page() {
+        let place = b"home";
+        let id = b"one";
+        let touch = |at, change, before| rtdb_database::feeds::AdapterTouch {
+            at, event_key: [at as u8; 32], key: rtdb_value::place::row_key(place, id),
+            change, before, visible: true, withheld: false, latest_erasure: None,
+        };
+        let cells = rtdb_value::ordered::StructFields::from([(
+            rtdb_typed::model::PLACE.to_owned(), rtdb_value::value::Value::Binary(place.to_vec()),
+        )]);
+        let source = Recording(Mutex::default(), vec![
+            touch(1, AdapterChange::Put { cells: cells.clone(), valid: Interval::ALL }, vec![]),
+            touch(2, AdapterChange::Delete, vec![(Interval::ALL, cells)]),
+        ], Vec::new());
+        let mut interests = InterestIndex::with_scope(ReaderScope::Unrestricted);
+        for interest in [1, 2] {
+            interests.register(interest, selection("items", &[place]), 0, None).unwrap();
+        }
+        let read = TypedChangesRead {
+            interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(ChangeLimits::default()),
+        };
+        let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
+            else { panic!("a row change page") };
+        let table = TableName::new("app", "items").unwrap();
+        let def = source.definition(&table).await.unwrap();
+        assert_eq!(page.rows.len(), 1);
+        assert_eq!(typed_wire::rows::decode(&def.def, &page.rows[0].arrow_ipc).unwrap().len(), 1);
+        assert_eq!(page.groups.len(), 2);
+        for events in &page.groups {
+            assert_eq!(events.events.iter().map(|event| event.interest).collect::<Vec<_>>(), [1, 2]);
+        }
+        assert!(page.groups[0].events.iter().all(|event| event.event == Some(proto::row_event::Event::Put(0))));
+        assert!(page.groups[1].events.iter().all(|event| event.before == [0]));
+    }
+
+    #[tokio::test]
+    async fn hosted_changes_bound_count_and_bytes_inside_one_commit() {
+        let mut interests = InterestIndex::default();
+        interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
+        interests.register_scoped(2, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
+        let source = Labelled(Mutex::default(), 3);
+        let database = DatabaseId([1; 16]);
+        let limits = ChangeLimits { events: 1, ..Default::default() };
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits) };
+        let RowChangeResponse::Page(first) = project_typed_changes(&source, database, read).await.unwrap()
+            else { panic!("first fragment") };
+        let first_event = &first.groups[0].events[0];
+        assert_eq!((first_event.id.as_ref(), first_event.interest), (&[1][..], 1));
+        let after = first.through_event.as_ref().unwrap();
+        assert_eq!(after.event_key, first_event.writer_receipt.as_ref().unwrap().event_key);
+
+        let bytes = prost::encoding::message::encoded_len(3, &first.groups[0]) as u32;
+        let limits = ChangeLimits { bytes: bytes, ..Default::default() };
+        let resume = TypedChangesRead { interests: &interests, after: 1, through: Some(1), limit_groups: 0, after_event: Some(after), event_pages: Some(limits) };
+        let RowChangeResponse::Page(next) = project_typed_changes(&source, database, resume).await.unwrap()
+            else { panic!("resumed fragment") };
+        assert_eq!(next.after_event.as_ref(), Some(after));
+        assert_eq!(next.through.as_ref().unwrap().position, 1);
+        assert_eq!(next.groups[0].events.len(), 1);
+        assert_eq!(next.groups[0].events[0].interest, 2);
+        assert_eq!(next.groups[0].events[0].writer_receipt, first_event.writer_receipt);
+        assert_eq!(next.through_event.as_ref().unwrap().interest, 2);
+    }
+
+    #[test]
+    fn positioned_page_counts_a_fragmented_before_and_put_projection_once_at_byte_equality() {
+        use rtdb_typed::model::{ValidTime, Value};
+
+        let table = TableName::new("app", "items").unwrap();
+        let tables = BTreeMap::from([(table.clone(), Defined::fresh(TableDef {
+            table: table.clone(),
+            columns: vec![rtdb_typed::model::ColumnDef {
+                name: "data".into(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: false, backfill: None,
+            }],
+            indexes: Vec::new(), valid_time: true, expires: false, place_by: None,
+        }))]);
+        let event = |interest, text: &str, from, to| {
+            let row = |data: &str| Arc::new(Row {
+                id: b"id".to_vec(), place: b"home".to_vec(),
+                valid: ValidTime { from, to: Some(to) }, expires: None, units: Default::default(),
+                columns: BTreeMap::from([("data".to_owned(), Value::Utf8(data.repeat(1024)))]),
+            });
+            InterestChange {
+                interest,
+                writer_receipt: Some(proto::ChangeWriterReceipt {
+                    commit: Some(proto::Cut { database_id: to_wire(DatabaseId([1; 16])), position: 1, time_micros: Some(5) }),
+                    event_key: vec![2; 32].into(),
+                }),
+                change: HostedChange::Row(RowChange {
+                    table: table.clone(), place: b"home".to_vec(), id: b"id".to_vec(),
+                    before: vec![row("before")], action: ChangeAction::Put(row(text)),
+                }),
+            }
+        };
+        let deliveries = vec![event(4, "left", 1, 2), event(4, "right", 2, 3), event(9, "next", 1, 2)];
+        let bytes = encode_groups([(Version(1), &deliveries[..2])], &tables).unwrap().encoded_len();
+        assert!(encode_groups([(Version(1), deliveries.as_slice())], &tables).unwrap().encoded_len() > bytes);
+
+        for events in [1, 2] {
+            let limits = ChangeLimits { groups: 0, events, bytes: bytes.try_into().unwrap() };
+            let mut groups = BTreeMap::from([(1, deliveries.clone())]);
+            let (encoded, at, next) = bounded_groups(&mut groups, &tables, limits, 1).unwrap();
+            assert_eq!(encoded.encoded_len(), bytes);
+            assert_eq!(at, 1);
+            assert_eq!(next, Some(proto::ChangeEventPosition { event_key: vec![2; 32].into(), interest: 4 }));
+            let page = proto::RowChangePage { groups: encoded.groups, rows: encoded.rows, ..Default::default() };
+            let groups = typed_wire::changes::from_wire(&page, &tables).unwrap();
+            let delivered = &groups[0].events;
+            assert_eq!(delivered.len(), 2);
+            assert!(delivered.iter().all(|event| event.interest == 4));
+        }
+    }
+
+    #[tokio::test]
+    async fn archive_range_completeness_excludes_the_partial_commit_and_advances_on_empty_ranges() {
+        let mut interests = InterestIndex::default();
+        interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
+        interests.register_scoped(2, selection("items", &[b"idle"]), ReaderScope::Unrestricted, None).unwrap();
+        let touches = (1..=2).map(|key| rtdb_database::feeds::AdapterTouch {
+            at: 9, event_key: [key; 32], key: rtdb_value::place::row_key(b"home", &[key]),
+            change: AdapterChange::Delete, before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
+        }).collect();
+        let source = Recording(Mutex::default(), touches, Vec::new());
+        let database = DatabaseId([1; 16]);
+        let limits = ChangeLimits { events: 1, ..Default::default() };
+        let read = TypedChangesRead { interests: &interests, after: 8, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits) };
+        let RowChangeResponse::Page(first) = project_typed_changes(&source, database, read).await.unwrap() else { panic!("expected a page") };
+        let event = first.through_event.as_ref().unwrap();
+        let decoded = |page: &proto::RowChangePage| page.range_completeness.iter().map(|mark| {
+            let range = mark.range.as_ref().unwrap();
+            (mark.interest, (range.start.to_vec(), range.end.as_ref().map(|end| end.to_vec())), mark.complete_through)
+        }).collect::<Vec<_>>();
+        assert_eq!(decoded(&first), [(1, place_range(b"home"), 8), (2, place_range(b"idle"), 8)]);
+        let resume = TypedChangesRead { interests: &interests, after: 9, through: None, limit_groups: 0, after_event: Some(event), event_pages: Some(limits) };
+        let RowChangeResponse::Page(second) = project_typed_changes(&source, database, resume).await.unwrap() else { panic!("expected a page") };
+        assert!(second.through_event.is_none());
+        assert_eq!(decoded(&second), [(1, place_range(b"home"), 9), (2, place_range(b"idle"), 9)]);
+    }
+
+    #[tokio::test]
+    async fn positioned_change_pages_reuse_an_erased_events_receipt_without_returning_its_key() {
+        let touch = |key, change, visible| rtdb_database::feeds::AdapterTouch {
+            at: 1, event_key: [key; 32], key: rtdb_value::place::row_key(b"home", &[key]), change,
+            before: Vec::new(), visible, withheld: false, latest_erasure: None,
+        };
+        let mut interests = InterestIndex::default();
+        for id in [1, 2] {
+            interests.register_scoped(id, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
+        }
+        interests.register_scoped(3, selection("items", &[b"elsewhere"]), ReaderScope::Unrestricted, None).unwrap();
+        let limits = ChangeLimits { events: 1, ..Default::default() };
+        let database = DatabaseId([1; 16]);
+        let first = Recording(Mutex::default(), vec![touch(1, AdapterChange::Delete, true)], Vec::new());
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits) };
+        let RowChangeResponse::Page(first) = project_typed_changes(&first, database, read).await.unwrap()
+            else { panic!("expected first page") };
+
+        let erased = Recording(Mutex::default(), vec![
+            touch(1, AdapterChange::ErasedImage, true),
+            touch(2, AdapterChange::ErasedImage, false),
+        ], Vec::new());
+        let after = first.through_event.as_ref().unwrap();
+        let read = TypedChangesRead { interests: &interests, after: 1, through: None, limit_groups: 0, after_event: Some(after), event_pages: Some(limits) };
+        let RowChangeResponse::Page(next) = project_typed_changes(&erased, database, read).await.unwrap()
+            else { panic!("expected resumed page") };
+        let [event] = next.groups[0].events.as_slice() else { panic!("expected only the second delivery") };
+        assert_eq!(event.event, Some(proto::row_event::Event::ErasedAddress(proto::Empty {})));
+        assert_eq!(event.interest, 2);
+        assert_eq!(event.writer_receipt, first.groups[0].events[0].writer_receipt);
+        assert!(event.id.is_empty() && event.place.is_empty() && event.before.is_empty());
+        assert!(next.rows.is_empty());
+        assert!(next.through_event.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_masked_delete_is_address_only_on_whole_commit_and_positioned_pages() {
+        let mut interests = InterestIndex::default();
+        interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
+        interests.register_scoped(2, selection("items", &[b"elsewhere"]), ReaderScope::Unrestricted, None).unwrap();
+        let source = Recording(Mutex::default(), vec![rtdb_database::feeds::AdapterTouch {
+            at: 1, event_key: [5; 32], key: rtdb_value::place::row_key(b"home", b"gone"),
+            change: AdapterChange::ErasedDelete, before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
+        }], Vec::new());
+
+        for event_pages in [None, Some(ChangeLimits::default())] {
+            let read = TypedChangesRead { interests: &interests, after: 0, through: Some(1), limit_groups: 0, after_event: None, event_pages };
+            let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
+                else { panic!("the change page") };
+            let [event] = page.groups[0].events.as_slice() else { panic!("only the matching interest") };
+            assert_eq!(event.interest, 1);
+            assert_eq!(event.event, Some(proto::row_event::Event::ErasedAddress(proto::Empty {})));
+            assert_eq!(event.writer_receipt.as_ref().unwrap().event_key.as_ref(), &[5; 32]);
+            assert!(event.id.is_empty() && event.place.is_empty() && event.before.is_empty());
+            assert!(page.rows.is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn fully_purged_markers_resume_between_interests_without_row_material() {
+        let mut interests = InterestIndex::default();
+        for id in [1, 2] {
+            interests.register_scoped(id, selection("items", &[]), ReaderScope::Unrestricted, None).unwrap();
+        }
+        interests.register_scoped(3, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
+        let marker = rtdb_database::feeds::events::Marker {
+            position: rtdb_database::feeds::events::EventPosition { at: Version(1), key: [7; 32] },
+            table: TableRef::new("app", "items"),
+        };
+        let source = Recording(Mutex::default(), Vec::new(), vec![marker]);
+        let limits = ChangeLimits { events: 1, ..Default::default() };
+        let db = DatabaseId([1; 16]);
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits) };
+        let RowChangeResponse::Page(first) = project_typed_changes(&source, db, read).await.unwrap()
+            else { panic!("expected first page") };
+        let after = first.through_event.as_ref().unwrap();
+        assert_eq!((after.event_key.as_ref(), after.interest), (&[7; 32][..], 1));
+
+        let read = TypedChangesRead { interests: &interests, after: 1, through: None, limit_groups: 0, after_event: Some(after), event_pages: Some(limits) };
+        let RowChangeResponse::Page(second) = project_typed_changes(&source, db, read).await.unwrap()
+            else { panic!("expected second page") };
+        let [event] = second.groups[0].events.as_slice() else { panic!("expected the second interest only") };
+        assert_eq!(event.event, Some(proto::row_event::Event::ErasedAddress(proto::Empty {})));
+        assert_eq!(event.interest, 2);
+        assert_eq!(event.writer_receipt, first.groups[0].events[0].writer_receipt);
+        assert!(event.id.is_empty() && event.place.is_empty() && event.before.is_empty());
+        assert!(second.rows.is_empty());
+        assert!(second.through_event.is_none());
+
+        let read = TypedChangesRead { interests: &interests, after: 0, through: Some(1), limit_groups: 0, after_event: None, event_pages: None };
+        let RowChangeResponse::Page(whole) = project_typed_changes(&source, db, read).await.unwrap()
+            else { panic!("expected a whole-commit page") };
+        assert_eq!(whole.groups[0].events, [first.groups[0].events[0].clone(), event.clone()]);
+        assert!(whole.rows.is_empty());
+    }
+
+    struct BoundedOwnerSource;
+
+    #[async_trait::async_trait]
+    impl TypedChangeSource for BoundedOwnerSource {
+        async fn definition(&self, table: &TableName) -> Outcome<Defined> {
+            Recording::default().definition(table).await
+        }
+
+        async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {
+            assert_eq!(request.scan_events, Some(1));
+            let (through_event, markers) = match request.after_event {
+                None => (Some([2; 32]), Vec::new()),
+                Some(key) if key == [2; 32] => (Some([4; 32]), vec![rtdb_database::feeds::events::Marker {
+                    position: rtdb_database::feeds::events::EventPosition { at: Version(1), key: [3; 32] },
+                    table: request.table,
+                }]),
+                Some(key) if key == [3; 32] => (None, vec![rtdb_database::feeds::events::Marker {
+                    position: rtdb_database::feeds::events::EventPosition { at: Version(1), key: [5; 32] },
+                    table: request.table,
+                }]),
+                _ => panic!("unexpected source cursor"),
+            };
+            Ok(AdapterChanges::Touches {
+                seen: 1, through: 1, through_event, touches: Vec::new(), markers, times: BTreeMap::from([(1, Timestamp(7))]),
+                owner_evidence: None,
+                memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn latest_family_rows_share_a_cursor_with_ordinary_interests() {
+        use rtdb_typed::interest::PlaceFamilyRows;
+        use rtdb_database::feeds::AdapterTouch;
+        use rtdb_value::time::Interval;
+
+        let put = |at, place: &[u8], id: &[u8]| AdapterTouch {
+            at, event_key: [at as u8; 32], key: rtdb_value::place::row_key(place, id),
+            change: AdapterChange::Put {
+                cells: rtdb_value::ordered::StructFields::from([(
+                    rtdb_typed::model::PLACE.to_owned(), rtdb_value::value::Value::Binary(place.to_vec()),
+                )]),
+                valid: Interval::ALL,
+            },
+            before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
+        };
+        let source = Recording(Mutex::new(Vec::new()), vec![
+            put(1, b"seats\0a", b"head"),
+            put(2, b"seats\0b", b"head"),
+            put(3, b"seats\0a", b"head"),
+            put(4, b"other\0a", b"head"),
+        ], Vec::new());
+        let mut interests = InterestIndex::default();
+        assert!(interests.register_authority(0, Admission::request(ReaderScope::Unrestricted), None));
+        let ordinary = selection("items", &[b"seats\0a"]);
+        let rows = PlaceFamilyRows::new(ordinary.table.clone(), b"seats".to_vec()).unwrap();
+        interests.register(1, ordinary, 0, None).unwrap();
+        interests.register_target(2, Target::LatestRows(rows), 0, None).unwrap();
+        let read = |after| TypedChangesRead {
+            interests: &interests, after, through: None, limit_groups: 0, after_event: None,
+            event_pages: Some(ChangeLimits::default()),
+        };
+        let database = DatabaseId([1; 16]);
+        let RowChangeResponse::Page(page) = project_typed_changes(&source, database, read(0)).await.unwrap()
+            else { panic!("first page") };
+        let delivered: Vec<_> = page.groups.iter().flat_map(|group| group.events.iter().map(|event| (group.at, event.interest))).collect();
+        assert_eq!(delivered, [(1, 1), (2, 2), (3, 1), (3, 2)]);
+        assert!(page.through_event.is_none());
+        let through = page.through.unwrap().position;
+        assert_eq!(through, 4);
+        let RowChangeResponse::Page(resumed) = project_typed_changes(&source, database, read(through)).await.unwrap()
+            else { panic!("resumed page") };
+        assert!(resumed.groups.is_empty());
+    }
+
+    #[tokio::test]
+    async fn hosted_changes_only_publish_delivered_receipts_at_the_owner_frontier() {
+        let mut interests = InterestIndex::default();
+        interests.register_scoped(1, selection("items", &[]), ReaderScope::Unrestricted, None).unwrap();
+        let limits = ChangeLimits { events: 1, ..Default::default() };
+        let database = DatabaseId([1; 16]);
+        let read = |after, after_event| TypedChangesRead {
+            interests: &interests, after, through: None, limit_groups: 0, after_event, event_pages: Some(limits),
+        };
+        let RowChangeResponse::Page(first) = project_typed_changes(&BoundedOwnerSource, database, read(0, None)).await.unwrap()
+            else { panic!("expected first page") };
+        let after = first.through_event.as_ref().unwrap();
+        assert_eq!(after.event_key.as_ref(), &[3; 32]);
+        assert_eq!(first.groups[0].events.len(), 1);
+        assert_eq!(first.groups[0].events[0].writer_receipt.as_ref().unwrap().event_key, after.event_key);
+
+        let RowChangeResponse::Page(next) = project_typed_changes(&BoundedOwnerSource, database, read(1, Some(after))).await.unwrap()
+            else { panic!("expected resumed page") };
+        assert_eq!(next.groups[0].events[0].writer_receipt.as_ref().unwrap().event_key.as_ref(), &[5; 32]);
+        assert!(next.through_event.is_none());
+    }
+}

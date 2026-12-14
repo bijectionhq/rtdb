@@ -4,10 +4,8 @@ use std::result::Result;
 
 use futures::stream::{self, BoxStream};
 use rtdb_adapter_api::{DataClient, data::v1 as proto, data_paths};
-use rtdb_adapter_server::{
-    data::service::{MAX_MESSAGE_BYTES, serve_forwarded_member, serve_forwarded_read},
-    protocol::status::unsupported_status,
-};
+use rtdb_adapter_protocol::status::unsupported_status;
+use rtdb_adapter_server::data::service::{MAX_MESSAGE_BYTES, serve_forwarded_member, serve_forwarded_read};
 use rtdb_wire::grpc::pool::{FAMILY_RELAY_FEATURE, target_family_member};
 use tokio::sync::mpsc;
 use tonic::{Request, Response};

@@ -20,7 +20,7 @@ use tonic::{
 use tonic_prost::ProstCodec;
 use tower::Service;
 
-use crate::protocol::{RefusalEffect, status::{status_from_anomaly, unsupported_status}};
+use rtdb_adapter_protocol::{RefusalEffect, status::{status_from_anomaly, unsupported_status}};
 
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
@@ -40,7 +40,7 @@ impl CellOperatorService {
             Ok(proto::CellAccountState::Open) => CellAccountState::Open,
             Ok(proto::CellAccountState::Closed) => CellAccountState::Closed,
             Ok(proto::CellAccountState::Unspecified) | Err(_) => {
-                return Err(crate::protocol::status::status_from_refusal(
+                return Err(rtdb_adapter_protocol::status::status_from_refusal(
                     data::Refusal::new(data::refusal::Reason::InvalidRequest(data::Empty {}), RefusalEffect::NotApplied),
                     "The cell account state must be open or closed",
                 ));

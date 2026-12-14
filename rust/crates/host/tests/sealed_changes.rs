@@ -12,18 +12,15 @@ use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
 use bytes::Bytes;
 use logkeeper_contract::{Head, Lsn};
-use rtdb_adapter_server::{
-    cell::heads::route::{BoundHeads, NodeHeads},
-    protocol::{
-        verbs,
-        proto::{
-            self, Empty,
-            refusal::{BasisRetired, Reason, RetiredCause},
-            row_event::Event,
-        },
-        seal_evidence::decode,
+use rtdb_adapter_protocol::{
+    proto::{
+        self, Empty,
+        refusal::{BasisRetired, Reason, RetiredCause},
+        row_event::Event,
     },
+    seal_evidence::decode,
 };
+use rtdb_adapter_server::{cell::heads::route::{BoundHeads, NodeHeads}, verbs};
 use rtdb_auth::{
     AuthConfig, Authenticator, Method, MethodRule, PasswordHash,
     Principal,

@@ -6,7 +6,8 @@ use logkeeper_contract::{
 };
 use prost::Message;
 
-use crate::{cell::row_due::RowDueStatement, protocol::{decode::cell::PoolWatchSelection, seal_evidence::decode}};
+use crate::cell::row_due::RowDueStatement;
+use rtdb_adapter_protocol::{decode::cell::PoolWatchSelection, seal_evidence::decode};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_cell::pool_feed::{
     Continuity, FeedChange, FeedChangeKind, FeedHorizons, FeedPageEnd, FeedPollError, FeedPosition, HeadObservation,
@@ -536,7 +537,7 @@ impl PoolWatch {
                 return Err(incomplete());
             }
             if birth.is_forked() {
-                let birth = crate::protocol::seal_evidence::fork_birth(&birth).map_err(|_| incomplete())?;
+                let birth = rtdb_adapter_protocol::seal_evidence::fork_birth(&birth).map_err(|_| incomplete())?;
                 Some(proto::pool_watch_lifecycle::Detail::Forked(birth))
             } else {
                 None

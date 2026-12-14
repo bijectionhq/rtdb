@@ -6,7 +6,7 @@ use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt, stream};
 use prost::Message;
 use rtdb_adapter_api::{CellClient, DataClient};
-use rtdb_adapter_server::protocol::{
+use rtdb_adapter_protocol::{
     WriterBinding, decode_status_refusal, proto,
 };
 use rtdb_adapter_server::cell::service::CellRoutes;
@@ -1742,7 +1742,7 @@ mod writer_scope {
             }],
             ..Default::default()
         };
-        let submit = rtdb_adapter_server::protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
+        let submit = rtdb_adapter_protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
         writer.placed().adapter_submit(bound.epoch, [0; 32], submit, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancellation)
             .await.unwrap();
     }
@@ -1891,8 +1891,8 @@ mod erase {
 
     use bytes::Bytes;
     use prost::Message;
-    use rtdb_adapter_server::protocol::decode_status_refusal;
-    use rtdb_adapter_server::protocol::proto::{self, erase_status_reply, read_reply, refusal::Reason, submit_reply};
+    use rtdb_adapter_protocol::decode_status_refusal;
+    use rtdb_adapter_protocol::proto::{self, erase_status_reply, read_reply, refusal::Reason, submit_reply};
     use rtdb_adapter_api::typed::rows as typed_rows;
     use rtdb_adapter_server::data::adapter::{AdapterIngress, FollowerFanout, ReadIndexRouting, ReaderTarget, WriterPurpose, WriterTarget};
 use rtdb_grpc::origin::RequestOrigin;
@@ -3111,13 +3111,13 @@ use rtdb_adapter_server::data::service::DataRoutes;
             let initial = Attachment::new(rtdb_database::serving::HostedDatabase::new(rtdb_database::DatabaseHandle::open(std::sync::Arc::new(cell.writer(DATABASE, 1).await)), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open));
             let cancellation = tokio_util::sync::CancellationToken::new();
             let bound = initial.placed().adapter_writer(&cancellation).await.unwrap();
-            let binding = rtdb_adapter_server::protocol::WriterBinding {
+            let binding = rtdb_adapter_protocol::WriterBinding {
                 database: DatabaseId(*DATABASE.as_bytes()),
                 db_log: bound.db_log,
                 epoch: rtdb_value::coord::WriterEpoch(bound.epoch),
             };
             let request = define_and_put(1, &[row(b"a", b"erased"), row(b"b", b"kept")]);
-            let lowered = rtdb_adapter_server::protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
+            let lowered = rtdb_adapter_protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
             let (receipt, _) = initial.placed().adapter_submit(
                 bound.epoch, [0; 32], lowered, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancellation,
             ).await.unwrap();

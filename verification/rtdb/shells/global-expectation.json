@@ -65,7 +65,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/native.rs"
+        "rust/crates/adapter-protocol/src/native.rs"
       ],
       "require": {
         "even a conditionless staged fragment lowers all common expectations (R94)": "(?s)Some\\(continuation\\) if continuation\\.condition\\.is_none\\(\\) => \\{.*?let guards = lower_common_guards\\(request\\)\\?;\\s*Part::fragment\\(guards, primary, None, on_false\\).*?request\\.expect_global\\.iter\\(\\)\\.map\\(typed_wire::expect_global_from_wire\\)"

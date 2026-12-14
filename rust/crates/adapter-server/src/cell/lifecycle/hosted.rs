@@ -27,9 +27,9 @@ use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
 use super::{Done, ForkedChild, Request, custody_seal};
-use crate::protocol::proto::refusal::{GoneCause, Reason, Unsupported};
-use crate::protocol::proto::{self, Empty};
-use crate::protocol::{Outcome as Reply, SuspensionRead, gone, lifecycle::{refusal, unavailable}};
+use rtdb_adapter_protocol::proto::refusal::{GoneCause, Reason, Unsupported};
+use rtdb_adapter_protocol::proto::{self, Empty};
+use rtdb_adapter_protocol::{Outcome as Reply, SuspensionRead, gone, lifecycle::{refusal, unavailable}};
 
 /// Default reservation expiry window for a prepared two-phase fork.
 
@@ -220,7 +220,7 @@ impl LifecycleApi {
                     return match self.desk.read(caller, read_req).await {
                         Ok(LifecycleReadAnswer::ForkBirth(Some(bytes))) => {
                             let birth = SealedBirth::decode(&bytes).map_err(|e| refusal(&e))?;
-                            let birth = crate::protocol::seal_evidence::fork_birth(&birth).map_err(|e| refusal(&e))?;
+                            let birth = rtdb_adapter_protocol::seal_evidence::fork_birth(&birth).map_err(|e| refusal(&e))?;
                             let scope = ServingScope {
                                 r#ref: ScopeRef { database_id: child, writer_epoch: 1 },
                                 pool: self.pool.clone(),
@@ -408,7 +408,7 @@ impl LifecycleApi {
                     None
                 } else {
                     let sealed = SealedBirth::decode(birth_bytes)?;
-                    Some(crate::protocol::seal_evidence::birth_evidence(&sealed)?)
+                    Some(rtdb_adapter_protocol::seal_evidence::birth_evidence(&sealed)?)
                 };
                 Done::Created(proto::Created {
                     database_id: wire(*database),
@@ -423,7 +423,7 @@ impl LifecycleApi {
                     cell: cell.clone(),
                 };
                 let sealed_birth = SealedBirth::decode(birth_bytes)?;
-                let birth = crate::protocol::seal_evidence::fork_birth(&sealed_birth)?;
+                let birth = rtdb_adapter_protocol::seal_evidence::fork_birth(&sealed_birth)?;
                 Done::Forked(ForkedChild { child: *child, scope: scope_proto(&scope), birth })
             }
             LifecycleOutcome::Dropped { database, record, .. } => {
@@ -436,13 +436,13 @@ impl LifecycleApi {
             LifecycleOutcome::Restored { database, kept, receipt, .. } => {
                 let receipt = receipt
                     .as_ref()
-                    .ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_RECEIPT, "A restore answered no receipt"))?;
+                    .ok_or_else(|| Anomaly::from_code(rtdb_adapter_protocol::errors::RESTORE_RECEIPT, "A restore answered no receipt"))?;
                 let (restored, cut_evidence, marker_evidence) = match &receipt.restored {
                     Some(cut) => {
                         let signed = rtdb_log::sealed_frame::SealedRestore::decode(&cut.sealed_restore, self.frame_facts)?;
                         let mut exact = restore_cut_anchor(&cut.marker)?;
-                        exact.frame = Some(crate::protocol::seal_evidence::frame_evidence(&signed.frame)?);
-                        let opening = crate::protocol::seal_evidence::restored_record_opening(&wire(*database), &signed.opening)?;
+                        exact.frame = Some(rtdb_adapter_protocol::seal_evidence::frame_evidence(&signed.frame)?);
+                        let opening = rtdb_adapter_protocol::seal_evidence::restored_record_opening(&wire(*database), &signed.opening)?;
                         (
                             Some(proto::ChangesRestored {
                                 cap: Some(cut.mark.cap.0),
@@ -461,7 +461,7 @@ impl LifecycleApi {
                                 exact_frame: match &cut.proof {
                                     rtdb_history::lineage::restore::RestoreCutProof::Exact(exact) => {
                                         let frame = rtdb_log::sealed_frame::FrameProof::decode(&exact.frame)?;
-                                        Some(crate::protocol::seal_evidence::frame_evidence(&frame)?)
+                                        Some(rtdb_adapter_protocol::seal_evidence::frame_evidence(&frame)?)
                                     }
                                     _ => None,
                                 },
@@ -535,7 +535,7 @@ impl LifecycleApi {
                 let birth = match birth {
                     DiscardedBirth::Sealed(bytes) => {
                         let birth = SealedBirth::decode(&bytes)?;
-                        Birth::Sealed(crate::protocol::seal_evidence::fork_birth(&birth)?)
+                        Birth::Sealed(rtdb_adapter_protocol::seal_evidence::fork_birth(&birth)?)
                     }
                     DiscardedBirth::EndedBeforeSeal => Birth::EndedBeforeBirthSeal(Empty {}),
                 };
@@ -701,7 +701,7 @@ fn chosen_id(bytes: &[u8]) -> Result<Db> {
         .ok()
         .filter(|id| !id.is_nil())
         .map(Db)
-        .ok_or_else(|| Anomaly::from_code(crate::errors::DATABASE_ID, "A installation's database id is 16 nonzero bytes"))
+        .ok_or_else(|| Anomaly::from_code(rtdb_adapter_protocol::errors::DATABASE_ID, "A installation's database id is 16 nonzero bytes"))
 }
 
 fn wire(db: Db) -> Bytes {
@@ -735,7 +735,7 @@ fn restore_cut_proof(
         }),
         RestoreCutProof::Exact(exact) => Proof::Exact(restore_cut_anchor(&exact.seal)?),
         RestoreCutProof::ForkBirth(bytes) => {
-            Proof::ForkBirth(crate::protocol::seal_evidence::fork_birth(&SealedBirth::decode(bytes)?)?)
+            Proof::ForkBirth(rtdb_adapter_protocol::seal_evidence::fork_birth(&SealedBirth::decode(bytes)?)?)
         }
         RestoreCutProof::DeclaredLoss => Proof::DeclaredLossBirth(Empty {}),
     })

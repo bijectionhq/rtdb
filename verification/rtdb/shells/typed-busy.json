@@ -1,14 +1,14 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/adapter-server/src/protocol/anomaly.rs"],
+      "paths": ["rust/crates/adapter-protocol/src/anomaly.rs"],
       "require": {
         "hosted Busy names its producer and only a dimensioned overload uses Overloaded": "(?s)fn busy_refusal\\(kind: BusyKind, code: &str\\) -> Reason \\{\\s*match kind \\{\\s*BusyKind::Overloaded\\(dimension\\) => Reason::Overloaded\\(Overloaded \\{ dimension: overload_dimension\\(dimension\\)\\.into\\(\\) \\}\\),.*?BusyKind::FenceRegisterRebuilt => Reason::Busy\\(Busy \\{ code: code\\.to_owned\\(\\) \\}\\),",
         "the hosted adapter projects every Busy through the typed renderer": "if let Kind::Busy\\(kind\\) = error\\.kind \\{\\s*return Some\\(busy_refusal\\(kind, error\\.diagnostic_code\\(\\)\\)\\);"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/protocol/status.rs"],
+      "paths": ["rust/crates/adapter-protocol/src/status.rs"],
       "require": {
         "adapter status details project every Busy through the typed renderer": "Kind::Busy\\(kind\\) => return busy_refusal\\(kind, error\\.diagnostic_code\\(\\)\\),",
         "a bare resource exhaustion status does not invent an overload dimension": "Code::ResourceExhausted => busy_refusal\\(BusyKind::ResourceExhausted, Kind::Busy\\(BusyKind::ResourceExhausted\\)\\.name\\(\\)\\),"
@@ -28,7 +28,7 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/protocol/verbs.rs"],
+      "paths": ["rust/crates/adapter-server/src/verbs.rs"],
       "forbid": {
         "an upstream resource refusal becoming watch admission overload": "BusyKind::ResourceExhausted[^\\n]*=> watch_bytes_refusal\\(\\)"
       }

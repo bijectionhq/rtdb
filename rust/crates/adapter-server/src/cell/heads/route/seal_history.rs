@@ -65,7 +65,7 @@ impl BoundHeads {
         let continuation = entries.last().filter(|entry| entry.witness.seal.is_some_and(|seal| seal.last.0 < through.position))
             .map(|entry| wire(&entry.witness));
         let entries = entries.into_iter().map(|entry| {
-            let frames = entry.frames.iter().map(crate::protocol::seal_evidence::frame_evidence)
+            let frames = entry.frames.iter().map(rtdb_adapter_protocol::seal_evidence::frame_evidence)
                 .collect::<std::result::Result<_, _>>().map_err(|error| refusal(&error))?;
             Ok::<_, Reason>(proto::SealedFrames { sealed: Some(wire(&entry.witness)), frames })
         }).collect::<std::result::Result<_, _>>()?;
@@ -83,7 +83,7 @@ impl BoundHeads {
             .await
             .map_err(|error| chain_refusal(&database_id, from_marker, error))?;
         let entries = page.entries.iter()
-            .map(|entry| crate::protocol::seal_evidence::sealed_restore(&database_id, entry))
+            .map(|entry| rtdb_adapter_protocol::seal_evidence::sealed_restore(&database_id, entry))
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|error| refusal(&error))?;
         let end = match page.end {
@@ -93,7 +93,7 @@ impl BoundHeads {
                 crate::cell::heads::floor_evidence(&database_id, floor).map_err(|_| Reason::Unavailable(Empty {}))?,
             ),
             rtdb_cell::seal_history::ChainEnd::Succession(birth) => proto::restore_chain_page::End::Succession(
-                crate::protocol::seal_evidence::fork_birth(&birth).map_err(|error| refusal(&error))?,
+                rtdb_adapter_protocol::seal_evidence::fork_birth(&birth).map_err(|error| refusal(&error))?,
             ),
         };
         Ok(proto::RestoreChainPage { entries, end: Some(end) })

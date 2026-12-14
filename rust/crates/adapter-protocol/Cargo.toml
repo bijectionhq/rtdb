@@ -1,0 +1,49 @@
+[package]
+name = "rtdb-adapter-protocol"
+description = "The transport-free RTDB adapter protocol: decoded requests, answers, refusals, page projection and seal evidence"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+test-fixtures = ["dep:logkeeper-testkit"]
+
+[dependencies]
+async-trait.workspace = true
+bytes.workspace = true
+futures.workspace = true
+logkeeper-contract.workspace = true
+logkeeper-testkit = { workspace = true, optional = true }
+prost.workspace = true
+rtdb-adapter-api.workspace = true
+rtdb-auth.workspace = true
+rtdb-budget.workspace = true
+rtdb-cell.workspace = true
+rtdb-database.workspace = true
+rtdb-effects.workspace = true
+rtdb-format.workspace = true
+rtdb-history.workspace = true
+rtdb-index.workspace = true
+rtdb-keys.workspace = true
+rtdb-log.workspace = true
+rtdb-tx.workspace = true
+rtdb-typed.workspace = true
+rtdb-value = { workspace = true, features = ["arrow"] }
+rtdb-wire = { workspace = true, features = ["grpc"] }
+serde_json.workspace = true
+tonic = "=0.14.5"
+tonic-prost = "=0.14.5"
+uuid.workspace = true
+
+[dev-dependencies]
+logkeeper-testkit.workspace = true
+rtdb-erasure.workspace = true
+rtdb-fold-persisted.workspace = true
+rtdb-grpc.workspace = true
+rtdb-writer.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

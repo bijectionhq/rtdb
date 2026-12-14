@@ -15,7 +15,7 @@ impl DataService {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let (metadata, _, body) = request.into_parts();
-        let database = crate::protocol::decode::data::database(&body.database_id)?;
+        let database = rtdb_adapter_protocol::decode::data::database(&body.database_id)?;
         let due_through = body
             .due_through_micros
             .filter(|at| *at >= 0)
@@ -50,7 +50,7 @@ impl DataService {
                 "Owner counter sweep refused",
             )
         };
-        crate::protocol::database::admit(call.database_id(), &database.0).map_err(refused)?;
+        rtdb_adapter_protocol::database::admit(call.database_id(), &database.0).map_err(refused)?;
         if call.principal.reader_scope(&body.database) != ReaderScope::Unrestricted {
             return Err(forbidden_status(
                 "Owner counters require unrestricted database read authority",
@@ -107,7 +107,7 @@ impl DataService {
                 || cursor.owner_epoch != held.tenure.epoch
                 || cursor.due_through_micros != due_through.0
         }) {
-            return Err(refused(crate::protocol::pages::cursor_expired(
+            return Err(refused(rtdb_adapter_protocol::pages::cursor_expired(
                 proto::Cut {
                     database_id: body.database_id,
                     position: held.cut.basis.position(),

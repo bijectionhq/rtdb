@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/decode/data.rs"
+        "rust/crates/adapter-protocol/src/decode/data.rs"
       ],
       "require": {
         "OP1 a scoped archive refuses a writer epoch": "require\\(owner_scope\\.is_none\\(\\)\\ \\|\\|\\ request\\.writer_epoch\\.is_none\\(\\),\\ \"an\\ owner\\ archive\\ has\\ no\\ writer\\ epoch\"\\)\\?;"

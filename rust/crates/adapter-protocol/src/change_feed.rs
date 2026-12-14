@@ -1,0 +1,164 @@
+use std::sync::Arc;
+
+use rtdb_adapter_api::typed as typed_wire;
+use rtdb_effects::WallTime;
+use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant};
+use rtdb_typed::read::ReadReport;
+
+use super::{
+    Verb,
+    decode::data::DecodedChangesOpen,
+    interests::{Admission, AuthorityHandle, InterestId, InterestIndex, WatchedWitness},
+    ports::{Outcome, RowChangeResponse},
+    proto,
+    status::{RefusalVerbExt as _, attach_read_evidence},
+};
+
+/// The memory one change feed's interests may hold, charged to its call's memory.
+pub const CHANGE_FEED_BYTES: usize = 64 * 1024 * 1024;
+
+/// The memory scope of one change feed under its call's `memory`.
+pub fn change_feed_memory(memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Arc<rtdb_budget::memory::MemoryBudget> {
+    memory.scope_with_limit(CHANGE_FEED_BYTES)
+}
+
+/// The refusal of a registration past [`CHANGE_FEED_BYTES`].
+pub fn change_feed_bytes_refusal() -> proto::refusal::Reason {
+    proto::refusal::Reason::Overloaded(proto::refusal::Overloaded {
+        dimension: proto::refusal::OverloadDimension::ChangeFeedBytes as i32,
+    })
+}
+
+/// One page read of a live change feed: its interests, each under its own authority, its position (the page's
+/// exclusive cursor) and its open, which names the group limit and the seal each page carries.
+pub struct FeedRead<'a, A> {
+    pub interests: &'a InterestIndex<A>,
+    pub after: u64,
+    pub after_event: Option<&'a proto::ChangeEventPosition>,
+    pub open: &'a DecodedChangesOpen,
+    pub witness_after: Option<u64>,
+    pub drain_through: Option<u64>,
+}
+
+impl<A> Clone for FeedRead<'_, A> {
+    fn clone(&self) -> Self { *self }
+}
+
+impl<A> Copy for FeedRead<'_, A> {}
+
+/// A live feed's page read: the page or restore marker its interests read, or the live interests whose own authority
+/// no longer held before the read or after its snapshot, each with the refusal its check met, in which case nothing of
+/// the read is delivered.
+pub enum FeedPage {
+    Read(RowChangeResponse, WitnessAdvances),
+    /// No new owner cut is yet certified. Keep the cursor and poll again on an advance.
+    Waiting,
+    Lapsed(Vec<(InterestId, proto::Refusal)>),
+    AuthorityLapsed(Vec<(AuthorityHandle, proto::refusal::Reason)>),
+}
+
+impl FeedPage {
+    pub fn lapsed(interests: Vec<(InterestId, proto::refusal::Reason)>) -> Self {
+        Self::Lapsed(interests.into_iter().map(|(id, reason)| {
+            (id, proto::Refusal::for_verb(Verb::Changes, reason, true))
+        }).collect())
+    }
+}
+
+pub fn changes_read_refusal(
+    reason: proto::refusal::Reason, report: &ReadReport,
+) -> proto::Refusal {
+    let mut refusal = proto::Refusal::for_verb(Verb::Changes, reason, true);
+    let evidence = report.evidence();
+    if evidence.cover.is_some() || !evidence.registry_covers.is_empty() {
+        if let Err(error) = attach_read_evidence(&mut refusal, evidence) {
+            return proto::Refusal::for_verb(Verb::Changes, super::status::reason_for_anomaly(&error), true);
+        }
+    }
+    refusal
+}
+
+#[derive(Default)]
+pub struct WitnessAdvances {
+    pub observed: Option<u64>,
+    pub invalidated: Vec<proto::WitnessInvalidated>,
+    pub stable: Vec<(InterestId, Option<WallTime>)>,
+}
+
+/// The ports of a live change feed on the database its call is bound to. The call's own credentials opened the feed and
+/// authorise nothing after: each interest reads under the authority its port admitted for it alone.
+#[async_trait::async_trait]
+pub trait ChangeFeedPort: Send + Sync + 'static {
+    /// The authority one interest is admitted, read and delivered under.
+    type Authority: Send + Sync + 'static;
+
+    fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic>;
+
+
+    async fn update_cursor_pin(&self, id: u64, command: CursorPinCommand) -> Outcome<CursorPinGrant>;
+
+    /// Admits a credential independently of the feed opener and other handles.
+    async fn admit_authority(&self, credential: &proto::InterestAuthority) -> Outcome<Admission<Self::Authority>>;
+
+    /// A renewal must preserve the scope and admission constraints of the registered handle.
+    fn same_authority(&self, previous: &Self::Authority, next: &Self::Authority) -> bool;
+
+    async fn admit(&self, admission: &Admission<Self::Authority>, selection: &rtdb_typed::interest::Selection) -> Outcome<()>;
+
+    async fn admit_keyed(
+        &self, _admission: &Admission<Self::Authority>, _rows: &typed_wire::changes::keyed::KeyedRows,
+        _after: rtdb_typed::changes::WriterChangeCursor,
+    ) -> Outcome<rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>> {
+        Err(proto::refusal::Reason::Unindexed(proto::Empty {}))
+    }
+
+    async fn admit_witness(
+        &self, admission: &Admission<Self::Authority>, sealed: &[u8], positioned: bool, report: &ReadReport,
+    ) -> Outcome<WatchedWitness>;
+
+    async fn admit_indexed_selection(
+        &self, admission: &Admission<Self::Authority>, selection: rtdb_typed::interest::IndexedSelection,
+        basis: u64, positioned: bool, charge: &mut rtdb_budget::memory::MemoryReservation, report: &ReadReport,
+    ) -> Outcome<WatchedWitness>;
+
+    async fn admit_held_witness(
+        &self, admission: &Admission<Self::Authority>, sealed: &[u8], recipe: Option<&[u8]>, positioned: bool,
+        charge: &mut rtdb_budget::memory::MemoryReservation, report: &ReadReport,
+    ) -> Outcome<WatchedWitness>;
+
+    /// One page of `read`, from one snapshot of the head, each interest's events read as its own scope reads them:
+    /// each active authority is checked before the read and again after the snapshot it answers from. Failure is
+    /// answered [`FeedPage::AuthorityLapsed`] in place of the page.
+    async fn page(&self, read: FeedRead<'_, Self::Authority>) -> Outcome<FeedPage>;
+
+    /// Observes a watched advance or a feed boundary beyond the current cursor.
+    async fn advanced(&self, read: FeedRead<'_, Self::Authority>, witnessed: Option<u64>) -> Outcome<()>;
+
+    /// Resolves at wall time `at`, when a live interest's authority lapses; at once for a time already past.
+    async fn lapse(&self, at: WallTime);
+
+    /// Observes the database's writer raising its restorable floor above the position `observed`, including a raise
+    /// before the call, and answers the raised position.
+    async fn floor_raised(&self, observed: u64) -> Outcome<u64>;
+
+    /// The database's restorable floors as `RestorableFloors` reads them, unsealed and admitted to no one: what the feed
+    /// compares its advances with. `None` when the feed carries none (its listener serves no directory reads).
+    async fn floors(&self) -> Outcome<Option<proto::RestorableFloors>>;
+
+    /// Seals `floors` for the live interests whose own authority admits a `RestorableFloors` read of the database, and
+    /// answers their ids, ascending: an advance is delivered under each interest's own authority, never the opener's.
+    /// No interest admitting, it answers none and leaves `floors` unsealed.
+    async fn floors_for(&self, floors: &mut proto::RestorableFloors, interests: &InterestIndex<Self::Authority>) -> Vec<InterestId>;
+
+    /// The current unsealed retained floor, if the listener serves directory reads.
+    async fn retained_floor(&self) -> Outcome<Option<proto::RetainedFloor>>;
+
+    /// Waits for the durable collected-before position to exceed `observed`.
+    async fn retained_floor_advanced(&self, observed: u64) -> Outcome<proto::RetainedFloor>;
+
+    /// Seals and identifies the interests whose own authority admits this retained-floor observation.
+    /// A registration catch-up is delivered only to `registered`.
+    async fn retained_floor_for(
+        &self, retained: &mut proto::RetainedFloor, interests: &InterestIndex<Self::Authority>, registered: Option<InterestId>,
+    ) -> Vec<InterestId>;
+}

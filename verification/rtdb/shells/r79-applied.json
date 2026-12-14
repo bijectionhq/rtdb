@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/verbs/data.rs"
+        "rust/crates/adapter-server/src/verbs/data.rs"
       ],
       "require": {
         "the server requires its Exact Applied frame to open through its verifier": "exact_applied_frame\\(applied, database\\)\\s+\\.map\\(\\|_\\| \\(\\)\\)\\.map_err"

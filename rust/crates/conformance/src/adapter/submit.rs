@@ -353,7 +353,7 @@ fn cause(reason: Reason) -> Result<Refusal> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_adapter_server::protocol::{SubmitResult, complete_submit};
+    use rtdb_adapter_protocol::{SubmitResult, complete_submit};
     use rtdb_typed::submit::{Head, Recorded};
 
     use crate::{RefusalKind, refusal_catalogue};

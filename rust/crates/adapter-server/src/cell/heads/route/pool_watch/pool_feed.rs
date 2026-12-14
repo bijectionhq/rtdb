@@ -6,7 +6,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use super::*;
-use crate::protocol::{PoolFeedSubscription, status::reason_for_anomaly, watch_bytes_refusal};
+use rtdb_adapter_protocol::{PoolFeedSubscription, status::reason_for_anomaly, watch_bytes_refusal};
 
 impl PoolWatch {
     pub(in crate::cell::heads::route) async fn subscribe_feed(

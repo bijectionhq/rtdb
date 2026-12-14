@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/verbs.rs"
+        "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
         "drop dispatches the decoded serving scope": "let decoded = DecodedDrop::try_from\\(request\\)\\?;\\s*let database = Bytes::copy_from_slice\\(decoded\\.scope\\.database_id\\.0\\.as_bytes\\(\\)\\);\\s*let outcome = match backend\\.drop_database\\(decoded\\)\\.await"

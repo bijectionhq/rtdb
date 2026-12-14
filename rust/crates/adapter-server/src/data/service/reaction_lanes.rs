@@ -13,7 +13,7 @@ impl DataService {
         let bytes = body.encoded_len();
         require_read_request_budget(bytes)?;
         let _charged = charge(admitted.memory(), bytes, 2)?;
-        let database = crate::protocol::decode::data::database(&body.database_id)?;
+        let database = rtdb_adapter_protocol::decode::data::database(&body.database_id)?;
         let id = rtdb_typed::submit::reaction::reaction_id(&body.id)
             .ok_or_else(|| rtdb_adapter_api::status::invalid_request_status("The layout lookup requires a nonzero reaction UUID"))?;
         let (call, _held) = match self.at_writer(&admitted, &body.database, body.writer_epoch).await? {
@@ -26,7 +26,7 @@ impl DataService {
         let refused = |reason| status_from_refusal(
             proto::Refusal::new(reason, RefusalEffect::NotApplied), "Reaction layout lookup refused",
         );
-        crate::protocol::database::admit(call.database_id(), &database.0).map_err(refused)?;
+        rtdb_adapter_protocol::database::admit(call.database_id(), &database.0).map_err(refused)?;
         run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
         let read = run(&admitted, call.lookup_reaction_layout(id), RefusalEffect::NotApplied).await?.map_err(pre)?;
         run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
@@ -52,7 +52,7 @@ impl DataService {
         let bytes = body.encoded_len();
         require_read_request_budget(bytes)?;
         let _charged = charge(admitted.memory(), bytes, 2)?;
-        let database = crate::protocol::decode::data::database(&body.database_id)?;
+        let database = rtdb_adapter_protocol::decode::data::database(&body.database_id)?;
         let firing = reaction_firing(&body)?;
         let (call, _held) = match self.at_writer(&admitted, &body.database, body.writer_epoch).await? {
             Placed::Here(call, held) => (call, held),
@@ -64,7 +64,7 @@ impl DataService {
         let refused = |reason| status_from_refusal(
             proto::Refusal::new(reason, RefusalEffect::NotApplied), "Reaction lane lookup refused",
         );
-        crate::protocol::database::admit(call.database_id(), &database.0).map_err(refused)?;
+        rtdb_adapter_protocol::database::admit(call.database_id(), &database.0).map_err(refused)?;
         run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
         let lookup = run(&admitted, call.reaction_lane_for_firing(firing), RefusalEffect::NotApplied).await?.map_err(pre)?;
         run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;

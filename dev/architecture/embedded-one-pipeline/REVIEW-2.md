@@ -161,7 +161,7 @@ Reuse the shared `retain_latest_rows` operation after page bounding at the survi
 Keep the valid-time refusal, independent coalescing per interest, and partial-commit cursor.
 Name that case before removing the old feed surface, or obtain approval to retire the direct capability.
 
-Evidence in `rust/crates/embedded/src/memory.rs:658–684,3542–3569`, `rust/crates/typed/src/changes.rs:139–176` and `rust/crates/adapter-server/src/protocol/pages.rs:88–97,231–264`.
+Evidence in `rust/crates/embedded/src/memory.rs:658–684,3542–3569`, `rust/crates/typed/src/changes.rs:139–176` and `rust/crates/adapter-protocol/src/pages.rs:88–97,231–264`.
 
 ### G. MEDIUM — C7 must bind ownership at the captured cut
 

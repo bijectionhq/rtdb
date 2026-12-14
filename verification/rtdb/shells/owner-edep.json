@@ -35,7 +35,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/pages.rs"
+        "rust/crates/adapter-protocol/src/pages.rs"
       ],
       "require": {
         "R103 the changes page uses the delivered through cut and every admitted mask": "(?s)owners\\.iter\\(\\)\\.flat_map\\(\\|owner\\|\\s+owner\\.covers_at\\(Version\\(last\\)\\)\\)\\.chain\\(mask_covers\\.iter\\(\\)\\.copied\\(\\)\\)\\.max\\(\\)"
