@@ -19,6 +19,12 @@ struct ProcessKey {
     pair: KeyPair,
     pkcs8: Zeroizing<Vec<u8>>,
     public_key: PublicKey,
+    cose: CoseSigner,
+}
+
+enum CoseSigner {
+    Ed25519,
+    EcdsaP256 { key: EcdsaKeyPair, rng: SystemRandom },
 }
 
 impl NodeKey {
@@ -35,7 +41,16 @@ impl NodeKey {
         let public_key = PublicKey::from_spki(&pair.subject_public_key_info()).map_err(|_| {
             Anomaly::from_code(crate::errors::KEY_ALGORITHM, "The process key must be ECDSA P-256 or Ed25519")
         })?;
-        Ok(Self(Arc::new(ProcessKey { pkcs8: Zeroizing::new(pair.serialize_der()), public_key, pair })))
+        let cose = match public_key.algorithm() {
+            SignatureAlgorithm::Ed25519 => CoseSigner::Ed25519,
+            SignatureAlgorithm::EcdsaP256Sha256 => {
+                let key = EcdsaKeyPair::from_pkcs8(
+                    &signature::ECDSA_P256_SHA256_FIXED_SIGNING, pair.serialized_der(),
+                ).map_err(|_| Anomaly::from_code(crate::errors::KEY, "Could not load the process signing key"))?;
+                CoseSigner::EcdsaP256 { key, rng: SystemRandom::new() }
+            }
+        };
+        Ok(Self(Arc::new(ProcessKey { pkcs8: Zeroizing::new(pair.serialize_der()), public_key, pair, cose })))
     }
 
     pub fn algorithm(&self) -> SignatureAlgorithm {
@@ -79,14 +94,10 @@ impl Signer for NodeKey {
 
     fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> {
         let refused = |_| Anomaly::from_code(crate::errors::SIGN, "Could not produce a COSE signature");
-        match self.algorithm() {
-            SignatureAlgorithm::Ed25519 => self.sign(message)?.as_slice().try_into().map_err(refused),
-            SignatureAlgorithm::EcdsaP256Sha256 => {
-                let rng = SystemRandom::new();
-                let key = EcdsaKeyPair::from_pkcs8(
-                    &signature::ECDSA_P256_SHA256_FIXED_SIGNING, self.0.pair.serialized_der(),
-                ).map_err(|_| Anomaly::from_code(crate::errors::SIGN, "Could not load the process signing key"))?;
-                let signature = key.sign(&rng, message).map_err(|_| Anomaly::from_code(crate::errors::SIGN, "Could not produce a COSE signature"))?;
+        match &self.0.cose {
+            CoseSigner::Ed25519 => self.sign(message)?.as_slice().try_into().map_err(refused),
+            CoseSigner::EcdsaP256 { key, rng } => {
+                let signature = key.sign(rng, message).map_err(|_| Anomaly::from_code(crate::errors::SIGN, "Could not produce a COSE signature"))?;
                 signature.as_ref().try_into().map_err(refused)
             }
         }
@@ -121,6 +132,11 @@ mod tests {
         let public = PublicKey::from_spki(key.spki()).unwrap();
         assert!(public.verify_der_signature(b"grant", &signature));
         assert!(!public.verify_der_signature(b"other", &signature));
-        assert_eq!(signer.sign_cose(b"grant").unwrap().len(), 64);
+        let verifier = signature::UnparsedPublicKey::new(
+            &signature::ECDSA_P256_SHA256_FIXED, key.0.pair.der_bytes(),
+        );
+        for message in [b"grant".as_slice(), b"other"] {
+            verifier.verify(message, &signer.sign_cose(message).unwrap()).unwrap();
+        }
     }
 }
