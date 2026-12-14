@@ -106,7 +106,7 @@ async fn a_prepared_fork_is_adopted_before_its_first_route_is_published() {
     }).await.unwrap();
     let request = LifecycleRequest::Attach {
         child, name: None, pool: source.clone(), placement: destination.clone(), reservation_receipt: owner.clone(),
-        audience: desk.local_audience("admin", None).unwrap(),
+        audience: rtdb_value::tenant::TenantSelectors::for_local(desk.cell().as_str().to_owned().try_into().unwrap(), "admin", None).unwrap(),
     };
     let retry = ReceiptKey { key: "attach".into(), ..owner };
     let outcome = desk.admit(&caller, &retry, 1_001, request.clone()).await.unwrap();

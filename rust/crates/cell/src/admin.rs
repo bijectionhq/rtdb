@@ -91,6 +91,19 @@ pub enum Request {
     Extension(ExtensionPayload),
 }
 
+impl Request {
+    pub(crate) fn mutates(&self) -> bool {
+        match self {
+            Self::RestorePoints { .. } | Self::Resolve { .. } | Self::ReadQuarantine { .. } | Self::PoolSigner { .. }
+            | Self::ReadStaleWorkBound { .. } => false,
+            Self::RebuildFenceRegisters { .. } | Self::Create { .. } | Self::Drop { .. } | Self::Fork { .. }
+            | Self::Restore { .. } | Self::Move { .. } | Self::DeclareLoss { .. } | Self::Route { .. }
+            | Self::SetHistoryWindow { .. } | Self::EditCensusRegister { .. } | Self::AcceptQuarantine { .. }
+            | Self::RotateFounderTrust { .. } | Self::RaiseStaleWorkBound { .. } | Self::Extension(_) => true,
+        }
+    }
+}
+
 /// The answer to an admin request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]

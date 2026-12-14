@@ -3,7 +3,6 @@
 use rtdb_standing::ReceiptKey;
 use super::*;
 use crate::records::check_receipt_admission;
-use rtdb_value::{names::CellName, tenant::TenantSelectors};
 
 const FORK_RESERVATION_MILLIS: i64 = 5 * 60 * 1_000;
 
@@ -36,10 +35,6 @@ impl LifecycleDesk {
         self.records.raise_stale_work_bound(
             &self.cell, founder, request, receipt, now_millis, self.max_future_skew_millis, control,
         ).await
-    }
-
-    pub(crate) fn local_audience(&self, creator: &str, additional: Option<TenantSelectors>) -> Result<TenantSelectors> {
-        TenantSelectors::for_local(CellName::try_from(self.cell.to_string())?, creator, additional)
     }
 
     /// Opens an authenticated scope's original Drop before resolving a fresh name or deadline.

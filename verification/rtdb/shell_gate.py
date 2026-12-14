@@ -2229,6 +2229,27 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("cell-published-audience", law, original, (mutant,))
 
+    def test_framed_admin_authority_mutants(self):
+        for law, original, mutant in (
+            ("framed administration requires a live control member of the exact cell",
+             "peer.scope.cell.as_str() != cell.as_str() || !peer.scope.is_control()", "!peer.scope.is_control()"),
+            ("expired authority is refused at equality",
+             "if now >= WallTime::from_system_time(self.peer.not_after) {", "if now > WallTime::from_system_time(self.peer.not_after) {"),
+            ("the same certified actor reaches the framed handler and its audit",
+             "handle_framed_admin(peer, request)", "handle_framed_admin(self.plane.dialer.identity().certified(), request)"),
+            ("both receipts and the lifecycle desk use the certified actor",
+             "principal: self.caller.principal().to_owned()", 'principal: "operator".into()'),
+            ("Move admits the certified actor before its desk can answer a no-op",
+             "self.desk.move_named(caller, db_name, to_pool, now)", 'self.desk.move_named(&CallerScope::Control { principal: "operator".into() }, db_name, to_pool, now)'),
+            ("framed administration checks current terminal membership at dispatch and release",
+             "accepted.get(&self.revocation_principal()).is_some()", "false"),
+            ("framed administration checks current terminal membership at dispatch and release",
+             "self.require_framed_operator(&operator).await.map_err(|error| {", "Ok::<(), Anomaly>(()).map_err(|error| {"),
+            ("framed Create retains the possession-backed creator and any explicit audience",
+             "key_digest: self.peer.key", "key_digest: [0; 32]"),
+        ):
+            self.check_rejected_replacements("framed-admin-authority", law, original, (mutant,))
+
     def test_receipt_namespace_encoding_mutants(self):
         for law, original, mutant in (
             ("an exact receipt namespace frames the original birth key",
@@ -5567,8 +5588,9 @@ class ShellTests(unittest.TestCase):
              "DropRecord::stamp(lo, self.legal_erasure_bound,",
              (f"DropRecord::stamp(lo, {default},",)),
             ("the control plane's drop is stamped through its desk's configured bound (K11)",
-             "let record = self.desk.drop_record(lo_micros, DropOrigin::default());",
-             (f"let record = DropRecord::stamp(lo_micros, {default}, DropOrigin::default());",)),
+             "let record = self.desk.drop_record(lo_micros, origin);",
+             (f"let record = DropRecord::stamp(lo_micros, {default}, origin);",
+              "let record = self.desk.drop_record(lo_micros, DropOrigin::default());")),
             ("a node's lifecycle acts take the bound its storage domain is configured with (K11)",
              "databases.opener().legal_erasure_bound(),",
              (f"{default},",)),

@@ -1,0 +1,21 @@
+{
+  "requires": [
+    "route-journal"
+  ],
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/control.rs"
+      ],
+      "require": {
+        "framed administration requires a live control member of the exact cell": "(?s)fn authorize\\(cell: &Cell, peer: Certified, request: Request, now: WallTime\\).*?if peer.scope.cell.as_str\\(\\) != cell.as_str\\(\\) \\|\\| !peer.scope.is_control\\(\\) \\|\\| peer.role != PoolRole::Member.*?operator\\.require_live\\(now\\)\\?;",
+        "expired authority is refused at equality": "(?s)fn require_live\\(.*?if now >= WallTime::from_system_time\\(self.peer.not_after\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::ACCESS_DENIED,",
+        "the same certified actor reaches the framed handler and its audit": "(?s)async fn handle_framed_admin\\(&self, peer: Certified, request: Request\\).*?FramedAdmin::authorize\\(&self\\.control\\.cell, peer, request, self\\.wall.now\\(\\)\\)\\?;.*?operator = %operator\\.caller\\.principal\\(\\).*?self\\.execute_framed_admin\\(&operator, request\\)\\.await;.*?peer::Request::Admin\\(request\\) => \\{\\s*match boxed_send\\(self\\.plane\\.handle_framed_admin\\(peer, request\\)\\)\\.await",
+        "both receipts and the lifecycle desk use the certified actor": "(?s)let caller = CallerScope::Control \\{ principal: format!\\(\"control-peer\\.\\{\\}\\.\\{\\}\", peer\\.scope\\.cell, peer\\.node\\) \\};.*?principal: self\\.caller\\.principal\\(\\)\\.to_owned\\(\\).*?async fn execute_framed_admin\\(&self, operator: &FramedOperator, request: Request\\) -> Result<Reply> \\{\\s*let caller = &operator\\.caller;",
+        "Move admits the certified actor before its desk can answer a no-op": "(?s)Request::Move \\{ name, to_pool \\} => \\{[^}]*self\\.require_framed_operator\\(operator\\)\\.await\\?;[^}]*self\\.desk\\.move_named\\(caller, db_name, to_pool, now\\).await",
+        "framed administration checks current terminal membership at dispatch and release": "(?s)fn require_unrevoked.*?accepted\\.get\\(&self\\.revocation_principal\\(\\)\\)\\.is_some\\(\\).*?async fn handle_framed_admin.*?self\\.require_framed_operator\\(&operator\\)\\.await\\?;.*?self\\.execute_framed_admin\\(&operator, request\\)\\.await;\\s*self\\.require_framed_operator\\(&operator\\)\\.await\\.map_err\\(\\|error\\| \\{\\s*if writes \\{ error\\.with_prior_use_unknown\\(\\) \\}.*?self\\.desk\\.records\\(\\)\\.terminal_principal_revocations\\(&self\\.control\\.cell\\)\\.await\\?;.*?operator\\.require_unrevoked\\(&accepted\\)",
+        "framed Create retains the possession-backed creator and any explicit audience": "(?s)let creator = TenantSelector::CapabilityKey \\{ cell: self\\.peer\\.scope\\.cell\\.clone\\(\\), key_digest: self\\.peer\\.key \\};\\s*TenantSelectors::provision\\(creator, additional\\).*?let audience = operator\\.audience\\(tenant_grants\\)\\?;"
+      }
+    }
+  ]
+}
