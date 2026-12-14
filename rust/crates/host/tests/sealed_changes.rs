@@ -113,7 +113,7 @@ async fn reader(grants: &[&str]) -> Arc<Principal> {
     )
     .await
     .unwrap();
-    auth.authenticate_trusted("reader").unwrap()
+    auth.verify_password("reader", "secret").await.unwrap()
 }
 
 const PLACE: &[u8] = b"home";

@@ -916,6 +916,25 @@ class ShellTests(unittest.TestCase):
             ("let mut prefixes = vec![every(ScopeKind::Pool, Reach::OwnPool), every(ScopeKind::Cell, Reach::Scope)];",),
         )
 
+    def test_embedded_admission_mutants(self):
+        self.check_forbidden_replacements(
+            "authz-deny-by-default", "the former unchecked embedded username mode stays retired",
+            "        2 | 3 => {",
+            ('        1 => authenticator.authenticate_trusted(user),\n        2 | 3 => {',),
+        )
+        for law, original, mutant in (
+            ("embedded authentication has only the configured owner or credential exchange",
+             "authenticator.authenticate_default_trust()",
+             "authenticator.authenticate_trusted(unsafe { text(user, user_length)? })"),
+            ("the embedding's fixed owner cannot produce a proved account",
+             "AccountProof::Named | AccountProof::EmbeddedOwner, .. }",
+             "AccountProof::Named, .. }"),
+            ("FFI database mismatches use the session's database admission refusal",
+             "else { Err(rtdb_session::catalog_not_admitted()) }",
+             'else { Err(invalid(format!("This region serves {}, not {name}", self.name))) }'),
+        ):
+            self.check_rejected_replacements("authz-deny-by-default", law, original, (mutant,))
+
     def test_keeper_certified_zone_and_scoped_cas_mutants(self):
         for shell, law, original, mutant in (
             ("keeper-certified-zones", "the ASG keys and tags use subnet AZ IDs",

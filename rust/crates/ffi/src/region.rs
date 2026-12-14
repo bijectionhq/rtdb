@@ -179,7 +179,7 @@ impl EmbeddedRegion {
     /// The catalog name a session opens `name` under: only the attached database is served.
     pub(crate) fn catalog(&self, name: &str) -> Result<&str> {
         if name == self.name { Ok(&self.catalog) }
-        else { Err(Anomaly::from_code(crate::errors::NOT_ATTACHED, format!("This region serves {}, not {name}", self.name))) }
+        else { Err(rtdb_session::catalog_not_admitted()) }
     }
     pub(crate) fn enter(&self) -> Result<RwLockReadGuard<'_, ()>> {
         let guard = self.admission.calls.read();

@@ -62,10 +62,6 @@ pub(crate) const NOT_AN_UPDATE: Code = Code::new(
     "rtdb.ffi/not-an-update",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub(crate) const NOT_ATTACHED: Code = Code::new(
-    "rtdb.ffi/not-attached",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub(crate) const NOT_PREPARED: Code = Code::new(
     "rtdb.ffi/not-prepared",
     Kind::Incorrect(IncorrectKind::Invalid),

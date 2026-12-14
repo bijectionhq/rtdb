@@ -563,16 +563,14 @@ impl Authenticator {
         }
     }
 
-    /// The built-in trusted principal for in-process callers.
+    /// The fixed owner made available to the embedding by explicit development configuration.
     pub fn authenticate_default_trust(&self) -> Result<Arc<Principal>> {
         match self.authentication {
-            Authentication::InsecureLocalRoot => self.authenticate_trusted(ROOT_USERNAME),
+            Authentication::InsecureLocalRoot => self.configured_with_proof(
+                AccountIdentity::Local(UserName::new(ROOT_USERNAME)?), AccountProof::EmbeddedOwner, None,
+            ),
             _ => Err(authentication_required()),
         }
-    }
-
-    pub fn authenticate_trusted(&self, user: &str) -> Result<Arc<Principal>> {
-        self.configured_with_proof(AccountIdentity::Local(UserName::new(user)?), AccountProof::Proved, None)
     }
 
     pub fn configured(&self, account: ProvedAccount) -> Result<Arc<Principal>> {
@@ -845,6 +843,7 @@ enum Authority {
 enum AccountProof {
     Named,
     Proved,
+    EmbeddedOwner,
 }
 
 impl Authority {
@@ -974,7 +973,7 @@ impl Principal {
 
         match &self.authority {
             Authority::Configured { proof: AccountProof::Named, .. } => None,
-            Authority::Configured { account, proof: AccountProof::Proved, .. }
+            Authority::Configured { account, proof: AccountProof::Proved | AccountProof::EmbeddedOwner, .. }
             | Authority::Capability { bearer: ChainBearer::Account(ProvedAccount { identity: account, .. }), .. } => Some(match account {
                 AccountIdentity::Local(user) => TenantMember::Local(user.as_str()),
                 AccountIdentity::Oidc { issuer, sub } => TenantMember::Oidc {
@@ -1002,7 +1001,7 @@ impl Principal {
             Authority::Configured { account, proof: AccountProof::Proved, refresh, .. } =>
                 Some(ProvedAccount { identity: account.clone(), refresh: refresh.clone() }),
             Authority::Capability { bearer: ChainBearer::Account(account), .. } => Some(account.clone()),
-            Authority::Configured { proof: AccountProof::Named, .. }
+            Authority::Configured { proof: AccountProof::Named | AccountProof::EmbeddedOwner, .. }
             | Authority::Capability { bearer: ChainBearer::KeyOnly, .. } => None,
         }
     }

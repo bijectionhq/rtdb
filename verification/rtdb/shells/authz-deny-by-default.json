@@ -1,9 +1,28 @@
 {
   "checks": [
     {
-      "paths": [
-        "rust/crates/trust/src/capability.rs"
-      ],
+      "paths": ["rust/crates/ffi/src/auth.rs"],
+      "require": {
+        "embedded authentication has only the configured owner or credential exchange": "(?s)match mode \\{\\s*0 => \\{ blocking_caller\\(\\)\\?; authenticator\\.authenticate_default_trust\\(\\) \\}\\s*2 \\| 3 => \\{.*?\\n        _ => Err\\(invalid\\(\"Unknown embedded authentication mode\"\\)\\),"
+      },
+      "forbid": {
+        "the former unchecked embedded username mode stays retired": "(?m)^\\s*1 =>"
+      }
+    },
+    {
+      "paths": ["rust/crates/auth/src/lib.rs"],
+      "require": {
+        "the embedding's fixed owner cannot produce a proved account": "(?s)pub fn authenticate_default_trust\\(.*?Authentication::InsecureLocalRoot => self\\.configured_with_proof\\(\\s*AccountIdentity::Local\\(UserName::new\\(ROOT_USERNAME\\)\\?\\), AccountProof::EmbeddedOwner, None,.*?pub fn proved_account\\(.*?AccountProof::Named \\| AccountProof::EmbeddedOwner, \\.\\. \\}.*?=> None"
+      }
+    },
+    {
+      "paths": ["rust/crates/ffi/src/region.rs"],
+      "require": {
+        "FFI database mismatches use the session's database admission refusal": "pub\\(crate\\) fn catalog\\([^)]*\\) -> Result<&str> \\{\\s*if name == self\\.name \\{ Ok\\(&self\\.catalog\\) \\}\\s*else \\{ Err\\(rtdb_session::catalog_not_admitted\\(\\)\\) \\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/trust/src/capability.rs"],
       "require": {
         "creator membership stays pinned to the first verified delegator": "fn verify_delegations\\([\\s\\S]+?let mut link = root_rule\\.verify\\(&delegations\\.first\\)\\.ok_or_else\\(invalid_capability\\)\\?;\\s*self\\.admit_delegation\\(&link, Parent::root\\(ceiling\\), now\\)\\?;\\s*let member = link\\.delegate\\.digest\\(\\);[\\s\\S]+?Ok\\(\\(member, link\\)\\)"
       }

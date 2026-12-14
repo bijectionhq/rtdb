@@ -495,13 +495,13 @@ mod tests {
         let grant = rtdb_auth::PolicyGrant::scoped(RightSet::only(Right::Read).with(Right::ReadProtected), labels);
         let auth = Authenticator::open(
             AuthConfig::UserList {
-                users: Default::default(),
-                rules: vec![rtdb_auth::MethodRule::any(rtdb_auth::Method::Trust)],
+                users: [("reader".into(), rtdb_auth::PasswordHash::bcrypt("secret").unwrap())].into(),
+                rules: vec![rtdb_auth::MethodRule::any(rtdb_auth::Method::Password)],
                 grants: [("reader".into(), [("orders".into(), grant)].into())].into(),
             },
             MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None,
         ).await.unwrap();
-        let principal = auth.authenticate_trusted("reader").unwrap();
+        let principal = auth.verify_password("reader", "secret").await.unwrap();
         assert!(matches!(home().admit_reader(&principal, WallTime::from_micros(1)),
             Err(Reason::Unsupported(unsupported)) if unsupported.feature == rtdb_auth::ROW_VISIBILITY));
     }

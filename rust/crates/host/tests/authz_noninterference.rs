@@ -363,7 +363,7 @@ impl World {
         heads.attach_sealed_changes_reader(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone()));
         let auth = Authenticator::open(auth_config(), self.running.node.memory().clone(), self.running.node.monotonic(), None)
             .await.unwrap();
-        let bound = heads.bind(auth.authenticate_trusted(READER).unwrap(), None);
+        let bound = heads.bind(auth.verify_password(READER, PASSWORD).await.unwrap(), None);
         let reply = verbs::sealed_read(&bound, data::SealedReadRequest {
             database_id: bytes::Bytes::copy_from_slice(database.0.as_bytes()),
             at,

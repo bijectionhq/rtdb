@@ -22,7 +22,8 @@ A trust rule names an account and confers that account's configured database rig
 Use an account with narrower configured rights to grant an address less access.
 A rule's remote address is an IP address or CIDR block, parsed at configuration load; a malformed one fails the load.
 A caller matches it under the prefix mask, with IPv4-mapped IPv6 compared as IPv4, and a caller address that is not an IP literal counts as unknown.
-Trusted embedded callers may construct principals independently of network rules, as in the pinned public API.
+The explicit in-process development configuration supplies the fixed local root owner to the embedding.
+It supplies no account proof for network admission or for an account-bearing capability.
 A network login without a user can select the default root account only in insecure-local root mode from a loopback peer.
 
 GRANT and REVOKE require the primary database and a principal recognized as a superuser by the configured authenticator.

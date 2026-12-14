@@ -122,7 +122,9 @@ fn an_attached_database_takes_sql_writes_and_reads_them_back_until_its_region_cl
             0, std::ptr::null(), 0, std::ptr::null(), 0, &mut session, &mut error,
         )
     };
-    incorrect(refused, error, "rtdb.ffi/not-attached");
+    let refusal = diagnostic(refused, error);
+    assert_eq!(refusal.code, rtdb_auth::errors::DATABASE_NOT_GRANTED);
+    assert_eq!(refusal.message.as_deref(), Some("The database is not available to this reader"));
 
     let empty_app = unsafe {
         (abi().session_open)(
@@ -218,7 +220,7 @@ fn a_principal_is_bound_to_its_region_and_a_session_retains_it() {
     let mut principal = 0;
     let user = b"rtdb";
     let app = b"ffi-test";
-    ok(unsafe { (abi().database_authenticate)(native.database, 1, user.as_ptr(), user.len(), std::ptr::null(), 0, &mut principal, &mut error) }, error);
+    ok(unsafe { (abi().database_authenticate)(native.database, 0, std::ptr::null(), 0, std::ptr::null(), 0, &mut principal, &mut error) }, error);
     let name = native.name.as_bytes();
     let mut session = 0;
     let status = unsafe { (abi().session_open_as)(other.database, name.as_ptr(), name.len(), app.as_ptr(), app.len(), principal, &mut session, &mut error) };
@@ -235,6 +237,46 @@ fn a_principal_is_bound_to_its_region_and_a_session_retains_it() {
     ok(unsafe { (abi().release)(identity, &mut error) }, error);
     ok(unsafe { (abi().close)(session, &mut error) }, error);
     ok(unsafe { (abi().release)(session, &mut error) }, error);
+}
+
+#[test]
+fn a_supplied_root_name_cannot_open_an_ffi_session_in_either_world() {
+    let absent = Native::open_ephemeral();
+    let present = Native::open_ephemeral();
+    let name = present.name.as_bytes();
+    let app = b"ffi-test";
+    let user = b"rtdb";
+    let wire_refusal = |status, error| {
+        assert_eq!(status, 1);
+        let mut bytes = RtdbSlice { data: std::ptr::null(), length: 0 };
+        let mut inner_error = 0;
+        ok(unsafe { (abi().error_bytes)(error, &mut bytes, &mut inner_error) }, inner_error);
+        let data = unsafe { std::slice::from_raw_parts(bytes.data, bytes.length) }.to_vec();
+        ok(unsafe { (abi().release)(error, &mut inner_error) }, inner_error);
+        data
+    };
+
+    let mut replies = Vec::new();
+    for world in [&absent, &present] {
+        let (mut principal, mut error) = (0, 0);
+        let status = unsafe {
+            (abi().database_authenticate)(world.database, 1, user.as_ptr(), user.len(), std::ptr::null(), 0,
+                &mut principal, &mut error)
+        };
+        assert_eq!(principal, 0);
+        let authenticate = wire_refusal(status, error);
+
+        let (mut session, mut error) = (0, 0);
+        let status = unsafe {
+            (abi().session_open)(world.database, name.as_ptr(), name.len(), app.as_ptr(), app.len(), 1,
+                user.as_ptr(), user.len(), std::ptr::null(), 0, &mut session, &mut error)
+        };
+        assert_eq!(session, 0);
+        replies.push((authenticate, wire_refusal(status, error)));
+    }
+    assert_eq!(replies[0], replies[1]);
+    let refusal = rtdb_wire::error_codec::decode_error_bytes(&replies[0].0).unwrap();
+    assert_eq!(refusal.kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
 }
 
 #[test]

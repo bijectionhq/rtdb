@@ -53,7 +53,6 @@ pub(crate) unsafe fn authenticate(
     let authenticator = region.server.authenticator();
     match mode {
         0 => { blocking_caller()?; authenticator.authenticate_default_trust() }
-        1 => { blocking_caller()?; authenticator.authenticate_trusted(unsafe { text(user, user_length)? }) }
         2 | 3 => {
             let user = unsafe { text(user, user_length)? };
             let secret = unsafe { text(secret, secret_length)? };
@@ -80,7 +79,6 @@ pub(crate) unsafe extern "C" fn database_authenticate(
     unsafe { call(error, || {
         let out = output(out)?;
         *out = 0;
-        if mode == 0 { return Err(invalid("An authentication mode is required for a principal")); }
         let database = handles::database(database)?;
         let _admitted = database.0.enter()?;
         let principal = authenticate(&database.0, mode, user, user_length, secret, secret_length)?;

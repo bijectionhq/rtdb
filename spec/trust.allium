@@ -204,6 +204,9 @@ rule RetireTokenKeyGeneration {
 -- A serving attachment carries that resolved fact for its lifetime.
 -- An absent tenant fact and a hidden birth both deny on nodes and read followers.
 -- Local tenant selectors match a proved subject in the deployment cell's authentication realm.
+-- The configured in-process development owner can match the embedding's fixed local root tenant selector without minting an account credential.
+-- An FFI authentication request with a supplied username and no credential is refused before catalog work.
+-- Opening an FFI session returns the same typed denial for an absent database and a database outside the caller's authority.
 -- OIDC tenant selectors match the proved issuer and subject exactly.
 -- An account-bound chain uses its proved account for membership, and a key-only chain uses its verified cell and member key.
 -- Tenant membership intersects the configured name grant or the capability's exact coverage, rights and validity.

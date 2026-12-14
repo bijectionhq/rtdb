@@ -79,6 +79,12 @@ async fn root_password_changes_method_without_granting_another_user_root() {
     let named = trust.configured_named(name).unwrap();
     assert_eq!(named.configured_account(), principal.configured_account());
     assert_eq!(named.rights_on("rtdb"), principal.rights_on("rtdb"));
+    assert!(named.proved_account().is_none());
+    assert!(named.tenant_member().is_none());
+    let owner = trust.authenticate_default_trust().unwrap();
+    assert!(owner.proved_account().is_none());
+    assert!(matches!(owner.tenant_member(), Some(rtdb_value::tenant::TenantMember::Local("rtdb"))));
+    assert!(principal.proved_account().is_some());
     assert!(auth.authenticate_default_trust().is_err());
 }
 
@@ -128,7 +134,7 @@ async fn concurrent_argon2_logins_leave_the_query_budget_alone() {
 }
 
 #[tokio::test]
-async fn configured_users_keep_trusted_embedded_and_unsupported_oauth_contracts() {
+async fn configured_users_require_proof_and_reject_unsupported_oauth() {
     let auth = open(AuthConfig::UserList { users: BTreeMap::from([("alice".into(), PasswordHash::bcrypt("secret").unwrap())]), rules: vec![MethodRule::any(Method::Password)], grants: Default::default() }).await;
     assert_eq!(auth.known_users(), vec!["alice"]);
     let alice = auth.verify_password("alice", "secret").await.unwrap();
@@ -140,7 +146,7 @@ async fn configured_users_keep_trusted_embedded_and_unsupported_oauth_contracts(
     let absent = auth.verify_password("unknown", "wrong").await.err().unwrap();
     assert_eq!(wrong.category(), absent.category());
     assert_eq!(wrong.code, absent.code);
-    assert_eq!(auth.authenticate_trusted("other").unwrap().user_id(), Some("other"));
+    assert!(auth.authenticate_default_trust().is_err());
     assert_eq!(auth.verify_client_credentials("id", "secret").await.err().unwrap().code.name, "rtdb.auth/client-credentials-unsupported");
     assert_eq!(auth.start_device_auth("alice").await.err().unwrap().code.name, "rtdb.auth/device-auth-unsupported");
 }

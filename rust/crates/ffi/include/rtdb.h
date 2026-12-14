@@ -55,6 +55,9 @@ struct ArrowArray {
  * Settings and transaction characteristics cross via session_configure as rtdb.session.v1 protobuf bytes.
  * Values cross solely via the Arrow C Data Interface.
  * session_open and session_open_as require non-empty database and application_name strings.
+ * Authentication mode 0 uses the configured in-process development owner.
+ * Modes 2 and 3 authenticate by password and OAuth client credentials, respectively.
+ * Authentication mode 1 is reserved.
  */
 typedef struct RtdbAbi {
     uint32_t major;

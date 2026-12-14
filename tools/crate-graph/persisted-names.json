@@ -722,7 +722,6 @@
    "rtdb.ffi/no-sql",
    "rtdb.ffi/not-a-query",
    "rtdb.ffi/not-an-update",
-   "rtdb.ffi/not-attached",
    "rtdb.ffi/not-prepared",
    "rtdb.ffi/panic",
    "rtdb.ffi/runtime",
@@ -16086,6 +16085,12 @@
     "error.code rtdb.pgwire/invalid-catalog"
    ],
    "reason": "Retire the pre-admission pgwire catalog refusal with invisible name resolution"
+  },
+  {
+   "names": [
+    "error.code rtdb.ffi/not-attached"
+   ],
+   "reason": "Reserve the retired unchecked embedded username mode and use the existing database admission diagnostic"
   }
  ]
 }

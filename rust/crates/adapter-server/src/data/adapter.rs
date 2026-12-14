@@ -1376,7 +1376,8 @@ mod tests {
             AuthConfig::Disabled, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None,
         ).await.unwrap();
         Call::unbound(
-            rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), auth.authenticate_trusted("client").unwrap(),
+            rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
+            auth.configured_named(rtdb_auth::UserName::new("client").unwrap()).unwrap(),
             CancellationToken::new(), writer_epoch,
         )
     }
