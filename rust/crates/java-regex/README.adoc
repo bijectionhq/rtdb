@@ -18,5 +18,4 @@ Equality compares units across representations; shared backing does not establis
 Unit and code-point iterators preserve unmatched surrogates; `java_utf8_bytes` explicitly applies Java String encoding and replaces each unmatched unit with byte `?`.
 The borrowed UTF8 accessor succeeds only for scalar-aligned ranges on UTF8 backing.
 The carrier has no serde, display, wire-format or implicit lossy conversion.
-`tests/java_text.rs` contains unexecuted regression sources for exact units, slice boundaries, explicit encoding and retained allocation lifetimes.
 Regex, SQL and EDN literals, host text and collections, object identity, serialized plan trees and raw diagnostics still require their consumer adapters.
