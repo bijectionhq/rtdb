@@ -9,7 +9,7 @@
 //! Each job's output is a publication of its own, sealed under a new keyring of the root's fork family; the worker
 //! records the output's object names in that keyring before it hands the `Publish` to the writer.
 
-use std::{collections::BTreeSet, sync::{Arc, Mutex}};
+use std::sync::{Arc, Mutex};
 
 use futures::TryStreamExt;
 use rtdb_effects::Monotonic;
@@ -139,8 +139,8 @@ struct Removal {
     standing: Option<(Arc<ErasureBehindRegistry>, Arc<dyn ErasureTime>)>,
 }
 
-fn section_failure_is_retryable(cancelled: bool, category: AnomalyCategory) -> bool {
-    cancelled || matches!(category, AnomalyCategory::Interrupted | AnomalyCategory::Unavailable | AnomalyCategory::Busy)
+fn section_failure_is_permanent(cancelled: bool, category: AnomalyCategory) -> bool {
+    !cancelled && matches!(category, AnomalyCategory::Incorrect | AnomalyCategory::Unsupported)
 }
 
 /// One job output's publication: its keyring, and the store that seals the output under it, tagged with the writer epoch the
@@ -385,23 +385,30 @@ impl DomainJobs {
         if file.tainted { return Ok(None); }
         let repair = Repair { memory: &self.memory, derivation: maintained.derivation.as_ref() };
         let mut names = FreshNames::new();
-        let built: Result<Vec<_>> = async {
+        let derived: Result<Vec<Section>> = async {
             let runs = derive_section_runs(snapshot, &storage, repair, input, key, cancellation);
             futures::pin_mut!(runs);
-            let mut added = Vec::new();
+            let mut sections = Vec::new();
             while let Some(section) = runs.try_next().await? {
                 if section.is_empty() { continue; }
-                added.push(publication::DerivedFile::index_sidecar(put_section(store, &mut names, key, &section).await?)?);
-            }
-            if added.is_empty() {
-                added.push(publication::DerivedFile::index_sidecar(put_section(store, &mut names, key, &Section::default()).await?)?);
+                sections.push(section);
             }
             if cancellation.is_cancelled() { return Err(crate::closed()); }
-            Ok(added)
+            Ok(sections)
         }.await;
-        let added = match built {
-            Ok(added) => added,
-            Err(error) if section_failure_is_retryable(cancellation.is_cancelled(), error.category()) => return Err(error),
+        let added = match derived {
+            Ok(sections) => {
+                let mut added = Vec::new();
+                for section in &sections {
+                    added.push(publication::DerivedFile::index_sidecar(put_section(store, &mut names, key, section).await?)?);
+                }
+                if added.is_empty() {
+                    added.push(publication::DerivedFile::index_sidecar(put_section(store, &mut names, key, &Section::default()).await?)?);
+                }
+                if cancellation.is_cancelled() { return Err(crate::closed()); }
+                added
+            }
+            Err(error) if !section_failure_is_permanent(cancellation.is_cancelled(), error.category()) => return Err(error),
             Err(error) => {
                 tracing::warn!(table = %key.table, %trie, projection = ?key.identity, code = %error.code.name,
                     "Building an index section failed");
@@ -563,11 +570,20 @@ mod tests {
 
     #[test]
     fn only_durable_section_build_errors_can_install_a_failure_marker() {
-        for category in [AnomalyCategory::Interrupted, AnomalyCategory::Unavailable, AnomalyCategory::Busy] {
-            assert!(section_failure_is_retryable(false, category));
+        for category in [
+            AnomalyCategory::Interrupted,
+            AnomalyCategory::Unavailable,
+            AnomalyCategory::Busy,
+            AnomalyCategory::NotFound,
+            AnomalyCategory::Forbidden,
+            AnomalyCategory::Fault,
+            AnomalyCategory::Conflict,
+        ] {
+            assert!(!section_failure_is_permanent(false, category));
         }
-        assert!(section_failure_is_retryable(true, AnomalyCategory::Incorrect));
-        assert!(!section_failure_is_retryable(false, AnomalyCategory::Incorrect));
+        assert!(!section_failure_is_permanent(true, AnomalyCategory::Incorrect));
+        assert!(section_failure_is_permanent(false, AnomalyCategory::Incorrect));
+        assert!(section_failure_is_permanent(false, AnomalyCategory::Unsupported));
     }
 
     /// A fixed answer for the keepers' witness, as the effects port gives it, and a count of the questions asked.

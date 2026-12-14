@@ -125,8 +125,6 @@ pub(crate) struct PrimaryReader {
 }
 
 pub(crate) enum PrimaryData {
-    #[cfg(test)]
-    File(std::fs::File),
     Spilled(SpilledFile),
     Retained { bytes: Bytes, spill: Arc<SpillRegion> },
     Ranged(RangedInput),
@@ -309,11 +307,6 @@ impl PrimaryData {
     ) -> Result<T> {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         let file = match self {
-            #[cfg(test)]
-            Self::File(file) => {
-                let (reader, opening) = open_input(file, memory)?;
-                return consume(PrimaryReader { reader, _opening: opening });
-            }
             Self::Spilled(file) => file,
             Self::Ranged(mut ranged) => {
                 let layout = inspect_file_reserved(&mut ranged, |bytes| memory.reserve(bytes))?;

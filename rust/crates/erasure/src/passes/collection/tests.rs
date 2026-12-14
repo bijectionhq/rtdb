@@ -800,7 +800,7 @@ fn a_root_past_the_checked_end_is_unknown() {
 #[tokio::test]
 async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_that_shape_waits() {
     use bytes::Bytes;
-    use logkeeper_contract::{DurablePoint, LossEvidence, Lsn, PoolId, RootBasis};
+    use logkeeper_contract::{DurablePoint, LossEvidence, Lsn, RootBasis};
     use rtdb_log::ended::{EndWitness, LogEnded};
     use rtdb_unit_store::publication::claims::Claimant;
 

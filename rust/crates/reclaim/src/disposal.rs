@@ -211,11 +211,17 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
             })
         }
         kernel_step::Disposal::Sweep => match observed.admission {
-            DisposalAdmission::Retired(_) => DisposalVerdict::Retire(FinalRetirementPlan {
-                database: db,
-                include_root_objects: false,
-                parent_for_tombstone: Some(observed.lineage.parent),
-            }),
+            DisposalAdmission::Retired(_) => {
+                if !facts.coverage_known && !kernel_step::skips_coverage_step(facts.ending) {
+                    DisposalVerdict::Await(AwaitReason::UncertifiedCoverage)
+                } else {
+                    DisposalVerdict::Retire(FinalRetirementPlan {
+                        database: db,
+                        include_root_objects: false,
+                        parent_for_tombstone: Some(observed.lineage.parent),
+                    })
+                }
+            }
             DisposalAdmission::Pending(_) | DisposalAdmission::Tombstoned { .. } => DisposalVerdict::Sweep,
         },
         // Key destruction happens only on Gone, the sole constructor of the condemned series.

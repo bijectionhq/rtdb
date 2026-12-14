@@ -61,6 +61,7 @@ impl JobDispatcher {
         if let Some(root) = db_writer.job_root().await? {
             replan = self.pass_at(db_id, db_writer, root, cancellation).await?;
         }
+        if cancellation.is_cancelled() { return Ok(true); }
         let router_work = db_writer.maintain_routers(cancellation).await?;
         Ok(replan || router_work)
     }
@@ -107,6 +108,7 @@ impl JobDispatcher {
         });
         replan |= !requests.is_empty();
         let decisions = self.publish_requests(db_writer, requests, cancellation).await?;
+        if cancellation.is_cancelled() { return Ok(true); }
         // A writer with an unflushed tail can defer publishing the root of an applied compaction.
         if let Some(after) = db_writer.job_root().await?
             && (after.through != root.through || after.digest != root.digest || !decisions.contains(&Decision::Applied))
@@ -118,6 +120,7 @@ impl JobDispatcher {
             }
             self.publish_requests(db_writer, sections.requests, cancellation).await?;
         }
+        if cancellation.is_cancelled() { return Ok(true); }
         if let Some(root) = db_writer.job_root().await? {
             let requests = self.jobs.artefact_requests(db_id, root, cancellation).await?;
             replan |= !requests.is_empty();

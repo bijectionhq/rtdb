@@ -1,6 +1,6 @@
 //! Storage projection for the reclamation kernel's disposal decision.
 
-use super::{Reclamation, coverage::StoredGenerations, durable_roots, lineage};
+use super::{Reclamation, coverage::StoredGenerations, lineage};
 use rtdb_blob::key::ObjectKey;
 use rtdb_log::{ended::{EndKind, LogEnded}, lost_end::LostEnd};
 use rtdb_reclaim::{

@@ -154,7 +154,10 @@ impl CertifiedGenerations {
         if through <= self.certified_prefix {
             return;
         }
-        self.certified_frames = self.certified_frames.split_off(&(through + 1));
+        match through.checked_add(1) {
+            Some(next) => self.certified_frames = self.certified_frames.split_off(&next),
+            None => self.certified_frames.clear(),
+        }
         self.certified_prefix = through;
     }
 }
