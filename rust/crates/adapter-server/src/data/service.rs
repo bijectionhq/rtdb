@@ -929,6 +929,8 @@ impl DataService {
         let Some(Command::Open(open)) = first.command.as_ref() else {
             return Err(invalid_request_status("A change feed is opened by its first command"));
         };
+        crate::protocol::change_feed::require_feed_visibility(&admitted.principal().reader_scope(&open.database))
+            .map_err(|reason| owner_feed_refusal(reason, "Changes requires unrestricted row visibility"))?;
         if open.owner_scope.is_none() && open.cursor_pin_id.is_some() {
             self.admit_whole(&admitted, &open.database, Right::Write)?;
         }

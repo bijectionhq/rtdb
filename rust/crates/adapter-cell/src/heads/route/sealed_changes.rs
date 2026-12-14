@@ -62,10 +62,8 @@ impl BoundHeads {
         let database = request.database;
         let id = uuid::Uuid::from_bytes(database.0);
         let (pool, scope) = self.sealed_read_scope(id).await?;
+        crate::protocol::change_feed::require_feed_visibility(&scope)?;
         let (mut interests, indexed) = decoded.interests.admit(scope.clone());
-        if scope != ReaderScope::Unrestricted && interests.any_every_place() {
-            return Err(Reason::Unauthorized(Default::default()));
-        }
         let reader = self.heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
         if let Some(owner) = decoded.owner_scope {
             let page = self.sealed_owner_changes(reader, request, &pool, &scope, &interests, owner).await?;

@@ -78,7 +78,9 @@ impl OwnerAuthority {
 
     fn admit_reader(&self, principal: &Principal, now: WallTime) -> Reply<rtdb_value::labels::ReaderScope> {
         let Some(capability) = principal.capability() else {
-            return principal.authorize_scoped(self.name(), Right::Read).map_err(|error| refusal(&error));
+            let scope = principal.authorize_scoped(self.name(), Right::Read).map_err(|error| refusal(&error))?;
+            crate::protocol::change_feed::require_feed_visibility(&scope)?;
+            return Ok(scope);
         };
         // A cell root carries the same authority at Home and at the owner; the owner's own signer cannot authorize Home.
         if matches!(capability.root(), RootRef::PoolSigner { pool } if pool.as_str() != self.binding.pool) {
@@ -88,8 +90,11 @@ impl OwnerAuthority {
         let target = AccessTarget::Database {
             id: self.database().0, birth_key: &birth_key, labels: capability.label_coverage(),
         };
-        principal.authorize_capability(target, RightSet::only(Right::Read), now)
-            .map(|admitted| admitted.reader_scope()).map_err(|error| refusal(&error))
+        let admitted = principal.authorize_capability(target, RightSet::only(Right::Read), now)
+            .map_err(|error| refusal(&error))?;
+        let scope = admitted.reader_scope();
+        crate::protocol::change_feed::require_feed_visibility(&scope)?;
+        Ok(scope)
     }
 }
 
@@ -203,12 +208,9 @@ impl OwnerFeedPort {
             database: request.database, name: None, after: request.after, scope, pin_id: request.pin_id,
         }, authorized_pool, Arc::clone(&opener), origin, None).await?;
         let labels = port.check_interest(&opener).await?;
-        let (interests, _) = decoded.interests.admit(labels.clone());
+        let (interests, _) = decoded.interests.admit(labels);
         if !interests.tables().eq(std::iter::once(&port.scope.table)) {
             return Err(invalid_owner_feed());
-        }
-        if labels != rtdb_value::labels::ReaderScope::Unrestricted && interests.any_every_place() {
-            return Err(Reason::Unauthorized(Default::default()));
         }
         let snapshot = port.capture_for_time(request.after, request.through, false).await?;
         let certificate = snapshot.archive.certify(
@@ -347,9 +349,6 @@ impl ChangeFeedPort for OwnerFeedPort {
             return Err(invalid_owner_feed());
         }
         self.check_interest(&admission.authority).await?;
-        if selection.every_place() && admission.scope != rtdb_value::labels::ReaderScope::Unrestricted {
-            return Err(Reason::Unauthorized(Default::default()));
-        }
         Ok(())
     }
 
@@ -446,7 +445,7 @@ mod tests {
         let root = RootRef::Operator(RootId::try_from("operator".to_owned()).unwrap());
         let leaf = Leaf {
             cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest: [0; 32], subject_key: key,
-            coverage, rights: RightSet::only(Right::Read), expires_at, access: None,
+            coverage, rights: RightSet::only(Right::Read).with(Right::ReadProtected), expires_at, access: None,
         };
         Chain::single_leaf(cell, root, 1, Signed::sign(&leaf, &operator).unwrap()).unwrap()
     }
@@ -460,7 +459,7 @@ mod tests {
         let cell = CellName::try_from("cell".to_owned()).unwrap();
         let roots = RootSet::genesis().apply(RootTransition::Register {
             id: RootId::try_from("operator".to_owned()).unwrap(),
-            ceiling: RootCeiling { coverage: Coverage::Cell, rights: RightSet::only(Right::Read) },
+            ceiling: RootCeiling { coverage: Coverage::Cell, rights: RightSet::only(Right::Read).with(Right::ReadProtected) },
             rule: RootRule::Single { key: operator.slot().key().clone() },
         }).unwrap();
         let monotonic = rtdb_effects::system::monotonic();
@@ -491,9 +490,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_owner_feed_admits_a_configured_reader_under_its_label_scope() {
+    async fn an_owner_feed_refuses_a_configured_reader_with_restricted_labels() {
         let labels = rtdb_value::labels::LabelScope { read: [b"team".to_vec()].into(), ..Default::default() };
-        let grant = rtdb_auth::PolicyGrant::scoped(RightSet::only(Right::Read).with(Right::ReadProtected), labels.clone());
+        let grant = rtdb_auth::PolicyGrant::scoped(RightSet::only(Right::Read).with(Right::ReadProtected), labels);
         let auth = Authenticator::open(
             AuthConfig::UserList {
                 users: Default::default(),
@@ -503,8 +502,8 @@ mod tests {
             MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None,
         ).await.unwrap();
         let principal = auth.authenticate_trusted("reader").unwrap();
-        assert_eq!(home().admit_reader(&principal, WallTime::from_micros(1)).unwrap(),
-            rtdb_value::labels::ReaderScope::scoped(labels));
+        assert!(matches!(home().admit_reader(&principal, WallTime::from_micros(1)),
+            Err(Reason::Unsupported(unsupported)) if unsupported.feature == rtdb_auth::ROW_VISIBILITY));
     }
 
     #[tokio::test]

@@ -3,7 +3,7 @@
 use rtdb_adapter_api::evidence::edep;
 use super::*;
 use rtdb_adapter_api::typed::changes::keyed::KeyedRows;
-use rtdb_adapter_protocol::{interests::WatchedWitness, change_feed::changes_read_refusal};
+use rtdb_adapter_protocol::{interests::WatchedWitness, change_feed::{changes_read_refusal, require_feed_visibility}};
 use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::Lane},
     read::ReadReport,
@@ -281,6 +281,7 @@ impl ChangeFeedPort for FeedPort {
     async fn admit_authority(&self, authority: &proto::InterestAuthority) -> Outcome<Admission<ReadCall>> {
         let opened = &self.opened;
         let principal = self.interest_principal(&authority.capability_chain).await?;
+        require_feed_visibility(&principal.reader_scope(opened.database.name()))?;
         let call = Call::unbound(
             Arc::clone(&opened.monotonic), Arc::clone(&opened.wall), principal, opened.cancellation.clone(), authority.writer_epoch,
         ).bind(opened.database.clone(), Right::Read).map_err(|error| refusal_of(&error))?;

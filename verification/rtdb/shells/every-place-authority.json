@@ -21,7 +21,7 @@
         "rust/crates/adapter-cell/src/heads/route/sealed_changes.rs"
       ],
       "require": {
-        "a terminal feed checks unrestricted scope for every place after admitting Read (R79 \u00a73.6)": "let \\(pool, scope\\) = self\\.sealed_read_scope\\(id\\)\\.await\\?;[^{}]*?if scope != ReaderScope::Unrestricted && interests\\.any_every_place\\(\\)"
+        "a terminal feed checks unrestricted scope for every place after admitting Read (R79 \u00a73.6)": "let \\(pool, scope\\) = self\\.sealed_read_scope\\(id\\)\\.await\\?;\\s*crate::protocol::change_feed::require_feed_visibility\\(&scope\\)\\?;"
       }
     }
   ]

@@ -32,7 +32,6 @@ use crate::{
 };
 
 pub const PROGRESS_ONLY: &str = "changes.progress-only";
-pub const APPLIED_POSITIONS: &str = "changes.applied-positions";
 
 impl NativeService {
     pub async fn v1_changes(
@@ -54,13 +53,10 @@ impl NativeService {
         let observe_positions = request.observe_applied_positions;
         let (page, images, delivery, headers, cutoff) = async {
             let admitted = self.admit_attached(&call, &database, Right::Read)?;
-            if observe_positions && admitted.scope().is_some() {
-                return Err(status::unsupported(APPLIED_POSITIONS));
+            if *admitted.reader_scope() != rtdb_value::labels::ReaderScope::Unrestricted {
+                return Err(status::unsupported(rtdb_auth::ROW_VISIBILITY));
             }
-            let database_id = admitted.scope().map_or_else(
-                || database.database_id(),
-                |scope| scope.labels.main_read_database_id(database.database_id()),
-            );
+            let database_id = database.database_id();
             let tables = tables(&request.tables)?;
             let read_basis = |basis: proto::Basis| {
                 Basis::from_bytes(&basis.value)

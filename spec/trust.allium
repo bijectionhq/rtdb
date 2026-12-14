@@ -170,6 +170,10 @@ rule RetireTokenKeyGeneration {
 -- An operation without a row visibility filter requires unrestricted reader scope after checking a configured right.
 -- A grant limited to public rows or selected labels receives Unsupported(row-visibility) at that boundary.
 -- Session admission, exact replicas, owner feeds and sealed reads use an admitted scope to apply the grant's visibility.
+-- An outward feed with raw database positions or evidence requires unrestricted reader scope.
+-- Native Changes and live Data Changes refuse restricted scope before history is opened or work is sent to a writer.
+-- Each live feed interest independently checks scope before opening history.
+-- Sealed changes and owner archives check scope before opening an archive or releasing its evidence.
 -- Exact replica enrollment binds the cell, logical pool, database birth and publication audience with the installation and replica instance.
 -- The native read port's pool and birth key must equal the enrollment before the port opens a read or a token.
 -- Exact replica admission intersects the enrolled audience with the configured grant or the capability's exact cell, logical pool, database birth and Read right.

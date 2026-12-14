@@ -14,6 +14,14 @@ use super::{
     status::{RefusalVerbExt as _, attach_read_evidence},
 };
 
+/// These feed envelopes include positions and evidence for the entire database.
+pub(crate) fn require_feed_visibility(scope: &rtdb_value::labels::ReaderScope) -> Outcome<()> {
+    if *scope != rtdb_value::labels::ReaderScope::Unrestricted {
+        return Err(proto::refusal::Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_auth::ROW_VISIBILITY.into() }));
+    }
+    Ok(())
+}
+
 /// The memory one change feed's interests may hold, charged to its call's memory.
 pub const CHANGE_FEED_BYTES: usize = 64 * 1024 * 1024;
 /// The maximum encoded gRPC message on the public Data and Cell services.

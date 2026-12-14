@@ -307,6 +307,9 @@ async fn hidden_commit_does_not_change_observable_global_progress() {
     let left_data = data_read(before.grpc.clone(), READER, MAIN, database_id(MAIN), requests.clone()).await.unwrap_err();
     let right_data = data_read(after.grpc.clone(), READER, MAIN, database_id(MAIN), requests).await.unwrap_err();
     left_data.assert_no_data_visibility();
+    let left_feeds = scoped_feed_refusals(&before).await;
+    let right_feeds = scoped_feed_refusals(&after).await;
+    assert_eq!(left_feeds, right_feeds);
     let mut left_pg = before.pg_client(READER, MAIN).await;
     let mut right_pg = after.pg_client(READER, MAIN).await;
     for sql in [
@@ -337,4 +340,32 @@ async fn applied_position(world: &World) -> u64 {
     let replies = data_read(world.grpc.clone(), OWNER, MAIN, database_id(MAIN), vec![]).await.unwrap();
     let Some(data::read_reply::Outcome::Page(page)) = &replies[0].outcome else { panic!("operator's raw head") };
     page.cut.as_ref().unwrap().position
+}
+
+async fn scoped_feed_refusals(world: &World) -> (Refusal, Refusal) {
+    let mut native = NativeClient::new(world.grpc.clone());
+    let request = authenticated(READER, native::ChangesRequest {
+        database: MAIN.into(),
+        limit: 1,
+        progress_only: true,
+        ..Default::default()
+    });
+    let native = native.changes(request).await.unwrap_err();
+    let error = rtdb_wire::grpc::decode_status_anomaly(&native).unwrap();
+    assert_eq!(native.code(), tonic::Code::Unimplemented);
+    assert_eq!(error.context.get("feature").and_then(serde_json::Value::as_str), Some(rtdb_auth::ROW_VISIBILITY));
+
+    let mut data = DataClient::new(world.grpc.clone());
+    let open = data::ChangesCommand {
+        command: Some(data::changes_command::Command::Open(data::ChangesOpen {
+            database: MAIN.into(),
+            database_id: database_id(MAIN).to_vec().into(),
+            limit_groups: 1,
+            ..Default::default()
+        })),
+    };
+    let request = authenticated(READER, futures::stream::iter([open]));
+    let data = Refusal::from(data.changes(request).await.unwrap_err());
+    data.assert_no_data_visibility();
+    (native.into(), data)
 }

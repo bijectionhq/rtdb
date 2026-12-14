@@ -1,0 +1,52 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/native-api/src/grpc/changes.rs"
+      ],
+      "require": {
+        "native feed refuses before reading a cut": "(?s)let admitted = self\\.admit_attached\\(.*?if \\*admitted\\.reader_scope\\(\\) != rtdb_value::labels::ReaderScope::Unrestricted \\{\\s*return Err\\(status::unsupported\\(rtdb_auth::ROW_VISIBILITY\\)\\);.*?admitted\\.changes\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
+      "require": {
+        "named Data feeds refuse restricted readers before routing or opening history": "(?s)async fn changes\\(&self, request: Request<Streaming<proto::ChangesCommand>>\\).*?require_feed_visibility\\(&admitted\\.principal\\(\\)\\.reader_scope\\(&open\\.database\\)\\).*?let open = DecodedChangesOpen::try_from\\(open\\)\\?;.*?OwnerFeedPort::open\\(.*?self\\.at_writer\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
+      ],
+      "require": {
+        "change interests check their own scope before opening authority": "(?s)async fn admit_authority\\(&self, authority: &proto::InterestAuthority\\).*?let principal = self.interest_principal\\(&authority\\.capability_chain\\)\\.await\\?;\\s*require_feed_visibility\\(&principal\\.reader_scope\\(opened\\.database\\.name\\(\\)\\)\\)\\?;\\s*let call = Call::unbound\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+      ],
+      "require": {
+        "owner feeds constrain both configured and capability readers": "(?s)let Some\\(capability\\) = principal\\.capability\\(\\) else \\{\\s*let scope = principal\\.authorize_scoped\\(self\\.name\\(\\), Right::Read\\).*?require_feed_visibility\\(&scope\\)\\?;.*?let scope = admitted\\.reader_scope\\(\\);\\s*crate::protocol::change_feed::require_feed_visibility\\(&scope\\)\\?;.*?authority\\.admit_reader\\(&opener, wall\\.now\\(\\)\\)\\?;.*?OwnerSnapshot::capture\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+      ],
+      "require": {
+        "sealed feed refuses before archive open": "(?s)let \\(pool, scope\\) = self\\.sealed_read_scope\\(id\\)\\.await\\?;\\s*crate::protocol::change_feed::require_feed_visibility\\(&scope\\)\\?;.*?self\\.heads\\.access\\.open_sealed_changes\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/tests/noninterference/open.rs"
+      ],
+      "require": {
+        "two worlds compare Native and Data feed refusals after one hidden commit": "(?s)async fn hidden_commit_does_not_change_observable_global_progress\\(\\).*?assert!\\(applied_position\\(&after\\)\\.await > before_cut,.*?let left_feeds = scoped_feed_refusals\\(&before\\)\\.await;.*?assert_eq!\\(left_feeds, right_feeds\\);.*?async fn scoped_feed_refusals.*?let native = native\\.changes\\(request\\).*?let data = Refusal::from\\(data\\.changes\\(request\\).*?data\\.assert_no_data_visibility\\(\\)"
+      }
+    }
+  ]
+}

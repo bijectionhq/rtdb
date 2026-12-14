@@ -460,9 +460,6 @@ impl<A> InterestIndex<A> {
         self.lapses.iter().take_while(|(lapses, _)| *lapses <= at).map(|(_, handle)| *handle).collect()
     }
 
-    /// Whether any interest follows every place of its table.
-    pub fn any_every_place(&self) -> bool { self.tables.values().any(|table| !table.every_place.is_empty()) }
-
     /// The tables some interest reads, ascending.
     pub fn tables(&self) -> impl Iterator<Item = &TableName> { self.tables.keys() }
 
@@ -579,7 +576,6 @@ mod tests {
         assert_eq!(reading(&index, "items", b"elsewhere"), [4]);
         assert_eq!(reading(&index, "other", b"home"), [5]);
         assert!(reading(&index, "absent", b"home").is_empty());
-        assert!(index.any_every_place());
     }
 
     #[test]
