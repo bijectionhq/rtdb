@@ -417,6 +417,7 @@
    "rtdb.catalog/corrupt-page",
    "rtdb.catalog/delta",
    "rtdb.catalog/delta-base",
+   "rtdb.catalog/not-resident",
    "rtdb.catalog/page-encode",
    "rtdb.catalog/page-key",
    "rtdb.catalog/root-cut",

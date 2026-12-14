@@ -1,7 +1,9 @@
+mod decision;
 mod pages;
 mod placed;
 pub mod retirement;
 pub mod roots;
+pub use decision::{BoundedCatalogDecision, CatalogRefusal};
 pub use placed::{placed, selects_placed};
 pub(crate) use placed::RETIRED_RESTORE_CAUSE;
 pub use pages::{

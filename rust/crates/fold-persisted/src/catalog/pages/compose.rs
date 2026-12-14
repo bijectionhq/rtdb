@@ -37,7 +37,7 @@ impl BoundedCatalog {
     /// catalog's registry holds each, since definitions are global records every shard applies.
     pub fn compose_merge(&self, at: Version, place: Version, giver: &BoundedCatalog) -> std::result::Result<Self, CatalogRefusal> {
         if self.merge_composed(place) { return Ok(self.clone()); }
-        let moved = self.root.merges.pending.get(&place).cloned().ok_or(CatalogRefusal(Decision::MergeNotPending(place)))?;
+        let moved = self.root.merges.pending.get(&place).cloned().ok_or(CatalogRefusal(BoundedCatalogDecision::MergeNotPending(place)))?;
         let mut next = self.clone();
         next.root.at = at;
         let tables: BTreeSet<TableRef> = self.tables.keys().chain(giver.tables.keys()).cloned().collect();

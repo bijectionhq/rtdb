@@ -1,7 +1,7 @@
 use rtdb_fold_core::erasure::LedgerMark;
 use crate::PublishRecord;
 use rtdb_value::error::Result;
-use {rtdb_value::{id::TableRef, coord::Version}, rtdb_value::object::ObjectName};
+use rtdb_value::{coord::Version, object::ObjectName};
 
 /// The outcome of deciding a publication against a table's catalog.
 /// Every variant other than `Applied` leaves the catalog unchanged.
@@ -27,19 +27,11 @@ pub enum Decision {
     HorizonUnflushed,
     /// A `Removed` record names a file that is still live.
     RemovedLive(ObjectName),
-    /// The table's leaf pages are not resident: load them with `BoundedCatalog::tries` first.
-    NotResident(TableRef),
-    /// The table has no oid: no transaction registered it.
-    Unregistered(TableRef),
-    /// A publication names an oid the registry gives no table.
-    UnregisteredOid(u32),
     /// SHARD-v2 R60 P1 (R1): an input admitted before the `Place` of a merge still pending at this version reads cells the
     /// merge moves; it is decided again once the merge's `Adopted` composed it.
     MergePending(Version),
     /// SHARD-v2 R60 P1 (T2): an input's owned-cells mask changed after the publication's planning cut.
     InputMaskChanged(ObjectName),
-    /// SHARD-v2 R60 P1: a merge's `Adopted` names a `Place` this catalog holds no pending merge of, nor a composed one.
-    MergeNotPending(Version),
 }
 
 

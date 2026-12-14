@@ -47,8 +47,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use rtdb_catalog::{Decision, NoSuccessors, Successors};
+use super::{BoundedCatalogDecision, CatalogRefusal};
 
-use rtdb_catalog::publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, MergeFence, OwnedCells, TableCat, TableLeaves, TableRetirement};
+use rtdb_catalog::publish::{CatalogEvent, Leaf, Life, LiveFile, MergeFence, OwnedCells, TableCat, TableLeaves, TableRetirement};
 use rtdb_value::cell::CellMask;
 use rtdb_fold_core::publish::{accepts_erase_position, covers_cut};
 use rtdb_catalog::{SketchDrop, SketchGeneration, TableCatalog};
@@ -563,7 +564,7 @@ impl BoundedCatalog {
     }
 
     /// Admits a new publication before the writer appends it. Horizon jobs name all retained files live at their base.
-    pub fn decide(&self, at: Version, record: &PublishRecord) -> Decision {
+    pub fn decide(&self, at: Version, record: &PublishRecord) -> BoundedCatalogDecision {
         let publication = record.publication();
         let (table, cat) = match self.published_table(record)
             .and_then(|table| Ok((table, self.tables.table_cat(table, &self.store, &self.cache)?)))
@@ -576,9 +577,9 @@ impl BoundedCatalog {
             covers_cut(life.admitted_in(self.root.database_id), life.removed, publication.base_version())
                 && !publication.inputs.contains(name)
         }).map(|(name, _)| *name).min() {
-            return Decision::HorizonInputMissing(name);
+            return Decision::HorizonInputMissing(name).into();
         }
-        decision
+        decision.into()
     }
 
     /// Folds `e` at `at`, the version of the record carrying it under the database's stream map: what the catalog then
@@ -605,7 +606,7 @@ impl BoundedCatalog {
                 for table in self.tables.keys() {
                     let cat = self.tables.table_cat(table, &self.store, &self.cache)?;
                     if let Some(name) = names.iter().find(|name| cat.live_file(name).is_some()) {
-                        return Err(CatalogRefusal(Decision::RemovedLive(*name)));
+                        return Err(Decision::RemovedLive(*name).into());
                     }
                     if names.iter().any(|name| cat.life_of(name).is_some()) { changed.push((table.clone(), cat)); }
                 }
@@ -623,9 +624,9 @@ impl BoundedCatalog {
             CatalogEvent::Erase(taint) => {
                 let erase = taint.at();
                 if !accepts_erase_position(self.root.at, at, erase) {
-                    return Err(CatalogRefusal(Decision::InvalidErasurePosition {
+                    return Err(Decision::InvalidErasurePosition {
                         erase, applying: at, catalog: self.root.at,
-                    }));
+                    }.into());
                 }
                 next.tables.ensure_table(taint.table(), &mut next.root);
                 next.tables.edit_scalars(taint.table(), |scalars| Scalars { last_erase: Some(at), ..scalars });
@@ -634,7 +635,7 @@ impl BoundedCatalog {
             // The sketches are dropped from the registry as the head folds the event, beside an erase's.
             CatalogEvent::DropSketches(tables) => {
                 if let Some(table) = tables.iter().find(|table| self.schema.table_of(table.oid).is_none()) {
-                    return Err(CatalogRefusal(Decision::UnregisteredOid(table.oid)));
+                    return Err(CatalogRefusal(BoundedCatalogDecision::UnregisteredOid(table.oid)));
                 }
             }
             CatalogEvent::Floor(floor) => {
@@ -647,7 +648,7 @@ impl BoundedCatalog {
             }
             CatalogEvent::TableFloor { table, through } => {
                 if *through > at {
-                    return Err(CatalogRefusal(Decision::FloorBeyondCut { floor: *through, at }));
+                    return Err(Decision::FloorBeyondCut { floor: *through, at }.into());
                 }
                 next.tables.ensure_table(table, &mut next.root);
                 next.tables.edit_scalars(table, |scalars| Scalars {
@@ -767,7 +768,7 @@ impl BoundedCatalog {
             }
             let cat = match body.cat.remove(names) {
                 Ok(cat) => cat,
-                Err(refusal) => return Ok(Err(refusal)),
+                Err(refusal) => return Ok(Err(refusal.into())),
             };
             let slot = next.tables.get_mut(table).expect("loaded table");
             let Scalars { flushed, last_write, last_erase, floor, retired, .. } = slot.scalars;
@@ -781,10 +782,10 @@ impl BoundedCatalog {
     /// The table a publication names by its oid, which the registry resolves; a publication carries no table name.
     pub fn published_table(&self, record: &PublishRecord) -> std::result::Result<&TableRef, CatalogRefusal> {
         let oid = record.publication().table_oid;
-        let table = self.schema.table_of(oid).ok_or(CatalogRefusal(Decision::UnregisteredOid(oid)))?;
+        let table = self.schema.table_of(oid).ok_or(CatalogRefusal(BoundedCatalogDecision::UnregisteredOid(oid)))?;
         for file in record.files() {
             if file.descriptor().require_held_unit_evidence(table).is_err() {
-                return Err(CatalogRefusal(Decision::InvalidHeldEvidence(file.meta().object.name)));
+                return Err(Decision::InvalidHeldEvidence(file.meta().object.name).into());
             }
         }
         Ok(table)
@@ -794,7 +795,7 @@ impl BoundedCatalog {
     /// allocator, as a transaction is staged, and the catalog adopts it from there before it folds the event.
     fn require_registered<'a>(&mut self, tables: impl IntoIterator<Item = &'a TableRef>) -> std::result::Result<(), CatalogRefusal> {
         if let Some(unregistered) = tables.into_iter().find(|table| self.schema.entry(table).is_none()) {
-            return Err(CatalogRefusal(Decision::Unregistered(unregistered.clone())));
+            return Err(CatalogRefusal(BoundedCatalogDecision::Unregistered(unregistered.clone())));
         }
         self.root.ensure_schema(&self.schema);
         Ok(())

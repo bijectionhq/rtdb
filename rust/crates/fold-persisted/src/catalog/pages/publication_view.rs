@@ -12,7 +12,7 @@ pub struct PublicationView<'a> {
 impl PublicationView<'_> {
     pub fn decide(&self, at: Version, record: &PublishRecord) -> Result<Decision> {
         check_bounds(record, self.compaction_horizon, self.last_restore)?;
-        Ok(self.catalog.decide(at, record))
+        self.catalog.decide(at, record).into_table()
     }
 }
 

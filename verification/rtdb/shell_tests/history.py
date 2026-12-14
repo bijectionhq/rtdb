@@ -1567,7 +1567,7 @@ class HistoryShellTests(ShellCase):
             ("a merge composes once: a composed one is the identity and an unpending one is refused (SHARD-v2 R60 P1 §3)",
              "        if self.merge_composed(place) { return Ok(self.clone()); }\n        let moved", "        let moved"),
             ("a merge composes once: a composed one is the identity and an unpending one is refused (SHARD-v2 R60 P1 §3)",
-             ".ok_or(CatalogRefusal(Decision::MergeNotPending(place)))?", ".unwrap_or_default()"),
+             ".ok_or(CatalogRefusal(BoundedCatalogDecision::MergeNotPending(place)))?", ".unwrap_or_default()"),
             ("the composition moves the merge from pending to composed in the same fold (SHARD-v2 R60 P1 §3)",
              "        next.root.merges.composed.insert(place, at);\n        Ok(next)\n    }\n\n    /// A birth", "        Ok(next)\n    }\n\n    /// Atomically"),
             ("the composition moves the merge from pending to composed in the same fold (SHARD-v2 R60 P1 §3)",

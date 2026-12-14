@@ -82,10 +82,10 @@ fn horizon_admission_checks_retained_files_at_the_planning_cut() {
     };
     let horizon = Some(Timestamp(3));
     let incomplete = compact(7, &[1], 3, horizon);
-    let refusal = Decision::HorizonInputMissing(output(2).name);
+    let refusal = BoundedCatalogDecision::Table(Decision::HorizonInputMissing(output(2).name));
     assert_eq!(catalog.decide(Version(8), &incomplete), refusal);
-    assert_eq!(catalog.decide(Version(8), &compact(7, &[1, 2], 3, horizon)), Decision::Applied);
-    assert_eq!(catalog.decide(Version(8), &compact(6, &[1], 3, horizon)), Decision::Applied);
+    assert_eq!(catalog.decide(Version(8), &compact(7, &[1, 2], 3, horizon)), BoundedCatalogDecision::Table(Decision::Applied));
+    assert_eq!(catalog.decide(Version(8), &compact(6, &[1], 3, horizon)), BoundedCatalogDecision::Table(Decision::Applied));
 
     let earlier = catalog.step(Version(8), &CatalogEvent::Publish(compact(7, &[2], 4, None))).unwrap();
     assert_eq!(earlier.decide(Version(9), &incomplete), refusal);
@@ -109,10 +109,10 @@ async fn a_pruning_frontier_requires_a_complete_rewrite_and_survives_root_instal
     }, vec![l0(3)]).unwrap().certify_pruning().unwrap();
     assert_eq!(before.pruned_through(&table()), None);
     assert_eq!(before.step(Version(8), &CatalogEvent::Publish(rewrite(6, &[1]))).unwrap_err(),
-        CatalogRefusal(Decision::HorizonInputMissing(output(2).name)));
+        CatalogRefusal::from(Decision::HorizonInputMissing(output(2).name)));
 
     let unflushed = before.step(Version(8), &CatalogEvent::BatchTouch { tables: vec![table()], at: Version(8) }).unwrap();
-    assert_eq!(unflushed.decide(Version(9), &rewrite(7, &[1, 2])), Decision::HorizonUnflushed);
+    assert_eq!(unflushed.decide(Version(9), &rewrite(7, &[1, 2])), BoundedCatalogDecision::Table(Decision::HorizonUnflushed));
 
     let after = before.step(Version(8), &CatalogEvent::Publish(rewrite(7, &[1, 2]))).unwrap();
     let root = written(&after, &empty, &store).await;
@@ -216,7 +216,7 @@ fn publish_requires_an_erase_at_its_ordered_catalog_position() {
     let digest = erased.top_digest(rtdb_value::coord::Lsn(0)).unwrap();
     for (admitted, claimed) in [(Version(4), Version(4)), (Version(6), Version(4)), (Version(6), Version(7))] {
         assert_eq!(erased.step(admitted, &erase(claimed)).unwrap_err().0,
-            Decision::InvalidErasurePosition { erase: claimed, applying: admitted, catalog: Version(5) });
+            BoundedCatalogDecision::Table(Decision::InvalidErasurePosition { erase: claimed, applying: admitted, catalog: Version(5) }));
     }
     assert_eq!(erased.top_digest(rtdb_value::coord::Lsn(0)).unwrap(), digest);
     assert_eq!(erased.last_erase(&table()), Some(Version(5)));
@@ -467,7 +467,7 @@ async fn catalog_history_floor_is_monotone_and_scoped_to_its_table() {
 
     let future_cut = CatalogEvent::TableFloor { table: retained.clone(), through: Version(6) };
     assert_eq!(catalog.step(Version(5), &future_cut).unwrap_err(),
-        CatalogRefusal(Decision::FloorBeyondCut { floor: Version(6), at: Version(5) }));
+        CatalogRefusal::from(Decision::FloorBeyondCut { floor: Version(6), at: Version(5) }));
     let catalog = catalog.step(Version(5), &CatalogEvent::Advance).unwrap();
     assert_eq!(catalog.at(), Version(5));
     let root = written(&catalog, &empty, &store).await;
@@ -520,7 +520,7 @@ async fn removal_checks_cold_tables_and_preserves_every_lifetime_on_refusal() {
 
     let names = CatalogEvent::Removed(vec![retired, visible]);
     let refused = installed.step_loaded(Version(5), &names, &NeverReadsSketches).await.unwrap().unwrap_err();
-    assert_eq!(refused, CatalogRefusal(Decision::RemovedLive(visible)));
+    assert_eq!(refused, CatalogRefusal::from(Decision::RemovedLive(visible)));
     assert_eq!(installed.top_digest(rtdb_value::coord::Lsn(0)).unwrap(), root.digest);
     let prior = installed.load_resident(&table()).await.unwrap().unwrap();
     assert!(prior.cat.life_of(&retired).is_some());
@@ -553,7 +553,9 @@ async fn an_installed_root_restores_the_catalog_and_a_delta_rewrites_only_change
     assert_eq!(installed.top_digest(rtdb_value::coord::Lsn(0)).unwrap(), first.top_digest(rtdb_value::coord::Lsn(0)).unwrap(), "PR-1: the image round-trips");
     assert_eq!(installed.l0_count(&table()), 1);
     let CatalogEvent::Publish(next) = flush(1, 2, 101) else { unreachable!() };
-    assert_eq!(installed.decide(Version(3), &next), Decision::NotResident(table()));
+    assert_eq!(installed.decide(Version(3), &next), BoundedCatalogDecision::NotResident(table()));
+    let publication = publication_view::PublicationView { catalog: &installed, compaction_horizon: Timestamp(0), last_restore: None };
+    assert_eq!(publication.decide(Version(3), &next).unwrap_err().code, crate::errors::CATALOG_NOT_RESIDENT);
     assert!(installed.resident_tries(&table()).is_none(), "an installed table's leaves are read only on demand");
     let tries = installed.tries(&table()).await.unwrap();
     assert_eq!(tries.files().len(), 1);
@@ -716,7 +718,7 @@ fn removed_refuses_a_live_name_and_leaves_the_catalog_unchanged() {
     let catalog = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)))
         .step(Version(2), &flush(0, 1, 100)).unwrap();
     let refused = catalog.step(Version(3), &CatalogEvent::Removed(vec![output(100).name])).unwrap_err();
-    assert_eq!(refused, CatalogRefusal(Decision::RemovedLive(output(100).name)));
+    assert_eq!(refused, CatalogRefusal::from(Decision::RemovedLive(output(100).name)));
 }
 
 #[test]
@@ -1673,9 +1675,14 @@ async fn an_oid_survives_install_and_a_renewed_tables_old_oid_is_never_given_aga
 fn an_event_naming_a_table_no_transaction_registered_is_refused() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let empty = BoundedCatalog::empty(database_id(), TableCatalog::default(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(0)));
-    assert_eq!(empty.step(Version(2), &flush(0, 1, 100)).unwrap_err(), CatalogRefusal(Decision::UnregisteredOid(oid(&table()))));
+    let event = flush(0, 1, 100);
+    let CatalogEvent::Publish(record) = &event else { unreachable!() };
+    let publication = publication_view::PublicationView { catalog: &empty, compaction_horizon: Timestamp(0), last_restore: None };
+    assert_eq!(publication.decide(Version(2), record).unwrap_err().code, crate::errors::UNREGISTERED_TABLE);
+    assert_eq!(empty.step(Version(2), &event).unwrap_err(),
+        CatalogRefusal(BoundedCatalogDecision::UnregisteredOid(oid(&table()))));
     assert_eq!(empty.step(Version(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Version(1) }).unwrap_err(),
-        CatalogRefusal(Decision::Unregistered(table())));
+        CatalogRefusal(BoundedCatalogDecision::Unregistered(table())));
     let registered = empty.with_allocations_of(&registry()).unwrap();
     assert!(registered.step(Version(2), &flush(0, 1, 100)).is_ok(), "once the allocator gave it an oid, the table folds");
 }

@@ -5,7 +5,7 @@ use std::{collections::{BTreeMap, VecDeque}, sync::Arc};
 use futures::StreamExt;
 
 use rtdb_format::log_record::{ContinuingRecord as Record};
-use rtdb_fold_persisted::catalog::{BoundedCatalog, FoldImage};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, BoundedCatalogDecision, CatalogRefusal, FoldImage};
 use rtdb_catalog::CatalogEvent;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::history::DbHead;
@@ -903,7 +903,7 @@ impl Committed {
                     .is_none_or(|meta| meta.sketches_dropped.is_some_and(|drop| drop.at >= at)))
             }
             _ => matches!(catalog.step(version, event),
-                Err(rtdb_catalog::CatalogRefusal(rtdb_catalog::Decision::AlreadyApplied))),
+                Err(CatalogRefusal(BoundedCatalogDecision::Table(rtdb_catalog::Decision::AlreadyApplied)))),
         })
     }
 

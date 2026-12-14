@@ -13,7 +13,8 @@ use {
 use rtdb_catalog::{CatalogTrie, TrieCatalog};
 use crate::snapshot::Snapshot;
 use crate::catalog::{BoundedCatalog, PageCache, TableTries};
-use rtdb_catalog::{CatalogEvent, CatalogRefusal};
+use rtdb_catalog::CatalogEvent;
+use crate::catalog::CatalogRefusal;
 use crate::live::LiveIndex;
 use rtdb_catalog::TableCatalog;
 use rtdb_value::coord::TimedCut as Cut;
@@ -1022,7 +1023,7 @@ mod tests {
         let before = both.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest(rtdb_value::coord::Lsn(0)).unwrap();
         let event = flush(docs(), 2, 10);
         let verdict = both.apply_catalog_event(Version(5), &event).await.unwrap();
-        assert!(matches!(verdict, CatalogApplyOutcome::Unchanged(CatalogRefusal(Decision::AlreadyApplied))));
+        assert!(matches!(verdict, CatalogApplyOutcome::Unchanged(CatalogRefusal(crate::catalog::BoundedCatalogDecision::Table(Decision::AlreadyApplied)))));
         assert_eq!(both.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest(rtdb_value::coord::Lsn(0)).unwrap(), before);
         assert_eq!(both.catalog().at(), Version(4));
         assert_eq!(both.snapshot().trie_entries(&docs()).len(), 1);

@@ -6,7 +6,7 @@ use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, 
 use serde::{Deserialize, Serialize};
 
 use super::{
-    BoundedCatalog, CatalogRefusal, Decision, LeafPage, PageCache, PageRef, RootImage, TableCat, TablePage,
+    BoundedCatalog, BoundedCatalogDecision, CatalogRefusal, LeafPage, PageCache, PageRef, RootImage, TableCat, TablePage,
     PageStore, TableRetirement, TableTries, WireRef, corrupt, encode, encode_table, masks::MaskPage,
 };
 use rtdb_catalog::TableCatalog;
@@ -165,7 +165,7 @@ impl TopTables {
         match self.lookup_resident(table, store, cache) {
             ResidentTable::Absent => Ok(None),
             ResidentTable::Hit(body) => Ok(Some(body)),
-            ResidentTable::Miss => Err(CatalogRefusal(Decision::NotResident(table.clone()))),
+            ResidentTable::Miss => Err(CatalogRefusal(BoundedCatalogDecision::NotResident(table.clone()))),
         }
     }
 

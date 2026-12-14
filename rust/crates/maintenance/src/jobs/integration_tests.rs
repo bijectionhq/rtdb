@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use rtdb_catalog::{PublishRecord, proto::publication};
 use rtdb_format::table_keys::TrieKey;
-use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, BoundedCatalogDecision, PageCache};
 use rtdb_catalog::{CatalogEvent, CatalogTrie, Decision, Taint, derived_publication};
 use rtdb_fold_persisted::index::{FileSection, file_section};
 use rtdb_index::section::SectionKey;
@@ -82,7 +82,7 @@ async fn a_sidecar_publishes_all_runs_once_and_clears_the_file_failure() {
     assert_eq!(written.files()[0].first, tries.files()[0].first);
     assert_eq!(written.files()[0].descriptor.data, tries.files()[0].descriptor.data);
     assert_eq!(written.files()[0].descriptor.metadata, tries.files()[0].descriptor.metadata);
-    assert_eq!(ready.decide(Version(5), &sidecar(60)), Decision::AlreadyApplied);
+    assert_eq!(ready.decide(Version(5), &sidecar(60)), BoundedCatalogDecision::Table(Decision::AlreadyApplied));
     let ready_view = CatalogTrie::published(&written.files()[0].descriptor).unwrap();
     assert!(ready_view.index_sections().failure(&key).is_none());
     let FileSection::Advertised(runs) = file_section(&ready_view, &key) else {
@@ -206,7 +206,7 @@ async fn compact_jobs_leave_tainted_inputs_for_a_masked_rewrite() {
         current.table_catalog().entry(&table).unwrap().oid, current.at(), name(1), [1; 32], 0,
         publication::index_backfill::Outcome::Runs(publication::IndexRuns { objects: vec![object(9)] }),
     ).unwrap();
-    assert_eq!(current.decide(Version(8), &record), Decision::TaintedInput { name: name(1), erase: Version(5) });
+    assert_eq!(current.decide(Version(8), &record), BoundedCatalogDecision::Table(Decision::TaintedInput { name: name(1), erase: Version(5) }));
 }
 
 #[tokio::test]

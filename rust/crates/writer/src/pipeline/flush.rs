@@ -13,7 +13,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_catalog::PublishRecord;
 use {rtdb_value::hash::Digest, rtdb_fold_core::digest::{chain_link, chain_seed}};
-use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, BoundedCatalogDecision, PageCache};
 use rtdb_catalog::CatalogEvent;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_catalog::Limits;
@@ -407,7 +407,7 @@ impl FlushWriter<'_> {
         let at = state.stream.version(next(state.head)?)?;
         let absorbed: BTreeMap<u32, Version> = uploaded.publications.iter()
             .filter_map(|record| match catalog.decide(at, record) {
-                Decision::ErasedSincePlan(erase) => Some((record.publication().table_oid, erase)),
+                BoundedCatalogDecision::Table(Decision::ErasedSincePlan(erase)) => Some((record.publication().table_oid, erase)),
                 _ => None,
             })
             .collect();
