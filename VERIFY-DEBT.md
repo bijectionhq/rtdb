@@ -7066,3 +7066,4 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun: `cargo test --locked -p rtdb-log --lib many_park_resume_cycles_retain_only_the_current_seal_preparation` and `cargo test --locked -p rtdb-log --lib prepared_park_cut_is_immutable_and_bound_to_its_transition_and_annex`.
 - Rerun the affected deploy IAM render and Terraform policy fixtures; verify retirement under a lost tag, ambiguous write reply and cancellation of private Restore.
+- Updated and unrun: `cargo test --locked -p rtdb-deploy logkeeper_heads_are_read_created_and_swapped_only_within_the_nodes_domain` includes the pool follower annex grant.

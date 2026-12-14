@@ -344,6 +344,10 @@ fn logkeeper_heads_are_read_created_and_swapped_only_within_the_nodes_domain() {
     let read = statement(&node, "NodeKeeperHeadsAndHints");
     assert_eq!(strings(&read["Action"]), ["s3:GetObject"]);
     assert_eq!(strings(&read["Resource"]), [format!("{REGISTERS}/head/d1/*"), format!("{REGISTERS}/head-annex/d1/*"), format!("{REGISTERS}/hint/c1/*")]);
+    let follower = section(Some("p1"), "follower");
+    let follower_read = statement(&follower, "FollowerKeeperHeadsAndHints");
+    assert_eq!(strings(&follower_read["Action"]), ["s3:GetObject"]);
+    assert_eq!(strings(&follower_read["Resource"]), strings(&read["Resource"]));
 
     for (namespace, domain, expected) in [
         ("head", "d1", vec!["NodeKeeperHeadCreate", "NodeKeeperHeadSwap"]),
