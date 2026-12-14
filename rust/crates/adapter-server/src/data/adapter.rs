@@ -2106,15 +2106,14 @@ mod tests {
         async fn a_read_captured_before_its_writer_retires_is_refused_without_a_page() {
             let registers = Registers::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
-            let (writer, epoch, seat) = writer(&cell, &registers).await;
+            let (writer, epoch, _seat) = writer(&cell, &registers).await;
             let read = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&read()).unwrap()).await.unwrap();
             let successor = suspension::successor(&cell, DATABASE, 2, epoch).await;
             let successor_epoch = cell.logs().head(DATABASE).await.unwrap().version.0;
             assert!(successor_epoch > epoch);
-            suspension::restrict_to_erasure(seat.maintenance()).await;
             let mut chunks = read.chunks;
-            let delivered = chunks.next().await.expect("the captured page is answered");
-            assert!(matches!(delivered, Err(Reason::Suspended(_))), "{:?}", delivered.err());
+            let refusal = chunks.next().await.expect("the captured page is answered").unwrap_err();
+            assert!(fenced_by(&refusal, successor_epoch), "{refusal:?}");
             drop(successor);
         }
 
