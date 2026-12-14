@@ -24,6 +24,10 @@
 -- Fence, Park and Sealed evidence uses Fenced SignedPosition replies.
 -- A durable loss checkpoint carries the available signed positions at its checkpoint cut and uses them to floor the successor's keeper time.
 -- Each append group folds its own signed positions and the batch reports the final group's stamps.
+-- The writer's latest witnessed interval never lowers its lower bound and never stores an upper bound below its lower bound.
+-- A waiter for a record past its applied position shares one tail poll with the log's other waiters.
+-- A caught-up tail poll rereads the log with bounded exponential backoff until a record follows or the waiter's deadline passes, and never returns early without one.
+-- Each poll publishes the committed position it read, which wakes every waiter below it.
 -- A folded lower bound is the smallest signed time of its group and the retained bound is the maximum of those lower bounds.
 -- Ordinary entry format 3 records each group's end and time interval without its signed positions.
 -- An idle Beacon derives those same intervals from its opening, and its entry has no separate witness groups.
@@ -71,15 +75,23 @@
 -- Before its first ledger lineage stamp, a writer adds the namespace to the monotone stamp set of the current head by tagged compare-and-set.
 -- A competing or uncertain compare-and-set is settled from the winning head at the same writer epoch before the stamp append can proceed.
 -- The stamp set is absent from heads that never started a ledger stamp and is carried in the annex through a pool move.
+-- An annex that selects no control digest is inline and layered outermost first: an optional v7 prefix, an optional v6 prefix, then a v5 or v4 body.
 -- A nonempty annex without a version ceiling or stamp namespaces uses v4.
 -- A version ceiling uses v5, with the big-endian ceiling before the unchanged v4 body.
 -- Stamp namespaces add a single v6 prefix with a nonzero big-endian count and strictly ascending 32-byte names before the complete v4 or v5 encoding.
+-- A checked floor raise that records its physical archive boundary adds a single v7 prefix with that big-endian log position before the complete v6, v5 or v4 encoding.
+-- An empty annex encodes as no bytes.
+-- An annex that selects a control digest uses the bounded v10 encoding instead, and its pending deadline append and lineage namespaces live in the neutral record it names.
 -- Head-annex prefixes v8 and v9 are reserved and refused.
+-- An inline annex whose control section or namespace count exceeds its 16-bit length field refuses TooLarge and is never written.
+-- Every annex change opens the current annex, neutral record included, and writes it back through the one annex update.
+-- That update refuses a moving head, encodes through the scoped register, and compare-and-sets at the observed head version.
+-- A caller retrying over competing annex writes makes at most sixteen attempts before answering Busy.
 -- Every stored log frame is bounded by the size of its ciphertext plus FRAME_OVERHEAD_MAX, including genesis with its signed birth, except an idle Beacon whose signed position evidence is bounded by the append limit.
 -- Continuing frames have a smaller overhead bound because their headers carry no birth.
 -- HC3 seals a Control Mark's line time in its continuing header.
 -- Head publication opens the predecessor records and their commitments through the cut certified by the quorum fence.
--- A busy certification step resumes with the same fenced prefix and arguments until the opening settles or recovery is cancelled.
+-- A busy certification step resumes with the same fenced prefix and arguments until the opening settles, recovery is cancelled, or the step has been retried as often as the longest walk a segment of at most MAX_SEGMENT_RECORDS admits.
 -- Certification read errors such as Conflict, NotFound and Forbidden leave the cut undecided and take the retryable Unreachable path.
 -- A definite refusal of the cut judge ends the takeover after the refused conditional put and leaves the published head unchanged.
 -- Each general Logkeeper refusal kind has a distinct code name that decodes to the same typed code and detail.
@@ -125,6 +137,8 @@ value SegmentGenesis {
 -- A fence quorum counts only signatures whose certified zone agrees with the corresponding genesis member.
 -- A historical genesis with an account-local AZ name cannot be opened through the hosted keeper boundary.
 -- An ambiguous scoped head write succeeds on readback only if the stored bytes match the attempted write exactly.
+-- A conditional head write judges the Move and Resume gates on the same register bytes and tag it compares and swaps.
+-- Scoped head evidence longer than its 32-bit length field is refused rather than written.
 -- An End selects immutable terminal evidence whose predecessor equals the head version replaced by the conditional write.
 -- While the installed Resume remains the latest logical seal, its exact seal retry replays the original Hot outcome without issuing another writer capability.
 -- A fresh Resume seat against a Hot head receives the typed Resume refusal.
@@ -300,6 +314,8 @@ rule RowDeadlineRootsFollowExactAppend {
 rule UnknownAppendResealsInPlace {
     -- R87 SL′ and Logkeeper API-v1 §5.3–§5.4: an unknown append and a loss of authority are separate observations.
     -- The writer recovers a final end by resealing under the same RTDB epoch.
+    -- A transient refusal pauses the recovery with bounded exponential backoff, and a spent retry returns the transient refusal without deposing the writer.
+    -- The segments a recovery without the capability sealed onward stay with the seat until one is installed, so a cancelled or spent recovery leaves them in the installed tail.
     -- A seal which loses to a different authority deposes the writer.
     -- No RTDB append is used to establish the recovered end.
     when: UnknownAppendRecovered(seat, previous_epoch, recovered_end, first, last, landed, retried)
@@ -442,7 +458,7 @@ invariant DeclaredLossCoversSuffix {
 -- A lost CAS returns the observed HeadMoved or Ended verdict after readback and does not try a newer predecessor.
 -- An ordinary operation may reprepare over a checked annex-only move on the same logical seal.
 -- A prepared lifecycle Park compares its exact predecessor and publishes its control digest in the Cold seal.
--- Its recorded time and frame digest are staged create-only at the address bound to the predecessor, root, position, chain and prepared annex.
+-- Its recorded time and frame digest are staged as an immutable preparation in the database's tagged preparation object, under its predecessor version and the digest bound to the predecessor, root, position, chain, prepared annex and any Restore input.
 -- The Cold CAS opens only that cut and publishes it with the original optional time and the exact annex.
 -- An annex conflict invalidates the prepared Park.
 -- Resume explicitly sets the selected annex on a Cold-to-Hot seal.
