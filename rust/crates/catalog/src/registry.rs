@@ -81,6 +81,7 @@ impl TableMeta {
 pub struct TableCatalog {
     tables: BTreeMap<TableRef, TableMeta>,
     entries: BTreeMap<TableRef, TableEntry>,
+    by_oid: imbl::OrdMap<u32, TableRef>,
     next_oid: u32,
     /// The ordinal each definition version was given from the oid allocator when the write putting its row was
     /// applied, in commit order; artefacts name the definition by it, and a system view shows the name it maps back to.
@@ -149,14 +150,33 @@ impl TableCatalog {
     }
 
     pub fn from_schema(entries: impl IntoIterator<Item = TableEntry>, tables: BTreeMap<TableRef, TableMeta>) -> Result<Self> {
-        let entries: BTreeMap<_, _> = entries.into_iter().map(|entry| (entry.table.clone(), entry)).collect();
-        if entries.keys().any(|table| TableRef::retired_owned_schema(&table.schema)) {
-            return Err(invalid("Retired owned relations cannot be installed in the catalog schema"));
+        let mut registry = Self { tables, ..Self::default() };
+        for entry in entries {
+            if TableRef::retired_owned_schema(&entry.table.schema) {
+                return Err(invalid("Retired owned relations cannot be installed in the catalog schema"));
+            }
+            if registry.entries.contains_key(&entry.table) {
+                return Err(invalid("A schema page records one table twice"));
+            }
+            registry.hold_entry(entry)?;
         }
-        if tables.keys().any(|table| !entries.contains_key(table)) {
+        if registry.tables.keys().any(|table| !registry.entries.contains_key(table)) {
             return Err(invalid("Table statistics name a table the registry does not hold"));
         }
-        Ok(Self { tables, entries, next_oid: 0, definitions: BTreeMap::new(), by_ordinal: imbl::OrdMap::new(), placements: BTreeMap::new(), index_declarations: BTreeMap::new() })
+        Ok(registry)
+    }
+
+    fn hold_entry(&mut self, entry: TableEntry) -> Result<()> {
+        let table = entry.table.clone();
+        let oid = entry.oid;
+        if self.table_of(oid).is_some_and(|held| *held != table) {
+            return Err(invalid(format!("Table {table} would take an oid another table holds")));
+        }
+        if let Some(previous) = self.entries.insert(table.clone(), entry) && previous.oid != oid {
+            self.by_oid.remove(&previous.oid);
+        }
+        self.by_oid.insert(oid, table);
+        Ok(())
     }
     /// This registry holding the placement classes a schema page recorded, by table oid.
     pub fn with_recorded_placements(mut self, placements: impl IntoIterator<Item = (u32, PlacementClass)>) -> Result<Self> {
@@ -336,7 +356,9 @@ impl TableCatalog {
         let mut next = self.clone();
         for (_, table) in renewed {
             let oid = next.next_oid()?;
-            next.entries.get_mut(&table).expect("a renewed table is held").oid = oid;
+            let mut entry = next.require_entry(&table)?.clone();
+            entry.oid = oid;
+            next.hold_entry(entry)?;
             next.next_oid = oid.checked_add(1).ok_or_else(|| invalid("Table OID space exhausted"))?;
         }
         Ok(next)
@@ -352,9 +374,7 @@ impl TableCatalog {
                 Some(held) if held.oid == entry.oid => {}
                 Some(held) if held.oid > entry.oid =>
                     return Err(invalid(format!("Table {} would move back to an older oid", entry.table))),
-                _ if next.table_of(entry.oid).is_some_and(|held| *held != entry.table) =>
-                    return Err(invalid(format!("Table {} would take an oid another table holds", entry.table))),
-                _ => { next.entries.insert(entry.table.clone(), entry.clone()); }
+                _ => next.hold_entry(entry.clone())?,
             }
         }
         next.next_oid = next.next_oid.max(allocated.next_oid);
@@ -389,11 +409,11 @@ impl TableCatalog {
         self.entries.get(table).ok_or_else(|| invalid(format!("Table {table} has no oid")))
     }
     pub fn table_of(&self, oid: u32) -> Option<&TableRef> {
-        self.entries.values().find(|entry| entry.oid == oid).map(|entry| &entry.table)
+        self.by_oid.get(&oid)
     }
     /// Every table by its oid.
     pub fn tables_by_oid(&self) -> BTreeMap<u32, &TableRef> {
-        self.entries.values().map(|entry| (entry.oid, &entry.table)).collect()
+        self.by_oid.iter().map(|(&oid, table)| (oid, table)).collect()
     }
     pub fn metadata(&self, table: &TableRef) -> Option<&TableMeta> { self.tables.get(table) }
     pub fn contributed_type(&self, table: &TableRef, name: &str) -> LogicalType {
@@ -411,7 +431,7 @@ impl TableCatalog {
         let mut next = self.clone();
         let mut oid = self.next_oid()?;
         for (_, table) in &fresh {
-            next.entries.insert(table.clone(), TableEntry::new(oid, table.clone())?);
+            next.hold_entry(TableEntry::new(oid, table.clone())?)?;
             oid = oid.checked_add(1).ok_or_else(|| invalid("Table OID space exhausted"))?;
         }
         next.next_oid = oid;
@@ -589,6 +609,25 @@ mod tests {
         assert_eq!(ended(&adopted, "body", 1), Some(Timestamp(20)),
             "an older registry does not reopen an ended version");
         assert_eq!(base.with_allocations_of(&superseded).unwrap(), superseded);
+    }
+
+    #[test]
+    fn the_oid_index_tracks_renewals_allocations_and_schema_install() {
+        let table = docs();
+        let initial = TableCatalog::default().with_entries_for([table.clone()]).unwrap();
+        let old = initial.entry(&table).unwrap().oid;
+        let renewed = initial.with_renewed_oids([&table]).unwrap();
+        let new = renewed.entry(&table).unwrap().oid;
+        let adopted = initial.with_allocations_of(&renewed).unwrap();
+        let installed = TableCatalog::from_schema(adopted.entries().cloned(), BTreeMap::new()).unwrap();
+
+        assert_eq!(initial.table_of(old), Some(&table));
+        for registry in [&renewed, &adopted, &installed] {
+            assert_eq!(registry.table_of(old), None);
+            assert_eq!(registry.table_of(new), Some(&table));
+        }
+        let duplicate = TableEntry::new(new, TableRef::new("public", "other")).unwrap();
+        assert!(TableCatalog::from_schema(adopted.entries().cloned().chain([duplicate]), BTreeMap::new()).is_err());
     }
 
     #[test]
