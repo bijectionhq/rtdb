@@ -816,7 +816,7 @@ async fn persisted_pages_on(units: &MemoryUnits, misplaced: bool, publish_direct
         addition.run_index = run_index;
     }
     let nascent = CatalogTrie::notification("l01-r20200101-b00".parse().unwrap(), 0, None).unwrap();
-    let metadata_paging: &dyn rtdb_seal::layout::Paging = if publish_directory { &rtdb_seal::layout::FIXED } else { &ARROW_FILE };
+    let metadata_paging: &dyn rtdb_layout::Paging = if publish_directory { &rtdb_layout::FIXED } else { &ARROW_FILE };
     rtdb_unit_store::memory::put(&store, &addition.metadata_key(&table_entry.slug).unwrap(), metadata_paging, meta.into()).await.unwrap();
     rtdb_unit_store::memory::put(&store, &addition.data_key(&table_entry.slug).unwrap(), &ARROW_FILE, data.into()).await.unwrap();
     state.add_tries(&BTreeMap::from([(table.clone(), vec![addition, nascent])]), Timestamp(200)).unwrap();
@@ -904,7 +904,7 @@ async fn page_reads(units: &UnitStore, probe: &Probe, key: &ObjectKey) -> Vec<Ra
 async fn replace_damaged(units: &MemoryUnits, key: &ObjectKey, bytes: Vec<u8>) {
     units.retire(key).await.unwrap();
     let name = rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap();
-    units.writer().put_unit(&name, &rtdb_seal::layout::FIXED, bytes.into()).await.unwrap();
+    units.writer().put_unit(&name, &rtdb_layout::FIXED, bytes.into()).await.unwrap();
 }
 
 #[tokio::test]
