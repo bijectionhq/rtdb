@@ -260,7 +260,7 @@ OWNER_CODES = (
     ('placed-erase-receipt', 'ERASURE_DEADLINE_UNKNOWN is declared rtdb.multi/erasure-deadline-unknown with kind Kind::Fault(FaultKind::Internal)',
      'pub const ERASURE_DEADLINE_UNKNOWN: Code =\n    Code::new("rtdb.multi/erasure-deadline-unknown", Kind::Fault(FaultKind::Internal));',
      ('pub const ERASURE_DEADLINE_UNKNOWN: Code =\n    Code::new("rtdb.multi/erasure-deadline-unknown", Kind::Unsupported(UnsupportedKind::Unsupported));', 'pub const ERASURE_DEADLINE_UNKNOWN: Code =\n    Code::new("rtdb.multi/erasure-deadline-unknown-renamed", Kind::Fault(FaultKind::Internal));')),
-    ('global-gate', 'TRANSACTION_ORDER is declared rtdb/transaction-order with kind Kind::Fault(FaultKind::Internal)',
+    ('funded-clock-range', 'TRANSACTION_ORDER is declared rtdb/transaction-order with kind Kind::Fault(FaultKind::Internal)',
      'pub const TRANSACTION_ORDER: Code = Code::new("rtdb/transaction-order", Kind::Fault(FaultKind::Internal));',
      ('pub const TRANSACTION_ORDER: Code = Code::new("rtdb/transaction-order", Kind::Unsupported(UnsupportedKind::Unsupported));', 'pub const TRANSACTION_ORDER: Code = Code::new("rtdb/transaction-order-renamed", Kind::Fault(FaultKind::Internal));')),
     ('frame-commitment', 'PLAIN_COMMITMENT is declared rtdb.log/plain-commitment with kind Kind::Fault(FaultKind::PlainCommitment)',
@@ -8870,13 +8870,6 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("append-witness", law, original, (replacement,))
 
-    def test_the_actor_seals_a_durable_receipt_between_submissions(self):
-        self.check_rejected_replacements(
-            "write-kinds", "the actor seals a durable receipt between submissions",
-            "let result = Box::pin(database.ordered_exact(receipt)).await;",
-            ("let result = Ok((receipt, None));",),
-        )
-
     def test_group_commit_of_queued_writes_at_home_and_at_a_shard_writer(self):
         shell = "group-commit"
         for law, original, replacement in (
@@ -10041,8 +10034,8 @@ class ShellTests(unittest.TestCase):
         shell = "multi-replay"
         for law, original, replacement in (
             ("today's writer resumes its sequencer at the replayed stream's version of the head",
-             "Sequencer::home(writer_epoch.epoch, state.stream.version(state.head)?)",
-             "Sequencer::home(writer_epoch.epoch, Version(state.head.0))"),
+             "Sequencer::home(state.stream.version(state.head)?)",
+             "Sequencer::home(Version(state.head.0))"),
             ("a grant's first version is above the sequencer's last and at the stream's version of the next position",
              ".max(stream.version(after.next_lsn)?);", ";"),
             ("the aligned map is home's stream at ordinal 0, and aligned_at takes the version's offset from its position",
@@ -10342,21 +10335,6 @@ class ShellTests(unittest.TestCase):
             ("pub(super) async fn admit_schemas(&mut self, writer_epoch: AppendAuthority) -> Result<()> {\n        let _ = ShardRecord::Mark { w: 0 };",))
 
 
-
-    def test_the_global_record_gate_holds_for_other_shards_and_never_for_home(self):
-        shell = "global-gate"
-        grant_wait = ("                state.require_unheld(ask.shard)?;\n"
-                      "                if !windowed && !state.armed.gates(ask.shard) {\n"
-                      "                    let commit_ts = witnessed.max(witnessed_lo).max(state.commit_ts);")
-        home_gate = ("                let gate = if ask.shard == ShardId::HOME {\n                    GlobalGate::Owner\n"
-                     "                } else {\n                    GlobalGate::Shard { uncommitted: state.armed.oldest_for(ask.shard) }\n"
-                     "                };\n                // V6′: home's global asks")
-        for law, original, replacement in (
-            ("home's gate has no ceiling and another shard's stops below the oldest uncommitted global record",
-             "Self::Shard { uncommitted: Some(global) } => Some(Version(global.0.saturating_sub(1))),",
-             "Self::Shard { uncommitted: Some(global) } => Some(global),"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_home_s_log_keeps_version_order_along_each_stream(self):
         shell = "stream-order"

@@ -51,8 +51,7 @@ impl WriterCore {
                 "The workload grant names a different writer pool"));
         }
         let admission = self.seat.admission.suspension;
-        // A database of shards (SHARD-v1 §3): the scope names home's writer epoch, under which home appends for every
-        // shard and the keepers fence its appends; this database holds no writer of its own.
+        // A serving writer under its head lease: the scope names this writer's epoch, under which the keepers fence its appends.
         if seat.has_head_lease().is_some() && self.authority().is_ok() {
             return admission.require_scope_for(&log.db, seat.epoch.0, writer_epoch, kind);
         }

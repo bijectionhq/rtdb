@@ -1578,7 +1578,7 @@ verification/rtdb/shells/fresh-read.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	
 verification/rtdb/shells/funded-clock-range.json	-	shell	keep	r-shard-xact	the placed writer assigns time after the applied predecessor [rtdb-writer, rtdb-tx, rtdb-session, rtdb-fold-persisted, rtdb-database, rtdb-resolve]	design	active
 verification/rtdb/shells/generation-floor.json	-	shell	keep	r-shard-xact	an owner's generation floor never decreases [rtdb-tx, rtdb-typed, rtdb-fold-persisted, rtdb-adapter-server, rtdb-value, RTDB protobuf, rtdb-adapter-api]	design	active
 verification/rtdb/shells/global-expectation.json	-	shell	keep	r-shard-xact	a mismatched folded generation refuses the guard before staging (R87 R94) [rtdb-tx, rtdb-adapter-server, rtdb-typed, rtdb-fold-persisted, rtdb-database, rtdb-adapter-api]	design	active
-verification/rtdb/shells/global-gate.json	-	shell	keep	r-shard-xact	home's gate has no ceiling and another shard's stops below the oldest uncommitted global record [rtdb-writer, rtdb-fold-persisted]	design	active
+verification/rtdb/shells/global-gate.json	-	shell	retire	r-shard-xact	GONE-WITH-MECHANISM	design	retired
 verification/rtdb/shells/global-stamp.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R11	retired
 verification/rtdb/shells/global-xact-atomic.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/global-xact-gate.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired

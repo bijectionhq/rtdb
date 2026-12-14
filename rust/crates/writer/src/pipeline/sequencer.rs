@@ -1,22 +1,14 @@
-//! The sequencer (SHARD-v1 §3 step 2, §5 and §11 F13): it grants versions and system times to work that has already
-//! arrived (V2), in batches.
+//! The sequencer (SHARD-v1 §3 step 2): it grants versions and system times to work that has already arrived (V2), in
+//! batches.
 //!
-//! It lives in the home writer. A grant's first version is `max(last + 1, next home Lsn + d)`, its versions are
-//! contiguous, and its times are today's `assign` against the database-wide predecessor with the batch's maximum floor.
-//! Each grant names `(shard, epoch, home epoch)` (V9).
+//! It lives in the writer. A grant's first version is `max(last + 1, next Lsn + d)`, its versions are contiguous, and
+//! its times are today's `assign` against the writer's predecessor with the batch's maximum floor.
 //!
-//! At N = 1 the grant is an in-process call for one transaction at a time, and it returns exactly today's reservation:
-//! the version of the writer's next log position, the next one too for a framed grant, and the time the
-//! decision assigned itself before the sequencer granted times. The database-wide predecessor is then the home
-//! pipeline's own, and the epochs are the writer's, constant while it holds the log. Aligned mode is the only mode: every
-//! granted version is its record's log position plus the stream's offset `d`, which the grant checks.
-//!
-//! V6: home owns every global record, so its own pipeline speculates past an in-flight global record as today's
-//! writer does, and no grant to home waits on one. [`GlobalGate`] is where the gate for the other shards goes.
+//! The grant is an in-process call, and it returns exactly the reservation of the writer's next log position: its
+//! version, the next one too for a framed grant, and the time the decision assigns itself. Aligned mode is the only
+//! mode: every granted version is its record's log position plus the stream's offset `d`, which the grant checks.
 
-use rtdb_value::coord::HOME_OWNER;
 use logkeeper_contract::Lsn;
-use rtdb_value::coord::WriterEpoch;
 use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_tx::{system_time::TimeReq, time_window::{TimeWindow, WindowFit}, transact::{Frame, GrantedTime}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
@@ -68,15 +60,15 @@ impl GrantRequest {
     }
 }
 
-/// The database-wide state a grant follows. At N = 1 it is the home writer's own: its next log position, and the time
-/// of its pipeline's predecessor (`None` before the first transaction).
+/// The state a grant follows: the writer's next log position, and the time of its pipeline's predecessor (`None` before
+/// the first transaction).
 #[derive(Clone, Copy)]
 pub struct Predecessor {
     pub next_lsn: Lsn,
     pub time: Option<Timestamp>,
 }
 
-/// One transaction's grant: `(v, v + 1?, t, shard, epoch, home epoch)`.
+/// One transaction's grant: `(v, v + 1?, t)`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Grant {
     pub version: Version,
@@ -86,9 +78,6 @@ pub struct Grant {
     /// Where the granted time sits against the transaction's window (R55): `Inside` where it has none, or the grant
     /// assigned no time. Anything else is the typed refusal the decision gives: no instant of the window is possible.
     pub fit: WindowFit,
-    pub shard: u32,
-    pub epoch: u64,
-    pub home_epoch: WriterEpoch,
 }
 
 impl Grant {
@@ -103,86 +92,23 @@ impl Grant {
     }
 }
 
-/// V6: the global records a grant may not pass. Home owns every global record and speculates past its own in-flight
-/// ones, so it has no gate; a grant to any other shard stops below the oldest uncommitted global record.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GlobalGate {
-    /// The grant goes to the owner of every global record: home.
-    Owner,
-    /// The grant goes to another shard, which may take no version at or above the oldest uncommitted global record.
-    Shard { uncommitted: Option<Version> },
-}
-
-impl GlobalGate {
-    /// The highest version a grant may take, `None` where nothing bounds it.
-    fn ceiling(self) -> Option<Version> {
-        match self {
-            Self::Owner | Self::Shard { uncommitted: None } => None,
-            Self::Shard { uncommitted: Some(global) } => Some(Version(global.0.saturating_sub(1))),
-        }
-    }
-}
-
-/// The shard a grant goes to, under its epoch (V9).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Seat {
-    pub shard: u32,
-    pub epoch: u64,
-}
-
-/// How a grant's versions sit against the log positions of the frames that will hold them.
-#[derive(Clone, Copy)]
-enum Line {
-    /// One stream: every version is its record's log position plus `d`, which the grant checks.
-    Aligned,
-    /// Stage 1 with more than one shard: every shard's frames share home's log, so a version is not a function of the
-    /// position its frame lands at. Home appends in arrival order, so a frame's offset from its log position may fall
-    /// below `d`, or below 0.
-    Multiplexed,
-}
-
-/// The home writer's sequencer. `last` is the highest version taken; Lsns stay with the writer's own counter.
+/// The writer's sequencer. `last` is the highest version taken; Lsns stay with the writer's own counter.
 pub struct Sequencer {
     last: Version,
-    shard: u32,
-    epoch: u64,
-    home_epoch: WriterEpoch,
 }
 
 impl Sequencer {
-    /// Home's sequencer under the writer epoch `home_epoch`, which is also home's own shard epoch, resuming after
-    /// `last`.
-    pub fn home(home_epoch: WriterEpoch, last: Version) -> Self {
-        Self { last, shard: HOME_OWNER, epoch: home_epoch.0, home_epoch }
+    /// The writer's sequencer, resuming after `last`.
+    pub fn home(last: Version) -> Self {
+        Self { last }
     }
-
-    /// Grants `batch` in order, after `after`, without taking anything: a transaction takes its grant once its decision
-    /// appends ([`Self::took`]), and at N = 1 a grant left untaken is granted again.
-    pub fn grant(&self, stream: FrameCoordinates, after: Predecessor, gate: GlobalGate, batch: &[GrantRequest])
-        -> Result<Vec<Grant>>
-    {
-        self.grant_on(Line::Aligned, Seat { shard: self.shard, epoch: self.epoch }, stream, after, gate, batch)
-    }
-
-    /// Grants `batch` in order to `seat` on home's multiplexed log (stage 1, SHARD-v1 V9), after `after`, without taking
-    /// anything: the first version is `max(last + 1, next Lsn + d)`, the rest follow contiguously, and no version is
-    /// tied to a log position. The caller takes the grant as soon as it hands it out ([`Self::took`]), since another
-    /// shard may take the next versions before this one appends.
-    pub fn grant_to(&self, seat: Seat, stream: FrameCoordinates, after: Predecessor, gate: GlobalGate, batch: &[GrantRequest])
-        -> Result<Vec<Grant>>
-    {
-        self.grant_on(Line::Multiplexed, seat, stream, after, gate, batch)
-    }
-
-    /// Home's writer epoch, which every grant names.
-    pub fn home_epoch(&self) -> WriterEpoch { self.home_epoch }
 
     /// The highest version taken: every later grant lies above it.
     pub fn last(&self) -> Version { self.last }
 
-    fn grant_on(&self, line: Line, seat: Seat, stream: FrameCoordinates, after: Predecessor, gate: GlobalGate, batch: &[GrantRequest])
-        -> Result<Vec<Grant>>
-    {
+    /// Grants `batch` in order, after `after`, without taking anything: a transaction takes its grant once its decision
+    /// appends ([`Self::took`]), and a grant left untaken is granted again.
+    pub fn grant(&self, stream: FrameCoordinates, after: Predecessor, batch: &[GrantRequest]) -> Result<Vec<Grant>> {
         let Some(floor) = batch.iter().map(|request| request.floor).max() else { return Ok(Vec::new()) };
         let mut version = Version(self.last.0.checked_add(1).ok_or_else(exhausted)?).max(stream.version(after.next_lsn)?);
         let mut lsn = after.next_lsn;
@@ -190,17 +116,11 @@ impl Sequencer {
         let mut grants = Vec::with_capacity(batch.len());
         for (index, request) in batch.iter().enumerate() {
             // Aligned mode: every version is its record's log position plus `d`.
-            if let Line::Aligned = line {
-                stream.check_aligned(lsn, version)?;
-            }
+            stream.check_aligned(lsn, version)?;
             let terminal = match request.slots {
                 Slots::One => None,
                 Slots::Framed => Some(Version(version.0.checked_add(1).ok_or_else(exhausted)?)),
             };
-            let last = terminal.unwrap_or(version);
-            if gate.ceiling().is_some_and(|ceiling| last > ceiling) {
-                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant passes an uncommitted global record"));
-            }
             let time = GrantedTime { predecessor: previous, request: observed_at(request.time, floor.0), lead: None };
             let assigned = time.assigned();
             if let Ok(assigned) = assigned {
@@ -208,9 +128,7 @@ impl Sequencer {
             }
             // R55: the instant is the line's, and the window is judged against it here, once.
             let fit = assigned.map_or(WindowFit::Inside, |time| request.window.fit(time));
-            grants.push(Grant {
-                version, terminal, time, fit, shard: seat.shard, epoch: seat.epoch, home_epoch: self.home_epoch,
-            });
+            grants.push(Grant { version, terminal, time, fit });
             if index + 1 < batch.len() {
                 let taken = request.slots.count();
                 version = Version(version.0.checked_add(taken).ok_or_else(exhausted)?);
@@ -225,7 +143,7 @@ impl Sequencer {
         self.last = self.last.max(last);
     }
 
-    /// Resumes after `last`: the writer's state was rebuilt from the log, or a framed cross-shard grant's unused versions were freed.
+    /// Resumes after `last`: the writer's state was rebuilt from the log, or a framed grant's unused versions were freed.
     pub fn resume(&mut self, last: Version) {
         self.last = last;
     }
@@ -269,7 +187,7 @@ mod tests {
     #[derive(Clone, Copy, Debug)]
     enum Kind {
         Plain,
-        /// A framed grant `(v, v + 1)`, as a SHARD-v1 §6 cross-shard transaction (`Slot`, `Settle`) takes.
+        /// A framed grant `(v, v + 1)`, a timed write's terminal slot.
         Framed { floor_bump: Option<i64> },
     }
 
@@ -314,18 +232,17 @@ mod tests {
         }
     }
 
-    /// `grant_aligned_is_reserve`: at N = 1, granting each arrived transaction in turn returns today's reservation,
+    /// `grant_aligned_is_reserve`: granting each arrived transaction in turn returns today's reservation,
     /// over random workloads of plain and framed transactions, control records that take a log position
     /// between them, decisions that take nothing, freed versions after a terminal, and offsets `d`.
     #[test]
-    fn a_grant_at_n1_is_todays_reservation() {
+    fn a_grant_is_todays_reservation() {
         for seed in 1..=64u64 {
             let mut draw = Draw(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
             let stream = FrameCoordinates::aligned(i64::try_from(draw.below(3) * 1_000).unwrap());
             let head = Lsn(draw.below(50));
-            let epoch = WriterEpoch(draw.below(9) + 1);
             let mut today = Today { next: Lsn(head.0 + 1), previous: (head.0 > 0).then_some(500) };
-            let mut sequencer = Sequencer::home(epoch, stream.version(head).unwrap());
+            let mut sequencer = Sequencer::home(stream.version(head).unwrap());
             let mut last_terminal = None;
             for _ in 0..200 {
                 match draw.below(10) {
@@ -347,10 +264,9 @@ mod tests {
                 let now = draw.below(2_000) as i64;
                 let expected = today.reserve(stream, kind, now);
                 let after = Predecessor { next_lsn: today.next, time: today.previous.map(Timestamp) };
-                let grants = sequencer.grant(stream, after, GlobalGate::Owner, &[ask(kind, now)]).unwrap();
+                let grants = sequencer.grant(stream, after, &[ask(kind, now)]).unwrap();
                 let [grant] = grants.as_slice() else { panic!("one grant per request") };
                 assert_eq!((grant.version, grant.terminal, grant.time.assigned()), expected, "seed {seed}, {kind:?} at {now}");
-                assert_eq!((grant.shard, grant.epoch, grant.home_epoch), (HOME_OWNER, epoch.0, epoch), "N = 1 epochs are constant");
                 assert_eq!(grant.version.0 - stream.own_lsn(grant.version).unwrap().0, u64::try_from(stream.offset).unwrap(), "version − lsn == d");
                 stream.check_aligned(today.next, grant.version).unwrap();
                 // A decision that answers or fails takes nothing, and its versions are granted again.
@@ -366,66 +282,39 @@ mod tests {
     #[test]
     fn a_batch_takes_contiguous_versions_and_increasing_times_from_its_maximum_floor() {
         let stream = FrameCoordinates::aligned(7);
-        let sequencer = Sequencer::home(WriterEpoch(3), Version(16));
+        let sequencer = Sequencer::home(Version(16));
         let after = Predecessor { next_lsn: Lsn(10), time: Some(Timestamp(900)) };
         let batch = [
             GrantRequest::observed(Timestamp(100), false),
             GrantRequest::observed(Timestamp(1_000), true),
             GrantRequest::observed(Timestamp(50), false),
         ];
-        let grants = sequencer.grant(stream, after, GlobalGate::Owner, &batch).unwrap();
+        let grants = sequencer.grant(stream, after, &batch).unwrap();
         let shape: Vec<_> = grants.iter().map(|grant| (grant.version, grant.terminal, grant.time.assigned())).collect();
         assert_eq!(shape, vec![
             (Version(17), None, Ok(Timestamp(1_000))),
             (Version(18), Some(Version(19)), Ok(Timestamp(1_001))),
             (Version(20), None, Ok(Timestamp(1_002))),
         ]);
-        assert!(sequencer.grant(stream, after, GlobalGate::Owner, &[]).unwrap().is_empty());
+        assert!(sequencer.grant(stream, after, &[]).unwrap().is_empty());
     }
 
     #[test]
     fn a_grant_starts_above_both_the_last_version_and_the_next_log_position() {
         let stream = FrameCoordinates::default();
         let after = Predecessor { next_lsn: Lsn(12), time: None };
-        let behind = Sequencer::home(WriterEpoch(1), Version(4));
-        assert_eq!(behind.grant(stream, after, GlobalGate::Owner, &[GrantRequest::observed(Timestamp(1), false)]).unwrap()[0].version,
+        let behind = Sequencer::home(Version(4));
+        assert_eq!(behind.grant(stream, after, &[GrantRequest::observed(Timestamp(1), false)]).unwrap()[0].version,
             Version(12), "control records moved the next log position past the last version");
-        let ahead = Sequencer::home(WriterEpoch(1), Version(12));
-        let error = ahead.grant(stream, after, GlobalGate::Owner, &[GrantRequest::observed(Timestamp(1), false)]).unwrap_err();
-        assert_eq!(error.code.name, "rtdb/stream-misaligned", "at N = 1 a version above the next log position is a hole");
-    }
-
-    #[test]
-    fn a_shard_grant_names_its_seat_and_is_not_tied_to_log_positions() {
-        let stream = FrameCoordinates::default();
-        let sequencer = Sequencer::home(WriterEpoch(2), Version(20));
-        let after = Predecessor { next_lsn: Lsn(12), time: Some(Timestamp(5)) };
-        let seat = Seat { shard: 1, epoch: 4 };
-        let batch = [GrantRequest::observed(Timestamp(9), false), GrantRequest::observed(Timestamp(9), false)];
-        let grants = sequencer.grant_to(seat, stream, after, GlobalGate::Shard { uncommitted: None }, &batch).unwrap();
-        assert_eq!(grants.iter().map(|grant| (grant.version, grant.time.assigned())).collect::<Vec<_>>(),
-            vec![(Version(21), Ok(Timestamp(9))), (Version(22), Ok(Timestamp(10)))]);
-        assert_eq!((grants[0].shard, grants[0].epoch, grants[0].home_epoch), (1, 4, WriterEpoch(2)));
-        let aligned = sequencer.grant(stream, after, GlobalGate::Owner, &batch[..1]).unwrap_err();
-        assert_eq!(aligned.code.name, "rtdb/stream-misaligned", "home's own one-stream grant still checks alignment");
-    }
-
-    #[test]
-    fn a_shard_grant_never_passes_an_uncommitted_global_record_and_home_s_does() {
-        let stream = FrameCoordinates::default();
-        let sequencer = Sequencer::home(WriterEpoch(1), Version(9));
-        let after = Predecessor { next_lsn: Lsn(10), time: None };
-        let seat = Seat { shard: 1, epoch: 1 };
-        let request = [GrantRequest::observed(Timestamp(1), false)];
-        let gated = sequencer.grant_to(seat, stream, after, GlobalGate::Shard { uncommitted: Some(Version(9)) }, &request).unwrap_err();
-        assert_eq!(gated.code.name, "rtdb/transaction-order");
-        assert_eq!(sequencer.grant(stream, after, GlobalGate::Owner, &request).unwrap()[0].version, Version(10), "home speculates past it");
+        let ahead = Sequencer::home(Version(12));
+        let error = ahead.grant(stream, after, &[GrantRequest::observed(Timestamp(1), false)]).unwrap_err();
+        assert_eq!(error.code.name, "rtdb/stream-misaligned", "a version above the next log position is a hole");
     }
 
     #[test]
     fn a_window_is_filled_at_grant_and_an_impossible_one_is_refused_by_kind() {
         let stream = FrameCoordinates::aligned(7);
-        let sequencer = Sequencer::home(WriterEpoch(3), Version(16));
+        let sequencer = Sequencer::home(Version(16));
         let after = Predecessor { next_lsn: Lsn(10), time: Some(Timestamp(900)) };
         let window = |not_before: Option<i64>, before: Option<i64>| TimeWindow { not_before: not_before.map(Timestamp), before: before.map(Timestamp) };
         let asked = |window| GrantRequest { window, ..GrantRequest::observed(Timestamp(1_000), false) };
@@ -437,7 +326,7 @@ mod tests {
             asked(window(Some(1_500), None)),
             asked(TimeWindow::OPEN),
         ];
-        let grants = sequencer.grant(stream, after, GlobalGate::Owner, &batch).unwrap();
+        let grants = sequencer.grant(stream, after, &batch).unwrap();
         let shape: Vec<_> = grants.iter().map(|grant| (grant.time.assigned(), grant.fit)).collect();
         assert_eq!(shape, vec![
             (Ok(Timestamp(1_000)), WindowFit::Inside),
@@ -451,25 +340,25 @@ mod tests {
     #[test]
     fn a_grant_that_assigns_no_time_has_no_window_verdict() {
         let stream = FrameCoordinates::default();
-        let sequencer = Sequencer::home(WriterEpoch(1), Version(0));
+        let sequencer = Sequencer::home(Version(0));
         let after = Predecessor { next_lsn: Lsn(1), time: Some(Timestamp(i64::MAX - 1)) };
         let request = [GrantRequest { window: TimeWindow { not_before: None, before: Some(Timestamp(5)) }, ..GrantRequest::observed(Timestamp(0), false) }];
-        let grants = sequencer.grant(stream, after, GlobalGate::Owner, &request).unwrap();
+        let grants = sequencer.grant(stream, after, &request).unwrap();
         assert_eq!((grants[0].time.assigned(), grants[0].fit), (Err(TimeRefusal::Exhausted), WindowFit::Inside));
     }
 
     #[test]
     fn a_grant_carries_the_time_refusal_and_does_not_move_the_cursor() {
         let stream = FrameCoordinates::default();
-        let mut sequencer = Sequencer::home(WriterEpoch(1), Version(0));
+        let mut sequencer = Sequencer::home(Version(0));
         let after = Predecessor { next_lsn: Lsn(1), time: Some(Timestamp(i64::MAX - 1)) };
         let request = [GrantRequest::observed(Timestamp(0), false)];
-        let first = sequencer.grant(stream, after, GlobalGate::Owner, &request).unwrap();
+        let first = sequencer.grant(stream, after, &request).unwrap();
         assert_eq!(first[0].time.assigned(), Err(TimeRefusal::Exhausted));
-        assert_eq!(sequencer.grant(stream, after, GlobalGate::Owner, &request).unwrap(), first, "granting takes nothing");
+        assert_eq!(sequencer.grant(stream, after, &request).unwrap(), first, "granting takes nothing");
         sequencer.took(first[0].last());
         let after = Predecessor { next_lsn: Lsn(2), time: Some(Timestamp(5)) };
-        assert_eq!(sequencer.grant(stream, after, GlobalGate::Owner, &request).unwrap()[0].version, Version(2));
+        assert_eq!(sequencer.grant(stream, after, &request).unwrap()[0].version, Version(2));
         assert_eq!(first[0].frame(), Frame {
             position: Version(1), time: Some(first[0].time), census_moment: None, witnessed_lower: None,
         });

@@ -214,12 +214,8 @@ impl Forks<'_> {
         use rtdb_value::coord::Cut as Basis;
 
         let registered = origin.registered(self.database.store.as_ref()).await?;
-        // SHARD-v2 R60 P1 §4, §8: a parent whose root places owners other than home composes the child's birth from every owner's
-        // root, never cloning home's root alone.
         let window = rtdb_fold_persisted::durable_roots::birth_window(window)?;
         let mut fork = origin.fork(origin.cut(), window);
-        // SHARD-v2 R60 P1 §6, §8: a parked database that ran shards holds files of owner databases its merges composed by
-        // reference, so its child references each before any catalog naming them is durable. A database never placed names none.
         if matches!(fork.cut, ForkCut::Head) {
             return ColdImage::of(&ColdRoot::Fork(fork), origin.basis());
         }
@@ -246,9 +242,6 @@ impl Forks<'_> {
 
     /// The newest published root at or before `at` (the head, flushed, when `None`) that is still retained, and its
     /// top-page digest. Nothing holds it: a fork holds the root it reads through its edge.
-    /// A database of more than one shard flushes every owner and publishes home's root of roots through its shard runtime, home's
-    /// writer being the log's one appender (SHARD-v2 R60 S1, G1): the head's root is that root of roots, listing every owner's
-    /// root. A root at or before `at` is one home's log published, read as at N = 1.
     pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, [u8; 32])> {
         Box::pin(async move {
             let (registered, _) = self.local_retained_root(at.map(rtdb_value::coord::Lsn)).await?;
@@ -301,8 +294,6 @@ impl Forks<'_> {
     /// and held as [`Forks::retained_root`] holds it, read as of `time` when `time` is below the root's head.
     /// A restore reads it to find the root it goes back over. Refuses `rtdb/history-window` below
     /// [`ForkHistory::restorable_range`].
-    /// A database of more than one shard pins home's root of roots, every owner flushed to it, through its shard runtime
-    /// (SHARD-v2 R60 S1, P1 §4): its history floor is home's, and the cap applies below the line's time at that root.
     pub async fn fork_point(&mut self, time: Timestamp) -> Result<PinnedRoot> {
         Box::pin(async move {
             let (registered, cap) = self.local_fork_point(time).await?;
@@ -506,9 +497,6 @@ impl Forks<'_> {
     /// The child's basis names the checkpoint the chosen root's object carries ([`ChildBasis`]).
     /// Refuses as [`Forks::cold_fork_point`] does, and [`FORK_UNCHECKPOINTED`] when the chosen root's object is
     /// uncheckpointed.
-    /// A database of more than one shard chooses home's root of roots through its shard runtime, every owner flushed to the cut and
-    /// its last adopted `Place` (SHARD-v2 R60 S1, P1 §4), and the child's basis names home's checkpoint of it at the exact cut on
-    /// the line; a birth from the basis composes every owner's root ([`Forks::shared_birth`], [`Forks::filtered_birth`]).
     pub async fn fork_root(&mut self, child: Uuid, from: ForkFrom) -> Result<ChildBasis> {
         Box::pin(async move {
             let rolled = match self.database.seat_lifecycle().roll().await? {

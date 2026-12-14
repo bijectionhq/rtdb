@@ -38,13 +38,9 @@ impl OwnerExpiry {
 }
 
 impl WriterCore {
-    fn owns_automatic_expiry(&self) -> bool {
-        self.options.shards.get() == 1
-    }
-
     /// The serving timer or the invitation that a park hands to the cell.
     pub(in crate::pipeline) fn row_expiry_due(&self) -> Option<i64> {
-        self.owns_automatic_expiry().then_some(self.row_expiry.next).flatten()
+        self.row_expiry.next
     }
 
     pub(in crate::pipeline) fn row_expiry_delay(&self) -> Option<Duration> {
@@ -61,7 +57,7 @@ impl WriterCore {
     }
 
     pub(in crate::pipeline) async fn open_automatic_expiry(&mut self) -> Result<()> {
-        if !self.owns_automatic_expiry() || self.options.row_deadline_store.is_none() {
+        if self.options.row_deadline_store.is_none() {
             return Ok(());
         }
         let head = self.head();

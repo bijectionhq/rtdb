@@ -49,10 +49,9 @@ pub use fresh::ReadIndex;
 pub(crate) mod test_support;
 pub mod writer;
 pub mod sequencer;
-mod ordered_stream;
 pub mod turns;
 pub mod read_pins;
-use sequencer::{GlobalGate, Grant, GrantRequest, Predecessor, Sequencer};
+use sequencer::{Grant, GrantRequest, Predecessor, Sequencer};
 pub mod suspension;
 mod quarantine;
 mod replay;
@@ -152,10 +151,6 @@ pub struct WriterOptions {
     pub reclaim: Arc<dyn crate::reclaim::WriterReclaim>,
     /// The key of the database's lineage, which every iid it writes or reads is derived under.
     pub lineage_keys: rtdb_keys::lineage::LineageKeys,
-    /// The number of shards the database runs, home included (SHARD-v1 §0). At 1, the default, its writer is today's and
-
-    /// every shard's frames (stage 1).
-    pub shards: std::num::NonZeroU32,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -231,7 +226,7 @@ struct Speculation {
     hold_gate: Option<Arc<rtdb_lineage::lineage::hold_fence::HoldGate>>,
     /// Every record the writer appends reserves its `Lsn` here.
     next: Lsn,
-    /// Grants every transaction its versions and time (SHARD-v1 §3 step 2).
+    /// Grants every transaction its versions and time.
     sequencer: Sequencer,
     acknowledged: Lsn,
     recovering: bool,
@@ -258,7 +253,7 @@ impl Speculation {
         let after = Predecessor { next_lsn: self.next, time: self.pipeline.grant_predecessor_time() };
         let floor = census_moment.max(witnessed.upper()).max(witnessed.lower());
         let request = GrantRequest { window, ..GrantRequest::observed(floor, false) };
-        self.sequencer.grant(stream, after, GlobalGate::Owner, &[request])?.pop()
+        self.sequencer.grant(stream, after, &[request])?.pop()
             .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant answers every request"))
     }
 

@@ -25,14 +25,6 @@
       "require": {
         "SHARD_UNSUPPORTED is declared SHARD_UNSUPPORTED with kind Kind::Unsupported": "pub\\s+const\\s+SHARD_UNSUPPORTED_NAME:\\s*&str\\s*=\\s*\"rtdb\\.shard/unsupported\";\\s*pub\\s+const\\s+SHARD_UNSUPPORTED:\\s*Code\\s*=\\s*Code::new\\(\\s*SHARD_UNSUPPORTED_NAME,\\s*Kind::Unsupported\\(UnsupportedKind::Unsupported\\),?\\s*\\);"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/writer.rs"
-      ],
-      "require": {
-        "the actor seals a durable receipt between submissions": "Some\\(\\(receipt, reply\\)\\) = seals\\.recv\\(\\) => \\{\\s*let result = Box::pin\\(database\\.ordered_exact\\(receipt\\)\\)\\.await;\\s*let _ = reply\\.send\\(result\\);\\s*continue;\\s*\\}"
-      }
     }
   ]
 }

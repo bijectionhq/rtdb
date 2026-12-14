@@ -124,10 +124,6 @@ impl ErasureWork<'_> {
         if self.database.write_state.writer.is_none() || self.database.erasure_reader.current().unresolved().is_empty() {
             return Ok(());
         }
-        // A placed member needs its shard runtime to run the derived erase.
-        if self.database.options.shards.get() > 1 {
-            return Ok(());
-        }
         // SHARD-v2 R52, §5.1 K12: a placed database resolves only by a scoped member's derived erase; one never placed
         // resolves nothing, its reads admitting the committed family mask and its versions leaving through the normal purge.
         self.finish_owed_erasure().await?;

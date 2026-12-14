@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::publication::{Directory, ReleaseSlot, release_refusal};
 
 use super::super::flush::Publication;
-use super::{Anomaly, ConflictKind, DecisionVisibility, Kind, PublicationAdmission, Receipt, RequestKind, Timestamp, TransactState, TransactionOrder, WriterCore, misanswered, no_writer};
+use super::{Anomaly, ConflictKind, DecisionVisibility, Kind, PublicationAdmission, Receipt, RequestKind, Timestamp, TransactState, TransactionOrder, WriterCore, no_writer};
 
 /// Passive page allocation during one ordered edit of the staging root.
 pub(super) struct PublicationPages {

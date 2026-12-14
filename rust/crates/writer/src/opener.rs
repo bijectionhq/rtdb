@@ -381,7 +381,6 @@ impl DatabaseOpener {
             adapter_receipt_retention: self.settings.adapter_receipt_retention,
             legal_erasure_bound: self.settings.legal_erasure_bound,
             erase_inflight: self.settings.erase_inflight,
-            shards: std::num::NonZeroU32::MIN,
         };
         let protection = options.record_keys.protection(db_id, founder);
         let db_log = SegmentLog::new(db_id).with_frame_facts(self.frame_facts())

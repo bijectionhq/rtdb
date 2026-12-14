@@ -80,7 +80,6 @@ impl SeatLifecycle<'_> {
     /// An end past the root, which an append that timed out yet reached a keeper causes, refuses
     /// `rtdb/park-tail-moving`: the fenced writer cannot fold it, so the database fails over instead.
     pub async fn park_cold(&mut self) -> Result<ColdParked> {
-        let merged_owners = false;
         let writer_epoch = match self.database.prepare_park().await {
             Ok(writer_epoch) => writer_epoch,
             Err(error) => return Err(self.tail_moving_or(error).await),
@@ -89,7 +88,7 @@ impl SeatLifecycle<'_> {
         let opened = self.begin_parking()?;
         let parked = async {
             self.database.erasure_work().finish_owed_erasure().await?;
-            let mut owes_maintenance = merged_owners;
+            let mut owes_maintenance = false;
             while self.database.flush_writer().flush_as(writer_epoch, Trigger::Park).await?.is_some() {
                 owes_maintenance = true;
             }

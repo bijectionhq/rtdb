@@ -571,7 +571,7 @@ impl AfterCutControl {
             Self::PublishParts { admission, id, manifest, tail, within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, generation_lease, adoption, reply } => {
                 let result = async {
                     let receipt = db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, require_turn_support, custody_edep, client_admission_tag, generation_lease, adoption).await?;
-                    // A database of shards seals its receipt as every sharded typed submit's (SHARD-v2 R37).
+                    // The publication seals its receipt as a typed submit's (SHARD-v2 R37).
                     db.write_view().submit_seal(receipt, seal).await.map_err(Anomaly::with_prior_use_unknown)
                 }.await;
                 finish(db, status, reply, result);

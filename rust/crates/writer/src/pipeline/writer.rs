@@ -922,8 +922,6 @@ impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
         if cancellation.is_cancelled() {
             return Ok(false);
         }
-        // A database of shards: each owner plans, measures and publishes its own places' calibrations through its own router port
-        // (SHARD-v2 ix-routers); staging and activation of generations at N > 1 are not scheduled here.
         let Role::Writer(epoch) = self.status().role else { return Ok(false) };
         let mut activation_pin = None;
         loop {
@@ -1011,8 +1009,6 @@ impl Writer {
         let mut pending = None;
         let mut revocations = RevocationPoll::new(database.monotonic().now());
         let mut fence_enrollment = FenceEnrollmentPoll::new(database.monotonic().now());
-        // A typed Submit sends its committed receipt here so the Home writer can resolve its Exact seal between submissions.
-        let (seal_jobs, mut seals) = mpsc::unbounded_channel::<SealJob>();
         // The flush cut whose files are uploading while groups go on committing, and the derived publications it holds back.
         let mut upload: Option<AbortOnDropHandle<Result<UploadedCut>>> = None;
         let mut waiting = Waiting::default();
@@ -1025,8 +1021,6 @@ impl Writer {
         }
         loop {
             revocations.bind(&database);
-            // A database of shards starts every writer an operation left at rest again, over the queues it kept, and lets a
-            // lane ask a flush; at N = 1 no runtime is running.
             let hold_gate = database.write_state.writer.as_ref().and_then(|writer| writer.hold_gate.clone());
             let hold_idle = match &hold_gate {
                 Some(gate) => gate.idle_deadline().await,
@@ -1085,11 +1079,6 @@ impl Writer {
                     control = controls.recv() => {
                         if control.is_none() { return; }
                         pending = control;
-                        continue;
-                    }
-                    Some((receipt, reply)) = seals.recv() => {
-                        let result = Box::pin(database.ordered_exact(receipt)).await;
-                        let _ = reply.send(result);
                         continue;
                     }
                     uploaded = async { upload.as_mut().expect("guarded by the branch condition").await }, if upload.is_some() => {
@@ -1290,9 +1279,6 @@ impl Writer {
     }
 }
 
-/// A typed submit's durable receipt, waiting for the actor to seal it, and the reply it owes.
-pub type SealJob = (Receipt, Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>);
-
 /// Captures a flush cut between append groups, then uploads its files while the actor accepts more work.
 async fn start_cut(database: &mut WriterCore) -> Option<AbortOnDropHandle<Result<UploadedCut>>> {
     let begun = Box::pin(async {
@@ -1426,11 +1412,6 @@ impl Waiting {
         entries.sort_by_key(|(class, arrival, ..)| (*class, *arrival));
         entries.into_iter().map(|(class, _, record, reply)| (class, record, reply)).collect()
     }
-}
-
-/// The shard runtime answered a staged-publication verb with another verb's answer.
-fn misanswered() -> Anomaly {
-    Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The shard runtime answered another publication verb")
 }
 
 fn binding_incomplete() -> Anomaly {
@@ -1743,7 +1724,7 @@ impl WriteView<'_> {
 impl Writes<'_> {
     pub fn install_writer(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let state = self.database.state();
-        let sequencer = Sequencer::home(writer_epoch.epoch, state.stream.version(state.head)?);
+        let sequencer = Sequencer::home(state.stream.version(state.head)?);
         let next = next(state.head)?;
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         self.database.write_state.writer = Some(Speculation {
@@ -1765,10 +1746,8 @@ impl Writes<'_> {
         self.tx_status_in(key, None).await
     }
 
-    /// `TxStatus` for a receipt its request anchored at `anchor` (SHARD-v1 §7): a receipt lives at its anchor place,
-    /// so across shards it is read where the shard owning that place answers a fresh read on it (§4), and at home, or
-    /// at one shard, from home's state at the anchor's place. A receipt anchored at `Home` is read as
-    /// [`Writes::tx_status`] reads it.
+    /// `TxStatus` for a receipt its request anchored at `anchor` (SHARD-v1 §7), read from the state at the anchor's
+    /// place. A receipt anchored at `Home` is read as [`Writes::tx_status`] reads it.
     pub async fn tx_status_at(&mut self, key: &[u8], anchor: rtdb_value::id::Place) -> Result<Receipt> {
         self.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::Key).await
     }

@@ -110,7 +110,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "today's writer resumes its sequencer at the replayed stream's version of the head": "let\\s+sequencer\\s*=\\s*Sequencer::home\\(writer_epoch\\.epoch,\\s*state\\.stream\\.version\\(state\\.head\\)\\?\\);"
+        "today's writer resumes its sequencer at the replayed stream's version of the head": "let\\s+sequencer\\s*=\\s*Sequencer::home\\(state\\.stream\\.version\\(state\\.head\\)\\?\\);"
       }
     },
     {
