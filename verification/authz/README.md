@@ -29,7 +29,35 @@ Missing arguments, effects, feature profiles and dynamic dispatch evidence fail 
 `--allow-open` reports reviewed exceptions for implementation work and cannot qualify a release.
 
 `test_call_graph.py` exercises the checker with generated graphs and checks that its qualification command requires the compiler export.
-The RTDB production policy is still open pending the remaining listener inventory, concrete dynamic targets, terminal effects, and phase-specific authority consumers.
-HTTP and Pgwire protocol entrypoints without a recognized trait or ABI export still require explicit inventory.
-The current exporter reports function pointers, open trait dispatch and unenumerated destructor calls as unresolved.
-It has not been built or run against an RTDB artifact yet.
+
+## Gates
+
+CI (`.github/workflows/rtdb.yml`) holds two checks on every commit, and the `release` job needs both:
+
+* the `gate` job runs `python3 -B verification/authz/test_call_graph.py`;
+* the `authz-exporter` job compiles `mir_graph.rs` against its pinned nightly with `rustc-dev`.
+
+Release qualification is a separate gate, run once per deployment profile from the repository root:
+
+```sh
+rustup toolchain install nightly-2026-06-28 --profile minimal --component rustc-dev,llvm-tools
+rustc +nightly-2026-06-28 --edition 2024 -O verification/authz/mir_graph.rs -o target/authz/mir_graph
+sysroot="$(rustc +nightly-2026-06-28 --print sysroot)"
+# Per PROFILE, with the features the policy lists for it:
+LD_LIBRARY_PATH="$sysroot/lib" DYLD_LIBRARY_PATH="$sysroot/lib" RTDB_AUTHZ_RUST_SYSROOT="$sysroot" \
+  RTDB_AUTHZ_MIR_OUTPUT="$PWD/target/authz/mir/PROFILE" RUSTC_WORKSPACE_WRAPPER="$PWD/target/authz/mir_graph" \
+  CARGO_TARGET_DIR="$PWD/target/authz/build/PROFILE" cargo +nightly-2026-06-28 build --locked -p rtdb-cli --features FEATURES
+python3 -B verification/authz/call_graph.py POLICY --mir PROFILE target/authz/mir/PROFILE
+```
+
+The qualification gate does not yet run in CI or bind `release`, because two things it requires do not exist yet:
+
+* No RTDB production policy is checked in.
+  It still needs the remaining listener inventory, concrete dynamic targets, terminal effects, and phase-specific authority consumers.
+  HTTP and Pgwire protocol entrypoints without a recognized trait or ABI export still need explicit inventory.
+* The exporter refuses the first RTDB crate it compiles.
+  Under `cargo check -p rtdb-value` it stops with `authorization graph has ambiguous MIR definition paths`.
+  The serde derives expand inside anonymous `const _` scopes, where `def_path_str` prints the same path for distinct visitor methods, such as `<domain::tenant::_::<impl Deserialize<'de> for TenantSelector>::deserialize::__FieldVisitor as Visitor<'de>>::visit_str`.
+  The exporter needs a definition key that is unique in the crate, stays stable across compilations and is still nameable by a policy.
+
+The exporter still reports function pointers, open trait dispatch and unenumerated destructor calls as unresolved.
