@@ -735,7 +735,10 @@ fn adapter_server_production_code_constructs_status_and_refusal_only_through_pro
                 flight_error_violations.push(format!("{}:{}: {}", path.display(), line_no + 1, trimmed));
             }
 
-            if contains_word_token(code, "Refusal {") || contains_word_token(code, "Refusal{") {
+            let refusal_code = code.split_once("->").and_then(|(_, result)| result.split_once('{'))
+                .filter(|(result, _)| matches!(result.trim(), "Refusal" | "proto::Refusal"))
+                .map_or(code, |(_, body)| body);
+            if contains_word_token(refusal_code, "Refusal {") || contains_word_token(refusal_code, "Refusal{") {
                 let allowed = is_status_module
                     || code.contains("matches!(")
                     || code.contains("impl Refusal");
