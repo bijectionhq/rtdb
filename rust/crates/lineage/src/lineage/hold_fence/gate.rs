@@ -12,7 +12,7 @@ use tokio::sync::{OwnedRwLockReadGuard, RwLock, watch};
 use rtdb_effects::{Monotonic, Tick};
 use rtdb_value::error::Retry;
 
-use crate::passthrough::CasBackoff;
+use rtdb_unit_store::passthrough::CasBackoff;
 
 use super::*;
 use logkeeper_contract::Lsn as KeeperLsn;
