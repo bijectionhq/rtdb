@@ -3222,10 +3222,13 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     assert_eq!(note_text(&answered_rows(&read).0[0].0), Some("one"));
 
     clock.advance_to(2_000);
-    reopened.adapter_submit(next_epoch, principal, third, rtdb_typed::submit::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
-    reopened_seat.maintenance().flush().await.unwrap();
+    let (third, _) = reopened.adapter_submit(next_epoch, principal, third, rtdb_typed::submit::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+    // Retry expiry uses keeper time folded by a Beacon, and the sample must exceed the data head.
+    clock.advance_to(third.system_time.0 + 1);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(reopened_seat.advance_idle_owner_time(third.basis.version(), Version(u64::MAX)).await.unwrap().is_some());
     let (expired, seal) = reopened.adapter_submit(next_epoch, principal, initial, rtdb_typed::submit::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
-    assert!(matches!(expired.adapter, Some(Evidence::Unrecorded(rtdb_typed::submit::Refusal::KeyExpired))));
+    assert!(matches!(expired.adapter, Some(Evidence::Unrecorded(rtdb_typed::submit::Refusal::KeyExpired))), "{expired:?}");
     assert!(seal.is_none());
     let (pinned, _) = reopened.adapter_read(query(), Some(position), Exact, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
     assert_eq!(pinned.exact_seal, original_seal);
