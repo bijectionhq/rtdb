@@ -525,7 +525,23 @@ impl WriterCore {
                     }
                     let segment = seat.log.segment_holding(at).await.map_err(rtdb_log::log_anomaly)?
                         .ok_or_else(rtdb_log::seal_pack::malformed)?;
-                    let birth = rtdb_log::sealed_frame::SealedBirth::from_batch(seat.log.frame_batch(&segment, at).await?)?;
+                    // Later read rounds may see a different keeper quorum whose commit advertisement lags.
+                    // Retry the opening at the same position while interleaved commit announcements settle.
+                    let mut backoff = [1, 2, 4, 8, 16].into_iter();
+                    let batch = loop {
+                        match seat.log.frame_batch(&segment, at).await {
+                            Ok(batch) => break batch,
+                            Err(error) if error.code == rtdb_log::errors::UNKNOWN_DATABASE => {
+                                let Some(delay) = backoff.next() else {
+                                    return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
+                                        "The keepers have not exposed the committed birth frame"));
+                                };
+                                self.options.monotonic.sleep(Duration::from_millis(delay)).await;
+                            }
+                            Err(error) => return Err(error),
+                        }
+                    };
+                    let birth = rtdb_log::sealed_frame::SealedBirth::from_batch(batch)?;
                     registers.publish_birth(&birth).await.map_err(rtdb_log::log_anomaly)?;
                 }
             }

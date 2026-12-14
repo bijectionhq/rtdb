@@ -302,6 +302,9 @@ impl crate::DatabaseLog {
         while next <= batch.seal.last {
             let page = self.segments.read(segment, next, (batch.seal.last.0 - next.0 + 1) as usize)
                 .await.map_err(FrameBatchError::Keeper)?;
+            if page.committed < next {
+                return Err(FrameBatchError::Keeper(logkeeper_contract::Refusal::NotFound));
+            }
             if page.records.is_empty() { return Err(invalid().into()); }
             for (position, record) in page.records {
                 if position != next { return Err(invalid().into()); }
