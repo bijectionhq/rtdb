@@ -1,7 +1,7 @@
 //! SHARD-v1 §10 "Differential replay": the N = 1 frames, keyring unit names and store units, held against golden fixtures
 //! (`rust/crates/writer/tests/fixtures/shard-n1`), and the structural N = 1 law, which needs no fixture.
 //!
-//! S3E qualification captured these immutable fixtures at `differential::BASELINE`.
+//! The fixtures record `differential::BASELINE`.
 //! Use `RTDB_N1_CURRENT=<dir> cargo test --locked -p rtdb-writer --lib a_capture_is_deterministic` for an authorized capture.
 //! The recapture commit records the format changes it incorporates.
 

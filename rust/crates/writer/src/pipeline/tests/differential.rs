@@ -46,8 +46,8 @@ const FIXTURE_MISSING: Code = Code::new("rtdb.shard-testkit/fixture-missing", Ki
 const JSON: Code = Code::new("rtdb.shard-testkit/json", Kind::Fault(FaultKind::Internal));
 const UNSTABLE: Code = Code::new("rtdb.shard-testkit/unstable", Kind::Fault(FaultKind::Internal));
 
-/// The main revision used for the authorized P9/P11 and post-F3 capture after S3E qualification.
-pub const BASELINE: &str = "29224a24d1";
+/// The main revision used for the never-placed capture after the Home descriptor and write admission changes.
+pub const BASELINE: &str = "cb98168fed";
 
 /// The qualification capture uses the baseline source without ports.
 pub const BASELINE_PORTS: &[&str] = &[];
