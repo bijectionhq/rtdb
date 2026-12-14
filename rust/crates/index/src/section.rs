@@ -8,6 +8,7 @@
 //! and a term's document frequency are exact at any cut with no correction and no row read.
 
 use std::{
+    borrow::Borrow,
     cmp::Ordering,
     collections::{BTreeMap, BTreeSet, BinaryHeap},
     ops::Range,
@@ -392,21 +393,21 @@ impl Section {
     /// at or before `horizon`, the system time below which no reader takes a cut; above it both stay, so every retained
     /// cut reads as before. A version asserted or retracted twice is a fault.
     pub fn merge(sections: impl IntoIterator<Item = Section>, horizon: i64) -> Result<Section> {
-        let mut all: Vec<SignedEntry> = sections.into_iter().flat_map(|section| section.entries).collect();
-        all.sort_by(|left, right| left.order().cmp(&right.order()));
-        let mut kept = Vec::with_capacity(all.len());
-        let mut index = 0;
-        while index < all.len() {
-            let end = index + all[index..].iter().take_while(|entry| entry.key == all[index].key && entry.version == all[index].version).count();
-            let group = &all[index..end];
-            let pluses = group.iter().filter(|entry| entry.sign == Sign::Plus).count();
-            let minuses = group.len() - pluses;
-            if pluses > 1 || minuses > 1 {
+        let mut entries = MergedRuns::new(sections.into_iter().map(|section| section.entries.into_iter()), ScanDirection::Forward)
+            .peekable();
+        let mut kept = Vec::new();
+        while let Some(first) = entries.next() {
+            let same_version = |entry: &SignedEntry| entry.key == first.key && entry.version == first.version;
+            let Some(second) = entries.next_if(same_version) else {
+                kept.push(first);
+                continue;
+            };
+            if first.sign == second.sign || entries.peek().is_some_and(same_version) {
                 return Err(Anomaly::from_code(crate::errors::DUPLICATE_INDEX_ENTRY, "An index version was asserted or retracted twice"));
             }
-            let settled = pluses == 1 && minuses == 1 && group.iter().all(|entry| entry.time <= horizon);
-            if !settled { kept.extend_from_slice(group); }
-            index = end;
+            if first.time > horizon || second.time > horizon {
+                kept.extend([first, second]);
+            }
         }
         Ok(Self::sorted(kept))
     }
@@ -520,45 +521,67 @@ pub enum ScanDirection {
 }
 
 /// One run's unread entries, with the next entry ordered first in the read's direction.
-struct Run<'a> {
-    head: &'a SignedEntry,
-    rest: std::slice::Iter<'a, SignedEntry>,
+struct Run<I: Iterator> {
+    head: I::Item,
+    rest: I,
     direction: ScanDirection,
 }
 
-impl<'a> Run<'a> {
-    fn new(mut rest: std::slice::Iter<'a, SignedEntry>, direction: ScanDirection) -> Option<Self> {
+impl<I: DoubleEndedIterator> Run<I> {
+    fn new(mut rest: I, direction: ScanDirection) -> Option<Self> {
         let head = match direction {
             ScanDirection::Forward => rest.next(),
             ScanDirection::Reverse => rest.next_back(),
         }?;
         Some(Self { head, rest, direction })
     }
-
-    fn advance(self) -> Option<Self> { Self::new(self.rest, self.direction) }
 }
 
-impl Ord for Run<'_> {
+impl<I: Iterator<Item: Borrow<SignedEntry>>> Ord for Run<I> {
     fn cmp(&self, other: &Self) -> Ordering {
-        // All runs in one heap have the same direction. BinaryHeap returns its largest entry first.
+        let left = self.head.borrow().order();
+        let right = other.head.borrow().order();
         match (self.direction, other.direction) {
-            (ScanDirection::Forward, ScanDirection::Forward) => other.head.order().cmp(&self.head.order()),
-            (ScanDirection::Reverse, ScanDirection::Reverse) => self.head.order().cmp(&other.head.order()),
+            (ScanDirection::Forward, ScanDirection::Forward) => right.cmp(&left),
+            (ScanDirection::Reverse, ScanDirection::Reverse) => left.cmp(&right),
             (ScanDirection::Forward, ScanDirection::Reverse) => Ordering::Less,
             (ScanDirection::Reverse, ScanDirection::Forward) => Ordering::Greater,
         }
     }
 }
 
-impl PartialOrd for Run<'_> {
+impl<I: Iterator<Item: Borrow<SignedEntry>>> PartialOrd for Run<I> {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
 }
 
-impl PartialEq for Run<'_> {
+impl<I: Iterator<Item: Borrow<SignedEntry>>> PartialEq for Run<I> {
     fn eq(&self, other: &Self) -> bool { self.cmp(other).is_eq() }
 }
 
-impl Eq for Run<'_> {}
+impl<I: Iterator<Item: Borrow<SignedEntry>>> Eq for Run<I> {}
+
+struct MergedRuns<I: Iterator> {
+    runs: BinaryHeap<Run<I>>,
+    direction: ScanDirection,
+}
+
+impl<I: DoubleEndedIterator<Item: Borrow<SignedEntry>>> MergedRuns<I> {
+    fn new(runs: impl IntoIterator<Item = I>, direction: ScanDirection) -> Self {
+        Self { runs: runs.into_iter().filter_map(|run| Run::new(run, direction)).collect(), direction }
+    }
+}
+
+impl<I: DoubleEndedIterator<Item: Borrow<SignedEntry>>> Iterator for MergedRuns<I> {
+    type Item = I::Item;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let Run { head, rest, .. } = self.runs.pop()?;
+        if let Some(run) = Run::new(rest, self.direction) {
+            self.runs.push(run);
+        }
+        Some(head)
+    }
+}
 
 impl<'a> IndexRead<'a> {
     pub fn new(sections: &'a [Section], cut: u64, mask: &'a EraseMask) -> Self {
@@ -664,29 +687,24 @@ impl<'a> IndexRead<'a> {
     fn entries_by<'read, W: Fn(&SignedEntry) -> i128 + 'read>(
         &'read self, range: &KeyRange, direction: ScanDirection, key_of: fn(&[u8]) -> &[u8], weight: W,
     ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read, W> {
-        let mut runs = self.sections.iter().filter_map(|section| Run::new(section.in_range(range).iter(), direction))
-            .collect::<BinaryHeap<_>>();
+        let mut entries = MergedRuns::new(self.sections.iter().map(|section| section.in_range(range).iter()), direction).peekable();
         let same_version = move |left: &SignedEntry, right: &SignedEntry| {
             left.version == right.version && key_of(&left.key) == key_of(&right.key)
         };
         std::iter::from_fn(move || {
-            while let Some(run) = runs.pop() {
-                let first = run.head;
-                let mut next = Some(run);
+            while let Some(first) = entries.next() {
+                let mut next = Some(first);
                 let mut net = 0i128;
                 let mut assertion = None;
-                while let Some(run) = next {
-                    if self.counted(run.head) {
-                        let amount = weight(run.head);
-                        net += amount * i128::from(run.head.sign.factor());
-                        if amount > 0 && run.head.sign == Sign::Plus {
-                            assertion = Some(run.head);
+                while let Some(entry) = next {
+                    if self.counted(entry) {
+                        let amount = weight(entry);
+                        net += amount * i128::from(entry.sign.factor());
+                        if amount > 0 && entry.sign == Sign::Plus {
+                            assertion = Some(entry);
                         }
                     }
-                    if let Some(run) = run.advance() {
-                        runs.push(run);
-                    }
-                    next = if runs.peek().is_some_and(|run| same_version(first, run.head)) { runs.pop() } else { None };
+                    next = entries.next_if(|entry| same_version(first, entry));
                 }
                 if net > 0 && let Some(entry) = assertion {
                     return Some(entry);
@@ -1014,6 +1032,34 @@ mod tests {
         assert!(Section::decode(&[bytes.as_slice(), &[0]].concat()).is_err());
         assert!(Section::decode(b"another").is_err());
         assert_eq!(Section::decode(&Section::default().encode()).unwrap(), Section::default());
+    }
+
+    #[test]
+    fn compaction_interleaves_sorted_runs_and_checks_the_entire_version_group() {
+        let first = entry(b"a", 1, 1, Sign::Plus, 0);
+        let retraction = entry(b"a", 1, 3, Sign::Minus, 0);
+        let replacement = entry(b"a", 2, 3, Sign::Plus, 0);
+        let middle = entry(b"c", 2, 2, Sign::Plus, 0);
+        let last = entry(b"z", 1, 1, Sign::Plus, 0);
+        let sections = [
+            Section::new(vec![first.clone(), last.clone()]),
+            Section::default(),
+            Section::new(vec![replacement.clone(), middle.clone()]),
+            Section::new(vec![retraction.clone()]),
+        ];
+        assert_eq!(
+            Section::merge(sections.clone(), 29).unwrap().entries(),
+            [first, retraction, replacement.clone(), middle.clone(), last.clone()],
+        );
+        assert_eq!(
+            Section::merge(sections.clone(), 30).unwrap().entries(),
+            [replacement, middle, last],
+        );
+        let duplicate = Section::new(vec![entry(b"a", 1, 4, Sign::Minus, 0)]);
+        assert_eq!(
+            Section::merge(sections.into_iter().chain([duplicate]), 40).unwrap_err().code,
+            crate::errors::DUPLICATE_INDEX_ENTRY,
+        );
     }
 
     #[test]

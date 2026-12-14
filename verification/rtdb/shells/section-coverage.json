@@ -13,7 +13,7 @@
         "rust/crates/index/src/section.rs"
       ],
       "require": {
-        "bitemporal entries net both signs within the half-open system window": "(?s)pub fn entries_bitemporal.*?entries_by\\(range, direction, valid_key.*?if first < system_to && entry\\.time <= first.*?net \\+= amount \\* i128::from\\(run\\.head\\.sign\\.factor\\(\\)\\);.*?if net > 0"
+        "bitemporal entries net both signs within the half-open system window": "(?s)pub fn entries_bitemporal.*?entries_by\\(range, direction, valid_key.*?if first < system_to && entry\\.time <= first.*?net \\+= amount \\* i128::from\\(entry\\.sign\\.factor\\(\\)\\);.*?if net > 0"
       }
     },
     {

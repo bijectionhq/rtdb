@@ -8322,7 +8322,7 @@ class ShellTests(unittest.TestCase):
              "if first < system_to && entry.time <= first",
              ("if first <= system_to && entry.time <= first",)),
             ("bitemporal entries net both signs within the half-open system window",
-             "net += amount * i128::from(run.head.sign.factor());",
+             "net += amount * i128::from(entry.sign.factor());",
              ("net += amount;",)),
             ("a coverage answer covers only where an owner answered and none misses a section (SHARD-v2 ix-guard)",
              "pub fn complete(&self) -> bool { self.counts().complete() }",
