@@ -873,7 +873,10 @@ async fn a_pool_read_is_relayed_to_its_follower_which_refuses_a_min_cut_it_has_n
         panic!("a follower behind the min cut never answers below it")
     };
     assert!(
-        matches!(refused.reason, Some(proto::refusal::Reason::Unavailable(_))),
+        matches!(
+            refused.reason.as_ref(),
+            Some(proto::refusal::Reason::Busy(busy)) if busy.code == rtdb_fold_persisted::errors::BASIS_AHEAD.name
+        ),
         "the follower's basis-ahead refusal comes back through the relay, to be retried: {refused:?}",
     );
     assert_eq!(node.server.status().sessions, 0);
