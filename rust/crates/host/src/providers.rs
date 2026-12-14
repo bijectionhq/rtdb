@@ -41,7 +41,7 @@ impl Providers {
     }
 }
 
-/// A node's port handles; every field is required.
+/// A node's port handles.
 pub struct NodeProviders {
     pub effects: Effects,
     pub identity: NodeIdentity,
@@ -59,8 +59,14 @@ pub struct NodeProviders {
     pub segment_keys: Arc<dyn SegmentKeys>,
     /// The pool's storage domain media.
     pub domain: DomainMedia,
+    pub region_recovery: Option<NodeRegionRecovery>,
     /// The network transport port (`TcpNetwork` in production, `MemoryNetwork` in memory media).
     pub network: Arc<dyn Network>,
+}
+
+pub struct NodeRegionRecovery {
+    pub writer: Arc<rtdb_cell::lifecycle::region_recovery::CellWriterEnrollment>,
+    pub coverage: Arc<dyn rtdb_keys::family_head::recovery::cell::CellCoverageRead>,
 }
 
 /// A compaction worker's port handles: it holds a shared key service (never a retirement) and no keeper boundary or
@@ -134,6 +140,8 @@ pub struct ControlProviders {
     pub registers: RegisterSpace,
     /// Durable Logkeeper heads, for the fence recovery census.
     pub heads: rtdb_log::scoped_head::HeadCensus,
+    /// Qualified surviving E2 ports, mounted independently of the local Store and keepers.
+    pub region_recovery: rtdb_adapter_server::admin::root_admin::OperatorRecovery,
     /// The network transport port.
     pub network: Arc<dyn Network>,
 }

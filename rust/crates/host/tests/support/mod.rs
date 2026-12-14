@@ -48,7 +48,7 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
     match providers {
         Providers::Node(NodeProviders {
             effects, identity, certification, registers, heads, log, keeper_verifier, segment_keys, domain,
-            network,
+            region_recovery, network,
         }) => {
             let KeeperBoundary { port, placement } = log;
             let DomainMedia { storage, due_keys, session_state } = domain;
@@ -63,6 +63,7 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
                 keeper_verifier,
                 segment_keys,
                 domain: DomainMedia { storage, due_keys, session_state },
+                region_recovery,
                 network: Arc::new(FaultyNetwork::new(network, consultation.clone(), process)) as Arc<dyn Network>,
             })
         }
@@ -110,12 +111,13 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
             network: Arc::new(FaultyNetwork::new(network, consultation.clone(), process)) as Arc<dyn Network>,
         }),
         Providers::Control(ControlProviders {
-            effects, identity, certification, registers, heads, network,
+            effects, identity, certification, registers, heads, region_recovery, network,
         }) => Providers::Control(ControlProviders {
             effects,
             identity,
             certification,
             heads,
+            region_recovery,
             registers: registers.faulty(consultation.clone(), process.clone()),
             network: Arc::new(FaultyNetwork::new(network, consultation.clone(), process)) as Arc<dyn Network>,
         }),

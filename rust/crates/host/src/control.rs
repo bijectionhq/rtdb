@@ -34,7 +34,7 @@ impl GrantRootAdmin for RootAdmin {
 /// Pass O §3.1: wiring only).
 pub(crate) async fn start_control(sections: ControlSections, providers: ControlProviders) -> Result<(HostHandle, HostDriver)> {
     let ControlSections { listen, advertise_host, home_account, assignment_root, genesis_databases, legal_erasure_bound } = sections;
-    let ControlProviders { effects, identity, certification, registers: store, heads, network } = providers;
+    let ControlProviders { effects, identity, certification, registers: store, heads, region_recovery, network } = providers;
     if !identity.scope().is_control() {
         return Err(Anomaly::from_code(rtdb_cell::errors::CONTROL_POOL, "The control process needs a certificate of the cell's control pool"));
     }
@@ -104,7 +104,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
         });
     }
     driver.spawn(rtdb_adapter_server::admin::root_admin::serve_operator(
-        Arc::new(RootAdmin(plane.clone())), Some((Arc::clone(&plane), home_account)), incoming, cancellation.clone(),
+        Arc::new(RootAdmin(plane.clone())), Some((Arc::clone(&plane), home_account)), region_recovery, incoming, cancellation.clone(),
     ));
     driver.spawn(peer::serve(listener, effects.monotonic().clone(), identity, peer_wall, Arc::new(ControlHandler {
         plane: Arc::clone(&plane), operator_http2,

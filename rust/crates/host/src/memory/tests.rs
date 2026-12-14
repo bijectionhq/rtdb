@@ -908,6 +908,7 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
         certification: node.certification,
         registers: node.registers,
         heads: rtdb_log::scoped_head::HeadCensus::new(media.heads.clone()),
+        region_recovery: Default::default(),
         network: node.network,
     });
     let spec = ProcessSpec {

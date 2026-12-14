@@ -327,6 +327,7 @@ Route SQL and native transactions through session, typed data and native feed an
 
 **Allowed dependencies.** Foundation for all protocol crates.
 `rtdb-adapter-api` uses `rtdb-trust` for the injected receipt signer and verification slot.
+`rtdb-adapter-api` uses the passive `rtdb-keys` certificate verifier for Cell recovery evidence.
 `rtdb-adapter-protocol` uses adapter messages, auth capability bounds, cell and database contracts, lineage keys, log evidence, and transaction types.
 `rtdb-adapter-cell` uses adapter messages and protocol, auth and trust, cell and database contracts, standing placement, and log evidence.
 Its `test-fixtures` feature supplies the catalog, storage, lifecycle and writer fixtures used by the adapter tests.

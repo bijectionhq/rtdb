@@ -223,6 +223,7 @@ impl MemoryMedia {
             keeper_verifier: self.ports.verifier(),
             segment_keys: self.key_home.segment_keys().await?,
             domain,
+            region_recovery: None,
             network: Arc::clone(&self.network) as Arc<dyn Network>,
         }))
     }
@@ -317,6 +318,7 @@ impl MemoryMedia {
             certification,
             registers: self.registers.clone(),
             heads: rtdb_log::scoped_head::HeadCensus::new(self.heads.clone()),
+            region_recovery: Default::default(),
             network: Arc::clone(&self.network) as Arc<dyn Network>,
         }))
     }

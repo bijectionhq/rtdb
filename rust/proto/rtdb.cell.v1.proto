@@ -1203,10 +1203,9 @@ message RestoreCutEvidence {
   oneof proof {
     // The cut's original frame digest and Exact batch seal, or the genesis anchor at position zero.
     rtdb.data.v1.ReadCutEvidence exact = 4;
-    // The child's singleton birth batch authenticates the inherited parent cut and filter digest.
+    // The child's singleton birth batch authenticates the inherited parent cut and filter digest, or the local loss start.
     ForkBirthEvidence fork_birth = 5;
-    // A declared-loss successor rewinding to its birth start point carries no repeated predecessor End bytes.
-    rtdb.data.v1.Empty declared_loss_birth = 7;
+    DeclaredLossBirth declared_loss_birth = 7;
   }
   // Required with a non-genesis Exact proof. Its signed header and batch path bind the surviving version to its LSN.
   rtdb.data.v1.FrameEvidence exact_frame = 8;
@@ -1328,6 +1327,133 @@ message ServingScopeReply {
     rtdb.data.v1.ServingScope scope = 1;
     rtdb.data.v1.Refusal refusal = 2;
   }
+  // Latest independently certified position for this database, when available.
+  CoveredCut recovery_coverage = 3;
+}
+
+message RecoveryIssuerMark {
+  bytes issuer_id = 1;
+  uint64 position = 2;
+  bytes chain_digest = 3;
+}
+
+message RecoveryIssuerLink {
+  RecoveryIssuerMark before = 1;
+  uint64 position = 2;
+  bytes effect_digest = 3;
+}
+
+message RecoveryRegionalKey {
+  string region = 1;
+  uint64 generation = 2;
+}
+
+message RecoveryBucket {
+  string domain = 1;
+  bytes database_id = 2;
+  bytes founder_id = 3;
+  string retention_class = 4;
+  uint64 format_epoch = 5;
+  int64 start_micros = 6;
+  int64 expires_at_micros = 7;
+  repeated RecoveryRegionalKey regional_keys = 8;
+  uint64 escrow_generation = 9;
+}
+
+message RecoveryDatabaseCut {
+  RecoveryBucket bucket = 1;
+  uint64 writer_epoch = 2;
+  uint64 covered_position = 3;
+  int64 covered_time_micros = 4;
+  string certificate_locator = 5;
+  bytes database_certificate_digest = 6;
+}
+
+message CellRecoveryManifest {
+  string source_cell = 1;
+  string source_region = 2;
+  string partner_region = 3;
+  string prefix = 4;
+  uint64 barrier = 5;
+  repeated RecoveryDatabaseCut databases = 6;
+}
+
+// The manifest link and its suffix reach the independently obtained fresh key-home ReadIndex.
+message CellRecoveryCertificate {
+  CellRecoveryManifest manifest = 1;
+  RecoveryIssuerMark before = 2;
+  repeated RecoveryIssuerLink successors = 3;
+}
+
+message CoveredCut {
+  uint64 covered_position = 1;
+  bytes manifest_digest = 2;
+  bytes database_certificate_digest = 3;
+}
+
+// A loss is admitted by surviving Control and is bound to the exact source cut and replacement Cell.
+message RegionLoss {
+  bytes operation_id = 1;
+  string source_cell = 2;
+  string replacement_cell = 3;
+  string partner_region = 4;
+  bytes manifest_digest = 5;
+  uint64 expected_writer_generation = 6;
+}
+
+message RegionLossWriterFence {
+  RegionLoss loss = 1;
+  uint64 writer_generation = 2;
+  int64 reader_expires_at_micros = 3;
+}
+
+message FenceRegionLossRequest {
+  RegionLoss loss = 1;
+  CellRecoveryCertificate certificate = 2;
+}
+
+message ReadCellRecoveryRequest {
+  string source_cell = 1;
+}
+
+message RecoveryLiveBucket {
+  RecoveryBucket bucket = 1;
+  uint64 width_micros = 2;
+  uint64 window_micros = 3;
+  uint64 restorable_floor = 4;
+}
+
+// Accept this view only from the independently authenticated surviving operator connection.
+message CellRecoveryView {
+  string source_cell = 1;
+  RecoveryIssuerMark head = 2;
+  int64 witnessed_now_micros = 3;
+  optional bytes latest_manifest_digest = 4;
+  repeated RecoveryLiveBucket live_buckets = 5;
+  RegionLossWriterFence writer_fence = 6;
+}
+
+message ReadCellRecoveryReply {
+  CellRecoveryCertificate certificate = 1;
+  CellRecoveryView view = 2;
+}
+
+message RegionRecoveryImportRequest {
+  RegionLossWriterFence fence = 1;
+  CellRecoveryCertificate certificate = 2;
+  bytes source_database_id = 3;
+  bytes replacement_database_id = 4;
+}
+
+// The replacement authority signs the committed birth and its exact certified provenance.
+message DeclaredLossBirth {
+  RegionLossWriterFence fence = 1;
+  bytes source_database_id = 2;
+  uint64 covered_position = 3;
+  bytes database_certificate_digest = 4;
+  bytes replacement_database_id = 5;
+  bytes replacement_birth_digest = 6;
+  bytes signature = 7;
 }
 
 // Route: where a database lives (round 28 G3). Any node of any pool of the
@@ -1923,6 +2049,10 @@ message ListCellAccountsReply {
 
 
 service Cell {
+  // Operator mTLS only. Exact retries recover the original decision.
+  rpc ReadCellRecovery(ReadCellRecoveryRequest) returns (ReadCellRecoveryReply);
+  rpc FenceRegionLoss(FenceRegionLossRequest) returns (RegionLossWriterFence);
+  rpc ImportRegionLoss(RegionRecoveryImportRequest) returns (DeclaredLossBirth);
   rpc SetCellAccount(SetCellAccountRequest) returns (SetCellAccountReply);
   rpc GetCellAccount(GetCellAccountRequest) returns (GetCellAccountReply);
   rpc ListCellAccounts(ListCellAccountsRequest) returns (ListCellAccountsReply);

@@ -28,6 +28,8 @@ pub struct HostedOptions {
     #[cfg(feature = "multi")]
     pub control_lifecycle: Option<Arc<rtdb_cell::control::ControlLifecycleClient>>,
     #[cfg(feature = "multi")]
+    pub recovery_coverage: Option<Arc<dyn rtdb_keys::family_head::recovery::cell::CellCoverageRead>>,
+    #[cfg(feature = "multi")]
     pub key_home: Option<Arc<keyhome::KeyHome>>,
 }
 
@@ -172,6 +174,8 @@ impl ServerDriver {
             #[cfg(feature = "multi")]
             control_lifecycle,
             #[cfg(feature = "multi")]
+            recovery_coverage,
+            #[cfg(feature = "multi")]
             key_home,
         } = placed;
         let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer,
@@ -278,6 +282,7 @@ impl ServerDriver {
                 let cell = rtdb_adapter_server::cell::service::CellService::new(
                     rtdb_adapter_server::cell::service::CellRoutes {
                         lifecycle: config.adapter_lifecycle.clone(), heads: config.adapter_heads.clone(), control_lifecycle,
+                        recovery_coverage,
                     },
                     admission.chains().cloned(),
                     Arc::clone(effects.wall()),

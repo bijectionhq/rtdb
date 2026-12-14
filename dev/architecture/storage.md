@@ -124,9 +124,17 @@ Collection copies the catalog and its reachable immutable objects before it ship
 Each copied unit retains its original sealed bytes.
 Hosted purge receipts include a Replica line once the regional key and deletion evidence settles.
 
-The shipped checkpoint and fenced-segment manifests authenticate their own contents.
-The recovery bucket currently holds checkpoint roots, catalog dependencies and segment records at separate original object names.
-E2 must attest that a complete cut is readable within the operation's single certified prefix and that each covered closure and its keyring names were shipped before the certified masking mark advanced.
+The checkpoint and fenced-segment manifests authenticate their own contents.
+The E2 coverage journal commits a Cell manifest after both regions read back the exact sealed v2 database certificates and their signed inventories.
+A witness barrier selects the complete database census and a dependency-closed vector of cuts.
+The Cell manifest binds that barrier, the region pair and a common grant prefix with one certificate locator and digest per database.
+The manifest link and its successor chain reach a fresh key-home issuer mark.
+The independent view supplies the current generation journal, restorable floors and witnessed time.
+A missing or destroyed generation or an expired bucket refuses the entire manifest.
+
+The serving and scope-confirmation replies can carry a database's covered position, Cell manifest digest and database certificate digest from that verified publication.
+A reply without validated coverage leaves the outbound fence closed.
+Ordinary commits can advance during replication lag, while effects with causes above the certified position await coverage.
 
 ### Erasure across regions
 
@@ -143,12 +151,23 @@ A generation `BucketKeyService` destroyed only in the serving region reads `Dest
 A region loss is a Control-declared event; RTDB decides nothing about it.
 A cell rebuilt in the recovery region is a new RTDB cell: it gets fresh registers, a fresh deployment and identity, fresh pool signers and fresh grant roots, and its callers mint fresh roots of their own.
 It receives history, never keys (RG-673(2)): whatever Control restores into it arrives as history, which the new cell seals under its own keys.
-A regional rebuild requires a certified durable prefix in the recovery history bucket or another surviving source of history.
-The loss operation must bind a fresh E2 certificate for the lost cell, the exact covered cut and prefix, the dedicated expiring reader, and the rebuilt cell.
-The passive bucketed certificate covers one database cut under one object prefix.
-Control refuses regional import until the Store can authenticate the lost Cell's complete cut and serve it through the scoped reader.
-The existing declared-loss successor reads the lost database through the current Cell's Store and keeper ports.
-The lost cell's recovery key bucket and domain-key replica are not adopted by the new cell; they keep the lost cell's erasures exact (every purge and destruction reaches them) until the lost cell is retired.
+`ReadCellRecovery` obtains the latest certificate and its live key-home view on the surviving Control operator connection.
+`FenceRegionLoss` compares the admitted loss and the enrolled Cell-wide writer generation through the independent writer journal.
+The committed receipt permanently retires the lost Cell's writer generation and binds the exact manifest and expiring partner reader.
+Enrolled writers read the same authority before sending and before returning an acknowledgement.
+A keeper acknowledgement received across a failed authority check has an indeterminate outcome.
+
+`ImportRegionLoss` takes the fence, certificate and exact source-to-replacement database mapping.
+The reader grants only exact object reads under the manifest prefix in the partner bucket.
+The family witness and committed tenure evidence come from independent key-home ports.
+Opening the family chain reads only the partner material.
+Before decrypting an object, the import checks the exact surviving bucket generation again.
+Exposure registers the replacement's custody against the fresh family head, live bucket and settled loss.
+The installation port seals the checked image under the replacement's own keys and durably binds its receipt to the replacement birth.
+`DeclaredLossBirth` signs the selected loss and the exact database certificate, covered position and committed replacement birth digest.
+The verifier needs an independently authenticated replacement signer and birth digest.
+An in-Cell loss succession authenticates its own birth with the existing signed Logkeeper birth frame.
+The source Cell's recovery key bucket and domain-key replica continue to settle source erasures until retirement.
 
 ## Family-head commit protocol
 
@@ -158,7 +177,9 @@ Fresh reads open only the digest selected by witness ReadIndex.
 Recovery certificate preparation and restore consume the exact bucket opening from the live authority.
 The opening carries the immutable class window, the signed restorable floor and the witnessed time used to check expiry before regional object I/O.
 An exact retry reads the original journal revision if the live head has advanced past it.
-Runtime composition, concrete regional material storage and the durable witness service are E2 work.
+The hosted provider interfaces mount the recovery journal, scoped opener, writer enrollment and checked image installation independently.
+The default deployment leaves these ports dormant pending the qualified witness, concrete regional media, destruction and exposure journal, and checked image installation.
+The production activation remains closed until the owner completes the E2 qualification recorded in VERIFY-DEBT.
 
 Bucketed recovery prepares a certificate from the exact family revision, checked base and ordered suffix.
 The certificate's object prefix contains its full signed inventory for that database cut.
@@ -167,4 +188,3 @@ Each listed object has exact create-only readback in both registered regions, an
 The writer key must match a keeper-authenticated tenure containing the certified cut.
 Before restore exposure, the recovery protocol opens the certified revision from the witness, confirms a fresh quorum tip and checks every closure chain against committed state.
 Exposure compares that same family revision and the live bucket authority.
-The production activation remains closed pending the independent witness, regional custody, destruction journal and qualification.

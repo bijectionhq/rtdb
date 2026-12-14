@@ -9,6 +9,23 @@ use crate::records::{MoveAdmission, MoveReservation, NamedMove};
 
 
 impl LifecycleDesk {
+    /// Opens the local loss birth referenced by an already admitted restore receipt.
+    pub async fn restore_loss_birth(&self, receipt: &crate::records::RestoreReceipt) -> Result<Vec<u8>> {
+        use rtdb_history::lineage::restore::RestoreCutProof;
+
+        let scope = &receipt.successor;
+        if scope.cell != self.cell
+            || !receipt.restored.as_ref().is_some_and(|cut| cut.proof == RestoreCutProof::DeclaredLoss)
+        {
+            return Err(Anomaly::from_code(crate::errors::READ_ANSWER, "Restore receipt does not name a local loss birth"));
+        }
+        let read = LifecycleRead::ForkBirth { child: scope.r#ref.database_id, log_cut: None };
+        match self.dispatcher.read(&scope.pool, read, DispatchBudget::standard()).await? {
+            LifecycleReadAnswer::ForkBirth(Some(bytes)) => Ok(bytes),
+            _ => Err(Anomaly::from_code(crate::errors::READ_ANSWER, "The local loss birth has no signed opening")),
+        }
+    }
+
     /// Answers `request` under `caller`: the same pool scope and access question as an act, with
     /// no receipt, since a read changes nothing.
     pub async fn read(&self, caller: &CallerScope, request: LifecycleReadRequest) -> Result<LifecycleReadAnswer> {

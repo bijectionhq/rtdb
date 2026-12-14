@@ -241,7 +241,6 @@ fn cold_restore_marker(
                 return Err(invalid());
             }
         }
-        (Some(Proof::DeclaredLossBirth(_)), None) => {},
         _ => return Err(invalid()),
     }
     let marker_cut = marker_evidence.cut.as_ref().ok_or_else(invalid)?;

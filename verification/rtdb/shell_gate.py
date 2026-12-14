@@ -4832,7 +4832,7 @@ class ShellTests(unittest.TestCase):
              "let incoming = ReceiverStream::new(incoming).map(|stream| Ok::<_, io::Error>(OperatorConnection(stream)));",
              ("let incoming = listener.incoming();",)),
             ("the operator server registers the cell account service",
-             ".add_service(super::cell_operator::CellOperatorService(cell))", ("",)),
+             ".add_service(super::cell_operator::CellOperatorService { accounts: cell, recovery })", ("",)),
             ("Get dispatches through the same lifecycle desk as Set",
              "plane.desk().get_cell_account(home, &account).await", ("Ok(None)",)),
             ("List dispatches through the same lifecycle desk as Set",
@@ -7967,7 +7967,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "seat-roll", "an append in flight shares the capability until its outcome returns, so a roll or withdrawal waits for it",
-            "Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;\n        self.send_on(held, at, records, kind)",
+            "Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;\n        self.send_on(held, at, records, kind).await",
             ("Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;\n        drop(held);\n        self.send(at, records, kind)",),
         )
 
@@ -16140,6 +16140,9 @@ class ShellTests(unittest.TestCase):
                      "pool_head_replay", "serving_scope", "confirm_scopes"):
             dispatch = (f"let backend = self.directory(&admitted, body.writer_epoch)?;\n"
                         f"        Ok(Response::new(run(&admitted, verbs::{verb}(")
+            if verb in ("serving_scope", "confirm_scopes"):
+                dispatch = (f"let backend = self.directory(&admitted, body.writer_epoch)?;\n"
+                            f"        let answer = async {{\n            let mut reply = verbs::{verb}(")
             self.check_rejected_replacements(
                 "suspension", "Directory reads go directly to their evidence route", dispatch,
                 ("self.lifecycle(&admitted)?;\n        " + dispatch, dispatch.replace("body.writer_epoch", "None")))

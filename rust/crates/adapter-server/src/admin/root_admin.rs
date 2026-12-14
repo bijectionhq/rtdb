@@ -274,10 +274,13 @@ fn refusal(status: Status) -> rtdb_value::error::Anomaly {
         .unwrap_or_else(|| rtdb_value::error::Anomaly::from_code(rtdb_adapter_protocol::errors::ROOT_ADMIN, status.message().to_owned()))
 }
 
+pub use super::cell_operator::OperatorRecovery;
+
 /// Serves operator RPCs on the connections admitted by the control listener's mTLS boundary.
 pub async fn serve_operator(
     backend: Arc<dyn GrantRootAdmin>,
     cell: Option<(Arc<rtdb_cell::control::ControlPlane>, Option<rtdb_value::cell_account::AccountId>)>,
+    recovery: OperatorRecovery,
     incoming: mpsc::Receiver<NetStream>,
     cancellation: CancellationToken,
 ) -> rtdb_value::error::Result<()> {
@@ -288,7 +291,7 @@ pub async fn serve_operator(
         .max_concurrent_streams(16)
         .concurrency_limit_per_connection(16)
         .add_service(RootAdminService { roots: backend, control: fence_control.clone() })
-        .add_service(super::cell_operator::CellOperatorService(cell))
+        .add_service(super::cell_operator::CellOperatorService { accounts: cell, recovery })
         .add_service(super::operator_fences::OperatorFences(fence_control))
         .serve_with_incoming_shutdown(incoming, cancellation.cancelled_owned())
         .await
@@ -332,7 +335,7 @@ mod tests {
         let address = listener.local_addr();
         let (admitted, incoming) = mpsc::channel::<NetStream>(1);
         let cancellation = CancellationToken::new();
-        let server = tokio::spawn(serve_operator(backend.clone(), None, incoming, cancellation.clone()));
+        let server = tokio::spawn(serve_operator(backend.clone(), None, OperatorRecovery::default(), incoming, cancellation.clone()));
         let acceptor = admitted.clone();
         let connection = tokio::spawn(async move {
             let stream = listener.accept().await.unwrap();

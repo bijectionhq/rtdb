@@ -1,0 +1,508 @@
+//! E2 evidence for a whole-Cell recovery cut and an installed replacement birth.
+//!
+//! Obtain the key-home view independently through a fresh quorum-confirmed ReadIndex.
+//! A view reconstructed from the Cell response cannot establish freshness or generation liveness.
+
+use std::num::NonZeroU64;
+
+use bytes::Bytes;
+use rtdb_crypto::PublicKey;
+use rtdb_keys::{
+    Generation,
+    family_head::recovery::{Bucket, ClosureLink, IssuerMark, RegionalKey, Window},
+};
+use rtdb_value::{
+    error::{Anomaly, Result},
+    timestamp::Timestamp,
+};
+use uuid::Uuid;
+
+use crate::cell::v1 as wire;
+
+pub use rtdb_keys::family_head::recovery::cell::{
+    BirthBinding, CellCertificate, CellCoverageRead, CellManifest, CellRecoveryRead, CellRecoveryView, DatabaseCut,
+    DeclaredLossBirth, LiveBucket, RegionLoss, VerifiedCellCut, VerifiedCoverage, WriterFence, verify_cell_cut,
+    verify_latest_cell_cut,
+};
+
+pub fn decode(wire: &wire::CellRecoveryCertificate) -> Result<CellCertificate> {
+    let manifest = required(&wire.manifest)?;
+    Ok(CellCertificate {
+        manifest: CellManifest {
+            cell: manifest.source_cell.clone(),
+            source_region: manifest.source_region.clone(),
+            partner_region: manifest.partner_region.clone(),
+            prefix: manifest.prefix.clone(),
+            barrier: nonzero(manifest.barrier)?,
+            databases: manifest.databases.iter().map(database_cut).collect::<Result<_>>()?,
+        },
+        before: mark(required(&wire.before)?)?,
+        successors: wire
+            .successors
+            .iter()
+            .map(|link| {
+                Ok(ClosureLink {
+                    before: mark(required(&link.before)?)?,
+                    position: link.position,
+                    effect: digest(&link.effect_digest)?,
+                })
+            })
+            .collect::<Result<_>>()?,
+    })
+}
+
+pub fn encode(certificate: &CellCertificate) -> wire::CellRecoveryCertificate {
+    let manifest = &certificate.manifest;
+    wire::CellRecoveryCertificate {
+        manifest: Some(wire::CellRecoveryManifest {
+            source_cell: manifest.cell.clone(),
+            source_region: manifest.source_region.clone(),
+            partner_region: manifest.partner_region.clone(),
+            prefix: manifest.prefix.clone(),
+            barrier: manifest.barrier.get(),
+            databases: manifest.databases.iter().map(encode_database_cut).collect(),
+        }),
+        before: Some(encode_mark(&certificate.before)),
+        successors: certificate
+            .successors
+            .iter()
+            .map(|link| wire::RecoveryIssuerLink {
+                before: Some(encode_mark(&link.before)),
+                position: link.position,
+                effect_digest: bytes(&link.effect),
+            })
+            .collect(),
+    }
+}
+
+/// Check an advertisement against the latest independently verified whole-Cell cut.
+pub fn verify_covered_cut(wire: &wire::CoveredCut, coverage: &VerifiedCoverage<'_>, database: Uuid) -> Result<u64> {
+    let cut = coverage.cut();
+    let expected = cut.database(database)?;
+    if wire.manifest_digest.as_ref() != cut.digest()
+        || wire.covered_position != expected.covered_position
+        || wire.database_certificate_digest.as_ref() != expected.certificate_digest
+    {
+        return Err(invalid());
+    }
+    Ok(expected.covered_position)
+}
+
+pub fn covered_cut(coverage: &VerifiedCoverage<'_>, database: Uuid) -> Result<wire::CoveredCut> {
+    let cut = coverage.cut();
+    let entry = cut.database(database)?;
+    Ok(wire::CoveredCut {
+        covered_position: entry.covered_position,
+        manifest_digest: bytes(&cut.digest()),
+        database_certificate_digest: bytes(&entry.certificate_digest),
+    })
+}
+
+pub fn decode_loss(wire: &wire::RegionLoss) -> Result<RegionLoss> {
+    Ok(RegionLoss {
+        operation: uuid(&wire.operation_id)?,
+        source_cell: wire.source_cell.clone(),
+        replacement_cell: wire.replacement_cell.clone(),
+        partner_region: wire.partner_region.clone(),
+        manifest_digest: digest(&wire.manifest_digest)?,
+        expected_writer_generation: nonzero(wire.expected_writer_generation)?,
+    })
+}
+
+pub fn encode_loss(loss: &RegionLoss) -> wire::RegionLoss {
+    wire::RegionLoss {
+        operation_id: bytes(loss.operation.as_bytes()),
+        source_cell: loss.source_cell.clone(),
+        replacement_cell: loss.replacement_cell.clone(),
+        partner_region: loss.partner_region.clone(),
+        manifest_digest: bytes(&loss.manifest_digest),
+        expected_writer_generation: loss.expected_writer_generation.get(),
+    }
+}
+
+pub fn decode_fence(wire: &wire::RegionLossWriterFence) -> Result<WriterFence> {
+    Ok(WriterFence {
+        loss: decode_loss(required(&wire.loss)?)?,
+        generation: nonzero(wire.writer_generation)?,
+        reader_expires_at: Timestamp(wire.reader_expires_at_micros),
+    })
+}
+
+pub fn encode_fence(fence: &WriterFence) -> wire::RegionLossWriterFence {
+    wire::RegionLossWriterFence {
+        loss: Some(encode_loss(&fence.loss)),
+        writer_generation: fence.generation.get(),
+        reader_expires_at_micros: fence.reader_expires_at.0,
+    }
+}
+
+pub fn verify_writer_fence(
+    wire: &wire::RegionLossWriterFence,
+    expected: &RegionLoss,
+    certificate: &CellCertificate,
+    view: &CellRecoveryView,
+) -> Result<WriterFence> {
+    let fence = decode_fence(wire)?;
+    if fence.loss != *expected {
+        return Err(invalid());
+    }
+    let cut = verify_cell_cut(certificate, &expected.source_cell, view)?;
+    fence.verify(&cut, view)?;
+    Ok(fence)
+}
+
+pub fn decode_birth(wire: &wire::DeclaredLossBirth) -> Result<DeclaredLossBirth> {
+    Ok(DeclaredLossBirth {
+        binding: BirthBinding {
+            fence: decode_fence(required(&wire.fence)?)?,
+            source_database: uuid(&wire.source_database_id)?,
+            covered_position: wire.covered_position,
+            database_certificate_digest: digest(&wire.database_certificate_digest)?,
+            replacement_database: uuid(&wire.replacement_database_id)?,
+            replacement_birth_digest: digest(&wire.replacement_birth_digest)?,
+        },
+        signature: wire.signature.to_vec(),
+    })
+}
+
+pub fn encode_birth(birth: &DeclaredLossBirth) -> wire::DeclaredLossBirth {
+    let binding = &birth.binding;
+    wire::DeclaredLossBirth {
+        fence: Some(encode_fence(&binding.fence)),
+        source_database_id: bytes(binding.source_database.as_bytes()),
+        covered_position: binding.covered_position,
+        database_certificate_digest: bytes(&binding.database_certificate_digest),
+        replacement_database_id: bytes(binding.replacement_database.as_bytes()),
+        replacement_birth_digest: bytes(&binding.replacement_birth_digest),
+        signature: bytes(&birth.signature),
+    }
+}
+
+/// Verify the replacement's provenance against the selected certificate and current key-home view.
+/// The replacement key and birth digest are selected independently from the authenticated replacement installation.
+pub fn verify_declared_loss_birth(
+    wire: &wire::DeclaredLossBirth,
+    certificate: &CellCertificate,
+    view: &CellRecoveryView,
+    expected: BirthExpectation<'_>,
+) -> Result<DeclaredLossBirth> {
+    let birth = decode_birth(wire)?;
+    if birth.binding.fence.loss != *expected.loss || birth.binding.source_database != expected.source_database {
+        return Err(invalid());
+    }
+    let cut = verify_cell_cut(certificate, &expected.loss.source_cell, view)?;
+    birth.verify(
+        &cut,
+        view,
+        &expected.loss.replacement_cell,
+        expected.replacement_database,
+        expected.replacement_birth_digest,
+        expected.replacement_signer,
+    )?;
+    Ok(birth)
+}
+
+pub struct BirthExpectation<'a> {
+    pub loss: &'a RegionLoss,
+    pub source_database: Uuid,
+    pub replacement_database: Uuid,
+    pub replacement_birth_digest: [u8; 32],
+    pub replacement_signer: &'a PublicKey,
+}
+
+fn database_cut(wire: &wire::RecoveryDatabaseCut) -> Result<DatabaseCut> {
+    Ok(DatabaseCut {
+        bucket: decode_bucket(required(&wire.bucket)?)?,
+        writer_epoch: nonzero(wire.writer_epoch)?,
+        covered_position: wire.covered_position,
+        covered_time: Timestamp(wire.covered_time_micros),
+        certificate_locator: wire.certificate_locator.clone(),
+        certificate_digest: digest(&wire.database_certificate_digest)?,
+    })
+}
+
+fn decode_bucket(bucket: &wire::RecoveryBucket) -> Result<Bucket> {
+    let database = uuid(&bucket.database_id)?;
+    let [first, second] = bucket.regional_keys.as_slice() else {
+        return Err(invalid());
+    };
+    Ok(Bucket {
+        domain: bucket.domain.clone(),
+        database,
+        founder: uuid(&bucket.founder_id)?,
+        class: bucket.retention_class.clone(),
+        epoch: nonzero(bucket.format_epoch)?,
+        start: Timestamp(bucket.start_micros),
+        expires_at: Timestamp(bucket.expires_at_micros),
+        regional_keys: [first, second].map(|key| RegionalKey {
+            region: key.region.clone(),
+            generation: Generation { database, number: key.generation },
+        }),
+        escrow: Generation { database, number: bucket.escrow_generation },
+    })
+}
+
+fn encode_database_cut(cut: &DatabaseCut) -> wire::RecoveryDatabaseCut {
+    wire::RecoveryDatabaseCut {
+        bucket: Some(encode_bucket(&cut.bucket)),
+        writer_epoch: cut.writer_epoch.get(),
+        covered_position: cut.covered_position,
+        covered_time_micros: cut.covered_time.0,
+        certificate_locator: cut.certificate_locator.clone(),
+        database_certificate_digest: bytes(&cut.certificate_digest),
+    }
+}
+
+fn encode_bucket(bucket: &Bucket) -> wire::RecoveryBucket {
+    wire::RecoveryBucket {
+        domain: bucket.domain.clone(),
+        database_id: bytes(bucket.database.as_bytes()),
+        founder_id: bytes(bucket.founder.as_bytes()),
+        retention_class: bucket.class.clone(),
+        format_epoch: bucket.epoch.get(),
+        start_micros: bucket.start.0,
+        expires_at_micros: bucket.expires_at.0,
+        regional_keys: bucket
+            .regional_keys
+            .iter()
+            .map(|key| wire::RecoveryRegionalKey { region: key.region.clone(), generation: key.generation.number })
+            .collect(),
+        escrow_generation: bucket.escrow.number,
+    }
+}
+
+/// Decode a view carried on an independently authenticated surviving operator connection.
+pub fn decode_view(wire: &wire::CellRecoveryView) -> Result<CellRecoveryView> {
+    Ok(CellRecoveryView {
+        cell: wire.source_cell.clone(),
+        head: mark(required(&wire.head)?)?,
+        now: Timestamp(wire.witnessed_now_micros),
+        latest: wire.latest_manifest_digest.as_ref().map(|value| digest(value)).transpose()?,
+        live_buckets: wire
+            .live_buckets
+            .iter()
+            .map(|live| {
+                Ok(LiveBucket {
+                    bucket: decode_bucket(required(&live.bucket)?)?,
+                    window: Window {
+                        width_micros: nonzero(live.width_micros)?,
+                        window_micros: nonzero(live.window_micros)?,
+                    },
+                    restorable_floor: live.restorable_floor,
+                })
+            })
+            .collect::<Result<_>>()?,
+        fence: wire.writer_fence.as_ref().map(decode_fence).transpose()?,
+    })
+}
+
+pub fn encode_view(view: &CellRecoveryView) -> wire::CellRecoveryView {
+    wire::CellRecoveryView {
+        source_cell: view.cell.clone(),
+        head: Some(encode_mark(&view.head)),
+        witnessed_now_micros: view.now.0,
+        latest_manifest_digest: view.latest.map(|value| bytes(&value)),
+        live_buckets: view
+            .live_buckets
+            .iter()
+            .map(|live| wire::RecoveryLiveBucket {
+                bucket: Some(encode_bucket(&live.bucket)),
+                width_micros: live.window.width_micros.get(),
+                window_micros: live.window.window_micros.get(),
+                restorable_floor: live.restorable_floor,
+            })
+            .collect(),
+        writer_fence: view.fence.as_ref().map(encode_fence),
+    }
+}
+
+fn mark(wire: &wire::RecoveryIssuerMark) -> Result<IssuerMark> {
+    Ok(IssuerMark { issuer: uuid(&wire.issuer_id)?, position: wire.position, chain: digest(&wire.chain_digest)? })
+}
+
+fn encode_mark(mark: &IssuerMark) -> wire::RecoveryIssuerMark {
+    wire::RecoveryIssuerMark {
+        issuer_id: bytes(mark.issuer.as_bytes()),
+        position: mark.position,
+        chain_digest: bytes(&mark.chain),
+    }
+}
+
+fn required<T>(field: &Option<T>) -> Result<&T> {
+    field.as_ref().ok_or_else(invalid)
+}
+fn digest(bytes: &[u8]) -> Result<[u8; 32]> {
+    bytes.try_into().map_err(|_| invalid())
+}
+fn nonzero(number: u64) -> Result<NonZeroU64> {
+    NonZeroU64::new(number).ok_or_else(invalid)
+}
+fn uuid(bytes: &[u8]) -> Result<Uuid> {
+    Uuid::from_slice(bytes).ok().filter(|uuid| !uuid.is_nil()).ok_or_else(invalid)
+}
+fn bytes(value: &[u8]) -> Bytes {
+    Bytes::copy_from_slice(value)
+}
+fn invalid() -> Anomaly {
+    rtdb_history::certificate::Invalid::Malformed.anomaly()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prost::Message as _;
+    use rtdb_crypto::Signer;
+    use rtdb_trust::capability::PoolSigner;
+
+    fn cut(database: u128) -> DatabaseCut {
+        let id = Uuid::from_u128(database);
+        DatabaseCut {
+            bucket: Bucket {
+                database: id,
+                domain: "source".into(),
+                founder: Uuid::from_u128(99),
+                class: "week".into(),
+                epoch: NonZeroU64::MIN,
+                start: Timestamp(10),
+                expires_at: Timestamp(40),
+                regional_keys: [("east", 1), ("west", 2)].map(|(region, number)| RegionalKey {
+                    region: region.into(),
+                    generation: Generation { database: id, number },
+                }),
+                escrow: Generation { database: id, number: 3 },
+            },
+            writer_epoch: NonZeroU64::MIN,
+            covered_position: database as u64 + 10,
+            covered_time: Timestamp(18),
+            certificate_locator: format!("recovery/source/1/{database}/certificate"),
+            certificate_digest: [database as u8; 32],
+        }
+    }
+
+    fn observed() -> (CellCertificate, CellRecoveryView) {
+        let manifest = CellManifest {
+            cell: "source".into(),
+            source_region: "east".into(),
+            partner_region: "west".into(),
+            prefix: "recovery/source/1".into(),
+            barrier: NonZeroU64::MIN,
+            databases: vec![cut(1), cut(2)],
+        };
+        let before = IssuerMark { issuer: Uuid::from_u128(88), position: 100, chain: [5; 32] };
+        let manifest_digest = manifest.digest().unwrap();
+        let published = ClosureLink { before, position: 101, effect: manifest_digest }.after().unwrap();
+        let successor = ClosureLink { before: published, position: 102, effect: [6; 32] };
+        let live_buckets = manifest
+            .databases
+            .iter()
+            .map(|cut| LiveBucket {
+                bucket: cut.bucket.clone(),
+                window: Window {
+                    width_micros: NonZeroU64::new(10).unwrap(),
+                    window_micros: NonZeroU64::new(30).unwrap(),
+                },
+                restorable_floor: 2,
+            })
+            .collect();
+        let view = CellRecoveryView {
+            cell: manifest.cell.clone(),
+            head: successor.after().unwrap(),
+            now: Timestamp(22),
+            latest: Some(manifest_digest),
+            live_buckets,
+            fence: None,
+        };
+        (CellCertificate { manifest, before, successors: vec![successor] }, view)
+    }
+
+    #[test]
+    fn wire_recovery_rejects_an_omitted_database_stale_chain_and_destroyed_or_expired_generation() {
+        let (certificate, view) = observed();
+        let wire = encode(&certificate);
+        let reopened = wire::CellRecoveryCertificate::decode(wire.encode_to_vec().as_slice()).unwrap();
+        let decoded = decode(&reopened).unwrap();
+        assert_eq!(decoded, certificate);
+        let mut view = decode_view(&encode_view(&view)).unwrap();
+        let cut = verify_latest_cell_cut(&decoded, "source", &view).unwrap();
+        let database = Uuid::from_u128(2);
+        let advert = covered_cut(&cut, database).unwrap();
+        assert_eq!(verify_covered_cut(&advert, &cut, database).unwrap(), 12);
+        assert!(verify_covered_cut(&advert, &cut, Uuid::from_u128(1)).is_err());
+
+        let mut forged = wire.clone();
+        forged.manifest.as_mut().unwrap().databases.pop();
+        assert!(verify_cell_cut(&decode(&forged).unwrap(), "source", &view).is_err());
+        let mut torn = wire.clone();
+        torn.successors.clear();
+        assert!(verify_cell_cut(&decode(&torn).unwrap(), "source", &view).is_err());
+        let mut other_key = wire;
+        other_key.manifest.as_mut().unwrap().databases[1].bucket.as_mut().unwrap().regional_keys[1].generation += 1;
+        assert!(verify_cell_cut(&decode(&other_key).unwrap(), "source", &view).is_err());
+
+        view.live_buckets[1].restorable_floor = 13;
+        assert!(verify_cell_cut(&decoded, "source", &view).is_err());
+        view.live_buckets[1].restorable_floor = 12;
+        view.now = Timestamp(40);
+        assert!(verify_cell_cut(&decoded, "source", &view).is_err());
+        view.now = Timestamp(39);
+        assert!(verify_cell_cut(&decoded, "source", &view).is_ok());
+        view.live_buckets.pop();
+        assert!(verify_cell_cut(&decoded, "source", &view).is_err());
+    }
+
+    #[test]
+    fn wire_recovery_birth_authenticates_the_installed_birth_and_refuses_an_empty_marker() {
+        let (certificate, mut view) = observed();
+        let cut = verify_cell_cut(&certificate, "source", &view).unwrap();
+        let fence = WriterFence {
+            loss: RegionLoss {
+                operation: Uuid::from_u128(10),
+                source_cell: "source".into(),
+                replacement_cell: "replacement".into(),
+                partner_region: "west".into(),
+                manifest_digest: cut.digest(),
+                expected_writer_generation: NonZeroU64::MIN,
+            },
+            generation: NonZeroU64::new(2).unwrap(),
+            reader_expires_at: Timestamp(35),
+        };
+        view.fence = Some(fence.clone());
+        let signer = PoolSigner::new(1, &[19; 32]);
+        let replacement = Uuid::from_u128(3);
+        let committed_digest = [7; 32];
+        let binding = BirthBinding {
+            fence,
+            source_database: Uuid::from_u128(2),
+            covered_position: 12,
+            database_certificate_digest: [2; 32],
+            replacement_database: replacement,
+            replacement_birth_digest: committed_digest,
+        };
+        let birth = binding.sign(&cut, &signer).unwrap();
+        let wire = encode_birth(&birth);
+        let verify = |wire, digest| {
+            verify_declared_loss_birth(
+                wire,
+                &certificate,
+                &view,
+                BirthExpectation {
+                    loss: &birth.binding.fence.loss,
+                    source_database: Uuid::from_u128(2),
+                    replacement_database: replacement,
+                    replacement_birth_digest: digest,
+                    replacement_signer: signer.public_key(),
+                },
+            )
+        };
+        assert_eq!(verify(&wire, committed_digest).unwrap(), birth);
+        assert!(verify(&wire, [8; 32]).is_err());
+        let mut forged = wire;
+        forged.covered_position += 1;
+        assert!(verify(&forged, committed_digest).is_err());
+        let old = wire::RestoreCutEvidence::decode([0x3a, 0].as_slice()).unwrap();
+        let Some(wire::restore_cut_evidence::Proof::DeclaredLossBirth(old)) = old.proof else {
+            panic!("expected birth arm");
+        };
+        assert!(verify(&old, committed_digest).is_err());
+    }
+}

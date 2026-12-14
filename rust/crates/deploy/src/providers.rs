@@ -79,6 +79,7 @@ async fn node_providers(deployment: &Deployment, node: &NodeProcess, effects: Ef
         keeper_verifier,
         segment_keys,
         domain,
+        region_recovery: None,
         network,
     }))
 }
@@ -177,6 +178,7 @@ pub async fn control_providers(deployment: &Deployment, effects: Effects) -> Res
         certification,
         registers,
         heads: rtdb_log::scoped_head::HeadCensus::new(heads),
+        region_recovery: Default::default(),
         network,
     }))
 }

@@ -1,0 +1,574 @@
+//! Whole-Cell coverage and regional succession over the independent key-home witness.
+
+use super::{
+    Bucket, ClosureLink, IssuerMark, RecoveryActivation, Window, canonical, check_live_bucket, fault,
+    verify_issuer_interval,
+};
+use async_trait::async_trait;
+use rtdb_blob::ObjectKey;
+use rtdb_crypto::{PublicKey, Signer};
+use rtdb_value::{
+    error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result},
+    timestamp::Timestamp,
+};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::num::NonZeroU64;
+use uuid::Uuid;
+
+const MANIFEST: &[u8] = b"rtdb.cell-recovery-manifest/v1\0";
+const BIRTH: &[u8] = b"rtdb.declared-region-loss-birth/v1\0";
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DatabaseCut {
+    pub bucket: Bucket,
+    pub writer_epoch: NonZeroU64,
+    pub covered_position: u64,
+    pub covered_time: Timestamp,
+    pub certificate_locator: String,
+    /// Digest of the exact sealed v2 certificate read back in both regions.
+    pub certificate_digest: [u8; 32],
+}
+
+/// A certificate and its dependencies returned byte-for-byte from both regions.
+pub struct ShippedDatabaseCut(pub(super) DatabaseCut);
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CellManifest {
+    pub cell: String,
+    pub source_region: String,
+    pub partner_region: String,
+    pub prefix: String,
+    /// The consistent-cut reservation from the Cell witness.
+    pub barrier: NonZeroU64,
+    /// Strictly ordered by database identity, with one entry per database at the barrier.
+    pub databases: Vec<DatabaseCut>,
+}
+
+impl CellManifest {
+    pub fn digest(&self) -> Result<[u8; 32]> {
+        self.check()?;
+        Ok(Sha256::digest(canonical(MANIFEST, self)?).into())
+    }
+
+    fn check(&self) -> Result<()> {
+        let prefix = ObjectKey::new(self.prefix.as_str()).map_err(|_| fault("Invalid Cell recovery prefix"))?;
+        if self.prefix.split('/').count() < 3
+            || !self
+                .prefix
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'_' | b'~' | b'-'))
+        {
+            return Err(fault("A Cell recovery prefix must be a literal regional grant prefix"));
+        }
+        if self.cell.is_empty()
+            || self.source_region.is_empty()
+            || self.partner_region.is_empty()
+            || self.source_region == self.partner_region
+            || !self.databases.windows(2).all(|pair| pair[0].bucket.database < pair[1].bucket.database)
+        {
+            return Err(fault("Invalid Cell recovery manifest coordinates"));
+        }
+        let mut scopes = std::collections::BTreeSet::new();
+        for database in &self.databases {
+            let (scope, _) = database
+                .certificate_locator
+                .rsplit_once('/')
+                .ok_or_else(|| fault("Database recovery certificate has no prefix"))?;
+            let scope_key = ObjectKey::new(scope).map_err(|_| fault("Invalid database recovery prefix"))?;
+            let locator = ObjectKey::new(database.certificate_locator.as_str())
+                .map_err(|_| fault("Invalid database recovery certificate locator"))?;
+            let regions = database.bucket.regional_keys.each_ref().map(|key| key.region.as_str());
+            if !scope_key.is_under(&prefix)
+                || scope_key == prefix
+                || !locator.is_under(&scope_key)
+                || !regions.contains(&self.source_region.as_str())
+                || !regions.contains(&self.partner_region.as_str())
+                || !scopes.insert(scope)
+            {
+                return Err(fault("Database recovery certificate leaves its admitted Cell scope"));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A witness reservation for a consistent cut. The witness stores the complete database census and
+/// dependency-closed vector at this barrier before any shippers can publish their coverage.
+pub struct CellBarrier {
+    pub cell: String,
+    pub source_region: String,
+    pub partner_region: String,
+    pub prefix: String,
+    pub barrier: NonZeroU64,
+    pub databases: Vec<BarrierDatabase>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BarrierDatabase {
+    pub database: Uuid,
+    pub writer_epoch: NonZeroU64,
+    pub position: u64,
+    pub recorded_time: Timestamp,
+}
+
+impl From<&DatabaseCut> for BarrierDatabase {
+    fn from(cut: &DatabaseCut) -> Self {
+        Self {
+            database: cut.bucket.database,
+            writer_epoch: cut.writer_epoch,
+            position: cut.covered_position,
+            recorded_time: cut.covered_time,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CellCertificate {
+    pub manifest: CellManifest,
+    pub before: IssuerMark,
+    /// Successors of the committed manifest link, in order, through the independently read tip.
+    pub successors: Vec<ClosureLink>,
+}
+
+#[async_trait]
+pub trait CoverageJournal: Send + Sync {
+    /// Fetch the committed, ordered census and dependency-closed vector at this barrier.
+    async fn barrier(&self, cell: &str, barrier: NonZeroU64) -> Result<CellBarrier>;
+
+    /// Compare the manifest against the frozen census and dependency-closed positions at its barrier.
+    /// Commit only when the complete vector agrees and the new coverage advances the current publication.
+    /// Return the original committed link on exact retry.
+    async fn publish(&self, manifest: &CellManifest, digest: [u8; 32]) -> Result<IssuerMark>;
+}
+
+pub async fn publish_cell_cut(
+    _active: &RecoveryActivation,
+    cell: &str,
+    barrier_id: NonZeroU64,
+    shipped: Vec<ShippedDatabaseCut>,
+    journal: &dyn CoverageJournal,
+) -> Result<CellCertificate> {
+    let barrier = journal.barrier(cell, barrier_id).await?;
+    let mut databases: Vec<_> = shipped.into_iter().map(|cut| cut.0).collect();
+    databases.sort_unstable_by_key(|cut| cut.bucket.database);
+    if barrier.cell != cell
+        || barrier.barrier != barrier_id
+        || !databases.iter().map(BarrierDatabase::from).eq(barrier.databases)
+    {
+        return Err(fault("Regional shipments disagree with the complete witnessed Cell cut"));
+    }
+    let manifest = CellManifest {
+        cell: barrier.cell,
+        source_region: barrier.source_region,
+        partner_region: barrier.partner_region,
+        prefix: barrier.prefix,
+        barrier: barrier.barrier,
+        databases,
+    };
+    let digest = manifest.digest()?;
+    let before = journal.publish(&manifest, digest).await?;
+    Ok(CellCertificate { manifest, before, successors: Vec::new() })
+}
+
+/// A keyless projection of the surviving key-home's live generation journal.
+pub struct LiveBucket {
+    pub bucket: Bucket,
+    pub window: Window,
+    pub restorable_floor: u64,
+}
+
+/// Read independently of the certificate at a fresh quorum-confirmed ReadIndex.
+/// Every live bucket, the latest publication and the settled fence come from this same authoritative observation.
+pub struct CellRecoveryView {
+    pub cell: String,
+    pub head: IssuerMark,
+    pub now: Timestamp,
+    pub latest: Option<[u8; 32]>,
+    pub live_buckets: Vec<LiveBucket>,
+    pub fence: Option<WriterFence>,
+}
+
+#[async_trait]
+pub trait CellRecoveryRead: Send + Sync {
+    /// Return a fresh view for the exact source Cell and manifest, with only live generations.
+    async fn read_index(&self, manifest: &CellManifest) -> Result<CellRecoveryView>;
+}
+
+#[async_trait]
+pub trait CellCoverageRead: Send + Sync {
+    /// Fetch the latest certificate and its independent live view at the same quorum-confirmed ReadIndex.
+    async fn latest(&self, cell: &str) -> Result<Option<(CellCertificate, CellRecoveryView)>>;
+}
+
+pub struct VerifiedCellCut<'a> {
+    manifest: &'a CellManifest,
+    digest: [u8; 32],
+}
+
+impl<'a> VerifiedCellCut<'a> {
+    pub fn manifest(&self) -> &'a CellManifest {
+        self.manifest
+    }
+    pub fn digest(&self) -> [u8; 32] {
+        self.digest
+    }
+
+    pub fn database(&self, id: Uuid) -> Result<&'a DatabaseCut> {
+        self.manifest
+            .databases
+            .binary_search_by_key(&id, |cut| cut.bucket.database)
+            .map(|index| &self.manifest.databases[index])
+            .map_err(|_| fault("Database is absent from the certified Cell cut"))
+    }
+}
+
+pub fn verify_cell_cut<'a>(
+    certificate: &'a CellCertificate,
+    expected_cell: &str,
+    view: &CellRecoveryView,
+) -> Result<VerifiedCellCut<'a>> {
+    let manifest = &certificate.manifest;
+    let digest = manifest.digest()?;
+    if expected_cell != manifest.cell
+        || view.cell != manifest.cell
+        || view.head.issuer.is_nil()
+        || certificate.before.issuer != view.head.issuer
+        || view.now == Timestamp::MIN
+    {
+        return Err(fault("Cell recovery certificate disagrees with the witnessed Cell"));
+    }
+    let position =
+        certificate.before.position.checked_add(1).ok_or_else(|| fault("Cell witness position exhausted"))?;
+    let manifest_link = ClosureLink { before: certificate.before, position, effect: digest };
+    if certificate.successors.iter().any(|link| link.before.position.checked_add(1) != Some(link.position)) {
+        return Err(fault("Cell recovery witness suffix is not contiguous"));
+    }
+    verify_issuer_interval(manifest_link.after()?, view.head, &certificate.successors)?;
+    for cut in &manifest.databases {
+        let mut matches = view.live_buckets.iter().filter(|live| live.bucket == cut.bucket);
+        let live = matches.next().ok_or_else(|| {
+            Anomaly::from_code(
+                Kind::NotFound(NotFoundKind::KeyExpired).code(),
+                "A certified recovery generation is unavailable",
+            )
+        })?;
+        if matches.next().is_some() {
+            return Err(fault("The Cell witness repeats a recovery bucket"));
+        }
+        check_live_bucket(&cut.bucket, &live.bucket, live.window, view.now)?;
+        cut.bucket.check(live.window, cut.covered_time)?;
+        if cut.covered_time > view.now {
+            return Err(fault("The Cell certificate covers a future cut"));
+        }
+        if cut.covered_position < live.restorable_floor {
+            return Err(Anomaly::from_code(
+                Kind::NotFound(NotFoundKind::CutRetired).code(),
+                "A certified Cell cut is retired",
+            ));
+        }
+    }
+    Ok(VerifiedCellCut { manifest, digest })
+}
+
+pub fn verify_latest_cell_cut<'a>(
+    certificate: &'a CellCertificate,
+    cell: &str,
+    view: &CellRecoveryView,
+) -> Result<VerifiedCoverage<'a>> {
+    let verified = verify_cell_cut(certificate, cell, view)?;
+    if view.latest != Some(verified.digest()) {
+        return Err(fault("Cell coverage is not the latest witnessed publication"));
+    }
+    Ok(VerifiedCoverage(verified))
+}
+
+pub struct VerifiedCoverage<'a>(VerifiedCellCut<'a>);
+
+impl<'a> VerifiedCoverage<'a> {
+    pub fn cut(&self) -> &VerifiedCellCut<'a> {
+        &self.0
+    }
+}
+
+/// One declared loss, bound to the independent writer authority, selected certified cut and replacement Cell.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionLoss {
+    pub operation: Uuid,
+    pub source_cell: String,
+    pub replacement_cell: String,
+    pub partner_region: String,
+    pub manifest_digest: [u8; 32],
+    pub expected_writer_generation: NonZeroU64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WriterFence {
+    pub loss: RegionLoss,
+    pub generation: NonZeroU64,
+    pub reader_expires_at: Timestamp,
+}
+
+impl RegionLoss {
+    pub fn check(&self, cut: &VerifiedCellCut<'_>) -> Result<()> {
+        if self.operation.is_nil()
+            || self.source_cell != cut.manifest().cell
+            || self.replacement_cell.is_empty()
+            || self.replacement_cell == self.source_cell
+            || self.partner_region != cut.manifest().partner_region
+            || self.manifest_digest != cut.digest()
+        {
+            return Err(fault("The declared regional loss disagrees with its certified Cell cut"));
+        }
+        Ok(())
+    }
+}
+
+impl WriterFence {
+    pub fn verify(&self, cut: &VerifiedCellCut<'_>, view: &CellRecoveryView) -> Result<()> {
+        self.loss.check(cut)?;
+        if view.cell != self.loss.source_cell
+            || view.fence.as_ref() != Some(self)
+            || self.loss.expected_writer_generation.checked_add(1) != Some(self.generation)
+        {
+            return Err(Anomaly::from_code(
+                Kind::Conflict(ConflictKind::Fenced).code(),
+                "The declared loss has no matching settled writer fence",
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn admit_reader(&self, witnessed_now: Timestamp) -> Result<()> {
+        if witnessed_now == Timestamp::MIN || witnessed_now >= self.reader_expires_at {
+            return Err(Anomaly::from_code(
+                Kind::NotFound(NotFoundKind::KeyExpired).code(),
+                "The scoped recovery reader has expired",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Installed at the writer acknowledgement boundary as well as the surviving Control side.
+/// The shared authority orders old-Cell acknowledgements against revocation, including during partitions.
+#[async_trait]
+pub trait WriterAuthority: Send + Sync {
+    /// Compare the Cell generation and the admitted loss. Revoke the source Cell for every database,
+    /// including new seats and in-flight authorizations, then commit the receipt in the key-home view.
+    /// The exact operation ID returns its original receipt and cannot select a different intent.
+    async fn fence(&self, loss: &RegionLoss) -> Result<WriterFence>;
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AdmittedLoss {
+    pub loss: RegionLoss,
+    pub reader_expires_at: Timestamp,
+}
+
+/// One Cell-wide generation, shared by every writer seat and fencing operation for that Cell.
+pub enum WriterGeneration {
+    Serving { generation: NonZeroU64, admitted_loss: Option<AdmittedLoss> },
+    Retired(WriterFence),
+}
+
+impl WriterGeneration {
+    pub fn admit(&self, expected: NonZeroU64) -> Result<()> {
+        match self {
+            Self::Serving { generation, .. } if *generation == expected => Ok(()),
+            Self::Serving { .. } | Self::Retired(_) => Err(writer_fenced()),
+        }
+    }
+
+    fn select_fence(&self, loss: &RegionLoss) -> Result<WriterFence> {
+        match self {
+            Self::Retired(fence) if fence.loss == *loss => Ok(fence.clone()),
+            Self::Serving { generation, admitted_loss: Some(admitted) }
+                if *generation == loss.expected_writer_generation && admitted.loss == *loss =>
+            {
+                let generation = generation.checked_add(1).ok_or_else(writer_fenced)?;
+                Ok(WriterFence { loss: loss.clone(), generation, reader_expires_at: admitted.reader_expires_at })
+            }
+            Self::Serving { .. } | Self::Retired(_) => Err(writer_fenced()),
+        }
+    }
+}
+
+#[async_trait]
+pub trait WriterJournal: Send + Sync {
+    /// Fresh quorum ReadIndex of the Cell generation and admitted operator decision.
+    async fn read_generation(&self, source_cell: &str) -> Result<WriterGeneration>;
+
+    /// Compare the live generation and complete admitted operator decision with its still-live reader grant,
+    /// then permanently retire the Cell.
+    /// The witnessed receipt becomes visible to both writer checks and the Cell recovery view.
+    async fn compare_and_retire(&self, receipt: &WriterFence) -> Result<()>;
+}
+
+pub struct JournalWriterAuthority {
+    _active: std::sync::Arc<RecoveryActivation>,
+    journal: std::sync::Arc<dyn WriterJournal>,
+}
+
+impl JournalWriterAuthority {
+    pub fn new(active: std::sync::Arc<RecoveryActivation>, journal: std::sync::Arc<dyn WriterJournal>) -> Self {
+        Self { _active: active, journal }
+    }
+}
+
+#[async_trait]
+impl WriterAuthority for JournalWriterAuthority {
+    async fn fence(&self, loss: &RegionLoss) -> Result<WriterFence> {
+        let current = self.journal.read_generation(&loss.source_cell).await?;
+        let selected = current.select_fence(loss)?;
+        if matches!(current, WriterGeneration::Retired(_)) {
+            return Ok(selected);
+        }
+        let compare = self.journal.compare_and_retire(&selected).await;
+        let observed =
+            self.journal.read_generation(&loss.source_cell).await.map_err(Anomaly::with_prior_use_unknown)?;
+        if let WriterGeneration::Retired(receipt) = observed
+            && receipt == selected
+        {
+            return Ok(receipt);
+        }
+        compare?;
+        Err(fault("The Cell writer journal did not return its committed fence").with_prior_use_unknown())
+    }
+}
+
+fn writer_fenced() -> Anomaly {
+    Anomaly::from_code(Kind::Conflict(ConflictKind::Fenced).code(), "The Cell writer generation is fenced")
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BirthBinding {
+    pub fence: WriterFence,
+    pub source_database: Uuid,
+    pub covered_position: u64,
+    pub database_certificate_digest: [u8; 32],
+    pub replacement_database: Uuid,
+    pub replacement_birth_digest: [u8; 32],
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeclaredLossBirth {
+    pub binding: BirthBinding,
+    pub signature: Vec<u8>,
+}
+
+impl BirthBinding {
+    pub fn check(&self, cut: &VerifiedCellCut<'_>) -> Result<()> {
+        self.fence.loss.check(cut)?;
+        let database = cut.database(self.source_database)?;
+        if self.covered_position != database.covered_position
+            || self.database_certificate_digest != database.certificate_digest
+            || self.replacement_database.is_nil()
+            || cut.manifest().databases.iter().any(|entry| entry.bucket.database == self.replacement_database)
+            || self.replacement_birth_digest == [0; 32]
+        {
+            return Err(fault("Replacement birth disagrees with the certified source database"));
+        }
+        Ok(())
+    }
+
+    pub fn sign(self, cut: &VerifiedCellCut<'_>, signer: &dyn Signer) -> Result<DeclaredLossBirth> {
+        self.check(cut)?;
+        let signature = signer.sign(&canonical(BIRTH, &self)?)?;
+        Ok(DeclaredLossBirth { binding: self, signature })
+    }
+}
+
+impl DeclaredLossBirth {
+    pub fn verify(
+        &self,
+        cut: &VerifiedCellCut<'_>,
+        view: &CellRecoveryView,
+        replacement_cell: &str,
+        replacement_database: Uuid,
+        replacement_birth_digest: [u8; 32],
+        key: &PublicKey,
+    ) -> Result<()> {
+        self.binding.check(cut)?;
+        self.binding.fence.verify(cut, view)?;
+        self.verify_installation(replacement_cell, replacement_database, replacement_birth_digest, key)
+    }
+
+    pub fn verify_installation(
+        &self,
+        replacement_cell: &str,
+        replacement_database: Uuid,
+        replacement_birth_digest: [u8; 32],
+        key: &PublicKey,
+    ) -> Result<()> {
+        if self.binding.fence.loss.replacement_cell != replacement_cell
+            || self.binding.replacement_database != replacement_database
+            || self.binding.replacement_birth_digest != replacement_birth_digest
+            || !key.verify_der_signature(&canonical(BIRTH, &self.binding)?, &self.signature)
+        {
+            return Err(fault("Replacement birth signature or installation coordinates do not check"));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use parking_lot::Mutex;
+
+    struct Journal(Mutex<WriterGeneration>);
+
+    #[async_trait]
+    impl WriterJournal for Journal {
+        async fn read_generation(&self, _: &str) -> Result<WriterGeneration> {
+            Ok(match &*self.0.lock() {
+                WriterGeneration::Serving { generation, admitted_loss } => {
+                    WriterGeneration::Serving { generation: *generation, admitted_loss: admitted_loss.clone() }
+                }
+                WriterGeneration::Retired(fence) => WriterGeneration::Retired(fence.clone()),
+            })
+        }
+
+        async fn compare_and_retire(&self, receipt: &WriterFence) -> Result<()> {
+            let mut state = self.0.lock();
+            assert_eq!(state.select_fence(&receipt.loss)?, *receipt);
+            *state = WriterGeneration::Retired(receipt.clone());
+            Err(fault("Fence committed before reply loss"))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_committed_region_loss_fences_every_source_generation_and_replays_its_receipt() {
+        let generation = NonZeroU64::new(4).unwrap();
+        let loss = RegionLoss {
+            operation: Uuid::from_u128(12),
+            source_cell: "source".into(),
+            replacement_cell: "replacement".into(),
+            partner_region: "west".into(),
+            manifest_digest: [17; 32],
+            expected_writer_generation: generation,
+        };
+        let journal = std::sync::Arc::new(Journal(Mutex::new(WriterGeneration::Serving {
+            generation,
+            admitted_loss: Some(AdmittedLoss { loss: loss.clone(), reader_expires_at: Timestamp(60) }),
+        })));
+        let authority = JournalWriterAuthority::new(std::sync::Arc::new(RecoveryActivation(())), journal.clone());
+        assert!(journal.read_generation("source").await.unwrap().admit(generation).is_ok());
+
+        let fence = authority.fence(&loss).await.unwrap();
+        assert_eq!(fence.generation.get(), 5);
+        let state = journal.read_generation("source").await.unwrap();
+        assert!(state.admit(generation).is_err());
+        assert!(state.admit(fence.generation).is_err());
+        assert_eq!(authority.fence(&loss).await.unwrap(), fence);
+        let rebound = RegionLoss { replacement_cell: "elsewhere".into(), ..loss };
+        assert!(authority.fence(&rebound).await.is_err());
+    }
+}

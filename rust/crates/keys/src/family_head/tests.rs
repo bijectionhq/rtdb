@@ -49,6 +49,7 @@ struct Region {
     material: Mutex<RegionalMaterial>,
     unavailable: AtomicBool,
     return_other_header: AtomicBool,
+    opened: std::sync::atomic::AtomicUsize,
 }
 
 #[derive(Default)]
@@ -95,6 +96,7 @@ impl FamilyMaterial for Region {
     }
 
     async fn open(&self, family: &FamilyAddress, head: HeadIdentity) -> Result<FamilyHeader> {
+        self.opened.fetch_add(1, SeqCst);
         if self.unavailable.load(SeqCst) {
             return Err(Anomaly::from_code(KEY_HOME, "Unavailable region"));
         }
@@ -112,6 +114,7 @@ fn region(name: &'static str) -> Arc<Region> {
         material: Mutex::default(),
         unavailable: AtomicBool::new(false),
         return_other_header: AtomicBool::new(false),
+        opened: std::sync::atomic::AtomicUsize::new(0),
     })
 }
 
@@ -261,15 +264,17 @@ fn family_header_binds_scope_predecessor_operation_and_root() {
 
 #[tokio::test]
 async fn recovery_chain_opens_the_exact_committed_revision_and_requires_fresh_quorum() {
-    let (home, journal, _, _) = family_head();
+    let (home, journal, serving, _) = family_head();
     let base = successor(&home, None, 1);
     home.commit(&base).await.unwrap();
     let live = successor(&home, Some(base.identity()), 2);
     home.commit(&live).await.unwrap();
-    let chain = home.recovery_chain(base.identity()).await.unwrap();
+    serving.unavailable.store(true, SeqCst);
+    let chain = home.recovery_chain(base.identity(), "recovery").await.unwrap();
     assert_eq!(chain, [base.clone(), live]);
+    assert_eq!(serving.opened.load(SeqCst), 0);
     let uncommitted = successor(&home, None, 9);
-    assert!(home.recovery_chain(uncommitted.identity()).await.is_err());
+    assert!(home.recovery_chain(uncommitted.identity(), "recovery").await.is_err());
     journal.unavailable.store(true, SeqCst);
-    assert!(home.recovery_chain(base.identity()).await.is_err());
+    assert!(home.recovery_chain(base.identity(), "recovery").await.is_err());
 }

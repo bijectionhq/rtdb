@@ -7649,3 +7649,11 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Run `terraform -chdir=aws/terraform/rtdb-cell/keeper-fleet test` after init and re-run `cargo test --locked -p rtdb-deploy --lib mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces` for the added hint write and advance-directory head read capture.
 - Qualify full keeper publication and directory advancement, including immutable delta puts and tagged directory-head swaps, under the fleet's actual principal and pinned image. Probe foreign bucket, cell, domain and pool and missing directory grants in an isolated managed deployment.
+
+## RG-833 whole-Cell recovery contract
+
+- Dormant E2 now has the whole-Cell manifest and wire verifier, partner-only scoped opening, Control fence and import routes, writer acknowledgement checks, and serving coverage projection.
+- Production still requires the qualified independent witness, a barrier producer and shipping journal with concrete regional custody, live generation and exposure adapters, and the checked image installer that durably registers replacement custody and its signed birth.
+- Qualify with the source Store directory and keepers unreachable, a partitioned or revived source writer, destruction during both inventory opening and import, a dropped fence or import reply, and commits above the coverage position while outbound effects wait.
+- Rust regressions written and unrun in the implementation-only phase are `cargo test --locked -p rtdb-adapter-api wire_recovery`, `cargo test --locked -p rtdb-keys recovery`, `cargo test --locked -p rtdb-cell a_regional_reader_refuses_neighbouring_prefixes_and_discards_a_reply_at_expiry` and `cargo test --locked -p rtdb-log a_cell_writer_fence_refuses_revived_sends_and_withholds_in_flight_acknowledgements`.
+- Regenerate and exercise the Bijection adapter against the three Cell recovery RPCs and the typed DeclaredLossBirth wire arm once the deployment is qualified.

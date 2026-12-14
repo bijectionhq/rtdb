@@ -15,6 +15,7 @@ use crate::{DataKey, Generation, StorageDomain, aead, errors::{KEY_HOME, KEY_HOM
 use super::{FamilyHead, FamilyHeader, HeadIdentity};
 
 pub mod membership;
+pub mod cell;
 
 const CERTIFICATE: &[u8] = b"rtdb.recovery-certificate/v2\0";
 const BUCKET: &[u8] = b"rtdb.recovery-bucket/v1\0";
@@ -226,18 +227,25 @@ impl Tenure {
 
 /// The immutable sealed bytes for this certificate creation attempt.
 pub struct CertifiedShipment {
-    bucket: Bucket,
+    body: CertificateBody,
     locator: String,
     sealed: Vec<u8>,
 }
 
 impl CertifiedShipment {
     /// Publish the certificate after all covered objects read back from both regions.
-    pub async fn publish(&self, custody: &dyn RecoveryCustody) -> Result<()> {
-        for region in &self.bucket.regional_keys {
-            ship_exact(custody, &self.bucket, &region.region, &self.locator, &self.sealed).await?;
+    pub async fn publish(&self, custody: &dyn RecoveryCustody) -> Result<cell::ShippedDatabaseCut> {
+        for region in &self.body.bucket.regional_keys {
+            ship_exact(custody, &self.body.bucket, &region.region, &self.locator, &self.sealed).await?;
         }
-        Ok(())
+        Ok(cell::ShippedDatabaseCut(cell::DatabaseCut {
+            bucket: self.body.bucket.clone(),
+            writer_epoch: self.body.writer_epoch,
+            covered_position: self.body.through,
+            covered_time: self.body.through_time,
+            certificate_locator: self.locator.clone(),
+            certificate_digest: Sha256::digest(&self.sealed).into(),
+        }))
     }
 }
 
@@ -251,7 +259,7 @@ pub async fn prepare_shipment(
     live.check(&body.bucket)?;
     body.check(live.window, locator)?;
     let tenure = authority.tenure(&body.bucket, body.writer_epoch).await?;
-    family.recovery_chain(body.certified).await?;
+    family.recovery_chain(body.certified, family.serving.region()).await?;
     if !tenure.covers(&body) || tenure.signer.digest() != writer.key_digest() {
         return Err(fault("The recovery signing key is outside its keeper tenure"));
     }
@@ -272,7 +280,7 @@ pub async fn prepare_shipment(
     let certificate = Certificate { body, signature };
     let envelope = canonical(CERTIFICATE, &certificate)?;
     let sealed = aead::seal(&live.key, &certificate.body.bucket.aad(locator)?, &envelope)?;
-    Ok(CertifiedShipment { bucket: certificate.body.bucket, locator: locator.to_owned(), sealed })
+    Ok(CertifiedShipment { body: certificate.body, locator: locator.to_owned(), sealed })
 }
 
 /// Read-only certificate access requires the live journal and its exact bucket key.
@@ -301,6 +309,12 @@ pub trait RecoveryCustody: Send + Sync {
     async fn create(&self, bucket: &Bucket, region: &str, locator: &str, sealed: &[u8]) -> Result<()>;
     /// Read the exact sealed bytes from the named durable regional medium.
     async fn read_sealed(&self, bucket: &Bucket, region: &str, locator: &str) -> Result<Vec<u8>>;
+}
+
+/// Read-only access to sealed objects in one admitted recovery prefix.
+#[async_trait]
+pub trait RecoveryRead: Send + Sync {
+    async fn get(&self, locator: &str) -> Result<Vec<u8>>;
 }
 
 async fn ship_exact(
@@ -377,8 +391,12 @@ impl FamilyHead {
     }
 
     /// Open the exact certified revision and the subsequent quorum-selected chain.
-    pub async fn recovery_chain(&self, certified: HeadIdentity) -> Result<Vec<FamilyHeader>> {
-        let tip = self.read().await?;
+    pub async fn recovery_chain(&self, certified: HeadIdentity, region: &str) -> Result<Vec<FamilyHeader>> {
+        let material = [&self.serving, &self.recovery].into_iter().find(|medium| medium.region() == region)
+            .ok_or_else(|| fault("The family head has no material port in the admitted recovery region"))?;
+        let head = self.witness.read_index(&self.family).await?
+            .ok_or_else(|| fault("Recovery needs a fresh committed family head"))?;
+        let tip = self.open(material.as_ref(), head).await?;
         if certified.revision == 0 || certified.revision > tip.identity().revision {
             return Err(fault("Recovery certificate names an uncommitted family revision"));
         }
@@ -391,7 +409,7 @@ impl FamilyHead {
                 return Err(fault("Recovery family chain disagrees with the committed journal"));
             }
             chain.push(current);
-            current = self.open_witnessed(committed).await?;
+            current = self.open(material.as_ref(), committed).await?;
         }
         if current.identity() != certified
             || self.witness.committed_at(&self.family, certified.revision).await? != certified
@@ -414,18 +432,22 @@ pub struct EligibleBucket {
 
 impl EligibleBucket {
     fn check(&self, expected: &Bucket) -> Result<()> {
-        if self.bucket != *expected {
-            return Err(fault("Recovery authority opened a different bucket"));
-        }
-        expected.check(self.window, expected.start)?;
-        if self.witnessed_now == Timestamp::MIN || self.witnessed_now < expected.start {
-            return Err(Anomaly::from_code(KEY_HOME, "Recovery requires an admission time in the bucket's lifetime"));
-        }
-        if self.witnessed_now >= expected.expires_at {
-            return Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::KeyExpired).code(), "The recovery bucket has expired"));
-        }
-        Ok(())
+        check_live_bucket(expected, &self.bucket, self.window, self.witnessed_now)
     }
+}
+
+fn check_live_bucket(expected: &Bucket, actual: &Bucket, window: Window, now: Timestamp) -> Result<()> {
+    if actual != expected {
+        return Err(fault("Recovery authority opened a different bucket"));
+    }
+    expected.check(window, expected.start)?;
+    if now == Timestamp::MIN || now < expected.start {
+        return Err(Anomaly::from_code(KEY_HOME, "Recovery requires an admission time in the bucket's lifetime"));
+    }
+    if now >= expected.expires_at {
+        return Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::KeyExpired).code(), "The recovery bucket has expired"));
+    }
+    Ok(())
 }
 
 pub struct CommittedRecoveryState {
@@ -457,16 +479,26 @@ pub trait RecoveryAuthority: Send + Sync {
     /// Check the current destruction journal and witnessed time before issuing this exact bucket key.
     /// Open its immutable class window from the same authoritative policy used at bucket creation.
     async fn eligible_bucket(&self, bucket: &Bucket) -> Result<EligibleBucket>;
+    /// Reopen the exact surviving regional generation against the destruction journal.
+    async fn open_regional_bucket(&self, bucket: &Bucket, region: &RegionalKey) -> Result<EligibleBucket>;
     /// Open the reported key from the keeper's authenticated half-open tenure.
     async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64) -> Result<Tenure>;
     /// Open the complete committed state under the header's state root and derive its recovery marks.
     async fn committed_state(&self, header: &FamilyHeader) -> Result<CommittedRecoveryState>;
     async fn closure_interval(&self, base: IssuerMark, target: IssuerMark) -> Result<Vec<ClosureReplay>>;
     /// Register the verified restore at this exact family revision after checking the live bucket, floor and expiry.
+    /// Also compare the settled Cell loss and recovery reader, and register the replacement's exact custody
+    /// for later erasures before returning. A changed family revision retries the closure check.
     /// Recover an ambiguous outcome by the exact registration before returning.
-    async fn register_exposure(
-        &self, bucket: &Bucket, through: u64, observed: HeadIdentity, restore: Uuid,
-    ) -> Result<Exposure>;
+    async fn register_exposure(&self, exposure: RecoveryExposure<'_>) -> Result<Exposure>;
+}
+
+pub struct RecoveryExposure<'a> {
+    pub cut: &'a cell::DatabaseCut,
+    pub region: &'a RegionalKey,
+    pub fence: &'a cell::WriterFence,
+    pub observed_family: HeadIdentity,
+    pub replacement: Uuid,
 }
 
 #[async_trait]
@@ -478,44 +510,59 @@ pub trait RecoveryImageBuilder: Send + Sync {
 }
 
 pub struct RestoreRequest<'a> {
-    pub bucket: &'a Bucket,
-    pub writer_epoch: NonZeroU64,
-    pub region: &'a str,
-    pub certificate_locator: &'a str,
-    pub through: u64,
+    pub verified: &'a cell::VerifiedCellCut<'a>,
+    pub source: Uuid,
+    pub fence: &'a cell::WriterFence,
     pub member: Uuid,
 }
 
 pub async fn admit_restore<B: RecoveryImageBuilder>(
     active: &RecoveryActivation, family: &FamilyHead, request: RestoreRequest<'_>,
-    custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority, builder: &B,
+    reader: &dyn RecoveryRead, authority: &dyn RecoveryAuthority, builder: &B,
 ) -> Result<B::Image> {
-    family.require_bucket_family(request.bucket)?;
-    if request.member.is_nil() || !request.bucket.regional_keys.iter().any(|key| key.region == request.region) {
-        return Err(invalid_bucket());
-    }
+    request.fence.loss.check(request.verified)?;
+    let cut = request.verified.database(request.source)?;
+    let bucket = &cut.bucket;
+    let through = cut.covered_position;
+    family.require_bucket_family(bucket)?;
+    let regional = bucket.regional_keys.iter().find(|key| key.region == request.fence.loss.partner_region).ok_or_else(invalid_bucket)?;
+    if request.member.is_nil() || request.verified.database(request.member).is_ok() { return Err(invalid_bucket()); }
     for _ in 0..16 {
-        let live = authority.eligible_bucket(request.bucket).await?;
-        live.check(request.bucket)?;
-        if request.through < live.signed_restorable_floor {
+        let live = authority.open_regional_bucket(bucket, regional).await?;
+        live.check(bucket)?;
+        drop(live);
+        let tenure = authority.tenure(bucket, cut.writer_epoch).await?;
+        let sealed = reader.get(&cut.certificate_locator).await?;
+        let current = authority.open_regional_bucket(bucket, regional).await?;
+        current.check(bucket)?;
+        if through < current.signed_restorable_floor {
             return Err(Anomaly::from_code(
                 Kind::NotFound(NotFoundKind::CutRetired).code(), "Recovery request precedes the signed restorable floor",
             ));
         }
-        let tenure = authority.tenure(request.bucket, request.writer_epoch).await?;
-        let sealed = custody.read_sealed(request.bucket, request.region, request.certificate_locator).await?;
-        let body = open_certificate(active, request.bucket, &live, &tenure, request.certificate_locator, &sealed)?;
-        if tenure.epoch != request.writer_epoch || request.through < body.base.last || request.through > body.through {
-            return Err(fault("Recovery request is outside the certificate coverage"));
+        if <[u8; 32]>::from(Sha256::digest(&sealed)) != cut.certificate_digest {
+            return Err(fault("Database certificate disagrees with the Cell recovery manifest"));
         }
-        let chain = family.recovery_chain(body.certified).await?;
+        let body = open_certificate(active, bucket, &current, &tenure, &cut.certificate_locator, &sealed)?;
+        drop(current);
+        if body.writer_epoch != cut.writer_epoch || through != body.through || cut.covered_time != body.through_time {
+            return Err(fault("Database cut disagrees with the Cell recovery manifest"));
+        }
+        let chain = family.recovery_chain(body.certified, &regional.region).await?;
         let mut objects = Vec::new();
         for object in std::iter::once(&body.base).chain(&body.suffix) {
-            let sealed = custody.read_sealed(request.bucket, request.region, &object.locator).await?;
-            objects.push(open_object(active, request.bucket, object, &live.key, &sealed)?);
+            let live = authority.open_regional_bucket(bucket, regional).await?;
+            live.check(bucket)?;
+            drop(live);
+            let sealed = reader.get(&object.locator).await?;
+            let current = authority.open_regional_bucket(bucket, regional).await?;
+            current.check(bucket)?;
+            objects.push(open_object(active, bucket, object, &current.key, &sealed)?);
         }
-        let mut image = builder.build(&body, request.through, objects).await?;
-        request.bucket.check(live.window, image.cut_time())?;
+        let mut image = builder.build(&body, through, objects).await?;
+        if image.cut_time() != body.through_time {
+            return Err(fault("The checked recovery image disagrees with the certified cut time"));
+        }
         let mut marks = body.base_marks.iter().map(|mark| (mark.issuer, *mark)).collect::<BTreeMap<_, _>>();
         for (index, header) in chain.iter().enumerate() {
             let state = authority.committed_state(header).await?;
@@ -532,7 +579,9 @@ pub async fn admit_restore<B: RecoveryImageBuilder>(
             apply_closures(authority, &mut image, &mut marks, state.issuer_marks).await?;
         }
         let observed = chain.last().ok_or_else(|| fault("Recovery needs an observed committed family head"))?.identity();
-        match authority.register_exposure(request.bucket, request.through, observed, request.member).await? {
+        match authority.register_exposure(RecoveryExposure {
+            cut, region: regional, fence: request.fence, observed_family: observed, replacement: request.member,
+        }).await? {
             Exposure::Registered => return Ok(image),
             Exposure::HeadChanged => continue,
         }

@@ -28,6 +28,11 @@ pub trait SegmentKeyReconciliation: Send + Sync {
     fn reconcile(&self, db: logkeeper_contract::DbId, segment: SegmentId) -> logkeeper_contract::BoxFuture<'_, KeyTombstone>;
 }
 
+/// A fresh check of the Cell generation the local writer was enrolled under.
+pub trait CellWriteFence: Send + Sync {
+    fn check(&self, cell: &logkeeper_contract::CellId) -> logkeeper_contract::BoxFuture<'_, ReadResult<()>>;
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyTombstone {
     Pending,
@@ -64,6 +69,7 @@ pub struct PoolLog {
     pub scoped_heads: Option<Arc<ScopedHeadRegisters>>,
     append_capacity: Option<Arc<AppendCapacity>>,
     recovery: Option<SegmentShipper>,
+    cell_write_fence: Option<Arc<dyn CellWriteFence>>,
 }
 
 impl PoolLog {
@@ -94,6 +100,7 @@ impl PoolLog {
             scoped_heads: None,
             append_capacity: None,
             recovery: None,
+            cell_write_fence: None,
         }
     }
 
@@ -105,6 +112,11 @@ impl PoolLog {
 
     pub fn with_recovery_history(mut self, shipper: SegmentShipper) -> Self {
         self.recovery = Some(shipper);
+        self
+    }
+
+    pub fn with_cell_write_fence(mut self, fence: Arc<dyn CellWriteFence>) -> Self {
+        self.cell_write_fence = Some(fence);
         self
     }
 
@@ -150,6 +162,7 @@ impl PoolLog {
             scoped_heads: self.scoped_heads.clone(),
             append_capacity: self.append_capacity.clone(),
             recovery: self.recovery.clone(),
+            cell_write_fence: self.cell_write_fence.clone(),
             restore: None,
         }
     }
@@ -173,6 +186,7 @@ pub struct DatabaseLog {
     pub scoped_heads: Option<Arc<ScopedHeadRegisters>>,
     append_capacity: Option<Arc<AppendCapacity>>,
     recovery: Option<SegmentShipper>,
+    cell_write_fence: Option<Arc<dyn CellWriteFence>>,
     restore: Option<RestoreTurn>,
 }
 
@@ -182,6 +196,15 @@ impl DatabaseLog {
     }
 
     pub fn append_capacity(&self) -> Option<&Arc<AppendCapacity>> { self.append_capacity.as_ref() }
+
+    pub fn cell_write_fence(&self) -> Option<&Arc<dyn CellWriteFence>> { self.cell_write_fence.as_ref() }
+
+    pub async fn check_cell_writer(&self) -> ReadResult<()> {
+        if let Some(fence) = &self.cell_write_fence {
+            fence.check(&self.db.cell).await?;
+        }
+        Ok(())
+    }
 
     /// `db` of `scope`'s pool, through `log`, the pool's handle.
     pub fn open(log: Arc<logkeeper::Log>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: &Scope, db: Uuid) -> Self {
@@ -213,6 +236,7 @@ impl DatabaseLog {
             scoped_heads: self.scoped_heads.clone(),
             append_capacity: self.append_capacity.clone(),
             recovery: self.recovery.clone(),
+            cell_write_fence: self.cell_write_fence.clone(),
         }
     }
 
@@ -533,6 +557,7 @@ impl DatabaseLog {
         for _ in 0..MAX_ANNEX_RETRY {
             Self::require_same_seal(&observed, version)?;
             self.require_open_seal(&observed.head).await?;
+            self.check_cell_writer().await?;
             let mut envelope = self.seal_envelope(observed.head.version, next.clone());
             if let Some(from) = roll {
                 envelope = envelope.rolling_from(from);

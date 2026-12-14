@@ -3487,6 +3487,7 @@ dependencies = [
  "rtdb-embedded",
  "rtdb-history",
  "rtdb-index",
+ "rtdb-keys",
  "rtdb-trust",
  "rtdb-typed",
  "rtdb-value",

@@ -287,6 +287,7 @@ struct NodeSettings {
     logs: rtdb_cell::lifecycle::LifecycleLogs,
     heads: Arc<rtdb_adapter_cell::heads::route::NodeHeads>,
     own_log: rtdb_log::PoolLog,
+    recovery_coverage: Option<Arc<dyn rtdb_keys::family_head::recovery::cell::CellCoverageRead>>,
     runtime: Installation,
     /// The certificate's renewal standing, from `rtdb_identity::Renewal::standing`.
     standing: watch::Receiver<Standing>,
@@ -534,7 +535,7 @@ impl AdapterIngress for PoolFlight {
 pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders) -> Result<(HostHandle, HostDriver)> {
     let NodeProviders {
         effects, identity, certification, registers: store, heads, log, keeper_verifier, segment_keys, domain,
-        network,
+        region_recovery, network,
     } = providers;
     // The node presents its own identity to clients; the certification held below keeps it renewed.
     let client_tls = Arc::new(identity.client_listener_config()?);
@@ -551,7 +552,9 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     records.require_versioned_terminal_receipts(&pool).await?;
     let runtime = database_runtime::install();
     let logs = LogkeeperLogs::over(&identity, &domain.storage.domain, log, heads, records, limits, scale, keeper_verifier, segment_keys,
-        Arc::clone(&domain.storage.key_home), domain.storage.recovery_history.clone(), runtime.frame_facts(), &effects)?;
+        Arc::clone(&domain.storage.key_home), domain.storage.recovery_history.clone(),
+        region_recovery.as_ref().map(|recovery| recovery.writer.clone() as Arc<dyn rtdb_log::database_scope::CellWriteFence>),
+        runtime.frame_facts(), &effects)?;
     if let Err(error) = logs.refresh_keepers().await {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the node retries before placing a segment");
     }
@@ -573,6 +576,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     let follower_read_target = follower_read_target.unwrap_or(std::num::NonZeroU32::new(200).unwrap());
     let settings = NodeSettings {
         effects, network, identity, registers, logs: lifecycle_logs, heads, own_log, runtime, standing, configuration, allocation_limit_bytes, memory,
+        recovery_coverage: region_recovery.map(|recovery| recovery.coverage),
         peer, client, client_tls, advertise_host, peer_cache, cache_dir, local_compaction, agent, history_policy,
         pool_limits, pool_class, follower_read_target,
     };
@@ -664,7 +668,10 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         desk, pool.clone(), Arc::clone(effects.wall()), control_lifecycle.clone(), settings.runtime.frame_facts(),
     ));
     settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
-    let placed = HostedOptions { pool_data: Some(pool_data), control_lifecycle: Some(control_lifecycle), key_home: Some(Arc::clone(&domain.storage.key_home)), ..Default::default() };
+    let placed = HostedOptions {
+        pool_data: Some(pool_data), control_lifecycle: Some(control_lifecycle), key_home: Some(Arc::clone(&domain.storage.key_home)),
+        recovery_coverage: settings.recovery_coverage, ..Default::default()
+    };
     let session_state = session_state_keyring(&domain.session_state).await?;
     let (server, server_driver) = Box::pin(ServerDriver::open_hosted_application(
         settings.configuration, settings.allocation_limit_bytes, memory, placed, session_state, effects.clone(), settings.network.clone(),

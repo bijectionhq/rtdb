@@ -9,7 +9,9 @@ use std::{
 };
 
 use rtdb_adapter_api::{cell::v1 as proto, cell_paths, data::v1 as data, status::invalid_request_status};
+use rtdb_adapter_api::evidence::recovery_certificate::{self, CellCoverageRead};
 use rtdb_cell::control::ControlPlane;
+use rtdb_cell::lifecycle::region_recovery::{ImportRequest, RegionalRecovery};
 use rtdb_value::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountState};
 use rtdb_value::error::{Anomaly, OutcomeEffect};
 use tonic::{
@@ -25,11 +27,20 @@ use rtdb_adapter_protocol::{RefusalEffect, status::{status_from_anomaly, unsuppo
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
 #[derive(Clone)]
-pub(super) struct CellOperatorService(pub Option<(Arc<ControlPlane>, Option<AccountId>)>);
+pub(super) struct CellOperatorService {
+    pub accounts: Option<(Arc<ControlPlane>, Option<AccountId>)>,
+    pub recovery: OperatorRecovery,
+}
+
+#[derive(Clone, Default)]
+pub struct OperatorRecovery {
+    pub coverage: Option<Arc<dyn CellCoverageRead>>,
+    pub lifecycle: Option<Arc<dyn RegionalRecovery>>,
+}
 
 impl CellOperatorService {
     fn configured_accounts(&self, method: &'static str) -> Result<(&ControlPlane, &AccountId), Status> {
-        self.0.as_ref().and_then(|(plane, home)| home.as_ref().map(|home| (plane.as_ref(), home)))
+        self.accounts.as_ref().and_then(|(plane, home)| home.as_ref().map(|home| (plane.as_ref(), home)))
             .ok_or_else(|| unsupported_status(method, "This cell does not manage AWS cell accounts"))
     }
 
@@ -76,6 +87,50 @@ impl CellOperatorService {
         })
     }
 
+    async fn read_recovery(&self, body: proto::ReadCellRecoveryRequest) -> Result<proto::ReadCellRecoveryReply, Status> {
+        let port = self.recovery.coverage.as_ref()
+            .ok_or_else(|| unsupported_status("ReadCellRecovery", "This listener has no Cell recovery witness"))?;
+        if body.source_cell.is_empty() { return Err(invalid_request_status("A source Cell is required")); }
+        let Some((certificate, view)) = port.latest(&body.source_cell).await.map_err(not_applied)? else {
+            let kind = rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::IncompleteHistory);
+            return Err(not_applied(Anomaly::from_code(kind.code(), "The source Cell has no certified recovery cut")));
+        };
+        recovery_certificate::verify_latest_cell_cut(&certificate, &body.source_cell, &view).map_err(not_applied)?;
+        Ok(proto::ReadCellRecoveryReply {
+            certificate: Some(recovery_certificate::encode(&certificate)),
+            view: Some(recovery_certificate::encode_view(&view)),
+        })
+    }
+
+    async fn fence_recovery(&self, body: proto::FenceRegionLossRequest) -> Result<proto::RegionLossWriterFence, Status> {
+        let port = self.recovery.lifecycle.as_ref()
+            .ok_or_else(|| unsupported_status("FenceRegionLoss", "This listener has no regional recovery authority"))?;
+        let loss = recovery_certificate::decode_loss(required(body.loss.as_ref())?).map_err(invalid_evidence)?;
+        let certificate = recovery_certificate::decode(required(body.certificate.as_ref())?).map_err(invalid_evidence)?;
+        let fence = port.fence(loss, certificate).await.map_err(edit_refusal)?;
+        Ok(recovery_certificate::encode_fence(&fence))
+    }
+
+    async fn import_recovery(&self, body: proto::RegionRecoveryImportRequest) -> Result<proto::DeclaredLossBirth, Status> {
+        let port = self.recovery.lifecycle.as_ref()
+            .ok_or_else(|| unsupported_status("ImportRegionLoss", "This listener has no regional recovery authority"))?;
+        let fence = recovery_certificate::decode_fence(required(body.fence.as_ref())?).map_err(invalid_evidence)?;
+        let certificate = recovery_certificate::decode(required(body.certificate.as_ref())?).map_err(invalid_evidence)?;
+        let source = uuid::Uuid::from_slice(&body.source_database_id)
+            .map_err(|_| invalid_request_status("A source database ID is required"))?;
+        let replacement = uuid::Uuid::from_slice(&body.replacement_database_id)
+            .map_err(|_| invalid_request_status("A replacement database ID is required"))?;
+        let receipt = port.import(ImportRequest { certificate, fence, source, replacement }).await.map_err(edit_refusal)?;
+        Ok(recovery_certificate::encode_birth(&receipt))
+    }
+}
+
+fn required<T>(field: Option<&T>) -> Result<&T, Status> {
+    field.ok_or_else(|| invalid_request_status("Regional recovery evidence is required"))
+}
+
+fn invalid_evidence(_: Anomaly) -> Status {
+    invalid_request_status("Regional recovery evidence is malformed")
 }
 
 fn not_applied(error: Anomaly) -> Status {
@@ -103,7 +158,7 @@ impl NamedService for CellOperatorService {
 }
 
 macro_rules! unary {
-    ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty) => {{
+    ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty, $limit:expr) => {{
         struct Method(CellOperatorService);
 
         impl UnaryService<$req> for Method {
@@ -119,7 +174,7 @@ macro_rules! unary {
         let method = Method($service);
         let request = $request;
         Box::pin(async move {
-            let mut grpc = Grpc::new(ProstCodec::default()).max_decoding_message_size(1024);
+            let mut grpc = Grpc::new(ProstCodec::default()).max_decoding_message_size($limit).max_encoding_message_size(crate::cell::service::MAX_MESSAGE_BYTES);
             Ok(grpc.unary(method, request).await)
         })
     }};
@@ -137,11 +192,17 @@ impl Service<http::Request<Body>> for CellOperatorService {
     fn call(&mut self, request: http::Request<Body>) -> Self::Future {
         match request.uri().path() {
             cell_paths::SET_CELL_ACCOUNT =>
-                unary!(self.clone(), request, set, proto::SetCellAccountRequest, proto::SetCellAccountReply),
+                unary!(self.clone(), request, set, proto::SetCellAccountRequest, proto::SetCellAccountReply, 1024),
             cell_paths::GET_CELL_ACCOUNT =>
-                unary!(self.clone(), request, get, proto::GetCellAccountRequest, proto::GetCellAccountReply),
+                unary!(self.clone(), request, get, proto::GetCellAccountRequest, proto::GetCellAccountReply, 1024),
             cell_paths::LIST_CELL_ACCOUNTS =>
-                unary!(self.clone(), request, list, proto::ListCellAccountsRequest, proto::ListCellAccountsReply),
+                unary!(self.clone(), request, list, proto::ListCellAccountsRequest, proto::ListCellAccountsReply, 1024),
+            cell_paths::READ_CELL_RECOVERY =>
+                unary!(self.clone(), request, read_recovery, proto::ReadCellRecoveryRequest, proto::ReadCellRecoveryReply, 1024),
+            cell_paths::FENCE_REGION_LOSS =>
+                unary!(self.clone(), request, fence_recovery, proto::FenceRegionLossRequest, proto::RegionLossWriterFence, crate::cell::service::MAX_MESSAGE_BYTES),
+            cell_paths::IMPORT_REGION_LOSS =>
+                unary!(self.clone(), request, import_recovery, proto::RegionRecoveryImportRequest, proto::DeclaredLossBirth, crate::cell::service::MAX_MESSAGE_BYTES),
             _ => Box::pin(async { Ok(unsupported_status("cell.method", "Unknown cell operator RPC method").into_http()) }),
         }
     }

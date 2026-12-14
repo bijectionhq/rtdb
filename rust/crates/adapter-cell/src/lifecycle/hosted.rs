@@ -449,7 +449,7 @@ impl LifecycleApi {
                                 }),
                                 source_through: cut.source_through.0,
                                 source_root: Bytes::copy_from_slice(&cut.source_root),
-                                proof: Some(restore_cut_proof(&cut.proof)?),
+                                proof: Some(self.restore_cut_proof(receipt, &cut.proof).await?),
                                 exact_frame: match &cut.proof {
                                     rtdb_history::lineage::restore::RestoreCutProof::Exact(exact) => {
                                         let frame = rtdb_log::sealed_frame::FrameProof::decode(&exact.frame)?;
@@ -510,6 +510,26 @@ impl LifecycleApi {
             }
             _ => return Ok(Err(unavailable())),
         }))
+    }
+
+    async fn restore_cut_proof(
+        &self, receipt: &rtdb_cell::records::RestoreReceipt, proof: &rtdb_history::lineage::restore::RestoreCutProof,
+    ) -> Result<proto::restore_cut_evidence::Proof> {
+        use proto::restore_cut_evidence::Proof;
+        use rtdb_history::lineage::restore::RestoreCutProof;
+
+        let birth = match proof {
+            RestoreCutProof::Genesis => return Ok(Proof::Exact(proto::ReadCutEvidence {
+                frame: None, frame_sealed: None,
+                anchor: Some(proto::read_cut_evidence::Anchor::Genesis(Empty {})),
+                sealed: None,
+                certificate: None,
+            })),
+            RestoreCutProof::Exact(exact) => return Ok(Proof::Exact(restore_cut_anchor(&exact.seal)?)),
+            RestoreCutProof::ForkBirth(bytes) => SealedBirth::decode(bytes)?,
+            RestoreCutProof::DeclaredLoss => SealedBirth::decode(&self.desk.restore_loss_birth(receipt).await?)?,
+        };
+        Ok(Proof::ForkBirth(rtdb_adapter_protocol::seal_evidence::fork_birth(&birth)?))
     }
 
     async fn render_discard(
@@ -712,26 +732,6 @@ fn scope_proto(scope: &ServingScope) -> proto::ServingScope {
     placed_scope(scope.r#ref, &scope.pool, &scope.cell)
 }
 
-
-fn restore_cut_proof(
-    proof: &rtdb_history::lineage::restore::RestoreCutProof,
-) -> Result<proto::restore_cut_evidence::Proof> {
-    use proto::restore_cut_evidence::Proof;
-    use rtdb_history::lineage::restore::RestoreCutProof;
-    Ok(match proof {
-        RestoreCutProof::Genesis => Proof::Exact(proto::ReadCutEvidence {
-            frame: None, frame_sealed: None,
-            anchor: Some(proto::read_cut_evidence::Anchor::Genesis(Empty {})),
-            sealed: None,
-            certificate: None,
-        }),
-        RestoreCutProof::Exact(exact) => Proof::Exact(restore_cut_anchor(&exact.seal)?),
-        RestoreCutProof::ForkBirth(bytes) => {
-            Proof::ForkBirth(rtdb_adapter_protocol::seal_evidence::fork_birth(&SealedBirth::decode(bytes)?)?)
-        }
-        RestoreCutProof::DeclaredLoss => Proof::DeclaredLossBirth(Empty {}),
-    })
-}
 
 fn restore_cut_anchor(exact: &rtdb_history::lineage::restore::RestoredCutSeal) -> Result<proto::ReadCutEvidence> {
     use proto::read_cut_evidence::{Anchor, Record};

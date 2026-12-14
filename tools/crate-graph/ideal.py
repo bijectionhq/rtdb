@@ -85,7 +85,7 @@ USES = {
     'pool-feed': 'standing',
     'auth': 'net outbound trust',
     'session': 'auth database keys log tx',
-    'adapter-api': 'trust',
+    'adapter-api': 'keys trust',  # Recovery receipts use the shared passive key-home verifier.
     'adapter-protocol': 'adapter-api auth cell database keys log pool-feed tx',
     'adapter-cell': 'adapter-api adapter-protocol auth blob catalog cell database erase-ledger erasure fold-core fold-persisted grpc identity keys log maintenance pool-feed standing store trust unit-store writer',
     'adapter-server': 'adapter-protocol adapter-cell grpc trust log net pool-feed tx',  # Peer relays carry NetStream.

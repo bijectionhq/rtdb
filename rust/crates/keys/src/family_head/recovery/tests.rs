@@ -189,3 +189,56 @@ fn replica_reports_unavailable_regions_and_waits_for_escrow_and_material() {
     assert_eq!(policy.available_region_settlement_bound(NonZeroU64::new(2 * day).unwrap()).unwrap(), 10 * day);
     assert!(policy.available_region_settlement_bound(NonZeroU64::MAX).is_err());
 }
+
+#[tokio::test]
+async fn only_the_entire_witnessed_cell_vector_can_be_certified() {
+    use cell::{BarrierDatabase, CellBarrier, CellManifest, CoverageJournal, DatabaseCut, ShippedDatabaseCut, publish_cell_cut};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct Journal {
+        members: Vec<BarrierDatabase>,
+        published: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl CoverageJournal for Journal {
+        async fn barrier(&self, cell: &str, barrier: NonZeroU64) -> Result<CellBarrier> {
+            Ok(CellBarrier {
+                cell: cell.into(), source_region: "east".into(), partner_region: "west".into(),
+                prefix: "recovery/east/7".into(), barrier, databases: self.members.clone(),
+            })
+        }
+
+        async fn publish(&self, manifest: &CellManifest, digest: [u8; 32]) -> Result<IssuerMark> {
+            assert_eq!(manifest.digest()?, digest);
+            self.published.fetch_add(1, Ordering::SeqCst);
+            Ok(IssuerMark { issuer: Uuid::from_u128(41), position: 0, chain: [0; 32] })
+        }
+    }
+
+    let cut = |id| {
+        let mut bucket = bucket();
+        let database = Uuid::from_u128(id);
+        bucket.database = database;
+        for key in &mut bucket.regional_keys { key.generation.database = database; }
+        bucket.escrow.database = database;
+        DatabaseCut {
+            bucket, writer_epoch: NonZeroU64::MIN, covered_position: 7, covered_time: Timestamp(19),
+            certificate_locator: format!("recovery/east/7/{id}/certificate"), certificate_digest: [7; 32],
+        }
+    };
+    let (a, b) = (cut(1), cut(2));
+    let journal = Journal { members: vec![BarrierDatabase::from(&a), BarrierDatabase::from(&b)], published: AtomicUsize::new(0) };
+    let active = RecoveryActivation(());
+    let barrier = NonZeroU64::new(7).unwrap();
+
+    assert!(publish_cell_cut(&active, "source", barrier, vec![ShippedDatabaseCut(a.clone())], &journal).await.is_err());
+    let other = DatabaseCut { covered_position: 8, ..b.clone() };
+    assert!(publish_cell_cut(&active, "source", barrier, vec![ShippedDatabaseCut(a.clone()), ShippedDatabaseCut(other)], &journal).await.is_err());
+    assert_eq!(journal.published.load(Ordering::SeqCst), 0);
+
+    let manifest = publish_cell_cut(&active, "source", barrier, vec![ShippedDatabaseCut(b.clone()), ShippedDatabaseCut(a.clone())], &journal)
+        .await.unwrap().manifest;
+    assert_eq!(manifest.databases, [a, b]);
+    assert_eq!(journal.published.load(Ordering::SeqCst), 1);
+}

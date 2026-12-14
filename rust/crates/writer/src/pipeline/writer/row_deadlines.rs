@@ -617,7 +617,7 @@ impl DeadlineWriter {
                 edits.iter().flatten(), |roots| RowDeadlineAppend::for_group(records, roots), segment,
             ).await?;
             let packet = records.iter().map(|(_, record)| record.clone()).collect();
-            let outcome = match self.seat.writer.send(at, packet, kind) {
+            let outcome = match self.seat.writer.send(at, packet, kind).await {
                 Ok(pending) => pending.await,
                 Err(error) => Err(error),
             };

@@ -18,6 +18,7 @@ use std::{
 use futures::{Stream, StreamExt, stream::BoxStream};
 use prost::Message;
 use rtdb_adapter_api::cell_paths;
+use rtdb_adapter_api::evidence::recovery_certificate::{self, CellCoverageRead};
 use rtdb_auth::{Principal, Right};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::WallClock;
@@ -62,6 +63,7 @@ pub struct CellRoutes {
     pub heads: Option<Arc<NodeHeads>>,
     /// Cell-scoped lifecycle transitions forwarded to the control desk.
     pub control_lifecycle: Option<Arc<rtdb_cell::control::ControlLifecycleClient>>,
+    pub recovery_coverage: Option<Arc<dyn CellCoverageRead>>,
 }
 
 struct Inner {
@@ -294,7 +296,12 @@ impl CellService {
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
-        Ok(Response::new(run(&admitted, verbs::serving_scope(&backend, body), RefusalEffect::NotApplied).await??))
+        let answer = async {
+            let mut reply = verbs::serving_scope(&backend, body).await?;
+            self.attach_recovery_coverage(std::slice::from_mut(&mut reply)).await;
+            Ok::<_, Status>(reply)
+        };
+        Ok(Response::new(run(&admitted, answer, RefusalEffect::NotApplied).await??))
     }
 
     /// Where one database lives: its pool and route generation, from the cell's route register.
@@ -403,7 +410,32 @@ impl CellService {
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
-        Ok(Response::new(run(&admitted, verbs::confirm_scopes(&backend, body), RefusalEffect::NotApplied).await??))
+        let answer = async {
+            let mut reply = verbs::confirm_scopes(&backend, body).await?;
+            self.attach_recovery_coverage(&mut reply.scopes).await;
+            Ok::<_, Status>(reply)
+        };
+        Ok(Response::new(run(&admitted, answer, RefusalEffect::NotApplied).await??))
+    }
+
+    async fn attach_recovery_coverage(&self, replies: &mut [proto::ServingScopeReply]) {
+        use proto::serving_scope_reply::Outcome;
+
+        let Some(port) = &self.0.routes.recovery_coverage else { return };
+        let Some(cell) = replies.iter().find_map(|reply| match &reply.outcome {
+            Some(Outcome::Scope(scope)) => Some(scope.cell.clone()),
+            _ => None,
+        }) else { return };
+        let Ok(Some((certificate, view))) = port.latest(&cell).await else { return };
+        if view.fence.is_some() { return; }
+        let Ok(cut) = recovery_certificate::verify_latest_cell_cut(&certificate, &cell, &view) else { return };
+        for reply in replies {
+            if matches!(&reply.outcome, Some(Outcome::Scope(scope)) if scope.cell == cell)
+                && let Ok(database) = uuid::Uuid::from_slice(&reply.database_id)
+            {
+                reply.recovery_coverage = recovery_certificate::covered_cut(&cut, database).ok();
+            }
+        }
     }
 
     /// The node's public root set, for any client of the listener: public verification material, admitted on the

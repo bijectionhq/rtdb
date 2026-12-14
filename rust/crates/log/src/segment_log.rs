@@ -934,7 +934,7 @@ impl SegmentLog {
         let mut refused = None;
         while let Some((at, group)) = groups.next() {
             let outcome = loop {
-                let outcome = seat.writer.send(at, group.clone(), kind);
+                let outcome = seat.writer.send(at, group.clone(), kind).await;
                 // A later group waits for room in the pipeline, never for the capability: a roll or a withdrawal
                 // waiting for it waits for this batch's own earlier groups too.
                 if matches!(outcome, Err(WriteError::Definite(Refusal::Busy))) && !sent.is_empty() && seat.writer.room().await {

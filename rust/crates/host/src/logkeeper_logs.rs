@@ -26,7 +26,7 @@ use rtdb_identity::NodeIdentity;
 use rtdb_effects::Effects;
 use rtdb_log::{CellLimits, PoolLog, head_annex::ControlKind};
 use rtdb_log::append_capacity::AppendCapacity;
-use rtdb_log::database_scope::{KeyTombstone, SegmentKeyReconciliation};
+use rtdb_log::database_scope::{CellWriteFence, KeyTombstone, SegmentKeyReconciliation};
 use rtdb_log::keeper::{KeeperBoundary, LogTier, Scale};
 use rtdb_log::recovery_history::{RecoveryHistory, SegmentShipper};
 use rtdb_value::error::{Anomaly, Result};
@@ -81,6 +81,7 @@ pub(crate) struct LogkeeperLogs {
     records: rtdb_cell::records::ControlRecords,
     append_capacity: Arc<AppendCapacity>,
     recovery: Option<SegmentShipper>,
+    cell_write_fence: Option<Arc<dyn CellWriteFence>>,
     /// The held tail reads and head reads every pool-feed subscriber on this node shares.
     advances: advance_reads::AdvanceReads,
 }
@@ -132,6 +133,7 @@ impl LogkeeperLogs {
         segment_keys: Arc<dyn SegmentKeys>,
         key_home: Arc<keyhome::KeyHome>,
         recovery_history: Option<RecoveryHistory>,
+        cell_write_fence: Option<Arc<dyn CellWriteFence>>,
         frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
         effects: &Effects,
     ) -> Result<Arc<Self>> {
@@ -233,6 +235,7 @@ impl LogkeeperLogs {
                 Arc::clone(effects.monotonic()),
             ).with_burst_capacity(scale.burst_capacity)),
             recovery,
+            cell_write_fence,
             advances: advance_reads::AdvanceReads::new(),
         }))
     }
@@ -260,6 +263,10 @@ impl PoolLogs for LogkeeperLogs {
         let log = match &self.recovery {
             Some(shipper) => log.with_recovery_history(shipper.clone()),
             _ => log,
+        };
+        let log = match &self.cell_write_fence {
+            Some(fence) => log.with_cell_write_fence(Arc::clone(fence)),
+            None => log,
         };
         Ok(if own { log.with_append_capacity(Arc::clone(&self.append_capacity)) } else { log })
     }

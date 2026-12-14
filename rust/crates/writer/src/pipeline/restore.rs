@@ -889,8 +889,10 @@ impl Forks<'_> {
             None => None,
         };
         // The append worker and fence both check the current head of the private restore.
+        log.check_cell_writer().await.map_err(log_anomaly)?;
         let pending = writer.send(at, vec![frame]).map_err(write_anomaly)?;
         let appended = pending.await.map_err(write_anomaly)?;
+        log.check_cell_writer().await.map_err(|error| log_anomaly(error).with_prior_use_unknown())?;
         drop(ticket);
         let (end, chain) = fenced_end(log.verifier.as_ref(), &segment,
             log.maintenance.fence(&segment).await.map_err(write_anomaly)?)?;

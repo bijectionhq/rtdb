@@ -1078,7 +1078,7 @@ pub async fn serving_scope(
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ServingScope, reason, true)),
     };
-    Ok(proto::ServingScopeReply { database_id, outcome: Some(outcome) })
+    Ok(proto::ServingScopeReply { database_id, outcome: Some(outcome), recovery_coverage: None })
 }
 
 /// Where one database lives: its pool and RTDB's route generation (round 28 G3).
@@ -1152,7 +1152,7 @@ pub async fn confirm_scopes(
                 }
                 Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ConfirmScopes, reason, true)),
             };
-            Ok(proto::ServingScopeReply { database_id, outcome: Some(outcome) })
+            Ok(proto::ServingScopeReply { database_id, outcome: Some(outcome), recovery_coverage: None })
         })
         .buffered(32)
         .collect::<Vec<Result<_, Status>>>()
