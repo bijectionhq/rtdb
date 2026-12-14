@@ -4950,6 +4950,11 @@ class ShellTests(unittest.TestCase):
             "drop-deadline", "the drop records a checked keeper lower bound, stamped under the desk's configured legal erasure bound (K11)",
             "self.desk.drop_record(lo_micros, ", ("self.desk.drop_record(0, ",),
         )
+        self.check_rejected_replacements(
+            "drop-deadline", "a scoped Drop reuses its recorded deadline or stamps the keeper lower bound (K11)",
+            "self.drop_record(lo_micros, crate::records::DropOrigin::default()).unreadable_by_micros",
+            ("self.drop_record(0, crate::records::DropOrigin::default()).unreadable_by_micros",),
+        )
 
     def test_drop_deadlines_state_the_configured_bound(self):
         shell = "drop-deadline"
@@ -6665,7 +6670,7 @@ class ShellTests(unittest.TestCase):
              "pub root_lsn: Lsn,", "pub root_lsn: u64,"),
             ("a catalog fork pin carries a root LSN and an exact version on distinct types",
              "pub exact: Option<(Version, Timestamp)>,", "pub exact: Option<(Lsn, Timestamp)>,"),
-            ("the retained batch-time port resolves a timestamp to a database version",
+            ("the fork catalog opens the requested cut under its own history floor",
              "&head, &storage, BasisHead::Applied(publish.frontier), request,",
              "&head, &storage, BasisHead::Applied(publish.frontier), BasisRequest::Head,"),
             ("the writer's exact child basis crosses the root opener as a version",
@@ -12591,9 +12596,15 @@ class ShellTests(unittest.TestCase):
 
     def test_terminal_restore_marker_agrees_with_heads(self):
         for law, original, replacement in (
-            ("a restore marker resolves its cap before the batch predecessor",
+            ("the writer resolves cut time through the surviving Home history",
              "surviving_data_time(self.database.state().transactions.head(), &self.database.buffers, version).await",
              "Ok(None)"),
+            ("a restore marker supplies its cap time before any older data batch",
+             "&& batch.is_none_or(|(at, _)| at < restore.marker)",
+             "&& batch.is_none_or(|(at, _)| at <= restore.marker)"),
+            ("a restore marker supplies its cap time before any older data batch",
+             "return Ok(restore.cap_time);\n    }\n    Ok(batch.map(|(_, time)| time))",
+             "return Ok(batch.map(|(_, time)| time));\n    }\n    Ok(batch.map(|(_, time)| time))"),
             ("the shared restore cap function resolves scoped cut time before awake cap",
              "(cap_micros != i64::MIN).then_some(cap_micros)", "None"),
             ("the shared restore cap function resolves scoped cut time before awake cap",

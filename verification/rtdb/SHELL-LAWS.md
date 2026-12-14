@@ -5481,3 +5481,11 @@ No shared descriptor source changed in S3E.
 | Previous clause | Classification | Live binding and reason |
 | --- | --- | --- |
 | Scoped erasure gives the order point both the removal and retired payload inventory | REPLACED | Publication cutover `7589339e41` replaces the detached inventory with a release ledger in the same staging edit. Each affected manifest and exact stock delta is recorded at the erasure commit, and the writer folds the edit into that transaction before append. Controls zero the release amount, omit its ledger, or omit the fold. |
+
+## Gate debt · surviving cuts and scoped Drop
+
+| Previous clause | Classification | Live binding and reason |
+| --- | --- | --- |
+| The retained batch-time port resolves a timestamp to a database version | MOVED | History cutover `414dcd99ee` unifies Head, Exact, and AsOf in the shared basis opener. The fork catalog passes the request and its retained floor to that opener, while `hosted-history-basis` binds the typed AsOf selection and its signed restore interval. The fork control substitutes Head for the request. |
+| A restore marker resolves its cap before the batch predecessor | MOVED | The same cutover gives the writer one surviving-history read. A separate binding follows the cap preference to the shared decoder, with controls that widen the marker boundary or return the older batch time. |
+| Drop stamps the checked keeper lower bound under the desk's configured erasure bound | MOVED CONTROL | The hosted scoped path now obtains the lower bound inside the desk, after looking for a recorded deadline. Bind both hosted entry points and retain the configured-bound stamp in the desk. |

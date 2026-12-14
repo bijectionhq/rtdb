@@ -116,7 +116,7 @@
       ],
       "require": {
         "a catalog fork pin carries a root LSN and an exact version on distinct types": "pub\\s+struct\\s+ForkPin\\s*\\{\\s*pub\\s+root_lsn:\\s*Lsn,\\s*pub\\s+root:\\s*\\[u8;\\s*32\\],\\s*pub\\s+cap:\\s*Option<Timestamp>,\\s*pub\\s+exact:\\s*Option<\\(Version,\\s*Timestamp\\)>",
-        "the retained batch-time port resolves a timestamp to a database version": "let selected = open_basis\\(\\s*&head, &storage, BasisHead::Applied\\(publish\\.frontier\\), request,\\s*Version\\(publish\\.writer_history_floor\\), Timestamp::MIN, None, \\(\\),\\s*\\)\\.await\\?;"
+        "the fork catalog opens the requested cut under its own history floor": "let selected = open_basis\\(\\s*&head, &storage, BasisHead::Applied\\(publish\\.frontier\\), request,\\s*Version\\(publish\\.writer_history_floor\\), Timestamp::MIN, None, \\(\\),\\s*\\)\\.await\\?;"
       }
     },
     {

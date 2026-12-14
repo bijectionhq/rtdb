@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell/src/lifecycle/desk/admission.rs"
+      ],
+      "require": {
+        "a scoped Drop reuses its recorded deadline or stamps the keeper lower bound (K11)": "pub async fn admit_scoped_drop\\([\\s\\S]*?Some\\(plan\\) if plan\\.database == database => \\(plan\\.name, plan\\.record\\.unreadable_by_micros\\),[\\s\\S]*?let LifecycleReadAnswer::ForkTime \\{ lo_micros, \\.\\. \\} = self\\.dispatcher\\.read\\(&pool, LifecycleRead::ForkTime\\)\\.await\\?[\\s\\S]*?\\(name, self\\.drop_record\\(lo_micros, crate::records::DropOrigin::default\\(\\)\\)\\.unreadable_by_micros\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/lifecycle/acts/verbs.rs"
       ],
       "require": {
