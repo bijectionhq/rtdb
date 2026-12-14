@@ -107,6 +107,49 @@ impl GcsBlobStore {
         Ok(url)
     }
 
+    async fn listing_page(
+        &self,
+        key: &ObjectKey,
+        listing: Listing,
+        physical_prefix: Option<&str>,
+        continuation: Option<&ListContinuation>,
+    ) -> Result<GcsListResponse> {
+        let mut url = self.list_url()?;
+        {
+            let mut query = url.query_pairs_mut();
+            let limit = match listing {
+                Listing::Current(limit) => Some(limit),
+                Listing::Versions(limit) => {
+                    query.append_pair("versions", "true");
+                    Some(limit)
+                }
+                Listing::Retirement => {
+                    query.append_pair("versions", "true");
+                    None
+                }
+            };
+            if let Some(limit) = limit {
+                query.append_pair("maxResults", &limit.clamp(1, 1000).to_string());
+            }
+            if let Some(prefix) = physical_prefix {
+                query.append_pair("prefix", prefix);
+            }
+            if let Some(token) = continuation {
+                query.append_pair("pageToken", token.as_str());
+            }
+        }
+        let response = self.send_authed(key, Method::GET, &url, Bytes::new(), &[]).await?;
+        let status = response.status().as_u16();
+        if !response.status().is_success() {
+            let text = response.text().await.unwrap_or_default();
+            return Err(map_status(key, status, &text));
+        }
+        response.json().await.map_err(|error| Error::Remote {
+            key: key.to_string(),
+            message: error.to_string(),
+        })
+    }
+
     async fn send_authed(
         &self,
         key: &ObjectKey,
@@ -341,6 +384,19 @@ struct GcsListResponse {
     items: Vec<GcsObjectMeta>,
     #[serde(default)]
     next_page_token: Option<String>,
+}
+
+impl GcsListResponse {
+    fn into_page(self) -> (Vec<GcsObjectMeta>, Option<ListContinuation>) {
+        let next = self.next_page_token.filter(|token| !token.is_empty()).map(ListContinuation::new);
+        (self.items, next)
+    }
+}
+
+enum Listing {
+    Current(usize),
+    Versions(usize),
+    Retirement,
 }
 
 struct GcsChildResponse {
@@ -658,36 +714,13 @@ impl BlobStore for GcsBlobStore {
         ctx: &ReadContext,
     ) -> Result<ListPage> {
         let _admission = self.io.admit_scheduled(ctx, 0).await?;
-        let mut url = self.list_url()?;
-        let physical_prefix = match (&self.prefix, prefix) {
-            (Some(base), Some(sub)) => Some(format!("{}/", base.join(sub)?.as_str())),
-            (Some(base), None) => Some(format!("{}/", base.as_str())),
-            (None, Some(sub)) => Some(format!("{}/", sub.as_str())),
-            (None, None) => None,
-        };
-        {
-            let mut q = url.query_pairs_mut();
-            q.append_pair("maxResults", &limit.clamp(1, 1000).to_string());
-            if let Some(p) = &physical_prefix {
-                q.append_pair("prefix", p);
-            }
-            if let Some(token) = continuation {
-                q.append_pair("pageToken", token.as_str());
-            }
-        }
+        let physical_prefix = ObjectKey::provider_directory_prefix(self.prefix.as_ref(), prefix)?;
         let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("list").expect("valid"));
-        let response = self.send_authed(&err_key, Method::GET, &url, Bytes::new(), &[]).await?;
-        let status = response.status().as_u16();
-        if !response.status().is_success() {
-            let text = response.text().await.unwrap_or_default();
-            return Err(map_status(&err_key, status, &text));
-        }
-        let parsed: GcsListResponse = response.json().await.map_err(|error| Error::Remote {
-            key: err_key.to_string(),
-            message: error.to_string(),
-        })?;
+        let (items, next) = self.listing_page(
+            &err_key, Listing::Current(limit), physical_prefix.as_deref(), continuation,
+        ).await?.into_page();
         let mut entries = Vec::new();
-        for item in parsed.items {
+        for item in items {
             let raw_name = item.name.as_deref();
             let Some(logical) = ObjectKey::from_provider_listing(raw_name, self.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
             let tag = gcs_tag(&item, &logical)?;
@@ -699,7 +732,6 @@ impl BlobStore for GcsBlobStore {
             });
             entries.push(BlobMeta { key: logical, size, tag, sha256: None, version });
         }
-        let next = parsed.next_page_token.filter(|t| !t.is_empty()).map(ListContinuation::new);
         Ok(ListPage { entries, next })
     }
 
@@ -939,37 +971,13 @@ impl VersionInventory for GcsBlobStore {
         continuation: Option<&ListContinuation>,
         limit: usize,
     ) -> Result<VersionPage> {
-        let mut url = self.list_url()?;
-        let physical_prefix = match (&self.prefix, prefix) {
-            (Some(base), Some(sub)) => Some(format!("{}/", base.join(sub)?.as_str())),
-            (Some(base), None) => Some(format!("{}/", base.as_str())),
-            (None, Some(sub)) => Some(format!("{}/", sub.as_str())),
-            (None, None) => None,
-        };
-        {
-            let mut q = url.query_pairs_mut();
-            q.append_pair("versions", "true");
-            q.append_pair("maxResults", &limit.clamp(1, 1000).to_string());
-            if let Some(p) = &physical_prefix {
-                q.append_pair("prefix", p);
-            }
-            if let Some(token) = continuation {
-                q.append_pair("pageToken", token.as_str());
-            }
-        }
+        let physical_prefix = ObjectKey::provider_directory_prefix(self.prefix.as_ref(), prefix)?;
         let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("versions").expect("valid"));
-        let response = self.send_authed(&err_key, Method::GET, &url, Bytes::new(), &[]).await?;
-        let status = response.status().as_u16();
-        if !response.status().is_success() {
-            let text = response.text().await.unwrap_or_default();
-            return Err(map_status(&err_key, status, &text));
-        }
-        let parsed: GcsListResponse = response.json().await.map_err(|error| Error::Remote {
-            key: err_key.to_string(),
-            message: error.to_string(),
-        })?;
+        let (items, next) = self.listing_page(
+            &err_key, Listing::Versions(limit), physical_prefix.as_deref(), continuation,
+        ).await?.into_page();
         let mut entries = Vec::new();
-        for item in parsed.items {
+        for item in items {
             let raw_name = item.name.as_deref();
             let Some(logical) = ObjectKey::from_provider_listing(raw_name, self.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
             let size = gcs_size(&item, &logical)?;
@@ -989,7 +997,6 @@ impl VersionInventory for GcsBlobStore {
                 is_delete_marker: false,
             });
         }
-        let next = parsed.next_page_token.filter(|t| !t.is_empty()).map(ListContinuation::new);
         Ok(VersionPage { entries, next })
     }
 }
@@ -1037,30 +1044,14 @@ impl BlobRetirement for GcsBlobStore {
 
     async fn erase(&self, key: &ObjectKey) -> Result<EraseOutcome> {
         let physical = self.physical_key(key)?;
-        let mut page_token: Option<String> = None;
+        let mut continuation = None;
         let mut latest_hold: Option<Timestamp> = None;
 
         loop {
-            let mut url = self.list_url()?;
-            {
-                let mut q = url.query_pairs_mut();
-                q.append_pair("versions", "true");
-                q.append_pair("prefix", physical.as_str());
-                if let Some(token) = &page_token {
-                    q.append_pair("pageToken", token);
-                }
-            }
-            let response = self.send_authed(key, Method::GET, &url, Bytes::new(), &[]).await?;
-            let status = response.status().as_u16();
-            if !response.status().is_success() {
-                let text = response.text().await.unwrap_or_default();
-                return Err(map_status(key, status, &text));
-            }
-            let parsed: GcsListResponse = response.json().await.map_err(|error| Error::Remote {
-                key: key.to_string(),
-                message: error.to_string(),
-            })?;
-            for item in parsed.items {
+            let (items, next) = self.listing_page(
+                key, Listing::Retirement, Some(physical.as_str()), continuation.as_ref(),
+            ).await?.into_page();
+            for item in items {
                 if item.name.as_deref() != Some(physical.as_str()) {
                     continue;
                 }
@@ -1098,8 +1089,8 @@ impl BlobRetirement for GcsBlobStore {
                     }
                 }
             }
-            page_token = parsed.next_page_token.filter(|t| !t.is_empty());
-            if page_token.is_none() {
+            continuation = next;
+            if continuation.is_none() {
                 break;
             }
         }
@@ -1265,6 +1256,51 @@ mod tests {
         let token = opened.immutable.stage(&key, StagePayload::Bytes(Bytes::from_static(b"abc"))).await.unwrap();
         opened.immutable.abort(&token).await.unwrap();
         server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn version_listing_and_retirement_send_distinct_prefixes_and_replay_native_tokens() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let serve = async {
+            respond(&listener, "200 OK", "", r#"{"location":"US","versioning":{"enabled":true}}"#).await;
+            let listed = respond(&listener, "200 OK", "", concat!(
+                r#"{"items":[{"name":"base/dir/key","size":"7","generation":"17"}],"#,
+                r#""nextPageToken":"a+b"}"#,
+            )).await;
+            assert!(listed.starts_with("get /storage/v1/b/test-bucket/o?versions=true&maxresults=2&prefix=base%2fdir%2f "));
+
+            let first = respond(&listener, "200 OK", "", r#"{"nextPageToken":"c+d"}"#).await;
+            assert!(first.starts_with("get /storage/v1/b/test-bucket/o?versions=true&prefix=base%2fdir%2fkey "));
+            let second = respond(&listener, "200 OK", "", concat!(
+                r#"{"items":[{"name":"base/dir/key-neighbor","generation":"19"},"#,
+                r#"{"name":"base/dir/key","generation":"17"}]}"#,
+            )).await;
+            assert!(second.starts_with("get /storage/v1/b/test-bucket/o?versions=true&prefix=base%2fdir%2fkey&pagetoken=c%2bd "));
+            let deleted = respond(&listener, "204 No Content", "", "").await;
+            assert!(deleted.starts_with("delete /storage/v1/b/test-bucket/o/base%2fdir%2fkey?generation=17 "));
+        };
+        let exercise = async {
+            let mut cfg = GcsConfig::new("proj-1", "test-bucket");
+            let network = Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()));
+            let origin = rtdb_outbound::InfrastructureEndpoint::new(&endpoint, None).unwrap();
+            let grant = Infrastructure::new(network, vec![origin], None).unwrap();
+            let http = HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(1 << 20));
+            cfg.endpoint = Some(endpoint);
+            cfg.prefix = Some("base".into());
+            let (store, _) = open_probed(&cfg, http, Arc::new(StaticGcsPort), IoRegion::new()).await.unwrap();
+
+            let directory = ObjectKey::new("dir").unwrap();
+            let key = ObjectKey::new("dir/key").unwrap();
+            let page = store.list_versions(Some(&directory), None, 2).await.unwrap();
+            assert_eq!(page.next.unwrap().as_str(), "a+b");
+            assert_eq!(page.entries.len(), 1);
+            assert_eq!(page.entries[0].key, key);
+            assert_eq!(page.entries[0].version.version, "17");
+            assert_eq!(page.entries[0].size, 7);
+            assert!(matches!(store.erase(&key).await.unwrap(), EraseOutcome::Settled));
+        };
+        tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
     }
 
     async fn respond(listener: &TcpListener, status: &str, extra: &str, body: &str) -> String {

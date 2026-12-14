@@ -23,7 +23,7 @@ use aws_sdk_s3::{
     Client,
     config::{BehaviorVersion, Region},
     error::{ProvideErrorMetadata, SdkError},
-    operation::list_objects_v2::ListObjectsV2Output,
+    operation::{list_object_versions::ListObjectVersionsOutput, list_objects_v2::ListObjectsV2Output},
     primitives::{ByteStream, DateTime as AwsDateTime},
     types::{
         BucketVersioningStatus, ChecksumAlgorithm, ChecksumMode, CompletedMultipartUpload,
@@ -415,6 +415,87 @@ fn s3_size(size: Option<i64>, key: &ObjectKey) -> Result<u64> {
     size.and_then(|size| u64::try_from(size).ok()).ok_or_else(|| Error::invalid_object_size(key))
 }
 
+struct VersionMarkers {
+    key: String,
+    version: Option<String>,
+}
+
+impl VersionMarkers {
+    fn decode(cursor: &ListContinuation) -> Self {
+        let cursor = cursor.as_str();
+        let (key, version) = cursor.split_once('\0').unwrap_or((cursor, ""));
+        Self {
+            key: key.to_owned(),
+            version: (!version.is_empty()).then(|| version.to_owned()),
+        }
+    }
+
+    fn after(page: &ListObjectVersionsOutput) -> Option<Self> {
+        if !page.is_truncated().unwrap_or(false) {
+            return None;
+        }
+        Some(Self {
+            key: page.next_key_marker()?.to_owned(),
+            version: page.next_version_id_marker().map(str::to_owned),
+        })
+    }
+
+    fn encode(self) -> ListContinuation {
+        ListContinuation::new(format!("{}\0{}", self.key, self.version.unwrap_or_default()))
+    }
+}
+
+async fn list_version_page(
+    client: &Client,
+    bucket: &str,
+    physical_prefix: Option<&str>,
+    max_keys: i32,
+    markers: Option<&VersionMarkers>,
+    request_key: &ObjectKey,
+) -> Result<ListObjectVersionsOutput> {
+    let mut request = client.list_object_versions().bucket(bucket).max_keys(max_keys);
+    if let Some(prefix) = physical_prefix {
+        request = request.prefix(prefix);
+    }
+    if let Some(markers) = markers {
+        request = request.key_marker(&markers.key);
+        if let Some(version) = &markers.version {
+            request = request.version_id_marker(version);
+        }
+    }
+    request.send().await.map_err(|error| map_sdk_error(request_key, error))
+}
+
+struct NativeVersion<'a> {
+    key: Option<&'a str>,
+    version: Option<&'a str>,
+    size: Option<i64>,
+    is_latest: bool,
+    is_delete_marker: bool,
+}
+
+impl<'a> NativeVersion<'a> {
+    fn listed(page: &'a ListObjectVersionsOutput) -> impl Iterator<Item = Self> {
+        page.versions().iter().map(|version| NativeVersion {
+            key: version.key(),
+            version: version.version_id(),
+            size: version.size(),
+            is_latest: version.is_latest().unwrap_or(false),
+            is_delete_marker: false,
+        }).chain(page.delete_markers().iter().map(|marker| NativeVersion {
+            key: marker.key(),
+            version: marker.version_id(),
+            size: Some(0),
+            is_latest: marker.is_latest().unwrap_or(false),
+            is_delete_marker: true,
+        }))
+    }
+
+    fn valid_id(&self) -> Option<&'a str> {
+        self.version.filter(|id| crate::valid_object_version(id.as_bytes()))
+    }
+}
+
 fn require_strong_etag(key: &ObjectKey, raw: Option<&str>) -> Result<Tag> {
     strong_entity_tag(raw)
         .filter(|tag| tag != "*")
@@ -598,12 +679,7 @@ impl BlobStore for S3BlobStore {
         limit: usize,
         ctx: &ReadContext,
     ) -> Result<ListPage> {
-        let physical_prefix = match (&self.prefix, prefix) {
-            (Some(base), Some(sub)) => Some(format!("{}/", base.join(sub)?.as_str())),
-            (Some(base), None) => Some(format!("{}/", base.as_str())),
-            (None, Some(sub)) => Some(format!("{}/", sub.as_str())),
-            (None, None) => None,
-        };
+        let physical_prefix = ObjectKey::provider_directory_prefix(self.prefix.as_ref(), prefix)?;
         let limit = limit.clamp(1, 1000);
         let client = self.client.clone();
         let bucket = self.bucket.clone();
@@ -1019,45 +1095,28 @@ impl VersionInventory for S3BlobStore {
         continuation: Option<&ListContinuation>,
         limit: usize,
     ) -> Result<VersionPage> {
-        let physical_prefix = match (&self.prefix, prefix) {
-            (Some(base), Some(sub)) => Some(format!("{}/", base.join(sub)?.as_str())),
-            (Some(base), None) => Some(format!("{}/", base.as_str())),
-            (None, Some(sub)) => Some(format!("{}/", sub.as_str())),
-            (None, None) => None,
-        };
+        let physical_prefix = ObjectKey::provider_directory_prefix(self.prefix.as_ref(), prefix)?;
         let max_keys = i32::try_from(limit.clamp(1, 1000)).unwrap_or(1000);
         let client = self.client.clone();
         let bucket = self.bucket.clone();
         let s3_ns = self.s3_namespace.clone();
         let base_prefix = self.prefix.clone();
         let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("versions").expect("valid"));
-        let cursor = continuation.map(|c| c.as_str().to_owned());
+        let markers = continuation.map(VersionMarkers::decode);
         let ctx = ReadContext::background();
         self.io
             .run_async(&ctx, async move {
-                let mut req = client.list_object_versions().bucket(&bucket).max_keys(max_keys);
-                if let Some(p) = physical_prefix.as_deref() {
-                    req = req.prefix(p);
-                }
-                if let Some(c) = cursor {
-                    if let Some((km, vm)) = c.split_once('\0') {
-                        req = req.key_marker(km);
-                        if !vm.is_empty() {
-                            req = req.version_id_marker(vm);
-                        }
-                    } else {
-                        req = req.key_marker(c);
-                    }
-                }
-                let page = req.send().await.map_err(|error| map_sdk_error(&err_key, error))?;
+                let page = list_version_page(
+                    &client, &bucket, physical_prefix.as_deref(), max_keys, markers.as_ref(), &err_key,
+                ).await?;
                 let mut entries = Vec::new();
-                for v in page.versions() {
-                    let raw_key = v.key();
+                for version in NativeVersion::listed(&page) {
+                    let raw_key = version.key;
                     let Some(logical) = ObjectKey::from_provider_listing(raw_key, base_prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
-                    let ver_id = v.version_id().filter(|id| crate::valid_object_version(id.as_bytes())).ok_or_else(|| Error::Remote {
+                    let ver_id = version.valid_id().ok_or_else(|| Error::Remote {
                         key: logical.to_string(), message: "S3 version inventory lacks a valid version identifier".into(),
                     })?;
-                    let size = s3_size(v.size(), &logical)?;
+                    let size = s3_size(version.size, &logical)?;
                     entries.push(VersionEntry {
                         key: logical,
                         version: PhysicalObjectVersion {
@@ -1066,33 +1125,11 @@ impl VersionInventory for S3BlobStore {
                             version: ver_id.to_owned(),
                         },
                         size,
-                        is_latest: v.is_latest().unwrap_or(false),
-                        is_delete_marker: false,
+                        is_latest: version.is_latest,
+                        is_delete_marker: version.is_delete_marker,
                     });
                 }
-                for dm in page.delete_markers() {
-                    let raw_key = dm.key();
-                    let Some(logical) = ObjectKey::from_provider_listing(raw_key, base_prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
-                    let ver_id = dm.version_id().filter(|id| crate::valid_object_version(id.as_bytes())).ok_or_else(|| Error::Remote {
-                        key: logical.to_string(), message: "S3 version inventory lacks a valid version identifier".into(),
-                    })?;
-                    entries.push(VersionEntry {
-                        key: logical,
-                        version: PhysicalObjectVersion {
-                            namespace: s3_ns.clone(),
-                            key: raw_key.expect("validated listing name").to_owned(),
-                            version: ver_id.to_owned(),
-                        },
-                        size: 0,
-                        is_latest: dm.is_latest().unwrap_or(false),
-                        is_delete_marker: true,
-                    });
-                }
-                let next = page.is_truncated().filter(|t| *t).and_then(|_| {
-                    let km = page.next_key_marker()?;
-                    let vm = page.next_version_id_marker().unwrap_or("");
-                    Some(ListContinuation::new(format!("{km}\0{vm}")))
-                });
+                let next = VersionMarkers::after(&page).map(VersionMarkers::encode);
                 Ok(VersionPage { entries, next })
             })
             .await
@@ -1159,38 +1196,19 @@ impl BlobRetirement for S3BlobStore {
         let ctx = ReadContext::background();
         self.io
             .run_async(&ctx, async move {
-                let mut key_marker: Option<String> = None;
-                let mut version_marker: Option<String> = None;
+                let mut markers = None;
                 let mut latest_hold: Option<Timestamp> = None;
                 let mut saw_any_version = false;
 
                 loop {
-                    let mut req = client
-                        .list_object_versions()
-                        .bucket(&bucket)
-                        .prefix(physical.as_str())
-                        .max_keys(1000);
-                    if let Some(km) = &key_marker {
-                        req = req.key_marker(km);
-                    }
-                    if let Some(vm) = &version_marker {
-                        req = req.version_id_marker(vm);
-                    }
-                    let page = req.send().await.map_err(|error| map_sdk_error(&key_owned, error))?;
-                    let mut targets: Vec<Option<String>> = Vec::new();
-                    for v in page.versions() {
-                        if v.key() == Some(physical.as_str()) {
-                            saw_any_version = true;
-                            targets.push(v.version_id().filter(|id| crate::valid_object_version(id.as_bytes())).map(str::to_owned));
-                        }
-                    }
-                    for dm in page.delete_markers() {
-                        if dm.key() == Some(physical.as_str()) {
-                            saw_any_version = true;
-                            targets.push(dm.version_id().filter(|id| crate::valid_object_version(id.as_bytes())).map(str::to_owned));
-                        }
-                    }
+                    let page = list_version_page(
+                        &client, &bucket, Some(physical.as_str()), 1000, markers.as_ref(), &key_owned,
+                    ).await?;
+                    let targets = NativeVersion::listed(&page)
+                        .filter(|version| version.key == Some(physical.as_str()))
+                        .map(|version| version.valid_id().map(str::to_owned));
                     for version_id in targets {
+                        saw_any_version = true;
                         let mut del = client.delete_object().bucket(&bucket).key(physical.as_str());
                         if let Some(vid) = &version_id {
                             del = del.version_id(vid);
@@ -1227,12 +1245,8 @@ impl BlobRetirement for S3BlobStore {
                             Err(error) => return Err(map_sdk_error(&key_owned, error)),
                         }
                     }
-                    if !page.is_truncated().unwrap_or(false) {
-                        break;
-                    }
-                    key_marker = page.next_key_marker().map(str::to_owned);
-                    version_marker = page.next_version_id_marker().map(str::to_owned);
-                    if key_marker.is_none() {
+                    markers = VersionMarkers::after(&page);
+                    if markers.is_none() {
                         break;
                     }
                 }
@@ -1399,6 +1413,36 @@ mod tests {
             assert_eq!(parts.load(Ordering::SeqCst), 1);
         };
         tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
+    }
+
+    #[test]
+    fn version_inventory_carries_native_markers_and_delete_entries() {
+        use aws_sdk_s3::types::{DeleteMarkerEntry, ObjectVersion};
+
+        let page = ListObjectVersionsOutput::builder()
+            .is_truncated(true)
+            .next_key_marker("directory/key")
+            .next_version_id_marker("marker-version")
+            .versions(ObjectVersion::builder()
+                .key("directory/key").version_id("data-version").size(17).build())
+            .delete_markers(DeleteMarkerEntry::builder()
+                .key("directory/key").version_id("marker-version").is_latest(true).build())
+            .build();
+        let cursor = VersionMarkers::after(&page).unwrap().encode();
+        assert_eq!(cursor.as_str(), "directory/key\0marker-version");
+        let markers = VersionMarkers::decode(&cursor);
+        assert_eq!(markers.key, "directory/key");
+        assert_eq!(markers.version.as_deref(), Some("marker-version"));
+
+        let entries = NativeVersion::listed(&page).collect::<Vec<_>>();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].valid_id(), Some("data-version"));
+        assert_eq!(entries[0].size, Some(17));
+        assert!(!entries[0].is_delete_marker);
+        assert_eq!(entries[1].key, Some("directory/key"));
+        assert_eq!(entries[1].valid_id(), Some("marker-version"));
+        assert_eq!(entries[1].size, Some(0));
+        assert!(entries[1].is_latest && entries[1].is_delete_marker);
     }
 
     #[test]

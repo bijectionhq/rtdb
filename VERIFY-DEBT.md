@@ -6443,6 +6443,13 @@ Rust regressions and the new static mutation control are written and remain unru
 - Format 5 activation is the approved zero-user hard cut.
   Account for old attempts with format 4 and drain old workers before enabling format 5.
   Post-close S3 multipart and Azure block cancellation can remain pending and retain the attached entry until native evidence establishes an outcome.
+
+### Wave 3 provider listing equivalence
+
+- Written and unrun: `cargo test --locked -p rtdb-s3 --lib version_inventory_carries_native_markers_and_delete_entries` covers the paired cursor and the decoded version and delete-marker rows.
+- Written and unrun: `cargo test --locked -p rtdb-gcs --lib version_listing_and_retirement_send_distinct_prefixes_and_replay_native_tokens` and `cargo test --locked -p rtdb-azure --lib version_listing_and_retirement_send_distinct_prefixes_and_replay_native_markers` cover provider request paths and query bytes, continuation after an empty page, and exact generation or version deletion beside a neighboring key.
+- Owed at owner qualification: run the existing GCS, Azure and S3 provider listing and retirement regressions and compare captured request traces with the equivalence slice's parent.
+
 ### S3E P3 base history admission
 
 - The Fold Persisted crate run at `7962a7747b` passed `an_aligned_head_with_no_owner_roots_holds_the_full_history`.

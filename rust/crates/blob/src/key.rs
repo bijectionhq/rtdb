@@ -46,6 +46,16 @@ impl ObjectKey {
         Self::new(rest).ok()
     }
 
+    /// Builds the physical directory prefix used by flat provider listings.
+    pub fn provider_directory_prefix(base: Option<&Self>, directory: Option<&Self>) -> Result<Option<String>> {
+        let prefix = match (base, directory) {
+            (Some(base), Some(directory)) => Some(format!("{}/", base.join(directory)?)),
+            (Some(key), None) | (None, Some(key)) => Some(format!("{key}/")),
+            (None, None) => None,
+        };
+        Ok(prefix)
+    }
+
     /// Projects a provider's listing key within the requested physical range into the data namespace.
     pub fn from_provider_listing(
         raw: Option<&str>, base: Option<&Self>, physical_prefix: Option<&str>, request: &Self,

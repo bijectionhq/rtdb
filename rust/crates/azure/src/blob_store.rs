@@ -104,6 +104,57 @@ impl AzureBlobStore {
             .map_err(|error| Error::Task(format!("malformed Azure upload token: {error}")))
     }
 
+    async fn listing_page(
+        &self,
+        key: &ObjectKey,
+        listing: Listing,
+        physical_prefix: Option<&str>,
+        continuation: Option<&ListContinuation>,
+    ) -> Result<EnumerationResults> {
+        let mut url = self.container_url.clone();
+        {
+            let mut query = url.query_pairs_mut();
+            query.append_pair("restype", "container");
+            query.append_pair("comp", "list");
+            let limit = match listing {
+                Listing::Current(limit) => Some(limit),
+                Listing::Versions(limit) => {
+                    query.append_pair("include", "versions");
+                    Some(limit)
+                }
+                Listing::Retirement => {
+                    query.append_pair("include", "versions");
+                    None
+                }
+            };
+            if let Some(limit) = limit {
+                query.append_pair("maxresults", &limit.clamp(1, 5000).to_string());
+            }
+            if let Some(prefix) = physical_prefix {
+                query.append_pair("prefix", prefix);
+            }
+            if let Some(marker) = continuation {
+                query.append_pair("marker", marker.as_str());
+            }
+        }
+        let response = self.send_authed(key, Method::GET, &url, Bytes::new(), &[]).await?;
+        let status = response.status().as_u16();
+        let text = response.text().await.unwrap_or_default();
+        if status < 200 || status >= 300 {
+            return Err(map_status(key, status, &text));
+        }
+        quick_xml::de::from_str(&text).map_err(|error| {
+            let name = match listing {
+                Listing::Versions(_) => "version list",
+                Listing::Current(_) | Listing::Retirement => "list",
+            };
+            Error::Remote {
+                key: key.to_string(),
+                message: format!("malformed Azure {name} XML: {error}"),
+            }
+        })
+    }
+
     async fn send_authed(
         &self,
         key: &ObjectKey,
@@ -543,6 +594,20 @@ struct EnumerationResults {
     next_marker: Option<String>,
 }
 
+impl EnumerationResults {
+    fn into_page(self) -> (Vec<BlobItem>, Option<ListContinuation>) {
+        let items = self.blobs.map_or_else(Vec::new, |blobs| blobs.blob);
+        let next = self.next_marker.filter(|marker| !marker.is_empty()).map(ListContinuation::new);
+        (items, next)
+    }
+}
+
+enum Listing {
+    Current(usize),
+    Versions(usize),
+    Retirement,
+}
+
 #[derive(Deserialize)]
 struct BlobsElement {
     #[serde(rename = "Blob", default)]
@@ -752,54 +817,26 @@ impl BlobStore for AzureBlobStore {
         ctx: &ReadContext,
     ) -> Result<ListPage> {
         let _admission = self.io.admit_scheduled(ctx, 0).await?;
-        let mut url = self.container_url.clone();
-        let physical_prefix = match (&self.prefix, prefix) {
-            (Some(base), Some(sub)) => Some(format!("{}/", base.join(sub)?.as_str())),
-            (Some(base), None) => Some(format!("{}/", base.as_str())),
-            (None, Some(sub)) => Some(format!("{}/", sub.as_str())),
-            (None, None) => None,
-        };
-        {
-            let mut q = url.query_pairs_mut();
-            q.append_pair("restype", "container");
-            q.append_pair("comp", "list");
-            q.append_pair("maxresults", &limit.clamp(1, 5000).to_string());
-            if let Some(p) = &physical_prefix {
-                q.append_pair("prefix", p);
-            }
-            if let Some(marker) = continuation {
-                q.append_pair("marker", marker.as_str());
-            }
-        }
+        let physical_prefix = ObjectKey::provider_directory_prefix(self.prefix.as_ref(), prefix)?;
         let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("list").expect("valid"));
-        let response = self.send_authed(&err_key, Method::GET, &url, Bytes::new(), &[]).await?;
-        let status = response.status().as_u16();
-        let text = response.text().await.unwrap_or_default();
-        if status < 200 || status >= 300 {
-            return Err(map_status(&err_key, status, &text));
-        }
-        let parsed: EnumerationResults = quick_xml::de::from_str(&text).map_err(|error| Error::Remote {
-            key: err_key.to_string(),
-            message: format!("malformed Azure list XML: {error}"),
-        })?;
+        let (items, next) = self.listing_page(
+            &err_key, Listing::Current(limit), physical_prefix.as_deref(), continuation,
+        ).await?.into_page();
         let mut entries = Vec::new();
-        if let Some(blobs) = parsed.blobs {
-            for item in blobs.blob {
-                let Some(logical) = ObjectKey::from_provider_listing(Some(&item.name), self.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
-                let props = item.properties.as_ref();
-                let etag = strong_entity_tag(props.and_then(|p| p.etag.as_deref())).ok_or_else(|| Error::Remote {
-                    key: logical.to_string(), message: "Azure listing lacks a strong ETag".into(),
-                })?;
-                let size = props.and_then(|p| p.content_length).ok_or_else(|| Error::invalid_object_size(&logical))?;
-                let version = item.version_id.map(|v| PhysicalObjectVersion {
-                    namespace: self.azure_namespace.clone(),
-                    key: item.name.clone(),
-                    version: v,
-                });
-                entries.push(BlobMeta { key: logical, size, tag: Tag(etag), sha256: None, version });
-            }
+        for item in items {
+            let Some(logical) = ObjectKey::from_provider_listing(Some(&item.name), self.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
+            let props = item.properties.as_ref();
+            let etag = strong_entity_tag(props.and_then(|p| p.etag.as_deref())).ok_or_else(|| Error::Remote {
+                key: logical.to_string(), message: "Azure listing lacks a strong ETag".into(),
+            })?;
+            let size = props.and_then(|p| p.content_length).ok_or_else(|| Error::invalid_object_size(&logical))?;
+            let version = item.version_id.map(|v| PhysicalObjectVersion {
+                namespace: self.azure_namespace.clone(),
+                key: item.name.clone(),
+                version: v,
+            });
+            entries.push(BlobMeta { key: logical, size, tag: Tag(etag), sha256: None, version });
         }
-        let next = parsed.next_marker.filter(|m| !m.is_empty()).map(ListContinuation::new);
         Ok(ListPage { entries, next })
     }
 
@@ -1041,60 +1078,31 @@ impl VersionInventory for AzureBlobStore {
         continuation: Option<&ListContinuation>,
         limit: usize,
     ) -> Result<VersionPage> {
-        let mut url = self.container_url.clone();
-        let physical_prefix = match (&self.prefix, prefix) {
-            (Some(base), Some(sub)) => Some(format!("{}/", base.join(sub)?.as_str())),
-            (Some(base), None) => Some(format!("{}/", base.as_str())),
-            (None, Some(sub)) => Some(format!("{}/", sub.as_str())),
-            (None, None) => None,
-        };
-        {
-            let mut q = url.query_pairs_mut();
-            q.append_pair("restype", "container");
-            q.append_pair("comp", "list");
-            q.append_pair("include", "versions");
-            q.append_pair("maxresults", &limit.clamp(1, 5000).to_string());
-            if let Some(p) = &physical_prefix {
-                q.append_pair("prefix", p);
-            }
-            if let Some(marker) = continuation {
-                q.append_pair("marker", marker.as_str());
-            }
-        }
+        let physical_prefix = ObjectKey::provider_directory_prefix(self.prefix.as_ref(), prefix)?;
         let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("versions").expect("valid"));
-        let response = self.send_authed(&err_key, Method::GET, &url, Bytes::new(), &[]).await?;
-        let status = response.status().as_u16();
-        let text = response.text().await.unwrap_or_default();
-        if status < 200 || status >= 300 {
-            return Err(map_status(&err_key, status, &text));
-        }
-        let parsed: EnumerationResults = quick_xml::de::from_str(&text).map_err(|error| Error::Remote {
-            key: err_key.to_string(),
-            message: format!("malformed Azure version list XML: {error}"),
-        })?;
+        let (items, next) = self.listing_page(
+            &err_key, Listing::Versions(limit), physical_prefix.as_deref(), continuation,
+        ).await?.into_page();
         let mut entries = Vec::new();
-        if let Some(blobs) = parsed.blobs {
-            for item in blobs.blob {
-                let Some(logical) = ObjectKey::from_provider_listing(Some(&item.name), self.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
-                let ver = item.version_id.filter(|id| !id.is_empty()).ok_or_else(|| Error::Remote {
-                    key: logical.to_string(), message: "Azure version inventory lacks a version identifier".into(),
-                })?;
-                let size = item.properties.as_ref().and_then(|p| p.content_length)
-                    .ok_or_else(|| Error::invalid_object_size(&logical))?;
-                entries.push(VersionEntry {
-                    key: logical,
-                    version: PhysicalObjectVersion {
-                        namespace: self.azure_namespace.clone(),
-                        key: item.name.clone(),
-                        version: ver,
-                    },
-                    size,
-                    is_latest: item.is_current_version.unwrap_or(false),
-                    is_delete_marker: false,
-                });
-            }
+        for item in items {
+            let Some(logical) = ObjectKey::from_provider_listing(Some(&item.name), self.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
+            let ver = item.version_id.filter(|id| !id.is_empty()).ok_or_else(|| Error::Remote {
+                key: logical.to_string(), message: "Azure version inventory lacks a version identifier".into(),
+            })?;
+            let size = item.properties.as_ref().and_then(|p| p.content_length)
+                .ok_or_else(|| Error::invalid_object_size(&logical))?;
+            entries.push(VersionEntry {
+                key: logical,
+                version: PhysicalObjectVersion {
+                    namespace: self.azure_namespace.clone(),
+                    key: item.name.clone(),
+                    version: ver,
+                },
+                size,
+                is_latest: item.is_current_version.unwrap_or(false),
+                is_delete_marker: false,
+            });
         }
-        let next = parsed.next_marker.filter(|m| !m.is_empty()).map(ListContinuation::new);
         Ok(VersionPage { entries, next })
     }
 }
@@ -1144,68 +1152,48 @@ impl BlobRetirement for AzureBlobStore {
 
     async fn erase(&self, key: &ObjectKey) -> Result<EraseOutcome> {
         let physical = self.physical_key(key)?;
-        let mut marker: Option<String> = None;
+        let mut continuation = None;
         let mut latest_hold: Option<Timestamp> = None;
         let mut saw_any = false;
 
         loop {
-            let mut url = self.container_url.clone();
-            {
-                let mut q = url.query_pairs_mut();
-                q.append_pair("restype", "container");
-                q.append_pair("comp", "list");
-                q.append_pair("include", "versions");
-                q.append_pair("prefix", physical.as_str());
-                if let Some(m) = &marker {
-                    q.append_pair("marker", m);
+            let (items, next) = self.listing_page(
+                key, Listing::Retirement, Some(physical.as_str()), continuation.as_ref(),
+            ).await?.into_page();
+            for item in items {
+                if item.name != physical.as_str() {
+                    continue;
                 }
-            }
-            let response = self.send_authed(key, Method::GET, &url, Bytes::new(), &[]).await?;
-            let status = response.status().as_u16();
-            let text = response.text().await.unwrap_or_default();
-            if status < 200 || status >= 300 {
-                return Err(map_status(key, status, &text));
-            }
-            let parsed: EnumerationResults = quick_xml::de::from_str(&text).map_err(|error| Error::Remote {
-                key: key.to_string(),
-                message: format!("malformed Azure list XML: {error}"),
-            })?;
-            if let Some(blobs) = parsed.blobs {
-                for item in blobs.blob {
-                    if item.name != physical.as_str() {
-                        continue;
-                    }
-                    saw_any = true;
-                    let mut del_url = self.blob_url(&physical)?;
-                    if let Some(vid) = &item.version_id {
-                        del_url.query_pairs_mut().append_pair("versionid", vid);
-                    }
-                    let del = self.send_authed(key, Method::DELETE, &del_url, Bytes::new(), &[]).await?;
-                    match del.status().as_u16() {
-                        200 | 202 | 204 | 404 => {}
-                        403 | 409 | 412 => {
-                            if let Some(until) = item
-                                .properties
-                                .as_ref()
-                                .and_then(|p| p.immutability_until.as_deref())
-                                .and_then(parse_http_date_micros)
-                            {
-                                latest_hold = Some(latest_hold.map_or(until, |c| c.max(until)));
-                            } else {
-                                let status = del.status().as_u16();
-                                let err_text = del.text().await.unwrap_or_default();
-                                return Err(map_status(key, status, &err_text));
-                            }
-                        }
-                        s => {
+                saw_any = true;
+                let mut del_url = self.blob_url(&physical)?;
+                if let Some(vid) = &item.version_id {
+                    del_url.query_pairs_mut().append_pair("versionid", vid);
+                }
+                let del = self.send_authed(key, Method::DELETE, &del_url, Bytes::new(), &[]).await?;
+                match del.status().as_u16() {
+                    200 | 202 | 204 | 404 => {}
+                    403 | 409 | 412 => {
+                        if let Some(until) = item
+                            .properties
+                            .as_ref()
+                            .and_then(|p| p.immutability_until.as_deref())
+                            .and_then(parse_http_date_micros)
+                        {
+                            latest_hold = Some(latest_hold.map_or(until, |c| c.max(until)));
+                        } else {
+                            let status = del.status().as_u16();
                             let err_text = del.text().await.unwrap_or_default();
-                            return Err(map_status(key, s, &err_text));
+                            return Err(map_status(key, status, &err_text));
                         }
+                    }
+                    s => {
+                        let err_text = del.text().await.unwrap_or_default();
+                        return Err(map_status(key, s, &err_text));
                     }
                 }
             }
-            marker = parsed.next_marker.filter(|m| !m.is_empty());
-            if marker.is_none() {
+            continuation = next;
+            if continuation.is_none() {
                 break;
             }
         }
@@ -1408,6 +1396,55 @@ mod tests {
         opened.immutable.complete_staged(&token, sha256(b"data"), 4).await.unwrap();
         opened.immutable.abort(&token).await.unwrap();
         server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn version_listing_and_retirement_send_distinct_prefixes_and_replay_native_markers() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let serve = async {
+            respond(&listener, "200 OK", "x-ms-has-immutability-policy: true\r\n", "").await;
+            let listed = respond(&listener, "200 OK", "", concat!(
+                "<EnumerationResults><Blobs><Blob><Name>base/dir/key</Name><VersionId>v1</VersionId>",
+                "<IsCurrentVersion>true</IsCurrentVersion><Properties><Content-Length>7</Content-Length></Properties>",
+                "</Blob></Blobs><NextMarker>a+b</NextMarker></EnumerationResults>",
+            )).await;
+            assert!(listed.starts_with("get /cont?restype=container&comp=list&include=versions&maxresults=2&prefix=base%2fdir%2f "));
+
+            let first = respond(
+                &listener, "200 OK", "", "<EnumerationResults><NextMarker>c+d</NextMarker></EnumerationResults>",
+            ).await;
+            assert!(first.starts_with("get /cont?restype=container&comp=list&include=versions&prefix=base%2fdir%2fkey "));
+            let second = respond(&listener, "200 OK", "", concat!(
+                "<EnumerationResults><Blobs><Blob><Name>base/dir/key-neighbor</Name><VersionId>v2</VersionId></Blob>",
+                "<Blob><Name>base/dir/key</Name><VersionId>v1</VersionId></Blob></Blobs><NextMarker/></EnumerationResults>",
+            )).await;
+            assert!(second.starts_with("get /cont?restype=container&comp=list&include=versions&prefix=base%2fdir%2fkey&marker=c%2bd "));
+            let deleted = respond(&listener, "204 No Content", "", "").await;
+            assert!(deleted.starts_with("delete /cont/base/dir/key?versionid=v1 "));
+        };
+        let exercise = async {
+            let mut cfg = AzureConfig::new("acct", "cont");
+            let network = Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()));
+            let origin = rtdb_outbound::InfrastructureEndpoint::new(&endpoint, None).unwrap();
+            let grant = Infrastructure::new(network, vec![origin], None).unwrap();
+            let http = HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(1 << 20));
+            cfg.storage_account_endpoint = Some(endpoint);
+            cfg.prefix = Some("base".into());
+            let (store, _) = open_probed(&cfg, http, Arc::new(StaticAzurePort), IoRegion::new()).await.unwrap();
+
+            let directory = ObjectKey::new("dir").unwrap();
+            let key = ObjectKey::new("dir/key").unwrap();
+            let page = store.list_versions(Some(&directory), None, 2).await.unwrap();
+            assert_eq!(page.next.unwrap().as_str(), "a+b");
+            assert_eq!(page.entries.len(), 1);
+            assert_eq!(page.entries[0].key, key);
+            assert_eq!(page.entries[0].version.version, "v1");
+            assert_eq!(page.entries[0].size, 7);
+            assert!(page.entries[0].is_latest);
+            assert!(matches!(store.erase(&key).await.unwrap(), EraseOutcome::Settled));
+        };
+        tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
     }
 
     struct FixtureRequest {
