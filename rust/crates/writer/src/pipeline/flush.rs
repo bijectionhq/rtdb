@@ -1095,7 +1095,7 @@ pub(crate) fn cut_in_progress() -> Anomaly {
 /// The store keys of every object `record` adds: its outputs' data, metadata and derived files, and its derivations'.
 pub(super) fn published_keys(record: &PublishRecord) -> Result<Vec<ObjectKey>> {
     record.wire().outputs.iter().flat_map(|file| file.object_names())
-        .chain(record.derivations().iter().flat_map(|derivation| derivation.artefacts().iter().map(|(name, _)| *name)))
+        .chain(record.derivations().iter().flat_map(rtdb_catalog::Derivation::object_names))
         .map(|name| -> Result<ObjectKey> { Ok(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?) })
         .collect()
 }

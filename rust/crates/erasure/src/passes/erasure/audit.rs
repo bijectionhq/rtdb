@@ -402,6 +402,11 @@ impl<'a> ErasureAudit<'a> {
                 let patch = read_metadata_patch(self.storage.store().as_ref(), &successor).await?;
                 if let Some((by, _position)) = condemned_by(&successor.patch) && by == issuer {
                     replaced.insert(metadata.clone());
+                    if replaced_view == OwnerView::Stored {
+                        for object in file.unit_set.iter().chain(file.index_backfills.iter().flat_map(publication::IndexBackfill::objects)) {
+                            if let Some((key, _, _)) = sealed_object(Some(object))? { replaced.insert(key); }
+                        }
+                    }
                     for artefact in file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().map_or(OwnerView::Stored, |record| record.typed_owner_view()) == replaced_view) {
                         if let Some((object, _, _)) = sealed_object(artefact.object.as_ref())? {
                             replaced.insert(object);

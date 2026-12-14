@@ -27,12 +27,6 @@ use super::{Admission, PublishedObject, proto::publication};
 
 const MAGIC: &[u8; 4] = b"RUS1";
 
-/// The kind of the derived-file record that names a file's unit set, which no reader of derived files interprets.
-pub const UNIT_SET_KIND: &str = "unit.set";
-
-/// The encoding of that record: the wire form above.
-pub const UNIT_SET_ENCODING: &str = "fingerprints-v1";
-
 /// The fingerprint of the unit whose digest is `digest`.
 pub fn fingerprint(digest: &[u8; 32]) -> u64 {
     u64::from_le_bytes(*digest.first_chunk::<8>().expect("a unit digest has 32 bytes"))
@@ -105,10 +99,10 @@ impl UnitSet {
     }
 }
 
-/// Writes `set` as a sealed object under `name` and describes it as the derived file naming a trie's unit set, or `None` for an
+/// Writes `set` as a sealed object under `name` and returns its physical object, or `None` for an
 /// empty set: the Bloom filter beside the file is then exact, and a pass needs no object to read. This is the one writer of the
 /// sidecar: a flush or a compaction calls it with the file it writes.
-pub async fn put_unit_set(store: &UnitStore, name: PhysicalObjectName, set: &UnitSet) -> Result<Option<publication::DerivedFile>> {
+pub async fn put_unit_set(store: &UnitStore, name: PhysicalObjectName, set: &UnitSet) -> Result<Option<publication::PhysicalObject>> {
     if set.is_empty() { return Ok(None); }
     let unit = ObjectKey::new(name.to_string()).and_then(UnitName::new).map_err(|error| corrupt(&error.to_string()))?;
     let stored = store.put_unit(&unit, &FIXED, Bytes::from(set.encode())).await?;
@@ -119,17 +113,25 @@ pub async fn put_unit_set(store: &UnitStore, name: PhysicalObjectName, set: &Uni
         length: Some(stored.length),
         version: None,
     };
-    publication::DerivedFile::unit_set(object, set.len() as u64).map(Some)
+    Ok(Some(object))
+}
+
+/// A file's exact unit-set object and the number of fingerprints its descriptor commits to.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PublishedUnitSet {
+    pub(crate) object: PublishedObject,
+    pub(crate) count: u64,
 }
 
 /// The set `object` holds, `None` where the object is missing or damaged: a file whose set cannot be read has none, and is a
 /// candidate a removal pass rewrites.
-pub async fn read_unit_set(store: &UnitStore, object: &PublishedObject, memory: &Arc<MemoryBudget>) -> Result<Option<UnitSet>> {
+pub async fn read_unit_set(store: &UnitStore, set: &PublishedUnitSet, memory: &Arc<MemoryBudget>) -> Result<Option<UnitSet>> {
+    let object = &set.object;
     let read = object.expected.as_ref().map_or(ObjectRead::Whole, ObjectRead::Sealed);
     let mut admission = Admission::read(memory)?;
     if let Some(size) = object.expected.as_ref().and_then(|expected| expected.length) { admission.charge(size)?; }
     match store.read_object(&object.key, read).await {
-        Ok(bytes) => Ok(UnitSet::decode(&bytes).ok()),
+        Ok(bytes) => Ok(UnitSet::decode(&bytes).ok().filter(|decoded| decoded.len() as u64 == set.count)),
         Err(StorageError::MissingObject(_) | StorageError::CorruptUnit { .. } | StorageError::InvalidRange { .. }) => Ok(None),
         Err(error) => Err(error.into()),
     }

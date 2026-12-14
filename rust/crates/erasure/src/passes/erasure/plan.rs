@@ -168,8 +168,17 @@ impl Erased<'_> {
             .filter(|object| matches!(object.kind, PageKind::WriteHistory | PageKind::Artefact))
             .map(|object| &object.object).collect();
         let mut held = BTreeSet::new();
-        for artefact in file.artefacts.iter().filter(|artefact| artefact.planned_before(*self.issuer.as_bytes(), self.position)) {
-            held.extend(artefact_objects(artefact)?.into_iter().filter(|object| derived.contains(object)));
+        let issuer = *self.issuer.as_bytes();
+        let objects = file.artefacts.iter().filter(|artefact| artefact.planned_before(issuer, self.position))
+            .filter_map(|artefact| artefact.object.as_ref())
+            .chain(file.unit_set.iter())
+            .chain(file.index_backfills.iter().filter(|backfill| backfill.planned_before(issuer, self.position))
+                .flat_map(publication::IndexBackfill::objects));
+        for object in objects {
+            if let Some(name) = object.name.clone() {
+                let key = ObjectKey::new(published_object_key(name.try_into()?)?)?;
+                if derived.contains(&key) { held.insert(key); }
+            }
         }
         Ok(held)
     }
@@ -187,15 +196,6 @@ pub(super) fn retired_router_sections(subjects: &ErasedSubjects) -> BTreeSet<[u8
 
 pub(super) fn retired_router_section(held: &publication::IndexSection, identities: &BTreeSet<[u8; 32]>) -> bool {
     held.identity.as_deref().and_then(|bytes| <&[u8; 32]>::try_from(bytes).ok()).is_some_and(|identity| identities.contains(identity))
-}
-
-/// The object a derived file names.
-fn artefact_objects(artefact: &publication::DerivedFile) -> Result<Vec<ObjectKey>> {
-    let mut objects = Vec::new();
-    if let Some(name) = artefact.object.as_ref().and_then(|object| object.name.clone()) {
-        objects.push(ObjectKey::new(published_object_key(name.try_into()?)?)?);
-    }
-    Ok(objects)
 }
 
 /// A page index that routes nothing: what a locator of table-level pages, which reads none, is given.
@@ -628,8 +628,14 @@ mod tests {
         ArtefactRecord { kind: Some(rtdb_catalog::derived::entity_history::DESCRIPTOR.id.to_string()), ..Default::default() }
     }
 
-    fn search() -> ArtefactRecord {
-        ArtefactRecord { kind: Some("search".into()), definition_ordinal: Some(16_390), encoding: Some("body".into()), definition_version: Some(1), ..Default::default() }
+    fn backfill(seq: u64, newest: Option<u64>) -> publication::IndexBackfill {
+        publication::IndexBackfill {
+            identity: Some(vec![5; 32]), generation: Some(seq),
+            outcome: Some(publication::index_backfill::Outcome::Runs(publication::IndexRuns { objects: vec![object(seq)] })),
+            planned: Some(publication::PlannedMark {
+                ledgers: vec![publication::PlannedLedger { issuer: Some(ISSUER.as_bytes().to_vec()), newest }],
+            }),
+        }
     }
 
     /// The level-0 file through position 4 carrying `artefacts`, whose summary bounds its iids to `first..=last`.
@@ -654,16 +660,20 @@ mod tests {
         let subjects = ErasedSubjects { t_e: Timestamp(100), version: 0, tables: [(table.clone(), [(Iid([7; 16]), 0)].into())].into(), versions: Default::default() };
         let erased = Erased { issuer: ISSUER, position: 6, subjects: &subjects, closed_units: &[] };
 
-        let reached = file(7, 7, vec![
-            derived(1, history(), Some(5)), derived(2, search(), None), derived(3, history(), Some(6)), derived(4, search(), Some(9)),
-        ]);
-        assert_eq!(erased.held_artefacts(&table, &reached).await.unwrap(), BTreeSet::from([key(1), key(2)]),
-            "a history and a search artefact planned before the erase are held, unread, and those planned at or after it are not");
+        let reached = publication::File {
+            index_backfills: vec![backfill(2, None), backfill(4, Some(9))],
+            unit_set: Some(object(8)), unit_count: Some(1),
+            ..file(7, 7, vec![derived(1, history(), Some(5)), derived(3, history(), Some(6))])
+        };
+        assert_eq!(erased.held_artefacts(&table, &reached).await.unwrap(), BTreeSet::from([key(1), key(2), key(8)]));
 
         let unplanned = file(7, 7, vec![publication::DerivedFile { planned: None, ..derived(5, history(), Some(9)) }]);
         assert_eq!(erased.held_artefacts(&table, &unplanned).await.unwrap(), BTreeSet::from([key(5)]), "a derived file with no mark is held");
 
-        let elsewhere = file(8, 9, vec![derived(6, history(), None), derived(7, search(), None)]);
+        let elsewhere = publication::File {
+            index_backfills: vec![backfill(7, None)],
+            ..file(8, 9, vec![derived(6, history(), None)])
+        };
         assert!(erased.held_artefacts(&table, &elsewhere).await.unwrap().is_empty(),
             "on a file that cannot hold the subject, per-owner derived artefacts are untouched");
     }

@@ -57,12 +57,12 @@ async fn a_sidecar_publishes_all_runs_once_and_clears_the_file_failure() {
     let table = TableRef::new("public", "foo");
     let oid = before.table_catalog().entry(&table).unwrap().oid;
     let key = SectionKey { table: table.clone(), identity: [5; 32], generation: 1 };
-    let run = |seq| publication::IndexSection {
-        identity: Some(key.identity.to_vec()), generation: Some(key.generation), object: Some(object(seq)),
-    };
+    use publication::index_backfill::Outcome;
     let error = rtdb_value::error::Anomaly::from_code(rtdb_fold_persisted::errors::SECTION_ROW_BUDGET, "oversized row");
-    let failure = publication::DerivedFile::index_build_failure(run(49), &error).unwrap();
-    let marker = derived_publication(oid, Version(2), vec![(name(1), vec![failure])]).unwrap();
+    let failure = Outcome::Failure(publication::IndexBuildFailure {
+        marker: Some(object(49)), error_code: Some(error.code.name.to_owned()),
+    });
+    let marker = rtdb_catalog::index_backfill(oid, Version(2), name(1), key.identity, key.generation, failure).unwrap();
     let failed = before.step(Version(3), &CatalogEvent::Publish(marker)).unwrap();
     let tries = failed.tries(&table).await.unwrap();
     let failed_view = CatalogTrie::published(&tries.files()[0].descriptor).unwrap();
@@ -73,10 +73,9 @@ async fn a_sidecar_publishes_all_runs_once_and_clears_the_file_failure() {
         FileSection::Predates,
     ));
 
-    let sidecar = |first| derived_publication(oid, Version(3), vec![(name(1), vec![
-        publication::DerivedFile::index_sidecar(run(first)).unwrap(),
-        publication::DerivedFile::index_sidecar(run(first + 1)).unwrap(),
-    ])]).unwrap();
+    let sidecar = |first| rtdb_catalog::index_backfill(oid, Version(3), name(1), key.identity, key.generation,
+        Outcome::Runs(publication::IndexRuns { objects: vec![object(first), object(first + 1)] }),
+    ).unwrap();
     let ready = failed.step(Version(4), &CatalogEvent::Publish(sidecar(50))).unwrap();
     let written = ready.tries(&table).await.unwrap();
     assert_eq!(written.files()[0].meta, tries.files()[0].meta);
@@ -203,11 +202,9 @@ async fn compact_jobs_leave_tainted_inputs_for_a_masked_rewrite() {
     let jobs = available_jobs(&current).await.unwrap();
     assert_eq!(jobs.len(), 1);
     assert_eq!(jobs[0].names().collect::<Vec<_>>(), [name(4)]);
-    let sidecar = publication::DerivedFile::index_sidecar(publication::IndexSection {
-        identity: Some(vec![1; 32]), generation: Some(0), object: file(9, 0, &[]).data,
-    }).unwrap();
-    let record = derived_publication(
-        current.table_catalog().entry(&table).unwrap().oid, current.at(), vec![(name(1), vec![sidecar])],
+    let record = rtdb_catalog::index_backfill(
+        current.table_catalog().entry(&table).unwrap().oid, current.at(), name(1), [1; 32], 0,
+        publication::index_backfill::Outcome::Runs(publication::IndexRuns { objects: vec![object(9)] }),
     ).unwrap();
     assert_eq!(current.decide(Version(8), &record), Decision::TaintedInput { name: name(1), erase: Version(5) });
 }

@@ -102,13 +102,19 @@ impl TrieSections {
             Ok(((identity, generation), PublishedObject::of(&section.object, "index section")?))
         }).collect::<Result<Vec<_>>>()?;
         let mut failures = Vec::new();
-        for sidecar in &descriptor.artefacts {
-            if let Some(key) = sidecar.index_sidecar_key()? {
-                if let Some(code) = sidecar.index_failure() {
-                    failures.push((key, Arc::from(code)));
-                } else {
-                    sections.push((key, PublishedObject::of(&sidecar.object, "index sidecar")?));
+        for backfill in &descriptor.index_backfills {
+            use catalog_pb::publication::index_backfill::Outcome;
+            let key = backfill.key()?;
+            match &backfill.outcome {
+                Some(Outcome::Runs(runs)) => {
+                    for run in &runs.objects {
+                        sections.push((key, PublishedObject::from_wire(run, "index backfill run")?));
+                    }
                 }
+                Some(Outcome::Failure(failure)) if !failure.error_code().is_empty() => {
+                    failures.push((key, Arc::from(failure.error_code())));
+                }
+                _ => return Err(invalid("A published index backfill has no outcome")),
             }
         }
         let last_written = descriptor.summary.as_ref().and_then(|summary| summary.positions.as_ref()).and_then(|positions| positions.last);
@@ -133,7 +139,7 @@ pub enum TrieObjects {
         sections: TrieSections,
         unit_filter: Option<Arc<[u8]>>,
         /// The sealed object holding the file's exact unit set (SHARD-v2 §5.1 K11), `None` for a file that has none yet.
-        unit_set: Option<PublishedObject>,
+        unit_set: Option<crate::PublishedUnitSet>,
     },
 }
 
@@ -161,6 +167,10 @@ impl PublishedObject {
 
     fn of(object: &Option<catalog_pb::publication::PhysicalObject>, what: &str) -> Result<Self> {
         let object = object.as_ref().ok_or_else(|| invalid(format!("A published file has no {what} object")))?;
+        Self::from_wire(object, what)
+    }
+
+    fn from_wire(object: &catalog_pb::publication::PhysicalObject, what: &str) -> Result<Self> {
         let name: ObjectName = object.name.clone().ok_or_else(|| invalid(format!("A published file has no {what} object")))?.try_into()?;
         let sha256 = object.sha256.as_deref().map(<[u8; 32]>::try_from).transpose()
             .map_err(|_| invalid(format!("A published file's {what} digest is not 32 bytes")))?;
@@ -198,8 +208,14 @@ impl CatalogTrie {
             let size = metadata_file_size.ok_or_else(|| invalid("A published file with a run index has no metadata length"))?;
             index.validate_length(size)?;
         }
-        let artefacts = descriptor.artefacts.iter().filter(|file| !file.is_unit_set() && file.index_sidecar_key().is_ok_and(|key| key.is_none()));
-        let unit_set = descriptor.artefacts.iter().find(|file| file.is_unit_set()).map(|file| PublishedObject::of(&file.object, "unit set")).transpose()?;
+        let artefacts = descriptor.artefacts.iter();
+        let unit_set = match (&descriptor.unit_set, descriptor.unit_count) {
+            (Some(object), Some(count)) if count > 0 => Some(crate::PublishedUnitSet {
+                object: PublishedObject::from_wire(object, "unit set")?, count,
+            }),
+            (None, None) => None,
+            _ => return Err(invalid("A unit set requires an object and a positive unit count")),
+        };
         let derived = artefacts.clone().map(|file| {
             let record = file.metadata.clone().ok_or_else(|| invalid("A published derived file has no artefact record"))?;
             Ok((record, PublishedObject::of(&file.object, "derived")?))
@@ -245,7 +261,7 @@ impl CatalogTrie {
     /// The sealed object holding this file's exact set of unit fingerprints, `None` for a file with none: one whose rows hold no
     /// unit, whose Bloom filter is then exact, or whose set was lost. A removal pass treats a file it cannot read a set of as
     /// holding any unit its filter hits.
-    pub fn unit_set_object(&self) -> Option<&PublishedObject> {
+    pub fn unit_set(&self) -> Option<&crate::PublishedUnitSet> {
         match &self.objects {
             TrieObjects::Keyed => None,
             TrieObjects::Published { unit_set, .. } => unit_set.as_ref(),

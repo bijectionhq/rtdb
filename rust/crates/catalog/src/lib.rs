@@ -28,7 +28,7 @@ pub use erasure_behind::{ErasureBehind, ErasureBehindRegistry, ErasureStage, Era
 pub use pressure::{Admission, Limits, UnpublishedBudget, WritePressure, admit_bytes};
 pub use publication::{Decision, PublicationRequest};
 pub use publish_record::{
-    Derivation, PublishRecord, Retirement, derived_publication, derived_retirement, file_meta,
+    Derivation, PublishRecord, Retirement, derived_publication, derived_retirement, file_meta, index_backfill,
     sealed_under,
 };
 pub use publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, MergeFence, OwnedCells, TableCat, TableRetirement, file_span, owned_cells};
@@ -42,7 +42,7 @@ pub use unit_filter::{
 };
 pub use unit_filter::attachment_digests;
 pub(crate) use unit_filter::encoded_unit_digests;
-pub use unit_set::{UNIT_SET_ENCODING, UNIT_SET_KIND, UnitSet, fingerprint as unit_fingerprint, put_unit_set, read_unit_set};
+pub use unit_set::{PublishedUnitSet, UnitSet, fingerprint as unit_fingerprint, put_unit_set, read_unit_set};
 pub use taint::{OwedNotice, Taint};
 pub use trie_catalog::{
     CatalogTrie, ForkCap, PublishedObject, RestoringIndexes, Shard, TrieCatalog, TrieObjects, TrieSections, TrieState,

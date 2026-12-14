@@ -247,6 +247,9 @@ impl Successors for LineageSuccessors {
             // The patch carries the file's whole index section set, each section an erased version's entries reached
             // rewritten without them.
             replaced.sections = patch.file.sections;
+            replaced.unit_set = None;
+            replaced.unit_count = None;
+            replaced.index_backfills.clear();
             metadata = sealed_object(replaced.metadata.as_ref())?;
             if metadata.is_none() { return Err(corrupt(format!("{} names an unsealed metadata object", successor.patch))) }
         }

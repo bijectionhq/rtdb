@@ -204,8 +204,8 @@ async fn file_hit(
 ) -> Result<Option<(Timestamp, bool)>> {
     let bloom = bloom_hits(file, due)?;
     if bloom.is_empty() { return Ok(None); }
-    let set = match CatalogTrie::published(file)?.unit_set_object() {
-        Some(object) => read_unit_set(store, object, memory).await?,
+    let set = match CatalogTrie::published(file)?.unit_set() {
+        Some(set) => read_unit_set(store, set, memory).await?,
         None => None,
     };
     Ok(confirmed(bloom, set.as_ref()))

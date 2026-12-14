@@ -23,6 +23,12 @@
 -- Flush and compaction build that filter from their final output pages, including retained historical versions.
 -- A negative result certifies that none of the probed digests occurs in the segment.
 -- An absent filter supplies no negative evidence, and a positive result only selects a candidate for exact inspection.
+-- A published file names its exact unit set as a physical object and records its fingerprint count.
+-- The flush or compaction writes that set with the file.
+-- An index backfill extends one live file for one projection identity and table generation.
+-- A backfill records all of its section runs together or a failure marker with a code.
+-- Installing the runs removes a prior failure for the same projection identity and generation.
+-- The descriptor reaches the unit set, every index run and each failure marker as physical objects.
 -- Catalog subsystem: per-table trie inventory and supersession, derived-artefact records
 -- keyed by (trie, definition_generation) with OwnerView coverage (staged -> published -> retired),
 -- and artefact-job planning from catalog state.
@@ -55,9 +61,10 @@ enum ArtefactState {
 }
 
 value OwnerView {
-    trie: TrieKey
-    erase_watermark: history/Version
+    metadata_key: String?
 }
+
+-- An absent metadata key denotes Stored, and a present metadata key denotes Patched with that key.
 
 value TrieEntry {
     key: TrieKey
@@ -168,19 +175,13 @@ rule StageAndPublishDerivedArtefact {
 
 rule RetireSupersededArtefacts {
     -- An intrinsic artefact of a superseded owner view or format transitions to retired.
-    -- Legacy SQL owner packs are retired whether or not the signed declaration is still active.
     when: ArtefactRetired(cat, index)
     requires: index >= 0 and index < cat.artefacts.length
         and cat.artefacts[index].state == published
         and (not cat.tries.contains(cat.artefacts[index].trie)
              or cat.tries[cat.artefacts[index].trie].state == garbage
              or cat.tries[cat.artefacts[index].trie].owner_view != cat.artefacts[index].owner_view
-             or cat.artefacts[index].kind == "search"
-             or cat.artefacts[index].kind == "spatial"
-             or cat.artefacts[index].kind == "vector"
-             or cat.artefacts[index].kind == "ordered-index"
-             or (cat.artefacts[index].kind == "entity-history"
-                 and cat.intrinsic_history_format != cat.artefacts[index].format_generation))
+             or cat.intrinsic_history_format != cat.artefacts[index].format_generation)
 
     ensures:
         cat.artefacts[index].state = retired

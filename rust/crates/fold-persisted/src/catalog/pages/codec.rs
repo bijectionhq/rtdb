@@ -215,11 +215,10 @@ impl LeafPage {
         let mut edges = BTreeMap::new();
         for body in &self.live {
             let descriptor = publication::File::decode_descriptor_body(body)?;
-            for object in [descriptor.data.as_ref(), descriptor.metadata.as_ref()].into_iter()
-                .chain(descriptor.artefacts.iter().map(|file| file.object.as_ref()))
-                .chain(descriptor.sections.iter().map(|section| section.object.as_ref()))
-            {
-                let object = object.ok_or_else(|| corrupt("A live catalog descriptor lacks an object"))?;
+            if descriptor.data.is_none() || descriptor.metadata.is_none() {
+                return Err(corrupt("A live catalog descriptor lacks data or metadata"));
+            }
+            for object in descriptor.objects() {
                 let name: ObjectName = object.name.clone()
                     .ok_or_else(|| corrupt("A live catalog object lacks its name"))?.try_into()?;
                 let digest: Digest = object.sha256.as_deref().and_then(|bytes| bytes.try_into().ok())

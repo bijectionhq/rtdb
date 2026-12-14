@@ -160,13 +160,16 @@ fn is_write_history(artefact: &publication::DerivedFile) -> bool {
     artefact.metadata.as_ref().is_some_and(|record| record.kind() == ENTITY_HISTORY_DESCRIPTOR.id.as_str())
 }
 
-/// Each derived object of `file` that `select` picks, reached whole where the file may hold a subject.
-fn derived(kind: PageKind, site: &Site<'_>, erased: &ErasedSubjects, select: impl Fn(&publication::DerivedFile) -> bool) -> Result<Vec<ObjectReach>> {
+/// Reaches the supplied objects whole where the file may hold a subject.
+fn derived<'a>(
+    kind: PageKind, site: &Site<'a>, erased: &ErasedSubjects,
+    objects: impl FnOnce(&'a publication::File) -> Vec<&'a publication::PhysicalObject>,
+) -> Result<Vec<ObjectReach>> {
     let Site::File { table, file } = site else { return Ok(Vec::new()) };
     if !may_hold(table, file, erased)? { return Ok(Vec::new()) }
     let mut reached = Vec::new();
-    for artefact in file.artefacts.iter().filter(|artefact| select(artefact)) {
-        if let Some(object) = artefact.object.as_ref().map(object_key).transpose()?.flatten() {
+    for physical in objects(file) {
+        if let Some(object) = object_key(physical)? {
             reached.push(ObjectReach { kind, object, reach: Reach::Whole });
         }
     }
@@ -180,18 +183,20 @@ pub struct WriteHistoryLocator;
 impl Locator for WriteHistoryLocator {
     fn kind(&self) -> PageKind { PageKind::WriteHistory }
     async fn reach(&self, site: &Site<'_>, erased: &ErasedSubjects, _: &dyn PageIndex) -> Result<Vec<ObjectReach>> {
-        derived(self.kind(), site, erased, is_write_history)
+        derived(self.kind(), site, erased, |file| file.artefacts.iter().filter(|artefact| is_write_history(artefact))
+            .filter_map(|artefact| artefact.object.as_ref()).collect())
     }
 }
 
-/// Per-owner derived artefacts over a trie (search, vector, spatial, ordered-index).
+/// Exact unit-set and backfill objects beside a published trie.
 pub struct ArtefactLocator;
 
 #[async_trait::async_trait]
 impl Locator for ArtefactLocator {
     fn kind(&self) -> PageKind { PageKind::Artefact }
     async fn reach(&self, site: &Site<'_>, erased: &ErasedSubjects, _: &dyn PageIndex) -> Result<Vec<ObjectReach>> {
-        derived(self.kind(), site, erased, |artefact| !is_write_history(artefact))
+        derived(self.kind(), site, erased, |file| file.unit_set.iter()
+            .chain(file.index_backfills.iter().flat_map(publication::IndexBackfill::objects)).collect())
     }
 }
 
@@ -355,8 +360,11 @@ mod tests {
     async fn a_per_owner_ordered_section_on_a_later_trie_is_untouched_by_an_earlier_erase() {
         let (table, erased) = subjects();
         let mut later = file(101);
-        let record = rtdb_format::trie::proto::ArtefactRecord { kind: Some("ordered-index".into()), ..Default::default() };
-        later.artefacts.push(publication::DerivedFile { object: Some(sealed(4, 9)), metadata: Some(record), planned: None });
+        later.index_backfills.push(publication::IndexBackfill {
+            identity: Some(vec![1; 32]), generation: Some(1),
+            outcome: Some(publication::index_backfill::Outcome::Runs(publication::IndexRuns { objects: vec![sealed(4, 9)] })),
+            planned: None,
+        });
         let reached = footprint(&Site::File { table: &table, file: &later }, &erased, &Routed(None)).await.unwrap();
         assert!(reached.is_empty());
     }

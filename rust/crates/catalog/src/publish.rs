@@ -284,41 +284,48 @@ impl TableCat {
             }
         }
         let recorded = |live: &LiveFile, name: ObjectName| live.descriptor.object_names().any(|held| held == name);
-        let held = |live: &LiveFile, name: ObjectName, file: &publication::DerivedFile| {
-            let Some((identity, generation)) = file.index_sidecar_key().expect("checked sidecar") else {
-                return recorded(live, name);
-            };
-            live.descriptor.sections.iter().any(|section| {
-                section.identity.as_deref() == Some(identity.as_slice()) && section.generation == Some(generation)
-            }) || live.descriptor.artefacts.iter().any(|other| {
-                other.index_sidecar_key().ok().flatten() == Some((identity, generation))
-                    && (other.index_failure().is_none() || file.index_failure().is_some())
-            })
+        let fresh_names = |derivation: &crate::Derivation, live: &LiveFile| -> Vec<ObjectName> {
+            if let Some(((identity, generation), backfill)) = derivation.backfill() {
+                use publication::index_backfill::Outcome;
+                let held = live.descriptor.sections.iter().any(|section| {
+                    section.identity.as_deref() == Some(identity.as_slice()) && section.generation == Some(*generation)
+                }) || live.descriptor.index_backfills.iter().any(|other| {
+                    other.key().ok() == Some((*identity, *generation))
+                        && (matches!(other.outcome, Some(Outcome::Runs(_))) || matches!(backfill.outcome, Some(Outcome::Failure(_))))
+                });
+                return if held { Vec::new() } else { derivation.object_names().collect() };
+            }
+            derivation.artefacts().iter().filter_map(|(name, _)| {
+                let held = live.descriptor.artefacts.iter().any(|artefact| {
+                    artefact.object.as_ref().and_then(super::publish_record::object_name) == Some(*name)
+                });
+                (!held).then_some(*name)
+            }).collect()
         };
-        let fresh: Vec<ObjectName> = extended.iter()
-            .flat_map(|&(derivation, live)| derivation.artefacts().iter().filter(move |(name, file)| !held(live, *name, file)).map(|(name, _)| *name))
-            .collect();
-        let retiring = record.retirements().iter()
-            .any(|retirement| self.live_files().any(|live| live.descriptor.artefacts.iter().any(|file| retirement.matches(file))
-                || live.descriptor.sections.iter().any(|section| retirement.matches_section(section))));
-        if fresh.is_empty() && !retiring { return Decision::AlreadyApplied; }
+        let additions: Vec<_> = extended.iter().filter_map(|&(derivation, live)| {
+            let names = fresh_names(derivation, live);
+            (!names.is_empty()).then_some((derivation.trie(), names))
+        }).collect();
+        let fresh = || additions.iter().flat_map(|(_, names)| names);
+        let retiring = !record.retirements().is_empty() && self.live_files().any(|live| record.retirements().iter()
+            .any(|retirement| retires(&live.descriptor, retirement)));
+        if additions.is_empty() && !retiring { return Decision::AlreadyApplied; }
         // `at` is the log position this catalog folds the record at, as the planning cut `base` is (engine audit A39).
         if Lsn(at.0) <= record.publication().base { return Decision::BaseNotBeforePublication; }
         let tries: Vec<ObjectName> = extended.iter().map(|(derivation, _)| derivation.trie()).collect();
         if let Some(refusal) = self.merge_refusal(own, record.publication().base, &tries, fence) { return refusal; }
         let witness: Option<Version> = None;
-        if !fresh.is_empty() && let Some(erase) = self.last_erase {
+        if !additions.is_empty() && let Some(erase) = self.last_erase {
             if at <= erase || erase_since_plan(record.publication().base.0, erase.0, at.0, None) {
                 return Decision::ErasedSincePlan(erase);
             }
-            let adds = |derivation: &crate::Derivation, live: &LiveFile| derivation.artefacts().iter().any(|(name, file)| !held(live, *name, file));
-            if let Some(name) = extended.iter().filter(|&&(derivation, live)| adds(derivation, live)).map(|(derivation, _)| derivation.trie())
+            if let Some(name) = additions.iter().map(|(trie, _)| *trie)
                 .find(|trie| self.life_of(trie).is_some_and(|life| !erase_witness_covers_input(life.admitted_in(own).0, erase.0, witness.map(|position| position.0))))
             {
                 return Decision::TaintedInput { name, erase };
             }
         }
-        if let Some(&name) = fresh.iter().find(|&&name| self.life_of(&name).is_some() || self.live_files().any(|live| recorded(live, name))) {
+        if let Some(&name) = fresh().find(|&&name| self.life_of(&name).is_some() || self.live_files().any(|live| recorded(live, name))) {
             return Decision::OutputNotFresh(name);
         }
         Decision::Applied
@@ -578,7 +585,8 @@ impl TableCat {
         let mut next = self.clone();
         let retired = |file: &publication::DerivedFile| record.retirements().iter().any(|retirement| retirement.matches(file));
         let retire_section = |section: &publication::IndexSection| record.retirements().iter().any(|retirement| retirement.matches_section(section));
-        let retiring = |file: &publication::File| file.artefacts.iter().any(retired) || file.sections.iter().any(retire_section);
+        let retire_object = |object: &publication::PhysicalObject| record.retirements().iter().any(|retirement| retirement.matches_object(object));
+        let retiring = |file: &publication::File| record.retirements().iter().any(|retirement| retires(file, retirement));
         if !record.retirements().is_empty() {
             for (prefix, leaf) in &self.leaves {
                 if !leaf.live.values().any(|live| retiring(&live.descriptor)) { continue; }
@@ -589,6 +597,17 @@ impl TableCat {
                         let descriptor = Arc::make_mut(&mut live.descriptor);
                         descriptor.artefacts.retain(|file| !retired(file));
                         descriptor.sections.retain(|section| !retire_section(section));
+                        descriptor.index_backfills.retain_mut(|backfill| {
+                            use publication::index_backfill::Outcome;
+                            match &mut backfill.outcome {
+                                Some(Outcome::Runs(runs)) => {
+                                    runs.objects.retain(|object| !retire_object(object));
+                                    !runs.objects.is_empty()
+                                }
+                                Some(Outcome::Failure(failure)) => !failure.marker.as_ref().is_some_and(retire_object),
+                                None => false,
+                            }
+                        });
                     }
                 }
             }
@@ -597,13 +616,14 @@ impl TableCat {
             next.edit_leaf_of(&derivation.trie(), |leaf| {
                 let Some(live) = leaf.live.get_mut(&derivation.trie()) else { return; };
                 let descriptor = Arc::make_mut(&mut live.descriptor);
+                if let Some((key, backfill)) = derivation.backfill() {
+                    descriptor.index_backfills.retain(|held| held.key().ok().as_ref() != Some(key));
+                    descriptor.index_backfills.push(backfill.clone());
+                }
                 for (name, artefact) in derivation.artefacts() {
-                    if descriptor.object_names().any(|held| held == *name) { continue; }
-                    if let Some(key) = artefact.index_sidecar_key().expect("checked sidecar") && artefact.index_failure().is_none() {
-                        descriptor.artefacts.retain(|held| held.index_failure().is_none()
-                            || held.index_sidecar_key().ok().flatten() != Some(key));
+                    if !descriptor.object_names().any(|held| held == *name) {
+                        descriptor.artefacts.push(artefact.clone());
                     }
-                    descriptor.artefacts.push(artefact.clone());
                 }
             });
         }
@@ -644,6 +664,13 @@ impl TableCat {
         edit(Arc::make_mut(leaf));
         if leaf.is_empty() { self.leaves.remove(&prefix); }
     }
+}
+
+fn retires(file: &publication::File, retirement: &crate::Retirement) -> bool {
+    file.artefacts.iter().any(|artefact| retirement.matches(artefact))
+        || file.sections.iter().any(|section| retirement.matches_section(section))
+        || file.index_backfills.iter().flat_map(publication::IndexBackfill::objects)
+            .any(|object| retirement.matches_object(object))
 }
 
 #[cfg(test)]
@@ -986,7 +1013,7 @@ mod tests {
     fn derived(trie: u64, seq: u64, version: i64) -> publication::DerivedFile {
         publication::DerivedFile {
             object: Some(publication::PhysicalObject { sealed: None, name: Some(name(seq).into()), sha256: Some(vec![1; 32]), length: Some(4), version: None }),
-            metadata: Some(rtdb_format::trie::proto::ArtefactRecord { kind: Some("spatial".into()), definition_ordinal: Some(16_390 + trie as u32), encoding: Some("f3".into()),
+            metadata: Some(rtdb_format::trie::proto::ArtefactRecord { kind: Some("entity-history".into()), definition_ordinal: Some(16_390 + trie as u32), encoding: Some("f3".into()),
                 definition_version: Some(version), ..Default::default() }),
             planned: None,
         }
@@ -1037,8 +1064,8 @@ mod tests {
         assert_eq!(extended.decide(Version(10), PRODUCER, &derive(9, &[(2, derived(2, 50, 1))]), MergeFence::NONE), Decision::OutputNotFresh(name(50)),
             "another trie's derived file is not fresh");
         assert_eq!(catalog.decide(Version(9), PRODUCER, &derive(9, &[(1, derived(1, 50, 1))]), MergeFence::NONE), Decision::BaseNotBeforePublication);
-        assert_eq!(catalog.decide(Version(9), PRODUCER, &derive(8, &[(1, derived(1, 50, 1)), (2, derived(2, 50, 1))]), MergeFence::NONE), Decision::Applied,
-            "a group artefact is one object recorded on each trie it covers");
+        assert!(crate::derived_publication(TABLE, Version(8),
+            vec![(name(1), vec![derived(1, 50, 1)]), (name(2), vec![derived(2, 50, 1)])]).is_err());
     }
 
     #[test]
@@ -1062,7 +1089,7 @@ mod tests {
         file
     }
     fn retirement(version: u64) -> crate::Retirement {
-        crate::Retirement::Version { kind: "spatial".into(), definition: rtdb_format::table_keys::ArtefactId::new(16_390, "f3"), version }
+        crate::Retirement::Version { kind: "entity-history".into(), definition: rtdb_format::table_keys::ArtefactId::new(16_390, "f3"), version }
     }
     fn retire(base: u64, version: u64, extends: &[(u64, publication::DerivedFile)]) -> PublishRecord {
         crate::derived_retirement(TABLE, Version(base), vec![retirement(version)],

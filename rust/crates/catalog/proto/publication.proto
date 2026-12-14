@@ -102,6 +102,10 @@ message Publication {
         // A portable Bloom bitmap over the unit digests of the rows written in this segment.
         // An absent bitmap supplies no negative evidence.
         optional bytes unit_filter = 9;
+        // The exact set of unit fingerprints written with this file, and the number of fingerprints it holds.
+        optional PhysicalObject unit_set = 10;
+        optional uint64 unit_count = 11;
+        repeated IndexBackfill index_backfills = 12;
     }
 
     // One index section: the projection identity (32 bytes) and table generation it holds the entries of, and its object.
@@ -111,10 +115,31 @@ message Publication {
         optional PhysicalObject object = 3;
     }
 
+    // All runs of one backfilled projection, installed together.
+    message IndexRuns {
+        repeated PhysicalObject objects = 1;
+    }
+
+    message IndexBuildFailure {
+        optional PhysicalObject marker = 1;
+        optional string error_code = 2;
+    }
+
+    message IndexBackfill {
+        optional bytes identity = 1;
+        optional uint64 generation = 2;
+        oneof outcome {
+            IndexRuns runs = 3;
+            IndexBuildFailure failure = 4;
+        }
+        optional PlannedMark planned = 5;
+    }
+
     // Derived files built over a trie that is already live: the trie's data and metadata objects are unchanged.
     message Derivation {
         optional ObjectName trie = 1;
         repeated DerivedFile artefacts = 2;
+        optional IndexBackfill index_backfill = 3;
     }
 
     // Either every derived file of one definition version (kind, definition ordinal, encoding, version), or the one

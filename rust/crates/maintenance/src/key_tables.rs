@@ -74,9 +74,11 @@ impl SegmentCompactor {
                 return Err(crate::closed());
             }
             let meta = self.put_fresh(&mut names, &FIXED, meta_file).await?;
+            let unit_count = (!unit_set.is_empty()).then_some(unit_set.len() as u64);
             let unit_set = rtdb_catalog::put_unit_set(&self.store, names.next(), &unit_set).await?;
             files.push(publication::File {
-                artefacts: unit_set.into_iter().collect(),
+                unit_set,
+                unit_count,
                 data: Some(data),
                 metadata: Some(meta),
                 trie_key: Some(key.to_string()),
@@ -206,19 +208,25 @@ impl PrunedSections {
 pub(crate) async fn put_section(
     store: &UnitStore, names: &mut FreshNames, key: &SectionKey, section: &Section,
 ) -> Result<publication::IndexSection> {
-    let name = names.next();
-    let unit = ObjectKey::new(name.to_string()).and_then(UnitName::new).map_err(crate::invalid)?;
-    let stored = store.put_unit(&unit, &FIXED, Bytes::from(section.encode())).await?;
     Ok(publication::IndexSection {
         identity: Some(key.identity.to_vec()),
         generation: Some(key.generation),
-        object: Some(publication::PhysicalObject {
-            sealed: rtdb_catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
-            name: Some(name.history_name().into()),
-            sha256: Some(stored.sha256.to_vec()),
-            length: Some(stored.length),
-            version: None,
-        }),
+        object: Some(put_section_object(store, names, section).await?),
+    })
+}
+
+pub(crate) async fn put_section_object(
+    store: &UnitStore, names: &mut FreshNames, section: &Section,
+) -> Result<publication::PhysicalObject> {
+    let name = names.next();
+    let unit = ObjectKey::new(name.to_string()).and_then(UnitName::new).map_err(crate::invalid)?;
+    let stored = store.put_unit(&unit, &FIXED, Bytes::from(section.encode())).await?;
+    Ok(publication::PhysicalObject {
+        sealed: rtdb_catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
+        name: Some(name.history_name().into()),
+        sha256: Some(stored.sha256.to_vec()),
+        length: Some(stored.length),
+        version: None,
     })
 }
 

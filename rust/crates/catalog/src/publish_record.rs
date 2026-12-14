@@ -45,9 +45,9 @@ impl publication::File {
             let identity = section.identity.as_deref()?.try_into().ok()?;
             Some((identity, object_name(section.object.as_ref()?)?))
         });
-        let backfilled = self.artefacts.iter().filter_map(|file| {
-            let (identity, _) = file.index_sidecar_key().expect("checked sidecar")?;
-            Some((identity, object_name(file.object.as_ref()?)?))
+        let backfilled = self.index_backfills.iter().flat_map(|backfill| {
+            let key = backfill.key().ok();
+            backfill.objects().filter_map(move |object| Some((key?.0, object_name(object)?)))
         });
         inline.chain(backfilled)
     }
@@ -65,16 +65,33 @@ impl publication::File {
         })
     }
 
-    fn objects(&self) -> impl Iterator<Item = &publication::PhysicalObject> {
-        [self.data.as_ref(), self.metadata.as_ref()]
-            .into_iter()
-            .flatten()
-            .chain(self.artefacts.iter().filter_map(|artefact| artefact.object.as_ref()))
+    pub fn objects(&self) -> impl Iterator<Item = &publication::PhysicalObject> {
+        self.data.iter().chain(&self.metadata)
             .chain(self.sections.iter().filter_map(|section| section.object.as_ref()))
+            .chain(self.auxiliary_objects())
+    }
+
+    /// The objects built over the file or its contents, whose reach follows the file.
+    pub fn auxiliary_objects(&self) -> impl Iterator<Item = &publication::PhysicalObject> {
+        self.artefacts.iter().filter_map(|artefact| artefact.object.as_ref())
+            .chain(self.unit_set.iter())
+            .chain(self.index_backfills.iter().flat_map(publication::IndexBackfill::objects))
     }
 
     fn check(&self) -> Result<()> {
         self.objects().try_for_each(publication::PhysicalObject::check_seal)?;
+        for artefact in &self.artefacts { artefact.check()?; }
+        match (&self.unit_set, self.unit_count) {
+            (Some(object), Some(count)) if count > 0 => { object.checked_name("unit set")?; }
+            (None, None) => {}
+            _ => return Err(invalid_publication("A unit set requires an object and a positive unit count")),
+        }
+        let mut keys = std::collections::BTreeSet::new();
+        for backfill in &self.index_backfills {
+            if !keys.insert(backfill.check()?) {
+                return Err(invalid_publication("A file records two backfills of one projection and generation"));
+            }
+        }
         if let Some(summary) = &self.summary {
             summary.iid_prefixes()?;
         }
@@ -82,7 +99,7 @@ impl publication::File {
     }
 }
 
-fn object_name(object: &publication::PhysicalObject) -> Option<ObjectName> {
+pub(super) fn object_name(object: &publication::PhysicalObject) -> Option<ObjectName> {
     object.name.clone()?.try_into().ok()
 }
 
@@ -109,6 +126,13 @@ impl publication::Summary {
 }
 
 impl publication::PhysicalObject {
+    fn checked_name(&self, what: &str) -> Result<ObjectName> {
+        self.check_seal()?;
+        self.length.ok_or_else(|| missing(&format!("{what} object length")))?;
+        digest(self.sha256.clone(), &format!("{what} object digest"))?;
+        self.name.clone().ok_or_else(|| missing(&format!("{what} object name")))?.try_into()
+    }
+
     fn check_seal(&self) -> Result<()> {
         let Some(sealed) = &self.sealed else { return Ok(()); };
         for (field, bytes) in [("lineage", &sealed.lineage), ("keyring", &sealed.keyring)] {
@@ -230,6 +254,7 @@ pub struct PublishRecord {
 pub struct Derivation {
     trie: ObjectName,
     artefacts: Vec<(ObjectName, publication::DerivedFile)>,
+    index_backfill: Option<(([u8; 32], u64), publication::IndexBackfill)>,
 }
 
 impl Derivation {
@@ -237,17 +262,25 @@ impl Derivation {
     pub fn trie(&self) -> ObjectName { self.trie }
     pub fn artefacts(&self) -> &[(ObjectName, publication::DerivedFile)] { &self.artefacts }
 
+    pub(super) fn backfill(&self) -> Option<&(([u8; 32], u64), publication::IndexBackfill)> {
+        self.index_backfill.as_ref()
+    }
+
+    pub fn object_names(&self) -> impl Iterator<Item = ObjectName> + '_ {
+        self.artefacts.iter().map(|(name, _)| *name)
+            .chain(self.index_backfill.iter().flat_map(|(_, backfill)| backfill.objects().filter_map(object_name)))
+    }
+
     fn try_from_wire(wire: &publication::Derivation) -> Result<Self> {
         let trie = wire.trie.clone().ok_or_else(|| missing("derivation trie"))?.try_into()?;
-        let artefacts = wire.artefacts.iter().map(|artefact| -> Result<_> {
-            let object = artefact.object.as_ref().ok_or_else(|| missing("derived file object"))?;
-            object.check_seal()?;
-            artefact.metadata.as_ref().ok_or_else(|| missing("derived file record"))?;
-            artefact.index_sidecar_key()?;
-            Ok((object.name.clone().ok_or_else(|| missing("derived file object name"))?.try_into()?, artefact.clone()))
-        }).collect::<Result<Vec<_>>>()?;
-        if artefacts.is_empty() { return Err(invalid_publication("A derivation adds no derived file")); }
-        Ok(Self { trie, artefacts })
+        let artefacts = wire.artefacts.iter().map(|artefact| Ok((artefact.check()?, artefact.clone())))
+            .collect::<Result<Vec<_>>>()?;
+        let index_backfill = wire.index_backfill.as_ref().map(|backfill| -> Result<_> { Ok((backfill.check()?, backfill.clone())) })
+            .transpose()?;
+        if artefacts.is_empty() == index_backfill.is_none() {
+            return Err(invalid_publication("A derivation requires intrinsic files or one index backfill"));
+        }
+        Ok(Self { trie, artefacts, index_backfill })
     }
 }
 
@@ -263,8 +296,7 @@ impl Retirement {
     /// Whether this retirement drops `file`.
     pub fn matches(&self, file: &publication::DerivedFile) -> bool {
         match self {
-            Self::Version { .. } => file.index_sidecar_key().is_ok_and(|key| key.is_none())
-                && file.metadata.as_ref().is_some_and(|record| Self::of(record).as_ref() == Some(self)),
+            Self::Version { .. } => file.metadata.as_ref().is_some_and(|record| Self::of(record).as_ref() == Some(self)),
             Self::File(name) => file.object.as_ref().and_then(|object| object.name.clone())
                 .and_then(|held| ObjectName::try_from(held).ok()) == Some(*name),
         }
@@ -272,7 +304,11 @@ impl Retirement {
 
     /// A signed section is removed only by its exact object name.
     pub(super) fn matches_section(&self, section: &publication::IndexSection) -> bool {
-        matches!(self, Self::File(name) if section.object.as_ref().and_then(object_name) == Some(*name))
+        section.object.as_ref().is_some_and(|object| self.matches_object(object))
+    }
+
+    pub(super) fn matches_object(&self, object: &publication::PhysicalObject) -> bool {
+        matches!(self, Self::File(name) if object_name(object) == Some(*name))
     }
 
     /// The retirement of the definition version `record` was derived for.
@@ -317,96 +353,64 @@ pub fn derived_publication(table_oid: u32, base: Version, derivations: Vec<(Obje
         table_oid: Some(table_oid),
         base: Some(base.0),
         derivations: derivations.into_iter()
-            .map(|(trie, artefacts)| publication::Derivation { trie: Some(trie.into()), artefacts })
+            .map(|(trie, artefacts)| publication::Derivation { trie: Some(trie.into()), artefacts, index_backfill: None })
             .collect(),
         ..Default::default()
     })
 }
 
-const INDEX_SIDECAR: &str = "index.sidecar-sections";
-const SIGNED_SECTION: &str = "signed-section";
-const SECTION_FAILURE: &str = "section-failure";
-
-impl publication::DerivedFile {
-    /// One immutable run of a backfilled index section. All runs of the section are published together.
-    pub fn index_sidecar(section: publication::IndexSection) -> Result<Self> {
-        Self::index_build_record(section, None)
-    }
-
-    /// Evidence that a file's section is missing after a build attempt.
-    pub fn index_build_failure(section: publication::IndexSection, error: &Anomaly) -> Result<Self> {
-        Self::index_build_record(section, Some(error))
-    }
-
-    fn index_build_record(section: publication::IndexSection, error: Option<&Anomaly>) -> Result<Self> {
-        let length = section.object.as_ref().and_then(|object| object.length)
-            .and_then(|length| i64::try_from(length).ok()).ok_or_else(|| missing("section object length"))?;
-        let generation = section.generation.and_then(|generation| i64::try_from(generation).ok())
-            .ok_or_else(|| missing("section table generation"))?;
-        let mut stats = digest(section.identity, "sidecar projection identity")?.to_vec();
-        if let Some(error) = error { stats.extend_from_slice(error.code.name.as_bytes()); }
-        let file = Self {
-            object: section.object,
-            metadata: Some(rtdb_format::trie::proto::ArtefactRecord {
-                kind: Some(INDEX_SIDECAR.to_owned()),
-                encoding: Some(if error.is_some() { SECTION_FAILURE } else { SIGNED_SECTION }.to_owned()),
-                definition_version: Some(generation),
-                stats: Some(stats),
-                scope: Some(rtdb_format::trie::proto::ArtefactScope::Trie as i32),
-                file_size: Some(length),
-                ..Default::default()
+/// Publishes all runs or one failure marker for a single live file and projection.
+pub fn index_backfill(
+    table_oid: u32, base: Version, trie: ObjectName, identity: [u8; 32], generation: u64,
+    outcome: publication::index_backfill::Outcome,
+) -> Result<PublishRecord> {
+    PublishRecord::try_from(proto::Publication {
+        table_oid: Some(table_oid),
+        base: Some(base.0),
+        derivations: vec![publication::Derivation {
+            trie: Some(trie.into()),
+            artefacts: Vec::new(),
+            index_backfill: Some(publication::IndexBackfill {
+                identity: Some(identity.to_vec()), generation: Some(generation), outcome: Some(outcome), planned: None,
             }),
-            planned: None,
-        };
-        file.index_sidecar_key()?;
-        Ok(file)
+        }],
+        ..Default::default()
+    })
+}
+
+impl publication::IndexBackfill {
+    pub(crate) fn key(&self) -> Result<([u8; 32], u64)> {
+        Ok((digest(self.identity.clone(), "backfill projection identity")?,
+            self.generation.ok_or_else(|| missing("backfill table generation"))?))
     }
 
-    pub(crate) fn index_sidecar_key(&self) -> Result<Option<([u8; 32], u64)>> {
-        let Some(record) = self.metadata.as_ref().filter(|record| record.kind.as_deref() == Some(INDEX_SIDECAR))
-            else { return Ok(None) };
-        let stats = record.stats.as_deref().ok_or_else(|| missing("sidecar metadata"))?;
-        let (identity, detail) = stats.split_at_checked(32).ok_or_else(|| missing("sidecar projection identity"))?;
-        match record.encoding.as_deref() {
-            Some(SIGNED_SECTION) if detail.is_empty() => {}
-            Some(SECTION_FAILURE) if !detail.is_empty() && std::str::from_utf8(detail).is_ok() => {}
-            _ => return Err(invalid_publication("An index sidecar has an invalid encoding")),
+    pub fn objects(&self) -> impl Iterator<Item = &publication::PhysicalObject> {
+        use publication::index_backfill::Outcome;
+        match &self.outcome {
+            Some(Outcome::Runs(runs)) => runs.objects.as_slice(),
+            Some(Outcome::Failure(failure)) => failure.marker.as_slice(),
+            None => &[],
+        }.iter()
+    }
+
+    pub fn planned_before(&self, issuer: [u8; 16], position: u64) -> bool {
+        planned_before(self.planned.as_ref(), issuer, position)
+    }
+
+    fn check(&self) -> Result<([u8; 32], u64)> {
+        use publication::index_backfill::Outcome;
+        match &self.outcome {
+            Some(Outcome::Runs(runs)) if !runs.objects.is_empty() => {}
+            Some(Outcome::Failure(failure)) if failure.marker.is_some() && !failure.error_code().is_empty() => {}
+            _ => return Err(invalid_publication("An index backfill needs runs or a failure marker with a code")),
         }
-        let generation = record.definition_version.and_then(|generation| u64::try_from(generation).ok())
-            .ok_or_else(|| missing("sidecar table generation"))?;
-        Ok(Some((identity.try_into().expect("32 identity bytes"), generation)))
-    }
-
-    /// The derived file naming a trie's exact unit set (SHARD-v2 §5.1 K11): the fingerprints of every unit its rows are
-    /// attached to, in the wire form of [`super::UnitSet`], stored as the sealed object `object`. A flush or compaction writes
-    /// it with the file, and nothing else does.
-    pub fn unit_set(object: publication::PhysicalObject, units: u64) -> Result<Self> {
-        let length = object.length.and_then(|length| i64::try_from(length).ok()).ok_or_else(|| missing("unit set object length"))?;
-        object.check_seal()?;
-        Ok(Self {
-            object: Some(object),
-            metadata: Some(rtdb_format::trie::proto::ArtefactRecord {
-                kind: Some(super::UNIT_SET_KIND.to_owned()),
-                encoding: Some(super::UNIT_SET_ENCODING.to_owned()),
-                definition_version: Some(0),
-                stats: Some(units.to_le_bytes().to_vec()),
-                scope: Some(rtdb_format::trie::proto::ArtefactScope::Trie as i32),
-                file_size: Some(length),
-                ..Default::default()
-            }),
-            planned: None,
-        })
-    }
-
-    /// Whether this is a trie's unit set, which no reader of derived files interprets: written with its file, never derived.
-    pub fn is_unit_set(&self) -> bool {
-        self.metadata.as_ref().is_some_and(|record| record.kind.as_deref() == Some(super::UNIT_SET_KIND))
-    }
-
-    pub(crate) fn index_failure(&self) -> Option<&str> {
-        let record = self.metadata.as_ref()?;
-        if record.kind.as_deref() != Some(INDEX_SIDECAR) || record.encoding.as_deref() != Some(SECTION_FAILURE) { return None; }
-        std::str::from_utf8(record.stats.as_deref()?.get(32..)?).ok()
+        let mut names = std::collections::BTreeSet::new();
+        for object in self.objects() {
+            if !names.insert(object.checked_name("index backfill")?) {
+                return Err(invalid_publication("An index backfill names an object twice"));
+            }
+        }
+        self.key()
     }
 }
 
@@ -420,7 +424,7 @@ pub fn derived_retirement(table_oid: u32, base: Version, retirements: Vec<Retire
         table_oid: Some(table_oid),
         base: Some(base.0),
         derivations: derivations.into_iter()
-            .map(|(trie, artefacts)| publication::Derivation { trie: Some(trie.into()), artefacts })
+            .map(|(trie, artefacts)| publication::Derivation { trie: Some(trie.into()), artefacts, index_backfill: None })
             .collect(),
         retirements: retirements.iter().map(Into::into).collect(),
         ..Default::default()
@@ -473,8 +477,7 @@ impl PublishRecord {
 
     /// One backfill publication carries one section identity and generation.
     pub fn index_backfill(&self) -> Option<([u8; 32], u64)> {
-        self.derivations.iter().flat_map(Derivation::artefacts)
-            .find_map(|(_, file)| file.index_sidecar_key().expect("checked sidecar"))
+        self.derivations.iter().find_map(|derivation| derivation.backfill().map(|(key, _)| *key))
     }
 
     /// The definition versions whose derived files this publication drops, before it adds its derivations'.
@@ -495,31 +498,52 @@ impl PublishRecord {
             ledgers: ledgers.iter().map(|(issuer, newest)| publication::PlannedLedger { issuer: Some(issuer.to_vec()), newest: *newest }).collect(),
         };
         let mut wire = self.wire;
-        for artefact in wire.derivations.iter_mut().flat_map(|derivation| derivation.artefacts.iter_mut()) {
-            artefact.planned = Some(planned.clone());
+        for derivation in &mut wire.derivations {
+            for artefact in &mut derivation.artefacts {
+                artefact.planned = Some(planned.clone());
+            }
+            if let Some(backfill) = &mut derivation.index_backfill {
+                backfill.planned = Some(planned.clone());
+            }
         }
         Self::try_from(wire)
     }
 
-    /// Refuses a record that adds a derived file with no planned mark: one of a format before the mark, whose files an
-    /// erase could not tell from those built after it.
+    /// Every object added to a live file records the erase ledgers its build read.
     pub fn check_planned(&self) -> Result<()> {
-        match self.derivations.iter().flat_map(Derivation::artefacts).find(|(_, file)| file.planned.is_none()) {
-            Some((name, _)) => Err(invalid_publication(format!("The derived file {name:?} records no ledger mark it was planned under"))),
-            None => Ok(()),
+        for derivation in &self.derivations {
+            if derivation.artefacts().iter().any(|(_, file)| file.planned.is_none())
+                || derivation.backfill().is_some_and(|(_, backfill)| backfill.planned.is_none())
+            {
+                return Err(invalid_publication(format!("Derivation of {:?} has no planned ledger mark", derivation.trie())));
+            }
         }
+        Ok(())
     }
 }
 
 impl publication::DerivedFile {
-    /// Whether this file's build was planned before the entry at `position` of `issuer`'s erase ledger, so that the
-    /// erase may have reached the rows it read: its mark records an older newest entry of that ledger, none, or no
-    /// mark at all.
-    pub fn planned_before(&self, issuer: [u8; 16], position: u64) -> bool {
-        let Some(planned) = &self.planned else { return true };
-        let newest = planned.ledgers.iter().find(|ledger| ledger.issuer.as_deref() == Some(issuer.as_slice())).and_then(|ledger| ledger.newest);
-        newest.is_none_or(|newest| newest < position)
+    fn check(&self) -> Result<ObjectName> {
+        let record = self.metadata.as_ref().ok_or_else(|| missing("derived file record"))?;
+        if record.kind() != crate::derived::entity_history::DESCRIPTOR.id.as_str()
+            || record.scope.unwrap_or_default() != rtdb_format::trie::proto::ArtefactScope::Trie as i32
+            || !record.pack_members.is_empty()
+        {
+            return Err(invalid_publication("A derived file must be intrinsic entity-history for one trie"));
+        }
+        self.object.as_ref().ok_or_else(|| missing("derived file object"))?.checked_name("derived file")
     }
+
+    /// Whether this build was planned before the entry at `position` of `issuer`'s erase ledger.
+    pub fn planned_before(&self, issuer: [u8; 16], position: u64) -> bool {
+        planned_before(self.planned.as_ref(), issuer, position)
+    }
+}
+
+fn planned_before(planned: Option<&publication::PlannedMark>, issuer: [u8; 16], position: u64) -> bool {
+    let newest = planned.and_then(|mark| mark.ledgers.iter()
+        .find(|ledger| ledger.issuer.as_deref() == Some(issuer.as_slice())).and_then(|ledger| ledger.newest));
+    newest.is_none_or(|newest| newest < position)
 }
 
 impl From<&PublishRecord> for proto::Publication {
@@ -534,31 +558,23 @@ impl TryFrom<proto::Publication> for PublishRecord {
         let publication = Publication::try_from(&wire)?;
         let derivations = wire.derivations.iter().map(Derivation::try_from_wire).collect::<Result<Vec<_>>>()?;
         let retirements = wire.retirements.iter().map(Retirement::try_from_wire).collect::<Result<Vec<_>>>()?;
-        if let Some(key) = derivations.iter().flat_map(Derivation::artefacts)
-            .find_map(|(_, file)| file.index_sidecar_key().expect("checked sidecar"))
-            && (derivations.len() != 1 || !retirements.is_empty()
-                || derivations[0].artefacts().iter().any(|(_, file)| {
-                    file.index_sidecar_key().expect("checked sidecar") != Some(key)
-                        || (file.index_failure().is_some() && derivations[0].artefacts().len() != 1)
-                })
-                || derivations[0].artefacts().iter().map(|(name, _)| name).collect::<std::collections::BTreeSet<_>>().len()
-                    != derivations[0].artefacts().len())
+        if derivations.iter().any(|derivation| derivation.backfill().is_some())
+            && (derivations.len() != 1 || !retirements.is_empty())
         {
-            return Err(invalid_publication("An index sidecar publication must completely cover one file and projection"));
+            return Err(invalid_publication("An index backfill must cover exactly one file and projection"));
         }
         if !(derivations.is_empty() && retirements.is_empty()) && !(publication.inputs.is_empty() && publication.tail.is_none() && publication.outputs.is_empty()
             && publication.drop_markers_below.is_none() && publication.absorbs_erase.is_none() && publication.horizon.is_none())
         {
             return Err(invalid_publication("A derived publication has inputs, a tail, outputs or a data rewrite field"));
         }
-        // A file's unit set is written with the file by its flush or compaction (SHARD-v2 §5.1 K11): no file predates the sets,
-        // so none is ever added to a live file by a derived publication.
-        if derivations.iter().flat_map(Derivation::artefacts).any(|(_, file)| file.is_unit_set()) {
-            return Err(invalid_publication("A unit set is written with its file, never by a derived publication"));
-        }
         let mut tries = std::collections::BTreeSet::new();
         if let Some(derivation) = derivations.iter().find(|derivation| !tries.insert(derivation.trie)) {
             return Err(invalid_publication(format!("A derived publication extends {:?} twice", derivation.trie)));
+        }
+        let mut names = std::collections::BTreeSet::new();
+        if derivations.iter().flat_map(Derivation::object_names).any(|name| !names.insert(name)) {
+            return Err(invalid_publication("A publication names a new derived object more than once"));
         }
         let mut retired = std::collections::BTreeSet::new();
         if retirements.iter().any(|retirement| !retired.insert(retirement)) {
@@ -761,7 +777,7 @@ mod tests {
     fn derived_file(seq: u64) -> publication::DerivedFile {
         publication::DerivedFile {
             object: Some(publication::PhysicalObject { sealed: None, name: Some(name(seq).into()), sha256: Some(vec![9; 32]), length: Some(16), version: None }),
-            metadata: Some(rtdb_format::trie::proto::ArtefactRecord { kind: Some("spatial".into()), definition_ordinal: Some(16_390), encoding: Some("f3".into()), definition_version: Some(1),
+            metadata: Some(rtdb_format::trie::proto::ArtefactRecord { kind: Some("entity-history".into()), definition_ordinal: Some(16_390), encoding: Some("f3".into()), definition_version: Some(1),
                 ..Default::default() }),
             planned: None,
         }
@@ -865,7 +881,7 @@ mod tests {
     #[test]
     fn a_retirement_round_trips_and_refuses_outputs_a_repeated_version_or_a_file_of_a_version_it_retires() {
         let table = 7;
-        let geo = |version| Retirement::Version { kind: "spatial".into(), definition: rtdb_format::table_keys::ArtefactId::new(16_390, "f3"), version };
+        let geo = |version| Retirement::Version { kind: "entity-history".into(), definition: rtdb_format::table_keys::ArtefactId::new(16_390, "f3"), version };
         let record = derived_retirement(table, Version(6), vec![geo(1)], Vec::new()).unwrap();
         let decoded = PublishRecord::try_from(proto::Publication::decode(proto::Publication::from(&record).encode_to_vec().as_slice()).unwrap()).unwrap();
         assert_eq!(decoded, record);
@@ -893,7 +909,7 @@ mod tests {
         assert!(derived_retirement(table, Version(6), vec![Retirement::File(name(40))], vec![(name(7), vec![derived_file(40)])]).is_err(),
             "a publication does not retire the file it adds");
         let both = publication::DerivedRetirement { file: Some(name(40).into()),
-            ..publication::DerivedRetirement::from(&Retirement::Version { kind: "spatial".into(), definition: rtdb_format::table_keys::ArtefactId::new(16_390, "f3"), version: 1 }) };
+            ..publication::DerivedRetirement::from(&Retirement::Version { kind: "entity-history".into(), definition: rtdb_format::table_keys::ArtefactId::new(16_390, "f3"), version: 1 }) };
         assert!(PublishRecord::try_from(proto::Publication { retirements: vec![both], ..proto::Publication::from(&merge) }).is_err());
     }
 
@@ -905,14 +921,55 @@ mod tests {
         assert!(PublishRecord::try_from(proto::Publication { inputs: vec![name(1).into()], ..wire.clone() }).is_err());
         assert!(derived_publication(table, Version(6), vec![(name(7), vec![derived_file(40)]), (name(7), vec![derived_file(41)])]).is_err());
         assert!(derived_publication(table, Version(6), vec![(name(7), vec![])]).is_err());
-        let set = publication::DerivedFile::unit_set(publication::PhysicalObject {
-            name: Some(name(9).into()), sha256: Some(vec![1; 32]), length: Some(8), ..Default::default()
-        }, 2).unwrap();
-        assert!(derived_publication(table, Version(6), vec![(name(7), vec![set])]).is_err(),
-            "a unit set is written with its file, never derived (SHARD-v2 §5.1 K11)");
+        for kind in ["spatial", "search", "unit.set", "index.sidecar-sections"] {
+            let mut legacy = derived_file(40);
+            legacy.metadata.as_mut().unwrap().kind = Some(kind.to_owned());
+            assert!(derived_publication(table, Version(6), vec![(name(7), vec![legacy.clone()])]).is_err());
+            let mut file = descriptor(7, TrieKey::l0(Version(1)).unwrap());
+            file.artefacts.push(legacy);
+            assert!(publication::File::decode_descriptor_body(&file.descriptor_body()).is_err());
+        }
         let mut unnamed = derived_file(40);
         unnamed.object.as_mut().unwrap().name = None;
         assert!(derived_publication(table, Version(6), vec![(name(7), vec![unnamed])]).is_err());
+    }
+
+    #[test]
+    fn a_unit_set_round_trips_as_part_of_the_file_and_its_reach() {
+        let mut file = descriptor(7, TrieKey::l0(Version(1)).unwrap());
+        file.unit_set = derived_file(40).object;
+        file.unit_count = Some(2);
+        let decoded = publication::File::decode_descriptor_body(&file.descriptor_body()).unwrap();
+        assert_eq!(decoded, file);
+        assert!(decoded.artefacts.is_empty());
+        assert_eq!(decoded.object_names().collect::<Vec<_>>(), [name(7), name(107), name(40)]);
+        assert!(file_meta(&publication::File { unit_count: None, ..file }).is_err());
+    }
+
+    #[test]
+    fn an_index_backfill_round_trips_and_requires_a_complete_typed_outcome() {
+        use publication::index_backfill::Outcome;
+        let object = derived_file(40).object.unwrap();
+        let runs = Outcome::Runs(publication::IndexRuns { objects: vec![object.clone()] });
+        let record = index_backfill(7, Version(6), name(7), [5; 32], u64::MAX, runs).unwrap();
+        assert!(record.check_planned().is_err());
+        let record = record.planned_under(&[([3; 16], Some(5))]).unwrap();
+        assert!(record.check_planned().is_ok());
+        let decoded = PublishRecord::try_from(proto::Publication::decode(record.wire().encode_to_vec().as_slice()).unwrap()).unwrap();
+        assert_eq!(decoded, record);
+        assert_eq!(decoded.index_backfill(), Some(([5; 32], u64::MAX)));
+        assert_eq!(decoded.derivations()[0].object_names().collect::<Vec<_>>(), [name(40)]);
+
+        for outcome in [
+            Outcome::Runs(publication::IndexRuns { objects: vec![] }),
+            Outcome::Runs(publication::IndexRuns { objects: vec![object.clone(), object.clone()] }),
+            Outcome::Failure(publication::IndexBuildFailure { marker: Some(object), error_code: None }),
+        ] {
+            assert!(index_backfill(7, Version(6), name(7), [5; 32], 1, outcome).is_err());
+        }
+        let mut mixed = record.wire().clone();
+        mixed.derivations[0].artefacts.push(derived_file(41));
+        assert!(PublishRecord::try_from(mixed).is_err());
     }
 
     #[test]

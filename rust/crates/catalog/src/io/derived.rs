@@ -157,7 +157,7 @@ mod tests {
         std::fs::write(&file, b"postings").unwrap();
         let store = rtdb_unit_store::memory::writer();
         let publisher = Recording::default();
-        let record = ArtefactRecord { kind: Some("spatial".into()), definition_ordinal: Some(16_390), encoding: Some("geo".into()), definition_version: Some(1), ..Default::default() };
+        let record = ArtefactRecord { kind: Some("entity-history".into()), definition_ordinal: Some(16_390), encoding: Some("geo".into()), definition_version: Some(1), ..Default::default() };
         let staged = StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(),
             length: file.metadata().unwrap().len(), record: record.clone() };
         assert_eq!(staged.length, 8);
@@ -197,7 +197,7 @@ mod tests {
         let table = TableRef::new("public", "docs");
         let entry = TableEntry::new(7, table.clone()).unwrap();
         let publisher = Recording::default();
-        let retirement = Retirement::Version { kind: "spatial".into(), definition: rtdb_format::table_keys::ArtefactId::new(16_390, "f3"), version: 1 };
+        let retirement = Retirement::Version { kind: "entity-history".into(), definition: rtdb_format::table_keys::ArtefactId::new(16_390, "f3"), version: 1 };
         assert_eq!(retire_derived(&publisher, &entry, Version(3), vec![retirement.clone()]).await.unwrap(), Decision::Applied);
         let published = publisher.0.lock().pop().unwrap();
         assert!(published.is_derived());

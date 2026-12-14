@@ -156,8 +156,7 @@ impl<'a> EraseSwap<'a> {
                             if *previous != source { return Err(super::corrupt("A shared file has conflicting source cuts")); }
                             continue;
                         }
-                        let artefacts = carried.get(&(view.clone(), metadata.clone())).cloned().unwrap_or_else(|| descriptor.artefacts.clone());
-                        let descriptor = &publication::File { artefacts, ..descriptor.as_ref().clone() };
+                        let descriptor = carried.get(&(view.clone(), metadata.clone())).unwrap_or(descriptor);
                         let held = pages.held_versions(table, &slug, descriptor, &trie).await?;
                         let with_held = held.as_ref().map(|held| super::plan::held_subjects(&subjects, table, &held.versions));
                         let file_subjects = with_held.as_ref().unwrap_or(&subjects);
@@ -234,9 +233,9 @@ impl<'a> EraseSwap<'a> {
     /// The derived files each file view carries, by its data and metadata keys, across every member of `reading` whose
     /// view it is: one patch of the view is followed by all of them, so it drops what any of them shows, a derived file
     /// a fork child published on a file it inherited included.
-    async fn carried(&self, reading: &[&Member], tables: &[TableRef]) -> Result<BTreeMap<(ObjectKey, ObjectKey), Vec<publication::DerivedFile>>> {
+    async fn carried(&self, reading: &[&Member], tables: &[TableRef]) -> Result<BTreeMap<(ObjectKey, ObjectKey), Arc<publication::File>>> {
         let plan = ErasePlan::over(&self.storage);
-        let mut carried: BTreeMap<(ObjectKey, ObjectKey), Vec<publication::DerivedFile>> = BTreeMap::new();
+        let mut carried: BTreeMap<(ObjectKey, ObjectKey), Arc<publication::File>> = BTreeMap::new();
         for member in reading {
             for catalog in &plan.retained_catalogs(member).await? {
                 for table in tables {
@@ -244,9 +243,14 @@ impl<'a> EraseSwap<'a> {
                     for descriptor in catalog.tries(table).await?.files().iter().map(|entry| &entry.descriptor) {
                         if sealed_object(descriptor.data.as_ref())?.is_none() { continue; }
                         let trie = CatalogTrie::published(descriptor)?;
-                        let artefacts = carried.entry((trie.data_key(&slug)?, trie.metadata_key(&slug)?)).or_default();
+                        let view = carried.entry((trie.data_key(&slug)?, trie.metadata_key(&slug)?))
+                            .or_insert_with(|| Arc::clone(descriptor));
+                        let view = Arc::make_mut(view);
                         for artefact in &descriptor.artefacts {
-                            if !artefacts.contains(artefact) { artefacts.push(artefact.clone()); }
+                            if !view.artefacts.contains(artefact) { view.artefacts.push(artefact.clone()); }
+                        }
+                        for backfill in &descriptor.index_backfills {
+                            if !view.index_backfills.contains(backfill) { view.index_backfills.push(backfill.clone()); }
                         }
                     }
                 }

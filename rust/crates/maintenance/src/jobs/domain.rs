@@ -27,7 +27,7 @@ use rtdb_catalog::{PublishRecord, proto::publication};
 use rtdb_fold_persisted::index::{Repair, derive_section_runs, unsectioned};
 use rtdb_index::section::{Section, SectionKey};
 use rtdb_unit_store::cache::BufferPool;
-use crate::{allocation::FreshNames, key_tables::put_section};
+use crate::{allocation::FreshNames, key_tables::put_section_object};
 use rtdb_keys::lineage::{LineageKeys, LineageSecrets, ObjectNameKey};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_keys::StorageDomain;
@@ -396,29 +396,30 @@ impl DomainJobs {
             if cancellation.is_cancelled() { return Err(crate::closed()); }
             Ok(sections)
         }.await;
-        let added = match derived {
+        use publication::index_backfill::Outcome;
+        let outcome = match derived {
             Ok(sections) => {
-                let mut added = Vec::new();
+                let mut objects = Vec::new();
                 for section in &sections {
-                    added.push(publication::DerivedFile::index_sidecar(put_section(store, &mut names, key, section).await?)?);
+                    objects.push(put_section_object(store, &mut names, section).await?);
                 }
-                if added.is_empty() {
-                    added.push(publication::DerivedFile::index_sidecar(put_section(store, &mut names, key, &Section::default()).await?)?);
+                if objects.is_empty() {
+                    objects.push(put_section_object(store, &mut names, &Section::default()).await?);
                 }
                 if cancellation.is_cancelled() { return Err(crate::closed()); }
-                added
+                Outcome::Runs(publication::IndexRuns { objects })
             }
             Err(error) if !section_failure_is_permanent(cancellation.is_cancelled(), error.category()) => return Err(error),
             Err(error) => {
                 tracing::warn!(table = %key.table, %trie, projection = ?key.identity, code = %error.code.name,
                     "Building an index section failed");
                 if input.index_sections().failure(key).is_some() { return Ok(None); }
-                let marker = put_section(store, &mut names, key, &Section::default()).await?;
-                vec![publication::DerivedFile::index_build_failure(marker, &error)?]
+                let marker = put_section_object(store, &mut names, &Section::default()).await?;
+                Outcome::Failure(publication::IndexBuildFailure { marker: Some(marker), error_code: Some(error.code.name.to_owned()) })
             }
         };
         let oid = catalog.table_catalog().require_entry(&key.table)?.oid;
-        rtdb_catalog::derived_publication(oid, catalog.at(), vec![(file.meta.object.name, added)]).map(Some)
+        rtdb_catalog::index_backfill(oid, catalog.at(), file.meta.object.name, key.identity, key.generation, outcome).map(Some)
     }
 
     /// The intrinsic entity-history jobs offered by the pinned root.

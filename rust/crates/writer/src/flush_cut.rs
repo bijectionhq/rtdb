@@ -274,7 +274,8 @@ pub(crate) async fn write_l0(
     Ok(publication::File {
         data: Some(physical(data_name, data)),
         metadata: Some(physical(metadata_name, metadata)),
-        artefacts: unit_set.into_iter().collect(),
+        unit_count: unit_set.as_ref().map(|_| evidence.set.len() as u64),
+        unit_set,
         trie_key: Some(trie.to_string()),
         summary: Some(
             publication::Summary {
