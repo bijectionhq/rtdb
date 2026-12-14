@@ -328,6 +328,10 @@ fn delivery_position(event: &SharedChange) -> (&[u8], u64) {
     (event.writer_receipt.as_ref().expect("projected writer receipt").event_key.as_ref(), event.interest)
 }
 
+fn same_delivery(left: &SharedChange, right: &SharedChange) -> bool {
+    delivery_position(left) == delivery_position(right)
+}
+
 fn bounded_groups(
     groups: &mut BTreeMap<u64, Vec<SharedChange>>, tables: &BTreeMap<TableName, Defined>,
     limits: ChangeLimits, through: u64,
@@ -336,29 +340,26 @@ fn bounded_groups(
         events.sort_by(|left, right| delivery_position(left).cmp(&delivery_position(right)));
         events.dedup();
     }
-    let total = groups.values().map(Vec::len).sum::<usize>();
+    let total = groups.values().map(|events| events.chunk_by(same_delivery).count()).sum::<usize>();
     let mut limit = limits.event_limit().min(total);
     loop {
         let mut remaining = limit;
         let mut prefix = Vec::new();
         for (&at, events) in groups.iter() {
             if remaining == 0 { break; }
-            let count = remaining.min(events.len());
-            // A receipt can have several retained fragments. Keep all of them together.
-            let count = events.get(count).map_or(count, |next| {
-                let position = delivery_position(next);
-                events[..count].partition_point(|event| delivery_position(event) < position)
-            });
-            if count > 0 { prefix.push((Version(at), &events[..count])); }
-            remaining -= count;
-            if count < events.len() { break; }
+            let mut end = 0;
+            for delivery in events.chunk_by(same_delivery).take(remaining) {
+                end += delivery.len();
+                remaining -= 1;
+            }
+            if end > 0 { prefix.push((Version(at), &events[..end])); }
         }
         let count = limit - remaining;
-        if count == 0 && total > 0 {
-            return Err(super::change_feed::change_feed_bytes_refusal());
-        }
         let wire = encode_groups(prefix.iter().copied(), tables)?;
         if wire.encoded_len() > limits.byte_limit() {
+            if count == 1 {
+                return Err(super::change_feed::change_feed_bytes_refusal());
+            }
             limit = count / 2;
             continue;
         }
@@ -841,6 +842,55 @@ mod tests {
         assert_eq!(next.groups[0].events[0].interest, 2);
         assert_eq!(next.groups[0].events[0].writer_receipt, first_event.writer_receipt);
         assert_eq!(next.through_event.as_ref().unwrap().interest, 2);
+    }
+
+    #[test]
+    fn positioned_page_counts_a_fragmented_before_and_put_projection_once_at_byte_equality() {
+        use rtdb_typed::model::{ValidTime, Value};
+
+        let table = TableName::new("app", "items").unwrap();
+        let tables = BTreeMap::from([(table.clone(), Defined::fresh(TableDef {
+            table: table.clone(),
+            columns: vec![rtdb_typed::model::ColumnDef {
+                name: "data".into(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: false, backfill: None,
+            }],
+            indexes: Vec::new(), valid_time: true, expires: false, place_by: None,
+        }))]);
+        let event = |interest, text: &str, from, to| {
+            let row = |data: &str| Arc::new(Row {
+                id: b"id".to_vec(), place: b"home".to_vec(),
+                valid: ValidTime { from, to: Some(to) }, expires: None, units: Default::default(),
+                columns: BTreeMap::from([("data".to_owned(), Value::Utf8(data.repeat(1024)))]),
+            });
+            InterestChange {
+                interest,
+                writer_receipt: Some(proto::ChangeWriterReceipt {
+                    commit: Some(proto::Cut { database_id: to_wire(DatabaseId([1; 16])), position: 1, time_micros: Some(5) }),
+                    event_key: vec![2; 32].into(),
+                }),
+                change: HostedChange::Row(RowChange {
+                    table: table.clone(), place: b"home".to_vec(), id: b"id".to_vec(),
+                    before: vec![row("before")], action: ChangeAction::Put(row(text)),
+                }),
+            }
+        };
+        let deliveries = vec![event(4, "left", 1, 2), event(4, "right", 2, 3), event(9, "next", 1, 2)];
+        let bytes = encode_groups([(Version(1), &deliveries[..2])], &tables).unwrap().encoded_len();
+        assert!(encode_groups([(Version(1), deliveries.as_slice())], &tables).unwrap().encoded_len() > bytes);
+
+        for events in [1, 2] {
+            let limits = ChangeLimits { groups: 0, events, bytes: bytes.try_into().unwrap() };
+            let mut groups = BTreeMap::from([(1, deliveries.clone())]);
+            let (encoded, at, next) = bounded_groups(&mut groups, &tables, limits, 1).unwrap();
+            assert_eq!(encoded.encoded_len(), bytes);
+            assert_eq!(at, 1);
+            assert_eq!(next, Some(proto::ChangeEventPosition { event_key: vec![2; 32].into(), interest: 4 }));
+            let page = proto::RowChangePage { groups: encoded.groups, rows: encoded.rows, ..Default::default() };
+            let groups = typed_wire::changes::from_wire(&page, &tables).unwrap();
+            let delivered = &groups[0].events;
+            assert_eq!(delivered.len(), 2);
+            assert!(delivered.iter().all(|event| event.interest == 4));
+        }
     }
 
     #[tokio::test]

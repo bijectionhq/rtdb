@@ -324,6 +324,8 @@ When an original cell owner has retired and the placement proves its history was
 This includes addresses and touches adopted after the upper bound of a page.
 The minimum incomplete receipt bounds the merged candidate window before projection, including the erase and repair events in the last commit.
 The adapter applies the encoded byte and delivery count limits after expanding receipts to interests.
+Each pair of original writer receipt and interest consumes one delivery slot, including when its before and put images span several fragments.
+The encoded byte budget includes all fragments and shared table images for the selected prefix, and equality admits the prefix.
 An internal partial scan with no authorized delivery resumes on the server.
 The public intra-commit continuation comes from the last delivered writer receipt and interest.
 Filtering those addresses to an owner preserves each receipt even when the owner receives only some events from the commit.

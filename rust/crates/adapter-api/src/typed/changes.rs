@@ -47,10 +47,15 @@ pub struct EncodedChanges {
 impl EncodedChanges {
     /// The encoded event and image fields of a page.
     pub fn encoded_len(&self) -> usize {
-        use prost::encoding::message;
-        self.groups.iter().map(|group| message::encoded_len(3, group)).sum::<usize>()
-            + self.rows.iter().map(|table| message::encoded_len(16, table)).sum::<usize>()
+        encoded_fields_len(&self.groups, &self.rows)
     }
+}
+
+/// Encoded size of the event groups and shared image streams in `RowChangePage`.
+pub fn encoded_fields_len(groups: &[proto::RowChangeGroup], rows: &[proto::TableRows]) -> usize {
+    use prost::encoding::message;
+    groups.iter().map(|group| message::encoded_len(3, group)).sum::<usize>()
+        + rows.iter().map(|table| message::encoded_len(16, table)).sum::<usize>()
 }
 
 type ImageKey<'a> = (

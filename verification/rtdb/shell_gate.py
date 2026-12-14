@@ -13751,11 +13751,28 @@ class ShellTests(unittest.TestCase):
     def test_hosted_change_pages_check_fragment_limits_and_same_commit_progress(self):
         bound = "a partial hosted page bounds event count and encoded row groups"
         for original, replacement in (
-            ("remaining.min(events.len())", "events.len()"),
+            ("events.chunk_by(same_delivery).take(remaining)", "events.chunk_by(same_delivery)"),
+            ("remaining -= 1;\n            }\n            if end > 0", "remaining -= delivery.len();\n            }\n            if end > 0"),
+            ("delivery_position(left) == delivery_position(right)", "delivery_position(left).0 == delivery_position(right).0"),
+            ("if count == 1 {\n                return Err(super::change_feed::change_feed_bytes_refusal());", "if count == 2 {\n                return Err(super::change_feed::change_feed_bytes_refusal());"),
             ("if wire.encoded_len() > limits.byte_limit()", "if false"),
             ("delivery_position(events.last().expect(\"a nonempty receipt prefix\"))", "delivery_position(&events[0])"),
         ):
             self.check_rejected_replacements("change-feed", bound, original, (replacement,))
+        self.check_rejected_replacements(
+            "change-feed", "the exposed positioned page counts one delivery per ordered receipt and interest",
+            "if event_pages && last_position != Some(position) {", ("if event_pages {",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", "the exposed positioned page enforces its delivery and full encoded field budgets",
+            "rtdb_adapter_api::typed::changes::encoded_fields_len(&page.groups, &page.rows)",
+            ("rtdb_adapter_api::typed::changes::encoded_fields_len(&page.groups, &[])",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", "the row change size includes full protobuf envelopes of groups and shared images",
+            "+ rows.iter().map(|table| message::encoded_len(16, table)).sum::<usize>()",
+            ("+ 0",),
+        )
         self.check_rejected_replacements(
             "change-feed", "a partial hosted page resumes exclusively within the same commit",
             "(touch.event_key.as_slice(), interest) <= (after.event_key.as_ref(), after.interest)",

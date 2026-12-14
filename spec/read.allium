@@ -1236,6 +1236,8 @@ rule UnregisterInterest {
 
 rule AdvanceFeed {
     -- A pushed page starts at the feed's position and moves it to the page's through.
+    -- For a positioned hosted page, each original writer receipt and interest pair consumes one delivery slot.
+    -- All fragments of that delivery fit the encoded prefix together, including their visible before and put images.
     when: FeedPagePushed(feed, page)
     requires: feed.live_interests > 0
         and page.after == feed.position

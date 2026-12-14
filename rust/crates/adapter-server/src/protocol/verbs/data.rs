@@ -146,14 +146,7 @@ pub(crate) fn change_page<A>(
     {
         return Err(invalid());
     }
-    if let Some(limits) = open.event_limits {
-        let (events, bytes) = page.groups.iter().fold((0usize, 0usize), |(events, bytes), group| {
-            (events.saturating_add(group.events.len()), bytes.saturating_add(prost::encoding::message::encoded_len(3, group)))
-        });
-        if events > limits.event_limit() || bytes > limits.byte_limit() {
-            return Err(invalid());
-        }
-    } else if page.after_event.is_some() || page.through_event.is_some() {
+    if open.event_limits.is_none() && (page.after_event.is_some() || page.through_event.is_some()) {
         return Err(invalid());
     }
     if open.owner_scope.is_some() {
@@ -162,14 +155,21 @@ pub(crate) fn change_page<A>(
         {
             return Err(invalid());
         }
-        return change_groups(page, interests, through, open.event_limits.is_some());
+    } else {
+        if page.owner_complete_through.is_some() { return Err(invalid()); }
+        sealed(page.sealed.as_ref(), through)?;
+        if let Some(kind) = open.seal.filter(|_| page.certificate.is_none() && through > 0) {
+            seal_kind(page.sealed.as_ref(), kind)?;
+        }
     }
-    if page.owner_complete_through.is_some() { return Err(invalid()); }
-    sealed(page.sealed.as_ref(), through)?;
-    if let Some(kind) = open.seal.filter(|_| page.certificate.is_none() && through > 0) {
-        seal_kind(page.sealed.as_ref(), kind)?;
+    let deliveries = change_groups(page, interests, through, open.event_limits.is_some())?;
+    if let Some(limits) = open.event_limits {
+        let bytes = rtdb_adapter_api::typed::changes::encoded_fields_len(&page.groups, &page.rows);
+        if deliveries > limits.event_limit() || bytes > limits.byte_limit() {
+            return Err(invalid());
+        }
     }
-    change_groups(page, interests, through, open.event_limits.is_some())
+    Ok(())
 }
 
 /// A raise's answer: it goes no higher than it asked, a clamp lies below the ask and is where it went, and the floor in

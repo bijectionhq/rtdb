@@ -57,7 +57,7 @@ pub(crate) fn sealed_change_page(
         {
             return Err(invalid());
         }
-        return change_groups(page, interests, through, false);
+        return change_groups(page, interests, through, false).map(drop);
     }
     if page.owner_complete_through.is_some() { return Err(invalid()); }
     if let Some(certificate) = &page.certificate {
@@ -71,7 +71,7 @@ pub(crate) fn sealed_change_page(
     } else if page.sealed.is_some() {
         return Err(invalid());
     }
-    change_groups(page, interests, through, false)
+    change_groups(page, interests, through, false).map(drop)
 }
 
 /// Owner pages carry their own proof of completeness.

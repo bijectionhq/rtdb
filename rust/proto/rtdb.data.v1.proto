@@ -2973,9 +2973,11 @@ message ChangesOpen {
 message ChangePageOptions {
   // When present, resume within the commit in ChangesOpen.after.
   ChangeEventPosition after = 1;
+  // Maximum receipt-and-interest deliveries. All fragments of a delivery count once.
   // Zero selects the server maximum.
   uint32 limit_events = 2;
-  // Maximum encoded bytes of RowChangePage.groups. Zero selects the server maximum.
+  // Maximum encoded bytes of RowChangePage.groups and RowChangePage.rows, including field framing.
+  // Zero selects the server maximum.
   uint32 limit_bytes = 3;
 }
 

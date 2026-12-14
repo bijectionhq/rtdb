@@ -2,6 +2,30 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-api/src/typed/changes.rs"
+      ],
+      "require": {
+        "the row change size includes full protobuf envelopes of groups and shared images": "(?s)pub fn encoded_len\\(&self\\) -> usize \\{\\s*encoded_fields_len\\(&self\\.groups, &self\\.rows\\)\\s*\\}.*?groups\\.iter\\(\\)\\.map\\(\\|group\\| message::encoded_len\\(3, group\\)\\)\\.sum::<usize>\\(\\)\\s*\\+ rows\\.iter\\(\\)\\.map\\(\\|table\\| message::encoded_len\\(16, table\\)\\)\\.sum::<usize>\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs/data.rs"
+      ],
+      "require": {
+        "the exposed positioned page enforces its delivery and full encoded field budgets": "(?s)let deliveries = change_groups\\(page, interests, through, open\\.event_limits\\.is_some\\(\\)\\)\\?;\\s*if let Some\\(limits\\) = open\\.event_limits \\{\\s*let bytes = rtdb_adapter_api::typed::changes::encoded_fields_len\\(&page\\.groups, &page\\.rows\\);\\s*if deliveries > limits\\.event_limit\\(\\) \\|\\| bytes > limits\\.byte_limit\\(\\) \\{\\s*return Err\\(invalid\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/fields.rs"
+      ],
+      "require": {
+        "the exposed positioned page counts one delivery per ordered receipt and interest": "(?s)let position = \\(receipt\\.event_key\\.as_ref\\(\\), event\\.interest\\);.*?if event_pages && \\(after\\.is_some_and\\(\\|after\\| position <= after\\) \\|\\| last_position\\.is_some_and\\(\\|last\\| position < last\\)\\) \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*if event_pages && last_position != Some\\(position\\) \\{\\s*deliveries \\+= 1;\\s*\\}\\s*last_position = Some\\(position\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/protocol/pages.rs"
       ],
       "require": {
@@ -92,7 +116,7 @@
       "require": {
         "positioned erased images reuse their receipt after interest and visibility admission": "(?s)AdapterChange::ErasedImage\\s+if\\s+read\\.event_pages\\.is_some\\(\\)\\s+=>\\s+HostedChange::ErasedAddress\\s+\\{\\s+table:\\s+name\\.clone\\(\\)\\s+\\},.*?let\\s+ordinary\\s+=\\s+keyed\\.is_none\\(\\)\\.then\\(\\|\\|\\s+read\\.interests\\.reading\\(name,\\s+place,\\s+images\\)\\)\\.into_iter\\(\\)\\.flatten\\(\\);\\s+for\\s+\\(interest,\\s+selection,\\s+read_as\\)\\s+in\\s+selected\\.into_iter\\(\\)\\.chain\\(ordinary\\)\\s+\\{\\s+if\\s+read_as\\s+!=\\s+scope\\s+\\{\\s+continue;\\s+\\}.*?HostedChange::ErasedRange\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+HostedChange::ErasedAddress\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+touch\\.visible\\.then\\(\\|\\|\\s+change\\.clone\\(\\)\\),\\s+\\};\\s+if\\s+let\\s+Some\\(selected\\)\\s+=\\s+selected\\s+\\{\\s+groups\\.entry\\(touch\\.at\\)\\.or_default\\(\\)\\.push\\(InterestChange\\s+\\{\\s+interest,\\s+change:\\s+selected,\\s+writer_receipt:\\s+Some\\(writer_receipt\\(touch\\.at,\\s+touch\\.event_key\\)\\?\\),",
         "a partial hosted page resumes exclusively within the same commit": "touch\\.at == read\\.after && read\\.after_event\\.is_some_and\\(\\|after\\| \\{\\s*\\(touch\\.event_key\\.as_slice\\(\\), interest\\) <= \\(after\\.event_key\\.as_ref\\(\\), after\\.interest\\)\\s*\\}\\) \\{\\s*continue;",
-        "a partial hosted page bounds event count and encoded row groups": "(?s)let\\s+mut\\s+limit\\s+=\\s+limits\\.event_limit\\(\\)\\.min\\(total\\);\\s+loop\\s+\\{\\s+let\\s+mut\\s+remaining\\s+=\\s+limit;\\s+let\\s+mut\\s+prefix\\s+=\\s+Vec::new\\(\\);\\s+for\\s+\\(\\&at,\\s+events\\)\\s+in\\s+groups\\.iter\\(\\)\\s+\\{\\s+if\\s+remaining\\s+==\\s+0\\s+\\{\\s+break;\\s+\\}\\s+let\\s+count\\s+=\\s+remaining\\.min\\(events\\.len\\(\\)\\);.*?let\\s+count\\s+=\\s+events\\.get\\(count\\)\\.map_or\\(count,\\s+\\|next\\|\\s+\\{\\s+let\\s+position\\s+=\\s+delivery_position\\(next\\);\\s+events\\[\\.\\.count\\]\\.partition_point\\(\\|event\\|\\s+delivery_position\\(event\\)\\s+<\\s+position\\)\\s+\\}\\);\\s+if\\s+count\\s+>\\s+0\\s+\\{\\s+prefix\\.push\\(\\(Version\\(at\\),\\s+\\&events\\[\\.\\.count\\]\\)\\);\\s+\\}\\s+remaining\\s+\\-=\\s+count;\\s+if\\s+count\\s+<\\s+events\\.len\\(\\)\\s+\\{\\s+break;\\s+\\}.*?let\\s+wire\\s+=\\s+encode_groups\\(prefix\\.iter\\(\\)\\.copied\\(\\),\\s+tables\\)\\?;\\s+if\\s+wire\\.encoded_len\\(\\)\\s+>\\s+limits\\.byte_limit\\(\\)\\s+\\{\\s+limit\\s+=\\s+count\\s+/\\s+2;\\s+continue;\\s+\\}\\s+if\\s+count\\s+==\\s+total\\s+\\{\\s+return\\s+Ok\\(\\(wire,\\s+through,\\s+None\\)\\);\\s+\\}\\s+let\\s+\\(at,\\s+events\\)\\s+=\\s+prefix\\.last\\(\\)\\.expect\\(\"a\\s+bounded\\s+prefix\\s+is\\s+nonempty\"\\);\\s+let\\s+cursor\\s+=\\s+\\(events\\.len\\(\\)\\s+<\\s+groups\\[\\&at\\.0\\]\\.len\\(\\)\\)\\.then\\(\\|\\|\\s+\\{\\s+let\\s+\\(event_key,\\s+interest\\)\\s+=\\s+delivery_position\\(events\\.last\\(\\)\\.expect\\(\"a\\s+nonempty\\s+receipt\\s+prefix\"\\)\\);\\s+proto::ChangeEventPosition\\s+\\{\\s+event_key:\\s+event_key\\.to_vec\\(\\)\\.into\\(\\),\\s+interest\\s+\\}\\s+\\}\\);\\s+return\\s+Ok\\(\\(wire,\\s+at\\.0,\\s+cursor\\)\\);",
+        "a partial hosted page bounds event count and encoded row groups": "(?s)fn same_delivery\\([^)]*\\) -> bool \\{\\s*delivery_position\\(left\\) == delivery_position\\(right\\)\\s*\\}.*?let total = groups\\.values\\(\\)\\.map\\(\\|events\\| events\\.chunk_by\\(same_delivery\\)\\.count\\(\\)\\)\\.sum::<usize>\\(\\);\\s*let mut limit = limits\\.event_limit\\(\\)\\.min\\(total\\);.*?for delivery in events\\.chunk_by\\(same_delivery\\)\\.take\\(remaining\\) \\{\\s*end \\+= delivery\\.len\\(\\);\\s*remaining -= 1;\\s*\\}\\s*if end > 0 \\{ prefix\\.push\\(\\(Version\\(at\\), &events\\[\\.\\.end\\]\\)\\); \\}.*?let count = limit - remaining;\\s*let wire = encode_groups\\(prefix\\.iter\\(\\)\\.copied\\(\\), tables\\)\\?;\\s*if wire\\.encoded_len\\(\\) > limits\\.byte_limit\\(\\) \\{\\s*if count == 1 \\{\\s*return Err\\(super::change_feed::change_feed_bytes_refusal\\(\\)\\);\\s*\\}\\s*limit = count / 2;\\s*continue;\\s*\\}\\s+if\\s+count\\s+==\\s+total\\s+\\{\\s+return\\s+Ok\\(\\(wire,\\s+through,\\s+None\\)\\);\\s+\\}\\s+let\\s+\\(at,\\s+events\\)\\s+=\\s+prefix\\.last\\(\\)\\.expect\\(\"a\\s+bounded\\s+prefix\\s+is\\s+nonempty\"\\);\\s+let\\s+cursor\\s+=\\s+\\(events\\.len\\(\\)\\s+<\\s+groups\\[\\&at\\.0\\]\\.len\\(\\)\\)\\.then\\(\\|\\|\\s+\\{\\s+let\\s+\\(event_key,\\s+interest\\)\\s+=\\s+delivery_position\\(events\\.last\\(\\)\\.expect\\(\"a\\s+nonempty\\s+receipt\\s+prefix\"\\)\\);\\s+proto::ChangeEventPosition\\s+\\{\\s+event_key:\\s+event_key\\.to_vec\\(\\)\\.into\\(\\),\\s+interest\\s+\\}\\s+\\}\\);\\s+return\\s+Ok\\(\\(wire,\\s+at\\.0,\\s+cursor\\)\\);",
         "retained markers use the signed position under their own interest on every page": "(?s)for marker in markers.*?let ordinary = keyed\\.is_none\\(\\)\\.then\\(\\|\\| read\\.interests\\.reading_markers\\(name\\)\\)\\.into_iter\\(\\)\\.flatten\\(\\);\\s*for \\(interest, read_as\\) in selected\\.into_iter\\(\\)\\.chain\\(ordinary\\) \\{\\s*if read_as != scope \\|\\|.*?\\(key\\.as_slice\\(\\), interest\\) <= \\(after\\.event_key\\.as_ref\\(\\), after\\.interest\\).*?change: HostedChange::ErasedAddress \\{ table: name\\.clone\\(\\) \\},\\s*writer_receipt: Some\\(writer_receipt\\(at, key\\)\\?\\)"
       }
     },

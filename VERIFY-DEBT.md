@@ -7156,3 +7156,8 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun: `cargo test --locked -p rtdb-value --lib a_matching_identity_under_another_family_is_refused_before_the_schema_check` and `cargo test --locked -p rtdb-fold-persisted --lib a_cursorless_history_pin_requires_its_exact_current_descriptor`.
 - The named-pin replacement requirement still needs the witness-selected replacement qualification, including a signed pin held at the old exact cut and an unresolved original opening that blocks activation.
+## PC-D17 Wave 4 · indivisible typed row delivery
+
+- Written and unrun: `cargo test --locked -p rtdb-adapter-server --lib positioned_page_counts_a_fragmented_before_and_put_projection_once_at_byte_equality`.
+- Written and unrun: `cargo test --locked -p rtdb-adapter-server --lib positioned_change_reply_checks_delivery_count_and_shared_image_bytes`.
+- Rerun `cargo test --locked -p rtdb-adapter-server --lib hosted_changes_bound_count_and_bytes_inside_one_commit` and qualify the updated `test_hosted_change_pages_check_fragment_limits_and_same_commit_progress` source controls.

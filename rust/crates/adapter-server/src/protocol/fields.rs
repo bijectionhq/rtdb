@@ -144,8 +144,8 @@ pub(crate) fn valid_read_cut(cut: &proto::Cut) -> bool {
     cut.database_id.len() == 16 && (cut.position != 0 || cut.time_micros.is_none())
 }
 
-/// Each group lies in the page in order, is nonempty, and its events name live interests and their tables.
-pub(crate) fn change_groups<A>(page: &proto::RowChangePage, interests: &InterestIndex<A>, through: u64, event_pages: bool) -> Result<(), Status> {
+/// Validate the ordered groups and count receipt-and-interest deliveries in positioned mode.
+pub(crate) fn change_groups<A>(page: &proto::RowChangePage, interests: &InterestIndex<A>, through: u64, event_pages: bool) -> Result<usize, Status> {
     use proto::row_event::Event;
 
     let invalid = || internal("invalid adapter changes page");
@@ -157,6 +157,7 @@ pub(crate) fn change_groups<A>(page: &proto::RowChangePage, interests: &Interest
     }
     let mut previous = None;
     let mut last_position = None;
+    let mut deliveries = 0;
     for group in &page.groups {
         if group.at < page.after
             || (group.at == page.after && page.after_event.is_none())
@@ -179,6 +180,9 @@ pub(crate) fn change_groups<A>(page: &proto::RowChangePage, interests: &Interest
             if event_pages && (after.is_some_and(|after| position <= after) || last_position.is_some_and(|last| position < last)) {
                 return Err(invalid());
             }
+            if event_pages && last_position != Some(position) {
+                deliveries += 1;
+            }
             last_position = Some(position);
             let selection = interests.get(event.interest).ok_or_else(invalid)?;
             let table = event.table.as_ref().map(|table| typed_wire::table_to_wire(&selection.table) == *table);
@@ -196,7 +200,7 @@ pub(crate) fn change_groups<A>(page: &proto::RowChangePage, interests: &Interest
             return Err(invalid());
         }
     }
-    Ok(())
+    Ok(deliveries)
 }
 
 pub(crate) fn fork_birth_proves(cut: &proto::Cut, proof: &proto::ForkBirthEvidence) -> bool {

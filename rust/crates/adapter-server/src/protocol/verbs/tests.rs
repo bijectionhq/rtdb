@@ -1485,6 +1485,49 @@ async fn next_outcome(replies: &mut FeedReplies) -> proto::changes_reply::Outcom
     reply.outcome.expect("an outcome")
 }
 
+#[test]
+fn positioned_change_reply_checks_delivery_count_and_shared_image_bytes() {
+    use rtdb_adapter_api::typed::{changes::encoded_fields_len, rows};
+    use rtdb_typed::model::{Row, TableDef, ValidTime};
+
+    let selection = rtdb_adapter_api::typed::selection(&at_home()).unwrap();
+    let definition = TableDef {
+        table: selection.table.clone(), columns: Vec::new(), indexes: Vec::new(),
+        valid_time: false, expires: false, place_by: None,
+    };
+    let mut interests = InterestIndex::default();
+    for id in [1, 2] {
+        interests.register_scoped(id, selection.clone(), ReaderScope::Unrestricted, None).unwrap();
+    }
+    let event = proto::RowEvent {
+        interest: 1, table: Some(items()), place: Bytes::from_static(b"home"), id: Bytes::from_static(b"a"),
+        event: Some(proto::row_event::Event::Put(0)), before: vec![0],
+        writer_receipt: Some(proto::ChangeWriterReceipt {
+            commit: Some(cut(1)), event_key: Bytes::from_static(&[7; 32]),
+        }),
+    };
+    let row = Row {
+        place: b"home".to_vec(), id: b"a".to_vec(), valid: ValidTime::ALWAYS,
+        units: Default::default(), expires: None, columns: Default::default(),
+    };
+    let mut page = proto::RowChangePage {
+        through: Some(cut(1)),
+        groups: vec![proto::RowChangeGroup { at: 1, events: vec![event.clone(), event] }],
+        rows: vec![proto::TableRows { table: Some(items()), arrow_ipc: rows::encode(&definition, &[row], None).unwrap() }],
+        ..Default::default()
+    };
+    let bytes = u32::try_from(encoded_fields_len(&page.groups, &page.rows)).unwrap();
+    let open = |limit_bytes| DecodedChangesOpen::try_from(&proto::ChangesOpen {
+        event_pages: Some(proto::ChangePageOptions { limit_events: 1, limit_bytes, after: None }),
+        ..feed_open(0)
+    }).unwrap();
+    data::change_page(&page, &open(bytes), 0, None, &interests).unwrap();
+    assert!(data::change_page(&page, &open(bytes - 1), 0, None, &interests).is_err());
+
+    page.groups[0].events[1].interest = 2;
+    assert!(data::change_page(&page, &open(0), 0, None, &interests).is_err());
+}
+
 #[tokio::test(start_paused = true)]
 async fn pinned_changes_warn_while_idle_and_move_only_on_a_delivered_acknowledgement() {
     use proto::{changes_command::Command, changes_reply::Outcome};
