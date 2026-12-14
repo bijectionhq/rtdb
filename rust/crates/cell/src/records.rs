@@ -1452,12 +1452,12 @@ impl ControlRecords {
         &self,
         pool: &Pool,
         writer_key: [u8; 32],
-        now_millis: i64,
+        now_millis: impl Fn() -> Millis,
+        deadline: tokio::time::Instant,
     ) -> Result<Option<MemberRecord>> {
-        let deadline = tokio::time::Instant::now() + crate::control::ACT_TIMEOUT;
         let mut coverage = MemberScanCoverage::default();
         let found = self.scan_member_advertisements(pool, MemberScan::FindWriter, deadline, &mut coverage, |member| {
-            if member.writer_key() == Some(writer_key) && member.expires_at_millis > now_millis {
+            if member.writer_key() == Some(writer_key) && member.expires_at_millis > now_millis() {
                 ControlFlow::Break(member)
             } else {
                 ControlFlow::Continue(())

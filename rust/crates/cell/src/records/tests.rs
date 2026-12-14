@@ -334,8 +334,9 @@ async fn member_lookup_and_summary_discovery_use_control_families_without_aliase
     let key = records.member_key(&pool, &node).unwrap();
     records.members().create(&key, &record).await.unwrap();
     assert_eq!(records.read_member(&pool, &node).await.unwrap().map(|tagged| tagged.value), Some(record.clone()));
-    assert_eq!(records.member_by_writer(&pool, [9; 32], 500).await.unwrap(), Some(record.clone()));
-    assert_eq!(records.member_by_writer(&pool, [9; 32], 1_000).await.unwrap(), None);
+    let deadline = tokio::time::Instant::now() + crate::control::ACT_TIMEOUT;
+    assert_eq!(records.member_by_writer(&pool, [9; 32], || 500, deadline).await.unwrap(), Some(record.clone()));
+    assert_eq!(records.member_by_writer(&pool, [9; 32], || 1_000, deadline).await.unwrap(), None);
 
     let summary = MembershipSummaryRecord {
         version: 1, coverage: CensusCoverage::Enumerated(0), through: 0, checkpoint: 0, log_floor: 0, updated_at_millis: 500, refresh_by_millis: 900,
@@ -456,7 +457,8 @@ fn a_later_name_page_progresses_while_earlier_point_reads_stall() {
             records.members().create(&key, &member).await.unwrap().applied().unwrap();
         }
         let delayed = ControlRecords::new(opened.registers.faulty(effects.consultation(), ProcessIdentity::new("reader")));
-        assert_eq!(delayed.member_by_writer(&pool, [9; 32], 0).await.unwrap().unwrap().node, node_at(last));
+        let deadline = tokio::time::Instant::now() + crate::control::ACT_TIMEOUT;
+        assert_eq!(delayed.member_by_writer(&pool, [9; 32], || 0, deadline).await.unwrap().unwrap().node, node_at(last));
         let census = delayed.list_members(&pool, MemberCensusRequest::Enumerate(vec![NodeId::new("withdrawn")]))
             .await.unwrap();
         assert_eq!(census.members.into_iter().map(|member| member.node).collect::<Vec<_>>(), [node_at(last)]);

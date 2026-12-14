@@ -229,7 +229,8 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
         rtdb_net::errors::MEMBER_IPV4,
     );
     assert_eq!(
-        records.member_by_writer(&pool, peer.key, wall_millis()).await.unwrap_err().code,
+        records.member_by_writer(&pool, peer.key, wall_millis, tokio::time::Instant::now() + rtdb_cell::control::ACT_TIMEOUT)
+            .await.unwrap_err().code,
         rtdb_net::errors::MEMBER_IPV4,
     );
     let MemberRole::Node { peer_cache, .. } = &mut record.role else { unreachable!() };

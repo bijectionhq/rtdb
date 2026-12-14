@@ -183,10 +183,11 @@ impl CellRouter {
         {
             return Ok(Some(Candidate::of(record)));
         }
+        let deadline = tokio::time::Instant::now() + crate::control::ACT_TIMEOUT;
         Ok(self
             .registers
             .control_records()
-            .member_by_writer(pool, writer, now)
+            .member_by_writer(pool, writer, || now, deadline)
             .await?
             .map(Candidate::of))
     }

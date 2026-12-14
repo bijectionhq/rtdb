@@ -338,6 +338,24 @@ rule FenceRecoveryPeerDispatched {
         frame.destination = peer
 }
 
+rule HomeWriterPeerDispatched {
+    -- Home resolves the writer from a checked advertisement in its exact cell and pool.
+    -- The local pool can inspect member advertisements; a different pool uses its joined publication.
+    -- A local advertisement is checked on the membership lease clock after the read settles.
+    -- The outbound opening uses the selected identity only while both the lease and any selected publication are fresh after TLS.
+    when: HomeWriterPeerWrite(candidate, peer, frame, now)
+    requires: peer.cell == candidate.cell
+        and peer.pool == candidate.pool
+        and peer.role == Member
+        and peer.node == candidate.node
+        and peer.key == candidate.writer_key
+        and now < candidate.expires_at
+        and (candidate.refresh_by == null or now < candidate.refresh_by)
+
+    ensures:
+        frame.destination = peer
+}
+
 entity MembershipReader {
     -- A refresher, follower or cell edge holding a view of one pool's membership at a log version and summary version.
     -- A lookup by writer key or node in the view answers Live, Absent or Unknown.

@@ -7304,6 +7304,10 @@ Rust regressions and the new static mutation control are written and remain unru
 - pc-d37 publication refresh boundary.
   Run `cargo test --locked -p rtdb-cell --lib snapshot_step_enforces_monotonicity_freshness_and_three_valued_lookups`, `cargo test --locked -p rtdb-cell --lib refresh_equality_expires_each_publication_projection_before_the_member_lease`, and `cargo test --locked -p rtdb-cell --lib the_envelope_is_unavailable_at_refresh_equality_until_the_next_publication`.
   Qualify the membership source mutants, the Lean and Verus freshness bindings, the adapter PoolEnvelope Unavailable reply, and concurrent publication replacement.
+- pc-d37 exact Home writer peer admission.
+  Run `cargo test --locked -p rtdb-cell --lib home_writer_evidence_checks_the_exact_peer_and_expires_before_frame_release`, `cargo test --locked -p rtdb-cell --lib a_later_name_page_progresses_while_earlier_point_reads_stall` and `cargo test --locked -p rtdb-host --features hosted --test cell idle_owner`.
+  Run `cargo test --locked -p rtdb-host --features hosted --test cell a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner`.
+  Qualify the wrong-node, wrong-writer and refresh-equality controls at the owner opening and the local-advertisement versus remote-publication access boundary.
 ## Erase B Wave 3 · founder opening, CAS predecessor and recorded anchor rotation
 
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib founder_authority`, `cargo test --locked -p rtdb-cell --lib founder_trust_rotation_preserves_historical_openings_and_requires_the_recorded_successor` and `cargo test --locked -p rtdb-cell --lib a_hosted_create_with_no_committed_founder_cannot_birth_a_database`.

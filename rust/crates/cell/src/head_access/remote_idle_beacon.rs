@@ -11,7 +11,7 @@ use tonic::{Request, Status, transport::{Channel, Endpoint}};
 use tonic_prost::ProstCodec;
 
 use super::IdleBeacon;
-use crate::{peer::{Dialer, idle_owner::MAX_MESSAGE_BYTES}, pool_reads::HomeRoute};
+use crate::{membership::HomeWriter, peer::{Dialer, idle_owner::MAX_MESSAGE_BYTES}, pool_reads::HomeRoute};
 
 const HOME_ATTEMPTS: usize = 5;
 const HOME_UNREACHABLE: Code = Code::new("rtdb.shard/home-unreachable", Kind::Unavailable(UnavailableKind::PeerIo));
@@ -34,9 +34,10 @@ impl RemoteIdleBeacon {
             let route = Arc::clone(&route);
             let dialer = dialer.clone();
             async move {
-                let (pool, addr) = route.addr_of(database).await.map_err(|error| io::Error::other(error.to_string()))?
-                    .ok_or_else(|| io::Error::other("No node advertises the home of the database"))?;
-                dialer.open_idle_owner(&addr, &pool, database).await
+                let HomeWriter::Live(member) = route.peer_of(database).await.map_err(|error| io::Error::other(error.to_string()))? else {
+                    return Err(io::Error::other("No node advertises the home of the database"));
+                };
+                dialer.open_idle_owner(&member, database).await
                     .map(hyper_util::rt::TokioIo::new).map_err(io::Error::other)
             }
         });

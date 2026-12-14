@@ -5,7 +5,7 @@ use std::{convert::Infallible, future::Future, io, pin::Pin, sync::Arc, task::{C
 use rtdb_effects::Monotonic;
 use rtdb_identity::{Certified, PoolAddress, PoolRole};
 use rtdb_net::NetStream;
-use rtdb_store::register::{Db, Pool};
+use rtdb_store::register::Db;
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, Kind, Result, UnsupportedKind}};
 use rtdb_wire::{error_codec::encode_anomaly, idle_owner::{SERVICE, IDLE_OWNER_TIME_PATH, v1::{MarkReply, MarkRequest}}};
 use serde::{Deserialize, Serialize};
@@ -15,7 +15,7 @@ use tonic_prost::ProstCodec;
 use tower::Service;
 
 use super::{Dialer, ExtensionProtocol};
-use crate::{agent::Agent, seat::Seat};
+use crate::{agent::Agent, membership::WriterPeer, seat::Seat};
 
 pub(super) const IDLE_OWNER_ALPN: &str = "rtdb-shard/1";
 pub(crate) const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
@@ -29,17 +29,13 @@ pub(super) struct OwnerOpen {
 }
 
 impl Dialer {
-    pub(crate) async fn open_idle_owner(&self, addr: &str, pool: &Pool, db_id: DatabaseId) -> Result<NetStream> {
-        self.open_owner(addr, pool, OwnerOpen { db_id, owner: None }).await
-    }
-
-
-    async fn open_owner(&self, addr: &str, pool: &Pool, opening: OwnerOpen) -> Result<NetStream> {
+    pub(crate) async fn open_idle_owner(&self, member: &WriterPeer, db_id: DatabaseId) -> Result<NetStream> {
+        let addr = member.addr();
         let (stream, peer) = self.dial_alpn(addr, IDLE_OWNER_ALPN).await?;
-        if peer.role != PoolRole::Member || peer.scope.pool() != pool.as_str() {
+        if !member.authenticates(&peer, crate::wall_millis(self.wall.as_ref())) {
             return Err(super::unauthenticated());
         }
-        self.open(stream, addr, IDLE_OWNER_ALPN, &opening).await
+        self.open(stream, addr, IDLE_OWNER_ALPN, &OwnerOpen { db_id, owner: None }).await
     }
 }
 

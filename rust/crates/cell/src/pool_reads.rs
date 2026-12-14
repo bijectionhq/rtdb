@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use rtdb_database::{DatabaseHandle, ReplicaRead};
 use crate::followers::{Followers, open_pool_follower};
-use crate::membership::{MemberStatus, Membership};
+use crate::membership::{HomeWriter, Membership};
 use rtdb_database::serving::AttachmentAccess;
 use crate::records::NameRecord;
 use crate::registers::Registers;
@@ -142,21 +142,14 @@ impl HomeRoute {
         Ok((pool, log))
     }
 
-    /// The peer address and pool of the node that writes `db_id` now.
-    pub async fn addr_of(&self, db_id: DatabaseId) -> Result<Option<(Pool, String)>> {
+    /// Membership evidence for the node that writes `db_id` now.
+    pub async fn peer_of(&self, db_id: DatabaseId) -> Result<HomeWriter> {
         let (pool, log) = self.address_of(db_id).await?;
         let head = log.database(db_id.uuid()).head().await.map_err(log_error)?;
-        let logkeeper_contract::Head::Hot { writer, .. } = head.value else { return Ok(None) };
-        let record = if pool == self.pool {
-            self.records.member_by_writer(&pool, writer, crate::wall_millis(self.wall.as_ref())).await?
-        } else {
-            let Some(view) = Membership::published(&self.records, &pool).await? else { return Ok(None) };
-            match view.by_writer_key(writer, crate::wall_millis(self.wall.as_ref())) {
-                MemberStatus::Live(record) => Some(record),
-                _ => None,
-            }
-        };
-        Ok(record.filter(|record| record.is_node()).map(|record| (pool, record.addr().to_owned())))
+        let logkeeper_contract::Head::Hot { writer, .. } = head.value else { return Ok(HomeWriter::Unknown) };
+        let cell = Cell::new(log.scope.cell.as_str());
+        let deadline = tokio::time::Instant::now() + crate::control::ACT_TIMEOUT;
+        Membership::resolve_home_writer(&self.records, &cell, &self.pool, &pool, writer, self.wall.as_ref(), deadline).await
     }
 }
 

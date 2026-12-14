@@ -182,7 +182,8 @@ impl NodePresence {
             return false;
         }
         let now = crate::wall_millis(self.wall.as_ref());
-        matches!(self.registers.control_records().member_by_writer(&self.pool, writer, now).await, Ok(None))
+        let deadline = tokio::time::Instant::now() + crate::control::ACT_TIMEOUT;
+        matches!(self.registers.control_records().member_by_writer(&self.pool, writer, || now, deadline).await, Ok(None))
     }
 
     pub(super) fn published_writer(&self, writer: KeyDigest) -> Option<NodeRef> {
@@ -198,7 +199,8 @@ impl NodePresence {
             return Some(member);
         }
         let now = crate::wall_millis(self.wall.as_ref());
-        let record = self.registers.control_records().member_by_writer(&self.pool, writer, now).await.ok()??;
+        let deadline = tokio::time::Instant::now() + crate::control::ACT_TIMEOUT;
+        let record = self.registers.control_records().member_by_writer(&self.pool, writer, || now, deadline).await.ok()??;
         (record.is_node() && record.expires_at_millis > now)
             .then(|| NodeRef { node: record.node.to_string(), addr: Some(record.addr().to_owned()) })
     }

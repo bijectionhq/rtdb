@@ -48,6 +48,38 @@ use snapshot_step::{LookupStatus, SnapshotMember, SnapshotView, is_snapshot_fres
 /// [`LookupStatus::Unknown`], never collapsed into `Absent`.
 pub type MemberStatus = LookupStatus<MemberRecord>;
 
+/// Positive membership evidence for the writer named by a Home head.
+pub enum HomeWriter {
+    Live(WriterPeer),
+    Unknown,
+}
+
+/// A checked advertisement for a writer in the Home's exact cell and pool.
+pub struct WriterPeer {
+    cell: Cell,
+    pool: Pool,
+    node: NodeId,
+    writer: logkeeper_contract::KeyDigest,
+    addr: String,
+    valid_before: Millis,
+}
+
+impl WriterPeer {
+    pub fn pool(&self) -> &Pool { &self.pool }
+
+    pub fn addr(&self) -> &str { &self.addr }
+
+    pub(crate) fn authenticates(&self, peer: &rtdb_identity::Certified, now: Millis) -> bool {
+        now < self.valid_before
+            && peer.scope.cell.as_str() == self.cell.as_str()
+            && peer.scope.pool() == self.pool.as_str()
+            && peer.scope.is_data()
+            && peer.role == rtdb_identity::PoolRole::Member
+            && peer.node.to_string() == self.node.as_str()
+            && peer.key == self.writer
+    }
+}
+
 pub(crate) const POLL_EVERY: Duration = Duration::from_secs(2);
 const DISCOVER_EVERY: Duration = Duration::from_secs(10);
 const REFRESHERS: usize = 3;
@@ -530,6 +562,44 @@ impl PoolView {
 }
 
 impl Membership {
+    /// Resolve the Home writer within the caller's existing register scope.
+    pub(crate) async fn resolve_home_writer(
+        records: &ControlRecords, cell: &Cell, local_pool: &Pool, pool: &Pool,
+        writer: logkeeper_contract::KeyDigest, wall: &dyn WallClock, deadline: tokio::time::Instant,
+    ) -> Result<HomeWriter> {
+        if tokio::time::Instant::now() >= deadline {
+            return Ok(HomeWriter::Unknown);
+        }
+        let clock = || crate::wall_millis(wall);
+        let resolve = async {
+            if pool == local_pool {
+                let record = records.member_by_writer(pool, writer, clock, deadline).await?;
+                Ok(record.map(|record| {
+                    let expires_at = record.expires_at_millis;
+                    (record, expires_at)
+                }))
+            } else {
+                let Some(view) = Self::published(records, pool).await? else { return Ok(None) };
+                let MemberStatus::Live(record) = view.by_writer_key(writer, clock()) else { return Ok(None) };
+                let valid_before = view.refresh_by().min(record.expires_at_millis);
+                Ok(Some((record, valid_before)))
+            }
+        };
+        let observed: Result<_> = tokio::select! {
+            biased;
+            _ = tokio::time::sleep_until(deadline) => return Ok(HomeWriter::Unknown),
+            observed = resolve => observed,
+        };
+        let Some((record, valid_before)) = observed? else { return Ok(HomeWriter::Unknown) };
+        if tokio::time::Instant::now() >= deadline || clock() >= valid_before {
+            return Ok(HomeWriter::Unknown);
+        }
+        Ok(HomeWriter::Live(WriterPeer {
+            cell: cell.clone(), pool: pool.clone(), addr: record.addr().to_owned(),
+            node: record.node, writer, valid_before,
+        }))
+    }
+
     /// Admit a TLS-authenticated data peer against its exact advertisement after the read settles.
     pub async fn admits_data_peer(
         records: &ControlRecords, cell: &Cell, pool: &Pool, wall: &dyn WallClock, peer: &rtdb_identity::Certified,
@@ -1166,6 +1236,66 @@ mod tests {
         let key = records.member_key(pool, &record.node).unwrap();
         let current = records.members().read(&key).await.unwrap().map(|tagged| tagged.tag);
         records.members().cas(&key, current.as_ref(), record).await.unwrap().applied().unwrap();
+    }
+
+    #[tokio::test]
+    async fn home_writer_evidence_checks_the_exact_peer_and_expires_before_frame_release() {
+        use rtdb_identity::{Certified, PoolAddress, PoolRole};
+
+        let registers = Registers::in_memory();
+        let records = registers.control_records();
+        let cell = Cell::new("cell-a");
+        let local = Pool::new("pool-a");
+        let remote = Pool::new("pool-b");
+        let node = names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
+        let advert = node_record(&node.to_string(), 100);
+        advertise(&records, &remote, &advert).await;
+
+        let wall = rtdb_effects::manual::FixedWall::at_micros(10_000);
+        let deadline = tokio::time::Instant::now() + HEARTBEAT;
+        let writer = advert.writer_key().unwrap();
+        assert!(matches!(
+            Membership::resolve_home_writer(&records, &cell, &local, &remote, writer, wall.as_ref(), deadline).await.unwrap(),
+            HomeWriter::Unknown,
+        ));
+        let HomeWriter::Live(direct) =
+            Membership::resolve_home_writer(&records, &cell, &remote, &remote, writer, wall.as_ref(), deadline).await.unwrap()
+        else { panic!("Local advertisement was unresolved") };
+        let peer = Certified {
+            scope: PoolAddress::new("cell-a", "pool-b").unwrap(),
+            role: PoolRole::Member,
+            node,
+            key: writer,
+            not_after: std::time::SystemTime::UNIX_EPOCH,
+        };
+        assert!(direct.authenticates(&peer, 99));
+        assert!(!direct.authenticates(&peer, 100));
+
+        let summary = MembershipSummaryRecord {
+            version: 1, coverage: CensusCoverage::Enumerated(0), through: 1, checkpoint: 1, log_floor: 1,
+            updated_at_millis: 0, refresh_by_millis: 50, leases: vec![advert.lease()],
+        };
+        records.write_membership_view(&remote, 1, [advert.advert()]).await.unwrap();
+        records.put_membership_summary(&remote, None, &summary).await.unwrap().applied().unwrap();
+        let HomeWriter::Live(held) =
+            Membership::resolve_home_writer(&records, &cell, &local, &remote, writer, wall.as_ref(), deadline).await.unwrap()
+        else { panic!("Published advertisement was unresolved") };
+        assert!(held.authenticates(&peer, 49));
+        assert!(!held.authenticates(&peer, 50));
+        for different in [
+            Certified { key: [0; 32], ..peer.clone() },
+            Certified { node: names::NodeId::new(uuid::Uuid::from_u128(2)).unwrap(), ..peer.clone() },
+            Certified { role: PoolRole::Follower, ..peer.clone() },
+            Certified { scope: PoolAddress::new("cell-a", "pool-a").unwrap(), ..peer.clone() },
+            Certified { scope: PoolAddress::new("cell-b", "pool-b").unwrap(), ..peer.clone() },
+        ] {
+            assert!(!held.authenticates(&different, 49));
+        }
+        assert!(matches!(
+            Membership::resolve_home_writer(&records, &cell, &local, &remote, writer, wall.as_ref(), tokio::time::Instant::now())
+                .await.unwrap(),
+            HomeWriter::Unknown,
+        ));
     }
 
     #[tokio::test]
