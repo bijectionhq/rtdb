@@ -1400,7 +1400,12 @@ mod tests {
         let family = TableRef::new("app", "range");
         assert_eq!(page_all(FiredTables::Prefix(&family), "owner", b"range/", 1).await,
             vec![b"range/a".to_vec(), b"range/b".to_vec(), b"range/c".to_vec()]);
-        assert!(listed.lock().unwrap().iter().all(|prefix| prefix.contains("/row-due-fired/family/owner/app/")));
+        let directory = crate::records::ControlFamily::FiredRowDues
+            .prefix(pool.as_str(), &["family", "owner", "app"]).unwrap().into_string();
+        let pages = listed.lock().unwrap();
+        assert!(!pages.is_empty());
+        assert!(pages.iter().all(|prefix| prefix.ends_with(directory.trim_end_matches('/'))), "{pages:?}");
+        drop(pages);
         assert!(registers.fired_dues().of_database(&pool, db, 16).await.unwrap().contains(&in_flight),
             "an entry whose fire may still land is kept");
 
