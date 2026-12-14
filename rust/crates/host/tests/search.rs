@@ -447,8 +447,7 @@ async fn a_missing_signed_search_section_is_repaired_inside_the_capture() {
         FileSection::Advertised(mut runs) => runs.next(),
         FileSection::Predates | FileSection::Missing => None,
     }).unwrap().key.clone();
-    let store = placed.cell.buffers.object_store();
-    store.delete(&key).await.unwrap();
+    placed.cell.lose_units(&std::collections::BTreeSet::from([key])).await;
     let query = "SELECT _id FROM docs WHERE MATCH(body, 'overdue')";
     assert_eq!(ids(rows(session.query_sql(query, vec![]).await.unwrap()).await), [0, 2, 4, 6, 8]);
     drop(session);
