@@ -22,33 +22,34 @@ fn deps_stay_within_the_kernel_dag() {
         .iter()
         .map(|package| (package["name"].as_str().unwrap(), package))
         .collect();
-    let allowed: BTreeMap<&str, &[&str]> = BTreeMap::from([
-        ("rtdb-blob", &["rtdb-budget", "rtdb-effects", "rtdb-value"][..]),
-        ("rtdb-budget", &["rtdb-value"][..]),
-        ("rtdb-effects", &["rtdb-value"][..]),
-        ("rtdb-reclaim", &["rtdb-blob", "rtdb-budget", "rtdb-value"][..]),
-        ("rtdb-value", &[][..]),
-    ]);
-    let mut pending = vec![env!("CARGO_PKG_NAME")];
+    let dependencies = |name| {
+        packages[name]["dependencies"].as_array().unwrap().iter().filter_map(|dependency| {
+            let target = dependency["name"].as_str().unwrap();
+            if dependency["kind"].as_str() == Some("dev") || !packages.contains_key(target) {
+                return None;
+            }
+            assert!(dependency["path"].is_string(), "{name} -> {target} must use a workspace crate");
+            Some(target)
+        }).collect::<BTreeSet<_>>()
+    };
+    let direct = dependencies(env!("CARGO_PKG_NAME"));
+    assert_eq!(direct, BTreeSet::from(["rtdb-blob", "rtdb-value"]));
+
+    let graph = include_str!("../../../../tools/crate-graph/ideal.py");
+    let (_, foundation) = graph.split_once("'Foundation': '").expect("Foundation band");
+    let (foundation, _) = foundation.split_once('\'').expect("end of Foundation band");
+    let foundation: BTreeSet<_> = foundation.split_whitespace().collect();
+
+    let mut pending: Vec<_> = direct.into_iter().collect();
     let mut visited = BTreeSet::new();
     while let Some(name) = pending.pop() {
         if !visited.insert(name) {
             continue;
         }
-        for dependency in packages[name]["dependencies"].as_array().unwrap() {
-            let target = dependency["name"].as_str().unwrap();
-            if dependency["kind"].as_str() == Some("dev") || !packages.contains_key(target) {
-                continue;
-            }
-            assert!(
-                allowed[name].contains(&target),
-                "unexpected edge {name} -> {target}"
-            );
-            assert!(
-                dependency["path"].is_string(),
-                "{name} -> {target} must use a workspace crate"
-            );
-            pending.push(target);
-        }
+        assert!(
+            name == "rtdb-blob" || name.strip_prefix("rtdb-").is_some_and(|crate_name| foundation.contains(crate_name)),
+            "unexpected non-Foundation crate {name} in reclaim's dependency closure"
+        );
+        pending.extend(dependencies(name));
     }
 }
