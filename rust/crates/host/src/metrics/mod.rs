@@ -16,7 +16,7 @@ pub(crate) use trace::{
     TraceStats, decode_trace_request, decode_trace_response, encode_trace_response,
 };
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 use parking_lot::Mutex;
@@ -183,9 +183,7 @@ impl Registry {
         let now = self.now_ms();
         for (timer, value) in ExecutionTimer::ALL.into_iter().zip(&mut state.timers) {
             let snapshot = if step { value.step_snapshot(now) } else { value.snapshot(now) };
-            rows.push(CatalogMetric::Timer { name: timer.name().into(), tags: self.tags(), count: snapshot.count, total_ns: snapshot.total, percentiles_ns: snapshot.percentiles,
-                mean_ns: Some(snapshot.mean), max_ns: Some(snapshot.maximum), p75_ns: Some(snapshot.percentiles[0] as i64), p95_ns: Some(snapshot.percentiles[2] as i64),
-                p99_ns: Some(snapshot.percentiles[4] as i64), p999_ns: Some(snapshot.percentiles[5] as i64) });
+            rows.push(timer_metric(timer.name().into(), self.tags(), snapshot));
         }
         rows.push(self.counter("query.error", state.counters.query_errors.value(now, step)));
         rows.push(self.counter("query.warning", state.counters.query_warnings.value(now, step)));
@@ -209,8 +207,9 @@ impl Registry {
                 MetricScope::Process => { tags.insert("node-id".into(), self.node_id.clone()); }
                 MetricScope::Shared => {}
             }
-            if !rows.iter().any(|existing| existing.name() == metric.name() && existing.tags() == metric.tags()) { rows.push(metric); }
+            rows.push(metric);
         }
+        retain_first_series(&mut rows);
         Ok(CatalogRows::new(rows, reservation))
     }
 }
@@ -237,6 +236,20 @@ impl CatalogMetrics for Registry {
         for (provider, scope) in providers { provided.push((provider.sample_step().await?, scope)); }
         self.metric_rows(&provided, true)
     }
+}
+fn timer_metric(name: String, tags: BTreeMap<String, String>, snapshot: histogram::Snapshot) -> CatalogMetric {
+    CatalogMetric::Timer { name, tags, count: snapshot.count, total_ns: snapshot.total, percentiles_ns: snapshot.percentiles,
+        mean_ns: Some(snapshot.mean), max_ns: Some(snapshot.maximum), p75_ns: Some(snapshot.percentiles[0] as i64), p95_ns: Some(snapshot.percentiles[2] as i64),
+        p99_ns: Some(snapshot.percentiles[4] as i64), p999_ns: Some(snapshot.percentiles[5] as i64) }
+}
+/// Keeps the first row of each series (name and tags), so a provider never shadows a series listed before it.
+/// One pass over borrowed keys, with no name or tag copies.
+fn retain_first_series(rows: &mut Vec<CatalogMetric>) {
+    let mut seen = HashSet::with_capacity(rows.len());
+    let first: Vec<bool> = rows.iter().map(|row| seen.insert((row.name(), row.tags()))).collect();
+    drop(seen);
+    let mut first = first.into_iter();
+    rows.retain(|_| first.next().unwrap_or(false));
 }
 fn metric_bytes(metric: &CatalogMetric) -> Result<usize> {
     metric.tags().iter().try_fold(metric.name().len().checked_add(512).ok_or_else(overflow)?, |bytes, (key, value)| bytes.checked_add(key.len()).and_then(|bytes| bytes.checked_add(value.len())).and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow))
@@ -385,6 +398,30 @@ mod tests {
         assert!(snapshot.rows().iter().any(|metric| metric.name() == "fixture.live"));
         registry.connection_event(ConnectionEvent::Opened); registry.connection_event(ConnectionEvent::Cancelled); registry.connection_event(ConnectionEvent::Refused);
         assert_eq!(registry.metrics().unwrap().rows().iter().filter(|metric| matches!(metric, CatalogMetric::Counter { name, count, .. } if name.starts_with("pgwire.") && *count == 1.0)).count(), 3);
+    }
+    struct Shadowing { memory: Arc<MemoryBudget> }
+    impl CatalogMetrics for Shadowing {
+        fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> {
+            let reservation = self.memory.reserve(2048)?;
+            Ok(CatalogRows::new(vec![
+                CatalogMetric::Counter { name: "query.warning".into(), tags: BTreeMap::new(), count: 99.0 },
+                CatalogMetric::Gauge { name: "fixture.tagged".into(), tags: BTreeMap::from([("shard".into(), "a".into())]), unit: None, value: 1.0 },
+                CatalogMetric::Gauge { name: "fixture.tagged".into(), tags: BTreeMap::from([("shard".into(), "b".into())]), unit: None, value: 2.0 },
+                CatalogMetric::Gauge { name: "fixture.tagged".into(), tags: BTreeMap::from([("shard".into(), "a".into())]), unit: None, value: 3.0 },
+            ], reservation))
+        }
+    }
+    #[test]
+    fn a_provider_never_shadows_an_earlier_series_and_distinct_tags_stay_distinct() {
+        let det = test_effects();
+        let memory = MemoryBudget::new(1 << 22);
+        let registry = Registry::new("node", Arc::clone(&memory), Arc::clone(det.effects().monotonic())).unwrap();
+        let _registration = registry.register_provider(Arc::new(Shadowing { memory }), MetricScope::Process).unwrap();
+        let rows = registry.metrics().unwrap();
+        let warnings: Vec<_> = rows.rows().iter().filter_map(|row| match row { CatalogMetric::Counter { name, count, .. } if name == "query.warning" => Some(*count), _ => None }).collect();
+        assert_eq!(warnings, [0.0]);
+        let tagged: Vec<_> = rows.rows().iter().filter_map(|row| match row { CatalogMetric::Gauge { name, tags, value, .. } if name == "fixture.tagged" => Some((tags["shard"].clone(), *value)), _ => None }).collect();
+        assert_eq!(tagged, [("a".to_owned(), 1.0), ("b".to_owned(), 2.0)]);
     }
     #[test]
     fn a_shared_providers_rows_carry_its_own_tags_and_no_node_id() {
