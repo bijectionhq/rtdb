@@ -598,13 +598,15 @@ async fn a_historical_read_is_served_from_the_history_floor_on_and_refused_below
     let view = writer.query().admit(ReadSelector::exact(second.basis), now(), &cancellation).await.unwrap();
     assert_eq!(view.cut().basis, second.basis);
     assert_eq!(titles(view, &cell).await, vec![Value::Utf8("two".into())]);
-    for at in [ReadSelector::exact(first.basis), ReadSelector::as_of(first.system_time)] {
-        let refused = writer.query().admit(at, now(), &cancellation).await.err().unwrap();
-        assert_eq!(refused.code, rtdb_writer::errors::CUT_RETIRED);
-        let position = refused.context["position"].as_u64().unwrap();
-        let floor = refused.context["floor"].as_u64().unwrap();
-        assert!(position < floor && floor <= second.basis.position());
-    }
+    let exact = writer.query().admit(ReadSelector::exact(first.basis), now(), &cancellation).await.err().unwrap();
+    assert_eq!(exact.code, rtdb_writer::errors::CUT_RETIRED);
+    assert_eq!(exact.context["position"], first.basis.position());
+    let version_floor = exact.context["floor"].as_u64().unwrap();
+    assert!(first.basis.position() < version_floor && version_floor <= second.basis.position());
+
+    let as_of = writer.query().admit(ReadSelector::as_of(first.system_time), now(), &cancellation).await.err().unwrap();
+    assert_eq!(as_of.code.name, rtdb_value::error::HISTORY_WINDOW);
+    assert_eq!(as_of.context["earliest-system-time"], floor.0);
 }
 
 #[tokio::test]
