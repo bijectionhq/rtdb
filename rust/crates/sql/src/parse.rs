@@ -1036,6 +1036,10 @@ impl OperandResolver<'_> {
     }
 
     fn visit_expr(&mut self, expr: &mut ast::Expr) -> Result<()> {
+        stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || self.visit_expr_inner(expr))
+    }
+
+    fn visit_expr_inner(&mut self, expr: &mut ast::Expr) -> Result<()> {
         let span = expr.span;
         match &mut expr.kind {
             ast::ExprKind::Parameter { index } => {
