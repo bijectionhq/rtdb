@@ -50,7 +50,7 @@ use rtdb_catalog::{Decision, NoSuccessors, Successors};
 
 use rtdb_catalog::publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, MergeFence, OwnedCells, TableCat, TableLeaves, TableRetirement};
 use rtdb_value::cell::CellMask;
-use rtdb_fold_core::publish_step::{accepts_erase_position, covers_cut};
+use rtdb_fold_core::publish::{accepts_erase_position, covers_cut};
 use rtdb_catalog::{SketchDrop, SketchGeneration, TableCatalog};
 
 pub mod publication_view;
@@ -573,7 +573,7 @@ impl BoundedCatalog {
         };
         let decision = cat.decide(at, self.root.database_id, record, self.merge_fence(table));
         if decision == Decision::Applied && publication.horizon.is_some() && let Some(name) = cat.life().filter(|(name, life)| {
-            covers_cut(life.admitted_in(self.root.database_id).0, life.removed.map(|removed| removed.0), publication.base.0)
+            covers_cut(life.admitted_in(self.root.database_id), life.removed, publication.base_version())
                 && !publication.inputs.contains(name)
         }).map(|(name, _)| *name).min() {
             return Decision::HorizonInputMissing(name);
@@ -622,7 +622,7 @@ impl BoundedCatalog {
             }
             CatalogEvent::Erase(taint) => {
                 let erase = taint.at();
-                if !accepts_erase_position(self.root.at.0, at.0, erase.0) {
+                if !accepts_erase_position(self.root.at, at, erase) {
                     return Err(CatalogRefusal(Decision::InvalidErasurePosition {
                         erase, applying: at, catalog: self.root.at,
                     }));

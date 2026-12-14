@@ -10,7 +10,7 @@ use rtdb_format::trie::{FileClass, FileMeta};
 use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_value::hash::Digest};
 use rtdb_value::cell::{CellMask, CellRange};
 
-use rtdb_fold_core::publish_step::{attaches_tail, can_close_below, covers_cut, erase_since_plan, erase_witness_covers_input, input_available};
+use rtdb_fold_core::publish::{attaches_tail, can_close_below, covers_cut, erase_since_plan, erase_witness_covers_input, input_available};
 
 /// The predecessor's catalog space and the physical checkpoint the fork pins.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -59,6 +59,13 @@ pub struct Publication {
     pub absorbs_erase: Option<Version>,
     /// The compaction horizon the job was planned under: versions superseded at or before it are dropped.
     pub horizon: Option<Timestamp>,
+}
+
+impl Publication {
+    /// The planning cut on the catalog's version line, where every publication decision compares it.
+    /// The Home log folds in aligned mode with offset 0 (SHARD-v1 §8), so a record's version is its log position; this
+    /// is the one place a publication crosses from the log coordinate to the version coordinate.
+    pub fn base_version(&self) -> Version { Version(self.base.0) }
 }
 
 /// When a file was admitted, the lowest position of the rows it may hold, the database id whose catalog admitted it,
@@ -372,16 +379,16 @@ impl TableCat {
             .any(|retirement| retires(&live.descriptor, retirement)));
         if additions.is_empty() && !retiring { return Decision::AlreadyApplied; }
         // `at` is the log position this catalog folds the record at, as the planning cut `base` is (engine audit A39).
-        if Lsn(at.0) <= record.publication().base { return Decision::BaseNotBeforePublication; }
+        if at <= record.publication().base_version() { return Decision::BaseNotBeforePublication; }
         let tries: Vec<ObjectName> = extended.iter().map(|(derivation, _)| derivation.trie()).collect();
         if let Some(refusal) = self.merge_refusal(own, record.publication().base, &tries, fence) { return refusal; }
         let witness: Option<Version> = None;
         if !additions.is_empty() && let Some(erase) = self.last_erase {
-            if at <= erase || erase_since_plan(record.publication().base.0, erase.0, at.0, None) {
+            if at <= erase || erase_since_plan(record.publication().base_version(), erase, at, None) {
                 return Decision::ErasedSincePlan(erase);
             }
             if let Some(name) = additions.iter().map(|(trie, _)| *trie)
-                .find(|trie| self.life_of(trie).is_some_and(|life| !erase_witness_covers_input(life.admitted_in(own).0, erase.0, witness.map(|position| position.0))))
+                .find(|trie| self.life_of(trie).is_some_and(|life| !erase_witness_covers_input(life.admitted_in(own), erase, witness)))
             {
                 return Decision::TaintedInput { name, erase };
             }
@@ -407,12 +414,11 @@ impl TableCat {
             return Decision::AlreadyApplied;
         }
         if p.inputs.is_empty() && p.tail.is_none() { return Decision::Empty; }
-        if Lsn(at.0) <= p.base { return Decision::BaseNotBeforePublication; }
+        if at <= p.base_version() { return Decision::BaseNotBeforePublication; }
         if let Some(input) = p.inputs.iter().find(|input| {
             let covers_cuts = self.life_of(input).is_some_and(|life| {
-                let close = life.removed.map(|removed| removed.0);
-                let admitted = life.admitted_in(own).0;
-                covers_cut(admitted, close, p.base.0) && covers_cut(admitted, close, at.0)
+                let admitted = life.admitted_in(own);
+                covers_cut(admitted, life.removed, p.base_version()) && covers_cut(admitted, life.removed, at)
             });
             !input_available(self.live_file(input).is_some(), covers_cuts)
         }) {
@@ -423,25 +429,25 @@ impl TableCat {
         if let Some(name) = output_names.iter().find(|name| self.life_of(name).is_some() || !seen.insert(**name)) {
             return Decision::OutputNotFresh(*name);
         }
-        if let Some((lo, hi)) = p.tail && !attaches_tail(self.flushed.0, lo.0, hi.0, at.0) {
+        if let Some((lo, hi)) = p.tail && !attaches_tail(self.flushed, lo, hi, at) {
             return Decision::TailMismatch;
         }
         if let Some(witness) = p.absorbs_erase && (at <= witness || self.last_erase.is_none_or(|erase| witness > erase)) {
             return Decision::InvalidErasureWitness(witness);
         }
         if let Some(erase) = self.last_erase {
-            let witness = p.absorbs_erase.map(|position| position.0);
-            if at <= erase || erase_since_plan(p.base.0, erase.0, at.0, witness) {
+            let witness = p.absorbs_erase;
+            if at <= erase || erase_since_plan(p.base_version(), erase, at, witness) {
                 return Decision::ErasedSincePlan(erase);
             }
             if let Some(&name) = p.inputs.iter().find(|name| {
-                self.life_of(name).is_some_and(|life| !erase_witness_covers_input(life.admitted_in(own).0, erase.0, witness))
+                self.life_of(name).is_some_and(|life| !erase_witness_covers_input(life.admitted_in(own), erase, witness))
             }) {
                 return Decision::TaintedInput { name, erase };
             }
         }
         if let Some(prune) = p.drop_markers_below {
-            if !can_close_below(prune.0, self.floor.0, self.flushed.0) { return Decision::MarkerAboveFloor; }
+            if !can_close_below(prune, self.floor, self.flushed) { return Decision::MarkerAboveFloor; }
             if let Some(name) = self.live().filter(|file| !p.inputs.contains(&file.object.name) && self.might_cover_below(file, prune))
                 .map(|file| file.object.name).min()
             {
@@ -552,7 +558,7 @@ impl TableCat {
                 continue;
             }
             let erased = given.last_erase
-                .is_some_and(|erase| !erase_witness_covers_input(life.admitted_in(giver_id).0, erase.0, None));
+                .is_some_and(|erase| !erase_witness_covers_input(life.admitted_in(giver_id), erase, None));
             let leaf = next.leaves.admit(file.clone(), Life {
                 admitted: if erased { Version(0) } else { at }, removed: None, first: life.first, producer: own,
                 source_catalog: life.source_catalog,
