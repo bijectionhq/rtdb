@@ -510,7 +510,7 @@ fn adbc_system_table_endpoints_keep_declared_schema_and_conformed_null_buffers()
     let region = Arc::clone(&session.region);
     let memory = Arc::clone(region.memory());
     let principal = region.run(move || async move {
-        let user = "catalog-reader";
+        let user = rtdb_auth::ROOT_USERNAME;
         let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
         let authenticator = Authenticator::open(AuthConfig::UserList {
             users: Default::default(),
