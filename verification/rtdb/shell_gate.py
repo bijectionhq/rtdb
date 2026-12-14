@@ -6356,16 +6356,23 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_chunk_sealers_cannot_cache_an_earlier_lease_check(self):
-        loop = "    for (chunk, entry) in header.entries.iter().enumerate() {"
-        guard = "let Some(current) = keyring.current() else { return Ok(Err(LeaseEnded)) };"
-        copy = "        let start = entry.start as usize;\n        let mut buffer = plaintext[start..start + entry.length as usize].to_vec();"
-        read = "        let mut buffer = vec![0; entry.length as usize];\n        source.read_exact(&mut buffer).map_err(io)?;\n        plaintext.update(&buffer);"
-        for mode, plaintext in (("in-memory", copy), ("streaming", read)):
-            action = "copy" if mode == "in-memory" else "read"
-            self.check_rejected_replacements(
-                "keyring-lease", f"the {mode} sealer rechecks the lease after each chunk {action}",
-                f"{loop}\n{plaintext}\n        {guard}", (f"    {guard}\n{loop}\n{plaintext}",),
-            )
+        guard = "let Some(ring) = lease.current() else { return Ok(None) };"
+        self.check_rejected_replacements(
+            "keyring-lease", "each unit chunk obtains its key only under a current write lease",
+            guard, (guard.replace("lease.current()", "cached_keyring"),),
+        )
+        read = "source.read_exact(&mut buffer)?;"
+        lookup = (
+            "let Some(material) = keys.chunk_key(entry.page, code_of(entry.code), &header.salt)\n"
+            "                .map_err(FrameError::Key)? else {\n"
+            "                return Ok(Err(LeaseStopped));\n"
+            "            };"
+        )
+        self.check_rejected_replacements(
+            "keyring-lease",
+            "the shared frame writer checks the chunk key after reading and stops before encryption if the lease ended",
+            f"{read}\n            {lookup}", (f"{lookup}\n            {read}",),
+        )
 
     def test_ended_file_seal_cannot_keep_its_tempfile(self):
         call = """let sealed = match unit::seal_stream(assigned, seal, name, &layout, reader, &mut output)? {
@@ -18732,7 +18739,7 @@ class ShellTests(unittest.TestCase):
              "request.check_bytes(request.encoded_len()).map_err(Malformed)?;",
              ("", "request.check_bytes(request.queries.len()).map_err(Malformed)?;")),
             ("one four MiB read envelope also bounds the sealed recipe including its framing",
-             "const MAX_BYTES: usize = READ_ENVELOPE_BYTES - HEADER_BYTES - TAG_BYTES;",
+             "const MAX_BYTES: usize = READ_ENVELOPE_BYTES - TOKEN_OVERHEAD;",
              ("const MAX_BYTES: usize = 8 * 1024 * 1024;", "const MAX_BYTES: usize = READ_ENVELOPE_BYTES;")),
             ("Submit admits total answer recipes from both guard arms under the read envelope and charges the rest to append",
              "if recipe_bytes > READ_ENVELOPE_BYTES {",

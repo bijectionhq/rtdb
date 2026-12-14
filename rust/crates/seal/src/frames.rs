@@ -62,15 +62,31 @@ pub fn derive_unit_salt(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LeaseStopped;
 
+/// A frame construction, I/O, or key access failure.
+#[derive(Debug, thiserror::Error)]
+pub enum FrameError<E> {
+    #[error(transparent)]
+    Envelope(#[from] Anomaly),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+    #[error("{0}")]
+    Key(E),
+}
+
 /// Supplies the chunk encryption key for `(page, of, salt)`.
 ///
 /// Returning `Ok(None)` indicates that a sealing lease has ended and encryption must stop before
 /// the chunk.
 pub trait FrameKeyProvider<S: KeySource> {
-    fn chunk_key(&self, page: u32, of: ChunkOf, salt: &[u8; 16]) -> Result<Option<KeyMaterial<S>>>;
+    type Error;
+
+    fn chunk_key(&self, page: u32, of: ChunkOf, salt: &[u8; 16])
+        -> std::result::Result<Option<KeyMaterial<S>>, Self::Error>;
 }
 
 impl<S: KeySource> FrameKeyProvider<S> for KeyMaterial<S> {
+    type Error = Anomaly;
+
     fn chunk_key(&self, _page: u32, _of: ChunkOf, salt: &[u8; 16]) -> Result<Option<KeyMaterial<S>>> {
         let derived = hkdf_sha256::<32>(salt, self.expose(), &[b"rtdb/seal/frames/v1", S::DOMAIN.as_bytes()])
             .map_err(|_| invalid_frame("HKDF refused a frame key"))?;
@@ -356,86 +372,81 @@ impl FrameHeader {
 pub struct Frames;
 
 impl Frames {
-    pub fn seal<S: KeySource>(
-        keys: &impl FrameKeyProvider<S>,
+    pub fn seal<S: KeySource, K: FrameKeyProvider<S>>(
+        keys: &K,
         binding: &Binding,
         layout: &PageLayout,
         salt_mode: SaltMode<'_>,
         plaintext: &[u8],
-    ) -> Result<std::result::Result<Sealed<S>, LeaseStopped>> {
+    ) -> std::result::Result<std::result::Result<Sealed<S>, LeaseStopped>, FrameError<K::Error>> {
         if layout.length() != plaintext.len() as u64 {
-            return Err(invalid_frame("The page layout does not tile its plaintext"));
+            return Err(invalid_frame("The page layout does not tile its plaintext").into());
         }
-        let salt = resolve_salt(salt_mode)?;
-        let header = FrameHeader::build(layout, salt)?;
-        let mut out = Vec::with_capacity(usize::try_from(header.sealed_length()?).unwrap_or(0));
-        out.extend_from_slice(&header.encode());
-        for (chunk, entry) in header.entries.iter().enumerate() {
-            let start = entry.start as usize;
-            let mut buffer = plaintext[start..start + entry.length as usize].to_vec();
-            let Some(material) = keys.chunk_key(entry.page, code_of(entry.code), &header.salt)? else {
-                return Ok(Err(LeaseStopped));
-            };
-            seal_chunk(&material, &header, binding, chunk, &mut buffer)?;
-            out.extend_from_slice(&buffer);
-        }
-        Ok(Ok(Sealed::from_bytes(out)))
+        let mut out = Vec::new();
+        Ok(Self::seal_stream(keys, binding, layout, salt_mode, &mut &plaintext[..], &mut out)?
+            .map(|_| Sealed::from_bytes(out)))
     }
 
-    pub fn seal_stream<S: KeySource>(
-        keys: &impl FrameKeyProvider<S>,
+    /// Writes the frame header and chunks and returns the total stored length.
+    pub fn seal_stream<S: KeySource, K: FrameKeyProvider<S>>(
+        keys: &K,
         binding: &Binding,
         layout: &PageLayout,
         salt_mode: SaltMode<'_>,
         source: &mut impl Read,
         sink: &mut impl Write,
-    ) -> Result<std::result::Result<([u8; 32], u64), LeaseStopped>> {
+    ) -> std::result::Result<std::result::Result<u64, LeaseStopped>, FrameError<K::Error>> {
         let salt = resolve_salt(salt_mode)?;
         let header = FrameHeader::build(layout, salt)?;
-        let mut digest = Sha256::new();
-        let io = |error: std::io::Error| Anomaly::from_code(crate::errors::IO, error.to_string());
-        let encoded = header.encode();
-        sink.write_all(&encoded).map_err(io)?;
-        digest.update(&encoded);
+        let length = header.sealed_length()?;
+        sink.write_all(&header.encode())?;
+        let mut buffer = Vec::new();
         for (chunk, entry) in header.entries.iter().enumerate() {
-            let mut buffer = vec![0u8; entry.length as usize];
-            source.read_exact(&mut buffer).map_err(io)?;
-            let Some(material) = keys.chunk_key(entry.page, code_of(entry.code), &header.salt)? else {
+            buffer.resize(entry.length as usize, 0);
+            source.read_exact(&mut buffer)?;
+            let Some(material) = keys.chunk_key(entry.page, code_of(entry.code), &header.salt)
+                .map_err(FrameError::Key)? else {
                 return Ok(Err(LeaseStopped));
             };
             seal_chunk(&material, &header, binding, chunk, &mut buffer)?;
-            sink.write_all(&buffer).map_err(io)?;
-            digest.update(&buffer);
+            sink.write_all(&buffer)?;
         }
-        if source.read(&mut [0u8]).map_err(io)? != 0 {
-            return Err(invalid_frame("The stream source is longer than its page layout"));
+        if source.read(&mut [0u8])? != 0 {
+            return Err(invalid_frame("The stream source is longer than its page layout").into());
         }
-        let digest: [u8; 32] = digest.finalize().into();
-        Ok(Ok((digest, header.sealed_length()?)))
+        Ok(Ok(length))
     }
 
-    pub fn open<S: KeySource>(
-        keys: &impl FrameKeyProvider<S>,
+    pub fn open<S: KeySource, K: FrameKeyProvider<S>>(
+        keys: &K,
         binding: &Binding,
         sealed: &Sealed<S>,
-    ) -> Result<Bytes> {
+    ) -> std::result::Result<Bytes, FrameError<K::Error>> {
         let raw = sealed.as_bytes();
         let header = FrameHeader::parse(raw)?;
-        if raw.len() as u64 != header.sealed_length()? {
-            return Err(invalid_frame("The framed ciphertext length differs from its header"));
-        }
-        let chunks = 0..header.entries.len();
-        let physical = header.physical(&chunks);
-        open_chunks(keys, binding, &header, chunks, &raw[physical.start as usize..]).map(Bytes::from)
+        Self::open_body(keys, binding, &header, &raw[header.header_bytes()..])
     }
 
-    pub fn open_range<S: KeySource>(
-        keys: &impl FrameKeyProvider<S>,
+    /// Opens every chunk following a parsed header, including the chunk of an empty frame.
+    pub fn open_body<S: KeySource, K: FrameKeyProvider<S>>(
+        keys: &K,
+        binding: &Binding,
+        header: &FrameHeader,
+        sealed_chunks: &[u8],
+    ) -> std::result::Result<Bytes, FrameError<K::Error>> {
+        if sealed_chunks.len() as u64 != header.sealed_length()? - header.header_bytes() as u64 {
+            return Err(invalid_frame("The framed ciphertext length differs from its header").into());
+        }
+        open_chunks(keys, binding, header, 0..header.entries.len(), sealed_chunks).map(Bytes::from)
+    }
+
+    pub fn open_range<S: KeySource, K: FrameKeyProvider<S>>(
+        keys: &K,
         binding: &Binding,
         header: &FrameHeader,
         range: Range<u64>,
         sealed_chunks: &[u8],
-    ) -> Result<Bytes> {
+    ) -> std::result::Result<Bytes, FrameError<K::Error>> {
         let chunks = header.covering(&range)?;
         if chunks.is_empty() {
             return Ok(Bytes::new());
@@ -444,11 +455,10 @@ impl Frames {
         let plaintext = Bytes::from(open_chunks(keys, binding, header, chunks, sealed_chunks)?);
         let start = usize::try_from(range.start - first)
             .map_err(|_| invalid_frame("Frame range offset overflows"))?;
-        let end = start
-            + usize::try_from(range.end - range.start)
-                .map_err(|_| invalid_frame("Frame range length overflows"))?;
+        let end = usize::try_from(range.end - first)
+            .map_err(|_| invalid_frame("Frame range offset overflows"))?;
         if end > plaintext.len() {
-            return Err(invalid_frame("Frame chunks are shorter than the header claims"));
+            return Err(invalid_frame("Frame chunks are shorter than the header claims").into());
         }
         Ok(plaintext.slice(start..end))
     }
@@ -493,23 +503,25 @@ fn seal_chunk<S: KeySource>(
         .map_err(|_| invalid_frame("AES-256-GCM refused a frame chunk"))
 }
 
-fn open_chunks<S: KeySource>(
-    keys: &impl FrameKeyProvider<S>,
+fn open_chunks<S: KeySource, K: FrameKeyProvider<S>>(
+    keys: &K,
     binding: &Binding,
     header: &FrameHeader,
     chunks: Range<usize>,
     sealed_chunks: &[u8],
-) -> Result<Vec<u8>> {
+) -> std::result::Result<Vec<u8>, FrameError<K::Error>> {
     let mut plaintext = Vec::new();
     let mut rest = sealed_chunks;
     for chunk in chunks {
         let entry = &header.entries[chunk];
         let length = u64::from(entry.length) + FRAME_TAG_BYTES;
+        let length = usize::try_from(length).map_err(|_| invalid_frame("Frame chunk length overflows"))?;
         let (bytes, tail) = rest
-            .split_at_checked(length as usize)
+            .split_at_checked(length)
             .ok_or_else(|| invalid_frame("A frame chunk is truncated"))?;
         let material = keys
-            .chunk_key(entry.page, code_of(entry.code), &header.salt)?
+            .chunk_key(entry.page, code_of(entry.code), &header.salt)
+            .map_err(FrameError::Key)?
             .ok_or_else(|| invalid_frame("Frame key unavailable"))?;
         let mut buffer = bytes.to_vec();
         let opened = Aes256Gcm::new(material.expose())
@@ -519,7 +531,7 @@ fn open_chunks<S: KeySource>(
         rest = tail;
     }
     if !rest.is_empty() {
-        return Err(invalid_frame("A frame read returned trailing bytes"));
+        return Err(invalid_frame("A frame read returned trailing bytes").into());
     }
     Ok(plaintext)
 }
@@ -579,7 +591,7 @@ mod tests {
         let invalid = layout(u16::MAX);
         assert_eq!(FrameHeader::layout_digest(&invalid).unwrap_err().code, INVALID_ENVELOPE);
         let refused = Frames::seal(&key, &binding, &invalid, SaltMode::Derived([0; 16]), b"a");
-        assert_eq!(refused.unwrap_err().code, INVALID_ENVELOPE);
+        assert!(matches!(refused, Err(FrameError::Envelope(error)) if error.code == INVALID_ENVELOPE));
     }
 
     #[test]
@@ -688,7 +700,7 @@ mod tests {
             .unwrap()
             .unwrap();
         let mut streamed = Vec::new();
-        let (digest, len) = Frames::seal_stream(
+        let len = Frames::seal_stream(
             &key,
             &binding,
             &layout,
@@ -700,6 +712,5 @@ mod tests {
         .unwrap();
         assert_eq!(streamed.as_slice(), in_mem.as_bytes());
         assert_eq!(len, in_mem.len() as u64);
-        assert_eq!(digest, sha256(in_mem.as_bytes()));
     }
 }

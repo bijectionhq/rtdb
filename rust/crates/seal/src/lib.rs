@@ -18,7 +18,7 @@ pub mod layout;
 mod record;
 
 pub use frames::{
-    FIXED_HEADER_BYTES, FRAME_FORMAT, FRAME_TAG_BYTES, FrameHeader, FrameKeyProvider, Frames,
+    FIXED_HEADER_BYTES, FRAME_FORMAT, FRAME_TAG_BYTES, FrameError, FrameHeader, FrameKeyProvider, Frames,
     LeaseStopped, MAX_FRAME_CHUNKS, MAX_FRAME_PAGES, SaltMode, derive_unit_salt,
     SINGLE_CHUNK_OVERHEAD, frame_header_bytes, frame_stored_length,
 };

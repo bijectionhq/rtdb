@@ -565,7 +565,7 @@ impl UnitStore {
 
     async fn read_view_prepared(&self, view: &PageView, range: Option<Range<u64>>, fresh: bool) -> Result<Bytes> {
         let base = self.prepare_unit(view.base(), fresh).await?;
-        let length = base.header.length;
+        let length = base.header.plaintext_length();
         let range = range.unwrap_or(0..length);
         let invalid = || Error::InvalidRange { key: view.base().to_string(), start: range.start, end: range.end, length };
         if range.start > range.end || range.end > length { return Err(invalid()); }
@@ -607,7 +607,7 @@ impl UnitStore {
     }
 
     pub async fn view_length(&self, view: &PageView) -> Result<u64> {
-        Ok(self.prepare_unit(view.base(), false).await?.header.length)
+        Ok(self.prepare_unit(view.base(), false).await?.header.plaintext_length())
     }
 
     pub async fn read_view(&self, view: &PageView) -> Result<Bytes> {

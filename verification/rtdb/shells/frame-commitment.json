@@ -107,7 +107,8 @@
         "rust/crates/unit-store/src/unit.rs"
       ],
       "require": {
-        "the unit open requires the original objects page key": "let\\s+page_key\\s+=\\s+self\\.keyring\\.page_key\\(Leaf\\s+\\{\\s+object:\\s+u32::from\\(self\\.header\\.seal\\.object\\),\\s+page:\\s+entry\\.page\\s+\\}\\)\\s+\\.map_err\\(\\|error\\|\\s+key_error\\(self\\.object,\\s+error\\)\\)\\?;"
+        "the unit open requires the original objects page key": "fn page_key\\(&self, ring: &Keyring, page: u32\\)[^{]+\\{\\s*ring\\.page_key\\(Leaf \\{ object: u32::from\\(self\\.seal\\.object\\), page \\}\\)\\s*\\.map_err\\(\\|error\\| key_error\\(self\\.object, error\\)\\)",
+        "the parsed unit supplies its key locator and binding to the frame opener": "(?s)fn open_with_header\\(.*?let keys = UnitKeys \\{ keyring: UnitKeyring::Read\\(keyring\\), object, seal: header\\.seal \\};.*?Frames::open_body\\(&keys, &binding\\(object, &encode_locator\\(header\\.seal\\)\\), &header\\.frame, chunks\\)"
       }
     },
     {

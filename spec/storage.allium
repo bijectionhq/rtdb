@@ -234,6 +234,10 @@ entity PublicationReceipt {
 -- The region returns the file's charge only after the backing has been unlinked or confirmed absent.
 -- A failed retirement leaves the backing charged.
 
+-- A unit carries a lineage, keyring and object locator followed by one RTDBF frame container.
+-- Each chunk authenticates the locator and storage object name.
+-- Unit readers use the frame header's chunk offsets for range reads and use the keyring leaf of each selected page.
+-- Scratch uses the same RTDBF frame container for its process-local blocks.
 -- Every unit publisher supplies a pager explicitly.
 -- Arrow IPC data uses schema, dictionary, record-batch and footer boundaries.
 -- Live, flushed and compacted event pages share one operation layout and one encoding of assigned event positions.
