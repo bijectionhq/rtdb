@@ -186,6 +186,18 @@
         "rust/crates/cell/src/agent/mover.rs"
       ],
       "require": {
+        "planned moves send only to the selected authenticated writer": "async fn hand_over\\([\\s\\S]*?let to = candidate\\.writer\\(\\);[\\s\\S]*?self\\.dialer\\.request_writer_peer\\(candidate, &Request::Takeover \\{ db_id \\}\\)\\.await\\?",
+        "maintenance forwarding binds the current Home writer and redirect node before sending": "let Some\\(writer\\) = self\\.residency\\.remote_writer\\(db\\)\\.await\\?[\\s\\S]*?self\\.presence\\.writer_peer\\(self\\.residency\\.seats\\(\\)\\.cell\\(\\), writer, deadline\\)\\.await\\s*\\.filter\\(\\|candidate\\| candidate\\.node\\(\\)\\.as_str\\(\\) == node\\.as_str\\(\\)\\)[\\s\\S]*?let request = Request::Maintain \\{ db, work: work\\.clone\\(\\) \\};\\s*match self\\.dialer\\.request_writer_peer\\(&candidate, &request\\)\\.await\\?"
+      },
+      "forbid": {
+        "the Mover cannot release either framed operation to an address alone": "\\.request\\([^\\n]*Request::(?:Maintain|Takeover)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/agent/mover.rs"
+      ],
+      "require": {
         "both follower relay paths use membership evidence for the actual read key": "async fn dial_read_follower\\([\\s\\S]*?let scope = self\\.followers\\.identity\\(\\)\\.scope\\(\\);\\s*let key = Db\\(db_id\\.uuid\\(\\)\\)\\.to_string\\(\\);[\\s\\S]*?for follower in self\\.presence\\.membership\\(\\)\\.resolve_followers\\(&scope, &key, now, width, ticket\\) \\{\\s*match self\\.followers\\.open_follower_adapter\\(&follower, proof, remote\\)\\.await"
       }
     },

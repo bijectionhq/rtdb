@@ -7319,6 +7319,9 @@ Rust regressions and the new static mutation control are written and remain unru
 - pc-d37 recovery dispatch freshness.
   Run `cargo test --locked -p rtdb-cell --lib ranked_recovery_peers_hold_the_original_publication_deadline`, `cargo test --locked -p rtdb-cell --lib home_writer_evidence_checks_the_exact_peer_and_expires_before_frame_release` and `cargo test --locked -p rtdb-cell --lib a_wrong_authenticated_member_receives_no_fence_recovery_frame`.
   Qualify both outbound recovery paths with a delayed TLS handshake at publication and lease equality. The named-writer absence decision owes its own exact-advertisement controls when its authenticated binding is available.
+- pc-d37 Mover dispatch.
+  Run `cargo test --locked -p rtdb-cell --lib legacy_takeover_and_maintenance_frames_require_the_selected_live_writer`.
+  Qualify both Mover callers with a substituted same-pool member and equality at the selected lease and publication cutoffs after TLS.
 ## Erase B Wave 3 · founder opening, CAS predecessor and recorded anchor rotation
 
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib founder_authority`, `cargo test --locked -p rtdb-cell --lib founder_trust_rotation_preserves_historical_openings_and_requires_the_recorded_successor` and `cargo test --locked -p rtdb-cell --lib a_hosted_create_with_no_committed_founder_cannot_birth_a_database`.

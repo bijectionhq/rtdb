@@ -382,6 +382,22 @@ rule AdapterHandoffPeerDispatched {
         frame.predecessor = predecessor
 }
 
+rule MoverWriterPeerDispatched {
+    -- Planned moves and maintenance send to the exact writer selected through Membership.
+    -- The selected advertisement and any publication used to find it must remain live after TLS.
+    when: MoverWriterPeerWrite(candidate, peer, frame, now)
+    requires: peer.cell == candidate.cell
+        and peer.pool == candidate.pool
+        and peer.role == Member
+        and peer.node == candidate.node
+        and peer.key == candidate.writer_key
+        and now < candidate.expires_at
+        and (candidate.refresh_by == null or now < candidate.refresh_by)
+
+    ensures:
+        frame.destination = peer
+}
+
 rule FollowerRelayPeerDispatched {
     -- The relay uses the requested prefix of the eligible follower rank and rotates within that prefix.
     -- The selected follower's certificate and freshness are checked after TLS and before sending the adapter opening.

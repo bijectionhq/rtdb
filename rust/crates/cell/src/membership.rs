@@ -76,6 +76,10 @@ impl WriterPeer {
 
     pub fn addr(&self) -> &str { &self.addr }
 
+    pub(crate) fn node(&self) -> &NodeId { &self.node }
+
+    pub(crate) fn writer(&self) -> logkeeper_contract::KeyDigest { self.writer }
+
     pub(crate) fn authenticates(&self, peer: &rtdb_identity::Certified, now: Millis) -> bool {
         now < self.valid_before
             && peer.scope.cell.as_str() == self.cell.as_str()
@@ -592,6 +596,36 @@ impl PoolView {
 }
 
 impl Membership {
+    /// Resolve a named destination in the caller's own pool.
+    pub(crate) async fn resolve_named_writer(
+        &self, records: &ControlRecords, cell: &Cell, pool: &Pool, node: &NodeId,
+        wall: &dyn WallClock, deadline: tokio::time::Instant,
+    ) -> Option<WriterPeer> {
+        if tokio::time::Instant::now() >= deadline { return None; }
+        if let Some(view) = self.pool(pool)
+            && let MemberStatus::Live(record) = view.by_node(node, crate::wall_millis(wall))
+        {
+            let valid_before = view.refresh_by().min(record.expires_at_millis);
+            return WriterPeer::observed(cell, pool, &record, valid_before);
+        }
+        let advertisement = tokio::time::timeout_at(deadline, records.read_member(pool, node)).await.ok()?.ok()??;
+        let record = advertisement.value;
+        let valid_before = record.expires_at_millis;
+        if tokio::time::Instant::now() >= deadline || crate::wall_millis(wall) >= valid_before {
+            return None;
+        }
+        WriterPeer::observed(cell, pool, &record, valid_before)
+    }
+
+    pub(crate) fn published_writer_peer(
+        &self, cell: &Cell, pool: &Pool, writer: logkeeper_contract::KeyDigest, now: Millis,
+    ) -> Option<WriterPeer> {
+        let view = self.pool(pool)?;
+        let MemberStatus::Live(record) = view.by_writer_key(writer, now) else { return None };
+        let valid_before = view.refresh_by().min(record.expires_at_millis);
+        WriterPeer::observed(cell, pool, &record, valid_before)
+    }
+
     /// Resolve the Home writer within the caller's existing register scope.
     pub(crate) async fn resolve_home_writer(
         records: &ControlRecords, cell: &Cell, local_pool: &Pool, pool: &Pool,

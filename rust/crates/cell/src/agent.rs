@@ -17,7 +17,7 @@ use logkeeper_contract::KeyDigest;
 use rtdb_effects::WallClock;
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_log::append_capacity::AppendCapacity;
-use rtdb_store::register::{Db, Domain, NodeId as MemberNode, Pool};
+use rtdb_store::register::{Cell, Db, Domain, NodeId as MemberNode, Pool};
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::sync::watch::Receiver;
@@ -34,7 +34,7 @@ use crate::{
         seats::{Seats, SeatsParts},
     },
     membership::{
-        self, MemberStatus, Membership, MembershipClient,
+        self, HomeWriter, MemberStatus, Membership, MembershipClient, WriterPeer,
         agent::{DisplacedDrain, MembershipAgent, MembershipConfig, MembershipExit, PresenceState},
     },
     peer::NodeRef,
@@ -205,17 +205,28 @@ impl NodePresence {
             .then(|| NodeRef { node: record.node.to_string(), addr: Some(record.addr().to_owned()) })
     }
 
-    /// The writer key and address of the member whose node id is `node`.
-    pub(super) async fn member_named(&self, node: &str) -> Option<(KeyDigest, String)> {
-        let node = MemberNode::new(node);
+    pub(super) async fn writer_peer(
+        &self, cell: &Cell, writer: KeyDigest, deadline: tokio::time::Instant,
+    ) -> Option<WriterPeer> {
+        if tokio::time::Instant::now() >= deadline { return None; }
         let now = crate::wall_millis(self.wall.as_ref());
-        if let Some(view) = self.membership.pool(&self.pool)
-            && let MemberStatus::Live(record) = view.by_node(&node, now)
-        {
-            return Some((record.writer_key()?, record.addr().to_owned()));
+        if let Some(member) = self.membership.published_writer_peer(cell, &self.pool, writer, now) {
+            return Some(member);
         }
-        let record = self.registers.control_records().read_member(&self.pool, &node).await.ok()??.value;
-        Some((record.writer_key()?, record.addr().to_owned()))
+        match Membership::resolve_home_writer(
+            &self.registers.control_records(), cell, &self.pool, &self.pool, writer, self.wall.as_ref(), deadline,
+        ).await.ok()? {
+            HomeWriter::Live(member) => Some(member),
+            HomeWriter::Unknown => None,
+        }
+    }
+
+    pub(super) async fn member_named(
+        &self, cell: &Cell, node: &MemberNode, deadline: tokio::time::Instant,
+    ) -> Option<WriterPeer> {
+        self.membership.resolve_named_writer(
+            &self.registers.control_records(), cell, &self.pool, node, self.wall.as_ref(), deadline,
+        ).await
     }
 
     async fn run_agent(

@@ -164,4 +164,52 @@ mod tests {
         cancellation.cancel();
         server.await.unwrap().unwrap();
     }
+
+    #[tokio::test]
+    async fn legacy_takeover_and_maintenance_frames_require_the_selected_live_writer() {
+        use crate::{due_runner::MaintenanceWork, registers::Registers};
+
+        let wall = rtdb_effects::system::wall();
+        let authority = rtdb_identity::local::LocalAuthority::new(wall.clone(), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
+        let (source, target, other) = (certified(&authority).await, certified(&authority).await, certified(&authority).await);
+        let network = Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic()));
+        let listener = network.bind(rtdb_net::NetAddress::ephemeral_memory()).await.unwrap();
+        let addr = listener.local_addr().to_string();
+        let recorded = Arc::new(Recorded::default());
+        let cancellation = CancellationToken::new();
+        let server = tokio::spawn(crate::peer::serve(listener, network.monotonic().clone(), target.clone(), wall.clone(), recorded.clone(), cancellation.clone()));
+
+        let cell = Cell::new("cell");
+        let pool = Pool::new("pool");
+        let membership = Membership::default();
+        let records = Registers::in_memory().control_records();
+        let now = crate::wall_millis(wall.as_ref());
+        let cutoff = now + 60_000;
+        let good = member(&target, addr.clone(), cutoff + 60_000);
+        let wrong = member(&other, addr, cutoff + 60_000);
+        let wrong_node = wrong.node.clone();
+        let db_id = DatabaseId::from_log_number(7);
+        let requests = [Request::Takeover { db_id }, Request::Maintain {
+            db: Db(db_id.uuid()), work: MaintenanceWork::Pass,
+        }];
+        membership.replace(&pool, None, Some(crate::membership::PoolView::published(1, now, cutoff, vec![good.clone(), wrong])));
+        let wrong = membership.resolve_named_writer(&records, &cell, &pool, &wrong_node, wall.as_ref(), tokio::time::Instant::now() + SEAL_WITHIN).await.unwrap();
+        let correct = membership.published_writer_peer(&cell, &pool, good.writer_key().unwrap(), now).unwrap();
+        let dialer = Dialer::new(network.clone(), source.clone(), SEAL_WITHIN, wall).unwrap();
+        let at_cutoff = rtdb_effects::manual::FixedWall::at_micros(cutoff * 1_000);
+        let stale_dialer = Dialer::new(network, source, SEAL_WITHIN, at_cutoff).unwrap();
+
+        for request in &requests {
+            assert_eq!(dialer.request_writer_peer(&wrong, request).await.unwrap_err().code, crate::errors::WRITER_MOVING);
+            assert_eq!(stale_dialer.request_writer_peer(&correct, request).await.unwrap_err().code, crate::errors::WRITER_MOVING);
+        }
+        assert!(recorded.0.lock().is_empty());
+        for request in &requests {
+            assert!(matches!(dialer.request_writer_peer(&correct, request).await.unwrap(), Answer::Verdict(Verdict::Accept { .. })));
+        }
+        assert_eq!(recorded.0.lock().as_slice(), requests.as_slice());
+
+        cancellation.cancel();
+        server.await.unwrap().unwrap();
+    }
 }

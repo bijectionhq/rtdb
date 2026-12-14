@@ -1,12 +1,11 @@
 use std::{cmp::Reverse, net::SocketAddr, sync::Arc, time::Duration};
 
-use logkeeper_contract::KeyDigest;
 use rtdb_identity::{NodeIdentity, Standing};
-use rtdb_store::register::Db;
+use rtdb_store::register::{Db, NodeId};
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}}, rtdb_effects::WallClock};
 use tokio_util::sync::CancellationToken;
 
-use crate::{decide::{Outcome, Place}, peer::{self, Answer, Dialer, NodeRef, Request, Verdict}};
+use crate::{decide::Outcome, membership::WriterPeer, peer::{self, Answer, Dialer, NodeRef, Request, Verdict}};
 
 use super::{NodePresence, residency::{InUse, Residency, WakeKind, not_held}};
 
@@ -123,10 +122,11 @@ impl Mover {
     }
 
     pub async fn move_to(&self, db_id: DatabaseId, node: &str) -> Result<()> {
-        let (key, addr) = self.presence.member_named(node).await.ok_or_else(|| {
+        let deadline = tokio::time::Instant::now() + TAKEOVER_WITHIN;
+        let candidate = self.presence.member_named(self.residency.seats().cell(), &NodeId::new(node), deadline).await.ok_or_else(|| {
             Anomaly::from_code(crate::errors::MOVE_TO, format!("{node} advertises no member record"))
         })?;
-        self.hand_over(db_id, key, &addr).await
+        self.hand_over(db_id, &candidate).await
     }
 
     pub(crate) async fn prune_history_here(&self, db: Db, parked: bool) -> Result<()> {
@@ -140,8 +140,14 @@ impl Mover {
         let (verdict, hold) = self.residency.maintenance_seat(database).await?;
         let owed = match (verdict, hold) {
             (Verdict::Accept { .. }, Some(hold)) => self.residency.maintain_held(hold, work, self).await?,
-            (Verdict::Redirect { to: Some(NodeRef { addr: Some(addr), .. }) }, None) => {
-                match self.dialer.request(&addr, &Request::Maintain { db, work: work.clone() }).await?.0 {
+            (Verdict::Redirect { to: Some(NodeRef { node, .. }) }, None) => {
+                let Some(writer) = self.residency.remote_writer(db).await? else { return Ok(FireOutcome::Rerouted) };
+                let deadline = tokio::time::Instant::now() + TAKEOVER_WITHIN;
+                let Some(candidate) = self.presence.writer_peer(self.residency.seats().cell(), writer, deadline).await
+                    .filter(|candidate| candidate.node().as_str() == node.as_str())
+                else { return Ok(FireOutcome::Rerouted) };
+                let request = Request::Maintain { db, work: work.clone() };
+                match self.dialer.request_writer_peer(&candidate, &request).await? {
                     Answer::Maintenance { owed } => owed,
                     Answer::Refused(error) => return Err(error),
                     _ => return Err(not_held()),
@@ -202,15 +208,16 @@ impl Mover {
         self.residency.maintain_held(hold, work, self).await
     }
 
-    /// A planned move to the member `to` at `addr`: this node stops, drains and fences its segment, then asks `to` to
+    /// A planned move to the selected member: this node stops, drains and fences its segment, then asks the peer to
     /// seal the head to itself. If `to` does not, the database waits for the `awake` timer's failover.
-    async fn hand_over(&self, db_id: DatabaseId, to: KeyDigest, addr: &str) -> Result<()> {
+    async fn hand_over(&self, db_id: DatabaseId, candidate: &WriterPeer) -> Result<()> {
+        let to = candidate.writer();
         self.residency.plan_jobs(db_id).await?;
         if self.residency.acts().move_writer(Db(db_id.uuid()), to).await? != (Outcome::Redirect { writer: to }) { return Ok(()); }
-        match self.dialer.request(addr, &Request::Takeover { db_id }).await?.0 {
+        match self.dialer.request_writer_peer(candidate, &Request::Takeover { db_id }).await? {
             Answer::Verdict(Verdict::Accept { .. }) => Ok(()),
             Answer::Refused(refusal) => Err(refusal),
-            other => Err(Anomaly::from_code(crate::errors::TAKEOVER, format!("{addr} did not take {db_id} over ({other:?}); it fails over after q"))),
+            other => Err(Anomaly::from_code(crate::errors::TAKEOVER, format!("{} did not take {db_id} over ({other:?}); it fails over after q", candidate.addr()))),
         }
     }
 
@@ -223,12 +230,11 @@ impl Mover {
         self.exit.cancel();
     }
 
-    fn successor(&self, db_id: DatabaseId) -> Option<(KeyDigest, String)> {
-        self.presence.membership().pool(self.residency.seats().pool())?
-            .rank(&Db(db_id.uuid()).to_string(), crate::wall_millis(self.wall.as_ref()), None)
-            .into_iter()
-            .filter(|candidate| &candidate.key.node != self.presence.node())
-            .find_map(|candidate| Some((candidate.record.writer_key()?, candidate.record.addr().to_owned())))
+    fn successor(&self, db_id: DatabaseId) -> Option<WriterPeer> {
+        let seats = self.residency.seats();
+        let key = Db(db_id.uuid()).to_string();
+        let now = crate::wall_millis(self.wall.as_ref());
+        self.presence.membership().handoff_successor(seats.cell(), seats.pool(), &key, self.presence.node(), now)
     }
 
     async fn move_all(&self) {
@@ -240,7 +246,7 @@ impl Mover {
             cursor = Some(last);
             for (db_id, _) in page {
                 let moved = match self.successor(db_id) {
-                    Some((to, addr)) => self.hand_over(db_id, to, &addr).await,
+                    Some(candidate) => self.hand_over(db_id, &candidate).await,
                     None => self.residency.park(db_id).await,
                 };
                 if let Err(error) = moved {

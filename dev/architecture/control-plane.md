@@ -9,6 +9,8 @@ Home writer lookup gives the idle time client a Membership projection bound to t
 It can inspect exact advertisements in the local pool and uses a joined publication for a different pool.
 The client checks the selected identity and the earlier of the lease expiry and any publication refresh deadline after TLS, before writing the owner opening.
 An adapter handoff uses the same membership evidence for its ranked successor, excludes the source node and sends the pinned predecessor only after that successor authenticates.
+Planned moves and maintenance carry the exact selected writer evidence into the framed dial, which checks the certificate and the earlier lease or publication cutoff before releasing the request.
+A maintenance redirect must still name the Membership candidate for the writer in the current Home head.
 An admitted follower relay carries its selected rank entry through TLS and releases the adapter opening only to the same cell, pool, node and follower role while the lease and publication remain fresh.
 Fence recovery sends pool-ranked and writer-specific requests using the selected publication's writer evidence, whose lease and refresh deadline are checked after TLS.
 `rtdb-standing` owns `Standing`, its head-annex codec and the receipt key retained for Resume.
