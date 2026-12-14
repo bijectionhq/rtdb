@@ -189,6 +189,8 @@ entity PublicationReceipt {
 -- A copy of a sealed unit retains the original AEAD header, ciphertext and key reference.
 -- A deletion leaves a byte-empty recovery tombstone so a delayed copy cannot recreate the object.
 
+-- Opening managed scratch keeps the directory and removes its previous contents.
+-- Opening managed scratch refuses a symlink as the directory itself.
 -- Process-local scratch seals each block to a unique file identity and block position under its region key.
 -- Opening a finished scratch file checks its physical length against the charged sealed extent.
 -- The region atomically admits the physical extension before writing and reports a typed quota refusal when acquisition loses.

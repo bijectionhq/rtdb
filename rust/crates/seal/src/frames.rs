@@ -20,6 +20,9 @@ pub const FRAME_FORMAT: u8 = 1;
 pub const FIXED_HEADER_BYTES: usize = MAGIC.len() + 1 + 8 + 16 + 4 + 4;
 /// Each chunk-table entry: length (4) + chunk-of code (2) + starts-page flag (1).
 const ENTRY_BYTES: usize = 4 + 2 + 1;
+
+/// Sealed bytes added by the fixed header and one chunk's table entry and authentication tag.
+pub const SINGLE_CHUNK_OVERHEAD: u64 = FIXED_HEADER_BYTES as u64 + ENTRY_BYTES as u64 + FRAME_TAG_BYTES;
 /// AES-256-GCM authentication tag length per chunk.
 pub const FRAME_TAG_BYTES: u64 = 16;
 /// Maximum pages per framed object.

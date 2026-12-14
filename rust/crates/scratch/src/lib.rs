@@ -22,14 +22,14 @@ use std::{
 use rtdb_seal::layout::{FIXED_PAGE_BYTES, PageLayout};
 use rtdb_effects::Entropy;
 use rtdb_seal::{
-    Binding, FIXED_HEADER_BYTES, FRAME_TAG_BYTES, Frames, KeyMaterial, KeySource, SaltMode, Sealed,
+    Binding, Frames, KeyMaterial, KeySource, SINGLE_CHUNK_OVERHEAD, SaltMode, Sealed,
 };
 use rtdb_value::error::{Anomaly, Result as RtdbResult};
 
 /// Plaintext bytes per sealed scratch block (64 KiB).
 pub const SCRATCH_BLOCK_BYTES: usize = FIXED_PAGE_BYTES as usize;
 /// Exact sealed overhead per non-empty `Frames` block (fixed header + 1 chunk entry + 16-byte GCM tag).
-pub const SCRATCH_BLOCK_OVERHEAD: u64 = FIXED_HEADER_BYTES as u64 + 7 + FRAME_TAG_BYTES;
+pub const SCRATCH_BLOCK_OVERHEAD: u64 = SINGLE_CHUNK_OVERHEAD;
 /// Exact on-disk byte length of one full sealed block.
 pub const SEALED_FULL_BLOCK_BYTES: u64 = SCRATCH_BLOCK_BYTES as u64 + SCRATCH_BLOCK_OVERHEAD;
 
@@ -121,12 +121,21 @@ impl ScratchRegion {
     /// Opens `directory`, removing any files a previous process left behind (their ephemeral key
     /// died with that process), and creates a fresh scratch region inside it.
     pub fn open_clean(directory: &Path, limit: u64) -> io::Result<Arc<Self>> {
-        if directory.exists() {
-            std::fs::remove_dir_all(directory)?;
+        let directory: PathBuf = directory.components().collect();
+        std::fs::create_dir_all(&directory)?;
+        if !std::fs::symlink_metadata(&directory)?.is_dir() {
+            return Err(io::Error::new(io::ErrorKind::NotADirectory, "expected a managed scratch directory"));
         }
-        std::fs::create_dir_all(directory)?;
+        for entry in std::fs::read_dir(&directory)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                std::fs::remove_dir_all(entry.path())?;
+            } else {
+                std::fs::remove_file(entry.path())?;
+            }
+        }
         Self::build(
-            ScratchDirectory::ManagedDir(directory.to_path_buf()),
+            ScratchDirectory::ManagedDir(directory),
             limit,
             Arc::new(OsEntropy::new()),
         )
@@ -330,7 +339,8 @@ impl ScratchWriter {
         self.plaintext_len
     }
 
-    /// Sealed bytes already charged to the region for this file (excluding any buffered partial block).
+    /// Sealed bytes charged to this file.
+    /// The charge includes the eventual sealed size of any buffered partial block.
     pub fn sealed_bytes_written(&self) -> u64 {
         self.charged_bytes
     }
@@ -691,5 +701,41 @@ mod tests {
             &Sealed::<EphemeralScratchKey>::from_bytes(saved),
         );
         assert!(reopened.is_err(), "new process has a distinct ephemeral key");
+    }
+}
+
+#[cfg(all(test, unix))]
+mod clean_tests {
+    use super::*;
+    use std::{fs, os::unix::{fs::MetadataExt, fs::symlink}};
+
+    #[test]
+    fn managed_scratch_refuses_a_symlink_as_its_directory() {
+        let temp = tempfile::tempdir().unwrap();
+        let outside = temp.path().join("outside");
+        fs::create_dir(&outside).unwrap();
+        let sentinel = outside.join("keep");
+        fs::write(&sentinel, b"keep").unwrap();
+        let link = temp.path().join("scratch");
+        symlink(&outside, &link).unwrap();
+        let error = ScratchRegion::open_clean(&link.join(""), SEALED_FULL_BLOCK_BYTES).err().unwrap();
+        assert_eq!(error.kind(), io::ErrorKind::NotADirectory);
+        assert_eq!(fs::read(&sentinel).unwrap(), b"keep");
+    }
+
+    #[test]
+    fn managed_scratch_empties_the_existing_directory_without_following_symlinks() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("scratch");
+        fs::create_dir_all(root.join("nested")).unwrap();
+        fs::write(root.join("nested/old"), b"sealed").unwrap();
+        let outside = temp.path().join("outside");
+        fs::write(&outside, b"keep").unwrap();
+        symlink(&outside, root.join("link")).unwrap();
+        let inode = fs::metadata(&root).unwrap().ino();
+        let _region = ScratchRegion::open_clean(&root, SEALED_FULL_BLOCK_BYTES).unwrap();
+        assert_eq!(fs::metadata(&root).unwrap().ino(), inode);
+        assert!(fs::read_dir(&root).unwrap().next().is_none());
+        assert_eq!(fs::read(&outside).unwrap(), b"keep");
     }
 }
