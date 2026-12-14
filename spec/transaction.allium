@@ -461,6 +461,105 @@ invariant EveryTypedRecordBindsItsCanonicalFingerprint {
             and record.frame_fingerprint == record.recorded_fingerprint
 }
 
+---- Receipt replay precedence
+
+entity KeyedAttempt {
+    -- A typed Submit, Publish or native Transact attempt under a retry key at its ordering owner.
+    retained_receipt: Boolean
+    comparable: Boolean
+    fingerprint_matches: Boolean
+    replayed: Boolean
+    fresh_checks_run: Boolean
+    turn_spent: Boolean
+    position_assigned: Boolean
+}
+
+rule ReplayRetainedReceiptBeforeFreshAdmission {
+    -- Fresh checks are the current fence incarnation and enrollment, serving scope, authority, generation and reservation ticket admission.
+    when: KeyedAttemptOrdered(attempt)
+    requires: attempt.retained_receipt and attempt.comparable and attempt.fingerprint_matches
+    ensures:
+        attempt.replayed = true
+        attempt.fresh_checks_run = false
+        attempt.turn_spent = false
+        attempt.position_assigned = false
+}
+
+invariant AReplayedAttemptSpendsNothing {
+    for attempt in KeyedAttempt:
+        attempt.replayed implies (not attempt.turn_spent and not attempt.position_assigned)
+}
+
+---- Fences
+
+entity FenceOnlyBatch {
+    -- An admitted batch whose selected arm holds only fence operations, under no claims and no publication.
+    changes_register: Boolean
+    staged_edit_pending: Boolean
+    position_allocated: Boolean
+    frame_attested: Boolean
+    retryable_pending: Boolean
+}
+
+invariant AFenceOnlyNoOpAllocatesNoPosition {
+    for batch in FenceOnlyBatch:
+        not batch.changes_register implies (not batch.position_allocated and not batch.frame_attested)
+}
+
+invariant AFenceNoOpOnlyAStagedEditMakesIsPending {
+    for batch in FenceOnlyBatch:
+        (not batch.changes_register and batch.staged_edit_pending) implies batch.retryable_pending
+}
+
+---- Staged publications
+
+entity PublicationDecision {
+    -- The recorded outcome of one Publish over an exact assembled manifest.
+    applied: Boolean
+    refused: Boolean
+    staging_settled_in_record: Boolean
+    directory_kept: Boolean
+    charge_kept: Boolean
+    intent_retained: Boolean
+}
+
+invariant AnAppliedPublicationSettlesItsStagingInItsRecord {
+    for decision in PublicationDecision:
+        decision.applied implies decision.staging_settled_in_record
+}
+
+invariant ARefusedPublicationKeepsItsDirectoryAndCharge {
+    for decision in PublicationDecision:
+        decision.refused implies (decision.directory_kept and decision.charge_kept and not decision.staging_settled_in_record)
+}
+
+invariant EveryRecordedPublicationRetainsItsIntent {
+    for decision in PublicationDecision:
+        (decision.applied or decision.refused) implies decision.intent_retained
+}
+
+---- Reservations
+
+entity ReservedAttempt {
+    -- A dedicated attempt ordered under a reservation ticket.
+    retained_receipt_replayed: Boolean
+    ticket_restored_or_succeeded: Boolean
+    turn_lapsed: Boolean
+    refused_undone: Boolean
+    expired: Boolean
+    effect_count: Integer
+}
+
+invariant ARestoredTicketRefusesOnlyAfterAReceiptMiss {
+    for attempt in ReservedAttempt:
+        attempt.refused_undone implies (attempt.ticket_restored_or_succeeded and not attempt.retained_receipt_replayed)
+}
+
+invariant ALapsedTurnEndsExpiredWithNoEffect {
+    for attempt in ReservedAttempt:
+        (attempt.turn_lapsed and not attempt.retained_receipt_replayed) implies (attempt.expired and attempt.effect_count == 0)
+}
+
 ---- Session transaction state
 
 -- A session holds exactly one transaction value, swapped whole: idle, reading, writing or failed.
