@@ -3667,7 +3667,7 @@ async fn a_family_resolution_folds_only_the_expired_child_event() {
     };
     clock.advance_to(110);
     let rows = vec![event(b"expired", 120, &units), event(b"live", 1_000, &units)];
-    assert!(matches!(submit_typed!(&child, child_epoch, 1, rows).adapter, Some(Evidence::Applied { .. })));
+    assert!(matches!(submit_typed!(&child, child_epoch, 11, rows).adapter, Some(Evidence::Applied { .. })));
 
     clock.advance_to(130);
     let erased = submit_typed!(parent.handle(), parent_epoch, 2, vec![Mutation::Erase(EraseUnits {
@@ -3676,7 +3676,7 @@ async fn a_family_resolution_folds_only_the_expired_child_event() {
     assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })));
     cell.past_lease();
     clock.advance_to(140);
-    let later = submit_typed!(&child, child_epoch, 2, vec![event(b"other", 1_000, &BTreeSet::new())]);
+    let later = submit_typed!(&child, child_epoch, 12, vec![event(b"other", 1_000, &BTreeSet::new())]);
     assert!(matches!(later.adapter, Some(Evidence::Applied { .. })));
 
     let child = Seat::new(child);
@@ -3720,7 +3720,7 @@ async fn adapter_changes_order_an_exact_family_erase_at_the_child_resolution() {
     let Mutation::Put { table, mut row } = note_write(b"erased", Some("private")) else { unreachable!() };
     row.units.insert(b"unit/subject".to_vec());
     clock.fetch_add(10, Ordering::SeqCst);
-    let written = submit_typed!(&child, child_epoch, 1, vec![Mutation::Put { table, row }]);
+    let written = submit_typed!(&child, child_epoch, 11, vec![Mutation::Put { table, row }]);
     assert!(matches!(written.adapter, Some(Evidence::Applied { .. })));
 
     clock.fetch_add(10, Ordering::SeqCst);
@@ -3730,7 +3730,7 @@ async fn adapter_changes_order_an_exact_family_erase_at_the_child_resolution() {
     assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })));
     cell.past_lease();
     clock.fetch_add(10, Ordering::SeqCst);
-    let later = submit_typed!(&child, child_epoch, 2, vec![note_write(b"kept", Some("public"))]);
+    let later = submit_typed!(&child, child_epoch, 12, vec![note_write(b"kept", Some("public"))]);
     assert!(matches!(later.adapter, Some(Evidence::Applied { .. })));
 
     let child = Seat::new(child);
