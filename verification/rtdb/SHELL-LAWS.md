@@ -5932,3 +5932,12 @@ The selftest controls follow `88f89b8483` (stage and project typed rows directly
 | `erased-units`: every row a decision puts is checked against the units closed at its head before it is written. | Strengthened. The law bound only the judged put path; it now also binds the staged Arrow put path. | Mutants drop or discard the check on either path. |
 | `held-copy-subject-erase`: an ordinary write checks every unit it lands, including the units of a held row. | Strengthened to require the check on both put paths. | Mutants filter or empty the units on the judged path and empty them on the staged path. The no-exemption forbid is planted on the judged path. |
 | `authz-ordered-admission`: the ordered stage and replay stage each use the record admission. | MOVED to record bodies that carry `typed_puts`. | One mutant per stage drops the admission. |
+
+## Gate debt 2: index, due runner and retired page controls
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| `derived-read-footprint`: count contributors bind their places and immutable originating versions with both signs. | MOVED to the single canonical `entry.version.to_bytes()` digest input. | Mutants hash a default version or drop it. |
+| `derived-read-footprint`: membership nets signed coverage inside its fixed valid window. | MOVED to the signed summary's native width product. | The mutant nets the unsigned summary. |
+| `shard-due-route`: the runner fires against the database's own slots. | MOVED to `fire_due`'s memory-budget argument. | The mutant fires another database's due. |
+| `s3e-typed-refusals`: a top page refuses the retired anchor-table reference. | MOVED to `super::extension::retired_layout`. | The mutant decodes the reference without refusing. |

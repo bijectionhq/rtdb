@@ -780,7 +780,7 @@ class ShellTests(unittest.TestCase):
     def test_s3e_refuses_retired_artifacts_before_interpreting_them(self):
         for law, original, mutant in (
             ("a top page refuses the retired anchor-table reference",
-             "let _: WireRef = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;\n                if !rest.is_empty() {\n                    return Err(corrupt(\"Bytes follow a top page's anchor table\"));\n                }\n                return Err(rtdb_catalog::retired_layout());",
+             "let _: WireRef = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;\n                if !rest.is_empty() {\n                    return Err(corrupt(\"Bytes follow a top page's anchor table\"));\n                }\n                return Err(super::extension::retired_layout());",
              "let _: WireRef = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;"),
             ("a reserved protobuf field is refused before decode",
              'return Err(Status::invalid_argument("Message carries a retired protobuf field"));',
@@ -4273,9 +4273,7 @@ class ShellTests(unittest.TestCase):
         capture = "the complete signed count captures and seals the digest of its admitted summary"
         for law, original, mutants in (
             (identity, "digest.update(place);", ("digest.update([]);",)),
-            (identity, "digest.update(entry.version.system_from.to_be_bytes());", ("digest.update(entry.time.to_be_bytes());",)),
-            (identity, "digest.update(entry.version.version.to_be_bytes());", ("digest.update(0u64.to_be_bytes());", "")),
-            (identity, "digest.update(entry.version.ordinal.to_be_bytes());", ("digest.update(0u64.to_be_bytes());",)),
+            (identity, "digest.update(entry.version.to_bytes());", ("digest.update(Version::default().to_bytes());", "")),
             (identity, "Sign::Minus => i256::ZERO.wrapping_sub(contribution)", ("Sign::Minus => contribution",)),
             (capture, "let (rows, selected) = read.count(range, window);", ("let (rows, selected) = read.count(range, None);",)),
             (capture, "let (rows, selected) = read.count(range, window);\n            contributors = contributors.combine(selected);",
@@ -4306,7 +4304,7 @@ class ShellTests(unittest.TestCase):
             (read, "dependency.registry_keys_at(&read, cut.system_time)", ("dependency.members_at(&read, cut.system_time)",)),
             (interval, "Some(window) => entry.temporal_bounds().map_or(0, |(slice, _)| slice.within(window)),",
              ("Some(window) => entry.temporal_bounds().map_or(0, |(slice, _)| slice.width()),",)),
-            (interval, "width * i128::from(entry.signed_summary().rows)", ("width * i128::from(entry.summary.rows)",)),
+            (interval, "width * entry.signed_summary().rows", ("width * entry.summary.rows",)),
             (commits, "commits.entry(position).or_default().extend(writes);", ("let _ = (position, writes);",)),
             (commits, "!predicate.families.is_empty() && !indexed &&", ("!predicate.families.is_empty() &&",)),
             (commits, "for (table, memberships) in registries {", ("for (table, memberships) in registries.into_iter().take(1) {",)),
@@ -11907,8 +11905,8 @@ class ShellTests(unittest.TestCase):
              "#[serde(default, skip_serializing_if = \"DueTarget::is_unsharded\")]\n    pub target: DueTarget,",
              "pub target: DueTarget,"),
             ("The runner fires against the database's own slots and retries a competing reaction conversion",
-             "row_deadlines::fire_due(&self.registers, &self.log, &self.pool, db, row).await?",
-             "row_deadlines::fire_due(&self.registers, &self.log, &self.pool, other, row).await?"),
+             "row_deadlines::fire_due(&self.registers, &self.log, &self.pool, db, row, &self.memory).await?",
+             "row_deadlines::fire_due(&self.registers, &self.log, &self.pool, other, row, &self.memory).await?"),
             ("The runner fires against the database's own slots and retries a competing reaction conversion",
              "if !fired && !self.work.convert_reaction_due(db, row).await? {", "if !fired {"),
             ("Home matches the deadline event and records the fire before the head CAS",
