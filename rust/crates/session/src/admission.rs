@@ -32,7 +32,7 @@ pub(crate) enum DatabaseAdmission {
 }
 
 impl DatabaseAdmission {
-    fn reader_scope(&self) -> &ReaderScope {
+    pub(crate) fn reader_scope(&self) -> &ReaderScope {
         match self {
             Self::Configured(scope) => scope,
             Self::Capability(permit) => permit.reader_scope(),

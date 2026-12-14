@@ -17,7 +17,7 @@ use {
 use tokio_util::sync::CancellationToken;
 
 use rtdb_auth::{Principal, Right};
-use crate::admission::{authorize_database_request, authorize_principal, catalog_not_admitted};
+use crate::admission::{DatabaseAdmission, authorize_database_request, authorize_principal, catalog_not_admitted};
 use crate::{LogQueryCapture, connection::{OpenWrite, AttachedSession, SubmitClocks}, session::{QueryBasis, Session}, QueryCapture};
 use crate::txn::{ClientKey, SubmissionKey, Submitting};
 
@@ -38,7 +38,7 @@ enum QueryCaller<'a> {
 /// The node's placement, clocks, and query and transaction ports used by a placed session.
 impl Node {
     /// Admits a named attachment. Only a session already bound to the target can follow its reopen.
-    async fn admit_attached(&self, database: &str, right: Right, principal: &Principal, expected: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<Arc<Database>> {
+    async fn admit_attached(&self, database: &str, right: Right, principal: &Principal, expected: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<(Arc<Database>, DatabaseAdmission)> {
         self.ensure_open()?;
         // Revalidation is usually ready at once; only a pending one waits under the node's and the caller's cancellation.
         let mut revalidation = std::pin::pin!(principal.revalidate(self.now()));
@@ -66,16 +66,17 @@ impl Node {
                 self.catalog().database(database).map_err(|_| lost_placement(database))?
             }
         };
-        self.authorize_attachment(&local, right, principal)?;
+        let authority = self.authorize_attachment(&local, right, principal)?;
         if expected.is_some_and(|expected| !std::ptr::eq(expected.as_ptr(), Arc::as_ptr(&local))) {
             return Err(lost_placement(database));
         }
-        Ok(local)
+        Ok((local, authority))
     }
 
-    fn authorize_attachment(&self, database: &Database, right: Right, principal: &Principal) -> Result<()> {
-        authorize_principal(principal, database, right, self.now()).map_err(|_| catalog_not_admitted())?;
-        database.serving().placed().authorize_provisioned(principal.tenant_member()).map_err(|_| catalog_not_admitted())
+    fn authorize_attachment(&self, database: &Database, right: Right, principal: &Principal) -> Result<DatabaseAdmission> {
+        let authority = authorize_principal(principal, database, right, self.now()).map_err(|_| catalog_not_admitted())?;
+        database.serving().placed().authorize_provisioned(principal.tenant_member()).map_err(|_| catalog_not_admitted())?;
+        Ok(authority)
     }
 
     pub(crate) fn attached_database(&self, database: &str, placement: Option<&Weak<Database>>) -> Result<Arc<Database>> {
@@ -91,7 +92,7 @@ impl Node {
         &self, catalog: &CatalogSnapshot, principal: &Principal, cancellation: &CancellationToken,
     ) -> Result<()> {
         for name in catalog.database_names() {
-            let current = self.admit_attached(name, Right::Read, principal, None, cancellation).await?;
+            let (current, _) = self.admit_attached(name, Right::Read, principal, None, cancellation).await?;
             if !catalog.belongs_to_storage(name, current.storage().engine_files())? {
                 return Err(lost_placement(name));
             }
@@ -120,7 +121,7 @@ impl Node {
         cancellation: &CancellationToken,
     ) -> Result<crate::StatementAdmission> {
         let current_time = self.query_instant();
-        let local = self.admit_attached(database, Right::Read, principal, None, cancellation).await?;
+        let (local, _) = self.admit_attached(database, Right::Read, principal, None, cancellation).await?;
         let placement = Arc::downgrade(&local);
         let capture = if linearizable {
             Some(QueryCapture::Log(Arc::new(open_log_sql(&local, ReadSelector::linearizable(), current_time.as_micros()?, cancellation).await?)))
@@ -140,16 +141,17 @@ impl Node {
         &self, database: &str, principal: &Principal, read: HeldRead,
         current_time: rtdb_value::instant_text::Instant, cancellation: &CancellationToken,
     ) -> Result<crate::StatementAdmission> {
-        let held = self.admit_attached(database, Right::Read, principal, None, cancellation).await?;
+        let (held, authority) = self.admit_attached(database, Right::Read, principal, None, cancellation).await?;
+        if read.cut().basis.database_id() != held.database_id() { return Err(catalog_not_admitted()); }
         let snapshot = crate::admitted_snapshot(read, held.storage())?;
-        let settings = ReadSettings::at(current_time, self.default_timezone(), principal.reader_scope(database));
+        let settings = ReadSettings::at(current_time, self.default_timezone(), authority.reader_scope().clone());
         self.build_query_admission(database, &held, snapshot, settings, None, None, cancellation).map(crate::StatementAdmission::over)
     }
 
     /// After admission, waits up to `timeout` for the database's writer-confirmed head to reach or exceed `time`.
     /// The caller captures its read context separately.
     pub async fn wire_await_time(&self, database: &str, principal: &Principal, time: Timestamp, timeout: Duration, cancellation: &CancellationToken) -> Result<()> {
-        let database = self.admit_attached(database, Right::Read, principal, None, cancellation).await?;
+        let (database, _) = self.admit_attached(database, Right::Read, principal, None, cancellation).await?;
         let now = self.now();
         let monotonic = self.monotonic();
         let deadline = monotonic.now().saturating_add(timeout).into_tokio();
@@ -169,14 +171,14 @@ impl Node {
             QueryCaller::Session(principal) => (principal.as_ref(), Some(principal)),
             QueryCaller::Wire(principal) => (principal, None),
         };
-        let held = self.admit_attached(database, Right::Read, principal, placement, cancellation).await?;
+        let (held, authority) = self.admit_attached(database, Right::Read, principal, placement, cancellation).await?;
         let build = |snapshot: DatabaseSnapshot, guard| {
             basis.require_applied(database, snapshot.partitions().first().and_then(|partition| partition.snapshot().tx_basis()))?;
             if basis.capture.as_ref().and_then(QueryCapture::claim_reads).is_some() {
                 let settings = basis.read_settings(principal.decision_visibility(database), Some(guard));
                 self.build_query_admission(database, &held, snapshot, settings, system_reader, application_name, cancellation)
             } else {
-                let settings = basis.read_settings(principal.reader_scope(database), Some(guard));
+                let settings = basis.read_settings(authority.reader_scope().clone(), Some(guard));
                 self.build_query_admission(database, &held, snapshot, settings, system_reader, application_name, cancellation)
             }
         };
@@ -330,7 +332,7 @@ impl SessionPlacement {
         self.node.ensure_open()?;
         let database = self.database()?;
         let Some(clock) = default_sql_clock else { return Ok((self.snapshot_basis()?, None)) };
-        let attachment = self.node.admit_attached(&self.database, Right::Read, self.identity.as_ref(), Some(&Arc::downgrade(&database)), cancellation).await?;
+        let (attachment, _) = self.node.admit_attached(&self.database, Right::Read, self.identity.as_ref(), Some(&Arc::downgrade(&database)), cancellation).await?;
         let capture = open_log_sql(&attachment, ReadSelector::linearizable(), clock.as_micros()?, cancellation).await?;
         self.node.attached_database(&self.database, Some(&capture.attachment))?;
         Ok((TimeBasis::default(), Some(QueryCapture::Log(Arc::new(capture)))))
