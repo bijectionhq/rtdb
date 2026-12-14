@@ -922,12 +922,14 @@ async fn census_counts_the_signed_bounded_add_value_through_park_and_reopen() {
     let mut expected = 0i64;
     let mut moment = 0u128;
     for (retry, delta, keeper_ts) in [(1, -3, 10_000_i64), (2, 10, 25_000), (3, -1, 40_000)] {
-        let request = submission(&cell, &writer, retry, vec![], vec![add(b"account", delta, -10, 10, Overflow::Refuse)]);
         cell.logs.set_time(keeper_ts);
+        let marker = submission_with_current_clocks(&writer, retry + 10, vec![], vec![put_value(&[retry], b"clock")]);
+        assert_eq!(submit(&mut writer, epoch, marker).await.system_time, Timestamp(keeper_ts));
+        let request = submission_with_current_clocks(&writer, retry, vec![], vec![add(b"account", delta, -10, 10, Overflow::Refuse)]);
         let receipt = submit(&mut writer, epoch, request).await;
         let Some(Evidence::Applied { adds, .. }) = &receipt.adapter else { panic!("expected an applied receipt: {receipt:?}") };
         assert_eq!(adds.as_slice(), &[AddResult { mutation_ordinal: 0, effective_delta: delta }]);
-        assert_ne!(receipt.system_time, Timestamp(keeper_ts), "keeper commit_ts is independent of bitemporal system_time");
+        assert_eq!(receipt.system_time, Timestamp(keeper_ts + 1));
         expected += delta;
         moment = moment.wrapping_add((delta as u128).wrapping_mul(keeper_ts as u128));
         assert_eq!(counter_of(&writer, b"account").await, Some(expected), "the typed counter column holds the sum");
@@ -1109,24 +1111,21 @@ async fn back_to_back_batches_at_constant_keeper_time_advance_system_time_withou
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
 
-    // Cell starts with both ordering clock and keeper clock at 10; the second batch forces system_time = 11 while keeper stays 10.
     let first = writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
     let second = writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
-    assert_eq!(first.system_time, Timestamp(10));
-    assert_eq!(second.system_time, Timestamp(11));
+    assert_eq!(first.system_time, Timestamp(11));
+    assert_eq!(second.system_time, Timestamp(12));
     assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp(10));
-    assert_eq!(writer.head().meta.census_fold().time(), Timestamp(11));
+    assert_eq!(writer.head().meta.census_fold().time(), Timestamp(12));
 
-    // A later batch whose bitemporal ordering clock lies well ahead of keeper time still weights moments at keeper time.
     cell.time.store(5_000, Ordering::SeqCst);
     let third = writer.apply_transaction(&put(3, 3, "ahead")).await.unwrap();
-    assert_eq!(third.system_time, Timestamp(5_000));
+    assert_eq!(third.system_time, Timestamp(13));
     assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp(10));
 
-    // Reopen replays all three batches without regressing census moments.
     let reader = cell.reader(DATABASE).await;
     assert_eq!(reader.head().meta.census_fold().moment_time(), Timestamp(10));
-    assert_eq!(reader.head().meta.census_fold().time(), Timestamp(5_000));
+    assert_eq!(reader.head().meta.census_fold().time(), Timestamp(13));
 }
 
 #[tokio::test]
