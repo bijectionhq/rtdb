@@ -18,9 +18,9 @@ use rtdb_typed::{
     model::{Row, TableDef, TableName, Value},
     query::{Group, Query},
     read::Described,
-    submit::{Guard, HistoryWindow, Mutation, Refusal},
+    submit::{GlobalRef, Guard, HistoryWindow, Mutation, Refusal},
 };
-use rtdb_value::timestamp::Timestamp;
+use rtdb_value::{coord::Version, timestamp::Timestamp};
 
 pub use memory::Memory;
 pub use refusal::{RefusalKind, refusal_catalogue};
@@ -92,6 +92,14 @@ pub enum Operation {
         query: Query,
         intervening: Batch,
         check: Batch,
+    },
+    GlobalGuards {
+        check: Batch,
+        generations: Vec<(GlobalRef, Mark)>,
+    },
+    GlobalGenerations {
+        at: Mark,
+        records: Vec<GlobalRef>,
     },
     Changes {
         after: Mark,
@@ -199,6 +207,7 @@ pub enum Expected {
     },
     Changes(Vec<(Vec<u8>, Vec<u8>)>),
     ChangeImages(Vec<Change>),
+    GlobalGenerations(Vec<Option<Mark>>),
     Dues(Vec<Due>),
     FloorPinnedAt(Mark),
     Done,
@@ -228,6 +237,11 @@ pub trait Runner {
         through: u64,
         selection: &Selection,
     ) -> impl Future<Output = Result<Vec<Change>>>;
+    fn global_generations(
+        &mut self,
+        at: u64,
+        records: &[GlobalRef],
+    ) -> impl Future<Output = Result<Vec<(GlobalRef, Option<Version>)>>>;
     fn dues(
         &mut self,
         table: &TableName,
@@ -422,6 +436,23 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 let mut check = check.clone();
                 check.guards.push(sealed.guard());
                 observed.decision(runner.submit(&check).await?, expected);
+            }
+            Operation::GlobalGuards { check, generations } => {
+                let mut check = check.clone();
+                check.guards.extend(generations.iter().map(|(record, mark)| Guard::Global {
+                    record: record.clone(), generation: Version(observed.position(mark)),
+                }));
+                observed.decision(runner.submit(&check).await?, expected);
+            }
+            Operation::GlobalGenerations { at, records } => {
+                let Expected::GlobalGenerations(expected) = expected else { panic!("expected global generations") };
+                let entries = runner.global_generations(observed.position(at), records).await?;
+                assert_eq!(entries.len(), records.len());
+                assert_eq!(entries.len(), expected.len());
+                for ((record, generation), (requested, mark)) in entries.iter().zip(records.iter().zip(expected)) {
+                    assert_eq!(record, requested);
+                    assert_eq!(*generation, mark.map(|mark| Version(observed.position(mark))));
+                }
             }
             Operation::Changes {
                 after,

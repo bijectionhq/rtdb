@@ -19,8 +19,10 @@ use rtdb_typed::{
     interest::Selection,
     model::{Defined, TableName},
     query::{Answer, Query},
+    submit::GlobalRef,
 };
 use rtdb_value::{
+    coord::Version,
     place::{place_key_range, split_key},
     timestamp::Timestamp,
 };
@@ -311,6 +313,23 @@ impl Runner for Adapter {
                 other => return Err(format!("unexpected changes outcome {other:?}").into()),
             }
         }
+    }
+
+    async fn global_generations(&mut self, at: u64, records: &[GlobalRef]) -> Result<Vec<(GlobalRef, Option<Version>)>> {
+        let request = self.request(wire::ReadGlobalGenerationsRequest {
+            database: self.target.name.clone(), database_id: Bytes::copy_from_slice(&self.target.id),
+            writer_epoch: self.target.writer_epoch, at: Some(at),
+            records: records.iter().map(typed::global_ref_to_wire).collect::<std::result::Result<_, _>>()?,
+        });
+        let reply = self.data.read_global_generations(request).await?.into_inner();
+        let cut = reply.cut.ok_or("global generations response omitted its cut")?;
+        if cut.position != at || cut.database_id.as_ref() != self.target.id {
+            return Err("global generations response names another cut".into());
+        }
+        reply.entries.into_iter().map(|entry| {
+            let record = typed::global_ref_from_wire(&entry.record.ok_or("global generations entry omitted its record")?)?;
+            Ok((record, entry.generation.map(Version)))
+        }).collect()
     }
 
     async fn dues(

@@ -6,10 +6,10 @@ use rtdb_typed::{
     interest::Selection,
     model::TableName,
     query::{Answer, Query},
-    submit::{Evidence, Submit},
+    submit::{Evidence, GlobalRef, Submit},
 };
 use rtdb_value::{
-    coord::{DatabaseId, LogId, Version},
+    coord::{Cut, DatabaseId, LogId, Version},
     labels::{DecisionVisibility, ReaderScope},
     place::{place_key_range, split_key},
     timestamp::Timestamp,
@@ -173,6 +173,13 @@ impl Runner for Memory {
                 })
             })
             .collect()
+    }
+
+    async fn global_generations(&mut self, at: u64, records: &[GlobalRef]) -> Result<Vec<(GlobalRef, Option<Version>)>> {
+        let cut = Cut::new(self.parent.cut().basis.database_id(), at);
+        let result = self.parent.global_generations_at(cut, records, &ReaderScope::Unrestricted)?;
+        assert_eq!(result.cut.basis, cut);
+        Ok(result.entries)
     }
 
     async fn dues(
