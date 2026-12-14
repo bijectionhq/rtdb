@@ -1548,7 +1548,7 @@ async fn put_after_roll(node: &Node, db: Db, rows: &[(i64, &str)]) {
                 match node.put_keyed(db, rows, key).await {
                     Ok(()) => return,
                     Err(error) if error.is_not_here() || RETRIED.contains(&error.code.name)
-                        || error.code.name == rtdb_value::error::WRITE_OUTCOME_UNKNOWN => {}
+                        || error.code == rtdb_writer::errors::WRITE_OUTCOME_UNKNOWN => {}
                     Err(error) => panic!("{error:?}"),
                 }
                 tokio::time::sleep(Duration::from_millis(100)).await;
