@@ -316,7 +316,7 @@
         "rust/crates/adapter-server/src/protocol/fences.rs"
       ],
       "require": {
-        "an operator override names one actor's one lineage (R84 Section 3.1)": "Ok\\(FenceNamespace::of_lineage\\(FenceActor::new\\(actor\\), &lineage_name\\(&request\\.lineage\\)\\?\\)\\)"
+        "an operator override names one actor's one lineage (R84 Section 3.1)": "pub fn operator_actor\\(request: &proto::SwapFenceLineageRequest\\) -> Result<FenceActor, Status> \\{\\s*if !request\\.force \\{[^}]*\\}\\s*request\\.namespace\\.as_deref\\(\\)\\.and_then\\(\\|bytes\\| bytes\\.try_into\\(\\)\\.ok\\(\\)\\)\\.map\\(FenceActor::new\\)[\\s\\S]*?Ok\\(FenceNamespace::of_lineage\\(operator_actor\\(request\\)\\?, &lineage_name\\(&request\\.lineage\\)\\?\\)\\)"
       }
     },
     {

@@ -5,7 +5,8 @@
         "rust/crates/auth/src/lib.rs"
       ],
       "require": {
-        "the fence actor is the fence-purpose digest of the proved stable selector in the realm": "pub fn fence_actor\\(&self, realm: &rtdb_domain::names::CellName\\) -> Result<rtdb_value::hash::Digest> \\{\\s*let actor = self\\.stable_actor\\(realm\\)\\s*\\.ok_or_else\\([^;]*NO_STABLE_ACTOR[^;]*;\\s*Ok\\(rtdb_trust::actor::digest\\(rtdb_trust::actor::Purpose::FenceActor, &actor\\)\\)",
+        "the fence actor is the fence-purpose digest of the proved stable selector in the realm": "pub fn fence_actor_digest\\(actor: Option<rtdb_domain::tenant::TenantSelector>\\) -> Result<rtdb_value::hash::Digest> \\{\\s*let actor = actor\\s*\\.ok_or_else\\([^;]*NO_STABLE_ACTOR[^;]*;\\s*Ok\\(rtdb_trust::actor::digest\\(rtdb_trust::actor::Purpose::FenceActor, &actor\\)\\)",
+        "a principal's fence actor is the shared digest of its own stable actor": "pub fn fence_actor\\(&self, realm: &rtdb_domain::names::CellName\\) -> Result<rtdb_value::hash::Digest> \\{\\s*fence_actor_digest\\(self\\.stable_actor\\(realm\\)\\)\\s*\\}",
         "capability provenance and fence lineages share one stable-actor derivation": "pub fn capability_actor\\(&self\\) -> Option<rtdb_domain::tenant::TenantSelector> \\{\\s*self\\.stable_actor\\(self\\.capability\\(\\)\\?\\.cell\\(\\)\\)\\s*\\}[\\s\\S]*?pub fn stable_actor\\(&self, realm: &rtdb_domain::names::CellName\\) -> Option<rtdb_domain::tenant::TenantSelector> \\{\\s*rtdb_domain::tenant::TenantSelector::from_member\\(realm, self\\.tenant_member\\(\\)\\?\\)\\s*\\}"
       }
     },
@@ -98,6 +99,18 @@
       ],
       "forbid": {
         "no fence lineage is keyed by a receipt principal or grant-scoped namespace": "submit_principal|receipt_namespace\\(\\)|fence_namespace\\(\\s*\\*?\\s*(?:adapter\\.)?principal\\b|of_lineage\\(\\s*(?:\\*\\s*)?principal\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/auth/src/lib.rs",
+        "rust/crates/trust/src/actor.rs"
+      ],
+      "forbid": {
+        "only the shared derivation computes a fence actor digest": "Purpose::FenceActor\\b"
       }
     }
   ]

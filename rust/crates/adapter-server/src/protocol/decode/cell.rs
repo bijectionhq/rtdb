@@ -507,41 +507,51 @@ fn due_table(table: Option<proto::Table>) -> Result<TableRef, Status> {
 fn tenant_disposition(
     disposition: Option<proto::TenantDisposition>,
 ) -> rtdb_value::error::Result<Option<rtdb_domain::tenant::TenantSelectors>> {
-    use proto::{identity_selector::Identity, tenant_disposition::Disposition};
+    use proto::tenant_disposition::Disposition;
     use rtdb_value::{
         error::{Anomaly, Kind, UnsupportedKind},
     };
-    use rtdb_domain::{
-        names::CellName,
-        tenant::{INVALID_TENANT_SELECTOR, TenantSelector, TenantSelectors},
-    };
+    use rtdb_domain::tenant::{INVALID_TENANT_SELECTOR, TenantSelectors};
 
     let Some(disposition) = disposition else { return Ok(None) };
-    let invalid = || Anomaly::from_code(INVALID_TENANT_SELECTOR, "A tenant grant requires an exact identity selector");
     let restricted = match disposition.disposition {
         Some(Disposition::Restricted(restricted)) => restricted,
         Some(Disposition::Open(_)) => return Err(Anomaly::from_code(
             Kind::Unsupported(UnsupportedKind::Unsupported).code(), "Open tenant publication requires separate authority",
         ).with_context("feature", "tenant-open-publication".into())),
-        None => return Err(invalid()),
+        None => return Err(Anomaly::from_code(INVALID_TENANT_SELECTOR, "A tenant grant requires an exact identity selector")),
     };
-    let identities = restricted.identities.into_iter().map(|selector| {
-        Ok(match selector.identity.ok_or_else(invalid)? {
-            Identity::Local(local) => TenantSelector::Local {
-                realm: CellName::try_from(local.realm)?,
-                subject: local.subject,
-            },
-            Identity::Oidc(oidc) => TenantSelector::Oidc { issuer: oidc.issuer, subject: oidc.subject },
-            Identity::CapabilityKey(key) => {
-                let key_digest: &[u8] = key.key_digest.as_ref();
-                TenantSelector::CapabilityKey {
-                    cell: CellName::try_from(key.cell)?,
-                    key_digest: key_digest.try_into().map_err(|_| invalid())?,
-                }
-            },
-        })
-    }).collect::<rtdb_value::error::Result<BTreeSet<_>>>()?;
+    let identities = restricted.identities.into_iter().map(identity_selector)
+        .collect::<rtdb_value::error::Result<BTreeSet<_>>>()?;
     TenantSelectors::try_from(identities).map(Some)
+}
+
+/// One exact identity selector, decoded as written. Whether it is a valid member of a realm is the caller's judgment.
+pub(crate) fn identity_selector(
+    selector: proto::IdentitySelector,
+) -> rtdb_value::error::Result<rtdb_domain::tenant::TenantSelector> {
+    use proto::identity_selector::Identity;
+    use rtdb_value::error::Anomaly;
+    use rtdb_domain::{
+        names::CellName,
+        tenant::{INVALID_TENANT_SELECTOR, TenantSelector},
+    };
+
+    let invalid = || Anomaly::from_code(INVALID_TENANT_SELECTOR, "A tenant grant requires an exact identity selector");
+    Ok(match selector.identity.ok_or_else(invalid)? {
+        Identity::Local(local) => TenantSelector::Local {
+            realm: CellName::try_from(local.realm)?,
+            subject: local.subject,
+        },
+        Identity::Oidc(oidc) => TenantSelector::Oidc { issuer: oidc.issuer, subject: oidc.subject },
+        Identity::CapabilityKey(key) => {
+            let key_digest: &[u8] = key.key_digest.as_ref();
+            TenantSelector::CapabilityKey {
+                cell: CellName::try_from(key.cell)?,
+                key_digest: key_digest.try_into().map_err(|_| invalid())?,
+            }
+        },
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

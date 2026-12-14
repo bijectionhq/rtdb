@@ -639,6 +639,15 @@ impl Authenticator {
     }
 }
 
+/// The one fence actor derivation: the `rtdb.fence/actor/v1` digest of a stable actor, or the typed
+/// `rtdb.auth/no-stable-actor` refusal when there is none. [`Principal::fence_actor`] passes the principal's own
+/// [`Principal::stable_actor`]; nothing else computes a fence actor.
+pub fn fence_actor_digest(actor: Option<rtdb_domain::tenant::TenantSelector>) -> Result<rtdb_value::hash::Digest> {
+    let actor = actor
+        .ok_or_else(|| Anomaly::from_code(errors::NO_STABLE_ACTOR, "Fence lineages belong to an authenticated, stable actor"))?;
+    Ok(rtdb_trust::actor::digest(rtdb_trust::actor::Purpose::FenceActor, &actor))
+}
+
 /// Refuses a client admission tag on a write whose admitting authority has no ordered position to record with it.
 pub fn unrecorded_write_admission() -> Anomaly {
     rtdb_trust::trust_roots::unavailable()
@@ -926,9 +935,7 @@ impl Principal {
     /// The digest of [`Self::stable_actor`] that owns this principal's fence lineages in `realm`, so the actor survives
     /// a regranted chain, a narrower grant and a rotated leaf key, and no request field can name it.
     pub fn fence_actor(&self, realm: &rtdb_domain::names::CellName) -> Result<rtdb_value::hash::Digest> {
-        let actor = self.stable_actor(realm)
-            .ok_or_else(|| Anomaly::from_code(errors::NO_STABLE_ACTOR, "Fence lineages belong to an authenticated, stable actor"))?;
-        Ok(rtdb_trust::actor::digest(rtdb_trust::actor::Purpose::FenceActor, &actor))
+        fence_actor_digest(self.stable_actor(realm))
     }
 
     pub fn configured_account(&self) -> Option<&AccountIdentity> {

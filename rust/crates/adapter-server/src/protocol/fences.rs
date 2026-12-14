@@ -19,15 +19,19 @@ pub fn lineage_name(wire: &str) -> Result<FenceLineageName, Status> {
         .ok_or_else(|| invalid_request_status("A fence lineage name is 1 to 64 bytes of [0-9A-Za-z._-]"))
 }
 
-/// The one lineage a forced swap touches: the operator-named stable actor's lineage of the requested name.
-/// The actor is the digest `rtdb_auth::Principal::fence_actor` derives, the same one the actor's own swaps use.
-pub fn operator_namespace(request: &proto::SwapFenceLineageRequest) -> Result<FenceNamespace, Status> {
+/// The stable fence actor a forced swap names: the digest `rtdb_auth::Principal::fence_actor` derives, the same one the
+/// actor's own swaps use. Only the cell control listener accepts it.
+pub fn operator_actor(request: &proto::SwapFenceLineageRequest) -> Result<FenceActor, Status> {
     if !request.force {
         return Err(invalid_request_status("The control listener only serves forced lineage swaps"));
     }
-    let actor = request.namespace.as_deref().and_then(|bytes| bytes.try_into().ok())
-        .ok_or_else(|| invalid_request_status("A forced lineage swap requires the 32-byte stable actor digest"))?;
-    Ok(FenceNamespace::of_lineage(FenceActor::new(actor), &lineage_name(&request.lineage)?))
+    request.namespace.as_deref().and_then(|bytes| bytes.try_into().ok()).map(FenceActor::new)
+        .ok_or_else(|| invalid_request_status("A forced lineage swap requires the 32-byte stable actor digest"))
+}
+
+/// The one lineage a forced swap touches: the operator-named stable actor's lineage of the requested name.
+pub fn operator_namespace(request: &proto::SwapFenceLineageRequest) -> Result<FenceNamespace, Status> {
+    Ok(FenceNamespace::of_lineage(operator_actor(request)?, &lineage_name(&request.lineage)?))
 }
 
 pub fn reply(namespace: FenceNamespace, swap: FenceLineageSwap) -> proto::SwapFenceLineageReply {

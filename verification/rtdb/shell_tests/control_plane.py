@@ -3657,7 +3657,10 @@ class ControlPlaneShellTests(ShellCase):
             ("a canonical request carries a fence submit's lineage name with its fence writes",
              "if !submission.submit.fence_lineage_matches_writes() {", "if false {"),
             ("an operator override names one actor's one lineage (R84 Section 3.1)",
-             "Ok(FenceNamespace::of_lineage(FenceActor::new(actor), &lineage_name(&request.lineage)?))", "Ok(FenceNamespace(actor))"),
+             "Ok(FenceNamespace::of_lineage(operator_actor(request)?, &lineage_name(&request.lineage)?))",
+             "Ok(FenceNamespace(operator_actor(request)?.digest()))"),
+            ("an operator override names one actor's one lineage (R84 Section 3.1)",
+             "if !request.force {", "if false {"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
@@ -4103,6 +4106,9 @@ class ControlPlaneShellTests(ShellCase):
         for law, original, mutant in (
             ("the fence actor is the fence-purpose digest of the proved stable selector in the realm",
              "Ok(rtdb_trust::actor::digest(rtdb_trust::actor::Purpose::FenceActor, &actor))",
+             "Ok(rtdb_trust::actor::digest(rtdb_trust::actor::Purpose::ReceiptOwner, &actor))"),
+            ("a principal's fence actor is the shared digest of its own stable actor",
+             "fence_actor_digest(self.stable_actor(realm))",
              "Ok(self.receipt_namespace().into_bytes())"),
             ("capability provenance and fence lineages share one stable-actor derivation",
              "        self.stable_actor(self.capability()?.cell())\n",
@@ -4156,9 +4162,14 @@ class ControlPlaneShellTests(ShellCase):
             ("self.heads.fence_actor(&self.principal)?",
              "rtdb_typed::fence::FenceActor::new(crate::protocol::principal::submit_principal(&self.principal))"),
             ("request.fence_namespace().ok_or_else(unbound_lineage)?", "submit.fence_namespace(*principal).ok_or_else(unbound_lineage)?"),
-            ("Ok(FenceNamespace::of_lineage(FenceActor::new(actor), &lineage_name(&request.lineage)?))",
+            ("Ok(FenceNamespace::of_lineage(operator_actor(request)?, &lineage_name(&request.lineage)?))",
              "Ok(FenceNamespace::of_lineage(FenceActor::new(principal.receipt_namespace().into_bytes()), &lineage_name(&request.lineage)?))"),
         ):
             with self.subTest(forbidden=mutant):
                 self.check_forbidden_replacements(
                     "fence-actor", "no fence lineage is keyed by a receipt principal or grant-scoped namespace", original, (mutant,))
+        self.check_forbidden_replacements(
+            "fence-actor", "only the shared derivation computes a fence actor digest",
+            "principal.fence_actor(&realm).map(rtdb_typed::fence::FenceActor::new)",
+            ("principal.stable_actor(&realm).map(|actor| rtdb_typed::fence::FenceActor::new("
+             "rtdb_trust::actor::digest(rtdb_trust::actor::Purpose::FenceActor, &actor))).ok_or_else(no_actor)",))

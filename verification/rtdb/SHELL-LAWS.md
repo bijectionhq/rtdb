@@ -6057,3 +6057,17 @@ Every rebound law keeps its strength; the old expressions named the grant-scoped
 
 New shell `fence-actor.json` binds the one derivation (`Principal::fence_actor`), its cell qualification (`NodeHeads::fence_actor`), the submit session and refusal, the writer binding, the canonical carriage and the judgment and replay reads, plus a forbid on any receipt-principal key in the fence paths.
 `test_fence_actor_mutants` kills a mutant for each.
+
+## One shared fence actor derivation (`tidy(fence)`, lane fence-actor)
+
+The fence-purpose digest moves into the free function `rtdb_auth::fence_actor_digest`, which `Principal::fence_actor` calls with its own stable actor, so a later operator read can share it.
+The forced swap's actor parse moves into `protocol::fences::operator_actor`.
+Every rebound law keeps its strength.
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| `fence-actor` · the fence actor is the fence-purpose digest of the proved stable selector in the realm | REBOUND. | Binds the body of `fence_actor_digest` (the typed no-stable-actor refusal and the `FenceActor` purpose); a mutant that digests under `ReceiptOwner` is killed. |
+| (new) `fence-actor` · a principal's fence actor is the shared digest of its own stable actor | ADDED. | `Principal::fence_actor` is exactly `fence_actor_digest(self.stable_actor(realm))`; the receipt-namespace mutant is killed. |
+| (new) `fence-actor` · only the shared derivation computes a fence actor digest | ADDED. | Forbids `Purpose::FenceActor` in every crate source outside `auth/src/lib.rs` and `trust/src/actor.rs`; an inline digest in `NodeHeads::fence_actor` is killed. |
+| `tenure-fences` · an operator override names one actor's one lineage | STRENGTHENED. | Binds `operator_actor` (force check and the 32-byte digest typed as `FenceActor`) and the namespace over it; the bare-namespace mutant and a dropped force check are killed. |
+| `fence-actor` · no fence lineage is keyed by a receipt principal or grant-scoped namespace | UNCHANGED. | The operator-namespace forbid mutant follows the new `operator_actor(request)?` text. |
