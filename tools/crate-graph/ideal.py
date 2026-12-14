@@ -17,8 +17,8 @@ TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
     'Foundation': 'budget columnar crypto effects format geometry history index java-regex observe pg-codec seal sql-syntax text typed value wire',
-    'Storage and log': 'azure blob gcs identity identity-aws keys log net outbound read-tiers reclaim s3 scratch store store-fs tls trust unit-store',
-    'Index': 'catalog cow-tree erase-ledger fold-core fold-persisted row-deadlines',
+    'Storage and log': 'azure blob cow-tree gcs identity identity-aws keys log net outbound read-tiers reclaim s3 scratch store store-fs tls trust unit-store',
+    'Index': 'catalog erase-ledger fold-core fold-persisted row-deadlines',
     'Write path': 'erasure maintenance tx writer',
     'Query engine': 'eval lang plan query '
                     'query-operators query-scan resolve sql sql-indexes xtql',
@@ -56,8 +56,8 @@ LOWER_LAYERS = {
 USES = {
     'catalog': 'erase-ledger fold-core',
     'erase-ledger': 'fold-core',
-    'fold-persisted': 'catalog fold-core cow-tree erase-ledger row-deadlines',
-    'row-deadlines': 'cow-tree fold-core',
+    'fold-persisted': 'catalog fold-core erase-ledger row-deadlines',
+    'row-deadlines': 'fold-core',
     'identity': 'net outbound store tls',
     'identity-aws': 'blob identity net outbound store',
     'log': 'blob store',

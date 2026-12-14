@@ -90,11 +90,12 @@ Observation recorders and exporters belong at the roots.
 
 The crate-graph check uses this numbered band for both layers.
 
-**Crates.** `rtdb-azure`, `rtdb-blob`, `rtdb-gcs`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-keys`, `rtdb-log`, `rtdb-net`, `rtdb-outbound`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-tls`, `rtdb-trust`, `rtdb-unit-store`.
+**Crates.** `rtdb-azure`, `rtdb-blob`, `rtdb-cow-tree`, `rtdb-gcs`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-keys`, `rtdb-log`, `rtdb-net`, `rtdb-outbound`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-tls`, `rtdb-trust`, `rtdb-unit-store`.
 
-**Layer crates.** `rtdb-azure`, `rtdb-blob`, `rtdb-gcs`, `rtdb-keys`, `rtdb-log`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-unit-store`.
+**Layer crates.** `rtdb-azure`, `rtdb-blob`, `rtdb-cow-tree`, `rtdb-gcs`, `rtdb-keys`, `rtdb-log`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-unit-store`.
 
 **Owns.** `rtdb-blob` owns the provider-neutral byte-storage contract (`BlobStore` with required methods only, `BlobRetirement`, `ProviderProfile` with sum-type dimensions carrying `VersionInventory`/`RetentionHolds`/`LocalFiles`, `NamespaceId`, `StorageRoot`, disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`RetirementHandle`, content-addressed `publish`, and `IoRegion`/`IoLane`/`ReadLease`/`ReadReservation`).
+`rtdb-cow-tree` owns copy-on-write page traversal and editing through separate page reader and store ports.
 `rtdb-read-tiers` owns sealed-byte read tiers (`DiskCache` with its Active Object writer, concrete `ReadTiers`, the unified buffer-pool admission Monitor `CacheBudget`, and the peer client port) with no keys, no plaintext, and no TLS server.
 The peer cache ranks validated cache lifetimes using the shared `rtdb-value::names::NodeId` and the existing compact UUID encoding.
 The peer fetch port takes that cache identity; the host resolves the current process and checks its authenticated channel.
@@ -162,25 +163,23 @@ The host assembles certificate identity with the keeper transport.
 
 ## 3. Index
 
-**Crates.** `rtdb-catalog`, `rtdb-cow-tree`, `rtdb-erase-ledger`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-row-deadlines`.
+**Crates.** `rtdb-catalog`, `rtdb-erase-ledger`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-row-deadlines`.
 
 **Owns.** `rtdb-fold-core` calculates log-fold, temporal visibility and erase-mask decisions from supplied inputs.
 `rtdb-catalog` owns the table and trie catalogs, publication records and decisions, the table registry, write pressure and derived artefacts.
 `rtdb-fold-persisted` owns the installed catalog and live index, catalog pages, placed roots, persisted reads and snapshots.
 It stores the projections, signed version-exact entries, additive summaries and generations used by the shared `rtdb-index` model.
 It applies fold decisions to captured heads and exposes read metadata directly through `IndexHead` and `DbHead`.
-`rtdb-cow-tree` owns copy-on-write page traversal and editing through separate page reader and store ports.
 `rtdb-row-deadlines` owns folded row-deadline slots, automatic expiry timers and reaction lanes.
 `rtdb-erase-ledger` owns durable erase entries, masking marks, the purge archive and bulk closures.
 
 **Forbidden knowledge.** The index is independent of writer orchestration, compaction and erasure scheduling, query plans, database lifecycle and transport.
 
 **Allowed dependencies.** `rtdb-fold-core` may depend on Foundation only.
-`rtdb-cow-tree` may use Foundation and the non-leaf crates of Storage and log.
-`rtdb-row-deadlines` may use Foundation, the non-leaf crates of Storage and log, `rtdb-cow-tree` and `rtdb-fold-core`.
+`rtdb-row-deadlines` may use Foundation, the non-leaf crates of Storage and log, and `rtdb-fold-core`.
 `rtdb-erase-ledger` may use Foundation, the non-leaf crates of Storage and log and `rtdb-fold-core`.
 `rtdb-catalog` may use Foundation, the non-leaf crates of Storage and log, `rtdb-erase-ledger` and `rtdb-fold-core`.
-`rtdb-fold-persisted` may use Foundation, the non-leaf crates of Storage and log, `rtdb-catalog`, `rtdb-cow-tree`, `rtdb-erase-ledger`, `rtdb-fold-core` and `rtdb-row-deadlines`.
+`rtdb-fold-persisted` may use Foundation, the non-leaf crates of Storage and log, `rtdb-catalog`, `rtdb-erase-ledger`, `rtdb-fold-core` and `rtdb-row-deadlines`.
 
 ## 4. Write path
 

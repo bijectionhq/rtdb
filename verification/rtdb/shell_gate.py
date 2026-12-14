@@ -15307,11 +15307,12 @@ class ShellTests(unittest.TestCase):
             call, ("let page = decode(store.get_page(root).await?, root.height)?;",),
         )
 
-    def test_ordered_residency_reader_reads_exact_referenced_page_range(self):
-        span = "let range = offset..offset.saturating_add(u64::from(length));"
+    def test_packed_page_reader_reads_exact_referenced_page_range(self):
+        span = "Ok(Bytes::copy_from_slice(&bytes[start..end]))"
         self.check_rejected_replacements(
-            "ordered-packs", "the unique covering page reference supplies the exact range length",
-            span, ("let range = 0..u64::from(length);",),
+            "ordered-packs", "the packed page reader slices the exact referenced range",
+            span, ("Ok(Bytes::copy_from_slice(&bytes[..end]))",
+                   "Ok(Bytes::copy_from_slice(&bytes[start..]))"),
         )
 
     def test_ordered_reader_verifies_the_pinned_declaration_section_and_version(self):

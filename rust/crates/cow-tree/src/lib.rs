@@ -12,13 +12,11 @@ use std::{
 };
 
 use bytes::Bytes;
-use rtdb_blob::key::ObjectKey;
 use rtdb_value::object::PhysicalObjectName;
 use rtdb_format::cow_page::{
     DecodedPage, Edge, LeafRows, MAX_FANOUT, MAX_LEAF_ROWS, MAX_PAGE_BYTES, Page,
     PageDescriptor, RootRef, Row, decode_referenced, digest, encode,
 };
-use rtdb_unit_store::cache::BufferPool;
 use {
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
     rtdb_value::error::{Anomaly, Result},
@@ -613,56 +611,9 @@ impl AllocatedPageStore for PackedPageStore {
     }
 }
 
-/// Reads packed single-object `CowTree` pages through the node's [`BufferPool`], each page a range of the object
-/// charged to the pool for as long as the read lasts (Pass K §2, K-26).
-pub struct ResidencyPageReader {
-    residency: Arc<BufferPool>,
-    object: ObjectKey,
-}
-
-impl ResidencyPageReader {
-    pub fn new(residency: Arc<BufferPool>, object: ObjectKey) -> Self {
-        Self { residency, object }
-    }
-}
-
-#[async_trait::async_trait]
-impl PageReader for ResidencyPageReader {
-    async fn get_page(&self, page: &RootRef) -> Result<Bytes> {
-        let offset = page.address.sequence;
-        let length = u32::try_from(page.length).map_err(|_| invalid("Cow page length exceeds u32"))?;
-        let range = offset..offset.saturating_add(u64::from(length));
-        let lease = self.residency.get_range(&self.object, range).await.map_err(Anomaly::from)?;
-        Ok(Bytes::copy_from_slice(lease.as_slice()))
-    }
-}
-
 #[cfg(test)]
-mod packed_residency_tests {
+mod packed_tests {
     use super::*;
-    use rtdb_unit_store::unit_name::UnitName;
-
-    #[tokio::test]
-    async fn packed_cow_tree_round_trips_through_node_residency() {
-        let memory = MemoryBudget::new(16 << 20);
-        let packed = PackedPageStore::default();
-        let edits: Vec<_> = (0u32..40)
-            .map(|i| Edit::Put(Row { key: i.to_be_bytes().to_vec(), value: vec![i as u8; 8] }))
-            .collect();
-        let root = apply(&packed, None, edits, &NoSummary, &memory).await.unwrap().unwrap();
-        let bytes = Bytes::from(packed.into_bytes());
-
-        let store = rtdb_unit_store::memory::writer();
-        let object = ObjectKey::new("~objects/tables/docs/artefacts/l01-rc-b00/ordered-index/d1/00000000000000000000000000000001.16").unwrap();
-        store.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_seal::layout::FIXED, bytes).await.unwrap();
-        let residency = Arc::new(BufferPool::new(store, 4 << 20, rtdb_effects::system::monotonic()));
-        let reader = ResidencyPageReader::new(Arc::clone(&residency), object);
-
-        let rows = scan(&reader, &root, 5u32.to_be_bytes().to_vec()..12u32.to_be_bytes().to_vec(), &memory).await.unwrap();
-        assert_eq!(rows.len(), 7);
-        assert_eq!(rows[0].key, 5u32.to_be_bytes());
-        assert_eq!(rows[6].key, 11u32.to_be_bytes());
-    }
 
     #[tokio::test]
     async fn packed_bytes_with_a_trailer_read_back_through_from_bytes() {
