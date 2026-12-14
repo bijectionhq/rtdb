@@ -33,9 +33,15 @@ Direct pushes to `main` run `dev/check-static.sh` through the pre-push hook.
 - [ ] **LKVIEW-v1 paired rollout (deploy blocker, audit-4 B4)** [L125] [L345].
   FORMAT 193 pins LKVIEW-v1 on Logkeeper main.
   Before rollout, build and run the paired revisions and verify source delivery, membership fencing, and split and merge continuity with the production directory enabled on every acceptor.
-- [ ] **Authorization noninterference findings marked `OPEN`** [L6888].
-  Three contracts in `rtdb-host` are `#[ignore = "OPEN …"]` at ac5956bdde: S1 `restricted_catalog_projects_the_visible_schema` and S3 `hidden_writes_do_not_change_reported_metric_values` in `tests/authz_noninterference.rs`, and C3 `tenant_membership_requires_proof_of_the_account` in `tests/noninterference/open.rs`.
-  As each finding closes, run `cargo test --locked -p rtdb-host --test authz_noninterference -- --ignored` and remove its marker only once its contract passes.
+- [ ] **Authorization noninterference findings S1, S3 and C3: closed in code, awaiting the qualification run** [L6888].
+  No `rtdb-host` contract carries an `OPEN` marker, so all three run by default.
+  `fix(query): project the admitted catalog for restricted readers` closes S1 (`restricted_catalog_projects_the_visible_schema`).
+  `fix(query): admit no metric sample to a restricted reader` closes S3 (`hidden_writes_do_not_change_reported_metric_values`).
+  `test(host): enforce tenant membership proof without the OPEN marker` enables C3 (`tenant_membership_requires_proof_of_the_account`), which session admission already enforced.
+  Run `cargo test --locked -p rtdb-host --test authz_noninterference`, `cargo test --locked -p rtdb-host --test sql_search_visibility`, `cargo test --locked -p rtdb-host --test catalog` and `cargo test --locked -p rtdb-plan --lib system_catalog_columns_are_ordered_alphabetically_and_place_demands_match_families`.
+  `check_two_worlds` now compares answered catalog relations for the restricted reader instead of two refusals.
+  The S1 contract's 7 `visible_rows` columns (`_id`, `body`, `divisor` and the four temporal columns) come from reading the source, not from a run.
+  Process series without a database tag still reflect every attachment's work for an unrestricted reader; the suite does not compare them across tenants.
 - [ ] **Whole-Cell recovery (RG-833) before production use** [L7759].
   Production still requires the qualified independent witness, a barrier producer and shipping journal with concrete regional custody, live generation and exposure adapters, and the checked image installer that durably registers replacement custody and its signed birth.
   Then regenerate and exercise the Bijection adapter against the three Cell recovery RPCs and the typed `DeclaredLossBirth` wire arm.
@@ -54,9 +60,8 @@ These are rulings, not debt; they stay true until the owner changes them [L126].
 
 ## 3. Ignored and environment-gated tests
 
-The tree at ac5956bdde carries seven `#[ignore]` tests; every placed-Multi suite the ledger listed as ignored was deleted with its crate.
+The tree carries four `#[ignore]` tests besides the `rtdb-acceptance` launcher service, after the three `OPEN` authorization contracts were enabled (§1); every placed-Multi suite the ledger listed as ignored was deleted with its crate.
 
-- [ ] The three `OPEN` authorization contracts in `rtdb-host` (§1).
 - [ ] `rtdb-s3` MinIO contracts `blob_store_contract_over_minio`, `blob_store_operations_over_minio_without_the_lifecycle_probe` and `register_contract_over_minio`: run `dev/s3-contract-minio.sh` against a disposable MinIO with TLS.
   The local rerun passed strict open and the register contract.
   The blob contract passed multipart completion, completion lookup, and paginated listing, then failed when MinIO accepted a stale `If-Match` on `DeleteObject`.
@@ -78,6 +83,7 @@ The tree at ac5956bdde carries seven `#[ignore]` tests; every placed-Multi suite
   Evidence: `check_verus_bindings.py` passed at `55ada49984` (2026-12-14); no area was run.
 - [ ] `python3 verification/rtdb/check_inventory.py`.
   Evidence: passed at `55ada49984` (2026-12-14), 1127 model, Verus and shell input rows covered.
+  Later on 2026-12-14 it failed on two unclassified shells, `verification/rtdb/shells/aws-credential-composition.json` and `oidc-issuer-exchange.json`, which their landing lanes must classify.
 - [ ] `python3 verification/run.py` and `python3 verification/run.py --native-replay` at the final SHA pair [L140] [L1928].
 - [ ] `python3 -B -m unittest discover -s verification/authz -p test_call_graph.py`, then compile and exercise the MIR wrapper on each reviewed deployment profile.
   Evidence: the 19 call-graph unit tests passed at `55ada49984` (2026-12-14); the MIR wrapper was not run.
