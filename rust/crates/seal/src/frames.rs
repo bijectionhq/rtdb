@@ -160,6 +160,11 @@ fn parse_counts(prefix: &[u8]) -> Result<(u64, u32, u64)> {
     Ok((length, pages, u64::from(chunks)))
 }
 
+/// Page count declared by the fixed frame header.
+pub fn frame_page_count(prefix: &[u8]) -> Result<u32> {
+    parse_counts(prefix).map(|(_, pages, _)| pages)
+}
+
 /// Total header byte length (fixed header + chunk table) from at least [`FIXED_HEADER_BYTES`].
 pub fn frame_header_bytes(prefix: &[u8]) -> Result<usize> {
     let (length, _, chunks) = parse_counts(prefix)?;

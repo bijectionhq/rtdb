@@ -19,7 +19,7 @@ mod record;
 pub use frames::{
     FIXED_HEADER_BYTES, FRAME_FORMAT, FRAME_TAG_BYTES, FrameError, FrameHeader, FrameKeyProvider, Frames,
     LeaseStopped, MAX_FRAME_CHUNKS, MAX_FRAME_PAGES, SINGLE_CHUNK_OVERHEAD, SaltMode, derive_unit_salt,
-    frame_header_bytes, frame_stored_length,
+    frame_header_bytes, frame_page_count, frame_stored_length,
 };
 pub use key_source::{Binding, KeyMaterial, KeySource, Sealed};
 pub use record::{NonceMode, RECORD_FORMAT, Record};

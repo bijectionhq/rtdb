@@ -21,7 +21,7 @@ use rtdb_keys::{
 use rtdb_layout::{ChunkOf, PageLayout};
 use rtdb_seal::{
     Binding, FrameError, FrameHeader, FrameKeyProvider, Frames, KeyMaterial, KeySource, LeaseStopped, SaltMode,
-    derive_unit_salt, frame_header_bytes, frame_stored_length,
+    derive_unit_salt, frame_header_bytes, frame_page_count, frame_stored_length,
 };
 use rtdb_value::error::Anomaly;
 use sha2::{Digest, Sha256};
@@ -75,8 +75,13 @@ fn binding(object: &ObjectKey, locator: &[u8; LOCATOR_BYTES]) -> Binding {
 }
 
 fn split_locator<'a>(object: &ObjectKey, bytes: &'a [u8]) -> Result<(&'a [u8; LOCATOR_BYTES], &'a [u8])> {
-    bytes.split_first_chunk::<LOCATOR_BYTES>()
-        .ok_or_else(|| corrupt(object, "The unit key locator is truncated"))
+    let (locator, frame) = bytes.split_first_chunk::<LOCATOR_BYTES>()
+        .ok_or_else(|| corrupt(object, "The unit key locator is truncated"))?;
+    let pages = frame_page_count(frame).map_err(|error| corrupt_frame(object, error))?;
+    if u64::from(pages) > MAX_PAGES {
+        return Err(corrupt(object, "A unit's pages exceed its keyring's leaves"));
+    }
+    Ok((locator, frame))
 }
 
 fn with_locator_length(object: &ObjectKey, frame_length: u64) -> Result<u64> {
@@ -111,9 +116,6 @@ impl UnitHeader {
     pub fn parse(object: &ObjectKey, bytes: &[u8]) -> Result<Self> {
         let (locator, frame) = split_locator(object, bytes)?;
         let frame = FrameHeader::parse(frame).map_err(|error| corrupt_frame(object, error))?;
-        if u64::from(frame.page_count()) > MAX_PAGES {
-            return Err(corrupt(object, "A unit's pages exceed its keyring's leaves"));
-        }
         let length = frame.sealed_length().map_err(|error| corrupt_frame(object, error))?;
         Ok(Self {
             seal: decode_locator(locator),
@@ -562,6 +564,17 @@ mod tests {
         let name = object("~objects/a/5");
         assert!(check_layout(&name, &PageLayout::fixed(MAX_PAGES * FIXED_PAGE_BYTES)).is_ok());
         assert!(matches!(check_layout(&name, &PageLayout::fixed(MAX_PAGES * FIXED_PAGE_BYTES + 1)), Err(Error::Task(_))));
+    }
+
+    #[test]
+    fn a_unit_prefix_past_its_keyrings_pages_is_refused_before_fetching_its_table() {
+        let (keys, name) = (keyring(), object("~objects/a/pages"));
+        let mut prefix = sealed(&keys, &name, b"body")[..FIXED_BYTES].to_vec();
+        let pages = ((MAX_PAGES + 1) as u32).to_be_bytes();
+        prefix[FIXED_BYTES - 8..FIXED_BYTES - 4].copy_from_slice(&pages);
+        prefix[FIXED_BYTES - 4..].copy_from_slice(&pages);
+        assert!(matches!(header_bytes(&name, &prefix), Err(Error::CorruptUnit { .. })));
+        assert!(matches!(stored_length(&name, &prefix), Err(Error::CorruptUnit { .. })));
     }
 
     #[test]
