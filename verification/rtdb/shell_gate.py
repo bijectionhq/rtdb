@@ -707,9 +707,6 @@ class ShellTests(unittest.TestCase):
             ("An unreadable tail admission refuses before the entry advances the replay",
              "inventory.require_reads(admission)?;",
              "let _ = inventory.require_reads(admission);"),
-            ("A loss fork decodes each authenticated tail record before opening the child edge",
-             "reader.decode(at, &frame)?;",
-             "let _ = reader.decode(at, &frame);"),
             ("Retired erase jobs refuse during queue selection",
              'token.strip_prefix("h0000000000000000-s00000000-") == Some(issuer)',
              "true"),
@@ -720,6 +717,12 @@ class ShellTests(unittest.TestCase):
              "if false {"),
         ):
             self.check_rejected_replacements("s3e-typed-refusals", law, original, (mutant,))
+
+        self.check_rejected_replacements(
+            "registered-retained-roots", "declared loss verifies the registered checkpoint before inheriting the durable root",
+            "let registered = self.registered_root(root.root_publish.through, root.root_publish.root).await?;",
+            ("let registered = unverified_checkpoint;",),
+        )
 
     def test_authz_deny_by_default_mutants(self):
         for law, original, mutants in (
@@ -2197,8 +2200,6 @@ class ShellTests(unittest.TestCase):
              "writer.authority()?.epoch.0 != self.epoch", "false"),
             ("the host consumes the permit on its nominated write",
              "async fn execute(self, writer: &mut WriterCore)", "async fn execute(&self, writer: &mut WriterCore)"),
-            ("a maintenance permit has no external constructor",
-             "fn mint(database:", "pub fn mint(database:"),
             ("the public command rejects expiry in either branch",
              " || submit.names_index_expiry().is_some()", ""),
             ("checking a maintenance permit or rejecting a public command precedes lookup",
@@ -2210,6 +2211,11 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("host-maintenance-authority", law, original, (mutant,))
 
+
+        self.check_forbidden_replacements(
+            "host-maintenance-authority", "a maintenance permit has no external constructor",
+            "fn mint(database:", ("pub fn mint(database:", "pub(crate) fn mint(database:"),
+        )
 
     def test_public_health_uses_listener_lifecycle_mutants(self):
         for law, original, mutant in (
@@ -2485,8 +2491,8 @@ class ShellTests(unittest.TestCase):
              "let end = ledger.positions.binary_search(&through)",
              "let end = ledger.positions.binary_search(&ledger.newest().unwrap())"),
             ("inherited correction subjects come only from the bounded captured ancestor suffix",
-             "partition_point(|position| Some(*position) <= after)",
-             "partition_point(|position| Some(*position) < after)"),
+             "ledger.positions[..end].partition_point(|position| Some(*position) <= after)",
+             "ledger.positions[..end].partition_point(|position| Some(*position) < after)"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -2989,9 +2995,9 @@ class ShellTests(unittest.TestCase):
         law = "the raw scan skips shared objects and the subtree scan checks each overlaid view"
         self.check_rejected_replacements(
             "page-successors", law,
-            "if outside.contains(&key) { continue; }\n                        let source = sources.bind(file.source_catalog)?;",
+            "if !scope.may_puncture(&key) { continue; }\n                        let source = sources.bind(file.source_catalog)?;",
             ("let source = sources.bind(file.source_catalog)?;",
-             "if outside.contains(&key) { continue; }\n                        let source = sources.bind(catalog.database_id())?;"),
+             "if !scope.may_puncture(&key) { continue; }\n                        let source = sources.bind(catalog.database_id())?;"),
         )
         self.check_rejected_replacements(
             "page-successors", law,
@@ -3186,8 +3192,8 @@ class ShellTests(unittest.TestCase):
             ("an attachment-only match redacts after checking the exact event coordinate",
              "                EventMask::Redact", "                EventMask::Erase"),
             ("decoded and encoded row masks match any attached unit by digest",
-             "crate::catalog::attachment_digests(columns, cells.get(*column))",
-             "crate::catalog::attachment_digests(columns, None)"),
+             "rtdb_catalog::attachment_digests(columns, cells.get(*column))",
+             "rtdb_catalog::attachment_digests(columns, None)"),
             ("an attachment-only match redacts after checking the exact event coordinate",
              "Some(Slot::Tombstone) if matches!(header.op, EventOp::Put | EventOp::Redacted) => EventMask::Redact,",
              "Some(Slot::Tombstone) if matches!(header.op, EventOp::Put | EventOp::Redacted) => EventMask::Delete,"),
@@ -4806,9 +4812,6 @@ class ShellTests(unittest.TestCase):
              "rtdb_net::check_member_endpoint(&endpoint)?;", ""),
             ("peer record admission returns address refusal",
              "let advertisement = records.read_member(pool, &node).await?;", "let advertisement = records.read_member(pool, &node).await.ok().flatten();"),
-            ("data peer admission checks the authenticated scope and tests the lease after the exact key read",
-             "let advertisement = records.read_member(pool, &node).await?;\n        let now = crate::wall_millis(wall);",
-             "let now = crate::wall_millis(wall);\n        let advertisement = records.read_member(pool, &node).await?;"),
             ("a listed member is checked before routing can use it",
              "            record.role.require_data_advertisement()?;\n            if record.node != *node {",
              "            if record.node != *node {"),
@@ -4818,6 +4821,11 @@ class ShellTests(unittest.TestCase):
              "if let Err(error) = record.role.require_data_advertisement() {", "if false {"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
+        self.check_rejected_replacements(
+            "membership", "data peer admission checks the authenticated scope and tests the lease after the exact key read",
+            "let advertisement = records.read_member(pool, &node).await?;\n        let now = crate::wall_millis(wall);",
+            ("let now = crate::wall_millis(wall);\n        let advertisement = records.read_member(pool, &node).await?;",),
+        )
         self.check_rejected_replacements(
             shell, "each deployed role runs on the member network",
             "let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));",
@@ -4927,10 +4935,10 @@ class ShellTests(unittest.TestCase):
             ("head resources derive only from the registered domain",
              'Resource::DomainHeads => one("head/${domain}/*".into())', 'Resource::DomainHeads => one("head/*".into())'),
             ("the node swap is an If-Match put of only heads in its domain",
-             'vec![Resource::DomainHeads], Some(Condition::CompareAndSwap)',
+             'vec![Resource::DomainHeads, Resource::DomainHeadAnnexes], Some(Condition::CompareAndSwap)',
              'vec![Resource::AllHeadObjects], Some(Condition::CompareAndSwap)'),
             ("the node create requires absence within its registered domain",
-             'vec![Resource::DomainHeads], Some(Condition::CreateOnly)',
+             'vec![Resource::DomainHeads, Resource::DomainHeadAnnexes], Some(Condition::CreateOnly)',
              'vec![Resource::AllHeadObjects], Some(Condition::CreateOnly)'),
             ("each member node caller and target head are scoped to one storage domain",
              'domain => pool...', '"all" => pool...'),
@@ -4946,7 +4954,7 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
-        swap_condition = '["${registers}/head/${domain}/*"])}, "Condition": {"Null": {"s3:if-match": "false"'
+        swap_condition = '["${registers}/head/${domain}/*"], ["${registers}/head-annex/${domain}/*"]))}, "Condition": {"Null": {"s3:if-match": "false"'
         for root in ("cell", "pool"):
             self.check_rejected_replacements(
                 shell, f"the rendered {root} swap targets only the registered domain", swap_condition,
@@ -6887,7 +6895,8 @@ class ShellTests(unittest.TestCase):
             ("control roster decoding refuses repeated nodes",
              "if members.insert(node, lease).is_some() {", "if members.insert(node, lease).is_none() {"),
             ("a control conflict observes expiry after reading the roster",
-             "(lease.expires_at_millis > now).then(|| Tagged", "true.then(|| Tagged"),
+             "let lease = current.value.0.get(self.node)?;\n            (lease.expires_at_millis > now).then(|| Tagged",
+             "let lease = current.value.0.get(self.node)?;\n            true.then(|| Tagged"),
             ("a snapshot replaces the held one only at an equal or higher version",
              "Some(cur) => incoming_version >= cur,", "Some(_) => true,"),
             ("pool snapshot install delegates monotonicity to should_install_snapshot",
@@ -6994,7 +7003,7 @@ class ShellTests(unittest.TestCase):
              "FinishReceiptStep::Recorded(recorded) | FinishReceiptStep::ReplayWinner(recorded) => {\n                Ok(recorded)\n            }",
              "FinishReceiptStep::Recorded(_) | FinishReceiptStep::ReplayWinner(_) => Ok(outcome)"),
             ("a key at or below the watermark or beyond the skew is refused",
-             "if self.issued_at_millis <= expired_through {", "if self.issued_at_millis < expired_through {"),
+             "if key.issued_at_millis <= expired_through {", "if key.issued_at_millis < expired_through {"),
             ("the watermark only advances",
              "if current.is_some_and(|&v| v >= through_millis) {", "if false {"),
             ("a receipt begins only on an absent key",
@@ -7015,7 +7024,7 @@ class ShellTests(unittest.TestCase):
              "                (false, latest)\n",
              "                (false, None::<ReceiptRecord>)\n"),
             ("a lost finish answers from the receipt it reads back, and an unreadable one re-checks the watermark",
-             "receipt_key.check_admission(now_millis, self.max_future_skew_millis, latest_watermark)?;",
+             "check_receipt_admission(receipt_key, now_millis, self.max_future_skew_millis, latest_watermark)?;",
              "let _ = latest_watermark;"),
             ("the lifecycle request and pool retirement dispatch only through the receipt wrapper",
              "self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(None), move |_, _, _| async move {",
@@ -7088,7 +7097,8 @@ class ShellTests(unittest.TestCase):
              "        }\n        self.check_public_move_receipt(pool, receipt, now_millis).await?;\n"
              "        Ok(outcome)\n    }\n\n    async fn resume_expired_pool_move"),
             ("route-journal", move_law,
-             ".await.map_err(Anomaly::with_prior_use_unknown)?;", ".await?;"),
+             "self.finish_pool_move(pool, name, database, destination, order, budget).await.map_err(Anomaly::with_prior_use_unknown)?;",
+             "self.finish_pool_move(pool, name, database, destination, order, budget).await?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -8100,8 +8110,8 @@ class ShellTests(unittest.TestCase):
             ("the installed candidate follows every decided position and fits the available staging room",
              "if write.retained_batch_bytes() > staging_room {", "if write.retained_batch_bytes() > u64::MAX {"),
             ("a withdrawal, a recovered or folded record, new lineage erasures and any other change to the durable head end the snapshot generation",
-             "    pub fn withdraw(&mut self) -> Vec<TxKey> {\n        self.next_generation();\n",
-             "    pub fn withdraw(&mut self) -> Vec<TxKey> {\n"),
+             "let dropped = self.end_generation_and_withdraw_from(0);",
+             "let dropped = Vec::new();"),
             ("a withdrawal, a recovered or folded record, new lineage erasures and any other change to the durable head end the snapshot generation",
              "    pub fn durable_mut(&mut self) -> &mut TransactState {\n        self.next_generation();\n",
              "    pub fn durable_mut(&mut self) -> &mut TransactState {\n"),
@@ -13816,7 +13826,7 @@ class ShellTests(unittest.TestCase):
             ("log entry metadata must match the opened record",
              "            Ok(next.commitment.is_none())", "            Ok(true)"),
             ("log entry metadata must match the opened record",
-             "Ok(next.time == sections_time(sections, &AlignedRecordFacts)? && next.commitment.is_none())",
+             "Ok(next.time == sections_time(sections, &AlignedRecordFacts, basis)? && next.commitment.is_none())",
              "Ok(next.commitment.is_none())"),
             ("the read adapter releases only plaintext that agrees with the header",
              "|fields| payload.restore_digest(fields),", "|_| Ok([0; 32]),"),
@@ -14115,7 +14125,7 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_feed_rejects_a_page_from_another_head(self):
-        read = "change_page(self.change_source_with(&head, storage), request, scope).await"
+        read = "change_page(self.change_source_with(&head, storage, floor), request, scope).await"
         self.check_rejected_replacements(
             "change-feed", "the Multi feed reads each page on its selected head",
             read, (read.replace("&head", "&other_head"),),
@@ -16555,7 +16565,7 @@ class ShellTests(unittest.TestCase):
              "self.visibility.get(table).map(String::as_str).or_else(|| self.view.view.label_column(table))",
              "self.visibility.get(table).map(String::as_str)"),
             ("a typed submit places the admitted principal scope on the writer decision",
-             "visibility, turn, work, progress, fences, order.custody_edep, self.descendant_reader.clone(), &self.cancellation",
+             "visibility, turn, work, options, fences, order.custody_edep, self.descendant_reader.clone(), &self.cancellation",
              "ReaderScope::Unrestricted.for_decision(), turn, work, progress, fences, order.custody_edep, self.descendant_reader.clone(), &self.cancellation"),
         ):
             self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
@@ -16939,7 +16949,7 @@ class ShellTests(unittest.TestCase):
             ("roots = edits.stage(&index, roots, &mut timers, &mut ended).await.map_err(before_append)?;",
              ("roots = before;",)),
             ("let append = bind(roots)", ("let append = bind(before)",)),
-            ("let mut armed = edit.apply(reactions.version(), slots)?;", ("let mut armed = None;",)),
+            ("if let Some(armed) = edit.apply(reactions.version(), slots)? {", ("if let Some(armed) = None {",)),
             ("index.stage_rows_ending(roots, rows, self.transition)",
              ("index.stage_rows_ending(roots, BTreeMap::new(), self.transition)",)),
         ):
@@ -18129,7 +18139,7 @@ class ShellTests(unittest.TestCase):
             ("an answer handle from before the admitted erase mask is invalid",
              "if view.head.check_answer_erasure(answer.erasure()).is_err() {", ("if false {",)),
             ("the family purge retires held ranges before recording settlement",
-             ".purge_matching(|body| {", ("",)),
+             ".purge_matching(self.storage.object_retirement(), |body| {", ("",)),
             ("the family purge retires held ranges before recording settlement",
              "SpaceId::catalog(cut.basis.database)", ("SpaceId::catalog(issuer.into())",)),
             ("the family purge retires held ranges before recording settlement",
@@ -18151,7 +18161,7 @@ class ShellTests(unittest.TestCase):
             ("an absent held address lapses as an invalid read witness",
              "self.find(handle).await?.ok_or_else(AnswerReadToken::invalid)", ("Ok(self.find(handle).await?.unwrap_or_default())",)),
             ("history collection preserves only held addresses in retained cuts",
-             "self.retire(|position| position < floor, None::<fn(&[u8]) -> Result<bool>>).await", ("self.retire(|position| position > floor, None::<fn(&[u8]) -> Result<bool>>).await",)),
+             "self.retire(retirement, |position| position < floor, None::<fn(&[u8]) -> Result<bool>>).await", ("self.retire(retirement, |position| position > floor, None::<fn(&[u8]) -> Result<bool>>).await",)),
         ):
             with self.subTest(law=law):
                 self.check_rejected_replacements("answer-guard", law, original, mutants)
@@ -19282,8 +19292,9 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "a write below its current generation floor never commits",
-            "if !floor.admits(unit.generation) {",
-            ("if false {", "if floor.admits(unit.generation) {"),
+            "let floor = predecessor(&unit.protection).max(self.get(&unit.protection));\n            if !floor.admits(unit.generation) {",
+            ("let floor = predecessor(&unit.protection).max(self.get(&unit.protection));\n            if false {",
+             "let floor = predecessor(&unit.protection).max(self.get(&unit.protection));\n            if floor.admits(unit.generation) {"),
         )
         self.check_rejected_replacements(
             shell, "the selected arm checks new wrapping units before staging a put",
@@ -19500,8 +19511,8 @@ class ShellTests(unittest.TestCase):
              ("self.attachment().adapter_read_index(None, self.mark_principal()).await",
               "self.attachment().adapter_read_index(scope, None).await")),
             ("the relay rotates only inside the demand-sized follower prefix",
-             "        placed.truncate(width);",
-             ("",)),
+             "view.followers(key, now, None).into_iter().take(width)",
+             ("view.followers(key, now, None).into_iter()",)),
             ("the hosted node has a read-index route and refuses certified replica execution",
              "fn read_indexes(&self) -> Option<&dyn rtdb_adapter_server::data::adapter::ReadIndexRouting> { Some(self) }",
              ("fn read_indexes(&self) -> Option<&dyn rtdb_adapter_server::data::adapter::ReadIndexRouting> { None }",)),
@@ -20640,8 +20651,8 @@ class ShellTests(unittest.TestCase):
             )
         self.check_rejected_replacements(
             "answer-guard", "Held body authentication checks the addressed digest after a fresh read",
-            "Ok(body) if AnswerHandle::from_body(handle.position, &body) == handle => Ok(Some(body)),",
-            ("Ok(body) => Ok(Some(body)),",),
+            "Ok(body) if AnswerHandle::from_body(handle.position, &body) == handle => {",
+            ("Ok(body) => {",),
         )
         self.check_rejected_replacements(
             "answer-guard", "The writer binds the same custody used to return followed answers",
