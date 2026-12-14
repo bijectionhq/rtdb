@@ -446,7 +446,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     ).await.unwrap_err();
     assert_eq!(error.code(), tonic::Code::InvalidArgument);
     let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error).unwrap();
-    assert_eq!(anomaly.code.name, rtdb_database::errors::UNKNOWN_DB.name);
+    assert_eq!(anomaly.kind, rtdb_database::errors::UNKNOWN_DB.kind);
 
     let mut db_writer = V1::connect_with_database(&running.server, Some("rtdb:secret"), Some("writer-db")).await;
     let (batches, resumed): (Vec<RecordBatch>, v1::QueryTrailer) = get(
