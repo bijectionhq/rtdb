@@ -969,11 +969,18 @@ fn query_rebinding_admits_syntax_in_the_reached_budget_through_plan_admission() 
 
     let schema = statement.result_schema(&reached, &[]).unwrap();
     assert_eq!(schema.schema().fields()[0].name, "value");
-    assert_eq!(probe.used_bytes(), 0);
-    assert_eq!(origin.used_bytes(), origin_retained + schema_bytes);
-    let reused = statement.result_schema(&rebound_context(&plan_short), &[]).unwrap();
-    assert!(Arc::ptr_eq(&reused, &schema));
-    drop((reused, schema));
+    assert_eq!(probe.used_bytes(), schema_bytes);
+    assert_eq!(origin.used_bytes(), origin_retained);
+    assert_eq!(statement.result_schema(&rebound_context(&plan_short), &[]).err().unwrap().code.name,
+        "rtdb/memory-budget-exceeded");
+    let next_budget = MemoryBudget::new(1 << 20);
+    let emitted = statement.result_schema(&rebound_context(&next_budget), &[]).unwrap();
+    assert_eq!(emitted.schema(), schema.schema());
+    assert_eq!(next_budget.used_bytes(), schema_bytes);
+    drop(emitted);
+    assert_eq!(next_budget.used_bytes(), 0);
+    assert_eq!(probe.used_bytes(), schema_bytes);
+    drop(schema);
     assert_eq!(plan_short.used_bytes(), 0);
     drop((statement, dml));
     assert_eq!(probe.used_bytes(), 0);
