@@ -416,10 +416,10 @@ impl HeadAccess {
         let hold = self.confirm_sealed_hold(reader, pool, database).await?;
         let log = self.logs.of(&reader.pool).await?.database(database);
         let opened = reader.opener.sealed_reader_at_head(log.clone(), hold.head).await?;
-        let handle = DatabaseHandle::open(std::sync::Arc::new(opened));
-        let head = handle.current_head().await?;
+        let (_, replayed) = opened.replayed_head().await?;
+        let handle = DatabaseHandle::open(Arc::new(opened));
         let admission = handle.admit_replica_read(None).await?;
-        let head = admission.mask(&head);
+        let head = admission.mask(&CapturedHead::from(replayed));
         let mut pinned_floor = hold.pinned_floor;
         if let Some(position) = admission.floor_in_force().filter(|position| *position > pinned_floor.position) {
             pinned_floor = RestorableFloor { position, time_micros: None };

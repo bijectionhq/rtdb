@@ -1254,7 +1254,8 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     let mut request = sealed_request(db, opening, Some(reverted), 1);
     request.interests[0].target = Some(proto::interest::Target::Selection(rtdb_adapter_api::typed::selection_to_wire(&selection)));
     let reply = |request| verbs::sealed_changes(&heads, request);
-    let Outcome::IndexedPage(page) = reply(request.clone()).await.unwrap().outcome.unwrap() else { panic!("expected a bounded prefix") };
+    let outcome = reply(request.clone()).await.unwrap().outcome.unwrap();
+    let Outcome::IndexedPage(page) = outcome else { panic!("expected a bounded prefix, got {outcome:?}") };
     let page_cut = page.page.as_ref().unwrap().through.as_ref().unwrap();
     assert_eq!(page_cut.position, first);
     let frontier = page.registry_frontier.unwrap();
