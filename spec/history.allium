@@ -1,4 +1,7 @@
 -- allium: 3
+-- History subsystem: positions, cuts, log fold, recovery (image capture, install, cursor, base selection),
+-- restore chains, derived-salt openings, signed births and single-log coordinates.
+
 -- Each persisted family reads and writes its current schema identity.
 -- Frame reading, restoration and candidate admission refuse superseded identities as BehindSchema.
 -- A trust observation requires the exact TxBatch and PrincipalRevocationCheckpoint identities at its physical predecessor.
@@ -27,8 +30,7 @@
 -- Checkpoints carrying the retired ShardPlacementSnapshot family refuse at the restore boundary.
 -- The current history pin and retention checkpoint identities carry cursor enrollments.
 -- A text sample without corrections omits the corrections field and restores an empty list.
--- History subsystem: positions, cuts, log fold, recovery (image capture, install, cursor, base selection),
--- restore chains, derived-salt openings, signed births and single-log coordinates.
+
 -- A log opening binds the segment identifier as part of the signed frame header.
 -- A single-log owner page that presents an idle Beacon as its time evidence verifies the signed keeper positions against their segment headers and the trusted cell identities.
 -- The Beacon time is the maximum of the minimum keeper times of its signed rounds.

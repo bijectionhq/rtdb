@@ -1,0 +1,55 @@
+-- allium: 3
+-- SQL statement settings, scalar expressions, casts, result types and window functions.
+
+---- Statement settings
+
+-- SQL query settings belong to a statement query and apply throughout its nested queries, subject to explicit table extents.
+-- Unevaluated clock and snapshot time expressions validate scalar names, arities and literals without resolving operand overloads.
+-- Row and Arrow execution resolve statement settings from the bound plan and argument row before constructing the execution context.
+-- SQL execution uses the bound query's settings for that statement, including its clock and system-time cap.
+-- A fast parameter projection runs in that same execution context.
+
+---- Scalar expressions
+
+-- SQL LIKE parses its ESCAPE expression and reserves its lexical parameter slots without binding or executing it.
+-- Binary LIKE applies wildcard substitutions to hexadecimal text.
+-- ILIKE is text-only and matches all four forms of dotted and dotless I.
+-- SQL scalar comparisons coerce text literals to the temporal operand type.
+-- NULLIF applies that coercion to its second argument when its first argument is temporal.
+-- GREATEST and LEAST evaluate arguments in order and yield null when they reach a null argument.
+-- LIKE_REGEX reads literal flags, evaluates nonliteral flag controls, and compiles selected patterns before consuming matching inputs.
+-- Common value operands of SQL predicates need parentheses around boolean predicates.
+-- SQL expression parsing and binding respect the parser budget independently of the calling thread stack.
+-- Resolving expression operands preserves lexical parameter order on the same admitted syntax regardless of the calling thread stack.
+-- SQL array subscripts index from one; integer JSON access indexes from zero.
+-- Both yield null for an index outside the array.
+-- The selected parameter row never evaluates an unreached expression operand.
+
+---- Casts and arithmetic
+
+-- A query cast to the exact type of a struct or special collection preserves its concrete representation.
+-- A timestamp cast of a date with an explicit offset resolves midnight in that offset and carries the target timezone.
+-- Text-to-time, timestamp and duration casts truncate the requested fractional precision in the target unit.
+-- Timestamp arithmetic applies duration offsets to elapsed time.
+-- Interval months and days shift a timestamp in its recorded timezone before applying the subday offset.
+-- Timestamp differences use the finer operand unit and require both timestamps to agree on whether a timezone is present.
+-- Timestamp and interval arithmetic with a null operand yields null, including when a prepared Arrow parameter folds to null.
+-- A one-dimensional PostgreSQL text array cast decodes its elements and nulls before applying the concrete element cast.
+-- A non-null decimal cast requires positive precision and a rounded coefficient that fits that precision.
+-- SQL FORMAT_TYPE uses the PostgreSQL catalog type descriptor for each known OID, including array names and the descriptor’s type modifier.
+-- The bound decimal cast carries the dialect rule for rounding ties: SQL uses half up and XTQL uses half even.
+-- Decimal ROUND at a fixed scale preserves the decimal representation and rounds ties half up.
+
+---- Result typing
+
+-- A scalar result's logical type is selected from the phase's admitted type facts, including when execution produces no rows or only null values.
+-- SQL single-candidate scalar membership takes the SQL equality result type, including a null-only result.
+-- Two through eight finite scalar candidates take the Boolean OR result type over the candidate equalities.
+-- Longer finite scalar lists, finite row constructors and genuine quantified relational membership yield nullable Boolean.
+-- A parenthesized singleton scalar subquery supplies its nullable column to SQL equality and raises a cardinality error if it returns more than one row.
+-- A restored PostgreSQL named statement describes its admitted result type before the client binds and executes it.
+
+---- Window functions
+
+-- SELECT can evaluate several window functions with independently ordered partitions.
+-- A named window definition belongs to its SELECT and may inherit an earlier definition in that SELECT.

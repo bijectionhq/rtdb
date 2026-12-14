@@ -6,30 +6,6 @@
 -- and the read surface (CapturedRead, QueryContinuation, QueryClaim).
 -- Row identities derived in a read use the captured table name, placement class and recorded lineage.
 -- Names no RTDB.Query item; RTDB.Query imports RTDB.Read.Snapshot, visible and names (X2'(d')).
--- SQL query settings belong to a statement query and apply throughout its nested queries, subject to explicit table extents.
--- Unevaluated clock and snapshot time expressions validate scalar names, arities and literals without resolving operand overloads.
--- SQL LIKE parses its ESCAPE expression and reserves its lexical parameter slots without binding or executing it.
--- Binary LIKE applies wildcard substitutions to hexadecimal text. ILIKE is text-only and matches all four forms of dotted and dotless I.
--- SQL scalar comparisons coerce text literals to the temporal operand type. NULLIF applies that coercion to its second argument when its first argument is temporal.
--- GREATEST and LEAST evaluate arguments in order and yield null when they reach a null argument.
--- LIKE_REGEX reads literal flags, evaluates nonliteral flag controls, and compiles selected patterns before consuming matching inputs.
--- Common value operands of SQL predicates need parentheses around boolean predicates.
--- SQL expression parsing and binding respect the parser budget independently of the calling thread stack.
--- Resolving expression operands preserves lexical parameter order on the same admitted syntax regardless of the calling thread stack.
--- A query cast to the exact type of a struct or special collection preserves its concrete representation.
--- SQL array subscripts index from one; integer JSON access indexes from zero.
--- Both yield null for an index outside the array.
--- A timestamp cast of a date with an explicit offset resolves midnight in that offset and carries the target timezone.
--- Text-to-time, timestamp and duration casts truncate the requested fractional precision in the target unit.
--- Timestamp arithmetic applies duration offsets to elapsed time.
--- Interval months and days shift a timestamp in its recorded timezone before applying the subday offset.
--- Timestamp differences use the finer operand unit and require both timestamps to agree on whether a timezone is present.
--- Timestamp and interval arithmetic with a null operand yields null, including when a prepared Arrow parameter folds to null.
--- A one-dimensional PostgreSQL text array cast decodes its elements and nulls before applying the concrete element cast.
--- A non-null decimal cast requires positive precision and a rounded coefficient that fits that precision.
--- SQL FORMAT_TYPE uses the PostgreSQL catalog type descriptor for each known OID, including array names and the descriptor’s type modifier.
--- The bound decimal cast carries the dialect rule for rounding ties: SQL uses half up and XTQL uses half even.
--- Decimal ROUND at a fixed scale preserves the decimal representation and rounds ties half up.
 -- Database serving owns captured file reads and change feeds consumed by the native protocol.
 -- ReadFences under Read observes one committed head and returns its incarnation, sealed ranges and current confirmations in the selected namespace.
 -- Point entries are named with their last-change version and page in ascending key order strictly after the cursor.
@@ -70,16 +46,8 @@ use "./history.allium" as history
 -- Relation discovery for restricted readers omits governed table identities and system relations that require unrestricted visibility.
 -- Reading or binding a catalog or storage inventory system relation requires unrestricted row visibility and otherwise returns PermissionDenied.
 -- The metrics gauge relation exposes process gauges and database gauges tagged with the session's database.
--- A scalar result's logical type is selected from the phase's admitted type facts, including when execution produces no rows or only null values.
--- SQL single-candidate scalar membership takes the SQL equality result type, including a null-only result.
--- Two through eight finite scalar candidates take the Boolean OR result type over the candidate equalities.
--- Longer finite scalar lists, finite row constructors and genuine quantified relational membership yield nullable Boolean.
--- A parenthesized singleton scalar subquery supplies its nullable column to SQL equality and raises a cardinality error if it returns more than one row.
--- A restored PostgreSQL named statement describes its admitted result type before the client binds and executes it.
 -- A direct session query binds against its admitted catalog.
 -- Prepared protocol execution keeps the same admitted catalog, pins, observation and delivery guard through rebinding.
--- Row and Arrow execution resolve statement settings from the bound plan and argument row before constructing the execution context.
--- SQL execution uses the bound query's settings for that statement, including its clock and system-time cap.
 -- History supplies the selected log cut and its optional recorded data time.
 -- An admitted cut at or above the row-fold version reads the whole row fold without a row-prefix cap.
 -- An admitted cut below the row-fold version caps row visibility by version and uses a system-time cap only when it has a recorded data time.
@@ -87,7 +55,6 @@ use "./history.allium" as history
 -- A supplied system-time cap is still checked by the snapshot against the history floor and the captured transaction head.
 -- Narrowing a SQL capture preserves the selected admitted partition's owner share even when another share uses the same snapshot.
 -- The transaction records the query's claim footprint before execution.
--- A fast parameter projection runs in that same execution context.
 
 enum Readiness {
     regressed
@@ -565,7 +532,6 @@ entity SealedSnapshotRead {
 -- An incomplete append cannot publish a manifest.
 -- A zero-copy parameter view keeps its original buffer owners only for covered ranges of their backing, including validity and child buffers.
 -- Query execution can retain a funded first-row view or copy the first row when that view would hold disproportionately large backing from later rows.
--- The selected parameter row never evaluates an unreached expression operand.
 -- A view of computed buffers outside the admitted parameters is copied into storage with its own charge.
 -- An adapted parameter schema keeps the reservation that admitted its own descriptors.
 -- Signed index totals and text corpus statistics account only for versions admitted by the same visibility rule.
@@ -1124,9 +1090,6 @@ entity FollowedRead {
         not refused_for_visibility_history
     }
 }
-
--- SELECT can evaluate several window functions with independently ordered partitions.
--- A named window definition belongs to its SELECT and may inherit an earlier definition in that SELECT.
 
 ---- Rules
 
