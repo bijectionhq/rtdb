@@ -56,7 +56,7 @@ use rtdb_database::feeds::{AdapterReadDelivery, AdapterReadGrant};
 use rtdb_database::serving::{ServingAttachment, ServingCatalog, check_attachment};
 use rtdb_effects::{Monotonic, WallClock};
 use rtdb_typed::read::ReadReport;
-use rtdb_value::{cell::Cell, coord::{Cut, DatabaseId}, error::Anomaly, labels::DecisionVisibility};
+use rtdb_value::{cell::Cell, coord::{Cut, DatabaseId}, error::Anomaly, labels::{DecisionVisibility, ReaderScope}};
 use rtdb_wire::grpc::pool::{FAMILY_RELAY_FEATURE, OWNER_RELAY_FEATURE};
 use tonic::{
     Request, Response, Status, Streaming,
@@ -752,8 +752,11 @@ impl DataService {
         &self, request: Request<proto::ReadRequest>, report: &ReadReport,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         self.require_features(request.metadata())?;
-        let egress = rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions())?.clone();
         let admitted = Admitted::of(&request)?;
+        if admitted.principal().reader_scope(&request.get_ref().database) != ReaderScope::Unrestricted {
+            return Err(unsupported_status(rtdb_auth::ROW_VISIBILITY, "Typed reads require unrestricted row visibility"));
+        }
+        let egress = rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions())?.clone();
         let (request_metadata, _, mut body) = request.into_parts();
         body.check_bytes(body.encoded_len())?;
         let resume_bytes = body.resume_bytes();

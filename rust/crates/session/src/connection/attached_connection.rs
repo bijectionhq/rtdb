@@ -312,10 +312,15 @@ impl SessionPlacement {
         Ok(BTreeMap::from([(self.database.clone(), self.database()?)]))
     }
 
+    pub(crate) fn require_progress_authority(&self) -> Result<()> {
+        rtdb_auth::require_unrestricted_read(&self.identity.reader_scope(&self.database))
+    }
+
     /// The read floor an await token names, keyed by database identity (Pass N §3.4): each database the node holds,
     /// at the highest transaction the token awaits in it. A database the node does not hold is one no session placed
     /// here can read, so it carries no floor.
     pub(crate) fn decode_await_token(&self, token: &str) -> Result<ReadFloor> {
+        self.require_progress_authority()?;
         let mut floor = ReadFloor::default();
         for (name, ids) in decode_tx_basis(token)?.databases {
             let (Some(id), Ok(database)) = (ids.iter().max(), self.node.catalog().database(&name)) else { continue };
@@ -328,6 +333,7 @@ impl SessionPlacement {
 
     /// The await token a restored read floor names: each floor under the name its database is attached by here.
     pub(crate) fn encode_await_token(&self, floor: &ReadFloor) -> Result<Option<String>> {
+        self.require_progress_authority()?;
         if floor.is_empty() { return Ok(None) }
         let attached = self.node.catalog().open_database_map();
         let mut basis = TxBasis::default();

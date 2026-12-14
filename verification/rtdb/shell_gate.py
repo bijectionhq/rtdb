@@ -2217,6 +2217,28 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("host-maintenance-authority", law, original, (mutant,))
 
+    def test_scoped_progress_mutants(self):
+        for law, original, mutant in (
+            ("Data refuses the raw read response before routing or opening",
+             "if admitted.principal().reader_scope(&request.get_ref().database) != ReaderScope::Unrestricted {",
+             "if false {"),
+            ("Native admits scoped rows before it opens any progress-bearing query",
+             "if !disclose_progress && (request.track",
+             "if disclose_progress && (request.track"),
+            ("Native suppresses the basis and system time for a scoped query",
+             "basis: disclose_progress.then(|| page.basis.into()),",
+             "basis: Some(page.basis.into()),"),
+            ("Native suppresses the basis and system time for a scoped query",
+             "system_time_micros: if disclose_progress { cut.0 } else { 0 },",
+             "system_time_micros: cut.0,"),
+            ("session progress refuses before evaluating raw inputs or opening a catalog",
+             '                "await_token" | "latest_submitted_tx" | "latest_completed_txs" | "snapshot_token") =>',
+             '                "await_token" | "latest_submitted_tx" | "snapshot_token") =>'),
+            ("portable session state protects the private progress floor",
+             "read_floor: if self.service.require_progress_authority().is_ok() {",
+             "read_floor: if true {"),
+        ):
+            self.check_rejected_replacements("scoped-progress", law, original, (mutant,))
 
         self.check_forbidden_replacements(
             "host-maintenance-authority", "a maintenance permit has no external constructor",

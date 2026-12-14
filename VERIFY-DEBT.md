@@ -6846,6 +6846,7 @@ Rust regressions and the new static mutation control are written and remain unru
   Confirm that a reachable feature-enabled alternate Permit constructor, a client call to the host mint, and a report missing constructor evidence each refuse qualification.
   Confirm that a public probe reaching a protected read or sink refuses qualification and that the process-only probe can release its public response.
 - Explicit query scope construction, written and unrun. Run `cargo test --locked -p rtdb-query a_detached_query_keeps_its_supplied_reader_scope`, the hosted noninterference harness and scoped decision tests, and `ShellTests.test_sql_queries_filter_and_decisions_refuse_unreadable_versions`.
+- Hidden-only global position regression, written and unrun. Run `cargo test --locked -p rtdb-host --test authz_noninterference hidden_commit_does_not_change_observable_global_progress` and the controls in `ShellTests.test_scoped_progress_mutants`.
 - SQL role retirement, written and unrun. Run `cargo test --locked -p rtdb-sql role_edits_are_unsupported_before_any_statement_in_the_batch_can_bind`, `cargo test --locked -p rtdb-host --test authz_noninterference sql_grant_and_revoke_do_not_report_cosmetic_success`, and the host `catalog` and `session` tests for role-catalog refusal and empty membership.
 - The original receipt-scope model and mutation cases are written and unrun. Run `lake env lean RTDB/Trust/ReceiptScope.lean` from `verification/rtdb` and the `lean-authz-receipt-scope-*` cases in `verification/cases/lean-AuthzReceiptScope.json`.
 - Exact database capability binding, written and unrun. Run `cargo test --locked -p rtdb-trust a_verified_database_chain_still_requires_exact_pool_birth_and_all_rights_at_use`, `cargo test --locked -p rtdb-adapter-server data_binding_rejects_a_verified_chain_for_another_birth_or_pool` and `cargo test --locked -p rtdb-host --test authz_noninterference database_read_permit_checks_full_capability_target`.
@@ -6854,7 +6855,7 @@ Rust regressions and the new static mutation control are written and remain unru
 - Run `cargo test --locked -p rtdb-host --test authz_noninterference` for the two-world SQL, Flight metadata, typed Data, and tenant admission harness.
 - Run `cargo test --locked -p rtdb-host --test wire pgwire_refuses_login_without_an_authentication_rule_even_with_a_grant` for the shared pgwire fixture path.
 - After the underlying findings close, run `cargo test --locked -p rtdb-host --test authz_noninterference -- --ignored` and remove each `OPEN` marker only after its contract passes.
-  The ignored cases track S1 catalog projection, S2 roster isolation, S3 numeric metrics, C3 identity proof, C4 cosmetic roles, C5 signed birth and pool admission, C7 direct refusals on all four protocols, C8 erasure authority, OIDC audience binding, and the global position comparison after an unreadable commit.
+  The remaining ignored cases track S1 catalog projection, S2 roster isolation, S3 numeric metrics, C3 identity proof, C7 direct refusals on all four protocols, C8 erasure authority and OIDC audience binding.
 - Run the Cargo-dependent advisory `dev/lint-vocabulary.sh` during final qualification.
 - The Rust tests were written and remain unrun under resume brief items 31 and 33.
 

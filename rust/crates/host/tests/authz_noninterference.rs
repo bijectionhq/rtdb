@@ -701,28 +701,17 @@ async fn compare_typed(left: &World, right: &World) {
         shape: Some(data::query::Shape::Describe(data::Describe { table: Some(table(name)) })),
         ..Default::default()
     };
-    for (queries, expected) in [
-        (vec![typed_rows(TYPED_PUBLIC), typed_count(TYPED_PUBLIC)], Some(1)),
-        (vec![typed_rows(TYPED_GOVERNED), typed_count(TYPED_GOVERNED)], Some(1)),
-        (vec![typed_rows(TYPED_PLACE_GOVERNED), typed_count(TYPED_PLACE_GOVERNED)], Some(1)),
-        (vec![typed_rows("missing_relation")], None),
-        (vec![describe(TYPED_GOVERNED), describe(TYPED_PLACE_GOVERNED)], None),
+    for queries in [
+        vec![typed_rows(TYPED_PUBLIC), typed_count(TYPED_PUBLIC)],
+        vec![typed_rows(TYPED_GOVERNED), typed_count(TYPED_GOVERNED)],
+        vec![typed_rows(TYPED_PLACE_GOVERNED), typed_count(TYPED_PLACE_GOVERNED)],
+        vec![typed_rows("missing_relation")],
+        vec![describe(TYPED_GOVERNED), describe(TYPED_PLACE_GOVERNED)],
     ] {
-        let before = data_read(left.grpc.clone(), READER, MAIN, id, queries.clone()).await;
-        let after = data_read(right.grpc.clone(), READER, MAIN, id, queries).await;
-        assert_eq!(before, after, "Data.Read rows, counts, definitions, logical work and refusals");
-        if let Some(expected) = expected {
-            let replies = before.unwrap();
-            let [reply] = replies.as_slice() else { panic!("expected a page: {replies:?}") };
-            let Some(data::read_reply::Outcome::Page(page)) = &reply.outcome else {
-                panic!("expected a page: {reply:?}")
-            };
-            let [rows, count] = page.answers.as_slice() else { panic!("expected a row answer and count: {page:?}") };
-            assert!(matches!(&rows.answer, Some(data::answer::Answer::Rows(rows)) if !rows.arrow_ipc.is_empty()));
-            assert_eq!(count.answer, Some(data::answer::Answer::Count(expected)));
-            assert_eq!(page.definitions.len(), 1);
-            assert_eq!(page.work.len(), 2);
-        }
+        let before = data_read(left.grpc.clone(), READER, MAIN, id, queries.clone()).await.unwrap_err();
+        let after = data_read(right.grpc.clone(), READER, MAIN, id, queries).await.unwrap_err();
+        before.assert_no_data_visibility();
+        assert_eq!(before, after, "scoped Data.Read refuses before any protected calculation");
     }
 }
 
@@ -873,15 +862,12 @@ async fn hidden_only_inserts_leave_scoped_ranked_score_bytes_identical() {
     ];
     let mut fused_scores = Vec::new();
     for world in [&left, &right] {
-        let replies = data_read(world.grpc.clone(), READER, MAIN, database_id(MAIN), queries.clone()).await.unwrap();
-        let [reply] = replies.as_slice() else { panic!("expected one Data.Read page: {replies:?}") };
-        let Some(data::read_reply::Outcome::Page(page)) = &reply.outcome else { panic!("expected a Data.Read page: {reply:?}") };
-        let live = assert_typed_score_bytes(page, expected);
+        let refusal = data_read(world.grpc.clone(), READER, MAIN, database_id(MAIN), queries.clone()).await.unwrap_err();
+        refusal.assert_no_data_visibility();
         let sealed = world.sealed_ranked_page(queries.clone()).await;
-        assert_eq!(live, assert_typed_score_bytes(&sealed, expected), "Data.SealedRead fusion scores");
-        fused_scores.push(live);
+        fused_scores.push(assert_typed_score_bytes(&sealed, expected));
     }
-    assert_eq!(fused_scores[0], fused_scores[1], "Data.Read fusion scores");
+    assert_eq!(fused_scores[0], fused_scores[1], "Data.SealedRead fusion scores");
     left.stop().await;
     right.stop().await;
 }

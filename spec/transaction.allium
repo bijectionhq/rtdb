@@ -73,6 +73,8 @@
 -- SQL GRANT and REVOKE return Unsupported during syntax admission before binding or ordering any statement in the batch.
 -- pg_user and pg_roles return Unsupported until they can be projected through the caller's admitted catalog.
 -- pg_auth_members exposes its fixed empty descriptor and performs no lookup of stored membership or of the system database.
+-- Scoped sessions refuse client progress queries and await-token import and export before observing any raw basis.
+-- A scoped session image omits its private read floor and refuses an imported floor.
 -- SQL metrics timers, gauges and counters include database-labelled series only for the session's database.
 -- Writer-only operations (version-level erase, adapter submissions) are typed apart from RowEffect and CatalogEffect.
 -- Each branch of a guarded write (then, otherwise) is typed Effects: its CatalogEffects apply before its RowEffects,

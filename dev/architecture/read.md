@@ -633,6 +633,9 @@ A cached index block may contribute as a whole only when all its versions are ad
 An invisible winning version still shadows the versions it supersedes.
 Live, replica and sealed typed reads return one `QueryWork` per query in request order when `report_work` is set.
 An admitted refusal carries the work already completed in `Refusal.work` under the same reader and erasure checks.
+Data Read requires unrestricted visibility at ingress while its responses describe the raw database cut, work and evidence.
+Native scoped queries retain their ordinary row answer at the latest view and omit the progress fields from the trailer.
+Scoped requests for explicit cut selection, tracking, pagination or applied positions receive the row-visibility refusal.
 Its reported row payload count is zero.
 This contract is advertised as `typed.refusal-query-work`.
 The typed engine counts logical inputs after R18 visibility and the admitted R52 family erase mask.

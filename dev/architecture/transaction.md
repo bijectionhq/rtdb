@@ -19,6 +19,8 @@ Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RT
 SQL syntax admission refuses `GRANT` and `REVOKE` with `Unsupported` before binding or ordering any statement in the batch.
 The query layer refuses `pg_user` and `pg_roles` until it can project the caller's admitted catalog.
 `pg_auth_members` has a fixed empty descriptor and needs no system database or stored membership snapshot.
+Scoped sessions refuse `SET AWAIT_TOKEN` and the progress forms of `SHOW` before loading a catalog or reading a raw basis.
+Their own transaction floor stays private and only unrestricted sessions can import or export a progress floor.
 The SQL metrics relations return database-labelled timers, gauges and counters only for the session's database.
 
 A client can bind an erasure dependency stamp to an ordered decision.

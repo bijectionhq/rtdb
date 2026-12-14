@@ -347,6 +347,13 @@ impl Session {
         let failed_inspection = options.allow_failed_inspection
             && statement.is_show() && !statement.requires_read_transaction();
         self.check_control_transaction(matches!(statement, ControlStatement::Rollback) || failed_inspection)?;
+        match statement {
+            ControlStatement::SetAwaitToken(_) => self.service.require_progress_authority()?,
+            ControlStatement::Show { name } if matches!(name.as_str(),
+                "await_token" | "latest_submitted_tx" | "latest_completed_txs" | "snapshot_token") =>
+                self.service.require_progress_authority()?,
+            _ => {}
+        }
         if arguments.width() < statement.parameter_count() { return Err(Anomaly::from_code(rtdb_plan::errors::MISSING_PARAMETER, "Control statement has fewer parameters than its expressions")); }
         let allocation = self.admit_control_arguments(arguments)?;
         let admitted_arguments;

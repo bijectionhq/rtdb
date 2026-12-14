@@ -549,6 +549,10 @@ entity SealedSnapshotRead {
 -- QueryWork records the access path, declared indexes, logical rows examined and returned, contributing logical index views and monotonic server time.
 -- Each reported count includes only inputs the caller's R18 visibility and the R52 family erase mask admit at the read's cut.
 -- An admitted read refusal reports work already done in query order under those same visibility and mask premises.
+-- A Native query for a restricted reader returns rows at the current admitted view and an empty progress trailer.
+-- Native scoped query requests for explicit cut selection, tracking, pagination or applied positions refuse before capturing the query.
+-- Data Read's evidence-bearing response requires an unrestricted reader until its fields can be projected over the admitted view.
+-- Scoped Data Read refuses before opening a database, requesting a read index or relaying the request.
 -- R103 a Read, SealedRead or PlaceCensus refusal reports the maximum of the owner registers and masks examined before it refused.
 -- A refusal before data admission carries zero explicitly.
 -- A relay preserves the serving peer's reported maximum.

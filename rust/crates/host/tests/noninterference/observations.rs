@@ -26,6 +26,18 @@ pub struct Refusal {
     anomaly: Option<bytes::Bytes>,
 }
 
+impl Refusal {
+    pub fn assert_no_data_visibility(&self) {
+        let refusal = data::Refusal::decode(self.details.as_slice()).unwrap();
+        assert!(matches!(refusal.reason, Some(data::refusal::Reason::Unsupported(reason))
+            if reason.feature == rtdb_auth::ROW_VISIBILITY));
+        assert_eq!(refusal.effect, data::refusal::Effect::NotApplied as i32);
+        assert!(refusal.edep_evidence.is_none());
+        assert!(refusal.registry_owners.is_empty());
+        assert!(refusal.work.is_empty());
+    }
+}
+
 impl From<Status> for Refusal {
     fn from(status: Status) -> Self {
         let details = rtdb_adapter_protocol::decode_status_refusal(&status)

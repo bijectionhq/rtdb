@@ -283,7 +283,6 @@ async fn flight_tenant_handshake_refusal_matches_an_absent_database() {
 }
 
 #[tokio::test]
-#[ignore = "OPEN Layer 3 amendment: native, Data and pgwire can report positions advanced by an unreadable write"]
 async fn hidden_commit_does_not_change_observable_global_progress() {
     let before = World::start(Difference::HiddenLabels, false).await;
     let after = World::start(Difference::HiddenLabels, false).await;
@@ -303,22 +302,36 @@ async fn hidden_commit_does_not_change_observable_global_progress() {
     let right = native_query(after.grpc.clone(), READER, MAIN, sql).await.unwrap();
     assert_eq!(left.rows.len(), 1);
     left.rows.assert_equal(&right.rows, true, "visible native rows");
+    assert!(left.trailer.basis.is_none());
+    assert_eq!(left.trailer.system_time_micros, 0);
 
     let requests = vec![typed_count(TYPED_PUBLIC)];
-    let left_data = data_read(before.grpc.clone(), READER, MAIN, database_id(MAIN), requests.clone()).await;
-    let right_data = data_read(after.grpc.clone(), READER, MAIN, database_id(MAIN), requests).await;
+    let left_data = data_read(before.grpc.clone(), READER, MAIN, database_id(MAIN), requests.clone()).await.unwrap_err();
+    let right_data = data_read(after.grpc.clone(), READER, MAIN, database_id(MAIN), requests).await.unwrap_err();
+    left_data.assert_no_data_visibility();
     let mut left_pg = before.pg_client(READER, MAIN).await;
     let mut right_pg = after.pg_client(READER, MAIN).await;
-    let left_progress = left_pg.query("SHOW latest_completed_txs").await;
-    let right_progress = right_pg.query("SHOW latest_completed_txs").await;
+    for sql in [
+        "SHOW latest_completed_txs",
+        "SHOW latest_submitted_tx",
+        "SHOW await_token",
+        "SHOW snapshot_token",
+        "SET AWAIT_TOKEN = 'invalid token'",
+    ] {
+        let left_progress = left_pg.query(sql).await;
+        let right_progress = right_pg.query(sql).await;
+        let error = left_progress.iter().find(|frame| frame.0 == b'E').expect("scoped progress refuses");
+        assert_eq!(wire::error_fields(&error.1).0, "0A000", "{sql}");
+        assert_eq!(left_progress, right_progress, "{sql}");
+    }
     drop((left_pg, right_pg));
     before.stop().await;
     after.stop().await;
 
     assert_eq!(
-        (left.trailer, left_data, left_progress),
-        (right.trailer, right_data, right_progress),
-        "native trailer, Data position and logical work, and pgwire completed transactions",
+        (left.trailer, left_data),
+        (right.trailer, right_data),
+        "native trailer and typed refusal for a scoped read",
     );
 }
 

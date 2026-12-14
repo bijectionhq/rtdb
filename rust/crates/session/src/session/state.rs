@@ -299,6 +299,7 @@ impl SessionState {
         self.txn.await_floor().or(self.read_floor.as_deref()).map(|floor| &floor.value)
     }
     pub fn effective_await_token(&self) -> Result<Option<String>> {
+        self.service.require_progress_authority()?;
         self.effective_read_floor().map_or(Ok(None), |floor| self.service.encode_await_token(floor))
     }
     pub fn last_submitted(&self) -> Option<&LastSubmittedTx> { self.last_submitted.as_ref() }
@@ -315,11 +316,15 @@ impl SessionState {
     pub fn is_read_only(&self) -> bool { matches!(&self.txn, TxnState::Reading(ReadTxn { pin: ReadPin::Declared(_) | ReadPin::Pinned { .. }, .. })) }
     pub fn is_read_write(&self) -> bool { matches!(&self.txn, TxnState::Writing(_)) }
     pub fn set_await_token(&mut self, token: Option<String>) -> Result<()> {
+        self.service.require_progress_authority()?;
         let floor = token.as_deref().map(|token| self.service.decode_await_token(token)).transpose()?;
         self.set_read_floor(floor)
     }
     pub fn set_read_floor(&mut self, floor: Option<ReadFloor>) -> Result<()> {
         self.ensure_open()?;
+        if floor.is_some() {
+            self.service.require_progress_authority()?;
+        }
         self.read_floor = floor.map(|floor| HeldReadFloor::charge(floor, self.service.memory())).transpose()?;
         Ok(())
     }
@@ -404,7 +409,11 @@ impl SessionState {
         }).collect();
         Ok(SessionImage {
             settings: self.settings().clone(),
-            read_floor: self.read_floor.as_ref().map_or_else(ReadFloor::default, |floor| floor.value.clone()),
+            read_floor: if self.service.require_progress_authority().is_ok() {
+                self.read_floor.as_ref().map_or_else(ReadFloor::default, |floor| floor.value.clone())
+            } else {
+                ReadFloor::default()
+            },
             prepared,
         })
     }
@@ -416,6 +425,9 @@ impl SessionState {
             return Err(Anomaly::from_code(IMAGE_REQUIRES_IDLE, "A session image can only be restored into an idle session"));
         }
         let SessionImage { settings, mut read_floor, prepared } = image;
+        if !read_floor.is_empty() {
+            self.service.require_progress_authority()?;
+        }
         let timezone = settings.timezone().to_owned();
         let settings = settings.with_database(self.settings().database()).with_timezone(&timezone)?;
         if let Some(current) = &self.read_floor { read_floor.merge(&current.value); }

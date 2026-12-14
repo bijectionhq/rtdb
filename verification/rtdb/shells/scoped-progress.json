@@ -1,0 +1,29 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/adapter-server/src/data/service.rs"],
+      "require": {
+        "Data refuses the raw read response before routing or opening": "async fn read_with_report\\([\\s\\S]+?let admitted = Admitted::of\\(&request\\)\\?;\\s*if admitted\\.principal\\(\\)\\.reader_scope\\(&request\\.get_ref\\(\\)\\.database\\) != ReaderScope::Unrestricted \\{\\s*return Err\\(unsupported_status\\(rtdb_auth::ROW_VISIBILITY,[^\\n]+\\)\\);\\s*\\}\\s*let egress"
+      }
+    },
+    {
+      "paths": ["rust/crates/native-api/src/grpc/query.rs"],
+      "require": {
+        "Native admits scoped rows before it opens any progress-bearing query": "let disclose_progress = \\*admitted\\.reader_scope\\(\\) == ReaderScope::Unrestricted;\\s*if !disclose_progress && \\(request\\.track \\|\\| request\\.page\\.is_some\\(\\) \\|\\| request\\.observe_applied_position\\s*\\|\\| !matches!\\(selection, None \\| Some\\(Selection::Latest\\(_\\)\\)\\)\\)\\s*\\{\\s*return Err\\(status::unsupported\\(rtdb_auth::ROW_VISIBILITY\\)\\);",
+        "Native suppresses the basis and system time for a scoped query": "basis: disclose_progress\\.then\\(\\|\\| page\\.basis\\.into\\(\\)\\),\\s*system_time_micros: if disclose_progress \\{ cut\\.0 \\} else \\{ 0 \\},"
+      }
+    },
+    {
+      "paths": ["rust/crates/session/src/connection/control.rs"],
+      "require": {
+        "session progress refuses before evaluating raw inputs or opening a catalog": "ControlStatement::SetAwaitToken\\(_\\) => self\\.service\\.require_progress_authority\\(\\)\\?,\\s*ControlStatement::Show \\{ name \\} if matches!\\(name\\.as_str\\(\\),\\s*\"await_token\" \\| \"latest_submitted_tx\" \\| \"latest_completed_txs\" \\| \"snapshot_token\"\\) =>\\s*self\\.service\\.require_progress_authority\\(\\)\\?,[\\s\\S]+?let needs_catalog"
+      }
+    },
+    {
+      "paths": ["rust/crates/session/src/session/state.rs"],
+      "require": {
+        "portable session state protects the private progress floor": "read_floor: if self\\.service\\.require_progress_authority\\(\\)\\.is_ok\\(\\) \\{[\\s\\S]+?\\} else \\{\\s*ReadFloor::default\\(\\)\\s*\\},[\\s\\S]+?let SessionImage \\{ settings, mut read_floor, prepared \\} = image;\\s*if !read_floor\\.is_empty\\(\\) \\{\\s*self\\.service\\.require_progress_authority\\(\\)\\?;"
+      }
+    }
+  ]
+}

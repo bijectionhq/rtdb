@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use arrow_buffer::Buffer;
 use prost::Message;
-use rtdb_auth::{LabelCoverage, Right};
+use rtdb_auth::Right;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_database::{read_progress::InflightBasis, read_tokens::ReadTokenIssuer};
 use rtdb_columnar::{FundedBatch, arguments::{ArgumentBatch, ArgumentLimits}};
@@ -20,7 +20,7 @@ use rtdb_session::{
 use rtdb_value::{
     coord::{Cut as Basis, PageToken},
     error::{Anomaly, Result as ValueResult},
-    labels::LabelScope,
+    labels::{LabelScope, ReaderScope},
     timestamp::Timestamp,
 };
 use sha2::{Digest, Sha256};
@@ -37,8 +37,6 @@ use crate::{
     },
     transact::require_main_source,
 };
-
-const APPLIED_POSITION: &str = "query.applied-position";
 
 fn decode_query_arguments(bytes: Buffer, memory: &Arc<MemoryBudget>) -> ValueResult<ArgumentBatch> {
     let stream = rtdb_format::ipc::OwnedStream::read_buffer(bytes, memory)?;
@@ -417,6 +415,12 @@ impl NativeService {
         }
         let database = self.wire_database(call, layer, Right::Read).await?;
         let admitted = self.admit_attached(call, &database, Right::Read)?;
+        let disclose_progress = *admitted.reader_scope() == ReaderScope::Unrestricted;
+        if !disclose_progress && (request.track || request.page.is_some() || request.observe_applied_position
+            || !matches!(selection, None | Some(Selection::Latest(_))))
+        {
+            return Err(status::unsupported(rtdb_auth::ROW_VISIBILITY));
+        }
         if request.require_clear_rank_input
             && (!request.track
                 || !matches!(selection, Some(Selection::Exactly(_)))
@@ -429,9 +433,6 @@ impl NativeService {
         }
         if request.ranked_ivf.is_some() {
             return Err(status::unsupported(RANKED_IVF));
-        }
-        if request.observe_applied_position && admitted.scope().is_some() {
-            return Err(status::unsupported(APPLIED_POSITION));
         }
         let authority = if request.track || request.page.is_some() {
             Some(database.read_tokens())
@@ -495,9 +496,6 @@ impl NativeService {
         } else {
             let clock = if exact { cut } else { clock };
             shared_plans = Some(self.node().shared_plans().clone());
-            if matches!(call.caller.principal.labels_on(&call.database), LabelCoverage::Only(_)) {
-                return Err(status::unsupported(rtdb_auth::ROW_VISIBILITY));
-            }
             let context = call
                 .cancellation
                 .run_until_cancelled(self.node().wire_query_at_read(
@@ -553,8 +551,8 @@ impl NativeService {
         };
         let applied_position = request.observe_applied_position.then(|| page.basis.position());
         let trailer = proto::QueryTrailer {
-            basis: Some(page.basis.into()),
-            system_time_micros: cut.0,
+            basis: disclose_progress.then(|| page.basis.into()),
+            system_time_micros: if disclose_progress { cut.0 } else { 0 },
             claim,
             next: None,
             applied_position,
