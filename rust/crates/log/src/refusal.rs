@@ -88,21 +88,18 @@ pub fn fence_refused() -> Anomaly {
 /// Logkeeper reduces a keeper's ClockAhead on install or append as a member fault.
 /// Its public refusal is Unreachable when there is no quorum and the outcome is definite.
 pub fn log_error(error: Refusal) -> Anomaly {
-    if matches!(&error, Refusal::Ended { current }
-        if matches!(current.value, Head::End { cause: EndCause::Split { .. }, .. }))
-    {
-        return Anomaly::ended();
-    }
-    if let Refusal::InvalidFence | Refusal::InvalidBasis = &error {
-        return fence_refused();
-    }
-    if let Refusal::TailBeyondRoot { .. } | Refusal::RootBeyondTail { .. } = &error {
-        return Anomaly::from_code(crate::errors::ROOT_UNSETTLED, format!("{error:?}; the park retries"));
-    }
     let code = match &error {
+        Refusal::Ended { current } if matches!(current.value, Head::End { cause: EndCause::Split { .. }, .. }) => {
+            return Anomaly::ended();
+        }
+        Refusal::InvalidFence | Refusal::InvalidBasis => return fence_refused(),
+        Refusal::TailBeyondRoot { .. } | Refusal::RootBeyondTail { .. } => {
+            return Anomaly::from_code(crate::errors::ROOT_UNSETTLED, format!("{error:?}; the park retries"));
+        }
+        Refusal::JudgeRefused { code, detail } => return judge_anomaly(code, detail.clone()),
         Refusal::HeadMoved { .. } | Refusal::Exists | Refusal::RetireUnbornConflict | Refusal::Gap { .. } | Refusal::StaleRoot { .. } | Refusal::NotFenced
         | Refusal::Needed { .. } | Refusal::PastEnd { .. } | Refusal::NotLost | Refusal::EndMismatch { .. } | Refusal::SegmentKeyConflict => crate::errors::REFUSED_CONFLICT,
-        Refusal::TailBeyondRoot { .. } | Refusal::RootBeyondTail { .. } | Refusal::Busy | Refusal::Full => crate::errors::REFUSED_BUSY,
+        Refusal::Busy | Refusal::Full => crate::errors::REFUSED_BUSY,
         Refusal::NotFound | Refusal::RetiredUnborn { .. } | Refusal::Ended { .. } | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::CursorExpired { .. } => crate::errors::REFUSED_NOT_FOUND,
         Refusal::NotInScope => crate::errors::LOG_SCOPE,
         Refusal::StorageDenied { operation, object } => return storage_denied(*operation, object.clone()),
@@ -111,10 +108,9 @@ pub fn log_error(error: Refusal) -> Anomaly {
         }
         Refusal::UnprovenLoss | Refusal::TooLarge { .. } | Refusal::MemoTooLarge { .. } | Refusal::InvalidSegmentKey => crate::errors::REFUSED_INCORRECT,
         Refusal::Malformed | Refusal::EnvelopeMismatch { .. } => crate::errors::LOG_MALFORMED_REQUEST,
-        Refusal::FormatUnsupported | Refusal::Corrupted | Refusal::ChainMismatch { .. } | Refusal::InvalidFence
-        | Refusal::InvalidBasis | Refusal::ForkParent | Refusal::Exhausted | Refusal::Equivocated { .. } => crate::errors::REFUSED_FAULT,
+        Refusal::FormatUnsupported | Refusal::Corrupted | Refusal::ChainMismatch { .. }
+        | Refusal::ForkParent | Refusal::Exhausted | Refusal::Equivocated { .. } => crate::errors::REFUSED_FAULT,
         Refusal::Unreachable | Refusal::Uncommitted { .. } | Refusal::RootUnavailable => crate::errors::REFUSED_UNAVAILABLE,
-        Refusal::JudgeRefused { code, detail } => return judge_anomaly(code, detail.clone()),
     };
     Anomaly::from_code(code, format!("{error:?}"))
 }
