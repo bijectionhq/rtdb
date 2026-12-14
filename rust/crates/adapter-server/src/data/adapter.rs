@@ -816,8 +816,13 @@ impl ReadCall {
         } else {
             None
         };
+        let seal = request.open.seal.zip(evidence_head.as_ref()).map(|(kind, _)| kind);
         let cap = request.open.through;
-        let polled = if request.interests.tables().next().is_none() && request.interests.keyed().next().is_none() {
+        let touched_rows = request.interests.tables().next().is_some() || request.interests.keyed().next().is_some();
+        let source = AttachedChanges {
+            attachment: self.attachment(), database, cancellation: &self.cancellation, seal,
+        };
+        let polled = if !touched_rows {
             use rtdb_database::feeds::AdapterChanges;
             let head = witness_head.ok_or(Reason::IncompleteHistory(proto::Empty {}))?;
             let progress = self.attachment().adapter_changes_progress(head, request.after, request.after_event.is_some(), cap).await
@@ -851,9 +856,6 @@ impl ReadCall {
                 interests: request.interests, after: request.after, through: cap, limit_groups: request.open.limit_groups,
                 after_event: request.after_event, event_pages: request.open.event_limits,
             };
-            let source = AttachedChanges {
-                attachment: self.attachment(), database, cancellation: &self.cancellation,
-            };
             project_typed_changes(&source, database, read).await?
         };
         #[cfg(test)]
@@ -861,24 +863,8 @@ impl ReadCall {
             pause.hold().await;
         }
         let RowChangeResponse::Page(mut page) = polled else { return Ok(polled) };
-        if let Some((kind, _)) = request.open.seal.zip(evidence_head.as_ref()) {
-            let through = page.through.clone().ok_or_else(|| Reason::IncompleteHistory(proto::Empty {}))?;
-            if through.position > 0 {
-                let exact = self.attachment().adapter_cut_frame(through.position).await
-                    .map_err(|error| read_cut_refusal(database, Some(through.position), &error))?;
-                if exact.as_ref().is_some_and(|frame| frame.frame.opening.header.requires_extension()) {
-                    return Err(Reason::CertificateRequired(proto::refusal::CertificateRequired { cut: Some(through) }));
-                }
-                let (sealed, frame) = frame_sealed_exactly(exact, &through)?;
-                page.frame = Some(frame);
-                match kind {
-                    proto::SealKind::Covering => {
-                        page.sealed = tip_evidence(self.attachment(), &self.cancellation).await;
-                        page.frame_sealed = Some(sealed);
-                    }
-                    proto::SealKind::Exact => page.sealed = Some(sealed),
-                }
-            }
+        if !touched_rows || request.open.event_limits.is_none() {
+            source.seal_positioned_page(&mut page).await?;
         }
         Ok(RowChangeResponse::Page(page))
     }

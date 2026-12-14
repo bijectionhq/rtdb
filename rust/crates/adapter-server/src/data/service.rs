@@ -70,7 +70,7 @@ use rtdb_adapter_protocol::decode::data::{DecodedChangesOpen, DecodedSealedChang
 use rtdb_adapter_api::typed::ReadAt;
 
 /// The largest request or reply message the service decodes or encodes.
-pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
+pub const MAX_MESSAGE_BYTES: usize = rtdb_adapter_protocol::change_feed::MAX_GRPC_MESSAGE_BYTES;
 const REQUIRE_FEATURES: &str = "x-rtdb-require";
 const READ_INDEX_HEADER: &str = "x-rtdb-read-index-bin";
 const READ_INDEX_COVERING_HEADER: &str = "x-rtdb-read-index-covering-bin";

@@ -496,6 +496,7 @@ pub fn limit_exceeded_status(
             Reason::LimitExceeded(LimitExceeded {
                 kind: kind.into(),
                 limit,
+                feed_item: None,
             }),
             RefusalEffect::NotApplied,
         ),

@@ -178,7 +178,7 @@ impl Subscriber {
             };
             let cursors = database_cursors(self.resume.database.iter().cloned().collect());
             let read = self.memory.reserve(2 * CHANGE_BYTES).map_err(|_| watch_bytes_refusal())?;
-            let ReadPage { page, full, position } = match watch.poll_interval(&node, &self.principal, request, Some(self.database), &cursors, false).await {
+            let ReadPage { page, full, position, first } = match watch.poll_interval(&node, &self.principal, request, Some(self.database), &cursors, false).await {
                 Ok(read) => read,
                 Err(Reason::CursorExpired(expired)) => {
                     self.rescan(Reason::CursorExpired(expired));
@@ -207,6 +207,10 @@ impl Subscriber {
                 self.changed(change);
                 self.resume.database = cursor;
                 if let Some(last) = self.pending.back_mut() {
+                    let limit = rtdb_adapter_protocol::watch::watch_resume_bytes();
+                    if self.resume.encoded_len() > limit && let Some(item) = first {
+                        return Err(cell_item_bytes_refusal(item, limit));
+                    }
                     last.resume_cursor = self.resume.encode_for_session()?;
                 }
             }

@@ -2977,8 +2977,9 @@ message ChangePageOptions {
   // Maximum receipt-and-interest deliveries. All fragments of a delivery count once.
   // Zero selects the server maximum.
   uint32 limit_events = 2;
-  // Maximum encoded bytes of RowChangePage.groups and RowChangePage.rows, including field framing.
-  // Zero selects the server maximum.
+  // Target encoded bytes of RowChangePage.groups and RowChangePage.rows, including field framing.
+  // A larger first delivery is sent alone if the reply fits the hard transport limit.
+  // Zero selects the server maximum target.
   uint32 limit_bytes = 3;
 }
 
@@ -4471,7 +4472,7 @@ message Refusal {
     LIMIT_KIND_DEADLINES = 1;
     // Maximum armed row-level deadlines per row.
     LIMIT_KIND_ROW_DEADLINES = 2;
-    // Maximum encoded byte budget of one watch or replay change page.
+    // Hard encoded byte limit of a positioned row, watch or replay delivery.
     LIMIT_KIND_PAGE_BYTES = 4;
     // Maximum encoded byte size of a watch-session command frame.
     LIMIT_KIND_WATCH_FRAME_BYTES = 6;
@@ -4493,10 +4494,29 @@ message Refusal {
     LIMIT_KIND_READ_REQUEST_BYTES = 14;
   }
 
-  // DEFINITE: the request exceeded a closed protocol limit. Nothing was applied.
+  // DEFINITE: the request or one indivisible feed item exceeded a closed protocol limit. Nothing was applied.
   message LimitExceeded {
     LimitKind kind = 1;
     optional uint64 limit = 2;
+    // Present for a feed item which cannot fit the hard transport limit on its own page.
+    FeedItemPosition feed_item = 3;
+  }
+
+  message FeedItemPosition {
+    message Row {
+      Cut commit = 1;
+      ChangeEventPosition event = 2;
+    }
+    message Cell {
+      bytes database_id = 1;
+      uint64 head_version = 2;
+      uint64 source_id = 3;
+      uint64 source_sequence = 4;
+    }
+    oneof position {
+      Row row = 1;
+      Cell cell = 2;
+    }
   }
 
   message StagingRelease {

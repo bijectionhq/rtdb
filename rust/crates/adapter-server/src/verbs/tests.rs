@@ -1525,10 +1525,15 @@ fn positioned_change_reply_checks_delivery_count_and_shared_image_bytes() {
         ..feed_open(0)
     }).unwrap();
     data::change_page(&page, &open(bytes), 0, None, &interests).unwrap();
-    assert!(data::change_page(&page, &open(bytes - 1), 0, None, &interests).is_err());
+    data::change_page(&page, &open(bytes - 1), 0, None, &interests).unwrap();
 
     page.groups[0].events[1].interest = 2;
     assert!(data::change_page(&page, &open(0), 0, None, &interests).is_err());
+    let open_two = DecodedChangesOpen::try_from(&proto::ChangesOpen {
+        event_pages: Some(proto::ChangePageOptions { limit_events: 2, limit_bytes: bytes - 1, after: None }),
+        ..feed_open(0)
+    }).unwrap();
+    assert!(data::change_page(&page, &open_two, 0, None, &interests).is_err());
 }
 
 #[tokio::test(start_paused = true)]

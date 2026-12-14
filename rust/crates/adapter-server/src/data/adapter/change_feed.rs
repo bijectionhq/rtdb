@@ -455,6 +455,7 @@ pub(super) struct AttachedChanges<'a> {
     pub(super) attachment: &'a HostedDatabase,
     pub(super) database: DatabaseId,
     pub(super) cancellation: &'a CancellationToken,
+    pub(super) seal: Option<proto::SealKind>,
 }
 
 #[async_trait::async_trait]
@@ -474,6 +475,28 @@ impl TypedChangeSource for AttachedChanges<'_> {
     ) -> Outcome<rtdb_database::feeds::AdapterChanges> {
         self.attachment.adapter_keyed_changes(request, interest.place(), &interest.rows.key, &interest.lane, self.cancellation)
             .await.map_err(|error| refusal_of(&error))
+    }
+
+    async fn seal_positioned_page(&self, page: &mut proto::RowChangePage) -> Outcome<()> {
+        let Some(kind) = self.seal else { return Ok(()); };
+        let through = page.through.clone().ok_or(Reason::IncompleteHistory(proto::Empty {}))?;
+        if through.position > 0 {
+            let exact = self.attachment.adapter_cut_frame(through.position).await
+                .map_err(|error| read_cut_refusal(self.database, Some(through.position), &error))?;
+            if exact.as_ref().is_some_and(|frame| frame.frame.opening.header.requires_extension()) {
+                return Err(Reason::CertificateRequired(proto::refusal::CertificateRequired { cut: Some(through) }));
+            }
+            let (sealed, frame) = frame_sealed_exactly(exact, &through)?;
+            page.frame = Some(frame);
+            match kind {
+                proto::SealKind::Covering => {
+                    page.sealed = tip_evidence(self.attachment, self.cancellation).await;
+                    page.frame_sealed = Some(sealed);
+                }
+                proto::SealKind::Exact => page.sealed = Some(sealed),
+            }
+        }
+        Ok(())
     }
 }
 

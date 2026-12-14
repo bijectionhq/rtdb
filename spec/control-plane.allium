@@ -2231,6 +2231,10 @@ rule PoolFeedLosslessRepairOrReset {
     -- Keeper repair keeps the exact original ceiling across continuation pages and checks that ceiling before source work.
     -- A continuation cannot serve as a ceiling, and the ceiling's source vector must cover the starting vector.
     -- A selected replay coordinate without the historical transition and seal is a gap at the last proved position.
+    -- A first projected watch or replay change larger than the page byte target settles alone if it fits the hard transport limit.
+    -- A nonfitting later change stays beyond the delivered boundary.
+    -- Narrowing a live page on a byte spill keeps its original keeper starting sample.
+    -- A projected change larger than the hard transport limit is a definite page-byte refusal naming the admitted transition.
     -- Coordinates outside the admitted selection need no historical projection, but consume the same examination budget.
     -- If a gap follows an advance in the retained position, the owner settles that prefix with More even when every consumed change was excluded.
     -- A stationary range's watermark alone leaves the position at the gap and does not defer Reset.

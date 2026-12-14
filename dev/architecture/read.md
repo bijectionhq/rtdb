@@ -361,6 +361,10 @@ Other filters stay in the residual bucket, and address-only changes can reach th
 The full selection, validity and visibility checks still govern each candidate.
 A full projection references one image entry in the page's Arrow stream for its table, shared across eligible interests and commit groups.
 Those streams contain only images referenced by events in the delivered prefix.
+In positioned Data Changes, one delivery includes every fragment of an original receipt projected to one interest.
+A first delivery can exceed the requested page byte target and still settle alone.
+Packing verifies the reply size with exact seal evidence and protobuf framing and can shorten the prepared prefix without reopening row images.
+If the delivery cannot fit even alone, the definite page-byte refusal names its original receipt and interest.
 
 Witness work follows the indexed tables and places of signed posting ranges, routing inputs, summary contributors and memberships.
 An indexed min-heap also selects clock-due witnesses when no rows changed.

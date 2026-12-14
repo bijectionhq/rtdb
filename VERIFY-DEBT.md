@@ -7178,6 +7178,11 @@ Rust regressions and the new static mutation control are written and remain unru
 - The named-pin replacement requirement still needs the witness-selected replacement qualification, including a signed pin held at the old exact cut and an unresolved original opening that blocks activation.
 ## PC-D17 Wave 4 · indivisible typed row delivery
 
+- Round 3 oversized-item regressions are written and unrun. Run `cargo test --locked -p rtdb-adapter-protocol --lib positioned_page_counts_a_fragmented_before_and_put_projection_once_at_byte_equality`, `cargo test --locked -p rtdb-adapter-protocol --lib hosted_changes_bound_count_and_bytes_inside_one_commit`, `cargo test --locked -p rtdb-adapter-server --lib positioned_change_reply_checks_delivery_count_and_shared_image_bytes`, and `cargo test --locked -p rtdb-adapter-cell --lib oversized_first_cell_change_is_alone_or_refused_at_its_keeper_position`.
+- Qualify exact-framed Data Changes with and without seals, unary PoolWatch, PoolHeadReplay and both WatchSession commands with an oversized first item and a following item.
+- Run the written change-feed and pool-feed packing and definite-refusal source mutations in qualification.
+- The new positioned refusal payloads are included in the unrun `cargo test --locked -p rtdb-adapter-protocol --lib every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_status`.
+
 - Written and unrun: `cargo test --locked -p rtdb-adapter-server --lib positioned_page_counts_a_fragmented_before_and_put_projection_once_at_byte_equality`.
 - Written and unrun: `cargo test --locked -p rtdb-adapter-server --lib positioned_change_reply_checks_delivery_count_and_shared_image_bytes`.
 - Rerun `cargo test --locked -p rtdb-adapter-server --lib hosted_changes_bound_count_and_bytes_inside_one_commit` and qualify the updated `test_hosted_change_pages_check_fragment_limits_and_same_commit_progress` source controls.

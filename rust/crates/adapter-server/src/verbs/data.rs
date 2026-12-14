@@ -165,7 +165,7 @@ pub(crate) fn change_page<A>(
     let deliveries = change_groups(page, interests, through, open.event_limits.is_some())?;
     if let Some(limits) = open.event_limits {
         let bytes = rtdb_adapter_api::typed::changes::encoded_fields_len(&page.groups, &page.rows);
-        if deliveries > limits.event_limit() || bytes > limits.byte_limit() {
+        if deliveries > limits.event_limit() || (deliveries != 1 && bytes > limits.byte_limit()) {
             return Err(invalid());
         }
     }

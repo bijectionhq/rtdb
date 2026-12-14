@@ -563,6 +563,10 @@ An owner-feed `Malformed` ends a poll or subscription immediately as `rtdb.data.
 Subscription cancellation releases an in-flight keeper page read, including expiry repair, before it can settle a new position.
 A database subscription retains the applied cursor for the next page and the keeper wait, while its resume envelope carries that same position on the wire.
 Database subscription cursors fit the encoded Subscribe frame even with maximum credentials and cut fields.
+A first watch or replay change may exceed the change page byte target and settle alone.
+A later change that cannot fit remains beyond the settled prefix.
+If the page needs a narrower source read, it keeps the original keeper starting sample.
+If a change itself exceeds the transport ceiling, a definite page-byte refusal names the database, head version and keeper source position of the admitted transition.
 Route snapshots and armed and fired deadline discovery size continuations from their register positions and protobuf metadata.
 An incomplete `PoolHeadReplayPage` copies the opaque `FeedPosition` bytes from its `position` into `continuation`, and a resume request sends those bytes back unchanged.
 The adapter admits the exact replay selection and decodes that continuation once before dispatch.

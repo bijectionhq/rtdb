@@ -7,6 +7,7 @@ use logkeeper_contract::{
 use prost::Message;
 
 use crate::row_due::RowDueStatement;
+use rtdb_adapter_protocol::change_feed::{MAX_GRPC_MESSAGE_BYTES, feed_item_bytes_refusal};
 use rtdb_adapter_protocol::{decode::cell::PoolWatchSelection, seal_evidence::decode};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_cell::pool_feed::{
@@ -41,6 +42,7 @@ enum Applied {
 #[derive(Default)]
 struct PageChanges {
     bytes: usize,
+    first: Option<proto::refusal::feed_item_position::Cell>,
     by_database: BTreeMap<Bytes, EncodedChange>,
     /// The databases whose change on this page advanced their fired index.
     row_due: std::collections::BTreeSet<uuid::Uuid>,
@@ -51,6 +53,20 @@ impl PageChanges {
         self.by_database.values().filter(|change| change.value.committed.is_some())
             .filter_map(|change| change.value.scope.as_ref())
     }
+
+    fn check_transport(&self, encoded_len: usize) -> Reply<()> {
+        if encoded_len > MAX_GRPC_MESSAGE_BYTES {
+            return Err(self.first.clone().map_or_else(
+                || Reason::Internal(Empty {}),
+                |item| cell_item_bytes_refusal(item, MAX_GRPC_MESSAGE_BYTES),
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn cell_item_bytes_refusal(item: proto::refusal::feed_item_position::Cell, limit: usize) -> Reason {
+    feed_item_bytes_refusal(proto::refusal::feed_item_position::Position::Cell(item), limit)
 }
 
 struct EncodedChange {
@@ -81,7 +97,10 @@ impl PageChanges {
             .or_else(|| prior.get(id).map(|held| &held.cursor))
     }
 
-    fn push(&mut self, mut value: proto::PoolWatchChange, limit: usize) -> Reply<Applied> {
+    fn push(
+        &mut self, mut value: proto::PoolWatchChange, item: proto::refusal::feed_item_position::Cell,
+        target: usize, transport_bytes: usize,
+    ) -> Reply<Applied> {
         let previous = self.by_database.get(&value.database_id);
         let lifecycle_bytes = value.encoded_len();
         let new_lifecycle = std::mem::take(&mut value.lifecycle);
@@ -91,14 +110,15 @@ impl PageChanges {
         let len = value.encoded_len() + lifecycle_bytes;
         let field_bytes = 1 + prost::length_delimiter_len(len) + len;
         let bytes = self.bytes - previous.map_or(0, |change| change.field_bytes) + field_bytes;
-        if bytes > limit {
-            if self.by_database.is_empty() {
-                return Err(Reason::LimitExceeded(proto::refusal::LimitExceeded {
-                    kind: proto::refusal::LimitKind::PageBytes.into(),
-                    limit: Some(limit as u64),
-                }));
+        if self.first.is_some() {
+            if self.bytes > target || bytes > target.min(transport_bytes) {
+                return Ok(Applied::PageFull);
             }
-            return Ok(Applied::PageFull);
+        } else {
+            if bytes > transport_bytes {
+                return Err(cell_item_bytes_refusal(item, transport_bytes));
+            }
+            self.first = Some(item);
         }
         let id = value.database_id.clone();
         if let Some(previous) = self.by_database.remove(&id) {
@@ -115,6 +135,7 @@ struct ReadPage {
     page: proto::PoolWatchPage,
     full: bool,
     position: FeedPosition,
+    first: Option<proto::refusal::feed_item_position::Cell>,
 }
 
 /// One feed read whose every change is applied to the page: its `position` is never past an
@@ -291,23 +312,40 @@ impl PoolWatch {
             root_set_version: self.roots.versions().cell,
             feed_position: encoded,
         };
-        let changes = page.changes.by_database.into_values().map(|c| c.value).collect();
+        let mut changes = page.changes;
+        let wire_changes = std::mem::take(&mut changes.by_database).into_values().map(|c| c.value).collect();
         let shard_horizons = wire_horizons(&page.horizons);
-        Ok(proto::PoolHeadReplayPage {
+        let reply = proto::PoolHeadReplayPage {
             from: request.after,
             through: Some(request.through),
             interval: Some(selection),
-            changes,
+            changes: wire_changes,
             remainder: Some(remainder),
             shard_horizons,
             position: Some(position),
-        })
+        };
+        changes.check_transport(prost::encoding::message::encoded_len(1, &reply))?;
+        Ok(reply)
     }
 
     /// Reads one feed page from `start` and applies its changes. A page that fills before its
     /// last change is read again with a smaller limit, so the returned position never passes a
     /// change the page does not carry.
     async fn read_applied(&self, read: &FeedRead<'_>, window: FeedWindow<'_>) -> Reply<AppliedPage> {
+        let sampled;
+        let window = match window {
+            FeedWindow::Live(start) if start.is_none_or(FeedPosition::is_empty) => {
+                sampled = read.feed.lookup(read.ranges).await.map_err(feed_poll_refusal)?;
+                if sampled.is_empty() {
+                    return Ok(AppliedPage {
+                        changes: PageChanges::default(), position: sampled, continuity: Continuity::Continuous,
+                        end: FeedPageEnd::CaughtUp, horizons: FeedHorizons::new(),
+                    });
+                }
+                FeedWindow::Live(Some(&sampled))
+            }
+            opened => opened,
+        };
         let mut limit = PER_SOURCE;
         loop {
             let page = match &window {
@@ -341,13 +379,8 @@ impl PoolWatch {
                     end: page.end,
                 });
             };
+            debug_assert!(index > 0 && index < limit);
             limit = index.min(limit - 1);
-            if limit == 0 {
-                return Err(Reason::LimitExceeded(proto::refusal::LimitExceeded {
-                    kind: proto::refusal::LimitKind::PageBytes.into(),
-                    limit: Some(CHANGE_BYTES as u64),
-                }));
-            }
         }
     }
 
@@ -393,7 +426,7 @@ impl PoolWatch {
                 return Err(expired());
             }
             let full = applied.end == FeedPageEnd::More;
-            let changes = applied.changes;
+            let mut changes = applied.changes;
             let encoded = applied.position.encode().map_err(|error| refusal(&error))?;
             let position = proto::PoolWatchPosition {
                 cell: node.access.cell().into(),
@@ -413,16 +446,17 @@ impl PoolWatch {
                 None
             };
             capability.check(self.wall.now()).map_err(|error| refusal(&error))?;
-            let changes = changes.by_database.into_values().map(|change| change.value).collect();
+            let wire_changes = std::mem::take(&mut changes.by_database).into_values().map(|change| change.value).collect();
             let page = proto::PoolWatchPage {
-                changes,
+                changes: wire_changes,
                 position: Some(position),
                 pool_lifecycle: Vec::new(),
                 row_dues,
                 owner_counters,
                 shard_horizons: wire_horizons(&applied.horizons),
             };
-            Ok(ReadPage { page, full, position: applied.position })
+            changes.check_transport(prost::encoding::message::encoded_len(1, &page))?;
+            Ok(ReadPage { page, full, position: applied.position, first: changes.first })
         })
     }
 
@@ -562,6 +596,7 @@ impl PoolWatch {
             previous_scope: None,
         };
         let scope = state.head.as_ref().and_then(|h| h.scope.clone());
+        capability.check(self.wall.now()).map_err(|error| refusal(&error))?;
         let applied = changes.push(
             proto::PoolWatchChange {
                 database_id: id,
@@ -572,7 +607,14 @@ impl PoolWatch {
                 lifecycle: vec![event],
                 replay_segment_id: None,
             },
+            proto::refusal::feed_item_position::Cell {
+                database_id: Bytes::copy_from_slice(&db_id),
+                head_version: change.head_version,
+                source_id: change.source_id,
+                source_sequence: change.source_seq,
+            },
             CHANGE_BYTES,
+            MAX_GRPC_MESSAGE_BYTES,
         )?;
         if applied == Applied::Consumed && matches!(change.kind, FeedChangeKind::RowDue { .. }) {
             changes.row_due.insert(uuid::Uuid::from_u128(change.db.db.0));
@@ -967,10 +1009,39 @@ mod page_changes_tests {
             ..Default::default()
         };
         let limit = proto::PoolWatchPage { changes: vec![change.clone()], ..Default::default() }.encoded_len();
+        let item = proto::refusal::feed_item_position::Cell { database_id: change.database_id.clone(), ..Default::default() };
         let mut changes = PageChanges::default();
-        assert!(matches!(changes.push(change.clone(), limit), Ok(Applied::Consumed)));
-        assert!(matches!(changes.push(change.clone(), limit), Ok(Applied::PageFull)));
+        assert!(matches!(changes.push(change.clone(), item.clone(), limit, limit), Ok(Applied::Consumed)));
+        assert!(matches!(changes.push(change.clone(), item, limit, limit), Ok(Applied::PageFull)));
         assert_eq!(changes.bytes, limit);
         assert_eq!(changes.by_database[&change.database_id].value, change);
+    }
+
+    #[test]
+    fn oversized_first_cell_change_is_alone_or_refused_at_its_keeper_position() {
+        use proto::refusal::feed_item_position::{Cell, Position};
+
+        let change = proto::PoolWatchChange {
+            database_id: Bytes::from_static(&[5; 16]),
+            feed_key: Bytes::from(vec![42; 256]),
+            ..Default::default()
+        };
+        let item = Cell { database_id: change.database_id.clone(), head_version: 11, source_id: 7, source_sequence: 4 };
+        let bytes = proto::PoolWatchPage { changes: vec![change.clone()], ..Default::default() }.encoded_len();
+        let mut page = PageChanges::default();
+        assert_eq!(page.push(change.clone(), item.clone(), bytes - 1, bytes), Ok(Applied::Consumed));
+        assert_eq!(page.bytes, bytes);
+        let following = proto::PoolWatchChange { database_id: change.database_id.clone(), ..Default::default() };
+        assert_eq!(page.push(following, Cell { source_sequence: 5, ..item.clone() }, bytes - 1, bytes), Ok(Applied::PageFull));
+        assert_eq!(page.by_database[&change.database_id].value, change);
+
+        let mut empty = PageChanges::default();
+        let Err(Reason::LimitExceeded(limit)) = empty.push(change, item.clone(), bytes - 2, bytes - 1)
+            else { panic!("expected a definite page-byte refusal") };
+        assert_eq!(limit.kind(), proto::refusal::LimitKind::PageBytes);
+        assert_eq!(limit.limit, Some((bytes - 1) as u64));
+        assert_eq!(limit.feed_item.and_then(|item| item.position), Some(Position::Cell(item)));
+        assert!(empty.by_database.is_empty());
+        assert!(empty.first.is_none());
     }
 }

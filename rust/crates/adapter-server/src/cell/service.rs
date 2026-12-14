@@ -48,7 +48,7 @@ use rtdb_adapter_cell::heads::route::{BoundHeads, NodeHeads};
 use rtdb_adapter_cell::lifecycle::{BoundLifecycle, PoolLifecycle};
 
 /// The largest request or reply message the service decodes or encodes.
-pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
+pub const MAX_MESSAGE_BYTES: usize = rtdb_adapter_protocol::change_feed::MAX_GRPC_MESSAGE_BYTES;
 
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 type Replies<T> = BoxStream<'static, Result<T, Status>>;

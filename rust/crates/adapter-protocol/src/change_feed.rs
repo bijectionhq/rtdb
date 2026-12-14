@@ -16,6 +16,18 @@ use super::{
 
 /// The memory one change feed's interests may hold, charged to its call's memory.
 pub const CHANGE_FEED_BYTES: usize = 64 * 1024 * 1024;
+/// The maximum encoded gRPC message on the public Data and Cell services.
+pub const MAX_GRPC_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
+
+pub fn feed_item_bytes_refusal(
+    position: proto::refusal::feed_item_position::Position, limit: usize,
+) -> proto::refusal::Reason {
+    proto::refusal::Reason::LimitExceeded(proto::refusal::LimitExceeded {
+        kind: proto::refusal::LimitKind::PageBytes.into(),
+        limit: Some(limit as u64),
+        feed_item: Some(proto::refusal::FeedItemPosition { position: Some(position) }),
+    })
+}
 
 /// The memory scope of one change feed under its call's `memory`.
 pub fn change_feed_memory(memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Arc<rtdb_budget::memory::MemoryBudget> {

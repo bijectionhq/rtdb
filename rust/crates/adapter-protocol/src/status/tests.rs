@@ -192,7 +192,23 @@ fn all_reasons() -> Vec<Reason> {
         Reason::LimitExceeded(LimitExceeded {
             kind: LimitKind::RowDeadlines.into(),
             limit: Some(rtdb_history::row_deadline::MAX_ROW_DEADLINES as u64),
+            feed_item: None,
         }),
+        crate::change_feed::feed_item_bytes_refusal(
+            refusal::feed_item_position::Position::Cell(refusal::feed_item_position::Cell {
+                database_id: Bytes::from_static(&[7; 16]), head_version: 11, source_id: 3, source_sequence: 4,
+            }),
+            crate::change_feed::MAX_GRPC_MESSAGE_BYTES,
+        ),
+        crate::change_feed::feed_item_bytes_refusal(
+            refusal::feed_item_position::Position::Row(refusal::feed_item_position::Row {
+                commit: Some(crate::proto::Cut {
+                    database_id: Bytes::from_static(&[7; 16]), position: 11, time_micros: Some(33),
+                }),
+                event: Some(crate::proto::ChangeEventPosition { event_key: Bytes::from_static(&[4; 32]), interest: 2 }),
+            }),
+            crate::change_feed::MAX_GRPC_MESSAGE_BYTES,
+        ),
         Reason::OutsideWindow(refusal::OutsideWindow {
             side: refusal::outside_window::Side::Early.into(),
         }),
@@ -504,6 +520,7 @@ fn external_and_anomaly_statuses_always_decode_to_a_typed_refusal() {
             Reason::LimitExceeded(LimitExceeded {
                 kind: LimitKind::RowDeadlines.into(),
                 limit: Some(rtdb_history::row_deadline::MAX_ROW_DEADLINES as u64),
+                feed_item: None,
             }),
             RefusalEffect::NotApplied,
         )
@@ -550,6 +567,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
         Reason::LimitExceeded(LimitExceeded {
             kind: LimitKind::PageSize.into(),
             limit: Some(128),
+            feed_item: None,
         }),
     );
 
@@ -568,6 +586,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
         Reason::LimitExceeded(LimitExceeded {
             kind: LimitKind::FeedIntervals.into(),
             limit: Some(max_intervals as u64),
+            feed_item: None,
         }),
     );
 
@@ -584,6 +603,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
         Reason::LimitExceeded(LimitExceeded {
             kind: LimitKind::FeedKeyBytes.into(),
             limit: Some(max_feed_key as u64),
+            feed_item: None,
         }),
     );
 
@@ -601,6 +621,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
         Reason::LimitExceeded(LimitExceeded {
             kind: LimitKind::BatchSize.into(),
             limit: Some(1024),
+            feed_item: None,
         }),
     );
 
@@ -619,6 +640,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
         Reason::LimitExceeded(LimitExceeded {
             kind: LimitKind::CallerLabelBytes.into(),
             limit: Some(max_caller_label as u64),
+            feed_item: None,
         }),
     );
 
@@ -654,6 +676,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
         Reason::LimitExceeded(LimitExceeded {
             kind: LimitKind::SplitChildren.into(),
             limit: Some(max_split_children as u64),
+            feed_item: None,
         }),
     );
 }

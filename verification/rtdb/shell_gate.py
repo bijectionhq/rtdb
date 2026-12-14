@@ -5010,6 +5010,22 @@ class ShellTests(unittest.TestCase):
             ("\n                            break;",),
         )
 
+    def test_an_oversized_cell_item_settles_alone_unless_it_exceeds_transport(self):
+        law = "a Cell page accepts an oversized first item and defers the next unless the item alone exceeds transport"
+        self.check_rejected_replacements(
+            "pool-feed", law, "self.bytes > target || bytes > target.min(transport_bytes)",
+            ("bytes > target.min(transport_bytes)",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed", law, "if bytes > transport_bytes {", ("if bytes > target {",),
+        )
+
+    def test_a_cell_byte_spill_keeps_the_initial_live_keeper_sample(self):
+        self.check_rejected_replacements(
+            "pool-feed", "a byte spill narrows the original live keeper sample",
+            "FeedWindow::Live(Some(&sampled))", ("FeedWindow::Live(None)",),
+        )
+
     def test_pool_head_replay_uses_the_admitted_sample(self):
         stays_at_ceiling = "bounded replay uses only the sampled retained span and completes only at its ceiling"
         self.check_rejected_replacements(
@@ -5132,8 +5148,8 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "pool-feed",
             "expired-range replay returns a resumable repaired position",
-            "position: Some(position),\n        })",
-            ("position: None,\n        })",),
+            "position: Some(position),\n        };\n        changes.check_transport",
+            ("position: None,\n        };\n        changes.check_transport",),
         )
         self.check_rejected_replacements(
             "pool-feed",
@@ -14109,8 +14125,9 @@ class ShellTests(unittest.TestCase):
             ("events.chunk_by(same_delivery).take(remaining)", "events.chunk_by(same_delivery)"),
             ("remaining -= 1;\n            }\n            if end > 0", "remaining -= delivery.len();\n            }\n            if end > 0"),
             ("delivery_position(left) == delivery_position(right)", "delivery_position(left).0 == delivery_position(right).0"),
-            ("if count == 1 {\n                return Err(super::change_feed::change_feed_bytes_refusal());", "if count == 2 {\n                return Err(super::change_feed::change_feed_bytes_refusal());"),
-            ("if wire.encoded_len() > limits.byte_limit()", "if false"),
+            ("if count > 1 {\n                limit = count / 2;", "if count > 0 {\n                limit = count / 2;"),
+            ("if bytes > limits.byte_limit().min(transport_bytes)", "if false"),
+            ("if bytes > transport_bytes {", "if bytes > limits.byte_limit() {"),
             ("delivery_position(events.last().expect(\"a nonempty receipt prefix\"))", "delivery_position(&events[0])"),
         ):
             self.check_rejected_replacements("change-feed", bound, original, (replacement,))
@@ -14137,6 +14154,12 @@ class ShellTests(unittest.TestCase):
             "change-feed", "the live stream emits cursor progress at the same commit",
             "let progressed = through > position || page.through_event != after_event;",
             ("let progressed = through > position;",),
+        )
+
+    def test_positioned_reply_charges_the_exact_sealed_envelope(self):
+        self.check_rejected_replacements(
+            "change-feed", "a positioned page sizes the sealed reply and retries a shorter prepared prefix",
+            "if changes_reply_bytes(&page, database) > MAX_GRPC_MESSAGE_BYTES {", ("if false {",),
         )
 
     def test_erased_change_addresses_keep_receipts_and_reject_row_material(self):

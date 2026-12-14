@@ -756,6 +756,10 @@ entity TypedFeedPage {
     -- per place (the place's length and bytes as the key prefix).
     -- A delivered page reports inclusive whole-version completeness for each named range under its interest's own selection and authority.
     -- A range can advance with no selected events, but never into a partly delivered commit.
+    -- In positioned Data Changes, all fragments of an original receipt for one interest form one delivery.
+    -- A first delivery larger than the page byte target settles alone if the framed reply fits the hard transport limit.
+    -- A nonfitting later delivery stays unread at the settled boundary.
+    -- A delivery larger than the hard transport limit is a definite page-byte refusal naming its admitted receipt and interest.
     -- A feed of a single named range can advance once the owners of that range have completed the interval.
     -- It reads the whole table only when an interest on it follows every place or a place family, whose places hold
     -- no single key range.

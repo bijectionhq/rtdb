@@ -23,6 +23,7 @@ type SharedChange = InterestChange<Arc<Row>>;
 use crate::{
     Outcome, RowChangeResponse, database::to_wire, interests::{InterestIndex, KeyedInterest, TableRead, Target}, proto::{self, refusal::Reason},
 };
+use crate::change_feed::{MAX_GRPC_MESSAGE_BYTES, feed_item_bytes_refusal};
 
 /// The head a typed change page reads: an attached database's, or a terminally sealed history's.
 #[async_trait::async_trait]
@@ -38,6 +39,8 @@ pub trait TypedChangeSource: Send + Sync {
     async fn keyed_touches(&self, _request: AdapterChangesRequest, _interest: &KeyedInterest) -> Outcome<AdapterChanges> {
         Err(Reason::Unindexed(proto::Empty {}))
     }
+
+    async fn seal_positioned_page(&self, _page: &mut proto::RowChangePage) -> Outcome<()> { Ok(()) }
 }
 
 /// One typed change page's selection: the feed's interests, each under its own admission, the exclusive cursor, the
@@ -267,55 +270,67 @@ async fn project_change_window<A>(
         groups.retain(|at, _| *at <= last);
         through = last;
     }
-    let (mut encoded, mut last, mut through_event) = match read.event_pages {
-        Some(limits) => bounded_groups(&mut groups, &tables, limits, through)?,
-        None => {
-            let groups = encode_groups(groups.iter().map(|(&at, events)| (Version(at), events.as_slice())), &tables)?;
-            (groups, through, None)
-        }
-    };
-    if matches!(end, CommitEnd::Event(_)) && last == frontier.0 && through_event.is_none() {
-        let group = encoded.groups.last().ok_or_else(incomplete)?;
-        let event = group.events.last().ok_or_else(incomplete)?;
-        let receipt = event.writer_receipt.as_ref().ok_or_else(incomplete)?;
-        last = group.at;
-        through_event = Some(proto::ChangeEventPosition { event_key: receipt.event_key.clone(), interest: event.interest });
-    }
-    if coalesced {
-        // The ordinary bounds chose the resumable prefix. Compact only inside it, so a dropped image
-        // always has a successor in this same page, including when the page stopped inside a commit.
-        let mut covered = encoded.groups.iter().map(|group| {
-            let mut events = groups.remove(&group.at).expect("an encoded group came from the projected events");
-            events.truncate(group.events.len());
-            ChangeGroup { at: Version(group.at), events }
-        }).collect::<Vec<_>>();
-        retain_latest_rows(&mut covered, |event| match (&mut event.change, read.interests.target(event.interest)) {
-            (HostedChange::Row(row), Some(Target::LatestRows(_))) => {
-                row.coalescing_key().map(|key| (event.interest, key))
+    let mut limits = read.event_pages;
+    loop {
+        let (mut encoded, mut last, mut through_event, count) = match limits {
+            Some(limits) => bounded_groups(&mut groups, &tables, limits, MAX_GRPC_MESSAGE_BYTES, through)?,
+            None => {
+                let groups = encode_groups(groups.iter().map(|(&at, events)| (Version(at), events.as_slice())), &tables)?;
+                (groups, through, None, 0)
             }
-            _ => None,
-        });
-        encoded = encode_groups(covered.iter().map(|group| (group.at, group.events.as_slice())), &tables)?;
+        };
+        if matches!(end, CommitEnd::Event(_)) && last == frontier.0 && through_event.is_none() {
+            let group = encoded.groups.last().ok_or_else(incomplete)?;
+            let event = group.events.last().ok_or_else(incomplete)?;
+            let receipt = event.writer_receipt.as_ref().ok_or_else(incomplete)?;
+            last = group.at;
+            through_event = Some(proto::ChangeEventPosition { event_key: receipt.event_key.clone(), interest: event.interest });
+        }
+        if coalesced {
+            // The ordinary bounds chose the resumable prefix. Compact only inside it, so a dropped image
+            // always has a successor in this same page, including when the page stopped inside a commit.
+            let mut covered = encoded.groups.iter().map(|group| {
+                let events = groups[&group.at][..group.events.len()].to_vec();
+                ChangeGroup { at: Version(group.at), events }
+            }).collect::<Vec<_>>();
+            retain_latest_rows(&mut covered, |event| match (&mut event.change, read.interests.target(event.interest)) {
+                (HostedChange::Row(row), Some(Target::LatestRows(_))) => {
+                    row.coalescing_key().map(|key| (event.interest, key))
+                }
+                _ => None,
+            });
+            encoded = encode_groups(covered.iter().map(|group| (group.at, group.events.as_slice())), &tables)?;
+        }
+        let time = times.get(&last).ok_or_else(incomplete)?;
+        let range_completeness = read.interests.range_completeness(last, through_event.is_some()).collect();
+        let opening = source.edep_opening(last);
+        let mut page = proto::RowChangePage {
+            edep_evidence: edep::encode(
+                owners.iter().flat_map(|owner| owner.covers_at(Version(last))).chain(mask_covers.iter().copied()).max(),
+                opening,
+            ).map_err(|error| crate::lifecycle::refusal(&error))?,
+            certificate: None, frame: None, frame_sealed: None, owner_complete_through: None,
+            after: read.after,
+            through: Some(proto::Cut { database_id: to_wire(database), position: last, time_micros: (last > 0).then_some(time.0) }),
+            groups: encoded.groups,
+            rows: encoded.rows,
+            sealed: None,
+            after_event: read.after_event.cloned(),
+            through_event,
+            range_completeness,
+        };
+        if let Some(positioned) = &mut limits {
+            source.seal_positioned_page(&mut page).await?;
+            if changes_reply_bytes(&page, database) > MAX_GRPC_MESSAGE_BYTES {
+                if count > 1 {
+                    positioned.events = (count / 2) as u32;
+                    continue;
+                }
+                return Err(oversized_row_page(&page));
+            }
+        }
+        return Ok(ProjectedChanges::Answer(RowChangeResponse::Page(page)));
     }
-    let time = times.get(&last).ok_or_else(incomplete)?;
-    let range_completeness = read.interests.range_completeness(last, through_event.is_some()).collect();
-    let opening = source.edep_opening(last);
-    let page = proto::RowChangePage {
-        edep_evidence: edep::encode(
-            owners.iter().flat_map(|owner| owner.covers_at(Version(last))).chain(mask_covers.iter().copied()).max(),
-            opening,
-        ).map_err(|error| crate::lifecycle::refusal(&error))?,
-        certificate: None, frame: None, frame_sealed: None, owner_complete_through: None,
-        after: read.after,
-        through: Some(proto::Cut { database_id: to_wire(database), position: last, time_micros: (last > 0).then_some(time.0) }),
-        groups: encoded.groups,
-        rows: encoded.rows,
-        sealed: None,
-        after_event: read.after_event.cloned(),
-        through_event,
-        range_completeness,
-    };
-    Ok(ProjectedChanges::Answer(RowChangeResponse::Page(page)))
 }
 
 fn encode_groups<'a>(
@@ -334,8 +349,8 @@ fn same_delivery(left: &SharedChange, right: &SharedChange) -> bool {
 
 fn bounded_groups(
     groups: &mut BTreeMap<u64, Vec<SharedChange>>, tables: &BTreeMap<TableName, Defined>,
-    limits: ChangeLimits, through: u64,
-) -> Outcome<(EncodedChanges, u64, Option<proto::ChangeEventPosition>)> {
+    limits: ChangeLimits, transport_bytes: usize, through: u64,
+) -> Outcome<(EncodedChanges, u64, Option<proto::ChangeEventPosition>, usize)> {
     for events in groups.values_mut() {
         events.sort_by(|left, right| delivery_position(left).cmp(&delivery_position(right)));
         events.dedup();
@@ -356,22 +371,48 @@ fn bounded_groups(
         }
         let count = limit - remaining;
         let wire = encode_groups(prefix.iter().copied(), tables)?;
-        if wire.encoded_len() > limits.byte_limit() {
-            if count == 1 {
-                return Err(super::change_feed::change_feed_bytes_refusal());
+        let bytes = wire.encoded_len();
+        if bytes > limits.byte_limit().min(transport_bytes) {
+            if count > 1 {
+                limit = count / 2;
+                continue;
             }
-            limit = count / 2;
-            continue;
+            if bytes > transport_bytes {
+                let event = &prefix[0].1[0];
+                let receipt = event.writer_receipt.as_ref().expect("projected writer receipt");
+                return Err(row_item_bytes_refusal(receipt, event.interest, transport_bytes));
+            }
         }
-        if count == total { return Ok((wire, through, None)); }
+        if count == total { return Ok((wire, through, None, count)); }
 
         let (at, events) = prefix.last().expect("a bounded prefix is nonempty");
         let cursor = (events.len() < groups[&at.0].len()).then(|| {
             let (event_key, interest) = delivery_position(events.last().expect("a nonempty receipt prefix"));
             proto::ChangeEventPosition { event_key: event_key.to_vec().into(), interest }
         });
-        return Ok((wire, at.0, cursor));
+        return Ok((wire, at.0, cursor, count));
     }
+}
+
+fn row_item_bytes_refusal(receipt: &proto::ChangeWriterReceipt, interest: u64, limit: usize) -> Reason {
+    use proto::refusal::feed_item_position::{Position, Row};
+    feed_item_bytes_refusal(Position::Row(Row {
+        commit: receipt.commit.clone(),
+        event: Some(proto::ChangeEventPosition { event_key: receipt.event_key.clone(), interest }),
+    }), limit)
+}
+
+fn changes_reply_bytes(page: &proto::RowChangePage, database: DatabaseId) -> usize {
+    use prost::encoding::{bytes, message};
+    bytes::encoded_len(100, &to_wire(database)) + message::encoded_len(1, page)
+}
+
+fn oversized_row_page(page: &proto::RowChangePage) -> Reason {
+    let Some(event) = page.groups.first().and_then(|group| group.events.first()) else {
+        return Reason::Internal(proto::Empty {});
+    };
+    let Some(receipt) = &event.writer_receipt else { return Reason::Internal(proto::Empty {}); };
+    row_item_bytes_refusal(receipt, event.interest, MAX_GRPC_MESSAGE_BYTES)
 }
 
 pub fn feed_pin_refusal(database: DatabaseId, error: &rtdb_value::error::Anomaly) -> Reason {
@@ -832,7 +873,7 @@ mod tests {
         assert_eq!(after.event_key, first_event.writer_receipt.as_ref().unwrap().event_key);
 
         let bytes = prost::encoding::message::encoded_len(3, &first.groups[0]) as u32;
-        let limits = ChangeLimits { bytes: bytes, ..Default::default() };
+        let limits = ChangeLimits { bytes: bytes - 1, ..Default::default() };
         let resume = TypedChangesRead { interests: &interests, after: 1, through: Some(1), limit_groups: 0, after_event: Some(after), event_pages: Some(limits) };
         let RowChangeResponse::Page(next) = project_typed_changes(&source, database, resume).await.unwrap()
             else { panic!("resumed fragment") };
@@ -878,11 +919,12 @@ mod tests {
         let bytes = encode_groups([(Version(1), &deliveries[..2])], &tables).unwrap().encoded_len();
         assert!(encode_groups([(Version(1), deliveries.as_slice())], &tables).unwrap().encoded_len() > bytes);
 
-        for events in [1, 2] {
-            let limits = ChangeLimits { groups: 0, events, bytes: bytes.try_into().unwrap() };
+        for (events, soft_bytes) in [(1, bytes), (2, bytes), (2, bytes - 1)] {
+            let limits = ChangeLimits { groups: 0, events, bytes: soft_bytes.try_into().unwrap() };
             let mut groups = BTreeMap::from([(1, deliveries.clone())]);
-            let (encoded, at, next) = bounded_groups(&mut groups, &tables, limits, 1).unwrap();
+            let (encoded, at, next, count) = bounded_groups(&mut groups, &tables, limits, bytes, 1).unwrap();
             assert_eq!(encoded.encoded_len(), bytes);
+            assert_eq!(count, 1);
             assert_eq!(at, 1);
             assert_eq!(next, Some(proto::ChangeEventPosition { event_key: vec![2; 32].into(), interest: 4 }));
             let page = proto::RowChangePage { groups: encoded.groups, rows: encoded.rows, ..Default::default() };
@@ -891,6 +933,18 @@ mod tests {
             assert_eq!(delivered.len(), 2);
             assert!(delivered.iter().all(|event| event.interest == 4));
         }
+
+        let receipt = deliveries[0].writer_receipt.clone().unwrap();
+        let mut groups = BTreeMap::from([(1, deliveries)]);
+        let refusal = bounded_groups(&mut groups, &tables, ChangeLimits::default(), bytes - 1, 1)
+            .err().expect("the full first delivery exceeds the hard maximum");
+        let Reason::LimitExceeded(limit) = refusal else { panic!("expected a definite page-byte refusal") };
+        assert_eq!(limit.kind(), proto::refusal::LimitKind::PageBytes);
+        assert_eq!(limit.limit, Some((bytes - 1) as u64));
+        let Some(proto::refusal::feed_item_position::Position::Row(position)) =
+            limit.feed_item.and_then(|item| item.position) else { panic!("expected the original row delivery") };
+        assert_eq!(position.commit, receipt.commit);
+        assert_eq!(position.event, Some(proto::ChangeEventPosition { event_key: receipt.event_key, interest: 4 }));
     }
 
     #[tokio::test]

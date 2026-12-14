@@ -61,7 +61,7 @@
         "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
-        "Changes checks the encoded selection registration before charging feed memory": "(?s)let bytes = registration\\.encoded_len\\(\\);\\s*if matches!\\(&interest\\.target, Some\\(proto::interest::Target::Selection\\(_\\)\\)\\)\\s*&& bytes > rtdb_index::read_token::READ_ENVELOPE_BYTES\\s*\\{\\s*return Err\\(proto::refusal::Reason::LimitExceeded\\(proto::refusal::LimitExceeded \\{\\s*kind: proto::refusal::LimitKind::ReadRequestBytes\\.into\\(\\),\\s*limit: Some\\(rtdb_index::read_token::READ_ENVELOPE_BYTES as u64\\),\\s*\\}\\)\\);.*?memory\\.try_reserve\\(4 \\* \\(INTEREST_OVERHEAD \\+ bytes\\)\\)"
+        "Changes checks the encoded selection registration before charging feed memory": "(?s)let bytes = registration\\.encoded_len\\(\\);\\s*if matches!\\(&interest\\.target, Some\\(proto::interest::Target::Selection\\(_\\)\\)\\)\\s*&& bytes > rtdb_index::read_token::READ_ENVELOPE_BYTES\\s*\\{\\s*return Err\\(proto::refusal::Reason::LimitExceeded\\(proto::refusal::LimitExceeded \\{\\s*kind: proto::refusal::LimitKind::ReadRequestBytes\\.into\\(\\),\\s*limit: Some\\(rtdb_index::read_token::READ_ENVELOPE_BYTES as u64\\),\\s*feed_item: None,\\s*\\}\\)\\);.*?memory\\.try_reserve\\(4 \\* \\(INTEREST_OVERHEAD \\+ bytes\\)\\)"
       }
     },
     {

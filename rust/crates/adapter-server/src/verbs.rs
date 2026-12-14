@@ -708,6 +708,7 @@ async fn register<P: ChangeFeedPort>(
         return Err(proto::refusal::Reason::LimitExceeded(proto::refusal::LimitExceeded {
             kind: proto::refusal::LimitKind::ReadRequestBytes.into(),
             limit: Some(rtdb_index::read_token::READ_ENVELOPE_BYTES as u64),
+            feed_item: None,
         }));
     }
     let handle = registration.authority_handle.ok_or_else(invalid)?;
@@ -796,6 +797,7 @@ async fn set_authority<P: ChangeFeedPort>(
         return Err(proto::refusal::Reason::LimitExceeded(proto::refusal::LimitExceeded {
             kind: proto::refusal::LimitKind::CapabilityChainBytes.into(),
             limit: Some(rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES as u64),
+            feed_item: None,
         }));
     }
     let charge = memory.try_reserve(4 * (INTEREST_OVERHEAD + credential.encoded_len())).ok_or_else(change_feed_bytes_refusal)?;

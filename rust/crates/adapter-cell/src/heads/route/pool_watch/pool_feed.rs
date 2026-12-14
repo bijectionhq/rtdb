@@ -220,8 +220,25 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, position: Option<&FeedP
         let _ = tx.send(Err(refusal(&error))).await;
         return false;
     }
-    let wire_changes: Vec<_> = changes.by_database.into_values().map(|c| c.value).collect();
-    for cursor in wire_changes.iter().filter_map(|c| c.cursor.as_ref()) {
+    let mut changes = changes;
+    let wire_changes = std::mem::take(&mut changes.by_database).into_values().map(|c| c.value).collect();
+    let page = proto::PoolWatchPage {
+        changes: wire_changes,
+        position: Some(position),
+        pool_lifecycle: Vec::new(),
+        row_dues,
+        shard_horizons,
+        owner_counters,
+    };
+    // Include both message wrappers and the widest subscription id accepted by WatchSession.
+    let reply_bytes = prost::encoding::message::encoded_len(1, &page);
+    let frame_bytes = prost::encoding::uint64::encoded_len(1, &u64::MAX)
+        + prost::encoding::key_len(6) + prost::length_delimiter_len(reply_bytes) + reply_bytes;
+    if let Err(reason) = changes.check_transport(frame_bytes) {
+        let _ = tx.send(Err(reason)).await;
+        return false;
+    }
+    for cursor in page.changes.iter().filter_map(|c| c.cursor.as_ref()) {
         let bytes = 4 * (cursor.encoded_len() + std::mem::size_of::<HeldCursor>());
         let Ok(mem) = memory.try_reserve(bytes).ok_or_else(watch_bytes_refusal) else {
             let _ = tx.send(Err(watch_bytes_refusal())).await;
@@ -232,13 +249,5 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, position: Option<&FeedP
             HeldCursor { cursor: cursor.clone(), _memory: Some(mem) },
         );
     }
-    let page = proto::PoolWatchPage {
-        changes: wire_changes,
-        position: Some(position),
-        pool_lifecycle: Vec::new(),
-        row_dues,
-        shard_horizons,
-        owner_counters,
-    };
     tx.send(Ok(page)).await.is_ok()
 }

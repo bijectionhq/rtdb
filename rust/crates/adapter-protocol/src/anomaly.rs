@@ -213,6 +213,7 @@ pub(super) fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::RowDeadlines)) => Reason::LimitExceeded(LimitExceeded {
             kind: LimitKind::RowDeadlines.into(),
             limit: Some(rtdb_history::row_deadline::MAX_ROW_DEADLINES as u64),
+            feed_item: None,
         }),
         Kind::Incorrect(_) => Reason::InvalidRequest(Empty {}),
         Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed | ForbiddenKind::NotOwner) => {
@@ -500,6 +501,7 @@ mod tests {
             Some(Reason::LimitExceeded(LimitExceeded {
                 kind: LimitKind::RowDeadlines.into(),
                 limit: Some(8),
+                feed_item: None,
             }))
         );
         assert_eq!(
