@@ -735,16 +735,18 @@ impl<'a> CollectionRecords<'a> {
         Self { store }
     }
 
-    /// All per-database prefixes under `collection/` swept during disposal.
+    /// Per-database records that the object sweep can retire before settling the terminal log.
+    /// Staged payload custody needs key puncture before removal.
+    /// Segment journals are kept until the prepared completion receipt supplies their final extent and deadline.
     pub fn sweep_prefixes(database: Uuid) -> [String; 6] {
         let id = database.simple();
         [
             format!("collection/roots/{id}"),
-            format!("collection/retired/{id}"),
-            format!("collection/punctures/{id}"),
+            Self::retired_prefix(database),
+            format!("{PUNCTURES_PREFIX}/{id}"),
             format!("collection/final-retirement/{id}"),
             format!("collection/held-answer-floor/{id}"),
-            format!("collection/claims/{id}"),
+            Self::claims_prefix(database),
         ]
     }
 
@@ -882,10 +884,39 @@ impl<'a> CollectionRecords<'a> {
         Ok(self.read_root_register(database).await?.is_some_and(|register| !register.live.is_empty()))
     }
 
-    /// Removes `database`'s root register (disposal sweep and tests only).
+    /// Removes the root register after a terminal decision.
+    /// A disposal tombstone authorizes puncture of the former writer's staged payloads before its birth record goes.
     pub async fn delete_root_register(&self, database: Uuid) -> Result<()> {
+        if self.is_disposed(database).await? {
+            self.retire_disposed_payloads(database).await?;
+        }
         let key = CollectionKey::RootRegister { database }.encode()?;
         delete_missing_ok(self.store, &key).await
+    }
+
+    async fn retire_disposed_payloads(&self, database: Uuid) -> Result<()> {
+        let mut after = None;
+        let mut lineage = None;
+        loop {
+            let (page, next) = self.staged_payload_page(database, after.as_ref()).await?;
+            for payload in page {
+                let founder = match lineage {
+                    Some(founder) => founder,
+                    None => {
+                        let founder = lineage_secrets::lineage_of(self.store, database).await?;
+                        lineage = Some(founder);
+                        founder
+                    }
+                };
+                if payload.seal.lineage.0 != founder.into_bytes() {
+                    return Err(Anomaly::from_code(crate::errors::COLLECTION_KEY, "The disposed database holds staged custody of a foreign lineage"));
+                }
+                self.retire_staged_payload(database, payload).await?;
+            }
+            let Some(next) = next else { break; };
+            after = Some(next);
+        }
+        Ok(())
     }
 
     // --- Retirement (create-only, unfenced) ---
@@ -1453,8 +1484,24 @@ impl<'a> CollectionRecords<'a> {
         {
             return Ok(None);
         }
+        self.sweep_segment_journals(database).await?;
         self.write_disposal_completion(CollectionKey::DisposalSettled { database }, record).await?;
         Ok(Some(record))
+    }
+
+    async fn sweep_segment_journals(&self, database: Uuid) -> Result<()> {
+        for family in ["segment-drops", "segment-drop-senders"] {
+            let prefix = ObjectKey::new(format!("collection/{family}/{}", database.simple()))?;
+            for object in self.store.list(Some(&prefix)).await? {
+                match (family, CollectionKey::parse(&object.key, database)?) {
+                    ("segment-drops", CollectionKey::SegmentRetirement { .. })
+                    | ("segment-drop-senders", CollectionKey::SegmentDropSenders { .. }) => {}
+                    _ => return Err(bad_key(&object.key, "unexpected record in disposal journal")),
+                }
+                delete_missing_ok(self.store, &object.key).await?;
+            }
+        }
+        Ok(())
     }
 
     /// Deletes the tombstone of a disposed `child` once `parent`'s lineage manifest and birth record no longer name it.
@@ -1531,6 +1578,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn terminal_root_removal_punctures_staged_custody_after_the_tombstone() {
+        use rtdb_keys::keyrings::{Leaf, PublicationKeys};
+        use rtdb_value::{object::PhysicalObjectName, unit_digest::{ProtectedUnits, UnitDigest}};
+
+        let store = rtdb_unit_store::memory::units();
+        let db = Uuid::from_u128(1);
+        let founder = Uuid::from_u128(2);
+        lineage_secrets::write_birth(&store, db, founder).await.unwrap();
+        let address = PhysicalObjectName { database_id: db, sequence: 3 };
+        let object = ObjectKey::new(address.to_string()).unwrap();
+        let publication = PublicationKeys::new(Arc::clone(store.keys()), LineageId(founder.into_bytes()));
+        let seal = publication.assign(&object).await.unwrap().seal;
+        let leaf = Leaf { object: u32::from(seal.object), page: 0 };
+        let records = CollectionRecords::new(&store);
+        records.claim_staged_payload(db, StagedPayloadKey {
+            address, epoch: 1, seal,
+            units: ProtectedUnits::new(BTreeSet::from([UnitDigest([4; 32])])).unwrap(),
+        }).await.unwrap();
+
+        records.delete_root_register(db).await.unwrap();
+        assert_eq!(records.staged_payload_page(db, None).await.unwrap().0.len(), 1);
+        assert!(store.keys().fresh(&object, seal).await.unwrap().page_key(leaf).is_ok());
+
+        records.write_tombstone(db, Some(founder), DisposalEnd::DeclaredLoss).await.unwrap();
+        records.delete_root_register(db).await.unwrap();
+        assert!(records.staged_payload_page(db, None).await.unwrap().0.is_empty());
+        assert!(store.keys().fresh(&object, seal).await.unwrap().page_key(leaf).is_err());
+    }
+
+    #[tokio::test]
     async fn a_segment_drop_intent_survives_retry_and_never_resets_settlement() {
         use rtdb_log::time::WitnessedDeadline;
 
@@ -1598,6 +1675,9 @@ mod tests {
         let expected = DisposalSettled { end: 15, lease_deadline: last };
         assert_eq!(reopened.finish_disposal(db).await.unwrap(), Some(expected));
         assert_eq!(reopened.disposal_settled(db).await.unwrap(), Some(expected));
+        assert!(reopened.segment_retirements(db).await.unwrap().is_empty());
+        let sender = CollectionKey::SegmentDropSenders { database: db, segment: middle }.encode().unwrap();
+        assert!(store.get_tagged(&sender).await.unwrap().is_none());
         assert_eq!(records.finish_disposal(db).await.unwrap(), Some(expected));
     }
 

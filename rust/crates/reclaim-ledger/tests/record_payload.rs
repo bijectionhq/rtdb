@@ -110,13 +110,13 @@ async fn puncturing_a_frame_by_its_address_spares_another_frame_at_the_same_vers
         sealed.push((address, opening, commit, keys.seal(address, &payload).await.unwrap()));
     }
     let ring = |address, ciphertext: &[u8]| {
-            let name = record_object(keys.database(), address).unwrap();
-            unit::UnitHeader::parse(&name, ciphertext).unwrap().seal
-        };
-        let first_leaf = ring(sealed[0].0, &sealed[0].3);
-        let second_leaf = ring(sealed[1].0, &sealed[1].3);
-        assert_eq!(first_leaf.ring(), second_leaf.ring());
-        assert_ne!(first_leaf.object, second_leaf.object);
+        let name = record_object(keys.database(), address).unwrap();
+        unit::UnitHeader::parse(&name, ciphertext).unwrap().seal
+    };
+    let first_leaf = ring(sealed[0].0, &sealed[0].3);
+    let second_leaf = ring(sealed[1].0, &sealed[1].3);
+    assert_eq!(first_leaf.ring(), second_leaf.ring());
+    assert_ne!(first_leaf.object, second_leaf.object);
     let (second, second_opening, second_commit, second_bytes) = &sealed[1];
     keys.puncture(*second, second_bytes).await.unwrap();
     assert!(keys.open(*second, &second_opening.header, second_commit, second_bytes).await.unwrap().is_none());
