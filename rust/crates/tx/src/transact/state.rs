@@ -633,11 +633,12 @@ impl TransactState {
             || (head.basis.position() > 0 && receipt.system_time < head.system_time)
             || receipt.replayed || validate_key(&receipt.key).is_err()
             || (matches!(&receipt.outcome, Outcome::Refused { .. })
-                && (!tx.effects.is_empty() || !tx.metadata.is_empty()))
+                && (!tx.metadata.is_empty() || (tx.adapter_frame.is_none() && !tx.effects.is_empty())))
             || !erasure_stated
         {
             return Err(invalid_record());
         }
+        // A typed refusal can carry R95 reclamation. The frame check verifies its exact effects.
         super::adapter_resolve::check_record(tx, &self.head, head, self.receipt_replay)?;
         Ok(())
     }

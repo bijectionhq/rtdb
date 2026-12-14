@@ -1482,3 +1482,137 @@ async fn an_ordered_fence_end_has_no_row_writes_and_replays_its_receipt() -> Res
 
     Ok(())
 }
+
+async fn prepare_typed(
+    state: &TransactState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, request: &GuardedWrite, position: u64,
+) -> Result<(PreparedAppend, Arc<rtdb_fold_persisted::live::StagedWrite>)> {
+    use rtdb_fold_persisted::persisted::{ReadSet, prefetch, read_admission};
+
+    let predecessor = state.cut();
+    let mut reads = ReadSet::empty(predecessor);
+    let mut budget = read_admission(4 << 20)?;
+    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    loop {
+        match state.resolve(request, &reads, position, Timestamp(20 * position as i64), &[], &claims)? {
+            Resolved::NeedReads(keys) => reads.merge(prefetch(state.head(), buffers, &keys, predecessor, &mut budget).await?)?,
+            Resolved::Decided(append, staged) => return Ok((append, staged)),
+            Resolved::Answered(receipt) => panic!("expected an append, got {receipt:?}"),
+            Resolved::NotYet { .. } => panic!("the request has no lower time bound"),
+        }
+    }
+}
+
+/// A typed database whose `app.seats` total `charges` bounds `amount` at 5, its define adopted at position 1, and a follower
+/// holding the same head.
+struct BoundedSeats {
+    author: TransactState,
+    follower: TransactState,
+    buffers: Arc<rtdb_unit_store::cache::BufferPool>,
+}
+
+impl BoundedSeats {
+    const DATABASE: rtdb_value::coord::DatabaseId = rtdb_value::coord::DatabaseId([7; 16]);
+
+    fn table() -> rtdb_typed::model::TableName { rtdb_typed::model::TableName::new("app", "seats").unwrap() }
+
+    async fn new() -> Result<Self> {
+        use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TotalBound};
+        use rtdb_typed::submit::Mutation;
+
+        let store = rtdb_unit_store::memory::writer();
+        let memory = rtdb_budget::memory::MemoryBudget::new(4 << 20);
+        let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
+        let head = HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis(Self::DATABASE.0), &store,
+            rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
+        let mut author = TransactState::new(head, Arc::clone(&memory));
+        let column = |name: &str| ColumnDef { name: name.into(), ty: ColumnType::Int64, nullable: true, backfill: None };
+        let define = Mutation::Define(TableDef {
+            table: Self::table(),
+            columns: vec![column("amount"), column("note")],
+            indexes: vec![IndexDef {
+                name: "charges".into(),
+                kind: IndexKind::Total {
+                    group_by: Vec::new(), sums: vec!["amount".into()], keeps_erased: false,
+                    overflow: Default::default(), on_expire: Default::default(),
+                    bound: Some(TotalBound::new("amount".into(), 5, Vec::new())),
+                },
+            }],
+            valid_time: false, expires: false, place_by: None,
+        });
+        let (append, staged) = prepare_typed(&author, &buffers, &Self::request(1, vec![define], DecisionVisibility::unrestricted()), 1).await?;
+        let TransactionRecord::Tx(tx) = append.record();
+        assert_eq!(author.adopt_staged(tx, staged, Arc::clone(append.meta()), append.cut())?.outcome, Outcome::Then);
+        let follower = TransactState::new(author.head().clone(), memory);
+        Ok(Self { author, follower, buffers })
+    }
+
+    /// A put of seat `id`, debiting `amount` against the bound where it is present and refusing a crossing.
+    fn put(id: u8, amount: Option<i64>, note: i64) -> rtdb_typed::submit::Mutation {
+        use rtdb_typed::submit::{BoundDebit, BoundDebits, BoundDisposition, BoundGroup, Mutation, PutRow, Term};
+
+        let debits = amount.map(|_| BoundDebit {
+            group: BoundGroup { table: Self::table(), index: "charges".into(), scope: Vec::new() },
+            disposition: BoundDisposition::Refuse,
+        });
+        let cell = |value: Option<i64>| Term::Value(value.map_or(Value::Null, Value::I64));
+        Mutation::Put {
+            table: Self::table(),
+            row: PutRow {
+                bound_debits: BoundDebits::new(debits.into_iter().collect()).unwrap(),
+                id: vec![id], place: b"home".to_vec(), units: Default::default(),
+                valid_from: None, valid_to: None, expires: None,
+                columns: [("amount".into(), cell(amount)), ("note".into(), cell(Some(note)))].into(),
+            },
+        }
+    }
+
+    fn request(key: u8, ops: Vec<rtdb_typed::submit::Mutation>, visibility: DecisionVisibility) -> GuardedWrite {
+        GuardedWrite::adapter_admitted([8; 32], rtdb_typed::submit::Submit {
+            database_id: rtdb_value::coord::LogId::of(Self::DATABASE).bytes(), retry_key: vec![key; 16], guards: Vec::new(),
+            ops, alternative: None, within: None,
+        }, visibility)
+    }
+
+    /// Decides `request` at `position` and has the author adopt it and the follower replay its record.
+    async fn adopt_and_replay(&mut self, request: &GuardedWrite, position: u64) -> Result<Receipt> {
+        let (append, staged) = prepare_typed(&self.author, &self.buffers, request, position).await?;
+        let TransactionRecord::Tx(tx) = append.record();
+        let adopted = self.author.adopt_staged(tx, staged, Arc::clone(append.meta()), append.cut())?;
+        let replayed = self.follower.apply_prefetched(&self.buffers, position, append.into_record()).await?.unwrap();
+        assert_eq!(replayed, adopted);
+        assert_eq!(self.follower.cut(), self.author.cut());
+        Ok(adopted)
+    }
+}
+
+#[tokio::test]
+async fn refusal_time_exact_transition_is_adopted_and_replayed() -> Result<()> {
+    use rtdb_budget::escrow::bound::Mode;
+    use rtdb_typed::{bound, submit::Write};
+
+    let mut seats = BoundedSeats::new().await?;
+    let initial = BoundedSeats::request(2, vec![BoundedSeats::put(1, Some(2), 0)], DecisionVisibility::unrestricted());
+    assert_eq!(seats.adopt_and_replay(&initial, 2).await?.outcome, Outcome::Then);
+
+    let denied = BoundedSeats::request(3, vec![BoundedSeats::put(2, Some(4), 0)], DecisionVisibility::unrestricted());
+    let (append, _) = prepare_typed(&seats.author, &seats.buffers, &denied, 3).await?;
+    let TransactionRecord::Tx(tx) = append.record();
+    let frame = crate::adapter::SubmitFrame::decode(tx.adapter_frame().unwrap())?;
+    let exact = frame.reclaimed_bounds().iter().find_map(|write| match write {
+        Write::Put { table, row } if *table == bound::bounds_table().table => bound::read_parent(row),
+        _ => None,
+    }).expect("the refused spend reclaims the lending bound");
+    assert_eq!((exact.mode, exact.free, exact.granted(0)), (Mode::Exact, 3, 2));
+    assert!(matches!(tx.receipt.outcome, Outcome::Refused { .. }));
+    assert!(!tx.effects().is_empty());
+    let mut unframed = tx.clone();
+    unframed.adapter_frame = None;
+    unframed.receipt.adapter = None;
+    assert_eq!(seats.follower.clone().apply(3, TransactionRecord::Tx(unframed)).unwrap_err().code, invalid_record().code);
+    let mut widened = tx.clone();
+    widened.effects.extend(tx.effects.iter().cloned());
+    assert_eq!(seats.follower.clone().apply(3, TransactionRecord::Tx(widened)).unwrap_err().code, invalid_record().code);
+
+    assert!(matches!(seats.adopt_and_replay(&denied, 3).await?.outcome, Outcome::Refused { .. }));
+    Ok(())
+}
