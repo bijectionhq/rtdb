@@ -29,6 +29,7 @@ zeroize = { workspace = true, features = ["derive"] }
 [dev-dependencies]
 rcgen = "=0.14.10"
 rtdb-budget.workspace = true
+rtdb-log.workspace = true
 rtdb-net.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std"] }
 tokio.workspace = true

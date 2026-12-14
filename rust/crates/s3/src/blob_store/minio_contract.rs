@@ -239,3 +239,16 @@ async fn blob_store_operations_over_minio_without_the_lifecycle_probe() {
     };
     contract::exercise(&store, "blob-contract").await;
 }
+
+#[tokio::test]
+#[ignore = "requires a disposable local MinIO with TLS. Run dev/s3-contract-minio.sh"]
+async fn register_contract_over_minio() {
+    let MinioBucket { config, client, .. } = create_minio_bucket().await;
+    let store = S3Objects::new(client, config.bucket);
+    let mut nonce = [0; 16];
+    rtdb_effects::system::entropy()
+        .fill_bytes(&mut nonce)
+        .expect("generate fresh register contract prefix");
+    let key = format!("register-contract/{:032x}/head", u128::from_be_bytes(nonce));
+    rtdb_log::contract::exercise_registers(&store, &key).await;
+}

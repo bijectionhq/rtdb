@@ -5181,6 +5181,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-effects",
  "rtdb-keys",
+ "rtdb-log",
  "rtdb-net",
  "rtdb-outbound",
  "rtdb-value",
