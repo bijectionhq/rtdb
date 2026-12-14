@@ -316,7 +316,7 @@ async fn bind(
 
 fn bind_corpus(query: Query, terms: BTreeSet<String>, totals: &epochs::TextStatistics, table: &TableRef) -> Result<Scorer> {
     let counts = [totals.documents, totals.length].into_iter().chain(totals.frequencies.iter().copied());
-    if counts.into_iter().any(|count| u64::try_from(count).is_err()) { return Err(section_missing(table)); }
+    if counts.into_iter().any(|count| count < 0) { return Err(section_missing(table)); }
     Ok(Scorer::new(query, terms, totals))
 }
 

@@ -20,6 +20,7 @@ pub struct Scorer<Q = BoundQuery> {
 pub struct BoundQuery {
     query: Query,
     expanded_idfs: Option<BTreeMap<String, f64>>,
+    absent_idf: f64,
 }
 
 impl Scorer<()> {
@@ -59,24 +60,13 @@ impl Scorer {
                 expanded.insert(token, idf);
             }
         }
-        Self { query: BoundQuery { query, expanded_idfs }, weights: Weights::new(Some(statistics.average()), idfs) }
-    }
-
-    pub fn unit(query: Query) -> Self {
-        let idfs = (0..query.terms().len()).map(|term| {
-            if query.scores_term(term) { 1.0 } else { 0.0 }
-        }).collect();
-        Self { query: BoundQuery { query, expanded_idfs: None }, weights: Weights::new(None, idfs) }
+        Self {
+            query: BoundQuery { query, expanded_idfs, absent_idf: absent },
+            weights: Weights::new(Some(statistics.average()), idfs),
+        }
     }
 
     pub fn query(&self) -> &Query { &self.query.query }
-
-    pub fn bm25(&self, document: &[String]) -> f64 {
-        self.score_document(|visit| {
-            document.iter().for_each(|token| visit(token));
-            document.len()
-        })
-    }
 
     pub fn bm25_text(&self, text: &str) -> f64 {
         self.score_document(|visit| self.query().analyzer().visit_counted_tokens(text, visit).len())
@@ -93,7 +83,9 @@ impl Scorer {
                 }
             }));
             matched.into_iter().map(|(token, tf)| {
-                let idf = self.query.expanded_idfs.as_ref().map_or(1.0, |terms| terms.get(&token).copied().unwrap_or_default());
+                let idf = self.query.expanded_idfs.as_ref()
+                    .and_then(|terms| terms.get(&token).copied())
+                    .unwrap_or(self.query.absent_idf);
                 self.weights.score_with_idf(idf, tf, length)
             }).sum()
         } else {
@@ -128,8 +120,6 @@ impl RankScorer {
 
 #[cfg(test)]
 mod tests {
-    use crate::Analyzer;
-
     use super::*;
 
     fn scorer(query: &str, documents: i128, length: i128, counts: &[(&str, i128)]) -> Scorer {
@@ -146,7 +136,6 @@ mod tests {
         assert_eq!(scoring.bm25_text("nothing"), 0.0);
         let scoring = scorer("rare", 100, 1000, &counts);
         assert!(scoring.bm25_text("rare") > scoring.bm25_text("rare a b c d e f g h i j k l m n o p q r s t"));
-        assert!(Scorer::unit(Query::parse("rare").unwrap()).bm25_text("rare") > 0.0);
     }
 
     #[test]
@@ -164,9 +153,9 @@ mod tests {
             assert_eq!(sql.score(&frequencies, length).to_bits(), expected.to_bits());
         }
         let text = "common common rare dog";
-        let tokens = Analyzer::Simple.tokens(text);
         assert_eq!(sql.bm25_text(text).to_bits(), postings.score(&[1, 2, 1], 4).to_bits());
-        assert_eq!(sql.bm25(&tokens).to_bits(), sql.bm25_text(text).to_bits());
+        assert_eq!(scorer("!!", 73, 1095, &[]).bm25_text(text).to_bits(), 0.0_f64.to_bits());
+        assert_eq!(postings.score(&[], 4).to_bits(), 0.0_f64.to_bits());
     }
 
     #[test]
@@ -178,18 +167,16 @@ mod tests {
 
     #[test]
     fn pattern_scoring_counts_each_positive_concrete_term_once() {
-        let score = |query, document| Scorer::unit(Query::parse(query).unwrap()).bm25_text(document);
         let document = "fox fox foxes dog";
-        assert_eq!(
-            score("fox* OR fox OR NOT dog", document).to_bits(),
-            score("fox foxes", document).to_bits(),
-        );
-        assert_eq!(score("NOT dog", document), 0.0);
-
         let counts = [("fox", 30), ("foxes", 1)];
         assert_eq!(
             scorer("fox* OR fox OR NOT dog", 100, 1000, &counts).bm25_text(document).to_bits(),
             scorer("fox foxes", 100, 1000, &counts).bm25_text(document).to_bits(),
+        );
+        assert_eq!(scorer("NOT dog", 100, 1000, &counts).bm25_text(document).to_bits(), 0.0_f64.to_bits());
+        assert_eq!(
+            scorer("fox* OR cat", 100, 1000, &[("fox", 30)]).bm25_text("cat").to_bits(),
+            scorer("cat", 100, 1000, &[]).bm25_text("cat").to_bits(),
         );
     }
 

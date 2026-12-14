@@ -64,7 +64,7 @@ impl Weights {
     pub fn score(&self, frequencies: &[u32], length: u32) -> f64 {
         frequencies.iter().take(self.idfs.len()).enumerate().map(|(term, &frequency)| {
             self.term_score(term, frequency, length)
-        }).fold(-0.0, |total, term| total + term)
+        }).fold(0.0, |total, term| total + term)
     }
 
     /// The contribution of one term at its index in query-term order.
