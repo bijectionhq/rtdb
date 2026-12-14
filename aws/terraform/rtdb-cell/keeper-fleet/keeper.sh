@@ -202,6 +202,36 @@ prepare_keeper() {
     printf '%s\n' "$id"
 }
 
+# The pinned server loads its pool allowlist on startup. PoolDomain is the
+# durable source; neither the launch template nor the role names any pool.
+discover_pools() {
+    local deployment=$1 work=$2 bucket prefix suffix domain prefixes pool key found
+    bucket=$(jq -er '.registers_bucket' "$deployment")
+    prefix=$(jq -er '.pool_register_prefix' "$deployment")
+    suffix=$(jq -er '.pool_binding_suffix' "$deployment")
+    domain=$(jq -er '.storage_domain' "$deployment")
+    prefixes=$(aws s3api list-objects-v2 --bucket "$bucket" --prefix "$prefix" --delimiter / --output json |
+        jq -r '.CommonPrefixes[]?.Prefix')
+    : > "$work/pools.jsonl"
+    while IFS= read -r pool; do
+        pool=${pool#"$prefix"}
+        pool=${pool%/}
+        [[ $pool =~ ^[a-z0-9-]{1,63}$ ]] || continue
+        case "$pool" in control|ingress|keepers) continue ;; esac
+        key="$prefix$pool$suffix"
+        found=$(aws s3api list-objects-v2 --bucket "$bucket" --prefix "$key" --delimiter / --output json |
+            jq -r --arg key "$key" 'any(.Contents[]?; .Key == $key)')
+        [[ $found == true ]] || continue
+        aws s3api get-object --bucket "$bucket" --key "$key" "$work/pool-binding.json" >/dev/null
+        jq -c --arg domain "$domain" --arg name "$pool" '
+            if .format != 1 or (.value.domain | type) != "string" then error("Invalid PoolDomain binding")
+            elif .value.domain == $domain then {domain: $domain, name: $name}
+            else null end
+        ' "$work/pool-binding.json" >> "$work/pools.jsonl"
+    done <<< "$prefixes"
+    jq -sc 'map(select(. != null)) | sort_by(.name)' "$work/pools.jsonl"
+}
+
 # The keeper's configuration (`logkeeper_server::Config`,
 # deny_unknown_fields) from the pool's deployment and this keeper's UUID and
 # addresses (no zone: the keeper's zone is its certificate's; one or
@@ -214,11 +244,11 @@ prepare_keeper() {
 # - `quiet_ms` (the cell's writer silence `q`, equal to the nodes'),
 #   `segment_expiry_secs` (at least 60 × q) and `capacity`.
 render_config() {
-    local deployment=$1 id=$2 addresses
-    shift 2
+    local deployment=$1 id=$2 pools=$3 addresses
+    shift 3
     (( $# > 0 )) || fail "render_config needs at least one address"
     addresses=$(jq -cn '$ARGS.positional' --args "$@")
-    jq -e --arg keeper "$id" --argjson addresses "$addresses" '{
+    jq -e --arg keeper "$id" --argjson addresses "$addresses" --argjson pools "$pools" '{
         keeper: $keeper,
         listen,
         metrics_listen,
@@ -235,8 +265,8 @@ render_config() {
             advertise: $addresses,
             ttl_secs: .hint_ttl_secs
         }
-    } + (if .advance_directory == null then {} else {
-        advance_directory: .advance_directory
+    } + (if ($pools | length) == 0 then {} else {
+        advance_directory: {pools: $pools}
     } end)' "$deployment"
 }
 
@@ -306,7 +336,7 @@ monitor_keeper() {
 
 start_keeper() {
     local store=/mnt/logkeeper runtime=/run/logkeeper deployment=/etc/logkeeper/deployment.json
-    local region image id zone port ipv6 mac instance log_group
+    local region image id zone port ipv6 mac instance pools log_group
     # shellcheck source=issuer.sh
     source /usr/local/lib/logkeeper/issuer.sh
 
@@ -326,7 +356,8 @@ start_keeper() {
     ipv6=$(imds "network/interfaces/macs/$mac/ipv6s" | head -n 1) ||
         fail "No IPv6 address in instance metadata"
     [[ $ipv6 == *:* && $ipv6 != *.* ]] || fail "A keeper needs an IPv6 address"
-    render_config "$deployment" "$id" "[$ipv6]:$port" > "$runtime/keeper.json"
+    pools=$(discover_pools "$deployment" "$runtime")
+    render_config "$deployment" "$id" "$pools" "[$ipv6]:$port" > "$runtime/keeper.json"
 
     # Operators find a keeper's UUID on its instance.
     instance=$(imds instance-id)

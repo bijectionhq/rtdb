@@ -162,7 +162,9 @@ locals {
     cell                 = var.cell
     pool                 = local.keeper_pool
     registers_bucket     = var.registers_bucket_name
-    advance_directory    = var.advance_directory
+    storage_domain       = var.storage_domain
+    pool_register_prefix = local.pool_register_prefix
+    pool_binding_suffix  = local.pool_binding_suffix
     log_group            = aws_cloudwatch_log_group.keeper.name
     group_prefix         = "${var.name}-keepers-"
     drain_hook           = local.drain_hook
@@ -302,6 +304,7 @@ resource "aws_autoscaling_group" "keeper" {
     propagate_at_launch = true
   }
 }
+
 
 resource "aws_autoscaling_lifecycle_hook" "drain" {
   for_each               = aws_autoscaling_group.keeper

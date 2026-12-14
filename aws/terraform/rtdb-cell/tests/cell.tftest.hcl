@@ -475,12 +475,6 @@ run "member_head_swaps_bind_both_the_caller_and_target_to_the_same_domain" {
   }
   assert {
     condition = (
-      local.keeper_advance_directory.pools == toset([for pool, domain in var.node_pools : { domain = domain, name = pool }])
-    )
-    error_message = "The keeper advance directory uses the registered data pools."
-  }
-  assert {
-    condition = (
       length([for statement in local.grants.node_disposal : statement
         if contains(["SegmentKeyTombstone", "LineageTombstone"], statement.Sid) &&
         statement.Action == "s3:PutObject" && try(statement.Condition == local.key_if_match, false)]) == 2 &&

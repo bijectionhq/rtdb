@@ -162,23 +162,13 @@ variable "registers_bucket_name" {
   nullable    = false
 }
 
-variable "advance_directory" {
-  description = "Application pools served by the signed owner-feed directory."
-  type = object({
-    pools = set(object({ domain = string, name = string }))
-  })
-  default = null
+variable "storage_domain" {
+  description = "The cell's storage domain, used to discover PoolDomain bindings and scope owner-feed directories."
+  type        = string
 
   validation {
-    condition = var.advance_directory == null ? true : (
-      length(var.advance_directory.pools) > 0 &&
-      alltrue([for pool in var.advance_directory.pools :
-        can(regex("^[a-z0-9-]{1,63}$", pool.domain)) &&
-        can(regex("^[a-z0-9-]{1,63}$", pool.name)) &&
-        !contains(["keepers", "control", "ingress"], pool.name)
-      ])
-    )
-    error_message = "Use configured application pool names."
+    condition     = can(regex("^[a-z0-9-]{1,63}$", var.storage_domain))
+    error_message = "Use a storage domain of one to 63 lowercase letters, digits or hyphens."
   }
 }
 

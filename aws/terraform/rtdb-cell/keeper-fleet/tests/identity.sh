@@ -49,3 +49,48 @@ if (renew_certificate "$scratch/store" "$scratch/stopped-runtime" "$scratch/depl
     fail "Renewal installed a certificate for another zone"
 fi
 [[ $(openssl x509 -in "$state/certificate.pem" -noout -serial) == serial=02 ]]
+
+printf '%s\n' '{
+  "registers_bucket": "registers",
+  "storage_domain": "main",
+  "pool_register_prefix": "registers/rtdb/pool/",
+  "pool_binding_suffix": "/pool-create/rtdb-cell/pool-domain/domain"
+}' > "$scratch/registry.json"
+
+aws() {
+    local command=$2 item key="" prefix=""
+    shift 2
+    while (( $# )); do
+        case "$1" in
+            --prefix) prefix=$2; shift ;;
+            --key) key=$2; shift ;;
+        esac
+        item=$1
+        shift
+    done
+    case "$command" in
+        list-objects-v2)
+            case "$prefix" in
+                registers/rtdb/pool/)
+                    jq -cn '$ARGS.positional | {CommonPrefixes: map({Prefix: ("registers/rtdb/pool/" + . + "/")})}' \
+                        --args app unbound other-domain keepers
+                    ;;
+                */unbound/*) printf '%s\n' '{}' ;;
+                *) jq -cn --arg prefix "$prefix" '{Contents: [{Key: $prefix}]}' ;;
+            esac
+            ;;
+        get-object)
+            case "$key" in
+                */app/*) echo '{"format":1,"value":{"domain":"main"}}' > "$item" ;;
+                */other-domain/*) echo '{"format":1,"value":{"domain":"other"}}' > "$item" ;;
+                *) fail "Unexpected PoolDomain key: $key" ;;
+            esac
+            ;;
+        *) fail "Unexpected AWS operation: $command" ;;
+    esac
+}
+
+pools=$(discover_pools "$scratch/registry.json" "$scratch/runtime")
+jq -e '. == [{domain: "main", name: "app"}]' <<< "$pools" >/dev/null
+render_config "$scratch/deployment.json" "$node" "$pools" '[fd00::1]:5448' |
+    jq -e --argjson pools "$pools" '.advance_directory.pools == $pools' >/dev/null

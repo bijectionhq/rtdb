@@ -1,8 +1,8 @@
 locals {
-  keeper_prefix = "hint/${var.cell}/"
-  keeper_directory_prefixes = var.advance_directory == null ? [] : [
-    for pool in var.advance_directory.pools : "dir/${var.cell}/${pool.domain}/${pool.name}/"
-  ]
+  pool_register_prefix = "registers/rtdb/pool/"
+  pool_binding_suffix  = "/pool-create/rtdb-cell/pool-domain/domain"
+  keeper_directory_prefix = "dir/${var.cell}/${var.storage_domain}/"
+  keeper_prefix        = "hint/${var.cell}/"
   source_instance = {
     ArnLike       = { "ec2:SourceInstanceARN" = "arn:${local.partition}:ec2:${local.region}:${local.account}:instance/*" }
     NumericEquals = { "ec2:RoleDelivery" = "2.0" }
@@ -102,13 +102,13 @@ resource "aws_iam_role_policy" "keeper" {
   })
 }
 
-# Keepers read and conditionally write their zone trie and configured pool directories.
+# Keepers discover pool bindings and maintain owner-feed directories in the cell storage domain.
 resource "aws_iam_role_policy" "keeper_registers" {
   name = "logkeeper-registers"
   role = aws_iam_role.keeper.name
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = concat([
+    Statement = [
       {
         Sid      = "KeeperHints"
         Effect   = "Allow"
@@ -116,23 +116,34 @@ resource "aws_iam_role_policy" "keeper_registers" {
         Resource = "${local.registers_arn}/${local.keeper_prefix}*"
       },
       {
-        Sid      = "KeeperBootstrapList"
+        Sid      = "KeeperAdvanceDirectory"
         Effect   = "Allow"
-        Action   = ["s3:ListBucket"]
+        Action   = ["s3:GetObject", "s3:PutObject"]
+        Resource = "${local.registers_arn}/${local.keeper_directory_prefix}*"
+      },
+      {
+        Sid       = "KeeperBootstrapList"
+        Effect    = "Allow"
+        Action    = ["s3:ListBucket"]
+        Resource  = local.registers_arn
+        Condition = { StringLike = { "s3:prefix" = ["${local.keeper_prefix}*", "${local.keeper_directory_prefix}*"] } }
+      },
+      {
+        Sid      = "FindKeeperPoolBindings"
+        Effect   = "Allow"
+        Action   = "s3:ListBucket"
         Resource = local.registers_arn
         Condition = {
-          StringLike = {
-            "s3:prefix" = [for prefix in concat([local.keeper_prefix], local.keeper_directory_prefixes) : "${prefix}*"]
-          }
+          StringEquals = { "s3:delimiter" = "/" }
+          StringLike   = { "s3:prefix" = [local.pool_register_prefix, "${local.pool_register_prefix}*${local.pool_binding_suffix}"] }
         }
       },
-      ], var.advance_directory == null ? [] : [{
-        Sid    = "KeeperAdvanceDirectory"
-        Effect = "Allow"
-        Action = ["s3:GetObject", "s3:PutObject"]
-        Resource = [for prefix in local.keeper_directory_prefixes :
-          "${local.registers_arn}/${prefix}*"
-        ]
-    }])
+      {
+        Sid      = "ReadKeeperPoolBindings"
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = "${local.registers_arn}/${local.pool_register_prefix}*${local.pool_binding_suffix}"
+      },
+    ]
   })
 }
