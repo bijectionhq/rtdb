@@ -251,6 +251,11 @@ impl ErasedIids {
         self.erased.iter().map(|(iid, mark)| (*iid, *mark))
     }
 
+    /// The rows reached by either form of erasure, each once.
+    pub fn affected_rows(&self) -> impl Iterator<Item = Iid> + '_ {
+        self.erased.keys().copied().chain(self.versions.keys().copied().filter(|iid| !self.erased.contains_key(iid)))
+    }
+
     pub fn t_e(&self, iid: Iid) -> Option<Timestamp> { self.erased.get(&iid).map(|mark| mark.time) }
 
     /// The latest erase mark of `iid`, at or below which its versions read as absent.

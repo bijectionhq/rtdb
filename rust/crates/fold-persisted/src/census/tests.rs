@@ -330,18 +330,33 @@ fn census_inherited_erase_recounts_through_the_event_ordinal_and_the_valid_time_
             operation: StoredOperation::Put(document(key, value)), recency: None,
         })?;
     }
-    let mut masks = LineageErasures::default();
-    masks.erase_through(&table, subject, EraseMark { time: at, version: 1, ordinal: 1 });
-    for time in [at, later] {
-        census.advance(time)?;
-        let mut visible = BTreeMap::<Iid, (&[u8], RowSize)>::new();
-        for (iid, key, ordinal, valid, value) in entries {
-            if valid.contains(time) && (iid != subject || ordinal > 1) {
-                visible.insert(iid, (key, measure(&table, None, document(key, value))?.1));
+    let first = EraseMark { time: at, version: 1, ordinal: 1 };
+    let mut whole = LineageErasures::default();
+    whole.erase_through(&table, subject, first);
+    let mut exact_first = LineageErasures::default();
+    exact_first.erase_version(&table, subject, first, (at, 2));
+    let mut exact_last = LineageErasures::default();
+    exact_last.erase_version(&table, subject, EraseMark { ordinal: 3, ..first }, (at, 2));
+
+    for (masks, hidden) in [(whole, 1), (exact_first, 1), (exact_last, 3)] {
+        let mut unmasked = census.clone();
+        let mut folded = census.clone();
+        folded.apply_masks(at, &keys, std::iter::once(&table), &masks)?;
+        for time in [at, later] {
+            unmasked.advance(time)?;
+            folded.advance(time)?;
+            let mut visible = BTreeMap::<Iid, (u64, &[u8], RowSize)>::new();
+            for (iid, key, ordinal, valid, value) in entries {
+                if valid.contains(time) {
+                    visible.insert(iid, (ordinal, key, measure(&table, None, document(key, value))?.1));
+                }
             }
+            visible.retain(|iid, (ordinal, _, _)| *iid != subject || *ordinal != hidden);
+            let visible = visible.into_values().map(|(_, key, size)| (key, size)).collect();
+            let projected = unmasked.aggregate_with_erases(&keys, std::iter::once(&table), &masks)?;
+            assert_recount(&projected, &visible);
+            assert_recount(folded.aggregate(), &visible);
         }
-        let totals = census.aggregate_with_erases(&keys, std::iter::once(&table), &masks)?;
-        assert_recount(&totals, &visible.into_values().collect());
     }
     Ok(())
 }

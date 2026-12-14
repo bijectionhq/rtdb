@@ -348,6 +348,7 @@ rule EraseByUnit {
     -- A database with any open ancestor refuses InvalidMutation.
     -- Ending or disposing the last open ancestor admits the fork to issue erases that reach its own descendants.
     -- It finds the rows it reaches through each table's unit index, and every version of them that carries an erased unit.
+    -- The issuer and each descendant remove the named event contributions from their census timelines, including future valid-time slices of those events.
     -- The unit index names a unit by the digest its marker and its ledger entry name it by, never in plaintext, so a
     -- database holding only that digest seeks the unit's rows as the issuer does.
     -- It ends the unit index entries of the erased units and records a change at each reached row's place, so guards

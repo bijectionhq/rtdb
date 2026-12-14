@@ -1,4 +1,7 @@
+use std::collections::BTreeSet;
+
 use imbl::{OrdMap, OrdSet};
+use rtdb_fold_core::erasure::EraseMark;
 use rtdb_format::{census::CensusRegister, event::{StoredEvent, StoredOperation}};
 use rtdb_value::{error::Result, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
@@ -188,6 +191,23 @@ impl CensusFold {
         Ok(())
     }
 
+    /// Removes only the named contributions, including their future valid-time slices.
+    pub fn erase_versions(&mut self, table: Iid, iid: Iid, versions: &[EraseMark]) -> Result<()> {
+        let versions: BTreeSet<_> = versions.iter().copied().collect();
+        self.mask_row((table, iid), |version| versions.contains(&EraseMark {
+            time: version.system_from, version: version.version, ordinal: version.ordinal,
+        }))
+    }
+
+    fn mask_row(&mut self, id: RowId, covered: impl Fn(Contribution) -> bool) -> Result<()> {
+        let Some(old) = self.rows.get(&id).cloned() else { return Ok(()); };
+        let mut next = old.clone();
+        if next.timeline.mask(covered) {
+            self.replace(id, Some(&old), next, self.moment_time)?;
+        }
+        Ok(())
+    }
+
     /// Whether this head's visible version of the row is among the versions the ledger masks.
     pub(crate) fn removes_visible_row(&self, id: RowId, masks: &rtdb_fold_core::erasure::ErasedIids) -> bool {
         self.rows.get(&id).and_then(|row| row.timeline.contribution()).is_some_and(|version| {
@@ -212,13 +232,8 @@ impl CensusFold {
         for table in tables {
             let Some(erased) = erasures.table(table) else { continue; };
             let table_id = super::table_id(keys, table);
-            for (iid, mark) in erased.marks() {
-                let id = (table_id, iid);
-                let Some(old) = self.rows.get(&id).cloned() else { continue; };
-                let mut next = old.clone();
-                if next.timeline.erase_through(mark) {
-                    self.replace(id, Some(&old), next, self.moment_time)?;
-                }
+            for iid in erased.affected_rows() {
+                self.mask_row((table_id, iid), |version| erased.erases(iid, version.system_from, version.version, version.ordinal))?;
             }
         }
         Ok(())
@@ -232,12 +247,12 @@ impl CensusFold {
         for table in tables {
             let Some(erased) = erasures.table(table) else { continue; };
             let table_id = super::table_id(keys, table);
-            for (iid, mark) in erased.marks() {
-                let id = (table_id, iid);
-                if let Some(row) = self.rows.get(&id)
-                    && row.timeline.covered_by(mark)
+            for iid in erased.affected_rows() {
+                if let Some(row) = self.rows.get(&(table_id, iid))
+                    && let Some(version) = row.timeline.contribution()
+                    && erased.erases(iid, version.system_from, version.version, version.ordinal)
                 {
-                    totals.replace_in(row.bucket, &row.counter_slots, row.timeline.contribution(), None, self.moment_time)?;
+                    totals.replace_in(row.bucket, &row.counter_slots, Some(version), None, self.moment_time)?;
                 }
             }
         }

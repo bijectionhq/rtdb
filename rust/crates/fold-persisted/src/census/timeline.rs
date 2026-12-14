@@ -38,10 +38,6 @@ impl RowTimeline {
 
     pub(super) fn contribution(&self) -> Option<Contribution> { self.current }
 
-    pub(super) fn covered_by(&self, mark: rtdb_fold_core::erasure::EraseMark) -> bool {
-        self.current.is_some_and(|contribution| mark.covers(contribution.system_from, contribution.version, contribution.ordinal))
-    }
-
     pub fn next_change(&self) -> Option<Timestamp> { self.changes.first_key_value().map(|(time, _)| *time) }
 
     fn value_at(&self, time: Timestamp) -> Option<Contribution> {
@@ -129,11 +125,7 @@ impl RowTimeline {
         Ok(())
     }
 
-    pub(super) fn erase_through(&mut self, mark: rtdb_fold_core::erasure::EraseMark) -> bool {
-        self.mask(|contribution| mark.covers(contribution.system_from, contribution.version, contribution.ordinal))
-    }
-
-    fn mask(&mut self, covered: impl Fn(Contribution) -> bool) -> bool {
+    pub(super) fn mask(&mut self, covered: impl Fn(Contribution) -> bool) -> bool {
         let mut changed = false;
         if self.current.is_some_and(&covered) {
             self.current = None;

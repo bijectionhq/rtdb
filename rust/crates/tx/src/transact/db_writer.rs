@@ -965,6 +965,11 @@ fn stage_over(
             }
         }
     }
+    for effect in effects {
+        if let Effect::EraseVersions { table, iid, versions, .. } = effect && census::includes(table) {
+            meta.census_fold_mut().erase_versions(census::table_id(keys, table), *iid, versions)?;
+        }
+    }
     use crate::typed::derive::TextPublication;
     let mut authored = TextWriteProjections::new();
     let mut sql = SqlTextWriteProjections::new();
