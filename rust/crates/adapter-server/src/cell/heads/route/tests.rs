@@ -89,6 +89,7 @@ struct EmptyAdvanceSource {
     reads: std::sync::atomic::AtomicUsize,
     waits: std::sync::atomic::AtomicUsize,
     advance: tokio::sync::Notify,
+    elapsed: tokio::sync::Notify,
 }
 
 #[async_trait::async_trait]
@@ -142,9 +143,10 @@ impl rtdb_cell::pool_feed::KeeperAdvanceSource for EmptyAdvanceSource {
     ) -> std::result::Result<rtdb_cell::pool_feed::AdvanceWait, rtdb_cell::pool_feed::ReadRangeError> {
         self.waits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         use rtdb_cell::pool_feed::AdvanceWait;
-        Ok(match tokio::time::timeout(bound, self.advance.notified()).await {
-            Ok(()) => AdvanceWait::Advanced,
-            Err(_) => AdvanceWait::Elapsed,
+        Ok(tokio::select! {
+            _ = self.advance.notified() => AdvanceWait::Advanced,
+            _ = self.elapsed.notified() => AdvanceWait::Elapsed,
+            _ = tokio::time::sleep(bound) => AdvanceWait::Elapsed,
         })
     }
 }
@@ -1094,7 +1096,7 @@ fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
     assert_eq!(source.reads.load(Ordering::Relaxed), 1);
     assert_eq!(source.waits.load(Ordering::Relaxed), 1);
 
-    tokio::time::advance(rtdb_cell::pool_feed::ADVANCE_WAIT + Duration::from_secs(1)).await;
+    source.elapsed.notify_one();
     assert!(futures::poll!(&mut next).is_pending());
     assert_eq!(source.reads.load(Ordering::Relaxed), 1);
     assert_eq!(source.waits.load(Ordering::Relaxed), 2);
