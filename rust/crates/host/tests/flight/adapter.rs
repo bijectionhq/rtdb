@@ -2188,7 +2188,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
     #[tokio::test]
     async fn a_speculative_submit_streams_decided_and_refuses_a_basis_from_before_erasure() {
-        let running = start_with_census_grants().await;
+        let running = start().await;
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let seat = Seat::new(cell.writer(DATABASE, 1).await);
@@ -2279,7 +2279,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
     #[tokio::test]
     async fn a_speculative_erase_on_an_open_scoped_submit_stream_rechecks_suspension() {
-        let running = start_with_census_grants().await;
+        let running = start().await;
         let registers = rtdb_cell::registers::Registers::in_memory();
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
@@ -3148,7 +3148,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
     #[tokio::test]
     async fn a_typed_erase_by_unit_over_grpc_masks_exactly_the_unit_rows_at_every_cut_and_reports_its_purge() {
-        let running = start_with_census_grants().await;
+        let running = start().await;
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let seat = Seat::new(cell.writer(DATABASE, 1).await);
@@ -3288,7 +3288,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let cell = HostedCell::with_keyrings(Arc::new(|| Timestamp(10)), lease, Arc::clone(&keyrings));
         cell.create(DATABASE).await;
         let seat = Seat::new(cell.writer(DATABASE, 1).await);
-        let running = start_with_census_grants().await;
+        let running = start().await;
         let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
         running.node.attach_hosted(
@@ -3338,7 +3338,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
     #[tokio::test]
     async fn while_suspended_an_erase_only_typed_submit_is_recorded_and_a_mixed_or_epoch_bound_one_is_refused_whole() {
-        let running = start_with_census_grants().await;
+        let running = start().await;
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let fence = {
