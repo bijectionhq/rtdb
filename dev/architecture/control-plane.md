@@ -399,14 +399,14 @@ Loss succession publishes Gone and then Claimed, with an admitted reference held
 A lifecycle pool move publishes MoveReserved in the source partition while reads still route to the source.
 It then publishes MoveAdmitted in the destination partition before dispatching the source seal.
 If the destination has closed, the source publishes MoveCancelled and a later operation can use the new source generation.
-The source seal fences new writer work and stops the source runner from dispatching database dues.
+The source seals the database's Home head, fencing new writer work and stopping the source runner from dispatching its dues.
 Pool adoption retains the source's checked cut time and frame digest from the same head observation.
 It checks the signed inherited version against the ancestry folded at that head and bounds the birth frame by the recorded LSN.
 An in-flight due keeps its claim until it returns or the claim expires.
-The destination scans the sealed database's exact due subjects, including its row-deadline subjects and the independent database IDs in its committed shard placement.
-It stages the pending invitations under their original identities and deadlines, copies the fired projection, and preserves the committed deadline roots before adopting the home head.
+The destination stages the database's pending invitations under their original identities and deadlines.
+The row-deadline owner copies the committed slot and fired roots and stages their armed invitations.
+The fired index stages the pending fires before the destination adopts the single Home head.
 Pool-local admission, seat and cleanup invitations keep their original owners.
-An independent shard needs its source stream fenced and its destination stream adopted before the home move can publish.
 The destination runner holds the routed database's staged invitations until publication.
 The desk reopens the existing move identity for an authorized keyless retry while the intent is selected.
 A keyed loser records a route conflict before replying and can recover that decision from a different selected intent or the superseded source generation.

@@ -1483,11 +1483,12 @@ rule AdmitReservedMoveBeforeSourceSeal {
 }
 
 rule StagePendingDuesForTheAdmittedMove {
-    -- The sealed cut identifies the database whose pending dues are staged at the destination.
+    -- The sealed Home head identifies the one database whose invitations are staged at the destination.
     -- A fenced source requeues a database-owned invitation before dispatch.
     -- If the fence lands during an act, the source requeues the invitation when the act returns so the destination can stage it.
     -- A source fire that already holds a claim releases it before its invitation is staged.
     -- The destination stages every database-owned invitation under its original identity and deadline.
+    -- The destination preserves the Home row-deadline roots and stages their armed invitations before head adoption.
     -- Pool-local admission, seat and cleanup invitations stay with their pool.
     -- The destination stages the fired-but-unclaimed entries and keeps the committed fire-once evidence.
     -- A retry may repeat staging and the destination absorbs the same identity.
@@ -1500,7 +1501,7 @@ rule StagePendingDuesForTheAdmittedMove {
 
 rule ARouteMoveRetryCompletesItsOwnIntent {
     -- A retry with the same source and key settles an accepted source or destination entry before attempting another append.
-    -- After adoption, the keeper outcome is durable in the retry receipt before Moved can commit.
+    -- After adoption of the Home head, the keeper outcome is durable in the retry receipt before Moved can commit.
     -- A retry of that receipt finishes publication or the source marker without another admission.
     -- Peer preparation and adoption carry the selected source claim incarnation and generation and verify them after observing the keeper predecessor.
     -- An adoption retry opens the seal for that predecessor and confirms the same physical frontier.
