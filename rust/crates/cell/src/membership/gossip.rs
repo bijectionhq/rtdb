@@ -266,7 +266,7 @@ mod tests {
         stale.0.replace(&pool, None, Some(PoolView::new(
             first.tag.clone(), MembershipSummaryRecord::clone(&first.summary), first.adverts.clone(), first.log.clone(),
         ).unwrap()));
-        let listener = network.bind(NetAddress::memory("node.test:7000")).await.unwrap();
+        let listener = network.bind(rtdb_net::NetAddress::memory("node.test:7000")).await.unwrap();
         let cancel = CancellationToken::new();
         let serving = tokio::spawn(peer::serve(listener, network.monotonic().clone(), identity, Arc::clone(&wall), stale, cancel.clone()));
         let error = client.follow(&pool, &target, Some(&second), wall.as_ref()).await.err().unwrap();
