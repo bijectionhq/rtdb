@@ -25,7 +25,7 @@ use crate::protocol::decode::cell::{
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::{BoundLifecycle, Verb as LifecycleVerb};
 use crate::protocol::decode::data::{
-    DecodedCensusRequest, DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedPendingRowDues, DecodedReactionDebt, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
+    DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
     DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedRaiseFloor, DecodedReleaseFeedPin, PinFeedOrder, SealedChangeRange, SealedReadDecodeError,
 };
 use rtdb_effects::WallTime;
@@ -34,7 +34,7 @@ use rtdb_typed::changes::WriterChangeCursor;
 use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}};
 
 use crate::protocol::{
-    APPEND_ENVELOPE, DecodedSubmit, EraseStatus, Outcome, PendingRowDuesResponse, PoolFeedSubscription,
+    APPEND_ENVELOPE, DecodedSubmit, EraseStatus, Outcome, PoolFeedSubscription,
     ReadStream, RefusalEffect, RowChangeResponse, SubmitAnswer, SubmitOrder, SubmitResult, Subscription,
     SuspensionRead, Verb, WriterBinding,
     change_feed::{ChangeFeedPort, FeedPage, FeedRead, change_feed_bytes_refusal, changes_read_refusal},
@@ -1004,22 +1004,6 @@ pub async fn heads(backend: &BoundHeads, request: proto::HeadsRequest) -> Result
     Ok(proto::HeadsReply { outcome: Some(outcome) })
 }
 
-pub async fn restorable_floors(
-    backend: &BoundHeads, request: proto::RestorableFloorsRequest,
-) -> Result<proto::RestorableFloorsReply, Status> {
-    use proto::restorable_floors_reply::Outcome;
-    let DecodedFloorRequest(database) = DecodedFloorRequest::try_from(request)?;
-    let database_id = Bytes::copy_from_slice(&database.0);
-    let outcome = match backend.restorable_floors(database).await {
-        Ok(floors) => {
-            directory::restorable_floors_reply(&database_id, &floors)?;
-            Outcome::Floors(floors)
-        }
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RestorableFloors, reason, true)),
-    };
-    Ok(proto::RestorableFloorsReply { database_id, outcome: Some(outcome) })
-}
-
 pub async fn retained_floor(
     backend: &BoundHeads, request: proto::RetainedFloorRequest,
 ) -> Result<proto::RetainedFloorReply, Status> {
@@ -1049,21 +1033,6 @@ pub async fn retained_footprint(
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RetainedFootprint, reason, true)),
     };
     Ok(proto::RetainedFootprintReply { outcome: Some(outcome) })
-}
-
-pub async fn logical_census(
-    backend: &BoundHeads, request: proto::LogicalCensusRequest,
-) -> Result<proto::LogicalCensusReply, Status> {
-    use proto::logical_census_reply::Outcome;
-    let DecodedCensusRequest(queries) = DecodedCensusRequest::try_from(&request)?;
-    let outcome = match backend.logical_census(queries).await {
-        Ok(databases) => {
-            directory::logical_census_batch_reply(&request, &databases)?;
-            Outcome::Read(proto::LogicalCensuses { databases })
-        }
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::LogicalCensus, reason, true)),
-    };
-    Ok(proto::LogicalCensusReply { outcome: Some(outcome) })
 }
 
 pub async fn serving_scope(
@@ -1188,40 +1157,6 @@ pub async fn restore_chain(
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RestoreChain, reason, true)),
     };
     Ok(proto::RestoreChainReply { outcome: Some(outcome) })
-}
-
-pub async fn pending_row_dues(
-    backend: &BoundHeads, request: proto::PendingRowDuesRequest,
-) -> Result<proto::PendingRowDuesReply, Status> {
-    let decoded = DecodedPendingRowDues::try_from(request)?;
-    let database_id = Bytes::copy_from_slice(&decoded.database.0);
-    Ok(pending_row_dues_reply(database_id, backend.pending_row_dues(decoded).await))
-}
-
-pub async fn reaction_debt(
-    backend: &BoundHeads, request: proto::ReactionDebtRequest,
-) -> Result<proto::ReactionDebtReply, Status> {
-    use proto::reaction_debt_reply::Outcome;
-
-    let decoded = DecodedReactionDebt::try_from(request)?;
-    let outcome = match backend.reaction_debt(decoded).await {
-        Ok(observation) => Outcome::Observation(observation),
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ReactionDebt, reason, true)),
-    };
-    Ok(proto::ReactionDebtReply { outcome: Some(outcome) })
-}
-
-/// A pending row-dues answer as its reply: a page, the marker of the restore a continuation predated, or a refusal.
-fn pending_row_dues_reply(database_id: Bytes, answer: Outcome<PendingRowDuesResponse>) -> proto::PendingRowDuesReply {
-    use proto::pending_row_dues_reply::Outcome;
-    let outcome = match answer {
-        Ok(PendingRowDuesResponse::Page(page)) => Outcome::Page(page),
-        Ok(PendingRowDuesResponse::Restored { cap, at, cap_time_micros }) => {
-            Outcome::Restored(proto::ChangesRestored { cap: Some(cap.0), at: Some(at.0), cap_time_micros })
-        }
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::PendingRowDues, reason, true)),
-    };
-    proto::PendingRowDuesReply { database_id, outcome: Some(outcome) }
 }
 
 pub async fn sealed_changes(

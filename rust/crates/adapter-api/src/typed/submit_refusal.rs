@@ -197,6 +197,8 @@ pub fn submit_refusal_to_wire(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use append::binding_refs;
+
     #[test]
     fn ordered_binding_wire_requires_exact_proposals_and_echoes_the_refused_reference() {
         use rtdb_typed::erase::binding::{BindingIntent, BoundUnit};

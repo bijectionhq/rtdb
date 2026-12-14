@@ -3702,43 +3702,6 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
     assert_eq!(reply.outcome, Some(proto::sealed_changes_reply::Outcome::Refusal(proto::Refusal::new(expired, RefusalEffect::NotApplied))));
 }
 
-#[test]
-fn pending_row_dues_reports_restore_discontinuity_and_last_restore_marker() {
-    let request = proto::PendingRowDuesRequest {
-        database_id: to_wire(BOUND),
-        range: None,
-        continuation: Some(Bytes::from_static(b"opaque")),
-        limit: 4,
-        ..Default::default()
-    };
-    assert!(DecodedPendingRowDues::try_from(request.clone()).is_ok());
-    let restored = Ok(PendingRowDuesResponse::Restored {
-        cap: rtdb_value::coord::Version(3), at: rtdb_value::coord::Version(7), cap_time_micros: Some(10_000),
-    });
-    let reply = pending_row_dues_reply(request.database_id.clone(), restored);
-    assert_eq!(reply.database_id, request.database_id);
-    assert_eq!(reply.outcome, Some(proto::pending_row_dues_reply::Outcome::Restored(proto::ChangesRestored {
-        cap: Some(3),
-        at: Some(7),
-        cap_time_micros: Some(10_000),
-    })));
-
-    let marker = proto::ChangesRestored { cap: Some(3), at: Some(7), cap_time_micros: Some(10_000) };
-    let page = proto::PendingRowDuesPage {
-        through: Some(proto::Cut { database_id: request.database_id.clone(), position: 7, time_micros: Some(10_000) }),
-        sealed: None,
-        terminal: false,
-        dues: Vec::new(),
-        remainder: Some(proto::pending_row_dues_page::Remainder::Complete(proto::Empty {})),
-        last_restore: Some(marker.clone()), watermark: None,
-    };
-    let reply = pending_row_dues_reply(request.database_id, Ok(PendingRowDuesResponse::Page(page)));
-    let Some(proto::pending_row_dues_reply::Outcome::Page(returned)) = reply.outcome else {
-        panic!("expected pending row dues page");
-    };
-    assert_eq!(returned.last_restore, Some(marker));
-}
-
 /// Pool ingress wakes a parked suspended database for erasure on the branches this lowering gives, classified by the
 /// one function the writer admits by: a submit asks only erasure iff it has a mutation, every mutation of either branch
 /// erases, and its condition adds nothing; a submit that does not lower asks more.

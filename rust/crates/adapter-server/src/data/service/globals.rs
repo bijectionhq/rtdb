@@ -12,7 +12,7 @@ impl DataService {
     pub(super) async fn read_global_generations(
         &self, request: Request<proto::ReadGlobalGenerationsRequest>,
     ) -> Result<Response<proto::ReadGlobalGenerationsReply>, Status> {
-        let request = self.unary_read_request(request, 2)?;
+        let request = self.unary_request(request, UnaryBudget::Read(2))?;
         let body = &request.body;
         crate::protocol::decode::data::database(&body.database_id)?;
         if !(1..=rtdb_typed::model::MAX_QUERIES).contains(&body.records.len()) {

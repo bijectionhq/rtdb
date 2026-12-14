@@ -287,8 +287,8 @@
         "rust/crates/adapter-server/src/data/service/publication.rs"
       ],
       "require": {
-        "publication routing passes the admitted target to the local call": "(?s)let target = publication_target\\(target\\(&body\\)\\)\\?;.*?let publishing = verb == Verb::Publish;\\s*let epoch = if publishing \\{ None \\} else \\{ target\\.writer_epoch \\};.*?match self\\.writer\\(&admitted, &target\\.name, epoch, Right::Write, WriterPurpose::Serving\\)\\.await\\.map_err\\(route_failure\\)\\? \\{.*?local\\(call, target, body, wire_bytes\\)",
-        "paged Publish routes by the serving writer and preserves early typed failures": "(?s)async fn publish_pages\\(.*?self\\.writer\\(&admitted, &target\\.name, None, Right::Write, WriterPurpose::Serving\\)\\.await\\.map_err\\(publish_route_failure\\)\\?.*?relayed_reply\\(run\\(&admitted, client\\.publish_pages\\(relayed\\(&metadata, body\\)\\), effect\\)\\.await\\)\\?"
+        "publication routing passes the admitted target to the local call": "(?s)let target = publication_target\\(target\\(&request\\.body\\)\\)\\?;\\s*let route = WriterRoute \\{\\s*name: target\\.name\\.clone\\(\\),\\s*epoch: if verb == Verb::Publish \\{ None \\} else \\{ target\\.writer_epoch \\},\\s*access: WriterAccess::Scoped\\(Right::Write\\),\\s*purpose: WriterPurpose::Serving,\\s*\\};\\s*self\\.unary_writer_write\\(\\s*verb, request, route,\\s*move \\|mut call, body, admitted, metadata\\| async move \\{(?:(?!\\n    pub\\(super\\) async fn ).)*?local\\(call, target, body, wire_bytes\\)\\.await",
+        "paged Publish routes by the serving writer and preserves early typed failures": "(?s)async fn publish_pages\\(.*?self\\.writer\\(&admitted, &target\\.name, None, Right::Write, WriterPurpose::Serving\\)\\.await\\.map_err\\(publish_route_failure\\)\\?.*?relay_unary\\(Verb::PublishPages, &admitted, stream, &metadata, body,\\s*\\|mut client, request\\| async move \\{ client\\.publish_pages\\(request\\)\\.await \\},\\s*\\)\\.await\\?"
       }
     },
     {
@@ -527,6 +527,23 @@
       ],
       "require": {
         "flush and explicit floor raises run bounded release retirement": "(?s)pub\\(super\\) async fn finish_raised_floor\\(.*?self\\.database\\.flush_read\\(\\)\\.advance_history_floor\\(writer_epoch\\)\\.await\\?;.*?self\\.database\\.retire_staging_releases\\(writer_epoch\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service/unary.rs"
+      ],
+      "require": {
+        "the shared writer classifies publication routing failures before handoff": "let placed = self\\.writer\\(&admitted, &route\\.name, route\\.epoch, right, route\\.purpose\\)\\.await\\s*\\.map_err\\(\\|error\\| if verb == Verb::Publish \\{ crate::data::adapter::publish_route_failure\\(error\\) \\} else \\{ error \\}\\)\\?;",
+        "the shared relay preserves an admitted publication refusal and distinguishes a lost answer": "let client = relay_to_peer\\(peer\\)\\.await\\.map_err\\(\\|error\\| \\{\\s*if matches!\\(verb, Verb::Publish \\| Verb::PublishPages\\) \\{\\s*unsettled_write_status\\(error\\)\\s*\\} else \\{\\s*error\\s*\\}\\s*\\}\\)\\?;\\s*let effect = relay_effect\\(verb\\);\\s*relayed_reply\\(run\\(admitted, forward\\(client, relayed\\(metadata, body\\)\\), effect\\)\\.await, effect\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
+      "require": {
+        "relay failure rendering preserves typed details and uses the caller effect": "fn relayed_reply<T>\\(\\s*reply: Result<Result<Response<T>, Status>, Status>,\\s*effect: RefusalEffect,\\s*\\) -> Result<Response<T>, Status> \\{\\s*reply\\?\\.map_err\\(\\|error\\| status_from_external\\(error, effect\\)\\)\\s*\\}"
       }
     }
   ]

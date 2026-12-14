@@ -82,7 +82,15 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "Place publishes the prefix from the same authorized cell capture (HP-4)": "let cell = run\\(&admitted, call\\.place_row\\(&table, &body\\.key\\), RefusalEffect::NotApplied\\)\\.await\\?\\.map_err\\(refused\\)\\?;\\s*self\\.check\\(&admitted, call\\.database\\(\\), RefusalEffect::NotApplied\\)\\?;\\s*Ok\\(Response::new\\(place_reply\\(cell\\)\\)\\)"
+        "Place publishes the prefix from the same authorized cell capture (HP-4)": "self\\.unary_writer_write\\(\\s*Verb::Place, request, route,\\s*move \\|call, body, _, _\\| async move \\{(?:(?!\\.await)[\\s\\S])*?let cell = call\\.place_row\\(&table, &body\\.key\\)\\.await\\.map_err\\(refused\\)\\?;\\s*Ok\\(place_reply\\(cell\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service/unary.rs"
+      ],
+      "require": {
+        "writer replies recheck the same attachment after the call completes": "let database = Arc::clone\\(call\\.database\\(\\)\\);\\s*let effect = relay_effect\\(verb\\);\\s*let reply = run\\(&admitted, local\\(call, body, admitted\\.clone\\(\\), metadata\\), effect\\)\\.await\\?\\?;\\s*self\\.check\\(&admitted, &database, effect\\)\\?;\\s*Ok\\(Response::new\\(reply\\)\\)"
       }
     }
   ]

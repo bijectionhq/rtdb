@@ -24,7 +24,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "erase status and floor raising select different authorities and seats": "(?s)async fn erase_status\\(.*?require_erasure\\(&body\\.database\\)\\.map_err\\(pre\\)\\?;.*?Right::Erase, purpose\\)\\.await\\?\\s*\\{.*?async fn raise_floor\\(.*?proved_account\\(\\)\\.is_none\\(\\).*?authorize_control\\(&body\\.database\\)\\.map_err\\(pre\\)\\?;.*?Right::Write, WriterPurpose::Serving\\)\\.await\\?"
+        "erase status and floor raising select different authorities and seats": "(?s)async fn erase_status\\((?:(?!\\n    async fn ).)*?let purpose = if body\\.writer_epoch\\.is_none\\(\\) \\{ WriterPurpose::Erasure \\} else \\{ WriterPurpose::Serving \\};\\s*request\\.admitted\\.principal\\(\\)\\.require_erasure\\(&body\\.database\\)\\.map_err\\(pre\\)\\?;\\s*let route = WriterRoute \\{\\s*name: body\\.database\\.clone\\(\\), epoch: body\\.writer_epoch,\\s*access: WriterAccess::Scoped\\(Right::Erase\\), purpose,\\s*\\};\\s*self\\.unary_writer_write\\(\\s*Verb::EraseStatus, request, route,.*?async fn raise_floor\\((?:(?!\\n    async fn ).)*?if request\\.admitted\\.principal\\(\\)\\.proved_account\\(\\)\\.is_none\\(\\) \\{\\s*return Err\\(forbidden_status\\([^\\n]*\\)\\);\\s*\\}\\s*request\\.admitted\\.principal\\(\\)\\.authorize_control\\(&body\\.database\\)\\.map_err\\(pre\\)\\?;\\s*let route = WriterRoute \\{\\s*name: body\\.database\\.clone\\(\\), epoch: body\\.writer_epoch,\\s*access: WriterAccess::Scoped\\(Right::Write\\), purpose: WriterPurpose::Serving,\\s*\\};\\s*self\\.unary_writer_write\\(\\s*Verb::RaiseFloor, request, route,"
       }
     },
     {
@@ -51,6 +51,14 @@
       "require": {
         "SQL and document erasure recheck before opening a staged write": "(?s)async fn stage_operation\\(.*?admit_staged_erasure\\(self\\.database\\(\\), &operation, &self\\.cancellation\\)\\.await.*?self\\.open_writing\\(\\)\\.await\\?;",
         "SQL and document erasure recheck for fresh submission": "(?s)async fn submit\\(.*?self\\.admit_operation_erasure\\(database, &operations, principal, placement, cancellation\\)\\.await\\?;.*?async fn admit_operation_erasure\\(.*?TxOp::EraseDocs \\{ \\.\\. \\} => true,.*?parse_syntax_in\\(sql, self\\.memory\\(\\)\\)\\?\\.uses_erasure\\(\\),.*?principal\\.require_erasure\\(database\\)\\?;\\s*self\\.admit_attached\\(database, Right::Erase, principal, placement, cancellation\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service/unary.rs"
+      ],
+      "require": {
+        "the shared writer route opens the declared scoped right and seat": "(?s)async fn unary_writer_write(?:(?!\\n    pub\\(super\\) async fn ).)*?match route\\.access \\{\\s*WriterAccess::Scoped\\(right\\) => right,.*?let placed = self\\.writer\\(&admitted, &route\\.name, route\\.epoch, right, route\\.purpose\\)\\.await"
       }
     }
   ]

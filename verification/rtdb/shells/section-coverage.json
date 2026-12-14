@@ -155,7 +155,7 @@
       "require": {
         "Watch admits the same diagnostic label lengths as Prepare": "fn valid_selector\\([^}]+?scope\\.lease_owner\\.len\\(\\) <= StageLease::MAX_OWNER_BYTES",
         "Watch binds the entire selector to its echoed cursor scope": "after\\.is_none_or\\(\\|after\\| after\\.scope\\.as_ref\\(\\) == Some\\(scope\\) && after\\.revision\\.len\\(\\) == 32\\)",
-        "Watch validates the selector before opening the writer route": "if !valid_selector\\(scope, body\\.after\\.as_ref\\(\\)\\) \\{[^}]+?\\}\\s*let \\(call, _held\\) = match self\\s*\\.at_writer"
+        "Watch validates the selector before opening the writer route": "if !valid_selector\\(scope, body\\.after\\.as_ref\\(\\)\\) \\{[^}]+?\\}\\s*self\\.unary_writer_read\\(\\s*Verb::WatchIndexCoverage, request,"
       }
     },
     {
@@ -164,6 +164,14 @@
       ],
       "require": {
         "Watch matches the diagnostic label exactly even when it is empty": "stage\\.name == selected\\.index && stage\\.identity\\.as_slice\\(\\) == selected\\.identity\\.as_ref\\(\\)\\s*&& stage\\.owner\\.as_slice\\(\\) == selected\\.lease_owner\\.as_ref\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service/unary.rs"
+      ],
+      "require": {
+        "the shared writer read opens the selected writer and verifies the scoped reply": "let \\(name, epoch, expected\\) = address\\(&body\\);\\s*match self\\.at_writer\\(&admitted, name, epoch\\)\\.await\\? \\{\\s*Placed::Here\\(call, _held\\) => \\{\\s*crate::protocol::database::admit\\(call\\.database_id\\(\\), expected\\)\\s*\\.map_err\\(\\|why\\| refusal\\(verb, why, explanation\\)\\)\\?;\\s*let database = call\\.database\\(\\)\\.clone\\(\\);\\s*let reply = run\\(&admitted, local\\(call, body, admitted\\.clone\\(\\)\\), relay_effect\\(verb\\)\\)\\.await\\?\\?;\\s*self\\.check_read\\(&admitted, &database\\)\\?;"
       }
     }
   ]

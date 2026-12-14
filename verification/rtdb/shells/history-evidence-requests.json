@@ -5,9 +5,7 @@
         "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
-        "history evidence directory calls pass decoded database identities": "let DecodedFloorRequest\\(database\\) = DecodedFloorRequest::try_from\\(request\\)\\?;[\\s\\S]*?backend\\.restorable_floors\\(database\\)\\.await[\\s\\S]*?let DecodedFloorRequest\\(database\\) = DecodedFloorRequest::try_from\\(request\\)\\?;[\\s\\S]*?backend\\.retained_floor\\(database\\)\\.await",
-        "logical census dispatches decoded identities and versions and retains its batch evidence checks": "let DecodedCensusRequest\\(queries\\) = DecodedCensusRequest::try_from\\(\\&request\\)\\?;\\s*let outcome = match backend\\.logical_census\\(queries\\)\\.await \\{\\s*Ok\\(databases\\) => \\{\\s*directory::logical_census_batch_reply\\(\\&request, \\&databases\\)\\?;",
-        "pending row dues dispatches the decoded request": "let decoded = DecodedPendingRowDues::try_from\\(request\\)\\?;\\s*let database_id = Bytes::copy_from_slice\\(\\&decoded\\.database\\.0\\);\\s*Ok\\(pending_row_dues_reply\\(database_id, backend\\.pending_row_dues\\(decoded\\)\\.await\\)\\)",
+        "history evidence directory calls pass decoded database identities": "let DecodedFloorRequest\\(database\\) = DecodedFloorRequest::try_from\\(request\\)\\?;\\s*let database_id = Bytes::copy_from_slice\\(&database\\.0\\);\\s*let outcome = match backend\\.retained_floor\\(database\\)\\.await",
         "retained footprint passes each decoded identity to the evidence route": "let DecodedFootprintRequest\\(queries\\) = DecodedFootprintRequest::try_from\\(\\&request\\)\\?;\\s*let outcome = match backend\\.retained_footprint\\(queries\\)\\.await \\{\\s*Ok\\(databases\\) => \\{\\s*directory::footprint_reply\\(\\&request, \\&databases\\)\\?;",
         "a named feed pin dispatches only for the decoded database and records after its cursor": "(?s)PinFeedOrder::Record\\(hold\\) if hold\\.database == bound => Ok\\(hold\\),\\s*PinFeedOrder::Record\\(_\\) \\| PinFeedOrder::UnboundDatabase => Err\\(rebound\\(bound\\)\\),.*?match record\\(hold\\)\\.await \\{\\s*Ok\\(cut\\) => \\{\\s*fields::outcome_cut\\(Some\\(&cut\\), &bound\\.0\\)\\.map_err\\(post\\)\\?;\\s*if cut\\.position <= after\\.0",
         "a named feed pin release dispatches only for the decoded database": "let after_handoff = request\\.database == Some\\(bound\\);\\s*let outcome = if after_handoff \\{\\s*release\\(request\\.pin_id\\)\\.await\\s*\\} else \\{\\s*Err\\(rebound\\(bound\\)\\)"
@@ -27,6 +25,16 @@
       ],
       "require": {
         "a malformed footprint identity produces a refusal entry without a database lookup": "FootprintQuery::InvalidIdentity\\(database_id\\) => \\{\\s*let reason = grant\\.as_ref\\(\\)\\.err\\(\\)\\.cloned\\(\\)\\.unwrap_or_else\\(\\|\\| Reason::InvalidRequest\\(Empty \\{\\}\\)\\);\\s*\\(database_id, Err\\(reason\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service/directory.rs"
+      ],
+      "require": {
+        "restorable floor directory calls pass decoded database identities": "self\\.unary_directory\\(Verb::RestorableFloors, request, None, \\|heads, body, _\\| async move \\{\\s*use proto::restorable_floors_reply::Outcome;\\s*let DecodedFloorRequest\\(database\\) = DecodedFloorRequest::try_from\\(body\\)\\?;\\s*let database_id = Bytes::copy_from_slice\\(&database\\.0\\);\\s*let outcome = match heads\\.restorable_floors\\(database\\)\\.await \\{\\s*Ok\\(floors\\) => \\{\\s*directory::restorable_floors_reply\\(&database_id, &floors\\)\\?;",
+        "logical census dispatches decoded identities and versions and retains its batch evidence checks": "self\\.unary_directory\\(Verb::LogicalCensus, request, None, \\|heads, body, _\\| async move \\{\\s*use proto::logical_census_reply::Outcome;\\s*let DecodedCensusRequest\\(queries\\) = DecodedCensusRequest::try_from\\(\\&body\\)\\?;\\s*let outcome = match heads\\.logical_census\\(queries\\)\\.await \\{\\s*Ok\\(databases\\) => \\{\\s*directory::logical_census_batch_reply\\(\\&body, \\&databases\\)\\?;",
+        "pending row dues dispatches the decoded request": "self\\.unary_directory\\(Verb::PendingRowDues, request, epoch, \\|heads, body, _\\| async move \\{\\s*let decoded = DecodedPendingRowDues::try_from\\(body\\)\\?;\\s*let database_id = Bytes::copy_from_slice\\(\\&decoded\\.database\\.0\\);\\s*Ok\\(pending_row_dues_reply\\(database_id, heads\\.pending_row_dues\\(decoded\\)\\.await\\)\\)"
       }
     }
   ]

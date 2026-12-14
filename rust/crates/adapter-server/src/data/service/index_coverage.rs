@@ -9,58 +9,30 @@ impl DataService {
         &self,
         request: Request<proto::WatchIndexCoverageRequest>,
     ) -> Result<Response<proto::WatchIndexCoverageReply>, Status> {
-        self.require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
-        let (metadata, _, body) = request.into_parts();
-        let size = body.encoded_len();
-        require_read_request_budget(size)?;
-        let _charged = charge(admitted.memory(), size, 2)?;
+        let request = self.unary_request(request, UnaryBudget::Read(2))?;
+        let body = &request.body;
         let scope = body
             .scope
             .as_ref()
             .ok_or_else(|| invalid_request_status("Missing index coverage scope"))?;
-        let database = crate::protocol::decode::data::database(&scope.database_id)?;
+        crate::protocol::decode::data::database(&scope.database_id)?;
         let table = rtdb_adapter_api::typed::table(scope.table.as_ref())?;
         if !valid_selector(scope, body.after.as_ref()) {
             return Err(invalid_request_status(
                 "Invalid index coverage scope or cursor",
             ));
         }
-        let (call, _held) = match self
-            .at_writer(&admitted, &body.database, body.writer_epoch)
-            .await?
-        {
-            Placed::Here(call, held) => (call, held),
-            Placed::Peer(peer) => {
-                let mut client = relay_to_peer(peer).await?;
-                return relayed_read_reply(
-                    run(
-                        &admitted,
-                        client.watch_index_coverage(relayed(&metadata, body)),
-                        RefusalEffect::NotApplied,
-                    )
-                    .await,
-                );
-            }
-        };
-        let refused = |reason| {
-            status_from_refusal(
-                proto::Refusal::new(reason, RefusalEffect::NotApplied),
-                "Index coverage watch refused",
-            )
-        };
-        crate::protocol::database::admit(call.database_id(), &database.0).map_err(refused)?;
-        let wait =
-            std::time::Duration::from_millis(u64::from(body.wait_millis)).min(crate::protocol::fields::MAX_READ_WAIT);
-        let reply = run(
-            &admitted,
-            call.watch_index_coverage(table, scope, body.after.as_ref(), wait),
-            RefusalEffect::NotApplied,
-        )
-        .await?
-        .map_err(refused)?;
-        self.check_read(&admitted, call.database())?;
-        Ok(Response::new(reply))
+        self.unary_writer_read(
+            Verb::WatchIndexCoverage, request, |body| (&body.database, body.writer_epoch, &body.scope.as_ref().expect("the index scope was checked at admission").database_id), "Index coverage watch refused",
+            move |call, body, _| async move {
+                let refused = |why| refusal(Verb::WatchIndexCoverage, why, "Index coverage watch refused");
+                let scope = body.scope.as_ref().expect("the index scope was checked at admission");
+                let wait =
+                    std::time::Duration::from_millis(u64::from(body.wait_millis)).min(crate::protocol::fields::MAX_READ_WAIT);
+                call.watch_index_coverage(table, scope, body.after.as_ref(), wait).await.map_err(refused)
+            },
+            |mut client, request| async move { client.watch_index_coverage(request).await },
+        ).await
     }
 }
 

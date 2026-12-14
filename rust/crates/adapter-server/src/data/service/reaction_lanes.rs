@@ -7,7 +7,7 @@ impl DataService {
     pub(super) async fn lookup_reaction_layout(
         &self, request: Request<proto::LookupReactionLayoutRequest>,
     ) -> Result<Response<proto::LookupReactionLayoutReply>, Status> {
-        let request = self.unary_read_request(request, 2)?;
+        let request = self.unary_request(request, UnaryBudget::Read(2))?;
         let body = &request.body;
         crate::protocol::decode::data::database(&body.database_id)?;
         let id = rtdb_typed::submit::reaction::reaction_id(&body.id)
@@ -37,7 +37,7 @@ impl DataService {
     pub(super) async fn lookup_reaction_lane(
         &self, request: Request<proto::LookupReactionLaneRequest>,
     ) -> Result<Response<proto::LookupReactionLaneReply>, Status> {
-        let request = self.unary_read_request(request, 2)?;
+        let request = self.unary_request(request, UnaryBudget::Read(2))?;
         let body = &request.body;
         crate::protocol::decode::data::database(&body.database_id)?;
         let firing = reaction_firing(body)?;

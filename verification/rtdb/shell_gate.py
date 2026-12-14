@@ -1024,10 +1024,8 @@ class ShellTests(unittest.TestCase):
             ("erasure requires a proved actor and whole-target label coverage",
              "&& self.labels_on(database) == &LabelCoverage::All {", "{"),
             ("erase status and floor raising select different authorities and seats",
-             "admitted.principal().authorize_control(&body.database).map_err(pre)?;\n"
-             "        let (call, _held) = match self.writer(&admitted, &body.database, body.writer_epoch, Right::Write, WriterPurpose::Serving).await? {",
-             "admitted.principal().authorize_control(&body.database).map_err(pre)?;\n"
-             "        let (call, _held) = match self.writer(&admitted, &body.database, body.writer_epoch, Right::Write, WriterPurpose::Erasure).await? {"),
+             "access: WriterAccess::Scoped(Right::Write), purpose: WriterPurpose::Serving,",
+             "access: WriterAccess::Scoped(Right::Write), purpose: WriterPurpose::Erasure,"),
             ("public staging and publication reject erasing branches before storage dispatch",
              "if terminal.as_ref().is_some_and(Part::carries_erasure) {", "if false {"),
             ("native ordering rechecks erasure and other writes on the bound attachment",
@@ -1452,7 +1450,7 @@ class ShellTests(unittest.TestCase):
             ("a minter writes the Home prefix or the exact row cell (HP-4)",
              "Self::Home => HOME_UNIT_PREFIX,", ("Self::Home => 0,",)),
             ("Place publishes the prefix from the same authorized cell capture (HP-4)",
-             "Ok(Response::new(place_reply(cell)))", ("Ok(Response::new(place_reply(Cell::Home)))",)),
+             "Ok(place_reply(cell))", ("Ok(place_reply(Cell::Home))",)),
             ("Place computes the advertised prefix before encoding the optional row cell (HP-4)",
              "let unit_prefix = verbs::advertises_home_unit_prefix().then(|| Cell::unit_prefix(cell));",
              ("let unit_prefix = None;", "let unit_prefix = verbs::advertises_home_unit_prefix().then(|| cell.number().unwrap_or(0));")),
@@ -7087,14 +7085,14 @@ class ShellTests(unittest.TestCase):
     def test_history_evidence_calls_pass_decoded_requests(self):
         shell = "history-evidence-requests"
         self.check_rejected_replacements(
-            shell, "history evidence directory calls pass decoded database identities",
-            "backend.restorable_floors(database).await",
-            ("backend.restorable_floors(&request.database_id).await",),
+            shell, "restorable floor directory calls pass decoded database identities",
+            "heads.restorable_floors(database).await",
+            ("heads.restorable_floors(&body.database_id).await",),
         )
         self.check_rejected_replacements(
             shell, "logical census dispatches decoded identities and versions and retains its batch evidence checks",
-            "directory::logical_census_batch_reply(&request, &databases)?;",
-            ("let _ = &request;",),
+            "directory::logical_census_batch_reply(&body, &databases)?;",
+            ("let _ = &body;",),
         )
 
     def test_drop_carries_its_admitted_scope_into_the_lifecycle_record(self):
@@ -7183,8 +7181,8 @@ class ShellTests(unittest.TestCase):
         shell = "history-evidence-requests"
         self.check_rejected_replacements(
             shell, "pending row dues dispatches the decoded request",
-            "backend.pending_row_dues(decoded).await",
-            ("backend.pending_row_dues(request).await",),
+            "heads.pending_row_dues(decoded).await",
+            ("heads.pending_row_dues(body).await",),
         )
         self.check_rejected_replacements(
             shell, "a pending row due continuation is admitted against the typed selection of the same pool and cell",
@@ -8388,8 +8386,8 @@ class ShellTests(unittest.TestCase):
     def test_ordered_binding_opens_only_the_admitted_minting_address(self):
         for law, original, mutant in (
             ("placement opens a binding address under its exact write grant",
-             "self.writer(&admitted, &body.database, None, right, WriterPurpose::Serving)",
-             "self.writer(&admitted, &body.database, None, Right::Read, WriterPurpose::Serving)"),
+             "access: WriterAccess::Scoped(right), purpose: WriterPurpose::Serving,",
+             "access: WriterAccess::Scoped(Right::Read), purpose: WriterPurpose::Serving,"),
             ("the binding mint address write exception is limited to the exact admitted key",
              "&& visibility.admits_write_label(place)", "&& true"),
             ("the binding mint address write exception is limited to the exact admitted key",
@@ -16886,15 +16884,24 @@ class ShellTests(unittest.TestCase):
             ("self.lifecycle(&call)?;\n        " + grant_roots, "Ok(Response::new(verbs::grant_roots(&self.directory(&call, None)?, &body)?))"))
         # A data directory read that checked a writer scope first would refuse a suspended database's evidence.
         scope = "self.unbound(&admitted, body.writer_epoch).bound_scope().await.map_err(pre)?;\n        "
-        for verb in ("sealed_changes", "pending_row_dues"):
-            dispatch = f"let backend = self.heads(&admitted, body.writer_epoch)?;\n        Ok(Response::new(run(&admitted, verbs::{verb}("
+        dispatch = "let backend = self.heads(&admitted, body.writer_epoch)?;\n        Ok(Response::new(run(&admitted, verbs::sealed_changes("
+        self.check_rejected_replacements(
+            "suspension", "data directory reads go directly to their evidence route", dispatch, (scope + dispatch,))
+        dispatch = "self.unary_directory(Verb::RetainedFootprint, request, None,"
+        self.check_rejected_replacements(
+            "suspension", "data directory reads go directly to their evidence route", dispatch,
+            (scope + dispatch, dispatch.replace("None", "body.writer_epoch")))
+        for verb, epoch, law in (
+            ("PendingRowDues", "epoch", "pending row dues opens evidence at the admitted epoch"),
+            ("LogicalCensus", "None", "the logical census opens evidence independently of the serving epoch"),
+        ):
+            dispatch = f"self.unary_directory(Verb::{verb}, request, {epoch},"
             self.check_rejected_replacements(
-                "suspension", "data directory reads go directly to their evidence route", dispatch, (scope + dispatch,))
-        for verb in ("retained_footprint", "logical_census"):
-            dispatch = f"let backend = self.heads(&admitted, None)?;\n        Ok(Response::new(run(&admitted, verbs::{verb}("
-            self.check_rejected_replacements(
-                "suspension", "data directory reads go directly to their evidence route", dispatch,
-                (scope + dispatch, dispatch.replace("None", "body.writer_epoch")))
+                "suspension", law, dispatch, (scope + dispatch, dispatch.replace(epoch, "Some(1)")))
+        self.check_rejected_replacements(
+            "suspension", "the directory executor opens the evidence route directly",
+            "let heads = self.heads(&admitted, epoch)?;",
+            ("self.at_writer(&admitted, &body.database, epoch).await?;\n        let heads = self.heads(&admitted, epoch)?;",))
         capabilities = (
             "Ok(Response::new(advertised_capabilities(self.supports_owner_feeds(), "
             "self.family_member_routing().is_some(), self.supports_owner_counters())))"

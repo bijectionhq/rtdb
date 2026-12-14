@@ -10,9 +10,9 @@ fn refusal_verbs_cover_every_adapter_rpc() {
     use std::collections::BTreeSet;
 
     let declared: BTreeSet<_> = [
-        include_str!("../../../../proto/rtdb.data.v1.proto"),
-        include_str!("../../../../proto/rtdb.cell.v1.proto"),
-        include_str!("../../../../proto/rtdb.admin.v1.proto"),
+        include_str!("../../../../../proto/rtdb.data.v1.proto"),
+        include_str!("../../../../../proto/rtdb.cell.v1.proto"),
+        include_str!("../../../../../proto/rtdb.admin.v1.proto"),
     ].into_iter().flat_map(|source| {
         source.lines().filter_map(|line| line.trim_start().strip_prefix("rpc "))
             .filter_map(|line| line.split_once('(').map(|(name, _)| name))

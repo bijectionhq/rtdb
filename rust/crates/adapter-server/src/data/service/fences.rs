@@ -15,62 +15,55 @@ impl DataService {
     pub(super) async fn swap_fence_lineage(
         &self, request: Request<proto::SwapFenceLineageRequest>,
     ) -> Result<Response<proto::SwapFenceLineageReply>, Status> {
-        self.require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
-        let (metadata, _, body) = request.into_parts();
+        let UnaryRequest { admitted, metadata, body, .. } = self.unary_request(request, UnaryBudget::Uncharged)?;
         if body.force || body.namespace.is_some() {
             return Err(forbidden_status("A forced lineage swap requires the cell operator listener"));
         }
         let _charged = charge(admitted.memory(), body.encoded_len(), 2)?;
         let proposal = crate::protocol::fences::proposal(&body)?;
         let heads = self.heads(&admitted, None)?;
-        let refused = |reason| status_from_refusal(
-            proto::Refusal::new(reason, RefusalEffect::NotApplied), "Fence lineage swap refused",
-        );
+        let refused = |why| refusal(Verb::SwapFenceLineage, why, "Fence lineage swap refused");
         let name = run(&admitted, heads.fence_ledger_name(proposal.next.ledger), RefusalEffect::NotApplied)
             .await?.map_err(refused)?;
         let (call, _held) = match self.writer(&admitted, &name, None, Right::Write, WriterPurpose::Serving).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
-                let mut client = relay_to_peer(peer).await?;
-                return relayed_reply(run(&admitted, client.swap_fence_lineage(relayed(&metadata, body)), RefusalEffect::MayHaveApplied).await);
+                return relay_unary(Verb::SwapFenceLineage, &admitted, peer, &metadata, body,
+                    |mut client, request| async move { client.swap_fence_lineage(request).await },
+                ).await;
             }
         };
         crate::protocol::database::admit(call.database_id(), &proposal.next.ledger.0).map_err(refused)?;
         self.check(&admitted, call.database(), RefusalEffect::NotApplied)?;
         run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
-        let swap = run(&admitted, heads.swap_fence_lineage(&proposal, call.database().placed()), RefusalEffect::MayHaveApplied)
-            .await?.map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;
+        let effect = relay_effect(Verb::SwapFenceLineage);
+        let swap = run(&admitted, heads.swap_fence_lineage(&proposal, call.database().placed()), effect)
+            .await?.map_err(|error| status_from_anomaly(error, effect))?;
         Ok(Response::new(crate::protocol::fences::reply(swap)))
     }
 
     pub(super) async fn list_fence_enrollments(
         &self, request: Request<proto::ListFenceEnrollmentsRequest>,
     ) -> Result<Response<proto::ListFenceEnrollmentsReply>, Status> {
-        self.require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
-        let body = request.into_inner();
-        let _charged = charge(admitted.memory(), body.encoded_len(), 2)?;
-        let after = body.after.as_deref().map(enrollment_cursor).transpose()?;
-        let limit = body.limit as usize;
+        let request = self.unary_request(request, UnaryBudget::Message(2))?;
+        let after = request.body.after.as_deref().map(enrollment_cursor).transpose()?;
+        let limit = request.body.limit as usize;
         if !(1..=MAX_ENROLLMENT_PAGE).contains(&limit) {
             return Err(invalid_request_status("An enrollment page limit must be from 1 to 256"));
         }
-        let heads = self.heads(&admitted, None)?;
-        let entries = run(&admitted, heads.fence_enrollments(after, limit + 1), RefusalEffect::NotApplied)
-            .await?.map_err(pre)?;
-        let now = rtdb_value::timestamp::Timestamp(self.0.wall.now().as_micros());
-        run(&admitted, admitted.principal().revalidate(now), RefusalEffect::NotApplied).await?.map_err(pre)?;
-        Ok(Response::new(enrollment_page(entries, limit)))
+        self.unary_directory(Verb::ListFenceEnrollments, request, None, move |heads, _, admitted| async move {
+            let entries = heads.fence_enrollments(after, limit + 1).await.map_err(pre)?;
+            let now = rtdb_value::timestamp::Timestamp(self.0.wall.now().as_micros());
+            admitted.principal().revalidate(now).await.map_err(pre)?;
+            Ok(enrollment_page(entries, limit))
+        }).await
     }
 
     pub(super) async fn read_fences(
         &self, request: Request<proto::ReadFencesRequest>,
     ) -> Result<Response<proto::FencePage>, Status> {
-        self.require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
-        let (metadata, _, body) = request.into_parts();
-        let _charged = charge(admitted.memory(), body.encoded_len(), 2)?;
+        let request = self.unary_request(request, UnaryBudget::Message(2))?;
+        let body = &request.body;
         let namespace = FenceNamespace(body.namespace.as_ref().try_into()
             .map_err(|_| invalid_request_status("A fence namespace is 32 bytes"))?);
         let after = body.after.as_ref().map(|bytes| {
@@ -81,30 +74,24 @@ impl DataService {
         if !(1..=MAX_FENCE_PAGE).contains(&limit) {
             return Err(invalid_request_status("A fence page limit must be from 1 to 1024"));
         }
-        let (call, _held) = match self.at_writer(&admitted, &body.database, body.writer_epoch).await? {
-            Placed::Here(call, held) => (call, held),
-            Placed::Peer(peer) => {
-                let mut client = relay_to_peer(peer).await?;
-                return relayed_read_reply(run(&admitted, client.read_fences(relayed(&metadata, body)), RefusalEffect::NotApplied).await);
-            }
-        };
-        let refused = |reason| status_from_refusal(
-            proto::Refusal::new(reason, RefusalEffect::NotApplied), "Fence read refused",
-        );
-        crate::protocol::database::admit(call.database_id(), &body.database_id).map_err(refused)?;
-        let (cut, incarnation, register) = run(&admitted, call.confirmed_fences(), RefusalEffect::NotApplied).await?
-            .map_err(refused)?;
-        let page = page(cut, incarnation, &register, namespace, after, limit);
-        if page.encoded_len() > MAX_MESSAGE_BYTES {
-            return Err(status_from_anomaly(rtdb_value::error::Anomaly::from_code(
-                rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(
-                    rtdb_value::error::LimitKind::MessageSize,
-                )).code(),
-                "The fence ranges exceed the reply limit",
-            ), RefusalEffect::NotApplied));
-        }
-        self.check_read(&admitted, call.database())?;
-        Ok(Response::new(page))
+        self.unary_writer_read(
+            Verb::ReadFences, request, |body| (&body.database, body.writer_epoch, &body.database_id), "Fence read refused",
+            move |call, _, _| async move {
+                let refused = |why| refusal(Verb::ReadFences, why, "Fence read refused");
+                let (cut, incarnation, register) = call.confirmed_fences().await.map_err(refused)?;
+                let page = page(cut, incarnation, &register, namespace, after, limit);
+                if page.encoded_len() > MAX_MESSAGE_BYTES {
+                    return Err(status_from_anomaly(rtdb_value::error::Anomaly::from_code(
+                        rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(
+                            rtdb_value::error::LimitKind::MessageSize,
+                        )).code(),
+                        "The fence ranges exceed the reply limit",
+                    ), RefusalEffect::NotApplied));
+                }
+                Ok(page)
+            },
+            |mut client, request| async move { client.read_fences(request).await },
+        ).await
     }
 }
 

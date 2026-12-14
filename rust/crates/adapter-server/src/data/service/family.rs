@@ -162,13 +162,12 @@ impl DataService {
         let resumed = query.resume_bytes();
         let charged_bytes = 32 * (body_bytes - resumed) + 4 * resumed;
         let page = if request.get_ref().routed.is_some() {
-            self.require_features(request.metadata())?;
-            let admitted = Admitted::of(&request)?;
-            let (metadata, _, body) = request.into_parts();
+            let UnaryRequest { admitted, metadata, body, .. } =
+                self.unary_request(request, UnaryBudget::Uncharged)?;
             let _charged = charge(admitted.memory(), charged_bytes, 1)?;
             run(&admitted, family.read_family_member(
                 body, &selection, admitted.origin(), Some((&admitted, metadata)), admitted.cancellation(),
-            ), RefusalEffect::NotApplied).await??
+            ), relay_effect(Verb::FamilyMemberPage)).await??
         } else {
             let peer = PublicCall::of(&request)?;
             let _charged = charge(peer.memory(), charged_bytes, 1)?;
@@ -190,16 +189,14 @@ impl DataService {
         let egress = rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions())?.clone();
         let body_bytes = request.get_ref().encoded_len();
         let page = if request.get_ref().routed.is_some() {
-            self.require_features(request.metadata())?;
-            let admitted = Admitted::of(&request)?;
-            let (metadata, _, body) = request.into_parts();
-            let _charged = charge(admitted.memory(), body_bytes, 32)?;
+            let UnaryRequest { admitted, metadata, body, _charge } =
+                self.unary_request(request, UnaryBudget::Message(32))?;
             run(&admitted, async {
                 let family = self.family_subjects().ok_or_else(incomplete)?;
                 family.read_descendant_probe(
                     body, admitted.origin(), Some((&admitted, metadata)), admitted.cancellation(),
                 ).await
-            }, RefusalEffect::NotApplied).await??
+            }, relay_effect(Verb::DescendantBindingProbe)).await??
         } else {
             let peer = PublicCall::of(&request)?;
             let _charged = charge(peer.memory(), body_bytes, 32)?;

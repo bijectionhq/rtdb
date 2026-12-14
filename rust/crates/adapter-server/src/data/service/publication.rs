@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::data::adapter::publish_route_failure;
-use crate::protocol::{Verb, decode_client_admission_tag};
+use crate::protocol::decode_client_admission_tag;
 
 impl DataService {
     async fn publication<R: Message, T, L, P>(
@@ -14,30 +14,25 @@ impl DataService {
         L: Future<Output = Result<T, Status>> + Send,
         P: Future<Output = Result<Response<T>, Status>> + Send,
     {
-        self.require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
-        let (metadata, _, body) = request.into_parts();
-        let wire_bytes = body.encoded_len();
-        let _charged = charge(admitted.memory(), wire_bytes, 32)?;
-        let target = publication_target(target(&body))?;
-        let effect = RefusalEffect::MayHaveApplied;
-        let publishing = verb == Verb::Publish;
-        let epoch = if publishing { None } else { target.writer_epoch };
-        let route_failure = |error| if publishing { publish_route_failure(error) } else { error };
-        match self.writer(&admitted, &target.name, epoch, Right::Write, WriterPurpose::Serving).await.map_err(route_failure)? {
-            Placed::Here(mut call, _held) => {
+        let request = self.unary_request(request, UnaryBudget::Message(32))?;
+        let wire_bytes = request.body.encoded_len();
+        let target = publication_target(target(&request.body))?;
+        let route = WriterRoute {
+            name: target.name.clone(),
+            epoch: if verb == Verb::Publish { None } else { target.writer_epoch },
+            access: WriterAccess::Scoped(Right::Write),
+            purpose: WriterPurpose::Serving,
+        };
+        self.unary_writer_write(
+            verb, request, route,
+            move |mut call, body, admitted, metadata| async move {
                 let digest = rtdb_adapter_api::evidence::member_read::message_digest(&body);
-                call.descendant_reader = self.family_subjects().and_then(|family| family.descendant_reader(&admitted, &metadata, digest));
-                let database = Arc::clone(call.database());
-                let reply = run(&admitted, local(call, target, body, wire_bytes), effect).await??;
-                self.check(&admitted, &database, effect)?;
-                Ok(Response::new(reply))
-            }
-            Placed::Peer(stream) => {
-                let client = relay_to_peer(stream).await.map_err(|error| if publishing { unsettled_write_status(error) } else { error })?;
-                relayed_reply(run(&admitted, peer(client, relayed(&metadata, body)), effect).await)
-            }
-        }
+                call.descendant_reader = self.family_subjects()
+                    .and_then(|family| family.descendant_reader(&admitted, &metadata, digest));
+                local(call, target, body, wire_bytes).await
+            },
+            peer,
+        ).await
     }
 
     pub(super) async fn admit_publication_part(&self, request: Request<proto::AdmitPublicationPartRequest>) -> Result<Response<proto::AdmitPublicationPartReply>, Status> {
@@ -56,18 +51,18 @@ impl DataService {
     }
 
     pub(super) async fn publish_pages(&self, request: Request<proto::PublishRequest>) -> Result<Response<Replies<proto::PublicationReplyPage>>, Status> {
-        self.require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
-        let (metadata, _, body) = request.into_parts();
+        let UnaryRequest { admitted, metadata, body, .. } =
+            self.unary_request(request, UnaryBudget::Uncharged)?;
         let tag = decode_client_admission_tag(body.client_admission_tag.as_ref())?;
         let charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let target = publication_target(&body.target)?;
-        let effect = RefusalEffect::MayHaveApplied;
+        let effect = relay_effect(Verb::PublishPages);
         let pages: Replies<proto::PublicationReplyPage> =
             match self.writer(&admitted, &target.name, None, Right::Write, WriterPurpose::Serving).await.map_err(publish_route_failure)? {
                 Placed::Here(mut call, held) => {
                     let digest = rtdb_adapter_api::evidence::member_read::message_digest(&body);
-                    call.descendant_reader = self.family_subjects().and_then(|family| family.descendant_reader(&admitted, &metadata, digest));
+                    call.descendant_reader = self.family_subjects()
+                        .and_then(|family| family.descendant_reader(&admitted, &metadata, digest));
                     let database = Arc::clone(call.database());
                     let pages = run(&admitted, call.publish_reply_pages(target, body, tag, admitted.memory()), effect).await??;
                     let service = self.clone();
@@ -80,8 +75,9 @@ impl DataService {
                     })
                 }
                 Placed::Peer(stream) => {
-                    let mut client = relay_to_peer(stream).await.map_err(unsettled_write_status)?;
-                    let response = relayed_reply(run(&admitted, client.publish_pages(relayed(&metadata, body)), effect).await)?;
+                    let response = relay_unary(Verb::PublishPages, &admitted, stream, &metadata, body,
+                        |mut client, request| async move { client.publish_pages(request).await },
+                    ).await?;
                     let mut pages = response.into_inner();
                     Box::pin(async_stream::try_stream! {
                         let _charged = charged;

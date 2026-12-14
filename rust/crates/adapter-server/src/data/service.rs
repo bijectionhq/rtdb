@@ -5,7 +5,7 @@
 //! Each RPC decodes its typed request, resolves the database its `database` field names (on this node's catalog, or
 //! through pool ingress, which may relay a writer call to the writer's node over [`rtdb_adapter_api::DataClient`]),
 //! binds the call to that database under the admitted principal and the request's `writer_epoch`, and answers through
-//! the transport-free verbs ([`crate::verbs`]). Every reply is re-checked against the call's
+//! the unary executors or a streaming protocol driver. Bound replies are re-checked against the call's
 //! attachment before it leaves, and every read page is handed to the connection's answer egress under its custody
 //! delivery grant.
 
@@ -17,9 +17,10 @@ mod globals;
 mod owner_counters;
 mod index_coverage;
 mod reaction_lanes;
-mod unary;
-use unary::refusal;
 mod family;
+mod unary;
+mod directory;
+use unary::{UnaryBudget, UnaryRequest, WriterAccess, WriterRoute, refusal, relay_effect, relay_unary};
 mod family_subjects;
 use family::FamilyRelay;
 use family_subjects::FamilySubjects;
@@ -43,7 +44,7 @@ use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, egress::{Connection
 use crate::cell::heads::route::{BoundHeads, NodeHeads, OwnerFeedOpen, OwnerFeedPort};
 use crate::verbs;
 use crate::protocol::{
-    DecodedSubmit, ReadStream, RefusalEffect, Verb,
+    DecodedSubmit, ReadStream, RefusalEffect, Verb, effect_for,
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
         cancelled_status, forbidden_status, internal_status, read_status, status_from_anomaly,
@@ -351,13 +352,12 @@ fn read_request_bytes(request: &mut proto::ReadRequest) -> usize {
     bytes
 }
 
-/// Normalize errors on a relayed write after the request may have reached the writer.
-fn relayed_reply<T>(reply: Result<Result<Response<T>, Status>, Status>) -> Result<Response<T>, Status> {
-    reply?.map_err(|error| status_from_external(error, RefusalEffect::MayHaveApplied))
-}
-
-fn relayed_read_reply<T>(reply: Result<Result<Response<T>, Status>, Status>) -> Result<Response<T>, Status> {
-    reply?.map_err(|error| status_from_external(error, RefusalEffect::NotApplied))
+/// Renders bare peer failures with the effect of this RPC.
+fn relayed_reply<T>(
+    reply: Result<Result<Response<T>, Status>, Status>,
+    effect: RefusalEffect,
+) -> Result<Response<T>, Status> {
+    reply?.map_err(|error| status_from_external(error, effect))
 }
 
 fn relay_read_deadline() -> Status {
@@ -479,45 +479,40 @@ impl DataService {
     }
 
     async fn read_index(&self, request: Request<proto::ReadIndexRequest>) -> Result<Response<proto::ReadIndexReply>, Status> {
-        self.require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
+        let UnaryRequest { admitted, body, .. } = self.unary_request(request, UnaryBudget::Uncharged)?;
         if !admitted.origin().relayed {
             return Err(forbidden_status("A read index requires a pool peer relay"));
         }
         let routing = self.read_indexes().ok_or_else(|| forbidden_status("This process certifies no pool read index"))?;
-        let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 1)?;
         let request = DecodedReadIndex::try_from(body)?;
         let Placed::Here(reading, _held) = self.at_writer(&admitted, &request.name, request.writer_epoch).await? else {
-            return Err(unavailable_status("The certifying writer is no longer here", RefusalEffect::NotApplied));
+            return Err(unavailable_status("The certifying writer is no longer here", relay_effect(Verb::ReadIndex)));
         };
         Ok(Response::new(self.certify_here(&admitted, &reading, &request, routing).await?))
     }
 
     async fn place(&self, request: Request<proto::PlaceRequest>) -> Result<Response<proto::PlaceReply>, Status> {
-        self.require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
-        let (metadata, _, body) = request.into_parts();
-        let encoded_bytes = body.encoded_len();
-        require_read_request_budget(encoded_bytes)?;
-        let _charged = charge(admitted.memory(), encoded_bytes, 1)?;
+        let request = self.unary_request(request, UnaryBudget::Read(1))?;
+        let body = &request.body;
         let table = rtdb_adapter_api::typed::table(body.table.as_ref())?;
-        let visibility = admitted.principal().decision_visibility(&body.database);
+        let visibility = request.admitted.principal().decision_visibility(&body.database);
         let right = place_right(&table, &body.key, &visibility);
-        let (call, _held) = match self.writer(&admitted, &body.database, None, right, WriterPurpose::Serving).await? {
-            Placed::Here(call, held) => (call, held),
-            Placed::Peer(peer) => {
-                let mut client = relay_to_peer(peer).await?;
-                return relayed_read_reply(run(&admitted, client.place(relayed(&metadata, body)), RefusalEffect::NotApplied).await);
-            }
+        let route = WriterRoute {
+            name: body.database.clone(), epoch: None, access: WriterAccess::Scoped(right), purpose: WriterPurpose::Serving,
         };
-        let refused = |reason| status_from_refusal(proto::Refusal::new(reason, RefusalEffect::NotApplied), "Place refused");
-        if let Some(requested) = &body.database_id {
-            crate::protocol::database::admit(call.database_id(), requested).map_err(refused)?;
-        }
-        let cell = run(&admitted, call.place_row(&table, &body.key), RefusalEffect::NotApplied).await?.map_err(refused)?;
-        self.check(&admitted, call.database(), RefusalEffect::NotApplied)?;
-        Ok(Response::new(place_reply(cell)))
+        self.unary_writer_write(
+            Verb::Place, request, route,
+            move |call, body, _, _| async move {
+                let refused = |why| refusal(Verb::Place, why, "Place refused");
+                if let Some(requested) = &body.database_id {
+                    crate::protocol::database::admit(call.database_id(), requested).map_err(refused)?;
+                }
+                let cell = call.place_row(&table, &body.key).await.map_err(refused)?;
+                Ok(place_reply(cell))
+            },
+            |mut client, request| async move { client.place(request).await },
+        ).await
     }
 
     async fn place_census(&self, request: Request<proto::PlaceCensusRequest>) -> Result<Response<proto::PlaceCensusReply>, Status> {
@@ -531,13 +526,8 @@ impl DataService {
         use rtdb_typed::place_census::{Next, ObservedPage, Start};
         use proto::{place_census_reply, place_census_request};
 
-        self.require_features(request.metadata())?;
         let egress = rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions())?.clone();
-        let admitted = Admitted::of(&request)?;
-        let (metadata, _, body) = request.into_parts();
-        let encoded_bytes = body.encoded_len();
-        require_read_request_budget(encoded_bytes)?;
-        let _charged = charge(admitted.memory(), encoded_bytes, 2)?;
+        let UnaryRequest { admitted, metadata, body, _charge } = self.unary_request(request, UnaryBudget::Read(2))?;
         if body.writer_epoch.is_none() {
             return Err(forbidden_status("A place census requires the database's writer epoch"));
         }
@@ -545,10 +535,10 @@ impl DataService {
         let (call, _held) = match self.at_writer(&admitted, &body.database, body.writer_epoch).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
-                let mut client = relay_to_peer(peer).await?;
-                let mut request = relayed(&metadata, body);
-                request.metadata_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
-                let mut reply = relayed_read_reply(run(&admitted, client.place_census(request), RefusalEffect::NotApplied).await)?;
+                let mut reply = relay_unary(Verb::PlaceCensus, &admitted, peer, &metadata, body, |mut client, mut request| async move {
+                    request.metadata_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
+                    client.place_census(request).await
+                }).await?;
                 observe_wire_edep(report, reply.get_ref().edep_evidence.as_ref(), None)?;
                 let wire = reply.metadata().get(GATEWAY_ANSWER_DEADLINE_HEADER).ok_or_else(relay_read_deadline)?;
                 let serving_deadline = wire.to_str().ok().and_then(|value| value.parse().ok())
@@ -585,7 +575,7 @@ impl DataService {
             cut: Some(proto::Cut { database_id: to_wire(database), position: page.cut.basis.position(), time_micros: Some(page.cut.system_time.0) }),
             places: page.places.into_iter().map(Into::into).collect(), next,
             range_witness,
-            edep_evidence: edep::encode(custody_edep, edep::Opening::SingleLog).map_err(member_edep_status)?,
+            edep_evidence: edep::encode(custody_edep, edep::Opening::SingleLog).map_err(pre)?,
         });
         let cutoff = if admitted.routed_delivery() {
             let cutoff = routed_answer_cutoff(grant.transport().transport_deadline(), true,
@@ -1020,16 +1010,17 @@ impl DataService {
         mut commands: Streaming<proto::ChangesCommand>,
     ) -> Result<Response<Replies<proto::ChangesReply>>, Status> {
         let mut client = relay_to_peer(peer).await?;
+        let effect = relay_effect(Verb::Changes);
         let rest = async_stream::stream! {
             while let Ok(Some(command)) = commands.message().await {
                 yield command;
             }
         };
         let forwarded = futures::stream::once(std::future::ready(first)).chain(rest);
-        let replies = relayed_read_reply(run(&admitted, client.changes(relayed(&metadata, forwarded)), RefusalEffect::NotApplied).await)?;
+        let replies = relayed_reply(run(&admitted, client.changes(relayed(&metadata, forwarded)), effect).await, effect)?;
         let replies: Replies<proto::ChangesReply> = Box::pin(replies.into_inner().map(move |reply| {
             let _admitted = &admitted;
-            reply.map_err(|error| status_from_external(error, RefusalEffect::NotApplied))
+            reply.map_err(|error| status_from_external(error, effect))
         }));
         Ok(Response::new(replies))
     }
@@ -1070,8 +1061,8 @@ impl DataService {
                         observe_wire_edep(&report, refusal.edep_evidence.as_ref(), None)?;
                         for owner in &refusal.registry_owners {
                             let version = edep::admit(owner.edep_evidence.as_ref(), Some(edep::Opening::CriticalPlaced))
-                                .map_err(member_edep_status)?.map(|(_, version)| version);
-                            report.observe_registry_cover(owner.owner, version).map_err(member_edep_status)?;
+                                .map_err(pre)?.map(|(_, version)| version);
+                            report.observe_registry_cover(owner.owner, version).map_err(pre)?;
                         }
                     }
                     None => Err(internal_status("Missing read reply outcome", RefusalEffect::NotApplied))?,
@@ -1090,119 +1081,112 @@ impl DataService {
     }
 
     async fn pin_feed(&self, request: Request<proto::PinFeedRequest>) -> Result<Response<proto::PinFeedReply>, Status> {
-        self.require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
-        let (metadata, _, body) = request.into_parts();
-        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
-        let request = DecodedPinFeed::from(&body);
-        self.admit_whole(&admitted, &request.name, Right::Write)?;
-        let (call, _held) = match self.writer(&admitted, &request.name, None, Right::Write, WriterPurpose::Serving).await? {
-            Placed::Here(call, held) => (call, held),
-            Placed::Peer(peer) => {
-                let mut client = relay_to_peer(peer).await?;
-                return relayed_reply(run(&admitted, client.pin_feed(relayed(&metadata, body)), RefusalEffect::MayHaveApplied).await);
-            }
+        let request = self.unary_request(request, UnaryBudget::Message(32))?;
+        let body = &request.body;
+        let route = WriterRoute {
+            name: body.database.clone(), epoch: None,
+            access: WriterAccess::Whole(Right::Write), purpose: WriterPurpose::Serving,
         };
-        let bound = call.database_id();
-        let held = verbs::pin_feed(bound, request, |request| call.pin_feed(request));
-        let answered = run(&admitted, held, RefusalEffect::MayHaveApplied).await??;
-        self.check(&admitted, call.database(), RefusalEffect::MayHaveApplied)?;
-        Ok(Response::new(answered.reply))
+        self.unary_writer_write(
+            Verb::PinFeed, request, route,
+            move |call, body, _, _| async move {
+                let bound = call.database_id();
+                let request = DecodedPinFeed::from(&body);
+                let held = verbs::pin_feed(bound, request, |request| call.pin_feed(request));
+                let answered = held.await?;
+                Ok(answered.reply)
+            },
+            |mut client, request| async move { client.pin_feed(request).await },
+        ).await
     }
 
     async fn release_feed_pin(&self, request: Request<proto::ReleaseFeedPinRequest>) -> Result<Response<proto::ReleaseFeedPinReply>, Status> {
-        self.require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
-        let (metadata, _, body) = request.into_parts();
-        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
-        let request = DecodedReleaseFeedPin::from(&body);
-        self.admit_whole(&admitted, &request.name, Right::Write)?;
-        let (call, _held) = match self.writer(&admitted, &request.name, None, Right::Write, WriterPurpose::Serving).await? {
-            Placed::Here(call, held) => (call, held),
-            Placed::Peer(peer) => {
-                let mut client = relay_to_peer(peer).await?;
-                return relayed_reply(run(&admitted, client.release_feed_pin(relayed(&metadata, body)), RefusalEffect::MayHaveApplied).await);
-            }
+        let request = self.unary_request(request, UnaryBudget::Message(32))?;
+        let body = &request.body;
+        let route = WriterRoute {
+            name: body.database.clone(), epoch: None,
+            access: WriterAccess::Whole(Right::Write), purpose: WriterPurpose::Serving,
         };
-        let bound = call.database_id();
-        let released = verbs::release_feed_pin(bound, request, |pin_id| call.release_feed_pin(pin_id));
-        let answered = run(&admitted, released, RefusalEffect::MayHaveApplied).await??;
-        self.check(&admitted, call.database(), RefusalEffect::MayHaveApplied)?;
-        Ok(Response::new(answered.reply))
+        self.unary_writer_write(
+            Verb::ReleaseFeedPin, request, route,
+            move |call, body, _, _| async move {
+                let bound = call.database_id();
+                let request = DecodedReleaseFeedPin::from(&body);
+                let released = verbs::release_feed_pin(bound, request, |pin_id| call.release_feed_pin(pin_id));
+                let answered = released.await?;
+                Ok(answered.reply)
+            },
+            |mut client, request| async move { client.release_feed_pin(request).await },
+        ).await
     }
 
     async fn handoff(&self, request: Request<proto::HandoffRequest>) -> Result<Response<proto::HandoffReply>, Status> {
-        self.require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
-        let (metadata, _, body) = request.into_parts();
-        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
-        self.admit_whole(&admitted, &body.database, Right::HandoffWriter)?;
-        let (call, _held) = match self.writer(&admitted, &body.database, None, Right::HandoffWriter, WriterPurpose::Serving).await? {
-            Placed::Here(call, held) => (call, held),
-            Placed::Peer(peer) => {
-                let mut client = relay_to_peer(peer).await?;
-                return relayed_reply(run(&admitted, client.handoff(relayed(&metadata, body)), RefusalEffect::MayHaveApplied).await);
-            }
+        let request = self.unary_request(request, UnaryBudget::Message(32))?;
+        let body = &request.body;
+        let route = WriterRoute {
+            name: body.database.clone(), epoch: None,
+            access: WriterAccess::Whole(Right::HandoffWriter), purpose: WriterPurpose::Serving,
         };
-        let bound = call.database_id();
-        let successor = match &self.0.routes {
-            DataRoutes::Pool(pool) => pool.successor.as_deref(),
-            DataRoutes::Catalog => None,
-        };
-        let request = DecodedHandoff::try_from(&body)?;
-        let handed = verbs::handoff(bound, request, |predecessor| call.handoff(predecessor, successor));
-        let answered = run(&admitted, handed, RefusalEffect::MayHaveApplied).await??;
-        self.check(&admitted, call.database(), RefusalEffect::MayHaveApplied)?;
-        Ok(Response::new(answered.reply))
+        self.unary_writer_write(
+            Verb::Handoff, request, route,
+            move |call, body, _, _| async move {
+                let bound = call.database_id();
+                let successor = match &self.0.routes {
+                    DataRoutes::Pool(pool) => pool.successor.as_deref(),
+                    DataRoutes::Catalog => None,
+                };
+                let request = DecodedHandoff::try_from(&body)?;
+                let handed = verbs::handoff(bound, request, |predecessor| call.handoff(predecessor, successor));
+                let answered = handed.await?;
+                Ok(answered.reply)
+            },
+            |mut client, request| async move { client.handoff(request).await },
+        ).await
     }
 
     async fn erase_status(&self, request: Request<proto::EraseStatusRequest>) -> Result<Response<proto::EraseStatusReply>, Status> {
-        self.require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
-        let (metadata, _, body) = request.into_parts();
-        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+        let request = self.unary_request(request, UnaryBudget::Message(32))?;
+        let body = &request.body;
         // An erase status under the database's own authority wakes a parked database for erasure; one bound to a writer
         // epoch asks the serving writer.
         let purpose = if body.writer_epoch.is_none() { WriterPurpose::Erasure } else { WriterPurpose::Serving };
-        admitted.principal().require_erasure(&body.database).map_err(pre)?;
-        let (call, _held) = match self.writer(&admitted, &body.database, body.writer_epoch, Right::Erase, purpose).await? {
-            Placed::Here(call, held) => (call, held),
-            Placed::Peer(peer) => {
-                let mut client = relay_to_peer(peer).await?;
-                return relayed_read_reply(run(&admitted, client.erase_status(relayed(&metadata, body)), RefusalEffect::NotApplied).await);
-            }
+        request.admitted.principal().require_erasure(&body.database).map_err(pre)?;
+        let route = WriterRoute {
+            name: body.database.clone(), epoch: body.writer_epoch,
+            access: WriterAccess::Scoped(Right::Erase), purpose,
         };
-        let bound = call.database_id();
-        let request = DecodedEraseStatus::try_from(&body)?;
-        let status = verbs::erase_status(bound, request, |request| call.erase_status(request));
-        let reply = run(&admitted, status, RefusalEffect::NotApplied).await??;
-        self.check(&admitted, call.database(), RefusalEffect::NotApplied)?;
-        Ok(Response::new(reply))
+        self.unary_writer_write(
+            Verb::EraseStatus, request, route,
+            move |call, body, _, _| async move {
+                let bound = call.database_id();
+                let request = DecodedEraseStatus::try_from(&body)?;
+                verbs::erase_status(bound, request, |request| call.erase_status(request)).await
+            },
+            |mut client, request| async move { client.erase_status(request).await },
+        ).await
     }
 
     /// Raises a database's history floor under its configured control authority on a serving seat.
     async fn raise_floor(&self, request: Request<proto::RaiseFloorRequest>) -> Result<Response<proto::RaiseFloorReply>, Status> {
-        self.require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
-        let (metadata, _, body) = request.into_parts();
-        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
-        if admitted.principal().proved_account().is_none() {
+        let request = self.unary_request(request, UnaryBudget::Message(32))?;
+        let body = &request.body;
+        if request.admitted.principal().proved_account().is_none() {
             return Err(forbidden_status("History floor authority requires a proved account"));
         }
-        admitted.principal().authorize_control(&body.database).map_err(pre)?;
-        let (call, _held) = match self.writer(&admitted, &body.database, body.writer_epoch, Right::Write, WriterPurpose::Serving).await? {
-            Placed::Here(call, held) => (call, held),
-            Placed::Peer(peer) => {
-                let mut client = relay_to_peer(peer).await?;
-                return relayed_reply(run(&admitted, client.raise_floor(relayed(&metadata, body)), RefusalEffect::MayHaveApplied).await);
-            }
+        request.admitted.principal().authorize_control(&body.database).map_err(pre)?;
+        let route = WriterRoute {
+            name: body.database.clone(), epoch: body.writer_epoch,
+            access: WriterAccess::Scoped(Right::Write), purpose: WriterPurpose::Serving,
         };
-        let bound = call.database_id();
-        let request = DecodedRaiseFloor::try_from(&body)?;
-        let raised = verbs::raise_floor(bound, request, |requested| call.raise_floor(requested));
-        let reply = run(&admitted, raised, RefusalEffect::MayHaveApplied).await??;
-        self.check(&admitted, call.database(), RefusalEffect::MayHaveApplied)?;
-        Ok(Response::new(reply))
+        self.unary_writer_write(
+            Verb::RaiseFloor, request, route,
+            move |call, body, _, _| async move {
+                let bound = call.database_id();
+                let request = DecodedRaiseFloor::try_from(&body)?;
+                verbs::raise_floor(bound, request, |requested| call.raise_floor(requested)).await
+            },
+            |mut client, request| async move { client.raise_floor(request).await },
+        ).await
     }
 
     /// One submit session. Its first request fixes the session's database and requested writer epoch.
@@ -1334,12 +1318,13 @@ impl DataService {
                 }
             }
         };
-        let replies = relayed_reply(run(&admitted, client.submit(relayed(&metadata, forwarded)), RefusalEffect::MayHaveApplied).await)?;
+        let effect = relay_effect(Verb::Submit);
+        let replies = relayed_reply(run(&admitted, client.submit(relayed(&metadata, forwarded)), effect).await, effect)?;
         let mut peer_replies = replies.into_inner();
         let replies: Replies<proto::SubmitReply> = Box::pin(async_stream::try_stream! {
             let _admitted = admitted;
             while let Some(reply) = peer_replies.next().await {
-                yield reply.map_err(|error| status_from_external(error, RefusalEffect::MayHaveApplied))?;
+                yield reply.map_err(|error| status_from_external(error, effect))?;
             }
             if let Ok(error) = failed_input.try_recv() {
                 Err(error)?;
@@ -1388,58 +1373,19 @@ impl DataService {
         Ok(Response::new(run(&admitted, verbs::sealed_read(&backend, body, report), RefusalEffect::NotApplied).await??))
     }
 
-    async fn pending_row_dues(&self, request: Request<proto::PendingRowDuesRequest>) -> Result<Response<proto::PendingRowDuesReply>, Status> {
-        self.require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
-        read_right(&admitted)?;
-        let body = request.into_inner();
-        let backend = self.heads(&admitted, body.writer_epoch)?;
-        Ok(Response::new(run(&admitted, verbs::pending_row_dues(&backend, body), RefusalEffect::NotApplied).await??))
-    }
-
-    async fn reaction_debt(&self, request: Request<proto::ReactionDebtRequest>) -> Result<Response<proto::ReactionDebtReply>, Status> {
-        self.require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
-        read_right(&admitted)?;
-        let body = request.into_inner();
-        let bytes = body.encoded_len();
-        require_read_request_budget(bytes)?;
-        let _charged = charge(admitted.memory(), bytes, 2)?;
-        let backend = self.heads(&admitted, None)?;
-        Ok(Response::new(run(&admitted, verbs::reaction_debt(&backend, body), RefusalEffect::NotApplied).await??))
-    }
-
     // The shared heads route admits ReadFootprint against each exact target before opening its operational projection.
     async fn retained_footprint(&self, request: Request<proto::RetainedFootprintRequest>) -> Result<Response<proto::RetainedFootprintReply>, Status> {
-        self.require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
-        let body = request.into_inner();
-        let backend = self.heads(&admitted, None)?;
-        Ok(Response::new(run(&admitted, verbs::retained_footprint(&backend, body), RefusalEffect::NotApplied).await??))
+        let request = self.unary_request(request, UnaryBudget::Uncharged)?;
+        self.unary_directory(Verb::RetainedFootprint, request, None, |heads, body, _| async move {
+            verbs::retained_footprint(&heads, body).await
+        }).await
     }
 
     async fn retained_floor(&self, request: Request<proto::RetainedFloorRequest>) -> Result<Response<proto::RetainedFloorReply>, Status> {
-        self.require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
-        let body = request.into_inner();
-        let backend = self.heads(&admitted, None)?;
-        Ok(Response::new(run(&admitted, verbs::retained_floor(&backend, body), RefusalEffect::NotApplied).await??))
-    }
-
-    async fn restorable_floors(&self, request: Request<proto::RestorableFloorsRequest>) -> Result<Response<proto::RestorableFloorsReply>, Status> {
-        self.require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
-        let body = request.into_inner();
-        let backend = self.heads(&admitted, None)?;
-        Ok(Response::new(run(&admitted, verbs::restorable_floors(&backend, body), RefusalEffect::NotApplied).await??))
-    }
-
-    async fn logical_census(&self, request: Request<proto::LogicalCensusRequest>) -> Result<Response<proto::LogicalCensusReply>, Status> {
-        self.require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
-        let body = request.into_inner();
-        let backend = self.heads(&admitted, None)?;
-        Ok(Response::new(run(&admitted, verbs::logical_census(&backend, body), RefusalEffect::NotApplied).await??))
+        let request = self.unary_request(request, UnaryBudget::Uncharged)?;
+        self.unary_directory(Verb::RetainedFloor, request, None, |heads, body, _| async move {
+            verbs::retained_floor(&heads, body).await
+        }).await
     }
 
     async fn family_relay_capabilities(&self, request: Request<proto::Empty>) -> Result<Response<proto::Capabilities>, Status> {
@@ -1603,20 +1549,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bare_peer_transport_errors_on_reads_are_not_applied() {
-        for peer in [Status::unavailable("disconnected"), Status::cancelled("stream reset")] {
-            let code = peer.code();
-            let error = relayed_read_reply::<()>(Ok(Err(peer))).unwrap_err();
-            assert_eq!(error.code(), code);
-            let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
-            assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+    fn read_only_relays_stamp_not_applied_on_bare_peer_errors() {
+        for verb in [
+            Verb::Place, Verb::PlaceCensus, Verb::Changes, Verb::ReadFences,
+            Verb::LookupReactionLayout, Verb::LookupReactionLane, Verb::ReadGlobalGenerations,
+            Verb::OwnerCounterPage, Verb::WatchIndexCoverage, Verb::EraseStatus,
+        ] {
+            for peer in [Status::unavailable("disconnected"), Status::cancelled("stream reset")] {
+                let code = peer.code();
+                let error = relayed_reply::<()>(Ok(Err(peer)), relay_effect(verb)).unwrap_err();
+                assert_eq!(error.code(), code);
+                let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
+                assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied, "{verb:?}");
+            }
         }
+    }
+
+    #[test]
+    fn lost_write_relay_answers_may_have_applied() {
+        let peer = Status::unavailable("disconnected");
+        let error = relayed_reply::<()>(Ok(Err(peer)), relay_effect(Verb::Submit)).unwrap_err();
+        let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
+        assert_eq!(refusal.effect(), proto::refusal::Effect::MayHaveApplied);
     }
 
     #[test]
     fn relaying_preserves_the_peers_typed_refusal() {
         let peer = unavailable_status("refused before delivery", RefusalEffect::NotApplied);
-        let error = relayed_reply::<()>(Ok(Err(peer))).unwrap_err();
+        let error = relayed_reply::<()>(Ok(Err(peer)), RefusalEffect::MayHaveApplied).unwrap_err();
         let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
         assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
     }
@@ -1923,8 +1883,4 @@ mod tests {
         assert!(!erases_only(&alternative(vec![delete])), "an alternative that writes never wakes it");
         assert!(!erases_only(&alternative(Vec::new())), "a submit with no mutation erases nothing");
     }
-}
-
-fn member_edep_status(error: rtdb_value::error::Anomaly) -> Status {
-    crate::protocol::status::status_from_anomaly(error, RefusalEffect::NotApplied)
 }
