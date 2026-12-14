@@ -357,11 +357,11 @@ fn lineage_names_accept_only_bounded_canonical_bytes() {
 #[test]
 fn one_actor_derives_one_independent_namespace_per_lineage_name() {
     let name = |text| FenceLineageName::new(text).unwrap();
-    let actor = [1; 32];
+    let actor = FenceActor::new([1; 32]);
     let first = FenceNamespace::of_lineage(actor, &name("installation-a"));
     assert_eq!(first, FenceNamespace::of_lineage(actor, &name("installation-a")));
     assert_ne!(first, FenceNamespace::of_lineage(actor, &name("installation-b")));
     assert_ne!(first, FenceNamespace::of_lineage(actor, &name("Installation-a")));
-    assert_ne!(first, FenceNamespace::of_lineage([2; 32], &name("installation-a")));
-    assert_ne!(first, FenceNamespace(actor));
+    assert_ne!(first, FenceNamespace::of_lineage(FenceActor::new([2; 32]), &name("installation-a")));
+    assert_ne!(first, FenceNamespace(actor.digest()));
 }

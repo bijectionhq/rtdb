@@ -103,7 +103,16 @@ impl Writes<'_> {
         &mut self, epoch: u64, principal: [u8; 32], submit: adapter::Submit,
         visibility: rtdb_value::labels::DecisionVisibility,
     ) -> Result<Receipt> {
-        self.database.apply_serial_transaction(&GuardedWrite::adapter_admitted(principal, submit, visibility), TransactionOrder::Bound { epoch }, None)
+        self.adapter_submit_as(epoch, principal, None, submit, visibility).await
+    }
+
+    /// [`Self::adapter_submit`] with the authenticated stable actor that owns the submission's named fence lineage.
+    pub async fn adapter_submit_as(
+        &mut self, epoch: u64, principal: [u8; 32], fence_actor: Option<rtdb_typed::fence::FenceActor>, submit: adapter::Submit,
+        visibility: rtdb_value::labels::DecisionVisibility,
+    ) -> Result<Receipt> {
+        let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_fence_actor(fence_actor);
+        self.database.apply_serial_transaction(&request, TransactionOrder::Bound { epoch }, None)
             .await.map(|resolved| resolved.receipt)
     }
 }

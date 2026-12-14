@@ -194,7 +194,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     let fence_edits = if let BatchOutcome::Writes { branch, .. } = batch.outcome() {
         let selected = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
         let operations = super::super::fences::selected_fence_operations(selected);
-        match submit.fence_namespace(*principal) {
+        match request.fence_namespace() {
             Some(namespace) => super::super::fences::prepare_fence_edits(view.meta(), namespace, view.meta().fence_incarnation(),
                 operations, adapter.fence_admission.as_ref(), Version(position))?,
             None if operations.is_empty() => None,

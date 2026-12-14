@@ -776,9 +776,9 @@ impl Submit {
         self.fence_lineage.is_some() == self.has_fence_writes()
     }
 
-    /// The lineage every fence write acts in, scoped to the authenticated `principal`.
-    pub fn fence_namespace(&self, principal: Digest) -> Option<crate::fence::FenceNamespace> {
-        self.fence_lineage.as_ref().map(|name| crate::fence::FenceNamespace::of_lineage(principal, name))
+    /// The lineage every fence write acts in, owned by the authenticated stable `actor`.
+    pub fn fence_namespace(&self, actor: crate::fence::FenceActor) -> Option<crate::fence::FenceNamespace> {
+        self.fence_lineage.as_ref().map(|name| crate::fence::FenceNamespace::of_lineage(actor, name))
     }
 
     pub fn resolve_literal_unions(&mut self) {

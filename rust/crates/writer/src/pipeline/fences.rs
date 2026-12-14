@@ -239,7 +239,7 @@ impl super::WriterCore {
 
     /// Authorizes the rare arms at the ordered predecessor. Claims and steady-state raises do no register I/O.
     pub async fn authorize_fence_writes(&self, request: GuardedWrite, head: &DbHead) -> Result<GuardedWrite> {
-        let Some((principal, submit)) = request.adapter_submit() else { return Ok(request) };
+        let Some((_, submit)) = request.adapter_submit() else { return Ok(request) };
         let operations: Vec<_> = submit.all_ops().filter_map(|op| match op {
             Mutation::Fence(write) if write.issuer().is_some() => Some(write),
             _ => None,
@@ -247,8 +247,8 @@ impl super::WriterCore {
         if operations.is_empty() || request.validates_only() {
             return Ok(request);
         }
-        // The lineage is the authenticated principal's lineage of the submitted name, never a namespace the caller sent.
-        let namespace = submit.fence_namespace(*principal).ok_or_else(unnamed_lineage)?;
+        // The lineage is the bound stable actor's lineage of the submitted name, never a namespace or actor the caller sent.
+        let namespace = request.fence_namespace().ok_or_else(unbound_lineage)?;
         let registers = self.options.fence_registers.as_ref().ok_or_else(registers_unavailable)?;
         let seat = self.db_log.seat().ok_or_else(super::no_writer)?;
         let cell = Cell::new(seat.log.scope().cell.as_str());
@@ -309,10 +309,10 @@ fn registers_unavailable() -> Anomaly {
     )
 }
 
-fn unnamed_lineage() -> Anomaly {
+fn unbound_lineage() -> Anomaly {
     Anomaly::from_code(
         rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
-        "A fence write requires its lineage name",
+        "A fence write requires its lineage name and the authenticated actor that owns it",
     )
 }
 

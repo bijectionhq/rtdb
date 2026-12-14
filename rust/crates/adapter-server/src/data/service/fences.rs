@@ -23,6 +23,7 @@ impl DataService {
         let lineage = crate::protocol::fences::lineage_name(&body.lineage)?;
         let proposal = crate::protocol::fences::proposal(&body)?;
         let heads = self.heads(&admitted, None)?;
+        let namespace = heads.fence_namespace(&lineage).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
         let refused = |why| refusal(Verb::SwapFenceLineage, why, "Fence lineage swap refused");
         let name = run(&admitted, heads.fence_ledger_name(proposal.next.ledger), RefusalEffect::NotApplied)
             .await?.map_err(refused)?;
@@ -40,7 +41,7 @@ impl DataService {
         let effect = relay_effect(Verb::SwapFenceLineage);
         let swap = run(&admitted, heads.swap_fence_lineage(&lineage, &proposal, call.database().placed()), effect)
             .await?.map_err(|error| crate::protocol::status::status_from_verb_anomaly(Verb::SwapFenceLineage, error, true))?;
-        Ok(Response::new(crate::protocol::fences::reply(heads.fence_namespace(&lineage), swap)))
+        Ok(Response::new(crate::protocol::fences::reply(namespace, swap)))
     }
 
     pub(super) async fn list_fence_enrollments(

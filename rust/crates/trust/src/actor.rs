@@ -13,6 +13,8 @@ pub enum Purpose {
     ReceiptOwner,
     ReceiptCandidate,
     TerminalRevocation,
+    /// The actor half of every fence lineage namespace.
+    FenceActor,
 }
 
 /// The caller obtains the selector from authenticated proof, or opens it from
@@ -22,6 +24,7 @@ pub fn digest(purpose: Purpose, actor: &TenantSelector) -> ActorDigest {
         Purpose::ReceiptOwner => b"rtdb.auth/receipt-key-owner/v1\0",
         Purpose::ReceiptCandidate => b"rtdb.authz/receipt-actor/v1\0",
         Purpose::TerminalRevocation => b"rtdb.authz/terminal-actor/v1\0",
+        Purpose::FenceActor => b"rtdb.fence/actor/v1\0",
     };
     let mut hash = Sha256::new_with_prefix(domain);
     actor_fields(&mut hash, actor);
@@ -155,6 +158,10 @@ mod tests {
             assert_ne!(terminal, owner);
             assert_ne!(terminal, candidate);
             assert_ne!(candidate, owner);
+            let fence = digest(Purpose::FenceActor, actor);
+            assert!(![terminal, owner, candidate].contains(&fence), "a fence actor shares no digest with another purpose");
         }
+        let fences: std::collections::BTreeSet<_> = actors.iter().map(|actor| digest(Purpose::FenceActor, actor)).collect();
+        assert_eq!(fences.len(), actors.len(), "fence actors never cross realms, issuers or key actor kinds");
     }
 }

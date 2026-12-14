@@ -168,7 +168,7 @@ async fn one_principal_fences_under_independent_named_lineages() {
     let mut writer = cell.writer(DATABASE, 1).await;
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     let installation_b = FenceLineageName::new("installation-b").unwrap();
-    let (namespace_a, namespace_b) = (fence_namespace(), FenceNamespace::of_lineage(PRINCIPAL, &installation_b));
+    let (namespace_a, namespace_b) = (fence_namespace(), FenceNamespace::of_lineage(FENCE_ACTOR, &installation_b));
     let (lineage_a, lineage_b) = (FenceLineage::first(DatabaseId::from_uuid(OTHER)), FenceLineage::first(DatabaseId([9; 16])));
     let issuer = |lineage| FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage };
     let port = Arc::new(LineagesByNamespace {
@@ -193,7 +193,8 @@ async fn one_principal_fences_under_independent_named_lineages() {
         fence_lineage: Some(installation_b), ..submission(&cell, &writer, 3, vec![], vec![raise(lineage_a, 42)])
     };
     let before_refusal = writer.state().head;
-    let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, a_issuer_under_b, DecisionVisibility::unrestricted()).await.unwrap_err();
+    let refused = writer.writes().adapter_submit_as(epoch, PRINCIPAL, Some(FENCE_ACTOR), a_issuer_under_b, DecisionVisibility::unrestricted())
+        .await.unwrap_err();
     assert_eq!(refused.kind, Kind::Conflict(ConflictKind::FenceLineageSuperseded));
     assert_eq!(writer.state().head, before_refusal);
 
@@ -203,6 +204,50 @@ async fn one_principal_fences_under_independent_named_lineages() {
     assert_eq!(at(namespace_a, lineage_a), FenceValue::at(41));
     assert_eq!(at(namespace_b, lineage_b), FenceValue::at(7));
     assert_eq!(at(namespace_b, lineage_a), None);
+}
+
+#[tokio::test]
+async fn a_fence_write_acts_in_its_bound_stable_actors_lineage_whatever_its_receipt_principal() {
+    use std::{collections::BTreeSet, num::NonZeroU64};
+    use rtdb_typed::fence::{FenceActor, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceValue, FenceWrite, LineageStamp};
+    use rtdb_value::coord::DatabaseId;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let lineage = FenceLineage::first(DatabaseId::from_uuid(OTHER));
+    let issuer = FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage };
+    let port = Arc::new(LineagesByNamespace {
+        lineages: [(fence_namespace(), LineageStamp::new(issuer, BTreeSet::new(), lineage).unwrap())].into(),
+        reads: Default::default(),
+    });
+    writer.options.fence_registers = Some(port.clone());
+    let raise = |value| vec![adapter::Mutation::Fence(FenceWrite::Raise {
+        key: FenceKey { lineage, slot: 1 }, value: FenceValue::at(value).unwrap(), issued_under: Some(issuer),
+    })];
+    let (ledger_grant, data_grant) = ([21; 32], [22; 32]);
+    let visibility = DecisionVisibility::unrestricted;
+
+    let under_ledger_grant = submission(&cell, &writer, 1, vec![], raise(41));
+    let applied = writer.writes().adapter_submit_as(epoch, ledger_grant, Some(FENCE_ACTOR), under_ledger_grant, visibility()).await.unwrap();
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
+    let under_data_grant = submission(&cell, &writer, 2, vec![], raise(42));
+    let applied = writer.writes().adapter_submit_as(epoch, data_grant, Some(FENCE_ACTOR), under_data_grant, visibility()).await.unwrap();
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "a second grant of the same actor raises the same fence");
+    assert_eq!(*port.reads.lock().unwrap(), [fence_namespace(), fence_namespace()]);
+    let fence = FenceId { namespace: fence_namespace(), key: FenceKey { lineage, slot: 1 } };
+    assert_eq!(writer.head().meta.fence_floors().get(fence).map(|state| state.value), FenceValue::at(42));
+
+    let before = writer.state().head;
+    let unbound = submission(&cell, &writer, 3, vec![], raise(43));
+    assert!(writer.writes().adapter_submit_as(epoch, ledger_grant, None, unbound, visibility()).await.is_err(),
+        "a fence write without its authenticated actor has no lineage");
+    let stranger = submission(&cell, &writer, 4, vec![], raise(43));
+    assert!(writer.writes().adapter_submit_as(epoch, ledger_grant, Some(FenceActor::new([6; 32])), stranger, visibility()).await.is_err(),
+        "another actor holds no lineage of this name");
+    assert_eq!(writer.state().head, before);
+    assert_eq!(port.reads.lock().unwrap().len(), 3);
 }
 
 #[tokio::test]
@@ -293,7 +338,7 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
     };
     let fenced = |writer: &WriterCore, retry, value| GuardedWrite::adapter(
         PRINCIPAL, submission(&cell, writer, retry, vec![], vec![raise(value, None)]),
-    ).with_fence_premises(premises.clone()).unwrap();
+    ).with_fence_actor(Some(FENCE_ACTOR)).with_fence_premises(premises.clone()).unwrap();
     let original_request = fenced(&writer, 6, 44);
     let original = writer.apply_transaction(&original_request).await.unwrap();
     assert!(matches!(&original.adapter, Some(Evidence::Refused(Refusal::Fence(FenceRefusal::Fenced { .. })))));
@@ -310,7 +355,7 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
     let substituted = writer.writes().anchored_receipt(&original.key, None, anchor, recover(&changed_request)).await.unwrap_err();
     assert_eq!(substituted.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
     let read = submission(&cell, &writer, 4, vec![], vec![raise(43, None)]);
-    let write = GuardedWrite::adapter(PRINCIPAL, read)
+    let write = GuardedWrite::adapter(PRINCIPAL, read).with_fence_actor(Some(FENCE_ACTOR))
         .with_fence_premises(rtdb_tx::transact::FencePremises { claims: vec![claim], expected_incarnation: None }).unwrap();
     let read_count = writer.fence_drain_count(fence.namespace);
     let through = writer.state().head;

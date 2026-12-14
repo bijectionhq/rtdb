@@ -116,7 +116,8 @@ message SwapFenceLineageRequest {
   repeated bytes sealed_ids = 2;
   bytes sealed_below = 3;
   bool force = 4;
-  // Required only on the control listener for an operator's forced swap: the 32-byte actor whose lineage it names.
+  // Required only on the control listener for an operator's forced swap: the 32-byte stable fence actor digest whose
+  // lineage it names, the same digest the actor's own swaps derive from its authenticated stable identity.
   optional bytes namespace = 5;
   // The caller's stable lineage name, 1 to 64 bytes of [0-9A-Za-z._-], compared as exact bytes.
   // One actor holds one independent lineage per name; a swap, forced or not, touches only the named lineage.

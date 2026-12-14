@@ -1,6 +1,6 @@
 use rtdb_adapter_api::{status::invalid_request_status, typed::fences};
 use rtdb_cell_records::fences::{FenceLineageProposal, FenceLineageSwap};
-use rtdb_typed::fence::{FenceLineageName, FenceNamespace};
+use rtdb_typed::fence::{FenceActor, FenceLineageName, FenceNamespace};
 use tonic::Status;
 
 use super::proto;
@@ -19,14 +19,15 @@ pub fn lineage_name(wire: &str) -> Result<FenceLineageName, Status> {
         .ok_or_else(|| invalid_request_status("A fence lineage name is 1 to 64 bytes of [0-9A-Za-z._-]"))
 }
 
-/// The one lineage a forced swap touches: the named actor's lineage of the requested name.
+/// The one lineage a forced swap touches: the operator-named stable actor's lineage of the requested name.
+/// The actor is the digest `rtdb_auth::Principal::fence_actor` derives, the same one the actor's own swaps use.
 pub fn operator_namespace(request: &proto::SwapFenceLineageRequest) -> Result<FenceNamespace, Status> {
     if !request.force {
         return Err(invalid_request_status("The control listener only serves forced lineage swaps"));
     }
     let actor = request.namespace.as_deref().and_then(|bytes| bytes.try_into().ok())
-        .ok_or_else(|| invalid_request_status("A forced lineage swap requires the 32-byte actor namespace"))?;
-    Ok(FenceNamespace::of_lineage(actor, &lineage_name(&request.lineage)?))
+        .ok_or_else(|| invalid_request_status("A forced lineage swap requires the 32-byte stable actor digest"))?;
+    Ok(FenceNamespace::of_lineage(FenceActor::new(actor), &lineage_name(&request.lineage)?))
 }
 
 pub fn reply(namespace: FenceNamespace, swap: FenceLineageSwap) -> proto::SwapFenceLineageReply {
@@ -60,7 +61,7 @@ mod tests {
         request.namespace = Some(vec![9; 32].into());
         assert!(operator_namespace(&request).is_err(), "a forced swap names its lineage");
         request.lineage = "installation-a".into();
-        let installation_a = FenceNamespace::of_lineage([9; 32], &FenceLineageName::new("installation-a").unwrap());
+        let installation_a = FenceNamespace::of_lineage(FenceActor::new([9; 32]), &FenceLineageName::new("installation-a").unwrap());
         assert_eq!(operator_namespace(&request).unwrap(), installation_a);
         request.lineage = "installation-b".into();
         assert_ne!(operator_namespace(&request).unwrap(), installation_a, "an override names only its own lineage");

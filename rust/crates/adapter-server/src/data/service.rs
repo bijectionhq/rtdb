@@ -738,6 +738,15 @@ impl DataService {
     }
 
     /// The directory backend bound to the call's principal and writer epoch.
+    /// The authenticated stable actor that owns the admitted principal's fence lineages. A catalog-only node keeps no
+    /// fence lineages, and a principal without a stable actor owns none.
+    fn fence_actor(&self, admitted: &Admitted) -> Option<rtdb_typed::fence::FenceActor> {
+        match &self.0.routes {
+            DataRoutes::Pool(pool) => pool.heads.fence_actor(admitted.principal()).ok(),
+            DataRoutes::Catalog => None,
+        }
+    }
+
     fn heads(&self, admitted: &Admitted, writer_epoch: Option<u64>) -> Result<BoundHeads, Status> {
         match &self.0.routes {
             DataRoutes::Pool(pool) => Ok(pool.heads.bind(Arc::clone(admitted.principal()), writer_epoch)),
@@ -1238,6 +1247,7 @@ impl DataService {
             None => self.attachment(&admitted, &name, None).map_err(unsettled_write_status)?,
         };
         let mut call = self.unbound(&admitted, writer_epoch).bind(database, needed).map_err(pre)?;
+        let fence_actor = self.fence_actor(&admitted);
         let first_digest = rtdb_adapter_api::evidence::member_read::message_digest(&first);
         let binding = Ok(run(&admitted, call.bind_submit_writer(), RefusalEffect::MayHaveApplied).await?
             .map_err(|error| status_from_anomaly(error.with_prior_use_unknown(), RefusalEffect::MayHaveApplied))?);
@@ -1267,7 +1277,7 @@ impl DataService {
                 call.descendant_reader = service.family_subjects().and_then(|family| family.descendant_reader(&admitted, &metadata, digest));
                 let database_id = to_wire(request.database);
                 let (decided, mut progress) = tokio::sync::oneshot::channel();
-                let submitted = session.submit(request, |writer, order| call.submit(writer, order, decided));
+                let submitted = session.submit(request, |writer, order| call.submit(writer, order, decided, fence_actor));
                 let submitted = run(&admitted, submitted, RefusalEffect::MayHaveApplied);
                 tokio::pin!(submitted);
                 let progress_reply = |decided: rtdb_typed::submit::Decided| proto::SubmitReply {

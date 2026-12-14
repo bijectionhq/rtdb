@@ -602,7 +602,7 @@ mod tests {
         let cell = Cell::new("cell");
         let lineages = FenceLineages::new(registers.objects().clone(), cell.clone());
         let enrollments = FenceEnrollments::new(registers.objects().clone(), cell);
-        let actor = [5; 32];
+        let actor = rtdb_typed::fence::FenceActor::new([5; 32]);
         let named = |name| FenceNamespace::of_lineage(actor, &FenceLineageName::new(name).unwrap());
         let (installation_a, installation_b) = (named("installation-a"), named("installation-b"));
         let units = rtdb_unit_store::memory::units();
@@ -631,7 +631,7 @@ mod tests {
         enrollments.enroll(installation_b, enrollment(2)).await.unwrap();
         assert_eq!(enrollments.list(installation_a, None, 10).await.unwrap(), vec![enrollment(1)]);
         assert_eq!(enrollments.list(installation_b, None, 10).await.unwrap(), vec![enrollment(2)]);
-        assert!(enrollments.list(FenceNamespace(actor), None, 10).await.unwrap().is_empty());
+        assert!(enrollments.list(FenceNamespace(actor.digest()), None, 10).await.unwrap().is_empty());
     }
 
     #[tokio::test]

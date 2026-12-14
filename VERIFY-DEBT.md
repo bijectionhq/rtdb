@@ -844,3 +844,13 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 - Verus: `verification/verus/capability_admission` with the new `write_admission` decision, the `write_provenance_needs_a_write_permit_its_exact_actor_and_observed_position` law and its three named mutation controls.
 - Compile-check every crate touched by the `GuardedWrite.write_admission` field, the `Receipt.admission`, `AdapterReceipt.admission` and `NativeReceipt.admission` fields, and the renamed `write_admission` parameters (`rtdb-tx`, `rtdb-writer`, `rtdb-database`, `rtdb-session`, `rtdb-native-api`, `rtdb-adapter-server`, `rtdb-cell` tests, `rtdb-host` tests).
 - Rerun the host Flight v1 contract receipt comparisons under a capability principal: a TxStatus or retained replay carries no `write_admission`, so a comparison against the original reply must account for the field.
+## Fence lineages keyed by the authenticated stable actor (lane fence-actor)
+
+- Built: no. Run `cargo check --locked -p rtdb-trust -p rtdb-auth -p rtdb-typed -p rtdb-tx -p rtdb-writer -p rtdb-cell -p rtdb-adapter-server`.
+- Run `cargo test --locked -p rtdb-trust terminal_tombstones_do_not_cross_realms_issuers_or_key_actor_kinds`.
+- Run `cargo test --locked -p rtdb-auth a_service_keeps_one_fence_actor_across_its_grants_and_key_rotation` (two grants and a rotated process key under one first-delegated key share the actor; another key or cell does not; an unproved name has none).
+- Run `cargo test --locked -p rtdb-typed fence::tests`, `cargo test --locked -p rtdb-tx a_fence_lineage_travels_in_the_canonical_request_with_its_bound_actor_and_scopes_the_fingerprint`, `cargo test --locked -p rtdb-tx an_ordered_fence_end_has_no_row_writes_and_replays_its_receipt`.
+- Run `cargo test --locked -p rtdb-writer a_fence_write_acts_in_its_bound_stable_actors_lineage_whatever_its_receipt_principal`, `cargo test --locked -p rtdb-writer fence_`, `cargo test --locked -p rtdb-writer one_principal_fences_under_independent_named_lineages`.
+- Run `cargo test --locked -p rtdb-cell fences::tests a_fence_register_rebuild_names_one_actor_and_one_lineage` and `cargo test --locked -p rtdb-adapter-server protocol::fences`.
+- Qualify end to end that a key-only service's ledger grant and data grant swap, enroll and write fences in one lineage, and that a configured named account and a pool-signed ticket are refused `rtdb.auth/no-stable-actor`.
+- Qualify that a fence-writing request's canonical bytes start with `\xffrtdb.fence-lineage.v2\0`, the 32-byte fence actor and the name, and every other request's bytes are unchanged.

@@ -825,8 +825,13 @@ Clearing the policy disables new grants and leaves already admitted leases and t
 ## Tenure fences
 
 A fence lineage is identified by the cell, the authenticated actor and a stable lineage name the caller chooses (1 to 64 bytes of `[0-9A-Za-z._-]`, compared as exact bytes).
-`rtdb_typed::fence::FenceNamespace::of_lineage` derives the lineage namespace as a domain-separated SHA-256 of the actor's principal digest and the length-prefixed name.
+The actor is the authenticated stable actor, not the receipt principal: `rtdb_auth::Principal::fence_actor` is the `rtdb.fence/actor/v1` purpose of `rtdb_trust::actor::digest` over `Principal::stable_actor`, the one proved-`TenantSelector` derivation that `Principal::capability_actor` (permit provenance) also uses.
+A key-only capability chain names `CapabilityKey { cell, first-delegated key }`, the selector its tenant member and permit provenance use, so one service's ledger and data grants, and a rotated process key under the same first-delegated key, share one fence actor.
+A proved local or OIDC account names its issuer-qualified identity, and a named but unproved account, a pool-signed ticket or a chain of another cell has no fence actor and is refused.
+`NodeHeads::fence_actor` qualifies the derivation with the node's cell, and lineage swaps, enrollment listings and the submit session all take their actor from it.
+`rtdb_typed::fence::FenceNamespace::of_lineage` derives the lineage namespace as a domain-separated SHA-256 of the `FenceActor` and the length-prefixed name.
 Requests carry only the name, so the actor half always comes from authentication.
+A fence-writing submit binds its actor through `AdapterSubmitOptions::fence_actor` into `GuardedWrite::with_fence_actor`, and the canonical request carries it beside the name under the `\xffrtdb.fence-lineage.v2\0` prefix, so ordered judgment, replay and the home register check all read `GuardedWrite::fence_namespace`.
 One actor therefore holds many independent lineages, and every register, installation record, rebuild admission, directory entry, Home drain counter, ledger stamp mark and folded fence authority below is keyed by one lineage namespace.
 Native Submit names the lineage in `SubmitRequest.fence_lineage` exactly when a branch carries a fence write.
 The cell keeps a conditional enrollment directory keyed by lineage namespace, ledger identity and database identity.
@@ -837,12 +842,12 @@ Terminal disposal removes the database's entries after checking that no other po
 An enrolled database stays in its cell when moved.
 The cell lineage register admits swaps by compare-and-set over the observed edition and keeps superseded ledger identities sealed.
 `Data.SwapFenceLineage` binds ordinary requests to the authenticated actor's named lineage and the proposed ledger's write authority.
-The cell-control mTLS listener admits a forced sibling switch for an explicit actor and lineage name, and the switch touches only that lineage.
+The cell-control mTLS listener admits a forced sibling switch for an explicit fence actor digest and lineage name, and the switch touches only that lineage.
 The reply carries the lineage namespace that fence ids and `Data.ReadFences` use.
 The installation record outside the lineage key distinguishes a new namespace from one whose lineage register has disappeared.
 The reply gives the winning store edition and sealed sets to stamp before a sweep continues.
 The writer records a ledger stamp in its own history and marks its head annex so cell recovery can find ledger databases.
-An authenticated control peer declares register loss with `rebuild_fence_registers`, the affected actor and lineage name, and a stable rebuild UUID.
+An authenticated control peer declares register loss with `rebuild_fence_registers`, the affected fence actor digest and lineage name, and a stable rebuild UUID.
 Control enumerates physical heads and relays drains to the writer key named by each routed hot home.
 Only a same-pool member with a fresh positive Absent observation can seal that writer's epoch.
 The pool reads marked ledger folds at or beyond the drained physical positions and pages each complete stamp at one edition.

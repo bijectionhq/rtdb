@@ -1,0 +1,104 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/auth/src/lib.rs"
+      ],
+      "require": {
+        "the fence actor is the fence-purpose digest of the proved stable selector in the realm": "pub fn fence_actor\\(&self, realm: &rtdb_domain::names::CellName\\) -> Result<rtdb_value::hash::Digest> \\{\\s*let actor = self\\.stable_actor\\(realm\\)\\s*\\.ok_or_else\\([^;]*NO_STABLE_ACTOR[^;]*;\\s*Ok\\(rtdb_trust::actor::digest\\(rtdb_trust::actor::Purpose::FenceActor, &actor\\)\\)",
+        "capability provenance and fence lineages share one stable-actor derivation": "pub fn capability_actor\\(&self\\) -> Option<rtdb_domain::tenant::TenantSelector> \\{\\s*self\\.stable_actor\\(self\\.capability\\(\\)\\?\\.cell\\(\\)\\)\\s*\\}[\\s\\S]*?pub fn stable_actor\\(&self, realm: &rtdb_domain::names::CellName\\) -> Option<rtdb_domain::tenant::TenantSelector> \\{\\s*rtdb_domain::tenant::TenantSelector::from_member\\(realm, self\\.tenant_member\\(\\)\\?\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/actor.rs"
+      ],
+      "require": {
+        "the fence actor digest has its own domain": "Purpose::FenceActor => b\\\"rtdb\\.fence/actor/v1\\\\0\\\","
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route.rs"
+      ],
+      "require": {
+        "node heads derive the fence actor from the principal in the node's own cell": "pub fn fence_actor\\(&self, principal: &Principal\\) -> Result<rtdb_typed::fence::FenceActor> \\{\\s*let realm = rtdb_domain::names::CellName::try_from\\(self\\.access\\.cell\\(\\)\\.to_owned\\(\\)\\)\\?;\\s*principal\\.fence_actor\\(&realm\\)\\.map\\(rtdb_typed::fence::FenceActor::new\\)",
+        "every bound lineage swap and enrollment listing keys its lineage by the stable fence actor": "FenceNamespace::of_lineage\\(self\\.heads\\.fence_actor\\(&self\\.principal\\)\\?, lineage\\)[\\s\\S]*?swap_fence_lineage\\(self\\.fence_namespace\\(lineage\\)\\?, proposal, database\\)[\\s\\S]*?fence_enrollments\\(self\\.fence_namespace\\(lineage\\)\\?, after, limit\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
+      "require": {
+        "a submit session takes its fence actor from the node's heads, never from the request": "DataRoutes::Pool\\(pool\\) => pool\\.heads\\.fence_actor\\(admitted\\.principal\\(\\)\\)\\.ok\\(\\),\\s*DataRoutes::Catalog => None,",
+        "each submit of the session carries the session's authenticated fence actor": "call\\.submit\\(writer, order, decided, fence_actor\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
+      "require": {
+        "a fence-writing submit without a stable actor is refused before ordering": "let fence_actor = match \\(&submit\\.fence_lineage, fence_actor\\) \\{\\s*\\(Some\\(_\\), None\\) => return Err\\(Reason::Unauthorized\\(Default::default\\(\\)\\)\\),\\s*\\(Some\\(_\\), actor\\) => actor,\\s*\\(None, _\\) => None,\\s*\\};[\\s\\S]*?generation_lease: order\\.generation_lease,\\s*fence_actor,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer.rs"
+      ],
+      "require": {
+        "the ordered submit binds the authenticated fence actor to its request": "\\.with_generation_lease\\(options\\.generation_lease\\.take\\(\\)\\)\\s*\\.with_fence_actor\\(options\\.fence_actor\\.take\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/fences.rs"
+      ],
+      "require": {
+        "fence authorization reads the bound actor's lineage": "let namespace = request\\.fence_namespace\\(\\)\\.ok_or_else\\(unbound_lineage\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact.rs"
+      ],
+      "require": {
+        "a request's fence lineage is its bound actor's lineage of the submitted name": "pub fn fence_namespace\\(&self\\) -> Option<rtdb_typed::fence::FenceNamespace> \\{\\s*let adapter = self\\.adapter\\.as_ref\\(\\)\\?;\\s*adapter\\.submit\\.fence_namespace\\(adapter\\.fence_actor\\?\\)",
+        "a named lineage never orders without its authenticated actor": "Some\\(\\(Some\\(actor\\), name\\)\\) => bind_fence_lineage\\(payload, actor, name\\),\\s*Some\\(\\(None, _\\)\\) => return Err\\(",
+        "a decoded request restores the actor that travelled beside its lineage name": "let \\(actor, name\\) = fence_lineage\\.unzip\\(\\);\\s*submission\\.submit\\.fence_lineage = name;\\s*submission\\.fence_actor = actor;",
+        "the canonical request carries the whole actor beside the lineage name": "\\[FENCE_LINEAGE_CANONICAL, &actor\\.digest\\(\\), &\\[name\\.len\\(\\) as u8\\], name, &payload\\]\\.concat\\(\\)[\\s\\S]*?let \\(actor, named\\) = named\\.split_first_chunk::<32>\\(\\)\\.ok_or_else\\(invalid_record\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
+      ],
+      "require": {
+        "the ordered judgment edits the bound actor's lineage": "match request\\.fence_namespace\\(\\) \\{\\s*Some\\(namespace\\) => super::super::fences::prepare_fence_edits"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
+      ],
+      "require": {
+        "replay compares recorded fence edits with the bound actor's lineage": "let namespace = request\\.fence_namespace\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route.rs",
+        "rust/crates/adapter-server/src/data/service/fences.rs",
+        "rust/crates/adapter-server/src/protocol/fences.rs",
+        "rust/crates/writer/src/pipeline/fences.rs",
+        "rust/crates/tx/src/transact.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
+      ],
+      "forbid": {
+        "no fence lineage is keyed by a receipt principal or grant-scoped namespace": "submit_principal|receipt_namespace\\(\\)|fence_namespace\\(\\s*\\*?\\s*(?:adapter\\.)?principal\\b|of_lineage\\(\\s*(?:\\*\\s*)?principal\\b"
+      }
+    }
+  ]
+}

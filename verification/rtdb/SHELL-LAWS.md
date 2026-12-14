@@ -6037,3 +6037,23 @@ Each retired shell's inventory row is marked `retired`.
 
 `edep-mask-hit` binds the same expression as the `read-reply-edep` law "R103 owner archives emit the observed maximum even when it is zero", but it is kept because `PROOF-TASKS.md` maps PO-1 to it by name.
 The 57 other laws that another shell's identical expression over the same or fewer paths already implies sit inside shells that keep laws of their own, so they stay where their owning feature reads them.
+
+## Fence lineages keyed by the stable actor (`fix(fence)`, lane fence-actor)
+
+Every rebound law keeps its strength; the old expressions named the grant-scoped receipt principal as the fence actor, which the fix removes.
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| `tenure-fences` · an ordinary lineage swap acts only in the authenticated actor's named lineage | STRENGTHENED. | The derivation now takes `NodeHeads::fence_actor` (the stable actor) instead of `submit_principal`. The existing zero-namespace mutant and a mutant that rekeys the lineage by `submit_principal` are both killed. |
+| `tenure-fences` · the enrollment directory lists only the authenticated namespace | STRENGTHENED. | Same derivation as the swap; the zero-actor and zero-namespace mutants are killed. |
+| `tenure-fences` · home admits fence writes only in the authenticated principal's named lineage | STRENGTHENED. | Binds `request.fence_namespace()`, the bound actor's lineage; the bare-principal namespace mutant is killed. |
+| `tenure-fences` · a lineage namespace binds both the actor and the lineage name | REBOUND. | `of_lineage` takes a typed `FenceActor`; dropping either the actor or the name update is killed. |
+| `tenure-fences` · an operator override names one actor's one lineage | REBOUND. | The operator-named digest is typed as `FenceActor`; the bare-namespace mutant is killed. |
+| `tenure-fences` · a canonical request carries a fence submit's lineage name with its fence writes | STRENGTHENED. | The decoded prefix restores the actor with the name; the dropped write/name check is killed. |
+| `authz-receipt-f2` · actor digest purposes have distinct domain prefixes | STRENGTHENED. | Adds the `rtdb.fence/actor/v1` purpose to the enumerated domains. |
+| `adapter-judge-step` · submit refusal work is bound to the admitted erasure snapshot | REBOUND. | `submit_bound` takes the session's fence actor; the law and its mutants are otherwise unchanged. |
+| `suspension` · typed erases carry the serving scope into ordered admission; the wake and the writer classify erasure from the same decoded first frame | REBOUND. | Same, for the added `fence_actor` argument. |
+| `adapter-erase` · the actor orders typed submits, erases included, in its write queue | REBOUND. | The builder chain gains `.with_fence_actor(options.fence_actor.take())`; the existing mutants are unchanged. |
+
+New shell `fence-actor.json` binds the one derivation (`Principal::fence_actor`), its cell qualification (`NodeHeads::fence_actor`), the submit session and refusal, the writer binding, the canonical carriage and the judgment and replay reads, plus a forbid on any receipt-principal key in the fence paths.
+`test_fence_actor_mutants` kills a mutant for each.

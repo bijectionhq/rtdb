@@ -101,7 +101,7 @@ pub(in crate::transact) fn check_record(
             check_binding_writes(ops, writes, &tx.effects, receipt.basis.version(), view, runtime, partial,
                 tx.kept_owner.filter(|_| partial))?;
             let operations = super::super::fences::selected_fence_operations(ops);
-            let namespace = submit.fence_namespace(*principal);
+            let namespace = request.fence_namespace();
             match (tx.metadata.fence_edits(), frame.fences()) {
                 (Some(edits), Some(states)) if !operations.is_empty()
                     && edits.operations() == operations.as_slice()

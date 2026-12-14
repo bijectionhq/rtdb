@@ -200,22 +200,22 @@ impl BoundHeads {
             })?.name.ok_or(Reason::Forbidden(Empty {}))
     }
 
-    /// The bound actor's lineage of `lineage`. The actor half is never taken from a request.
-    pub fn fence_namespace(&self, lineage: &rtdb_typed::fence::FenceLineageName) -> rtdb_typed::fence::FenceNamespace {
-        rtdb_typed::fence::FenceNamespace::of_lineage(crate::protocol::principal::submit_principal(&self.principal), lineage)
+    /// The bound principal's stable actor's lineage of `lineage`. The actor half is never taken from a request.
+    pub fn fence_namespace(&self, lineage: &rtdb_typed::fence::FenceLineageName) -> Result<rtdb_typed::fence::FenceNamespace> {
+        Ok(rtdb_typed::fence::FenceNamespace::of_lineage(self.heads.fence_actor(&self.principal)?, lineage))
     }
 
     pub async fn swap_fence_lineage(
         &self, lineage: &rtdb_typed::fence::FenceLineageName, proposal: &rtdb_cell_records::fences::FenceLineageProposal,
         database: &rtdb_database::serving::HostedDatabase,
     ) -> Result<rtdb_cell_records::fences::FenceLineageSwap> {
-        self.heads.access.swap_fence_lineage(self.fence_namespace(lineage), proposal, database).await
+        self.heads.access.swap_fence_lineage(self.fence_namespace(lineage)?, proposal, database).await
     }
 
     pub async fn fence_enrollments(
         &self, lineage: &rtdb_typed::fence::FenceLineageName, after: Option<rtdb_cell_records::fences::FenceEnrollment>, limit: usize,
     ) -> Result<Vec<rtdb_cell_records::fences::FenceEnrollmentStatus>> {
-        self.heads.access.fence_enrollments(self.fence_namespace(lineage), after, limit).await
+        self.heads.access.fence_enrollments(self.fence_namespace(lineage)?, after, limit).await
     }
 
     async fn fork_filter_pool(&self, id: uuid::Uuid) -> Reply<String> {
@@ -456,6 +456,13 @@ impl NodeHeads {
     /// database it answers is authorized as a read of that database.
     pub fn bind(self: &Arc<Self>, principal: Arc<Principal>, writer_epoch: Option<u64>) -> BoundHeads {
         BoundHeads { heads: Arc::clone(self), principal, writer_epoch }
+    }
+
+    /// The authenticated stable actor that owns `principal`'s fence lineages in this node's cell.
+    /// Lineage swaps, enrollment listings and fence-writing submits all take their actor from here.
+    pub fn fence_actor(&self, principal: &Principal) -> Result<rtdb_typed::fence::FenceActor> {
+        let realm = rtdb_domain::names::CellName::try_from(self.access.cell().to_owned())?;
+        principal.fence_actor(&realm).map(rtdb_typed::fence::FenceActor::new)
     }
 }
 

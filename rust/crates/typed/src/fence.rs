@@ -40,20 +40,31 @@ impl FenceIncarnation {
     }
 }
 
+/// The authenticated, stable actor that owns fence lineages: the digest `rtdb_auth::Principal::fence_actor` derives
+/// from the proved actor (a key-only chain's `CapabilityKey { cell, first-delegated key }`, or a proved account's
+/// issuer-qualified identity). It never comes from a data-plane request; only the cell operator names one explicitly.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+pub struct FenceActor(Digest);
+
+impl FenceActor {
+    pub const fn new(digest: Digest) -> Self { Self(digest) }
+
+    pub const fn digest(self) -> Digest { self.0 }
+}
+
 /// One fence lineage: the canonical digest of an authenticated actor and the lineage name it chose.
 /// Every Cell register, enrollment, drain, stamp mark and folded authority is keyed by this value.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub struct FenceNamespace(pub Digest);
 
 impl FenceNamespace {
-    /// `principal` is the authenticated, stable identity digest shared by the submission and its receipt.
     /// A request supplies only the name, so no caller can address another actor's lineage.
-    pub fn of_lineage(principal: Digest, name: &FenceLineageName) -> Self {
+    pub fn of_lineage(actor: FenceActor, name: &FenceLineageName) -> Self {
         use sha2::{Digest as _, Sha256};
 
         let mut hash = Sha256::new();
         hash.update(b"rtdb/fence-lineage/v1\0");
-        hash.update(principal);
+        hash.update(actor.0);
         hash.update([name.0.len() as u8]);
         hash.update(name.0.as_bytes());
         Self(hash.finalize().into())

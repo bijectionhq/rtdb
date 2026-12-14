@@ -16,8 +16,9 @@ use rtdb_cell_records::extension::ExtensionPayload;
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     /// Declare loss of one lineage's register and enrollment objects and recover them from settled heads.
-    /// `actor` is the installation's 32-byte principal digest; only its lineage named `lineage` is rebuilt.
-    RebuildFenceRegisters { actor: rtdb_value::hash::Digest, lineage: rtdb_typed::fence::FenceLineageName, rebuild: uuid::Uuid },
+    /// `actor` is the installation's 32-byte stable fence actor digest (`rtdb_auth::Principal::fence_actor`), the
+    /// same one its own swaps and fence writes use; only its lineage named `lineage` is rebuilt.
+    RebuildFenceRegisters { actor: rtdb_typed::fence::FenceActor, lineage: rtdb_typed::fence::FenceLineageName, rebuild: uuid::Uuid },
     /// A new, empty database named `name` in `pool`, keeping `window_secs` of history
     /// (default and cap governed by the pool's `HistoryPolicy`).
     Create {
@@ -200,7 +201,7 @@ mod tests {
             "operation": "rebuild_fence_registers", "actor": vec![5u8; 32], "lineage": "installation-a", "rebuild": rebuild,
         });
         assert_eq!(serde_json::from_value::<Request>(request).unwrap(), Request::RebuildFenceRegisters {
-            actor: [5; 32], lineage: rtdb_typed::fence::FenceLineageName::new("installation-a").unwrap(), rebuild,
+            actor: rtdb_typed::fence::FenceActor::new([5; 32]), lineage: rtdb_typed::fence::FenceLineageName::new("installation-a").unwrap(), rebuild,
         });
         for (key, value) in [("lineage", serde_json::json!("not a name")), ("lineage", serde_json::json!(""))] {
             let mut request = serde_json::json!({

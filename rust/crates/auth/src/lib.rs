@@ -912,8 +912,23 @@ impl Principal {
     /// The proved actor a capability Permit records with a write, qualified by the capability's cell: the bearer's
     /// proved account, or the chain's stable assigned key for a key-only bearer.
     pub fn capability_actor(&self) -> Option<rtdb_domain::tenant::TenantSelector> {
-        let capability = self.capability()?;
-        rtdb_domain::tenant::TenantSelector::from_member(capability.cell(), self.tenant_member()?)
+        self.stable_actor(self.capability()?.cell())
+    }
+
+    /// The authenticated, stable actor of this principal in `realm`: the one derivation every actor-keyed structure
+    /// (permit provenance, fence lineages) uses. A key-only chain names `CapabilityKey { cell, first-delegated key }`;
+    /// a proved local or OIDC account names its issuer-qualified identity. No grant, receipt-namespace input or label
+    /// enters it. A named configured account, a pool-signed ticket and a chain for another cell have none.
+    pub fn stable_actor(&self, realm: &rtdb_domain::names::CellName) -> Option<rtdb_domain::tenant::TenantSelector> {
+        rtdb_domain::tenant::TenantSelector::from_member(realm, self.tenant_member()?)
+    }
+
+    /// The digest of [`Self::stable_actor`] that owns this principal's fence lineages in `realm`, so the actor survives
+    /// a regranted chain, a narrower grant and a rotated leaf key, and no request field can name it.
+    pub fn fence_actor(&self, realm: &rtdb_domain::names::CellName) -> Result<rtdb_value::hash::Digest> {
+        let actor = self.stable_actor(realm)
+            .ok_or_else(|| Anomaly::from_code(errors::NO_STABLE_ACTOR, "Fence lineages belong to an authenticated, stable actor"))?;
+        Ok(rtdb_trust::actor::digest(rtdb_trust::actor::Purpose::FenceActor, &actor))
     }
 
     pub fn configured_account(&self) -> Option<&AccountIdentity> {
@@ -1340,6 +1355,74 @@ mod tests {
         assert!(principal.authorize_whole("whole", Right::Write).is_ok());
         assert_eq!(principal.authorize_whole("public", Right::Write).unwrap_err().code, crate::errors::READ_ONLY_GRANT);
         assert_eq!(principal.authorize_whole("absent", Right::Read).unwrap_err().code, crate::errors::DATABASE_NOT_GRANTED);
+    }
+
+    #[tokio::test]
+    async fn a_service_keeps_one_fence_actor_across_its_grants_and_key_rotation() {
+        use rtdb_trust::capability::{Delegation, PoolCeiling, RootRef};
+
+        let monotonic: Arc<dyn Monotonic> = Arc::new(TestMonotonic);
+        let shared = MemRegister::default();
+        let admin = TrustRootAdmin::new(shared.clone());
+        admin.activate_signer(1, &SeedCustody(1)).await.unwrap();
+        let operator = PoolSigner::new(3, &[3; 32]);
+        let root = RootId::try_from("services".to_owned()).unwrap();
+        admin.apply(1, RootTransition::Register {
+            id: root.clone(),
+            ceiling: RootCeiling { pool_ceiling: PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::ALL },
+            rule: RootRule::Single { key: PublicKey::from_spki(operator.slot().key().spki()).unwrap() },
+        }).await.unwrap();
+        let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+        roots.install(shared.observed(), monotonic.now());
+
+        let cell = CellName::try_from("cell".to_owned()).unwrap();
+        let now = WallTime::from_micros(25);
+        let expires_at = Timestamp(now.as_micros() + DUE_TICKET_MICROS);
+        let authenticator = Authenticator { authentication: Authentication::Disabled, memory: MemoryBudget::new(1 << 20) };
+        let service = PoolSigner::new(4, &[4; 32]);
+        let other_service = PoolSigner::new(5, &[5; 32]);
+        let grant = |delegate: &PoolSigner, id: [u8; 16], rights: RightSet, process_key: KeyDigest| {
+            let first = Delegation {
+                cell: cell.clone(), root: RootRef::Operator(root.clone()), root_version: 1, parent_digest: [0; 32],
+                delegate: PublicKey::from_spki(delegate.slot().key().spki()).unwrap(), pool_ceiling: PoolCeiling::CellWide,
+                coverage: Coverage::Cell, rights: RightSet::ALL, expires_at, access: None,
+            };
+            let leaf = Leaf {
+                pool_ceiling: PoolCeiling::CellWide, cell: cell.clone(), root: RootRef::Operator(root.clone()), root_version: 1,
+                parent_digest: Chain::link_digest(&first), subject_key: process_key,
+                coverage: Coverage::Database { id, birth_key: vec![1], labels: LabelCoverage::All }, rights, expires_at,
+                access: None,
+            };
+            let chain = Chain::delegated(cell.clone(), RootRef::Operator(root.clone()), 1,
+                Signed::sign(&first, &operator).unwrap(), Vec::new(), Signed::sign(&leaf, delegate).unwrap()).unwrap();
+            authenticator.admit_capability_chain(&chain.encode_cbor(), ConnectionProof::Keyed(process_key),
+                ChainBearer::KeyOnly, &roots, now).unwrap()
+        };
+
+        let ledger = grant(&service, [1; 16], RightSet::only(Right::Read).with(Right::Write), [7; 32]);
+        let data = grant(&service, [2; 16], RightSet::only(Right::Write), [7; 32]);
+        let rotated = grant(&service, [1; 16], RightSet::only(Right::Read).with(Right::Write), [8; 32]);
+        let stranger = grant(&other_service, [1; 16], RightSet::only(Right::Read).with(Right::Write), [7; 32]);
+
+        let actor = ledger.fence_actor(&cell).unwrap();
+        let first_delegated = PublicKey::from_spki(service.slot().key().spki()).unwrap().digest();
+        assert_eq!(actor, rtdb_trust::actor::digest(rtdb_trust::actor::Purpose::FenceActor,
+            &rtdb_domain::tenant::TenantSelector::CapabilityKey { cell: cell.clone(), key_digest: first_delegated }));
+        assert_eq!(data.fence_actor(&cell).unwrap(), actor, "the service's ledger and data grants name one fence actor");
+        assert_eq!(rotated.fence_actor(&cell).unwrap(), actor, "a rotated process key keeps the first-delegated actor");
+        assert_ne!(stranger.fence_actor(&cell).unwrap(), actor, "a different first-delegated key is a different actor");
+        let other_cell = CellName::try_from("other".to_owned()).unwrap();
+        assert!(ledger.fence_actor(&other_cell).is_err(), "a chain of one cell names no fence actor in another");
+        assert_ne!(actor, ledger.receipt_namespace().into_bytes(), "the fence actor is not the receipt namespace");
+
+        let alice = verified_user("alice", BTreeMap::new()).await;
+        assert_eq!(alice.fence_actor(&cell).unwrap(), rtdb_trust::actor::digest(rtdb_trust::actor::Purpose::FenceActor,
+            &rtdb_domain::tenant::TenantSelector::Local { realm: cell.clone(), subject: "alice".into() }));
+        assert_ne!(alice.fence_actor(&cell).unwrap(), alice.fence_actor(&other_cell).unwrap());
+        let named = Authenticator::open(AuthConfig::SingleRootUser { password: Secret::new("correct") },
+            MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None).await.unwrap()
+            .configured_named(UserName::new(ROOT_USERNAME).unwrap()).unwrap();
+        assert!(named.fence_actor(&cell).is_err(), "a configured name without proof is no fence actor");
     }
 
     #[tokio::test]

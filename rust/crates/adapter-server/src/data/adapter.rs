@@ -950,7 +950,7 @@ impl WriteCall {
     async fn submit_bound(
         &self, writer: WriterBinding, order: SubmitOrder,
         decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
-        work: Option<SubmitWork>,
+        work: Option<SubmitWork>, fence_actor: Option<rtdb_typed::fence::FenceActor>,
     ) -> Outcome<SubmitResult> {
         let basis_generation = order.basis;
         let mut transaction = order.transaction.map_err(|error| match error {
@@ -969,6 +969,12 @@ impl WriteCall {
         {
             return Err(Reason::Unauthorized(Default::default()));
         }
+        // A fence write acts in the lineage its stable actor owns; a principal without one writes no fence.
+        let fence_actor = match (&submit.fence_lineage, fence_actor) {
+            (Some(_), None) => return Err(Reason::Unauthorized(Default::default())),
+            (Some(_), actor) => actor,
+            (None, _) => None,
+        };
         let epoch = self.writer_epoch.unwrap_or(writer.epoch.0);
         let grant = submit_grant(&self.principal);
         let within = submit.within;
@@ -983,6 +989,7 @@ impl WriteCall {
             require_dedicated_turn: turn.attempt.is_some() || reserve_dedicated_turn_before.is_some(),
             basis_generation,
             generation_lease: order.generation_lease,
+            fence_actor,
             decided: Some(decided),
             span,
         };
@@ -1219,8 +1226,10 @@ impl WriteCall {
     }
 
     /// One submission of the call's submit session, bound to `writer`.
+    /// `fence_actor` is the authenticated stable actor that owns the principal's fence lineages, never a request field.
     pub(crate) async fn submit(
         &self, writer: WriterBinding, order: SubmitOrder, decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
+        fence_actor: Option<rtdb_typed::fence::FenceActor>,
     ) -> SubmitAnswer {
         if let Err(reason) = self.check_reader_authority().await {
             return SubmitAnswer { outcome: Err(reason), work: None };
@@ -1236,7 +1245,7 @@ impl WriteCall {
             None
         };
         let work = basis.as_ref().map(|_| SubmitWork::default());
-        let outcome = self.submit_bound(writer, order, decided, work.clone()).await;
+        let outcome = self.submit_bound(writer, order, decided, work.clone(), fence_actor).await;
         let refusal = match &outcome {
             Err(reason) | Ok(SubmitResult::Refused { reason, .. }) => Some(reason),
             _ => None,

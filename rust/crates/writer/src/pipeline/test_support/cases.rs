@@ -249,6 +249,9 @@ macro_rules! erased_family_fixture {
 macro_rules! typed_submission_fixture {
     () => {
         const PRINCIPAL: [u8; 32] = [4; 32];
+        /// The fixture principal's authenticated stable fence actor, distinct from its receipt principal.
+        #[allow(dead_code)]
+        const FENCE_ACTOR: rtdb_typed::fence::FenceActor = rtdb_typed::fence::FenceActor::new([5; 32]);
 
         /// The retry key the adapter table's definition is submitted under, apart from every test's own.
         const DEFINE_RETRY: u8 = 0xd0;
@@ -260,10 +263,10 @@ macro_rules! typed_submission_fixture {
             submission_with_current_clocks(writer, retry, guards, ops)
         }
 
-        /// The one lineage the fixture's principal fences under.
+        /// The one lineage the fixture's stable fence actor fences under.
         #[allow(dead_code)]
         fn fence_namespace() -> rtdb_typed::fence::FenceNamespace {
-            rtdb_typed::fence::FenceNamespace::of_lineage(PRINCIPAL, &fence_lineage())
+            rtdb_typed::fence::FenceNamespace::of_lineage(FENCE_ACTOR, &fence_lineage())
         }
 
         fn fence_lineage() -> rtdb_typed::fence::FenceLineageName {
@@ -368,7 +371,8 @@ macro_rules! typed_submission_fixture {
         }
 
         async fn submit(writer: &mut WriterCore, epoch: u64, submit: adapter::Submit) -> Receipt {
-            writer.writes().adapter_submit(epoch, PRINCIPAL, submit, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap()
+            writer.writes().adapter_submit_as(epoch, PRINCIPAL, Some(FENCE_ACTOR), submit, rtdb_value::labels::DecisionVisibility::unrestricted())
+                .await.unwrap()
         }
     };
 }

@@ -50,6 +50,10 @@ pub const NO_MATCHING_RULE: Code = Code::new(
     "rtdb.auth/no-matching-rule",
     Kind::Forbidden(ForbiddenKind::NoMatchingRule),
 );
+pub const NO_STABLE_ACTOR: Code = Code::new(
+    "rtdb.auth/no-stable-actor",
+    Kind::Forbidden(ForbiddenKind::PermissionDenied),
+);
 pub const OIDC_CONFIGURATION: Code = Code::new(
     "rtdb.auth/oidc-configuration",
     Kind::Incorrect(IncorrectKind::Invalid),

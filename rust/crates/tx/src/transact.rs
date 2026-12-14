@@ -139,6 +139,9 @@ pub struct AdapterSubmission {
     pub(crate) fence_gate: Option<FenceGate>,
     pub(crate) fence_admission: Option<FenceAdmission>,
     pub(crate) fence_read_count: Option<u64>,
+    /// The authenticated stable actor whose lineage `submit.fence_lineage` names, present exactly with that name.
+    /// It travels in the canonical request beside the name, never in the submitted message.
+    pub(crate) fence_actor: Option<rtdb_typed::fence::FenceActor>,
     pub(crate) work: Option<rtdb_typed::submit::SubmitWork>,
     /// The exact ordered parts of a publication, when it is this submission's source.
     pub(crate) publication_manifest: Option<[u8; 32]>,
@@ -510,8 +513,23 @@ impl GuardedWrite {
     }
 
     pub fn fence_read_count(&self) -> Option<(rtdb_typed::fence::FenceNamespace, u64)> {
+        Some((self.fence_namespace()?, self.adapter.as_ref()?.fence_read_count?))
+    }
+
+    /// Binds the authenticated stable actor that owns the submission's named lineage. A submission without a
+    /// lineage name keeps no actor, so its canonical bytes are unchanged.
+    pub fn with_fence_actor(mut self, actor: Option<rtdb_typed::fence::FenceActor>) -> Self {
+        if let Some(adapter) = &mut self.adapter {
+            adapter.fence_actor = actor.filter(|_| adapter.submit.fence_lineage.is_some());
+        }
+        self
+    }
+
+    /// The lineage every fence write of the submission acts in: its bound actor's lineage of the submitted name.
+    /// A request supplies only the name; without a bound actor there is no lineage.
+    pub fn fence_namespace(&self) -> Option<rtdb_typed::fence::FenceNamespace> {
         let adapter = self.adapter.as_ref()?;
-        Some((adapter.submit.fence_namespace(adapter.principal)?, adapter.fence_read_count?))
+        adapter.submit.fence_namespace(adapter.fence_actor?)
     }
 
     pub fn fence_premises(&self) -> Option<&FencePremises> {
@@ -636,7 +654,7 @@ impl GuardedWrite {
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
                 principal, span: None, submit, custody_edep: None, generation_lease: None, work: None, publication_manifest, publication_intent, publication_settlement: None,
-                fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None,
+                fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None, fence_actor: None,
                 publication_live_until: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
                 witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None,
@@ -903,7 +921,11 @@ impl GuardedWrite {
 
     fn canonical_request_with_window(&self, timing: Window) -> Result<CanonicalRequest> {
         let payload = crate::family::request::guarded_write(self, timing).encode_to_vec();
-        let payload = bind_fence_lineage(payload, self.adapter.as_ref().and_then(|submission| submission.submit.fence_lineage.as_ref()));
+        let payload = match self.adapter.as_ref().and_then(|submission| submission.submit.fence_lineage.as_ref().map(|name| (submission.fence_actor, name))) {
+            Some((Some(actor), name)) => bind_fence_lineage(payload, actor, name),
+            Some((None, _)) => return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A fence lineage needs its authenticated actor")),
+            None => payload,
+        };
         let payload = match self.client_admission_digest() {
             Some(tag) => [CLIENT_ADMISSION_CANONICAL, &tag, &payload].concat(),
             None => payload,
@@ -930,7 +952,9 @@ impl GuardedWrite {
             }))?;
         request.anchor = anchor;
         if let Some(submission) = &mut request.adapter {
-            submission.submit.fence_lineage = fence_lineage;
+            let (actor, name) = fence_lineage.unzip();
+            submission.submit.fence_lineage = name;
+            submission.fence_actor = actor;
             if !submission.submit.fence_lineage_matches_writes() {
                 return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A fence write and its lineage name travel together"));
             }
@@ -1016,28 +1040,27 @@ fn split_client_admission_tag(bytes: &[u8]) -> Result<(Option<&[u8; 32]>, &[u8])
     Ok((Some(tag), payload))
 }
 
-// The optional v1 prefix names a fence-writing submit's lineage. It immediately precedes the protobuf body, so a
-// request without a fence write keeps its exact bytes.
-const FENCE_LINEAGE_CANONICAL: &[u8] = b"\xffrtdb.fence-lineage.v1\0";
+// The optional v2 prefix names a fence-writing submit's authenticated stable actor and lineage name. It immediately
+// precedes the protobuf body, so a request without a fence write keeps its exact bytes.
+const FENCE_LINEAGE_CANONICAL: &[u8] = b"\xffrtdb.fence-lineage.v2\0";
 
-fn bind_fence_lineage(payload: Vec<u8>, lineage: Option<&rtdb_typed::fence::FenceLineageName>) -> Vec<u8> {
-    match lineage {
-        Some(lineage) => {
-            let name = lineage.as_str().as_bytes();
-            [FENCE_LINEAGE_CANONICAL, &[name.len() as u8], name, &payload].concat()
-        }
-        None => payload,
-    }
+/// The authenticated actor and its lineage name, before the frozen request body.
+fn bind_fence_lineage(payload: Vec<u8>, actor: rtdb_typed::fence::FenceActor, lineage: &rtdb_typed::fence::FenceLineageName) -> Vec<u8> {
+    let name = lineage.as_str().as_bytes();
+    [FENCE_LINEAGE_CANONICAL, &actor.digest(), &[name.len() as u8], name, &payload].concat()
 }
 
-fn split_fence_lineage(bytes: &[u8]) -> Result<(Option<rtdb_typed::fence::FenceLineageName>, &[u8])> {
+type BoundLineage = (rtdb_typed::fence::FenceActor, rtdb_typed::fence::FenceLineageName);
+
+fn split_fence_lineage(bytes: &[u8]) -> Result<(Option<BoundLineage>, &[u8])> {
     let Some(named) = bytes.strip_prefix(FENCE_LINEAGE_CANONICAL) else {
         return Ok((None, bytes));
     };
+    let (actor, named) = named.split_first_chunk::<32>().ok_or_else(invalid_record)?;
     let (&len, rest) = named.split_first().ok_or_else(invalid_record)?;
     let (name, payload) = rest.split_at_checked(usize::from(len)).ok_or_else(invalid_record)?;
     let name = std::str::from_utf8(name).ok().and_then(rtdb_typed::fence::FenceLineageName::new).ok_or_else(invalid_record)?;
-    Ok((Some(name), payload))
+    Ok((Some((rtdb_typed::fence::FenceActor::new(*actor), name)), payload))
 }
 
 /// A [`GuardedWrite`]'s canonical encoding, as its logs record it, digests cover it

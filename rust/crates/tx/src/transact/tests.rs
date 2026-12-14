@@ -384,7 +384,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         otherwise: Effects::rows(vec![RowEffect::Delete { table, ids: vec![EntityId::String("b".into())], valid: Some(Interval::new(Timestamp(1), Timestamp(2)).unwrap().into()) }]),
         requires: Vec::new(),
         adapter: Some(AdapterSubmission { principal: [6; 32], span: None, custody_edep: None, generation_lease: None, visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
-            fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None,
+            fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None, fence_actor: None,
             work: None,
             publication_manifest: None, publication_intent: None, publication_settlement: None, publication_live_until: None,
             staged_unchanged: Default::default(),
@@ -432,11 +432,12 @@ fn client_admission_bytes_bind_native_and_adapter_retry_fingerprints() -> Result
 }
 
 #[test]
-fn a_fence_lineage_travels_in_the_canonical_request_and_scopes_the_fingerprint() -> Result<()> {
-    use rtdb_typed::fence::{FenceKey, FenceLineage, FenceLineageName, FenceNamespace, FenceValue, FenceWrite};
+fn a_fence_lineage_travels_in_the_canonical_request_with_its_bound_actor_and_scopes_the_fingerprint() -> Result<()> {
+    use rtdb_typed::fence::{FenceActor, FenceKey, FenceLineage, FenceLineageName, FenceNamespace, FenceValue, FenceWrite};
     use rtdb_value::coord::{DatabaseId, LogId};
 
     let principal = [8; 32];
+    let actor = FenceActor::new([5; 32]);
     let raise = rtdb_typed::submit::Mutation::Fence(FenceWrite::Raise {
         key: FenceKey { lineage: FenceLineage::first(DatabaseId([2; 16])), slot: 1 },
         value: FenceValue::at(3).unwrap(),
@@ -447,16 +448,30 @@ fn a_fence_lineage_travels_in_the_canonical_request_and_scopes_the_fingerprint()
         database_id: LogId::of(DatabaseId([7; 16])).bytes(), retry_key: vec![9; 16], guards: Vec::new(),
         ops: vec![raise.clone()], alternative: None, within: None,
     };
-    let request = GuardedWrite::adapter(principal, named("installation-a"));
+    let unbound = GuardedWrite::adapter(principal, named("installation-a"));
+    assert_eq!(unbound.fence_namespace(), None, "a submitted name without an authenticated actor names no lineage");
+    assert!(unbound.canonical_request().is_err(), "a fence lineage never orders without its authenticated actor");
+    let request = unbound.with_fence_actor(Some(actor));
     let encoded = request.canonical_request()?;
     let decoded = GuardedWrite::decode_canonical_request(encoded.as_bytes())?;
     let (_, submit) = decoded.adapter_submit().unwrap();
     assert_eq!(submit, &named("installation-a"));
-    assert_eq!(submit.fence_namespace(principal), Some(FenceNamespace::of_lineage(principal, &FenceLineageName::new("installation-a").unwrap())));
+    let installation_a = FenceNamespace::of_lineage(actor, &FenceLineageName::new("installation-a").unwrap());
+    assert_eq!(decoded.fence_namespace(), Some(installation_a));
+    assert_eq!(request.fence_namespace(), Some(installation_a));
+    let regranted = GuardedWrite::adapter([9; 32], named("installation-a")).with_fence_actor(Some(actor));
+    assert_eq!(regranted.fence_namespace(), Some(installation_a), "another grant of the same actor names the same lineage");
+    let stranger = GuardedWrite::adapter(principal, named("installation-a")).with_fence_actor(Some(FenceActor::new([6; 32])));
+    assert_ne!(stranger.fence_namespace(), Some(installation_a));
     let unnamed = rtdb_typed::submit::Submit { fence_lineage: None, ..named("installation-a") };
     let payload = crate::family::request::guarded_write(&GuardedWrite::adapter(principal, unnamed), request.window).encode_to_vec();
-    assert_eq!(encoded.as_bytes(), [FENCE_LINEAGE_CANONICAL, &[14], b"installation-a", &payload].concat());
+    assert_eq!(encoded.as_bytes(), [FENCE_LINEAGE_CANONICAL, &[5; 32], &[14], b"installation-a", &payload].concat());
     assert!(GuardedWrite::decode_canonical_request(&payload).is_err(), "a fence write without its lineage is refused");
+    let truncated = [FENCE_LINEAGE_CANONICAL, &[5; 31]].concat();
+    assert!(GuardedWrite::decode_canonical_request(&truncated).is_err(), "a lineage prefix carries its whole actor");
+    let unfenced = request_value(vec![4; 16]).with_fence_actor(Some(actor));
+    assert_eq!(unfenced.fence_namespace(), None);
+    assert_eq!(unfenced.canonical_request()?, request_value(vec![4; 16]).canonical_request()?, "an actor without a lineage name adds no bytes");
 
     let ordinary = request_value(vec![4; 16]).canonical_request()?;
     assert!(ordinary.as_bytes().windows(FENCE_LINEAGE_CANONICAL.len()).all(|window| window != FENCE_LINEAGE_CANONICAL),
@@ -1475,8 +1490,9 @@ async fn an_ordered_fence_end_has_no_row_writes_and_replays_its_receipt() -> Res
 
     let database = DatabaseId([7; 16]);
     let principal = [8; 32];
+    let actor = rtdb_typed::fence::FenceActor::new([5; 32]);
     let lineage_name = FenceLineageName::new("installation-a").unwrap();
-    let namespace = FenceNamespace::of_lineage(principal, &lineage_name);
+    let namespace = FenceNamespace::of_lineage(actor, &lineage_name);
     let lineage = FenceLineage::first(database);
     let key = FenceKey { lineage, slot: 1 };
     let fence = FenceId { namespace, key };
@@ -1499,7 +1515,7 @@ async fn an_ordered_fence_end_has_no_row_writes_and_replays_its_receipt() -> Res
         ops: vec![rtdb_typed::submit::Mutation::Fence(FenceWrite::Raise { key, value: FenceValue::Sealed, issued_under: None })],
         alternative: None, within: None,
     };
-    let request = GuardedWrite::adapter(principal, submit.clone());
+    let request = GuardedWrite::adapter(principal, submit.clone()).with_fence_actor(Some(actor));
     let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
     let predecessor = state.cut();
     let mut reads = ReadSet::empty(predecessor);

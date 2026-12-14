@@ -327,6 +327,7 @@ verification/rtdb/shells/dated-work-admission.json	-	shell	keep	r-w7-erase	The s
 verification/rtdb/shells/exact-replica-admission.json	-	shell	keep	eg-w8-access	An exact replica read proves tenant membership before rights [rtdb-session]	design	active
 verification/rtdb/shells/family-erase-seal.json	-	shell	keep	r-w7-erase	Every retirement horizon is strictly behind the keeper witness and the committed floor never regresses [rtdb-keys]	design	active
 verification/rtdb/shells/family-head.json	-	shell	keep	r-w3-storage	Regional preparations precede the family witness compare [rtdb-keys]	design	active
+verification/rtdb/shells/fence-actor.json	-	shell	keep	r-w6-tenure	Fence lineages are keyed by the authenticated stable actor, never a grant-scoped receipt principal [rtdb-auth, rtdb-adapter-server, rtdb-tx, rtdb-writer]	design	active
 verification/rtdb/shells/ffi-tenant-fixtures.json	-	shell	keep	r-w11-adapter	Hosted FFI tests present loopback grant and explicit birth access [rtdb-ffi]	design	active
 verification/rtdb/shells/flight-upload-fixtures.json	-	shell	keep	r-w11-adapter	The Flight LZ4 fixture accounts for its exact wire length [rtdb-grpc]	design	active
 verification/rtdb/shells/founder-authority.json	-	shell	keep	eg-w8-access	Founder authority reopens and compares authenticated predecessors [rtdb-cell]	design	active

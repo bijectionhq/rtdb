@@ -394,6 +394,7 @@
    "rtdb.auth/invalid-response",
    "rtdb.auth/malformed-client-credentials",
    "rtdb.auth/no-matching-rule",
+   "rtdb.auth/no-stable-actor",
    "rtdb.auth/oidc-configuration",
    "rtdb.auth/oidc-discovery",
    "rtdb.auth/oidc-subject",

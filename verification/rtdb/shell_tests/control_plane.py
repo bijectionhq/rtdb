@@ -3624,17 +3624,17 @@ class ControlPlaneShellTests(ShellCase):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
     def test_fence_enrollment_listing_is_bound_to_the_authenticated_namespace(self):
-        derive = "FenceNamespace::of_lineage(crate::protocol::principal::submit_principal(&self.principal), lineage)"
+        derive = "FenceNamespace::of_lineage(self.heads.fence_actor(&self.principal)?, lineage)"
         for law, original, mutant in (
             ("the enrollment directory lists only the authenticated namespace (R84 Section 3.1)", derive,
-             "FenceNamespace::of_lineage([0; 32], lineage)"),
+             "FenceNamespace::of_lineage(rtdb_typed::fence::FenceActor::new([0; 32]), lineage)"),
             ("the enrollment directory lists only the authenticated namespace (R84 Section 3.1)",
-             "self.heads.access.fence_enrollments(self.fence_namespace(lineage), after, limit)",
+             "self.heads.access.fence_enrollments(self.fence_namespace(lineage)?, after, limit)",
              "self.heads.access.fence_enrollments(rtdb_typed::fence::FenceNamespace([0; 32]), after, limit)"),
             ("an ordinary lineage swap acts only in the authenticated actor's named lineage (R84 Section 3.1)", derive,
-             "FenceNamespace(crate::protocol::principal::submit_principal(&self.principal))"),
+             "FenceNamespace::of_lineage(rtdb_typed::fence::FenceActor::new(crate::protocol::principal::submit_principal(&self.principal)), lineage)"),
             ("an ordinary lineage swap acts only in the authenticated actor's named lineage (R84 Section 3.1)",
-             "self.heads.access.swap_fence_lineage(self.fence_namespace(lineage), proposal, database)",
+             "self.heads.access.swap_fence_lineage(self.fence_namespace(lineage)?, proposal, database)",
              "self.heads.access.swap_fence_lineage(rtdb_typed::fence::FenceNamespace([0; 32]), proposal, database)"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
@@ -3642,10 +3642,10 @@ class ControlPlaneShellTests(ShellCase):
     def test_fence_lineages_are_independent_per_authenticated_actor_and_name(self):
         for law, original, mutant in (
             ("home admits fence writes only in the authenticated principal's named lineage (R84 Section 3.1)",
-             "let namespace = submit.fence_namespace(*principal).ok_or_else(unnamed_lineage)?;",
+             "let namespace = request.fence_namespace().ok_or_else(unbound_lineage)?;",
              "let namespace = FenceNamespace(*principal);"),
             ("a lineage namespace binds both the actor and the lineage name",
-             "        hash.update(principal);\n", ""),
+             "        hash.update(actor.0);\n", ""),
             ("a lineage namespace binds both the actor and the lineage name",
              "        hash.update(name.0.as_bytes());\n", ""),
             ("a lineage name is bounded canonical bytes",
@@ -3657,7 +3657,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a canonical request carries a fence submit's lineage name with its fence writes",
              "if !submission.submit.fence_lineage_matches_writes() {", "if false {"),
             ("an operator override names one actor's one lineage (R84 Section 3.1)",
-             "Ok(FenceNamespace::of_lineage(actor, &lineage_name(&request.lineage)?))", "Ok(FenceNamespace(actor))"),
+             "Ok(FenceNamespace::of_lineage(FenceActor::new(actor), &lineage_name(&request.lineage)?))", "Ok(FenceNamespace(actor))"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
@@ -4097,3 +4097,68 @@ class ControlPlaneShellTests(ShellCase):
         self.check_rejected_replacements("owner-idle-time-floor", "R96 a unary owner page uses the passive opening",
             "let (port, _) = Self::open_archive(heads, OwnerFeedOpen {",
             ("let port = Self::open(heads, OwnerFeedOpen {",))
+
+    def test_fence_actor_mutants(self):
+        """Fence lineages belong to the authenticated stable actor, never to a grant-scoped receipt principal."""
+        for law, original, mutant in (
+            ("the fence actor is the fence-purpose digest of the proved stable selector in the realm",
+             "Ok(rtdb_trust::actor::digest(rtdb_trust::actor::Purpose::FenceActor, &actor))",
+             "Ok(self.receipt_namespace().into_bytes())"),
+            ("capability provenance and fence lineages share one stable-actor derivation",
+             "        self.stable_actor(self.capability()?.cell())\n",
+             "        rtdb_domain::tenant::TenantSelector::from_member(self.capability()?.cell(), self.tenant_member()?)\n"),
+            ("capability provenance and fence lineages share one stable-actor derivation",
+             "rtdb_domain::tenant::TenantSelector::from_member(realm, self.tenant_member()?)",
+             "rtdb_domain::tenant::TenantSelector::from_member(realm, self.tenant_member()?).filter(|_| self.is_keyed_only())"),
+            ("the fence actor digest has its own domain",
+             'Purpose::FenceActor => b"rtdb.fence/actor/v1\\0",',
+             'Purpose::FenceActor => b"rtdb.auth/receipt-key-owner/v1\\0",'),
+            ("node heads derive the fence actor from the principal in the node's own cell",
+             "principal.fence_actor(&realm).map(rtdb_typed::fence::FenceActor::new)",
+             "Ok(rtdb_typed::fence::FenceActor::new(principal.receipt_namespace().into_bytes()))"),
+            ("every bound lineage swap and enrollment listing keys its lineage by the stable fence actor",
+             "FenceNamespace::of_lineage(self.heads.fence_actor(&self.principal)?, lineage)",
+             "FenceNamespace::of_lineage(rtdb_typed::fence::FenceActor::new(crate::protocol::principal::submit_principal(&self.principal)), lineage)"),
+            ("a submit session takes its fence actor from the node's heads, never from the request",
+             "DataRoutes::Pool(pool) => pool.heads.fence_actor(admitted.principal()).ok(),",
+             "DataRoutes::Pool(_) => None,"),
+            ("each submit of the session carries the session's authenticated fence actor",
+             "call.submit(writer, order, decided, fence_actor)",
+             "call.submit(writer, order, decided, None)"),
+            ("a fence-writing submit without a stable actor is refused before ordering",
+             "(Some(_), None) => return Err(Reason::Unauthorized(Default::default())),", ""),
+            ("the ordered submit binds the authenticated fence actor to its request",
+             "\n            .with_fence_actor(options.fence_actor.take())", ""),
+            ("fence authorization reads the bound actor's lineage",
+             "request.fence_namespace().ok_or_else(unbound_lineage)?",
+             "submit.fence_namespace(rtdb_typed::fence::FenceActor::new(*principal)).ok_or_else(unbound_lineage)?"),
+            ("a request's fence lineage is its bound actor's lineage of the submitted name",
+             "adapter.submit.fence_namespace(adapter.fence_actor?)",
+             "adapter.submit.fence_namespace(rtdb_typed::fence::FenceActor::new(adapter.principal))"),
+            ("a named lineage never orders without its authenticated actor",
+             'Some((None, _)) => return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A fence lineage needs its authenticated actor")),',
+             "Some((None, _)) => payload,"),
+            ("a decoded request restores the actor that travelled beside its lineage name",
+             "submission.fence_actor = actor;", "submission.fence_actor = None;"),
+            ("the canonical request carries the whole actor beside the lineage name",
+             "[FENCE_LINEAGE_CANONICAL, &actor.digest(), &[name.len() as u8], name, &payload].concat()",
+             "[FENCE_LINEAGE_CANONICAL, &[name.len() as u8], name, &payload].concat()"),
+            ("the ordered judgment edits the bound actor's lineage",
+             "match request.fence_namespace() {",
+             "match submit.fence_namespace(rtdb_typed::fence::FenceActor::new(*principal)) {"),
+            ("replay compares recorded fence edits with the bound actor's lineage",
+             "let namespace = request.fence_namespace();",
+             "let namespace = submit.fence_namespace(rtdb_typed::fence::FenceActor::new(*principal));"),
+        ):
+            with self.subTest(law=law):
+                self.check_rejected_replacements("fence-actor", law, original, (mutant,))
+        for original, mutant in (
+            ("self.heads.fence_actor(&self.principal)?",
+             "rtdb_typed::fence::FenceActor::new(crate::protocol::principal::submit_principal(&self.principal))"),
+            ("request.fence_namespace().ok_or_else(unbound_lineage)?", "submit.fence_namespace(*principal).ok_or_else(unbound_lineage)?"),
+            ("Ok(FenceNamespace::of_lineage(FenceActor::new(actor), &lineage_name(&request.lineage)?))",
+             "Ok(FenceNamespace::of_lineage(FenceActor::new(principal.receipt_namespace().into_bytes()), &lineage_name(&request.lineage)?))"),
+        ):
+            with self.subTest(forbidden=mutant):
+                self.check_forbidden_replacements(
+                    "fence-actor", "no fence lineage is keyed by a receipt principal or grant-scoped namespace", original, (mutant,))
