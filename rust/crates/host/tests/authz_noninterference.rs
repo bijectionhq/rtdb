@@ -52,6 +52,7 @@ type PgClient = wire::Client<rtdb_net::NetStream>;
 const GOVERNED: &str = "governed_rows";
 const TYPED_PUBLIC: &str = "typed_public";
 const TYPED_GOVERNED: &str = "typed_governed";
+const TYPED_PLACE_GOVERNED: &str = "typed_place_governed";
 const TYPED_TEXT_INDEX: &str = "by_body";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -141,7 +142,7 @@ impl World {
         if difference == Difference::OtherTenant || (difference == Difference::TenantExists && varied) {
             world.attach_tenant().await;
             world.seed_private(TENANT, varied).await;
-            world.seed_data(TENANT, TENANT_B, TYPED_PUBLIC, false, varied).await;
+            world.seed_data(TENANT, TENANT_B, TYPED_PUBLIC, TypedVisibility::Public, varied).await;
         }
         world
     }
@@ -211,8 +212,9 @@ impl World {
             .into_inner();
         assert!(matches!(reply.outcome, Some(native::receipt::Outcome::Then(_))), "{reply:?}");
 
-        self.seed_data(MAIN, OWNER, TYPED_PUBLIC, false, false).await;
-        self.seed_data(MAIN, OWNER, TYPED_GOVERNED, true, hidden).await;
+        self.seed_data(MAIN, OWNER, TYPED_PUBLIC, TypedVisibility::Public, false).await;
+        self.seed_data(MAIN, OWNER, TYPED_GOVERNED, TypedVisibility::Label, hidden).await;
+        self.seed_data(MAIN, OWNER, TYPED_PLACE_GOVERNED, TypedVisibility::Place, hidden).await;
         self.running.flush(MAIN).await;
     }
 
@@ -231,14 +233,18 @@ impl World {
         assert_eq!(wire::rows(&frames).len(), if extra { 2 } else { 1 }, "{frames:?}");
     }
 
-    async fn seed_data(&self, database: &str, user: &str, name: &str, governed: bool, extra: bool) {
-        let definition = typed_definition(name, governed);
-        let visibility = governed.then_some("label");
-        let mut rows = vec![typed_text_row(1, b"one", governed.then_some(b"private-a"), "one report")];
+    async fn seed_data(&self, database: &str, user: &str, name: &str, visibility: TypedVisibility, extra: bool) {
+        let definition = typed_definition(name, visibility);
+        let (column, retry_key, visible_label, hidden_place, hidden_label) = match visibility {
+            TypedVisibility::Public => (None, 1, None, b"two", None),
+            TypedVisibility::Label => (Some("label"), 2, Some(&b"private-a"[..]), b"one", Some(&b"private-b"[..])),
+            TypedVisibility::Place => (Some("_place"), 6, None, b"two", None),
+        };
+        let mut rows = vec![typed_text_row(1, b"one", visible_label, "one report")];
         if extra {
-            rows.push(typed_text_row(2, b"two", governed.then_some(b"private-b"), "second private report"));
+            rows.push(typed_text_row(2, hidden_place, hidden_label, "second private report"));
         }
-        let ops = std::iter::once(data::mutation::Op::Define(typed::definition_to_wire(&definition, visibility)))
+        let ops = std::iter::once(data::mutation::Op::Define(typed::definition_to_wire(&definition, column)))
             .chain((0..rows.len()).map(|index| {
                 data::mutation::Op::Put(data::Put {
                     table: Some(table(name)),
@@ -250,7 +256,7 @@ impl World {
         let body = data::SubmitRequest {
             database: database.into(),
             database_id: database_id(database).to_vec().into(),
-            retry_key: vec![if governed { 2 } else { 1 }; 16].into(),
+            retry_key: vec![retry_key; 16].into(),
             mutations: ops.map(|op| data::Mutation { op: Some(op), bound_debits: Vec::new() }).collect(),
             rows: vec![data::TableRows {
                 table: Some(table(name)),
@@ -274,7 +280,7 @@ impl World {
         })).await.unwrap().into_inner();
         assert!(matches!(reply.outcome, Some(native::receipt::Outcome::Then(_))), "{reply:?}");
 
-        let definition = typed_definition(TYPED_GOVERNED, true);
+        let definition = typed_definition(TYPED_GOVERNED, TypedVisibility::Label);
         self.commit_data(OWNER, data::SubmitRequest {
             database: MAIN.into(),
             database_id: database_id(MAIN).to_vec().into(),
@@ -433,15 +439,22 @@ fn table(name: &str) -> data::Table {
     data::Table { schema: "public".into(), name: name.into() }
 }
 
-fn typed_definition(name: &str, governed: bool) -> TableDef {
+#[derive(Clone, Copy)]
+enum TypedVisibility {
+    Public,
+    Place,
+    Label,
+}
+
+fn typed_definition(name: &str, visibility: TypedVisibility) -> TableDef {
     let mut columns = vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }];
-    if governed {
+    if matches!(visibility, TypedVisibility::Label) {
         columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
     }
     TableDef {
         table: TableName::new("public", name).unwrap(),
         columns,
-        indexes: governed.then(|| IndexDef {
+        indexes: (!matches!(visibility, TypedVisibility::Public)).then(|| IndexDef {
             name: TYPED_TEXT_INDEX.into(),
             kind: IndexKind::Text { column: "body".into(), analyzer: Default::default(), filter_fields: Vec::new() },
         }).into_iter().collect(),
@@ -654,17 +667,16 @@ async fn compare_sql(left: &World, right: &World) {
 
 async fn compare_typed(left: &World, right: &World) {
     let id = database_id(MAIN);
+    let describe = |name| data::Query {
+        shape: Some(data::query::Shape::Describe(data::Describe { table: Some(table(name)) })),
+        ..Default::default()
+    };
     for (queries, expected) in [
         (vec![typed_rows(TYPED_PUBLIC), typed_count(TYPED_PUBLIC)], Some(1)),
         (vec![typed_rows(TYPED_GOVERNED), typed_count(TYPED_GOVERNED)], Some(1)),
+        (vec![typed_rows(TYPED_PLACE_GOVERNED), typed_count(TYPED_PLACE_GOVERNED)], Some(1)),
         (vec![typed_rows("missing_relation")], None),
-        (
-            vec![data::Query {
-                shape: Some(data::query::Shape::Describe(data::Describe { table: Some(table(TYPED_GOVERNED)) })),
-                ..Default::default()
-            }],
-            None,
-        ),
+        (vec![describe(TYPED_GOVERNED), describe(TYPED_PLACE_GOVERNED)], None),
     ] {
         let before = data_read(left.grpc.clone(), READER, MAIN, id, queries.clone()).await;
         let after = data_read(right.grpc.clone(), READER, MAIN, id, queries).await;
@@ -844,7 +856,7 @@ async fn hidden_only_inserts_leave_scoped_ranked_score_bytes_identical() {
 }
 
 #[tokio::test]
-async fn hidden_label_rows_do_not_change_wire_observations() {
+async fn hidden_label_and_place_rows_do_not_change_wire_observations() {
     check_two_worlds(Difference::HiddenLabels).await;
 }
 

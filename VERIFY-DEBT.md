@@ -6893,3 +6893,8 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-typed --lib a_declared_total_parent_refuses_retired_restatement_bytes`.
 - Updated and unrun: `cargo test --locked -p rtdb-fold-persisted --lib catalog::pressure`, `cargo test --locked -p rtdb-budget --lib escrow::bound`, and `cargo test --locked -p rtdb-tx --lib adapter::tests::bounds`.
 - Qualify the already-landed `62f9503f33` TxBatch byte cut against pre-cut logs and roots and recapture its goldens.
+
+## Small-batch Wave 3 · typed noninterference by label and place
+
+- Updated and unrun: `cargo test --locked -p rtdb-host --test authz_noninterference hidden_label_and_place_rows_do_not_change_wire_observations`.
+- Retest the shared fixture with `cargo test --locked -p rtdb-host --test authz_noninterference hidden_only_inserts_leave_scoped_ranked_score_bytes_identical`.
