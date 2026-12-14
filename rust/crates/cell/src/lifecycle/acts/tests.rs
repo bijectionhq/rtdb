@@ -945,12 +945,15 @@ async fn accepting_a_quarantine_verifies_the_held_bound_installs_its_successor_t
 #[tokio::test]
 async fn accepting_a_quarantine_refuses_evidence_its_standing_does_not_reference() {
     let db = Db(Uuid::from_u128(53));
-    let (trace, acts, records) = quarantined_harness(&quarantine_evidence(db)).await;
+    let evidence = quarantine_evidence(db);
+    let standing = Standing::default()
+        .step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest: evidence.digest(), verified_through: None }))
+        .unwrap();
+    let (trace, acts, records, _) = harness((4, 10, standing));
     *trace.verified_bound.lock() = Some(10);
     let key = ControlFamily::QuarantineEvidence.key("c1", &[&db.to_string()]).unwrap();
-    let recorded = records.quarantine_evidence().read(&key).await.unwrap().unwrap();
-    let forged = QuarantineEvidenceRecord { sent: vec![4], ..quarantine_evidence(db) };
-    records.quarantine_evidence().cas(&key, Some(&recorded.tag), &forged).await.unwrap();
+    let forged = QuarantineEvidenceRecord { sent: vec![4], ..evidence };
+    assert!(matches!(records.quarantine_evidence().create(&key, &forged).await.unwrap(), rtdb_store::register::CasOutcome::Applied(_)));
 
     let refused = acts.act(LifecycleAct::ClearQuarantine { name: name("orders"), db, seal: vec![2] }).await.unwrap_err();
     assert_eq!(refused.code, crate::errors::QUARANTINE_EVIDENCE);
