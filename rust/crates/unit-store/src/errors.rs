@@ -1,6 +1,6 @@
 //! The error codes this crate raises, each bound to its kind where it is declared.
 
-use rtdb_value::error::{Code, ConflictKind, FaultKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, NotFoundKind, UnavailableKind};
+use rtdb_value::error::{Code, ConflictKind, FaultKind, IncorrectKind, InterruptedKind, Kind, NotFoundKind, UnavailableKind, UnsupportedKind};
 
 pub const ALLOCATION_EXHAUSTED: Code = Code::new("rtdb.storage/allocation-exhausted", Kind::Fault(FaultKind::Internal));
 pub const ALLOCATION_FILE_LENGTH: Code =
@@ -37,8 +37,6 @@ pub const LINEAGE_UNRESOLVED: Code = Code::new("rtdb/lineage-unresolved", Kind::
 pub const NEGATIVE_POSITION: Code = Code::new("rtdb.format/negative-position", Kind::Incorrect(IncorrectKind::Invalid));
 pub const HOLD_GATED: Code = Code::new("rtdb/hold-gated", Kind::Conflict(ConflictKind::HoldGated));
 pub const PAGE_TOKEN_EXPIRED: Code = Code::new("rtdb/page-token-expired", Kind::Incorrect(IncorrectKind::Invalid));
-pub const PLAINTEXT_DELIVERY_EXPIRED: Code =
-    Code::new("rtdb.storage/plaintext-delivery-expired", Kind::Conflict(ConflictKind::ReadExpired));
 pub const PLAIN_COMMITMENT: Code = Code::new("rtdb.log/plain-commitment", Kind::Fault(FaultKind::PlainCommitment));
 pub const PUBLICATION_DESCRIPTOR: Code =
     Code::new("rtdb.format/publication-descriptor", Kind::Fault(FaultKind::Internal));

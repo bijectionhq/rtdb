@@ -1,4 +1,3 @@
-use crate::delivery::erased_under_view;
 use std::sync::Arc;
 
 use {
@@ -154,7 +153,7 @@ impl TokenKeyRing for StoredTokenKeyRing {
     async fn check_readable(&self, generation: u64) -> Result<()> {
         let generation = ServiceGeneration { space: self.domain, generation };
         if self.service.state(generation).await? == rtdb_keys::GenerationState::Destroyed {
-            return Err(erased_under_view());
+            return Err(Anomaly::from(rtdb_blob::error::Error::ErasedUnderView));
         }
         Ok(())
     }

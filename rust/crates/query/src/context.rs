@@ -12,7 +12,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding, SystemCatalog, SystemRelationFamily};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_unit_store::delivery::{PlaintextDelivery, PlaintextView};
+use rtdb_delivery::{delivery::PlaintextDelivery, delivery::PlaintextView};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, logical::LogicalType, timestamp::Timestamp, value::Value};
 use std::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -835,7 +835,7 @@ fn cap_system_time(catalog: &mut CatalogSnapshot, cap: Option<Timestamp>) -> Res
 #[async_trait::async_trait]
 pub trait QueryDeliveryGuard: Send + Sync {
     async fn check(&self, cancellation: &CancellationToken) -> Result<()>;
-    async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_unit_store::delivery::ReleasePermit>> {
+    async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_delivery::delivery::ReleasePermit>> {
         self.check(cancellation).await?;
         Ok(None)
     }

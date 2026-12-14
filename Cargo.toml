@@ -48,6 +48,7 @@ rtdb-store-fs = { path = "rust/crates/store-fs" }
 rtdb-scratch = { path = "rust/crates/scratch" }
 rtdb-keys = { path = "rust/crates/keys" }
 rtdb-unit-store = { path = "rust/crates/unit-store" }
+rtdb-delivery = { path = "rust/crates/delivery" }
 rtdb-identity = { path = "rust/crates/identity" }
 rtdb-identity-aws = { path = "rust/crates/identity-aws" }
 rtdb-observe = { path = "rust/crates/observe" }

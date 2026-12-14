@@ -913,7 +913,7 @@ impl QueryCursor {
     }
 
     /// Rechecks the units behind batches retained by a caller after a pull or encoding.
-    pub fn delivery_grant(&self) -> impl Future<Output = Result<rtdb_unit_store::delivery::PlaintextDelivery>> + Send + use<> {
+    pub fn delivery_grant(&self) -> impl Future<Output = Result<rtdb_delivery::delivery::PlaintextDelivery>> + Send + use<> {
         let context = Arc::clone(&self.context);
         async move { context.delivery_grant().await }
     }

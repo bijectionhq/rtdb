@@ -195,7 +195,8 @@ mod tests {
     };
 
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_unit_store::{HeldView, ReadLease, delivery::PlaintextView};
+    use rtdb_unit_store::{HeldView, ReadLease};
+    use rtdb_delivery::delivery::PlaintextView;
     use tokio::io::AsyncWriteExt;
 
     use super::*;

@@ -2,14 +2,9 @@ use std::{future::Future, sync::Arc};
 
 use super::{read::ReadAdmission, read_capture::CapturedHead, read_progress::InflightBasis, serving::SpeculativeReadRelease};
 use rtdb_effects::{Monotonic, Tick, WallClock};
-pub use rtdb_unit_store::delivery::{PlaintextReleaseCheck, ReleasePermit};
-use rtdb_unit_store::{
-    HeldView, ReadContext, ReadLease,
-    delivery::{
-        AnswerHandoff, DeliveryDeadline, PLAINTEXT_DELIVERY_WINDOW, PlaintextDelivery,
-        PlaintextView,
-    },
-};
+pub use rtdb_delivery::delivery::{PlaintextReleaseCheck, ReleasePermit};
+use rtdb_unit_store::{HeldView, ReadContext, ReadLease};
+use rtdb_delivery::delivery::{AnswerHandoff, DeliveryDeadline, PLAINTEXT_DELIVERY_WINDOW, PlaintextDelivery, PlaintextView};
 use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::Result};
 
 pub mod egress;
@@ -37,7 +32,7 @@ pub fn protect_socket<S>(
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin,
 {
-    rtdb_unit_store::delivery::DeliveryIo::new(socket, handoff.0)
+    rtdb_delivery::delivery::DeliveryIo::new(socket, handoff.0)
 }
 
 pub fn release_permit(started: Tick, hold: impl Send + Sync + 'static, monotonic: Arc<dyn Monotonic>) -> ReleasePermit {

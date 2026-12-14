@@ -3953,6 +3953,7 @@ dependencies = [
  "parking_lot",
  "rtdb-budget",
  "rtdb-catalog",
+ "rtdb-delivery",
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-erasure",
@@ -3977,6 +3978,19 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "rtdb-delivery"
+version = "0.1.0"
+dependencies = [
+ "parking_lot",
+ "rtdb-blob",
+ "rtdb-budget",
+ "rtdb-effects",
+ "rtdb-observe",
+ "rtdb-value",
+ "tokio",
 ]
 
 [[package]]
@@ -4443,6 +4457,7 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-crypto",
  "rtdb-database",
+ "rtdb-delivery",
  "rtdb-edge",
  "rtdb-effects",
  "rtdb-embedded",
@@ -4985,6 +5000,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-catalog",
  "rtdb-columnar",
+ "rtdb-delivery",
  "rtdb-effects",
  "rtdb-eval",
  "rtdb-fold-core",
@@ -5478,7 +5494,6 @@ dependencies = [
  "rtdb-index",
  "rtdb-keys",
  "rtdb-log",
- "rtdb-observe",
  "rtdb-read-tiers",
  "rtdb-scratch",
  "rtdb-seal",

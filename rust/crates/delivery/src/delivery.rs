@@ -1,7 +1,6 @@
 //! Plaintext delivery deadlines, release checks, and transport handoff enforcement (Pass L §3.3, §4, X13).
 //!
-//! Absorbs `rtdb-keys::plaintext_delivery` and `rtdb-unit-store::sealing::delivery` into the unit crate's
-//! single delivery module. Pass N relays [`DeliveryDeadline`] to gateways as `AnswerDeadline`.
+//! Gateways carry the delivery deadline to the network handoff.
 
 use std::{
     collections::BTreeMap,
@@ -20,7 +19,7 @@ use rtdb_effects::{Monotonic, Tick, WallClock, WallTime};
 use rtdb_observe::CertifiedRead;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-use crate::{HeldView, ReadContext, ReadLease};
+use rtdb_blob::{HeldView, ReadContext, ReadLease};
 
 /// Sample before consulting the key owner. An issuer cannot extend this window
 /// by delaying its reply or by reusing a successful earlier read.
