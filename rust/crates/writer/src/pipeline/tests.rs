@@ -3855,12 +3855,14 @@ async fn a_published_but_unrooted_file_survives_collection_until_a_root_covers_i
     let (keys, sealing) = writer.options.units.publication(rtdb_unit_store::publication::UploadTag::writer(cell.store.clone(), DATABASE, rtdb_unit_store::publication::WriterEpoch::GENESIS));
     sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(file.clone()).unwrap(), &rtdb_seal::layout::FIXED, bytes::Bytes::from_static(b"published")).await.unwrap();
     keys.publish().await.unwrap();
-    rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).claim_log_tail(DATABASE, rooted + 1, std::slice::from_ref(&file)).await.unwrap();
+    let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
+    records.claim_log_tail(DATABASE, rooted + 1, std::slice::from_ref(&file)).await.unwrap();
 
     collect_all(&cell).await;
     cell.at(10 + 60_000_005);
     collect_all(&cell).await;
     assert!(cell.stored(&file).await, "no root reaches the publication's position yet");
+    assert!(records.log_tail_claims(DATABASE).await.unwrap().iter().any(|claim| claim.object == file));
 
     writer.apply_transaction(&put(2, 2, "past the publication")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
@@ -3869,6 +3871,7 @@ async fn a_published_but_unrooted_file_survives_collection_until_a_root_covers_i
     cell.at(10 + 2 * 60_000_005);
     collect_all(&cell).await;
     assert!(!cell.stored(&file).await, "a root past the position names it or proves nothing does");
+    assert!(!records.claims(DATABASE).await.unwrap().contains_key(&file));
 }
 
 #[tokio::test]

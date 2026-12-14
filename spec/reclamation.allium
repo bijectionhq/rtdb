@@ -150,6 +150,8 @@ rule CollectUnreachableObjects {
     -- Collection deletes only objects outside the transitive reachability set of all retained roots, pins and fork edges.
     -- A membership probe retains the candidate's evidence and walks the catalog without retaining its file or staging inventories.
     -- Finding a matching authenticated object protects it immediately, while a negative probe requires a complete walk.
+    -- A log-tail claim protects its object until a durable root covers the claim's position.
+    -- A covered claim remains recorded until collection verifies protected reachability or removes its object, so a failed pass can retry.
     -- Ordinary and final retirement share the exact object order, with sealed successors visited before recorded objects.
     -- An object named in a publication's added set is excluded from removal and puncture by that same retirement record.
     when: CollectionPassRan(state, candidates)

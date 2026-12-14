@@ -1347,16 +1347,6 @@ impl<'a> CollectionRecords<'a> {
             .collect())
     }
 
-    /// Releases every `Claimant::LogTail(at)` claim covered by a root at `through` (`at <= through`).
-    pub async fn settle_log_tail(&self, database: Uuid, through: u64) -> Result<()> {
-        for claim in self.log_tail_claims(database).await? {
-            if matches!(claim.claimant, Claimant::LogTail(at) if at <= through) {
-                delete_missing_ok(self.store, &claim.key).await?;
-            }
-        }
-        Ok(())
-    }
-
     pub async fn release_claim(&self, claim: &Claim) -> Result<()> {
         delete_missing_ok(self.store, &claim.key).await
     }
@@ -1789,7 +1779,7 @@ mod tests {
         assert_ne!(ticket1.claim_key(), ticket2.claim_key());
         assert_eq!(records.claims(db).await.unwrap()[&obj].len(), 2);
 
-        records.settle_log_tail(db, 11).await.unwrap();
+        records.release_claim_key(ticket2.claim_key()).await.unwrap();
         assert_eq!(records.claims(db).await.unwrap()[&obj].len(), 1);
 
         let erase = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&store), db, 99);

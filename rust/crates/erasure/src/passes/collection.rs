@@ -1102,6 +1102,11 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         let tags = collection.claims(db).await?;
+        let rooted_through = if tags.values().flatten().any(|claim| matches!(claim.claimant, Claimant::LogTail(_))) {
+            self.rooted_through(db).await?
+        } else {
+            None
+        };
         let ended = family.disposed || collection.has_final_retirement(db).await?;
         let registered = collection.registered_epoch(db).await?;
         let has_live_roots = collection.has_registered_root(db).await?;
@@ -1123,14 +1128,19 @@ impl Reclamation<'_> {
         }
         family.root_set.registered_epoch = registered;
         family.root_set.has_live_roots = has_live_roots;
-        let mut claims = Claims {
-            by_object: tags.iter().map(|(key, claims)| (key.clone(), claims.iter().map(claim_evidence).collect())).collect(),
-            active_erases,
-            unrooted_tail: BTreeSet::new(),
-        };
-        let collectable = |claim: &Claim| rtdb_reclaim::claim_collectable(&claim_evidence(claim), &family.root_set, &claims, ended);
+        let by_object: BTreeMap<_, Vec<_>> = tags.iter().map(|(key, claims)| {
+            let effective = claims.iter().filter(|claim| {
+                !matches!(claim.claimant, Claimant::LogTail(at) if rooted_through.is_some_and(|through| at <= through))
+            }).map(claim_evidence).collect();
+            (key.clone(), effective)
+        }).collect();
+        let unrooted_tail = by_object.iter().filter(|(_, claims)| {
+            claims.iter().any(|claim| matches!(claim.claimant, ClaimantKind::LogTail(_)))
+        }).map(|(key, _)| key.clone()).collect();
+        let claims = Claims { by_object, active_erases, unrooted_tail };
+        let collectable = |claim: &ClaimEvidence| rtdb_reclaim::claim_collectable(claim, &family.root_set, &claims, ended);
         let mut ended_claims: BTreeMap<_, &[Claim]> = tags.iter()
-            .filter(|(_, claims)| claims.iter().all(collectable))
+            .filter(|(key, _)| claims.by_object[*key].iter().all(collectable))
             .map(|(key, claims)| (key, claims.as_slice())).collect();
         for key in &expired {
             ended_claims.insert(key, tags.get(key).map_or(&[], Vec::as_slice));
@@ -1138,7 +1148,6 @@ impl Reclamation<'_> {
         if ended_claims.is_empty() {
             return Ok(0);
         }
-        claims.unrooted_tail = self.unrooted(db).await?;
         let candidates: Vec<(&ObjectKey, &[Claim])> = ended_claims.into_iter()
             .filter(|(key, _)| expired.contains(*key) || family.disposed || !rtdb_reclaim_ledger::receipt_seals::owns(self.storage.domain_name(), db, key))
             .collect();
@@ -1215,27 +1224,13 @@ impl Reclamation<'_> {
         })
     }
 
-    /// The objects `db`'s log names beyond its newest root, settling the `LogTail` claims a root reaches.
-    async fn unrooted(&self, db: Uuid) -> Result<BTreeSet<ObjectKey>> {
+    /// The coverage of the newest durable root that can discharge log-tail claims.
+    async fn rooted_through(&self, db: Uuid) -> Result<Option<u64>> {
         let store = self.storage.store().as_ref();
-        let collection = CollectionRecords::new(store);
-        let registered = collection.read_root_register(db).await?
+        let registered = CollectionRecords::new(store).read_root_register(db).await?
             .and_then(|register| register.live.iter().map(|(through, _)| *through).max());
         let cut = rtdb_fold_persisted::durable_roots::newest_root(store, db).await?.map(|root| root.root_publish.through.0);
-        let newest = registered.max(cut);
-        let entries = collection.log_tail_claims(db).await?;
-        if let Some(through) = newest
-            && entries.iter().any(|claim| matches!(claim.claimant, Claimant::LogTail(at) if at <= through))
-        {
-            collection.settle_log_tail(db, through).await?;
-        }
-        let mut kept = BTreeSet::new();
-        for claim in entries {
-            if matches!(claim.claimant, Claimant::LogTail(at) if newest.is_none_or(|through| at > through)) {
-                kept.insert(claim.object);
-            }
-        }
-        Ok(kept)
+        Ok(registered.max(cut))
     }
 
     /// Collects the disposed `db_id`, for the node its `dispose` item fires on: carries out its retirement records, the

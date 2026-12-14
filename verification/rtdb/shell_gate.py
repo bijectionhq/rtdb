@@ -12944,8 +12944,13 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "lost-roots", wiring,
-            ".filter(|(_, claims)| claims.iter().all(collectable))",
-            (".filter(|(_, claims)| claims.iter().any(collectable))",),
+            ".filter(|(key, _)| claims.by_object[*key].iter().all(collectable))",
+            (".filter(|(key, _)| claims.by_object[*key].iter().any(collectable))",),
+        )
+        self.check_rejected_replacements(
+            "lost-roots", wiring,
+            "rooted_through.is_some_and(|through| at <= through)",
+            ("rooted_through.is_some_and(|through| at >= through)", "rooted_through.is_none_or(|through| at <= through)"),
         )
         self.check_rejected_replacements(
             "lost-roots", wiring,
