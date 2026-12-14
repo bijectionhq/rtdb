@@ -129,6 +129,47 @@ impl crate::FenceRegisters for FencePort {
 }
 
 #[tokio::test]
+async fn a_follower_replays_home_transaction_metadata_with_its_batch() {
+    use std::{collections::BTreeSet, num::NonZeroU64, sync::Mutex};
+    use rtdb_typed::fence::{FenceId, FenceIssuer, FenceKey, FenceLineage, FenceNamespace, FenceValue, FenceWrite, LineageStamp};
+    use rtdb_typed::generation_floor::GenerationFloor;
+    use rtdb_value::{coord::DatabaseId, unit_digest::GenerationUnit};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let key = b"release".to_vec();
+    let global = submission(&cell, &writer, 1, vec![], vec![
+        adapter::Mutation::SetGlobal { key: key.clone(), value_digest: [8; 32] },
+    ]);
+    let global = submit(&mut writer, epoch, global).await;
+    assert!(matches!(global.adapter, Some(Evidence::Applied { .. })));
+
+    let lineage = FenceLineage::first(DatabaseId::from_uuid(OTHER));
+    let issuer = FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage };
+    writer.options.fence_registers = Some(Arc::new(FencePort {
+        current: LineageStamp::new(issuer, BTreeSet::new(), lineage).unwrap(),
+        calls: Mutex::new(Vec::new()),
+    }));
+    let fence = FenceId { namespace: FenceNamespace::of_principal(PRINCIPAL), key: FenceKey { lineage, slot: 1 } };
+    let value = FenceValue::at(41).unwrap();
+    let raise = submission(&cell, &writer, 2, vec![], vec![
+        adapter::Mutation::Fence(FenceWrite::Raise { key: fence.key, value, issued_under: Some(issuer) }),
+    ]);
+    assert!(matches!(submit(&mut writer, epoch, raise).await.adapter, Some(Evidence::Applied { .. })));
+
+    let unit = GenerationUnit { protection: [7; 32], generation: 4 };
+    let purge = submission(&cell, &writer, 3, vec![], vec![erase_unit(&unit.to_unit())]);
+    assert!(matches!(submit(&mut writer, epoch, purge).await.adapter, Some(Evidence::Applied { .. })));
+
+    let reader = cell.reader(DATABASE).await;
+    let head = reader.head();
+    assert_eq!(head.meta.named_generation(&key, head.cut().basis.version()), Some(global.basis.version()));
+    assert_eq!(head.meta.fence_floors().get(fence).unwrap().value, value);
+    assert_eq!(head.meta.generation_floors().get(&unit.protection), GenerationFloor::AtLeast(5));
+}
+
+#[tokio::test]
 async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_no_cell_store() {
     use std::{collections::BTreeSet, num::NonZeroU64, sync::Mutex};
     use rtdb_typed::fence::{FenceClaim, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceNamespace, FenceRefusal, FenceValue, FenceWrite, LineageStamp};

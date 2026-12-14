@@ -1143,9 +1143,12 @@ impl Committed {
                         }
                     }
                 }
-                // A transaction's definitions and scoped hold, which fold with its batch.
+                // Transaction owner sections are decoded and checked with their batch.
                 <rtdb_fold_persisted::history::TableDefinitions as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::history::ScopedHoldEdit as rtdb_value::schema::Schema>::NAME
+                | <rtdb_fold_persisted::history::FenceEdits as rtdb_value::schema::Schema>::NAME
+                | <rtdb_fold_persisted::history::GenerationFloorSection as rtdb_value::schema::Schema>::NAME
+                | <rtdb_fold_persisted::history::SetGlobals as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::sections::TextWriteUpdates as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::sections::RowAddresses as rtdb_value::schema::Schema>::NAME => {
                     if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_none() {
@@ -1239,6 +1242,30 @@ mod schema_admission_tests {
         assert_eq!(state.stream, FrameCoordinates::default());
         assert!(!state.stream_fixed);
         assert!(state.transactions.head().meta.index().admitted().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_global_edit_without_its_transaction_batch_refuses() {
+        use super::*;
+        use rtdb_fold_persisted::history::SetGlobals;
+        use rtdb_value::schema::Schema;
+
+        let database = Uuid::from_u128(42);
+        let catalogs = crate::follower::tests::test_catalogs();
+        let head = rtdb_fold_persisted::catalog::roots::empty(database, &catalogs);
+        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(1), None).await.unwrap();
+        let beacon = |sections| Entry {
+            record: Record::Beacon, epoch: WriterEpoch(1), coordinates: FrameCoordinates::default(),
+            sections, fork: None, witnessed: Vec::new(),
+        };
+        let admitted = SchemaAdmitted::from_single(SetGlobals::NAME, SetGlobals::ID);
+        state.apply(Lsn(1), beacon(rtdb_history::Entry::single(&admitted).unwrap()), 0).await.unwrap();
+
+        let edit = SetGlobals(std::collections::BTreeMap::from([(b"release".to_vec(), [3; 32])]));
+        let error = state.apply(Lsn(2), beacon(rtdb_history::Entry::single(&edit).unwrap()), 0).await.unwrap_err();
+        assert_eq!(error.code, crate::errors::MULTI_REPLAY);
+        assert_eq!(error.message.as_deref(), Some("A transaction owner section requires its batch"));
+        assert_eq!(state.head, Lsn(1));
     }
 
     #[tokio::test]
