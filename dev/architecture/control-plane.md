@@ -379,6 +379,7 @@ The recorded rotation governs the next fresh signing check immediately, includin
 The signature envelope carries the exact certificate chain checked for that signing operation.
 An anchor rotation commits the new anchor set under the previous recorded set, preserving historical verification for each signed body and original accepted raise.
 An existing keeper head with an absent founder entry is a pre-rule birth and receives the typed undeclared refusal.
+A founder-only operation targeting a known fork or declared-loss successor receives the definite NotAFounder refusal.
 Pool nodes receive the control-only create through the lifecycle peer protocol, write an empty data database at that UUID with the default history window, and bind it through the ordinary route journal.
 An ordinary create and genesis both record the creator access in the immutable birth binding before the pool name and route publish.
 For delegated key-only Create, this is the stable key named by the first verified delegation.

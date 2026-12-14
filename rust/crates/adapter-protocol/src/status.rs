@@ -89,6 +89,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::PublicationWrongDatabase(_)
         | Reason::FounderUndeclared(_)
         | Reason::FounderAuthorityIntegrity(_)
+        | Reason::NotAFounder(_)
         | Reason::PublicationAbandoned(_)
         | Reason::StagedErased(_)
         | Reason::StagedRestored(_)
@@ -183,6 +184,7 @@ pub fn status_code(reason: &Reason) -> Code {
         | Reason::ProtectedRowUnreadable(_) | Reason::ConstraintAboveWriter(_) | Reason::FenceEnrolledCellMove(_) => Code::PermissionDenied,
         Reason::InvalidRequest(_)
         | Reason::FounderAuthorityIntegrity(_)
+        | Reason::NotAFounder(_)
         | Reason::InvalidPredicate(_)
         | Reason::KeyColumnChanged(_)
         | Reason::MemberIpv4(_)

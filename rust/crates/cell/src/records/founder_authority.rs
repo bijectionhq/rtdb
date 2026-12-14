@@ -284,6 +284,7 @@ impl ControlRecords {
     pub async fn create_founder_authority(
         &self, cell: &Cell, db: Db, pool: &Pool, initial_bound: StaleWorkBound, control: &NodeIdentity,
     ) -> Result<()> {
+        self.require_founder_target(cell, db).await?;
         let register = self.founders();
         let key = register.key(cell.as_str(), &[&db.to_string()])?;
         if let Some(existing) = register.read(&key).await.map_err(register_error)? {
@@ -303,10 +304,18 @@ impl ControlRecords {
         Ok(())
     }
 
-    async fn read_founder(&self, cell: &Cell, db: Db) -> Result<Tagged<FounderRegister>> {
+    async fn require_founder_target(&self, cell: &Cell, db: Db) -> Result<()> {
         if self.named(cell, db).await?.is_some_and(|birth| birth.value.inherits_founder()) {
-            return Err(founder_undeclared());
+            return Err(Anomaly::from_code(
+                Kind::Incorrect(IncorrectKind::NotAFounder).code(),
+                "The targeted database inherits its family founder",
+            ));
         }
+        Ok(())
+    }
+
+    async fn read_founder(&self, cell: &Cell, db: Db) -> Result<Tagged<FounderRegister>> {
+        self.require_founder_target(cell, db).await?;
         let register = self.founders();
         let key = register.key(cell.as_str(), &[&db.to_string()])?;
         register.read(&key).await.map_err(register_error)?.ok_or_else(founder_undeclared)
@@ -589,6 +598,21 @@ mod tests {
             lineage_secrets::write_birth(&domain, founder.0, founder.0).await.unwrap();
             lineage_secrets::write_birth(&domain, child.0, founder.0).await.unwrap();
             lineage_secrets::write_birth(&domain, successor.0, child.0).await.unwrap();
+            let mut successor_birth = crate::records::NamedRecord::at_birth(None);
+            successor_birth.succeeds = Some(child);
+            records.create_named(&cell, successor, &successor_birth).await.unwrap();
+
+            let retry = ReceiptKey { issued_at_millis: 100, principal: "operator".into(), key: "raise".into() };
+            let request = FounderRaise { expected_revision: NonZeroU64::MIN, bound_micros: 10 };
+            let not_a_founder = Kind::Incorrect(IncorrectKind::NotAFounder);
+            assert!(records.founder_authority(&cell, successor).await.unwrap_err().is(&not_a_founder));
+            let rejected = records.raise_stale_work_bound(&cell, successor, request, &retry, 102, 1_000, &identity)
+                .await.unwrap_err();
+            assert!(rejected.is(&not_a_founder));
+            assert_eq!(rejected.retry(), Retry::Never);
+            assert_eq!(rejected.effect(), OutcomeEffect::NotApplied);
+            assert!(records.create_founder_authority(&cell, successor, &pool, initial, &identity).await
+                .unwrap_err().is(&not_a_founder));
 
             let read = |member| records.member_founder_authority(&cell, &domain, member);
             let inherited = read(child).await.unwrap();
@@ -598,8 +622,6 @@ mod tests {
 
             lineage_secrets::forget_birth(&domain, child.0).await.unwrap();
             assert!(read(child).await.is_err());
-            let retry = ReceiptKey { issued_at_millis: 100, principal: "operator".into(), key: "raise".into() };
-            let request = FounderRaise { expected_revision: inherited.entry_revision(), bound_micros: 10 };
             let raised = records.raise_stale_work_bound(&cell, founder, request, &retry, 102, 1_000, &identity).await.unwrap();
             records.create_founder_authority(&cell, founder, &pool, initial, &identity).await.unwrap();
             assert_eq!(read(successor).await.unwrap(), raised);

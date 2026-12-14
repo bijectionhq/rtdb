@@ -40,9 +40,9 @@
 -- The family authority read uses that founder's current signed entry for ordinary forks and declared-loss successors, including after an intermediate parent is disposed.
 -- A missing birth refuses lineage discovery.
 -- A missing founder entry returns FounderUndeclared, distinct from a signed revision with an undeclared bound.
--- A known fork or loss successor cannot be opened as an independent founder.
+-- A known fork or loss successor returns NotAFounder from a founder-only operation.
 -- Unauthenticated founder material and inconsistent register framing return FounderAuthorityIntegrity.
--- Both founder refusals are definite, and register I/O and unknown writes keep their own outcomes.
+-- FounderUndeclared, FounderAuthorityIntegrity and NotAFounder are definite, and register I/O and unknown writes keep their own outcomes.
 -- The authenticated Control operator owns the retry key for the named cell founder.
 -- The same-cell Control peer admits an operator read of the current bound and revision by founder identity.
 -- An operator raise uses the authenticated Control principal and an exact 32-byte retry key with a nonnegative Unix millisecond issuance stamp.

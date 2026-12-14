@@ -4717,6 +4717,7 @@ message Refusal {
     StagingRelease staged_restored = 147;
     Empty founder_undeclared = 152;
     Empty founder_authority_integrity = 153;
+    Empty not_a_founder = 154;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

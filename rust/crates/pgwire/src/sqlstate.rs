@@ -22,6 +22,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
     match kind {
         Kind::Incorrect(leaf) => match leaf {
             IncorrectKind::FounderAuthorityIntegrity => SqlState("XX001"),
+            IncorrectKind::NotAFounder => SqlState("22023"),
             IncorrectKind::Invalid
             | IncorrectKind::ProtocolViolation
             | IncorrectKind::InputOutOfOrder

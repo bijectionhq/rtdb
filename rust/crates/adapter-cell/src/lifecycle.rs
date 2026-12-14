@@ -331,6 +331,7 @@ fn admin_refusal(reason: &Reason) -> Anomaly {
         Reason::Gone(_) => Anomaly::from_code(rtdb_adapter_protocol::errors::INSTALLATION_GONE, "The installation, or the database its id names, no longer exists"),
         Reason::FounderUndeclared(_) => Anomaly::from_code(Kind::NotFound(NotFoundKind::FounderUndeclared).code(), "The founder has no committed declaration entry"),
         Reason::FounderAuthorityIntegrity(_) => Anomaly::from_code(Kind::Incorrect(IncorrectKind::FounderAuthorityIntegrity).code(), "The founder entry could not be authenticated"),
+        Reason::NotAFounder(_) => Anomaly::from_code(Kind::Incorrect(IncorrectKind::NotAFounder).code(), "The targeted database inherits its family founder"),
         Reason::Unauthorized(_) => Anomaly::from_code(rtdb_adapter_protocol::errors::UNAUTHORIZED, "This node's authority does not cover the request"),
         Reason::Forbidden(_) => Anomaly::from_code(rtdb_adapter_protocol::errors::INSTALLATION_FORBIDDEN, "The database id is another installation's, or the installation is in a pool this node may not administer"),
         Reason::Unsupported(unsupported) => Anomaly::from_code(rtdb_adapter_protocol::errors::POOL_UNSUPPORTED, format!("The pool refused {}", unsupported.feature))

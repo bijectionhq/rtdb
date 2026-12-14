@@ -239,6 +239,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::Cancelled(Empty {}),
         Reason::FounderUndeclared(Empty {}),
         Reason::FounderAuthorityIntegrity(Empty {}),
+        Reason::NotAFounder(Empty {}),
     ]
 }
 
@@ -280,6 +281,8 @@ fn founder_opening_status_round_trips_keep_the_definite_refusal() {
             Reason::FounderUndeclared(Empty {}), Code::NotFound),
         (Kind::Incorrect(IncorrectKind::FounderAuthorityIntegrity), ErrorKind::IncorrectFounderAuthorityIntegrity,
             Reason::FounderAuthorityIntegrity(Empty {}), Code::InvalidArgument),
+        (Kind::Incorrect(IncorrectKind::NotAFounder), ErrorKind::IncorrectNotAFounder,
+            Reason::NotAFounder(Empty {}), Code::InvalidArgument),
     ] {
         let error = Anomaly::from_code(kind.code(), "founder opening refused");
         assert_eq!(encode_anomaly(&error).kind, error_kind as i32);

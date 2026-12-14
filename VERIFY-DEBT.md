@@ -7395,3 +7395,8 @@ Rust regressions and the new static mutation control are written and remain unru
 - Run `cargo test --locked -p rtdb-cell --lib membership_gossips_log_entries_not_the_membership_to_a_keyless_client` and `cargo test --locked -p rtdb-cell --lib only_gossip_negotiates_without_a_client_certificate`.
   Qualify exact server identity mismatch before frame release, a presented intermediate that expires first, buffered expiry followed by a wall rollback, and a fresh handshake after renewal.
   Check existing gossip reply bytes and keyless client compatibility against the source controls in `membership-gossip-network`.
+
+## Erase B Wave 3 · non-founder targets
+
+- Updated and unrun: `cargo test --locked -p rtdb-cell --lib a_loss_successor_reads_the_live_founder_bound_after_its_parent_is_disposed` verifies that founder reads, raises and commissioning return NotAFounder for the loss successor while inherited reads still resolve the founder.
+- Updated and unrun: `cargo test --locked -p rtdb-host --features hosted --lib one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_the_sni_pool` and `cargo test --locked -p rtdb-adapter-protocol --lib founder_opening_status_round_trips_keep_the_definite_refusal`.

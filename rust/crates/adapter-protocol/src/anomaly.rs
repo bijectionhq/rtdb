@@ -171,6 +171,7 @@ pub(super) fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         }
         Kind::Incorrect(IncorrectKind::PublicationWrongDatabase) => Reason::PublicationWrongDatabase(Empty {}),
         Kind::Incorrect(IncorrectKind::FounderAuthorityIntegrity) => Reason::FounderAuthorityIntegrity(Empty {}),
+        Kind::Incorrect(IncorrectKind::NotAFounder) => Reason::NotAFounder(Empty {}),
         Kind::NotFound(NotFoundKind::FounderUndeclared) => Reason::FounderUndeclared(Empty {}),
         Kind::Conflict(ConflictKind::PublicationAbandoned { position, released_bytes }) =>
             Reason::PublicationAbandoned(proto::refusal::StagingRelease { position, cap: None, released_bytes: Some(released_bytes) }),

@@ -801,7 +801,7 @@ async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_th
         if child == child_id && pool.as_str() == "pool-b"));
     let child_entry = rtdb_cell::records::ControlRecords::new(media.registers.clone())
         .founder_authority(&Cell::new(MEMORY_CELL), child_id).await.unwrap_err();
-    assert!(child_entry.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::FounderUndeclared)));
+    assert!(child_entry.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::NotAFounder)));
 
     let mut data_client = rtdb_adapter_api::DataClient::new(channel);
     let pool_a = PoolName::try_from("pool-a".to_owned()).unwrap();

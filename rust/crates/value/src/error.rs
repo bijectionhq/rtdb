@@ -163,6 +163,7 @@ pub enum IncorrectKind {
     StaleWorkBoundLowered,
     /// A committed founder or its signing authority cannot be authenticated.
     FounderAuthorityIntegrity,
+    NotAFounder,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -692,6 +693,7 @@ impl Kind {
             Self::Incorrect(IncorrectKind::PublicationWrongDatabase) => "rtdb.error/incorrect-publication-wrong-database",
             Self::Incorrect(IncorrectKind::StaleWorkBoundLowered) => "rtdb.error/incorrect-stale-work-bound-lowered",
             Self::Incorrect(IncorrectKind::FounderAuthorityIntegrity) => "rtdb.error/incorrect-founder-authority-integrity",
+            Self::Incorrect(IncorrectKind::NotAFounder) => "rtdb.error/incorrect-not-a-founder",
             Self::Incorrect(IncorrectKind::MemberIpv4) => "rtdb.net/member-ipv4",
             Self::Conflict(ConflictKind::RankedContinuationStale) => "rtdb.error/conflict-ranked-continuation-stale",
             Self::Conflict(ConflictKind::FusionImageConflict) => "rtdb.error/conflict-fusion-image",
