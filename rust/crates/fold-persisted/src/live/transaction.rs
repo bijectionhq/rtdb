@@ -79,7 +79,9 @@ impl PendingTable {
         if batches.is_empty() {
             return IndexBatch::copy_events(events, &self.declared, budget);
         }
-        if let [only] = batches && events.is_empty() && only.batch.put_types() == &self.declared {
+        if let [only] = batches && events.is_empty()
+            && self.declared.iter().all(|(name, ty)| only.batch.put_types().get(name) == Some(ty))
+        {
             return Ok(Arc::clone(&only.batch));
         }
         let size_error = || invalid("Write batch size overflow");
@@ -430,14 +432,15 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     pub fn append_put_documents(
         &mut self, table: &TableRef, documents: arrow_array::ArrayRef, headers: Vec<EventHeader>, source_bytes: Option<usize>,
     ) -> Result<()> {
-        self.append_written_puts(table, headers, |headers, budget| rtdb_format::batch::owned_put_batch(documents, headers, source_bytes, budget))
+        self.append_written_puts(table, headers, None, |headers, budget| rtdb_format::batch::owned_put_batch(documents, headers, source_bytes, budget))
     }
 
-    /// Stages put documents whose Arrow buffers already carry memory grants.
+    /// Stages row-derived put documents whose Arrow buffers already carry memory grants.
+    /// Their observed cells contribute to the table schema as rows, with no additional declaration.
     pub fn append_funded_put_documents(
         &mut self, table: &TableRef, documents: rtdb_columnar::FundedColumn, headers: Vec<EventHeader>,
     ) -> Result<()> {
-        self.append_written_puts(table, headers, |headers, budget| {
+        self.append_written_puts(table, headers, Some(&StructFields::new()), |headers, budget| {
             rtdb_format::batch::funded_put_batch(Arc::clone(documents.array()), headers, budget)
         })
     }
@@ -462,6 +465,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     /// from the very headers the batch keeps.
     fn append_written_puts(
         &mut self, table: &TableRef, mut headers: Vec<EventHeader>,
+        declarations: Option<&StructFields<LogicalType>>,
         write: impl FnOnce(&[EventHeader], &Arc<MemoryBudget>) -> Result<FundedBatch>,
     ) -> Result<()> {
         if headers.iter().any(|header| header.position.is_some()) {
@@ -475,7 +479,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         }
         let batch = write(&headers, &self.budget)?;
         if headers.is_empty() { return Ok(()); }
-        self.push_batch(table, IndexBatch::from_written_headers(batch, headers, &self.budget)?, None, end)
+        self.push_batch(table, IndexBatch::from_written_headers(batch, headers, &self.budget)?, declarations, end)
     }
 
     fn next_ordinals(&self, rows: usize) -> Result<std::ops::Range<u64>> {
