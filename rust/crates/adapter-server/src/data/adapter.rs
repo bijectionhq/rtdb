@@ -2077,8 +2077,11 @@ mod tests {
         async fn feed(writer: &Arc<HostedDatabase>) -> FeedPort {
             let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
             let principal = configured_for_orders("client", rights, writer.memory()).await;
+            let request = ReadRequest {
+                database: "orders".into(), selector: Some(proto::read_request::Selector::MinCut(0)), ..read()
+            };
             let opened = Call::unbound(rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
-                principal, CancellationToken::new(), None).bind(writer_reading(writer), Right::Read).unwrap();
+                principal, CancellationToken::new(), None).bind(replica(Arc::clone(writer), &request), Right::Read).unwrap();
             FeedPort::new(opened, None, RequestOrigin::default(), None, None)
         }
 
