@@ -256,12 +256,15 @@ impl LifecycleDesk {
         name: Option<&DatabaseName>,
         reservation_receipt: &ReceiptKey,
         audience: &rtdb_value::tenant::TenantSelectors,
+        copy: Option<crate::control::CopyAttachPermit>,
         watermark: i64,
     ) -> Result<()> {
         if reservation_receipt.principal != caller.principal() {
             return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller does not own this fork reservation"));
         }
-        let name = name.map(DatabaseName::as_str);
+        let route_name = name.map(DatabaseName::as_str);
+        let copy_identity = copy.as_ref().map(|permit| permit.source(child, name, reservation_receipt, audience))
+            .transpose()?.map(|export| (export.source, export.birth_key.clone()));
         let state = match self.records.fork_disposition(pool, child).await? {
             Some(existing) => existing.value,
             None => {
@@ -281,19 +284,33 @@ impl LifecycleDesk {
                 else {
                     return Err(Anomaly::from_code(crate::errors::FORK_NEVER_ADMITTED, "Fork reservation has no admitted fork receipt for this child"));
                 };
-                let parent = self.records.named(&self.cell, child).await?
-                    .and_then(|birth| birth.value.fork_source).map(|origin| origin.parent)
+                let child_birth = self.records.named(&self.cell, child).await?.map(|birth| birth.value)
                     .ok_or_else(|| Anomaly::from_code(crate::errors::FORK_NEVER_ADMITTED, "The child has no prepared source"))?;
-                let source = self.records.binding(&self.cell, parent).await?
+                let prepared = child_birth.fork_source
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::FORK_NEVER_ADMITTED, "The child has no prepared source"))?;
+                let source = self.records.binding(&self.cell, prepared.parent).await?
                     .ok_or_else(|| Anomaly::from_code(crate::errors::ACCESS_DENIED, "No published fork source admits the requested audience"))?;
-                if !source.access.contains_audience(audience) {
-                    return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "The requested audience exceeds the fork source audience"));
-                }
+                let export = if let Some(copy) = copy {
+                    let export = copy.source(child, name, reservation_receipt, audience)?;
+                    if prepared != export.source || source.birth.feed_key != export.birth_key
+                        || child_birth.feed_key.as_slice() != copy.child_birth_key()
+                        || !self.records.read_route(&self.cell, prepared.parent).await?.is_some_and(|route| route.value.pool == export.pool)
+                    {
+                        return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "The requested copy source cannot admit publication"));
+                    }
+                    Some(copy.claim(&self.records, &self.cell).await?)
+                } else {
+                    if !source.access.contains_audience(audience) {
+                        return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "The requested audience exceeds the fork source audience"));
+                    }
+                    None
+                };
                 let binding = ForkPublication {
-                    name: name.map(str::to_owned),
+                    name: route_name.map(str::to_owned),
                     audience: audience.clone(),
                     owner: reservation_receipt.clone(),
                     birth_bytes,
+                    export,
                 };
                 let claim = ForkDisposition::Attaching { binding: binding.clone() };
                 match self.records.put_fork_disposition(pool, child, None, &claim).await? {
@@ -312,7 +329,9 @@ impl LifecycleDesk {
         match state {
             ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => Err(Anomaly::from_code(crate::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork")),
             ForkDisposition::Attaching { binding: prior } | ForkDisposition::Attached { binding: prior, .. }
-                if prior.owner == *reservation_receipt && prior.name.as_deref() == name && prior.audience == *audience =>
+                if prior.owner == *reservation_receipt && prior.name.as_deref() == route_name && prior.audience == *audience
+                    && prior.export.as_ref().map(|record| (record.source, &record.birth_key))
+                       == copy_identity.as_ref().map(|(source, key)| (*source, key)) =>
             {
                 Ok(())
             }

@@ -1131,6 +1131,8 @@ message AttachRequest {
   reserved "grants";
   // Omission admits just the authenticated preparer. A restricted audience must fit the source audience.
   TenantDisposition tenant_disposition = 5;
+  // Authorize a fresh audience for this copy at its first attachment. Mutually exclusive with field 5.
+  TenantDisposition fresh_tenant_disposition = 6;
 }
 
 message AttachReply {

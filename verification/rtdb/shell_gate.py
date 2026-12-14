@@ -880,8 +880,8 @@ class ShellTests(unittest.TestCase):
              "lifecycle.create_installation(request, creator, member)",
              ("lifecycle.create_installation(request, creator, TenantMember::Local(creator))",)),
             ("Cell lifecycle derives the creator from the same proved tenant member used by reads",
-             "creator: principal.tenant_member().and_then(|member|",
-             ("creator: principal.user_id().map(TenantMember::Local).and_then(|member|",)),
+             "from_member(capability.cell(), principal.tenant_member()?)?;",
+             ("from_member(capability.cell(), TenantMember::Local(principal.user_id()?))?;",)),
             ("restricted audiences match the same tenant selector that publication derives",
              "TenantSelector::from_member(realm, member).is_some_and(|selector| self.0.contains(&selector))",
              ("TenantSelector::from_member(realm, member).is_some()",)),
@@ -2405,6 +2405,27 @@ class ShellTests(unittest.TestCase):
              "authorization::authorize(current, pool, id, &[0], needed)"),
         ):
             self.check_rejected_replacements("authz-copy-export-authority", law, original, (mutant,))
+
+    def test_copy_publication_mutants(self):
+        for law, original, mutant in (
+            ("the two Attach dispositions are mutually exclusive",
+             "request.tenant_disposition.is_none() || request.fresh_tenant_disposition.is_none()", "true"),
+            ("first attachment requires explicit Export before resolving a fresh source",
+             "self.capability.rights().contains(rtdb_auth::Right::Export)", "self.capability.rights().contains(rtdb_auth::Right::Read)"),
+            ("Control verifies the source route and signed chain before admitting Export",
+             "current.admit(&chain, proof.subject_key, now)", "current.admit_unchecked(&chain, proof.subject_key, now)"),
+            ("copy claims check the exact root observation and current terminal facts",
+             "? != *self.root_snapshot", "? == *self.root_snapshot"),
+            ("copy claims check the exact root observation and current terminal facts",
+             "self.revocations.iter().any(|digest| snapshot.get(digest).is_some())", "false"),
+            ("the exact published Copy stores the evidence in the same disposition as its audience",
+             "prepared != export.source || source.birth.feed_key != export.birth_key", "prepared != export.source"),
+            ("the exact published Copy stores the evidence in the same disposition as its audience",
+             "                    export,\n                };", "                    export: None,\n                };"),
+            ("assigned lifecycle receipts bind both the stable member and exact actor",
+             ".chain_update(member).chain_update(digest(Purpose::ReceiptOwner, actor))", ".chain_update(member)"),
+        ):
+            self.check_rejected_replacements("authz-copy-publication", law, original, (mutant,))
 
     def test_receipt_namespace_encoding_mutants(self):
         for law, original, mutant in (
@@ -4880,9 +4901,9 @@ class ShellTests(unittest.TestCase):
             ("fork attachment is owned by the original reservation",
              "if reservation_receipt.principal != caller.principal() {", ("if false {",)),
             ("fork attachment is owned by the original reservation",
-             "if prior.owner == *reservation_receipt && prior.name.as_deref() == name && prior.audience == *audience =>",
-             ("if prior.name.as_deref() == name && prior.audience == *audience =>",
-              "if prior.owner == *reservation_receipt =>")),
+             "if prior.owner == *reservation_receipt && prior.name.as_deref() == route_name && prior.audience == *audience",
+             ("if prior.name.as_deref() == route_name && prior.audience == *audience",
+              "if prior.owner == *reservation_receipt")),
             ("a reserved birth alone can publish after admission closes",
              "(reference.pool.clone(), RouteWrite::PublishBirth)", ("(reference.pool.clone(), RouteWrite::ReserveBirth)",)),
             ("a fork reserves and adopts its destination before publication",

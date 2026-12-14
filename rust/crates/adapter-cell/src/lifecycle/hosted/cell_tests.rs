@@ -128,6 +128,9 @@ impl rtdb_cell::control::BirthPlacement for PlaceInPool {
     }
 
     async fn attach(&self, request: rtdb_cell::control::PlacedAttach) -> Result<LifecycleOutcome> {
+        let rtdb_cell::control::PlacedAttachAudience::Inherited(audience) = request.audience else {
+            panic!("the lifecycle fixture exercises inherited publication")
+        };
         let order = ReceiptKey {
             issued_at_millis: request.reservation.issued_at_millis,
             principal: request.reservation.principal.clone(),
@@ -137,7 +140,7 @@ impl rtdb_cell::control::BirthPlacement for PlaceInPool {
         let now = rtdb_effects::system::wall().now().as_millis();
         self.desk.admit(&caller, &order, now, LifecycleRequest::Attach {
             child: request.child, name: request.name, pool: Pool::new("pool-1"), placement: Pool::new("chosen"),
-            reservation_receipt: request.reservation, audience: request.audience,
+            reservation_receipt: request.reservation, audience,
         }).await
     }
 }
@@ -159,8 +162,8 @@ async fn create_and_replay_via_hosted_desk_produce_identical_proto_replies() {
         realm: rtdb_value::names::CellName::try_from(api.desk.cell().to_string()).unwrap(),
         subject: caller.principal().to_owned(),
     };
-    let first = api.dispatch(&caller, Some(&creator), Request::Create(req.clone())).await.unwrap();
-    let second = api.dispatch(&caller, Some(&creator), Request::Create(req)).await.unwrap();
+    let first = api.dispatch(&caller, Some(&creator), None, Request::Create(req.clone())).await.unwrap();
+    let second = api.dispatch(&caller, Some(&creator), None, Request::Create(req)).await.unwrap();
     assert_eq!(first, second);
     let Done::Created(created) = first else { panic!("expected birth") };
     assert_eq!(created.scope.unwrap().pool, "chosen");
@@ -176,8 +179,8 @@ async fn resume_replays_without_a_fresh_head_read_and_binds_the_original_scope_a
         retry_key: Bytes::from(vec![9; 16]),
         expected: rtdb_value::coord::TerminalCut { position: 5, time_micros: Some(500) },
     };
-    let first = api.dispatch(&caller, None, Request::Resume(original.clone())).await.unwrap();
-    let replay = api.dispatch(&caller, None, Request::Resume(original.clone())).await.unwrap();
+    let first = api.dispatch(&caller, None, None, Request::Resume(original.clone())).await.unwrap();
+    let replay = api.dispatch(&caller, None, None, Request::Resume(original.clone())).await.unwrap();
     assert_eq!(first, replay);
 
     let mut another_scope = original.clone();
@@ -185,7 +188,7 @@ async fn resume_replays_without_a_fresh_head_read_and_binds_the_original_scope_a
     let mut absent_time = original;
     absent_time.expected.time_micros = None;
     for conflict in [another_scope, absent_time] {
-        assert!(api.dispatch(&caller, None, Request::Resume(conflict)).await.is_err());
+        assert!(api.dispatch(&caller, None, None, Request::Resume(conflict)).await.is_err());
     }
     assert_eq!(dispatcher.acts.lock().len(), 1);
     assert!(dispatcher.reads.lock().is_empty());
@@ -203,9 +206,9 @@ async fn drop_reopens_the_original_plan_after_the_binding_is_gone() {
         retry_key: Bytes::from(vec![8; 16]),
         caller_label: Bytes::from_static(b"tenant-request"),
     }).unwrap();
-    let first = api.dispatch(&caller, None, Request::Drop(req.clone())).await.unwrap();
+    let first = api.dispatch(&caller, None, None, Request::Drop(req.clone())).await.unwrap();
     records.forget_named(&cell, db).await.unwrap();
-    let replayed = api.dispatch(&caller, None, Request::Drop(req)).await.unwrap();
+    let replayed = api.dispatch(&caller, None, None, Request::Drop(req)).await.unwrap();
     assert_eq!(first, replayed);
     let Done::Dropped(dropped) = replayed else { panic!("expected Dropped"); };
     let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
@@ -250,7 +253,7 @@ async fn seal_terminal_split_preserves_ordered_child_digests_and_retain_for() {
     records.terminal_evidence().create(&orphan_key, &orphan).await.unwrap();
     let winner_key = records.terminal_evidence_key(&cell, db, 5).unwrap();
     records.terminal_evidence().create(&winner_key, &decoded.evidence).await.unwrap();
-    let Done::TerminalSealed(sealed) = api.dispatch(&caller, None, Request::SealTerminal(decoded)).await.unwrap() else {
+    let Done::TerminalSealed(sealed) = api.dispatch(&caller, None, None, Request::SealTerminal(decoded)).await.unwrap() else {
         panic!("expected TerminalSealed");
     };
     assert_eq!(sealed.retain_for, Some(3_600));

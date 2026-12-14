@@ -88,6 +88,18 @@ impl LifecycleDesk {
         &self, caller: &CallerScope, receipt_key: &ReceiptKey, now_millis: i64,
         request: LifecycleRequest, budget: DispatchBudget,
     ) -> Result<LifecycleOutcome> {
+        self.admit_publication(caller, receipt_key, now_millis, request, None, budget).await
+    }
+
+    pub(crate) async fn admit_publication(
+        &self,
+        caller: &CallerScope,
+        receipt_key: &ReceiptKey,
+        now_millis: i64,
+        request: LifecycleRequest,
+        copy: Option<crate::control::CopyAttachPermit>,
+        budget: DispatchBudget,
+    ) -> Result<LifecycleOutcome> {
         let pool = request.pool().clone();
         if receipt_key.principal != caller.principal() {
             return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller does not own this lifecycle receipt"));
@@ -100,7 +112,18 @@ impl LifecycleDesk {
             return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller is not authorized for this lifecycle verb"));
         }
 
-        let fingerprint = request.fingerprint()?;
+        let mut fingerprint = request.fingerprint()?;
+        let export = match (&request, copy) {
+            (_, None) => None,
+            (LifecycleRequest::Attach { child, name, reservation_receipt, audience, .. }, Some(copy)) => {
+                let source = copy.source(*child, name.as_ref(), reservation_receipt, audience)?;
+                fingerprint = Sha256::new_with_prefix(b"rtdb.lifecycle/export-publication/v1\0")
+                    .chain_update(fingerprint).chain_update(source.source.parent.0.as_bytes())
+                    .chain_update(&source.birth_key).finalize().into();
+                Some(copy)
+            }
+            (_, Some(_)) => return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Copy authorization requires its exact attachment")),
+        };
         if let LifecycleRequest::MovePool { name, from_pool, to_pool, db, route_generation } = request {
             if !caller.admits_pool(&to_pool) {
                 return Err(Anomaly::from_code(crate::errors::POOL_SCOPE, "Caller is not authorized for the destination pool"));
@@ -302,7 +325,7 @@ impl LifecycleDesk {
 
             let act = if created_fresh { act } else { act.retried() };
             if let LifecycleRequest::Attach { child, name, placement, reservation_receipt, audience, .. } = request_ref {
-                self.claim_attach(caller, pool_ref, *child, name.as_ref(), reservation_receipt, audience, watermark).await?;
+                self.claim_attach(caller, pool_ref, *child, name.as_ref(), reservation_receipt, audience, export, watermark).await?;
                 return self.complete_attach(pool_ref, placement, name.clone(), *child, budget).await;
             }
             self.dispatch(pool_ref, act, budget).await

@@ -445,15 +445,27 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
         fork_retry_key: fork_retry_key.into(),
         name: None,
         tenant_disposition: None,
+        fresh_tenant_disposition: None,
     };
     let reply = client.attach(with_chain(attach.clone(), &shape)).await.unwrap().into_inner();
     assert!(matches!(reply.outcome, Some(proto::attach_reply::Outcome::Refusal(refusal))
         if matches!(refusal.reason, Some(Reason::Forbidden(_)))));
     let publish_access = Access::from_bits(Access::READ.bits() | Access::SHAPE.bits()).unwrap();
     let publish = assignment_chain(&signer, holder, Coverage::Cell, rights, publish_access, now);
-    let reply = client.attach(with_chain(attach, &publish)).await.unwrap().into_inner();
+    let reply = client.attach(with_chain(attach.clone(), &publish)).await.unwrap().into_inner();
     assert!(matches!(reply.outcome, Some(proto::attach_reply::Outcome::Refusal(refusal))
         if matches!(refusal.reason, Some(Reason::ForkNeverAdmitted(_)))));
+    let mut fresh = attach;
+    fresh.fresh_tenant_disposition = Some(proto::TenantDisposition {
+        disposition: Some(proto::tenant_disposition::Disposition::Restricted(proto::RestrictedTenant {
+            identities: vec![proto::IdentitySelector { identity: Some(proto::identity_selector::Identity::Local(proto::identity_selector::Local {
+                realm: "cell".into(), subject: "recipient".into(),
+            })) }],
+        })),
+    });
+    let reply = client.attach(with_chain(fresh, &publish)).await.unwrap().into_inner();
+    assert!(matches!(reply.outcome, Some(proto::attach_reply::Outcome::Refusal(refusal))
+        if matches!(refusal.reason, Some(Reason::Forbidden(_)))));
     let successor = proto::SealTerminalRequest {
         database_id: create.database_id.clone(),
         retry_key: create.retry_key.clone(),

@@ -932,7 +932,7 @@ impl Principal {
                         birth_key.capacity().saturating_add(label_bytes)
                     }
                 };
-                bearer_bytes.saturating_add(coverage_bytes).saturating_add(256)
+                bearer_bytes.saturating_add(coverage_bytes).saturating_add(capability.signed_chain().len()).saturating_add(256)
             }
         };
         let bytes = heap.checked_add(std::mem::size_of::<Self>()).ok_or_else(|| {

@@ -109,6 +109,10 @@ impl GrantRoots {
         Self { registers: Registers::new(space), cell }
     }
 
+    pub(crate) fn for_pool(&self, pool: Pool) -> GrantSource {
+        GrantSource::new(self.registers.clone(), self.cell.clone(), pool)
+    }
+
     #[cfg(test)]
     fn in_memory() -> Self {
         Self { registers: Registers::in_memory(), cell: Cell::new("cell") }

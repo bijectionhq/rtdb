@@ -58,6 +58,13 @@ pub fn authority_revocation(cell: &CellName, origin: &PermitOrigin) -> ActorDige
     hash.finalize().into()
 }
 
+/// A lifecycle reservation belongs to the stable assigned member and its authenticated actor.
+pub fn lifecycle_principal(member: ActorDigest, actor: &TenantSelector) -> String {
+    let digest: ActorDigest = Sha256::new_with_prefix(b"rtdb.authz/lifecycle-reservation/v1\0")
+        .chain_update(member).chain_update(digest(Purpose::ReceiptOwner, actor)).finalize().into();
+    format!("assigned:{}", rtdb_value::ordered_hex::hex_bytes(&digest))
+}
+
 #[cfg(test)]
 mod tests {
     use rtdb_value::names::CellName;

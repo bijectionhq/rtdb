@@ -183,6 +183,10 @@ impl ControlRecords {
         self.active_authority_cut(cell).await.map(drop)
     }
 
+    pub(crate) async fn active_authority_incarnation(&self, cell: &Cell) -> Result<Uuid> {
+        self.active_authority_cut(cell).await.map(|(plan, _)| plan.successor)
+    }
+
     async fn active_authority_cut(&self, cell: &Cell) -> Result<(CutPlan, CutClosure)> {
         let (register, key) = self.authority_cut(cell)?;
         let Some(CutState::Active { plan, closure }) = register.read(&key).await?.map(|row| row.value) else {

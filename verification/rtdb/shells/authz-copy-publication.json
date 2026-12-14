@@ -1,0 +1,45 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/adapter-protocol/src/decode/cell.rs"
+      ],
+      "require": {
+        "the two Attach dispositions are mutually exclusive": "require\\(request\\.tenant_disposition\\.is_none\\(\\) \\|\\| request\\.fresh_tenant_disposition\\.is_none\\(\\),\\s*\"inherited and fresh tenant dispositions are mutually exclusive\""
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/lifecycle.rs"
+      ],
+      "require": {
+        "first attachment requires explicit Export before resolving a fresh source": "(?s)AttachAudience::Fresh\\(_\\)\\)\\).*?self\\.capability\\.rights\\(\\)\\.contains\\(rtdb_auth::Right::Export\\).*?Access::admits_copy_export.*?return Err\\(Reason::Forbidden\\(Empty \\{\\}\\)\\);.*?self\\.api\\.dispatch"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control/copy_export.rs"
+      ],
+      "require": {
+        "Control verifies the source route and signed chain before admitting Export": "(?s)let binding = records\\.binding\\(cell, source\\.parent\\).*?binding\\.access\\.admits\\(Some\\(member\\)\\).*?records\\.read_route\\(cell, source\\.parent\\).*?current\\.admit\\(&chain, proof\\.subject_key, now\\).*?capability\\.authorize_copy_export\\(pool\\.as_str\\(\\), source\\.parent\\.0\\.into_bytes\\(\\), &binding\\.birth\\.feed_key, now\\)",
+        "copy claims check the exact root observation and current terminal facts": "(?s)pub\\(crate\\) async fn claim\\(.*?self\\.roots\\.current\\(\\).*?\\? != \\*self\\.root_snapshot.*?records\\.claim_with_terminal_revocations\\(cell, \\|snapshot\\| \\{\\s*if self\\.wall\\.now\\(\\) >= self\\.expires_at \\|\\| self\\.monotonic\\.now\\(\\) >= self\\.fresh_until\\s*\\|\\| self\\.revocations\\.iter\\(\\)\\.any\\(\\|digest\\| snapshot\\.get\\(digest\\)\\.is_some\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk/operations.rs"
+      ],
+      "require": {
+        "the exact published Copy stores the evidence in the same disposition as its audience": "(?s)prepared != export\\.source \\|\\| source\\.birth\\.feed_key != export\\.birth_key.*?Some\\(copy\\.claim\\(&self\\.records, &self\\.cell\\)\\.await\\?\\).*?let binding = ForkPublication \\{\\s*name: route_name\\.map\\(str::to_owned\\),\\s*audience: audience\\.clone\\(\\),\\s*owner: reservation_receipt\\.clone\\(\\),\\s*birth_bytes,\\s*export,\\s*\\};.*?put_fork_disposition\\(pool, child, None, &claim\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/actor.rs"
+      ],
+      "require": {
+        "assigned lifecycle receipts bind both the stable member and exact actor": "(?s)pub fn lifecycle_principal.*?\\.chain_update\\(member\\)\\.chain_update\\(digest\\(Purpose::ReceiptOwner, actor\\)\\)"
+      }
+    }
+  ]
+}

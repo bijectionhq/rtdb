@@ -3,11 +3,14 @@
 use std::sync::Arc;
 
 use rtdb_effects::{Tick, WallTime};
-use rtdb_value::{error::Result, labels::ReaderScope, names::{CellName, PoolName}};
+use rtdb_value::{
+    admission::{AuthorityPosition, PermitOrigin, PermitProvenance},
+    error::Result, labels::ReaderScope, names::{CellName, PoolName}, tenant::TenantSelector,
+};
 
 use crate::{
     capability::{AccessTarget, RootVersions},
-    rights::RightSet,
+    rights::{Right, RightSet},
     trust_roots::{AdmittedCapability, CapabilityRootObservation, TrustRootFreshness, invalid_grant},
 };
 
@@ -65,6 +68,21 @@ impl Authorized<DatabaseTarget> {
     pub fn fresh_until(&self) -> Tick {
         self.target.fresh_until
     }
+
+    pub fn observed_cell_version(&self) -> u64 { self.target.positions.cell }
+
+    /// Consumes the source permit into a publication record after the placement authority supplies the active stream.
+    pub fn record_copy_export(self, actor: TenantSelector, position: AuthorityPosition) -> Result<PermitProvenance> {
+        let target = self.target;
+        let needed = RightSet::only(Right::Read).with(Right::ReadProtected).with(Right::Export);
+        if target.needed != needed || target.reader_scope != ReaderScope::Unrestricted
+            || position.version() != target.positions.cell
+        {
+            return Err(invalid_grant());
+        }
+        PermitProvenance::recorded(&target.cell, PermitProvenance::VERSION, position,
+            PermitOrigin::Capability { actor, member: target.chain_digest })
+    }
 }
 
 pub(crate) fn authorize(
@@ -74,6 +92,11 @@ pub(crate) fn authorize(
     let labels = capability.label_coverage();
     let target = AccessTarget::Database { id, birth_key, labels };
     let rights = capability.rights();
+    if needed.contains(Right::Export) && (!capability.access().is_some_and(crate::access::Access::admits_copy_export)
+        || labels != &crate::capability::LabelCoverage::All)
+    {
+        return Err(invalid_grant());
+    }
     if !decision::authorize(
         capability.pool().as_str() == pool, capability.leaf().pool_ceiling.admits(capability.pool()),
         id != [0; 16] && !birth_key.is_empty(),

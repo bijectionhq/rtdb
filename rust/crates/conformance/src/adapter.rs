@@ -454,6 +454,7 @@ impl Runner for Adapter {
             fork_retry_key: key,
             name: Some(name.clone()),
             tenant_disposition: None,
+            fresh_tenant_disposition: None,
         });
         let reply = self.cell.attach(request).await?.into_inner();
         if !matches!(

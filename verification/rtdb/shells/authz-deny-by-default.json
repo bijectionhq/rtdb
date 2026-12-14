@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/ffi/src/auth.rs"],
+      "paths": [
+        "rust/crates/ffi/src/auth.rs"
+      ],
       "require": {
         "embedded authentication has only the configured owner or credential exchange": "(?s)match mode \\{\\s*0 => \\{ blocking_caller\\(\\)\\?; authenticator\\.authenticate_default_trust\\(\\) \\}\\s*2 \\| 3 => \\{.*?\\n        _ => Err\\(invalid\\(\"Unknown embedded authentication mode\"\\)\\),"
       },
@@ -10,19 +12,25 @@
       }
     },
     {
-      "paths": ["rust/crates/auth/src/lib.rs"],
+      "paths": [
+        "rust/crates/auth/src/lib.rs"
+      ],
       "require": {
         "the embedding's fixed owner cannot produce a proved account": "(?s)pub fn authenticate_default_trust\\(.*?Authentication::InsecureLocalRoot => self\\.configured_with_proof\\(\\s*AccountIdentity::Local\\(UserName::new\\(ROOT_USERNAME\\)\\?\\), AccountProof::EmbeddedOwner, None,.*?pub fn proved_account\\(.*?AccountProof::Named \\| AccountProof::EmbeddedOwner, \\.\\. \\}.*?=> None"
       }
     },
     {
-      "paths": ["rust/crates/ffi/src/region.rs"],
+      "paths": [
+        "rust/crates/ffi/src/region.rs"
+      ],
       "require": {
         "FFI database mismatches use the session's database admission refusal": "pub\\(crate\\) fn catalog\\([^)]*\\) -> Result<&str> \\{\\s*if name == self\\.name \\{ Ok\\(&self\\.catalog\\) \\}\\s*else \\{ Err\\(rtdb_session::catalog_not_admitted\\(\\)\\) \\}"
       }
     },
     {
-      "paths": ["rust/crates/trust/src/capability.rs"],
+      "paths": [
+        "rust/crates/trust/src/capability.rs"
+      ],
       "require": {
         "creator membership stays pinned to the first verified delegator": "fn verify_delegations\\([\\s\\S]+?let mut link = root_rule\\.verify\\(&delegations\\.first\\)\\.ok_or_else\\(invalid_capability\\)\\?;\\s*self\\.admit_delegation\\(&link, Parent::root\\(ceiling\\), now\\)\\?;\\s*let member = link\\.delegate\\.digest\\(\\);[\\s\\S]+?Ok\\(\\(member, link\\)\\)"
       }
@@ -261,7 +269,7 @@
         "rust/crates/cell/src/lifecycle/desk/operations.rs"
       ],
       "require": {
-        "first attach bounds the admitted audience by the source and persists it in the first publication": "if !source\\.access\\.contains_audience\\(audience\\) \\{[\\s\\S]*?let binding = ForkPublication \\{\\s*name: name\\.map\\(str::to_owned\\),\\s*audience: audience\\.clone\\(\\),[\\s\\S]*?\\.put_fork_disposition\\(pool, child, None, \\&claim\\)[\\s\\S]*?prior\\.audience == \\*audience"
+        "first attach bounds the admitted audience by the source and persists it in the first publication": "if !source\\.access\\.contains_audience\\(audience\\) \\{[\\s\\S]*?let binding = ForkPublication \\{\\s*name: route_name\\.map\\(str::to_owned\\),\\s*audience: audience\\.clone\\(\\),[\\s\\S]*?\\.put_fork_disposition\\(pool, child, None, \\&claim\\)[\\s\\S]*?prior\\.audience == \\*audience"
       }
     },
     {
@@ -293,7 +301,7 @@
         "rust/crates/adapter-cell/src/lifecycle.rs"
       ],
       "require": {
-        "Cell lifecycle derives the creator from the same proved tenant member used by reads": "creator: principal\\.tenant_member\\(\\)\\.and_then\\(\\|member\\|\\s*rtdb_value::tenant::TenantSelector::from_member\\(capability\\.cell\\(\\), member\\)\\)"
+        "Cell lifecycle derives the creator from the same proved tenant member used by reads": "let creator = rtdb_value::tenant::TenantSelector::from_member\\(capability\\.cell\\(\\), principal\\.tenant_member\\(\\)\\?\\)\\?;"
       }
     },
     {
@@ -341,7 +349,7 @@
         "rust/crates/trust/src/authorization.rs"
       ],
       "require": {
-        "database capability admission requires its verifying pool, exact birth and all rights": "fn authorize\\([\\s\\S]+?let target = AccessTarget::Database \\{ id, birth_key, labels \\};\\s*let rights = capability\\.rights\\(\\);\\s*if !decision::authorize\\(\\s*capability\\.pool\\(\\)\\.as_str\\(\\) == pool, capability\\.leaf\\(\\)\\.pool_ceiling\\.admits\\(capability\\.pool\\(\\)\\),\\s*id != \\[0; 16\\] && !birth_key\\.is_empty\\(\\),\\s*capability\\.coverage\\(\\)\\.admits\\(target\\), rights\\.bits\\(\\), needed\\.bits\\(\\),"
+        "database capability admission requires its verifying pool, exact birth and all rights": "fn authorize\\([\\s\\S]+?let target = AccessTarget::Database \\{ id, birth_key, labels \\};\\s*let rights = capability\\.rights\\(\\);[\\s\\S]*?if !decision::authorize\\(\\s*capability\\.pool\\(\\)\\.as_str\\(\\) == pool, capability\\.leaf\\(\\)\\.pool_ceiling\\.admits\\(capability\\.pool\\(\\)\\),\\s*id != \\[0; 16\\] && !birth_key\\.is_empty\\(\\),\\s*capability\\.coverage\\(\\)\\.admits\\(target\\), rights\\.bits\\(\\), needed\\.bits\\(\\),"
       }
     },
     {

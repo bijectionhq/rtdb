@@ -819,7 +819,7 @@ mod tests {
     #[test]
     fn birth_placement_peers_require_the_canonical_tenant_audience() {
         use rtdb_standing::ReceiptKey;
-        use crate::{control::{PlacedAttach, PlacedCreate}, name::DatabaseName, pool_envelope::PoolClass, records::{DatabaseClass}};
+        use crate::{control::{PlacedAttach, PlacedAttachAudience, PlacedCreate}, name::DatabaseName, pool_envelope::PoolClass, records::{DatabaseClass}};
         use rtdb_format::census::CensusRegister;
         use rtdb_value::tenant::{TenantSelector, TenantSelectors};
 
@@ -835,12 +835,15 @@ mod tests {
             pool_class: PoolClass::parse("default").unwrap(), name: name.clone(), database, history_window: None,
             class: DatabaseClass::Data, census: CensusRegister::ungrouped(), audience: audience.clone(), feed_key: Vec::new(),
         } };
-        let attach = Request::AttachPlaced(PlacedAttach { child: database, name: Some(name), reservation: order, audience });
-        for (request, path) in [(create, "/CreatePlaced/request"), (attach, "/AttachPlaced")] {
+        let attach = Request::AttachPlaced(PlacedAttach { child: database, name: Some(name), reservation: order, audience: PlacedAttachAudience::Inherited(audience) });
+        for (request, path, selector) in [
+            (create, "/CreatePlaced/request", "/audience/0/kind"),
+            (attach, "/AttachPlaced", "/audience/inherited/0/kind"),
+        ] {
             let mut wire = serde_json::to_value(&request).unwrap();
             assert_eq!(serde_json::from_value::<Request>(wire.clone()).unwrap(), request);
+            assert_eq!(wire.pointer(&format!("{path}{selector}")).unwrap(), "capability_key");
             let payload = wire.pointer_mut(path).unwrap().as_object_mut().unwrap();
-            assert_eq!(payload["audience"][0]["kind"], "capability_key");
             if path == "/CreatePlaced/request" {
                 assert_eq!(payload["stale_work_bound_micros"], serde_json::json!(2_592_000_000_000u64));
             }

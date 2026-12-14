@@ -87,17 +87,12 @@ impl Request {
     }
 }
 
-/// The principal an assigned chain's lifecycle requests and retry keys are recorded under: its subject key.
-fn assigned_principal(capability: &AdmittedCapability) -> String {
-    format!("assigned:{}", rtdb_value::ordered_hex::hex_bytes(&capability.subject_key()))
-}
-
 /// [`PoolLifecycle`] for a caller bound to its admitted grant and the serving pool.
 pub struct BoundLifecycle {
     api: Arc<LifecycleApi>,
     caller: CallerScope,
     capability: AdmittedCapability,
-    creator: Option<rtdb_value::tenant::TenantSelector>,
+    creator: rtdb_value::tenant::TenantSelector,
     wall: Arc<dyn WallClock>,
 }
 
@@ -133,7 +128,13 @@ impl BoundLifecycle {
         {
             return Err(Reason::Forbidden(Empty {}));
         }
-        self.api.dispatch(&self.caller, self.creator.as_ref(), request).await
+        if matches!(&request, Request::Attach(request) if matches!(&request.audience, rtdb_adapter_protocol::decode::cell::AttachAudience::Fresh(_)))
+            && (!self.capability.rights().contains(rtdb_auth::Right::Export)
+                || !self.capability.access().is_some_and(rtdb_trust::access::Access::admits_copy_export))
+        {
+            return Err(Reason::Forbidden(Empty {}));
+        }
+        self.api.dispatch(&self.caller, Some(&self.creator), Some(&self.capability), request).await
     }
 }
 
@@ -246,12 +247,13 @@ impl PoolLifecycle {
         if capability.pool().as_str() != self.pool.as_str() {
             return None;
         }
+        let creator = rtdb_value::tenant::TenantSelector::from_member(capability.cell(), principal.tenant_member()?)?;
+        let principal = rtdb_trust::actor::lifecycle_principal(capability.tenant_member_key()?, &creator);
         Some(BoundLifecycle {
             api: Arc::clone(&self.api),
-            caller: CallerScope::Pool { principal: assigned_principal(capability), pool: self.pool.clone() },
+            caller: CallerScope::Pool { principal, pool: self.pool.clone() },
             capability: capability.clone(),
-            creator: principal.tenant_member().and_then(|member|
-                rtdb_value::tenant::TenantSelector::from_member(capability.cell(), member)),
+            creator,
             wall: Arc::clone(&self.wall),
         })
     }

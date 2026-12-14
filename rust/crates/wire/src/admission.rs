@@ -5,6 +5,12 @@ pub mod v1 {
     include!(concat!(env!("OUT_DIR"), "/rtdb.admission.v1.rs"));
 }
 
+/// Bytes for an authenticated event or publication record.
+pub fn encode_write_admission(recorded: &WriteAdmission) -> Vec<u8> {
+    use prost::Message as _;
+    v1::WriteAdmission::from(recorded).encode_to_vec()
+}
+
 impl TryFrom<&v1::ClientAdmissionTag> for ClientAdmissionTag {
     type Error = Anomaly;
 

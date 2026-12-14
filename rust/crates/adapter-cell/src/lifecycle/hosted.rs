@@ -169,7 +169,8 @@ impl LifecycleApi {
     }
 
     pub(super) async fn dispatch(
-        &self, caller: &CallerScope, creator: Option<&rtdb_value::tenant::TenantSelector>, request: Request,
+        &self, caller: &CallerScope, creator: Option<&rtdb_value::tenant::TenantSelector>,
+        capability: Option<&rtdb_trust::trust_roots::AdmittedCapability>, request: Request,
     ) -> Reply<Done> {
         let audience = |additional| {
             let creator = creator.cloned().ok_or_else(|| Anomaly::from_code(
@@ -268,12 +269,26 @@ impl LifecycleApi {
                 }
             }
             Request::Attach(req) => {
+                use rtdb_adapter_protocol::decode::cell::AttachAudience;
+                use rtdb_cell::control::{CopyExportProof, PlacedAttachAudience};
+
                 let reservation = req.fork_retry_key.receipt_key(caller.principal());
+                let audience = match req.audience {
+                    AttachAudience::Inherited(additional) => PlacedAttachAudience::Inherited(audience(additional)
+                        .map_err(|error| refusal(&error))?),
+                    AttachAudience::Fresh(audience) => {
+                        let actor = creator.cloned().ok_or_else(|| Reason::Forbidden(Empty {}))?;
+                        let capability = capability.ok_or_else(|| Reason::Forbidden(Empty {}))?;
+                        PlacedAttachAudience::Fresh { audience, proof: CopyExportProof {
+                            actor, subject_key: capability.subject_key(), signed_chain: capability.signed_chain().to_vec(),
+                        } }
+                    }
+                };
                 let request = rtdb_cell::control::PlacedAttach {
                     child: req.child,
                     name: req.name,
                     reservation,
-                    audience: audience(req.audience).map_err(|error| refusal(&error))?,
+                    audience,
                 };
                 match self.placement.attach(request).await {
                     Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),

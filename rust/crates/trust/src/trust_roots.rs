@@ -221,6 +221,7 @@ impl TrustRootFreshness {
             pool: roots.pool().clone(),
             leaf,
             tenant_member_key,
+            signed_chain: Arc::from(chain.encode_cbor()),
             chain_digest: chain.digest(),
             fresh_until,
         };
@@ -236,6 +237,7 @@ pub struct AdmittedCapability {
     pool: PoolName,
     leaf: Leaf,
     tenant_member_key: Option<KeyDigest>,
+    signed_chain: Arc<[u8]>,
     chain_digest: [u8; 32],
     fresh_until: Tick,
 }
@@ -333,6 +335,9 @@ impl AdmittedCapability {
     pub fn chain_digest(&self) -> [u8; 32] {
         self.chain_digest
     }
+
+    /// Carries the signed evidence to a placement owner that must verify it independently.
+    pub fn signed_chain(&self) -> &[u8] { &self.signed_chain }
 
     /// The pool signer of the roots this capability was admitted under, while they are fresh and it is open here.
     pub fn pool_signer(&self) -> Option<Arc<PoolSigner>> {
@@ -687,6 +692,13 @@ mod tests {
         };
         let whole = admit(LabelCoverage::All, rights, access);
         assert!(whole.authorize_copy_export("pool", source, &[9], now).is_ok());
+        let actor = rtdb_value::tenant::TenantSelector::Local { realm: cell(), subject: "preparer".into() };
+        let position = |version| rtdb_value::admission::AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], version).unwrap();
+        let permit = whole.authorize_copy_export("pool", source, &[9], now).unwrap();
+        let provenance = permit.record_copy_export(actor.clone(), position(1)).unwrap();
+        assert_eq!(provenance.position(), position(1));
+        assert_eq!(provenance.origin(), &rtdb_value::admission::PermitOrigin::Capability { actor: actor.clone(), member: whole.chain_digest() });
+        assert!(whole.authorize_copy_export("pool", source, &[9], now).unwrap().record_copy_export(actor, position(2)).is_err());
         assert!(whole.authorize_copy_export("other", source, &[9], now).is_err());
         assert!(whole.authorize_copy_export("pool", source, &[8], now).is_err());
         assert!(whole.authorize_copy_export("pool", source, &[9], WallTime::from_micros(10)).is_err());

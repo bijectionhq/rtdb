@@ -648,7 +648,13 @@ pub struct DecodedAttach {
     pub child: Db,
     pub fork_retry_key: ForkRetryKey,
     pub name: Option<DatabaseName>,
-    pub audience: Option<rtdb_value::tenant::TenantSelectors>,
+    pub audience: AttachAudience,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AttachAudience {
+    Inherited(Option<rtdb_value::tenant::TenantSelectors>),
+    Fresh(rtdb_value::tenant::TenantSelectors),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -746,11 +752,22 @@ impl TryFrom<proto::AttachRequest> for DecodedAttach {
             .map_err(Malformed)?;
         let name = request.name.as_deref().map(DatabaseName::parse).transpose()
             .map_err(|error| Invalid { database: child, error })?;
+        require(request.tenant_disposition.is_none() || request.fresh_tenant_disposition.is_none(),
+            "inherited and fresh tenant dispositions are mutually exclusive").map_err(Malformed)?;
+        let invalid = |error| Invalid { database: child, error };
+        let audience = match request.fresh_tenant_disposition {
+            Some(fresh) => {
+                let audience = tenant_disposition(Some(fresh)).map_err(invalid)?
+                    .ok_or_else(|| Malformed(invalid_request_status("a fresh tenant disposition requires an audience")))?;
+                AttachAudience::Fresh(audience)
+            }
+            None => AttachAudience::Inherited(tenant_disposition(request.tenant_disposition).map_err(invalid)?),
+        };
         Ok(Self {
             child,
             fork_retry_key,
             name,
-            audience: tenant_disposition(request.tenant_disposition).map_err(|error| Invalid { database: child, error })?,
+            audience,
         })
     }
 }
@@ -1057,12 +1074,13 @@ mod tests {
             fork_retry_key: fork_retry_key.clone(),
             name: None,
             tenant_disposition: Some(restricted_test_audience(&["alice", "alice"])),
+            fresh_tenant_disposition: None,
         };
         let unnamed = DecodedAttach::try_from(request.clone()).unwrap();
         assert_eq!(unnamed.child, database);
         assert_eq!(unnamed.fork_retry_key.wire_bytes().as_slice(), fork_retry_key.as_ref());
         assert!(unnamed.name.is_none());
-        assert_eq!(unnamed.audience, tenant_disposition(Some(restricted_test_audience(&["alice"]))).unwrap());
+        assert_eq!(unnamed.audience, AttachAudience::Inherited(tenant_disposition(Some(restricted_test_audience(&["alice"]))).unwrap()));
 
         request.name = Some("orders".into());
         let named = DecodedAttach::try_from(request.clone()).unwrap();
@@ -1071,6 +1089,23 @@ mod tests {
         assert!(matches!(DecodedAttach::try_from(request.clone()),
             Err(LifecycleDecodeError::Invalid { database: id, .. }) if id == database));
         request.name = Some(String::new());
+        assert!(matches!(DecodedAttach::try_from(request), Err(LifecycleDecodeError::Malformed(status))
+            if status.code() == tonic::Code::InvalidArgument));
+    }
+
+    #[test]
+    fn attach_fresh_audience_is_explicit_and_exclusive() {
+        let fresh = restricted_test_audience(&["destination-service"]);
+        let mut request = proto::AttachRequest {
+            child_database_id: Bytes::from_static(&[7; 16]),
+            fork_retry_key: Bytes::from_static(&[0x11; 32]),
+            name: None,
+            tenant_disposition: None,
+            fresh_tenant_disposition: Some(fresh.clone()),
+        };
+        let expected = tenant_disposition(Some(fresh.clone())).unwrap().unwrap();
+        assert_eq!(DecodedAttach::try_from(request.clone()).unwrap().audience, AttachAudience::Fresh(expected));
+        request.tenant_disposition = Some(fresh);
         assert!(matches!(DecodedAttach::try_from(request), Err(LifecycleDecodeError::Malformed(status))
             if status.code() == tonic::Code::InvalidArgument));
     }

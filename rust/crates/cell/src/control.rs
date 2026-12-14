@@ -5,7 +5,9 @@
 //! Fence recovery enumerates the cell's head registers; acting nodes hold the authority to seal and read the logs.
 
 mod balancer;
+mod copy_export;
 mod fence_recovery;
+pub(crate) use copy_export::CopyAttachPermit;
 use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 use std::sync::Arc;
@@ -122,7 +124,23 @@ pub struct PlacedAttach {
     pub child: Db,
     pub name: Option<DatabaseName>,
     pub reservation: ReceiptKey,
-    pub audience: rtdb_value::tenant::TenantSelectors,
+    pub audience: PlacedAttachAudience,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlacedAttachAudience {
+    Inherited(TenantSelectors),
+    Fresh { audience: TenantSelectors, proof: CopyExportProof },
+}
+
+/// A live certified ingress conveys verification inputs. Control verifies the chain under the source's roots.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CopyExportProof {
+    pub actor: TenantSelector,
+    pub subject_key: [u8; 32],
+    pub signed_chain: Vec<u8>,
 }
 
 /// The one request admitted by the certificate already authenticated on the framed channel.
@@ -572,8 +590,16 @@ impl ControlPlane {
     }
 
     async fn attach_placed(&self, request: PlacedAttach) -> Result<LifecycleOutcome> {
+        let budget = DispatchBudget::standard();
         let records = self.desk.records();
         let cell = self.desk.cell();
+        let (audience, copy_permit) = match request.audience {
+            PlacedAttachAudience::Inherited(audience) => (audience, None),
+            PlacedAttachAudience::Fresh { audience, proof } => {
+                let permit = self.copy_export(request.child, request.name.as_ref(), &request.reservation, &audience, proof).await?;
+                (audience, Some(permit))
+            }
+        };
         let pool = records.named(cell, request.child).await?
             .and_then(|birth| birth.value.fork_reservation_pool)
             .ok_or_else(|| Anomaly::from_code(crate::errors::FORK_NEVER_ADMITTED, "The child has no fork reservation"))?;
@@ -599,10 +625,10 @@ impl ControlPlane {
         };
         let caller = CallerScope::Control { principal: order.principal.clone() };
         let now = crate::wall_millis(self.wall.as_ref());
-        self.desk.admit(&caller, &order, now, LifecycleRequest::Attach {
+        self.desk.admit_publication(&caller, &order, now, LifecycleRequest::Attach {
             child: request.child, name: request.name, pool, placement,
-            reservation_receipt: request.reservation, audience: request.audience,
-        }).await
+            reservation_receipt: request.reservation, audience,
+        }, copy_permit, budget).await
     }
 
     /// `dialer` presents the process's control pool certificate; nodes refuse control-only acts
