@@ -486,8 +486,7 @@ impl WriterHandle {
             .with_client_admission_tag(client_admission_tag)
             .with_generation_lease(options.generation_lease.take())
             .open_adapter_witnesses(database, self.tokens.as_ref(), holds).await;
-        let binding_end = binding_caller_end(request.adapter_submit().and_then(|(_, submit)| submit.within), grant);
-        let mut binding_deadline = None;
+        let mut reordering = Reordering::new(binding_caller_end(request.adapter_submit().and_then(|(_, submit)| submit.within), grant));
         let mut probes = ProbeRound::new(descendant_reader);
         loop {
             let mut applied = self.watch_applied();
@@ -504,52 +503,50 @@ impl WriterHandle {
                 epoch, grant, seal, options: attempt, reply,
             });
             let (result, progress) = tokio::join!(submitted, progress);
-            match result {
-                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {
-                    self.wait_to_rejudge_binding(&mut applied, &mut binding_deadline, binding_end).await?;
+            let result = match result {
+                Err(error) if Reordering::waits_on(&error) => {
+                    self.reorder(&mut reordering, &mut applied, error).await?;
+                    continue;
                 }
-                Err(error) if error.code == rtdb_tx::errors::RESERVATION_DEFERRED => {
-                    let Some(until) = error.context.get("until-micros").and_then(|until| until.as_i64()) else {
-                        return Err(error);
-                    };
-                    let micros = until.saturating_sub(self.wall.now().as_micros()).max(1_000) as u64;
-                    tokio::select! {
-                        result = applied.local_changed() => result?,
-                        () = self.monotonic.sleep(std::time::Duration::from_micros(micros)) => {}
-                    }
-                }
-                result => {
-                    if let Ok((receipt, _)) = &result {
-                        match probes.after_refusal(receipt).await? {
-                            ProbeProgress::Return => {}
-                            ProbeProgress::Retry => continue,
-                        }
-                    }
-                    if let (Ok(progress), Some(decided)) = (progress, options.decided.take()) {
-                        let _ = decided.send(progress);
-                    }
-                    return result;
-                }
+                result => result,
+            };
+            if let Ok((receipt, _)) = &result
+                && let ProbeProgress::Retry = probes.after_refusal(receipt).await?
+            {
+                reordering.probe_round()?;
+                continue;
             }
+            if let (Ok(progress), Some(decided)) = (progress, options.decided.take()) {
+                let _ = decided.send(progress);
+            }
+            return result;
         }
     }
 
-    /// Releases the append attempt while waiting for the local fold to advance or a remote owner to settle.
-    async fn wait_to_rejudge_binding(
-        &self, applied: &mut rtdb_log::AppliedWatch, deadline: &mut Option<rtdb_effects::monotonic::Tick>,
-        caller_end: Option<Timestamp>,
-    ) -> Result<()> {
+    /// Releases the append attempt while waiting to order `refusal`'s submission again: for the local fold to advance,
+    /// a remote owner to settle, or the reservation it defers to to lapse, within `reordering`'s deadline. Answers the
+    /// refusal the submission ends with once that deadline passes, and `refusal` itself where it is not one to wait on.
+    async fn reorder(&self, reordering: &mut Reordering, applied: &mut rtdb_log::AppliedWatch, refusal: Anomaly) -> Result<()> {
         const PARK_POLL: std::time::Duration = std::time::Duration::from_millis(100);
         let now = self.monotonic.now();
-        let end = binding_park_end(now, self.wall.now().as_micros(), caller_end, *deadline);
-        *deadline = Some(end);
-        if now >= end { return Err(binding_incomplete()); }
-        let poll = now.saturating_add(PARK_POLL).min(end);
+        let wall = self.wall.now().as_micros();
+        let (wake, expired) = if refusal.code == rtdb_tx::errors::BINDING_REPLAN {
+            (now.saturating_add(PARK_POLL), binding_incomplete())
+        } else if refusal.code == rtdb_tx::errors::RESERVATION_DEFERRED
+            && let Some(until) = refusal.context.get("until-micros").and_then(|until| until.as_i64())
+        {
+            let lapse = std::time::Duration::from_micros(until.saturating_sub(wall).max(1_000) as u64);
+            (now.saturating_add(lapse), refusal)
+        } else {
+            return Err(refusal);
+        };
+        let end = reordering.deadline(now, wall);
+        if now >= end { return Err(expired); }
         tokio::select! {
-            result = applied.local_changed() => result.map_err(|_| binding_incomplete())?,
-            () = self.monotonic.sleep_until(poll) => {}
+            result = applied.local_changed() => if result.is_err() { return Err(expired) },
+            () = self.monotonic.sleep_until(wake.min(end)) => {}
         }
-        if self.monotonic.now() >= end { return Err(binding_incomplete()); }
+        if self.monotonic.now() >= end { return Err(expired); }
         Ok(())
     }
 
@@ -1015,6 +1012,8 @@ impl Writer {
         let mut recovery_ship: Option<futures::future::BoxFuture<'static, (SegmentId, Result<()>)>> = None;
         let mut recovery_stand = None::<Arc<rtdb_log::seat::Stand>>;
         let mut shipments = BTreeMap::<SegmentId, RecoveryShipment>::new();
+        // An idle hold lease that failed to end is retried a lease later, while the writer goes on serving.
+        let mut hold_retry: Option<Tick> = None;
         #[cfg(test)]
         {
             waiting.held = Arc::clone(&database.write_state.waiting_held);
@@ -1023,7 +1022,7 @@ impl Writer {
             revocations.bind(&database);
             let hold_gate = database.write_state.writer.as_ref().and_then(|writer| writer.hold_gate.clone());
             let hold_idle = match &hold_gate {
-                Some(gate) => gate.idle_deadline().await,
+                Some(gate) => gate.idle_deadline().await.map(|idle| hold_retry.map_or(idle, |retry| idle.max(retry))),
                 _ => None,
             };
             let expiry_delay = database.row_expiry_delay();
@@ -1121,10 +1120,13 @@ impl Writer {
                         continue;
                     }
                     () = async { monotonic.sleep_until(hold_idle.expect("armed hold lease")).await }, if hold_idle.is_some() => {
-                        if let Err(error) = hold_gate.as_ref().expect("armed hold gate").end_idle().await {
-                            tracing::warn!(code = %error.code, "Could not end the idle family hold lease");
-                            tokio::time::sleep(database.options.hold_lease).await;
-                        }
+                        hold_retry = match hold_gate.as_ref().expect("armed hold gate").end_idle().await {
+                            Ok(()) => None,
+                            Err(error) => {
+                                tracing::warn!(code = %error.code, "Could not end the idle family hold lease");
+                                Some(monotonic.now().saturating_add(database.options.hold_lease))
+                            }
+                        };
                         continue;
                     }
                     () = async { monotonic.sleep(expiry_delay.expect("armed row expiry")).await }, if expiry_delay.is_some() => {
@@ -1411,6 +1413,44 @@ impl Waiting {
         self.held.store(0, std::sync::atomic::Ordering::SeqCst);
         entries.sort_by_key(|(class, arrival, ..)| (*class, *arrival));
         entries.into_iter().map(|(class, _, record, reply)| (class, record, reply)).collect()
+    }
+}
+
+/// One ordered submission's waits before it is ordered again: to re-judge a binding at a later predecessor, behind a
+/// reservation it defers to, or with the descendant probes it lacked. Every wait shares the one deadline the first fixed
+/// ([`binding_park_end`]), and probe rounds are capped, so no refusal orders a submission again forever.
+pub(super) struct Reordering {
+    caller_end: Option<Timestamp>,
+    deadline: Option<Tick>,
+    probe_rounds: u32,
+}
+
+impl Reordering {
+    /// The descendant probe rounds one submission may take before it is refused incomplete.
+    const PROBE_ROUNDS: u32 = 8;
+
+    pub(super) fn new(caller_end: Option<Timestamp>) -> Self {
+        Self { caller_end, deadline: None, probe_rounds: 0 }
+    }
+
+    /// Whether `refusal` orders its submission again after a wait ([`WriterHandle::reorder`]).
+    pub(super) fn waits_on(refusal: &Anomaly) -> bool {
+        refusal.code == rtdb_tx::errors::BINDING_REPLAN || refusal.code == rtdb_tx::errors::RESERVATION_DEFERRED
+    }
+
+    fn deadline(&mut self, now: Tick, wall_micros: i64) -> Tick {
+        let end = binding_park_end(now, wall_micros, self.caller_end, self.deadline);
+        self.deadline = Some(end);
+        end
+    }
+
+    /// Takes one more descendant probe round, refused incomplete past [`Self::PROBE_ROUNDS`].
+    pub(super) fn probe_round(&mut self) -> Result<()> {
+        self.probe_rounds += 1;
+        if self.probe_rounds > Self::PROBE_ROUNDS {
+            return Err(Anomaly::from_code(crate::errors::INCOMPLETE, "The descendant probes did not settle the submission"));
+        }
+        Ok(())
     }
 }
 

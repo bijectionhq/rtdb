@@ -1617,7 +1617,7 @@ class ShellTests(unittest.TestCase):
              'hold_gate.as_deref() {\n            match rewind_ticket(gate, at).await {\n                Ok(ticket) => ticket.unsent(),',
              ('hold_gate.as_deref() {\n            match rewind_ticket(gate, at).await {\n                Ok(ticket) => drop(ticket),',)),
             ('hold-stream-takeover', 'G6 the settle is bounded by HOLD_ARM_WAIT plus one takeover, then TakeoverBlocked (\u00a72.10-H.19 G6, HC3\u2032)',
-             'tokio::time::timeout(hold_arm_wait(interval) + hold_takeover_wait(interval), wait)', ('Ok::<_, ()>(wait.await)',)),
+             '() = monotonic.sleep_until(give_up) => Err(takeover_blocked()),', ('() = std::future::pending::<()>() => Err(takeover_blocked()),',)),
             ('hold-private-rewind', 'G11 only a segment fenced empty at the rewind cancels it; a landed rewind is exposed (\u00a72.10-H.19 G11 step 4)',
              'if fenced_end.0.checked_add(1) != Some(at.0) { return Err(Refusal::Corrupted); }', ('',)),
         ):
@@ -8639,7 +8639,7 @@ class ShellTests(unittest.TestCase):
             ("a parked binding uses the earliest caller deadline and never extends its park",
              "previous_end.map_or(end, |previous| previous.min(end))", "end"),
             ("a parked binding times out with ordinary incomplete Busy",
-             "if now >= end { return Err(binding_incomplete()); }", "if false { return Err(binding_incomplete()); }"),
+             "if now >= end { return Err(expired); }", "if false { return Err(expired); }"),
             ("a parked binding times out with ordinary incomplete Busy",
              'Anomaly::from_code(crate::errors::INCOMPLETE, "The ordered predecessor is incomplete")',
              'Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING, "The unit is frozen")'),
@@ -11015,10 +11015,11 @@ class ShellTests(unittest.TestCase):
             ("local Publish rejudges a selected binding after a candidate closure before settling the staged parts",
              "bindings.iter().any(|verdict| verdict.verdict.unit().bytes() == unit)", "true"),
             ("Stage parks outside the ordering loop under the same deadline as Publish",
-             "let binding_end = super::binding_caller_end(None, admission.grant);", "let binding_end = None;"),
+             "let mut reordering = super::Reordering::new(super::binding_caller_end(None, admission.grant));",
+             "let mut reordering = super::Reordering::new(None);"),
             ("Stage parks outside the ordering loop under the same deadline as Publish",
              "Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {\n"
-             "                    self.wait_to_rejudge_binding(&mut applied, &mut binding_deadline, binding_end).await?;\n"
+             "                    self.reorder(&mut reordering, &mut applied, error).await?;\n"
              "                }\n                result => return result,",
              "Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => return Err(error),\n"
              "                result => return result,"),
@@ -19702,7 +19703,7 @@ class ShellTests(unittest.TestCase):
             ("the local grant ends in the same frame and bounds its append",
              "write.admit_before = Some(ticket.lapse());", ""),
             ("a deferred hosted submission orders again after progress or the blocking lapse",
-             "result = applied.local_changed() => result?,", ""),
+             "result = applied.local_changed() => if result.is_err() { return Err(expired) },", ""),
             ("withdrawing a published tail ends its speculative generation",
              "self.next_generation();\n        let mut dropped = Vec::new();", "let mut dropped = Vec::new();"),
             ("a ticket of an earlier single-log incarnation returns the restore refusal",
@@ -19904,8 +19905,8 @@ class ShellTests(unittest.TestCase):
             ("the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)",
              "turn: turn.clone(), require_turn_support, custody_edep, client_admission_tag: client_admission_tag.clone(),\n                generation_lease: generation_lease.clone(), adoption: probes.evidence(), reply,", ("turn: Default::default(), require_turn_support, custody_edep, client_admission_tag: client_admission_tag.clone(),\n                generation_lease: generation_lease.clone(), adoption: probes.evidence(), reply,",)),
             ("the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)",
-             "Err(error) if error.code == rtdb_tx::errors::RESERVATION_DEFERRED => {\n                    let Some(until) = error.context.get(\"until-micros\").and_then(|until| until.as_i64()) else {\n                        return Err(error);\n                    };\n                    let micros = until.saturating_sub(self.wall.now().as_micros()).max(1_000) as u64;\n                    tokio::select! {\n                        result = applied.local_changed() => result?,\n                        () = self.monotonic.sleep(std::time::Duration::from_micros(micros)) => {}\n                    }\n                }\n                Ok((receipt, exact)) => match probes.after_refusal(&receipt).await? {",
-             ("Ok((receipt, exact)) => match probes.after_refusal(&receipt).await? {",)),
+             "Err(error) => self.reorder(&mut reordering, &mut applied, error).await?,",
+             ("Err(error) => return Err(error),",)),
             ("the writer decides a Publish under the turn it queued (SHARD-v2 R40)",
              "db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, require_turn_support, custody_edep, client_admission_tag, generation_lease, adoption)",
              ("db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, Default::default(), require_turn_support, custody_edep, client_admission_tag, generation_lease, adoption)",)),
@@ -21072,7 +21073,7 @@ class ShellTests(unittest.TestCase):
         shell = "placed-stage-binding"
         for law, original, mutant in (
             ("Stage leaves the ordered attempt to use the writer handle's bounded binding park",
-             "admission, id: id.clone(), key: key.clone(), expected, part: part.clone(), reply,\n            }).await;\n            match result {\n                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {\n                    self.wait_to_rejudge_binding(&mut applied, &mut binding_deadline, binding_end).await?;",
+             "admission, id: id.clone(), key: key.clone(), expected, part: part.clone(), reply,\n            }).await;\n            match result {\n                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {\n                    self.reorder(&mut reordering, &mut applied, error).await?;",
              "admission, id: id.clone(), key: key.clone(), expected, part: part.clone(), reply,\n            }).await;\n            match result {\n                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {\n                    return Err(error);"),
             ("Stage uses BindingClosed only for the settled ordinal carried by the ordered decision",
              "if let Some(location) = rtdb_tx::errors::staged_binding_location(&error)",

@@ -26,6 +26,41 @@ fn binding_park_honors_the_shorter_caller_deadline_without_extending_it() {
     assert_eq!(binding_park_end(now, 101, None, None) - now, Duration::from_secs(15));
 }
 
+#[tokio::test]
+async fn a_submission_deferred_again_and_again_ends_with_its_deferral_at_the_reordering_deadline() {
+    use crate::test_support::{Cell, DATABASE};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let handle = WriterHandle::new(cell.writer(DATABASE, 1).await);
+    tokio::time::pause();
+    let started = handle.monotonic.now();
+    let lapse = Timestamp(handle.wall.now().as_micros() + 60_000_000);
+    let mut reordering = Reordering::new(None);
+    let mut applied = handle.watch_applied();
+    let mut waits = 0;
+    let ended = loop {
+        match handle.reorder(&mut reordering, &mut applied, rtdb_tx::transact::reservation_deferred(lapse)).await {
+            Ok(()) => waits += 1,
+            Err(error) => break error,
+        }
+        assert!(waits < 1_000, "a deferral that never lapses is ordered again forever");
+    };
+    assert_eq!(ended.code, rtdb_tx::errors::RESERVATION_DEFERRED);
+    assert!(handle.monotonic.now() - started <= std::time::Duration::from_secs(15));
+    let other = Anomaly::from_code(crate::errors::INCOMPLETE, "not a refusal to wait on");
+    assert_eq!(handle.reorder(&mut Reordering::new(None), &mut applied, other).await.unwrap_err().code, crate::errors::INCOMPLETE);
+}
+
+#[test]
+fn descendant_probe_rounds_are_capped() {
+    let mut reordering = Reordering::new(None);
+    for _ in 0..Reordering::PROBE_ROUNDS {
+        reordering.probe_round().unwrap();
+    }
+    assert_eq!(reordering.probe_round().unwrap_err().code, crate::errors::INCOMPLETE);
+}
+
 /// admits an inline Submit's: a writer with no durable deadline index refuses them. GUESSED: the test cell's writer is unsharded,
 /// and the predicate is exercised directly.
 #[tokio::test]

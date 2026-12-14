@@ -137,7 +137,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "AD2 Submit propagates a failed probe without retrying the decision": "match probes\\.after_refusal\\(receipt\\)\\.await\\? \\{\\s*ProbeProgress::Return => \\{\\}\\s*ProbeProgress::Retry => continue,\\s*\\}"
+        "AD2 Submit propagates a failed probe without retrying the decision": "if let Ok\\(\\(receipt, _\\)\\) = &result\\s*&& let ProbeProgress::Retry = probes\\.after_refusal\\(receipt\\)\\.await\\?\\s*\\{\\s*reordering\\.probe_round\\(\\)\\?;\\s*continue;\\s*\\}"
       }
     },
     {
@@ -145,7 +145,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "AD2 Publish propagates a failed probe without retrying the decision": "match probes\\.after_refusal\\(&receipt\\)\\.await\\? \\{\\s*ProbeProgress::Return => return Ok\\(\\(receipt, exact\\)\\),\\s*ProbeProgress::Retry => \\{\\}\\s*\\}"
+        "AD2 Publish propagates a failed probe without retrying the decision": "Ok\\(\\(receipt, exact\\)\\) => match probes\\.after_refusal\\(&receipt\\)\\.await\\? \\{\\s*ProbeProgress::Return => return Ok\\(\\(receipt, exact\\)\\),\\s*ProbeProgress::Retry => reordering\\.probe_round\\(\\)\\?,\\s*\\}"
       }
     },
     {

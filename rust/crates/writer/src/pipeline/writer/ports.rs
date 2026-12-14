@@ -638,8 +638,7 @@ impl WriterHandle {
         &self, admission: PublicationAdmission, id: PublicationId, key: PartKey, expected: Option<[u8; 32]>,
         part: Part,
     ) -> Result<StagedPart> {
-        let binding_end = super::binding_caller_end(None, admission.grant);
-        let mut binding_deadline = None;
+        let mut reordering = super::Reordering::new(super::binding_caller_end(None, admission.grant));
         loop {
             let mut applied = self.watch_applied();
             let result = self.call_after_cut(|reply| AfterCutControl::StagePart {
@@ -647,7 +646,7 @@ impl WriterHandle {
             }).await;
             match result {
                 Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {
-                    self.wait_to_rejudge_binding(&mut applied, &mut binding_deadline, binding_end).await?;
+                    self.reorder(&mut reordering, &mut applied, error).await?;
                 }
                 result => return result,
             }
@@ -685,8 +684,7 @@ impl WriterHandle {
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         use crate::erasure::{ProbeProgress, ProbeRound};
 
-        let binding_end = super::binding_caller_end(within, admission.grant);
-        let mut binding_deadline = None;
+        let mut reordering = super::Reordering::new(super::binding_caller_end(within, admission.grant));
         let mut probes = ProbeRound::new(descendant_reader);
         loop {
             let mut applied = self.watch_applied();
@@ -696,24 +694,11 @@ impl WriterHandle {
                 generation_lease: generation_lease.clone(), adoption: probes.evidence(), reply,
             }).await;
             match result {
-                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {
-                    self.wait_to_rejudge_binding(&mut applied, &mut binding_deadline, binding_end).await?;
-                }
-                Err(error) if error.code == rtdb_tx::errors::RESERVATION_DEFERRED => {
-                    let Some(until) = error.context.get("until-micros").and_then(|until| until.as_i64()) else {
-                        return Err(error);
-                    };
-                    let micros = until.saturating_sub(self.wall.now().as_micros()).max(1_000) as u64;
-                    tokio::select! {
-                        result = applied.local_changed() => result?,
-                        () = self.monotonic.sleep(std::time::Duration::from_micros(micros)) => {}
-                    }
-                }
+                Err(error) => self.reorder(&mut reordering, &mut applied, error).await?,
                 Ok((receipt, exact)) => match probes.after_refusal(&receipt).await? {
                     ProbeProgress::Return => return Ok((receipt, exact)),
-                    ProbeProgress::Retry => {}
+                    ProbeProgress::Retry => reordering.probe_round()?,
                 },
-                Err(error) => return Err(error),
             }
         }
     }

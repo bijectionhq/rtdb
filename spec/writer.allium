@@ -220,6 +220,11 @@ use "./read.allium" as read
 -- The single-log writer refuses a prior incarnation's deciding conflict with ReservationRestored before replaying any grant, and a conflict of the restored incarnation redeems fresh above the marker.
 -- A successor database refuses a ticket or conflict of the database it succeeded with ReservationSucceeded, naming itself and the cut it was born at.
 -- A deferred Submit waits outside the ordering task and starts its next decision on the new predecessor.
+-- A deferred or binding-replanned submission waits on the writer's monotonic clock for the applied head to move or its deferral to lapse.
+-- Every such wait of one submission shares the deadline its first wait fixed, so no refusal orders a submission again forever.
+-- Past that deadline a deferral ends with its own typed refusal and a binding replan with its incomplete refusal.
+-- A submission takes at most eight rounds of descendant probes before it is refused incomplete.
+-- An idle family hold lease that fails to end is retried a lease later while the writer goes on serving.
 -- A turn lapses at the earlier of the caller's deadline and the configured attempt lease.
 -- A dedicated submission that would invalidate an earlier live intersecting turn defers, including a submission without a ticket.
 -- A submission without a ticket can share an append group and applies the same reservation check at its speculative predecessor.

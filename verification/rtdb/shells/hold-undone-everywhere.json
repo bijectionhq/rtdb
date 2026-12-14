@@ -14,7 +14,7 @@
       ],
       "require": {
         "G10 the restore's party is taken by the hold queue's CAS, after the descendant gate admits it (§2.10-H.19 G10, H.1.1)": "if\\s*let\\s*Some\\(gate\\)\\s*=\\s*self\\.seated_hold_gate\\(\\)\\s*\\{\\s*gate\\.admits_restore\\(\\)\\.await\\?;\\s*\\}\\s*let\\s*\\(store,\\s*family,\\s*issuer\\)\\s*=\\s*\\(Arc::clone\\(\\&self\\.store\\),\\s*self\\.family_lineage\\(\\),\\s*self\\.options\\.database\\);",
-        "G10 a restore that waited its bound gives its place up, so it never blocks a hold it does not run beside (§2.10-H.19 G10, U6)": "if\\s*tokio::time::Instant::now\\(\\)\\s*>=\\s*until\\s*\\{\\s*HoldFence::release_restore_party\\(store\\.as_ref\\(\\),\\s*family,\\s*issuer\\)\\.await\\?;\\s*return\\s*Err\\(hold_fence::restore_hold_busy\\(\\)\\);"
+        "G10 a restore that waited its bound gives its place up, so it never blocks a hold it does not run beside (§2.10-H.19 G10, U6)": "if\\s*monotonic\\.now\\(\\)\\s*>=\\s*until\\s*\\{\\s*HoldFence::release_restore_party\\(store\\.as_ref\\(\\),\\s*family,\\s*issuer\\)\\.await\\?;\\s*return\\s*Err\\(hold_fence::restore_hold_busy\\(\\)\\);"
       }
     },
     {

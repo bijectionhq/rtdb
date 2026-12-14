@@ -118,7 +118,8 @@ impl WriterCore {
             gate.admits_restore().await?;
         }
         let (store, family, issuer) = (Arc::clone(&self.store), self.family_lineage(), self.options.database);
-        let until = tokio::time::Instant::now() + self.options.hold_lease.saturating_mul(2);
+        let monotonic = self.monotonic();
+        let until = monotonic.now().saturating_add(self.options.hold_lease.saturating_mul(2));
         let mut pause = None;
         loop {
             match HoldFence::take_restore_party(store.as_ref(), family, issuer, || self.options.wall.now().as_micros()).await {
@@ -138,13 +139,13 @@ impl WriterCore {
                     return Err(error);
                 }
             }
-            if tokio::time::Instant::now() >= until {
+            if monotonic.now() >= until {
                 HoldFence::release_restore_party(store.as_ref(), family, issuer).await?;
                 return Err(hold_fence::restore_hold_busy());
             }
             let next = hold_fence::hold_poll(pause);
             pause = Some(next);
-            tokio::time::sleep(next).await;
+            monotonic.sleep(next).await;
         }
     }
 
@@ -439,7 +440,7 @@ impl FamilyCapture {
         interval: Duration,
     ) -> Result<Committed> {
         let takeover = StreamTakeover::Wake(self.due_reporter.as_deref());
-        let settled = settle_stream(self.store.as_ref(), family, instance, &log, interval, takeover).await?;
+        let settled = settle_stream(self.store.as_ref(), family, instance, &log, interval, takeover, self.monotonic.as_ref()).await?;
         match settled {
             SettledStream::Head { head, epoch, through } => self.read_settled_member(log, family, head, epoch, through).await,
             // H.19 G11 step 3: a pending private rewind settled by its fenced segment is captured from its base, whether or not
@@ -477,7 +478,7 @@ impl FamilyCapture {
             pending.extend(lineage::children(store, member).await?);
             let sibling = family_member_address(log.sibling(member)).await?;
             let takeover = StreamTakeover::Wake(self.due_reporter.as_deref());
-            let settled = settle_stream(store, family, instance, &sibling, self.hold_lease, takeover).await?;
+            let settled = settle_stream(store, family, instance, &sibling, self.hold_lease, takeover, self.monotonic.as_ref()).await?;
             // A pending rewind's fenced segment, an ended log: no stream of the member appends.
             let SettledStream::Head { head, epoch, through } = settled else { continue };
             if matches!(head, Head::End { .. }) {
@@ -643,10 +644,12 @@ pub enum SettledStream {
 /// segment. An `Opening` lease settles only by (d). Never by age: past `HOLD_ARM_WAIT` the capture cannot complete.
 pub async fn settle_stream(
     store: &UnitStore, family: Uuid, instance: &FenceInstance, log: &DatabaseLog, interval: Duration,
-    takeover: StreamTakeover<'_>,
+    takeover: StreamTakeover<'_>, monotonic: &dyn rtdb_effects::Monotonic,
 ) -> Result<SettledStream> {
     let probe = FreshProbe::new(log.clone());
-    let arm_by = tokio::time::Instant::now() + hold_arm_wait(interval);
+    let started = monotonic.now();
+    let arm_by = started.saturating_add(hold_arm_wait(interval));
+    let give_up = started.saturating_add(hold_arm_wait(interval) + hold_takeover_wait(interval));
     let wait = async {
         let mut pause = None;
         let mut taken_over = false;
@@ -660,7 +663,7 @@ pub async fn settle_stream(
                     }
                     let next = hold_fence::hold_poll(pause);
                     pause = Some(next);
-                    tokio::time::sleep(next).await;
+                    monotonic.sleep(next).await;
                     continue;
                 }
                 Err(error) => return Err(rtdb_log::log_error(error)),
@@ -684,7 +687,7 @@ pub async fn settle_stream(
             }
             // H.19 G6: a lease of this tenure that outlived `HOLD_ARM_WAIT` is ended only by a successor's seal, which
             // settles the stream by (d); it is never settled by its age.
-            if !taken_over && tokio::time::Instant::now() >= arm_by
+            if !taken_over && monotonic.now() >= arm_by
                 && lease.is_some_and(|lease| matches!(lease.state, HoldLeaseState::Open { .. } | HoldLeaseState::Opening { .. }))
             {
                 taken_over = true;
@@ -694,10 +697,13 @@ pub async fn settle_stream(
             }
             let next = hold_fence::hold_poll(pause);
             pause = Some(next);
-            tokio::time::sleep(next).await;
+            monotonic.sleep(next).await;
         }
     };
-    tokio::time::timeout(hold_arm_wait(interval) + hold_takeover_wait(interval), wait).await.map_err(|_| takeover_blocked())?
+    tokio::select! {
+        settled = wait => settled,
+        () = monotonic.sleep_until(give_up) => Err(takeover_blocked()),
+    }
 }
 
 /// H.19 G11: the register holds a pending restore. A `Hot` working segment is fenced, the same idempotent fence the
