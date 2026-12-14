@@ -14,7 +14,7 @@
         "rust/crates/writer/src/due.rs"
       ],
       "require": {
-        "router retirement is one due per issuer and erase": "Self::AfterErase\\(after\\) => DueKey::AfterErase\\(\\*after\\)"
+        "router retirement is one due per issuer and erase": "Self::AfterErase\\(after\\) => DueKey::AfterErase\\(after\\.clone\\(\\)\\)"
       }
     },
     {
@@ -23,7 +23,8 @@
       ],
       "require": {
         "arming a follow-up again finds the item it armed (SHARD-v2 R52, R53)": "matches!\\(marker\\.kind, DueKind::AfterErase \\| DueKind::ScopeJob \\| DueKind::Maintenance \\| DueKind::IndexExpiry \\| DueKind::ReactionConversion\\) && armed\\.id == marker\\.id",
-        "the router retirement marker is keyed by the issuer and exact erase position": "id:\\ format!\\(\"\\{issuer\\}\\.\\{:016x\\}\\-r\\-u\\-0000000000000000\",\\ after\\.position\\)"
+        "the router retirement marker is keyed by the issuer and exact erase position": "AfterErasePurpose::RouterRetirement => \\(0, format!\\(\"\\{target\\}\\.\\{:016x\\}-r-u-0000000000000000\", after\\.position\\)\\)",
+        "a condemned rewrite marker binds the reader, erase and due time": "AfterErasePurpose::RewriteCondemned \\{ issuer, due, \\.\\. \\} => \\(\\s*pacing_millis\\(due\\.0\\), format!\\(\"\\{target\\}\\.\\{:016x\\}-c-\\{\\}\", after\\.position, issuer\\.simple\\(\\)\\),"
       }
     },
     {
@@ -54,6 +55,14 @@
       ],
       "require": {
         "the issuer arms Home router retirement for a ledger entry naming a router model": "(?s)let model_table = rtdb_tx::typed::routers::router_models_table\\(\\);\\s*if entry\\.tables\\.iter\\(\\)\\.any\\(\\|\\(table, _\\)\\| \\*table == model_table\\) \\{\\s*reporter\\.arm_after_erase\\(issuer, AfterErase::router_retirement\\(issuer, position\\)\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure.rs"
+      ],
+      "require": {
+        "an erase pass arms a due for a reached reader of a condemned inherited file": "for member in members\\.iter\\(\\)\\.filter\\(\\|member\\| outcome\\.reached\\.contains\\(&member\\.database\\)\\) \\{\\s+if plan\\.reads_condemned\\(member, issuer, position\\)\\.await\\? \\{\\s+rewrite_due\\.arm\\(RewriteCondemned \\{ issuer, position, reader: member\\.database, due \\}\\)\\.await\\?;"
       }
     }
   ]

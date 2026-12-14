@@ -356,7 +356,7 @@ impl<'a> ErasePlan<'a> {
         Ok(members)
     }
 
-    async fn member(&self, database: Uuid) -> Result<Option<Member>> {
+    pub(super) async fn member(&self, database: Uuid) -> Result<Option<Member>> {
         let store = self.storage.store();
         let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
         let (root, through, born_of) = match newest_cold(store.as_ref(), database).await? {
@@ -373,6 +373,28 @@ impl<'a> ErasePlan<'a> {
         let successors = LineageSuccessors::resolved(Arc::clone(store), self.storage.units().clone(), database, &chain);
         let catalog = catalog.with_successors(Arc::new(successors));
         Ok(Some(Member { database, root, catalog: Arc::new(catalog), through, chain }))
+    }
+
+    pub(super) async fn reads_condemned(&self, member: &Member, issuer: Uuid, position: u64) -> Result<bool> {
+        if member.database == issuer || !member.chain.contains(&issuer) || self.storage.disposed(member.database).await? {
+            return Ok(false);
+        }
+        let inherited_root = RegisteredForkBirth::current(self.storage.store().as_ref(), member.database).await?
+            .is_some_and(|birth| birth.fork().catalog_owner() != member.database);
+        let catalog = member.catalog.with_successors(Arc::new(NoSuccessors));
+        for table in catalog.tables() {
+            for file in catalog.tries(table).await?.files() {
+                if !inherited_root && file.admitted != Version(0) {
+                    continue;
+                }
+                let Some((key, seal, pages)) = super::data_object(&file.descriptor, self.storage.incidents())? else { continue; };
+                let successors = self.storage.units().keys().fresh_object_successors(&key, seal, pages).await?;
+                if successors.iter().any(|(_, successor)| super::condemned_by(&successor.patch) == Some((issuer, position))) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     }
 
     async fn retained_roots(&self, database: Uuid) -> Result<Vec<ObjectRef>> {

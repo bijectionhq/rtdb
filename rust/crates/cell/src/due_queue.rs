@@ -197,19 +197,27 @@ impl DueMarker {
         Self { pool, at: pacing_millis(expiry.expires_at_micros), kind: DueKind::IndexExpiry, id: format!("{db}.{token}") }
     }
 
-    /// One router retirement marker per issuer and erase position.
-    pub(crate) fn after_erase(pool: Pool, issuer: Db, after: &crate::due::AfterErase) -> Self {
-        Self { pool, at: 0, kind: DueKind::AfterErase, id: format!("{issuer}.{:016x}-r-u-0000000000000000", after.position) }
+    /// One marker per erase and target database.
+    pub(crate) fn after_erase(pool: Pool, target: Db, after: &crate::due::AfterErase) -> Self {
+        use crate::due::AfterErasePurpose;
+        let (at, id) = match &after.purpose {
+            AfterErasePurpose::RouterRetirement => (0, format!("{target}.{:016x}-r-u-0000000000000000", after.position)),
+            AfterErasePurpose::RewriteCondemned { issuer, due, .. } => (
+                pacing_millis(due.0), format!("{target}.{:016x}-c-{}", after.position, issuer.simple()),
+            ),
+        };
+        Self { pool, at, kind: DueKind::AfterErase, id }
     }
 
-    /// Whether this marker names the decoded router retirement.
-    pub(crate) fn names_after_erase(&self, issuer: Db, after: &crate::due::AfterErase) -> bool {
-        self.kind == DueKind::AfterErase && after.database == issuer.0 && self.id == Self::after_erase(self.pool.clone(), issuer, after).id
+    /// Whether this marker names the decoded follow-up.
+    pub(crate) fn names_after_erase(&self, target: Db, after: &crate::due::AfterErase) -> bool {
+        self.kind == DueKind::AfterErase && after.database == target.0 && self.id == Self::after_erase(self.pool.clone(), target, after).id
     }
 
     fn is_after_erase(&self) -> bool {
         self.kind == DueKind::AfterErase && self.id.split_once('.').is_some_and(|(_, token)| {
             token.strip_suffix("-r-u-0000000000000000").is_some_and(|position| hex_token(position, 16))
+                || token.split_once("-c-").is_some_and(|(position, issuer)| hex_token(position, 16) && hex_token(issuer, 32))
         })
     }
 
@@ -2012,7 +2020,7 @@ mod tests {
         let work = timers.due(&pool, &marker.prefix(), 20, 1).await.unwrap().pop().unwrap();
         timers.retime(&work, 100, Attempt::Claim { by: &node }).await.unwrap().unwrap();
 
-        let other_database = AfterErase { database: db(5).0, ..after };
+        let other_database = AfterErase { database: db(5).0, ..after.clone() };
         assert_eq!(marker, DueMarker::after_erase(pool.clone(), issuer, &other_database));
         assert!(timers.holds_after_erase_claim(pool.clone(), issuer, &after, &node, 21).await.unwrap());
         assert!(!timers.holds_after_erase_claim(pool.clone(), issuer, &other_database, &node, 21).await.unwrap());

@@ -137,8 +137,8 @@ async fn a_home_router_retirement_is_one_due_per_erase_and_fires_at_the_issuer()
     let issuer = Db(Uuid::from_u128(90));
     let after = AfterErase::router_retirement(issuer.0, 0x2a);
     let reporter = CellDueReporter::new(registers.clone(), pool.clone(), "n");
-    reporter.arm_after_erase(issuer.0, after).await.unwrap();
-    reporter.arm_after_erase(issuer.0, after).await.unwrap();
+    reporter.arm_after_erase(issuer.0, after.clone()).await.unwrap();
+    reporter.arm_after_erase(issuer.0, after.clone()).await.unwrap();
     let marker = DueMarker::after_erase(pool.clone(), issuer, &after);
     assert_eq!(DueMarker::parse(&marker.key()).unwrap(), marker);
     assert_eq!(marker.db(), Some(issuer));
@@ -153,8 +153,40 @@ async fn a_home_router_retirement_is_one_due_per_erase_and_fires_at_the_issuer()
     assert_eq!(armed.len(), 1, "armed again, the follow-up is the same due");
     runner.fire_work(&armed[0], false).await.unwrap();
     assert_eq!(*exec.purposes.lock(), vec![issuer]);
-    assert_eq!(*exec.fired.lock(), vec![DuePurpose::AfterErase(after)], "the fire carries the payload its marker names");
+    assert_eq!(*exec.fired.lock(), vec![DuePurpose::AfterErase(after.clone())], "the fire carries the payload its marker names");
     assert!(!DuePurpose::AfterErase(after).is_pool_level(), "a follow-up reaches a writer, under a wake permit");
+}
+
+#[tokio::test]
+async fn a_condemned_rewrite_is_due_at_the_readers_current_pool() {
+    use crate::due::AfterErase;
+    use rtdb_store::register::Cell;
+    use rtdb_value::timestamp::Timestamp;
+
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, runner) = runner(exec.clone());
+    let cell = Cell::new("cell");
+    let reader_pool = Pool::new("p");
+    let issuer_pool = Pool::new("issuer");
+    let issuer = Db(Uuid::from_u128(90));
+    let reader = Db(Uuid::from_u128(91));
+    registers.control_records().publish_unnamed_route(&cell, &reader_pool, reader).await.unwrap();
+    let after = AfterErase::rewrite_condemned(issuer.0, 0x2a, reader.0, "cell".into(), Timestamp(25_001));
+    let reporter = CellDueReporter::new(registers.clone(), issuer_pool.clone(), "n");
+    reporter.arm_after_erase(issuer.0, after.clone()).await.unwrap();
+    reporter.arm_after_erase(issuer.0, after.clone()).await.unwrap();
+
+    let marker = DueMarker::after_erase(reader_pool.clone(), reader, &after);
+    assert_eq!(DueMarker::parse(&marker.key()).unwrap(), marker);
+    assert_eq!(marker.at, 26);
+    assert_eq!(marker.db(), Some(reader));
+    let timers = registers.timers();
+    assert!(timers.markers_of(&issuer_pool, &marker.id).await.unwrap().is_empty());
+    assert!(timers.due(&reader_pool, &marker.prefix(), 25, 8).await.unwrap().is_empty());
+    let [work] = timers.due(&reader_pool, &marker.prefix(), 26, 8).await.unwrap().try_into().ok().unwrap();
+    runner.fire_work(&work, false).await.unwrap();
+    assert_eq!(*exec.purposes.lock(), vec![reader]);
+    assert_eq!(*exec.fired.lock(), vec![DuePurpose::AfterErase(after)]);
 }
 
 #[tokio::test]

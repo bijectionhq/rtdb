@@ -12,7 +12,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 pub use rtdb_row_deadlines::DueTarget;
-use rtdb_value::{coord::Lsn, error::Result, id::TableRef};
+use rtdb_value::{coord::Lsn, error::Result, id::TableRef, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -67,17 +67,35 @@ pub struct AppDue {
     pub opaque: Vec<u8>,
 }
 
-/// Retire the issuer's affected router generations after its erase has purged them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+/// Work owed by an erase after its patch or purge.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "AfterEraseWire", into = "AfterEraseWire")]
 pub struct AfterErase {
     pub position: u64,
     pub database: Uuid,
+    pub purpose: AfterErasePurpose,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AfterErasePurpose {
+    RouterRetirement,
+    RewriteCondemned { issuer: Uuid, cell: String, due: Timestamp },
 }
 
 impl AfterErase {
     pub fn router_retirement(database: Uuid, position: u64) -> Self {
-        Self { position, database }
+        Self { position, database, purpose: AfterErasePurpose::RouterRetirement }
+    }
+
+    pub fn rewrite_condemned(issuer: Uuid, position: u64, reader: Uuid, cell: String, due: Timestamp) -> Self {
+        Self { position, database: reader, purpose: AfterErasePurpose::RewriteCondemned { issuer, cell, due } }
+    }
+
+    pub fn issuer(&self) -> Uuid {
+        match self.purpose {
+            AfterErasePurpose::RouterRetirement => self.database,
+            AfterErasePurpose::RewriteCondemned { issuer, .. } => issuer,
+        }
     }
 
     /// Decodes a persisted invitation. A recognized retired follow-up has no Home purpose.
@@ -90,6 +108,7 @@ impl AfterErase {
 #[derive(Serialize, Deserialize)]
 enum OwedAfterErase {
     RouterRetirement,
+    RewriteCondemned,
     KeptTotals,
     OwnerFence,
     PurgeLog,
@@ -104,13 +123,29 @@ struct AfterEraseWire {
     owner: DueTarget,
     placed: u64,
     database: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rewrite: Option<RewriteCondemnedWire>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RewriteCondemnedWire {
+    issuer: Uuid,
+    cell: String,
+    due_micros: i64,
 }
 
 impl From<AfterErase> for AfterEraseWire {
     fn from(after: AfterErase) -> Self {
+        let (owed, rewrite) = match after.purpose {
+            AfterErasePurpose::RouterRetirement => (OwedAfterErase::RouterRetirement, None),
+            AfterErasePurpose::RewriteCondemned { issuer, cell, due } => (
+                OwedAfterErase::RewriteCondemned, Some(RewriteCondemnedWire { issuer, cell, due_micros: due.0 }),
+            ),
+        };
         Self {
-            position: after.position, owed: OwedAfterErase::RouterRetirement, owner: DueTarget::Unsharded,
-            placed: 0, database: after.database,
+            position: after.position, owed, owner: DueTarget::Unsharded,
+            placed: 0, database: after.database, rewrite,
         }
     }
 }
@@ -119,11 +154,17 @@ impl TryFrom<AfterEraseWire> for AfterErase {
     type Error = &'static str;
 
     fn try_from(wire: AfterEraseWire) -> std::result::Result<Self, Self::Error> {
-        let AfterEraseWire { position, owed, owner, placed, database } = wire;
-        if !matches!(owed, OwedAfterErase::RouterRetirement) || !owner.is_unsharded() || placed != 0 {
-            return Err("A router retirement requires the Home log");
+        let AfterEraseWire { position, owed, owner, placed, database, rewrite } = wire;
+        if !owner.is_unsharded() || placed != 0 {
+            return Err("An erase follow-up requires the Home log");
         }
-        Ok(Self::router_retirement(database, position))
+        match (owed, rewrite) {
+            (OwedAfterErase::RouterRetirement, None) => Ok(Self::router_retirement(database, position)),
+            (OwedAfterErase::RewriteCondemned, Some(rewrite)) if rewrite.issuer != database && !rewrite.cell.is_empty() => {
+                Ok(Self::rewrite_condemned(rewrite.issuer, position, database, rewrite.cell, Timestamp(rewrite.due_micros)))
+            }
+            _ => Err("An erase follow-up lacks its purpose's evidence"),
+        }
     }
 }
 
@@ -266,7 +307,7 @@ impl DuePurpose {
             Self::Orphan { segment, .. } => DueKey::Orphan { segment: segment.clone() },
             Self::Awake { .. } => DueKey::Awake,
             Self::Sweep { .. } => DueKey::Sweep,
-            Self::AfterErase(after) => DueKey::AfterErase(*after),
+            Self::AfterErase(after) => DueKey::AfterErase(after.clone()),
             Self::ScopeJob { due, .. } => DueKey::ScopeJob(*due),
         }
     }

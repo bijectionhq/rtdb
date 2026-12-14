@@ -12,7 +12,7 @@ use rtdb_log::{KeeperTime, PoolLog, log_error, write_error};
 use rtdb_log::ended::LogEnded;
 use rtdb_store::fork_upload::staging::{ForkStagingPhase, staging_pending};
 use rtdb_store::register::{Cell, Db, Millis, Pool};
-use rtdb_value::error::{Anomaly, ConflictKind, IncorrectKind, Kind, NotFoundKind, Result};
+use rtdb_value::error::{Anomaly, BusyKind, ConflictKind, IncorrectKind, Kind, NotFoundKind, Result};
 use uuid::Uuid;
 
 use super::{
@@ -269,6 +269,13 @@ impl PoolDueWork for NodePoolDueWork {
 
     async fn after_erase_owed(&self, issuer: Db, after: &AfterErase) -> Result<bool> {
         require_base_erase_follow_up(issuer, after)?;
+        if let crate::due::AfterErasePurpose::RewriteCondemned { issuer: erased_by, .. } = &after.purpose {
+            let opener = self.databases.opener();
+            let storage = self.databases.collection().erasure(opener);
+            let time = KeeperTime::new(&self.log.database(after.database));
+            return rtdb_erasure::Collector::over(&storage, time)
+                .rewrite_condemned_owed(*erased_by, after.position, after.database).await;
+        }
         use rtdb_erasure::progress::EraseProgressRecords;
         use rtdb_erase_ledger::erase_ledger;
 
@@ -289,6 +296,15 @@ impl PoolDueWork for NodePoolDueWork {
 
     async fn after_erase(&self, issuer: Db, after: &AfterErase) -> Result<()> {
         require_base_erase_follow_up(issuer, after)?;
+        if let crate::due::AfterErasePurpose::RewriteCondemned { .. } = &after.purpose {
+            let pending = || Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(), "The reader still holds a condemned inherited file");
+            let seated = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).ok_or_else(pending)?;
+            seated.seat.writer().rewrite_inherited_files(self.databases.jobs()).await?;
+            if self.after_erase_owed(issuer, after).await? {
+                return Err(pending());
+            }
+            return Ok(());
+        }
         use rtdb_erasure::progress::{EraseProgress, EraseProgressRecords};
         use rtdb_erase_ledger::erase_ledger;
         use rtdb_unit_store::{keyrings::PublicationKeys, publication::UploadTag};
@@ -925,9 +941,9 @@ mod tests {
     }
 }
 
-fn require_base_erase_follow_up(issuer: Db, after: &AfterErase) -> Result<()> {
-    if after.database == issuer.0 {
+fn require_base_erase_follow_up(target: Db, after: &AfterErase) -> Result<()> {
+    if after.database == target.0 {
         return Ok(());
     }
-    Err(Anomaly::from_code(crate::errors::DUE_KEY, "The router retirement belongs to another issuer"))
+    Err(Anomaly::from_code(crate::errors::DUE_KEY, "The erase follow-up belongs to another database"))
 }

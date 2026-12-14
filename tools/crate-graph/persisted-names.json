@@ -9433,6 +9433,7 @@
    "OwedAfterErase::KeptTotals",
    "OwedAfterErase::OwnerFence",
    "OwedAfterErase::PurgeLog",
+   "OwedAfterErase::RewriteCondemned",
    "OwedAfterErase::RouterRetirement",
    "OwnerView::Patched",
    "OwnerView::Stored",

@@ -343,6 +343,20 @@ pub struct EraseOutcome {
     pub lost: BTreeMap<ObjectKey, BTreeSet<u32>>,
 }
 
+/// A live fork must replace inherited files condemned by this erase before `due`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RewriteCondemned {
+    pub issuer: Uuid,
+    pub position: u64,
+    pub reader: Uuid,
+    pub due: Timestamp,
+}
+
+#[async_trait::async_trait]
+pub trait CondemnedRewriteDues: Send + Sync {
+    async fn arm(&self, work: RewriteCondemned) -> Result<()>;
+}
+
 impl EraseOutcome {
     fn swept(&self, pass: [u8; 16], has_claim: bool) -> Option<crate::progress::EraseProgress> {
         let changed = [self.patched, self.punctured, self.sketch_pages, self.index_sections]
@@ -534,6 +548,13 @@ pub(super) async fn raise_if_suspended_segment_late(
 
 
 impl Collector {
+    /// Rechecks the reader's registered root when its rewrite invitation fires.
+    pub async fn rewrite_condemned_owed(&self, issuer: Uuid, position: u64, reader: Uuid) -> Result<bool> {
+        let plan = ErasePlan::over(&self.storage);
+        let Some(member) = plan.member(reader).await? else { return Ok(false); };
+        plan.reads_condemned(&member, issuer, position).await
+    }
+
     /// Runs `issuer`'s erase job for every erase in its ledger: what an Erasure timer of `issuer` fires, on a node of
     /// its pool. Each pass walks only the databases whose newest root it has not covered for that erase, so a pass
     /// after a descendant's later flush covers that flush. Returns, per erase position, what the job did.
@@ -657,6 +678,15 @@ impl Collector {
                 marks.publish().await?;
             }
             let mut outcome = swap.rebuild(&erased, &family, writer_epoch, &members, &covered, entry.erase_by, &mut content, &intent).await?;
+            if let Some(rewrite_due) = &self.rewrite_due {
+                let margin = i64::try_from(DEADLINE_MARGIN.as_micros()).unwrap_or(i64::MAX);
+                let due = Timestamp(entry.erase_by.0.saturating_sub(margin));
+                for member in members.iter().filter(|member| outcome.reached.contains(&member.database)) {
+                    if plan.reads_condemned(member, issuer, position).await? {
+                        rewrite_due.arm(RewriteCondemned { issuer, position, reader: member.database, due }).await?;
+                    }
+                }
+            }
             if outcome.punctured > 0 {
                 erase_ledger::record_punctured(marking.as_ref(), &domain, issuer, position).await?;
             }

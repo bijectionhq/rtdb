@@ -29,7 +29,7 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_effects::{Monotonic, WallClock};
 use rtdb_store::register::{Db, Millis, NodeId, Pool, RegisterRead};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
 use tokio::sync::{Notify, Semaphore, broadcast, watch};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
@@ -371,12 +371,30 @@ pub(crate) async fn report_due(
 /// Arms `after`, a follow-up the erase of `issuer` owes, as one item keyed by the erase, what is owed, the owner and the
 /// placement version, its payload in the body (SHARD-v2 R52, R53).
 async fn arm_after_erase(registers: &Registers, pool: &Pool, issuer: Db, after: &crate::due::AfterErase, armed_by: &str) -> Result<()> {
-    if after.database != issuer.0 {
-        return Err(Anomaly::from_code(crate::errors::DUE_KEY, "The router retirement report names another issuer"));
+    use crate::due::AfterErasePurpose;
+    if after.issuer() != issuer.0 {
+        return Err(Anomaly::from_code(crate::errors::DUE_KEY, "The erase follow-up report names another issuer"));
     }
     let payload = serde_json::to_string(after)
         .map_err(|error| Anomaly::from_code(crate::errors::DUE_KEY, format!("An erase follow-up does not encode: {error}")))?;
-    registers.timers().arm_named(&DueMarker::after_erase(pool.clone(), issuer, after), armed_by, Some(&payload)).await
+    let target = Db(after.database);
+    let timers = registers.timers();
+    match &after.purpose {
+        AfterErasePurpose::RouterRetirement => {
+            timers.arm_named(&DueMarker::after_erase(pool.clone(), target, after), armed_by, Some(&payload)).await
+        }
+        AfterErasePurpose::RewriteCondemned { cell, .. } => {
+            let cell = rtdb_store::register::Cell::new(cell);
+            let records = registers.control_records();
+            let moved = || Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(), "The condemned-file reader's route is unsettled");
+            let route = records.read_route(&cell, target).await?.ok_or_else(moved)?.value;
+            timers.arm_named(&DueMarker::after_erase(route.pool.clone(), target, after), armed_by, Some(&payload)).await?;
+            if records.read_route(&cell, target).await?.is_none_or(|current| current.value.stamp() != route.stamp()) {
+                return Err(moved());
+            }
+            Ok(())
+        }
+    }
 }
 
 /// Arms the hold-close invitation on the issuer timer.

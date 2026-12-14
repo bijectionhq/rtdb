@@ -8,7 +8,7 @@ mod storage;
 
 pub use passes::collection::{Audit, ByReachability, Collected, DisposalProgress, LossReleaseRefusal, Reclamation};
 pub use passes::collector::Collector;
-pub use passes::erasure::{EraseOutcome, audit::EraseAudit};
+pub use passes::erasure::{CondemnedRewriteDues, EraseOutcome, RewriteCondemned, audit::EraseAudit};
 pub use passes::collection::SignedLineageFloor;
 pub use storage::{DisposalStep, ErasureOptions, ErasureStorage, ParkedFloorReader};
 

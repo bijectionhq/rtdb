@@ -1616,35 +1616,64 @@ async fn terminal_retention_preserves_a_new_forks_pages_after_the_parents_hold_e
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     use rtdb_log::ended::LogEnded;
 
+    #[derive(Default)]
+    struct RewriteDues(std::sync::Mutex<Vec<rtdb_erasure::RewriteCondemned>>);
+
+    #[async_trait::async_trait]
+    impl rtdb_erasure::CondemnedRewriteDues for RewriteDues {
+        async fn arm(&self, work: rtdb_erasure::RewriteCondemned) -> rtdb_value::error::Result<()> {
+            self.0.lock().unwrap().push(work);
+            Ok(())
+        }
+    }
+
     let cell = Cell::new();
     cell.at(1_000);
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
-    parent.transact(put(1, 1, "erased")).await.unwrap();
-    parent.transact(put(2, 2, "kept")).await.unwrap();
-    parent.flush().await.unwrap();
+    parent.transact(put_many(1, 1..=2)).await.unwrap();
+    parent.retained_root(None).await.unwrap();
+    let [original]: [Stored; 1] = published_data(&parent).await.try_into().ok().unwrap();
     parent.transact(erase(3, 1)).await.unwrap();
     let parked = parent.park_cold().await.unwrap();
     parent.seal_parked(parked).await.unwrap();
     let until = TERMINAL_RETENTION_UNTIL;
     let (pool, registers, cell_name, head) = retained_end(&cell, DATABASE, until).await;
     let ended = LogEnded::read(&registers, &cell_name, DATABASE, &head).await.unwrap();
-    let collector = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE));
+    let dues = Arc::new(RewriteDues::default());
+    let collector = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_rewrite_due(dues.clone());
     cell.set_keeper_interval(3_000, 3_001);
     let mut parent = cell.storage.reader_database(DATABASE).await.unwrap();
     let origin = parent.cold_fork_point(CHILD, ForkFrom::Head).await.unwrap();
     cell.child(DATABASE, origin.point.at, origin.point.root).await;
     Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).close_fork_edge(&pool.database(DATABASE), CHILD).await.unwrap();
-    let erase = collector.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let (position, erase) = collector.run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
     assert!(erase.punctured > 0);
     assert!(erase.reached.contains(&CHILD));
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1);
     assert_eq!(LogEnded::read(&registers, &cell_name, DATABASE, &head).await.unwrap().retain_until(), Some(until));
     assert_eq!(collector.dispose(&cell.logs.observer(ended.db()), ended).await.unwrap_err().code.name, "rtdb.multi/disposal-retained");
 
+    let [due]: [rtdb_erasure::RewriteCondemned; 1] = dues.0.lock().unwrap().clone().try_into().unwrap();
+    assert_eq!((due.issuer, due.reader, due.position), (DATABASE, CHILD, position));
+    let erase_by = rtdb_erase_ledger::erase_ledger::entry(cell.store.as_ref(), "test", DATABASE, position).await.unwrap().erase_by;
+    assert_eq!(due.due.0, erase_by.0 - rtdb_erasure::DEADLINE_MARGIN.as_micros() as i64);
+    let due_at = due.due;
+    assert!(collector.rewrite_condemned_owed(DATABASE, position, CHILD).await.unwrap());
+    let incidents = cell.incidents.count(rtdb_erasure::incidents::REACHED_PAST_DEADLINE_TOTAL);
+    cell.set_keeper_interval(due_at.0, due_at.0 + 1);
+    let child = cell.writer(CHILD, 1).await;
+    child.rewrite_inherited_files(&cell.jobs).await.unwrap();
+    assert!(!collector.rewrite_condemned_owed(DATABASE, position, CHILD).await.unwrap());
+    assert!(published_data(&child).await.iter().all(|file| file.key != original.key));
+    assert_eq!(visible_docs(&child).await, 1);
+    assert!(opening_pages(&cell, &original).await.contains(&false));
+
     cell.set_keeper_interval(until.0, until.0 + 1);
     collector.dispose(&cell.logs.observer(ended.db()), ended).await.unwrap();
     assert!(cell.storage.disposed(DATABASE).await.unwrap());
+    assert!(!cell.stored(&original.key).await);
+    assert_eq!(cell.incidents.count(rtdb_erasure::incidents::REACHED_PAST_DEADLINE_TOTAL), incidents);
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1);
 }
 

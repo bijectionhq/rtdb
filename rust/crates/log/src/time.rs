@@ -129,6 +129,8 @@ impl KeeperTime {
         Self { seat: Some(Arc::clone(&seat.writer)), ..Self::new(&seat.log) }
     }
 
+    pub fn cell(&self) -> &logkeeper_contract::CellId { &self.log.db.cell }
+
     /// Joins a fresh, unsent round through the shared Logkeeper client.
     pub async fn witness(&self) -> Result<Witnessed> {
         let Some(seat) = &self.seat else { return self.witness_scope().await };

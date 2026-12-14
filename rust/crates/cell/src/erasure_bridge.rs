@@ -170,7 +170,14 @@ impl DomainReclaim for DomainCollection {
 
 
     async fn run_erasures(&self, opener: &DatabaseOpener, time: &KeeperTime, issuer: Uuid) -> Result<()> {
-        self.reach.run_erasures(&self.erasure(opener), time, issuer).await
+        let storage = self.erasure(opener);
+        let collector = rtdb_erasure::Collector::over(&storage, time.clone());
+        let collector = if let Some(reporter) = opener.due_reporter() {
+            collector.with_rewrite_due(Arc::new(RewriteDues { reporter: Arc::clone(reporter), cell: time.cell().as_str().to_owned() }))
+        } else {
+            collector
+        };
+        collector.run_erasures(issuer).await.map(drop)
     }
 
 
@@ -184,6 +191,19 @@ impl DomainReclaim for DomainCollection {
             DisposalStep::Gone => DisposalProgress::Gone,
             DisposalStep::Deferred | DisposalStep::Remaining { .. } => DisposalProgress::Pending,
         })
+    }
+}
+
+struct RewriteDues {
+    reporter: Arc<dyn rtdb_writer::due::DueReporter>,
+    cell: String,
+}
+
+#[async_trait::async_trait]
+impl rtdb_erasure::CondemnedRewriteDues for RewriteDues {
+    async fn arm(&self, work: rtdb_erasure::RewriteCondemned) -> Result<()> {
+        let due = rtdb_writer::due::AfterErase::rewrite_condemned(work.issuer, work.position, work.reader, self.cell.clone(), work.due);
+        self.reporter.arm_after_erase(work.issuer, due).await
     }
 }
 

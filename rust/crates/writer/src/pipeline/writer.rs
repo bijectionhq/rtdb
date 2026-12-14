@@ -864,6 +864,23 @@ impl WriterHandle {
         self.request(|reply| Submission::Publication(Box::new(PublicationRequest::new(record, planned)), reply)).await
     }
 
+    /// Publishes an owned root and serves a plan of inherited-file rewrites against it.
+    pub async fn rewrite_inherited_files(&self, jobs: &rtdb_maintenance::jobs::DomainJobs) -> Result<()> {
+        use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+
+        self.retained_root(None).await?;
+        let Some(root) = self.job_root().await? else { return Err(no_writer()); };
+        let database = Uuid::from_bytes(self.database_id);
+        let cancellation = CancellationToken::new();
+        for request in jobs.compaction_requests(database, root).await? {
+            if let Some(record) = jobs.build(&request, &cancellation).await? {
+                self.accept_job(request, JobReply::Built(record)).await?;
+            }
+        }
+        self.retained_root(None).await?;
+        Ok(())
+    }
+
     /// A publisher of what a builder makes over files it read under `planned`.
     pub fn planned(&self, planned: rtdb_fold_core::erasure::LedgerMark) -> PlannedPublisher<'_> {
         PlannedPublisher { pipeline: self, planned }
