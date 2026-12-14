@@ -835,7 +835,7 @@ mod tests {
 
     use super::*;
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn a_standing_one_log_hold_survives_its_due_until_issuer_seat_settle() {
         use crate::due::DueReporter;
         use crate::due_queue::{Attempt, DueMarker};
@@ -882,7 +882,8 @@ mod tests {
         assert_eq!(timers.markers_of(&pool, marker.subject()).await.unwrap(), [DueMarker { at: 1, ..marker }]);
 
         drop(writer);
-        let _successor = logs.writer(issuer, 2).await.unwrap();
+        let successor = logs.writer(issuer, 2).await.unwrap();
+        assert!(matches!(successor.status().role, rtdb_writer::Role::Writer(successor_epoch) if successor_epoch.0 > epoch));
         assert!(SlotRecord::current(store, issuer).await.unwrap().instances.is_empty());
     }
 
