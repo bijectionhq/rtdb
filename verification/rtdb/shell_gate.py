@@ -3291,8 +3291,12 @@ class ShellTests(unittest.TestCase):
     def test_retirement_keeps_the_strict_floor_and_refuses_a_retired_entry(self):
         for law, original, mutant in (
             ("retirement advances strictly monotonically with checked floor above through",
+             "previous.is_some_and(|record| position <= record.through)", "previous.is_some_and(|record| position < record.through)"),
+            ("retirement advances strictly monotonically with checked floor above through",
              "if previous.is_some_and(|record| position <= record.through) || !windows.elapsed(entry, lower) {",
-             "if previous.is_some_and(|record| position < record.through) || !windows.elapsed(entry, lower) {"),
+             "if previous.is_some_and(|record| position <= record.through) {"),
+            ("retirement advances strictly monotonically with checked floor above through",
+             "let floor = position.checked_add(1)?;", "let floor = position;"),
             ("exact retirement evidence is checked before a missing entry can be returned",
              "if at(store, domain, issuer, position).await?.is_some() {", "if false {"),
             ("entry lookup checks retirement on both sides of the physical read",
@@ -3304,14 +3308,30 @@ class ShellTests(unittest.TestCase):
             ("retirement needs both elapsed windows against the witnessed lower bound",
              "age > self.witness.as_micros() && age >= self.decision.as_micros() + self.skew.as_micros()",
              "age > self.witness.as_micros()"),
+            ("retirement needs both elapsed windows against the witnessed lower bound",
+             "age > self.witness.as_micros() &&", "age >= self.witness.as_micros() &&"),
+            ("retirement needs both elapsed windows against the witnessed lower bound",
+             "lower > inflight.deadline(entry.t_e)", "lower >= inflight.deadline(entry.t_e)"),
+            ("retirement needs both elapsed windows against the witnessed lower bound",
+             "enabled.windows(), now.lower(), previous", "enabled.windows(), now.upper(), previous"),
+            ("retirement needs both elapsed windows against the witnessed lower bound",
+             "let lower = now.lower();", "let lower = now.upper();"),
             ("time-only retirement checks resolved ancestors before advancing the frontier",
-             "if retirement::at(store, domain, Uuid::from_bytes(ancestor), erase).await?.is_none()",
-             "if false"),
+             "if retirement::at(store, domain, Uuid::from_bytes(ancestor), erase).await?.is_none() {", "if false {"),
             ("the collector reads an archived receipt and publishes the retirement before deleting its entry",
              "let archived = archive.read(issuer, position).await?;", "let archived = None;"),
             ("the collector reads an archived receipt and publishes the retirement before deleting its entry",
              "let record = retirement::publish(store, domain, eligible).await?;\n            retirement::remove(store, objects, domain, issuer, position).await?;",
              "retirement::remove(store, objects, domain, issuer, position).await?;\n            let record = retirement::publish(store, domain, eligible).await?;"),
+            ("the hosted archive precedes arming collection on every settled status retry",
+             "if records.archive_settled(erased.position(), &state).await? {\n            site.arm_erase_collection().await?;",
+             "{\n            site.arm_erase_collection().await?;"),
+            ("only a settled receipt is archived, and its archive is stored before it is reported",
+             "if !receipt.is_settled() {\n            return Ok(false);\n        }\n        archive.archive(self.issuer, position, receipt).await?;",
+             "archive.archive(self.issuer, position, receipt).await?;"),
+            ("only a settled receipt is archived, and its archive is stored before it is reported",
+             "archive.archive(self.issuer, position, receipt).await?;\n        Ok(true)",
+             "Ok(true)"),
             ("the hosted archive precedes arming collection on every settled status retry",
              "if records.archive_settled(erased.position(), &state).await? {\n            site.arm_erase_collection().await?;\n        }",
              "site.arm_erase_collection().await?;\n        records.archive_settled(erased.position(), &state).await?;"),
@@ -21257,7 +21277,7 @@ class ShellTests(unittest.TestCase):
              ('sections',)),
             ('The retirement authority requires readiness and both declared producers',
              'if !producers.contains("typed.family-subject-scan") || !producers.contains("typed.unit-binding-adoption")',
-             ('if !producers.contains("typed.unit-binding-adoption")', 'if !producers.contains("typed.family-subject-scan")')),
+             ('if !producers.contains("typed.unit-binding-adoption")', 'if !producers.contains("typed.family-subject-scan")', 'if false')),
             ('The domain collector setter requires checked retirement authority',
              'pub fn with_retirement_windows(mut self, windows: Option<rtdb_erase_ledger::retirement::EnabledRetirement>) -> Self {',
              ('pub fn with_retirement_windows(mut self, windows: Option<rtdb_erase_ledger::retirement::Windows>) -> Self {',)),
@@ -21319,12 +21339,13 @@ class ShellTests(unittest.TestCase):
 
     def test_erase_retirement_refused_until_safe(self):
         shell = "erase-retirement-refused-until-safe"
-        for law, original, mutant in (
-            ("retirement authority refuses unless both producers are declared",
-             'if !producers.contains("typed.family-subject-scan") || !producers.contains("typed.unit-binding-adoption") {',
-             'if false {'),
-        ):
-            self.check_rejected_replacements(shell, law, original, (mutant,))
+        law = "retirement authority refuses unless both producers are declared"
+        original = 'if !producers.contains("typed.family-subject-scan") || !producers.contains("typed.unit-binding-adoption") {'
+        self.check_rejected_replacements(shell, law, original, (
+            'if !producers.contains("typed.family-subject-scan") {',
+            'if !producers.contains("typed.unit-binding-adoption") {',
+            'if false {',
+        ))
 
 
     def test_r112_sub_readers_stop_at_the_certified_upper_cut(self):
