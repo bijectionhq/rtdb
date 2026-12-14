@@ -496,6 +496,10 @@ The subscriber ends immediately and the adapter uses the existing `rtdb.data.v1.
 Expiry repair requires the replay vector for a nonzero floor and propagates a refusal of that lookup.
 A keeper replay continuation resumes against its original encoded ceiling, checked before keeper routing.
 The ceiling must be an ordinary keeper position whose source vector covers the replay start.
+A retained keeper coordinate supplies the original range, source position and database but cannot certify its historical head and seal by itself.
+If the exact opening is unavailable for any selected coordinate, the range reports a gap at its last proved cursor.
+Cell delivers any already proved prefix first, then reports only the intersection of the gap's range with the admitted replay interval.
+Excluded coordinates consume the examination budget and carry no projected changes.
 An integrity failure ends the feed as `rtdb.data.v1.Refusal.incomplete_history`.
 An owner-feed `Malformed` ends a poll or subscription immediately as `rtdb.data.v1.Refusal.internal`.
 `Unreachable` consumes the subscription's bounded retry budget for either the page or held wait.

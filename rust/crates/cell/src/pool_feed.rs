@@ -435,17 +435,19 @@ pub struct ReplayGap {
 
 /// Span requested from [`KeeperAdvanceSource::replay`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReplaySpan {
+pub struct ReplaySpan<'a> {
     /// Upper bound hint (keeper floor) the live read reported; replay starts from `cursor`'s
     /// exact source vector and never skips `[cursor.at, keeper_floor)`.
     pub to: Option<Vec<u8>>,
     pub limit: usize,
+    /// The admitted selection, which can be narrower than the keeper range.
+    pub selection: &'a [FeedInterval],
 }
 
 /// Outcome of [`KeeperAdvanceSource::replay`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReplayOutcome {
-    Page(RangePage),
+    Page { page: RangePage, examined: usize },
     ReplayRefused { gap: ReplayGap },
 }
 
@@ -489,7 +491,7 @@ pub trait KeeperAdvanceSource: Send + Sync {
     async fn replay(
         &self,
         cursor: &RangeCursor,
-        span: &ReplaySpan,
+        span: &ReplaySpan<'_>,
     ) -> std::result::Result<ReplayOutcome, ReadRangeError>;
 
     /// Bounded held read at `cursor`'s owner: answers [`AdvanceWait::Advanced`] once the tail of
@@ -613,12 +615,15 @@ impl PoolFeed {
             };
 
             let read_result = self.source.read(&cursor, remaining).await;
-            let (page, from_replay) = match read_result {
-                Ok(page) => (page, false),
+            let (page, examined, from_replay) = match read_result {
+                Ok(page) => {
+                    let examined = page.entries.len();
+                    (page, examined, false)
+                }
                 Err(ReadRangeError::CursorExpired { keeper_floor }) => {
-                    let span = ReplaySpan { to: Some(keeper_floor), limit: remaining };
+                    let span = ReplaySpan { to: Some(keeper_floor), limit: remaining, selection };
                     match self.source.replay(&cursor, &span).await {
-                        Ok(ReplayOutcome::Page(page)) => (page, true),
+                        Ok(ReplayOutcome::Page { page, examined }) => (page, examined, true),
                         Ok(ReplayOutcome::ReplayRefused { gap }) => {
                             if !changes.is_empty() {
                                 // Deliver continuous changes consumed prior to the gap first;
@@ -666,13 +671,15 @@ impl PoolFeed {
                 }
             };
 
-            let consumed = page.entries.len();
+            if examined < page.entries.len() || examined > remaining {
+                return Err(FeedPollError::MalformedFrame { detail: "Keeper page exceeded its examination limit".into() });
+            }
             decode_advances(selection, page.entries, &mut changes)?;
-            remaining = remaining.saturating_sub(consumed);
+            remaining -= examined;
 
             match page.end {
                 RangePageEnd::More { next_cursor } => {
-                    let stalled = consumed == 0 && next_cursor == cursor;
+                    let stalled = examined == 0 && next_cursor == cursor;
                     if stalled && from_replay {
                         return Err(FeedPollError::MalformedFrame {
                             detail: "Replay made no progress on expired cursor".into(),
@@ -1283,7 +1290,7 @@ mod tests {
         async fn replay(
             &self,
             cur: &RangeCursor,
-            span: &ReplaySpan,
+            span: &ReplaySpan<'_>,
         ) -> std::result::Result<ReplayOutcome, ReadRangeError> {
             let seq = cursor_seq(&cur.at);
             let to = span.to.as_deref().map(cursor_seq);
@@ -1301,7 +1308,9 @@ mod tests {
                     },
                 });
             }
-            Ok(ReplayOutcome::Page(range.serve_from(&cur.range_id, seq, span.limit)))
+            let page = range.serve_from(&cur.range_id, seq, span.limit);
+            let examined = page.entries.len();
+            Ok(ReplayOutcome::Page { page, examined })
         }
 
         async fn await_advance(

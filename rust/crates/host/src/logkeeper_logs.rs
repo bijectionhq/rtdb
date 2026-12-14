@@ -529,7 +529,7 @@ impl KeeperAdvanceSource for LogkeeperLogs {
     async fn replay(
         &self,
         cursor: &RangeCursor,
-        span: &ReplaySpan,
+        span: &ReplaySpan<'_>,
     ) -> std::result::Result<ReplayOutcome, ReadRangeError> {
         let scope = Scope { cell: self.cell_id.clone(), pool: self.own.clone() };
         let (after_cursor, after_vec, replay) = decode_cursor_token(&scope, &cursor.range_id, &cursor.at)?;
@@ -606,6 +606,20 @@ impl KeeperAdvanceSource for LogkeeperLogs {
             Err(error) => return Err(ReadRangeError::KeeperRefused(error)),
         };
 
+        // A replay coordinate names a historical commit but carries neither the head selected at
+        // publication nor its seal. The current head register cannot supply that opening.
+        if page.changes.iter().any(|change| {
+            span.selection.iter().any(|interval| interval.contains(change.feed_key.as_bytes()))
+        }) {
+            return Ok(ReplayOutcome::ReplayRefused {
+                gap: ReplayGap {
+                    range: cursor.range_id.clone(),
+                    from: cursor.at.clone(),
+                    to: to_bytes.to_vec(),
+                },
+            });
+        }
+
         let next = if page.more {
             let last = page.changes.last().ok_or_else(|| ReadRangeError::MalformedFrame {
                 detail: "Keeper repair returned a continuation without any change".into(),
@@ -618,59 +632,19 @@ impl KeeperAdvanceSource for LogkeeperLogs {
         } else {
             encode_cursor_token(&through_cursor, &through_vec)
         };
-        let scoped_heads = self.tier.scoped_heads();
-        let mut entries = Vec::with_capacity(page.changes.len());
-        for change in page.changes {
-            let db = DbRef { cell: self.cell_id.clone(), pool: self.own.clone(), db: change.db };
-            let observed = match scoped_heads.read(&db, None).await {
-                Ok(obs) => obs,
-                Err(Refusal::NotFound) => {
-                    return Ok(ReplayOutcome::ReplayRefused {
-                        gap: ReplayGap {
-                            range: cursor.range_id.clone(),
-                            from: cursor.at.clone(),
-                            to: to_bytes.to_vec(),
-                        },
-                    });
-                }
-                Err(error) => return Err(ReadRangeError::KeeperRefused(error)),
-            };
-            let birth = observed
-                .birth(&db)
-                .ok()
-                .flatten()
-                .and_then(|b| b.encode().ok())
-                .map(bytes::Bytes::from);
-            let standing_bytes = if matches!(&observed.head.value, logkeeper_contract::Head::End { .. }) {
-                bytes::Bytes::new()
-            } else {
-                scoped_heads.read_control_record(&db, &observed.head.annex, ControlKind::Standing)
-                    .await.map_err(ReadRangeError::KeeperRefused)?
-            };
-            entries.push(KeeperAdvance {
-                db,
-                standing_bytes,
-                feed_key: change.feed_key.into(),
-                head_version: observed.head.version.0,
-                head: observed.head.value,
-                annex_bytes: observed.head.annex,
-                previous_fired_root: None,
-                source_id: change.point.source.keeper.0 as u64,
-                source_seq: change.point.sequence,
-                seal: None,
-                birth,
-            });
-        }
-        Ok(ReplayOutcome::Page(RangePage {
-            entries,
-            complete_through_us: None,
-            end: RangePageEnd::More {
-                next_cursor: RangeCursor {
-                    range_id: cursor.range_id.clone(),
-                    at: next,
+        Ok(ReplayOutcome::Page {
+            examined: page.changes.len(),
+            page: RangePage {
+                entries: Vec::new(),
+                complete_through_us: None,
+                end: RangePageEnd::More {
+                    next_cursor: RangeCursor {
+                        range_id: cursor.range_id.clone(),
+                        at: next,
+                    },
                 },
             },
-        }))
+        })
     }
 
     /// One held read at `cursor`'s owner, shared with every subscriber on this node waiting at the same cursor, and

@@ -7112,3 +7112,9 @@ Rust regressions and the new static mutation control are written and remain unru
 - Qualify signed SQL apply and repair with `cargo test --locked -p rtdb-fold-persisted --lib index::sql::tests` and the existing embedded signed section controls with `cargo test --locked -p rtdb-embedded --lib memory::tests` in the qualification lane.
 - Run `ShellTests.test_signed_slice_replacement_mutants` in the final source-mutation pass. It covers inclusive overlap, retracting only an intersection, and reasserting unchanged fragments.
 - The full retained-source provenance, covered-absence, corpus activation and settlement parity obligations remain open in the PC-D20 implementation status.
+
+## PC-D17 Wave 4 · historical keeper replay custody
+
+- Written and unrun: `cargo test --locked -p rtdb-host --features hosted --lib keeper_owner_feed_replay_cannot_substitute_a_current_head_for_a_selected_transition`.
+- Rerun `cargo test --locked -p rtdb-cell --lib continuous_changes_before_gap_are_delivered_first_then_reset` and `cargo test --locked -p rtdb-adapter-server --lib pool_head_replay_delivers_the_changes_before_a_gap_as_more_then_refuses_only_the_lost_range`.
+- Qualify the `pool-feed` source controls for current-head substitution, selected history loss, bounded examination of excluded coordinates and original ceiling preservation.

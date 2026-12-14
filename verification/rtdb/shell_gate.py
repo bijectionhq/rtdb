@@ -4759,7 +4759,7 @@ class ShellTests(unittest.TestCase):
         for law, original, mutant in (
             (
                 "only a drained keeper range supplies a page horizon",
-                "let stalled = consumed == 0 && next_cursor == cursor;",
+                "let stalled = examined == 0 && next_cursor == cursor;",
                 "let stalled = true;",
             ),
             (
@@ -4959,11 +4959,29 @@ class ShellTests(unittest.TestCase):
             "return Err(ReadRangeError::CursorExpired {\n                    keeper_floor: encode_cursor_token(&floor, &floor_vec),\n                });",
             ("return Ok(RangePage { entries: Vec::new(), end: RangePageEnd::More { next_cursor: cursor.clone() } });",),
         )
+        replay_law = "keeper replay stops before selected coordinates without a historical opening"
         self.check_rejected_replacements(
-            "pool-feed",
-            "every replayed keeper advance reaches the replay page without skipping missing heads",
-            "Err(Refusal::NotFound) => {\n                    return Ok(ReplayOutcome::ReplayRefused {",
-            ("Err(Refusal::NotFound) => continue;\n                #[allow(unreachable_code)]\n                Err(Refusal::Corrupted) => {\n                    return Ok(ReplayOutcome::ReplayRefused {",),
+            "pool-feed", replay_law,
+            "span.selection.iter().any(|interval| interval.contains(change.feed_key.as_bytes()))",
+            ("false", "true"),
+        )
+        self.check_forbidden_replacements(
+            "pool-feed", "keeper repair substituting a mutable head register for a historical transition",
+            "let next = if page.more {",
+            ("let _ = self.tier.scoped_heads();\n        let next = if page.more {",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed", "keeper replay charges excluded coordinates before settling a position",
+            "remaining -= examined;", ("remaining -= changes.len();",),
+        )
+        ceiling_law = "keeper replay validates the exact nested ceiling and source order before routing"
+        self.check_rejected_replacements(
+            "pool-feed", ceiling_law, "resume.through.as_slice() != to_bytes", ("false",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed", ceiling_law,
+            "through_vec.get(source).copied().unwrap_or(0) < after",
+            ("through_vec.get(source).copied().unwrap_or(0) <= after", "false"),
         )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

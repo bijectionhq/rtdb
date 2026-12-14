@@ -127,13 +127,16 @@ impl rtdb_cell::pool_feed::KeeperAdvanceSource for EmptyAdvanceSource {
     async fn replay(
         &self,
         cursor: &rtdb_cell::pool_feed::RangeCursor,
-        _span: &rtdb_cell::pool_feed::ReplaySpan,
+        _span: &rtdb_cell::pool_feed::ReplaySpan<'_>,
     ) -> std::result::Result<rtdb_cell::pool_feed::ReplayOutcome, rtdb_cell::pool_feed::ReadRangeError> {
-        Ok(rtdb_cell::pool_feed::ReplayOutcome::Page(rtdb_cell::pool_feed::RangePage {
-            complete_through_us: None,
-            entries: Vec::new(),
-            end: rtdb_cell::pool_feed::RangePageEnd::More { next_cursor: cursor.clone() },
-        }))
+        Ok(rtdb_cell::pool_feed::ReplayOutcome::Page {
+            examined: 0,
+            page: rtdb_cell::pool_feed::RangePage {
+                complete_through_us: None,
+                entries: Vec::new(),
+                end: rtdb_cell::pool_feed::RangePageEnd::More { next_cursor: cursor.clone() },
+            },
+        })
     }
 
     async fn await_advance(
@@ -1288,7 +1291,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
             })
         }
 
-        async fn replay(&self, cursor: &RangeCursor, _span: &ReplaySpan) -> std::result::Result<ReplayOutcome, ReadRangeError> {
+        async fn replay(&self, cursor: &RangeCursor, _span: &ReplaySpan<'_>) -> std::result::Result<ReplayOutcome, ReadRangeError> {
             if self.refuse_replay.load(Ordering::Relaxed) {
                 return Ok(ReplayOutcome::ReplayRefused {
                     gap: ReplayGap {
@@ -1299,16 +1302,19 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
                 });
             }
             let live = self.live.get().unwrap().clone();
-            Ok(ReplayOutcome::Page(RangePage {
-                complete_through_us: None,
-                entries: vec![live],
-                end: RangePageEnd::More {
-                    next_cursor: RangeCursor {
-                        range_id: cursor.range_id.clone(),
-                        at: 5u64.to_be_bytes().to_vec(),
+            Ok(ReplayOutcome::Page {
+                examined: 1,
+                page: RangePage {
+                    complete_through_us: None,
+                    entries: vec![live],
+                    end: RangePageEnd::More {
+                        next_cursor: RangeCursor {
+                            range_id: cursor.range_id.clone(),
+                            at: 5u64.to_be_bytes().to_vec(),
+                        },
                     },
                 },
-            }))
+            })
         }
 
         async fn await_advance(&self, _cursor: &RangeCursor, bound: std::time::Duration) -> std::result::Result<rtdb_cell::pool_feed::AdvanceWait, ReadRangeError> {
@@ -3327,17 +3333,20 @@ impl rtdb_cell::pool_feed::KeeperAdvanceSource for ScriptedRanges {
     async fn replay(
         &self,
         cursor: &rtdb_cell::pool_feed::RangeCursor,
-        _span: &rtdb_cell::pool_feed::ReplaySpan,
+        _span: &rtdb_cell::pool_feed::ReplaySpan<'_>,
     ) -> std::result::Result<rtdb_cell::pool_feed::ReplayOutcome, rtdb_cell::pool_feed::ReadRangeError> {
         use rtdb_cell::pool_feed::{RangePage, RangePageEnd, ReplayGap, ReplayOutcome};
         assert_eq!(cursor.range_id, self.expiring, "only the expired range is replayed");
         self.replays.lock().unwrap().push(cursor.clone());
         Ok(match self.replayed.lock().unwrap().clone() {
-            Some(entries) => ReplayOutcome::Page(RangePage {
-                complete_through_us: None,
-                entries,
-                end: RangePageEnd::More { next_cursor: Self::at(&self.expiring, self.floor) },
-            }),
+            Some(entries) => ReplayOutcome::Page {
+                examined: entries.len(),
+                page: RangePage {
+                    complete_through_us: None,
+                    entries,
+                    end: RangePageEnd::More { next_cursor: Self::at(&self.expiring, self.floor) },
+                },
+            },
             None => ReplayOutcome::ReplayRefused {
                 gap: ReplayGap { range: cursor.range_id.clone(), from: cursor.at.clone(), to: self.floor.to_be_bytes().to_vec() },
             },
