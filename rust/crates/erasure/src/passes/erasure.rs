@@ -692,7 +692,7 @@ impl Collector {
             let mut outcome = match swap.rebuild(&erased, &family, writer_epoch, &members, &covered, entry.erase_by, &mut content, &intent).await {
                 Ok(outcome) => outcome,
                 Err(error) => {
-                    content.checkpoint().await?;
+                    let _ = content.checkpoint().await;
                     return Err(error);
                 }
             };
@@ -733,9 +733,16 @@ impl Collector {
             }
             if !outcome.reached.is_empty() {
                 content.after_swap(self.storage.unshared_buffers(self.storage.options().buffer_bytes));
-                let audit = auditor.audit_erased_content(&erased, &family, &mut content).await;
-                content.checkpoint().await?;
-                let audit = audit?;
+                let audit = match auditor.audit_erased_content(&erased, &family, &mut content).await {
+                    Ok(audit) => {
+                        content.checkpoint().await?;
+                        audit
+                    }
+                    Err(error) => {
+                        let _ = content.checkpoint().await;
+                        return Err(error);
+                    }
+                };
                 if audit.failed() {
                     tracing::error!(metric = "rtdb_erasure_audit_failed", %issuer, position, ?audit,
                         "An erased iid is still reachable after its erase job's pass; the job runs again");

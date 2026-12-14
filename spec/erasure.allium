@@ -810,25 +810,25 @@ rule FamilyEraseCompletesInTwoPhases {
 -- With single-owner retirement configured, hosted status arms ordinary collection after archiving, including a retry that finds an occupied archive.
 -- The due remains live while an eligibility boundary holds the first candidate.
 
--- The collector computes one minimum restorable floor over checkpoint-verified published roots of the whole lineage, including recursive forks and loss successors.
--- An unavailable member floor prevents advancement, as does a placed member.
 -- Disposal publishes its retention edge before unlinking the live fork and releases it after the disposal receipt lands.
 -- A parent's open fork pins protect their objects during its final retirement.
 -- A swept child closes its own fork pin after publishing its disposing edge.
 -- A terminal fork member settles its own disposal before retrying its disposed parent's collection.
 -- A declared-loss successor retries its released predecessor before unlinking its own recorded parent.
--- Former members in the erase scope or archived receipt require settled disposal when outside the current lineage roster.
--- The collector checks the family roster again before publishing a retirement.
--- It processes the committed prefix in issuer order, stopping at an erase at or above the family minimum, a bulk closure, a missing or mismatched archive, or a resolution whose source erase has yet to retire.
--- The archive must match the issuer, position, admission time, legal deadline and exact family mask.
--- The keeper-witnessed lower bound must reach both the witness window and the decision lease plus skew and strictly pass the recorded in-flight deadline.
--- Retirement records chain the preceding digest with the issuer, exact erase cut, family mask and sorted distinct closed-unit digests.
+-- Active retirement advances the committed prefix in issuer order on witnessed keeper time without consulting member history floors.
+-- It stops at a missing or mismatched archive, an unresolved bulk closure, or a resolution whose source erase has yet to retire.
+-- An ordinary entry requires a settled archive matching the issuer, position, admission time, legal deadline and exact family mask.
+-- A bulk closure retires once every digest in its set, including held exclusions, is covered by settled, elapsed ordinary family erases in the issuer's committed suffix spanning its recorded scope.
+-- The keeper-witnessed lower bound must strictly exceed the witness window and recorded in-flight deadline and reach the decision lease plus skew.
+-- Retirement records chain the preceding digest with the issuer, exact erase cut, family mask or bulk commitment and sorted distinct closed-unit digests.
 -- The collector seals the record create-only and advances the monotone retirement head by compare-and-swap before removing ledger data.
--- The head preserves joined protection-generation floors and persists the minimum witness window and maximum skew as RetirementWindows before removal.
+-- The head preserves joined protection-generation floors, the monotone witnessed retired-through timestamp and RetirementWindows before removal.
+-- Binding admission applies the maximum of the commit time and retired-through timestamp against the proposal horizon.
+-- Clean audit reads checkpoint in sealed AuditedBatch records so repeated passes and status reads avoid per-file object reads.
 -- Exact reads check retirement on both sides of the object read and refuse EraseRetired for retired entries.
 -- The committed ledger view excludes the retired prefix even during an interrupted sweep.
 -- Closure removal settles the recovery-history tombstone before claiming deletion.
--- Retired EraseStatus returns the archived receipt plus the signed lineage floor and retirement digest.
+-- Retired EraseStatus returns the archived receipt plus the retirement floor and retirement digest.
 -- The erase cut is strictly below that floor, and both retirement fields participate in the seal while receipts without them retain their encoding.
 -- An operation requiring retired evidence receives the retryable EraseRetired conflict and can re-plan at a current basis.
 
