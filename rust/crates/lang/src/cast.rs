@@ -6,8 +6,14 @@
 //! - Session-zone temporal targets and `regclass`/`regproc` casts are `Volatility::Stable`, never
 //!   folded at bind, and resolve `regclass`/`regproc` at run time through `ctx.names`.
 
+use std::fmt::Display;
+
+use arrow_array::{
+    BooleanArray, PrimitiveArray,
+    types::{Float64Type, Int8Type, Int16Type, Int32Type, Int64Type},
+};
 use num_bigint::BigInt;
-use rtdb_columnar::ChargedColumn;
+use rtdb_columnar::{ChargedColumn, FundedColumnBuilder, FundedStringBuilder};
 use rtdb_value::{
     calendar::{CivilDate, CivilDateTime, DateUnit, MILLIS_PER_DAY},
     decimal_float::decimal_bytes_to_f64,
@@ -24,6 +30,7 @@ use rtdb_value::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::arrow_kernel::{ArrowInput, NumericInput, SignedInput, check_row, filled_column, primitive_column};
 use crate::context::EvalContext;
 use crate::kernel::Operand;
 use crate::lift::lift_unary;
@@ -107,11 +114,90 @@ impl CastPlan {
         len: usize,
         ctx: &EvalContext<'_>,
     ) -> Result<ChargedColumn> {
+        if let Some(column) = self.try_apply_arrow(operand, len, ctx)? {
+            return Ok(column);
+        }
         let target = &self.target;
         lift_unary(operand, len, &self.result_type, ctx, |value, ctx| {
             apply_cast_value(value, target, ctx)
         })
     }
+
+    /// Applies a direct Arrow cast where the physical source and SQL cast agree.
+    pub fn try_apply_arrow(
+        &self,
+        operand: Operand<'_>,
+        len: usize,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Option<ChargedColumn>> {
+        let CastTarget::Logical(LogicalType::Scalar(target)) = &self.target else {
+            return Ok(None);
+        };
+        let Operand::Column { field, .. } = operand else {
+            return Ok(None);
+        };
+        if !field.metadata().is_empty() {
+            return Ok(None);
+        }
+        use ScalarType as S;
+        if *target == S::Utf8 {
+            return numeric_text_column(operand, len, ctx);
+        }
+        if *target == S::F64 {
+            return NumericInput::new(operand).map(|input| {
+                primitive_column::<Float64Type>(len, ctx, |row| Ok(input.get(row)))
+            }).transpose();
+        }
+        let Some(input) = SignedInput::new(operand) else {
+            return Ok(None);
+        };
+        macro_rules! checked {
+            ($arrow:ty, $native:ty) => {
+                primitive_column::<$arrow>(len, ctx, |row| {
+                    input.get(row).map(|v| <$native>::try_from(v).map_err(|_| overflow())).transpose()
+                })
+            };
+        }
+        let column = match target {
+            S::I8 => checked!(Int8Type, i8),
+            S::I16 => checked!(Int16Type, i16),
+            S::I32 => checked!(Int32Type, i32),
+            S::I64 => primitive_column::<Int64Type>(len, ctx, |row| Ok(input.get(row))),
+            _ => return Ok(None),
+        };
+        column.map(Some)
+    }
+
+}
+
+fn display_column<V: Display>(
+    len: usize,
+    ctx: &EvalContext<'_>,
+    cell: impl Fn(usize) -> Option<V>,
+) -> Result<ChargedColumn> {
+    // One temporary display string at a time, including fixed-point notation for subnormal floats.
+    let _scratch = ctx.budget.reserve(400)?;
+    filled_column(len, ctx, |credit| {
+        let mut output = FundedStringBuilder::new(credit);
+        for row in 0..len {
+            check_row(row, ctx)?;
+            output.append_option(cell(row).map(|value| value.to_string()))?;
+        }
+        output.finish()
+    })
+}
+
+fn numeric_text_column(operand: Operand<'_>, len: usize, ctx: &EvalContext<'_>) -> Result<Option<ChargedColumn>> {
+    if let Some(input) = NumericInput::new(operand) {
+        return match input {
+            NumericInput::Integer(input) => display_column(len, ctx, |row| input.get(row)),
+            NumericInput::F32(input) => display_column(len, ctx, |row| input.get(row, PrimitiveArray::value)),
+            NumericInput::F64(input) => display_column(len, ctx, |row| input.get(row, PrimitiveArray::value)),
+        }.map(Some);
+    }
+    ArrowInput::<BooleanArray, bool>::new(operand, |_| None).map(|input| {
+        display_column(len, ctx, |row| input.get(row, BooleanArray::value))
+    }).transpose()
 }
 
 fn leg_cast_volatility(leg: &LogicalType, target: &CastTarget) -> Result<Volatility> {

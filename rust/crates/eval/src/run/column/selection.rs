@@ -341,8 +341,8 @@ impl ProgramRun<'_> {
         }
         let rhs = self.eval_vector(rhs, batch, &active, ctx)?;
         let left = lhs.pick(&demand.set_indices().collect::<Vec<_>>(), ctx)?;
-        if arrow_comparable(&left, &rhs)? {
-            return compare_vectors(op, &left, &rhs, active.len(), ctx)?.boolean(
+        if let Some(result) = compare_arrow(op, &left, &rhs, active.len(), ctx)? {
+            return result.boolean(
                 active.len(),
                 ctx,
                 "Comparison must return a boolean",

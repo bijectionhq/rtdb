@@ -2,6 +2,9 @@
 
 use std::cmp::Ordering;
 
+use arrow_array::{PrimitiveArray, types::{Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type}};
+use rtdb_columnar::ChargedColumn;
+
 use rtdb_value::{
     calendar::CivilDateTime,
     error::{Anomaly, Result},
@@ -14,9 +17,10 @@ use rtdb_value::{
     value::Value,
 };
 
+use crate::arrow_kernel::{NumericInput, SignedInput, check_row, primitive, primitive_column};
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::context::EvalContext;
-use crate::kernel::Kernel;
+use crate::kernel::{Kernel, Operand, RowFn};
 use crate::volatility::Volatility;
 
 use super::temporal::{TemporalArithOp, temporal_arithmetic_type};
@@ -271,50 +275,99 @@ fn eval_interval_product(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value
     }
 }
 
+fn integer_div(a: i128, b: i128) -> Result<i128> {
+    if b == 0 {
+        return Err(div_zero());
+    }
+    a.checked_div(b).ok_or_else(overflow)
+}
+
+fn float_div(a: f64, b: f64) -> Result<f64> {
+    if b == 0.0 {
+        return Err(div_zero());
+    }
+    Ok(a / b)
+}
+
+fn integer_mod(a: i128, b: i128) -> Result<i128> {
+    if b == 0 {
+        return Err(div_zero());
+    }
+    let remainder = if b == -1 { 0 } else { a % b };
+    if remainder != 0 && (remainder < 0) != (b < 0) {
+        Ok(remainder + b)
+    } else {
+        Ok(remainder)
+    }
+}
+
+fn float_mod(a: f64, b: f64) -> Result<f64> {
+    if b == 0.0 {
+        return Err(div_zero());
+    }
+    let remainder = a % b;
+    if remainder != 0.0 && b.is_finite() && (remainder < 0.0) != (b < 0.0) {
+        Ok(remainder + b)
+    } else {
+        Ok(remainder)
+    }
+}
+
 fn eval_div(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    binary_num(
-        args,
-        |a, b| {
-            if b == 0 {
-                return Err(div_zero());
-            }
-            a.checked_div(b).ok_or_else(overflow)
-        },
-        |a, b| {
-            if b == 0.0 {
-                return Err(div_zero());
-            }
-            Ok(a / b)
-        },
-    )
+    binary_num(args, integer_div, float_div)
 }
 
 fn eval_mod(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    binary_num(
-        args,
-        |a, b| {
-            if b == 0 {
-                return Err(div_zero());
+    binary_num(args, integer_mod, float_mod)
+}
+
+fn division_column(
+    args: &[Operand<'_>],
+    len: usize,
+    ctx: &EvalContext<'_>,
+    modulo: bool,
+) -> Result<ChargedColumn> {
+    let (integers, floats, fallback): (_, _, RowFn) = if modulo {
+        (integer_mod as fn(_, _) -> _, float_mod as fn(_, _) -> _, eval_mod)
+    } else {
+        (integer_div as fn(_, _) -> _, float_div as fn(_, _) -> _, eval_div)
+    };
+    if let [a, b] = args
+        && let (Some(a), Some(b)) = (NumericInput::new(*a), NumericInput::new(*b))
+    {
+        if let (NumericInput::Integer(left), NumericInput::Integer(right)) = (&a, &b) {
+            let at = |row| left.get(row).zip(right.get(row));
+            let evaluate = |row| at(row).map(|(a, b)| integers(i128::from(a), i128::from(b))).transpose();
+            if matches!(left, SignedInput::I64(_)) || matches!(right, SignedInput::I64(_)) {
+                return primitive_column::<Int64Type>(len, ctx, |row| {
+                    evaluate(row)?.map(|value| i64::try_from(value).map_err(|_| overflow())).transpose()
+                });
             }
-            let remainder = if b == -1 { 0 } else { a % b };
-            if remainder != 0 && (remainder < 0) != (b < 0) {
-                Ok(remainder + b)
-            } else {
-                Ok(remainder)
+            if !modulo && matches!(left, SignedInput::I32(_)) {
+                for row in 0..len {
+                    check_row(row, ctx)?;
+                    if at(row) == Some((i64::from(i32::MIN), -1)) {
+                        return crate::lift::lift_elementwise_column(fallback, args, len, &LogicalType::Nothing, ctx);
+                    }
+                }
             }
-        },
-        |a, b| {
-            if b == 0.0 {
-                return Err(div_zero());
-            }
-            let remainder = a % b;
-            if remainder != 0.0 && b.is_finite() && (remainder < 0.0) != (b < 0.0) {
-                Ok(remainder + b)
-            } else {
-                Ok(remainder)
-            }
-        },
-    )
+            return primitive_column::<Int32Type>(len, ctx, |row| {
+                Ok(evaluate(row)?.map(|value| value as i32))
+            });
+        }
+        return primitive_column::<Float64Type>(len, ctx, |row| {
+            a.get(row).zip(b.get(row)).map(|(a, b)| floats(a, b)).transpose()
+        });
+    }
+    crate::lift::lift_elementwise_column(fallback, args, len, &LogicalType::Nothing, ctx)
+}
+
+fn div_column(args: &[Operand<'_>], len: usize, _: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
+    division_column(args, len, ctx, false)
+}
+
+fn mod_column(args: &[Operand<'_>], len: usize, _: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
+    division_column(args, len, ctx, true)
 }
 
 fn eval_negate(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -359,6 +412,96 @@ fn eval_abs(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     }
 }
 
+fn sign_column(
+    args: &[Operand<'_>],
+    len: usize,
+    ty: &LogicalType,
+    ctx: &EvalContext<'_>,
+    abs: bool,
+) -> Result<ChargedColumn> {
+    if let [input] = args {
+        macro_rules! apply {
+            ($arrow:ty, $value:ident, $change:expr) => {
+                if let Some(input) = primitive::<$arrow>(*input, |v| match v {
+                    Value::$value(v) => Some(*v),
+                    _ => None,
+                }) {
+                    return primitive_column::<$arrow>(len, ctx, |row| {
+                        input.get(row, PrimitiveArray::value).map($change).transpose()
+                    });
+                }
+            };
+        }
+        macro_rules! signed {
+            ($arrow:ty, $value:ident, $native:ty) => {
+                apply!($arrow, $value, |v: $native| {
+                    let result = if abs { v.checked_abs() } else { v.checked_neg() };
+                    result.ok_or_else(overflow)
+                });
+            };
+        }
+        // A null constant has no Arrow primitive type and needs the declared null representation.
+        if !matches!(input, Operand::Null | Operand::Constant(Value::Null | Value::Undefined)) {
+            signed!(Int8Type, I8, i8);
+            signed!(Int16Type, I16, i16);
+            signed!(Int32Type, I32, i32);
+            signed!(Int64Type, I64, i64);
+            apply!(Float32Type, F32, |v: f32| Ok(if abs { v.abs() } else { -v }));
+            apply!(Float64Type, F64, |v: f64| Ok(if abs { v.abs() } else { -v }));
+        }
+    }
+    let fallback = if abs { eval_abs } else { eval_negate };
+    let ty = if *ty == LogicalType::Null { ty } else { &LogicalType::Nothing };
+    crate::lift::lift_elementwise_column(fallback, args, len, ty, ctx)
+}
+
+fn abs_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
+    sign_column(args, len, ty, ctx, true)
+}
+
+fn negate_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
+    sign_column(args, len, ty, ctx, false)
+}
+
+fn float_math_column(
+    args: &[Operand<'_>],
+    len: usize,
+    ty: &LogicalType,
+    ctx: &EvalContext<'_>,
+    op: fn(f64) -> f64,
+    fallback: RowFn,
+) -> Result<ChargedColumn> {
+    if let [input] = args && let Some(input) = NumericInput::new(*input) {
+        return primitive_column::<Float64Type>(len, ctx, |row| Ok(input.get(row).map(op)));
+    }
+    crate::lift::lift_elementwise_column(fallback, args, len, ty, ctx)
+}
+
+fn floor_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
+    float_math_column(args, len, ty, ctx, f64::floor, eval_floor)
+}
+
+fn ceil_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
+    float_math_column(args, len, ty, ctx, f64::ceil, eval_ceil)
+}
+
+fn round_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
+    if let [value, scale] = args
+        && let (Some(value), Some(scale)) = (NumericInput::new(*value), SignedInput::new(*scale))
+    {
+        return primitive_column::<Float64Type>(len, ctx, |row| {
+            Ok(value.get(row).and_then(|value| {
+                if value.is_finite() {
+                    scale.get(row).map(|scale| round_scaled(value, i128::from(scale)))
+                } else {
+                    Some(value)
+                }
+            }))
+        });
+    }
+    float_math_column(args, len, ty, ctx, f64::round, eval_round)
+}
+
 fn unary_f64(args: &[Value], op: fn(f64) -> f64) -> Result<Value> {
     let [a] = args else {
         return Err(type_mismatch("Math function expects 1 argument"));
@@ -376,6 +519,11 @@ fn eval_ceil(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
 
 fn eval_floor(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     unary_f64(args, f64::floor)
+}
+
+fn round_scaled(value: f64, scale: i128) -> f64 {
+    let factor = 10f64.powi(scale.clamp(-308, 308) as i32);
+    (value * factor).round() / factor
 }
 
 fn eval_round(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -399,8 +547,7 @@ fn eval_round(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
                 return Ok(Value::Null);
             }
             let s = integer(scale).ok_or_else(|| type_mismatch("ROUND scale must be integer"))?;
-            let factor = 10f64.powi(s.clamp(-308, 308) as i32);
-            Ok(Value::F64((x * factor).round() / factor))
+            Ok(Value::F64(round_scaled(x, s)))
         }
         _ => Err(type_mismatch("ROUND expects 1 or 2 arguments")),
     }
@@ -494,27 +641,27 @@ fn f64_rule() -> ResultRule {
     ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::F64))
 }
 
-fn unary_math_def(id: ScalarId, names: Nameable, func: crate::kernel::RowFn) -> FunctionDef {
+fn unary_math_def(id: ScalarId, names: Nameable, kernel: Kernel) -> FunctionDef {
     FunctionDef {
         id,
         names,
         body: Body::Compute(vec![ComputeOverload {
             params: Params::fixed([TypePattern::Numeric]),
             result: f64_rule(),
-            kernel: Kernel::Elementwise(func),
+            kernel,
             volatility: Volatility::Immutable,
         }]),
     }
 }
 
-fn binary_arith_def(id: ScalarId, func: crate::kernel::RowFn) -> FunctionDef {
+fn binary_arith_def(id: ScalarId, kernel: Kernel) -> FunctionDef {
     FunctionDef {
         id,
         names: Nameable::SyntaxOnly,
         body: Body::Compute(vec![ComputeOverload {
             params: Params::fixed([TypePattern::Numeric, TypePattern::Numeric]),
             result: ResultRule::PromoteArgs,
-            kernel: Kernel::Elementwise(func),
+            kernel,
             volatility: Volatility::Immutable,
         }]),
     }
@@ -523,7 +670,7 @@ fn binary_arith_def(id: ScalarId, func: crate::kernel::RowFn) -> FunctionDef {
 pub fn defs() -> Vec<FunctionDef> {
     vec![
         {
-            let mut def = binary_arith_def(ScalarId::Add, eval_add);
+            let mut def = binary_arith_def(ScalarId::Add, Kernel::Elementwise(eval_add));
             let Body::Compute(overloads) = &mut def.body else { unreachable!() };
             overloads.push(ComputeOverload {
                 params: Params::fixed([TypePattern::Interval, TypePattern::Interval]),
@@ -544,7 +691,7 @@ pub fn defs() -> Vec<FunctionDef> {
             def
         },
         {
-            let mut def = binary_arith_def(ScalarId::Sub, eval_sub);
+            let mut def = binary_arith_def(ScalarId::Sub, Kernel::Elementwise(eval_sub));
             let Body::Compute(overloads) = &mut def.body else { unreachable!() };
             overloads.push(ComputeOverload {
                 params: Params::fixed([TypePattern::Date, TypePattern::Date]),
@@ -563,7 +710,7 @@ pub fn defs() -> Vec<FunctionDef> {
             def
         },
         {
-            let mut def = binary_arith_def(ScalarId::Mul, eval_mul);
+            let mut def = binary_arith_def(ScalarId::Mul, Kernel::Elementwise(eval_mul));
             let Body::Compute(overloads) = &mut def.body else { unreachable!() };
             for (params, interval) in [
                 ([TypePattern::Interval, TypePattern::Int], 0),
@@ -584,14 +731,14 @@ pub fn defs() -> Vec<FunctionDef> {
             });
             def
         },
-        binary_arith_def(ScalarId::Div, eval_div),
+        binary_arith_def(ScalarId::Div, Kernel::column(div_column, eval_div)),
         FunctionDef {
             id: ScalarId::Mod,
             names: Nameable::named("mod"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Numeric, TypePattern::Numeric]),
                 result: ResultRule::PromoteArgs,
-                kernel: Kernel::Elementwise(eval_mod),
+                kernel: Kernel::column(mod_column, eval_mod),
                 volatility: Volatility::Immutable,
             }]),
         },
@@ -599,10 +746,15 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::Negate,
             names: Nameable::SyntaxOnly,
             body: Body::Compute([TypePattern::Numeric, TypePattern::Interval].into_iter().map(|operand| {
+                let kernel = if matches!(operand, TypePattern::Numeric) {
+                    Kernel::column(negate_column, eval_negate)
+                } else {
+                    Kernel::Elementwise(eval_negate)
+                };
                 ComputeOverload {
                     params: Params::fixed([operand]),
                     result: ResultRule::SameAsArg(0),
-                    kernel: Kernel::Elementwise(eval_negate),
+                    kernel,
                     volatility: Volatility::Immutable,
                 }
             }).collect()),
@@ -613,12 +765,12 @@ pub fn defs() -> Vec<FunctionDef> {
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Numeric]),
                 result: ResultRule::SameAsArg(0),
-                kernel: Kernel::Elementwise(eval_abs),
+                kernel: Kernel::column(abs_column, eval_abs),
                 volatility: Volatility::Immutable,
             }]),
         },
-        unary_math_def(ScalarId::Ceil, Nameable::with_aliases("ceil", &["ceiling"]), eval_ceil),
-        unary_math_def(ScalarId::Floor, Nameable::named("floor"), eval_floor),
+        unary_math_def(ScalarId::Ceil, Nameable::with_aliases("ceil", &["ceiling"]), Kernel::column(ceil_column, eval_ceil)),
+        unary_math_def(ScalarId::Floor, Nameable::named("floor"), Kernel::column(floor_column, eval_floor)),
         FunctionDef {
             id: ScalarId::Round,
             names: Nameable::named("round"),
@@ -626,13 +778,13 @@ pub fn defs() -> Vec<FunctionDef> {
                 ComputeOverload {
                     params: Params::fixed([TypePattern::Numeric]),
                     result: f64_rule(),
-                    kernel: Kernel::Elementwise(eval_round),
+                    kernel: Kernel::column(round_column, eval_round),
                     volatility: Volatility::Immutable,
                 },
                 ComputeOverload {
                     params: Params::fixed([TypePattern::Numeric, TypePattern::Int]),
                     result: f64_rule(),
-                    kernel: Kernel::Elementwise(eval_round),
+                    kernel: Kernel::column(round_column, eval_round),
                     volatility: Volatility::Immutable,
                 },
             ]),
@@ -647,9 +799,9 @@ pub fn defs() -> Vec<FunctionDef> {
                 volatility: Volatility::Immutable,
             }]),
         },
-        unary_math_def(ScalarId::Sqrt, Nameable::named("sqrt"), eval_sqrt),
-        unary_math_def(ScalarId::Exp, Nameable::named("exp"), eval_exp),
-        unary_math_def(ScalarId::Ln, Nameable::named("ln"), eval_ln),
+        unary_math_def(ScalarId::Sqrt, Nameable::named("sqrt"), Kernel::Elementwise(eval_sqrt)),
+        unary_math_def(ScalarId::Exp, Nameable::named("exp"), Kernel::Elementwise(eval_exp)),
+        unary_math_def(ScalarId::Ln, Nameable::named("ln"), Kernel::Elementwise(eval_ln)),
         FunctionDef {
             id: ScalarId::Log,
             names: Nameable::named("log"),
@@ -660,16 +812,16 @@ pub fn defs() -> Vec<FunctionDef> {
                 volatility: Volatility::Immutable,
             }]),
         },
-        unary_math_def(ScalarId::Log10, Nameable::named("log10"), eval_log10),
-        unary_math_def(ScalarId::Sin, Nameable::named("sin"), eval_sin),
-        unary_math_def(ScalarId::Cos, Nameable::named("cos"), eval_cos),
-        unary_math_def(ScalarId::Tan, Nameable::named("tan"), eval_tan),
-        unary_math_def(ScalarId::Asin, Nameable::named("asin"), eval_asin),
-        unary_math_def(ScalarId::Acos, Nameable::named("acos"), eval_acos),
-        unary_math_def(ScalarId::Atan, Nameable::named("atan"), eval_atan),
-        unary_math_def(ScalarId::Sinh, Nameable::named("sinh"), eval_sinh),
-        unary_math_def(ScalarId::Cosh, Nameable::named("cosh"), eval_cosh),
-        unary_math_def(ScalarId::Tanh, Nameable::named("tanh"), eval_tanh),
+        unary_math_def(ScalarId::Log10, Nameable::named("log10"), Kernel::Elementwise(eval_log10)),
+        unary_math_def(ScalarId::Sin, Nameable::named("sin"), Kernel::Elementwise(eval_sin)),
+        unary_math_def(ScalarId::Cos, Nameable::named("cos"), Kernel::Elementwise(eval_cos)),
+        unary_math_def(ScalarId::Tan, Nameable::named("tan"), Kernel::Elementwise(eval_tan)),
+        unary_math_def(ScalarId::Asin, Nameable::named("asin"), Kernel::Elementwise(eval_asin)),
+        unary_math_def(ScalarId::Acos, Nameable::named("acos"), Kernel::Elementwise(eval_acos)),
+        unary_math_def(ScalarId::Atan, Nameable::named("atan"), Kernel::Elementwise(eval_atan)),
+        unary_math_def(ScalarId::Sinh, Nameable::named("sinh"), Kernel::Elementwise(eval_sinh)),
+        unary_math_def(ScalarId::Cosh, Nameable::named("cosh"), Kernel::Elementwise(eval_cosh)),
+        unary_math_def(ScalarId::Tanh, Nameable::named("tanh"), Kernel::Elementwise(eval_tanh)),
         FunctionDef {
             id: ScalarId::Double,
             names: Nameable::named("double"),

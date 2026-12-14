@@ -698,15 +698,11 @@
    "rtdb.error/unavailable-vector-uncalibrated",
    "rtdb.error/unsupported",
    "rtdb.error/unsupported-behind-schema",
-   "rtdb.eval/binary-effect",
-   "rtdb.eval/binary-op",
-   "rtdb.eval/bitnot",
    "rtdb.eval/column-index",
    "rtdb.eval/effect-in-program",
    "rtdb.eval/empty-per-leg",
    "rtdb.eval/missing-column",
    "rtdb.eval/missing-correlated-column",
-   "rtdb.eval/negate",
    "rtdb.eval/no-entropy",
    "rtdb.eval/program-size",
    "rtdb.expr/allocation-scope",
@@ -16386,6 +16382,15 @@
     "serde.variant ScalarId::UuidPred"
    ],
    "reason": "Retire unused Clojure scalar predicates after XTQL removal"
+  },
+  {
+   "names": [
+    "error.code rtdb.eval/binary-effect",
+    "error.code rtdb.eval/binary-op",
+    "error.code rtdb.eval/bitnot",
+    "error.code rtdb.eval/negate"
+   ],
+   "reason": "Retire diagnostics superseded by bound operator dispatch"
   }
  ]
 }

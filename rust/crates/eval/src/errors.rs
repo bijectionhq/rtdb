@@ -2,18 +2,6 @@
 
 use rtdb_value::error::{Code, FaultKind, IncorrectKind, Kind};
 
-pub const BINARY_EFFECT: Code = Code::new(
-    "rtdb.eval/binary-effect",
-    Kind::Fault(FaultKind::Internal),
-);
-pub const BINARY_OP: Code = Code::new(
-    "rtdb.eval/binary-op",
-    Kind::Fault(FaultKind::Internal),
-);
-pub const BITNOT: Code = Code::new(
-    "rtdb.eval/bitnot",
-    Kind::Fault(FaultKind::Internal),
-);
 pub const COLUMN_INDEX: Code = Code::new(
     "rtdb.eval/column-index",
     Kind::Fault(FaultKind::Internal),
@@ -32,10 +20,6 @@ pub const MISSING_COLUMN: Code = Code::new(
 );
 pub const MISSING_CORRELATED_COLUMN: Code = Code::new(
     "rtdb.eval/missing-correlated-column",
-    Kind::Fault(FaultKind::Internal),
-);
-pub const NEGATE: Code = Code::new(
-    "rtdb.eval/negate",
     Kind::Fault(FaultKind::Internal),
 );
 pub const PROGRAM_SIZE: Code = Code::new(

@@ -14,6 +14,7 @@
 //! - Non-optional [`EvalContext`] and [`StatementInstant`] in [`context`].
 
 pub mod aggregate;
+mod arrow_kernel;
 pub mod cast;
 mod interval_cast;
 pub mod catalog;

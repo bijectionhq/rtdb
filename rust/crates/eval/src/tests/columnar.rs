@@ -135,7 +135,10 @@ fn run_const_retries_a_failed_column_kernel_on_next_reach() {
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Fixed(vec![]),
                 result: ResultRule::Fixed(ty),
-                kernel: Kernel::Column(compute),
+                kernel: Kernel::Column {
+                    batch: compute,
+                    row: None,
+                },
                 volatility: Volatility::Stable,
             }]),
         })
@@ -213,7 +216,10 @@ fn monomorphic_column_kernel_receives_and_returns_the_original_arrow_buffer() {
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Fixed(vec![TypePattern::Exact(ScalarType::I64)]),
                 result: ResultRule::SameAsArg(0),
-                kernel: Kernel::Column(identity),
+                kernel: Kernel::Column {
+                    batch: identity,
+                    row: None,
+                },
                 volatility: Volatility::Immutable,
             }]),
         })
@@ -398,4 +404,498 @@ fn selection_masks_keep_nulls_and_skip_already_decided_rows() {
             );
         }
     }
+}
+
+fn builtin_call(id: rtdb_lang::ScalarId, args: Vec<Expr>) -> Expr {
+    let types = args.iter().map(Expr::data_type).collect::<Vec<_>>();
+    let rtdb_lang::Selected::Compute {
+        dispatch,
+        result_type,
+    } = FunctionCatalog::shared_builtins()
+        .select_scalar(id, &types)
+        .unwrap()
+    else {
+        panic!("expected compute");
+    };
+    Expr::Call {
+        dispatch,
+        args,
+        return_type: result_type,
+    }
+}
+
+fn typed_batch(columns: &[(&LogicalType, &[Value])], budget: &Arc<MemoryBudget>) -> ColumnBatch {
+    let mut batch =
+        ColumnBatch::with_column_capacity(columns[0].1.len(), columns.len(), budget).unwrap();
+    for (ty, values) in columns {
+        let funded = rtdb_columnar::build_funded_column(ty, values, budget).unwrap();
+        let column = Column::Arrow {
+            array: Arc::clone(funded.array()),
+            field: Arc::new(rtdb_columnar::to_field("value", ty).unwrap()),
+            logical: Some((*ty).clone()),
+        };
+        batch
+            .append_funded_column(column, budget.reserve(0).unwrap(), budget)
+            .unwrap();
+    }
+    batch
+}
+
+fn assert_arrow_row_parity(
+    expr: &Expr,
+    schema: &Schema,
+    batch: &ColumnBatch,
+    ctx: &EvalContext<'_>,
+) -> arrow_schema::DataType {
+    let program = Program::bind_builtin(expr, schema).unwrap();
+    let params = BoundParameters::empty();
+    let expected = ProgramRun::with_builtins(&program, &params)
+        .eval_values(batch, ctx)
+        .unwrap();
+    let actual = ProgramRun::with_builtins(&program, &params)
+        .eval_batch(batch, ctx)
+        .unwrap();
+    let ty = program.result_type();
+    let field = rtdb_columnar::to_field("value", ty).unwrap();
+    for (row, value) in expected.iter().enumerate() {
+        assert_eq!(
+            rtdb_columnar::read_execution_value_as(ty, &field, actual.array().as_ref(), row)
+                .unwrap(),
+            *value,
+            "row {row} of {expr:?}"
+        );
+    }
+    actual.array().data_type().clone()
+}
+
+#[test]
+fn builtin_arrow_kernels_preserve_nullable_math_and_text_values() {
+    use arrow_schema::DataType as D;
+    use rtdb_lang::{Kernel, ScalarId as S, Selected};
+    use rtdb_plan::UnaryOp;
+
+    let effects = DeterministicEffects::new(Seed(14), FaultPlan::empty())
+        .unwrap()
+        .effects();
+    let budget = MemoryBudget::new(1 << 20);
+    let scope = AllocationScope::new(&budget).unwrap();
+    let ctx = test_ctx(&effects, &budget, &scope, &[]);
+    let int = LogicalType::Scalar(ScalarType::I64).maybe();
+    let text = LogicalType::Scalar(ScalarType::Utf8).maybe();
+    let boolean = LogicalType::Scalar(ScalarType::Bool).maybe();
+    let binary = LogicalType::Scalar(ScalarType::Binary).maybe();
+    let schema = Schema::new(vec![
+        Field {
+            data_type: int.clone(),
+            ..int_field(0, "x")
+        },
+        Field {
+            data_type: text.clone(),
+            ..int_field(1, "s")
+        },
+        Field {
+            data_type: boolean.clone(),
+            ..int_field(2, "b")
+        },
+        Field {
+            data_type: binary.clone(),
+            ..int_field(3, "bytes")
+        },
+    ])
+    .unwrap();
+    let batch = typed_batch(
+        &[
+            (&int, &[Value::I64(-7), Value::Null, Value::I64(5)]),
+            (
+                &text,
+                &[
+                    Value::Utf8("ΟΣ".into()),
+                    Value::Null,
+                    Value::Utf8("Straße 🦀".into()),
+                ],
+            ),
+            (
+                &boolean,
+                &[Value::Bool(true), Value::Null, Value::Bool(false)],
+            ),
+            (
+                &binary,
+                &[Value::Binary(vec![1]), Value::Null, Value::Binary(vec![])],
+            ),
+        ],
+        &budget,
+    );
+    let x = Expr::column(ColumnId(0), int);
+    let s = Expr::column(ColumnId(1), text);
+    let b = Expr::column(ColumnId(2), boolean);
+    let two = Expr::Literal(Value::I64(2));
+    let catalog = FunctionCatalog::shared_builtins();
+    for (id, args, physical) in [
+        (S::Abs, vec![x.clone()], D::Int64),
+        (S::Div, vec![x.clone(), two.clone()], D::Int64),
+        (S::Mod, vec![x.clone(), two.clone()], D::Int64),
+        (S::Floor, vec![x.clone()], D::Float64),
+        (S::Ceil, vec![x.clone()], D::Float64),
+        (S::Round, vec![x.clone()], D::Float64),
+        (S::Round, vec![x.clone(), two], D::Float64),
+        (S::Lower, vec![s.clone()], D::Utf8),
+        (S::Upper, vec![s.clone()], D::Utf8),
+        (S::Length, vec![s.clone()], D::Int32),
+        (S::OctetLength, vec![s.clone()], D::Int32),
+        (
+            S::Concat,
+            vec![s, Expr::Literal(Value::Utf8("!".into()))],
+            D::Utf8,
+        ),
+        (
+            S::Concat,
+            vec![
+                Expr::column(ColumnId(3), binary),
+                Expr::Literal(Value::Binary(vec![2])),
+            ],
+            D::Binary,
+        ),
+        (S::IsTrue, vec![b.clone()], D::Boolean),
+        (S::IsFalse, vec![b.clone()], D::Boolean),
+    ] {
+        let types = args.iter().map(Expr::data_type).collect::<Vec<_>>();
+        let Selected::Compute {
+            dispatch: rtdb_lang::ComputeDispatch::Single(handle),
+            ..
+        } = catalog.select_scalar(id, &types).unwrap()
+        else {
+            panic!("expected a monomorphic overload of {id:?}");
+        };
+        assert!(matches!(
+            catalog.compute_overload(handle).unwrap().kernel,
+            Kernel::Column { .. }
+        ));
+        assert_eq!(
+            assert_arrow_row_parity(&builtin_call(id, args), &schema, &batch, &ctx),
+            physical
+        );
+    }
+    for (op, input, physical) in [
+        (UnaryOp::Negate, x, D::Int64),
+        (UnaryOp::IsTrue, b.clone(), D::Boolean),
+        (UnaryOp::IsFalse, b, D::Boolean),
+    ] {
+        let expr = Expr::Unary {
+            op,
+            expr: Box::new(input),
+        };
+        assert_eq!(
+            assert_arrow_row_parity(&expr, &schema, &batch, &ctx),
+            physical
+        );
+    }
+}
+
+#[test]
+fn builtin_arrow_kernel_releases_its_budget_on_error_and_on_drop() {
+    use rtdb_lang::ScalarId;
+    let effects = DeterministicEffects::new(Seed(15), FaultPlan::empty())
+        .unwrap()
+        .effects();
+    let budget = MemoryBudget::new(1 << 20);
+    let scope = AllocationScope::new(&budget).unwrap();
+    let ctx = test_ctx(&effects, &budget, &scope, &[]);
+    let schema = Schema::new(vec![int_field(0, "x")]).unwrap();
+    let expr = builtin_call(
+        ScalarId::Abs,
+        vec![Expr::column(
+            ColumnId(0),
+            LogicalType::Scalar(ScalarType::I64),
+        )],
+    );
+    let program = Program::bind_builtin(&expr, &schema).unwrap();
+    let params = BoundParameters::empty();
+    let ok = batch_with_i64(vec![Value::I64(-1); 2048], &budget);
+    let invalid = batch_with_i64(vec![Value::I64(-1), Value::I64(i64::MIN)], &budget);
+    let baseline = budget.used_bytes();
+    let mut run = ProgramRun::with_builtins(&program, &params);
+    let row_error = run.eval_values(&invalid, &ctx).unwrap_err();
+    assert_eq!(row_error.code, rtdb_value::errors::OVERFLOW_ERROR);
+    assert_eq!(run.eval_batch(&invalid, &ctx).unwrap_err(), row_error);
+    assert_eq!(budget.used_bytes(), baseline);
+
+    let result = run.eval_batch(&ok, &ctx).unwrap();
+    assert!(budget.used_bytes() >= baseline + 2048 * size_of::<i64>());
+    drop(result);
+    assert_eq!(budget.used_bytes(), baseline);
+
+    let tight = MemoryBudget::new(1024);
+    let tight_scope = AllocationScope::new(&tight).unwrap();
+    let tight_ctx = test_ctx(&effects, &tight, &tight_scope, &[]);
+    assert_eq!(
+        run.eval_batch(&ok, &tight_ctx).unwrap_err().code,
+        rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED
+    );
+    assert_eq!(tight.used_bytes(), 0);
+}
+
+#[test]
+fn arrow_casts_keep_sql_overflow_null_and_display_semantics() {
+    use arrow_schema::DataType as D;
+    use rtdb_lang::{CastPlan, CastTarget};
+    let effects = DeterministicEffects::new(Seed(16), FaultPlan::empty())
+        .unwrap()
+        .effects();
+    let budget = MemoryBudget::new(1 << 20);
+    let scope = AllocationScope::new(&budget).unwrap();
+    let ctx = test_ctx(&effects, &budget, &scope, &[]);
+    for (source, values) in [
+        (ScalarType::I8, [Value::I8(-2), Value::Null]),
+        (ScalarType::I16, [Value::I16(-3), Value::Null]),
+        (ScalarType::I32, [Value::I32(42), Value::Null]),
+        (ScalarType::I64, [Value::I64(127), Value::Null]),
+        (
+            ScalarType::F32,
+            [Value::F32(f32::from_bits(1)), Value::Null],
+        ),
+    ] {
+        let input = LogicalType::Scalar(source.clone()).maybe();
+        let schema = Schema::new(vec![Field {
+            data_type: input.clone(),
+            ..int_field(0, "x")
+        }])
+        .unwrap();
+        let batch = typed_batch(&[(&input, &values)], &budget);
+        let mut targets = vec![(ScalarType::F64, D::Float64), (ScalarType::Utf8, D::Utf8)];
+        if source != ScalarType::F32 {
+            targets.push((ScalarType::I8, D::Int8));
+        }
+        for (target, physical) in targets {
+            let expr = Expr::Cast {
+                expr: Box::new(Expr::column(ColumnId(0), input.clone())),
+                plan: CastPlan::plan(&input, &CastTarget::Logical(LogicalType::Scalar(target)))
+                    .unwrap(),
+            };
+            assert_eq!(
+                assert_arrow_row_parity(&expr, &schema, &batch, &ctx),
+                physical
+            );
+        }
+    }
+
+    let input = LogicalType::Scalar(ScalarType::I64);
+    let expr = Expr::Cast {
+        expr: Box::new(Expr::column(ColumnId(0), input.clone())),
+        plan: CastPlan::plan(
+            &input,
+            &CastTarget::Logical(LogicalType::Scalar(ScalarType::I8)),
+        )
+        .unwrap(),
+    };
+    let program =
+        Program::bind_builtin(&expr, &Schema::new(vec![int_field(0, "x")]).unwrap()).unwrap();
+    let params = BoundParameters::empty();
+    let mut run = ProgramRun::with_builtins(&program, &params);
+    let batch = batch_with_i64(vec![Value::I64(1), Value::I64(128)], &budget);
+    assert_eq!(
+        run.eval_batch(&batch, &ctx).unwrap_err(),
+        run.eval_values(&batch, &ctx).unwrap_err()
+    );
+}
+
+#[test]
+fn arrow_comparisons_keep_sql_nan_zero_and_temporal_semantics() {
+    use arrow_schema::DataType as D;
+    use rtdb_value::logical::TimeUnit;
+    let effects = DeterministicEffects::new(Seed(17), FaultPlan::empty())
+        .unwrap()
+        .effects();
+    let budget = MemoryBudget::new(1 << 20);
+    let scope = AllocationScope::new(&budget).unwrap();
+    let ctx = EvalContext {
+        timezone: ZoneId::parse("Europe/Paris").unwrap(),
+        ..test_ctx(&effects, &budget, &scope, &[])
+    };
+    let timestamp = |value| Value::Timestamp {
+        value,
+        unit: TimeUnit::Second,
+        timezone: None,
+    };
+    for (values, literal) in [
+        (
+            vec![
+                Value::F64(-0.0),
+                Value::F64(f64::from_bits(0xfff8_0000_0000_0001)),
+                Value::Null,
+            ],
+            Value::F64(0.0),
+        ),
+        (
+            vec![Value::F64(f64::NAN), Value::F64(f64::INFINITY), Value::Null],
+            Value::F64(f64::NAN),
+        ),
+        (
+            vec![Value::DateDay(-1), Value::DateDay(0), Value::Null],
+            Value::DateDay(0),
+        ),
+        (
+            vec![Value::DateMilli(-1), Value::DateMilli(10), Value::Null],
+            Value::DateMilli(0),
+        ),
+        (
+            vec![
+                timestamp(1_711_851_000),
+                timestamp(1_711_854_600),
+                Value::Null,
+            ],
+            timestamp(1_711_854_600),
+        ),
+    ] {
+        let ty = literal.logical_type().maybe();
+        let schema = Schema::new(vec![Field {
+            data_type: ty.clone(),
+            ..int_field(0, "x")
+        }])
+        .unwrap();
+        let batch = typed_batch(&[(&ty, &values)], &budget);
+        for op in [
+            BinaryOp::Eq,
+            BinaryOp::NotEq,
+            BinaryOp::Lt,
+            BinaryOp::LtEq,
+            BinaryOp::Gt,
+            BinaryOp::GtEq,
+        ] {
+            let lhs = Expr::column(ColumnId(0), ty.clone());
+            let rhs = Expr::Literal(literal.clone());
+            let call = builtin_call(
+                crate::program::binary_op_to_scalar(op).unwrap(),
+                vec![lhs.clone(), rhs.clone()],
+            );
+            assert_eq!(
+                assert_arrow_row_parity(&call, &schema, &batch, &ctx),
+                D::Boolean
+            );
+            assert_eq!(
+                assert_arrow_row_parity(&Expr::binary(op, lhs, rhs), &schema, &batch, &ctx),
+                D::Boolean
+            );
+        }
+    }
+}
+
+#[test]
+fn bound_operator_keeps_nullable_union_legs_and_deferred_parameter_types() {
+    use rtdb_plan::UnaryOp;
+    let effects = DeterministicEffects::new(Seed(19), FaultPlan::empty())
+        .unwrap()
+        .effects();
+    let budget = MemoryBudget::new(1 << 20);
+    let scope = AllocationScope::new(&budget).unwrap();
+    let ctx = test_ctx(&effects, &budget, &scope, &[]);
+    let int = LogicalType::Scalar(ScalarType::I64);
+    let ty = LogicalType::from_legs([
+        int.clone(),
+        LogicalType::Scalar(ScalarType::F64),
+        LogicalType::Null,
+    ]);
+    let schema = Schema::new(vec![Field {
+        data_type: ty.clone(),
+        ..int_field(0, "x")
+    }])
+    .unwrap();
+    let batch = typed_batch(
+        &[(
+            &ty,
+            &[Value::I64(4), Value::Null, Value::F64(2.5), Value::I64(-8)],
+        )],
+        &budget,
+    );
+    let expr = Expr::Unary {
+        op: UnaryOp::Negate,
+        expr: Box::new(Expr::binary(
+            BinaryOp::Divide,
+            Expr::column(ColumnId(0), ty),
+            Expr::Parameter {
+                index: 0,
+                data_type: LogicalType::Nothing,
+            },
+        )),
+    };
+    let program = Program::bind_builtin(&expr, &schema).unwrap();
+    let values = &[Value::I64(2)][..];
+    let mut run = ProgramRun::with_builtins(&program, &values);
+    assert_eq!(
+        run.eval_values(&batch, &ctx).unwrap(),
+        [
+            Value::I64(-2),
+            Value::Null,
+            Value::F64(-1.25),
+            Value::I64(4)
+        ]
+    );
+    let result = run.eval_batch(&batch, &ctx).unwrap();
+    let field = arrow_schema::Field::new("value", result.array().data_type().clone(), true);
+    let values = (0..batch.len)
+        .map(|row| {
+            rtdb_columnar::read_execution_value(&field, result.array().as_ref(), row).unwrap()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        values,
+        [
+            Value::I64(-2),
+            Value::Null,
+            Value::F64(-1.25),
+            Value::I64(4)
+        ]
+    );
+}
+
+#[test]
+fn arrow_integer_division_preserves_row_widening_and_skips_null_pairs() {
+    let effects = DeterministicEffects::new(Seed(20), FaultPlan::empty())
+        .unwrap()
+        .effects();
+    let budget = MemoryBudget::new(1 << 20);
+    let scope = AllocationScope::new(&budget).unwrap();
+    let ctx = test_ctx(&effects, &budget, &scope, &[]);
+    let ty = LogicalType::Scalar(ScalarType::I32).maybe();
+    let schema = Schema::new(vec![
+        Field {
+            data_type: ty.clone(),
+            ..int_field(0, "x")
+        },
+        Field {
+            data_type: ty.clone(),
+            ..int_field(1, "y")
+        },
+    ])
+    .unwrap();
+    let expr = Expr::binary(
+        BinaryOp::Divide,
+        Expr::column(ColumnId(0), ty.clone()),
+        Expr::column(ColumnId(1), ty.clone()),
+    );
+    let program = Program::bind_builtin(&expr, &schema).unwrap();
+    let params = BoundParameters::empty();
+    let mut run = ProgramRun::with_builtins(&program, &params);
+    let batch = typed_batch(
+        &[
+            (&ty, &[Value::I32(1), Value::I32(i32::MIN), Value::Null]),
+            (&ty, &[Value::I32(-1), Value::I32(-1), Value::I32(0)]),
+        ],
+        &budget,
+    );
+    let (column, _charge) = run.eval_column(&batch, &ctx).unwrap();
+    let values = (0..batch.len)
+        .map(|row| column.value(row).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(values, [Value::I32(-1), Value::I64(1 << 31), Value::Null]);
+
+    let failing = typed_batch(
+        &[
+            (&ty, &[Value::Null, Value::I32(1)]),
+            (&ty, &[Value::I32(0), Value::I32(0)]),
+        ],
+        &budget,
+    );
+    let error = run.eval_batch(&failing, &ctx).unwrap_err();
+    assert_eq!(error.code, rtdb_lang::errors::DIVISION_BY_ZERO);
+    assert_eq!(error, run.eval_values(&failing, &ctx).unwrap_err());
 }

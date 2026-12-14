@@ -7,13 +7,13 @@
 //!   `RunConstSlot` inside them) are never evaluated.
 //! - Batch evaluation carries Arrow columns through lowered expressions and materializes scalar operands on demand.
 
-use std::{cmp::Ordering, sync::Arc};
+use std::{cmp::Ordering, collections::BTreeMap, sync::Arc};
 
 use arrow_array::BooleanArray;
 use arrow_buffer::BooleanBufferBuilder;
 use rtdb_budget::{allocation::AllocationScope, memory::MemoryReservation};
 use rtdb_columnar::{ArrowCell, ChargedColumn};
-use rtdb_lang::{ComputeDispatch, ComputeHandle, EvalContext, FunctionCatalog, Selected};
+use rtdb_lang::{ComputeDispatch, ComputeHandle, EvalContext, FunctionCatalog, ScalarId};
 use rtdb_lang::kernel::{ArgumentOrder, LiteralNull, OperandAccess};
 use rtdb_plan::{BinaryOp, SubscriptBase, UnaryOp};
 use rtdb_columnar::{Column, ColumnBatch, PredicateSelection};
@@ -28,7 +28,7 @@ use rtdb_value::{
 };
 
 use crate::parameters::{ArrowBinding, OverlayValue, ParameterValues};
-use crate::program::{LikePattern, LoweredNode, Program, ProgramNode, RowOnlyNode, RunConstSlot};
+use crate::program::{BoundKernel, BoundOperator, LikePattern, LoweredNode, Program, ProgramNode, RowOnlyNode, RunConstSlot};
 use crate::regex_cache::compile_like_pattern;
 use crate::selection::{RowMask, SelectionNode};
 
@@ -97,6 +97,8 @@ pub struct ProgramRun<'a> {
     catalog: &'a FunctionCatalog,
     parameters: &'a dyn ParameterValues,
     slots: Vec<Slot>,
+    late_unary: BTreeMap<(ScalarId, [LogicalType; 1]), Result<BoundKernel>>,
+    late_binary: BTreeMap<(ScalarId, [LogicalType; 2]), Result<BoundKernel>>,
 }
 
 impl<'a> ProgramRun<'a> {
@@ -110,6 +112,8 @@ impl<'a> ProgramRun<'a> {
             catalog,
             parameters,
             slots: vec![Slot::Pending; program.run_const_count],
+            late_unary: BTreeMap::new(),
+            late_binary: BTreeMap::new(),
         }
     }
 
@@ -425,18 +429,18 @@ impl<'a> ProgramRun<'a> {
                 Ok(out)
             }
 
-            LoweredNode::Unary { op, input, .. } => {
+            LoweredNode::Unary { op, kernel, input, .. } => {
                 let predicate = unary_static_predicate(*op, input);
                 if let Some(value) = predicate { return Ok(vec![Value::Bool(value); mask.len()]); }
                 let vals = self.eval_node_masked(input, batch, mask, ctx)?;
                 let mut out = Vec::with_capacity(vals.len());
                 for v in &vals {
-                    out.push(eval_unary(*op, v, self.catalog, ctx)?);
+                    out.push(self.eval_unary(*op, kernel.as_ref(), v, ctx)?);
                 }
                 Ok(out)
             }
 
-            LoweredNode::Binary { op: BinaryOp::Concat, left, right, .. } => {
+            LoweredNode::Binary { op: BinaryOp::Concat, kernel, left, right, .. } => {
                 if is_null_literal(left) || (is_null_literal(right) && !selects_payload(left)) {
                     return Ok(vec![Value::Null; mask.len()]);
                 }
@@ -450,11 +454,11 @@ impl<'a> ProgramRun<'a> {
                     if is_null(left) { return Ok(Value::Null); }
                     let right = right.next().expect("Concatenation evaluates the right side for each non-null left operand");
                     if is_null(right) { return Ok(Value::Null); }
-                    eval_binary(BinaryOp::Concat, left, right, self.catalog, ctx)
+                    self.eval_binary(kernel, left, right, ctx)
                 }).collect()
             }
 
-            LoweredNode::Binary { op, left, right, .. } => {
+            LoweredNode::Binary { op, kernel, left, right, .. } => {
                 if self.binary_is_literal_null(*op, left, right) {
                     return Ok(vec![Value::Null; mask.len()]);
                 }
@@ -471,7 +475,7 @@ impl<'a> ProgramRun<'a> {
                     if i & 0x3ff == 0 {
                         ctx.check_cancelled()?;
                     }
-                    out.push(eval_binary(*op, l, r, self.catalog, ctx)?);
+                    out.push(self.eval_binary(kernel, l, r, ctx)?);
                 }
                 Ok(out)
             }
@@ -1126,68 +1130,62 @@ fn unary_static_predicate(op: UnaryOp, input: &ProgramNode) -> Option<bool> {
     }
 }
 
-fn eval_unary(
-    op: UnaryOp,
-    val: &Value,
-    catalog: &FunctionCatalog,
-    ctx: &EvalContext<'_>,
-) -> Result<Value> {
-    match op {
-        UnaryOp::IsNull => Ok(Value::Bool(is_null(val))),
-        UnaryOp::IsNotNull => Ok(Value::Bool(!is_null(val))),
-        UnaryOp::IsTrue => Ok(Value::Bool(matches!(val, Value::Bool(true)))),
-        UnaryOp::IsFalse => Ok(Value::Bool(matches!(val, Value::Bool(false)))),
-        UnaryOp::IsUnknown => Ok(Value::Bool(is_null(val))),
-        UnaryOp::Not => match val {
-            Value::Null | Value::Undefined => Ok(Value::Null),
-            Value::Bool(b) => Ok(Value::Bool(!b)),
-            _ => Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "NOT requires a boolean operand")),
-        },
-        UnaryOp::Negate => {
-            let Selected::Compute { dispatch: ComputeDispatch::Single(h), result_type } =
-                catalog.select_scalar(rtdb_lang::ScalarId::Negate, &[val.logical_type()])?
-            else {
-                return Err(Anomaly::from_code(crate::errors::NEGATE, "Negate must be compute"));
-            };
-            catalog
-                .compute_overload(h)?
-                .kernel
-                .eval_row(std::slice::from_ref(val), &result_type, ctx)
+impl ProgramRun<'_> {
+    fn eval_unary(
+        &mut self,
+        op: UnaryOp,
+        bound: Option<&BoundOperator<1>>,
+        val: &Value,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Value> {
+        match op {
+            UnaryOp::IsNull | UnaryOp::IsUnknown => Ok(Value::Bool(is_null(val))),
+            UnaryOp::IsNotNull => Ok(Value::Bool(!is_null(val))),
+            UnaryOp::IsTrue => Ok(Value::Bool(matches!(val, Value::Bool(true)))),
+            UnaryOp::IsFalse => Ok(Value::Bool(matches!(val, Value::Bool(false)))),
+            UnaryOp::Not => match val {
+                Value::Null | Value::Undefined => Ok(Value::Null),
+                Value::Bool(b) => Ok(Value::Bool(!b)),
+                _ => Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "NOT requires a boolean operand")),
+            },
+            UnaryOp::Negate | UnaryOp::BitNot => eval_bound_operator(
+                bound.expect("Compute unary operator must bind a kernel"),
+                std::array::from_ref(val),
+                &mut self.late_unary,
+                self.catalog,
+                ctx,
+            ),
         }
-        UnaryOp::BitNot => {
-            let Selected::Compute { dispatch: ComputeDispatch::Single(h), result_type } =
-                catalog.select_scalar(rtdb_lang::ScalarId::BitNot, &[val.logical_type()])?
-            else {
-                return Err(Anomaly::from_code(crate::errors::BITNOT, "BitNot must be compute"));
-            };
-            catalog
-                .compute_overload(h)?
-                .kernel
-                .eval_row(std::slice::from_ref(val), &result_type, ctx)
-        }
+    }
+
+    fn eval_binary(
+        &mut self,
+        bound: &BoundOperator<2>,
+        left: &Value,
+        right: &Value,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Value> {
+        eval_bound_operator(bound, &[left.clone(), right.clone()], &mut self.late_binary, self.catalog, ctx)
     }
 }
 
-fn eval_binary(
-    op: BinaryOp,
-    left: &Value,
-    right: &Value,
+fn eval_bound_operator<const N: usize>(
+    bound: &BoundOperator<N>,
+    args: &[Value; N],
+    late: &mut BTreeMap<(ScalarId, [LogicalType; N]), Result<BoundKernel>>,
     catalog: &FunctionCatalog,
     ctx: &EvalContext<'_>,
 ) -> Result<Value> {
-    let Some(scalar) = crate::program::binary_op_to_scalar(op) else {
-        return Err(Anomaly::from_code(crate::errors::BINARY_OP, "Logical binary op must lower to Selection"));
+    let types = std::array::from_fn(|i| args[i].logical_type());
+    let resolved = match bound.row(&types) {
+        Some(kernel) => kernel,
+        // Deferred parameters and widened intermediate values can reveal a new type at execution.
+        None => late.entry((bound.scalar, types)).or_insert_with_key(|(id, types)| {
+            BoundOperator::resolve(*id, types, catalog)
+        }),
     };
-    let arg_types = [left.logical_type(), right.logical_type()];
-    let Selected::Compute { dispatch, result_type } = catalog.select_scalar(scalar, &arg_types)? else {
-        return Err(Anomaly::from_code(crate::errors::BINARY_EFFECT, "Binary operator cannot be an effect"));
-    };
-    let handle = match dispatch {
-        ComputeDispatch::Single(h) => h,
-        ComputeDispatch::PerLeg(legs) => select_leg_handle(&legs, &[left.clone(), right.clone()])?,
-    };
-    let ov = catalog.compute_overload(handle)?;
-    ov.kernel.eval_row(&[left.clone(), right.clone()], &result_type, ctx)
+    let (kernel, result_type) = resolved.as_ref().map_err(Clone::clone)?;
+    kernel.eval_row(args, result_type, ctx)
 }
 
 fn membership_comparison(a: &Value, b: &Value, ctx: &EvalContext<'_>) -> Result<Option<bool>> {

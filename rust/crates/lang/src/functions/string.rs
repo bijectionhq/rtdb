@@ -4,7 +4,9 @@
 //! `lower` and `upper` carry both text overloads and period-bound overloads in one `FunctionDef`
 //! so the catalog has one canonical name per callable.
 
+use arrow_array::{BinaryArray, FixedSizeBinaryArray, StringArray, types::Int32Type};
 use regex::RegexBuilder;
+use rtdb_columnar::{ChargedColumn, FundedBinaryBuilder, FundedColumnBuilder, FundedStringBuilder};
 use rtdb_value::{
     error::{Anomaly, Result},
     logical::{LogicalType, ScalarType},
@@ -12,9 +14,10 @@ use rtdb_value::{
     value::Value,
 };
 
+use crate::arrow_kernel::{ArrowInput, check_row, filled_column, primitive_column};
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::context::EvalContext;
-use crate::kernel::Kernel;
+use crate::kernel::{Kernel, Operand, RowFn};
 use crate::volatility::Volatility;
 
 const REGEX_SIZE_LIMIT: usize = 10 << 20;
@@ -51,12 +54,16 @@ fn eval_concat_binary(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let [Value::Binary(left), Value::Binary(right)] = args else {
         return Err(str_err("Binary concatenation requires two binary arguments"));
     };
+    concat_bytes(left, right, ctx).map(Value::Binary)
+}
+
+fn concat_bytes(left: &[u8], right: &[u8], ctx: &EvalContext<'_>) -> Result<Vec<u8>> {
     let len = rtdb_budget::allocation::checked_add(left.len(), right.len())?;
     ctx.reserve(len)?;
     let mut result = Vec::with_capacity(len);
     result.extend_from_slice(left);
     result.extend_from_slice(right);
-    Ok(Value::Binary(result))
+    Ok(result)
 }
 
 /// Renders the arguments using the STR builtin.
@@ -187,6 +194,141 @@ fn eval_upper_text(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         Value::Utf8(s) => Ok(Value::Utf8(s.to_uppercase())),
         _ => Err(str_err("UPPER requires text input")),
     }
+}
+
+fn text_input(operand: Operand<'_>) -> Option<ArrowInput<'_, StringArray, &str>> {
+    ArrowInput::new(operand, |value| match value {
+        Value::Utf8(text) => Some(text.as_str()),
+        _ => None,
+    })
+}
+
+fn text_case_column(
+    args: &[Operand<'_>],
+    len: usize,
+    ty: &LogicalType,
+    ctx: &EvalContext<'_>,
+    convert: fn(&str) -> String,
+    fallback: RowFn,
+) -> Result<ChargedColumn> {
+    let Some(input) = args.first().copied().and_then(text_input) else {
+        return crate::lift::lift_elementwise_column(fallback, args, len, ty, ctx);
+    };
+    filled_column(len, ctx, |credit| {
+        let mut output = FundedStringBuilder::new(credit);
+        for row in 0..len {
+            check_row(row, ctx)?;
+            match input.get(row, StringArray::value) {
+                Some(text) => {
+                    // Unicode case mapping can expand one scalar into as many as three.
+                    let scratch = rtdb_budget::allocation::checked_mul(text.len(), 6)?;
+                    let _scratch = ctx.budget.reserve(scratch.max(8))?;
+                    output.append_value(convert(text))?;
+                }
+                None => output.append_null()?,
+            }
+        }
+        output.finish()
+    })
+}
+
+fn lower_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
+    text_case_column(args, len, ty, ctx, str::to_lowercase, eval_lower_text)
+}
+
+fn upper_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
+    text_case_column(args, len, ty, ctx, str::to_uppercase, eval_upper_text)
+}
+
+fn length_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
+    let Some(input) = args.first().copied().and_then(text_input) else {
+        return crate::lift::lift_elementwise_column(eval_length, args, len, ty, ctx);
+    };
+    primitive_column::<Int32Type>(len, ctx, |row| {
+        Ok(input.get(row, StringArray::value).map(|text| text.chars().count() as i32))
+    })
+}
+
+fn octet_length_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
+    let [input] = args else {
+        return crate::lift::lift_elementwise_column(eval_octet_length, args, len, ty, ctx);
+    };
+    if let Some(input) = ArrowInput::<StringArray, _>::new(*input, |value| match value {
+        Value::Utf8(text) => Some(text.len() as i32),
+        _ => None,
+    }) {
+        return primitive_column::<Int32Type>(len, ctx, |row| {
+            Ok(input.get(row, StringArray::value_length))
+        });
+    }
+    let bytes = |value: &Value| match value {
+        Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => Some(bytes.len() as i32),
+        _ => None,
+    };
+    if let Some(input) = ArrowInput::<BinaryArray, _>::new(*input, bytes) {
+        return primitive_column::<Int32Type>(len, ctx, |row| {
+            Ok(input.get(row, |array, row| array.value_length(row)))
+        });
+    }
+    if let Some(input) = ArrowInput::<FixedSizeBinaryArray, _>::new(*input, bytes) {
+        return primitive_column::<Int32Type>(len, ctx, |row| {
+            Ok(input.get(row, |array, _| array.value_length()))
+        });
+    }
+    crate::lift::lift_elementwise_column(eval_octet_length, args, len, ty, ctx)
+}
+
+fn concat_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
+    let _scratch = ctx.budget.reserve(rtdb_budget::allocation::checked_mul(
+        args.len(), size_of::<ArrowInput<'_, StringArray, &str>>(),
+    )?)?;
+    let Some(inputs) = args.iter().copied().map(text_input).collect::<Option<Vec<_>>>() else {
+        return crate::lift::lift_elementwise_column(eval_concat, args, len, ty, ctx);
+    };
+    filled_column(len, ctx, |credit| {
+        let mut output = FundedStringBuilder::new(credit);
+        'rows: for row in 0..len {
+            check_row(row, ctx)?;
+            let mut text = String::new();
+            for input in &inputs {
+                let Some(part) = input.get(row, StringArray::value) else {
+                    output.append_null()?;
+                    continue 'rows;
+                };
+                ctx.reserve(part.len())?;
+                text.push_str(part);
+            }
+            output.append_value(text)?;
+        }
+        output.finish()
+    })
+}
+
+fn concat_binary_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
+    fn binary_input(operand: Operand<'_>) -> Option<ArrowInput<'_, BinaryArray, &[u8]>> {
+        ArrowInput::new(operand, |value| match value {
+            Value::Binary(bytes) => Some(bytes.as_slice()),
+            _ => None,
+        })
+    }
+
+    let [left, right] = args else {
+        return crate::lift::lift_elementwise_column(eval_concat_binary, args, len, ty, ctx);
+    };
+    let (Some(left), Some(right)) = (binary_input(*left), binary_input(*right)) else {
+        return crate::lift::lift_elementwise_column(eval_concat_binary, args, len, ty, ctx);
+    };
+    filled_column(len, ctx, |credit| {
+        let mut output = FundedBinaryBuilder::new(credit);
+        for row in 0..len {
+            check_row(row, ctx)?;
+            match left.get(row, BinaryArray::value).zip(right.get(row, BinaryArray::value)) {
+                Some((left, right)) => output.append_value(concat_bytes(left, right, ctx)?)?,
+                None => output.append_null()?,
+            }
+        }
+        output.finish()
+    })
 }
 
 fn trim_byte_start(bytes: &[u8], trim: &[u8]) -> usize {
@@ -525,13 +667,13 @@ pub fn defs() -> Vec<FunctionDef> {
                 ComputeOverload {
                     params: Params::Variadic { min: 1, pattern: TypePattern::Text },
                     result: utf8_nullable(),
-                    kernel: Kernel::Elementwise(eval_concat),
+                    kernel: Kernel::column(concat_column, eval_concat),
                     volatility: Volatility::Immutable,
                 },
                 ComputeOverload {
                     params: Params::fixed([TypePattern::Exact(ScalarType::Binary), TypePattern::Exact(ScalarType::Binary)]),
                     result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Binary)),
-                    kernel: Kernel::Elementwise(eval_concat_binary),
+                    kernel: Kernel::column(concat_binary_column, eval_concat_binary),
                     volatility: Volatility::Immutable,
                 },
             ]),
@@ -560,7 +702,7 @@ pub fn defs() -> Vec<FunctionDef> {
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Text]),
                 result: i32_nullable(),
-                kernel: Kernel::Elementwise(eval_length),
+                kernel: Kernel::column(length_column, eval_length),
                 volatility: Volatility::Immutable,
             }]),
         },
@@ -571,13 +713,13 @@ pub fn defs() -> Vec<FunctionDef> {
                 ComputeOverload {
                     params: Params::fixed([TypePattern::Text]),
                     result: i32_nullable(),
-                    kernel: Kernel::Elementwise(eval_octet_length),
+                    kernel: Kernel::column(octet_length_column, eval_octet_length),
                     volatility: Volatility::Immutable,
                 },
                 ComputeOverload {
                     params: Params::fixed([TypePattern::Binary]),
                     result: i32_nullable(),
-                    kernel: Kernel::Elementwise(eval_octet_length),
+                    kernel: Kernel::column(octet_length_column, eval_octet_length),
                     volatility: Volatility::Immutable,
                 },
             ]),
@@ -589,7 +731,7 @@ pub fn defs() -> Vec<FunctionDef> {
                 ComputeOverload {
                     params: Params::fixed([TypePattern::Text]),
                     result: utf8_nullable(),
-                    kernel: Kernel::Elementwise(eval_lower_text),
+                    kernel: Kernel::column(lower_column, eval_lower_text),
                     volatility: Volatility::Immutable,
                 },
                 ComputeOverload {
@@ -607,7 +749,7 @@ pub fn defs() -> Vec<FunctionDef> {
                 ComputeOverload {
                     params: Params::fixed([TypePattern::Text]),
                     result: utf8_nullable(),
-                    kernel: Kernel::Elementwise(eval_upper_text),
+                    kernel: Kernel::column(upper_column, eval_upper_text),
                     volatility: Volatility::Immutable,
                 },
                 ComputeOverload {
@@ -900,13 +1042,13 @@ pub fn defs() -> Vec<FunctionDef> {
                 ComputeOverload {
                     params: Params::fixed([TypePattern::Text]),
                     result: i32_nullable(),
-                    kernel: Kernel::Elementwise(eval_length),
+                    kernel: Kernel::column(length_column, eval_length),
                     volatility: Volatility::Immutable,
                 },
                 ComputeOverload {
                     params: Params::fixed([TypePattern::Binary]),
                     result: i32_nullable(),
-                    kernel: Kernel::Elementwise(eval_octet_length),
+                    kernel: Kernel::column(octet_length_column, eval_octet_length),
                     volatility: Volatility::Immutable,
                 },
             ]),

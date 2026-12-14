@@ -2,7 +2,7 @@
 //!
 //! Every compute overload has exactly one [`Kernel`]:
 //! - [`Kernel::Elementwise`]: lifted generically into both row and column forms.
-//! - [`Kernel::Column`]: the single source for a structural function; its row form runs a 1-row column.
+//! - [`Kernel::Column`]: an Arrow batch kernel with an optional scalar implementation.
 //! - [`Kernel::Row`]: Value-level-only function that lowers to `RowOnly` in `rtdb-eval::Program`.
 
 use arrow_array::Array;
@@ -120,8 +120,8 @@ pub type ColumnFn = fn(&[Operand<'_>], usize, &LogicalType, &EvalContext<'_>) ->
 pub enum Kernel {
     /// Scalar elementwise kernel lifted generically into both row and column forms.
     Elementwise(RowFn),
-    /// Structural batch kernel; row evaluation runs a 1-row column.
-    Column(ColumnFn),
+    /// Arrow batch kernel. Structural kernels also use the batch function for a single row.
+    Column { batch: ColumnFn, row: Option<RowFn> },
     /// Row-only Value kernel; lowers to `RowOnly` in `rtdb-eval::Program`.
     Row(RowFn),
 }
@@ -130,23 +130,28 @@ impl std::fmt::Debug for Kernel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Elementwise(_) => f.write_str("Kernel::Elementwise"),
-            Self::Column(_) => f.write_str("Kernel::Column"),
+            Self::Column { .. } => f.write_str("Kernel::Column"),
             Self::Row(_) => f.write_str("Kernel::Row"),
         }
     }
 }
 
 impl Kernel {
+    pub const fn column(batch: ColumnFn, row: RowFn) -> Self {
+        Self::Column { batch, row: Some(row) }
+    }
+
     /// Whether this kernel lowers to a batch `Lowered` node (`Elementwise` or `Column`) vs `RowOnly`.
     pub const fn is_lowered(self) -> bool {
-        matches!(self, Self::Elementwise(_) | Self::Column(_))
+        matches!(self, Self::Elementwise(_) | Self::Column { .. })
     }
 
     /// Evaluates this kernel on a single row of [`Value`]s (used for bind-time folding and single-row execution).
     pub fn eval_row(self, args: &[Value], result_type: &LogicalType, ctx: &EvalContext<'_>) -> Result<Value> {
         match self {
             Self::Elementwise(f) | Self::Row(f) => f(args, ctx),
-            Self::Column(f) => crate::lift::eval_column_as_row(f, args, result_type, ctx),
+            Self::Column { row: Some(f), .. } => f(args, ctx),
+            Self::Column { batch, row: None } => crate::lift::eval_column_as_row(batch, args, result_type, ctx),
         }
     }
 
@@ -162,7 +167,7 @@ impl Kernel {
             Self::Elementwise(f) | Self::Row(f) => {
                 crate::lift::lift_elementwise_column(f, args, len, result_type, ctx)
             }
-            Self::Column(f) => f(args, len, result_type, ctx),
+            Self::Column { batch, .. } => batch(args, len, result_type, ctx),
         }
     }
 }

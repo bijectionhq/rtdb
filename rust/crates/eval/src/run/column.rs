@@ -315,15 +315,17 @@ impl ProgramRun<'_> {
             }
             ProgramNode::Lowered(LoweredNode::Binary {
                 op,
+                kernel,
                 left,
                 right,
                 data_type,
-            }) => self.eval_vector_binary(*op, left, right, data_type, batch, mask, ctx),
+            }) => self.eval_vector_binary(*op, kernel, left, right, data_type, batch, mask, ctx),
             ProgramNode::Lowered(LoweredNode::Unary {
                 op,
+                kernel,
                 input,
                 data_type,
-            }) => self.eval_vector_unary(*op, input, data_type, batch, mask, ctx),
+            }) => self.eval_vector_unary(*op, kernel.as_ref(), input, data_type, batch, mask, ctx),
             ProgramNode::Lowered(LoweredNode::Cast { input, plan }) => {
                 let input = self.eval_vector(input, batch, mask, ctx)?;
                 if let BatchValue::Scalar(value) = input {
@@ -332,6 +334,10 @@ impl ProgramRun<'_> {
                 let ty = output_type(node, ctx);
                 if let Some(array) = cast_widening(&input, plan, &ty, ctx)? {
                     return Ok(BatchValue::Array(array));
+                }
+                if let Some(array) = plan.try_apply_arrow(input.operand(), mask.len(), ctx)? {
+                    let logical = ty_for_field(array.array(), &ty)?;
+                    return Vector::new(array, logical).map(BatchValue::Array);
                 }
                 evaluate_rows(&ty, mask.len(), ctx, |row| {
                     plan.apply_value(&input.read(row)?, ctx)
@@ -505,7 +511,7 @@ impl ProgramRun<'_> {
     ) -> Result<BatchValue> {
         if let ComputeDispatch::Single(handle) = dispatch {
             let kernel = self.catalog.compute_overload(*handle)?.kernel;
-            if let Kernel::Column(_) = kernel {
+            if let Kernel::Column { .. } = kernel {
                 let operands = inputs.iter().map(BatchValue::operand).collect::<Vec<_>>();
                 let result = kernel.eval_column(&operands, len, ty, ctx)?;
                 let logical = ty_for_field(result.array(), ty)?;
@@ -529,9 +535,11 @@ impl ProgramRun<'_> {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn eval_vector_unary(
         &mut self,
         op: UnaryOp,
+        bound: Option<&BoundOperator<1>>,
         node: &ProgramNode,
         ty: &LogicalType,
         batch: &ColumnBatch,
@@ -543,7 +551,7 @@ impl ProgramRun<'_> {
         }
         let input = self.eval_vector(node, batch, mask, ctx)?;
         if let BatchValue::Scalar(value) = input {
-            return eval_unary(op, &value, self.catalog, ctx).map(BatchValue::Scalar);
+            return self.eval_unary(op, bound, &value, ctx).map(BatchValue::Scalar);
         }
         let len = mask.len();
         match op {
@@ -565,9 +573,15 @@ impl ProgramRun<'_> {
                     ctx,
                 )
             }
+            UnaryOp::IsTrue | UnaryOp::IsFalse | UnaryOp::Negate
+                if let Some(handle) = bound.and_then(|bound| bound.column)
+                    && !input.is_polymorphic() =>
+            {
+                self.invoke_kernel(&ComputeDispatch::Single(handle), &[input], ty, len, ctx)
+            }
             UnaryOp::IsTrue | UnaryOp::IsFalse | UnaryOp::Negate | UnaryOp::BitNot => {
                 evaluate_rows(ty, len, ctx, |row| {
-                    eval_unary(op, &input.read(row)?, self.catalog, ctx)
+                    self.eval_unary(op, bound, &input.read(row)?, ctx)
                 })
             }
         }
@@ -577,6 +591,7 @@ impl ProgramRun<'_> {
     fn eval_vector_binary(
         &mut self,
         op: BinaryOp,
+        bound: &BoundOperator<2>,
         left: &ProgramNode,
         right: &ProgramNode,
         ty: &LogicalType,
@@ -603,14 +618,28 @@ impl ProgramRun<'_> {
             };
             (left, right)
         };
+        if let (BatchValue::Scalar(left), BatchValue::Scalar(right)) = (&left, &right) {
+            return self.eval_binary(bound, left, right, ctx).map(BatchValue::Scalar);
+        }
         if predicate {
-            return compare_vectors(op, &left, &right, len, ctx);
+            if left.physical_type()? == DataType::Null || right.physical_type()? == DataType::Null {
+                return Ok(BatchValue::Scalar(Value::Null));
+            }
+            if let Some(result) = compare_arrow(op, &left, &right, len, ctx)? {
+                return Ok(result);
+            }
         }
         if let Some(result) = numeric_binary(op, &left, &right, len, ctx)? {
             return Ok(result);
         }
+        if !predicate
+            && let Some(handle) = bound.column
+            && !left.is_polymorphic() && !right.is_polymorphic()
+        {
+            return self.invoke_kernel(&ComputeDispatch::Single(handle), &[left, right], ty, len, ctx);
+        }
         evaluate_rows(ty, len, ctx, |row| {
-            eval_binary(op, &left.read(row)?, &right.read(row)?, self.catalog, ctx)
+            self.eval_binary(bound, &left.read(row)?, &right.read(row)?, ctx)
         })
     }
 
@@ -800,6 +829,10 @@ impl BatchValue {
         }
     }
 
+    fn is_polymorphic(&self) -> bool {
+        matches!(self, Self::Array(vector) if vector.logical.legs().iter().filter(|ty| **ty != LogicalType::Null).count() > 1)
+    }
+
     fn monomorphic_scalar(&self) -> Option<ScalarType> {
         let logical = match self {
             Self::Scalar(value) => value.logical_type(),
@@ -860,63 +893,55 @@ fn arrow_comparable(left: &BatchValue, right: &BatchValue) -> Result<bool> {
                     | ScalarType::I64
                     | ScalarType::Utf8
                     | ScalarType::Bool
+                    | ScalarType::F64
+                    | ScalarType::DateDay
+                    | ScalarType::DateMilli
+                    | ScalarType::Timestamp { .. }
             )
         )
         && left.physical_type()? == right.physical_type()?)
 }
 
-fn compare_vectors(
+fn compare_arrow(
     op: BinaryOp,
     left: &BatchValue,
     right: &BatchValue,
     len: usize,
     ctx: &EvalContext<'_>,
-) -> Result<BatchValue> {
-    if let (BatchValue::Scalar(left), BatchValue::Scalar(right)) = (left, right) {
-        return eval_binary(op, left, right, FunctionCatalog::shared_builtins(), ctx)
-            .map(BatchValue::Scalar);
+) -> Result<Option<BatchValue>> {
+    if matches!((left, right), (BatchValue::Scalar(_), BatchValue::Scalar(_)))
+        || !arrow_comparable(left, right)?
+    {
+        return Ok(None);
     }
-    let lhs = left.physical_type()?;
-    let rhs = right.physical_type()?;
-    if lhs == DataType::Null || rhs == DataType::Null {
-        return Ok(BatchValue::Scalar(Value::Null));
-    }
-    if arrow_comparable(left, right)? {
-        let left = left.datum(ctx)?;
-        let right = right.datum(ctx)?;
-        use arrow_ord::cmp;
-        let compare = match op {
-            BinaryOp::Eq => cmp::eq,
-            BinaryOp::NotEq => cmp::neq,
-            BinaryOp::Lt => cmp::lt,
-            BinaryOp::LtEq => cmp::lt_eq,
-            BinaryOp::Gt => cmp::gt,
-            BinaryOp::GtEq => cmp::gt_eq,
-            _ => unreachable!("comparison operator"),
-        };
-        let _scratch = bitmap_scratch(len, ctx)?;
-        return boolean_result(
-            compare(left.as_ref(), right.as_ref()).map_err(rtdb_columnar::arrow_error)?,
-            ctx,
-        );
-    }
-    evaluate_boolean_rows(len, ctx, |row| {
-        let value = eval_binary(
-            op,
-            &left.read(row)?,
-            &right.read(row)?,
-            FunctionCatalog::shared_builtins(),
+    if matches!(left.physical_type()?, DataType::Float64 | DataType::Date32 | DataType::Date64 | DataType::Timestamp(..)) {
+        let result = rtdb_lang::functions::comparison::try_compare_arrow(
+            crate::program::binary_op_to_scalar(op).expect("comparison operator"),
+            left.operand(),
+            right.operand(),
+            len,
             ctx,
         )?;
-        match value {
-            Value::Bool(value) => Ok(Some(value)),
-            Value::Null | Value::Undefined => Ok(None),
-            _ => Err(Anomaly::from_code(
-                rtdb_lang::errors::FUNCTION_TYPE_MISMATCH,
-                "Comparison must return a boolean",
-            )),
-        }
-    })
+        let logical = LogicalType::Scalar(ScalarType::Bool).maybe();
+        return result.map(|result| Vector::new(result, logical).map(BatchValue::Array)).transpose();
+    }
+    let left = left.datum(ctx)?;
+    let right = right.datum(ctx)?;
+    use arrow_ord::cmp;
+    let compare = match op {
+        BinaryOp::Eq => cmp::eq,
+        BinaryOp::NotEq => cmp::neq,
+        BinaryOp::Lt => cmp::lt,
+        BinaryOp::LtEq => cmp::lt_eq,
+        BinaryOp::Gt => cmp::gt,
+        BinaryOp::GtEq => cmp::gt_eq,
+        _ => unreachable!("comparison operator"),
+    };
+    let _scratch = bitmap_scratch(len, ctx)?;
+    boolean_result(
+        compare(left.as_ref(), right.as_ref()).map_err(rtdb_columnar::arrow_error)?,
+        ctx,
+    ).map(Some)
 }
 
 fn numeric_binary(
@@ -993,7 +1018,7 @@ fn cast_widening(
         ) | (
             LogicalType::Scalar(ScalarType::F64),
             DataType::Float32 | DataType::Float64
-        )
+        ) | (LogicalType::Scalar(ScalarType::Utf8), DataType::Utf8)
     );
     if !safe {
         return Ok(None);

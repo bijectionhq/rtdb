@@ -3,20 +3,25 @@
 //! All ordering delegates to `rtdb_value::order` (`OrderKey` and `compare_values`) as the single
 //! exact order in the workspace.
 
-use std::cmp::Ordering;
+use std::{cmp::Ordering, sync::Arc};
+
+use arrow_array::{Array, BooleanArray};
+use arrow_schema::DataType;
+use rtdb_columnar::{ChargedColumn, FundedBooleanBuilder, FundedColumnBuilder};
 
 use rtdb_value::{
     error::{Anomaly, Result},
     errors::OVERFLOW_ERROR,
     logical::{LogicalType, ScalarType},
     numeric::number,
-    order::{OrderKey, compare_predicate_values, compare_values},
+    order::{Direction, OrderKey, compare_predicate_values, compare_values},
     value::Value,
 };
 
+use crate::arrow_kernel::{ArrowInput, check_row, filled_column};
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::context::EvalContext;
-use crate::kernel::Kernel;
+use crate::kernel::{ColumnFn, Kernel, Operand, RowFn};
 use crate::volatility::Volatility;
 
 fn is_null(v: &Value) -> bool {
@@ -98,6 +103,90 @@ fn eval_gt(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
 
 fn eval_gt_eq(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     eval_cmp(args, ctx, |o| o != Ordering::Less)
+}
+
+fn comparison_arrow_type(operand: Operand<'_>) -> Result<Option<DataType>> {
+    let physical = match operand {
+        Operand::Column { array, field, .. } if field.metadata().is_empty() => array.data_type().clone(),
+        Operand::Constant(value @ (Value::F64(_) | Value::DateDay(_) | Value::DateMilli(_) | Value::Timestamp { .. })) => {
+            rtdb_columnar::to_field("value", &value.logical_type())?.data_type().clone()
+        }
+        _ => return Ok(None),
+    };
+    Ok(matches!(physical, DataType::Float64 | DataType::Date32 | DataType::Date64 | DataType::Timestamp(..))
+        .then_some(physical))
+}
+
+fn comparison_key<'a>(operand: Operand<'a>, row: usize, ctx: &EvalContext<'_>) -> Result<OrderKey<'a>> {
+    match operand {
+        Operand::Column { array, field, .. } => OrderKey::from_arrow(field, array, row, ctx.timezone),
+        Operand::Constant(value) => OrderKey::from_value(value, ctx.timezone),
+        Operand::Null => Ok(OrderKey::Null),
+    }
+}
+
+/// Compares matching floating-point or temporal Arrow operands with SQL's equality and ordering.
+pub fn try_compare_arrow(
+    id: ScalarId,
+    lhs: Operand<'_>,
+    rhs: Operand<'_>,
+    len: usize,
+    ctx: &EvalContext<'_>,
+) -> Result<Option<ChargedColumn>> {
+    use ScalarId as S;
+    let (Some(left_type), Some(right_type)) = (comparison_arrow_type(lhs)?, comparison_arrow_type(rhs)?) else {
+        return Ok(None);
+    };
+    if left_type != right_type || !matches!(id, S::Eq | S::NotEq | S::Lt | S::LtEq | S::Gt | S::GtEq) {
+        return Ok(None);
+    }
+    let is_null = |operand, row| match operand {
+        Operand::Column { array, .. } => array.is_null(row),
+        Operand::Constant(value) => is_null(value),
+        Operand::Null => true,
+    };
+    filled_column(len, ctx, |credit| {
+        let mut output = FundedBooleanBuilder::with_capacity(credit, len)?;
+        for row in 0..len {
+            check_row(row, ctx)?;
+            if is_null(lhs, row) || is_null(rhs, row) {
+                output.append_null()?;
+                continue;
+            }
+            // Native Arrow float ordering distinguishes signed zeros and NaN payloads.
+            // Temporal keys admit calendar ranges and resolve dates and local timestamps in the session zone.
+            let lhs = comparison_key(lhs, row, ctx)?;
+            let rhs = comparison_key(rhs, row, ctx)?;
+            let result = if matches!(id, S::Eq | S::NotEq) {
+                lhs.sql_eq(&rhs).map(|equal| equal == (id == S::Eq))
+            } else {
+                let order = Direction::ASC_NULLS_LAST.compare_scalar(&lhs, &rhs)?;
+                Some(match id {
+                    S::Lt => order.is_lt(),
+                    S::LtEq => order.is_le(),
+                    S::Gt => order.is_gt(),
+                    S::GtEq => order.is_ge(),
+                    _ => unreachable!("ordered comparison predicate"),
+                })
+            };
+            output.append_option(result)?;
+        }
+        output.finish()
+    }).map(Some)
+}
+
+fn comparison_kernel(
+    id: ScalarId,
+    args: &[Operand<'_>],
+    len: usize,
+    ty: &LogicalType,
+    ctx: &EvalContext<'_>,
+    fallback: RowFn,
+) -> Result<ChargedColumn> {
+    if let [lhs, rhs] = args && let Some(result) = try_compare_arrow(id, *lhs, *rhs, len, ctx)? {
+        return Ok(result);
+    }
+    crate::lift::lift_elementwise_column(fallback, args, len, ty, ctx)
 }
 
 fn compare_buffers(a: &[u8], b: &[u8]) -> Result<i32> {
@@ -191,6 +280,47 @@ fn eval_is_false(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     Ok(Value::Bool(matches!(args.first(), Some(Value::Bool(false)))))
 }
 
+fn truth_column(
+    args: &[Operand<'_>],
+    len: usize,
+    ty: &LogicalType,
+    ctx: &EvalContext<'_>,
+    expected: bool,
+    fallback: RowFn,
+) -> Result<ChargedColumn> {
+    let Some(input) = args.first().copied().and_then(|input| {
+        ArrowInput::<BooleanArray, bool>::new(input, |value| match value {
+            Value::Bool(value) => Some(*value),
+            _ => None,
+        })
+    }) else {
+        return crate::lift::lift_elementwise_column(fallback, args, len, ty, ctx);
+    };
+    if let ArrowInput::Array(array) = input {
+        ctx.check_cancelled()?;
+        let _scratch = ctx.budget.reserve(rtdb_budget::allocation::checked_mul(len.div_ceil(8), 2)?)?;
+        let values = if expected { array.values().clone() } else { !array.values() };
+        let values = if let Some(nulls) = array.nulls() { &values & nulls.inner() } else { values };
+        return ChargedColumn::built(Arc::new(BooleanArray::new(values, None)), ctx.budget);
+    }
+    filled_column(len, ctx, |credit| {
+        let mut output = FundedBooleanBuilder::new(credit);
+        for row in 0..len {
+            check_row(row, ctx)?;
+            output.append_value(input.get(row, BooleanArray::value) == Some(expected))?;
+        }
+        output.finish()
+    })
+}
+
+fn is_true_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
+    truth_column(args, len, ty, ctx, true, eval_is_true)
+}
+
+fn is_false_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
+    truth_column(args, len, ty, ctx, false, eval_is_false)
+}
+
 fn eval_not(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     match args.first() {
         None | Some(Value::Null | Value::Undefined) => Ok(Value::Null),
@@ -214,49 +344,65 @@ fn bool_nonnull() -> ResultRule {
     ResultRule::Fixed(LogicalType::Scalar(ScalarType::Bool))
 }
 
-fn binary_pred_def(id: ScalarId, names: Nameable, result: ResultRule, func: crate::kernel::RowFn) -> FunctionDef {
+fn binary_pred_def(id: ScalarId, names: Nameable, result: ResultRule, kernel: Kernel) -> FunctionDef {
     FunctionDef {
         id,
         names,
         body: Body::Compute(vec![ComputeOverload {
             params: Params::fixed([TypePattern::Any, TypePattern::Any]),
             result,
-            kernel: Kernel::Elementwise(func),
+            kernel,
             volatility: Volatility::Immutable,
         }]),
     }
 }
 
-fn unary_pred_def(id: ScalarId, names: Nameable, result: ResultRule, func: crate::kernel::RowFn) -> FunctionDef {
+fn unary_pred_def(id: ScalarId, names: Nameable, result: ResultRule, kernel: Kernel) -> FunctionDef {
     FunctionDef {
         id,
         names,
         body: Body::Compute(vec![ComputeOverload {
             params: Params::fixed([TypePattern::Any]),
             result,
-            kernel: Kernel::Elementwise(func),
+            kernel,
             volatility: Volatility::Immutable,
         }]),
     }
 }
 
+fn ordered_pred_def(id: ScalarId, batch: ColumnFn, row: RowFn) -> FunctionDef {
+    binary_pred_def(id, Nameable::SyntaxOnly, bool_nullable(), Kernel::column(batch, row))
+}
+
 pub fn defs() -> Vec<FunctionDef> {
     vec![
-        binary_pred_def(ScalarId::Eq, Nameable::SyntaxOnly, bool_nullable(), eval_eq),
-        binary_pred_def(ScalarId::NotEq, Nameable::SyntaxOnly, bool_nullable(), eval_not_eq),
-        binary_pred_def(ScalarId::Lt, Nameable::SyntaxOnly, bool_nullable(), eval_lt),
-        binary_pred_def(ScalarId::LtEq, Nameable::SyntaxOnly, bool_nullable(), eval_lt_eq),
-        binary_pred_def(ScalarId::Gt, Nameable::SyntaxOnly, bool_nullable(), eval_gt),
-        binary_pred_def(ScalarId::GtEq, Nameable::SyntaxOnly, bool_nullable(), eval_gt_eq),
-        binary_pred_def(ScalarId::StrictEq, Nameable::named("strict_eq"), bool_nonnull(), eval_strict_eq),
+        ordered_pred_def(ScalarId::Eq, |args, len, ty, ctx| {
+            comparison_kernel(ScalarId::Eq, args, len, ty, ctx, eval_eq)
+        }, eval_eq),
+        ordered_pred_def(ScalarId::NotEq, |args, len, ty, ctx| {
+            comparison_kernel(ScalarId::NotEq, args, len, ty, ctx, eval_not_eq)
+        }, eval_not_eq),
+        ordered_pred_def(ScalarId::Lt, |args, len, ty, ctx| {
+            comparison_kernel(ScalarId::Lt, args, len, ty, ctx, eval_lt)
+        }, eval_lt),
+        ordered_pred_def(ScalarId::LtEq, |args, len, ty, ctx| {
+            comparison_kernel(ScalarId::LtEq, args, len, ty, ctx, eval_lt_eq)
+        }, eval_lt_eq),
+        ordered_pred_def(ScalarId::Gt, |args, len, ty, ctx| {
+            comparison_kernel(ScalarId::Gt, args, len, ty, ctx, eval_gt)
+        }, eval_gt),
+        ordered_pred_def(ScalarId::GtEq, |args, len, ty, ctx| {
+            comparison_kernel(ScalarId::GtEq, args, len, ty, ctx, eval_gt_eq)
+        }, eval_gt_eq),
+        binary_pred_def(ScalarId::StrictEq, Nameable::named("strict_eq"), bool_nonnull(), Kernel::Elementwise(eval_strict_eq)),
         binary_pred_def(ScalarId::NullEq, Nameable::named("null_eq"), ResultRule::Derived(|args| {
             crate::validate_equality_types(&args[0], &args[1])?;
             Ok(LogicalType::Scalar(ScalarType::Bool))
-        }), eval_null_eq),
+        }), Kernel::Elementwise(eval_null_eq)),
         binary_pred_def(ScalarId::DistinctFrom, Nameable::named("distinct_from"), ResultRule::Derived(|args| {
             crate::validate_equality_types(&args[0], &args[1])?;
             Ok(LogicalType::Scalar(ScalarType::Bool).maybe())
-        }), eval_distinct_from),
+        }), Kernel::Elementwise(eval_distinct_from)),
         FunctionDef {
             id: ScalarId::Compare,
             names: Nameable::named("compare"),
@@ -297,11 +443,11 @@ pub fn defs() -> Vec<FunctionDef> {
                 volatility: Volatility::Immutable,
             }]),
         },
-        unary_pred_def(ScalarId::IsNull, Nameable::SyntaxOnly, bool_nonnull(), eval_is_null),
-        unary_pred_def(ScalarId::IsTrue, Nameable::SyntaxOnly, bool_nonnull(), eval_is_true),
-        unary_pred_def(ScalarId::IsFalse, Nameable::SyntaxOnly, bool_nonnull(), eval_is_false),
-        unary_pred_def(ScalarId::Not, Nameable::named("not"), bool_nullable(), eval_not),
-        unary_pred_def(ScalarId::Boolean, Nameable::named("boolean"), bool_nonnull(), eval_boolean),
+        unary_pred_def(ScalarId::IsNull, Nameable::SyntaxOnly, bool_nonnull(), Kernel::Elementwise(eval_is_null)),
+        unary_pred_def(ScalarId::IsTrue, Nameable::SyntaxOnly, bool_nonnull(), Kernel::column(is_true_column, eval_is_true)),
+        unary_pred_def(ScalarId::IsFalse, Nameable::SyntaxOnly, bool_nonnull(), Kernel::column(is_false_column, eval_is_false)),
+        unary_pred_def(ScalarId::Not, Nameable::named("not"), bool_nullable(), Kernel::Elementwise(eval_not)),
+        unary_pred_def(ScalarId::Boolean, Nameable::named("boolean"), bool_nonnull(), Kernel::Elementwise(eval_boolean)),
         FunctionDef {
             id: ScalarId::IdEqAny,
             names: Nameable::named("_id_eq_any"),

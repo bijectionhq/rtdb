@@ -25,6 +25,83 @@ use rtdb_value::{
 use crate::regex_cache::compile_like_pattern;
 use crate::selection::SelectionNode;
 
+/// The overloads for the admitted operand types, including nullable and union legs.
+#[derive(Clone, Debug)]
+pub struct BoundOperator<const N: usize> {
+    pub(crate) scalar: ScalarId,
+    pub(crate) column: Option<rtdb_lang::ComputeHandle>,
+    rows: Vec<([LogicalType; N], Result<BoundKernel>)>,
+}
+
+pub(crate) type BoundKernel = (rtdb_lang::Kernel, LogicalType);
+
+impl<const N: usize> BoundOperator<N> {
+    fn new(scalar: ScalarId, types: [&LogicalType; N], catalog: &FunctionCatalog) -> Self {
+        let declared = types.map(Clone::clone);
+        let selected = catalog.select_scalar(scalar, &declared);
+        let column = match &selected {
+            Ok(Selected::Compute { dispatch: ComputeDispatch::Single(handle), .. })
+                if catalog.compute_overload(*handle).is_ok_and(|overload| {
+                    matches!(overload.kernel, rtdb_lang::Kernel::Column { .. })
+                }) => Some(*handle),
+            _ => None,
+        };
+        let mut signatures = vec![declared.clone()];
+        for (index, ty) in types.into_iter().enumerate() {
+            let legs = ty.legs();
+            signatures = signatures.into_iter().flat_map(|signature| {
+                legs.iter().map(move |leg| {
+                    let mut signature = signature.clone();
+                    signature[index] = leg.clone();
+                    signature
+                })
+            }).collect();
+        }
+        let rows = signatures.into_iter().map(|signature| {
+            let selection = if signature == declared {
+                selected.clone()
+            } else {
+                catalog.select_scalar(scalar, &signature)
+            };
+            let kernel = selection.and_then(|selected| Self::bind_selected(selected, catalog));
+            (signature, kernel)
+        }).collect();
+        Self { scalar, column, rows }
+    }
+
+    pub(crate) fn row(&self, types: &[LogicalType; N]) -> Option<&Result<BoundKernel>> {
+        self.rows.iter().find(|(signature, _)| signature == types).map(|(_, kernel)| kernel)
+    }
+
+    fn retained_bytes(&self) -> Result<usize> {
+        let mut bytes = rtdb_budget::allocation::checked_mul(self.rows.capacity(), std::mem::size_of::<([LogicalType; N], Result<BoundKernel>)>())?;
+        for (types, kernel) in &self.rows {
+            for ty in types {
+                bytes = rtdb_budget::allocation::checked_add(bytes, ty.retained_bytes()?)?;
+            }
+            let retained = match kernel {
+                Ok((_, result)) => result.retained_bytes()?,
+                Err(error) => error.message.as_ref().map_or(0, String::capacity),
+            };
+            bytes = rtdb_budget::allocation::checked_add(bytes, retained)?;
+        }
+        Ok(bytes)
+    }
+
+    pub(crate) fn resolve(scalar: ScalarId, types: &[LogicalType; N], catalog: &FunctionCatalog) -> Result<BoundKernel> {
+        Self::bind_selected(catalog.select_scalar(scalar, types)?, catalog)
+    }
+
+    fn bind_selected(selected: Selected, catalog: &FunctionCatalog) -> Result<BoundKernel> {
+        match selected {
+            Selected::Compute { dispatch: ComputeDispatch::Single(handle), result_type } => {
+                Ok((catalog.compute_overload(handle)?.kernel, result_type))
+            }
+            _ => Err(Anomaly::from_code(crate::errors::EFFECT_IN_PROGRAM, "Operator must resolve to one compute overload")),
+        }
+    }
+}
+
 /// Index into [`crate::run::ProgramRun`]'s lazy run-constant slot table (Pass I M12b).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RunConstSlot(pub usize);
@@ -98,11 +175,13 @@ pub enum LoweredNode {
     },
     Unary {
         op: UnaryOp,
+        kernel: Option<BoundOperator<1>>,
         input: Box<ProgramNode>,
         data_type: LogicalType,
     },
     Binary {
         op: BinaryOp,
+        kernel: BoundOperator<2>,
         left: Box<ProgramNode>,
         right: Box<ProgramNode>,
         data_type: LogicalType,
@@ -268,18 +347,21 @@ fn node_retained_bytes(node: &ProgramNode) -> Result<usize> {
                 LoweredNode::Column { .. }
                 | LoweredNode::Parameter { .. }
                 | LoweredNode::Correlated { .. } => {}
-                LoweredNode::RunConst { inner, .. }
-                | LoweredNode::Cast { input: inner, .. }
-                | LoweredNode::Unary { input: inner, .. } => {
+                LoweredNode::RunConst { inner, .. } | LoweredNode::Cast { input: inner, .. } => {
                     bytes = bytes
                         .checked_add(node_retained_bytes(inner)?)
                         .ok_or_else(program_size_error)?;
                 }
-                LoweredNode::Binary { left, right, .. } => {
-                    bytes = bytes
-                        .checked_add(node_retained_bytes(left)?)
-                        .and_then(|b| b.checked_add(node_retained_bytes(right).ok()?))
-                        .ok_or_else(program_size_error)?;
+                LoweredNode::Unary { input, kernel, .. } => {
+                    bytes = rtdb_budget::allocation::checked_add(bytes, node_retained_bytes(input)?)?;
+                    if let Some(kernel) = kernel {
+                        bytes = rtdb_budget::allocation::checked_add(bytes, kernel.retained_bytes()?)?;
+                    }
+                }
+                LoweredNode::Binary { left, right, kernel, .. } => {
+                    for size in [node_retained_bytes(left)?, node_retained_bytes(right)?, kernel.retained_bytes()?] {
+                        bytes = rtdb_budget::allocation::checked_add(bytes, size)?;
+                    }
                 }
                 LoweredNode::Call { args, .. } | LoweredNode::TextScore { args, .. } | LoweredNode::List { items: args, .. } => {
                     for arg in args {
@@ -574,8 +656,16 @@ impl<'a> ProgramBinder<'a> {
                     volatility: inner_facts.volatility,
                     trivial_leaf: false,
                 };
+                let kernel = match op {
+                    UnaryOp::Negate => Some(ScalarId::Negate),
+                    UnaryOp::BitNot => Some(ScalarId::BitNot),
+                    UnaryOp::IsTrue => Some(ScalarId::IsTrue),
+                    UnaryOp::IsFalse => Some(ScalarId::IsFalse),
+                    _ => None,
+                }.map(|id| BoundOperator::new(id, [inner_node.data_type()], self.catalog));
                 let node = ProgramNode::Lowered(LoweredNode::Unary {
                     op: *op,
+                    kernel,
                     input: Box::new(inner_node),
                     data_type,
                 });
@@ -610,8 +700,11 @@ impl<'a> ProgramBinder<'a> {
                 let (l, lf) = self.bind_node(left)?;
                 let (r, rf) = self.bind_node(right)?;
                 let facts = lf.combine(rf);
+                let scalar = binary_op_to_scalar(*op).expect("Boolean operators lower to selections");
+                let kernel = BoundOperator::new(scalar, [l.data_type(), r.data_type()], self.catalog);
                 let node = ProgramNode::Lowered(LoweredNode::Binary {
                     op: *op,
+                    kernel,
                     left: Box::new(l),
                     right: Box::new(r),
                     data_type: expr.data_type(),

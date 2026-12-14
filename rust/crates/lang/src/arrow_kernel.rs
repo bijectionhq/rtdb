@@ -1,0 +1,156 @@
+//! Typed Arrow operands and funded output for monomorphic kernels.
+
+use std::{panic::RefUnwindSafe, sync::Arc};
+
+use arrow_array::{Array, ArrowPrimitiveType, PrimitiveArray};
+use rtdb_budget::credit::Credit;
+use rtdb_columnar::{ChargedColumn, FundedColumn, FundedColumnBuilder, FundedPrimitiveBuilder};
+use rtdb_value::{error::Result, value::Value};
+
+use crate::{EvalContext, kernel::Operand};
+
+pub(crate) enum ArrowInput<'a, A, V> {
+    Array(&'a A),
+    Constant(Option<V>),
+}
+
+impl<'a, A: Array + 'static, V> ArrowInput<'a, A, V> {
+    pub(crate) fn new(
+        operand: Operand<'a>,
+        constant: impl FnOnce(&'a Value) -> Option<V>,
+    ) -> Option<Self> {
+        match operand {
+            Operand::Null | Operand::Constant(Value::Null | Value::Undefined) => {
+                Some(Self::Constant(None))
+            }
+            Operand::Constant(value) => constant(value).map(|value| Self::Constant(Some(value))),
+            Operand::Column { array, .. } => array.as_any().downcast_ref().map(Self::Array),
+        }
+    }
+
+    pub(crate) fn get(&self, row: usize, read: impl FnOnce(&'a A, usize) -> V) -> Option<V>
+    where
+        V: Copy,
+    {
+        match *self {
+            Self::Constant(value) => value,
+            Self::Array(array) => (!array.is_null(row)).then(|| read(array, row)),
+        }
+    }
+}
+
+pub(crate) fn primitive<T: ArrowPrimitiveType>(
+    input: Operand<'_>,
+    constant: impl FnOnce(&Value) -> Option<T::Native>,
+) -> Option<ArrowInput<'_, PrimitiveArray<T>, T::Native>> {
+    ArrowInput::new(input, constant)
+}
+
+pub(crate) fn filled_column(
+    len: usize,
+    ctx: &EvalContext<'_>,
+    fill: impl FnOnce(&Credit) -> Result<FundedColumn>,
+) -> Result<ChargedColumn> {
+    ctx.check_cancelled()?;
+    let credit = Credit::new(ctx.budget);
+    let output = fill(&credit)?;
+    credit.flush_unused();
+    debug_assert_eq!(output.array().len(), len);
+    Ok(ChargedColumn::shared(Arc::clone(output.array())))
+}
+
+pub(crate) fn primitive_column<T: ArrowPrimitiveType>(
+    len: usize,
+    ctx: &EvalContext<'_>,
+    mut cell: impl FnMut(usize) -> Result<Option<T::Native>>,
+) -> Result<ChargedColumn>
+where
+    T::Native: Send + Sync + RefUnwindSafe + 'static,
+{
+    filled_column(len, ctx, |credit| {
+        let mut builder = FundedPrimitiveBuilder::<T>::new(credit);
+        for row in 0..len {
+            check_row(row, ctx)?;
+            builder.append_option(cell(row)?)?;
+        }
+        builder.finish()
+    })
+}
+
+pub(crate) fn check_row(row: usize, ctx: &EvalContext<'_>) -> Result<()> {
+    if row & 0x3ff == 0 {
+        ctx.check_cancelled()?;
+    }
+    Ok(())
+}
+
+use arrow_array::types::{Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type};
+
+pub(crate) enum SignedInput<'a> {
+    I8(ArrowInput<'a, PrimitiveArray<Int8Type>, i8>),
+    I16(ArrowInput<'a, PrimitiveArray<Int16Type>, i16>),
+    I32(ArrowInput<'a, PrimitiveArray<Int32Type>, i32>),
+    I64(ArrowInput<'a, PrimitiveArray<Int64Type>, i64>),
+}
+
+macro_rules! signed_input {
+    ($input:expr, $variant:ident, $ty:ty) => {
+        primitive::<$ty>($input, |value| match value {
+            Value::$variant(value) => Some(*value),
+            _ => None,
+        })
+        .map(SignedInput::$variant)
+    };
+}
+
+impl<'a> SignedInput<'a> {
+    pub(crate) fn new(input: Operand<'a>) -> Option<Self> {
+        signed_input!(input, I8, Int8Type)
+            .or_else(|| signed_input!(input, I16, Int16Type))
+            .or_else(|| signed_input!(input, I32, Int32Type))
+            .or_else(|| signed_input!(input, I64, Int64Type))
+    }
+
+    pub(crate) fn get(&self, row: usize) -> Option<i64> {
+        match self {
+            Self::I8(input) => input.get(row, PrimitiveArray::value).map(i64::from),
+            Self::I16(input) => input.get(row, PrimitiveArray::value).map(i64::from),
+            Self::I32(input) => input.get(row, PrimitiveArray::value).map(i64::from),
+            Self::I64(input) => input.get(row, PrimitiveArray::value),
+        }
+    }
+}
+
+pub(crate) enum NumericInput<'a> {
+    Integer(SignedInput<'a>),
+    F32(ArrowInput<'a, PrimitiveArray<Float32Type>, f32>),
+    F64(ArrowInput<'a, PrimitiveArray<Float64Type>, f64>),
+}
+
+impl<'a> NumericInput<'a> {
+    pub(crate) fn new(input: Operand<'a>) -> Option<Self> {
+        if let Some(input) = SignedInput::new(input) {
+            return Some(Self::Integer(input));
+        }
+        let f32_input = primitive::<Float32Type>(input, |v| match v {
+            Value::F32(v) => Some(*v),
+            _ => None,
+        });
+        if let Some(input) = f32_input {
+            return Some(Self::F32(input));
+        }
+        primitive::<Float64Type>(input, |v| match v {
+            Value::F64(v) => Some(*v),
+            _ => None,
+        })
+        .map(Self::F64)
+    }
+
+    pub(crate) fn get(&self, row: usize) -> Option<f64> {
+        match self {
+            Self::Integer(input) => input.get(row).map(|v| v as f64),
+            Self::F32(input) => input.get(row, PrimitiveArray::value).map(f64::from),
+            Self::F64(input) => input.get(row, PrimitiveArray::value),
+        }
+    }
+}
