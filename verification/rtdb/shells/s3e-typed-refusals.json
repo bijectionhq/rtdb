@@ -26,14 +26,6 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/fork.rs"
-      ],
-      "require": {
-        "A loss fork decodes each authenticated tail record before opening the child edge": "let mut tail = reader\\.records\\(rtdb_log::segment_log::next\\(after\\)\\?\\.\\.=end\\);[\\s\\S]*?while let Some\\(record\\) = tail\\.next\\(\\)\\.await \\{[\\s\\S]*?reader\\.decode\\(at, &frame\\)\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/due_queue.rs"
       ],
       "require": {

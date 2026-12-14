@@ -142,7 +142,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "declared loss checks the registered checkpoint and the tail before creating a successor": "let registered = self\\.registered_root\\(root\\.root_publish\\.through, root\\.root_publish\\.root\\)\\.await\\?;\\s*self\\.require_aligned_loss_tail\\(lost, durable\\.through\\)\\.await\\?;\\s*let \\(point, _\\) = self\\.fork_over\\(registered, &image, child, ForkFrom::Head\\)\\.await\\?;"
+        "declared loss verifies the registered checkpoint before inheriting the durable root": "let registered = self\\.registered_root\\(root\\.root_publish\\.through, root\\.root_publish\\.root\\)\\.await\\?;\\s*let \\(point, _\\) = self\\.fork_over\\(registered, &image, child, ForkFrom::Head\\)\\.await\\?;"
       }
     }
   ]

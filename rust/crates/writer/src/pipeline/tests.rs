@@ -4694,31 +4694,3 @@ async fn a_page_between_two_restores_uses_frame_ten_for_owner_time() {
     assert_eq!(frame.open().unwrap().version, 10);
     assert_ne!(page.owner.time, Some(commits[&11]));
 }
-
-#[tokio::test]
-async fn the_loss_tail_refuses_a_signed_placed_operation_on_the_home_stream() {
-    use rtdb_format::log_record::Record as Operation;
-    use rtdb_history::frame_header::HeaderInput;
-    use rtdb_value::schema::Schema;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let log = writer.db_log.seat().unwrap().log.clone();
-    let after = writer.db_log.head().await.unwrap();
-    writer.forks().require_aligned_loss_tail(&log, after).await.unwrap();
-
-    let operation = Operation::try_decode(&[0xc2, 0x03, 0x02, 0xff, 0x00]).unwrap();
-    let payload = rtdb_tx::log_entry::encode_continuing(
-        &Record::Extension(operation), &rtdb_history::Entry::default(),
-    ).unwrap();
-    let at = rtdb_log::segment_log::next(after).unwrap();
-    let frame = writer.db_log.frame(
-        at, writer.state().stream, writer.authority().unwrap().epoch, &payload, false, false,
-        HeaderInput::Continuing { time: rtdb_history::frame_header::ContinuingTime::Untimed },
-    ).await.unwrap();
-    assert_eq!(writer.db_log.append(vec![(at, frame.record)]).await.unwrap(), at);
-
-    let refusal = writer.forks().require_aligned_loss_tail(&log, after).await.unwrap_err();
-    assert_eq!(refusal.code, rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
-}

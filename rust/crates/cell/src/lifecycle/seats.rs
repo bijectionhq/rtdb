@@ -1552,10 +1552,8 @@ impl Seats {
         Ok(staged)
     }
 
-    /// The root a declared-loss successor is born on: a fork of `lost`'s newest checkpoint, which for the lost home of a database
-    /// of shards is its successor `D′` composed at its cut (SHARD-v2 R60 §2 H1–H5, S5), or an unflushed successor of its birth
-    /// basis. For `D′` it also answers what its deadline state is composed from at `u = C` (SHARD-v2 R60 P1 §4, seam D): the cut and
-    /// every owner's root the composition flushed or listed, which home's checkpoint alone does not list.
+    /// The declared-loss successor inherits the lost database's newest durable checkpoint or its birth root.
+    /// The segment above that cut can be unavailable.
     async fn loss_successor_root(
         &self, lost: Db, successor: Db, custody_edep: Option<u64>,
     ) -> Result<(Bytes, RootBasis)> {
@@ -1568,12 +1566,6 @@ impl Seats {
                 self.databases.reader_database(DatabaseId::from(lost.0)).await?.fork_lost(&lost_log, checkpoint, successor.0, witnessed.upper(), custody_edep).await?
             }
             DurablePoint::Fork { .. } | DurablePoint::Empty => {
-                // Never flushed: its durable state is its birth root, at one shard. A split after the birth is in the log past it,
-                // which the birth root cannot show: such a database's successor is composed from the checkpointed root of roots
-                // its split published, and is refused, retryably, until that root is its durable point (SHARD-v2 R60 H3, G2).
-                // A birth root that is a full root is refused by the unflushed successor's own read of it.
-                let born_at = match &durable { DurablePoint::Fork { cap, .. } => logkeeper_contract::Lsn(cap.0), _ => logkeeper_contract::Lsn(0) };
-                self.databases.reader_database(DatabaseId::from(lost.0)).await?.require_aligned_loss_tail(&lost_log, born_at).await?;
                 let buffers = self.databases.opener().buffers();
                 rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor(buffers.object_store().as_ref(), lost.0, successor.0, witnessed, custody_edep).await
                     ?

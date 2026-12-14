@@ -557,52 +557,6 @@ impl Forks<'_> {
         Ok((self.shared_birth(child, &basis, window, None).await?, basis.basis()))
     }
 
-    /// Refuses any extension in the authenticated suffix of the lost log before opening a child edge.
-    pub async fn require_aligned_loss_tail(&self, log: &rtdb_log::DatabaseLog, after: Lsn) -> Result<()> {
-        use futures::StreamExt;
-        use rtdb_log::seat::Seat;
-        use rtdb_log::segment_log::{ScanError, SeatedLog, segment_log_error};
-        use rtdb_tx::log_entry::RecordLog;
-
-        let observed = log.head().await.map_err(rtdb_log::log_anomaly)?;
-        rtdb_log::checked_head(log, &observed.value)?;
-        let incomplete = || Anomaly::from_code(crate::errors::FORK_UNCHECKED, "The lost database's suffix cannot be checked");
-        let retained_end = match &observed.value {
-            logkeeper_contract::Head::Hot { .. } => None,
-            logkeeper_contract::Head::Cold(_) | logkeeper_contract::Head::End { .. } => Some(observed.value.recorded()),
-        };
-        if retained_end == Some(after) { return Ok(()); }
-        if retained_end.is_some_and(|end| end < after) { return Err(incomplete()); }
-        let segment = match retained_end {
-            Some(end) => log.segment_holding_from(&observed.value, end).await.map_err(rtdb_log::log_anomaly)?,
-            None => observed.value.segment(),
-        }.ok_or_else(incomplete)?;
-        let (_, tail) = rtdb_fold_persisted::durable_roots::recovery::walk_through(log, self.database.store.as_ref(), &segment, Some(after)).await?;
-        let monotonic = self.database.monotonic();
-        let reader = self.database.db_log.clone().seated(SeatedLog {
-            log: log.clone(),
-            writer: Arc::new(Seat::reading(segment, tail, move || monotonic.now().into_std())),
-            epoch: rtdb_value::coord::WriterEpoch(observed.version.0),
-            witnessed: Arc::clone(&self.database.seat.witnessed),
-        });
-        let end = match retained_end {
-            Some(end) => end,
-            None => reader.head().await.map_err(segment_log_error)?,
-        };
-        if end < after { return Err(incomplete()); }
-        if end == after { return Ok(()); }
-        let mut tail = reader.records(rtdb_log::segment_log::next(after)?..=end);
-        while let Some(record) = tail.next().await {
-            let (at, frame) = match record {
-                Ok(opened) => opened,
-                Err(ScanError::Read(error)) => return Err(segment_log_error(error)),
-                Err(ScanError::Trimmed { .. } | ScanError::Gap | ScanError::Regressed) => return Err(incomplete()),
-            };
-            reader.decode(at, &frame)?;
-        }
-        Ok(())
-    }
-
     /// Inherits the lost database's newest authenticated checkpoint at its durable cut.
     pub async fn fork_lost(
         &mut self, lost: &rtdb_log::DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>,
@@ -617,7 +571,6 @@ impl Forks<'_> {
             }
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
             let registered = self.registered_root(root.root_publish.through, root.root_publish.root).await?;
-            self.require_aligned_loss_tail(lost, durable.through).await?;
             let (point, _) = self.fork_over(registered, &image, child, ForkFrom::Head).await?;
             let basis = ChildBasis { point, parent: durable.clone(), exact: None, birth_time };
             // The successor continues the lost database's history, so it keeps its window.

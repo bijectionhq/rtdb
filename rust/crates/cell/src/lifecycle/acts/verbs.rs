@@ -775,16 +775,16 @@ impl LifecycleActs {
         let ordering = self.records.named(&self.cell, db).await?.ok_or_else(|| birth_conflict(db))?.value.ordering;
         let named = NamedRecord { succeeds: Some(db), ordering, ..NamedRecord::new(successor_name.as_str()) };
         let born = self.execute_birth(successor, BirthPlan::LossSuccessor { lost: db, window, custody_edep }, named, IdClaim::Again).await?;
-        let standing = self.heads.derive(db, self.standing_disposition(db)).await?;
-        let plan = SealPlan::bracketed(
-            &standing,
-            after,
+        // A declared loss introduces no predecessor dues. Its previous report remains
+        // in force until End, so planning the seal needs no read from the lost segment.
+        let plan = SealPlan::unbracketed(
             SealOp::DeclareLost {
                 expected_version: version, end_position: lsn,
                 order: Box::new(LossOrder {
                     name: name.clone(), successor_name, successor, window, custody_edep, evidence, born: born.clone(),
                 }),
             },
+            after,
             version + 1,
         );
         match self.execute_seal_plan(db, plan, records(born.loss_cut.clone())).await {

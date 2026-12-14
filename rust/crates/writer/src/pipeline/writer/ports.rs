@@ -112,7 +112,6 @@ pub(super) enum WriterControl {
     ColdForkPoint { child: Uuid, from: ForkFrom, reply: Reply<ChildBasis> },
     FilteredBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, filter: ForkFilter, cut: Cut, staging: Option<WritingForkStaging>, reply: Reply<ColdImage> },
     SharedBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, staging: Option<WritingForkStaging>, reply: Reply<ColdImage> },
-    RequireAlignedLossTail { log: DatabaseLog, after: Lsn, reply: Reply<()> },
     ForkLost { log: DatabaseLog, durable: Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>, reply: Reply<(ColdImage, RootBasis)> },
     ResolveRestoreTime { log: DatabaseLog, observed: HeadObservation, time: Timestamp, reply: Reply<TerminalCut> },
     RecordedHeadRestore { log: DatabaseLog, retry: [u8; 32], reply: Reply<Option<RecordedHeadRestore>> },
@@ -495,10 +494,6 @@ impl WriterControl {
             }
             Self::SharedBirth { child, origin, window, staging, reply } => {
                 let result = db.forks().shared_birth(child, &origin, window, staging.as_ref()).await;
-                finish(db, status, reply, result);
-            }
-            Self::RequireAlignedLossTail { log, after, reply } => {
-                let result = db.forks().require_aligned_loss_tail(&log, after).await;
                 finish(db, status, reply, result);
             }
             Self::ForkLost { log, durable, child, birth_time, custody_edep, reply } => {
@@ -1098,16 +1093,7 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::SharedBirth { child, origin, window, staging, reply }).await
     }
 
-    /// The proof a never-flushed declared loss of `log`'s database is of a database of one shard (SHARD-v2 R60 H3): its log past
-    /// `after`, its birth position, holds no record a database of shards appends. One that split after its birth is refused,
-    /// retryably, until the checkpointed root of roots its split published is its durable point ([`crate::Forks::require_aligned_loss_tail`]).
-    pub async fn require_aligned_loss_tail(&self, log: &DatabaseLog, after: Lsn) -> Result<()> {
-        let log = log.clone();
-        self.call_control(|reply| WriterControl::RequireAlignedLossTail { log, after, reply }).await
-    }
-
-    /// The declared-loss successor `child` of `log`'s database, born on `durable`, its newest checkpoint ([`crate::Forks::fork_lost`]):
-    /// at N = 1 the checkpoint's root inherited whole, and for a lost home of a database of shards `D′`, composed at its cut.
+    /// The declared-loss successor born on the newest authenticated checkpoint.
     pub async fn fork_lost(&self, log: &DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>) -> Result<(ColdImage, RootBasis)> {
         let (log, durable) = (log.clone(), durable.clone());
         self.call_control(|reply| WriterControl::ForkLost { log, durable, child, birth_time, custody_edep, reply }).await

@@ -37,7 +37,7 @@
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "a loss successor of a Fork or Empty durable point passes the lost log through the unplaced proof before its successor root is written (SHARD-v2 R60 H3)": "(?s)DurablePoint::Fork\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*DurablePoint::Empty\\s*=>\\s*\\{.*?require_aligned_loss_tail\\(&lost_log, born_at\\)\\.await\\?;.*?put_unflushed_loss_successor\\("
+        "a loss successor without a checkpoint inherits the authenticated birth root": "(?s)DurablePoint::Fork\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*DurablePoint::Empty\\s*=>\\s*\\{\\s*let buffers = self\\.databases\\.opener\\(\\)\\.buffers\\(\\);\\s*rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor\\(buffers\\.object_store\\(\\)\\.as_ref\\(\\), lost\\.0, successor\\.0, witnessed, custody_edep\\)\\.await"
       }
     }
   ]
