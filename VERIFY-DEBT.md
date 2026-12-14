@@ -6446,7 +6446,7 @@ Rust regressions and the new static mutation control are written and remain unru
 
 ### Revision R A1 post-review catalog boundary
 
-- Written and unrun: `cargo test --locked -p rtdb-fold-persisted placed_references_without_authenticated_admission_are_refused` covers direct publication and a digest-authenticated installation with a placed section and a base checkpoint.
+- `placed_references_without_authenticated_admission_are_refused` passed in the Fold Persisted crate run at `d5d3c6a00b`, covering direct publication and a digest-authenticated installation with a placed section and a base checkpoint.
 - `a_shard_names_its_placed_tables_level_0_files_by_its_places_and_one_shard_names_none` exercised the retired placed codec and was removed in `e0e7935039`.
 - Owner qualification also owes prepared Home replay with an empty listing, signed history floors and placed collection, and maintenance pruning for local and owner catalogs.
 
@@ -6497,7 +6497,9 @@ Rust regressions and the new static mutation control are written and remain unru
 - `an_aligned_loss_successor_restore_chain_opens_its_exact_birth_without_an_extension` passed in the Adapter Server crate run at `19a813c803`, including refusal of an unrelated child or first version.
 - `a_single_log_cold_restore_opens_exact_without_an_extension` and `a_rewind_advances_the_epoch_and_proves_the_requested_cut` passed in focused Adapter Server runs at `32ea9055bc`.
   The signed fixture includes the checkpoint predecessor through position 8, the marker at position 9, and the wrong-cut and wrong-epoch controls.
-- Updated and unrun: `cargo test --locked -p rtdb-shard-proof only_a_signed_loss_successor_cut_above_its_log_position_names_a_first_version` compares the two verified encodings and rejects a genesis with no independent start above its physical position.
+- The pre-cutover `cargo test --locked -p rtdb-shard-proof only_a_signed_loss_successor_cut_above_its_log_position_names_a_first_version` remains owed at its historical revision.
+  S3E removed `rtdb-shard-proof`.
+  The historical test compares the two verified encodings and rejects a genesis with no independent start above its physical position.
 ### S3E P8 placed held-answer redemption
 
 - S3E replaced `placed_manifest_without_writer_custody_is_an_invalid_read_witness` with `a_followed_reader_refuses_a_placed_held_manifest`, which passed in the Database lib run at `1abe3ce1ab`.
@@ -6545,7 +6547,10 @@ Rust regressions and the new static mutation control are written and remain unru
 ## S3E P2 writer base homes
 
 - Passed in qualification at `1abe3ce1ab`: `a_first_open_refuses_a_placed_schema_admitted_only_in_the_tail` and `a_single_log_reports_its_retirement_owner_before_and_after_root_publication` in the Writer lib suite.
-- At owner qualification, run `cargo test --locked -p rtdb-writer --lib feed_hold`, `cargo test --locked -p rtdb-shard --lib cursor_pin`, and `cargo test --locked -p rtdb-shard --lib named_floors` for the aligned and placed retention routes.
+- The Writer lib run at `1abe3ce1ab` passed the feed hold cut and retry cases.
+  `a_renewed_feed_hold_survives_floor_advancement_past_its_original_expiry` failed when renewal returned without advancing the recorded basis.
+  Writer and History own the renewal case.
+- The historical `cargo test --locked -p rtdb-shard --lib cursor_pin` and `cargo test --locked -p rtdb-shard --lib named_floors` remain owed for the retired placed routes.
 - At owner qualification, run `cargo test --locked -p rtdb-host --features hosted,shard --test shard_lifecycle_guard`, `cargo test --locked -p rtdb-host --features hosted,shard --test shard_home_loss`, and `cargo test --locked -p rtdb-shard --lib a_loss_after_prepare_reopens_with_placed_admissions_in_its_birth_catalog`.
 - Qualify the placed replay handoff with an aligned checkpoint, an admitted family in the suffix, and an unmarked placed operation.
 - Retest the full static mutation suites at owner qualification. Two broad runners have unrelated stale controls already on main, at the base Reservation fold and an AfterErase due-kind match.
@@ -6727,16 +6732,16 @@ Rust regressions and the new static mutation control are written and remain unru
 
 ## pc-d1 Home evidence extraction
 
-- Written and unrun: `cargo test --locked -p rtdb-writer --lib cold_park_archives_exact_evidence_before_the_head_is_sealed`.
+- `cold_park_archives_exact_evidence_before_the_head_is_sealed` passed in the Writer lib run at `1abe3ce1ab`.
   The test compares the checked live lookup with writer evidence and the archived copy of the original frame and seal.
 ### K11 E3 purge progress
 
 - Passed in the Fold Persisted crate run at `7962a7747b`: `retired_purge_admissions_each_select_the_unsupported_catalog`.
-- At final qualification also run `cargo test --locked -p rtdb-writer --lib only_a_placed_catalog_family_is_refused_at_selection`.
+- `only_a_placed_catalog_family_is_refused_at_selection` passed in the Writer lib run at `1abe3ce1ab`.
 
-- Run `cargo test --locked -p rtdb-erasure --lib progress::tests::retired_progress_cannot_supply_a_rewrite_or_settlement_fact` for authentic retired fact kinds and a retired field with both empty and populated values.
-- Run `cargo test --locked -p rtdb-erasure --lib progress::tests::a_claims_window_and_a_settled_disposal_read_back_and_an_older_claim_decodes_without_a_window` for the Home claim bytes and disposal evidence.
-- Run `cargo test --locked -p rtdb-erasure --lib receipt::tests` for the surviving family receipt, including staging, disposal and recovery outcomes.
+- `retired_progress_cannot_supply_a_rewrite_or_settlement_fact` passed in the Erasure lib run at `e8181989b8` for authentic retired fact kinds and a retired field with both empty and populated values.
+- `a_claims_window_and_a_settled_disposal_read_back_and_an_older_claim_decodes_without_a_window` passed in the same run for the Home claim bytes and disposal evidence.
+- The same run passed all seven `receipt::tests` for the surviving family receipt, including staging, disposal and recovery outcomes.
 
 ## pc-d1 retained basis opening
 
