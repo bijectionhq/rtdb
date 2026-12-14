@@ -707,11 +707,11 @@ async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_
             collected = true;
             break;
         }
-        assert_eq!(node.session(successor).await.unwrap().docs(None).await.unwrap().len(), 8, "D′ reads every id in round {round}");
+        assert_eq!(session_after_handoff(&node, successor).await.docs(None).await.unwrap().len(), 8, "D′ reads every id in round {round}");
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
     assert!(collected, "once D′ no longer reads them, D's objects are collected");
-    assert_eq!(node.session(successor).await.unwrap().docs(None).await.unwrap().len(), 8, "D′ reads every id it rewrote");
+    assert_eq!(session_after_handoff(&node, successor).await.docs(None).await.unwrap().len(), 8, "D′ reads every id it rewrote");
     node.kill().await;
 }
 
@@ -802,7 +802,7 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     node.put(parent, &[(8, "zebracorn woken")]).await.unwrap();
     let mut searched = false;
     for _ in 0..300 {
-        if node.search_files(parent).await.unwrap() > 0 { searched = true; break; }
+        if node.search_files(parent, "docs_v").await.unwrap() > 0 { searched = true; break; }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(searched, "the writer's jobs build a search file within 30s");
@@ -946,16 +946,28 @@ async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
     put_after_roll(&node, db, &[(2, "plaintext-two")]).await;
     let before = head_cases(&cell, &node, db).await.last().unwrap().version;
     // The served writer exposes no flush to the harness: the covering checkpoint is the park's root's.
-    let parked = node.checkpoint(db).await;
-    assert!(parked.is_ok(), "the park that roots D: {parked:?}");
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let _session = session_after_handoff(&node, db).await;
+            match node.checkpoint(db).await {
+                Ok(_) => break,
+                Err(error) if error.is_not_here() || error.code == rtdb_log::errors::NO_WRITER => {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                Err(error) => panic!("the park that roots D: {error:?}"),
+            }
+        }
+    }).await.expect("the roll leaves a serving writer that can park");
     assert!(retired(&cell, db, s1).await, "the drop under a covering checkpoint deletes S1's K_S");
-    // A park of a segment within its roll lead rolls first: a CAS per roll and the park's seal, none for the drops.
+    // A park of a segment within its roll lead rolls first. Recorded-cut edits can advance Hot or Cold revisions.
     let cases = head_cases(&cell, &node, db).await;
     let since: Vec<&HeadRecord> = cases.iter().filter(|case| case.version > before).collect();
-    let (seal, rolls) = since.split_last().expect("the park is a CAS");
-    assert!(matches!(seal.head, Register::Cold(..)), "the park's CAS is its last: {since:?}");
-    assert!(rolls.iter().all(|roll| matches!(roll.head, Register::Hot { .. })), "every other CAS since is a roll: {since:?}");
-    assert_eq!(seal.version.0, before.0 + rolls.len() as u64 + 1, "the rolls and the park's seal are every CAS since");
+    let parked = since.iter().position(|case| matches!(case.head, Register::Cold(..))).expect("the park seals Cold");
+    assert!(since[..parked].iter().all(|case| matches!(case.head, Register::Hot { .. })), "{since:?}");
+    let seal = since[parked];
+    assert!(since[parked..].iter().all(|case| case.head == seal.head && case.nonce == seal.nonce),
+        "only annex edits follow the park: {since:?}");
+    assert_eq!(since.last().unwrap().version.0, before.0 + since.len() as u64, "every revision is accounted for");
 
     let reading = node.log().segments.read(&SegmentRef::new(g1.clone()), Lsn(1), 16).await;
     assert!(reading.is_err(), "a reader of S1's records is refused once its key is gone: {reading:?}");
@@ -1272,7 +1284,8 @@ async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_
     let cases = head_cases(&cell, &node, db).await;
     assert_eq!(installed(&cases)[0], s1);
     let s2 = installed(&cases)[1];
-    assert_eq!(installed(&cases).len(), cases.len() - 1, "every head CAS but the creation's installs a segment");
+    assert!(cases[1..].iter().all(|case| matches!(case.head, Register::Hot { .. })),
+        "the database stays Hot through rolls and recorded-cut revisions");
     assert!(cell.segment_keys().unwrap().contains(&(db, s2)), "S2 has its K_S");
     assert_ne!(created_key(&cell, s1), created_key(&cell, s2), "a roll takes a fresh K_S");
     put_after_roll(&node, db, &[(2, "second segment")]).await;
@@ -1282,7 +1295,8 @@ async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_
     rolled_past(&node, db, s2).await;
     let cases = head_cases(&cell, &node, db).await;
     let s3 = installed(&cases)[2];
-    assert_eq!(installed(&cases).len(), cases.len() - 1, "every head CAS but the creation's installs a segment");
+    assert!(cases[1..].iter().all(|case| matches!(case.head, Register::Hot { .. })),
+        "the database stays Hot through rolls and recorded-cut revisions");
     assert!(cell.segment_keys().unwrap().contains(&(db, s3)), "S3 has its K_S");
     put_after_roll(&node, db, &[(3, "third segment")]).await;
     assert!(retired(&cell, db, s2).await, "S2's K_S is deleted under its own covering checkpoint");
@@ -1509,7 +1523,9 @@ async fn session_after_handoff(node: &Node, db: Db) -> support::Session {
         loop {
             match node.session(db).await {
                 Ok(session) => break session,
-                Err(error) if error.is_not_here() => tokio::time::sleep(Duration::from_millis(50)).await,
+                Err(error) if error.is_not_here() || error.code == rtdb_log::errors::NO_WRITER => {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
                 Err(error) => panic!("{error:?}"),
             }
         }

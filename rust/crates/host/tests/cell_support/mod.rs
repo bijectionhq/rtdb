@@ -1435,16 +1435,23 @@ impl Node {
         Err(Anomaly::from_code(NO_ROOT, format!("No root of {db} past {after:?} within 10s")))
     }
 
-    /// How many search files the files of `docs` in `db` carry, as a linearizable read on this node sees them.
-    pub async fn search_files(&self, db: Db) -> Result<usize> {
+    /// Counts persisted tries with signed coverage for the declared search index.
+    pub async fn search_files(&self, db: Db, name: &str) -> Result<usize> {
+        use rtdb_fold_persisted::index::{FileSection, file_section, sql};
         let database = self.server.node().catalog().database(&catalog_name(DatabaseId::from(db.0)))?;
         let driver = database.serving();
         let read = driver.query().admit(ReadSelector::linearizable(), self.server.node().now(), &CancellationToken::new()).await?;
-        let capture = read.into_admitted().open(&[docs()], std::sync::Arc::clone(driver.placed().files().engine_files())).await?;
-        let tries = capture.partitions().first().read().head().catalog().tries(&docs()).await?;
-        Ok(tries.files().iter().map(|file| &file.descriptor)
-            .map(|file| file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == "search")).count())
-            .sum())
+        let table = docs();
+        let capture = read.into_admitted().open(std::slice::from_ref(&table), Arc::clone(driver.placed().files().engine_files())).await?;
+        let read = capture.partitions().first().read();
+        let head = read.head();
+        let definition = head.meta.definition_at(&table, head.cut().system_time).expect("docs is defined");
+        let index = definition.side_indexes.get(name).expect("the search index is declared");
+        let targets = sql::targets(index, definition.generation)?;
+        let key = &targets.first().expect("the search index has a signed section").key;
+        Ok(read.snapshot().trie_entries(&table).into_iter()
+            .filter(|trie| matches!(file_section(trie, key), FileSection::Advertised(_)))
+            .count())
     }
 
     /// Parks `db` if this node writes it.
