@@ -673,7 +673,7 @@ impl<'b> Parser<'b> {
     }
 
     // -----------------------------------------------------------------------
-    // EXPLAIN, COPY, XTQL
+    // EXPLAIN, COPY
     // -----------------------------------------------------------------------
 
     fn parse_explain(&mut self) -> Result<ExplainStatement, ParseError> {
@@ -762,39 +762,6 @@ impl<'b> Parser<'b> {
             target,
             direction,
             formats,
-            span: start.merge(self.prev_span()),
-        })
-    }
-
-    fn parse_embedded_xtql(&mut self) -> Result<EmbeddedXtql, ParseError> {
-        let start = self.expect_kw("XTQL")?;
-        let explicit = self.eat_punct(Punct::LParen);
-        let literal_span = self.current().span;
-        let text = self.parse_string_value()?;
-        let args = if explicit {
-            let mut params = Vec::new();
-            while self.eat_punct(Punct::Comma) {
-                let p_span = self.current().span;
-                if let TokenKind::PositionalParam(idx) = self.current().kind {
-                    self.advance();
-                    params.push((Some(idx), p_span));
-                } else if self.eat_punct(Punct::Question) {
-                    params.push((None, p_span));
-                } else {
-                    return Err(self.detail_error(p_span, "XTQL arguments must be SQL parameters"));
-                }
-            }
-            if !self.eat_punct(Punct::RParen) {
-                return Err(self.detail_error(start, "Expected closing parenthesis after XTQL parameters"));
-            }
-            Some(params)
-        } else {
-            None
-        };
-        Ok(EmbeddedXtql {
-            text,
-            literal_span,
-            args,
             span: start.merge(self.prev_span()),
         })
     }
@@ -1548,7 +1515,7 @@ impl<'b> Parser<'b> {
                 if self.eat_kw("IN") {
                     self.expect_punct(Punct::LParen)?;
                     if self.is_kw("SELECT") || self.is_kw("VALUES") || self.is_kw("WITH")
-                        || self.is_kw("SETTING") || self.is_kw("XTQL")
+                        || self.is_kw("SETTING")
                     {
                         let subquery = self.parse_query()?;
                         let end = self.expect_punct(Punct::RParen)?;

@@ -1,6 +1,5 @@
 import postgres from "postgres";
 import { freshDatabase } from './database.js';
-import transit from "transit-js";
 import assert from "assert";
 
 let sql;
@@ -16,7 +15,6 @@ describe("code examples", function () {
     int32: 23,
     text: 25,
     float64: 701,
-    transit: 16384,
   };
 
   const commonPostgresOptions = () => ({
@@ -48,26 +46,10 @@ describe("code examples", function () {
   });
 
   it("example 2", async () => {
-    const transitReader = transit.reader("json");
-    const transitWriter = transit.writer("json");
-
     sql = postgres({
       ...commonPostgresOptions(),
 
-      connection: {
-        // Record objects will be returned fully typed using the transit format:
-        fallback_output_format: "transit",
-      },
-
       types: {
-        // Add support for the transit format:
-        transit: {
-          to: 16384,
-          from: [16384],
-          serialize: (v) => transitWriter.write(v),
-          parse: (v) => transitReader.read(v),
-        },
-
         // By default, Postgres.js reads int64 as text.
         // Reading as JS number, ensuring no loss of precision:
         int64: {
@@ -84,8 +66,8 @@ describe("code examples", function () {
 
     await sql`
       INSERT INTO users (_id, name) RECORDS
-        ${sql.types.transit({ _id: 1, name: "James" })},
-        ${sql.types.transit({ _id: 2, name: "Jeremy" })}
+        ${sql.json({ _id: 1, name: "James" })},
+        ${sql.json({ _id: 2, name: "Jeremy" })}
     `;
 
     console.log([...(await sql`SELECT _id, name FROM users`)]);
@@ -99,22 +81,3 @@ describe("code examples", function () {
     );
   });
 });
-
-// Further code excerpts that could be added to docs in the future:
-//
-//     const transitReader = transit.reader("json", {
-//       mapBuilder: {
-//         init: () => ({}),
-//         finalize: (m) => m,
-//         add: (m, k, v) => ({ ...m, [k]: v }),
-//       },
-//       handlers: {
-//         "time/zoned-date-time": (rep) => {
-//           // We receive "2024-11-06T11:43:20.123Z[UTC]"
-//           // See https://docs.oracle.com/javase/8/docs/api/java/time/format/DateTimeFormatter.html#ISO_ZONED_DATE_TIME
-//           const withoutTz = rep.replace(/\[[^\]]*]$/, "");
-//           return new Date(withoutTz);
-//         },
-//         "time/duration": (rep) => rep,
-//       },
-//     });

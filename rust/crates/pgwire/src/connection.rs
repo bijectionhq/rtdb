@@ -5,7 +5,6 @@ use rtdb_net::{Acceptance, NetStream};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::session::Session;
 use rtdb_session::host::SessionHost;
-use rtdb_pg_codec::PgType;
 use rtdb_value::error::{Anomaly, Code, Kind, NotFoundKind, Result};
 use tokio::io::AsyncWrite;
 use tokio::sync::mpsc;
@@ -93,7 +92,6 @@ impl ConnectionDriver {
                     let mut writer = Writer::new(stream, Arc::clone(&memory));
                     let send = writer.error(
                         &error,
-                        PgType::Json,
                         matches!(error.kind, Kind::NotFound(NotFoundKind::Database)),
                     );
                     let _ = tokio::time::timeout(

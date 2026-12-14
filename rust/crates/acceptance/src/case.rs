@@ -9,7 +9,7 @@ use std::fmt;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AcceptanceTier {
     /// Imported and RTDB-authored sqllogictest cases.
-    SqlXtql,
+    Sql,
     /// Per-language client driver programs under `lang/`.
     ClientDrivers,
     /// Fixed, hand-authored expected answers at cuts, erasures, and fork points.
@@ -21,7 +21,7 @@ pub enum AcceptanceTier {
 impl fmt::Display for AcceptanceTier {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::SqlXtql => f.write_str("sql-xtql"),
+            Self::Sql => f.write_str("sql"),
             Self::ClientDrivers => f.write_str("client-drivers"),
             Self::BitemporalHistory => f.write_str("bitemporal-history"),
             Self::RecoveryLifecycle => f.write_str("recovery-lifecycle"),

@@ -1,4 +1,4 @@
-//! Single immutable `FunctionCatalog` and closed callable identities for SQL and XTQL
+//! Single immutable `FunctionCatalog` and closed callable identities for SQL
 //! (Pass I §3.2, M4, M6, M7, M8, M9, M12a).
 //!
 //! - Separate closed identities per callable kind (`ScalarId`, `AggregateId`, `WindowId`,
@@ -568,7 +568,7 @@ pub enum Selected {
     },
 }
 
-/// Immutable catalog of all builtins and assembled host extensions, shared read-only by SQL and XTQL.
+/// Immutable catalog of all builtins and assembled host extensions, shared read-only by SQL.
 #[derive(Clone)]
 pub struct FunctionCatalog {
     by_name: BTreeMap<String, Resolved>,

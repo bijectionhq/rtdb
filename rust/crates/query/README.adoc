@@ -427,12 +427,11 @@ Scan explanations use the reference traversal order of the symbol set and the re
 Direct projections of SQL `CHAR_LENGTH` and `CHARACTER_LENGTH` appear in EXPLAIN as `character-length` for character counts and `octet-length` with `USING OCTETS`.
 A direct `OCTET_LENGTH` call retains the symbol `octet_length`.
 Complete original-form retention for explanation strings remains a production gap.
-Aggregate descriptions retain supported factory spellings, explicit XTQL `all` spellings, and integer percentile literals.
+Aggregate descriptions retain supported factory spellings and integer percentile literals.
 `AggregateAlias` and the validated owned `AggregateName` are immutable plan data with fixed canonical evaluators; each cursor normalizes its private descriptors without rewriting the retained plan.
-XTQL aggregate names preserve original case and separator spelling, with their retained string capacity included in plan and cursor allocation bounds.
 Computed aggregate arguments and ordering keys are projected before FILTER masks, including expressions that fail on a filtered-out row.
 The public relation validator requires those inputs to be columns.
-`rtdb-sql/tests/aggregate_forms.rs` and `rtdb-plan/tests/aggregate_forms.rs` retain spelling, execution-order, empty-input, and descriptor-validation cases from SQL `visitSetFunction`/`visitOrderedSetFunction` and XTQL aggregate planning.
+`rtdb-sql/tests/aggregate_forms.rs` and `rtdb-plan/tests/aggregate_forms.rs` retain spelling, execution-order, empty-input, and descriptor-validation cases from SQL `visitSetFunction`/`visitOrderedSetFunction`.
 
 Statistics-aware preparation ranks connected inner-join inputs by estimated rows, with known estimates first and ties in incoming plan order.
 It uses captured flushed and live row counts, literal page sizes, static row bounds, and coarse discounts for simple pushed equality and range predicates.
@@ -467,7 +466,7 @@ The ordinary join predicate still determines matches.
 Empty IID sets remain descriptive and do not eliminate the probe scan.
 Normal outer and anti joins carry empty IID descriptors for probe `_id`/`_iid` keys without populating Bloom filters or IID restrictions.
 Statistics-flipped outer joins retain unmatched build rows and permit probe Bloom pushdown.
-The probe scan records the applied Bloom cardinality and IID count as Transit data for `EXPLAIN ANALYZE`.
+The probe scan records the applied Bloom cardinality and IID count for `EXPLAIN ANALYZE`.
 `BatchJoin` retains a complete build batch before comparing its row count with `QueryOptions::join_build_rows`; the default is 100,000, matching `xtdb.operator.join/*disk-join-threshold-rows*`.
 Crossing that threshold creates a framed spill; nonempty accumulated blocks determine the power-of-two partition count.
 Spilled joins disable their own probe filters and consume the complete probe input before publishing results.

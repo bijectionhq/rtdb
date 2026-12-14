@@ -14,7 +14,7 @@ use rtdb_value::{
 
 use crate::PrepareOptions;
 use crate::expression::{ExpressionBinder, ExpressionState};
-use crate::parse::{InlineXtql, ParsedStatement};
+use crate::parse::ParsedStatement;
 use crate::planning_diagnostic::PlanningDiagnostic;
 
 mod query;
@@ -30,7 +30,6 @@ struct BindInput<'a> {
     catalog: &'a dyn Catalog,
     options: &'a PrepareOptions,
     cast_timezone: Option<&'a str>,
-    inline_xtql: &'a [InlineXtql],
     period_columns: &'a BTreeSet<String>,
 }
 
@@ -98,7 +97,6 @@ pub(crate) fn control_expression(
         catalog: &ScalarCatalog,
         options,
         cast_timezone: None,
-        inline_xtql: &[],
         period_columns: &period_columns,
     };
     let mut queries = QueryBindings::new(input);
@@ -175,7 +173,6 @@ fn bind_parsed<T>(
         catalog,
         options,
         cast_timezone: Some(&options.default_timezone),
-        inline_xtql: &parsed.inline_xtql,
         period_columns,
     };
     let mut queries = QueryBindings::new(input);

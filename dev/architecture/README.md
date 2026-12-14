@@ -213,10 +213,9 @@ The writer takes a resolved transaction through the resolution port.
 
 ## 5. Query engine
 
-**Crates.** `rtdb-eval`, `rtdb-lang`, `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-xtql`.
+**Crates.** `rtdb-eval`, `rtdb-lang`, `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-sql`, `rtdb-sql-indexes`.
 
 **Owns.** `rtdb-sql` owns SQL binding into `rtdb-plan` contracts over `rtdb-sql-syntax`.
-`rtdb-xtql` binds XTQL into the same representation.
 `rtdb-lang` owns the single definition of the RTDB query language below `rtdb-plan`: `FunctionCatalog`, closed callable identities, one module per callable family (`Body::{Compute, Effect}`), type promotion, `CastPlan`, `AggregateDef`, scalar compute kernels, `Operand`, lifts, `EvalContext`, session environment, pg-catalog lookup, spatial helper contracts, and value-level scalar operations.
 `rtdb-lang::regex` compiles query patterns with Rust `regex` over UTF-8 and owns match replacement and its budget admission.
 `rtdb-eval` sits above `rtdb-plan` and owns the sole synchronous expression evaluator: `Program` (`Lowered | RowOnly` lowering, lazy run-constant slots, compiled regexes), single-owner `ProgramRun` over `ColumnBatch` returning `ChargedColumn`, funded `BoundParameters`, and unconditional `Immutable` bind-time folding.
@@ -232,7 +231,7 @@ Signed readers repair from retained history inside the capture and propagate adm
 Bound SQL operands requiring exact evaluation keep their candidate IIDs in the signed sections.
 `rtdb-resolve` owns SQL submission checks, DML resolution over the transaction's captured read view and the receiver clock observation port used during resolution.
 
-**Forbidden knowledge.** The executor, its role crates and its side-index plug-ins operate on bound values and plans, with SQL and XTQL syntax confined to binding and request resolution.
+**Forbidden knowledge.** The executor, its role crates and its side-index plug-ins operate on bound values and plans, with SQL syntax confined to binding and request resolution.
 Keep writer orchestration, lifecycle and provider implementations out of query execution.
 
 **Allowed dependencies.** Every crate in this layer may use Foundation.
@@ -243,9 +242,8 @@ Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan
 - `rtdb-plan -> rtdb-lang` uses the single query-language definitions (`FunctionCatalog`, `CastPlan`, callable identities, and `Volatility`).
 - `rtdb-plan` derives a bound plan's places and claim footprints using Foundation types including `rtdb-value::id::RowKeying`, with `rtdb-keys` used in its tests.
 - `rtdb-eval -> rtdb-lang` and `rtdb-eval -> rtdb-plan` bind and execute synchronous `Program`s over `rtdb-columnar` batches.
-- `rtdb-sql` uses `rtdb-lang`, `rtdb-plan` and `rtdb-xtql` for language definitions, plan binding and embedded XTQL binding respectively.
+- `rtdb-sql` uses `rtdb-lang` for language definitions and `rtdb-plan` for plan binding.
 - `rtdb-sql` uses `rtdb-eval` in execution tests for bound expressions.
-- `rtdb-xtql` may use `rtdb-lang` and `rtdb-plan` for shared language definitions, expression, schema and plan contracts.
 - `rtdb-query-scan` uses `rtdb-plan` for scan contracts and `rtdb-columnar` for batch access.
 - `rtdb-query-operators` may use `rtdb-eval`, `rtdb-lang` and `rtdb-plan` to build physical operator templates over `rtdb-columnar`.
 - `rtdb-query`, `rtdb-resolve` and the side-index plug-ins may use the execution crates to run plans or implement execution and scan ports.
@@ -307,7 +305,7 @@ The concrete resolver and side-index plug-ins are supplied at assembly.
 
 ## 9. Protocols
 
-**Crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-grpc`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-xtdb-wire`.
+**Crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-grpc`, `rtdb-native-api`, `rtdb-pgwire`.
 
 **Owns.** `rtdb-grpc` owns listener admission, header login, request origin, the shared gRPC Status rendering helpers, the gRPC path router, Arrow Flight framing and HTTP/2 serving over the network listener.
 The host assembles the router from the services it serves.
@@ -328,7 +326,6 @@ The adapter server reuses the same codec for typed row pages.
 `rtdb-native-api` owns RPC translation for `rtdb.v1` over tonic.
 It uses `rtdb-session` for admission, SQL and transaction serving, and `rtdb-database` serving contracts for change feeds, file reads and read delivery.
 Arrow Flight carries Flight SQL only.
-`rtdb-xtdb-wire` is the wire-layer compatibility leaf owning the passive Transit client codec; no engine crate depends on it.
 
 **Forbidden knowledge.** Keep planning, query execution, kernel operations, runtime assembly and direct database state access out of protocol code.
 Route SQL and native transactions through session, typed data and native feed and file reads through database serving, and pool lifecycle requests through cell.
@@ -346,11 +343,11 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 
 ## 10. Roots
 
-**Crates.** `rtdb-acceptance`, `rtdb-conformance`, `rtdb-deploy`, `rtdb-ffi`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-metrics`, `rtdb-cli` (the `rtdb` binary), `rtdb-xtdb-import`.
+**Crates.** `rtdb-acceptance`, `rtdb-conformance`, `rtdb-deploy`, `rtdb-ffi`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-metrics`, `rtdb-cli` (the `rtdb` binary).
 
 **Owns.** Roots select concrete implementations, assemble processes and provide operator and compatibility tools.
 
-- `rtdb-acceptance` drives the RTDB binary black-box across RTDB-owned SQL/XTQL, client-driver, bitemporal history and recovery acceptance tiers.
+- `rtdb-acceptance` drives the RTDB binary black-box across RTDB-owned SQL, client-driver, bitemporal history and recovery acceptance tiers.
 - `rtdb-conformance` owns the portable typed data conformance vectors exercised through the memory engine and live Data adapter.
 - `rtdb-deploy` owns the configuration document `Config { deployment, process }` and the sealed `Deployment::{Cloud, Local}`.
   It opens S3 and filesystem storage providers and owns the AWS default-chain, static and token-file S3 credential sources.
@@ -365,7 +362,6 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 - `rtdb-identity-issuer` launches the certificate issuer with its configured identity providers and reads `rtdb-cell`'s create-only PoolDomain record for data-pool certificates.
 - `rtdb-metrics` installs concrete observers and exposes their measurements to process exporters.
 - `rtdb-cli` (the `rtdb` binary) runs the process its configuration document names (`rtdb run --config FILE`) and the operator verbs.
-- `rtdb-xtdb-import` is the client-to-client migration tool reading XTDB history over pgwire, replaying grouped batches into RTDB at explicit system times, and verifying full target history against replayed source rows.
 
 **Forbidden knowledge.** Keep database policy and reusable service implementations with their owning libraries, outside process assembly.
 The only incoming edges to Roots are the exceptions below.

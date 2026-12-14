@@ -89,7 +89,7 @@ pub enum Addressability {
     Wildcard,
     /// Excluded from wildcard expansion; addressable explicitly by name (`_iid`, `_valid_*`, `_system_*`).
     Named,
-    /// Internal storage/evidence metadata; never bindable from SQL or XTQL.
+    /// Internal storage/evidence metadata; never bindable from SQL.
     Internal,
 }
 

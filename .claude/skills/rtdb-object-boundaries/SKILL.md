@@ -17,7 +17,7 @@ Classify by autonomy, not by side effects — a byte-store `put` or log `append`
 
 ## Active Object — it offers a choice among simultaneously-ready events
 
-In Rust, it owns a `tokio::select!` (for example `HostDriver`, `AcceptanceRun`, `XtdbImport`, or a writer ordering loop).
+In Rust, it owns a `tokio::select!` (for example `HostDriver`, `AcceptanceRun`, or a writer ordering loop).
 
 **Test: does it decide *what happens next*, or only *how to do what it was asked*?**
 
@@ -30,7 +30,7 @@ In Rust, it owns a `tokio::select!` (for example `HostDriver`, `AcceptanceRun`, 
 **Test: could it finish if nobody else ever ran?**
 
 - **`.await` is allowed.**
-  Store reads, log appends, codecs (`TransitCodec`, `XtdbPageReader`), and pure state folds complete on the caller's task.
+  Store reads, log appends, codecs (`CellEncoder`, `CopyStreamEncoder`), and pure state folds complete on the caller's task.
 - **Structured joins stay passive**: joining child futures before returning leaks no background task.
 - **Spawning a detached task (`tokio::spawn`) that outlives the call is the tell** that an Active Object is hiding inside a passive surface.
 

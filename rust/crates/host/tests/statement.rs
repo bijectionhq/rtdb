@@ -421,21 +421,6 @@ async fn prepared_parameter_projection_copies_only_the_first_fixed_size_list() {
 }
 
 #[tokio::test]
-async fn postgres_preparation_keeps_inline_xtql_source_and_result_fields() {
-    let memory = MemoryBudget::new(1 << 26);
-    let context = context(None, &memory);
-    let source = r#"XTQL $$(-> (rel [{}] []) (return {:v (regexp-replace "abc" "a" "x")}))$$"#;
-    let prepared = PreparedSql::prepare_typed(source, &context, vec!["public".into()], &[], true).unwrap();
-    assert_eq!(prepared.source(), source);
-    assert_eq!(prepared.prepared_schema().unwrap().fields()[0].name, "v");
-    let mut cursor = prepared.open_query(context, vec![]).await.unwrap();
-    let page = cursor.next_batch().await.unwrap().unwrap();
-    assert_eq!(read_value(page.as_record_batch().schema().field(0), page.as_record_batch().column(0).as_ref(), 0).unwrap(), Value::Utf8("xbc".into()));
-    drop((page, cursor, prepared));
-    assert_eq!(memory.used_bytes(), 0);
-}
-
-#[tokio::test]
 async fn prepared_temporal_cast_schema_rebinds_to_execution_timezone() {
     let memory = MemoryBudget::new(1 << 26);
     let initial = context(None,&memory);
@@ -449,14 +434,6 @@ async fn prepared_temporal_cast_schema_rebinds_to_execution_timezone() {
     assert_eq!(cursor.runtime_schema().fields()[0].data_type,expected);
     let page = cursor.next_batch().await.unwrap().unwrap();
     assert_eq!(read_value(page.as_record_batch().schema().field(0),page.as_record_batch().column(0).as_ref(),0).unwrap(),Value::Timestamp { value: 0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("Europe/Paris".into()) });
-}
-#[tokio::test]
-async fn an_xtql_query_of_a_table_absent_when_prepared_and_executed_returns_no_rows() {
-    let memory = MemoryBudget::new(1 << 26);
-    let context = context(None, &memory);
-    let prepared = PreparedSql::prepare("XTQL $$(from :users [first-name])$$", &context, PrepareOptions::default()).unwrap();
-    let mut cursor = prepared.open_query(context, vec![]).await.unwrap();
-    while let Some(page) = cursor.next_batch().await.unwrap() { assert_eq!(page.as_record_batch().num_rows(), 0); }
 }
 #[tokio::test(flavor = "multi_thread")]
 async fn cancelling_a_large_sorted_series_stops_it_promptly() {
@@ -694,19 +671,6 @@ async fn adbc_prepared_parameters_are_unnamed_and_each_execution_binds_actual_ty
         let mut cursor = statement.open_query(Arc::clone(&context), vec![value.clone()]).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
         assert_eq!(read_value(page.as_record_batch().schema().field(0), page.as_record_batch().column(0).as_ref(), 0).unwrap(), value);
-    }
-}
-
-#[tokio::test]
-async fn inline_xtql_prepared_query_rebinds_external_parameters_through_sql() {
-    let context = context(None,&MemoryBudget::new(1<<26));
-    let statement = PreparedSql::prepare("SELECT ? AS prefix,t.* FROM (XTQL $$#(rel [{:value %}] [value])$$) t",&context,PrepareOptions::default()).unwrap();
-    assert_eq!(statement.parameter_count(),2);
-    for value in [Value::I32(7),Value::Utf8("next".into())] {
-        let mut cursor = statement.open_query(Arc::clone(&context),vec![Value::I64(9),value.clone()]).await.unwrap();
-        let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(read_value(page.as_record_batch().schema().field(0),page.as_record_batch().column(0).as_ref(),0).unwrap(),Value::I64(9));
-        assert_eq!(read_value(page.as_record_batch().schema().field(1),page.as_record_batch().column(1).as_ref(),0).unwrap(),value);
     }
 }
 
@@ -1022,8 +986,8 @@ fn programmatic_and_postgres_preparation_keep_their_syntax_and_cancellation_orde
 
 #[test]
 fn postgres_dml_reuses_the_admitted_syntax_and_retains_the_exact_source() {
-    let calls = [r#"(regexp-replace "abc" "a" "x")"#; 32].join(" ");
-    let source = format!("-- original source\nINSERT INTO docs (_id, v) SELECT $1, v FROM (XTQL $$(-> (rel [{{}}] []) (return {{:v (coalesce {calls})}}))$$) AS src; ");
+    let calls = ["REGEXP_REPLACE('abc', 'a', 'x')"; 32].join(", ");
+    let source = format!("-- original source\nINSERT INTO docs (_id, v) SELECT $1, COALESCE({calls}); ");
     let parse_probe = MemoryBudget::new(1 << 20);
     let parsed = rtdb_sql::parse_in(&source, &parse_probe).unwrap();
     assert_eq!(parsed.len(), 1);
@@ -1032,7 +996,7 @@ fn postgres_dml_reuses_the_admitted_syntax_and_retains_the_exact_source() {
     assert_eq!(parameter_count, 1);
     let parse_peak = parse_probe.peak_bytes();
     let syntax_bytes = parse_probe.used_bytes();
-    assert!(syntax_bytes > 0);
+    assert_eq!(syntax_bytes, 0);
     drop(parsed);
     assert_eq!(parse_probe.used_bytes(), 0);
 
@@ -1069,10 +1033,10 @@ fn postgres_dml_reuses_the_admitted_syntax_and_retains_the_exact_source() {
 }
 
 #[tokio::test]
-async fn postgres_prepares_the_supplied_inline_syntax_and_rebinds_its_parameters() {
+async fn postgres_prepares_the_supplied_syntax_and_rebinds_its_parameters() {
     let memory = MemoryBudget::new(1 << 26);
     let context = context(None, &memory);
-    let source = "-- original\nSELECT ?::INTEGER AS prefix, t.value::BIGINT AS value FROM (XTQL $$#(rel [{:value %}] [value])$$) t; ";
+    let source = "-- original\nSELECT ?::INTEGER AS prefix, t.value::BIGINT AS value FROM (VALUES (?)) t(value); ";
     let syntax = rtdb_sql::parse_syntax_in(source, &memory).unwrap();
     let prepared = PreparedSql::prepare_typed_syntax(syntax, &context, vec!["public".into()], &[Some(LogicalType::Scalar(ScalarType::I32)), Some(LogicalType::Scalar(ScalarType::I64))], true).unwrap();
     assert_eq!(prepared.source(), source);
@@ -1098,7 +1062,7 @@ fn postgres_rejects_foreign_syntax_budget_even_for_empty_input() {
     let origin = MemoryBudget::new(1 << 20);
     let foreign = MemoryBudget::new(1 << 20);
     let context = context(None, &foreign);
-    let raw = r#"XTQL $$(-> (rel [{}] []) (return {:v (regexp-replace "abc" "a" "x")}))$$"#;
+    let raw = "SELECT REGEXP_REPLACE('abc', 'a', 'x') AS v";
     for source in ["", raw] {
         let syntax = rtdb_sql::parse_syntax_in(source, &origin).unwrap();
         let Err(error) = PreparedSql::prepare_typed_syntax(syntax, &context, Vec::new(), &[], true)
@@ -1111,7 +1075,7 @@ fn postgres_rejects_foreign_syntax_budget_even_for_empty_input() {
     let syntax = rtdb_sql::parse_syntax_in(raw, &origin).unwrap();
     let same_budget = Arc::clone(&origin);
     let resolved = syntax.resolve_in(&same_budget).unwrap();
-    assert!(origin.used_bytes() > 0);
+    assert_eq!(resolved.len(), 1);
     drop(resolved);
     assert_eq!(origin.used_bytes(), 0);
     assert_eq!(foreign.used_bytes(), 0);
@@ -1122,8 +1086,8 @@ fn postgres_validates_the_complete_syntax_input_before_retaining_dml_source() {
     let memory = MemoryBudget::new(1 << 20);
     let context = context(None, &memory);
     let multiple = "INSERT INTO docs (_id) VALUES ($1); SELECT 8";
-    let unresolved = "INSERT INTO docs (_id) VALUES ($1); XTQL $$[$$";
-    for (source, code) in [(multiple, "rtdb.sql/sql-error"), (unresolved, "xtql/edn-reader")] {
+    let unresolved = "INSERT INTO docs (_id) VALUES ($1); SELECT $0";
+    for (source, code) in [(multiple, "rtdb.sql/sql-error"), (unresolved, "rtdb.sql/sql-error")] {
         let syntax = rtdb_sql::parse_syntax_in(source, &memory).unwrap();
         let hint = [Some(LogicalType::Scalar(ScalarType::I32))];
         let Err(consuming) = PreparedSql::prepare_typed_syntax(syntax, &context, Vec::new(), &hint, true)

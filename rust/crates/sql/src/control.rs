@@ -358,8 +358,6 @@ fn lower_copy(input: &str, copy: ast::CopyStatement) -> Result<ControlStatement<
         (ast::CopyTarget::Table { name, .. }, ast::CopyDirection::FromStdin) => {
             let table = crate::bind::identifiers(&name);
             let format = copy.formats.first().and_then(|f| match f.as_str() {
-                "transit-json" => Some(CopyFormat::TransitJson),
-                "transit-msgpack" => Some(CopyFormat::TransitMsgpack),
                 "arrow-file" => Some(CopyFormat::ArrowFile),
                 "arrow-stream" => Some(CopyFormat::ArrowStream),
                 _ => None,

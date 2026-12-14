@@ -1,12 +1,12 @@
 = RTDB
 
-RTDB is an immutable, bitemporal SQL and XTQL database written in Rust, built on Apache Arrow and object storage.
+RTDB is an immutable, bitemporal SQL database written in Rust, built on Apache Arrow and object storage.
 
 == Key features
 
 * *Immutable & bitemporal*: records both system time and valid time for point-in-time and full-history queries.
 * *Dynamic schema*: accepts structured documents without upfront table DDL.
-* *SQL and XTQL*: serves SQL and XTQL over PostgreSQL wire protocol (pgwire) and Arrow Flight SQL.
+* *SQL*: serves SQL over PostgreSQL wire protocol (pgwire) and Arrow Flight SQL.
 * *Object-storage native*: stores columnar Arrow trie segments on S3, on the local filesystem, or in memory.
 Hosted deployments use a consensus-backed log.
 

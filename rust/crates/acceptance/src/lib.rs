@@ -3,7 +3,7 @@
 //! Architecture (one object, one role):
 //! - Value types: [`AcceptanceTier`], [`ClientExecutor`], [`AcceptanceCase`], [`CaseInput`],
 //!   [`ExpectedObservation`], [`TestOutcome`], [`CaseResult`], [`RunSummary`].
-//! - Passive catalogs and executors: SQL/XTQL SLT corpus discovery, client-driver command/report
+//! - Passive catalogs and executors: SQL SLT corpus discovery, client-driver command/report
 //!   adapters, bitemporal history cases, `Deployment::Local` kill-and-restart recovery cases.
 //! - Active [`AcceptanceRun`]: owns the single RTDB binary's process group and selects over case
 //!   completion, per-case timeout, child exit, and cancellation.
@@ -23,5 +23,5 @@ pub use runner::{AcceptanceRun, BinaryConfig, CaseExecutor, RunError};
 pub use slt::{RowSortMode, SltRecord, compare_rows, parse_slt};
 pub use tiers::{
     bitemporal_history_cases, client_driver_cases, recovery_lifecycle_cases,
-    sql_xtql_cases,
+    sql_cases,
 };

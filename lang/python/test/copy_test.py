@@ -4,8 +4,6 @@ import os
 import pyarrow as pa
 import pytest
 from fixture_database import fresh_database
-import io
-import transit.writer as writer
 
 def conn_params():
     return {
@@ -29,26 +27,17 @@ def test_copy_with_only_id_4677():
         }
     ]
 
-    # NOTE: We need separate Writer instances per record due to a bug in transit-python2
-    # where multiple writes to the same Writer add JSON array commas between records.
-    # In transit-clj/transit-java you can write multiple records to one writer without
-    # commas, but transit-python2 incorrectly treats them as array elements.
-    lines = []
-    for record in test_data:
-        record_stream = io.StringIO()
-        w = writer.Writer(record_stream, "json")
-        w.write(record)
-        lines.append(record_stream.getvalue())
-
-    data_stream = io.StringIO('\n'.join(lines))
-    data_stream.seek(0)
+    table = pa.Table.from_pylist(test_data)
+    sink = pa.BufferOutputStream()
+    with pa.ipc.new_stream(sink, table.schema) as arrow_writer:
+        arrow_writer.write_table(table)
 
     with pg.connect(**conn_params()) as conn:
         conn.autocommit = True
 
         with conn.cursor(row_factory=pg.rows.dict_row) as cur:
-            with cur.copy("COPY test_items_only_id FROM STDIN WITH (FORMAT 'transit-json')") as copy:
-                copy.write(data_stream.getvalue())
+            with cur.copy("COPY test_items_only_id FROM STDIN WITH (FORMAT 'arrow-stream')") as copy:
+                copy.write(sink.getvalue().to_pybytes())
 
             cur.execute('SELECT * FROM test_items_only_id ORDER BY _id')
             result = cur.fetchall()

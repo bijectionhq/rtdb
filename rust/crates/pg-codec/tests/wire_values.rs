@@ -6,15 +6,12 @@ use rtdb_value::{logical::TimeUnit, value::Value};
 fn output(ty: PgType, format: Format, value: &Value) -> Vec<u8> { encode_value(ty, format, value, &SessionEnvironment::default()).unwrap() }
 
 #[test]
-fn nullable_error_messages_keep_their_presence_and_json_ld_errors_carry_no_xtdb_tags() {
+fn json_errors_keep_nullable_message_presence() {
     use rtdb_value::error::{Anomaly, Code, FaultKind, Kind};
     for message in [None, Some(String::new()), Some("detail".into())] {
         let error = Anomaly { message: message.clone(), ..Anomaly::from_code(Code::new("test/error", Kind::Fault(FaultKind::Internal)), "") };
-        let json: serde_json::Value = serde_json::from_slice(&rtdb_pg_codec::encode_error(&error, PgType::Json).unwrap()).unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&rtdb_pg_codec::encode_error(&error).unwrap()).unwrap();
         assert_eq!(json.get("message"), message.as_ref().map(|message| serde_json::Value::String(message.clone())).as_ref());
-        let ld: serde_json::Value = serde_json::from_slice(&rtdb_pg_codec::encode_error(&error, PgType::JsonLd).unwrap()).unwrap();
-        assert_eq!(ld, json);
-        assert!(rtdb_pg_codec::encode_error(&error, PgType::Transit).is_err());
     }
 }
 
@@ -275,10 +272,10 @@ fn codec_owners_hold_budget_until_the_payload_is_released() {
 #[test]
 fn session_environment_retains_copied_parameters_and_selects_fallback() {
     let memory = MemoryBudget::new(1 << 20);
-    let params = [("fallback_output_format", Some("transit")), ("datestyle", None)];
+    let params = [("fallback_output_format", Some("json-ld")), ("datestyle", None)];
     let environment = SessionEnvironment::new(params.into_iter(), "Europe/Paris", &memory).unwrap();
     assert_eq!(environment.parameter("timezone"), Some("Europe/Paris"));
-    assert_eq!(environment.fallback(), PgType::Transit);
+    assert_eq!(environment.fallback(), PgType::JsonLd);
     assert!(memory.used_bytes() > 0); drop(environment); assert_eq!(memory.used_bytes(), 0);
 }
 

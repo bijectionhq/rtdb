@@ -269,7 +269,7 @@ mod tests {
         let tap = parse_report(
             ClientExecutor::Node,
             1,
-            "1..2\nok 1 connects to RTDB\nnot ok 2 transit round-trip\n",
+            "1..2\nok 1 connects to RTDB\nnot ok 2 JSON round-trip\n",
             "",
         );
         assert_eq!(tap.len(), 2);

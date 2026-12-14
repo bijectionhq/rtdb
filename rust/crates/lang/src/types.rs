@@ -222,65 +222,6 @@ fn missing_interval_fraction() -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_INTERVAL_FRACTIONAL_PRECISION, "Interval cast requires fractional-precision")
 }
 
-/// The written XTQL qualifier field, before any source consumes it.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum IntervalFieldInput {
-    Name(String),
-    Malformed,
-}
-
-impl IntervalFieldInput {
-    pub fn resolve(&self) -> Result<IntervalField> {
-        match self {
-            Self::Name(name) => IntervalField::parse(name),
-            Self::Malformed => Err(Self::malformed()),
-        }
-    }
-
-    fn malformed() -> Anomaly {
-        Anomaly::from_code(MALFORMED_XTQL_CAST, "Interval qualifier fields require strings")
-    }
-}
-
-/// XTQL interval options are consumed in the order required by each source.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct DeferredInterval {
-    pub start: Option<IntervalFieldInput>,
-    pub end: Option<IntervalFieldInput>,
-    pub leading: Option<DeferredPrecision>,
-    pub fractional: Option<DeferredPrecision>,
-}
-
-impl DeferredInterval {
-    pub(crate) fn resolve(&self, source: &LogicalType) -> Result<IntervalQualifier> {
-        let start = self.start.as_ref().ok_or_else(IntervalFieldInput::malformed)?.resolve()?;
-        let mut qualifier = IntervalQualifier { start, end: None, leading_precision: None, fractional_precision: None };
-        qualifier.require_duration_compatibility(source)?;
-        qualifier.end = self.end.as_ref().map(IntervalFieldInput::resolve).transpose()?;
-        qualifier.resolve_precisions(source, |part| match part {
-            IntervalPrecision::Leading => self.leading.map(DeferredPrecision::planning).transpose(),
-            IntervalPrecision::Fractional => self.fractional.map(DeferredPrecision::planning).transpose(),
-        })?;
-        Ok(qualifier)
-    }
-
-    fn result_type(&self, source: &LogicalType) -> LogicalType {
-        match self.resolve(source) {
-            Ok(qualifier) => qualifier.result_type(source),
-            Err(_) => LogicalType::Scalar(ScalarType::IntervalMonthDayMicro),
-        }
-    }
-
-    fn retained_bytes(&self) -> Result<usize> {
-        [&self.start, &self.end].into_iter().try_fold(0usize, |size, field| match field {
-            Some(IntervalFieldInput::Name(name)) => size.checked_add(name.capacity()).ok_or_else(|| {
-                Anomaly::from_code(crate::errors::ALLOCATION_OVERFLOW, "Interval qualifier exceeds addressable memory")
-            }),
-            _ => Ok(size),
-        })
-    }
-}
-
 /// Checks a fractional-second precision in 0..=9.
 pub fn fractional_precision(precision: i64, interval: bool) -> Result<u32> {
     if !(0..=9).contains(&precision) {
@@ -317,44 +258,7 @@ pub enum DecimalRounding {
     HalfEven,
 }
 
-/// A temporal precision that the source type may leave unused. The binding
-/// rule inspects the numeric option as a machine long, while the temporal
-/// conversion takes a checked long.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum DeferredPrecision {
-    Number { planning: i64, execution: Option<i64> },
-    Malformed,
-}
-
-pub const MALFORMED_XTQL_CAST: rtdb_value::error::Code = rtdb_value::error::Code::new(
-    "xtql/malformed-cast",
-    rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid),
-);
-
-impl DeferredPrecision {
-    pub(crate) fn planning(self) -> Result<i64> {
-        match self {
-            Self::Number { planning, .. } => Ok(planning),
-            Self::Malformed => Err(Self::malformed()),
-        }
-    }
-
-    pub fn execution(self) -> Result<i64> {
-        match self {
-            Self::Number { execution: Some(value), .. } => Ok(value),
-            Self::Number { execution: None, .. } => Err(Anomaly::from_code(
-                crate::errors::INVALID_FRACTIONAL_PRECISION, "Cast precision exceeds the signed 64-bit range",
-            )),
-            Self::Malformed => Err(Self::malformed()),
-        }
-    }
-
-    fn malformed() -> Anomaly {
-        Anomaly::from_code(MALFORMED_XTQL_CAST, "Cast numeric option requires a number")
-    }
-}
-
-/// Explicit cast target type shared by `rtdb-lang::cast`, `rtdb-plan::Expr::Cast`, SQL, and XTQL.
+/// Explicit cast target type shared by `rtdb-lang::cast`, `rtdb-plan::Expr::Cast` and SQL.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CastTarget {
     Logical(LogicalType),
@@ -373,8 +277,6 @@ pub enum CastTarget {
     Oid,
     /// A written logical target whose nullability or run-end layout can refuse an identity cast.
     ExplicitLogical(LogicalType),
-    WithTemporalPrecision { target: Box<CastTarget>, precision: DeferredPrecision },
-    DeferredInterval(DeferredInterval),
 }
 
 impl CastTarget {
@@ -462,9 +364,6 @@ impl CastTarget {
                 precision: *precision,
             },
             Self::List(element) => Self::List(Box::new(element.bind_timezone(timezone))),
-            Self::WithTemporalPrecision { target, precision } => Self::WithTemporalPrecision {
-                target: Box::new(target.bind_timezone(timezone)), precision: *precision,
-            },
             other => other.clone(),
         }
     }
@@ -473,7 +372,6 @@ impl CastTarget {
         match self {
             Self::Logical(ty) => ty.clone(),
             Self::ExplicitLogical(ty) => ty.unencoded(),
-            Self::WithTemporalPrecision { target, .. } => target.logical_type(),
             Self::DecimalDefault(_) => default_decimal_type(),
             Self::Decimal {
                 precision,
@@ -507,7 +405,6 @@ impl CastTarget {
             Self::Duration { unit, .. } => LogicalType::Scalar(ScalarType::Duration(*unit)),
             Self::IntervalDefault => LogicalType::Scalar(ScalarType::IntervalMonthDayMicro),
             Self::Interval(q) => q.result_type(&LogicalType::Scalar(ScalarType::Utf8)),
-            Self::DeferredInterval(q) => q.result_type(&LogicalType::Scalar(ScalarType::Utf8)),
             Self::List(element) => LogicalType::list(element.logical_type()),
             Self::RegClass => LogicalType::Scalar(ScalarType::RegClass),
             Self::RegProc => LogicalType::Scalar(ScalarType::RegProc),
@@ -536,7 +433,6 @@ impl CastTarget {
                         }
                     }
                     Self::Interval(q) => q.result_type(&leg),
-                    Self::DeferredInterval(q) => q.result_type(&leg),
                     Self::IntervalDefault => match leg {
                         LogicalType::Scalar(
                             ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro,
@@ -619,21 +515,6 @@ impl CastTarget {
                 Ok(())
             }
             Self::Interval(q) => q.validate_source(source),
-            Self::DeferredInterval(q) => {
-                for leg in source.legs() {
-                    if !matches!(leg, LogicalType::Null | LogicalType::Nothing) {
-                        q.resolve(&leg)?;
-                    }
-                }
-                Ok(())
-            },
-            Self::WithTemporalPrecision { target, precision } => {
-                target.validate_source(source)?;
-                if source.legs().iter().any(|leg| target.consumes_temporal_precision(leg)) {
-                    fractional_precision(precision.planning()?, false)?;
-                }
-                Ok(())
-            },
             Self::ExplicitLogical(written) => {
                 let target = written.unencoded();
                 for leg in source.legs().into_iter().filter(|leg| *leg != LogicalType::Null) {
@@ -665,43 +546,15 @@ impl CastTarget {
         }
     }
 
-    pub(crate) fn consumes_temporal_precision(&self, source: &LogicalType) -> bool {
-        matches!(source, LogicalType::Scalar(ScalarType::Utf8))
-            || matches!((self, source), (Self::Duration { .. }, LogicalType::Scalar(
-                ScalarType::Interval(IntervalUnit::MonthDayNano) | ScalarType::IntervalMonthDayMicro
-            )))
-    }
-
-    pub fn with_deferred_temporal_precision(self, precision: DeferredPrecision) -> Result<Self> {
-        match precision {
-            DeferredPrecision::Number { planning, execution: Some(execution) } if planning == execution => {
-                self.with_precision(execution)
-            },
-            _ => Ok(Self::WithTemporalPrecision { target: Box::new(self), precision }),
-        }
-    }
-
-    pub(crate) fn with_precision(&self, precision: i64) -> Result<Self> {
-        Ok(match self {
-            Self::Time { unit, .. } => Self::Time { unit: *unit, precision: Some(precision) },
-            Self::Timestamp { unit, timezone, .. } => Self::Timestamp {
-                unit: *unit, timezone: timezone.clone(), precision: Some(precision),
-            },
-            Self::Duration { unit, .. } => Self::Duration { unit: *unit, precision: Some(precision) },
-            _ => return Err(Anomaly::from_code(crate::errors::INVALID_CAST, "Temporal precision requires a temporal target")),
-        })
-    }
-
     pub fn retained_bytes(&self) -> Result<usize> {
         let base = std::mem::size_of::<Self>();
         let extra = match self {
             Self::Logical(ty) | Self::ExplicitLogical(ty) => ty.retained_bytes()?,
-            Self::DeferredInterval(q) => q.retained_bytes()?,
             Self::Timestamp {
                 timezone: CastTimezone::Explicit(z),
                 ..
             } => z.capacity(),
-            Self::List(inner) | Self::WithTemporalPrecision { target: inner, .. } => inner.retained_bytes()?,
+            Self::List(inner) => inner.retained_bytes()?,
             _ => 0,
         };
         base.checked_add(extra).ok_or_else(|| {

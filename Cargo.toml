@@ -60,7 +60,6 @@ rtdb-plan = { path = "rust/crates/plan" }
 rtdb-query = { path = "rust/crates/query" }
 rtdb-query-operators = { path = "rust/crates/query-operators" }
 rtdb-query-scan = { path = "rust/crates/query-scan" }
-rtdb-xtql = { path = "rust/crates/xtql" }
 rtdb-sql-indexes = { path = "rust/crates/sql-indexes" }
 rtdb-sql = { path = "rust/crates/sql" }
 rtdb-sql-syntax = { path = "rust/crates/sql-syntax" }
@@ -76,7 +75,6 @@ rtdb-session = { path = "rust/crates/session" }
 rtdb-s3 = { path = "rust/crates/s3" }
 rtdb-pg-codec = { path = "rust/crates/pg-codec" }
 rtdb-pgwire = { path = "rust/crates/pgwire" }
-rtdb-xtdb-wire = { path = "rust/crates/xtdb-wire" }
 rtdb-host = { path = "rust/crates/host" }
 rtdb-metrics = { path = "rust/crates/metrics" }
 rtdb-grpc = { path = "rust/crates/grpc" }

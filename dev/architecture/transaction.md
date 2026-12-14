@@ -344,7 +344,7 @@ It seeks the member's unit index by digest, erases the carrying versions and the
 A scoped member uses the same kernel in a write-free derived Xact and publishes its origin from `ScopedErase.resolves` (R56 K12).
 Read admission applies the issuer's marked family mask without waiting for either form of local apply.
 Lowering emits a submit's `CloseUnits` before its rows, so a submit that both erases and puts a unit is refused whichever comes first.
-Regular expressions across SQL and XTQL run in guaranteed linear time via `rtdb-lang::regex`.
+Regular expressions across SQL run in guaranteed linear time via `rtdb-lang::regex`.
 # Staged publication receipts
 
 The additive unary `rtdb.data.v1.Data.Stage`, `Publish`, and `Abandon` RPCs route to the database's serving writer and use its ordered queue.

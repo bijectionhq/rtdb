@@ -7,15 +7,15 @@ use crate::case::{
 };
 
 /// Discovers RTDB-owned `.test` scripts under `corpus_dir` (`direct-sql/` and `sqlite-test/`).
-pub fn sql_xtql_cases(corpus_dir: &Path) -> Result<Vec<AcceptanceCase>, String> {
+pub fn sql_cases(corpus_dir: &Path) -> Result<Vec<AcceptanceCase>, String> {
     let mut paths = Vec::new();
     collect_test_files(corpus_dir, corpus_dir, &mut paths)?;
     paths.sort();
     Ok(paths
         .into_iter()
         .map(|rel| AcceptanceCase {
-            id: format!("sql-xtql/{rel}"),
-            tier: AcceptanceTier::SqlXtql,
+            id: format!("sql/{rel}"),
+            tier: AcceptanceTier::Sql,
             input: CaseInput::SltScript { relative_path: rel },
             expected: ExpectedObservation::SltAllPass,
         })
@@ -50,7 +50,6 @@ pub fn client_driver_cases() -> Vec<AcceptanceCase> {
     let specs: &[(&str, ClientExecutor, &str, &str)] = &[
         ("client/js/wire-contract", ClientExecutor::Node, "lang/js", "test/wire-contract.js"),
         ("client/js/test", ClientExecutor::Node, "lang/js", "test/test.js"),
-        ("client/js/copy", ClientExecutor::Node, "lang/js", "test/copy_test.js"),
         ("client/js/docs", ClientExecutor::Node, "lang/js", "test/docs.js"),
         ("client/js/iso-ts-3685", ClientExecutor::Node, "lang/js", "test/iso-ts-3685.js"),
         ("client/python/psycopg", ClientExecutor::Python, "lang/python", "test/test_psycopg.py"),
@@ -216,8 +215,8 @@ mod tests {
         std::fs::write(sub.join("dml.test"), "statement ok\nSELECT 1\n").unwrap();
         std::fs::write(dir.path().join("PROVENANCE.txt"), "inert\n").unwrap();
 
-        let cases = sql_xtql_cases(dir.path()).expect("discover corpus");
+        let cases = sql_cases(dir.path()).expect("discover corpus");
         assert_eq!(cases.len(), 1);
-        assert_eq!(cases[0].id, "sql-xtql/direct-sql/dml.test");
+        assert_eq!(cases[0].id, "sql/direct-sql/dml.test");
     }
 }

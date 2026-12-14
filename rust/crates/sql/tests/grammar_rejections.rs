@@ -24,6 +24,20 @@ fn rejection(sql: &str) -> Anomaly {
 }
 
 #[test]
+fn numbered_parameter_values_are_checked_after_sql_grammar() {
+    let memory = MemoryBudget::new(0);
+    let error = rtdb_sql::parse_syntax_in("SELECT $0; SELEC 7", &memory).unwrap_err();
+    assert_eq!(error.code.name, "rtdb.sql/sql-error");
+    assert!(error.message.as_deref().unwrap().contains("SELEC"));
+    for parameter in ["$0", "$99999999999999999999999999"] {
+        let source = format!("SELECT {parameter}");
+        let syntax = rtdb_sql::parse_syntax_in(&source, &memory).unwrap().into_iter().next().unwrap();
+        let error = syntax.resolve().unwrap_err();
+        assert_eq!(error.message.as_deref(), Some("SQL parameters use ? or a positive $n index"));
+    }
+}
+
+#[test]
 fn constructs_outside_the_reference_grammar_report_syntax_errors() {
     for sql in [
         "SELECT DISTINCT ON (a) a FROM docs",

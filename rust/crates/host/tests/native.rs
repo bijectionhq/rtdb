@@ -174,16 +174,6 @@ async fn native_query_admits_syntax_after_the_reached_read_basis() {
     let expected = rtdb_sql::parse_in(&source, &rtdb_budget::memory::MemoryBudget::new(memory.limit_bytes())).unwrap_err();
     assert_eq!(expected.code.name, "rtdb.sql/sql-error");
 
-    let inline = "XTQL ($$(rel [{:v 7}] [v])$$)";
-    let pressure = memory.reserve(memory.available_bytes()).unwrap();
-    drop(session.query_context().await.unwrap());
-    let Err(error) = session.query_sql(inline, Vec::new()).await else { panic!("inline XTQL metadata reservation must be refused"); };
-    assert_eq!(error.code, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED);
-    assert_eq!(error.context["position"], serde_json::json!(inline.find("$$").unwrap() + 1));
-    assert_eq!(memory.used_bytes(), baseline + pressure.bytes());
-    drop(pressure);
-    assert_eq!(rows(session.query_sql(inline, Vec::new()).await.unwrap()).await, [vec![Value::I64(7)]]);
-
     let Err(error) = session.query_sql(&source, Vec::new()).await else { panic!("malformed source must be rejected"); };
     assert_eq!(error, expected);
     drop(error);
@@ -198,12 +188,11 @@ async fn native_query_admits_syntax_after_the_reached_read_basis() {
 }
 
 #[tokio::test]
-async fn native_sql_and_xtql_admit_unsigned_external_parameters_before_binding() {
+async fn native_sql_admits_unsigned_external_parameters_before_binding() {
     let placed = placed().await;
     let node = &placed.node;
     let mut session = node.session("rtdb", placed::principal().await).unwrap();
     assert_eq!(rows(session.query_sql("SELECT STR(?) AS v", vec![Value::U64(u64::MAX)]).await.unwrap()).await, [vec![Value::Utf8("-1".into())]]);
-    assert_eq!(rows(session.query_xtql("#(rel [{:v %}] [v])", vec![Value::U8(u8::MAX)]).await.unwrap()).await, [vec![Value::I8(-1)]]);
     placed.stop().await;
 }
 
@@ -1089,48 +1078,6 @@ async fn a_table_of_wide_heterogeneous_documents_stays_queryable_within_its_budg
 }
 
 #[tokio::test]
-async fn now_in_an_xtql_temporal_filter_is_the_query_time() {
-    let placed = placed().await;
-    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
-    placed.put("rtdb", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(7))])]).await;
-    let current = "(from :docs {:bind [value] :for-valid-time (in :now nil)})";
-    assert_eq!(rows(session.query_xtql(current, vec![]).await.unwrap()).await, [vec![Value::I64(7)]]);
-    let at_now = "(from :docs {:bind [value] :for-valid-time (at :now)})";
-    assert_eq!(rows(session.query_xtql(at_now, vec![]).await.unwrap()).await, [vec![Value::I64(7)]]);
-    drop(session);
-    placed.stop().await;
-}
-
-#[tokio::test]
-async fn a_left_join_through_an_argument_subquery_takes_the_dependent_binding() {
-    let placed = placed().await;
-    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
-    for (id, b) in [(1, 1), (2, 3), (3, 0)] {
-        let document = BTreeMap::from([("_id".into(), Value::I64(id)), ("a".into(), Value::I64(2)), ("b".into(), Value::I64(b))]);
-        placed.put("rtdb", "docs", vec![document.into()]).await;
-    }
-    let query = "(-> (unify (from :docs [{:xt/id id} a b]) (left-join [(fn [a] (rel [{:b a}] [b])) (+ a 1)] [b])) (order-by id) (return id b))";
-    assert_eq!(rows(session.query_xtql(query, vec![]).await.unwrap()).await, [vec![Value::I64(1), Value::Null], vec![Value::I64(2), Value::I64(3)], vec![Value::I64(3), Value::Null]]);
-    drop(session);
-    placed.stop().await;
-}
-
-#[tokio::test]
-async fn xtql_projections_keep_their_written_column_order() {
-    let placed = placed().await;
-    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
-    for (query, expected) in [
-        ("(-> (rel [{:x 1 :y 2}] [x y]) (return y x))", vec!["y", "x"]),
-        ("(-> (rel [{:x 1 :y 2}] [x y]) (with {:b 3} {:a 4}))", vec!["x", "y", "b", "a"]),
-    ] {
-        let cursor = session.query_xtql(query, vec![]).await.unwrap();
-        assert_eq!(cursor.schema().fields().iter().map(|field| field.name.as_str()).collect::<Vec<_>>(), expected, "{query}");
-    }
-    drop(session);
-    placed.stop().await;
-}
-
-#[tokio::test]
 async fn source_document_slices_fit_the_transaction_budget() {
     for (count, extra_fields) in [(100, 10), (2000, 0)] {
         let mut options = Placed::options();
@@ -1179,21 +1126,6 @@ async fn wide_heterogeneous_documents_flush_and_delete_across_blocks() {
     placed.flush("rtdb").await;
     assert!(rows(session.query_sql("SELECT * FROM docs", vec![]).await.unwrap()).await.is_empty());
     assert_eq!(rows(session.query_sql("SELECT * FROM docs FOR ALL VALID_TIME", vec![]).await.unwrap()).await.len(), 80);
-    drop(session);
-    placed.stop().await;
-}
-
-#[tokio::test]
-async fn a_left_join_without_arguments_keeps_the_outer_binding() {
-    let placed = placed().await;
-    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
-    for (id, parent) in [(1, None), (2, Some(1))] {
-        let mut document = BTreeMap::from([("_id".into(), Value::I64(id))]);
-        if let Some(parent) = parent { document.insert("parent".into(), Value::I64(parent)); }
-        placed.put("rtdb", "docs", vec![document.into()]).await;
-    }
-    let query = "(-> (unify (from :docs [{:xt/id e}]) (left-join (from :docs [{:xt/id c :parent e}]) [e c])) (order-by e c) (return e c))";
-    assert_eq!(rows(session.query_xtql(query, vec![]).await.unwrap()).await, [vec![Value::I64(1), Value::I64(2)], vec![Value::I64(2), Value::Null]]);
     drop(session);
     placed.stop().await;
 }

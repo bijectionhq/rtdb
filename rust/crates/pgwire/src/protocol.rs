@@ -8,7 +8,7 @@ use rtdb_session::{connection::{ControlExecutionOptions, ControlResult}, session
 use rtdb_session::session::{CommitResult, TransactionStatus};
 use rtdb_session::restart::{Restarts, after_delivery, restarts};
 mod row_codec;
-use row_codec::{DataRow, decode_transit_argument, write_cell};
+use row_codec::{DataRow, write_cell};
 
 use rtdb_pg_codec::{CellEncoder, Format, PgType, SessionEnvironment};
 use rtdb_session::{connection::{ControlKind, SessionControl}};
@@ -408,7 +408,7 @@ impl ProtocolSession {
                 if copying {
                     self.copy = CopyMode::Discarding;
                 }
-                writer.error(&error, self.fallback(), false).await?;
+                writer.error(&error, false).await?;
                 if copying {
                     if self.extended { writer.flush().await?; }
                     else { self.report_ready(writer).await?; }
@@ -480,13 +480,8 @@ impl ProtocolSession {
                     if oid == 0 && matches!(prepared.ordinary_kind(), Some(PreparedKind::Dml(_))) { self.record_transaction_error(); return Err(Anomaly::from_code(crate::errors::MISSING_ARG_TYPES, "Missing types for args - client must specify types for all non-null params in DML statements").into()); }
                     let ty = PgType::from_oid(oid).ok_or_else(|| Anomaly::from_code(crate::errors::UNSUPPORTED_PARAM_TYPE, format!("Unsupported param type OID {oid}")))?;
                     let format = item_format(&formats, count, index)?;
-                    let (field, column, charge) = if ty == PgType::Transit {
-                        decode_transit_argument(&name, bytes, self.host.memory())
-                            .map_err(|error| invalid_argument(error, index, format))?
-                    } else {
-                        rtdb_pg_codec::decode_argument(&name, ty, format, bytes, self.host.memory())
-                            .map_err(|error| invalid_argument(error, index, format))?
-                    };
+                    let (field, column, charge) = rtdb_pg_codec::decode_argument(&name, ty, format, bytes, self.host.memory())
+                        .map_err(|error| invalid_argument(error, index, format))?;
                     fields.push(field);
                     columns.push(column);
                     charges.push(charge);
@@ -554,7 +549,7 @@ impl ProtocolSession {
                 }
                 writer.empty(b'3').await?;
             }
-            b'S' => { input.end()?; if self.implicit { let result = if self.session.state().status() == TransactionStatus::Failed { self.rollback() } else { Box::pin(self.commit()).await }; if let Err(error) = result { writer.error(&error, self.fallback(), false).await?; } } self.skip_until_sync = false; self.extended = false; self.report_ready(writer).await?; }
+            b'S' => { input.end()?; if self.implicit { let result = if self.session.state().status() == TransactionStatus::Failed { self.rollback() } else { Box::pin(self.commit()).await }; if let Err(error) = result { writer.error(&error, false).await?; } } self.skip_until_sync = false; self.extended = false; self.report_ready(writer).await?; }
             b'H' => { input.end()?; writer.flush().await?; }
             b'c' => {
                 input.end()?;
@@ -958,7 +953,7 @@ impl ProtocolSession {
                         let copy = crate::copy::CopyInput::new(
                             table, format, self.host.memory(), self.config.maximum_copy_bytes, autocommit,
                         )?;
-                        let format = copy.wire_format().code() as u8;
+                        let format = Format::Binary.code() as u8;
                         self.copy = CopyMode::Streaming(copy);
                         writer.send(b'G', &[format, 0, 1, 0, format]).await?;
                         writer.flush().await
@@ -1084,7 +1079,7 @@ impl ProtocolSession {
         match Box::pin(self.simple_statements(source, writer)).await {
             Ok(()) => (),
             Err(Failure::Delivery(failure)) => return Err(failure.into()),
-            Err(Failure::Refused(error)) => writer.error(&error, self.fallback(), false).await?,
+            Err(Failure::Refused(error)) => writer.error(&error, false).await?,
         }
         if !self.copy.is_streaming() { self.report_ready(writer).await?; }
         Ok(())
@@ -1169,7 +1164,7 @@ impl ProtocolSession {
                 } else {
                     self.session.state_mut().fail_transaction();
                 }
-                writer.error(&error, self.fallback(), false).await
+                writer.error(&error, false).await
             }
         }
     }
@@ -2286,7 +2281,7 @@ mod tests {
         let environment = SessionEnvironment::new(std::iter::empty(), "UTC", &writer_probe).unwrap();
         let environment_bytes = writer_probe.used_bytes();
         let mut expected = Writer::new(Vec::new(), Arc::clone(&writer_probe));
-        expected.error(&missing, environment.fallback(), false).await.unwrap();
+        expected.error(&missing, false).await.unwrap();
         expected.ready(b'I').await.unwrap();
         drop(environment);
         assert_eq!(writer_probe.used_bytes(), 0);
@@ -2538,7 +2533,7 @@ mod tests {
         assert_eq!(reset.parameter("datestyle"), None);
         assert_eq!(reset.parameter("timezone"), Some(frontend.session.state().effective_timezone()));
 
-        for setting in [None, Some("json-ld"), Some("JSON_LD"), Some("transit"), Some("Transit"), Some("edn")] {
+        for setting in [None, Some("json-ld"), Some("JSON_LD"), Some("edn")] {
             frontend.session.state_mut().set_parameter("fallback_output_format", setting.map(str::to_owned)).unwrap();
             assert_eq!(frontend.fallback(), frontend.environment().unwrap().fallback(), "{setting:?}");
         }

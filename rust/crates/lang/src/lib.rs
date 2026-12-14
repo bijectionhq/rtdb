@@ -1,7 +1,7 @@
 //! Single definition of the RTDB query language (Pass I §3.2–§3.4).
 //!
 //! `rtdb-lang` sits below `rtdb-plan` and owns:
-//! - One [`FunctionCatalog`] shared read-only by SQL and XTQL.
+//! - One [`FunctionCatalog`] shared read-only by SQL.
 //! - Closed callable identities (`ScalarId`, `AggregateId`, `WindowId`, `TableFnId`) and host
 //!   extension handles (`ExtensionFnId`).
 //! - One module per callable family in [`functions`], with `Body::{Compute, Effect}` separating
@@ -51,8 +51,8 @@ pub use functions::temporal::{
 pub use kernel::{ColumnFn, ColumnForm, Kernel, Operand, RowFn, RowForm};
 pub use pg_catalog::{CatalogNamesAdapter, PgCatalogLookup, format_relation_name};
 pub use types::{
-    CastTarget, CastTimezone, DecimalRounding, DeferredInterval, DeferredPrecision, IntervalField, IntervalFieldInput, IntervalQualifier,
-    MALFORMED_XTQL_CAST, TemporalField, boolean_type,
+    CastTarget, CastTimezone, DecimalRounding, IntervalField, IntervalQualifier,
+    TemporalField, boolean_type,
     default_decimal_type, fractional_precision, is_float_scalar, is_integer_scalar, is_null_only,
     is_numeric_scalar, is_temporal_scalar, least_upper_bound, numeric_promotion, promote_scalar,
     unify_temporal, validate_comparison_types, validate_equality_types, validate_predicate_comparison_types, validate_sort_key_types,

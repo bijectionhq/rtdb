@@ -1,6 +1,5 @@
 import assert from 'assert';
 import postgres from 'postgres';
-import tjs from 'transit-js';
 import { freshDatabase } from './database.js';
 
 let sql;
@@ -17,12 +16,6 @@ beforeEach (async () => {
         to: 20,
         from: [23, 20], // int4, int8
         parse: parseInt
-      },
-      transit: {
-        to: 16384,
-        from: [16384],
-        serialize: (v) => tjs.writer('json').write(v),
-        parse: (v) => tjs.reader('json').read(v)
       }
     }
   })
@@ -75,74 +68,6 @@ describe("connects to RTDB", function() {
     }
   })
 
-  it("should round-trip transit", async () => {
-    const conn = await sql.reserve()
-
-    try {
-      await conn`SET fallback_output_format='transit'`
-
-      const ts = new Date('2020-01-01')
-
-      await conn`INSERT INTO foo (_id, transit) VALUES (${conn.typed.int(2)}, ${conn.typed.transit({ts})})`
-
-      const res = await conn`SELECT _id, transit FROM foo WHERE _id = 2`
-
-      // HACK can't figure out how to get it doing this automatically
-      res[0].transit = tjs.mapToObject(res[0].transit)
-
-      assert.deepStrictEqual([...res],
-                             [{_id: 2, transit: { ts }}])
-
-      assert.deepStrictEqual([...await conn`SELECT _id, (transit).ts + INTERVAL 'P2D' AS third FROM foo WHERE _id = 2`],
-                             [{_id: 2, third: new Date("2020-01-03T00:00Z")}])
-
-    } finally {
-      await conn.release()
-    }
-  })
-
-  it("accepts tagged numbers as floats/ints", async () => {
-    const conn = await sql.reserve()
-
-    try {
-      await conn`INSERT INTO tagged_nums RECORDS {_id: 1, nest: ${conn.typed.transit({a: 1, b: 1.0, c: 1.1, d: tjs.tagged('f64', 1)})}}`
-
-      let res = await conn`SELECT _id, nest FROM tagged_nums`
-
-      assert.deepStrictEqual([...res], [{_id: 1, nest: {a: 1, b: 1, c: 1.1, d: 1}}])
-
-      res = await conn`select * from information_schema.columns WHERE table_name = 'tagged_nums' AND column_name = 'nest'`
-      const type = res[0].xt_type;
-      assert.equal('[:struct {"a" :i64, "b" :i64, "c" :f64, "d" :f64}]', type, `xt_type is actually ${type}`);
-    } finally {
-      await conn.release()
-    }
-  })
-
-  it("should round-trip top-level transit via RECORDS", async () => {
-    const conn = await sql.reserve()
-
-    try {
-      await conn`SET fallback_output_format='transit'`
-
-      const m = {'_id': 2, transit: {'d': new Date('2020-01-01')}}
-
-      await conn`INSERT INTO top_level_records RECORDS ${conn.typed.transit(m)}`
-
-      const res = await conn`SELECT _id, transit FROM top_level_records WHERE _id = 2`
-
-      // HACK can't figure out how to get it doing this automatically
-      res[0].transit = tjs.mapToObject(res[0].transit)
-
-      assert.deepStrictEqual([...res], [m])
-
-      assert.deepStrictEqual([...await conn`SELECT _id, (transit).d + INTERVAL 'P2D' AS third FROM top_level_records WHERE _id = 2`],
-                             [{_id: 2, third: new Date("2020-01-03T00:00Z")}])
-
-    } finally {
-      await conn.release()
-    }
-  })
 })
 
 describe("RTDB cleans up portals correctly", function() {

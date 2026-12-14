@@ -19,7 +19,7 @@ Interpret MUST, MUST NOT, SHOULD, SHOULD NOT, MAY per RFC 2119.
 
 * **Crate unit and integration tests** (`crates/<crate>/tests/`): test passive values, codecs, binders, planners, evaluators, and port contracts without assembling a full host process.
 * **Whole-system and simulation tests** (`crates/host/tests/`): assemble processes through `rtdb_host::assemble`, inject deterministic effects and faults, and replay failures by seed.
-* **Black-box acceptance tests** (`rtdb-acceptance`): drive the built `rtdb` binary black-box across the SQL/XTQL (SLT corpus), client-driver, bitemporal history, recovery/lifecycle, and ingest tiers.
+* **Black-box acceptance tests** (`rtdb-acceptance`): drive the built `rtdb` binary black-box across the SQL (SLT corpus), client-driver, bitemporal history, recovery/lifecycle, and ingest tiers.
 
 ## Static gates
 

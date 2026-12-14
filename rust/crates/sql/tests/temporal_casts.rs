@@ -30,7 +30,6 @@ async fn temporal_precision_survives_sql_binding_and_arrow_execution() {
         ("SELECT CAST('1970-01-01T00:00:00.123456789+01:30' AS TIMESTAMP(8))",V::Timestamp { value: 123_456_780, unit: U::Nanosecond, timezone: None }),
         ("SELECT CAST('1970-01-01T00:00:00.123456789+01:30' AS TIMESTAMP(8) WITH TIME ZONE)",V::Timestamp { value: -5_399_876_543_220, unit: U::Nanosecond, timezone: Some("America/New_York".into()) }),
         ("SELECT CAST('1970-01-01T00:00:00Z' AS TIME WITH TIME ZONE)",V::Timestamp { value: 0, unit: U::Microsecond, timezone: Some("America/New_York".into()) }),
-        ("XTQL $$(-> (rel [{}] []) (return {:v (cast-tstz \"1970-01-01Z\")}))$$",V::Timestamp { value: 0,unit: U::Microsecond,timezone: Some("America/New_York".into()) }),
     ] { assert_eq!(query(source,"America/New_York").await.unwrap(),(expected.logical_type(),expected)); }
     assert_eq!(query("SELECT CAST('01:02:03' AS TIME(10))","UTC").await.unwrap_err().code.name,"rtdb.lang/invalid-fractional-precision");
     assert_eq!(query("SELECT CAST(NULL AS TIME(10))","UTC").await.unwrap(),(LogicalType::Null,V::Null));

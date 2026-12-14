@@ -122,7 +122,7 @@ The session takes the reader scope from the authorized attachment and verifies a
 Every execution context holds its plaintext delivery scope from construction.
 SQL preparation, cached-plan rebinding and result-field emission consume a borrowed `QueryBinding` containing the catalog, time zone, dialect option, memory allowance, cancellation and preparation tracing.
 The [SQL parity matrix](sql-parity.md) records the current grammar, binding and window execution observations to qualify before changing their owners.
-Direct session SQL and XTQL hold the selected catalog and its capture pins in `QueryAdmission` during binding.
+Direct session SQL queries hold the selected catalog and its capture pins in `QueryAdmission` during binding.
 Protocol preparation and schema-only requests borrow the admitted catalog through `StatementPreparation` and leave a bare `BEGIN` pending.
 Direct and prepared protocol SQL resolve statement settings against the bound plan and arguments, then open the execution context once.
 Row, Arrow and fast parameter-projection execution keep the admission's original catalog pins and observation.

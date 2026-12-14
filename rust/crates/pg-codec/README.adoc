@@ -1,11 +1,11 @@
 = PostgreSQL value codecs
 
-Encodes and decodes PostgreSQL values for RTDB's SQL frontend, query catalog and Transit codec.
+Encodes and decodes PostgreSQL values for RTDB's SQL frontend and query catalog.
 Its layer is `Foundation`.
 
 `rtdb-pg-codec` owns the `PgType` catalog and OID helpers and supplies exact, checked native PostgreSQL text and binary conversions (`CellEncoder`, `decode`, `encode`, `read_text`).
 The PostgreSQL frontend uses it for Bind arguments and result values, and the query catalog uses its PostgreSQL type descriptors.
-The Transit codec shares its text conversions and the SQL expression engine shares its array parser.
+The SQL expression engine shares its array parser.
 Bijection Sources declares PostgreSQL CDC and Bijection's PostgreSQL gateway owns logical replication.
 See https://github.com/bijectionhq/bijection/blob/main/llm-wiki/wiki/connectors/postgres-cdc.md[Bijection's SQL change-data connectors].
 
@@ -31,7 +31,7 @@ Numeric text retains the signed 32-bit scale and Java's bounded canonical scient
 Negative-scale binary output reserves its expanded base-10000 representation before encoding; the minimum signed scale fails like the pinned power conversion.
 Timestamp and date binary values use PostgreSQL's 2000 epoch.
 Binary timestamptz input carries the UTC offset `Z` in its Arrow timezone, matching the reference's offset date-time value.
-Millisecond date text truncates epoch milliseconds to days toward zero, including in JSON, JSON-LD and Transit output.
+Millisecond date text truncates epoch milliseconds to days toward zero, including in JSON and JSON-LD output.
 Binary date output accepts day vectors; the pinned millisecond vector has no integer reader and fails with an internal-error category.
 Timestamp output, local and zoned, floors submicrosecond fractions, so binary sends the microsecond the text form shows.
 Numeric conversion preserves decimal coefficients without a floating-point intermediate.
@@ -39,15 +39,9 @@ Interval text follows the pinned `Time.kt/asInterval` grammar, including ordered
 Duration text uses Java's separate case-insensitive grammar with optional plus signs and comma fractions, then enters the microsecond vector with checked arithmetic (returning `rtdb.pg-codec/temporal-overflow` on overflow).
 The reference accepts a day component followed by bare lowercase `t`, while bare uppercase `T` fails.
 Both parsers borrow their input and use fixed-width component storage without decimal-power allocation.
-Transit period-duration values parse their two components independently, retain wrapping month/day admission, and normalize oversized durations into days after the reference vector-type selection.
-The Transit interval reader returns null when its outer lexical grammar does not match; component parsing failures still raise errors.
 JSON output preserves integer and decimal digits.
 Untagged fractional JSON input opens as double precision, while JSON-LD decimal tags retain exact decimal input.
-JSON-LD and Transit use the pinned scalar and container representations.
-Transit legacy dates accept signed epoch milliseconds and convert them to UTC timestamps for storage and query arguments.
-Transit UUIDs accept both text and the JVM MessagePack pair of signed 64-bit words.
-Transit vectors and tagged sequential lists both map to Arrow lists, including nested and empty lists.
-Embedded MessagePack requests reserve native conversion storage from the decoded Transit graph and retain the resulting value's storage until its next owner adopts it.
+JSON-LD uses the pinned scalar and container representations.
 
 Several pinned encoders differ from PostgreSQL's usual binary representations.
 Interval and timestamp-range output remain textual in both formats, and OID/regclass/regproc output remains unsigned decimal ASCII in both formats.
@@ -68,11 +62,10 @@ The native decoder rejects trailing non-numeric fixed-width binary bytes and mal
 `tests/interval_text.rs` covers interval/duration grammar, overflow order, nanosecond endpoints and allocation-owner release; exact Java exception messages remain runtime qualification.
 Decimal text follows OpenJDK 21's BMP decimal-digit grammar in both coefficients and exponents.
 Java floating-point text conventions are reproduced around the decimal/scientific thresholds and subnormal minima; exhaustive shortest-decimal parity is pending.
-The broad JVM object families carried by JSON-LD and Transit still require fixture qualification, including exception metadata and form values.
-Reservation estimates bound ordinary decoded payloads, but a proof covering every nested JSON/Transit amplification and library-internal temporary remains outstanding.
+The broad JVM object families carried by JSON-LD still require fixture qualification, including exception metadata and form values.
+Reservation estimates bound ordinary decoded payloads, but a proof covering every nested JSON amplification and library-internal temporary remains outstanding.
 
-Transit URI imports validate Java URI syntax before constructing the native URI value and preserve its original spelling.
 `tests/uri.rs` retains valid registry-authority cases and invalid input rejection as unexecuted regression source.
 
-Anomaly output is the plain JSON projection under both the JSON and JSON-LD fallback formats: an error carries no `xtdb.error/*` keys or `xt:` tags, and Transit has no error writer.
+Anomaly output is the plain JSON projection under both the JSON and JSON-LD fallback formats: an error carries no `xtdb.error/*` keys or `xt:` tags.
 It omits an absent message, and a present empty message remains a string.

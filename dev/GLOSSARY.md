@@ -45,7 +45,7 @@ See [`dev/doc/high-level-tour.adoc`](doc/high-level-tour.adoc) for more detail. 
 | bitemporal resolution | The process by which the scan operator reduces a system-time descending list of events for each entity into the history relevant to the query. |
 | block | A group of (~100k) rows that the indexer holds in the live index before flushing to disk as an L0 file in the LSM tree. |
 | event | A put, delete or erase operation. Contains the IID, system-time, user-specified valid-time range, and document (for puts). System-to and effective valid-time range are derived through bitemporal resolution. |
-| expression | A predicate, test or calculation in SQL/XTQL that acts on columns/variables. Compiled into Clojure 'kernels' for efficient vector execution. |
+| expression | A predicate, test or calculation in SQL that acts on columns/variables. Compiled into Clojure 'kernels' for efficient vector execution. |
 | golden stores | The log and the object-store - the two durable stores through which XTDB nodes communicate. |
 | IID | A 16-byte internal identifier for an entity's primary key (`xt/id`). |
 | logical plan | A relational algebra representation of a query or update, represented as a nested Clojure structure. The engine may apply optimizations (e.g. semantically equivalent but more efficient rewrites). |

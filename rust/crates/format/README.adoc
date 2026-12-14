@@ -21,9 +21,7 @@ Neither protobuf generation nor compilation has run during Phase 1.
 
 The log and storage formats are RTDB's own: an XTDB node cannot open an RTDB store or follow an RTDB log, and RTDB opens no XTDB store.
 `basis::encode_time_basis` and `basis::decode_time_basis` encode and decode XTDB's `TimeBasis` SQL snapshot tokens, matching Java's `Base64.getDecoder()` leniency on optional padding and trailing bits.
-The Transit codec retains tagged values, legacy error tags, and cache substitutions while decoding MessagePack.
 Budgeted MessagePack decoding admits the packing graph, decoded containers and each cache expansion before allocating them.
-The returned Transit value retains its own reservation after the packing graph is consumed.
 The current schema writer records version 6; other storage generations must be qualified and registered before recovery accepts them.
 Trie recency keys use `CivilDate` across the nonnegative Java calendar range through year 999999999, rendering unsigned years of at least four digits.
 The key format retains its two-digit month and day fields.
@@ -74,36 +72,11 @@ That source-level discrepancy needs a reference observation before any behavior 
 |`api/src/main/kotlin/xtdb/database/Basis.kt` |`tests/persistence.rs` |Pending
 |`core/src/main/kotlin/xtdb/table/ColumnMeta.kt` |`tests/persistence.rs` |Pending
 |`core/src/main/kotlin/xtdb/util/HyperLogLog.kt`, `MemoryHashTrie.kt` |`tests/hll_and_trie.rs` |Pending
-|`api/src/main/clojure/xtdb/serde.clj`, `rtdb.native-api/error.clj` |`tests/transit.rs` |Pending
 |`core/src/main/kotlin/xtdb/trie/MetadataFileWriter.kt`, `ColumnMetadata.kt`, `BloomBuilder.kt` |`tests/metadata.rs` |Pending
 |===
 
 The codec tests also read the tracked `compactor-reset-node` Arrow fixture without modifying it.
 These source mappings are not runtime discovery, execution receipts, or a claim of parity.
-
-Transit wire encoding and decoding live in the wire-layer leaf `rtdb-xtdb-wire`.
-MessagePack emits its 32-bit payload while the existing `Float` variant emits 64 bits; both wire widths decode as `Float`, matching the reference reader.
-Internal JSON retains an explicit `float32` wrapper for writer values, and Transit JSON uses the single-precision decimal spelling.
-`tests/transit_float_width.rs` records raw payload, map-key, decoder and internal-JSON contracts as unexecuted regression source.
-
-`TransitReadBuilder` constructs values before the Transit read cache records them.
-Cache references clone the caller's constructed value, allowing semantic readers to preserve reference identity within one decode.
-`decode_with` chooses valid MessagePack or JSON syntax before construction and returns semantic construction errors without trying another wire format.
-The existing wire-tree decoders retain their value representation and per-value cache reset behavior.
-`tests/transit_read_builder.rs` records cache identity, decode isolation and semantic-failure behavior as unexecuted regression source.
-
-Read builders can override binary representation handling before bytes enter the cache.
-The wire-tree builder retains its canonical Base64 validation; the stored-object builder applies the reference Java decoder's padding and unused-bit rules.
-
-Read builders own array and map construction states and receive each decoded entry before later entries are decoded.
-A selected array handler constructs raw array contents directly; a nested tag or JSON map marker can select another constructor.
-Read-cache rollover overwrites slots from index zero while retaining unwritten old slots, matching references in the same top-level value.
-Fresh top-level values still begin with an empty cache.
-
-Anomaly messages retain null separately from empty text in current `xt/error` and historical error readers.
-The writer emits null for an absent message and a string for every present message.
-Typed context continues to use the internal Transit JSON wrappers, including non-string map keys and tagged values.
-`tests/transit.rs` records current and legacy null, empty and text messages, typed-context retention and invalid message-type rejection as unexecuted regression source.
 
 File and stream readers adapt nested dense-union field nullability for Arrow Rust when a union leg can produce null.
 Map keys retain their declared nonnullable field contract.

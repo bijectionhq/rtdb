@@ -79,17 +79,6 @@ pub struct SpannedStatement {
     pub span: Span,
 }
 
-/// Embedded XTQL text (`XTQL $$...$$`, `XTQL '...'`, or `XTQL($$...$$, ?, $2)`), parsed by `rtdb-xtql`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EmbeddedXtql {
-    pub text: String,
-    pub literal_span: Span,
-    /// Optional explicit SQL parameter argument list `XTQL($$...$$, ?, $2)`.
-    /// Each entry is `(Option<1-based $n index>, Span)`.
-    pub args: Option<Vec<(Option<usize>, Span)>>,
-    pub span: Span,
-}
-
 /// `SETTING <key> = <value>, ...` or `SETTING DEFAULT VALID_TIME|SYSTEM_TIME [TO] <spec>` query prefix.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Setting {
@@ -320,7 +309,6 @@ pub enum QueryBody {
         span: Span,
     },
     Parenthesized(Box<Query>),
-    Xtql(EmbeddedXtql),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -446,11 +434,6 @@ pub enum TableFactor {
     },
     NestedJoin {
         inner: Box<TableWithJoins>,
-        alias: Option<TableAlias>,
-        span: Span,
-    },
-    Xtql {
-        xtql: EmbeddedXtql,
         alias: Option<TableAlias>,
         span: Span,
     },

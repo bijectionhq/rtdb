@@ -1,4 +1,4 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum CopyFormat { TransitJson, TransitMsgpack, ArrowFile, ArrowStream }
+pub enum CopyFormat { ArrowFile, ArrowStream }

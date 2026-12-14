@@ -1,6 +1,5 @@
 import assert from 'assert';
 import postgres from 'postgres';
-import tjs from 'transit-js';
 
 let sql;
 

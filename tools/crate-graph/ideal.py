@@ -21,12 +21,12 @@ BANDS = {
     'Index': 'catalog erase-ledger fold-core fold-persisted row-deadlines',
     'Write path': 'erasure maintenance tx writer',
     'Query engine': 'eval lang plan query '
-                    'query-operators query-scan resolve sql sql-indexes xtql',
+                    'query-operators query-scan resolve sql sql-indexes',
     'Database serving': 'database embedded',
     'Control plane': 'cell edge pool-feed standing',
     'Data plane': 'auth session',
-    'Protocols': 'adapter-api adapter-server flight-sql grpc native-api pgwire xtdb-wire',
-    'Roots': 'acceptance conformance deploy ffi host identity-issuer metrics cli xtdb-import',
+    'Protocols': 'adapter-api adapter-server flight-sql grpc native-api pgwire',
+    'Roots': 'acceptance conformance deploy ffi host identity-issuer metrics cli',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
 BAND_RANK = {band: number for number, band in enumerate(BANDS)}
@@ -36,8 +36,8 @@ TEST_SUPPORT = set()
 TEST_ROOTS = {'acceptance'}
 UPWARD_TEST_USES = set()
 PLUGINS = {'sql-indexes'}
-QUERY_CORE = set(BANDS['Query engine'].split()) - {'sql', 'xtql', 'resolve'} - PLUGINS
-PROTOCOL_CONTRACTS = {'adapter-api', 'xtdb-wire'}
+QUERY_CORE = set(BANDS['Query engine'].split()) - {'sql', 'resolve'} - PLUGINS
+PROTOCOL_CONTRACTS = {'adapter-api'}
 
 LOWER_LAYERS = {
     'Foundation': {'Foundation'},
@@ -74,8 +74,7 @@ USES = {
     'store-fs': 'blob store',
     'writer': 'maintenance reclaim tx',
     'erasure': 'maintenance reclaim',
-    'sql': 'lang plan xtql',
-    'xtql': 'lang plan',
+    'sql': 'lang plan',
     'plan': 'lang',
     'eval': 'lang plan',
     'query-operators': 'eval keys lang scratch plan',

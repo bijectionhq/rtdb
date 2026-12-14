@@ -138,7 +138,6 @@ lexicon_table! {
         "UNBOUNDED", "UNCOMMITTED", "UNKNOWN", "UNNEST", "USER",
         "VALID_TIME", "VARYING", "VERSION",
         "WEEK", "WITHIN", "WITHOUT", "WRITE",
-        "XTQL",
         "YEAR",
         "ZONE",
     ],

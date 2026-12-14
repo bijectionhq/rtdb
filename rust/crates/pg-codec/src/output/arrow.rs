@@ -286,7 +286,6 @@ pub fn write_arrow_cell(
         ty
     };
     match ty {
-        PgType::Transit => return Ok(ArrowWrite::Unsupported),
         PgType::Int4s | PgType::Int8s | PgType::Texts | PgType::Float4s | PgType::Float8s => {
             return write_arrow_array(ty, format, cell, memory, output);
         }

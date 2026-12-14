@@ -274,7 +274,6 @@ fn admit_query_body(admission: &mut LiteralAdmission, body: &ast::QueryBody) -> 
             admit_query_body(admission, right)
         }
         ast::QueryBody::Parenthesized(query) => admit_query(admission, query),
-        ast::QueryBody::Xtql(_) => Ok(()),
     }
 }
 
@@ -344,7 +343,6 @@ fn admit_table_factor(admission: &mut LiteralAdmission, factor: &ast::TableFacto
             Ok(())
         }
         ast::TableFactor::NestedJoin { inner, .. } => admit_table_with_joins(admission, inner),
-        ast::TableFactor::Xtql { .. } => Ok(()),
     }
 }
 

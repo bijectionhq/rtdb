@@ -298,7 +298,7 @@ pub fn parse_extended_statement<'input>(source: &'input str, memory: &Arc<Memory
     Ok(ExtendedParse { statement, _allocation: allocation })
 }
 
-/// Parses every statement before returning. Inline XTQL text and option values remain unresolved.
+/// Parses every statement before returning. SQL operands remain unresolved.
 pub fn parse_statement_batch<'input>(source: &'input str, memory: &'input Arc<MemoryBudget>) -> Result<StatementBatch<'input>> {
     let _lexical = memory.reserve(boundary_lexical_bytes(source).ok_or_else(batch_size)?)?;
     let mut budget = ParseBudget::new(Arc::clone(memory));

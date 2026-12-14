@@ -17,14 +17,36 @@ fn context() -> Arc<QueryContext> {
     QueryContext::new(catalog, MemoryBudget::new(1 << 27), Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap()
 }
 async fn query(source: &str) -> Result<Vec<Vec<V>>> {
+    query_with_arguments(source, Vec::new()).await
+}
+
+async fn query_with_arguments(source: &str, arguments: Vec<V>) -> Result<Vec<Vec<V>>> {
     let context = context();
-    let Statement::Query(relation) = prepare(source, &context.catalog, &PrepareOptions::default())?.statement else { panic!("query") };
-    let mut cursor = PreparedQuery::new(relation)?.execute(context, vec![]).await?;
+    let options = PrepareOptions {
+        parameter_types: arguments.iter().enumerate().map(|(index, value)| (index, value.logical_type())).collect(),
+        ..Default::default()
+    };
+    let Statement::Query(relation) = prepare(source, &context.catalog, &options)?.statement else { panic!("query") };
+    let mut cursor = PreparedQuery::new(relation)?.execute(context, arguments).await?;
     let mut rows = Vec::new();
     while let Some(batch) = cursor.next_batch().await? {
         for row in 0..batch.as_record_batch().num_rows() { rows.push(batch.as_record_batch().schema().fields().iter().zip(batch.as_record_batch().columns()).map(|(field, array)| read_value(field, array.as_ref(), row)).collect::<Result<_>>()?); }
     }
     Ok(rows)
+}
+
+#[tokio::test]
+async fn anonymous_and_numbered_grouping_expressions_use_the_same_assigned_slot() {
+    let sql = "SELECT v + ? AS x FROM (VALUES (1)) t(v) GROUP BY v + $1";
+    assert_eq!(query_with_arguments(sql, vec![V::I64(2)]).await.unwrap(), [vec![V::I64(3)]]);
+
+    let numbered = "SELECT v + $1 AS x FROM (VALUES (1)) t(v) GROUP BY v + $1";
+    assert_eq!(query_with_arguments(numbered, vec![V::I64(2)]).await.unwrap(), [vec![V::I64(3)]]);
+
+    let anonymous = "SELECT v + ? AS x FROM (VALUES (1)) t(v) GROUP BY v + ?";
+    let error = query_with_arguments(anonymous, vec![V::I64(2), V::I64(5)]).await.unwrap_err();
+    assert_eq!(error.code.name, "rtdb.sql/sql-error");
+    assert_eq!(error.message.as_deref(), Some("Column v must appear in GROUP BY or be used in an aggregate"));
 }
 
 #[tokio::test]

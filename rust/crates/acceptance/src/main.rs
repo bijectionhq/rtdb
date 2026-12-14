@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use rtdb_acceptance::{
     AcceptanceTier, CaseInput, ServiceEndpoints, TestOutcome, bitemporal_history_cases, build_command, client_driver_cases,
-    recovery_lifecycle_cases, run_client, sql_xtql_cases,
+    recovery_lifecycle_cases, run_client, sql_cases,
 };
 
 #[tokio::main]
@@ -32,7 +32,7 @@ async fn main() -> ExitCode {
                     return ExitCode::FAILURE;
                 };
                 selected_tier = match val.as_str() {
-                    "sql-xtql" => Some(AcceptanceTier::SqlXtql),
+                    "sql" => Some(AcceptanceTier::Sql),
                     "client-drivers" => Some(AcceptanceTier::ClientDrivers),
                     "bitemporal-history" => Some(AcceptanceTier::BitemporalHistory),
                     "recovery-lifecycle" => Some(AcceptanceTier::RecoveryLifecycle),
@@ -59,7 +59,7 @@ async fn main() -> ExitCode {
     }
 
     let mut cases = Vec::new();
-    match sql_xtql_cases(&corpus_dir) {
+    match sql_cases(&corpus_dir) {
         Ok(c) => cases.extend(c),
         Err(err) => {
             eprintln!("{err}");
