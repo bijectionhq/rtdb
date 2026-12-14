@@ -6,7 +6,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_cell::due::{Disposition, DueReporter, DueSet, ReportPosition};
 use rtdb_cell::lifecycle::acts::{
-    BirthPlan, Born, HeadAuthority, LifecycleActs, PreparedFork, SealOp, SealOutcome,
+    BirthPlan, Born, DropEvidence, HeadAuthority, LifecycleActs, PreparedFork, SealOp, SealOutcome,
     VerifiedDiscardBirth, WriterSeat,
 };
 use rtdb_cell::lifecycle::desk::{
@@ -47,6 +47,7 @@ impl DueReporter for NoopReporter {
 #[derive(Default)]
 struct StubHeads {
     standings: parking_lot::Mutex<std::collections::BTreeMap<Db, (u64, u64, Standing)>>,
+    drops: parking_lot::Mutex<std::collections::BTreeMap<(Db, u64), DropEvidence>>,
 }
 
 #[async_trait]
@@ -65,13 +66,21 @@ impl HeadAuthority for StubHeads {
     }
 
     async fn locate(&self, _: Db) -> Result<Option<(u64, rtdb_cell::decide::Place)>> { Ok(None) }
-    async fn selected_drop(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::DropEvidence> { unreachable!() }
+    async fn selected_drop(&self, db: Db, version: u64) -> Result<DropEvidence> {
+        self.drops.lock().get(&(db, version)).cloned().ok_or_else(|| Anomaly::from_code(NOT_FOUND, "missing Drop evidence"))
+    }
     async fn resume_cut(&self, _: Db, _: u64, _: rtdb_standing::SuspensionCut) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
     async fn selected_loss(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::LossOrder> { unreachable!() }
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {
         let mut map = self.standings.lock();
         let entry = map.entry(db).or_insert((1, 0, Standing::default()));
         match op {
+            SealOp::Drop { expected_version, evidence } => {
+                assert_eq!(entry.0, expected_version);
+                entry.0 += 1;
+                entry.2 = Standing::Ended(TerminalDecision::Dropped { end_position: entry.1 });
+                self.drops.lock().insert((db, entry.0), evidence);
+            }
             SealOp::End { decision, .. } => {
                 entry.0 += 1;
                 entry.2 = Standing::Ended(decision);
