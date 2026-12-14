@@ -3356,7 +3356,7 @@ async fn publish_verbs_replay_on_the_serving_scope_at_the_writers_grant_boundary
     use rtdb_trust::rights::{Right, RightSet};
     use rtdb_value::error::{ForbiddenKind, Kind, OutcomeEffect};
 
-    let rights = RightSet::only(Right::Read).with(Right::Write);
+    let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected);
     let mut fixture = strict_scan::ScanFixture::with_rights(1, rights).await;
     let epoch = fixture.seat.handle().adapter_writer().await.unwrap().epoch;
     let target = |key| proto::PublicationTarget {
