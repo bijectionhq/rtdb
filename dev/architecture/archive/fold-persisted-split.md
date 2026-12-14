@@ -119,5 +119,5 @@ No metric name, register key or persisted name embeds the crate name: `fold-pers
 
 ## Bijection
 
-Bijection's pinned crates (`rtdb-embedded`, `rtdb-geometry`, `rtdb-history`, `rtdb-index`, `rtdb-typed`, `rtdb-value`, `rtdb-conformance`) do not depend on `rtdb-fold-persisted`, so no public path they use moves.
+Bijection's pinned crates (`rtdb-typed-memory`, `rtdb-geometry`, `rtdb-history`, `rtdb-index`, `rtdb-typed`, `rtdb-value`, `rtdb-conformance`) do not depend on `rtdb-fold-persisted`, so no public path they use moves.
 Doc comments in `rtdb-typed` (`read.rs:12,20`) name `rtdb_fold_persisted::index` and `::persisted` items, which stay where they are.

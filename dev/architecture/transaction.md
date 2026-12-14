@@ -12,7 +12,7 @@ The deciding reader merges the first retained put for each place across its runs
 At most 256 places in the interval occupied the page's cut, so the first 257 distinct places at the predecessor suffice to detect a newly occupied place.
 The caller can take the existing reservation after a conflict on a passed range.
 
-Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-typed`, `rtdb-tx`, `rtdb-embedded`, `rtdb-session`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
+Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-typed`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
 
 ## Scope and invariants
 
@@ -30,7 +30,7 @@ The ordered writer carries dated unit mint evidence in the same integrity-covere
 Sealing and authenticated opening compare the receipt basis with the frame's database and aligned version.
 The frame's R127 `system_time` binds the mint stamp, and reopening preserves the recorded expiry.
 
-`rtdb-tx` and `rtdb-embedded` supply their respective predecessors to the shared typed commit judge in `rtdb-typed`.
+`rtdb-tx` and `rtdb-typed-memory` supply their respective predecessors to the shared typed commit judge in `rtdb-typed`.
 `rtdb_typed::fence::FenceRegister` is a passive fold value keyed by namespace, ledger lineage and slot.
 It shares unchanged ledgers with retained heads, joins durable values and receipt floors, and compacts entries covered by half-open seals.
 The tenure claim judge uses the ordered predecessor and requires open-time enrollment, current-incarnation confirmation and exact equality with the claimed nonzero value.

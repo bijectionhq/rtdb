@@ -114,7 +114,7 @@
     },
     {
       "paths": [
-        "rust/crates/embedded/src/memory/predecessor.rs"
+        "rust/crates/typed-memory/src/memory/predecessor.rs"
       ],
       "require": {},
       "forbid": {

@@ -4516,7 +4516,7 @@ async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
 #[tokio::test]
 async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interests() {
     use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, AdapterReadEvidence};
-    use rtdb_embedded::memory::MemoryDatabase;
+    use rtdb_typed_memory::memory::MemoryDatabase;
     use rtdb_typed::{interest::Selection, query::Answer, submit::{Evidence, Guard, Refusal}};
     use rtdb_value::labels::ReaderScope;
 

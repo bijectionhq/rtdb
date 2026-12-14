@@ -13,7 +13,7 @@
 -- Point-raise receipts expose their committed value and last-change version.
 -- A fence-only no-op reports its committed cut without allocating or attesting a frame.
 -- R77 Submit and Publish judge a retained place census witness at the ordered predecessor.
--- MemoryDatabase Submit in rtdb-embedded uses rtdb-typed's publication premise over retained occupancy at the ordered predecessor.
+-- MemoryDatabase Submit in rtdb-typed-memory uses rtdb-typed's publication premise over retained occupancy at the ordered predecessor.
 -- A place whose first surviving put is above the census cut fails the assertion, while another put at an already occupied place leaves it true.
 -- If the census evidence no longer names a retained incarnation, table generation or erase state, the writer refuses the witness as invalid.
 -- An R81 held census page witnesses only its passed range at that page's cut.

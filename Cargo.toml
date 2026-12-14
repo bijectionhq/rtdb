@@ -95,7 +95,7 @@ rtdb-cell = { path = "rust/crates/cell" }
 rtdb-pool-feed = { path = "rust/crates/pool-feed" }
 rtdb-standing = { path = "rust/crates/standing" }
 rtdb-database = { path = "rust/crates/database" }
-rtdb-embedded = { path = "rust/crates/embedded" }
+rtdb-typed-memory = { path = "rust/crates/typed-memory" }
 rtdb-deploy = { path = "rust/crates/deploy" }
 rtdb-edge = { path = "rust/crates/edge" }
 rtdb-text = { path = "rust/crates/text" }

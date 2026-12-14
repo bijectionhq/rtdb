@@ -44,7 +44,7 @@
     },
     {
       "paths": [
-        "rust/crates/embedded/src/memory.rs"
+        "rust/crates/typed-memory/src/memory.rs"
       ],
       "require": {
         "the embedded feed bounds each event and resumes at its original ordinal": "(?s)entry\\.feed\\.iter\\(\\)\\.enumerate\\(\\)\\.skip\\(skip\\)\\.map\\(move \\|\\(index, event\\)\\| \\{\\s*\\(\\(at, index as u64 \\+ 1\\),.*?for \\(\\(at, ordinal\\), time, stored\\) in candidates.*?event_count >= event_limit\\s*\\|\\| bytes\\.saturating_add\\(charge\\) > byte_limit.*?last\\.events\\.last\\(\\)\\.expect\\(\"a group holds an event\"\\)\\.receipt\\.cursor\\(\\).*?NonZeroU64::new\\(ordinal\\)"
@@ -52,7 +52,7 @@
     },
     {
       "paths": [
-        "rust/crates/embedded/src/memory/purge.rs"
+        "rust/crates/typed-memory/src/memory/purge.rs"
       ],
       "require": {
         "embedded purge masks each event slot in place": "for feed in &mut entry\\.feed \\{\\s*StoredChange::mask\\(&mut feed\\.change, units\\);"
@@ -60,7 +60,7 @@
     },
     {
       "paths": [
-        "rust/crates/embedded/src/memory/retention.rs"
+        "rust/crates/typed-memory/src/memory/retention.rs"
       ],
       "require": {
         "embedded cursor acknowledgements move the existing pin without renewing it": "(?s)pub fn advance_cursor_pin.*?let held = self\\.require_cursor_pin\\(pin\\)\\?;.*?if !cursor\\.covers\\(pin\\.cursor\\).*?let next = HistoryPinState \\{ time: cut_time, after: Some\\(cursor\\.version\\(\\)\\.0\\), \\.\\.held \\};.*?self\\.retention\\.holds\\.insert\\(pin\\.name\\.clone\\(\\), next\\);",

@@ -24,7 +24,7 @@
 -- A change to the captured inventory or lineage mask requires a fresh census.
 -- The final page mints the whole selection's publication witness under the derived read-token key, even for an empty selection.
 -- Hosted and embedded Data serving share capture and plaintext delivery admission.
--- rtdb-embedded supplies MemoryDatabase's retained state and admitted reader scope to the shared typed paging and token evidence logic.
+-- rtdb-typed-memory supplies MemoryDatabase's retained state and admitted reader scope to the shared typed paging and token evidence logic.
 -- A fork's census covers inherited puts through the fork cut under its inheritance filter and its own puts through the census cut.
 -- The census page carries the maximum cover observed across the retained Home register and the admitted mask.
 -- R81 PlaceCensus with pin_id binds the caller's live R76 named feed pin, including its original enrollment and lower version H.

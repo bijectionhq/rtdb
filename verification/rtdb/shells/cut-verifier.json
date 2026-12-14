@@ -26,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/embedded/src/memory/reads.rs"
+        "rust/crates/typed-memory/src/memory/reads.rs"
       ],
       "require": {
         "the embedded database's read names its absent frame, judged by the one verifier (R79 §3.3, N = 1)": "(?s)return Ok\\(MemoryRead\\s+\\{\\s+cut,\\s+result,\\s+witnesses: vec!\\[None\\],\\s+recorded_answers: vec!\\[None\\],\\s+fuse_records: BTreeMap::new\\(\\),\\s+custody_edep: report\\.evidence\\(\\)\\.cover,\\s+evidence: CutEvidence::Embedded,?\\s+\\}\\);.*?Ok\\(MemoryRead\\s+\\{\\s+cut,\\s+result,\\s+witnesses,\\s+recorded_answers,\\s+fuse_records,\\s+custody_edep: report\\.evidence\\(\\)\\.cover,\\s+evidence: CutEvidence::Embedded\\s+\\}\\)"
@@ -37,7 +37,7 @@
         "rust/crates/adapter-server/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
         "rust/crates/typed/src/**/*.rs",
-        "rust/crates/embedded/src/**/*.rs"
+        "rust/crates/typed-memory/src/**/*.rs"
       ],
       "forbid": {
         "a second certificate verifier beside rtdb_history::certificate (R79 §3.3)": "fn\\s+verify_(?:cut_)?certificate\\b|struct\\s+\\w*CertificateVerifier\\b|fn\\s+holds_segment\\b|fn\\s+in_force\\b"

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/embedded/src/memory/purge.rs"
+        "rust/crates/typed-memory/src/memory/purge.rs"
       ],
       "require": {
         "embedded reflection admits each ancestor's mask at the original erase time in family order": "(?s)let lineage: BTreeSet<_> = self\\.lineage\\(id\\).*?filter\\(\\|\\(\\(issuer, _\\), _\\)\\| lineage\\.contains\\(issuer\\)\\).*?masks\\.sort_unstable_by_key\\(\\|\\(_, erase\\)\\| erase\\.sequence\\);.*?if \\*issuer != id && erase\\.sequence > state\\.carries\\.reflected_erases \\{\\s*state\\.admit_inherited_carries\\(&mut reflected, erase\\.erased\\.system_time, &erase\\.units, &previous\\)\\?;",
@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/embedded/src/memory/reads.rs"
+        "rust/crates/typed-memory/src/memory/reads.rs"
       ],
       "require": {
         "embedded read capture takes the mask and grouped residue from the same family view": "(?s)async fn read_at.*?let \\(erased, carries\\) = \\{\\s*let family = self\\.erasures\\.lock\\(\\).*?\\(family\\.closed_units\\(id\\), family\\.reflect\\(id, state\\)\\?\\)\\s*\\};\\s*let definitions: BTreeMap<_, _> = [^;]*;\\s*let mut source = source::MemorySections::new\\(self, cut, scope, state, &carries, &erased\\);"
@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/embedded/src/memory.rs"
+        "rust/crates/typed-memory/src/memory.rs"
       ],
       "require": {
         "embedded settlement is shared by live erase, expiry and reflection and executes once per exact event and projection": "(?s)chain_update\\(version\\.iid\\)\\s*\\.chain_update\\(version\\.system_from\\.to_be_bytes\\(\\)\\)\\.chain_update\\(version\\.version\\.to_be_bytes\\(\\)\\)\\.chain_update\\(version\\.ordinal\\.to_be_bytes\\(\\)\\).*?let event = \\(section\\.clone\\(\\), place\\.to_vec\\(\\), digest\\);\\s*if self\\.settled\\.contains_key\\(&event\\) \\{ return Ok\\(false\\); \\}.*?self\\.admit_group\\(section, group, time\\)\\?;.*?self\\.settled\\.insert\\(event, time\\);",

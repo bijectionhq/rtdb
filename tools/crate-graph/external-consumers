@@ -5,7 +5,7 @@
 rtdb-adapter-api	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
 rtdb-conformance	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
 rtdb-crypto	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
-rtdb-embedded	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
+rtdb-typed-memory	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
 rtdb-geometry	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
 rtdb-history	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
 rtdb-index	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.

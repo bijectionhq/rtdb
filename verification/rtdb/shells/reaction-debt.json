@@ -48,7 +48,7 @@
     },
     {
       "paths": [
-        "rust/crates/embedded/src/memory/deadlines.rs"
+        "rust/crates/typed-memory/src/memory/deadlines.rs"
       ],
       "require": {
         "embedded admits unrestricted visibility and uses the same bounded exact-place observation": "(?s)fn reaction_debt\\(&self, place: &ReactionDebtSelection\\) -> ReactionDebt \\{\\s*let counts = self\\.counts\\.get\\(place\\)\\.copied\\(\\)\\.unwrap_or_default\\(\\);\\s*let earliest = if counts\\.has_armed\\(\\) \\{\\s*self\\.armed\\.range\\(\\(place\\.clone\\(\\), i64::MIN, ReactionDebtAddress::Ordinary\\)\\.\\.\\)\\s*\\.next\\(\\)\\.filter\\(\\|\\(selected, _, _\\)\\| selected == place\\)\\.map\\(\\|\\(_, at, _\\)\\| \\*at\\)\\s*\\} else \\{\\s*None\\s*\\};\\s*counts\\.observation\\(earliest\\).*?pub fn reaction_debt\\([^\\{]*\\{\\s*rtdb_typed::submit::reaction::require_read_scope\\(Some\\(scope\\)\\)\\?;\\s*self\\.require_live\\(\\)\\?;\\s*Ok\\(self\\.state\\.deadlines\\.reaction_debt\\(place\\)\\)",

@@ -46,7 +46,7 @@
     },
     {
       "paths": [
-        "rust/crates/embedded/src/memory/reads.rs"
+        "rust/crates/typed-memory/src/memory/reads.rs"
       ],
       "require": {
         "FS1 embedded projects the admitted member's masked binding row": "require_subject_routes\\(scope, label_column, &routes\\.places, &routes\\.families\\)\\?;[\\s\\S]*?self\\.read_at\\([\\s\\S]*?SubjectHit::from_row\\(member, row, read\\.cut\\.system_time\\)"

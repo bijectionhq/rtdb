@@ -34,7 +34,7 @@
     },
     {
       "paths": [
-        "rust/crates/embedded/src/memory/source.rs"
+        "rust/crates/typed-memory/src/memory/source.rs"
       ],
       "require": {
         "embedded unit postings seek the retained unit index without enumerating rows (R75)": "KeyIndex::Units => \\{\\s*for range in &ranges \\{\\s*entries\\.extend\\(table\\.unit_keys\\.range\\(range\\.0\\.clone\\(\\)\\.\\.\\)"

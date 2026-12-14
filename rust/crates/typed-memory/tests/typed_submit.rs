@@ -1,4 +1,4 @@
-use rtdb_embedded::memory::MemoryDatabase;
+use rtdb_typed_memory::memory::MemoryDatabase;
 use rtdb_typed::{
     model::{TableDef, TableName},
     submit::{Evidence, Mutation, Submit},

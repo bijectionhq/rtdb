@@ -4994,7 +4994,7 @@ No shared descriptor source changed in S3E.
 - `owner-page-mark` · the aligned writer resumes at or above the durable Mark floor · `rust/crates/writer/src/pipeline/seat.rs`
 - `read-reply-edep` · R103 a refused point read has already observed its cut and mask · `rust/crates/database/src/feeds/adapter_read.rs`
 - `read-reply-edep` · R103 census status and page carry the admitted maximum · `rust/crates/adapter-server/src/data/service.rs`
-- `read-reply-edep` · R103 embedded census pages and refusals use the same report · `rust/crates/embedded/src/memory/place_census.rs`
+- `read-reply-edep` · R103 embedded census pages and refusals use the same report · `rust/crates/typed-memory/src/memory/place_census.rs`
 - `receipt-handoff` · the receipt flag is not encoded, so every record a log holds decodes it clear · `rust/crates/tx/src/transact/outcome.rs`
 - `restore-scales` · floor projection compares the requested version against the applied version frontier · `rust/crates/writer/src/pipeline/fork.rs`
 - `restore-scales` · the writer signs the inherited version of its authenticated cold birth · `rust/crates/writer/src/pipeline/seat.rs`
@@ -5563,7 +5563,7 @@ No shared descriptor source changed in S3E.
 | Shell and law | Classification | Live binding or retirement reason |
 | --- | --- | --- |
 | `embedded-reservation` · only a strictly earlier intersecting turn with a covered requirement blocks a reserved attempt | MOVED / GONE BY DESIGN | The fence-owned escrow and dedicated-turn cutover `dd0b638c55` removed per-turn standing as a rival filter. Strict earlier sequence and footprint intersection stay bound in `typed/src/reservation.rs` with separate mutants. |
-| `embedded-reservation` · deferred attempts publish nothing and recorded retries precede fresh admission | MOVED CONTROL | `embedded/src/memory/submissions.rs` checks the single reservation book and passes the admitted cover when replaying. Mutants bypass deferral or swap the replay entry point. |
+| `embedded-reservation` · deferred attempts publish nothing and recorded retries precede fresh admission | MOVED CONTROL | `typed-memory/src/memory/submissions.rs` checks the single reservation book and passes the admitted cover when replaying. Mutants bypass deferral or swap the replay entry point. |
 | `bound-judge` · only complete committed live group rows may clear the admitted token (R64) | GONE BY DESIGN | The escrow cutover `dd0b638c55` removed token clearance from the deciding transaction. The old controls mutated a deleted scope-to-clearance decision. The independent index laws for full support and masked committed evidence remain. |
 
 ## Gate debt · staged publication

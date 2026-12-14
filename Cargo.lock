@@ -3397,12 +3397,12 @@ dependencies = [
  "prost-types",
  "protoc-bin-vendored",
  "rtdb-crypto",
- "rtdb-embedded",
  "rtdb-history",
  "rtdb-index",
  "rtdb-keys",
  "rtdb-trust",
  "rtdb-typed",
+ "rtdb-typed-memory",
  "rtdb-value",
  "rtdb-wire",
  "serde_json",
@@ -3687,10 +3687,10 @@ dependencies = [
  "futures",
  "prost",
  "rtdb-adapter-api",
- "rtdb-embedded",
  "rtdb-history",
  "rtdb-index",
  "rtdb-typed",
+ "rtdb-typed-memory",
  "rtdb-value",
  "serde",
  "serde_json",
@@ -3850,23 +3850,6 @@ dependencies = [
  "rtdb-crypto",
  "rtdb-value",
  "tokio",
-]
-
-[[package]]
-name = "rtdb-embedded"
-version = "0.1.0"
-dependencies = [
- "bincode",
- "bytes",
- "rtdb-budget",
- "rtdb-crypto",
- "rtdb-format",
- "rtdb-history",
- "rtdb-index",
- "rtdb-typed",
- "rtdb-value",
- "sha2 0.10.9",
- "uuid",
 ]
 
 [[package]]
@@ -4228,7 +4211,6 @@ dependencies = [
  "rtdb-database",
  "rtdb-edge",
  "rtdb-effects",
- "rtdb-embedded",
  "rtdb-erase-ledger",
  "rtdb-erasure",
  "rtdb-eval",
@@ -4272,6 +4254,7 @@ dependencies = [
  "rtdb-trust",
  "rtdb-tx",
  "rtdb-typed",
+ "rtdb-typed-memory",
  "rtdb-unit-store",
  "rtdb-value",
  "rtdb-wire",
@@ -5270,6 +5253,23 @@ dependencies = [
  "rtdb-value",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "uuid",
+]
+
+[[package]]
+name = "rtdb-typed-memory"
+version = "0.1.0"
+dependencies = [
+ "bincode",
+ "bytes",
+ "rtdb-budget",
+ "rtdb-crypto",
+ "rtdb-format",
+ "rtdb-history",
+ "rtdb-index",
+ "rtdb-typed",
+ "rtdb-value",
  "sha2 0.10.9",
  "uuid",
 ]

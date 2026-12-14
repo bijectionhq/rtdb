@@ -1,4 +1,4 @@
-use rtdb_embedded::memory::MemoryDatabase;
+use rtdb_typed_memory::memory::MemoryDatabase;
 use rtdb_history::row_deadline::RowRange;
 use rtdb_typed::{
     changes::{ChangeAction, ChangeCursor, ChangeLimits, Changes},

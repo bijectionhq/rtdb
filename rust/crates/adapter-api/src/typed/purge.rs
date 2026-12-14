@@ -249,7 +249,7 @@ mod tests {
     #[test]
     fn embedded_purge_evidence_round_trips_through_the_adapter_codec() {
         use prost::Message;
-        use rtdb_embedded::memory::MemoryDatabase;
+        use rtdb_typed_memory::memory::MemoryDatabase;
         use rtdb_typed::{
             model::{TableDef, TableName},
             purge::ErasureState,

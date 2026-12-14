@@ -21,7 +21,7 @@
     },
     {
       "paths": [
-        "rust/crates/embedded/src/memory/submissions.rs"
+        "rust/crates/typed-memory/src/memory/submissions.rs"
       ],
       "require": {
         "a deferred attempt publishes neither a receipt nor the candidate state": "(?s)let evidence = state\\.apply\\(self\\.id, request, &prepared, head, &erased, &mut effects\\)\\?;\\s*let check = self\\.reservations\\.check\\(turn\\);.*?if let Some\\(until\\) = check\\.defer_with_occupancy\\(&effects\\.changes, &effects\\.delta, &occupied\\) \\{\\s*return Ok\\(OrderedDecision::Deferred \\{ until \\}\\);.*?self\\.receipts\\.insert.*?self\\.publish",

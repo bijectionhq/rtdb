@@ -9,7 +9,7 @@ PlaceCensus joins the captured Home observation with the register and mask of ea
 Read, SealedRead and PlaceCensus preserve the maximum collected before a refusal, in-band or in the typed gRPC status, independently of optional work reporting.
 An empty read set has an explicit zero maximum.
 
-Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Crates: `rtdb-database`, `rtdb-embedded`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session`.
+Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Crates: `rtdb-database`, `rtdb-typed-memory`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session`.
 
 ## Tenure fences
 
@@ -29,7 +29,7 @@ The request does not read the binding, its unit or its erase state.
 `Data.PlaceCensus` selects one typed table and requires complete row-read authority for that table.
 The call requires Read and ReadFootprint under the exact database birth and checks its named writer epoch.
 The hosted and embedded Data service uses the captured `HostedDatabase` and its custody delivery gate.
-The in-process `rtdb_embedded::memory::MemoryDatabase::place_census` uses its retained state and the caller's admitted read scope.
+The in-process `rtdb_typed_memory::memory::MemoryDatabase::place_census` uses its retained state and the caller's admitted read scope.
 Both pass their indexed occupancy to `rtdb_typed::place_census` for keyset pagination, continuation validation and terminal witness construction.
 A fork contributes retained puts inherited through its birth cut under its filter, plus its own retained puts through the census cut.
 Each page reads the occupancy index at the opening page's cut and resumes strictly above the last place key.
@@ -687,7 +687,7 @@ The placement of the copy determines routing.
 R42 and R66 answer records bind the stored attachments so a closure of any attachment invalidates an answer that used the copy.
 Answer handles issued under the earlier attachment and visibility rules require a fresh read.
 
-`rtdb-embedded` supplies in-memory row histories and signed sections through the section source defined by `rtdb-typed`.
+`rtdb-typed-memory` supplies in-memory row histories and signed sections through the section source defined by `rtdb-typed`.
 Each retained table generation maintains an ordered unit-digest to row-key index alongside its histories.
 A unit lookup seeks the digest range and resolves the erasure mask on the named rows at that cut.
 It searches vectors exactly because it has no learned router.

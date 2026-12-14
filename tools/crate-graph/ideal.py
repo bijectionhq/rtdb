@@ -21,7 +21,7 @@ BANDS = {
     'Write path': 'erasure maintenance tx writer',
     'Query engine': 'eval lang plan query '
                     'query-operators query-scan resolve sql sql-indexes',
-    'Database serving': 'database embedded',
+    'Database serving': 'database typed-memory',
     'Control plane': 'cell edge pool-feed standing',
     'Data plane': 'auth session',
     'Protocols': 'adapter-api adapter-server flight-sql grpc native-api pgwire',
@@ -143,7 +143,7 @@ def permits(src_crate, dst_crate, kind):
         return kind == 'dev'
     if points_upward(src_crate, dst_crate):
         return kind == 'dev' and (src_crate, dst_crate) in UPWARD_TEST_USES
-    if src == 'embedded':
+    if src == 'typed-memory':
         return target == 'Foundation'
     if dst in BACKENDS:
         return source == 'Roots' and src != 'metrics'

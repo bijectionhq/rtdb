@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/embedded/src/memory/predecessor.rs"
+        "rust/crates/typed-memory/src/memory/predecessor.rs"
       ],
       "require": {
         "LW embedded shares exact probe admission before recording evidence": "let results = self\\.family\\.probe_bindings\\(self\\.db, visibility, bindings\\)\\?;\\s*check_probe_batch\\(bindings, &results\\).map_err\\(\\|_\\| Refusal::EvidenceUnavailable\\)\\?;\\s*self\\.adoption\\.probes\\.extend"
@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/embedded/src/memory/purge.rs"
+        "rust/crates/typed-memory/src/memory/purge.rs"
       ],
       "require": {
         "LW embedded proves linked membership and checks labels before reading the exact retained point": "!visibility\\.admits_write_label\\(&binding\\.place\\)[\\s\\S]*?self\\.adoption_birth\\(DatabaseId\\(parent\\.id\\), descendant\\)[\\s\\S]*?member\\.latest\\(\\)\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\?;[\\s\\S]*?binding::descendant_probe\\(&rows, state, binding, time, birth\\.through, &basis\\)"
