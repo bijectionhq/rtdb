@@ -281,7 +281,6 @@ pub async fn data_read(
         data::ReadRequest {
             database: database.into(),
             database_id: Some(id.to_vec().into()),
-            selector: Some(data::read_request::Selector::MinCut(0)),
             queries,
             report_work: true,
             ..Default::default()
