@@ -2,9 +2,7 @@
 
 use std::path::Path;
 
-use crate::case::{
-    AcceptanceCase, AcceptanceTier, CaseInput, ClientExecutor, ExpectedObservation,
-};
+use crate::case::{AcceptanceCase, CaseInput, ClientExecutor, RecoveryScenario, ServedInput};
 
 /// Discovers RTDB-owned `.test` scripts under `corpus_dir` (`direct-sql/` and `sqlite-test/`).
 pub fn sql_cases(corpus_dir: &Path) -> Result<Vec<AcceptanceCase>, String> {
@@ -15,9 +13,7 @@ pub fn sql_cases(corpus_dir: &Path) -> Result<Vec<AcceptanceCase>, String> {
         .into_iter()
         .map(|rel| AcceptanceCase {
             id: format!("sql/{rel}"),
-            tier: AcceptanceTier::Sql,
-            input: CaseInput::SltScript { relative_path: rel },
-            expected: ExpectedObservation::SltAllPass,
+            input: CaseInput::Served(ServedInput::SltScript { relative_path: rel }),
         })
         .collect())
 }
@@ -70,13 +66,11 @@ pub fn client_driver_cases() -> Vec<AcceptanceCase> {
         .iter()
         .map(|(id, executor, working_dir, entry)| AcceptanceCase {
             id: (*id).to_owned(),
-            tier: AcceptanceTier::ClientDrivers,
-            input: CaseInput::ClientProgram {
+            input: CaseInput::Served(ServedInput::ClientProgram {
                 executor: *executor,
                 working_dir: (*working_dir).to_owned(),
                 entry: (*entry).to_owned(),
-            },
-            expected: ExpectedObservation::ClientReportAllPass,
+            }),
         })
         .collect()
 }
@@ -86,8 +80,7 @@ pub fn bitemporal_history_cases() -> Vec<AcceptanceCase> {
     vec![
         AcceptanceCase {
             id: "history/as-of-system-time-cut".to_owned(),
-            tier: AcceptanceTier::BitemporalHistory,
-            input: CaseInput::HistoryScenario {
+            input: CaseInput::Served(ServedInput::HistoryScenario {
                 statements: vec![
                     "BEGIN READ WRITE WITH (SYSTEM_TIME = TIMESTAMP '2024-01-01T00:00:00Z'); \
                      INSERT INTO accounts (_id, balance) VALUES (1, 100); COMMIT;"
@@ -100,13 +93,12 @@ pub fn bitemporal_history_cases() -> Vec<AcceptanceCase> {
                         FOR SYSTEM_TIME AS OF TIMESTAMP '2024-01-01T12:00:00Z' \
                         ORDER BY _id"
                     .to_owned(),
-            },
-            expected: ExpectedObservation::QueryRows(vec![vec!["1".to_owned(), "100".to_owned()]]),
+                expected_rows: vec![vec!["1".to_owned(), "100".to_owned()]],
+            }),
         },
         AcceptanceCase {
             id: "history/erasure-removes-all-versions".to_owned(),
-            tier: AcceptanceTier::BitemporalHistory,
-            input: CaseInput::HistoryScenario {
+            input: CaseInput::Served(ServedInput::HistoryScenario {
                 statements: vec![
                     "INSERT INTO sensitive (_id, secret) VALUES (1, 'v1'), (2, 'keep')".to_owned(),
                     "UPDATE sensitive SET secret = 'v2' WHERE _id = 1".to_owned(),
@@ -115,13 +107,12 @@ pub fn bitemporal_history_cases() -> Vec<AcceptanceCase> {
                 query: "SELECT _id, secret FROM sensitive \
                         FOR ALL VALID_TIME FOR ALL SYSTEM_TIME ORDER BY _id"
                     .to_owned(),
-            },
-            expected: ExpectedObservation::QueryRows(vec![vec!["2".to_owned(), "keep".to_owned()]]),
+                expected_rows: vec![vec!["2".to_owned(), "keep".to_owned()]],
+            }),
         },
         AcceptanceCase {
             id: "history/valid-time-range-and-fork-cut".to_owned(),
-            tier: AcceptanceTier::BitemporalHistory,
-            input: CaseInput::HistoryScenario {
+            input: CaseInput::Served(ServedInput::HistoryScenario {
                 statements: vec![
                     "INSERT INTO prices (_id, amount, _valid_from, _valid_to) VALUES \
                      (1, 10, TIMESTAMP '2024-01-01T00:00:00Z', TIMESTAMP '2024-06-01T00:00:00Z')"
@@ -133,29 +124,43 @@ pub fn bitemporal_history_cases() -> Vec<AcceptanceCase> {
                 query: "SELECT _id, amount FROM prices \
                         FOR VALID_TIME AS OF TIMESTAMP '2024-03-01T00:00:00Z'"
                     .to_owned(),
-            },
-            expected: ExpectedObservation::QueryRows(vec![vec!["1".to_owned(), "10".to_owned()]]),
+                expected_rows: vec![vec!["1".to_owned(), "10".to_owned()]],
+            }),
         },
     ]
 }
+
+/// The `Deployment::Local` document of a single-node local cell over a private state directory
+/// ([`RecoveryScenario::STATE`]), whose node serves pgwire on IPv6 loopback.
+const LOCAL_NODE_DEPLOYMENT: &str = "\
+deployment:
+  local:
+    directory: {state}/cell
+    trust: {state}/trust.pem
+    identity: {certificate: {state}/node.pem, privateKey: {state}/node.key}
+    keepers: {zones: [use1-az1], quietMs: 1000}
+    domain: local
+    keys: {directory: {state}/keys}
+process:
+  node: {peer: '[::1]:0', cache: {state}/cache, peerCachePort: 0, quotaBytes: 1073741824, maxRecordBytes: 1048576}
+";
 
 /// Kill-and-restart recovery cases over `Deployment::Local` documents (Pass H X11).
 pub fn recovery_lifecycle_cases() -> Vec<AcceptanceCase> {
     vec![AcceptanceCase {
         id: "recovery/sigkill-local-deployment-preserves-acked-commits".to_owned(),
-        tier: AcceptanceTier::RecoveryLifecycle,
-        input: CaseInput::RecoveryScenario {
-            deployment_document: "deployment: !Local\n  storage_dir: data/storage\n  log_dir: data/log\n".to_owned(),
+        input: CaseInput::Recovery(RecoveryScenario {
+            deployment_document: LOCAL_NODE_DEPLOYMENT.to_owned(),
             pre_kill_writes: vec![
                 "INSERT INTO ledger (_id, amount) VALUES (1, 100)".to_owned(),
                 "INSERT INTO ledger (_id, amount) VALUES (2, 200)".to_owned(),
             ],
             post_restart_query: "SELECT _id, amount FROM ledger ORDER BY _id".to_owned(),
-        },
-        expected: ExpectedObservation::QueryRows(vec![
-            vec!["1".to_owned(), "100".to_owned()],
-            vec!["2".to_owned(), "200".to_owned()],
-        ]),
+            expected_rows: vec![
+                vec!["1".to_owned(), "100".to_owned()],
+                vec!["2".to_owned(), "200".to_owned()],
+            ],
+        }),
     }]
 }
 
@@ -168,38 +173,38 @@ mod tests {
         let clients = client_driver_cases();
         assert!(clients.iter().any(|c| matches!(
             c.input,
-            CaseInput::ClientProgram {
+            CaseInput::Served(ServedInput::ClientProgram {
                 executor: ClientExecutor::Node,
                 ..
-            }
+            })
         )));
         assert!(clients.iter().any(|c| matches!(
             c.input,
-            CaseInput::ClientProgram {
+            CaseInput::Served(ServedInput::ClientProgram {
                 executor: ClientExecutor::Python,
                 ..
-            }
+            })
         )));
         assert!(clients.iter().any(|c| matches!(
             c.input,
-            CaseInput::ClientProgram {
+            CaseInput::Served(ServedInput::ClientProgram {
                 executor: ClientExecutor::DotNet,
                 ..
-            }
+            })
         )));
         assert!(clients.iter().any(|c| matches!(
             c.input,
-            CaseInput::ClientProgram {
+            CaseInput::Served(ServedInput::ClientProgram {
                 executor: ClientExecutor::Elixir,
                 ..
-            }
+            })
         )));
         assert!(clients.iter().any(|c| matches!(
             c.input,
-            CaseInput::ClientProgram {
+            CaseInput::Served(ServedInput::ClientProgram {
                 executor: ClientExecutor::Rust,
                 ..
-            }
+            })
         )));
 
         assert_eq!(bitemporal_history_cases().len(), 3);

@@ -9,11 +9,12 @@ publish.workspace = true
 
 [dependencies]
 async-trait.workspace = true
+md-5 = "0.11"
+rustix = { version = "1", features = ["process"] }
+serde_json.workspace = true
+tempfile.workspace = true
 tokio = { workspace = true, features = ["process"] }
 tokio-util.workspace = true
-
-[dev-dependencies]
-tempfile.workspace = true
 
 [lints]
 workspace = true

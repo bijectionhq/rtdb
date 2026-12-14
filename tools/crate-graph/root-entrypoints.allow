@@ -6,53 +6,105 @@
 rtdb-acceptance	rust/crates/acceptance/src/case.rs	enum AcceptanceTier	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
 rtdb-acceptance	rust/crates/acceptance/src/case.rs	enum CaseInput	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
 rtdb-acceptance	rust/crates/acceptance/src/case.rs	enum ClientExecutor	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
-rtdb-acceptance	rust/crates/acceptance/src/case.rs	enum ExpectedObservation	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
+rtdb-acceptance	rust/crates/acceptance/src/case.rs	enum ServedInput	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
 rtdb-acceptance	rust/crates/acceptance/src/case.rs	enum TestOutcome	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
+rtdb-acceptance	rust/crates/acceptance/src/case.rs	impl AcceptanceCase > fn tier	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
+rtdb-acceptance	rust/crates/acceptance/src/case.rs	impl AcceptanceTier > const ALL	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
+rtdb-acceptance	rust/crates/acceptance/src/case.rs	impl AcceptanceTier > fn parse	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
+rtdb-acceptance	rust/crates/acceptance/src/case.rs	impl RecoveryScenario > const STATE	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
+rtdb-acceptance	rust/crates/acceptance/src/case.rs	impl RecoveryScenario > fn render	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
 rtdb-acceptance	rust/crates/acceptance/src/case.rs	impl RunSummary > fn all_passed	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
 rtdb-acceptance	rust/crates/acceptance/src/case.rs	impl TestOutcome > fn is_pass	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
 rtdb-acceptance	rust/crates/acceptance/src/case.rs	struct AcceptanceCase	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
 rtdb-acceptance	rust/crates/acceptance/src/case.rs	struct CaseResult	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
+rtdb-acceptance	rust/crates/acceptance/src/case.rs	struct RecoveryScenario	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
 rtdb-acceptance	rust/crates/acceptance/src/case.rs	struct RunSummary	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
 rtdb-acceptance	rust/crates/acceptance/src/clients.rs	fn build_command	Builds client-driver commands and parses per-toolchain reports for AcceptanceRun.
 rtdb-acceptance	rust/crates/acceptance/src/clients.rs	fn parse_report	Builds client-driver commands and parses per-toolchain reports for AcceptanceRun.
 rtdb-acceptance	rust/crates/acceptance/src/clients.rs	fn run_client	Runs a client fixture and reads its test report.
 rtdb-acceptance	rust/crates/acceptance/src/clients.rs	struct ClientCommand	Builds client-driver commands and parses per-toolchain reports for AcceptanceRun.
+rtdb-acceptance	rust/crates/acceptance/src/clients.rs	struct Endpoint	Builds client-driver commands and parses per-toolchain reports for AcceptanceRun.
 rtdb-acceptance	rust/crates/acceptance/src/clients.rs	struct ServiceEndpoints	Builds client-driver commands and parses per-toolchain reports for AcceptanceRun.
+rtdb-acceptance	rust/crates/acceptance/src/execute.rs	fn run_history	Executes black-box SLT, history, client-driver, and recovery acceptance cases.
+rtdb-acceptance	rust/crates/acceptance/src/execute.rs	fn run_slt_script	Executes black-box SLT, history, client-driver, and recovery acceptance cases.
+rtdb-acceptance	rust/crates/acceptance/src/execute.rs	struct BlackBoxExecutor	Executes black-box SLT, history, client-driver, and recovery acceptance cases.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::AcceptanceCase	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::AcceptanceTier	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::CaseInput	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::CaseResult	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::ClientExecutor	Re-exports the public rtdb-acceptance harness API.
-rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::ExpectedObservation	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::RecoveryScenario	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::RunSummary	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::ServedInput	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::TestOutcome	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use clients::ClientCommand	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use clients::Endpoint	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use clients::ServiceEndpoints	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use clients::build_command	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use clients::parse_report	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use clients::run_client	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use execute::BlackBoxExecutor	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use execute::run_history	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use execute::run_slt_script	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use pgwire::Column	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use pgwire::PgSession	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use pgwire::QueryError	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use pgwire::ResultSet	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use runner::AcceptanceRun	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use runner::BinaryConfig	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use runner::CaseExecutor	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use runner::RunError	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use runner::ServiceLaunch	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use service::Launch	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use service::ReadyProtocol	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use service::ServiceProcess	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use slt::ColumnType	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use slt::QueryExpectation	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use slt::RowSortMode	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use slt::SLT_ENGINE	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use slt::SltRecord	Re-exports the public rtdb-acceptance harness API.
-rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use slt::compare_rows	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use slt::check_query	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use slt::parse_slt	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use slt::render_rows	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use tiers::bitemporal_history_cases	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use tiers::client_driver_cases	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use tiers::recovery_lifecycle_cases	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use tiers::sql_cases	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/pgwire.rs	const BOOL_OID	Provides the minimal pgwire client used by black-box SQL and recovery cases.
+rtdb-acceptance	rust/crates/acceptance/src/pgwire.rs	enum QueryError	Provides the minimal pgwire client used by black-box SQL and recovery cases.
+rtdb-acceptance	rust/crates/acceptance/src/pgwire.rs	impl PgSession > fn close	Provides the minimal pgwire client used by black-box SQL and recovery cases.
+rtdb-acceptance	rust/crates/acceptance/src/pgwire.rs	impl PgSession > fn connect	Provides the minimal pgwire client used by black-box SQL and recovery cases.
+rtdb-acceptance	rust/crates/acceptance/src/pgwire.rs	impl PgSession > fn simple_query	Provides the minimal pgwire client used by black-box SQL and recovery cases.
+rtdb-acceptance	rust/crates/acceptance/src/pgwire.rs	struct Column	Provides the minimal pgwire client used by black-box SQL and recovery cases.
+rtdb-acceptance	rust/crates/acceptance/src/pgwire.rs	struct PgSession	Provides the minimal pgwire client used by black-box SQL and recovery cases.
+rtdb-acceptance	rust/crates/acceptance/src/pgwire.rs	struct ResultSet	Provides the minimal pgwire client used by black-box SQL and recovery cases.
 rtdb-acceptance	rust/crates/acceptance/src/runner.rs	enum RunError	Exposes the Active AcceptanceRun harness and its CaseExecutor port.
+rtdb-acceptance	rust/crates/acceptance/src/runner.rs	enum ServiceLaunch	Exposes the Active AcceptanceRun harness and its CaseExecutor port.
 rtdb-acceptance	rust/crates/acceptance/src/runner.rs	impl<E> AcceptanceRun<E> where E: CaseExecutor, > fn new	Exposes the Active AcceptanceRun harness and its CaseExecutor port.
 rtdb-acceptance	rust/crates/acceptance/src/runner.rs	impl<E> AcceptanceRun<E> where E: CaseExecutor, > fn run	Exposes the Active AcceptanceRun harness and its CaseExecutor port.
 rtdb-acceptance	rust/crates/acceptance/src/runner.rs	struct AcceptanceRun	Exposes the Active AcceptanceRun harness and its CaseExecutor port.
 rtdb-acceptance	rust/crates/acceptance/src/runner.rs	struct BinaryConfig	Exposes the Active AcceptanceRun harness and its CaseExecutor port.
 rtdb-acceptance	rust/crates/acceptance/src/runner.rs	trait CaseExecutor	Exposes the Active AcceptanceRun harness and its CaseExecutor port.
+rtdb-acceptance	rust/crates/acceptance/src/service.rs	enum ReadyProtocol	Manages the launched RTDB service process group for acceptance cases.
+rtdb-acceptance	rust/crates/acceptance/src/service.rs	fn killed_by_sigkill	Manages the launched RTDB service process group for acceptance cases.
+rtdb-acceptance	rust/crates/acceptance/src/service.rs	impl ServiceProcess > fn endpoints	Manages the launched RTDB service process group for acceptance cases.
+rtdb-acceptance	rust/crates/acceptance/src/service.rs	impl ServiceProcess > fn exited	Manages the launched RTDB service process group for acceptance cases.
+rtdb-acceptance	rust/crates/acceptance/src/service.rs	impl ServiceProcess > fn kill	Manages the launched RTDB service process group for acceptance cases.
+rtdb-acceptance	rust/crates/acceptance/src/service.rs	impl ServiceProcess > fn launch	Manages the launched RTDB service process group for acceptance cases.
+rtdb-acceptance	rust/crates/acceptance/src/service.rs	impl ServiceProcess > fn log_tail	Manages the launched RTDB service process group for acceptance cases.
+rtdb-acceptance	rust/crates/acceptance/src/service.rs	struct Launch	Manages the launched RTDB service process group for acceptance cases.
+rtdb-acceptance	rust/crates/acceptance/src/service.rs	struct ServiceProcess	Manages the launched RTDB service process group for acceptance cases.
+rtdb-acceptance	rust/crates/acceptance/src/slt.rs	const SLT_ENGINE	Parses sqllogictest scripts and compares RTDB-owned expected query rows.
+rtdb-acceptance	rust/crates/acceptance/src/slt.rs	enum ColumnType	Parses sqllogictest scripts and compares RTDB-owned expected query rows.
+rtdb-acceptance	rust/crates/acceptance/src/slt.rs	enum QueryExpectation	Parses sqllogictest scripts and compares RTDB-owned expected query rows.
 rtdb-acceptance	rust/crates/acceptance/src/slt.rs	enum RowSortMode	Parses sqllogictest scripts and compares RTDB-owned expected query rows.
 rtdb-acceptance	rust/crates/acceptance/src/slt.rs	enum SltRecord	Parses sqllogictest scripts and compares RTDB-owned expected query rows.
-rtdb-acceptance	rust/crates/acceptance/src/slt.rs	fn compare_rows	Parses sqllogictest scripts and compares RTDB-owned expected query rows.
+rtdb-acceptance	rust/crates/acceptance/src/slt.rs	fn check_query	Parses sqllogictest scripts and compares RTDB-owned expected query rows.
 rtdb-acceptance	rust/crates/acceptance/src/slt.rs	fn parse_slt	Parses sqllogictest scripts and compares RTDB-owned expected query rows.
+rtdb-acceptance	rust/crates/acceptance/src/slt.rs	fn render_rows	Parses sqllogictest scripts and compares RTDB-owned expected query rows.
+rtdb-acceptance	rust/crates/acceptance/src/slt.rs	fn sorted_values	Parses sqllogictest scripts and compares RTDB-owned expected query rows.
+rtdb-acceptance	rust/crates/acceptance/src/slt.rs	fn values_digest	Parses sqllogictest scripts and compares RTDB-owned expected query rows.
+rtdb-acceptance	rust/crates/acceptance/src/slt.rs	impl SltRecord > fn line	Parses sqllogictest scripts and compares RTDB-owned expected query rows.
 rtdb-acceptance	rust/crates/acceptance/src/tiers.rs	fn bitemporal_history_cases	Supplies RTDB-owned cases for this acceptance tier.
 rtdb-acceptance	rust/crates/acceptance/src/tiers.rs	fn client_driver_cases	Supplies RTDB-owned cases for this acceptance tier.
 rtdb-acceptance	rust/crates/acceptance/src/tiers.rs	fn recovery_lifecycle_cases	Supplies RTDB-owned cases for this acceptance tier.

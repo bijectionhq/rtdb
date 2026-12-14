@@ -3374,6 +3374,9 @@ name = "rtdb-acceptance"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "md-5",
+ "rustix",
+ "serde_json",
  "tempfile",
  "tokio",
  "tokio-util",

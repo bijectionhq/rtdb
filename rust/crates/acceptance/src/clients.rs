@@ -5,13 +5,19 @@ use std::path::{Path, PathBuf};
 
 use crate::case::{ClientExecutor, TestOutcome};
 
-/// Endpoints started by [`crate::AcceptanceRun`] and injected into client driver programs.
+/// One network listener of the RTDB service under test.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Endpoint {
+    pub host: String,
+    pub port: u16,
+}
+
+/// Endpoints of the RTDB service a case runs against, injected into client driver programs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ServiceEndpoints {
-    pub pg_host: String,
-    pub pg_port: u16,
-    pub flight_host: String,
-    pub flight_port: u16,
+    pub pgwire: Endpoint,
+    /// The Arrow Flight SQL listener, when the service serves one.
+    pub flight: Option<Endpoint>,
     pub database: String,
     pub username: String,
 }
@@ -35,14 +41,16 @@ pub fn build_command(
     endpoints: &ServiceEndpoints,
 ) -> ClientCommand {
     let dir = repo_root.join(working_dir);
-    let env = vec![
-        ("PG_HOST".to_owned(), endpoints.pg_host.clone()),
-        ("PG_PORT".to_owned(), endpoints.pg_port.to_string()),
-        ("FLIGHT_SQL_HOST".to_owned(), endpoints.flight_host.clone()),
-        ("FLIGHT_SQL_PORT".to_owned(), endpoints.flight_port.to_string()),
+    let mut env = vec![
+        ("PG_HOST".to_owned(), endpoints.pgwire.host.clone()),
+        ("PG_PORT".to_owned(), endpoints.pgwire.port.to_string()),
         ("PG_DATABASE".to_owned(), endpoints.database.clone()),
         ("PG_USER".to_owned(), endpoints.username.clone()),
     ];
+    if let Some(flight) = &endpoints.flight {
+        env.push(("FLIGHT_SQL_HOST".to_owned(), flight.host.clone()));
+        env.push(("FLIGHT_SQL_PORT".to_owned(), flight.port.to_string()));
+    }
 
     let (program, args) = match executor {
         ClientExecutor::Node => (
@@ -96,17 +104,28 @@ pub fn build_command(
     }
 }
 
-/// Runs the selected driver case over the fixture's wire endpoints.
+/// Runs the selected driver case over the service's wire endpoints, in its own process group.
+///
+/// The caller bounds the run: dropping the returned future kills the driver's whole process group.
 pub async fn run_client(command: ClientCommand, executor: ClientExecutor) -> TestOutcome {
     let mut child = tokio::process::Command::new(&command.program);
-    child.args(&command.args)
+    child
+        .args(&command.args)
         .current_dir(&command.working_dir)
         .envs(command.env)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .process_group(0)
         .kill_on_drop(true);
-    let output = match tokio::time::timeout(std::time::Duration::from_secs(120), child.output()).await {
-        Ok(Ok(output)) => output,
-        Ok(Err(error)) => return TestOutcome::Fail(format!("{}: {error}", command.program)),
-        Err(_) => return TestOutcome::Fail(format!("{} timed out", command.program)),
+    let child = match child.spawn() {
+        Ok(child) => child,
+        Err(error) => return TestOutcome::Fail(format!("{}: {error}", command.program)),
+    };
+    let _group = child.id().and_then(|id| i32::try_from(id).ok()).and_then(rustix::process::Pid::from_raw).map(DriverGroup);
+    let output = match child.wait_with_output().await {
+        Ok(output) => output,
+        Err(error) => return TestOutcome::Fail(format!("{}: {error}", command.program)),
     };
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -116,6 +135,15 @@ pub async fn run_client(command: ClientCommand, executor: ClientExecutor) -> Tes
         return TestOutcome::Fail(format!("{name}: {error}"));
     }
     TestOutcome::Pass
+}
+
+/// A driver program's process group, killed when the run of the driver ends or is abandoned.
+struct DriverGroup(rustix::process::Pid);
+
+impl Drop for DriverGroup {
+    fn drop(&mut self) {
+        let _ = rustix::process::kill_process_group(self.0, rustix::process::Signal::KILL);
+    }
 }
 
 /// Parses a toolchain's test output into per-test `(name, Pass | Fail(message))` observations.
@@ -222,10 +250,8 @@ mod tests {
 
     fn endpoints() -> ServiceEndpoints {
         ServiceEndpoints {
-            pg_host: "127.0.0.1".to_owned(),
-            pg_port: 15432,
-            flight_host: "127.0.0.1".to_owned(),
-            flight_port: 13000,
+            pgwire: Endpoint { host: "127.0.0.1".to_owned(), port: 15432 },
+            flight: Some(Endpoint { host: "127.0.0.1".to_owned(), port: 13000 }),
             database: "rtdb".to_owned(),
             username: "rtdb".to_owned(),
         }
@@ -240,6 +266,10 @@ mod tests {
         assert_eq!(node.program, "yarn");
         assert!(node.args.contains(&"tap".to_owned()));
         assert!(node.env.contains(&("PG_PORT".to_owned(), "15432".to_owned())));
+        assert!(node.env.contains(&("FLIGHT_SQL_PORT".to_owned(), "13000".to_owned())));
+        let pgwire_only = ServiceEndpoints { flight: None, ..ep.clone() };
+        let without_flight = build_command(ClientExecutor::Node, root, "lang/js", "test/test.js", &pgwire_only);
+        assert!(!without_flight.env.iter().any(|(name, _)| name.starts_with("FLIGHT_SQL")));
 
         let py = build_command(ClientExecutor::Python, root, "lang/python", "test/test_psycopg.py", &ep);
         assert_eq!(py.program, "poetry");
