@@ -2146,7 +2146,6 @@
    "packs/",
    "parts/",
    "patches/",
-   "placed-reclaim/",
    "punctures/",
    "retired/",
    "roots/",
@@ -16054,6 +16053,12 @@
     "error.code rtdb.store/file-size"
    ],
    "reason": "The uncalled token-key version-observation path could never return a physical version and has been removed."
+  },
+  {
+   "names": [
+    "key.prefix placed-reclaim/"
+   ],
+   "reason": "Fork staging moves to its typed domain register family after old workers and attempts drain."
   }
  ]
 }

@@ -85,6 +85,10 @@ value KeyGeneration {
 -- A typed register family's grant class determines its cell, pool or domain scope.
 -- Managed AWS object resources and typed listing conditions project the same register namespace used by the mounted storage port.
 -- The managed register mount has an empty storage root, so typed register paths begin with `registers/rtdb/`.
+-- Fork staging uses a domain-scoped typed CAS-then-delete register family.
+-- Activation of the typed fork staging namespace requires stopping old workers and accounting for all attempts in the previous namespace.
+-- A typed register permits tagged replacement and deletion only when its write discipline authorizes that operation.
+-- Register inventories forward provider continuation tokens and refuse an empty or non-advancing continuation.
 -- An externally configured storage root qualifies that register prefix without moving Logkeeper's bucket-root objects.
 
 entity UnitStore {
@@ -139,6 +143,7 @@ entity PublicationReceipt {
 -- Each HTTPS exchange requires an Infrastructure grant for the exact origin and authenticates the server with the grant's pinned trust anchors.
 -- A region change or an SDK endpoint override can reach only another origin already admitted by the grant.
 -- A reserved fork uses its due-armed staging register as the upload intent.
+-- A contended fork staging update retries with bounded backoff and eventually reports contention.
 -- Before any native allocation, the register admits the exact upload identity, target, sealed size and digest as an unarmed entry.
 -- Native allocation carries no payload.
 -- The first payload request requires the exact native handle to be attached by a tagged transition on the same entry while the attempt is open.

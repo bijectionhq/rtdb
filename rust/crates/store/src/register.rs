@@ -9,9 +9,9 @@
 //! - key-bounds checks and macro-built [`Owner`] segments so cross-owner collisions cannot be
 //!   written.
 //!
-//! No control-plane or application register family lives in `rtdb-store`.
+//! Control-plane and application register families are declared by their owners.
 
-use std::fmt;
+use std::{collections::BTreeSet, fmt, time::Duration};
 use std::marker::PhantomData;
 
 use bytes::Bytes;
@@ -19,7 +19,7 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use rtdb_blob::{
-    ChildPage, ChildRequest, CreateOutcome, ListContinuation, ReadContext, RegisterSpace, ReplaceOutcome, StorageRoot, Tag, TaggedObject, error::Error, key::ObjectKey,
+    ChildPage, ChildRequest, CreateOutcome, ListContinuation, ReadContext, ReadContextSource, RegisterSpace, ReplaceOutcome, StorageRoot, Tag, TaggedObject, error::Error, key::ObjectKey,
     memory::MemoryBlobStore,
 };
 
@@ -210,7 +210,7 @@ pub enum WriteDiscipline {
 ///
 /// Its [`key`](Self::key) and [`prefix`](Self::prefix) methods are the sole key builders, emitting
 /// `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` with no format-version segment.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RegisterFamily {
     grant_class: GrantClass,
     write_discipline: WriteDiscipline,
@@ -247,7 +247,7 @@ impl RegisterFamily {
             built.push_str(segment);
         }
         check_key_bounds(&built)?;
-        Ok(RegisterKey(built))
+        Ok(RegisterKey(built, self))
     }
 
     /// Builds a validated listing prefix ending in `/`:
@@ -261,7 +261,7 @@ impl RegisterFamily {
         }
         built.push('/');
         check_key_bounds(&built)?;
-        Ok(RegisterPrefix(built))
+        Ok(RegisterPrefix(built, self))
     }
 
     fn base(self, scope: &str) -> Result<String> {
@@ -308,7 +308,7 @@ impl RegisterNamespace {
 
 /// One validated key produced by [`RegisterFamily::key`].
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct RegisterKey(String);
+pub struct RegisterKey(String, RegisterFamily);
 
 impl RegisterKey {
     pub fn as_str(&self) -> &str { &self.0 }
@@ -325,7 +325,7 @@ impl fmt::Display for RegisterKey {
 
 /// One validated listing prefix produced by [`RegisterFamily::prefix`].
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct RegisterPrefix(String);
+pub struct RegisterPrefix(String, RegisterFamily);
 
 impl RegisterPrefix {
     pub fn as_str(&self) -> &str { &self.0 }
@@ -467,7 +467,7 @@ pub fn check_component(component: &str) -> Result<()> {
 }
 
 fn valid_component(component: &str) -> bool {
-    !matches!(component, "" | "." | "..")
+    ObjectKey::valid_component(component)
         && component.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
@@ -512,10 +512,19 @@ fn write_error(error: Error) -> Anomaly {
 #[derive(Clone)]
 pub struct RegisterStore {
     space: RegisterSpace,
+    context: ReadContextSource,
 }
 
 impl RegisterStore {
-    pub fn new(space: RegisterSpace) -> Self { Self { space } }
+    pub fn new(space: RegisterSpace) -> Self {
+        Self { space, context: ReadContextSource::fixed(ReadContext::foreground()) }
+    }
+
+    /// Carries the caller's read authority, cancellation and I/O class into register reads and scans.
+    pub fn with_read_context(mut self, context: ReadContextSource) -> Self {
+        self.context = self.context.overlay(&context);
+        self
+    }
 
     /// The registers of a fresh in-memory provider leaf.
     pub fn in_memory() -> Self {
@@ -533,11 +542,11 @@ impl RegisterStore {
     }
 
     pub async fn get_tagged(&self, key: &str) -> Result<Option<(Bytes, Tag)>> {
-        self.space.get_tagged(&register_object_key(key)?, &ReadContext::foreground()).await.map_err(read_error)
+        self.space.get_tagged(&register_object_key(key)?, &self.context.current()).await.map_err(read_error)
     }
 
     pub async fn read_tagged(&self, key: &str, known: &Tag) -> Result<TaggedObject> {
-        self.space.get_if_changed(&register_object_key(key)?, known, &ReadContext::foreground()).await.map_err(read_error)
+        self.space.get_if_changed(&register_object_key(key)?, known, &self.context.current()).await.map_err(read_error)
     }
 
     /// Creates the register only where the key holds none: a second writer loses even with the same bytes.
@@ -569,14 +578,13 @@ impl RegisterStore {
 
     pub async fn delete_tagged(&self, key: &str, tag: &Tag) -> Result<bool> {
         self.space.delete_tagged(&register_object_key(key)?, tag).await.map_err(|error| match error {
-            Error::Closed(message) => Anomaly::from_code(crate::errors::DELETE_VERSION, message),
+            Error::Unsupported(message) => Anomaly::from_code(crate::errors::DELETE_VERSION, message),
             error => write_error(error),
         })
     }
 
     /// At most `limit` keys under `prefix` strictly after `after`, in key order.
-    /// A provider listing is unordered (Pass L §3.1), so the page is cut from the sorted listing of the prefix's
-    /// directory.
+    /// Provider pages can be unordered, so this scans their native cursors once.
     pub async fn list(&self, prefix: &str, after: Option<&str>, limit: usize) -> Result<Vec<String>> {
         if limit == 0 {
             return Ok(Vec::new());
@@ -584,47 +592,46 @@ impl RegisterStore {
         if let Some(after) = after {
             register_object_key(after)?;
         }
+        self.collect_keys(prefix, after, limit).await
+    }
+
+    /// Lists every key under `prefix` in key order, forwarding each native cursor once.
+    pub async fn list_all(&self, prefix: &str) -> Result<Vec<String>> {
+        self.collect_keys(prefix, None, usize::MAX).await
+    }
+
+    async fn collect_keys(&self, prefix: &str, after: Option<&str>, limit: usize) -> Result<Vec<String>> {
         let directory = prefix.rsplit_once('/').map(|(directory, _)| register_object_key(directory)).transpose()?;
-        let mut keys = std::collections::BTreeSet::new();
+        let mut keys = BTreeSet::new();
         let mut continuation = None;
+        let context = self.context.current();
         loop {
             let page = self.space.list_page(
-                directory.as_ref(), continuation.as_ref(), rtdb_blob::DEFAULT_LIST_PAGE_LIMIT, &ReadContext::foreground(),
+                directory.as_ref(), continuation.as_ref(), rtdb_blob::DEFAULT_LIST_PAGE_LIMIT, &context,
             ).await.map_err(read_error)?;
             for meta in page.entries {
                 let key = meta.key.as_str();
-                if key.starts_with(prefix) && key.split('/').all(|part| !part.starts_with('.'))
-                    && after.is_none_or(|after| key > after)
-                {
-                    keys.insert(key.to_owned());
+                if key.starts_with(prefix) && after.is_none_or(|after| key > after) {
+                    register_object_key(key)?;
+                    keys.insert(meta.key.to_string());
                     if keys.len() > limit {
                         keys.pop_last();
                     }
                 }
             }
             let Some(next) = page.next else { break };
-            if continuation.as_ref() == Some(&next) {
-                return Err(Anomaly::from_code(crate::errors::STORE, "The register listing did not advance"));
-            }
+            check_continuation(continuation.as_ref(), &next)?;
             continuation = Some(next);
         }
         Ok(keys.into_iter().collect())
     }
+}
 
-    /// Pages through every key under `prefix`.
-    pub async fn list_all(&self, prefix: &str) -> Result<Vec<String>> {
-        let mut keys = Vec::new();
-        let mut after: Option<String> = None;
-        loop {
-            let page = self.list(prefix, after.as_deref(), 1_000).await?;
-            let done = page.len() < 1_000;
-            after = page.last().cloned();
-            keys.extend(page);
-            if done {
-                return Ok(keys);
-            }
-        }
+fn check_continuation(previous: Option<&ListContinuation>, next: &ListContinuation) -> Result<()> {
+    if next.as_str().is_empty() || previous == Some(next) {
+        return Err(Anomaly::from_code(crate::errors::STORE, "The register listing did not advance"));
     }
+    Ok(())
 }
 
 /// Passive typed register handle bound to one [`RegisterFamily`].
@@ -650,19 +657,50 @@ impl<T> Register<T> {
         self.family.prefix(scope, suffix)
     }
 
+    fn check_family(&self, family: RegisterFamily) -> Result<()> {
+        if self.family != family {
+            return Err(Anomaly::from_code(crate::errors::KEY, "Register belongs to a different family"));
+        }
+        Ok(())
+    }
+
+    fn require_delete(&self) -> Result<()> {
+        match self.family.write_discipline {
+            WriteDiscipline::CreateThenDelete | WriteDiscipline::CasThenDelete => Ok(()),
+            WriteDiscipline::CreateOnly | WriteDiscipline::Cas => {
+                Err(Anomaly::from_code(crate::errors::WRITE_DISCIPLINE, "Register family prohibits deletion"))
+            }
+        }
+    }
+
+    fn require_replace(&self) -> Result<()> {
+        match self.family.write_discipline {
+            WriteDiscipline::Cas | WriteDiscipline::CasThenDelete => Ok(()),
+            WriteDiscipline::CreateOnly | WriteDiscipline::CreateThenDelete => {
+                Err(Anomaly::from_code(crate::errors::WRITE_DISCIPLINE, "Register family prohibits replacement"))
+            }
+        }
+    }
+
     pub async fn delete(&self, key: &RegisterKey) -> Result<()> {
+        self.check_family(key.1)?;
+        self.require_delete()?;
         self.store.delete(key.as_str()).await
     }
 
     pub async fn delete_tagged(&self, key: &RegisterKey, tag: &Tag) -> Result<bool> {
+        self.check_family(key.1)?;
+        self.require_delete()?;
         self.store.delete_tagged(key.as_str(), tag).await
     }
 
     pub async fn list_all(&self, prefix: &RegisterPrefix) -> Result<Vec<String>> {
+        self.check_family(prefix.1)?;
         self.store.list_all(prefix.as_str()).await
     }
 
     pub async fn list_page(&self, prefix: &RegisterPrefix, after: Option<&str>, limit: usize) -> Result<Vec<String>> {
+        self.check_family(prefix.1)?;
         self.store.list(prefix.as_str(), after, limit).await
     }
 
@@ -670,12 +708,13 @@ impl<T> Register<T> {
     pub async fn list_children(
         &self, prefix: &RegisterPrefix, request: ChildRequest,
     ) -> Result<ChildPage<RegisterKey>> {
+        self.check_family(prefix.1)?;
         let directory = register_object_key(prefix.as_str().trim_end_matches('/'))?;
         let ChildPage { keys, child_prefixes, mut unreadable, missing_names, tail } = self.store.space
-            .list_children(&directory, request, &ReadContext::foreground()).await.map_err(read_error)?;
+            .list_children(&directory, request, &self.store.context.current()).await.map_err(read_error)?;
         let keys = keys.into_iter().filter_map(|key| {
-            if key.as_str().strip_prefix(prefix.as_str()).is_some_and(|name| !name.contains('/')) {
-                Some(RegisterKey(key.to_string()))
+            if key.as_str().strip_prefix(prefix.as_str()).is_some_and(valid_component) {
+                Some(RegisterKey(key.to_string(), self.family))
             } else {
                 unreadable += 1;
                 None
@@ -688,20 +727,25 @@ impl<T> Register<T> {
     pub async fn scan_page(
         &self, prefix: &RegisterPrefix, continuation: Option<&ListContinuation>, limit: usize,
     ) -> Result<(Vec<RegisterKey>, Option<ListContinuation>)> {
+        self.check_family(prefix.1)?;
         let directory = register_object_key(prefix.as_str().trim_end_matches('/'))?;
-        let page = self.store.space.list_page(Some(&directory), continuation, limit, &ReadContext::foreground())
+        let page = self.store.space.list_page(Some(&directory), continuation, limit, &self.store.context.current())
             .await.map_err(read_error)?;
-        let keys = page.entries.into_iter().filter_map(|entry| {
-            let key = entry.key.to_string();
-            (key.starts_with(prefix.as_str()) && key.split('/').all(|part| !part.starts_with('.')))
-                .then_some(RegisterKey(key))
-        }).collect();
+        if let Some(next) = &page.next {
+            check_continuation(continuation, next)?;
+        }
+        let keys = page.entries.into_iter().filter(|entry| entry.key.as_str().starts_with(prefix.as_str()))
+            .map(|entry| {
+                register_object_key(entry.key.as_str())?;
+                Ok(RegisterKey(entry.key.to_string(), self.family))
+            }).collect::<Result<Vec<_>>>()?;
         Ok((keys, page.next))
     }
 }
 
 impl<T: DeserializeOwned> Register<T> {
     pub async fn read(&self, key: &RegisterKey) -> Result<Option<Tagged<T>>> {
+        self.check_family(key.1)?;
         match self.store.get_tagged(key.as_str()).await? {
             None => Ok(None),
             Some((bytes, tag)) => Ok(Some(Tagged { value: decode_envelope(self.family.format, &bytes)?, tag })),
@@ -709,6 +753,7 @@ impl<T: DeserializeOwned> Register<T> {
     }
 
     pub async fn read_if_changed(&self, key: &RegisterKey, known: &Tag) -> Result<RegisterRead<T>> {
+        self.check_family(key.1)?;
         match self.store.read_tagged(key.as_str(), known).await? {
             TaggedObject::Missing => Ok(RegisterRead::Missing),
             TaggedObject::Unchanged => Ok(RegisterRead::Unchanged),
@@ -723,11 +768,16 @@ impl<T: DeserializeOwned> Register<T> {
 impl<T: Serialize> Register<T> {
     /// Creates the register conditionally on absence.
     pub async fn create(&self, key: &RegisterKey, value: &T) -> Result<CasOutcome> {
+        self.check_family(key.1)?;
         self.store.create(key.as_str(), encode_envelope(self.family.format, value)?).await
     }
 
     /// Writes `value` conditionally on `observed`: a create when `None`, a replace under the tag when `Some`.
     pub async fn cas(&self, key: &RegisterKey, observed: Option<&Tag>, value: &T) -> Result<CasOutcome> {
+        self.check_family(key.1)?;
+        if observed.is_some() {
+            self.require_replace()?;
+        }
         self.store.cas(key.as_str(), observed, encode_envelope(self.family.format, value)?).await
     }
 }
@@ -742,7 +792,7 @@ impl<T: Serialize + DeserializeOwned> Register<T> {
         mut step: impl FnMut(Option<&T>) -> Result<UpdateAction<T>>,
     ) -> Result<UpdateOutcome<T>> {
         let budget = max_attempts.max(1);
-        for _ in 0..budget {
+        for attempt in 0..budget {
             let current = self.read(key).await?;
             match step(current.as_ref().map(|tagged| &tagged.value))? {
                 UpdateAction::Noop => return Ok(UpdateOutcome::Unchanged(current)),
@@ -750,6 +800,9 @@ impl<T: Serialize + DeserializeOwned> Register<T> {
                     let observed = current.as_ref().map(|tagged| &tagged.tag);
                     if let CasOutcome::Applied(tag) = self.cas(key, observed, &next).await? {
                         return Ok(UpdateOutcome::Applied(Tagged { value: next, tag }));
+                    }
+                    if attempt + 1 < budget {
+                        tokio::time::sleep(Duration::from_micros(100 << attempt.min(6))).await;
                     }
                 }
             }
@@ -776,6 +829,14 @@ impl<T: Serialize + DeserializeOwned> Register<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn register_inventory_rejects_empty_and_stalled_native_cursors() {
+        let cursor = ListContinuation::new("next");
+        assert!(check_continuation(None, &ListContinuation::new("")).is_err());
+        assert!(check_continuation(Some(&cursor), &cursor).is_err());
+        assert!(check_continuation(None, &cursor).is_ok());
+    }
 
     const TEST_FAMILY: RegisterFamily = RegisterFamily::new(
         GrantClass::PoolMutable,

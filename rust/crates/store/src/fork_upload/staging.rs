@@ -3,30 +3,17 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{fork_upload::{ForkUpload, ForkUploadFence, ForkUploadSettler, UploadOutcome}, register::{CasOutcome, Db, Millis, RegisterStore, Tagged, check_component, decode_envelope, encode_envelope}};
+use crate::{
+    fork_upload::{ForkUpload, ForkUploadFence, ForkUploadSettler, UploadOutcome},
+    register::{CasOutcome, DEFAULT_CAS_BUDGET, Db, GrantClass, Millis, Register, RegisterFamily,
+        RegisterKey, RegisterPrefix, RegisterStore, Tagged, WriteDiscipline},
+};
 use rtdb_blob::{ForkUploadId, ForkUploadToken, Tag};
 use rtdb_value::error::{Anomaly, Result};
 
-// Activation requires drained format-4 workers and attempts.
-const FORMAT: u32 = 5;
-
-async fn read_at(store: &RegisterStore, key: &str, format: u32) -> Result<Option<Tagged<ForkStagingPhase>>> {
-    match store.get_tagged(key).await? {
-        None => Ok(None),
-        Some((bytes, tag)) => Ok(Some(Tagged { value: decode_envelope(format, &bytes)?, tag })),
-    }
-}
-
-async fn cas_at(store: &RegisterStore, key: &str, observed: Option<&Tag>, value: &ForkStagingPhase, format: u32) -> Result<CasOutcome> {
-    store.cas(key, observed, encode_envelope(format, value)?).await
-}
-
-fn component(what: &str, value: &str) -> Result<()> {
-    if value.contains('/') {
-        return Err(Anomaly::from_code(crate::errors::KEY, format!("A {what} cannot contain '/'")));
-    }
-    check_component(value)
-}
+const FAMILY: RegisterFamily = RegisterFamily::new(
+    GrantClass::DomainMutable, WriteDiscipline::CasThenDelete, crate::register_owner!(), "fork-staging", 5,
+);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ForkStagingPhase {
@@ -138,20 +125,26 @@ impl WritingForkStaging {
 
 #[derive(Clone)]
 pub struct ForkStaging {
-    store: RegisterStore,
-    prefix: String,
+    register: Register<ForkStagingPhase>,
+    domain: String,
+    child: String,
+    prefix: RegisterPrefix,
 }
 
 impl ForkStaging {
     pub fn new(store: &RegisterStore, domain: &str, child: Db) -> Result<Self> {
-        component("domain", domain)?;
-        Ok(Self { store: store.clone(), prefix: format!("placed-reclaim/{domain}/fork-staging/{child}/") })
+        let child = child.to_string();
+        let register = store.family(FAMILY);
+        let prefix = register.prefix(domain, &[&child])?;
+        Ok(Self { register, domain: domain.to_owned(), child, prefix })
     }
 
-    fn key(&self, attempt: Uuid) -> String { format!("{}{}", self.prefix, attempt.simple()) }
+    fn key(&self, attempt: Uuid) -> Result<RegisterKey> {
+        self.register.key(&self.domain, &[&self.child, &attempt.simple().to_string()])
+    }
 
     pub async fn prepare(&self, attempt: Uuid, deadline: Millis) -> Result<PendingForkStaging> {
-        let CasOutcome::Applied(tag) = cas_at(&self.store, &self.key(attempt), None, &ForkStagingPhase::Preparing { deadline }, FORMAT).await? else {
+        let CasOutcome::Applied(tag) = self.register.create(&self.key(attempt)?, &ForkStagingPhase::Preparing { deadline }).await? else {
             return Err(staging_pending());
         };
         Ok(PendingForkStaging { attempt, deadline, tag })
@@ -159,24 +152,23 @@ impl ForkStaging {
 
     pub async fn start(&self, prepared: PendingForkStaging) -> Result<WritingForkStaging> {
         let next = ForkStagingPhase::Writing { deadline: prepared.deadline, uploads: BTreeMap::new() };
-        let CasOutcome::Applied(_) = cas_at(&self.store, &self.key(prepared.attempt), Some(&prepared.tag), &next, FORMAT).await? else {
+        let CasOutcome::Applied(_) = self.register.cas(&self.key(prepared.attempt)?, Some(&prepared.tag), &next).await? else {
             return Err(staging_pending());
         };
         Ok(WritingForkStaging { staging: self.clone(), attempt: prepared.attempt })
     }
 
     pub async fn observe(&self, attempt: Uuid) -> Result<Option<Tagged<ForkStagingPhase>>> {
-        read_at(&self.store, &self.key(attempt), FORMAT).await
+        self.register.read(&self.key(attempt)?).await
     }
 
     async fn update(&self, attempt: Uuid, update: impl Fn(&mut ForkStagingPhase) -> Result<bool>) -> Result<()> {
-        loop {
-            let Some(mut observed) = self.observe(attempt).await? else { return Err(staging_pending()); };
-            if !update(&mut observed.value)? { return Ok(()); }
-            if matches!(cas_at(&self.store, &self.key(attempt), Some(&observed.tag), &observed.value, FORMAT).await?, CasOutcome::Applied(_)) {
-                return Ok(());
-            }
-        }
+        let key = self.key(attempt)?;
+        self.register.cas_update(&key, DEFAULT_CAS_BUDGET, |observed| {
+            let mut next = observed.cloned().ok_or_else(staging_pending)?;
+            Ok(update(&mut next)?.then_some(next))
+        }).await?.or_contended(&key)?;
+        Ok(())
     }
 
     async fn resolve(&self, attempt: Uuid, upload: &ForkUpload) -> Result<()> {
@@ -235,23 +227,23 @@ impl ForkStaging {
 
     /// Once the reservation is closed to new writers, a negative result permits the final disposal pass.
     pub async fn has_writers(&self) -> Result<bool> {
-        let mut after = None;
+        let mut continuation = None;
         loop {
-            let page = self.store.list(&self.prefix, after.as_deref(), 128).await?;
-            if page.is_empty() { return Ok(false); }
+            let (page, next) = self.register.scan_page(&self.prefix, continuation.as_ref(), 128).await?;
             for key in &page {
-                if read_at(&self.store, key, FORMAT).await?.is_some_and(|row| row.value.has_writers()) {
+                if self.register.read(key).await?.is_some_and(|row| row.value.has_writers()) {
                     return Ok(true);
                 }
             }
-            after = page.into_iter().last();
+            let Some(next) = next else { return Ok(false); };
+            continuation = Some(next);
         }
     }
 
     /// Cancel an unstarted attempt or acknowledge an observed completion after collection.
     pub async fn settle(&self, attempt: Uuid, observed: &Tagged<ForkStagingPhase>) -> Result<()> {
         if observed.value.has_writers() { return Err(staging_pending()); }
-        if !self.store.delete_tagged(&self.key(attempt), &observed.tag).await? {
+        if !self.register.delete_tagged(&self.key(attempt)?, &observed.tag).await? {
             return Err(staging_pending());
         }
         Ok(())
@@ -289,7 +281,10 @@ mod tests {
         let staging = ForkStaging::new(&registers, "domain", db(1)).unwrap();
         let attempt = Uuid::from_u128(2);
         let old_phase = ForkStagingPhase::Writing { deadline: 50, uploads: BTreeMap::new() };
-        let old = cas_at(&registers, &staging.key(attempt), None, &old_phase, 4).await.unwrap();
+        let key = staging.key(attempt).unwrap();
+        assert_eq!(key.as_str(), "rtdb/domain/domain/domain-mutable/rtdb-store/fork-staging/00000000-0000-0000-0000-000000000001/00000000000000000000000000000002");
+        let bytes = crate::register::encode_envelope(4, &old_phase).unwrap();
+        let old = registers.create(key.as_str(), bytes).await.unwrap();
         assert!(matches!(old, CasOutcome::Applied(_)));
         assert!(staging.observe(attempt).await.is_err());
         assert!(staging.has_writers().await.is_err());

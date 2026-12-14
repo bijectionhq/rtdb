@@ -1,10 +1,12 @@
 //! The error codes this crate raises, each bound to its kind where it is declared.
 
-use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, Kind, UnsupportedKind, UnavailableKind};
+use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, Kind, ForbiddenKind, UnsupportedKind, UnavailableKind};
 
 pub const CODEC: Code = Code::new("rtdb.directory/codec", Kind::Fault(FaultKind::Internal));
 pub const CONTENDED: Code = Code::new(crate::register::CONTENDED, Kind::Busy(BusyKind::Busy));
-pub const DELETE_VERSION: Code = Code::new("rtdb.directory/delete-version", Kind::Unsupported(UnsupportedKind::Unsupported));
+pub const DELETE_VERSION: Code =
+    Code::new("rtdb.directory/delete-version", Kind::Unsupported(UnsupportedKind::Unsupported));
+pub const WRITE_DISCIPLINE: Code = Code::new("rtdb.directory/write-discipline", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const FORK_STAGING_PENDING: Code =
     Code::new("rtdb.multi/fork-staging-pending", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FORMAT_UNSUPPORTED: Code =
