@@ -3967,8 +3967,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "kept-total-erasure", "typed kept totals use only the immutable uncovered inputs",
-            "KeptTotal::admit(&projection, ErasedColumns::Except(uncovered))?;",
-            ("", "KeptTotal::admit(&projection, ErasedColumns::Columns(&Default::default()))?;"),
+            "AdmittedKeptTotal::admit(&projection, ErasedColumns::Except(uncovered))?;",
+            ("", "AdmittedKeptTotal::admit(&projection, ErasedColumns::Columns(&Default::default()))?;"),
         )
         for law, original, replacement in (
             ("a live erase authors its group from the exact unexpired predecessor and committed coverage",
@@ -3982,7 +3982,7 @@ class ShellTests(unittest.TestCase):
             ("grouped live carries settle only unexpired predecessor events and preserve their valid admission boundaries",
              "|| !event.unexpired_at(at.system_time.0) || carry.expiry_folded()", "|| carry.expiry_folded()"),
             ("grouped live carries settle only unexpired predecessor events and preserve their valid admission boundaries",
-             "(event.version.0, event.version.1) >= (at.system_time.0, event.ended_at)", "event.version.0 >= at.system_time.0"),
+             "(event.version.system_from, event.version.version) >= (at.system_time.0, event.ended_at)", "event.version.system_from >= at.system_time.0"),
             ("grouped live carries settle only unexpired predecessor events and preserve their valid admission boundaries",
              ".filter(|((_, _, at, live_erase, _), _)| !live_erase && at.0 < floor)", ".filter(|((_, _, at, _, _), _)| at.0 < floor)"),
         ):
@@ -8927,8 +8927,9 @@ class ShellTests(unittest.TestCase):
         shell = "kept-settlement"
         for law, original, mutants in (
             ("the mask's event is the evidence's own: the row's version and admitted deadline, with no content (SHARD-v2 R44)",
-             'place: self.place.clone(), row: self.row, version: self.version, deadline: self.deadline,',
-             ('place: self.place.clone(), row: self.row, version: self.version, deadline: None,', 'place: self.place.clone(), row: self.row, version: (0, 0), deadline: self.deadline,',)),
+             'iid: self.row, system_from: self.version.0, version: self.version.1, ordinal: self.version.2,\n            },\n            deadline: self.deadline,',
+             ('iid: self.row, system_from: self.version.0, version: self.version.1, ordinal: self.version.2,\n            },\n            deadline: None,',
+              'iid: self.row, system_from: self.version.0, version: 0, ordinal: self.version.2,\n            },\n            deadline: self.deadline,',)),
             ('the payload-free row lookup reads the head under no lineage mask, so the evidence of a row the mask will end is still found (SHARD-v2 R44)',
              'let open = self.clone().with_snapshot(self.snapshot().clone().with_lineage_erasures(unmasked));',
              ('let open = self.clone();',)),
@@ -18995,7 +18996,7 @@ class ShellTests(unittest.TestCase):
             ("a grouped residue checks original expiry and its admitted projection and place before it settles once",
              "event.unexpired_at(ended_at.0)", "event.unexpired_at(at.0)"),
             ("a grouped residue checks original expiry and its admitted projection and place before it settles once",
-             "(event.version.0, event.version.1) >= (ended_at.0, event.ended_at)", "event.version.0 >= ended_at.0"),
+             "(event.version.system_from, event.version.version) >= (ended_at.0, event.ended_at)", "event.version.system_from >= ended_at.0"),
             ("a grouped residue checks original expiry and its admitted projection and place before it settles once",
              "carry.projection() != event.projection", "false"),
             ("a grouped residue checks original expiry and its admitted projection and place before it settles once",

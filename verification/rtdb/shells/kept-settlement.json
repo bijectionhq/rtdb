@@ -74,7 +74,7 @@
         "rust/crates/fold-persisted/src/history/erasure.rs"
       ],
       "require": {
-        "the mask's event is the evidence's own: the row's version and admitted deadline, with no content (SHARD-v2 R44)": "place:\\s*self\\.place\\.clone\\(\\),\\s*row:\\s*self\\.row,\\s*version:\\s*self\\.version,\\s*deadline:\\s*self\\.deadline,"
+        "the mask's event is the evidence's own: the row's version and admitted deadline, with no content (SHARD-v2 R44)": "place:\\s*self\\.place\\.clone\\(\\),\\s*version:\\s*rtdb_index::projection::VersionId \\{\\s*iid: self\\.row, system_from: self\\.version\\.0, version: self\\.version\\.1, ordinal: self\\.version\\.2,\\s*\\},\\s*deadline:\\s*self\\.deadline,"
       }
     },
     {
@@ -91,7 +91,7 @@
         "rust/crates/fold-persisted/src/head/row_lookup.rs"
       ],
       "require": {
-        "the masked row's evidence carries each grouped projection's payload-free group, derived from the stored version under the table's birth coverage (SHARD-v2 R44)": "(?s)keeps_on_erase\\(projection\\) && KeptTotal::admit\\(projection, ErasedColumns::Except\\(&defined\\.uncovered_fields\\)\\)\\.is_ok\\(\\).*?if let Some\\(group\\) = groups\\.group\\(&defined, projection, key, valid, stored, cells\\)\\? \\{\\s*let expiry_folded = matches!\\(projection\\.kind, Kind::Ordered\\(Ordered::ExpiryFoldedTotal \\{ \\.\\. \\}\\)\\);\\s*grouped\\.push\\(MaskedGroup \\{ projection: section\\.identity, expiry_folded, group \\}\\);"
+        "the masked row's evidence carries each grouped projection's payload-free group, derived from the stored version under the table's birth coverage (SHARD-v2 R44)": "(?s)keeps_on_erase\\(projection\\) && AdmittedKeptTotal::admit\\(projection, ErasedColumns::Except\\(&defined\\.uncovered_fields\\)\\)\\.is_ok\\(\\).*?if let Some\\(group\\) = groups\\.group\\(&defined, projection, key, valid, stored, cells\\)\\? \\{\\s*let expiry_folded = matches!\\(projection\\.kind, Kind::Ordered\\(Ordered::ExpiryFoldedTotal \\{ \\.\\. \\}\\)\\);\\s*grouped\\.push\\(MaskedGroup \\{ projection: section\\.identity, expiry_folded, group \\}\\);"
       }
     },
     {

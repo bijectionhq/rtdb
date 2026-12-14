@@ -1108,7 +1108,7 @@ fn owner_evidence_is_request_local_and_an_unopened_answer_is_not_collected() {
 #[test]
 fn a_kept_event_naming_another_cut_owner_row_or_an_expired_row_is_refused_before_it_settles() {
     use super::db_writer::{ErasedRow, KeptCount, authenticate_kept_event};
-    use rtdb_index::kept_total::KeptEvent;
+    use rtdb_index::{kept_total::KeptEvent, projection::VersionId};
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let head = HeadState::empty(
@@ -1124,7 +1124,7 @@ fn a_kept_event_naming_another_cut_owner_row_or_an_expired_row_is_refused_before
     let erased = ErasedRow { table: &table, place: b"eu", iid: rtdb_value::id::Iid([6; 16]), versions: &versions };
     let event = KeptEvent {
         database: [1; 16], ended_at: 4, owner: 0, table: table.clone(), generation, projection: [4; 32], place: b"eu".to_vec(),
-        row: [6; 16], version: (20, 0, 1), deadline: Some(90),
+        version: VersionId { iid: [6; 16], system_from: 20, version: 0, ordinal: 1 }, deadline: Some(90),
     };
     let count = KeptCount { index: "total".into(), projection: [4; 32], event: Some(event.clone()), group: None };
     authenticate_kept_event(&head, &meta, cut, &erased, &count, &event).unwrap();
@@ -1136,8 +1136,8 @@ fn a_kept_event_naming_another_cut_owner_row_or_an_expired_row_is_refused_before
         KeptEvent { generation: generation + 1, ..event.clone() },
         KeptEvent { projection: [5; 32], ..event.clone() },
         KeptEvent { place: b"us".to_vec(), ..event.clone() },
-        KeptEvent { row: [7; 16], ..event.clone() },
-        KeptEvent { version: (20, 0, 2), ..event.clone() },
+        KeptEvent { version: VersionId { iid: [7; 16], ..event.version }, ..event.clone() },
+        KeptEvent { version: VersionId { ordinal: 2, ..event.version }, ..event.clone() },
         KeptEvent { deadline: Some(50), ..event.clone() },
     ];
     for forged in forged {

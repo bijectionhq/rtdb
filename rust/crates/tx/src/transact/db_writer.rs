@@ -546,11 +546,11 @@ pub(crate) fn authenticate_kept_event(
 ) -> Result<()> {
     let generation = meta.table(erased.table).map(|definition| definition.generation);
     let owner = rtdb_value::coord::HOME_OWNER;
-    let ended = rtdb_fold_core::erasure::EraseMark { time: Timestamp(event.version.0), version: event.version.1, ordinal: event.version.2 };
+    let ended = rtdb_fold_core::erasure::EraseMark { time: Timestamp(event.version.system_from), version: event.version.version, ordinal: event.version.ordinal };
     if event.database != cut.basis.database_id() || event.ended_at != cut.basis.position() {
         return Err(kept_event_forged("A kept event names another ending record"));
     }
-    if event.table != *erased.table || event.place != erased.place || event.row != erased.iid.0 || !erased.versions.contains(&ended) {
+    if event.table != *erased.table || event.place != erased.place || event.version.iid != erased.iid.0 || !erased.versions.contains(&ended) {
         return Err(kept_event_forged("A kept event names another row or version than its erase ends"));
     }
     if event.projection != count.projection || generation != Some(event.generation) {
@@ -852,8 +852,8 @@ fn stage_over(
                     if owner == kept_owner {
                         let identity = rtdb_index::kept_total::KeptEvent {
                             database: cut.basis.database_id(), ended_at: cut.basis.position(), owner: owner,
-                            table: table.clone(), generation, projection: *projection, place: place.clone(), row: iid.0,
-                            version: (event.version.system_from, event.version.version, event.version.ordinal), deadline: Some(event.deadline),
+                            table: table.clone(), generation, projection: *projection, place: place.clone(),
+                            version: event.version, deadline: Some(event.deadline),
                         };
                         meta = match &event.group {
                             Some(group) => meta.settle_expiry_contribution(&identity, &group.contribution(*projection, true), cut.system_time, floor)?,

@@ -43,10 +43,16 @@ impl VersionId {
     pub const ENCODED: usize = 40;
 
     pub fn encode(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.iid);
-        out.extend_from_slice(&self.system_from.to_be_bytes());
-        out.extend_from_slice(&self.version.to_be_bytes());
-        out.extend_from_slice(&self.ordinal.to_be_bytes());
+        out.extend_from_slice(&self.to_bytes());
+    }
+
+    pub(crate) fn to_bytes(self) -> [u8; Self::ENCODED] {
+        let mut bytes = [0; Self::ENCODED];
+        bytes[..16].copy_from_slice(&self.iid);
+        bytes[16..24].copy_from_slice(&self.system_from.to_be_bytes());
+        bytes[24..32].copy_from_slice(&self.version.to_be_bytes());
+        bytes[32..].copy_from_slice(&self.ordinal.to_be_bytes());
+        bytes
     }
 
     pub fn decode(bytes: &[u8; Self::ENCODED]) -> Self {

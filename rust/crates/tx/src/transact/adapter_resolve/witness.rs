@@ -525,7 +525,7 @@ fn witness_part_at(
                     let identity = rtdb_index::kept_total::KeptEvent {
                         database: view.cut.basis.database_id(), ended_at: entry.at, owner: 0,
                         table: section.table.clone(), generation, projection: section.identity, place,
-                        row: entry.version.iid, version: (entry.version.system_from, entry.version.version, entry.version.ordinal), deadline: Some(deadline),
+                        version: entry.version, deadline: Some(deadline),
                     };
                     (meta.kept_event_admitted_at(&identity) == Some((Timestamp(entry.time), entry.at))).then(|| {
                         let mut carry = entry.clone();

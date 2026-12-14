@@ -417,8 +417,8 @@ impl<'a> Candidate<'a> {
             let event = Some(KeptEvent {
                 database: self.cut.basis.database_id(), ended_at: self.cut.basis.position(),
                 owner: rtdb_value::coord::HOME_OWNER,
-                table: table.clone(), generation, projection: section.identity, place: place.to_vec(), row: iid.0,
-                version: (version.system_from, version.version, version.ordinal), deadline,
+                table: table.clone(), generation, projection: section.identity, place: place.to_vec(),
+                version, deadline,
             });
             Ok(super::db_writer::KeptCount { index: name.to_owned(), projection: section.identity, event, group })
         }).collect()

@@ -6,7 +6,7 @@ use rtdb_value::index_key::{ordered_field, ordered_place};
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, id::TableRef};
 use serde::{Deserialize, Serialize};
 
-use super::{encoding::hash_field, projection::{Kind as ProjectionKind, Ordered, Projection, RowImage, SumColumn}, section::Summary};
+use super::{encoding::hash_field, projection::{Kind as ProjectionKind, Ordered, Projection, RowImage, SumColumn, VersionId}, section::Summary};
 
 /// What data the table's erasable units cover.
 /// A typed row with whole-row unit membership covers every application column.
@@ -29,14 +29,14 @@ impl ErasedColumns<'_> {
 
 /// A total projection admitted to survive removal of its contributing row payloads.
 /// Construct this from the table's unit coverage at declaration admission.
-pub struct KeptTotal<'a> {
+pub struct AdmittedKeptTotal<'a> {
     projection: &'a Projection,
     partitions: &'a [String],
     group_by: &'a [String],
     sums: &'a [SumColumn],
 }
 
-impl<'a> KeptTotal<'a> {
+impl<'a> AdmittedKeptTotal<'a> {
     pub fn admit(projection: &'a Projection, erased: ErasedColumns<'_>) -> Result<Self> {
         let ProjectionKind::Ordered(Ordered::KeptTotal { group_by } | Ordered::ExpiryFoldedTotal { group_by, .. }) = &projection.kind else {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Only a total can keep erased contributions"));
@@ -142,10 +142,8 @@ pub struct KeptEvent {
     pub generation: u64,
     pub projection: [u8; 32],
     pub place: Vec<u8>,
-    /// The row's iid.
-    pub row: [u8; 16],
-    /// The ended version: its system time, transaction version and event ordinal.
-    pub version: (i64, u64, u64),
+    /// The exact row version the operation ends.
+    pub version: VersionId,
     /// The row's expiry deadline at the ending cut, in microseconds.
     pub deadline: Option<i64>,
 }
@@ -162,10 +160,7 @@ impl KeptEvent {
         digest.update(self.generation.to_be_bytes());
         digest.update(self.projection);
         hash_field(&mut digest, &self.place);
-        digest.update(self.row);
-        digest.update(self.version.0.to_be_bytes());
-        digest.update(self.version.1.to_be_bytes());
-        digest.update(self.version.2.to_be_bytes());
+        digest.update(self.version.to_bytes());
         match self.deadline {
             Some(deadline) => {
                 digest.update([1]);
@@ -213,23 +208,23 @@ mod tests {
         let erased = BTreeSet::from(["secret".into()]);
         let kind = Kind::Incorrect(IncorrectKind::ErasedAggregateField);
         for invalid in [total(&[], &["secret"]), total(&["secret"], &[])] {
-            let Err(error) = KeptTotal::admit(&invalid, ErasedColumns::Columns(&erased)) else { panic!("accepted an erased field"); };
+            let Err(error) = AdmittedKeptTotal::admit(&invalid, ErasedColumns::Columns(&erased)) else { panic!("accepted an erased field"); };
             assert_eq!(error.kind, kind);
         }
         let invalid = total(&[], &["public_value"]);
-        assert!(KeptTotal::admit(&invalid, ErasedColumns::WholeRow).is_err());
+        assert!(AdmittedKeptTotal::admit(&invalid, ErasedColumns::WholeRow).is_err());
     }
 
     #[test]
     fn a_controlled_total_carry_contains_only_its_admitted_group_and_summary() {
         let count = total(&[], &[]);
-        let carry = KeptTotal::admit(&count, ErasedColumns::WholeRow).unwrap().contribution(&Row).unwrap();
+        let carry = AdmittedKeptTotal::admit(&count, ErasedColumns::WholeRow).unwrap().contribution(&Row).unwrap();
         assert_eq!(carry.group(), ordered_place(b"home").as_slice());
         assert_eq!(carry.summary(), &Summary { rows: 1, length: 0, sums: vec![] });
 
         let erased = BTreeSet::from(["secret".into()]);
         let sum = total(&["public_value"], &["public_value"]);
-        let carry = KeptTotal::admit(&sum, ErasedColumns::Columns(&erased)).unwrap().contribution(&Row).unwrap();
+        let carry = AdmittedKeptTotal::admit(&sum, ErasedColumns::Columns(&erased)).unwrap().contribution(&Row).unwrap();
         assert_eq!(carry.summary(), &Summary { rows: 1, length: 0, sums: vec![17] });
     }
 
@@ -238,11 +233,11 @@ mod tests {
         let mut projection = total(&[], &[]);
         projection.sums = vec![SumColumn::Decimal { column: "public_decimal".into(), precision: 8, scale: 2 }];
         let covered = BTreeSet::from(["public_decimal".into()]);
-        let Err(error) = KeptTotal::admit(&projection, ErasedColumns::Columns(&covered)) else { panic!("accepted a covered decimal") };
+        let Err(error) = AdmittedKeptTotal::admit(&projection, ErasedColumns::Columns(&covered)) else { panic!("accepted a covered decimal") };
         assert_eq!(error.kind, Kind::Incorrect(IncorrectKind::ErasedAggregateField));
 
         let uncovered = BTreeSet::from(["secret".into()]);
-        let carry = KeptTotal::admit(&projection, ErasedColumns::Columns(&uncovered)).unwrap().contribution(&Row).unwrap();
+        let carry = AdmittedKeptTotal::admit(&projection, ErasedColumns::Columns(&uncovered)).unwrap().contribution(&Row).unwrap();
         assert_eq!(carry.group(), ordered_place(b"home").as_slice());
         assert_eq!(carry.summary(), &Summary { rows: 1, length: 0, sums: vec![-12345] });
     }
@@ -254,7 +249,7 @@ mod tests {
     fn a_kept_event_identity_commits_to_the_counted_event_and_its_expiry_evidence() {
         let event = KeptEvent {
             database: [1; 16], ended_at: 9, owner: 2, table: TableRef::new("app", "rows"), generation: 1, projection: [7; 32],
-            place: b"eu".to_vec(), row: [5; 16], version: (100, 0, 3), deadline: Some(500),
+            place: b"eu".to_vec(), version: VersionId { iid: [5; 16], system_from: 100, version: 0, ordinal: 3 }, deadline: Some(500),
         };
         assert_eq!(KeptEvent { ended_at: 10, owner: 3, ..event.clone() }.id(), event.id(), "the same event, ended again");
         let changed = [
@@ -263,15 +258,16 @@ mod tests {
             KeptEvent { generation: 2, ..event.clone() },
             KeptEvent { projection: [8; 32], ..event.clone() },
             KeptEvent { place: b"us".to_vec(), ..event.clone() },
-            KeptEvent { row: [6; 16], ..event.clone() },
-            KeptEvent { version: (100, 1, 3), ..event.clone() },
-            KeptEvent { version: (100, 0, 4), ..event.clone() },
+            KeptEvent { version: VersionId { iid: [6; 16], ..event.version }, ..event.clone() },
+            KeptEvent { version: VersionId { version: 1, ..event.version }, ..event.clone() },
+            KeptEvent { version: VersionId { ordinal: 4, ..event.version }, ..event.clone() },
             KeptEvent { deadline: None, ..event.clone() },
         ];
         for other in &changed {
             assert_ne!(other.id(), event.id(), "{other:?}");
         }
-        assert_eq!(event.clone().id(), event.id());
+        let hex: String = event.id().iter().map(|byte| format!("{byte:02x}")).collect();
+        assert_eq!(hex, "fbfd4b3abaeb37b2498f8c078cd95a06172c8d1f6651e067825d60a031ec9a69");
         assert!(event.unexpired_at(499));
         assert!(!event.unexpired_at(500), "a row whose deadline the ending cut reached is the expiry fold's");
         assert!(KeptEvent { deadline: None, ..event }.unexpired_at(i64::MAX));

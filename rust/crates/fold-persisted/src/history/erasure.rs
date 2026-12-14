@@ -123,7 +123,11 @@ impl MaskedRow {
     pub fn event(&self, database: [u8; 16], ended_at: u64, owner: u32, projection: [u8; 32]) -> rtdb_index::kept_total::KeptEvent {
         rtdb_index::kept_total::KeptEvent {
             database, ended_at, owner, table: self.table.clone(), generation: self.generation, projection,
-            place: self.place.clone(), row: self.row, version: self.version, deadline: self.deadline,
+            place: self.place.clone(),
+            version: rtdb_index::projection::VersionId {
+                iid: self.row, system_from: self.version.0, version: self.version.1, ordinal: self.version.2,
+            },
+            deadline: self.deadline,
         }
     }
 }
@@ -695,7 +699,7 @@ mod tests {
         let generation = meta.table(&table).unwrap().generation;
         let event = KeptEvent {
             database: INC, ended_at: 5, owner: 1, table: table.clone(), generation, projection: [7; 32], place: b"eu".to_vec(),
-            row: [5; 16], version: (90, 0, 0), deadline: None,
+            version: rtdb_index::projection::VersionId { iid: [5; 16], system_from: 90, version: 0, ordinal: 0 }, deadline: None,
         };
         let section = SectionKey { table: table.clone(), generation, identity: [7; 32] };
         let total = |head: &DbHead| head.kept_erased_total(&section, b"eu", (Timestamp::MAX, u64::MAX), Timestamp::MAX).unwrap().count;
@@ -705,7 +709,7 @@ mod tests {
         assert!(settled.kept_event_settled(&event));
         let again = settled.settle_kept_event(&KeptEvent { ended_at: 8, owner: 2, ..event.clone() }, Timestamp::MIN).unwrap();
         assert_eq!(total(&again), 1, "the same event ended again, or replayed, settles nothing");
-        let other = again.settle_kept_event(&KeptEvent { row: [6; 16], ..event.clone() }, Timestamp::MIN).unwrap();
+        let other = again.settle_kept_event(&KeptEvent { version: rtdb_index::projection::VersionId { iid: [6; 16], ..event.version }, ..event.clone() }, Timestamp::MIN).unwrap();
         assert_eq!(total(&other), 2, "another event settles");
 
         let restored = Erasure::try_decode(&other.erasure().encode().unwrap()).unwrap();

@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_index::{
     derive::{IndexTarget, ProjectableImage, signed},
-    kept_total::{ErasedColumns, KeptGroup, KeptTotal},
+    kept_total::{AdmittedKeptTotal, ErasedColumns, KeptGroup},
     projection::{Kind, Ordered, Projection, RowImage, SpatialEncoding, SumColumn, VectorEncoding, VersionId},
     router::CommittedRouter,
     section::{SectionKey, Sign, SignedEntry},
@@ -80,7 +80,7 @@ pub fn ordered_slices(def: &TableDef) -> bool { def.valid_time || def.expires }
 pub fn admit_kept_totals(def: &TableDef, uncovered: &BTreeSet<String>) -> Result<()> {
     for (_, projection, _) in section_keys(def, 0) {
         if matches!(projection.kind, Kind::Ordered(Ordered::KeptTotal { .. } | Ordered::ExpiryFoldedTotal { .. })) {
-            KeptTotal::admit(&projection, ErasedColumns::Except(uncovered))?;
+            AdmittedKeptTotal::admit(&projection, ErasedColumns::Except(uncovered))?;
         }
     }
     Ok(())
@@ -153,7 +153,7 @@ pub fn groups_kept_erasures(projection: &Projection) -> bool {
 pub fn kept_group(defined: &Defined, projection: &Projection, row: &dyn RowImage) -> Result<Option<KeptGroup>> {
     let invalid = || rtdb_value::error::Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION,
         "A kept event does not match an admitted total projection");
-    let checked = KeptTotal::admit(projection, ErasedColumns::Except(&defined.uncovered_fields))?;
+    let checked = AdmittedKeptTotal::admit(projection, ErasedColumns::Except(&defined.uncovered_fields))?;
     let carry = checked.contribution(row).ok_or_else(invalid)?;
     if carry.summary().sums.is_empty()
         && rtdb_value::index_key::split_ordered_place(carry.group()).is_some_and(|(_, fields)| fields.is_empty())

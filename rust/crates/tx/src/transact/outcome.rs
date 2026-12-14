@@ -567,7 +567,7 @@ fn kept_event(event: &rtdb_index::kept_total::KeptEvent) -> proto::effect::erase
     use proto::effect::erase_versions::kept_count::{Event, event::Deadline};
     Event {
         database: event.database.to_vec(), ended_at: event.ended_at, owner: event.owner, generation: event.generation,
-        version_time: event.version.0, source_version: Some(event.version.1), version_ordinal: event.version.2,
+        version_time: event.version.system_from, source_version: Some(event.version.version), version_ordinal: event.version.ordinal,
         deadline: event.deadline.map(|micros| Deadline { micros }), id: event.id().to_vec(),
     }
 }
@@ -585,7 +585,11 @@ fn kept_event_of(
         .ok_or_else(|| super::db_writer::kept_event_forged("A kept event names a row with no logical place"))?;
     let decoded = rtdb_index::kept_total::KeptEvent {
         database: array(event.database, "kept event database")?, ended_at: event.ended_at, owner: event.owner, table: table.clone(),
-        generation: event.generation, projection, place: place.to_vec(), row: iid.0, version: (event.version_time, required(event.source_version, "a kept event's source version")?, event.version_ordinal),
+        generation: event.generation, projection, place: place.to_vec(),
+        version: rtdb_index::projection::VersionId {
+            iid: iid.0, system_from: event.version_time,
+            version: required(event.source_version, "a kept event's source version")?, ordinal: event.version_ordinal,
+        },
         deadline: event.deadline.map(|deadline| deadline.micros),
     };
     if event.id != decoded.id() {
@@ -1213,7 +1217,7 @@ mod tests {
         let key = rtdb_value::place::row_key(b"eu", b"r1");
         let event = rtdb_index::kept_total::KeptEvent {
             database: [7; 16], ended_at: 3, owner: 1, table: table.clone(), generation: 2, projection: [4; 32], place: b"eu".to_vec(),
-            row: [6; 16], version: (20, 0, 1), deadline: Some(90),
+            version: rtdb_index::projection::VersionId { iid: [6; 16], system_from: 20, version: 0, ordinal: 1 }, deadline: Some(90),
         };
         let mut group = rtdb_value::index_key::ordered_place(b"eu");
         assert!(rtdb_value::index_key::ordered_field(&rtdb_value::index_key::FieldValue::Int64(8), &mut group));

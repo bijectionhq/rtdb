@@ -33,7 +33,7 @@
         "rust/crates/typed/src/index_projection.rs"
       ],
       "require": {
-        "typed kept totals use only the immutable uncovered inputs": "(?s)pub fn admit_kept_totals\\(def: &TableDef, uncovered: &BTreeSet<String>\\) -> Result<\\(\\)> \\{.*?if matches!\\(projection\\.kind, Kind::Ordered\\(Ordered::KeptTotal \\{ \\.\\. \\} \\| Ordered::ExpiryFoldedTotal \\{ \\.\\. \\}\\)\\) \\{\\s*KeptTotal::admit\\(&projection, ErasedColumns::Except\\(uncovered\\)\\)\\?;"
+        "typed kept totals use only the immutable uncovered inputs": "(?s)pub fn admit_kept_totals\\(def: &TableDef, uncovered: &BTreeSet<String>\\) -> Result<\\(\\)> \\{.*?if matches!\\(projection\\.kind, Kind::Ordered\\(Ordered::KeptTotal \\{ \\.\\. \\} \\| Ordered::ExpiryFoldedTotal \\{ \\.\\. \\}\\)\\) \\{\\s*AdmittedKeptTotal::admit\\(&projection, ErasedColumns::Except\\(uncovered\\)\\)\\?;"
       }
     },
     {
@@ -65,7 +65,7 @@
         "rust/crates/fold-persisted/src/history/expiry_carries.rs"
       ],
       "require": {
-        "grouped live carries settle only unexpired predecessor events and preserve their valid admission boundaries": "(?s)\\.filter\\(\\|\\(\\(_, _, at, live_erase, _\\), _\\)\\| !live_erase && at\\.0 < floor\\).*?if \\(event\\.version\\.0, event\\.version\\.1\\) >= \\(at\\.system_time\\.0, event\\.ended_at\\) \\|\\| !event\\.unexpired_at\\(at\\.system_time\\.0\\) \\|\\| carry\\.expiry_folded\\(\\).*?self\\.settle_grouped_contribution\\(event, carry, at, floor, true\\)"
+        "grouped live carries settle only unexpired predecessor events and preserve their valid admission boundaries": "(?s)\\.filter\\(\\|\\(\\(_, _, at, live_erase, _\\), _\\)\\| !live_erase && at\\.0 < floor\\).*?if \\(event\\.version\\.system_from, event\\.version\\.version\\) >= \\(at\\.system_time\\.0, event\\.ended_at\\) \\|\\| !event\\.unexpired_at\\(at\\.system_time\\.0\\) \\|\\| carry\\.expiry_folded\\(\\).*?self\\.settle_grouped_contribution\\(event, carry, at, floor, true\\)"
       }
     }
   ]

@@ -56,7 +56,7 @@ impl HeadState {
     pub async fn row_lookup(
         &self, storage: &Arc<BufferPool>, table: &TableRef, iid: Iid, groups: &dyn StoredKeptGroups,
     ) -> Result<Option<RowLookup>> {
-        use rtdb_index::{kept_total::{ErasedColumns, KeptTotal}, projection::{Kind, Ordered, VersionId}};
+        use rtdb_index::{kept_total::{AdmittedKeptTotal, ErasedColumns}, projection::{Kind, Ordered, VersionId}};
         use rtdb_typed::{index_projection::{keeps_on_erase, section_keys}, model::{EXPIRES, TableName}};
 
         use crate::typed_definition::{decode_definition, definition_id, definitions};
@@ -85,7 +85,7 @@ impl HeadState {
         if defined.def.table != name { return Err(invalid()); }
         // SHARD-v2 R44: every total kept on erase that the table's birth declaration admits, grouped ones included.
         let kept: Vec<_> = section_keys(&defined.def, 0).filter(|(_, projection, _)| {
-            keeps_on_erase(projection) && KeptTotal::admit(projection, ErasedColumns::Except(&defined.uncovered_fields)).is_ok()
+            keeps_on_erase(projection) && AdmittedKeptTotal::admit(projection, ErasedColumns::Except(&defined.uncovered_fields)).is_ok()
         }).collect();
         let projections: Vec<[u8; 32]> = kept.iter().map(|(_, _, key)| key.identity).collect();
 

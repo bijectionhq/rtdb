@@ -210,7 +210,7 @@ impl DbHead {
         &self, event: &KeptEvent, carry: &KeptContribution, ended_at: Timestamp, applying: TimedCut, floor: Timestamp,
     ) -> Result<Self> {
         let at = applying.system_time;
-        if ended_at > at || (event.version.0, event.version.1) >= (ended_at.0, event.ended_at) || event.unexpired_at(ended_at.0)
+        if ended_at > at || (event.version.system_from, event.version.version) >= (ended_at.0, event.ended_at) || event.unexpired_at(ended_at.0)
             || !carry.expiry_folded()
             || Projection::is_expiry_folded_count(&event.projection)
         {
@@ -225,7 +225,7 @@ impl DbHead {
 
     /// [`Self::settle_erased_contribution`] judged and admitted at `at`, the coordinate the erase applies at (SHARD-v2 V11, R70).
     pub fn settle_erased_contribution_at(&self, event: &KeptEvent, carry: &KeptContribution, at: TimedCut, floor: Timestamp) -> Result<Self> {
-        if (event.version.0, event.version.1) >= (at.system_time.0, event.ended_at) || !event.unexpired_at(at.system_time.0) || carry.expiry_folded() {
+        if (event.version.system_from, event.version.version) >= (at.system_time.0, event.ended_at) || !event.unexpired_at(at.system_time.0) || carry.expiry_folded() {
             return Err(invalid("A live erase carry must name an unexpired predecessor"));
         }
         self.settle_grouped_contribution(event, carry, at, floor, true)
@@ -342,7 +342,7 @@ impl DbHead {
 mod tests {
     use super::*;
     use rtdb_index::{
-        kept_total::{ErasedColumns, KeptTotal},
+        kept_total::{AdmittedKeptTotal, ErasedColumns},
         projection::{Kind, Ordered, Projection, RowImage, SumColumn, VersionId},
     };
     use rtdb_value::{
@@ -378,7 +378,7 @@ mod tests {
             partitions: Vec::new(), filters: Vec::new(), backfills: None, sums: Vec::new(),
         };
         let covered = BTreeSet::from(["subject".into()]);
-        let admitted = KeptTotal::admit(&projection, ErasedColumns::Columns(&covered)).unwrap();
+        let admitted = AdmittedKeptTotal::admit(&projection, ErasedColumns::Columns(&covered)).unwrap();
         let mut head = DbHead::genesis(database)
             .define(table.clone(), crate::meta::BranchTable::default(), Timestamp::MIN).unwrap();
         let section = SectionKey { table: table.clone(), generation: head.table(&table).unwrap().generation, identity: projection.identity() };
@@ -387,7 +387,7 @@ mod tests {
             head = head.advance(TimedCut { basis: Cut::new(database, position), system_time: Timestamp(time) }).unwrap();
             let event = KeptEvent {
                 database, ended_at: position, owner: 0, table: table.clone(), generation: section.generation,
-                projection: section.identity, place: b"home".to_vec(), row, version: (1, 0, 0), deadline: None,
+                projection: section.identity, place: b"home".to_vec(), version: VersionId { iid: row, system_from: 1, version: 0, ordinal: 0 }, deadline: None,
             };
             head = head.settle_erased_contribution(&event, &carry, Timestamp::MIN).unwrap()
                 .settle_erased_contribution(&event, &carry, Timestamp::MIN).unwrap();
@@ -408,16 +408,16 @@ mod tests {
             partitions: Vec::new(), filters: Vec::new(), backfills: None,
             sums: vec![SumColumn::Decimal { column: "amount".into(), precision: 38, scale: 0 }],
         };
-        assert!(KeptTotal::admit(&projection, ErasedColumns::WholeRow).is_err());
+        assert!(AdmittedKeptTotal::admit(&projection, ErasedColumns::WholeRow).is_err());
         let covered = BTreeSet::from(["subject".into()]);
-        let admitted = KeptTotal::admit(&projection, ErasedColumns::Columns(&covered)).unwrap();
+        let admitted = AdmittedKeptTotal::admit(&projection, ErasedColumns::Columns(&covered)).unwrap();
         let mut head = DbHead::genesis(database)
             .define(table.clone(), crate::meta::BranchTable::default(), Timestamp::MIN).unwrap();
         let section = SectionKey { table: table.clone(), generation: head.table(&table).unwrap().generation, identity: projection.identity() };
         let event = |position, group| KeptEvent {
             database, ended_at: position, owner: 0, table: table.clone(), generation: section.generation,
-            projection: section.identity, place: b"home".to_vec(), row: [group; 16],
-            version: (1, 0, 0), deadline: Some(5),
+            projection: section.identity, place: b"home".to_vec(),
+            version: VersionId { iid: [group; 16], system_from: 1, version: 0, ordinal: 0 }, deadline: Some(5),
         };
         let max = 10_i128.pow(38) - 1;
         let old = admitted.contribution(&EventRow { place: b"home", group: 7, amount: max }).unwrap();
@@ -478,7 +478,7 @@ mod tests {
             sums: vec![SumColumn::Decimal { column: "amount".into(), precision: 38, scale: 0 }],
         };
         let covered = BTreeSet::from(["subject".into()]);
-        let admitted = KeptTotal::admit(&projection, ErasedColumns::Columns(&covered)).unwrap();
+        let admitted = AdmittedKeptTotal::admit(&projection, ErasedColumns::Columns(&covered)).unwrap();
         let fresh = |time| DbHead::genesis(database)
             .define(table.clone(), crate::meta::BranchTable::default(), Timestamp::MIN).unwrap()
             .advance(TimedCut { basis: Cut::new(database, 1), system_time: Timestamp(time) }).unwrap();
@@ -488,7 +488,7 @@ mod tests {
             let carry = admitted.contribution(&EventRow { place, group: 7, amount }).unwrap();
             let event = KeptEvent {
                 database, ended_at: 1, owner: 1, table: table.clone(), generation: section.generation,
-                projection: section.identity, place: place.to_vec(), row: [row; 16], version: (1, 0, 0), deadline: None,
+                projection: section.identity, place: place.to_vec(), version: VersionId { iid: [row; 16], system_from: 1, version: 0, ordinal: 0 }, deadline: None,
             };
             head.settle_erased_contribution(&event, &carry, Timestamp::MIN).unwrap()
         };
