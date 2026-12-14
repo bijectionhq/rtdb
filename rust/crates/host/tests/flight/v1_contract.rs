@@ -441,10 +441,12 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     assert_eq!(replica.transact(v1::TransactRequest { key: vec![9; 16], ..Default::default() }).await.unwrap_err().code(), tonic::Code::InvalidArgument);
 
     *resolver.0.lock().unwrap() = None;
-    assert_eq!(
-        get::<_, v1::QueryTrailer>(&mut replica, at_least_request(first.clone(), Some(v1::Page { limit: 1, after: next.clone() }))).await.unwrap_err().code(),
-        tonic::Code::Unavailable,
-    );
+    let error = get::<_, v1::QueryTrailer>(
+        &mut replica, at_least_request(first.clone(), Some(v1::Page { limit: 1, after: next.clone() })),
+    ).await.unwrap_err();
+    assert_eq!(error.code(), tonic::Code::InvalidArgument);
+    let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error).unwrap();
+    assert_eq!(anomaly.code.name, rtdb_database::errors::UNKNOWN_DB.name);
 
     let mut db_writer = V1::connect_with_database(&running.server, Some("rtdb:secret"), Some("writer-db")).await;
     let (batches, resumed): (Vec<RecordBatch>, v1::QueryTrailer) = get(
@@ -2672,6 +2674,7 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
 
     let running = Running::start(None, FlightTransport::default()).await;
     let mut setup = V1::connect(&running.server, None).await;
+    setup.flight.update("INSERT INTO public_rows (_id, n) VALUES (1, 21)", None).await;
     let written = setup.transact(v1::TransactRequest {
         key: vec![93; 16],
         ops: vec![
@@ -2693,7 +2696,6 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
         ..Default::default()
     }).await.unwrap();
     assert!(matches!(written.outcome, Some(v1::receipt::Outcome::Then(_))));
-    setup.flight.update("INSERT INTO public_rows (_id, n) VALUES (1, 21)", None).await;
 
     let node = &running.node;
     let root_key = PoolSigner::new(1, &[11; 32]);
