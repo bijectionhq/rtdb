@@ -3,6 +3,7 @@
 mod acknowledged;
 pub mod due;
 pub mod errors;
+pub mod exact_mirror;
 pub mod incidents;
 pub mod flush_cut;
 pub mod opener;

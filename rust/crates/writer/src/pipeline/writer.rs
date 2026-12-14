@@ -291,7 +291,7 @@ pub struct WriterHandle {
     write_features: &'static [&'static str],
     record_facts: &'static dyn rtdb_format::log_record::RecordFacts,
     buffers: Arc<rtdb_unit_store::cache::BufferPool>,
-    exact_mirror: Arc<std::sync::RwLock<Option<rtdb_fold_persisted::exact_mirror::VerifiedExactState>>>,
+    exact_mirror: Arc<std::sync::RwLock<Option<crate::exact_mirror::VerifiedExactState>>>,
     on_progress: Arc<std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
     fresh: Arc<std::sync::Mutex<Option<rtdb_log::FreshProbe>>>,
     status: watch::Receiver<WriterStatus>,
@@ -396,9 +396,9 @@ impl WriterHandle {
     pub fn buffers(&self) -> Arc<rtdb_unit_store::cache::BufferPool> { Arc::clone(&self.buffers) }
 
     /// A lock-free mirror of the committed head, for reads that need not confirm the writer's epoch.
-    pub fn exact_mirror(&self) -> rtdb_fold_persisted::exact_mirror::ExactQuorumMirror {
+    pub fn exact_mirror(&self) -> crate::exact_mirror::ExactQuorumMirror {
         let fresh = self.fresh.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
-        rtdb_fold_persisted::exact_mirror::ExactQuorumMirror::new(fresh, Arc::clone(&self.exact_mirror))
+        crate::exact_mirror::ExactQuorumMirror::new(fresh, Arc::clone(&self.exact_mirror))
     }
 
     /// Lets the placement schedule its writer visit on apply or flush pressure without a watch task.

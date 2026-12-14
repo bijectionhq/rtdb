@@ -7,7 +7,6 @@ pub mod derived_kinds;
 pub mod catalog;
 pub mod census;
 pub mod errors;
-pub mod exact_mirror;
 pub mod head;
 mod head_extension;
 pub mod history;

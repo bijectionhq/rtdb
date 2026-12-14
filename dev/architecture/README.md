@@ -198,7 +198,7 @@ It applies fold decisions to captured heads and exposes read metadata directly t
 
 **Owns.** Transaction admission, replay, the resolution port and the decision pipeline live in `rtdb-tx`.
 `rtdb-writer` sequences, applies, publishes and flushes database writes.
-`rtdb-writer` also owns writer recovery: the won head, its walk down to a root object and the self-seal.
+`rtdb-writer` also owns writer recovery (the won head, its walk down to a root object and the self-seal) and the exact quorum mirror it installs for the database to probe.
 The host installs the aligned head, frame and record facts.
 The writer and follower select their runtime from the authenticated catalog admission.
 The base runtime refuses a catalog, frame or record that requires a retired extension.

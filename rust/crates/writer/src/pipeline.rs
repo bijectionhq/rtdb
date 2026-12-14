@@ -1,7 +1,7 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_log::AppliedWatch;
 use rtdb_log::no_writer;
-use rtdb_fold_persisted::exact_mirror::{ExactQuorumMirror, VerifiedExactState};
+use crate::exact_mirror::{ExactQuorumMirror, VerifiedExactState};
 use std::{sync::Arc, time::Duration};
 
 use rtdb_keys::tokens::TokenKeyRing;

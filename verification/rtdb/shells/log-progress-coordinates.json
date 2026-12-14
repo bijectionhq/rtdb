@@ -20,7 +20,7 @@
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/exact_mirror.rs"],
+      "paths": ["rust/crates/writer/src/exact_mirror.rs"],
       "require": {
         "the mirror stores the confirmed LSN beside the versioned head": "pub struct VerifiedExactState \\{[\\s\\S]*?committed_lsn: Lsn,[\\s\\S]*?pub struct ExactMirrorView \\{\\s*pub head: HeadState,\\s*pub committed_lsn: Lsn,"
       }

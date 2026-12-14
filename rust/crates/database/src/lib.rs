@@ -34,7 +34,7 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 
-use rtdb_fold_persisted::exact_mirror::ExactQuorumMirror;
+use rtdb_writer::exact_mirror::ExactQuorumMirror;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::error::{Anomaly, Kind, RouteRefusal, Result};
 use rtdb_writer::{Role, WriterHandle, runtime::{BaseCapabilities, RuntimeBundle, RuntimeSlot}};

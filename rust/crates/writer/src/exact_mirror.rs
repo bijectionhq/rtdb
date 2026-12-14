@@ -7,7 +7,7 @@ use rtdb_erase_ledger::erase_ledger::ExactMasking;
 use rtdb_log::FreshProbe;
 use rtdb_value::{error::Result, coord::Cut as Basis};
 
-use crate::head::HeadState;
+use rtdb_fold_persisted::HeadState;
 
 /// The committed head and the masks it was built with, swapped whole on each install.
 pub struct VerifiedExactState {
