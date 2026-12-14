@@ -157,31 +157,8 @@ impl TokenSealer {
 }
 
 fn cipher(key: &[u8; 32]) -> Aes256Siv {
-    use hmac::{Hmac, Mac};
-
-    fn mac(key: &[u8]) -> Hmac<Sha256> {
-        <Hmac<Sha256> as Mac>::new_from_slice(key).expect("HMAC accepts keys of any length")
-    }
-
-    // HKDF-SHA256 with the existing read-token salt and info, expanded to the 64-byte SIV key.
-    let mut extract = mac(DERIVATION_CONTEXT);
-    extract.update(key);
-    let prk = Zeroizing::new(<[u8; 32]>::from(extract.finalize().into_bytes()));
-
-    let mut first = mac(prk.as_ref());
-    first.update(DERIVATION_CONTEXT);
-    first.update(&[1]);
-    let first = Zeroizing::new(<[u8; 32]>::from(first.finalize().into_bytes()));
-
-    let mut second = mac(prk.as_ref());
-    second.update(first.as_ref());
-    second.update(DERIVATION_CONTEXT);
-    second.update(&[2]);
-    let second = Zeroizing::new(<[u8; 32]>::from(second.finalize().into_bytes()));
-
-    let mut output = Zeroizing::new([0u8; 64]);
-    output[..32].copy_from_slice(first.as_ref());
-    output[32..].copy_from_slice(second.as_ref());
+    let output = rtdb_crypto::symmetric::hkdf_sha256::<64>(DERIVATION_CONTEXT, key, &[DERIVATION_CONTEXT])
+        .expect("A 64-byte read-token key fits HKDF-SHA256");
     Aes256Siv::new((&*output).into())
 }
 
@@ -209,6 +186,7 @@ mod tests {
         let sealer = TokenSealer::new([1; 16]);
         let key = [2; 32];
         let bytes = sealer.seal::<First>(3, &key, b"body").unwrap().into_bytes();
+        assert_eq!(&bytes[HEADER_BYTES..], &[0x2f, 0xca, 0xbe, 0xca, 0x5e, 0x88, 0xd9, 0x71, 0x4d, 0xf7, 0x59, 0x02, 0x91, 0xc2, 0x2f, 0x73, 0xfb, 0xf3, 0x2b, 0x7c]);
         assert_eq!(sealer.open::<First>(3, &key, &bytes).unwrap().as_slice(), b"body");
         assert!(sealer.seal::<First>(3, &key, b"too long").is_err());
         assert!(sealer.open::<First>(4, &key, &bytes).is_err());

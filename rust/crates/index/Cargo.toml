@@ -8,10 +8,10 @@ publish.workspace = true
 
 [dependencies]
 aes-siv = "0.7"
-hmac = "0.12"
 arrow-buffer.workspace = true
 bincode = "1"
 imbl.workspace = true
+rtdb-crypto.workspace = true
 rtdb-geometry.workspace = true
 rtdb-text.workspace = true
 rtdb-value.workspace = true
