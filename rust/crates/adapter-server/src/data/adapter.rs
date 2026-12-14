@@ -1426,11 +1426,12 @@ mod tests {
         let principal = |rights| configured_for_orders("reader", rights, &memory);
         let scoped = principal(read).await;
         let unrestricted = principal(read.with(Right::ReadProtected)).await;
+        let protected_only = principal(RightSet::only(Right::ReadProtected)).await;
         assert!(every_place_read_allowed(Some(1), &scoped, "orders"));
         assert!(!every_place_read_allowed(None, &scoped, "orders"));
         assert!(every_place_read_allowed(None, &unrestricted, "orders"));
         assert!(!every_place_read_allowed(None, &unrestricted, "other"));
-        assert!(!every_place_read_allowed(None, &principal(RightSet::only(Right::ReadProtected)).await, "orders"));
+        assert!(!every_place_read_allowed(None, &protected_only, "orders"));
         let every = proto::Selection { table: Some(proto::Table { schema: "app".into(), name: "rows".into() }), ..Default::default() };
         let follows_every_place = |selection: &proto::Selection| typed_wire::selection(selection).unwrap().every_place();
         assert!(follows_every_place(&every));
@@ -2402,7 +2403,7 @@ mod tests {
                 assert!(interests.register_authority(id, admission, None));
                 interests.register(id, selection.clone(), id, None).unwrap();
             }
-            let bound = make_call(read).bind(replica(writer, &request), Right::Read).unwrap();
+            let bound = make_call(read).await.bind(replica(writer, &request), Right::Read).unwrap();
             let port = FeedPort::new(bound, None, RequestOrigin::default(), None, None);
             let page = port.change_page(FeedRead {
                 interests: &interests, after: declaration.basis.position(), after_event: None, open: &typed_changes(), witness_after: None, drain_through: None,
