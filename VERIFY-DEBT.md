@@ -7205,6 +7205,10 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib examined_keeper_page_with_an_unchanged_cursor_refuses_once`.
 - Qualify the source control that rejects publishing examined-but-stationary work as More.
+## PC-D17 Wave 4 · ordered cursor pin
+
+- Updated and unrun: `cargo test --locked -p rtdb-writer --lib a_cursor_pin_clamps_retention_at_its_acknowledged_commit_after_reseat`.
+- Qualify the `change-feed` source controls for refusing above-head acknowledgements and settling older eligible acknowledgements without a record after an intervening forward acknowledgement.
 ## PC-D5 Wave 4 · catalog file section references
 
 - Extended and unrun: `cargo test --locked -p rtdb-maintenance --lib a_sidecar_publishes_all_runs_once_and_clears_the_file_failure` checks both advertised runs, wrong-projection and wrong-generation decoys, and equality at the generation boundary.

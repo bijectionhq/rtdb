@@ -873,6 +873,8 @@ entity TypedChangeFeed {
     -- R62. A pinned Changes open additionally requires Write and yields CursorPinned before reading any interest.
     -- An acknowledgement may advance only through delivered coverage, and a partial cursor retains its whole commit.
     -- The writer is called under the opener's own authority for the pin controls.
+    -- An eligible acknowledgement can succeed after another stream has already advanced the same enrollment farther.
+    -- This reply leaves the writer's retained commit and fixed window at the existing values.
     -- The stream emits one typed CursorPinLapsing with the acknowledged cursor and fixed keeper deadline, even when idle.
     position: Integer
     live_interests: Integer

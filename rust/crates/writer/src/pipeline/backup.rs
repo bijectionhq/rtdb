@@ -48,18 +48,17 @@ impl Forks<'_> {
                     .filter(|pin| pin.at == Some(enrollment.0) && pin.cursor_started.is_some()
                         && pin.holds(Some(witnessed.lower())))
                     .ok_or_else(|| Anomaly::from_code(crate::errors::CUT_RETIRED, "The cursor pin has lapsed"))?;
-                if pin.after == Some(after.0) {
-                    return Ok(CursorPinGrant {
-                        enrollment, window: CursorPinWindow::from_expiry(pin.expires), witnessed_upper: witnessed.upper(),
-                    });
-                }
                 (after, Some(enrollment), Some(pin))
             }
         };
         let head = self.database.head();
+        let newest = head.cut().basis.position();
+        if original_at.is_some() && after.0 > newest {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                "The cursor acknowledgement exceeds the admitted head"));
+        }
         let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
         let floor = RestorableFloor::from_head(&log.head().await.map_err(log_error)?).map_err(log_error)?;
-        let newest = head.cut().basis.position();
         if after.0 < floor.position || after.0 > newest {
             return Err(basis_retired());
         }
@@ -85,9 +84,9 @@ impl Forks<'_> {
             name, time: time.unwrap_or(Timestamp::MIN).0, expires: window.expires.0, after: Some(after),
             original_at, cursor_started: Some(started.0),
         };
-        let logged = self.database.writes().append_cursor_pin(epoch, pin, append_before).await?;
+        let enrollment = self.database.writes().order_cursor_pin(epoch, pin, append_before).await?;
         Ok(CursorPinGrant {
-            enrollment: original_at.unwrap_or(logged), window, witnessed_upper: witnessed.upper(),
+            enrollment, window, witnessed_upper: witnessed.upper(),
         })
     }
 

@@ -188,6 +188,16 @@ async fn a_cursor_pin_clamps_retention_at_its_acknowledged_commit_after_reseat()
         let moved = writer.forks().update_cursor_pin("cursor".into(), ack).await.unwrap();
         assert_eq!((moved.enrollment, moved.window), (grant.enrollment, grant.window));
     }
+    let keeper_position = log.observe_head().await.unwrap().head.value.recorded();
+    let earlier = Acknowledge { enrollment: grant.enrollment, after: second };
+    let replayed = writer.forks().update_cursor_pin("cursor".into(), earlier).await.unwrap();
+    assert_eq!((replayed.enrollment, replayed.window), (grant.enrollment, grant.window));
+    let ahead = Acknowledge { enrollment: grant.enrollment, after: Version(u64::MAX) };
+    let refusal = writer.forks().update_cursor_pin("cursor".into(), ahead).await.unwrap_err();
+    assert!(refusal.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)));
+    assert_eq!(log.observe_head().await.unwrap().head.value.recorded(), keeper_position);
+    let pin = writer.head().meta.pin("cursor").unwrap();
+    assert_eq!((pin.after, pin.expires), (Some(third.0), grant.window.expires));
     assert_eq!(writer.raise_floor(fourth.0).await.unwrap().raised_to, third.0);
     assert!(retained().await.collected_before <= third.0);
     assert!(refused_below_the_floor(&writer, &receipts[1]));

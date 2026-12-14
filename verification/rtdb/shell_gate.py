@@ -14040,6 +14040,23 @@ class ShellTests(unittest.TestCase):
             "at: Some(original_at.unwrap_or(position))", ("at: Some(position)",),
         )
 
+    def test_ordered_cursor_acknowledgement_is_bounded_and_can_settle_without_a_write(self):
+        self.check_rejected_replacements(
+            "change-feed",
+            "the writer refuses cursor acknowledgements above the admitted head before opening history",
+            "if original_at.is_some() && after.0 > newest {",
+            ("if original_at.is_some() && after.0 >= newest {", "if false {"),
+        )
+        law = "an eligible acknowledgement at or below the ordered pin position settles without appending"
+        for original, mutant in (
+            ("held.at == Some(enrollment.0)", "held.at.is_some()"),
+            ("held.cursor_started == pin.cursor_started.map(Timestamp)", "held.cursor_started.is_some()"),
+            ("held.expires == Timestamp(pin.expires)", "true"),
+            ("requested.0 <= current", "requested.0 < current"),
+            ("return Ok(enrollment);", "let _ = enrollment;"),
+        ):
+            self.check_rejected_replacements("change-feed", law, original, (mutant,))
+
     def test_hosted_change_pages_check_fragment_limits_and_same_commit_progress(self):
         bound = "a partial hosted page bounds event count and encoded row groups"
         for original, replacement in (

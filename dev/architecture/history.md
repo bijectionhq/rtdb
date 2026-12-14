@@ -205,6 +205,8 @@ Once the caller supplies the witnessed time at the one-minute warning, the embed
 The durable retention register folds cursor enrollments and their acknowledged commit moves through `HistoryPin`.
 The opening record position identifies the enrollment across replay and checkpoint, and a move must name that generation and preserve its original expiry.
 The move replaces the cut in the same live quota slot and rejects an older position or time.
+The writer checks the admitted head before opening the acknowledged commit.
+At the ordered predecessor it returns the existing enrollment for an eligible acknowledgement at or below that enrollment's durable commit, without appending a record.
 The current retention control and checkpoint descriptors carry cursor enrollments.
 The current sample encoder omits the corrections field for an empty list and the decoder restores that list empty.
 The single-owner writer resolves the cursor on its retained version line and starts the deadline from a fresh keeper witness.

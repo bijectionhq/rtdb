@@ -643,6 +643,13 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | Cancellation ends the subscription while a keeper page is pending. | REBOUND | `pool-feed` checks the cancellation-first race before page settlement. The held-wait race keeps its existing control. |
 | Examined source work advances a continuing keeper cursor. | NEW | `pool-feed` rejects a stationary continuing page after examining any entry, including one excluded from the projection. |
 
+## D17 ordered cursor-pin acknowledgements
+
+| Law | Disposition | Binding |
+| --- | --- | --- |
+| An acknowledgement cannot advance beyond the admitted head. | REBOUND | `change-feed` checks the admitted writer head before the retained cut lookup, using the existing invalid request category. |
+| An eligible repeat or earlier acknowledgement returns the same live enrollment without a pin write. | NEW | `change-feed` binds the predecessor's enrollment, start, deadline, and monotone comparison before reservation. Replay still demands a strict advance for an actual pin move. |
+
 ## S3E P6 · Base idle-owner peer
 
 | Classification | Law and control | Binding |

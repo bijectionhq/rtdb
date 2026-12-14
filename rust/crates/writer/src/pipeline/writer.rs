@@ -1846,15 +1846,25 @@ impl Writes<'_> {
         self.commit_one(writer_epoch, write).await.map(drop)
     }
 
-    pub(super) async fn append_cursor_pin(
+    pub(super) async fn order_cursor_pin(
         &mut self, writer_epoch: AppendAuthority, pin: rtdb_fold_persisted::sections::HistoryPin, before: Timestamp,
     ) -> Result<Version> {
-        let at = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?.next;
-        let version = self.database.state().stream.version(at)?;
         let mut meta = self.database.head().meta.as_ref().clone();
         if let Some(lo) = self.database.db_log.seat().and_then(|seat| seat.witnessed.pending_lower()) {
             meta = meta.witnessed(Timestamp(lo));
         }
+        if let Some(enrollment) = pin.original_at {
+            let held = meta.pin(&pin.name)
+                .filter(|held| held.at == Some(enrollment.0)
+                    && held.cursor_started == pin.cursor_started.map(Timestamp)
+                    && held.expires == Timestamp(pin.expires))
+                .ok_or_else(|| Anomaly::from_code(crate::errors::CUT_RETIRED, "The cursor pin has lapsed"))?;
+            if pin.after.zip(held.after).is_some_and(|(requested, current)| requested.0 <= current) {
+                return Ok(enrollment);
+            }
+        }
+        let at = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?.next;
+        let version = self.database.state().stream.version(at)?;
         let section = rtdb_value::schema::Framed::encode(&pin)?.into_untyped();
         meta.fold_control(&section, version.0)?;
         let sections = rtdb_history::Entry::new(vec![section])?;
@@ -1862,7 +1872,7 @@ impl Writes<'_> {
         write.admit_before = Some(before);
         write.entry.sections = sections;
         self.commit_one(writer_epoch, write).await?;
-        Ok(version)
+        Ok(pin.original_at.unwrap_or(version))
     }
 
     pub(super) async fn append_lineage_mask(
