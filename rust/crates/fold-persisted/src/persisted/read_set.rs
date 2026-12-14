@@ -1270,7 +1270,7 @@ pub async fn seek_iid_window(
     let lo = Iid((u128::from(cells.start) << 64).to_be_bytes());
     let hi = Iid(((cells.end_wide() - 1) << 64 | u128::from(u64::MAX)).to_be_bytes());
     let selection = EventSelection::Span(lo, hi);
-    let tries: Vec<_> = reader.files(table, None).into_iter().filter(|trie| {
+    let tries: Vec<_> = reader.history_files(table).into_iter().filter(|trie| {
         trie.iids.is_none_or(|iids| {
             let (lo, hi) = iids.bounds();
             selection.meets(lo, hi)
@@ -1818,6 +1818,12 @@ impl<'a> Reader<'a> {
         files_at(&self.snapshot, self.at_head, table, iid)
     }
 
+    /// Recency partitions use both time axes. A file can hold a version
+    /// valid only in the past that still stands at the current system cut.
+    fn history_files(&self, table: &TableRef) -> Vec<&CatalogTrie> {
+        self.snapshot.trie_entries(table)
+    }
+
     /// Visits every event at or below the cut whose IID lies in `lower..=upper`, from the live index and then the files.
     async fn visit(&self, table: &TableRef, span: (Iid, Iid), visit: &mut Visit<'_>) -> Result<()> {
         self.visit_selected(table, EventSelection::Span(span.0, span.1), None, visit).await
@@ -2023,7 +2029,7 @@ impl<'a> Reader<'a> {
                 }
             }
         }
-        let tries = self.files(table, None);
+        let tries = self.history_files(table);
         let mut keyed = Vec::with_capacity(tries.len());
         if let Some(entry) = self.snapshot.table_entry(table) {
             for trie in &tries { keyed.push(super::page_reader::KeyedTrie::open(self.storage, &self.memory, &entry.slug, trie).await?); }
