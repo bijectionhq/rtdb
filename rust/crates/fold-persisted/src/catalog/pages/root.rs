@@ -28,8 +28,8 @@ use rtdb_history::{Entry, Section};
 use rtdb_catalog::NoSuccessors;
 use crate::HeadExtension;
 use rtdb_history::admission::SchemaInventory;
-use rtdb_catalog::{CatalogRefs, TableCatalog, TableMeta};
-use rtdb_catalog::{required_extension, retired_layout};
+use rtdb_catalog::{TableCatalog, TableMeta};
+use super::extension::{CatalogRefs, missing_admission, required_extension, retired_layout};
 use rtdb_value::coord::Lsn;
 use crate::history::{DbHead, IndexHead};
 
@@ -269,7 +269,7 @@ impl PageStore {
             IndexHead::checkpoint_admissions(sections, &self.codec.inventory()?)?;
         }
         if top.extension_refs.is_some() {
-            return Err(rtdb_catalog::missing_admission());
+            return Err(missing_admission());
         }
         top.require_distinct_table_oids()?;
         weight = weight.saturating_add(schema_page.bytes.len());
@@ -633,7 +633,7 @@ impl BoundedCatalog {
             masks: self.tables.masks(&self.schema)?,
         };
         if !refs.is_empty() {
-            return Err(rtdb_catalog::missing_admission());
+            return Err(missing_admission());
         }
         let top = TopPage {
             format: PAGE_FORMAT, database_id: self.root.database_id.0, version_line: self.root.version_line.0,

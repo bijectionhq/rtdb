@@ -8,7 +8,6 @@ pub mod errors;
 pub mod io;
 mod publication;
 mod erasure_behind;
-mod extension;
 mod page_view;
 mod pressure;
 pub mod publish;
@@ -21,8 +20,6 @@ mod trie_catalog;
 mod unit_filter;
 mod unit_set;
 
-pub use extension::{CatalogMasks, CatalogRefs};
-pub use extension::{missing_admission, required_extension, retired_layout};
 pub use page_view::{page_overlay, page_view};
 pub use erasure_behind::{ErasureBehind, ErasureBehindRegistry, ErasureStage, ErasureStep};
 pub use pressure::{Admission, Limits, UnpublishedBudget, WritePressure, admit_bytes};

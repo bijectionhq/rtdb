@@ -56,6 +56,7 @@ use rtdb_catalog::{SketchDrop, SketchGeneration, TableCatalog};
 pub mod publication_view;
 pub mod read;
 mod root;
+mod extension;
 mod census_pages;
 mod masks;
 mod retained;
@@ -177,7 +178,7 @@ impl CatalogDelta {
         let top = delta_top(&pages, PageRef { name: root.name, digest: root.digest })?
             .ok_or_else(|| corrupt("A catalog delta does not contain its root"))?;
         if top.extension_refs.is_some() {
-            return Err(rtdb_catalog::missing_admission());
+            return Err(extension::missing_admission());
         }
         top.require_distinct_table_oids()?;
         let TopDependencies { meta, census, schema, stats, sketches, tables } = top.dependencies();
