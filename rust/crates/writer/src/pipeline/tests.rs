@@ -2644,7 +2644,10 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
                 expected.replace(&table(), &key, None, Some(size)).unwrap();
             }
         }
-        assert_eq!(head.meta.census_aggregate(), &expected);
+        let folded = head.meta.census_aggregate();
+        assert_eq!(folded.register(), expected.register());
+        assert_eq!(folded.ungrouped(), expected.ungrouped());
+        assert_eq!(folded.groups().collect::<Vec<_>>(), expected.groups().collect::<Vec<_>>());
     }
 
     writer.apply_transaction(&put_doc(1, 1, vec![
