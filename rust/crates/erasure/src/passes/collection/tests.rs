@@ -396,7 +396,7 @@ async fn collection_of_a_checked_loss_waits_for_the_named_successor_to_root() {
     collection.write_retirement(CHILD, &retirement).await.unwrap();
 
     let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
-    assert_eq!(reclamation.collect_db(&log).await.unwrap(), Collected::default());
+    assert_eq!(reclamation.collect_db(&log).await.unwrap(), Collected { deleted: 0, pending: 1 });
     assert!(!collection.has_final_retirement(CHILD).await.unwrap());
     assert!(!collection.is_disposed(CHILD).await.unwrap());
     assert_eq!(collection.retirements(CHILD).await.unwrap().len(), 1);
