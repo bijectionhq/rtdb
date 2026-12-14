@@ -4648,7 +4648,6 @@ dependencies = [
  "rtdb-sql-syntax",
  "rtdb-value",
  "serde",
- "unicode-normalization",
  "uuid",
 ]
 
