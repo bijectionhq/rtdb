@@ -3,6 +3,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64};
 
 use async_trait::async_trait;
+use rtdb_blob::ObjectKey;
 use rtdb_crypto::{PublicKey, Signer};
 use rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
@@ -15,7 +16,7 @@ use super::{FamilyHead, FamilyHeader, HeadIdentity};
 
 pub mod membership;
 
-const CERTIFICATE: &[u8] = b"rtdb.recovery-certificate/v1\0";
+const CERTIFICATE: &[u8] = b"rtdb.recovery-certificate/v2\0";
 const BUCKET: &[u8] = b"rtdb.recovery-bucket/v1\0";
 const CHAIN: &[u8] = b"rtdb.recovery-issuer-chain/v1\0";
 
@@ -162,20 +163,30 @@ pub struct CertificateBody {
 }
 
 impl CertificateBody {
-    fn check(&self, window: Window) -> Result<()> {
+    fn check(&self, window: Window, certificate_locator: &str) -> Result<()> {
         self.bucket.check(window, self.through_time)?;
         if self.base.first != self.base.last || self.certified.revision == 0
             || !self.base_marks.windows(2).all(|pair| pair[0].issuer < pair[1].issuer)
         {
             return Err(fault("Recovery certificate has an invalid base or family identity"));
         }
-        let mut through = self.base.last;
+        let (prefix, _) = certificate_locator.rsplit_once('/')
+            .ok_or_else(|| fault("Recovery certificate requires a scoped object prefix"))?;
+        let prefix = ObjectKey::new(prefix).map_err(|_| fault("Recovery certificate has an invalid prefix"))?;
+        let inventory = std::iter::once(certificate_locator).chain(
+            std::iter::once(&self.base).chain(&self.suffix).map(|object| object.locator.as_str()),
+        );
         let mut names = BTreeSet::new();
-        for object in std::iter::once(&self.base).chain(&self.suffix) {
-            if object.locator.is_empty() || !names.insert(&object.locator) {
+        for locator in inventory {
+            let key = ObjectKey::new(locator).map_err(|_| fault("Recovery inventory has an invalid object key"))?;
+            if !key.is_under(&prefix) || key == prefix {
+                return Err(fault("Recovery inventory leaves the certificate prefix"));
+            }
+            if !names.insert(locator) {
                 return Err(fault("Recovery certificate repeats an inventory object"));
             }
         }
+        let mut through = self.base.last;
         for extent in &self.suffix {
             if through.checked_add(1) != Some(extent.first) || extent.last < extent.first {
                 return Err(fault("Recovery certificate does not cover a contiguous suffix"));
@@ -238,13 +249,13 @@ pub async fn prepare_shipment(
     family.require_bucket_family(&body.bucket)?;
     let live = authority.eligible_bucket(&body.bucket).await?;
     live.check(&body.bucket)?;
-    body.check(live.window)?;
+    body.check(live.window, locator)?;
     let tenure = authority.tenure(&body.bucket, body.writer_epoch).await?;
     family.recovery_chain(body.certified).await?;
     if !tenure.covers(&body) || tenure.signer.digest() != writer.key_digest() {
         return Err(fault("The recovery signing key is outside its keeper tenure"));
     }
-    if locator.is_empty() || sealed_objects.contains_key(locator) || sealed_objects.len() != body.suffix.len() + 1 {
+    if sealed_objects.contains_key(locator) || sealed_objects.len() != body.suffix.len() + 1 {
         return Err(fault("Recovery shipment has an invalid certificate locator or object count"));
     }
     custody.register_shipment(&body, locator).await?;
@@ -278,7 +289,7 @@ fn open_certificate(
     {
         return Err(fault("Recovery certificate does not authenticate its exact bucket and writer cut"));
     }
-    certificate.body.check(live.window)?;
+    certificate.body.check(live.window, locator)?;
     Ok(certificate.body)
 }
 

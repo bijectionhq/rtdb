@@ -1,5 +1,7 @@
 use super::*;
 
+const CERTIFICATE_LOCATOR: &str = "recovery/family/window/certificate";
+
 fn bucket() -> Bucket {
     let database = Uuid::from_u128(1);
     Bucket {
@@ -38,19 +40,37 @@ fn the_unqualified_recovery_gate_cannot_be_opened() {
 fn exact_inventory_covers_one_bucket_and_rejects_a_gap_or_expiry_change() {
     let mut body = CertificateBody {
         bucket: bucket(), writer_epoch: NonZeroU64::MIN, through: 7, through_time: Timestamp(19),
-        base: object("base", 2, 2, b"base"), base_marks: vec![],
-        suffix: vec![object("first", 3, 5, b"first"), object("second", 6, 7, b"second")],
+        base: object("recovery/family/window/base", 2, 2, b"base"), base_marks: vec![],
+        suffix: vec![object("recovery/family/window/first", 3, 5, b"first"), object("recovery/family/window/second", 6, 7, b"second")],
         certified: HeadIdentity { revision: 3, digest: [3; 32] },
     };
-    assert!(body.check(window()).is_ok());
+    assert!(body.check(window(), CERTIFICATE_LOCATOR).is_ok());
     body.suffix[1].first = 7;
-    assert!(body.check(window()).is_err());
+    assert!(body.check(window(), CERTIFICATE_LOCATOR).is_err());
     body.suffix[1].first = 6;
     body.through_time = Timestamp(20);
-    assert!(body.check(window()).is_err());
+    assert!(body.check(window(), CERTIFICATE_LOCATOR).is_err());
     body.through_time = Timestamp(19);
     body.bucket.expires_at = Timestamp(41);
-    assert!(body.check(window()).is_err());
+    assert!(body.check(window(), CERTIFICATE_LOCATOR).is_err());
+}
+
+#[test]
+fn recovery_inventory_rejects_objects_outside_its_readable_prefix() {
+    let mut body = CertificateBody {
+        bucket: bucket(), writer_epoch: NonZeroU64::MIN, through: 3, through_time: Timestamp(19),
+        base: object("recovery/family/window/base", 2, 2, b"base"), base_marks: vec![],
+        suffix: vec![object("recovery/family/window/chunks/first", 3, 3, b"first")],
+        certified: HeadIdentity { revision: 3, digest: [3; 32] },
+    };
+    assert!(body.check(window(), CERTIFICATE_LOCATOR).is_ok());
+    assert!(body.check(window(), "certificate").is_err());
+    assert!(body.check(window(), "recovery/family/other/certificate").is_err());
+
+    for locator in ["recovery/family/window-other/first", "recovery/family/window/../first", CERTIFICATE_LOCATOR] {
+        body.suffix[0].locator = locator.to_owned();
+        assert!(body.check(window(), CERTIFICATE_LOCATOR).is_err(), "{locator}");
+    }
 }
 
 #[test]

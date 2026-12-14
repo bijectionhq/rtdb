@@ -14,6 +14,8 @@
 -- All recovery objects, including the certificate and copies of manifests and closure effects, are authenticated under the bucket key.
 -- Regional shipments are registered before copying and are certified only after exact create-only readback in both regions.
 -- A recovery certificate binds an independent base, the contiguous suffix and the writer's keeper-authenticated tenure.
+-- The certificate's parent prefix contains the entire signed object inventory for that database cut.
+-- Preparation and restore refuse object keys outside the certificate prefix and references to the certificate itself.
 -- Recovery opens the certified family revision from the witness and follows its committed chain to a fresh quorum-confirmed tip.
 -- Certificate preparation and restore open the exact bucket key and immutable class window from the recovery authority before regional object I/O.
 -- The authority checks the live destruction journal before it issues the key.

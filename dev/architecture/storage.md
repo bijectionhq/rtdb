@@ -145,7 +145,8 @@ A cell rebuilt in the recovery region is a new RTDB cell: it gets fresh register
 It receives history, never keys (RG-673(2)): whatever Control restores into it arrives as history, which the new cell seals under its own keys.
 A regional rebuild requires a certified durable prefix in the recovery history bucket or another surviving source of history.
 The loss operation must bind a fresh E2 certificate for the lost cell, the exact covered cut and prefix, the dedicated expiring reader, and the rebuilt cell.
-Control currently refuses regional recovery because the retained records do not supply that certificate or a read path that can open the source history through that reader alone.
+The passive bucketed certificate covers one database cut under one object prefix.
+Control refuses regional import until the Store can authenticate the lost Cell's complete cut and serve it through the scoped reader.
 The existing declared-loss successor reads the lost database through the current Cell's Store and keeper ports.
 The lost cell's recovery key bucket and domain-key replica are not adopted by the new cell; they keep the lost cell's erasures exact (every purge and destruction reaches them) until the lost cell is retired.
 
@@ -160,6 +161,8 @@ An exact retry reads the original journal revision if the live head has advanced
 Runtime composition, concrete regional material storage and the durable witness service are E2 work.
 
 Bucketed recovery prepares a certificate from the exact family revision, checked base and ordered suffix.
+The certificate's object prefix contains its full signed inventory for that database cut.
+Preparation and opening check the same prefix before the objects can be copied or restored.
 Each listed object has exact create-only readback in both registered regions, and the certificate is written last.
 The writer key must match a keeper-authenticated tenure containing the certified cut.
 Before restore exposure, the recovery protocol opens the certified revision from the witness, confirms a fresh quorum tip and checks every closure chain against committed state.
