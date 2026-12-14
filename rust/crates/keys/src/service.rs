@@ -13,7 +13,7 @@ pub type DataKey = Zeroizing<[u8; 32]>;
 
 pub fn random_key() -> Result<DataKey> {
     let mut key = DataKey::new([0; 32]);
-    SystemEffects.fill_bytes(key.as_mut())?;
+    SystemEffects.fill_bytes(&mut *key)?;
     Ok(key)
 }
 

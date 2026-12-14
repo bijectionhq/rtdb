@@ -29,13 +29,12 @@ use std::{collections::BTreeMap, fmt, sync::Arc};
 
 use async_trait::async_trait;
 use keyhome::{BootClock, L_KEY};
-use rtdb_value::error::{BusyKind, Kind};
+use parking_lot::Mutex;
 use rtdb_seal::{Binding, KeySource};
+use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
+use zeroize::Zeroizing;
 
 use crate::keyrings::leases::Leases;
-use parking_lot::Mutex;
-use rtdb_value::error::{Anomaly, Result};
-use zeroize::Zeroizing;
 
 use {
     crate::{
@@ -575,12 +574,12 @@ mod tests {
         let context = b"series";
         writer.create(generation).await.unwrap();
         let wrapped = writer.wrap(generation, &key, context).await.unwrap();
-        assert_eq!(reader.unwrap(generation, &wrapped, context).await.unwrap(), key);
+        assert_eq!(reader.unwrap(generation, &wrapped, context).await.unwrap().as_slice(), key.as_slice());
 
         writer.destroy_key(generation).await.unwrap();
         let tick = std::time::Duration::from_nanos(1);
         clock.advance(L_KEY - tick);
-        assert_eq!(reader.unwrap(generation, &wrapped, context).await.unwrap(), key);
+        assert_eq!(reader.unwrap(generation, &wrapped, context).await.unwrap().as_slice(), key.as_slice());
 
         clock.advance(tick);
         assert!(matches!(reader.unwrap(generation, &wrapped, context).await, Err(KeyFailure::Destroyed)));

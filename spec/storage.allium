@@ -196,7 +196,8 @@ entity PublicationReceipt {
 -- The recovery history bucket uses the cell's recovery region and domain KMS replica.
 -- Ordinary object access belongs to the cell's node roles, subject to the member OU and pool-tag gates.
 -- An E2 barrier freezes the complete database census and a dependency-closed vector of database cuts.
--- Each prepared database certificate binds the exact cut, keeper-authenticated writer tenure, object inventory and regional bucket-key generations.
+-- Each prepared database certificate binds the exact cut, keeper-authenticated writer tenure, object inventory and regional bucket-key generations in a canonical CBOR payload signed with COSE_Sign1.
+-- A replacement birth uses a detached COSE_Sign1 signature over its canonical CBOR binding.
 -- The Cell manifest binds the barrier, source Cell, region pair, common object prefix and every exact sealed database certificate digest.
 -- The coverage journal commits the manifest link only after both regions return every sealed certificate and covered object byte-for-byte.
 -- The witness compares the whole database vector with the barrier before selecting it as the latest coverage.

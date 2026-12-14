@@ -1441,6 +1441,7 @@
    "rtdb.reclaim/lost-ending",
    "rtdb.reclaim/successor-unrooted",
    "rtdb.reclaim/uncertified-coverage",
+   "rtdb.recovery-bucket/v2",
    "rtdb.regex/invalid-flag",
    "rtdb.regex/invalid-pattern",
    "rtdb.regex/invalid-replacement",

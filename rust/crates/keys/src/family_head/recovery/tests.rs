@@ -443,6 +443,69 @@ fn keeper_tenure_covers_only_its_database_domain_and_half_open_cut() {
 }
 
 #[test]
+fn a_sealed_certificate_checks_cose_signer_tenure_and_inventory() {
+    use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair as _};
+    use rtdb_crypto::SignatureAlgorithm;
+
+    struct Writer {
+        key: Ed25519KeyPair,
+        public: PublicKey,
+    }
+
+    impl Signer for Writer {
+        fn sign(&self, _: &[u8]) -> Result<Vec<u8>> {
+            panic!("certificates must use COSE signing")
+        }
+
+        fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> {
+            Ok(self.key.sign(message).as_ref().try_into().unwrap())
+        }
+
+        fn public_key(&self) -> &PublicKey { &self.public }
+    }
+
+    let key = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
+    let writer = Writer {
+        public: PublicKey::from_raw(SignatureAlgorithm::Ed25519, key.public_key().as_ref()).unwrap(),
+        key,
+    };
+    let active = RecoveryActivation(());
+    let bucket = bucket();
+    let live = EligibleBucket {
+        bucket: bucket.clone(), window: window(), witnessed_now: bucket.start,
+        signed_restorable_floor: 2, key: DataKey::new([7; 32]),
+    };
+    let mut tenure = Tenure {
+        domain: StorageDomain::new(bucket.domain.clone()).unwrap(),
+        database: bucket.database, epoch: NonZeroU64::MIN, start: 2, end: 4,
+        signer: writer.public.clone(),
+    };
+    let mut body = CertificateBody {
+        bucket: bucket.clone(), writer_epoch: NonZeroU64::MIN, through: 3, through_time: bucket.start,
+        base: object("recovery/family/window/base", 2, 2, b"base"),
+        base_marks: vec![IssuerMark { issuer: Uuid::from_u128(42), position: 2, chain: [7; 32] }],
+        suffix: vec![object("recovery/family/window/frames", 3, 3, b"frames")],
+        certified: HeadIdentity { revision: 3, digest: [3; 32] },
+    };
+    let seal = |signed: &[u8]| seal_object(&active, &bucket, CERTIFICATE_LOCATOR, &live.key, signed).unwrap();
+    let signed = Signed::sign(&body, &writer).unwrap();
+    let sealed = seal(signed.as_bytes());
+    let open = |tenure: &Tenure, sealed: &[u8]| open_certificate(&active, &bucket, &live, tenure, CERTIFICATE_LOCATOR, sealed);
+    assert_eq!(open(&tenure, &sealed).unwrap(), body);
+
+    tenure.end = body.through;
+    assert!(open(&tenure, &sealed).is_err());
+    tenure.end = 4;
+    let mut tampered = signed.into_bytes();
+    *tampered.last_mut().unwrap() ^= 1;
+    assert!(open(&tenure, &seal(&tampered)).is_err());
+
+    body.suffix[0].locator = "recovery/other/window/frames".into();
+    let signed = Signed::sign(&body, &writer).unwrap();
+    assert!(open(&tenure, &seal(signed.as_bytes())).is_err());
+}
+
+#[test]
 fn the_live_opening_checks_bucket_identity_policy_and_witnessed_expiry() {
     let bucket = bucket();
     let mut live = EligibleBucket {

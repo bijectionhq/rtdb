@@ -6,7 +6,7 @@ use super::{
 };
 use async_trait::async_trait;
 use rtdb_blob::ObjectKey;
-use rtdb_crypto::{PublicKey, Signer};
+use rtdb_crypto::{PublicKey, Signer, signed::Signed};
 use rtdb_value::{
     error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result},
     timestamp::Timestamp,
@@ -17,7 +17,6 @@ use std::num::NonZeroU64;
 use uuid::Uuid;
 
 const MANIFEST: &[u8] = b"rtdb.cell-recovery-manifest/v1\0";
-const BIRTH: &[u8] = b"rtdb.declared-region-loss-birth/v1\0";
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -27,7 +26,7 @@ pub struct DatabaseCut {
     pub covered_position: u64,
     pub covered_time: Timestamp,
     pub certificate_locator: String,
-    /// Digest of the exact sealed v2 certificate read back in both regions.
+    /// Digest of the exact sealed database certificate read back in both regions.
     pub certificate_digest: [u8; 32],
 }
 
@@ -523,6 +522,7 @@ pub struct BirthBinding {
 #[serde(deny_unknown_fields)]
 pub struct DeclaredLossBirth {
     pub binding: BirthBinding,
+    /// Canonical detached COSE_Sign1 over the birth binding.
     pub signature: Vec<u8>,
 }
 
@@ -543,7 +543,7 @@ impl BirthBinding {
 
     pub fn sign(self, cut: &VerifiedCellCut<'_>, signer: &dyn Signer) -> Result<DeclaredLossBirth> {
         self.check(cut)?;
-        let signature = signer.sign(&canonical(BIRTH, &self)?)?;
+        let signature = Signed::sign(&self, signer)?.into_detached()?;
         Ok(DeclaredLossBirth { binding: self, signature })
     }
 }
@@ -573,10 +573,12 @@ impl DeclaredLossBirth {
         if self.binding.fence.loss.replacement_cell != replacement_cell
             || self.binding.replacement_database != replacement_database
             || self.binding.replacement_birth_digest != replacement_birth_digest
-            || !key.verify_der_signature(&canonical(BIRTH, &self.binding)?, &self.signature)
         {
-            return Err(fault("Replacement birth signature or installation coordinates do not check"));
+            return Err(fault("Replacement birth installation coordinates do not check"));
         }
+        Signed::<BirthBinding>::attach(&self.binding, &self.signature)
+            .and_then(|signed| signed.verify(key))
+            .map_err(|_| fault("Replacement birth signature does not check"))?;
         Ok(())
     }
 }

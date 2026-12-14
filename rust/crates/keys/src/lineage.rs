@@ -32,7 +32,7 @@ struct LineageKeyMaterial {
 impl LineageKeyMaterial {
     fn derive(lineage_secret: &[u8; 32], info: &'static [u8]) -> Result<Self> {
         let bytes = lineage_subkey(lineage_secret, info)?;
-        let hmac = HmacSha256::new(&bytes);
+        let hmac = HmacSha256::new(bytes.as_slice());
         Ok(Self { bytes, hmac })
     }
 }
@@ -187,7 +187,7 @@ impl ObjectNameKey {
 }
 
 impl PartialEq for ObjectNameKey {
-    fn eq(&self, other: &Self) -> bool { bool::from(self.0.bytes.ct_eq(&*other.0.bytes)) }
+    fn eq(&self, other: &Self) -> bool { bool::from(self.0.bytes.as_slice().ct_eq(other.0.bytes.as_slice())) }
 }
 impl Eq for ObjectNameKey {}
 
@@ -251,7 +251,7 @@ mod iid_tests {
         assert_eq!(one.name(&digest), ObjectNameKey::derive(&[1; 32]).unwrap().name(&digest));
         assert_ne!(one.name(&digest), digest);
         assert_ne!(one.name(&digest), one.name(&[8; 32]));
-        assert_ne!(ObjectNameKey::derive(&TEST_SECRET).unwrap().0.bytes, lineage_subkey(&TEST_SECRET, b"rtdb/iid/v1").unwrap(), "each label derives its own key");
+        assert_ne!(ObjectNameKey::derive(&TEST_SECRET).unwrap().0.bytes.as_slice(), lineage_subkey(&TEST_SECRET, b"rtdb/iid/v1").unwrap().as_slice(), "each label derives its own key");
         assert_eq!(LineageKeys::derive(&TEST_SECRET).unwrap().object_names(), &ObjectNameKey::derive(&TEST_SECRET).unwrap(), "a lineage's keys come from one secret");
     }
 

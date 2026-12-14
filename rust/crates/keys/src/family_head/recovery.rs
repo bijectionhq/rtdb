@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use rtdb_effects::system::SystemEffects;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
 use rtdb_blob::ObjectKey;
-use rtdb_crypto::{PublicKey, Signer};
+use rtdb_crypto::{PublicKey, Signer, signed::Signed};
 use rtdb_value::{coord::{DatabaseId, Lsn, TimedCut}, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -18,8 +18,8 @@ use super::{FamilyAddress, FamilyHead, FamilyHeader, FamilyMaterialRead, FamilyW
 
 pub mod membership;
 pub mod cell;
+mod cose;
 
-const CERTIFICATE: &[u8] = b"rtdb.recovery-certificate/v2\0";
 const BUCKET: &str = "rtdb.recovery-bucket/v2";
 
 struct RecoveryBucketKey;
@@ -241,13 +241,6 @@ impl CertificateBody {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Certificate {
-    body: CertificateBody,
-    signature: Vec<u8>,
-}
-
 /// A keeper-authenticated writer signing key at its position interval.
 pub struct Tenure {
     pub domain: StorageDomain,
@@ -343,11 +336,9 @@ pub async fn prepare_shipment<B: RecoveryImageBuilder>(
     let live = authority.eligible_bucket(&body.bucket).await?;
     live.check_cut(&body.bucket, body.through)?;
     body.check(live.window, locator)?;
-    let signature = writer.sign(&canonical(CERTIFICATE, &body)?)?;
-    let certificate = Certificate { body, signature };
-    let envelope = canonical(CERTIFICATE, &certificate)?;
-    let sealed = seal_object(active, &certificate.body.bucket, locator, &live.key, &envelope)?;
-    Ok(CertifiedShipment { body: certificate.body, locator: locator.to_owned(), sealed })
+    let certificate = Signed::sign(&body, writer)?;
+    let sealed = seal_object(active, &body.bucket, locator, &live.key, certificate.as_bytes())?;
+    Ok(CertifiedShipment { body, locator: locator.to_owned(), sealed })
 }
 
 /// Read-only certificate access requires the live journal and its exact bucket key.
@@ -356,16 +347,14 @@ fn open_certificate(
     locator: &str, sealed: &[u8],
 ) -> Result<CertificateBody> {
     let opened = open_bucket_record(expected, locator, &live.key, sealed)?;
-    let bytes = opened.strip_prefix(CERTIFICATE).ok_or_else(invalid_bucket)?;
-    let certificate: Certificate = serde_json::from_slice(bytes).map_err(|_| invalid_bucket())?;
-    if canonical(CERTIFICATE, &certificate)?.as_slice() != opened.as_slice()
-        || certificate.body.bucket != *expected || !tenure.covers(&certificate.body)
-        || !tenure.signer.verify_der_signature(&canonical(CERTIFICATE, &certificate.body)?, &certificate.signature)
-    {
+    let body = Signed::<CertificateBody>::from_bytes(&opened)
+        .and_then(|signed| signed.verify(&tenure.signer))
+        .map_err(|_| fault("Recovery certificate signature does not check"))?;
+    if body.bucket != *expected || !tenure.covers(&body) {
         return Err(fault("Recovery certificate does not authenticate its exact bucket and writer cut"));
     }
-    certificate.body.check(live.window, locator)?;
-    Ok(certificate.body)
+    body.check(live.window, locator)?;
+    Ok(body)
 }
 
 #[async_trait]

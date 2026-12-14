@@ -9,7 +9,7 @@ pub struct TokenKeyMaterial {
     pub key: Zeroizing<[u8; 32]>,
 }
 
-/// Port supplying unwrapped token key generations and readability checks to [`TokenSealer`] callers.
+/// Port supplying unwrapped token key generations and readability checks to the protected-read token sealer.
 #[async_trait]
 pub trait TokenKeyRing: Send + Sync {
     async fn current(&self) -> Result<TokenKeyMaterial>;
