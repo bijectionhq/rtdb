@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use rtdb_catalog::Admission;
 use rtdb_fold_persisted::index::sql::SEARCH_KIND;
 use rtdb_format::derived::{IndexDeclaration, IndexSpec, KindId};
-use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ScalarId};
+use rtdb_plan::{AccessClaim, BoundParameters, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ScalarId};
 use rtdb_query_scan::side_index::{IndexAnswer, IndexReader, PartitionReadContext, SideIndexPlugin};
 use rtdb_index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId}, section::{IndexRead, SignedEntry}};
 use rtdb_text::{Analyzer, query::Query, spec::SearchSpec};
@@ -314,7 +314,7 @@ enum NarrowQuery<'a> {
     NonText,
 }
 
-fn narrow_query<'a>(query: &'a Fixed<String>, parameters: &'a rtdb_plan::ParameterValues) -> Result<NarrowQuery<'a>> {
+fn narrow_query<'a>(query: &'a Fixed<String>, parameters: &'a BoundParameters) -> Result<NarrowQuery<'a>> {
     match query {
         Fixed::Literal(text) => Ok(NarrowQuery::Text(text.as_str())),
         Fixed::Parameter(index) => match parameters.get(*index)? {
@@ -426,10 +426,11 @@ mod tests {
     #[test]
     fn narrow_query_preserves_null_and_non_text_parameter_parity() {
         let param = Fixed::Parameter(rtdb_plan::ParameterIndex(0));
-        let text = rtdb_plan::ParameterValues::from_values(vec![Value::Utf8("fox".into())]);
-        let null = rtdb_plan::ParameterValues::from_values(vec![Value::Null]);
-        let undefined = rtdb_plan::ParameterValues::from_values(vec![Value::Undefined]);
-        let int = rtdb_plan::ParameterValues::from_values(vec![Value::I64(7)]);
+        let bind = |value| BoundParameters::bind(&[], vec![value]).unwrap();
+        let text = bind(Value::Utf8("fox".into()));
+        let null = bind(Value::Null);
+        let undefined = bind(Value::Undefined);
+        let int = bind(Value::I64(7));
         assert_eq!(narrow_query(&param, &text).unwrap(), NarrowQuery::Text("fox"));
         assert_eq!(narrow_query(&param, &null).unwrap(), NarrowQuery::Null);
         assert_eq!(narrow_query(&param, &undefined).unwrap(), NarrowQuery::Null);
