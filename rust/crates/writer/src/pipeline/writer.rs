@@ -1821,6 +1821,8 @@ impl Writes<'_> {
     ) -> Result<Receipt> {
         self.database.refresh().await?;
         let receipt = self.database.write_view().current_tx_status(key, scope).await?;
+        // Disclosed before projection, which can move the basis off the entry that holds the evidence.
+        let receipt = self.database.write_view().disclose_admission(receipt).await?;
         self.database.write_view().project_receipt(receipt, scope).await.map(rtdb_tx::ledger::ProjectedReceipt::into_receipt)
     }
 

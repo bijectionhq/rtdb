@@ -387,6 +387,14 @@ pub(super) fn replay(receipt: &Receipt) -> Receipt {
 }
 
 impl Receipt {
+    /// Whether this receipt names the entry its own decision committed: an applied outcome, not a refusal, and for an
+    /// adapter submission one that applied, never a validation answered at a cut without a record. Only such an entry
+    /// can carry the write admission an exact retry and `TxStatus` disclose ([`crate::log_entry::committed_write_admission`]).
+    pub fn names_committed_entry(&self) -> bool {
+        !matches!(self.outcome, Outcome::Refused { .. })
+            && matches!(self.adapter, None | Some(rtdb_typed::submit::Evidence::Applied { .. }))
+    }
+
     /// Answers a retry joined to a write whose receipt has reached the durable head.
     pub fn replay_for(&self, original: &GuardedWrite, retry: &GuardedWrite) -> Result<RetryVerdict> {
         let requested = retry.retained_retry_fingerprint(self.not_after)?;

@@ -661,6 +661,26 @@ fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
     effects_commit_beyond_erasure(request.as_ref(), tx.effects())
 }
 
+/// The write admission the committed `entry` carries with the application events of the decision whose receipt is
+/// under `key`: what an exact retry and `TxStatus` disclose. The log is the one authority for it; the receipt row never
+/// holds a copy (`spec/transaction.allium`). The entry must hold that decision, whole or as one owner's share.
+pub fn committed_write_admission(
+    entry: &Entry<Record>, key: &[u8], facts: &dyn RecordFacts,
+) -> Result<Option<rtdb_format::event::EventAdmission>> {
+    if let Some(EntryBatch::Application(tx)) = EntryBatch::read(&entry.sections, facts)?
+        && tx.receipt.key == key
+    {
+        return Ok(tx.write_admission);
+    }
+    for transaction in record_projection(&entry.record, facts)?.transactions() {
+        let TransactionRecord::Tx(tx) = share_transaction(transaction.as_ref(), facts)?;
+        if tx.receipt.key == key {
+            return Ok(tx.write_admission);
+        }
+    }
+    Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "The receipt's position holds no decision under its key"))
+}
+
 /// Whether `entry` commits more than an erase: a transaction with any other effect, a history window or a restore.
 pub fn commits_beyond_erasure(entry: &Entry<Record>, facts: &dyn RecordFacts) -> Result<bool> {
     let projection = record_projection(&entry.record, facts)?;

@@ -43,6 +43,47 @@ impl WriteView<'_> {
         Ok(frame)
     }
 
+    /// `receipt` with the write admission its decision committed, read back from the entry at its position
+    /// ([`Self::committed_admission`]): what an exact retry and `TxStatus` disclose (`spec/transaction.allium`). A
+    /// receipt that already carries it is unchanged.
+    pub(super) async fn disclose_admission(&self, receipt: rtdb_tx::transact::Receipt) -> Result<rtdb_tx::transact::Receipt> {
+        if receipt.admission.is_some() { return Ok(receipt); }
+        let admission = self.committed_admission(&receipt).await?;
+        Ok(rtdb_tx::transact::Receipt { admission, ..receipt })
+    }
+
+    /// The write admission the entry at `receipt`'s position committed with its application events. The log is the one
+    /// authority for it: the receipt row never carries a copy. `None` for a receipt whose decision committed no entry of
+    /// its own, and for an entry beyond this log's retention (below its floor, trimmed, or inherited from a fork parent),
+    /// whose evidence is then not retained.
+    pub(super) async fn committed_admission(
+        &self, receipt: &rtdb_tx::transact::Receipt,
+    ) -> Result<Option<rtdb_format::event::EventAdmission>> {
+        use futures::StreamExt;
+        use rtdb_log::segment_log::ScanError;
+        use rtdb_tx::log_entry::RecordLog;
+
+        if !receipt.names_committed_entry() { return Ok(None); }
+        let (at, retained) = {
+            let state = self.database.state();
+            let Some(at) = state.stream.lsn(receipt.basis.version()) else { return Ok(None) };
+            let inherited_through = state.transactions.head().meta.birth_edge().map_or(0, |edge| edge.through.0);
+            (at, at <= state.head && at >= state.log_floor && at.0 > inherited_through)
+        };
+        if !retained { return Ok(None); }
+        let log = &self.database.db_log;
+        let bytes = match log.records(at..=at).next().await {
+            Some(Ok((read, bytes))) if read == at => bytes,
+            Some(Ok(_)) | Some(Err(ScanError::Gap | ScanError::Regressed)) => return Err(Anomaly::from_code(
+                crate::errors::CUT_UNSEALABLE, "The receipt's committed entry is not at its position in this log",
+            ).with_context("position", at.0.into())),
+            Some(Err(ScanError::Trimmed { .. })) | None => return Ok(None),
+            Some(Err(ScanError::Read(error))) => return Err(rtdb_log::segment_log::segment_log_error(error)),
+        };
+        let entry = log.decode(at, &bytes)?;
+        rtdb_tx::log_entry::committed_write_admission(&entry, &receipt.key, log.record_facts())
+    }
+
     /// Resolves the Home log position that the stream maps to the requested version.
     pub(super) fn cut_lsn(&self, version: Version) -> Result<Lsn> {
         let state = self.database.state();

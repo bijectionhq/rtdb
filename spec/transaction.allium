@@ -1201,6 +1201,10 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- A private authenticated owner section accompanies a committed transaction batch only when it has an actual application event.
 -- The resolved stage and the replayed stage attach the same evidence to each written application row event.
 -- Application evidence never becomes a second copy in the internal receipt row or in other bookkeeping.
+-- An exact retry answered from a retained receipt and a TxStatus disclose the evidence by reading the committed entry at the receipt's original position before any reader projection moves the basis.
+-- The entry must hold the decision under the receipt's key; a position holding another decision is an anomaly, never an empty disclosure.
+-- A refusal, a validation answered without a record, and an entry beyond retention (below the log floor, trimmed, or inherited from a fork parent) disclose no evidence, which means the evidence is not retained there.
+-- Disclosure adds no field to the receipt row, the receipt reply or the outcome protocol.
 -- When the selected request writes application events, the recorded client tag matches the original request's canonical tag commitment.
 -- A missing, additional or changed committed tag refuses the append or the replay before any event is published.
 -- This comparison guards metadata custody and does not determine the request's authority or branch.

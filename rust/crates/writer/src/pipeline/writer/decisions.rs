@@ -466,6 +466,11 @@ impl WriterCore {
                 }
             }
         };
+        if resolved.receipt.replayed {
+            // An exact retry discloses the admission its original decision committed, read from that entry before
+            // projection can move the basis off it.
+            resolved.receipt = self.write_view().disclose_admission(resolved.receipt).await?;
+        }
         if !matches!(order, TransactionOrder::Granted { .. } | TransactionOrder::Typed { grant: Some(_), .. }) {
             resolved.receipt = self.write_view().project_receipt(resolved.receipt, order.authority()).await?.into_receipt();
         }
@@ -720,5 +725,38 @@ mod tests {
         assert_eq!(footprints.len(), 1);
         assert_eq!(footprints[0].position(), grant.version.0);
         assert_eq!(effects.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_exact_retry_and_tx_status_disclose_the_admission_committed_at_the_receipts_position() {
+        use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance};
+        use rtdb_domain::{names::CellName, tenant::TenantSelector};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut database = cell.writer(DATABASE, 1).await;
+        let realm = CellName::try_from("cell".to_owned()).unwrap();
+        let provenance = PermitProvenance::recorded(&realm, PermitProvenance::VERSION,
+            AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 12).unwrap(),
+            PermitOrigin::Configured { actor: TenantSelector::Local { realm: realm.clone(), subject: "writer".into() }, grant: [3; 32] },
+        ).unwrap();
+        let tag = rtdb_value::admission::ClientAdmissionTag::from_versioned(1, &[7, 0, 7]).unwrap();
+        let request = put(4, 4, "admitted").with_client_admission_tag(Some(tag)).with_permit_provenance(Some(provenance)).unwrap();
+        let committed = database.apply_transaction(&request).await.unwrap();
+        assert!(!committed.replayed);
+        assert!(committed.admission.is_some());
+        assert_eq!(committed.admission, request.write_admission);
+
+        let retried = database.apply_transaction(&request).await.unwrap();
+        assert!(retried.replayed);
+        assert_eq!(retried.basis, committed.basis);
+        assert_eq!(retried.admission, committed.admission, "the retry reads the committed entry");
+
+        let status = database.writes().tx_status(&request.key).await.unwrap();
+        assert_eq!(status.admission, committed.admission, "TxStatus reads the committed entry");
+
+        let unadmitted = put(5, 5, "unadmitted");
+        database.apply_transaction(&unadmitted).await.unwrap();
+        assert_eq!(database.writes().tx_status(&unadmitted.key).await.unwrap().admission, None);
     }
 }

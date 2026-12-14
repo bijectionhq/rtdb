@@ -415,6 +415,10 @@ impl JoinedRetries {
 
     pub(super) async fn answer(&mut self, database: &WriterCore, work: Work, result: Result<Receipt>) {
         let receipt = match result {
+            Ok(receipt) if receipt.replayed => match database.write_view().disclose_admission(receipt).await {
+                Ok(receipt) => receipt,
+                Err(error) => return self.fail(work, error),
+            },
             Ok(receipt) => receipt,
             Err(error) => return self.fail(work, error),
         };
