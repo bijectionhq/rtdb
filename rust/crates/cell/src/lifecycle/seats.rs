@@ -339,7 +339,16 @@ impl Seats {
             _ => None,
         };
         let sealed = if is_resume {
-            log.resume_seat_at(&current).await.map_err(write_error)?
+            use rtdb_log::database_scope::ResumeSeat;
+            match log.resume_seat_at(&current).await.map_err(write_error)? {
+                ResumeSeat::Installed { head, writer } => Sealed::Hot { head, writer },
+                ResumeSeat::Replayed(head) if head.version.0 == writer_epoch => {
+                    return Ok(SealOutcome::Sealed {
+                        version: head.version.0, lsn: head.value.recorded().0, writer_epoch,
+                    });
+                }
+                ResumeSeat::Replayed(_) => return Err(head_moved(db, "the recorded Resume epoch differs from its selection")),
+            }
         } else {
             match self.seal_hot(db, current.head.version, loss_predecessor).await? {
                 Ok(sealed) => sealed,

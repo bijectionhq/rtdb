@@ -40,6 +40,12 @@ pub struct RegionalSegmentDrop {
     segment: SegmentId,
 }
 
+/// An exact Resume retry returns the original installed head without issuing a writer capability.
+pub enum ResumeSeat {
+    Installed { head: Versioned<Head>, writer: Box<dyn logkeeper_contract::Writer> },
+    Replayed(Versioned<Head>),
+}
+
 /// One pool's log, as one node holds it: the roles of the pool's log handle, the verifier every head read through
 /// it is checked under, and the cell's limits its databases are written under.
 #[derive(Clone)]
@@ -418,19 +424,37 @@ impl DatabaseLog {
         registers.compare_resume_control(&self.db, observed, true, next).await
     }
 
-    pub async fn resume_seat_at(&self, observed: &HeadObservation) -> WriteResult<Sealed> {
-        self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
-        let current = &observed.head;
-        let annex = HeadAnnex::decode(&current.annex).ok_or(Refusal::Corrupted)?;
-        if annex.selected_control(ControlKind::Resume).is_none()
-            || !matches!(&current.value, Head::Cold(_)) || current.pool != self.db.pool
-        {
+    pub async fn resume_seat_at(&self, observed: &HeadObservation) -> WriteResult<ResumeSeat> {
+        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let predecessor = &observed.head;
+        if matches!(&predecessor.value, Head::Hot { .. }) {
+            return Err(crate::scoped_head::resume_refusal().into());
+        }
+        let annex = HeadAnnex::decode(&predecessor.annex).ok_or(Refusal::Corrupted)?;
+        let control = annex.selected_control(ControlKind::Resume).ok_or(Refusal::InvalidBasis)?;
+        if !matches!(&predecessor.value, Head::Cold(_)) || predecessor.pool != self.db.pool {
             return Err(Refusal::InvalidBasis.into());
         }
         let next = Next::Hot { checkpoint: None, last_allowed: None };
-        let prepared = current.annex.clone();
-        let envelope = SealEnvelope::new(&self.db, current.version, next).with_annex(prepared);
-        self.send_seal(envelope).await
+        let envelope = SealEnvelope::new(&self.db, predecessor.version, next).with_annex(predecessor.annex.clone());
+        let installed = HeadVersion(predecessor.version.0.checked_add(1).ok_or(Refusal::Exhausted)?);
+        match self.send_seal(envelope.clone()).await {
+            Ok(Sealed::Hot { head, writer }) => Ok(ResumeSeat::Installed { head, writer }),
+            Ok(Sealed::Settled(_)) => Err(Refusal::Corrupted.into()),
+            Err(error @ (WriteError::Definite(Refusal::HeadMoved { .. }) | WriteError::Unknown(_))) => {
+                if let Ok(mut current) = self.observe_head().await
+                    && current.last_seal == installed && current.writer_epoch == installed.0
+                    && current.head.pool == self.db.pool && matches!(&current.head.value, Head::Hot { .. })
+                    && registers.prepared_resume(&envelope, control).await.unwrap_or(false)
+                {
+                    current.head.version = installed;
+                    current.head.annex = predecessor.annex.clone();
+                    return Ok(ResumeSeat::Replayed(current.head));
+                }
+                Err(error)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     pub async fn move_control(&self, head: &Versioned<Head>) -> ReadResult<Option<(Uuid, Bytes)>> {

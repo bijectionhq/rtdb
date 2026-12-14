@@ -7056,3 +7056,8 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun: `cargo test --locked -p rtdb-log --lib a_terminal_end_requires_the_exact_tag_and_selected_evidence`.
 - Rerun the affected keeper-tier, lifecycle census, row-deadline and adapter head-route terminal fixtures at qualification.
+
+## PC-D18 Wave 3 · exact Resume seat replay
+
+- Updated and unrun: `cargo test --locked -p rtdb-log --lib keeper_resume_seats_only_its_selected_predecessor_and_keeps_standing_through_the_hot_seal`.
+- Qualify replay across a lost keeper reply, Resume completion, and simultaneous seat attempts through Cell.

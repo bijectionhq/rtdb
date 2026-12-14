@@ -292,14 +292,19 @@ async fn keeper_resume_seats_only_its_selected_predecessor_and_keeps_standing_th
         Err(WriteError::Definite(Refusal::JudgeRefused { code, .. })) if code == crate::errors::RESUMING.name));
     assert_eq!(log.head().await.unwrap(), selected.head);
     assert!(log.resume_seat_at(&cold).await.is_err());
-    let Sealed::Hot { head, writer } = log.resume_seat_at(&selected).await.unwrap() else { panic!("expected the selected writer"); };
+    use crate::database_scope::ResumeSeat;
+    let ResumeSeat::Installed { head, writer } = log.resume_seat_at(&selected).await.unwrap()
+        else { panic!("expected the selected writer"); };
     assert_eq!(head.annex, selected.head.annex);
-    assert!(matches!(log.resume_seat_at(&selected).await, Err(WriteError::Definite(Refusal::HeadMoved { .. }))));
+    assert!(matches!(log.resume_seat_at(&selected).await, Ok(ResumeSeat::Replayed(original)) if original == head));
     let installed = log.observe_head().await.unwrap();
+    assert!(matches!(log.resume_seat_at(&installed).await,
+        Err(WriteError::Definite(Refusal::JudgeRefused { code, .. })) if code == crate::errors::RESUMING.name));
     assert_eq!(installed.writer_epoch, selected.head.version.0 + 1);
     assert_eq!(log.control_annex(&installed.head).await.unwrap(), pending);
     assert_eq!(log.complete_resume(&installed, Bytes::from_static(b"completed")).await.unwrap().version.0, installed.writer_epoch + 1);
     assert_eq!(log.observe_head().await.unwrap().writer_epoch, installed.writer_epoch);
+    assert!(matches!(log.resume_seat_at(&selected).await, Ok(ResumeSeat::Replayed(original)) if original == head));
     drop(writer);
 }
 

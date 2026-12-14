@@ -83,10 +83,16 @@ impl ScopedHeadRegisters {
     pub(super) async fn require_prepared_resume(
         &self, envelope: &SealEnvelope, control: ControlDigest,
     ) -> Result<(), RegisterError> {
+        if self.prepared_resume(envelope, control).await? { Ok(()) } else { Err(resume_register_refusal()) }
+    }
+
+    pub(crate) async fn prepared_resume(
+        &self, envelope: &SealEnvelope, control: ControlDigest,
+    ) -> Result<bool, RegisterError> {
         let key = control_record_key(envelope.db(), envelope.digest());
-        let (bytes, _) = self.store.get(&key).await?.ok_or_else(resume_register_refusal)?;
+        let Some((bytes, _)) = self.store.get(&key).await? else { return Ok(false); };
         if bytes.as_ref() != control.digest.as_slice() { return Err(malformed()); }
-        Ok(())
+        Ok(true)
     }
 
     async fn open_annex_record(&self, db: &DbRef, digest: Digest32) -> Result<Bytes, RegisterError> {

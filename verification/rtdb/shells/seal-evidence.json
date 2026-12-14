@@ -35,7 +35,7 @@
       ],
       "require": {
         "a successor or split End never rebases the exact evidence predecessor": "(?s)pub async fn seal\\(.*?if self\\.scoped_heads\\.is_some\\(\\) \\{\\s*if matches!\\(&next, Next::End\\(_\\)\\) \\{\\s*return Err\\(WriteError::unknown\\(logkeeper_contract::UnknownCause::Register\\)\\);.*?pub async fn seal_terminal_at\\(.*?let observed = registers\\.read\\(&self\\.db, None\\)\\.await\\?;\\s*check_seal_predecessor\\(&observed\\.head, version\\)\\?;.*?let control = registers\\.prepare_control\\(&self\\.db, ControlKind::Terminal, evidence\\).*?let prepared = self\\.prepare_seal_annex\\(annex, Some\\(control\\)\\)\\.await\\?;\\s*self\\.heads\\.seal\\(SealEnvelope::new\\(&self\\.db, version, next\\)\\.with_annex\\(prepared\\)\\)\\.await\\s*\\}",
-        "Resume explicitly seals the exact selected Cold predecessor and annex": "(?s)async fn resume_seat_at\\(.*?annex\\.selected_control\\(ControlKind::Resume\\)\\.is_none\\(\\)\\s*\\|\\| !matches!\\(&current\\.value, Head::Cold\\(_\\)\\) \\|\\| current\\.pool != self\\.db\\.pool.*?let next = Next::Hot \\{ checkpoint: None, last_allowed: None \\};\\s*let prepared = current\\.annex\\.clone\\(\\);\\s*let envelope = SealEnvelope::new\\(&self\\.db, current\\.version, next\\)\\.with_annex\\(prepared\\);\\s*self\\.send_seal\\(envelope\\)\\.await"
+        "Resume explicitly seals the exact selected Cold predecessor and annex": "(?s)async fn resume_seat_at\\(.*?let control = annex\\.selected_control\\(ControlKind::Resume\\)\\.ok_or\\(Refusal::InvalidBasis\\)\\?;.*?if !matches!\\(&predecessor\\.value, Head::Cold\\(_\\)\\) \\|\\| predecessor\\.pool != self\\.db\\.pool.*?let envelope = SealEnvelope::new\\(&self\\.db, predecessor\\.version, next\\)\\.with_annex\\(predecessor\\.annex\\.clone\\(\\)\\);.*?self\\.send_seal\\(envelope\\.clone\\(\\)\\)\\.await"
       }
     },
     {
@@ -435,7 +435,7 @@
         "rust/crates/log/src/scoped_head/annex_records.rs"
       ],
       "require": {
-        "only the exact Resume envelope opens its prepared control digest": "(?s)async fn prepare_resume_seal\\(.*?self\\.open_control\\(envelope\\.db\\(\\), control\\)\\.await\\?;\\s*let key = control_record_key\\(envelope\\.db\\(\\), envelope\\.digest\\(\\)\\);\\s*self\\.put_immutable\\(&key, Bytes::copy_from_slice\\(&control\\.digest\\)\\)\\.await.*?async fn require_prepared_resume\\(.*?let key = control_record_key\\(envelope\\.db\\(\\), envelope\\.digest\\(\\)\\);\\s*let \\(bytes, _\\) = self\\.store\\.get\\(&key\\)\\.await\\?\\.ok_or_else\\(resume_register_refusal\\)\\?;\\s*if bytes\\.as_ref\\(\\) != control\\.digest\\.as_slice\\(\\) \\{ return Err\\(malformed\\(\\)\\); \\}"
+        "only the exact Resume envelope opens its prepared control digest": "(?s)async fn prepare_resume_seal\\(.*?self\\.open_control\\(envelope\\.db\\(\\), control\\)\\.await\\?;\\s*let key = control_record_key\\(envelope\\.db\\(\\), envelope\\.digest\\(\\)\\);\\s*self\\.put_immutable\\(&key, Bytes::copy_from_slice\\(&control\\.digest\\)\\)\\.await.*?async fn require_prepared_resume\\(.*?self\\.prepared_resume\\(envelope, control\\)\\.await\\?.*?async fn prepared_resume\\(.*?let key = control_record_key\\(envelope\\.db\\(\\), envelope\\.digest\\(\\)\\);\\s*let Some\\(\\(bytes, _\\)\\) = self\\.store\\.get\\(&key\\)\\.await\\?.*?if bytes\\.as_ref\\(\\) != control\\.digest\\.as_slice\\(\\) \\{ return Err\\(malformed\\(\\)\\); \\}"
       }
     }
   ]

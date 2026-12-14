@@ -106,6 +106,8 @@ value SegmentGenesis {
 -- A historical genesis with an account-local AZ name cannot be opened through the hosted keeper boundary.
 -- An ambiguous scoped head write succeeds on readback only if the stored bytes match the attempted write exactly.
 -- An End selects immutable terminal evidence whose predecessor equals the head version replaced by the conditional write.
+-- While the installed Resume remains the latest logical seal, its exact seal retry replays the original Hot outcome without issuing another writer capability.
+-- A fresh Resume seat against a Hot head receives the typed Resume refusal.
 
 value BatchSeal {
     segment: SegmentId
