@@ -150,6 +150,8 @@ The lost cell's recovery key bucket and domain-key replica are not adopted by th
 `rtdb-keys` supplies the passive family-head protocol over a quorum witness port and two independent regional material ports.
 The material ports prepare the candidate and keep its referenced content in custody while its compare can still win.
 Fresh reads open only the digest selected by witness ReadIndex.
+Recovery certificate preparation and restore consume the exact bucket opening from the live authority.
+The opening carries the immutable class window, the signed restorable floor and the witnessed time used to check expiry before regional object I/O.
 An exact retry reads the original journal revision if the live head has advanced past it.
 Runtime composition, concrete regional material storage and the durable witness service are E2 work.
 

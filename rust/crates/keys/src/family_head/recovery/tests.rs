@@ -75,12 +75,33 @@ fn keeper_tenure_covers_only_its_database_domain_and_half_open_cut() {
     tenure.database = body.bucket.database;
     tenure.domain = StorageDomain::new("other").unwrap();
     assert!(!tenure.covers(&body));
+}
 
-    let active = RecoveryActivation(());
-    let key = DataKey::new([7; 32]);
-    let expired = open_certificate(
-        &active, &body.bucket, window(), &tenure, body.bucket.expires_at, &key, "certificate", &[],
-    ).unwrap_err();
+#[test]
+fn the_live_opening_checks_bucket_identity_policy_and_witnessed_expiry() {
+    let bucket = bucket();
+    let mut live = EligibleBucket {
+        bucket: bucket.clone(), window: window(), witnessed_now: bucket.start,
+        signed_restorable_floor: 2, key: DataKey::new([7; 32]),
+    };
+    assert!(live.check(&bucket).is_ok());
+
+    let mut other = bucket.clone();
+    other.regional_keys[0].generation.number += 10;
+    assert!(live.check(&other).is_err());
+
+    live.window.window_micros = NonZeroU64::new(31).unwrap();
+    assert!(live.check(&bucket).is_err());
+    live.window = window();
+
+    live.witnessed_now = Timestamp::MIN;
+    assert!(live.check(&bucket).is_err());
+    live.witnessed_now = Timestamp(bucket.start.0 - 1);
+    assert!(live.check(&bucket).is_err());
+    live.witnessed_now = Timestamp(bucket.expires_at.0 - 1);
+    assert!(live.check(&bucket).is_ok());
+    live.witnessed_now = bucket.expires_at;
+    let expired = live.check(&bucket).unwrap_err();
     assert!(expired.is(&Kind::NotFound(NotFoundKind::KeyExpired)));
 }
 

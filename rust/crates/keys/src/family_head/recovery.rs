@@ -231,12 +231,15 @@ impl CertifiedShipment {
 }
 
 pub async fn prepare_shipment(
-    active: &RecoveryActivation, family: &FamilyHead, body: CertificateBody, window: Window, tenure: &Tenure,
-    writer: &dyn Signer, custody: &dyn RecoveryCustody, key: &DataKey, locator: &str,
+    active: &RecoveryActivation, family: &FamilyHead, body: CertificateBody,
+    writer: &dyn Signer, custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority, locator: &str,
     sealed_objects: &BTreeMap<String, Vec<u8>>,
 ) -> Result<CertifiedShipment> {
-    body.check(window)?;
     family.require_bucket_family(&body.bucket)?;
+    let live = authority.eligible_bucket(&body.bucket).await?;
+    live.check(&body.bucket)?;
+    body.check(live.window)?;
+    let tenure = authority.tenure(&body.bucket, body.writer_epoch).await?;
     family.recovery_chain(body.certified).await?;
     if !tenure.covers(&body) || tenure.signer.digest() != writer.key_digest() {
         return Err(fault("The recovery signing key is outside its keeper tenure"));
@@ -249,7 +252,7 @@ pub async fn prepare_shipment(
         let sealed = sealed_objects.get(&object.locator).ok_or_else(|| fault("Recovery shipment lacks a covered object"))?;
         object.verify(sealed)?;
         // Check the outer AEAD before certifying that the object is under this bucket key.
-        open_object(active, &body.bucket, object, key, sealed)?;
+        open_object(active, &body.bucket, object, &live.key, sealed)?;
         for region in &body.bucket.regional_keys {
             ship_exact(custody, &body.bucket, &region.region, &object.locator, sealed).await?;
         }
@@ -257,22 +260,16 @@ pub async fn prepare_shipment(
     let signature = writer.sign(&canonical(CERTIFICATE, &body)?)?;
     let certificate = Certificate { body, signature };
     let envelope = canonical(CERTIFICATE, &certificate)?;
-    let sealed = aead::seal(key, &certificate.body.bucket.aad(locator)?, &envelope)?;
+    let sealed = aead::seal(&live.key, &certificate.body.bucket.aad(locator)?, &envelope)?;
     Ok(CertifiedShipment { bucket: certificate.body.bucket, locator: locator.to_owned(), sealed })
 }
 
 /// Read-only certificate access requires the live journal and its exact bucket key.
 fn open_certificate(
-    _active: &RecoveryActivation, expected: &Bucket, window: Window, tenure: &Tenure,
-    witnessed_now: Timestamp, key: &DataKey, locator: &str, sealed: &[u8],
+    _active: &RecoveryActivation, expected: &Bucket, live: &EligibleBucket, tenure: &Tenure,
+    locator: &str, sealed: &[u8],
 ) -> Result<CertificateBody> {
-    if witnessed_now == Timestamp::MIN {
-        return Err(Anomaly::from_code(KEY_HOME, "Recovery requires a witnessed admission time"));
-    }
-    if witnessed_now >= expected.expires_at {
-        return Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::KeyExpired).code(), "The recovery bucket has expired"));
-    }
-    let opened = aead::open(key, &expected.aad(locator)?, sealed)?;
+    let opened = aead::open(&live.key, &expected.aad(locator)?, sealed)?;
     let bytes = opened.strip_prefix(CERTIFICATE).ok_or_else(invalid_bucket)?;
     let certificate: Certificate = serde_json::from_slice(bytes).map_err(|_| invalid_bucket())?;
     if canonical(CERTIFICATE, &certificate)?.as_slice() != opened.as_slice()
@@ -281,7 +278,7 @@ fn open_certificate(
     {
         return Err(fault("Recovery certificate does not authenticate its exact bucket and writer cut"));
     }
-    certificate.body.check(window)?;
+    certificate.body.check(live.window)?;
     Ok(certificate.body)
 }
 
@@ -397,9 +394,27 @@ impl FamilyHead {
 }
 
 pub struct EligibleBucket {
+    pub bucket: Bucket,
+    pub window: Window,
     pub witnessed_now: Timestamp,
     pub signed_restorable_floor: u64,
     pub key: DataKey,
+}
+
+impl EligibleBucket {
+    fn check(&self, expected: &Bucket) -> Result<()> {
+        if self.bucket != *expected {
+            return Err(fault("Recovery authority opened a different bucket"));
+        }
+        expected.check(self.window, expected.start)?;
+        if self.witnessed_now == Timestamp::MIN || self.witnessed_now < expected.start {
+            return Err(Anomaly::from_code(KEY_HOME, "Recovery requires an admission time in the bucket's lifetime"));
+        }
+        if self.witnessed_now >= expected.expires_at {
+            return Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::KeyExpired).code(), "The recovery bucket has expired"));
+        }
+        Ok(())
+    }
 }
 
 pub struct CommittedRecoveryState {
@@ -429,6 +444,7 @@ pub enum Exposure {
 #[async_trait]
 pub trait RecoveryAuthority: Send + Sync {
     /// Check the current destruction journal and witnessed time before issuing this exact bucket key.
+    /// Open its immutable class window from the same authoritative policy used at bucket creation.
     async fn eligible_bucket(&self, bucket: &Bucket) -> Result<EligibleBucket>;
     /// Open the reported key from the keeper's authenticated half-open tenure.
     async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64) -> Result<Tenure>;
@@ -452,7 +468,6 @@ pub trait RecoveryImageBuilder: Send + Sync {
 
 pub struct RestoreRequest<'a> {
     pub bucket: &'a Bucket,
-    pub window: Window,
     pub writer_epoch: NonZeroU64,
     pub region: &'a str,
     pub certificate_locator: &'a str,
@@ -470,6 +485,7 @@ pub async fn admit_restore<B: RecoveryImageBuilder>(
     }
     for _ in 0..16 {
         let live = authority.eligible_bucket(request.bucket).await?;
+        live.check(request.bucket)?;
         if request.through < live.signed_restorable_floor {
             return Err(Anomaly::from_code(
                 Kind::NotFound(NotFoundKind::CutRetired).code(), "Recovery request precedes the signed restorable floor",
@@ -477,9 +493,7 @@ pub async fn admit_restore<B: RecoveryImageBuilder>(
         }
         let tenure = authority.tenure(request.bucket, request.writer_epoch).await?;
         let sealed = custody.read_sealed(request.bucket, request.region, request.certificate_locator).await?;
-        let body = open_certificate(
-            active, request.bucket, request.window, &tenure, live.witnessed_now, &live.key, request.certificate_locator, &sealed,
-        )?;
+        let body = open_certificate(active, request.bucket, &live, &tenure, request.certificate_locator, &sealed)?;
         if tenure.epoch != request.writer_epoch || request.through < body.base.last || request.through > body.through {
             return Err(fault("Recovery request is outside the certificate coverage"));
         }
@@ -490,7 +504,7 @@ pub async fn admit_restore<B: RecoveryImageBuilder>(
             objects.push(open_object(active, request.bucket, object, &live.key, &sealed)?);
         }
         let mut image = builder.build(&body, request.through, objects).await?;
-        request.bucket.check(request.window, image.cut_time())?;
+        request.bucket.check(live.window, image.cut_time())?;
         let mut marks = body.base_marks.iter().map(|mark| (mark.issuer, *mark)).collect::<BTreeMap<_, _>>();
         for (index, header) in chain.iter().enumerate() {
             let state = authority.committed_state(header).await?;
