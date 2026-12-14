@@ -14670,8 +14670,7 @@ class ShellTests(unittest.TestCase):
             ("restorable-floor", "History refuses strictly below the selected version floor",
              "version < self.version_floor", ("version <= self.version_floor",)),
             ("restorable-floor", "History compares recorded data time to its own inclusive floor",
-             "recorded_time.unwrap_or(Timestamp::MIN) < floor",
-             ("recorded_time.unwrap_or(Timestamp::MIN) <= floor", "self.head.version().0 < floor.0")),
+             "&& time < floor", ("&& time <= floor", "&& self.head.version().0 < floor.0")),
         ):
             self.check_rejected_replacements(shell, law, original, changes)
 
