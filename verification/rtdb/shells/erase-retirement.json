@@ -29,10 +29,12 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/adapter.rs"
+        "rust/crates/database/src/adapter.rs",
+        "rust/crates/erasure/src/settlement.rs"
       ],
       "require": {
-        "the hosted archive precedes arming collection on every settled status retry": "if receipt\\.is_settled\\(\\) \\{\\s*archive\\.archive\\(site\\.database, position, receipt\\)\\.await\\?;\\s*site\\.arm_erase_collection\\(\\)\\.await\\?;"
+        "the hosted archive precedes arming collection on every settled status retry": "if records\\.archive_settled\\(erased\\.position\\(\\), &state\\)\\.await\\? \\{\\s*site\\.arm_erase_collection\\(\\)\\.await\\?;",
+        "only a settled receipt is archived, and its archive is stored before it is reported": "if !receipt\\.is_settled\\(\\) \\{\\s*return Ok\\(false\\);\\s*\\}\\s*archive\\.archive\\(self\\.issuer, position, receipt\\)\\.await\\?;\\s*Ok\\(true\\)"
       }
     },
     {

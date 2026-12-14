@@ -5,6 +5,7 @@ A member resolving that erase carries the same stamp in its own transaction and 
 An admitted mask includes stamps from the entries in its committed prefix, including entries above the selected data cut.
 
 The committed erase ledger supplies the family mask and the R53 purge receipt accounts for physical settlement across the family.
+`rtdb-erasure::settlement` reads an erase's settlement and its reported state from the issuer's erase ledger and progress records alone; `rtdb-database` serves EraseStatus through it and arms erase collection once it archives a settled receipt.
 The purge follows each member's registered current, retained and fork-birth roots, and carries prior members forward until authenticated disposal and regional lease expiry.
 The issuer publishes one sealed ledger entry and raises its one monotone masking mark after key publication.
 The ledger and mark readers refuse retired fields, including anchor lists and historical publisher marks.

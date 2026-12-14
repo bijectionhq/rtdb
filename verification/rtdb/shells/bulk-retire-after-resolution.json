@@ -34,7 +34,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/adapter.rs"
+        "rust/crates/erasure/src/settlement.rs"
       ],
       "require": {
         "BK2 ordinary settlement refuses a receipt from a bulk entry": "let Some\\(units\\) = entry\\.ordinary_purge_units\\(\\) else \\{ return Ok\\(Settlement::Pending\\) \\};"

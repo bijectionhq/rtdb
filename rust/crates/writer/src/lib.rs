@@ -13,7 +13,7 @@ pub mod speculation;
 
 pub use opener::{CensusFenceReader, DatabaseOpener, DatabaseSettings, OpenerInterpreters, OpenerParts, PoolPorts, ReservationLimitsReader, ReservationPolicy};
 pub use pipeline::{
-    CommittedErase, Drained, EquivocationReport, FollowerSeed, Narrowing, ScopeRef, SeatGrant, WriterAdmission, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, DEFAULT_LEGAL_ERASURE_BOUND, EraseSite, WriterOptions, Parked, PlannedPublisher, Role, WriterHandle, WriterStatus,
+    Drained, EquivocationReport, FollowerSeed, Narrowing, ScopeRef, SeatGrant, WriterAdmission, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, DEFAULT_LEGAL_ERASURE_BOUND, EraseSite, WriterOptions, Parked, PlannedPublisher, Role, WriterHandle, WriterStatus,
 };
 pub use pipeline::page_cache;
 pub use pipeline::ReadIndex;

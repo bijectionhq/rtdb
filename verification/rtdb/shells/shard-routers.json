@@ -19,10 +19,10 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/adapter.rs"
+        "rust/crates/erasure/src/settlement.rs"
       ],
       "require": {
-        "purge status checks the original issuer for router retirements": "Ok\\(evidence\\.retired_routers\\(\\*issuer\\.as_bytes\\(\\),\\s+rtdb_value::coord::Version\\(position\\),\\s+models\\.into_keys\\(\\)\\)\\)"
+        "purge status checks the original issuer for router retirements": "Ok\\(evidence\\.retired_routers\\(\\*self\\.issuer\\.as_bytes\\(\\),\\s+Version\\(position\\),\\s+models\\.into_keys\\(\\)\\)\\)"
       }
     },
     {

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/database/src/adapter.rs"
+        "rust/crates/erasure/src/settlement.rs"
       ],
       "require": {
         "the Home receipt takes kept totals from the original sealed entry": "let\\s+kept_totals\\s+=\\s+entry\\.kept_totals\\.clone\\(\\);"

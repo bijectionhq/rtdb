@@ -44,21 +44,26 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/adapter_submit.rs"
+        "rust/crates/writer/src/pipeline/adapter_submit.rs",
+        "rust/crates/erasure/src/settlement.rs",
+        "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "hosted erase status uses the configured marks": "let entry = match &self\\.masking_marks \\{\\s*Some\\(marks\\) => marks\\.committed_entry\\(self\\.store\\.as_ref\\(\\), issuer, position\\)\\.await,[\\s\\S]*?\\}\\?;\\s*Ok\\(entry\\.map\\(CommittedErase\\)\\)",
+        "hosted erase status uses the configured marks": "let entry = match self\\.marks \\{\\s*Some\\(marks\\) => marks\\.committed_entry\\(self\\.store, self\\.issuer, position\\)\\.await,[\\s\\S]*?\\}\\?;\\s*Ok\\(entry\\.map\\(CommittedErase\\)\\)",
+        "hosted erase status reads its erase site's masking marks": "ErasureRecords::new\\(&site\\.store, &site\\.domain, site\\.database, site\\.masking_marks\\(\\)\\)",
         "the erase site receives the domain masking marks": "masking_marks: self\\.database\\.options\\.masking_marks\\.clone\\(\\),"
       }
     },
     {
       "paths": [
-        "rust/crates/database/src/adapter.rs"
+        "rust/crates/database/src/adapter.rs",
+        "rust/crates/erasure/src/settlement.rs"
       ],
       "require": {
-        "a later erase counts toward a receipt only once its entry is committed (SHARD-v2 R53)": "async fn family_receipt\\([\\s\\S]*?let Some\\(committed\\) = site\\.committed_entry\\(site\\.database, later\\)\\.await\\? else \\{ continue \\};",
-        "the receipt returns the bound from its ledger entry": "let\\s+Some\\(committed\\)\\s*=\\s*site\\.committed_entry\\(site\\.database,\\s*position\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::UNKNOWN_ERASURE,[^;]*;\\s*\\};\\s*let\\s+entry\\s*=\\s*committed\\.into_entry\\(\\);\\s*let\\s+erased\\s*=\\s*Cut\\s*\\{\\s*basis:\\s*erased,\\s*system_time:\\s*entry\\.t_e\\s*\\};\\s*let\\s+\\(target,\\s*erase_by\\)\\s*=\\s*\\(rtdb_history::erasure_time::purge_target\\(entry\\.t_e\\),\\s*entry\\.erase_by\\);",
-        "the family mask is acknowledged from the issuer's marked entry independently of member purge": "match family_receipt\\(site, position, entry, &evidence\\)\\.await\\? \\{\\s*Ok\\(receipt\\) => Some\\(receipt\\),\\s*Err\\(Owed::StagingHeld \\{ \\.\\. \\}\\) => return Ok\\(Settlement::StagingHeld\\),\\s*Err\\(Owed::Unread \\| Owed::Rewrite \\{ \\.\\. \\} \\| Owed::Disposal \\{ \\.\\. \\} \\| Owed::Shredding \\{ \\.\\. \\}\\) => return Ok\\(Settlement::Pending\\),\\s*\\}[\\s\\S]*?let Some\\(committed\\) = site\\.committed_entry\\(site\\.database, position\\)\\.await\\? else \\{[^}]*\\};\\s*let entry = committed\\.into_entry\\(\\);[\\s\\S]*?let family_masked = true;[\\s\\S]*?match\\s+settled\\(&site,\\s*position,\\s*&entry\\)\\.await\\?\\s*\\{\\s*Settlement::Purged\\(settled\\)\\s*=>\\s*settled,\\s*Settlement::Pending\\s*=>\\s*return Ok\\(ErasureState::Pending \\{\\s*erased, target, erase_by, family_masked, replica_unavailable_regions: Default::default\\(\\),\\s*\\}\\),"
+        "a later erase counts toward a receipt only once its entry is committed (SHARD-v2 R53)": "async fn family_receipt\\([\\s\\S]*?let Some\\(committed\\) = self\\.committed\\(later\\)\\.await\\? else \\{ continue \\};",
+        "the receipt returns the bound from its ledger entry": "let\\s+entry\\s*=\\s*committed\\.entry\\(\\);\\s*let\\s+position\\s*=\\s*erased\\.position\\(\\);\\s*let\\s+erased\\s*=\\s*TimedCut\\s*\\{\\s*basis:\\s*erased,\\s*system_time:\\s*entry\\.t_e\\s*\\};\\s*let\\s+\\(target,\\s*erase_by\\)\\s*=\\s*\\(rtdb_history::erasure_time::purge_target\\(entry\\.t_e\\),\\s*entry\\.erase_by\\);",
+        "an erase status with no committed ledger entry finds no erase": "let\\s+Some\\(committed\\)\\s*=\\s*records\\.committed\\(erased\\.position\\(\\)\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::UNKNOWN_ERASURE,[^;]*;\\s*\\};\\s*let\\s+state\\s*=\\s*records\\.state\\(erased,\\s*&committed,",
+        "the family mask is acknowledged from the issuer's marked entry independently of member purge": "let entry = committed\\.entry\\(\\);[\\s\\S]*?let family_masked = true;[\\s\\S]*?match\\s+self\\.settlement\\(position,\\s*entry\\)\\.await\\?\\s*\\{\\s*Settlement::Purged\\(settled\\)\\s*=>\\s*settled,\\s*Settlement::Pending\\s*=>\\s*return Ok\\(ErasureState::Pending \\{\\s*erased, target, erase_by, family_masked, replica_unavailable_regions: Default::default\\(\\),\\s*\\}\\),[\\s\\S]*?match self\\.family_receipt\\(position, entry, &evidence\\)\\.await\\? \\{\\s*Ok\\(receipt\\) => Some\\(receipt\\),\\s*Err\\(Owed::StagingHeld \\{ \\.\\. \\}\\) => return Ok\\(Settlement::StagingHeld\\),\\s*Err\\(Owed::Unread \\| Owed::Rewrite \\{ \\.\\. \\} \\| Owed::Disposal \\{ \\.\\. \\} \\| Owed::Shredding \\{ \\.\\. \\}\\) => return Ok\\(Settlement::Pending\\),\\s*\\}"
       },
       "forbid": {
         "the erase status never recomputes the legal deadline": "legal_erase_by\\("

@@ -227,16 +227,10 @@ pub struct EraseSite {
     retirement_due: Option<std::sync::Arc<dyn crate::due::DueReporter>>,
 }
 
-/// An erase whose ledger entry is covered by its issuer's publication boundary.
-pub struct CommittedErase(rtdb_erase_ledger::erase_ledger::Entry);
-
-impl CommittedErase {
-    pub fn into_entry(self) -> rtdb_erase_ledger::erase_ledger::Entry { self.0 }
-}
-
 impl EraseSite {
-    pub fn purge_archive(&self) -> Option<rtdb_erase_ledger::purge_archive::PurgeArchive<'_>> {
-        self.masking_marks.as_ref().map(|marks| marks.purge_archive())
+    /// The database's masking marks, where its writer publishes them.
+    pub fn masking_marks(&self) -> Option<&rtdb_erase_ledger::erase_ledger::MaskingMarks> {
+        self.masking_marks.as_ref()
     }
 
     pub async fn arm_erase_collection(&self) -> Result<()> {
@@ -244,15 +238,6 @@ impl EraseSite {
             reporter.arm_erase_collection(self.database).await?;
         }
         Ok(())
-    }
-
-    /// Reads the erase named by the receipt, after checking publication where the domain has masking registers.
-    pub async fn committed_entry(&self, issuer: uuid::Uuid, position: u64) -> Result<Option<CommittedErase>> {
-        let entry = match &self.masking_marks {
-            Some(marks) => marks.committed_entry(self.store.as_ref(), issuer, position).await,
-            None => rtdb_erase_ledger::erase_ledger::written_entry(self.store.as_ref(), &self.domain, issuer, position).await,
-        }?;
-        Ok(entry.map(CommittedErase))
     }
 }
 
