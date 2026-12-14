@@ -95,6 +95,24 @@ fn placed_zone(response: &[u8], account: &str, instance: &str) -> Result<Option<
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn ec2_placement_refuses_an_invalid_instance_id_before_sending() {
+        let network = Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic()));
+        let http = HttpClient::new(
+            Infrastructure::new(network, vec![], None).unwrap(),
+            rtdb_budget::memory::MemoryBudget::new(1 << 20),
+        );
+        let credentials = SharedCredentialsProvider::new(
+            aws_credential_types::Credentials::new("access", "secret", None, None, "test"),
+        );
+        let placement = Ec2KeeperPlacement::new(
+            http, credentials, "eu-west-1".into(), AccountId::parse("123456789012").unwrap(),
+            "https://ec2.eu-west-1.amazonaws.com".into(), rtdb_effects::system::wall(),
+        );
+        let error = placement.zone("i-0123456789ABCDEF0").await.unwrap_err();
+        assert_eq!(error.code, rtdb_identity::errors::ISSUANCE_REFUSED);
+    }
+
     #[test]
     fn describe_instances_binds_the_zone_id_to_the_exact_account_and_instance() {
         let response = br#"<DescribeInstancesResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/">

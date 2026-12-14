@@ -452,13 +452,13 @@ mod tests {
             assert_eq!(names.iter().find_map(GeneralName::dns_name), dns);
             let uris = names.iter().filter_map(GeneralName::uniform_resource_identifier).collect::<Vec<_>>();
             assert_eq!(uris.len(), 3);
-            assert_eq!(codec.decode(&mut uris.into_iter()).unwrap(), subject.with_domain(domain.clone()).unwrap());
+            assert_eq!(codec.decode(&mut uris.into_iter()).unwrap(), subject);
         }
     }
 
     #[tokio::test]
     async fn private_ca_keeper_names_are_the_four_logkeeper_uris() {
-        let codec = rtdb_identity::UrnSubjectCodec::rtdb();
+        let codec = rtdb_identity::UrnSubjectCodec::logkeeper();
         let domain = DomainName::try_from("storage-main".to_owned()).unwrap();
         let bindings = TestPoolDomains(std::sync::Mutex::new(Ok(None)));
         let clients = ClientDomain::new("cell.example.com").unwrap();
