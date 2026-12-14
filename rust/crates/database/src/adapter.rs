@@ -7,11 +7,10 @@ use rtdb_index::generation::RouterRetirement;
 use rtdb_log::sealed_frame::SealedFrame;
 use rtdb_tx::publication::{Part, PartKey, PublicationId};
 use rtdb_typed::purge::{DurableSettlement, MemberDischarge};
-use rtdb_typed::submit::{Decided, HistoryWindow};
-use rtdb_value::{coord::{DatabaseId, SpeculativeGeneration}, hash::Digest, labels::DecisionVisibility};
-use rtdb_writer::adapter_submit::SpeculativeSubmit;
+use rtdb_typed::submit::HistoryWindow;
+use rtdb_value::{coord::DatabaseId, hash::Digest, labels::DecisionVisibility};
+use rtdb_writer::adapter_submit::SubmitOptions;
 use rtdb_writer::publication::{PublicationAdmission, StagedPart};
-use tokio::sync::oneshot;
 use uuid::Uuid;
 
 use {
@@ -21,13 +20,6 @@ use {
 };
 
 use super::DatabaseHandle;
-
-/// The optional delivery channel and speculative basis for an adapter submit.
-pub struct SubmitProgress {
-    pub span: bool,
-    pub basis_generation: Option<SpeculativeGeneration>,
-    pub decided: oneshot::Sender<Decided>,
-}
 
 /// What a purged erase's receipt is made of: the router retirements and kept totals it lists and the evidence of every member's
 /// purge, once the erase is purged in every region and in every database it reached.
@@ -150,22 +142,17 @@ impl DatabaseHandle {
         &self, epoch: u64, principal: [u8; 32], submit: Submit, seal: SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
     ) -> Result<(AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), None, None, Default::default(), None, None).await
+        self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), None, SubmitOptions::default(), Default::default(), None, None).await
     }
 
     pub async fn adapter_submit_ordered(
         &self, epoch: u64, principal: [u8; 32], submit: Submit, seal: SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
-        turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, progress: Option<crate::SubmitProgress>,
+        turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: SubmitOptions,
         fences: rtdb_tx::transact::FencePremises, custody_edep: Option<u64>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     ) -> Result<(AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        let speculation = progress.map_or_else(SpeculativeSubmit::default, |progress| SpeculativeSubmit {
-            span: progress.span,
-            basis_generation: progress.basis_generation,
-            decided: Some(progress.decided),
-        });
-        let (receipt, seal) = self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences, custody_edep, descendant_reader).await?;
+        let (receipt, seal) = self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep, descendant_reader).await?;
         Ok((AdapterReceipt {
             basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter, reservation_guard: receipt.reservation_guard,
             extension: receipt.extension,
@@ -177,10 +164,6 @@ impl DatabaseHandle {
         deadline: Timestamp,
     ) -> Result<rtdb_typed::reservation::Grant> {
         self.writes.redeem_reservation_conflict(epoch, conflict, deadline).await
-    }
-
-    pub(crate) async fn require_dedicated_turn(&self, epoch: u64) -> Result<()> {
-        self.writes.require_dedicated_turn(epoch).await
     }
 
     pub async fn adapter_handoff(&self, from_epoch: Option<u64>) -> Result<AdapterHandoff> {

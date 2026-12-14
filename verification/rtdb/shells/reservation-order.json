@@ -83,7 +83,7 @@
         "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
-        "a hosted Submit compares its retained receipt before fresh ticket admission": "(?s)async fn decide_one\\([^)]*\\) -> Result<Planned> \\{\\s*if let Some\\(receipt\\) = self\\.database\\.retry_transaction\\(request, order\\)\\.await\\? \\{\\s*return Ok\\(Planned::Answer\\(receipt\\)\\);\\s*\\}\\s*self\\.decide_fresh\\(request, order, claims, prefetched, basis\\)\\.await\\s*\\}\\s*async fn decide_fresh\\([^)]*\\) -> Result<Planned> \\{\\s*let scope = order\\.authority\\(\\);\\s*self\\.database\\.require_speculative_basis\\(basis\\)\\?;\\s*if let Some\\(turn\\) = request\\.turn\\(\\) \\{\\s*self\\.database\\.require_keyed_turn\\(turn\\)\\?;",
+        "a hosted Submit compares its retained receipt before fresh ticket admission": "(?s)async fn decide_one\\([^)]*\\) -> Result<Planned> \\{\\s*if let Some\\(receipt\\) = self\\.database\\.retry_transaction\\(request, order, basis\\)\\.await\\? \\{\\s*return Ok\\(Planned::Answer\\(receipt\\)\\);\\s*\\}\\s*self\\.decide_fresh\\(request, order, claims, prefetched, basis\\)\\.await\\s*\\}\\s*async fn decide_fresh\\([^)]*\\) -> Result<Planned> \\{\\s*let scope = order\\.authority\\(\\);\\s*self\\.database\\.require_speculative_basis\\(basis\\)\\?;\\s*if let Some\\(turn\\) = request\\.turn\\(\\) \\{\\s*self\\.database\\.require_keyed_turn\\(turn\\)\\?;",
         "the local grant ends in the same frame and bounds its append": "write\\.admit_before = Some\\(ticket\\.lapse\\(\\)\\);\\s*write\\.entry\\.record = Record::Reservation\\(ReservationRecord \\{\\s*sequence: ticket\\.sequence\\(\\), event: ReservationEvent::Ended,",
         "the local decision checks the turn and judges the candidate before taking the grant": "(?s)let checked = self\\.database\\.check_local_turn.*?let decision = resolve_reads\\(.*?checked\\.as_ref\\(\\),\\s*\\|pipeline, reads\\| into_tx_decision\\(pipeline\\.decide_kernel\\(&kernel, reads, context\\)\\?\\),\\s*\\)\\.await\\?;\\s*writer\\.took\\(stream, grant, &decision\\)\\?;"
       }
@@ -196,7 +196,7 @@
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "the database adapter passes the turn to the writer": "self\\.writes\\.adapter_submit_with_fences\\(epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences, custody_edep, descendant_reader\\)\\.await\\?"
+        "the database adapter passes the turn to the writer": "self\\.writes\\.adapter_submit_with_fences\\(epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep, descendant_reader\\)\\.await\\?"
       }
     },
     {
@@ -392,7 +392,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "Submit requires dedicated authority for either a ticket or a grant request before ordering (P11)": "if \\(turn\\.attempt\\.is_some\\(\\) \\|\\| reserve_dedicated_turn_before\\.is_some\\(\\)\\)\\s*&& let Err\\(error\\) = self\\.attachment\\(\\)\\.require_dedicated_turn\\(writer\\.epoch\\.0, &self\\.cancellation\\)\\.await\\s*\\{\\s*return Ok\\(rtdb_adapter_protocol::status::indeterminate_submit\\(&error\\)\\);\\s*\\}[\\s\\S]+?\\.adapter_submit_ordered\\("
+        "Submit carries the dedicated authority requirement for either a ticket or a grant request (P11)": "let options = rtdb_database::SubmitOptions \\{[\\s\\S]*?require_dedicated_turn: turn\\.attempt\\.is_some\\(\\) \\|\\| reserve_dedicated_turn_before\\.is_some\\(\\),[\\s\\S]*?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, seal, grant,\\s*visibility, turn, work, options,"
       }
     },
     {
@@ -405,11 +405,11 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/writer/ports.rs",
+        "rust/crates/writer/src/pipeline/writer/decisions.rs",
         "rust/crates/writer/src/pipeline/turns.rs"
       ],
       "require": {
-        "a dedicated turn admission checks the current writer epoch (P11)": "Self::RequireDedicatedTurn \\{ epoch, reply \\} => \\{\\s*let result = db\\.write_view\\(\\)\\.require_adapter_epoch\\(epoch\\)\\.and_then\\(\\|\\(\\)\\| db\\.require_dedicated_turn\\(\\)\\);",
+        "a dedicated turn admission checks the current writer epoch (P11)": "(?s)async fn require_fresh_transaction_order\\(.*?if let TransactionOrder::Granted \\{ epoch, expiry, erases \\} = order \\{\\s*self\\.require_granted_scope\\(request, epoch, erases\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*self\\.require_grant_unexpired\\(expiry\\)\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*\\}\\s*if let TransactionOrder::Bound \\{ epoch \\} = order \\{\\s*self\\.write_view\\(\\)\\.require_adapter_epoch\\(epoch\\)\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*\\}\\s*if require_dedicated_turn \\{\\s*self\\.require_dedicated_turn\\(\\)\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;",
         "only mounted dedicated ordering admits a turn offer (P11)": "fn require_dedicated_turn\\(&self\\) -> Result<\\(\\)> \\{\\s*if matches!\\(self\\.options\\.reservation_policy, crate::ReservationPolicy::Fixed\\(Some\\(_\\)\\)\\) \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*Err\\(rtdb_tx::transact::reservation_refused\\(Refusal::Disabled\\)\\)"
       }
     },

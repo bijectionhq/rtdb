@@ -109,11 +109,14 @@ Release compares that exact prefix to the then-current prefix and refuses delive
 A generation combines a fresh head incarnation with a checked counter.
 Withdrawal, recovery, relevant ordered controls and new lineage erasures retire the generation.
 A rebuild or a writer restart gives the new head a fresh incarnation even when it starts from the same applied cut.
-The writer compares `SubmitRequest.basis_generation` to the live generation before deciding, including after any refresh that changed the head.
-A mismatch returns `GenerationEnded` with effect `NOT_APPLIED` for that submit, without taking a position or affecting its batch mates.
+Data binds Submit to the ordered writer independently of the speculative snapshot, so a retry can reach its receipt even when the snapshot is absent.
+The writer first compares the authenticated key to the retained receipt or joins the same key's pending decision.
+For fresh work it compares `SubmitRequest.basis_generation` to the live generation after refresh and before assigning a position.
+A mismatch returns `GenerationEnded` with effect `MAY_HAVE_APPLIED` and leaves the log and other decisions unchanged.
+If routing or receipt lookup cannot settle the key, the refusal preserves its typed reason and leaves the effect indeterminate.
 A valid basis read at position `s` precedes its write's decision position, and `Applied` implies durability of the prefix through that basis.
 Write-free validation uses an applied cut and accepts no speculative basis.
-An epoch-bound submit that can erase rechecks the writer scope before dispatch even when it carries a speculative basis.
+A fresh epoch-bound submit rechecks the writer scope at the ordered decision, including for erasure.
 
 The single-owner writer emits the optional `SubmitReply.decided` frame only after publishing a speculative head containing the decision.
 For a serial erase, this publication follows its append and lineage ledger settlement.

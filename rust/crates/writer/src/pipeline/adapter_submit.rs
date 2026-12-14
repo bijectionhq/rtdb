@@ -17,9 +17,18 @@ use rtdb_value::{
     error::{ADAPTER_FENCED, Anomaly, ConflictKind, Kind, Result, RouteRefusal},
 };
 
-/// Admission and progress of one typed submit.
+/// A serving scope that fresh work must still hold.
+#[derive(Clone)]
+pub struct SubmitScope {
+    pub epoch: u64,
+    pub pool: Option<String>,
+}
+
+/// Fresh admission, basis and progress of one typed submit.
 #[derive(Default)]
-pub struct SpeculativeSubmit {
+pub struct SubmitOptions {
+    pub serving_scope: Option<SubmitScope>,
+    pub require_dedicated_turn: bool,
     pub span: bool,
     pub basis_generation: Option<SpeculativeGeneration>,
     pub decided: Option<tokio::sync::oneshot::Sender<adapter::Decided>>,
@@ -29,19 +38,16 @@ pub fn not_seat() -> Anomaly {
     Anomaly::from_code(Kind::Route(RouteRefusal::NotSeat).code(), "The seat publishes no speculative head")
 }
 
-pub(super) fn generation_ended() -> Anomaly {
-    Anomaly::from_code(Kind::Conflict(ConflictKind::GenerationEnded).code(), "The speculative basis generation ended")
-}
-
 impl super::WriterCore {
-    /// Called by the writer before receipt lookup, retry joining or allocating a position.
+    /// Requires a live basis before deciding fresh work, after settling the authenticated key.
     pub(super) fn require_speculative_basis(&self, basis: Option<SpeculativeGeneration>) -> Result<()> {
         if let Some(basis) = basis
             && !self.write_state.writer.as_ref().is_some_and(|writer| {
                 !writer.recovering && writer.pipeline.generation() == basis
             })
         {
-            return Err(generation_ended());
+            return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::GenerationEnded).code(),
+                "The speculative basis generation ended").with_prior_use_unknown());
         }
         Ok(())
     }

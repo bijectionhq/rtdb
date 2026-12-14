@@ -21,7 +21,7 @@ use rtdb_adapter_protocol::{
     DataSubmitError, RefusalEffect, SubmitResult, Verb, WriterBinding,
     database::{rebound, to_wire}, lower_publication_part,
     proto::{self, refusal::Reason, submit_reply},
-    status::{RefusalVerbExt as _, decode_status_refusal, effect_for, reason_for_anomaly, status_from_anomaly, status_from_external, status_from_refusal, status_with_metadata, unsupported_status},
+    status::{RefusalVerbExt as _, effect_for, reason_for_anomaly, status_from_anomaly, status_from_refusal, unsettled_write_status, unsupported_status},
     fields,
 };
 
@@ -77,18 +77,6 @@ fn publish_refusal(reason: Reason) -> Status {
     status_from_refusal(proto::Refusal::new(reason, RefusalEffect::MayHaveApplied), "Publication refused")
 }
 
-pub(in crate::data) fn publish_indeterminate(error: Status) -> Status {
-    let error = status_from_external(error, RefusalEffect::MayHaveApplied);
-    let mut refusal = decode_status_refusal(&error).expect("a normalized status carries a refusal");
-    refusal.effect = proto::refusal::Effect::MayHaveApplied as i32;
-    let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error);
-    let status = status_with_metadata(error.code(), error.message(), refusal, error.metadata().clone());
-    match anomaly {
-        Some(error) => rtdb_wire::grpc::with_error_detail(status, rtdb_wire::grpc::detail(error.with_prior_use_unknown())),
-        None => status,
-    }
-}
-
 /// Static admission refusals are definite even before a writer is selected.
 pub(in crate::data) fn publish_route_failure(error: Status) -> Status {
     use rtdb_value::error::{Kind, RouteRefusal};
@@ -96,7 +84,7 @@ pub(in crate::data) fn publish_route_failure(error: Status) -> Status {
         || matches!(error.code(), tonic::Code::InvalidArgument | tonic::Code::NotFound | tonic::Code::Unimplemented),
         |error| matches!(error.kind, Kind::Incorrect(_) | Kind::NotFound(_) | Kind::Unsupported(_) | Kind::Route(RouteRefusal::Gone)),
     );
-    if static_error { error } else { publish_indeterminate(error) }
+    if static_error { error } else { unsettled_write_status(error) }
 }
 
 fn stage_refusal(error: Anomaly, bindings: &BTreeMap<StageBindingLocation, BindingRef>) -> Status {
@@ -163,7 +151,7 @@ impl WriteCall {
             return Err(refusal(verb, rebound(self.database_id()), false));
         }
         let scope_epoch = if verb == Verb::Publish { None } else { target.writer_epoch };
-        let binding = self.bind_writer(None, scope_epoch).await.map_err(pre)?;
+        let binding = self.bind_writer(scope_epoch).await.map_err(pre)?;
         if verb != Verb::Publish && target.writer_epoch.is_some_and(|epoch| epoch != binding.epoch.0) {
             return Err(pre(Reason::Fenced(proto::refusal::Fenced { fence: None, current: None, raised_at: None, epoch: Some(binding.epoch.0) })));
         }
@@ -246,7 +234,7 @@ impl WriteCall {
         self.publish_scope(writer.epoch.0).await?;
         self.check_reader_authority().await.map_err(publish_refusal)?;
         publish_reply(to_wire(target.database), result, kind)
-            .map_err(publish_indeterminate)
+            .map_err(unsettled_write_status)
     }
 
     pub(in crate::data) async fn publish_reply_pages(

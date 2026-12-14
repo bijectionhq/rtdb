@@ -340,19 +340,12 @@ pub(super) async fn stage_batch(
     let mut distinct = Vec::new();
     let mut keys = BTreeSet::new();
     for work in queued {
-        if let Err(error) = database.require_speculative_basis(work.origin.basis_generation()) {
-            work.origin.refuse(error);
-            continue;
-        }
         let key = work.key();
         if keys.contains(&key) {
             stage_distinct_batch(database, staged, joined, std::mem::take(&mut distinct)).await;
             keys.clear();
-            if let Err(error) = database.require_speculative_basis(work.origin.basis_generation()) {
-                work.origin.refuse(error);
-                continue;
-            }
         }
+        // A staged key already passed retained-receipt lookup and stays reserved through settlement.
         if database.write_state.writer.as_ref().is_some_and(|writer| writer.pipeline.is_deciding(&key.key, key.namespace)) {
             joined.0.entry(key).or_default().push(work);
         } else {
@@ -470,4 +463,89 @@ async fn fail(
         tracing::warn!(database = %database.options.database, code = %error.code.name, "Refresh after a failed write did not finish; the next read retries it");
     }
     status.publish(database);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
+
+    fn work(
+        request: GuardedWrite, epoch: u64, basis: SpeculativeGeneration,
+    ) -> (Work, oneshot::Receiver<Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>>) {
+        let (reply, result) = oneshot::channel();
+        let origin = Origin::Typed {
+            epoch,
+            grant: None,
+            seal: rtdb_typed::submit::SubmitSeal::ReceiptOnly,
+            options: SubmitOptions { basis_generation: Some(basis), ..Default::default() },
+            reply,
+        };
+        (Work { request, claims: VerifiedClaims::default(), origin, prefetched: None }, result)
+    }
+
+    #[tokio::test]
+    async fn a_queued_group_replays_a_retained_receipt_after_the_basis_ends() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let request = put(1, 1, "once");
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let pipeline = &writer.write_state.writer.as_ref().unwrap().pipeline;
+        let old_basis = pipeline.generation();
+        let applied = writer.apply_serial_transaction(&request, TransactionOrder::Bound { epoch }, Some(old_basis))
+            .await.unwrap().receipt;
+        let pipeline = &mut writer.write_state.writer.as_mut().unwrap().pipeline;
+        pipeline.next_generation();
+        let current_basis = pipeline.generation();
+        let (current, current_reply) = work(request.clone(), epoch, current_basis);
+        let (ended, ended_reply) = work(request, epoch, old_basis);
+        let (fresh, mut fresh_reply) = work(put(2, 2, "fresh"), epoch, current_basis);
+        let (vacant, vacant_reply) = work(put(3, 3, "refused"), epoch, old_basis);
+        let mut staged = VecDeque::new();
+        let mut joined = JoinedRetries::default();
+
+        stage_batch(&mut writer, &mut staged, &mut joined, vec![current, ended, fresh, vacant]).await;
+
+        let expected = Receipt { replayed: true, ..applied };
+        assert_eq!(current_reply.await.unwrap().unwrap().0, expected);
+        assert_eq!(ended_reply.await.unwrap().unwrap().0, expected);
+        let refusal = vacant_reply.await.unwrap().unwrap_err();
+        assert!(refusal.is(&Kind::Conflict(ConflictKind::GenerationEnded)));
+        assert!(refusal.prior_use_unknown());
+        assert!(matches!(fresh_reply.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
+        assert_eq!(staged.len(), 1);
+        assert_eq!(writer.head().cut().basis, expected.basis);
+    }
+
+    #[tokio::test]
+    async fn a_queued_retry_joins_the_original_decision_after_the_basis_ends() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let basis = writer.write_state.writer.as_ref().unwrap().pipeline.generation();
+        let request = put(1, 1, "once");
+        let (original, original_reply) = work(request.clone(), epoch, basis);
+        let (retry, mut retry_reply) = work(request, epoch, basis);
+        let mut staged = VecDeque::new();
+        let mut joined = JoinedRetries::default();
+
+        stage_batch(&mut writer, &mut staged, &mut joined, vec![original]).await;
+        assert_eq!(staged.len(), 1);
+        writer.write_state.writer.as_mut().unwrap().pipeline.next_generation();
+        stage_batch(&mut writer, &mut staged, &mut joined, vec![retry]).await;
+        assert_eq!(staged.len(), 1);
+        assert_eq!(joined.len(), 1);
+        assert!(matches!(retry_reply.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
+
+        let Staged { work, write } = staged.pop_front().unwrap();
+        let authority = writer.authority().unwrap();
+        let (_, receipts) = writer.writes().commit_one(authority, write).await.unwrap();
+        let [applied]: [Receipt; 1] = receipts.try_into().unwrap();
+        joined.answer(&writer, work, Ok(applied.clone())).await;
+
+        assert_eq!(original_reply.await.unwrap().unwrap().0, applied);
+        assert_eq!(retry_reply.await.unwrap().unwrap().0, Receipt { replayed: true, ..applied });
+    }
 }

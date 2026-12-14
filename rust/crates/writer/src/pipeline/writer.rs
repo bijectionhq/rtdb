@@ -60,7 +60,7 @@ use rtdb_tx::typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommi
 use crate::speculation::{DecisionSnapshot, SnapshotMark, SpeculationDecision, SpeculativeHead};
 use crate::publication::PublicationAdmission;
 use rtdb_typed::submit::Decided;
-use super::adapter_submit::{SpeculativeSubmit, not_seat};
+use super::adapter_submit::{SubmitOptions, SubmitScope, not_seat};
 
 use super::flush::UploadedCut;
 use super::{
@@ -133,7 +133,7 @@ pub enum Origin {
         epoch: u64,
         grant: Option<rtdb_typed::submit::SubmitGrant>,
         seal: rtdb_typed::submit::SubmitSeal,
-        speculation: SpeculativeSubmit,
+        options: SubmitOptions,
         reply: Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>,
     },
 }
@@ -141,23 +141,15 @@ pub enum Origin {
 impl Origin {
     fn basis_generation(&self) -> Option<SpeculativeGeneration> {
         match self {
-            Self::Typed { speculation, .. } => speculation.basis_generation,
+            Self::Typed { options, .. } => options.basis_generation,
             Self::Local(_) | Self::Admitted { .. } | Self::Scoped(..) | Self::Serving { .. } => None,
         }
     }
 
     fn take_decided(&mut self) -> Option<oneshot::Sender<Decided>> {
         match self {
-            Self::Typed { speculation, .. } => speculation.decided.take(),
+            Self::Typed { options, .. } => options.decided.take(),
             Self::Local(_) | Self::Admitted { .. } | Self::Scoped(..) | Self::Serving { .. } => None,
-        }
-    }
-
-    /// Answers the write this origin owes a reply with `error`.
-    pub fn refuse(self, error: Anomaly) {
-        match self {
-            Self::Local(reply) | Self::Admitted { reply, .. } | Self::Scoped(_, reply) | Self::Serving { reply, .. } => drop(reply.send(Err(error))),
-            Self::Typed { reply, .. } => drop(reply.send(Err(error))),
         }
     }
 
@@ -183,10 +175,10 @@ impl Origin {
             Self::Admitted { visibility, namespace, .. } => TransactionOrder::Admitted(visibility, *namespace),
             Self::Scoped(scope, _) => TransactionOrder::Scoped(scope.authority(), &scope.visibility),
             Self::Serving { epoch, expiry, .. } => TransactionOrder::Granted { epoch: *epoch, expiry: *expiry, erases: false },
-            Self::Typed { epoch, grant: Some(grant), .. } => {
-                TransactionOrder::Granted { epoch: *epoch, expiry: grant.expiry, erases: grant.erases }
-            }
-            Self::Typed { epoch, grant: None, .. } => TransactionOrder::Bound { epoch: *epoch },
+            Self::Typed { epoch, grant, options, .. } => TransactionOrder::Typed {
+                epoch: *epoch, grant: grant.as_ref(), scope: options.serving_scope.as_ref(),
+                require_dedicated_turn: options.require_dedicated_turn,
+            },
         }
     }
 
@@ -224,13 +216,19 @@ pub(super) enum TransactionOrder<'a> {
     /// A grant's transaction: its scope names `epoch`, it expires at `expiry`, and `erases` is whether the grant
     /// carries erase rights, which a suspended database requires of a granted erasure (`granted_kind`).
     Granted { epoch: u64, expiry: Timestamp, erases: bool },
+    Typed {
+        epoch: u64,
+        grant: Option<&'a rtdb_typed::submit::SubmitGrant>,
+        scope: Option<&'a SubmitScope>,
+        require_dedicated_turn: bool,
+    },
 }
 
 impl<'a> TransactionOrder<'a> {
     fn visibility(self) -> Option<&'a DecisionVisibility> {
         match self {
             Self::Admitted(visibility, _) | Self::Scoped(_, visibility) => Some(visibility),
-            Self::Local | Self::Bound { .. } | Self::Granted { .. } => None,
+            Self::Local | Self::Bound { .. } | Self::Granted { .. } | Self::Typed { .. } => None,
         }
     }
 
@@ -238,7 +236,7 @@ impl<'a> TransactionOrder<'a> {
         match self {
             Self::Scoped(scope, _) => Some(scope),
             Self::Admitted(_, namespace) => namespace.map(WriteAuthority::all_labels),
-            Self::Local | Self::Bound { .. } | Self::Granted { .. } => None,
+            Self::Local | Self::Bound { .. } | Self::Granted { .. } | Self::Typed { .. } => None,
         }
     }
 }
@@ -300,6 +298,7 @@ pub struct WriterHandle {
 #[derive(Clone)]
 pub struct WriterStatus {
     pub role: Role,
+    seated_epoch: Option<u64>,
     pub failure: Option<Anomaly>,
     pub retained_log_bytes: u64,
     pub unflushed_bytes: u64,
@@ -313,6 +312,7 @@ impl WriterStatus {
         let seat = database.seat_status();
         Self {
             role: database.role(),
+            seated_epoch: database.db_log.seat().map(|seat| seat.epoch.0),
             failure: database.require_locally_clear().err(),
             retained_log_bytes: database.retained_log_bytes().unwrap_or_default(),
             unflushed_bytes: database.write_view().unflushed_bytes(),
@@ -443,7 +443,7 @@ impl WriterHandle {
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), None, SpeculativeSubmit::default()).await
+        self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), None, SubmitOptions::default()).await
     }
 
     /// Carries the optional attempt and the writer's standing to the owner that decides the submission.
@@ -451,16 +451,16 @@ impl WriterHandle {
     pub async fn adapter_submit_ordered(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
-        turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, speculation: SpeculativeSubmit,
+        turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: SubmitOptions,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, speculation,
+        self.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, options,
             Default::default(), None, None).await
     }
 
     pub async fn adapter_submit_with_fences(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
-        turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, speculation: SpeculativeSubmit,
+        turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: SubmitOptions,
         fences: rtdb_tx::transact::FencePremises, custody_edep: Option<u64>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
@@ -470,21 +470,27 @@ impl WriterHandle {
         let local = rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), database);
         let holds: &dyn rtdb_tx::transact::AnswerHolds = self.answer_holds.get().map_or(&local as &dyn rtdb_tx::transact::AnswerHolds, Arc::as_ref);
         let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn).with_submit_work(work)
-            .with_span(speculation.span)
+            .with_span(options.span)
             .with_fence_premises(fences)?
             .with_custody_edep(custody_edep)?
             .open_adapter_witnesses(database, self.tokens.as_ref(), holds).await;
-        let mut speculation = speculation;
+        let mut options = options;
         let binding_end = binding_caller_end(request.adapter_submit().and_then(|(_, submit)| submit.within), grant);
         let mut binding_deadline = None;
         let mut probes = ProbeRound::new(descendant_reader);
         loop {
             let mut applied = self.watch_applied();
             let (decided, progress) = oneshot::channel();
-            let attempt = SpeculativeSubmit { basis_generation: speculation.basis_generation, decided: Some(decided), ..Default::default() };
+            let attempt = SubmitOptions {
+                serving_scope: options.serving_scope.clone(),
+                require_dedicated_turn: options.require_dedicated_turn,
+                basis_generation: options.basis_generation,
+                decided: Some(decided),
+                ..Default::default()
+            };
             let claims = self.verify_claims(&request, None).await;
             let submitted = self.order(request.clone().with_binding_adoption(probes.evidence()), claims, |reply| Origin::Typed {
-                epoch, grant, seal, speculation: attempt, reply,
+                epoch, grant, seal, options: attempt, reply,
             });
             let (result, progress) = tokio::join!(submitted, progress);
             match result {
@@ -508,7 +514,7 @@ impl WriterHandle {
                             ProbeProgress::Retry => continue,
                         }
                     }
-                    if let (Ok(progress), Some(decided)) = (progress, speculation.decided.take()) {
+                    if let (Ok(progress), Some(decided)) = (progress, options.decided.take()) {
                         let _ = decided.send(progress);
                     }
                     return result;
@@ -671,18 +677,11 @@ impl WriterHandle {
         Ok((snapshot.head().clone(), snapshot.mark.generation, snapshot.mark.position))
     }
 
-    /// Binds a submit to the seat that currently publishes a speculative head.
-    pub async fn bind_speculative_writer(
-        &self, pool: Option<&str>,
-    ) -> Result<rtdb_typed::submit::AdapterWriter> {
-        let snapshot = self.snapshot.borrow().clone().filter(|snapshot| snapshot.decision.is_live())
-            .ok_or_else(super::adapter_submit::generation_ended)?;
-        let current = Self::check_snapshot_scope(&snapshot, None, pool).await.map_err(|error| {
-            if error.is(&Kind::Route(rtdb_value::error::RouteRefusal::NotSeat)) {
-                super::adapter_submit::generation_ended()
-            } else { error }
-        })?;
-        Ok(rtdb_typed::submit::AdapterWriter { db_log: LogId::of(DatabaseId(self.database_id)), epoch: current })
+    /// Locates the ordered submit port even while there is no speculative head.
+    /// Only the writer's ordered decision admits fresh work under this epoch.
+    pub fn bind_submit_writer(&self) -> Result<rtdb_typed::submit::AdapterWriter> {
+        let epoch = self.status.borrow().seated_epoch.ok_or_else(no_writer)?;
+        Ok(rtdb_typed::submit::AdapterWriter { db_log: LogId::of(DatabaseId(self.database_id)), epoch })
     }
 
     /// Reads the live floor and committed family masks on the caller's task, even with appends in flight.
@@ -1492,14 +1491,18 @@ impl WriteView<'_> {
     }
 
     async fn retry_receipt(&self, request: &GuardedWrite, scope: Option<WriteAuthority<'_>>) -> Result<Option<Receipt>> {
-        self.database.require_locally_clear()?;
+        self.database.require_locally_clear().map_err(Anomaly::with_prior_use_unknown)?;
         if self.database.seat.health.prefix().is_none() {
-            return Err(no_writer());
+            return Err(no_writer().with_prior_use_unknown());
         }
         let namespace = scope.map(|scope| scope.receipt_namespace);
         let key = TransactState::anchored_receipt_read_key(&request.key, request.receipt_namespace(namespace), request.anchor);
-        self.durable_lookup(BTreeSet::from([key]), |state, reads| state.retry_receipt(reads, request, namespace))
-            .await.map(|(receipt, _)| receipt)
+        let receipt = self.durable_lookup(BTreeSet::from([key]), |state, reads| state.retry_receipt(reads, request, namespace))
+            .await.map(|(receipt, _)| receipt);
+        if request.adapter_submit().is_some() {
+            return receipt.map_err(Anomaly::with_prior_use_unknown);
+        }
+        receipt
     }
 
     async fn write_witness(&self, request: &GuardedWrite) -> Result<Option<rtdb_log::Witnessed>> {

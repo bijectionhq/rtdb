@@ -5939,8 +5939,8 @@ class ShellTests(unittest.TestCase):
         one_now = "        let witnessed = witnessed.ok_or_else(no_writer)?;\n        let now = witnessed.lower();\n"
         group_now = "                let now = witnessed.lower();\n                if self.database.authority()?.epoch"
         one_grant = "        let grant = writer.grant_witnessed(stream, &witnessed, commit_ts, rtdb_tx::time_window::TimeWindow::of(request))?;\n        let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;"
-        one_retry = "        if let Some(receipt) = self.database.retry_transaction(request, order).await? {\n            return Ok(Planned::Answer(receipt));\n        }\n"
-        group_retry = "                if let Some(receipt) = self.database.retry_transaction(request, order).await? {\n                    return Ok(Planned::Answer(receipt));\n                }\n"
+        one_retry = "        if let Some(receipt) = self.database.retry_transaction(request, order, basis).await? {\n            return Ok(Planned::Answer(receipt));\n        }\n"
+        group_retry = "                if let Some(receipt) = self.database.retry_transaction(request, order, basis).await? {\n                    return Ok(Planned::Answer(receipt));\n                }\n"
         took = "            self.next = next(stream.own_lsn(grant.last())?)?;\n        }\n        Ok(())"
         for law, original, replacement in (
             ("the window opens only once the witnessed lower bound reaches not_before, and retry_after is the remaining gap",
@@ -8524,8 +8524,8 @@ class ShellTests(unittest.TestCase):
             ("hosted submit decodes its exact dedicated ticket once",
              "Ticket::new(database, ticket.sequence, lapse)", ("Ticket::new(database, ticket.sequence + 1, lapse)",)),
             ("the database adapter passes the turn to the writer",
-             "self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences, custody_edep, descendant_reader).await?",
-             ("self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, Default::default(), work, speculation, fences, custody_edep, descendant_reader).await?",
+             "self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep, descendant_reader).await?",
+             ("self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, Default::default(), work, options, fences, custody_edep, descendant_reader).await?",
               "self.writes.adapter_submit(epoch, principal, submit, seal, grant, visibility).await?")),
             ("a decision defers to the first rival whose footprint it would change, at the earlier of the two lapses (SHARD-v2 R40)",
              ".map(|rival| self.lapse.map_or(rival.lapse, |lapse| lapse.min(rival.lapse)))",
@@ -9778,8 +9778,8 @@ class ShellTests(unittest.TestCase):
              ".map_err(|reason| refusal(Verb::Publish, reason, false))?;",
              ".map_err(publish_refusal)?;"),
             ("unknown publication targets retain their definite routing refusal",
-             "if static_error { error } else { publish_indeterminate(error) }",
-             "publish_indeterminate(error)"),
+             "if static_error { error } else { unsettled_write_status(error) }",
+             "unsettled_write_status(error)"),
         ):
             self.check_rejected_replacements("staged-publication", law, original, (replacement,))
 
@@ -10003,15 +10003,15 @@ class ShellTests(unittest.TestCase):
             ("publication ingress checks the database and binds the ordinary writer",
              "if target.database != self.database_id() {", "if false {"),
             ("publication ingress checks the database and binds the ordinary writer",
-             "let binding = self.bind_writer(None, scope_epoch).await.map_err(pre)?;", ""),
+             "let binding = self.bind_writer(scope_epoch).await.map_err(pre)?;", ""),
             ("publication ingress checks the database and binds the ordinary writer",
              "let scope_epoch = if verb == Verb::Publish { None } else { target.writer_epoch };",
              "let scope_epoch = target.writer_epoch;"),
             ("publication ingress checks a named Stage or Abandon scope around its writer lookup",
-             "self.scope_at(scope_epoch).await?;\n            let writer = self.attachment().adapter_writer(&self.cancellation).await;",
+             "self.scope_at(scope_epoch).await?;\n        let writer = self.attachment().adapter_writer(&self.cancellation).await;",
              "let writer = self.attachment().adapter_writer(&self.cancellation).await;"),
             ("publication ingress checks a named Stage or Abandon scope around its writer lookup",
-             "self.scope_at(scope_epoch).await?;\n            writer", "writer"),
+             "self.scope_at(scope_epoch).await?;\n        let writer = writer.map_err", "let writer = writer.map_err"),
             ("the staged body passes through the shared submit envelope before lowering",
              "append::framing(request, wire_bytes, AppendMode::PublicationPart)?.bytes", "wire_bytes"),
             ("the staged body passes through the shared submit envelope before lowering",
@@ -11822,7 +11822,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_a_suspended_submit_decides_on_the_suspended_kind(self):
-        decision = "Err(error) if purpose == WriterPurpose::Serving && error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) && writer_epoch.is_none() => {"
+        decision = "Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) && writer_epoch.is_none() => {"
         self.check_rejected_replacements(
             "suspension", "a suspended submit exchange wakes for erasure only on an erase-only first submit", decision,
             (decision.replace("ConflictKind::Suspended", "ConflictKind::HeadMoved"),),
@@ -14001,8 +14001,8 @@ class ShellTests(unittest.TestCase):
              "self.serve(async {\n            let head = self.current_head().await?;\n            let current = head.cut();",
              "(async {\n            let head = self.current_head().await?;\n            let current = head.cut();"),
             ("the writer decides a typed submit under its bound epoch, or under its grant's epoch, expiry and erase rights",
-             "Self::Typed { epoch, grant: None, .. } => TransactionOrder::Bound { epoch: *epoch },",
-             "Self::Typed { grant: None, .. } => TransactionOrder::Local,"),
+             "None => TransactionOrder::Bound { epoch },",
+             "None => TransactionOrder::Local,"),
             ("the serial decision checks the bound typed writer epoch",
              "self.write_view().require_adapter_epoch(epoch).map_err(Anomaly::with_prior_use_unknown)?;",
              "let _ = epoch;"),
@@ -14010,8 +14010,8 @@ class ShellTests(unittest.TestCase):
              "self.write_view().require_adapter_epoch(epoch).map_err(Anomaly::with_prior_use_unknown)?;",
              "self.write_view().require_adapter_epoch(epoch)?;"),
             ("the writer decides a typed submit under its bound epoch, or under its grant's epoch, expiry and erase rights",
-             "TransactionOrder::Granted { epoch: *epoch, expiry: grant.expiry, erases: grant.erases }",
-             "TransactionOrder::Bound { epoch: *epoch }"),
+             "TransactionOrder::Granted { epoch, expiry: grant.expiry, erases: grant.erases }",
+             "TransactionOrder::Bound { epoch }"),
             ("every queued write's order is checked before its decision, and a write whose order fails takes no position",
              "&work.request, work.prefetched.take(), work.origin.transaction(), work.origin.basis_generation()",
              "&work.request, work.prefetched.take(), TransactionOrder::Local, work.origin.basis_generation()"),
@@ -14019,11 +14019,11 @@ class ShellTests(unittest.TestCase):
              "for (work, decision) in queued.into_iter().zip(decisions)",
              "for (work, decision) in queued.into_iter().zip(decisions.into_iter().rev())"),
             ("only a retained receipt miss requires the fresh transaction order (F1)",
-             "if receipt.is_none() {\n            self.require_fresh_transaction_order(request, order).await?;\n        }",
+             "if receipt.is_none() {\n            self.require_speculative_basis(basis)?;\n            self.require_fresh_transaction_order(request, order).await?;\n        }",
              "self.require_fresh_transaction_order(request, order).await?;"),
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
-             "let submitted = self.order(request.clone().with_binding_adoption(probes.evidence()), claims, |reply| Origin::Typed {\n                epoch, grant, seal, speculation: attempt, reply,",
-             "let submitted = self.order(request.clone().with_binding_adoption(probes.evidence()), claims, |reply| Origin::Typed {\n                epoch: 0, grant, seal, speculation: attempt, reply,"),
+             "let submitted = self.order(request.clone().with_binding_adoption(probes.evidence()), claims, |reply| Origin::Typed {\n                epoch, grant, seal, options: attempt, reply,",
+             "let submitted = self.order(request.clone().with_binding_adoption(probes.evidence()), claims, |reply| Origin::Typed {\n                epoch: 0, grant, seal, options: attempt, reply,"),
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
              ".open_adapter_witnesses(database, self.tokens.as_ref(), holds).await;",
              ";"),
@@ -14032,6 +14032,44 @@ class ShellTests(unittest.TestCase):
              "self.control\n            .send(Submission::Write(work))"),
         ):
             self.check_rejected_replacements("adapter-erase", law, original, (replacement,))
+
+    def test_an_ended_submit_basis_cannot_preempt_original_key_settlement(self):
+        queued = "the queued retry joins a deciding key before any fresh basis check"
+        serial = "serial refresh precedes replay and cannot turn the basis into a pre-replay refusal"
+        route = "a basis submit uses ordinary writer routing and unresolved routing preserves its key effect"
+        basis_gate = ("if let Err(error) = database.require_speculative_basis(work.origin.basis_generation()) { "
+                      "work.origin.fail(error); continue; }")
+        for law, original, replacement in (
+            (queued, "for work in queued {\n        let key = work.key();",
+             f"for work in queued {{\n        {basis_gate}\n        let key = work.key();"),
+            (queued, "keys.clear();\n        }",
+             f"keys.clear();\n            {basis_gate}\n        }}"),
+            (queued, "joined.0.entry(key).or_default().push(work);",
+             "distinct.push(work);"),
+            (serial, "let refreshed = if request.validates_only()",
+             "self.require_speculative_basis(basis)?;\n        let refreshed = if request.validates_only()"),
+            (serial, "refreshed.map_err(Anomaly::with_prior_use_unknown)?;",
+             "refreshed?;"),
+            (serial, "if let Some(receipt) = self.retry_transaction(request, order, basis).await? {",
+             "self.require_speculative_basis(basis)?;\n        if let Some(receipt) = self.retry_transaction(request, order, basis).await? {"),
+            ("the fresh typed order checks its serving scope",
+             "self.require_scope_in_pool(scope.epoch, scope.pool.as_deref()).await.map_err(Anomaly::with_prior_use_unknown)?;",
+             "let _ = scope;"),
+            ("Data binds to the ordered writer without reading the speculative snapshot",
+             "let epoch = self.status.borrow().seated_epoch.ok_or_else(no_writer)?;",
+             "let epoch = self.snapshot.borrow().as_ref().filter(|snapshot| snapshot.decision.is_live()).ok_or_else(no_writer)?.seat.epoch.0;"),
+            (route, "let target = match ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Serving).await {",
+             "let target = match ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Speculative).await {"),
+            (route, "match target.map_err(|error| status_from_anomaly(error.with_prior_use_unknown(), RefusalEffect::MayHaveApplied))? {",
+             "match target.map_err(pre)? {"),
+            ("an ended basis preserves the typed reason with an indeterminate key effect",
+             '"The speculative basis generation ended").with_prior_use_unknown()',
+             '"The speculative basis generation ended")'),
+            ("the Submit wire effect for an ended basis does not depend on handoff",
+             "if verb == Verb::Submit && matches!(reason, Reason::GenerationEnded(_)) {\n        return RefusalEffect::MayHaveApplied;",
+             "if verb == Verb::Submit && matches!(reason, Reason::GenerationEnded(_)) {\n        return RefusalEffect::NotApplied;"),
+        ):
+            self.check_rejected_replacements("speculative-submit-settlement", law, original, (replacement,))
 
     def test_adapter_erase_cannot_bypass_lifecycle_admission(self):
         self.check_rejected_replacements(
@@ -15891,15 +15929,15 @@ class ShellTests(unittest.TestCase):
             ("erases check the writer scope before dispatch",
              "self.bound_scope().await?;\n        self.erase_status_bound(request).await",
              "self.erase_status_bound(request).await"),
-            ("typed erases check the writer scope before dispatch",
+            ("typed erases carry the serving scope into ordered admission",
              "if let Err(reason) = self.check_reader_authority().await {\n            return SubmitAnswer { outcome: Err(reason), work: None };",
              "if false {\n            unreachable!();"),
-            ("typed erases check the writer scope before dispatch",
-             "basis_generation.is_none() || submit.erases() || submit.explicitly_raises_generation_floor()",
-             "basis_generation.is_none() || submit.explicitly_raises_generation_floor()"),
-            ("typed erases check the writer scope before dispatch",
-             ".adapter_scope(writer.epoch.0, self.principal.capability().map(|capability| capability.pool().as_str()))",
-             ".adapter_scope(self.writer_epoch.unwrap(), self.principal.capability().map(|capability| capability.pool().as_str()))"),
+            ("typed erases carry the serving scope into ordered admission",
+             "serving_scope: (basis_generation.is_some() || self.writer_epoch.is_some()).then(",
+             "serving_scope: (basis_generation.is_none() && self.writer_epoch.is_some()).then("),
+            ("typed erases carry the serving scope into ordered admission",
+             "epoch: writer.epoch.0,\n                pool:",
+             "epoch: self.writer_epoch.unwrap(),\n                pool:"),
             ("erase tallies may pass but puts are commits",
              "| Effect::CountGroup { .. } => false,",
              "=> false,\n            Effect::CountGroup { .. } => true,"),
@@ -15933,8 +15971,8 @@ class ShellTests(unittest.TestCase):
              "self.require_granted_scope(request, epoch, erases).await.map_err(Anomaly::with_prior_use_unknown)?;",
              "self.require_scope(epoch).await?;"),
             # The adapter's grant is dropped on the way to the decision, or a serving grant erases.
-            ("a granted submission gets its erase rights from the typed grant", "erases: grant.erases }", "erases: true }"),
-            ("a granted submission gets its erase rights from the typed grant",
+            ("a typed submission carries its grant to ordered admission", "grant: grant.as_ref(),", "grant: None,"),
+            ("a typed submission carries its grant to ordered admission",
              "TransactionOrder::Granted { epoch: *epoch, expiry: *expiry, erases: false },",
              "TransactionOrder::Granted { epoch: *epoch, expiry: *expiry, erases: true },"),
         ):
@@ -16030,7 +16068,7 @@ class ShellTests(unittest.TestCase):
             ("if decoded.as_ref().is_ok_and(DecodedSubmit::erases_only) {",
              "if true {"),
             # or every submit session wakes for erasure from the start;
-            ("match ingress.writer(&name, admitted.principal(), admitted.origin(), purpose).await {",
+            ("match ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Serving).await {",
              "match ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Erasure).await {"),
             # or an erase status bound to a writer epoch wakes for erasure, or one under the database's own authority
             # does not.
@@ -16044,8 +16082,6 @@ class ShellTests(unittest.TestCase):
             # A call bound to a writer epoch, which a suspension admits no more, would wake for erasure.
             ("error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) && writer_epoch.is_none() =>",
              "error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) =>"),
-            ("purpose == WriterPurpose::Serving && error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended))",
-             "error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended))"),
             # The session binds a later submit's database, or the submit read ahead is lost, here or on the relay.
             ("let (name, writer_epoch) = (first.database.clone(), first.writer_epoch);",
              "let (name, writer_epoch) = (String::new(), first.writer_epoch);"),
@@ -18429,12 +18465,13 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_shared_admission_refuses_dedicated_turn_requests_before_ordering(self):
+    def test_shared_admission_refuses_fresh_dedicated_turn_requests(self):
         shell = "reservation-order"
         self.check_rejected_replacements(
-            shell, "Submit requires dedicated authority for either a ticket or a grant request before ordering (P11)",
-            "if (turn.attempt.is_some() || reserve_dedicated_turn_before.is_some())",
-            ("if turn.attempt.is_some()", "if reserve_dedicated_turn_before.is_some()"),
+            shell, "Submit carries the dedicated authority requirement for either a ticket or a grant request (P11)",
+            "require_dedicated_turn: turn.attempt.is_some() || reserve_dedicated_turn_before.is_some(),",
+            ("require_dedicated_turn: turn.attempt.is_some(),",
+             "require_dedicated_turn: reserve_dedicated_turn_before.is_some(),"),
         )
         self.check_rejected_replacements(
             shell, "Publish forwards the dedicated authority requirement for either a ticket or a grant request (P11)",
@@ -18444,8 +18481,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "a dedicated turn admission checks the current writer epoch (P11)",
-            "let result = db.write_view().require_adapter_epoch(epoch).and_then(|()| db.require_dedicated_turn());",
-            ("let result = db.require_dedicated_turn();",),
+            "if let TransactionOrder::Bound { epoch } = order {\n            self.write_view().require_adapter_epoch(epoch).map_err(Anomaly::with_prior_use_unknown)?;\n        }",
+            ("",),
         )
         self.check_rejected_replacements(
             shell, "only mounted dedicated ordering admits a turn offer (P11)",

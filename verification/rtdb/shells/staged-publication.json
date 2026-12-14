@@ -241,13 +241,13 @@
         "rust/crates/adapter-server/src/data/adapter/publication.rs"
       ],
       "require": {
-        "publication ingress checks the database and binds the ordinary writer": "if target\\.database != self\\.database_id\\(\\) \\{\\s*return Err\\(refusal\\(verb, rebound\\(self\\.database_id\\(\\)\\), false\\)\\);\\s*\\}\\s*let scope_epoch = if verb == Verb::Publish \\{ None \\} else \\{ target\\.writer_epoch \\};\\s*let binding = self\\.bind_writer\\(None, scope_epoch\\)\\.await\\.map_err\\(pre\\)\\?;",
+        "publication ingress checks the database and binds the ordinary writer": "if target\\.database != self\\.database_id\\(\\) \\{\\s*return Err\\(refusal\\(verb, rebound\\(self\\.database_id\\(\\)\\), false\\)\\);\\s*\\}\\s*let scope_epoch = if verb == Verb::Publish \\{ None \\} else \\{ target\\.writer_epoch \\};\\s*let binding = self\\.bind_writer\\(scope_epoch\\)\\.await\\.map_err\\(pre\\)\\?;",
         "hosted AdmitPublicationPart lowers its part through the Submit envelope": "(?s)fn lower_part\\(.*?lower_publication_part\\(&proto::SubmitRequest \\{.*?rows: part\\.rows,.*?\\}, wire_bytes\\).*?fn stage_body\\(.*?let part = lower_part\\(Verb::AdmitPublicationPart, target, part, wire_bytes\\)\\?;",
         "hosted Stage refuses erasure before queueing": "(?s)if part\\.carries_erasure\\(\\) \\{\\s*return Err.*?let part = stage_body\\(&target, body, wire_bytes\\)\\?\\.with_stage_lease\\(lease\\);.*?\\.adapter_stage_publication",
         "hosted Publish names the requested epoch for ordering and checks the serving epoch for disclosure": "(?s)async fn publish_parts\\(.*?let epoch = target\\.writer_epoch\\.ok_or_else\\(\\|\\| invalid_request_status\\(\"Publish requires a writer epoch\"\\)\\)\\?;.*?adapter_publish\\(\\s*AdapterWriter \\{ db_log: writer\\.db_log, epoch \\}.*?\\.await\\.map_err\\(\\|error\\| writer_refusal\\(Verb::Publish, error\\)\\)\\?;.*?self\\.publish_scope\\(writer\\.epoch\\.0\\)\\.await\\?;\\s*self\\.check_reader_authority\\(\\)\\.await\\.map_err\\(publish_refusal\\)\\?;\\s*publish_reply",
         "hosted Publish bounds and admits the terminal part before queueing it with the manifest": "let wire_bytes = request\\.encoded_len\\(\\);\\s*let custody_edep = request\\.custody_edep;\\s*let terminal = publication_terminal\\(request\\.terminal, request\\.expect_global, target\\.expected_incarnation\\);\\s*let terminal = terminal\\.map\\(\\|part\\| lower_part\\(Verb::Publish, &target, part, wire_bytes\\)\\)\\.transpose\\(\\)\\?;(?s:.*?)let \\(receipt, exact\\) = self\\.attachment\\(\\)\\.adapter_publish\\(\\s*AdapterWriter \\{ db_log: writer\\.db_log, epoch \\}, submit_grant\\(&self\\.principal\\),\\s*id, manifest, terminal\\.as_ref\\(\\), within, visibility, seal, turn, require_turn_support, custody_edep, self\\.descendant_reader\\.clone\\(\\), &self\\.cancellation,",
         "static Publish input and rebound refusals are definite": "(?s)if target\\.database != self\\.database_id\\(\\) \\{\\s*return Err\\(refusal\\(verb, rebound\\(self\\.database_id\\(\\)\\), false\\)\\);\\s*\\}.*?let turn = rtdb_adapter_protocol::dedicated_turn\\(request\\.dedicated_turn\\.as_ref\\(\\)\\)\\s*\\.map_err\\(\\|reason\\| refusal\\(Verb::Publish, reason, false\\)\\)\\?;",
-        "unknown publication targets retain their definite routing refusal": "(?s)fn publish_route_failure\\(error: Status\\) -> Status \\{.*?Kind::Route\\(RouteRefusal::Gone\\).*?if static_error \\{ error \\} else \\{ publish_indeterminate\\(error\\) \\}"
+        "unknown publication targets retain their definite routing refusal": "(?s)fn publish_route_failure\\(error: Status\\) -> Status \\{.*?Kind::Route\\(RouteRefusal::Gone\\).*?if static_error \\{ error \\} else \\{ unsettled_write_status\\(error\\) \\}"
       }
     },
     {
@@ -420,7 +420,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "publication ingress checks a named Stage or Abandon scope around its writer lookup": "(?s)async fn bind_writer\\([^)]*\\) -> Outcome<WriterBinding> \\{.*?\\} else \\{\\s*self\\.scope_at\\(scope_epoch\\)\\.await\\?;\\s*let writer = self\\.attachment\\(\\)\\.adapter_writer\\(&self\\.cancellation\\)\\.await;\\s*self\\.scope_at\\(scope_epoch\\)\\.await\\?;\\s*writer\\s*\\}"
+        "publication ingress checks a named Stage or Abandon scope around its writer lookup": "async fn bind_writer\\([^)]*\\) -> Outcome<WriterBinding> \\{\\s*let database = self\\.database_id\\(\\);\\s*self\\.scope_at\\(scope_epoch\\)\\.await\\?;\\s*let writer = self\\.attachment\\(\\)\\.adapter_writer\\(&self\\.cancellation\\)\\.await;\\s*self\\.scope_at\\(scope_epoch\\)\\.await\\?;\\s*let writer = writer\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;"
       }
     },
     {

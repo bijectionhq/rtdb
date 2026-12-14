@@ -418,7 +418,6 @@ pub fn lower_publication_part(request: &proto::SubmitRequest, wire_bytes: usize)
 pub struct DecodedSubmit {
     pub database: DatabaseId,
     pub seal: proto::SealKind,
-    pub basis: Option<SpeculativeGeneration>,
     pub order: Option<SubmitOrder>,
 }
 
@@ -446,7 +445,7 @@ impl DecodedSubmit {
             report_work: request.report_work,
             custody_edep,
         });
-        Ok(Self { database: frame.database, seal, basis: frame.basis, order })
+        Ok(Self { database: frame.database, seal, order })
     }
 
     pub fn erases_only(&self) -> bool {
@@ -999,7 +998,6 @@ mod tests {
         };
         let decoded = DecodedSubmit::decode(&request, request.encoded_len()).unwrap();
         assert_eq!(decoded.database, database);
-        assert_eq!(decoded.basis, Some(basis));
         assert_eq!(decoded.seal, proto::SealKind::Exact);
         assert!(decoded.erases_only());
         let order = decoded.order.unwrap();

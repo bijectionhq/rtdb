@@ -292,15 +292,15 @@ fn every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_s
 
     for verb in &verbs {
         for reason in &reasons {
-            // Before hand-off is always NotApplied for every verb and every reason.
+            let ended_submit = *verb == Verb::Submit && matches!(reason, Reason::GenerationEnded(_));
             let pre = Refusal::for_verb(*verb, reason.clone(), false);
             assert_eq!(pre.reason.as_ref(), Some(reason));
-            assert_eq!(pre.effect(), Effect::NotApplied);
+            assert_eq!(pre.effect(), if ended_submit { Effect::MayHaveApplied } else { Effect::NotApplied });
 
             // After hand-off: read verbs stay NotApplied; mutating verbs mark ambiguous reasons MayHaveApplied.
             let post = Refusal::for_verb(*verb, reason.clone(), true);
             assert_eq!(post.reason.as_ref(), Some(reason));
-            let expected_post = if verb.is_mutating() && is_ambiguous_after_write_handoff(reason) {
+            let expected_post = if ended_submit || (verb.is_mutating() && is_ambiguous_after_write_handoff(reason)) {
                 Effect::MayHaveApplied
             } else {
                 Effect::NotApplied

@@ -99,7 +99,7 @@ impl Writes<'_> {
         claims: &dyn ClaimVerifier,
         prefetched: Option<Prefetched>, basis: Option<SpeculativeGeneration>,
     ) -> Result<Planned> {
-        if let Some(receipt) = self.database.retry_transaction(request, order).await? {
+        if let Some(receipt) = self.database.retry_transaction(request, order, basis).await? {
             return Ok(Planned::Answer(receipt));
         }
         self.decide_fresh(request, order, claims, prefetched, basis).await
@@ -258,10 +258,9 @@ impl Writes<'_> {
         let mut group_commit_time = None;
         for (request, prefetched, order, basis) in requests {
             let decision = async {
-                if let Some(receipt) = self.database.retry_transaction(request, order).await? {
+                if let Some(receipt) = self.database.retry_transaction(request, order, basis).await? {
                     return Ok(Planned::Answer(receipt));
                 }
-                self.database.require_speculative_basis(basis)?;
                 closure.as_ref().map_err(Clone::clone)?;
                 let authority = order.authority();
                 let mut admission = self.database.write_view().admit(request)?;
@@ -480,7 +479,7 @@ impl WriterCore {
                 }
             }
         };
-        if !matches!(order, TransactionOrder::Granted { .. }) {
+        if !matches!(order, TransactionOrder::Granted { .. } | TransactionOrder::Typed { grant: Some(_), .. }) {
             resolved.receipt = self.write_view().project_receipt(resolved.receipt, order.authority()).await?;
         }
         Ok(resolved)
@@ -493,21 +492,40 @@ impl WriterCore {
     }
 
     /// Compares the receipt at the durable owner before admitting a fresh order.
-    pub(super) async fn retry_transaction(&self, request: &GuardedWrite, order: TransactionOrder<'_>) -> Result<Option<Receipt>> {
+    async fn retry_transaction(
+        &self, request: &GuardedWrite, order: TransactionOrder<'_>, basis: Option<SpeculativeGeneration>,
+    ) -> Result<Option<Receipt>> {
         let receipt = self.write_view().retry_receipt(request, order.authority()).await?;
         if receipt.is_none() {
+            self.require_speculative_basis(basis)?;
             self.require_fresh_transaction_order(request, order).await?;
         }
         Ok(receipt)
     }
 
     async fn require_fresh_transaction_order(&self, request: &GuardedWrite, order: TransactionOrder<'_>) -> Result<()> {
+        let (order, require_dedicated_turn) = match order {
+            TransactionOrder::Typed { epoch, grant, scope, require_dedicated_turn } => {
+                if let Some(scope) = scope {
+                    self.require_scope_in_pool(scope.epoch, scope.pool.as_deref()).await.map_err(Anomaly::with_prior_use_unknown)?;
+                }
+                let order = match grant {
+                    Some(grant) => TransactionOrder::Granted { epoch, expiry: grant.expiry, erases: grant.erases },
+                    None => TransactionOrder::Bound { epoch },
+                };
+                (order, require_dedicated_turn)
+            }
+            order => (order, false),
+        };
         if let TransactionOrder::Granted { epoch, expiry, erases } = order {
             self.require_granted_scope(request, epoch, erases).await.map_err(Anomaly::with_prior_use_unknown)?;
             self.require_grant_unexpired(expiry).map_err(Anomaly::with_prior_use_unknown)?;
         }
         if let TransactionOrder::Bound { epoch } = order {
             self.write_view().require_adapter_epoch(epoch).map_err(Anomaly::with_prior_use_unknown)?;
+        }
+        if require_dedicated_turn {
+            self.require_dedicated_turn().map_err(Anomaly::with_prior_use_unknown)?;
         }
         Ok(())
     }
@@ -525,16 +543,14 @@ impl WriterCore {
         request: &GuardedWrite,
         order: TransactionOrder<'_>, basis: Option<SpeculativeGeneration>,
     ) -> Result<SerialReceipt> {
-        self.require_speculative_basis(basis)?;
+        let refreshed = if request.validates_only() { self.refresh().await } else { self.refresh_for_write().await };
+        refreshed.map_err(Anomaly::with_prior_use_unknown)?;
+        if let Some(receipt) = self.retry_transaction(request, order, basis).await? {
+            return self.finish_transaction_replay(receipt).await;
+        }
         if basis.is_some() && request.validates_only() {
             return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
                 "A speculative basis requires a write decision"));
-        }
-        let refreshed = if request.validates_only() { self.refresh().await } else { self.refresh_for_write().await };
-        self.require_speculative_basis(basis)?;
-        refreshed?;
-        if let Some(receipt) = self.retry_transaction(request, order).await? {
-            return self.finish_transaction_replay(receipt).await;
         }
         if let Some((fence, request, _capture)) = self.prepare_family_hold(request).await? {
             let result = Box::pin(self.resolve_admitted_serial_transaction(&request, order, basis, Some(&fence))).await;

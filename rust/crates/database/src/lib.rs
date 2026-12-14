@@ -23,7 +23,8 @@ pub mod transaction;
 pub mod visibility;
 
 mod adapter;
-pub use adapter::{SubmitProgress, purge_landed};
+pub use adapter::purge_landed;
+pub use rtdb_writer::adapter_submit::{SubmitOptions, SubmitScope};
 mod read;
 pub use read::{MinCut, ReadAdmission, ReadConsistency, ReplicaCut, ReplicaRead};
 #[cfg(test)]

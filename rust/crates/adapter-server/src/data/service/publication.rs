@@ -1,7 +1,7 @@
 //! Publication-part admission and publication delivery at the data service.
 
 use super::*;
-use crate::data::adapter::{publish_indeterminate, publish_route_failure};
+use crate::data::adapter::publish_route_failure;
 use rtdb_adapter_protocol::Verb;
 
 impl DataService {
@@ -34,7 +34,7 @@ impl DataService {
                 Ok(Response::new(reply))
             }
             Placed::Peer(stream) => {
-                let client = self.relay(stream).await.map_err(|error| if publishing { publish_indeterminate(error) } else { error })?;
+                let client = self.relay(stream).await.map_err(|error| if publishing { unsettled_write_status(error) } else { error })?;
                 relayed_reply(run(&admitted, peer(client, relayed(&metadata, body)), effect).await)
             }
         }
@@ -78,7 +78,7 @@ impl DataService {
                     })
                 }
                 Placed::Peer(stream) => {
-                    let mut client = self.relay(stream).await.map_err(publish_indeterminate)?;
+                    let mut client = self.relay(stream).await.map_err(unsettled_write_status)?;
                     let response = relayed_reply(run(&admitted, client.publish_pages(relayed(&metadata, body)), effect).await)?;
                     let mut pages = response.into_inner();
                     Box::pin(async_stream::try_stream! {

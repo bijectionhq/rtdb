@@ -1588,7 +1588,7 @@ async fn an_enqueued_adapter_submit_finishes_after_its_reply_is_dropped() {
 
 #[tokio::test]
 async fn a_basis_from_another_incarnation_takes_no_position_and_emits_no_decided() {
-    use crate::adapter_submit::SpeculativeSubmit;
+    use crate::adapter_submit::SubmitOptions;
     use rtdb_value::error::{ConflictKind, Kind};
 
     let cell = Cell::new();
@@ -1605,20 +1605,52 @@ async fn a_basis_from_another_incarnation_takes_no_position_and_emits_no_decided
     let (accepted_progress, accepted) = tokio::sync::oneshot::channel();
     let (refusal, receipt) = tokio::join!(
         writer.adapter_submit_ordered(epoch, PRINCIPAL, stale, adapter::SubmitSeal::ReceiptOnly, None,
-            DecisionVisibility::unrestricted(), Default::default(), None, SpeculativeSubmit { span: false,
-                basis_generation: Some(old), decided: Some(rejected_progress),
+            DecisionVisibility::unrestricted(), Default::default(), None, SubmitOptions {
+                basis_generation: Some(old), decided: Some(rejected_progress), ..Default::default()
             }),
         writer.adapter_submit_ordered(epoch, PRINCIPAL, current, adapter::SubmitSeal::ReceiptOnly, None,
-            DecisionVisibility::unrestricted(), Default::default(), None, SpeculativeSubmit { span: false,
-                basis_generation: Some(generation), decided: Some(accepted_progress),
+            DecisionVisibility::unrestricted(), Default::default(), None, SubmitOptions {
+                basis_generation: Some(generation), decided: Some(accepted_progress), ..Default::default()
             }),
     );
-    assert!(refusal.unwrap_err().is(&Kind::Conflict(ConflictKind::GenerationEnded)));
+    let refusal = refusal.unwrap_err();
+    assert!(refusal.is(&Kind::Conflict(ConflictKind::GenerationEnded)));
+    assert_eq!(refusal.effect(), OutcomeEffect::MayHaveApplied);
     assert!(rejected.await.is_err());
     let decided = accepted.await.unwrap();
     assert_eq!(decided.position, before + 1);
     assert_eq!(decided.generation, generation);
     assert_eq!(receipt.unwrap().0.basis.position(), before + 1);
+}
+
+#[tokio::test]
+async fn a_serial_submit_replays_an_applied_receipt_after_its_basis_ends() {
+    use crate::adapter_submit::SubmitOptions;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let subject = submission(&cell, &writer, 3, vec![], vec![put_unit(b"subject", b"erase", UNIT)]);
+    submit(&mut writer, epoch, subject).await;
+    let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"row", b"before")]);
+    let erase = submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]);
+    let writer = crate::WriterHandle::new(writer);
+    let (_, generation, _) = writer.speculative_head().unwrap();
+    let submit = |write: adapter::Submit, basis_generation| {
+        writer.adapter_submit_ordered(epoch, PRINCIPAL, write, adapter::SubmitSeal::ReceiptOnly, None,
+            DecisionVisibility::unrestricted(), Default::default(), None,
+            SubmitOptions { basis_generation, ..Default::default() })
+    };
+
+    let (applied, _) = submit(write.clone(), Some(generation)).await.unwrap();
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
+    let (erased, _) = submit(erase, None).await.unwrap();
+    let (_, current, _) = writer.speculative_head().unwrap();
+    assert_ne!(generation, current);
+    let (replayed, _) = submit(write, Some(generation)).await.unwrap();
+
+    assert_eq!(replayed, Receipt { replayed: true, ..applied });
+    assert_eq!(writer.speculative_head().unwrap().2, erased.basis.position());
 }
 
 #[tokio::test]
@@ -1933,12 +1965,24 @@ async fn the_open_writer_keeps_its_birth_ordering_provision_for_first_grants() {
 }
 
 #[tokio::test]
-async fn a_shared_writer_refuses_dedicated_turn_admission() {
+async fn a_shared_writer_refuses_dedicated_turn_admission_only_after_receipt_comparison() {
+    use crate::adapter_submit::SubmitOptions;
+
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (writer, epoch) = writer_with_history(&cell).await;
+    let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"value")]);
     let handle = crate::WriterHandle::new(writer);
-    assert_eq!(handle.require_dedicated_turn(epoch).await.unwrap_err().code, rtdb_tx::errors::RESERVATION_DISABLED);
+    let (applied, _) = handle.adapter_submit(epoch, PRINCIPAL, write.clone(), adapter::SubmitSeal::ReceiptOnly,
+        None, DecisionVisibility::unrestricted()).await.unwrap();
+    let with_dedicated_turn = |write| handle.adapter_submit_ordered(epoch, PRINCIPAL, write, adapter::SubmitSeal::ReceiptOnly,
+        None, DecisionVisibility::unrestricted(), Default::default(), None,
+        SubmitOptions { require_dedicated_turn: true, ..Default::default() });
+    let (replayed, _) = with_dedicated_turn(write.clone()).await.unwrap();
+    assert_eq!(replayed, Receipt { replayed: true, ..applied });
+    let refused = with_dedicated_turn(adapter::Submit { retry_key: vec![2; 16], ..write }).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_DISABLED);
+    assert_eq!(refused.effect(), OutcomeEffect::MayHaveApplied);
 }
 
 #[tokio::test]

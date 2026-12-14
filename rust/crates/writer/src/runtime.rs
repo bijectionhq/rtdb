@@ -30,7 +30,7 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-use crate::{Parked, Restored, WriterHandle, adapter_submit::SpeculativeSubmit, turns::TurnAuthority};
+use crate::{Parked, Restored, WriterHandle, adapter_submit::SubmitOptions, turns::TurnAuthority};
 
 
 mod followed;
@@ -165,7 +165,7 @@ pub struct AdmittedAdapterWrite {
     pub visibility: DecisionVisibility,
     pub turn: Turn,
     pub work: Option<SubmitWork>,
-    pub speculation: SpeculativeSubmit,
+    pub options: SubmitOptions,
     pub fences: FencePremises,
     pub custody_edep: Option<u64>,
     pub descendant_reader: Option<Arc<dyn DescendantBindingReader>>,
@@ -277,11 +277,11 @@ impl WritePipeline for BasePipeline {
             AdmittedWrite::Granted { write, epoch, expiry } => self.0.transact_at_epoch(write, epoch, expiry).await?,
             AdmittedWrite::Adapter(write) => {
                 let AdmittedAdapterWrite {
-                    epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences, custody_edep,
+                    epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep,
                     descendant_reader,
                 } = *write;
                 let (receipt, frame) = self.0.adapter_submit_with_fences(
-                    epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences, custody_edep,
+                    epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep,
                     descendant_reader,
                 ).await?;
                 return Ok(AppliedWrite { receipt, frame });

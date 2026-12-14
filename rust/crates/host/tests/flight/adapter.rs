@@ -2097,9 +2097,40 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert!(replies.message().await.unwrap().is_none());
         let stale = proto::SubmitRequest { basis_generation: basis.generation, ..define_and_put(3, &[]) };
         assert!(matches!(send(&mut client, stale).await, submit_reply::Outcome::Refusal(refused)
-            if refused.effect() == proto::refusal::Effect::NotApplied && matches!(refused.reason, Some(Reason::GenerationEnded(_)))));
+            if refused.effect() == proto::refusal::Effect::MayHaveApplied && matches!(refused.reason, Some(Reason::GenerationEnded(_)))));
         let read_reply::Outcome::Page(page) = client.read_outcome(read()).await else { panic!("the refused submit leaves the head available") };
         assert_eq!(page.cut.unwrap().position, erased.cut.unwrap().position);
+        running.stop().await;
+    }
+
+    #[tokio::test]
+    async fn a_data_submit_replays_an_ended_basis_without_a_published_snapshot() {
+        let running = start().await;
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        cell.create(DATABASE).await;
+        let seat = Seat::new(cell.writer(DATABASE, 1).await);
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
+        let epoch = serving.placed().local_writer_epoch().await.unwrap();
+        let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
+        running.node.attach_hosted("tenant".into(), serving, AttachmentAt { database: DATABASE, version: epoch, segment: 1 }, permit).await.unwrap();
+        let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
+        let read = proto::ReadRequest {
+            database: "tenant".into(), database_id: Some(Bytes::copy_from_slice(DATABASE.as_bytes())),
+            selector: rtdb_adapter_api::typed::ReadAt::Speculative.to_wire(), ..Default::default()
+        };
+        let read_reply::Outcome::Page(page) = client.read_outcome(read).await else { panic!("expected a live speculative page") };
+        let write = proto::SubmitRequest { basis_generation: page.speculative.unwrap().generation, ..define_and_put(1, &[]) };
+        let submit_reply::Outcome::Applied(applied) = send(&mut client, write.clone()).await else { panic!("expected the original applied receipt") };
+
+        seat.handle().adapter_handoff(Some(epoch)).await.unwrap();
+        assert!(!seat.handle().is_writer().await);
+        let before = seat.maintenance().applied_head().await.unwrap().cut();
+        let submit_reply::Outcome::Applied(replayed) = send(&mut client, write.clone()).await else { panic!("expected the retained applied receipt") };
+        assert_eq!(replayed.cut, applied.cut);
+        let vacant = proto::SubmitRequest { retry_key: vec![2; 16].into(), ..write };
+        assert!(matches!(send(&mut client, vacant).await, submit_reply::Outcome::Refusal(refused)
+            if refused.effect() == proto::refusal::Effect::MayHaveApplied && matches!(refused.reason, Some(Reason::GenerationEnded(_)))));
+        assert_eq!(seat.maintenance().applied_head().await.unwrap().cut(), before);
         running.stop().await;
     }
 
@@ -2129,21 +2160,29 @@ use rtdb_adapter_server::data::service::DataRoutes;
             database: "tenant".into(), writer_epoch: Some(epoch), basis_generation: basis.clone(), ..request
         };
         let (send, receive) = tokio::sync::mpsc::channel(1);
-        send.send(on_session(define_and_put(1, &[row(b"a", b"erased")]))).await.unwrap();
+        let original = on_session(define_and_put(1, &[row(b"a", b"erased")]));
+        send.send(original.clone()).await.unwrap();
         let requests = futures::stream::unfold(receive, |mut receive| async {
             receive.recv().await.map(|request| (request, receive))
         });
         let request = client.request(requests);
         let mut replies = client.client.submit(request).await.unwrap().into_inner();
         assert!(matches!(replies.message().await.unwrap().unwrap().outcome, Some(submit_reply::Outcome::Decided(_))));
-        assert!(matches!(replies.message().await.unwrap().unwrap().outcome, Some(submit_reply::Outcome::Applied(_))));
+        let Some(submit_reply::Outcome::Applied(applied)) = replies.message().await.unwrap().unwrap().outcome else {
+            panic!("expected the applied receipt")
+        };
 
         crate::fixtures::suspension::restrict_to_erasure(seat.maintenance()).await;
+        send.send(original).await.unwrap();
+        let Some(submit_reply::Outcome::Applied(replayed)) = replies.message().await.unwrap().unwrap().outcome else {
+            panic!("expected the applied receipt under the narrowed scope")
+        };
+        assert_eq!(replayed.cut, applied.cut);
         send.send(on_session(erase(2, &[b"erased"]))).await.unwrap();
         drop(send);
         let refused = replies.message().await.unwrap().unwrap().outcome;
         assert!(matches!(refused, Some(submit_reply::Outcome::Refusal(refused))
-            if refused.effect() == proto::refusal::Effect::NotApplied && matches!(refused.reason, Some(Reason::Suspended(_)))));
+            if refused.effect() == proto::refusal::Effect::MayHaveApplied && matches!(refused.reason, Some(Reason::Suspended(_)))));
         running.stop().await;
     }
 

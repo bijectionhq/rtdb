@@ -1463,7 +1463,8 @@ message SubmitRequest {
   optional uint64 writer_epoch = 12;
   reserved 13;
   reserved "yields_to";
-  // When present, the live speculative head must still be in this generation at decision.
+  // When present, a fresh decision requires the live speculative head to be in this generation.
+  // A retry can recover a retained receipt after the generation ends.
   SpeculativeGeneration basis_generation = 14;
   reserved 15;
   reserved "reservation_ticket";
@@ -4452,6 +4453,7 @@ message Refusal {
   }
 
   // Whether the refused call may have mutated durable state.
+  // For a keyed Submit this also covers prior attempts under the same authenticated key.
   // RTDB sets EFFECT_NOT_APPLIED or EFFECT_MAY_HAVE_APPLIED on every emitted
   // Refusal; EFFECT_UNSPECIFIED is never emitted.
   enum Effect {
@@ -4640,7 +4642,8 @@ message Refusal {
     StageHeld stage_held = 84;
     // No published speculative head is available at this seat.
     Empty not_seat = 85;
-    // DEFINITE (NOT_APPLIED): the submit's speculative basis generation ended before decision.
+    // MAY_HAVE_APPLIED: the submit's speculative basis generation ended and no retained receipt
+    // settled this key. Resolve the original key before submitting under a different key.
     Empty generation_ended = 86;
     // DEFINITE (NOT_APPLIED): the staging premise identified by cause no longer holds.
     PublicationMoved publication_moved = 87;

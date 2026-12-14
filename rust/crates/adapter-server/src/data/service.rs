@@ -43,7 +43,7 @@ use rtdb_adapter_protocol::{
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
         cancelled_status, forbidden_status, internal_status, read_status, status_from_anomaly,
-        status_from_external, status_from_refusal, unavailable_status, unsupported_status,
+        status_from_external, status_from_refusal, unsettled_write_status, unavailable_status, unsupported_status,
     },
 };
 use rtdb_auth::chain::ChainAdmission;
@@ -1161,25 +1161,18 @@ impl DataService {
             return Ok(Response::new(futures::stream::empty().boxed()));
         };
         let (name, writer_epoch) = (first.database.clone(), first.writer_epoch);
-        let purpose = if first.basis_generation.is_some() { WriterPurpose::Speculative } else { WriterPurpose::Serving };
         self.admit(&admitted, &name, Right::Write)?;
         let first_wire_bytes = first.encoded_len();
         let first_charge = charge(admitted.memory(), first_wire_bytes, 32)?;
         let mut first_decoded = None;
         let (database, held) = match self.ingress() {
             Some(ingress) => {
-                let target = match ingress.writer(&name, admitted.principal(), admitted.origin(), purpose).await {
-                    Err(error) if purpose == WriterPurpose::Speculative && error.is(&rtdb_value::error::Kind::Route(rtdb_value::error::RouteRefusal::NotSeat)) => {
-                        return Err(status_from_refusal(
-                            proto::Refusal::new(Reason::GenerationEnded(proto::Empty {}), RefusalEffect::NotApplied),
-                            "The speculative basis generation ended",
-                        ));
-                    }
+                let target = match ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Serving).await {
                     // A parked suspended database refuses a Serving wake. A submit session under the database's own
                     // authority whose first submit asks only erasure wakes it for erasure instead: a suspension never
                     // blocks the right to erasure. Its writer admits each submit by its own kind, so a later write is
                     // still refused; a first submit that asks more keeps the refusal, and nothing wakes for a write.
-                    Err(error) if purpose == WriterPurpose::Serving && error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) && writer_epoch.is_none() => {
+                    Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) && writer_epoch.is_none() => {
                         let decoded = first_decoded.insert(DecodedSubmit::decode(&first, first_wire_bytes));
                         if decoded.as_ref().is_ok_and(DecodedSubmit::erases_only) {
                             ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Erasure).await
@@ -1189,18 +1182,19 @@ impl DataService {
                     }
                     target => target,
                 };
-                match target.map_err(pre)? {
-                    WriterTarget::Local { catalog, hold } => self.attachment(&admitted, &catalog, Some(hold))?,
+                match target.map_err(|error| status_from_anomaly(error.with_prior_use_unknown(), RefusalEffect::MayHaveApplied))? {
+                    WriterTarget::Local { catalog, hold } => self.attachment(&admitted, &catalog, Some(hold)).map_err(unsettled_write_status)?,
                     WriterTarget::Peer(peer) => return self.relay_submit(admitted, peer, metadata, first, requests).await,
                 }
             }
-            None => self.attachment(&admitted, &name, None)?,
+            None => self.attachment(&admitted, &name, None).map_err(unsettled_write_status)?,
         };
         let mut call = self.unbound(&admitted, writer_epoch).bind(database, Right::Write).map_err(pre)?;
         let first_digest = rtdb_adapter_api::evidence::member_read::message_digest(&first);
         let first = first_decoded.unwrap_or_else(|| DecodedSubmit::decode(&first, first_wire_bytes));
         let binding = match &first {
-            Ok(frame) => run(&admitted, call.bind_writer(frame.basis, None), RefusalEffect::MayHaveApplied).await?,
+            Ok(_) => Ok(run(&admitted, call.bind_submit_writer(), RefusalEffect::MayHaveApplied).await?
+                .map_err(|error| status_from_anomaly(error.with_prior_use_unknown(), RefusalEffect::MayHaveApplied))?),
             Err(_) => Err(Reason::InvalidRequest(proto::Empty {})),
         };
         let database = Arc::clone(call.database());
@@ -1268,7 +1262,7 @@ impl DataService {
         &self, admitted: Admitted, peer: rtdb_net::NetStream, metadata: MetadataMap, first: SubmitRequest,
         mut requests: Streaming<SubmitRequest>,
     ) -> Result<Response<Replies<proto::SubmitReply>>, Status> {
-        let mut client = self.relay(peer).await?;
+        let mut client = self.relay(peer).await.map_err(unsettled_write_status)?;
         let (input_failure, mut failed_input) = tokio::sync::oneshot::channel();
         let forwarded = async_stream::stream! {
             yield first;

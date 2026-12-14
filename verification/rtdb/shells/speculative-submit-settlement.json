@@ -1,0 +1,41 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/writer/src/pipeline/writer/submission.rs"],
+      "require": {
+        "the queued retry joins a deciding key before any fresh basis check": "(?s)async fn stage_batch\\(.*?for work in queued \\{\\s*let key = work\\.key\\(\\);\\s*if keys\\.contains\\(&key\\) \\{\\s*stage_distinct_batch\\(database, staged, joined, std::mem::take\\(&mut distinct\\)\\)\\.await;\\s*keys\\.clear\\(\\);\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*if database\\.write_state\\.writer\\.as_ref\\(\\)\\.is_some_and\\(\\|writer\\| writer\\.pipeline\\.is_deciding\\(&key\\.key, key\\.namespace\\)\\) \\{\\s*joined\\.0\\.entry\\(key\\)\\.or_default\\(\\)\\.push\\(work\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/pipeline/writer/decisions.rs"],
+      "require": {
+        "serial refresh precedes replay and cannot turn the basis into a pre-replay refusal": "async fn resolve_serial_transaction\\([^)]*\\) -> Result<SerialReceipt> \\{\\s*let refreshed = if request\\.validates_only\\(\\) \\{ self\\.refresh\\(\\)\\.await \\} else \\{ self\\.refresh_for_write\\(\\)\\.await \\};\\s*refreshed\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*if let Some\\(receipt\\) = self\\.retry_transaction\\(request, order, basis\\)\\.await\\? \\{\\s*return self\\.finish_transaction_replay\\(receipt\\)\\.await;",
+        "the fresh typed order checks its serving scope": "TransactionOrder::Typed \\{ epoch, grant, scope, require_dedicated_turn \\} => \\{\\s*if let Some\\(scope\\) = scope \\{\\s*self\\.require_scope_in_pool\\(scope\\.epoch, scope\\.pool\\.as_deref\\(\\)\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/pipeline/adapter_submit.rs"],
+      "require": {
+        "an ended basis preserves the typed reason with an indeterminate key effect": "(?s)fn require_speculative_basis\\(.*?return Err\\(Anomaly::from_code\\(Kind::Conflict\\(ConflictKind::GenerationEnded\\)\\.code\\(\\),\\s*\"The speculative basis generation ended\"\\)\\.with_prior_use_unknown\\(\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/pipeline/writer.rs"],
+      "require": {
+        "Data binds to the ordered writer without reading the speculative snapshot": "fn bind_submit_writer\\(&self\\) -> Result<rtdb_typed::submit::AdapterWriter> \\{\\s*let epoch = self\\.status\\.borrow\\(\\)\\.seated_epoch\\.ok_or_else\\(no_writer\\)\\?;\\s*Ok\\(rtdb_typed::submit::AdapterWriter \\{ db_log: LogId::of\\(DatabaseId\\(self\\.database_id\\)\\), epoch \\}\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/data/service.rs"],
+      "require": {
+        "a basis submit uses ordinary writer routing and unresolved routing preserves its key effect": "(?s)async fn submit\\(&self, request: Request<Streaming<SubmitRequest>>\\).*?let target = match ingress\\.writer\\(&name, admitted\\.principal\\(\\), admitted\\.origin\\(\\), WriterPurpose::Serving\\)\\.await \\{.*?match target\\.map_err\\(\\|error\\| status_from_anomaly\\(error\\.with_prior_use_unknown\\(\\), RefusalEffect::MayHaveApplied\\)\\)\\? \\{"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-protocol/src/status.rs"],
+      "require": {
+        "the Submit wire effect for an ended basis does not depend on handoff": "fn effect_for\\([^)]*\\) -> RefusalEffect \\{\\s*if verb == Verb::Submit && matches!\\(reason, Reason::GenerationEnded\\(_\\)\\) \\{\\s*return RefusalEffect::MayHaveApplied;"
+      }
+    }
+  ]
+}

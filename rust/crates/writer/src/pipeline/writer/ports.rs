@@ -37,7 +37,6 @@ use crate::publication::StagedPart;
 pub(super) enum WriterControl {
     JobRoot(Reply<Option<JobRoot>>),
         RetirementOwners(Reply<Vec<rtdb_maintenance::jobs::RetirementOwner>>),
-            RequireDedicatedTurn { epoch: u64, reply: Reply<()> },
     BaseTurns(Reply<Arc<dyn super::super::turns::TurnAuthority>>),
         ConfirmRead { cut: rtdb_log::FreshCut, reply: Reply<()> },
     CertifyReadIndex { cut: rtdb_log::FreshCut, scope: Option<rtdb_typed::read::ReadIndexScope>, reply: Reply<super::super::ReadIndex> },
@@ -213,10 +212,6 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::BaseTurns(reply) => finish(db, status, reply, Ok(db.local_turns())),
-            Self::RequireDedicatedTurn { epoch, reply } => {
-                let result = db.write_view().require_adapter_epoch(epoch).and_then(|()| db.require_dedicated_turn());
-                finish(db, status, reply, result);
-            }
             Self::ConfirmRead { cut, reply } => {
                 let result = db.seat_lifecycle().confirm_cut(cut).await.map(drop);
                 finish(db, status, reply, result);
@@ -740,10 +735,6 @@ impl WriterHandle {
 
     pub(crate) async fn base_turns(&self) -> Result<Arc<dyn super::super::turns::TurnAuthority>> {
         self.call_control(WriterControl::BaseTurns).await
-    }
-
-    pub async fn require_dedicated_turn(&self, epoch: u64) -> Result<()> {
-        self.call_control(|reply| WriterControl::RequireDedicatedTurn { epoch, reply }).await
     }
 
 

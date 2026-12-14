@@ -43,10 +43,14 @@ impl RefusalVerbExt for Refusal {
 /// Derive the refusal effect from the reason, the verb, and whether execution had handed off
 /// to the backend.
 ///
-/// Read-only verbs and any refusal before hand-off are always [`RefusalEffect::NotApplied`].
+/// Read-only verbs and ordinary pre-handoff refusals are [`RefusalEffect::NotApplied`].
+/// An ended Submit basis leaves the original key unresolved at any boundary.
 /// After hand-off on a mutating verb, definite refusals are [`RefusalEffect::NotApplied`] and
 /// unknown-outcome refusals are [`RefusalEffect::MayHaveApplied`].
 pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEffect {
+    if verb == Verb::Submit && matches!(reason, Reason::GenerationEnded(_)) {
+        return RefusalEffect::MayHaveApplied;
+    }
     if !after_handoff || !verb.is_mutating() {
         return RefusalEffect::NotApplied;
     }
@@ -417,6 +421,19 @@ pub fn status_from_external(error: Status, effect: RefusalEffect) -> Status {
         Refusal::new(reason, effect),
         error.metadata().clone(),
     )
+}
+
+/// Marks an unsettled write's effect without losing its typed reason or details.
+pub fn unsettled_write_status(error: Status) -> Status {
+    let error = status_from_external(error, RefusalEffect::MayHaveApplied);
+    let mut refusal = decode_status_refusal(&error).expect("a normalized status carries a refusal");
+    refusal.effect = Effect::MayHaveApplied as i32;
+    let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error);
+    let status = status_with_metadata(error.code(), error.message(), refusal, error.metadata().clone());
+    match anomaly {
+        Some(error) => rtdb_wire::grpc::with_error_detail(status, rtdb_wire::grpc::detail(error.with_prior_use_unknown())),
+        None => status,
+    }
 }
 
 /// Re-evaluate a status's `Effect` for errors raised after handing off to a verb's backend.

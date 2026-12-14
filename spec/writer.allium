@@ -425,13 +425,19 @@ rule SpeculativeBasis {
     -- (I-5) A write based on (G, s) is decided only in generation G at a position strictly greater than s.
     -- Applied outcomes form a prefix, so an Applied write's entire basis was applied before it.
     -- (I-6) Withdrawal, recovery, control changes affecting decisions and new lineage erasures end G.
-    -- A submit carrying an ended basis is refused GenerationEnded, with effect NOT_APPLIED, before it takes a position or records a receipt.
+    -- The writer compares the authenticated key to the retained receipt regardless of the supplied generation.
+    -- A retry of a deciding key waits for that decision to settle, even if its generation has ended.
+    -- With no retained receipt and no deciding key, an ended basis returns GenerationEnded with effect MAY_HAVE_APPLIED, takes no position and records no receipt.
+    -- Data submit binding addresses the ordered writer even when the speculative head is absent.
+    -- A route or receipt-read failure that prevents settlement preserves its typed reason with effect MAY_HAVE_APPLIED.
     -- (I-11) At answer release, the seat still holds the generation and its captured masks cover every applied lineage erasure.
     -- Capture and release both admit the selected position against the live floor and the committed family masks on the caller's task.
     -- A newly committed family mask applies to a fresh capture even if the seat has yet to refold its speculative head.
     -- A missing or invalidated snapshot is refused NotSeat.
-    when: SpeculativeBasisEndedAtDecision(writer, retry_key)
+    when: SpeculativeBasisEndedAtDecision(writer, retry_key, deciding)
     requires: writer.active
+        and not writer.receipts.contains(retry_key)
+        and not deciding
     ensures:
         writer.head_version unchanged
         writer.receipts unchanged
@@ -451,7 +457,7 @@ rule DeferBeforeWindowOpens {
 
 rule ReplayRecordedReceipt {
     -- A matching retry key returns its durable recorded receipt without re-applying.
-    -- The writer compares retained Submit and terminal Publish receipts before fresh incarnation, enrollment or reservation admission applies.
+    -- The writer compares retained Submit and terminal Publish receipts before fresh generation, serving scope, incarnation, enrollment or reservation admission applies.
     -- A stale order after a miss leaves prior use of the key indeterminate and keeps the original typed reason.
     -- The key matches only for the same request: the session's request digest is the SHA-256 of the buffered WriteIntent's canonical value under the domain tag rtdb.write-intent.v2, taken before resolution, so every re-resolution and resend of one request has one digest.
     -- The canonical value is the request as values (verb, table, valid-time bounds, documents, ids, SQL text and argument rows), so row and Arrow documents with the same cells share it.

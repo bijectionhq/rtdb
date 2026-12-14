@@ -34,7 +34,7 @@ use rtdb_adapter_protocol::{
     change_feed::WitnessAdvances,
 };
 use rtdb_database::{MinCut, ReplicaRead};
-use rtdb_value::coord::{DatabaseId, SpeculativeGeneration, Version, WriterEpoch};
+use rtdb_value::coord::{DatabaseId, Version, WriterEpoch};
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedPinRequest, feed_pin_name};
 use rtdb_auth::{Coverage, Principal, Right, RightSet};
 use rtdb_trust::authorization::{Authorized, DatabaseTarget};
@@ -59,7 +59,7 @@ mod publication;
 mod change_feed;
 pub(crate) use change_feed::FeedPort;
 use change_feed::AttachedChanges;
-pub(super) use publication::{PublicationTarget, publish_indeterminate, publish_route_failure, target as publication_target};
+pub(super) use publication::{PublicationTarget, publish_route_failure, target as publication_target};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WriterPurpose {
@@ -901,21 +901,18 @@ impl WriteCall {
     }
 
     /// Locates the serving writer and checks a scope when the caller supplied one for the binding itself.
-    pub(crate) async fn bind_writer(
-        &self, basis_generation: Option<SpeculativeGeneration>, scope_epoch: Option<u64>,
-    ) -> Outcome<WriterBinding> {
+    async fn bind_writer(&self, scope_epoch: Option<u64>) -> Outcome<WriterBinding> {
         let database = self.database_id();
-        let writer = if basis_generation.is_some() {
-            self.check_reader_authority().await?;
-            self.attachment().adapter_speculative_writer(
-                self.principal.capability().map(|capability| capability.pool().as_str()),
-            ).await
-        } else {
-            self.scope_at(scope_epoch).await?;
-            let writer = self.attachment().adapter_writer(&self.cancellation).await;
-            self.scope_at(scope_epoch).await?;
-            writer
-        }.map_err(|error| refusal_of(&error))?;
+        self.scope_at(scope_epoch).await?;
+        let writer = self.attachment().adapter_writer(&self.cancellation).await;
+        self.scope_at(scope_epoch).await?;
+        let writer = writer.map_err(|error| refusal_of(&error))?;
+        Ok(WriterBinding { database, db_log: writer.db_log, epoch: WriterEpoch(writer.epoch) })
+    }
+
+    pub(crate) async fn bind_submit_writer(&self) -> rtdb_value::error::Result<WriterBinding> {
+        let database = self.database_id();
+        let writer = self.attachment().adapter_submit_writer().await?;
         Ok(WriterBinding { database, db_log: writer.db_log, epoch: WriterEpoch(writer.epoch) })
     }
 
@@ -963,26 +960,22 @@ impl WriteCall {
         if visibility.bound_authority() != rtdb_value::labels::BoundAuthority::Write {
             return Err(Reason::Unauthorized(Default::default()));
         }
-        if self.writer_epoch.is_some()
-            && (basis_generation.is_none() || submit.erases() || submit.explicitly_raises_generation_floor())
-            && let Err(error) = self.attachment()
-                .adapter_scope(writer.epoch.0, self.principal.capability().map(|capability| capability.pool().as_str()))
-                .await
-        {
-            return Ok(rtdb_adapter_protocol::status::indeterminate_submit(&error));
-        }
         let epoch = self.writer_epoch.unwrap_or(writer.epoch.0);
         let grant = submit_grant(&self.principal);
         let within = submit.within;
         let reserve_dedicated_turn_before = order.reserve_dedicated_turn_before;
-        if (turn.attempt.is_some() || reserve_dedicated_turn_before.is_some())
-            && let Err(error) = self.attachment().require_dedicated_turn(writer.epoch.0, &self.cancellation).await
-        {
-            return Ok(rtdb_adapter_protocol::status::indeterminate_submit(&error));
-        }
         let every = submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place());
         let span = self.span_for_guard(every)?;
-        let progress = Some(rtdb_database::SubmitProgress { basis_generation, decided, span });
+        let options = rtdb_database::SubmitOptions {
+            serving_scope: (basis_generation.is_some() || self.writer_epoch.is_some()).then(|| rtdb_database::SubmitScope {
+                epoch: writer.epoch.0,
+                pool: self.principal.capability().map(|capability| capability.pool().as_str().to_owned()),
+            }),
+            require_dedicated_turn: turn.attempt.is_some() || reserve_dedicated_turn_before.is_some(),
+            basis_generation,
+            decided: Some(decided),
+            span,
+        };
         let principal = self.receipt_principal();
         let retry_key = submit.retry_key.clone();
         let kind = order.seal;
@@ -993,7 +986,7 @@ impl WriteCall {
         let result = self.attachment()
             .adapter_submit_ordered(
                 epoch, principal, submit, seal, grant,
-                visibility, turn, work, progress, fences, order.custody_edep, self.descendant_reader.clone(), &self.cancellation,
+                visibility, turn, work, options, fences, order.custody_edep, self.descendant_reader.clone(), &self.cancellation,
             ).await;
         let (receipt, exact) = match result {
             Ok(answer) => answer,
