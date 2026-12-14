@@ -1,6 +1,7 @@
 //! Filesystem object storage and probed durability (Pass L §3.1).
 
 pub mod blob_store;
+mod directory_io;
 pub mod durability;
 pub mod errors;
 mod member_directory;

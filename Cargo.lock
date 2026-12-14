@@ -5368,7 +5368,6 @@ dependencies = [
  "rtdb-value",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "tokio",
  "uuid",
 ]
@@ -5383,7 +5382,6 @@ dependencies = [
  "parking_lot",
  "rtdb-blob",
  "rtdb-effects",
- "rtdb-store",
  "rtdb-value",
  "serde",
  "serde_json",

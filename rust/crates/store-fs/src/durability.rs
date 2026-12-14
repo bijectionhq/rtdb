@@ -121,7 +121,7 @@ pub fn order_before_later_writes(file: &File, policy: AppleSync) -> std::io::Res
 
 /// Flushes the directory entries that publish or remove durable files.
 pub fn sync_directory(path: &Path, policy: AppleSync) -> std::io::Result<()> {
-    sync_file(&rtdb_store::open_for_sync(path)?, policy)
+    sync_file(&crate::directory_io::open_for_sync(path)?, policy)
 }
 
 fn synchronize_directory(path: &Path, apple_sync: AppleSync) -> Result<()> {
@@ -151,10 +151,10 @@ pub fn sync_publication_parents(path: &Path, root: &Path, apple_sync: AppleSync)
 fn try_sync_publication_volume(path: &Path, root: &Path) -> Result<bool> {
     use std::os::unix::fs::MetadataExt;
 
-    let root_directory = rtdb_store::open_for_sync(root).map_err(|error| Error::io(root, error))?;
+    let root_directory = crate::directory_io::open_for_sync(root).map_err(|error| Error::io(root, error))?;
     let device = root_directory.metadata().map_err(|error| Error::io(root, error))?.dev();
     for parent in path.ancestors().skip(1).take_while(|parent| *parent != root) {
-        let directory = rtdb_store::open_for_sync(parent).map_err(|error| Error::io(parent, error))?;
+        let directory = crate::directory_io::open_for_sync(parent).map_err(|error| Error::io(parent, error))?;
         if directory.metadata().map_err(|error| Error::io(parent, error))?.dev() != device {
             return Ok(false);
         }
@@ -174,7 +174,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let mut file = std::fs::File::create(directory.path().join("segment")).unwrap();
         file.write_all(b"segment").unwrap();
-        let entries = rtdb_store::open_for_sync(directory.path()).unwrap();
+        let entries = crate::directory_io::open_for_sync(directory.path()).unwrap();
         for policy in [AppleSync::Full, AppleSync::Fsync] {
             super::order_before_later_writes(&file, policy).unwrap();
             super::order_before_later_writes(&entries, policy).unwrap();

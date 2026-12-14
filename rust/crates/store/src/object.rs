@@ -1,55 +1,12 @@
-use std::{fs::File, io::Read, ops::Range, path::Path};
+use std::ops::Range;
 
 use async_trait::async_trait;
-
-use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
-use sha2::{Digest, Sha256};
-
-pub fn sha256(bytes: &[u8]) -> [u8; 32] {
-    Sha256::digest(bytes).into()
-}
-
-/// What a catalog records of a published object: the digest of its bytes as stored and, where it records it, its
-/// plaintext length.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ExpectedObject {
-    pub sha256: [u8; 32],
-    pub length: Option<u64>,
-}
-
-pub fn digest_mismatch(key: &ObjectKey) -> Error {
-    Error::CorruptUnit { key: key.to_string(), reason: "the object does not match the digest its reader expects".into() }
-}
-
-pub fn file_sha256(path: &Path) -> Result<([u8; 32], u64)> {
-    let mut file = File::open(path).map_err(|error| Error::io(path, error))?;
-    reader_sha256(&mut file, path)
-}
-
-pub fn reader_sha256(file: &mut impl Read, path: &Path) -> Result<([u8; 32], u64)> {
-    let mut context = Sha256::new();
-    let mut buffer = vec![0; 1 << 20];
-    let mut length = 0;
-    loop {
-        let read = file.read(&mut buffer).map_err(|error| Error::io(path, error))?;
-        if read == 0 { break; }
-        context.update(&buffer[..read]);
-        length += read as u64;
-    }
-    Ok((context.finalize().into(), length))
-}
+use rtdb_blob::{ExpectedObject, ObjectKey};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoredObject {
     pub key: ObjectKey,
     pub size: u64,
-}
-
-pub fn strong_entity_tag(tag: &str) -> bool {
-    tag.strip_prefix('"').and_then(|tag| tag.strip_suffix('"')).is_some_and(|value| {
-        !value.is_empty() && value != "*"
-            && value.bytes().all(|byte| byte.is_ascii_graphic() && !matches!(byte, b'"' | b'\\' | b','))
-    })
 }
 
 /// Metadata or bytes and the physical version named by the same provider response.
@@ -101,8 +58,4 @@ pub enum ObservedRead {
     Exact(usize),
     /// Exactly the half-open range.
     Range(Range<u64>),
-}
-
-pub fn wrong_size(key: &ObjectKey, length: usize) -> Error {
-    Error::ImmutableLength { key: key.to_string(), length }
 }

@@ -17,24 +17,10 @@ pub enum ForkUploadFence {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForkUpload {
     pub id: ForkUploadId,
-    #[serde(with = "object_key")]
     pub key: ObjectKey,
     pub length: u64,
     pub digest: [u8; 32],
     pub fence: ForkUploadFence,
-}
-
-mod object_key {
-    use serde::{Deserialize, Deserializer, Serializer, de::Error as _};
-    use rtdb_blob::key::ObjectKey;
-
-    pub fn serialize<S: Serializer>(key: &ObjectKey, output: S) -> Result<S::Ok, S::Error> {
-        output.serialize_str(key.as_str())
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(input: D) -> Result<ObjectKey, D::Error> {
-        ObjectKey::new(String::deserialize(input)?).map_err(D::Error::custom)
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
