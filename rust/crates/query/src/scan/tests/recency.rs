@@ -1,7 +1,6 @@
 use rtdb_format::ipc::pages::ARROW_FILE;
 
 use super::{ScanCursor, absorbed_fixture_snapshot, descriptor_scan, live_table_with_values};
-use rtdb_columnar::BatchCursor;
 
 use std::{collections::BTreeMap, sync::Arc};
 

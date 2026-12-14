@@ -1,0 +1,118 @@
+use super::{Arc, CancellationToken, CatalogSnapshot, MemoryBudget, Observation, QueryContext, QueryOptions, ReadSettings, Result, StatementSettings, cap_system_time, check_cancellation, invalid};
+/// Catalog and resources that SQL preparation can use without starting execution.
+#[derive(Clone, Copy)]
+pub struct QueryBinding<'a> {
+    pub catalog: &'a CatalogSnapshot,
+    pub memory: &'a Arc<MemoryBudget>,
+    pub timezone: &'a str,
+    pub generate_series_end_exclusive: bool,
+    pub(super) cancellation: &'a CancellationToken,
+    pub(super) owner_cancellation: &'a CancellationToken,
+    pub(super) tracer: Option<&'a Arc<dyn rtdb_observe::Tracer>>,
+    pub(super) parent: Option<rtdb_observe::SpanContext>,
+}
+
+impl QueryBinding<'_> {
+    pub fn check_cancelled(self) -> Result<()> {
+        check_cancellation(self.cancellation, self.owner_cancellation)
+    }
+
+    pub fn start_preparation_span(self, name: &'static str) -> Option<Box<dyn rtdb_observe::TraceSpan>> {
+        self.tracer?.start(self.parent, name, &[])
+    }
+}
+
+/// The ports a host's statements execute with, fixed when the host is assembled and stated when a context is built
+/// (Pass J §3.1, I07-06): a context never gains or swaps one afterwards.
+#[derive(Clone)]
+pub struct QueryHost {
+    pub entropy: Option<Arc<dyn rtdb_effects::Entropy>>,
+    /// The clock deadlines and delivery are measured on; absent, the default database's buffer pool's.
+    pub monotonic: Option<Arc<dyn rtdb_effects::Monotonic>>,
+    pub wall: Option<Arc<dyn rtdb_effects::WallClock>>,
+    /// The side-index plug-ins whose claims and read ports scans consult before opening (Pass K §2).
+    pub side_indexes: Arc<crate::SideIndexes>,
+}
+
+impl QueryHost {
+    /// A host with no effects, no wall clock and no derived index: the bare engine a tool or test runs.
+    pub fn detached() -> Self {
+        Self { entropy: None, monotonic: None, wall: None, side_indexes: Arc::new(crate::SideIndexes::empty()) }
+    }
+
+    /// A detached host drawing entropy and monotonic time from `effects`.
+    pub fn of_effects(effects: &rtdb_effects::Effects) -> Self {
+        Self { entropy: Some(Arc::clone(effects.entropy())), monotonic: Some(Arc::clone(effects.monotonic())), ..Self::detached() }
+    }
+}
+
+/// An admitted catalog and the inputs for one execution.
+/// Preparing a plan borrows the catalog while the admission still owns its capture pins.
+#[derive(Clone)]
+pub struct QueryAdmission {
+    pub(super) catalog: CatalogSnapshot,
+    pub(super) host: QueryHost,
+    pub(super) observation: Observation,
+    pub(super) settings: ReadSettings<rtdb_value::labels::ReadVisibility>,
+    pub(super) memory: Arc<MemoryBudget>,
+    pub(super) options: QueryOptions,
+    pub(super) cancellation: CancellationToken,
+    pub(super) owner_cancellation: CancellationToken,
+}
+
+impl QueryAdmission {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        mut catalog: CatalogSnapshot, host: QueryHost, observation: Observation,
+        settings: ReadSettings<impl Into<rtdb_value::labels::ReadVisibility>>,
+        memory: Arc<MemoryBudget>, options: QueryOptions,
+        cancellation: &CancellationToken, owner_cancellation: &CancellationToken,
+    ) -> Result<Self> {
+        if options.batch_rows == 0 || options.list_batch_rows == 0 || options.sort_memory_bytes == 0 {
+            return Err(invalid(crate::errors::INVALID_OPTIONS, "Batch rows and sort bytes must be positive"));
+        }
+        let _ = catalog.database(&catalog.default_database)?;
+        cap_system_time(&mut catalog, settings.system_time_cap)?;
+        let ReadSettings { clock, pinned, timezone, system_time_cap, snapshot_token, reader_scope, delivery_guard } = settings;
+        let settings = ReadSettings { clock, pinned, timezone, system_time_cap, snapshot_token, reader_scope: reader_scope.into(), delivery_guard };
+        catalog.restricts_schema = settings.reader_scope.restricts_table(true);
+        Ok(Self {
+            catalog, host, observation, settings, memory, options,
+            cancellation: cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(),
+        })
+    }
+
+    pub fn binding(&self) -> QueryBinding<'_> {
+        QueryBinding {
+            catalog: &self.catalog, memory: &self.memory, timezone: &self.settings.timezone,
+            generate_series_end_exclusive: self.options.generate_series_end_exclusive,
+            cancellation: &self.cancellation, owner_cancellation: &self.owner_cancellation,
+            tracer: self.observation.tracer.as_ref().filter(|tracer| tracer.query_enabled()),
+            parent: self.observation.parent,
+        }
+    }
+
+    pub fn clock(&self) -> rtdb_value::instant_text::Instant { self.settings.clock }
+    pub fn observes_execution(&self) -> bool { self.observation.observer.is_some() }
+    pub fn snapshot_token(&self) -> Option<&str> { self.settings.snapshot_token.as_deref() }
+
+    pub fn retention_deadline(&self) -> Option<rtdb_effects::Tick> {
+        self.catalog.read_lease().and_then(|lease| lease.provider_cutoff())
+    }
+
+    pub fn under_trace_parent(mut self, parent: Option<rtdb_observe::SpanContext>) -> Self {
+        if parent.is_some() { self.observation.parent = parent; }
+        self
+    }
+
+    pub fn open(mut self, settings: StatementSettings) -> Result<Arc<QueryContext>> {
+        let StatementSettings { clock, system_time_cap, clears_snapshot_token } = settings;
+        cap_system_time(&mut self.catalog, system_time_cap)?;
+        if let Some((clock, pinned)) = clock {
+            self.settings.clock = clock;
+            self.settings.pinned = pinned;
+        }
+        if clears_snapshot_token { self.settings.snapshot_token = None; }
+        QueryContext::start(self)
+    }
+}

@@ -1,0 +1,556 @@
+use super::{Arc, BTreeMap, BTreeSet, BufferPool, MemoryBudget, MemoryReservation, Result, Timestamp, invalid};
+use rtdb_fold_core::temporal::basis::Basis as TemporalBasis;
+use rtdb_fold_persisted::read::{AdmittedRead, DatabaseCapture as PersistedDatabaseCapture, Partition, Read, basis_for_window, partition_share::PartitionShare, temporal_basis_for_read};
+use rtdb_fold_persisted::snapshot::Snapshot;
+use rtdb_plan::{Catalog, QualifiedTable, TableBinding, SystemCatalog, SystemRelationFamily, SystemRelationId};
+use rtdb_value::{error::Anomaly, id::TableRef, logical::LogicalType, ordered::StructFields};
+/// One database as a query reads it.
+/// Each partition comes from a [`Read`], and serves the rows its [`PartitionShare`] names: every row, except in a read
+/// across shards (SHARD-v1 §4), where each partition serves the rows one shard owns.
+#[derive(Clone)]
+pub struct DatabaseSnapshot {
+    partitions: Vec<Partition>,
+    basis: Option<TemporalBasis>,
+    system_time_cap: Option<Timestamp>,
+    pub storage: Arc<BufferPool>,
+    scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
+    scan_source: Arc<dyn rtdb_query_scan::ScanSource>,
+    /// The cell-admitted read each statement opens its own stored tables from (Pass J §3.1 stage 4); `None` where
+    /// the partitions were opened before the context was built.
+    pub(super) admitted: Option<AdmittedRead>,
+}
+
+impl DatabaseSnapshot {
+    pub fn new(
+        reads: Vec<Read>, storage: Arc<BufferPool>,
+        scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
+    ) -> Self {
+        let scan_source = scan_factory(&storage);
+        let basis = reads.first().and_then(|read| temporal_basis_for_read(read).ok());
+        let partitions = reads.into_iter().map(Partition::whole).collect();
+        Self { partitions, basis, storage, scan_factory, scan_source, system_time_cap: None, admitted: None }
+    }
+
+    pub fn from_capture(
+        capture: PersistedDatabaseCapture,
+        scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
+    ) -> Self {
+        let storage = Arc::clone(capture.storage());
+        let scan_source = scan_factory(&storage);
+        let basis = Some(capture.basis());
+        let partitions = capture.partitions().iter().cloned().collect();
+        Self { partitions, basis, storage, scan_factory, scan_source, system_time_cap: capture.cap(), admitted: None }
+    }
+
+    /// A database the cell admitted and no statement has opened yet: its catalog at the cut, with no table resident,
+    /// which each statement replaces by [`AdmittedRead::open`] over exactly the stored tables it scans.
+    pub fn admitted(
+        admitted: AdmittedRead, storage: Arc<BufferPool>,
+        scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
+    ) -> Result<Self> {
+        let unloaded = admitted.unloaded(Arc::clone(&storage))?;
+        Ok(Self { admitted: Some(admitted), ..Self::from_capture(unloaded, scan_factory) })
+    }
+
+    /// Whether some partition serves less than every row: a read across shards, whose scans keep to each share and
+    /// take neither an index's narrowing nor a split into fragments.
+    pub fn is_shared(&self) -> bool { self.partitions.iter().any(|part| *part.share() != PartitionShare::Whole) }
+
+    /// The partitions a listing of the database's tables reads: every partition, except across shards (SHARD-v1 §4),
+    /// where one shard's state is several partitions, one per share, and is listed once.
+    pub fn listed_partitions(&self) -> Vec<&Snapshot> {
+        if !self.is_shared() {
+            return self.snapshots().collect();
+        }
+        let mut listed: Vec<&Snapshot> = Vec::with_capacity(self.partitions.len());
+        for partition in self.snapshots() {
+            if !listed.iter().any(|held| Arc::ptr_eq(held.trie_catalog_ref(), partition.trie_catalog_ref())) {
+                listed.push(partition);
+            }
+        }
+        listed
+    }
+
+    /// `table`'s OID: at one shard every partition holding it agrees on it; across shards (SHARD-v1 §7) each shard's
+    /// catalog numbers its own tables, and the first partition holding it, home's where home holds it, names it.
+    fn table_oid(&self, table: &TableRef) -> Result<Option<i32>> {
+        let mut oid = None;
+        for snapshot in self.snapshots() {
+            if !snapshot.contains_table(table) { continue; }
+            if self.is_shared() {
+                return Ok(snapshot.table_entry(table).map(|entry| entry.oid as i32));
+            }
+            include_table_oid(&mut oid, snapshot, table)?;
+        }
+        Ok(oid)
+    }
+
+    pub fn from_read(
+        read: Read, storage: Arc<BufferPool>,
+        scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
+    ) -> Self {
+        Self::new(vec![read], storage, scan_factory)
+    }
+
+    /// Narrows to one of this database's admitted partitions, preserving its share.
+    /// Two shares can borrow the same snapshot, so name the partition itself.
+    pub fn narrowed_to(&self, partition: &Partition) -> Option<Self> {
+        let partition = self.partitions.iter().find(|held| std::ptr::eq(*held, partition))?;
+        Some(Self { partitions: vec![partition.clone()],
+            basis: self.basis, storage: Arc::clone(&self.storage), scan_factory: self.scan_factory, scan_source: Arc::clone(&self.scan_source),
+            system_time_cap: self.system_time_cap, admitted: None })
+    }
+
+    /// A database with no partition, which holds no table.
+    pub fn without_partitions(
+        storage: Arc<BufferPool>, scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
+    ) -> Self {
+        Self::new(Vec::new(), storage, scan_factory)
+    }
+
+    pub(crate) fn source_for(&self, storage: &Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource> {
+        if Arc::ptr_eq(&self.storage, storage) { return Arc::clone(&self.scan_source); }
+        (self.scan_factory)(storage)
+    }
+
+    pub(crate) fn replace_storage(&mut self, storage: Arc<BufferPool>) {
+        self.scan_source = self.source_for(&storage);
+        self.storage = storage;
+    }
+
+    /// Each admitted read with the share of rows it serves.
+    pub fn partitions(&self) -> &[Partition] { &self.partitions }
+
+    pub(crate) fn index_declarations(&self) -> impl Iterator<Item = rtdb_format::derived::IndexDeclaration> + '_ {
+        self.partitions().iter().flat_map(Partition::index_declarations)
+    }
+
+    pub(crate) fn snapshots(&self) -> impl ExactSizeIterator<Item = &Snapshot> + Clone {
+        self.partitions.iter().map(Partition::snapshot)
+    }
+
+    /// This database with the stored `tables` one statement scans opened from its admitted read, at the admitted cut
+    /// and with every partition's share; `None` where its partitions were opened before the context was built.
+    pub(super) async fn opened(&self, tables: &[TableRef]) -> Result<Option<Self>> {
+        let Some(admitted) = &self.admitted else { return Ok(None) };
+        let capture = admitted.open(tables, Arc::clone(&self.storage)).await?;
+        let mut opened = Self::from_capture(capture, self.scan_factory);
+        opened.cap_partitions(self.system_time_cap)?;
+        Ok(Some(opened))
+    }
+
+    pub fn basis(&self) -> Option<TemporalBasis> {
+        self.basis
+    }
+
+    pub fn system_limit(&self, cap: Option<Timestamp>) -> Option<Timestamp> {
+        self.basis
+            .and_then(TemporalBasis::cut)
+            .map(|cut| cap.map_or(cut, |cap| cap.min(cut)))
+    }
+
+    pub fn for_window(&self, exclusive_cap: Timestamp) -> Result<Option<TemporalBasis>> {
+        self.basis
+            .map(|basis| basis_for_window(basis, exclusive_cap))
+            .transpose()
+    }
+
+    pub(crate) fn partition_system_limit(&self, partition: &Partition, table: &TableRef) -> Option<Timestamp> {
+        let snapshot = partition.snapshot();
+        if partition.owner().is_some() && !snapshot.placement(table).is_home() && !snapshot.has_overlays() {
+            return partition.cut().recorded_time.map(|cut| self.system_time_cap.map_or(cut, |cap| cap.min(cut)));
+        }
+        self.system_limit(snapshot.system_time_cap())
+    }
+
+    pub(super) fn cap_partitions(&mut self, cap: Option<Timestamp>) -> Result<()> {
+        let Some(cap) = cap else { return Ok(()); };
+        let shared = self.is_shared();
+        self.system_time_cap = Some(self.system_time_cap.map_or(cap, |held| held.min(cap)));
+        for partition in &mut self.partitions {
+            let snapshot = partition.snapshot();
+            let effective = snapshot.tx_basis().map(|head| {
+                let next = snapshot.system_time_cap().unwrap_or(head.system_time).min(cap);
+                if shared { next.min(head.system_time) } else { next }
+            });
+            *partition = partition.clone().with_system_time_cap(effective)?;
+        }
+        Ok(())
+    }
+
+    /// The iids of `table` in this database, which every partition derives under the same lineage key.
+    pub fn iids(&self, table: &TableRef) -> Result<rtdb_value::id::TableIids> {
+        self.snapshots().next()
+            .ok_or_else(|| Anomaly::from_code(crate::errors::NO_PARTITION, "A database snapshot has no partition to derive iids under"))?
+            .id_iids(table)
+    }
+
+    /// How `table`'s rows are found from the `_id` and locality value a read binds (SHARD-v1 §7), which every partition
+    /// derives under the same lineage key and placement class.
+    pub fn row_iids(&self, table: &TableRef) -> Result<rtdb_value::id::RowIids> {
+        self.snapshots().next()
+            .ok_or_else(|| Anomaly::from_code(crate::errors::NO_PARTITION, "A database snapshot has no partition to derive iids under"))?
+            .row_iids(table)
+    }
+
+    /// The seeds this database's meta-file blooms are hashed under, which every partition shares with its lineage.
+    pub fn stats_seed(&self) -> Result<rtdb_value::id::StatsSeed> {
+        self.snapshots().next().map(Snapshot::stats_seed)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::NO_PARTITION, "A database snapshot has no partition to seed its statistics"))
+    }
+}
+
+#[derive(Clone)]
+pub struct CatalogSnapshot {
+    pub(crate) default_database: String,
+    pub(super) databases: Arc<BTreeMap<String, DatabaseSnapshot>>,
+    transaction_scoped: bool,
+    pub(super) restricts_schema: bool,
+    pub(crate) system_providers: crate::SystemProviders,
+    pub(crate) fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>,
+    pub(crate) fragment_origin: Option<rtdb_query_scan::FragmentOrigin>,
+    pub(super) read_lease: Option<Arc<rtdb_unit_store::ReadLease>>,
+    pub(super) read_view: Arc<async_lock::OnceCell<Arc<rtdb_unit_store::HeldView>>>,
+}
+
+impl CatalogSnapshot {
+    /// A committed read of `databases`, `default_database` among them.
+    pub fn new(default_database: impl Into<String>, databases: BTreeMap<String, DatabaseSnapshot>) -> Result<Self> {
+        let default_database = default_database.into();
+        if !databases.contains_key(&default_database) { return Err(invalid(crate::errors::MISSING_DEFAULT_DATABASE, "Default database has no pinned snapshot")); }
+        Ok(Self::holding(default_database, databases, false))
+    }
+
+    /// An overlaid read: exactly one database, read with a writer suffix or a transaction's own writes, which
+    /// `capture` holds by construction (Pass J §3.1).
+    pub fn overlaid(capture: &crate::OverlaidCapture, scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>) -> Self {
+        let database = DatabaseSnapshot::from_capture(capture.capture().clone(), scan_factory);
+        Self::holding(capture.database().to_owned(), BTreeMap::from([(capture.database().to_owned(), database)]), true)
+    }
+
+    fn holding(default_database: String, databases: BTreeMap<String, DatabaseSnapshot>, transaction_scoped: bool) -> Self {
+        Self { default_database, databases: Arc::new(databases), transaction_scoped, restricts_schema: false, system_providers: crate::SystemProviders::default(), fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default() }
+    }
+
+    pub fn from_read_capture(
+        capture: &crate::ReadCapture,
+        scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
+    ) -> Result<Self> {
+        let mut catalog = match capture {
+            crate::ReadCapture::Committed { capture, .. } => {
+                let databases = capture
+                    .databases()
+                    .map(|(name, db)| (name.to_owned(), DatabaseSnapshot::from_capture(db.clone(), scan_factory)))
+                    .collect();
+                Self::new(capture.default_database(), databases)?
+            }
+            crate::ReadCapture::Overlaid { capture, .. } => Self::overlaid(capture, scan_factory),
+        };
+        // Provider requests for this catalog's files begin only while the capture's lease admits them.
+        catalog.read_lease = capture.lease().cloned();
+        Ok(catalog)
+    }
+
+    pub fn with_system_providers(mut self, providers: crate::SystemProviders) -> Self {
+        self.system_providers = providers;
+        self
+    }
+    /// Splits this catalog's scans into fragments wherever `fragmenter` asks.
+    pub fn with_fragmenter(mut self, fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>, origin: Option<rtdb_query_scan::FragmentOrigin>) -> Self {
+        self.fragmenter = fragmenter;
+        self.fragment_origin = origin;
+        self
+    }
+    pub(crate) fn monotonic(&self) -> &Arc<dyn rtdb_effects::Monotonic> {
+        self.databases[&self.default_database].storage.monotonic()
+    }
+    pub fn read_lease(&self) -> Option<Arc<rtdb_unit_store::ReadLease>> {
+        self.read_lease.clone()
+    }
+    pub(crate) fn database_snapshots(&self) -> impl Iterator<Item = (&String, &DatabaseSnapshot)> {
+        self.databases.iter()
+    }
+    pub(crate) fn database_snapshots_mut(&mut self) -> impl Iterator<Item = (&String, &mut DatabaseSnapshot)> {
+        Arc::make_mut(&mut self.databases).iter_mut()
+    }
+    pub(crate) fn database_mut(&mut self, name: &str) -> Option<&mut DatabaseSnapshot> {
+        Arc::make_mut(&mut self.databases).get_mut(name)
+    }
+    pub fn require_table_database(&self, name: &QualifiedTable) -> Result<&DatabaseSnapshot> {
+        let database = self.database(&name.database)?;
+        if !self.permits_table(name) {
+            return Err(invalid(crate::errors::SCAN_IID_SCOPE,
+                "The held catalog does not admit this table",
+            ));
+        }
+        Ok(database)
+    }
+    #[cfg(test)]
+    pub(crate) fn shares_database_snapshots(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.databases, &other.databases)
+    }
+    /// Checks the placement that authorized the captured or reconstructed catalog.
+    pub fn belongs_to_storage(&self, database: &str, current: &Arc<BufferPool>) -> Result<bool> {
+        let captured = self.database(database)?;
+        Ok(captured.storage.same_pool(current))
+    }
+
+    pub(crate) fn bind_read_context(&mut self, slot: rtdb_unit_store::ReadContextSlot) {
+        let source = rtdb_unit_store::ReadContextSource::dynamic(slot);
+        for (_, database) in self.database_snapshots_mut() {
+            let bound = database.storage.with_read_context_source(source.clone());
+            database.replace_storage(bound);
+        }
+    }
+
+    pub(crate) async fn held_view(&self) -> Result<Arc<rtdb_unit_store::HeldView>> {
+        self.check_view_lease()?;
+        self.read_view.get_or_try_init(|| async {
+            let owners: Vec<_> = self.databases.values().map(|database| {
+                let holds: Vec<_> = database.snapshots().map(Snapshot::delivery_holds).collect();
+                (Arc::clone(&database.storage), holds)
+            }).collect();
+            Ok(rtdb_unit_store::HeldView::new(Arc::new(owners)))
+        }).await.map(Arc::clone)
+    }
+    pub(crate) fn check_view_lease(&self) -> Result<()> {
+        if let Some(lease) = self.read_lease() { lease.check()?; }
+        Ok(())
+    }
+    pub fn database_names(&self) -> impl Iterator<Item = &str> { self.databases.keys().map(String::as_str) }
+
+    /// Lists visible table identities in schema and table order under a name-only reservation.
+    pub fn table_names_reserved(&self, database: &str, memory: &Arc<MemoryBudget>) -> Result<rtdb_observe::CatalogRows<TableRef>> {
+        let overflow = || invalid(crate::errors::CATALOG_SIZE, "Table identities exceed addressable memory");
+        let bytes = self.table_name_sources(database)?.try_fold(4096usize, |bytes, (schema, table)| {
+            bytes.checked_add(schema.len()).and_then(|n| n.checked_add(table.len()))
+                .and_then(|n| n.checked_add(512)).ok_or_else(overflow)
+        })?;
+        let reservation = memory.reserve(bytes)?;
+        let names = self.table_name_sources(database)?.collect::<BTreeSet<_>>();
+        let rows = names.into_iter().map(|(schema, table)| TableRef::new(schema, table)).collect();
+        Ok(rtdb_observe::CatalogRows::new(rows, reservation))
+    }
+
+    fn table_name_sources<'a>(&'a self, database: &'a str) -> Result<impl Iterator<Item = (&'a str, &'a str)>> {
+        let snapshot = self.database(database)?;
+        let stored = snapshot.snapshots().flat_map(Snapshot::table_names)
+            .filter(move |name| permits_stored_relation(name) && !self.declared_schema_only(snapshot, name))
+            .map(|name| (name.schema.as_str(), name.table.as_str()));
+        let system_catalog = SystemCatalog::rtdb();
+        let system = system_catalog.entries().iter()
+            .filter(|spec| self.permits_system_family(spec.family) && authorization_catalog_is_available(spec.id))
+            .map(|spec| -> (&'a str, &'a str) { spec.name() });
+        Ok(stored.chain(system))
+    }
+
+    /// Funds the logical field tree and join scratch for just this table.
+    pub fn table_binding_reserved(&self, name: &QualifiedTable, memory: &Arc<MemoryBudget>) -> Result<Option<(TableBinding, Arc<MemoryReservation>)>> {
+        if !self.permits_table(name) { return Ok(None); }
+        self.binding_reserved(&name.database, &name.table, memory)
+    }
+
+    pub(crate) fn binding_reserved(&self, database: &str, table: &TableRef, memory: &Arc<MemoryBudget>) -> Result<Option<(TableBinding, Arc<MemoryReservation>)>> {
+        let snapshot = self.database(database)?;
+        let overflow = || invalid(crate::errors::CATALOG_SIZE, "Table metadata allocation exceeds addressable memory");
+        let base = [database.len(), table.schema.len(), table.table.len()]
+            .into_iter().try_fold(4096usize, |bytes, len| bytes.checked_add(len).ok_or_else(overflow))?;
+        let system_catalog = SystemCatalog::rtdb();
+        let bytes = if let Some(spec) = system_catalog.lookup(table) {
+            self.require_system_relation(spec.id)?;
+            base.checked_add(spec.allocation_bound(database)?).ok_or_else(overflow)?
+        } else {
+            let declarations_only = self.declared_schema_only(snapshot, table);
+            snapshot.snapshots().filter(|part| part.contains_table(table))
+                .try_fold(base, |bytes, part| {
+                    let schema = if declarations_only {
+                        part.declared_table_schema_allocation_bound(database, table)?
+                    } else {
+                        part.table_schema_allocation_bound(database, table)?
+                    };
+                    bytes.checked_add(schema).ok_or_else(overflow)
+                })?
+        };
+        let reservation = memory.reserve(bytes)?;
+        Ok(self.binding(database, table)?.map(|binding| (binding, reservation)))
+    }
+
+    pub(crate) fn catalog_table_oid(&self, database: &str, table: &TableRef) -> Result<Option<i32>> {
+        if SystemCatalog::rtdb().lookup(table).is_some() { return Ok(None); }
+        self.database(database)?.table_oid(table)
+    }
+
+    /// Reserves schema enumeration and joins before creating the returned table bindings.
+    /// Clones of the result share its retained allocation charge.
+    pub fn tables_reserved(&self, database: &str, memory: &Arc<MemoryBudget>) -> Result<rtdb_observe::CatalogRows<TableBinding>> {
+        let overflow = || invalid(crate::errors::CATALOG_SIZE, "Table metadata allocation exceeds addressable memory");
+        let mut bytes = SystemCatalog::rtdb().allocation_bound(database)?;
+        for partition in self.database(database)?.snapshots() { bytes = bytes.checked_add(partition.schema_allocation_bound(database)?).ok_or_else(overflow)?; }
+        let reservation = memory.reserve(bytes)?;
+        Ok(rtdb_observe::CatalogRows::new(self.tables(database)?, reservation))
+    }
+    pub fn database(&self, name: &str) -> Result<&DatabaseSnapshot> {
+        self.databases.get(name).ok_or_else(|| Anomaly::from_code(rtdb_plan::errors::UNKNOWN_DB, format!("Unknown database: {name}")))
+    }
+    pub(crate) fn permits_table(&self, name: &QualifiedTable) -> bool {
+        permits_stored_relation(&name.table)
+    }
+
+    fn declared_schema_only(&self, database: &DatabaseSnapshot, table: &TableRef) -> bool {
+        self.restricts_schema && database.snapshots().any(|snapshot| snapshot.label_column(table).is_some())
+    }
+
+    fn permits_system_family(&self, family: SystemRelationFamily) -> bool {
+        !self.restricts_schema || !matches!(family, SystemRelationFamily::Catalog | SystemRelationFamily::StorageInventory)
+    }
+
+    pub(crate) fn require_system_relation(&self, id: SystemRelationId) -> Result<()> {
+        if !authorization_catalog_is_available(id) {
+            return Err(authorization_catalog_unavailable());
+        }
+        if self.permits_system_family(id.family()) { return Ok(()); }
+        Err(Anomaly::from_code(
+            rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied).code(),
+            "Catalog and storage inventory system relations require unrestricted row visibility",
+        ))
+    }
+
+    fn binding(&self, database: &str, table: &TableRef) -> Result<Option<TableBinding>> {
+        let name = QualifiedTable { database: database.to_owned(), table: table.clone() };
+        if !self.permits_table(&name) { return Ok(None); }
+        let snapshots = self.database(database)?.snapshots();
+        let mut binding = TableBinding::new(name, None, Default::default());
+        if let Some(id) = binding.source().system_id() {
+            self.require_system_relation(id)?;
+            return Ok(Some(SystemCatalog::rtdb().binding(database, id)));
+        }
+        if !snapshots.clone().any(|snapshot| snapshot.contains_table(table)) { return Ok(None); }
+        let mut columns: Option<StructFields<LogicalType>> = None;
+        let oid = self.database(database)?.table_oid(table)?;
+        let declarations_only = self.declared_schema_only(self.database(database)?, table);
+        for snapshot in snapshots {
+            if !snapshot.contains_table(table) { continue; }
+            if declarations_only {
+                rtdb_format::relation_types::add_declarations(columns.get_or_insert_with(StructFields::new), &snapshot.declared_columns(table));
+                continue;
+            }
+            let next = snapshot.column_types(table);
+            columns = Some(match columns { Some(previous) => rtdb_format::relation_types::merge_column_types(&previous, &next), None => next });
+        }
+        let columns = columns.unwrap_or_default();
+        binding.oid = oid;
+        binding.columns = columns;
+        Ok(Some(binding))
+    }
+}
+
+impl Catalog for CatalogSnapshot {
+    fn default_database(&self) -> &str { &self.default_database }
+    fn databases(&self) -> BTreeSet<String> { self.databases.keys().cloned().collect() }
+    fn table(&self, name: &QualifiedTable) -> Result<Option<TableBinding>> { self.binding(&name.database, &name.table) }
+    fn tables(&self, database: &str) -> Result<Vec<TableBinding>> {
+        let names = self.table_name_sources(database)?.collect::<BTreeSet<_>>();
+        names.into_iter().map(|(schema, table)| {
+            self.binding(database, &TableRef::new(schema, table))?.ok_or_else(|| invalid(crate::errors::MISSING_TABLE, "Enumerated table has no binding"))
+        }).collect()
+    }
+    fn transaction_scoped(&self) -> bool { self.transaction_scoped }
+}
+
+fn permits_stored_relation(table: &TableRef) -> bool {
+    !TableRef::retired_owned_schema(&table.schema) && !rtdb_index::generation::is_router_table(table)
+        && !(table.schema == "xt" && table.table == "role_membership")
+}
+
+fn authorization_catalog_is_available(id: SystemRelationId) -> bool {
+    !matches!(id, SystemRelationId::PgUser | SystemRelationId::PgRoles)
+}
+
+pub(crate) fn authorization_catalog_unavailable() -> Anomaly {
+    use rtdb_value::error::{Kind, UnsupportedKind};
+    Anomaly::from_code(Kind::Unsupported(UnsupportedKind::Unsupported).code(), "This authorization catalog is unavailable")
+        .with_context("feature", "authorization-catalog".into())
+}
+
+#[test]
+fn router_internal_rows_are_outside_the_sql_relation_catalog() {
+    use rtdb_index::generation::{router_generations_table, router_models_table};
+
+    assert!(!permits_stored_relation(&router_generations_table()));
+    assert!(!permits_stored_relation(&router_models_table()));
+    assert!(permits_stored_relation(&TableRef::new("app", "index_router_models")));
+}
+
+fn include_table_oid(oid: &mut Option<i32>, snapshot: &Snapshot, table: &TableRef) -> Result<()> {
+    if let Some(entry) = snapshot.table_entry(table) {
+        let next = entry.oid as i32;
+        if oid.is_some_and(|previous| previous != next) {
+            return Err(Anomaly::from_code(crate::errors::PARTITION_TABLE_OID, "Partition catalogs disagree on table OID"));
+        }
+        *oid = Some(next);
+    }
+    Ok(())
+}
+
+impl CatalogSnapshot {
+    /// Whether `database` lists `table` among the relations `table_name_sources` enumerates.
+    fn lists_relation(&self, _database: &str, snapshot: &DatabaseSnapshot, table: &TableRef) -> bool {
+        match SystemCatalog::rtdb().lookup(table) {
+            Some(spec) => self.permits_system_family(spec.family),
+            None => permits_stored_relation(table) && !self.declared_schema_only(snapshot, table)
+                && snapshot.snapshots().any(|partition| partition.contains_table(table)),
+        }
+    }
+
+    /// The pg_catalog OID of a relation `database` lists.
+    fn relation_oid_in(snapshot: &DatabaseSnapshot, table: &TableRef) -> Result<i32> {
+        let mut oid = None;
+        if SystemCatalog::rtdb().lookup(table).is_none() {
+            for partition in snapshot.snapshots() {
+                if partition.contains_table(table) { include_table_oid(&mut oid, partition, table)?; }
+            }
+        }
+        Ok(rtdb_lang::pg_catalog::table_oid(oid, table))
+    }
+}
+
+impl rtdb_lang::PgCatalogLookup for CatalogSnapshot {
+    fn relations(&self, allocation: &rtdb_budget::allocation::AllocationScope, visit: &mut dyn FnMut(i32, &TableRef) -> Result<()>) -> Result<()> {
+        for (name, database) in self.database_snapshots() {
+            let mut bytes = SystemCatalog::rtdb().allocation_bound(name)?;
+            for partition in database.snapshots() { bytes = bytes.checked_add(partition.schema_allocation_bound(name)?).ok_or_else(|| invalid(crate::errors::CATALOG_SIZE, "Relation lookup exceeds addressable memory"))?; }
+            allocation.reserve(bytes)?;
+            for table in self.tables(name)? { visit(rtdb_lang::pg_catalog::table_oid(table.oid, &table.name.table), &table.name.table)?; }
+        }
+        Ok(())
+    }
+
+    // Both lookups read the catalog's current snapshots on each call, as the enumeration does; a later database's
+    // relation of the same identity answers over an earlier one's.
+    fn relation_name(&self, oid: i32, allocation: &rtdb_budget::allocation::AllocationScope) -> Result<Option<String>> {
+        let mut found = None;
+        for (database, snapshot) in self.database_snapshots() {
+            for (schema, table) in self.table_name_sources(database)? {
+                let table = TableRef::new(schema, table);
+                if Self::relation_oid_in(snapshot, &table)? == oid { found = Some(table); }
+            }
+        }
+        found.map(|table| rtdb_lang::format_relation_name(&table, allocation)).transpose()
+    }
+
+    fn relation_oid(&self, schema: Option<&str>, table: &str, allocation: &rtdb_budget::allocation::AllocationScope) -> Result<Option<i32>> {
+        let find = |schema: &str| -> Result<Option<i32>> {
+            allocation.reserve(schema.len().saturating_add(table.len()).saturating_add(256))?;
+            let table = TableRef::new(schema, table);
+            let mut found = None;
+            for (database, snapshot) in self.database_snapshots() {
+                if self.lists_relation(database, snapshot, &table) { found = Some(Self::relation_oid_in(snapshot, &table)?); }
+            }
+            Ok(found)
+        };
+        match schema {
+            Some(schema) => find(schema),
+            None => Ok(match find("pg_catalog")? { Some(oid) => Some(oid), None => find("public")? }),
+        }
+    }
+}

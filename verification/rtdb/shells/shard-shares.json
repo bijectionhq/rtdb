@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/query/src/context.rs"
+        "rust/crates/query/src/context/snapshot.rs"
       ],
       "require": {
         "a snapshot keeps each partition's share from its capture": "let partitions = capture\\.partitions\\(\\)\\.iter\\(\\)\\.cloned\\(\\)\\.collect\\(\\);",
