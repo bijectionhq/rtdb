@@ -346,7 +346,9 @@ impl MemoryDatabase {
             .ok_or_else(|| Anomaly::from_code(Kind::NotFound(NotFoundKind::NotFound).code(), "No such erase was recorded"))?;
         let (erased, target, erase_by) = (all_copies.erased, all_copies.target, all_copies.erase_by);
         if all_copies.members.values().any(|member| matches!(member, MemberPurge::Awaiting(lease) if lease.strong_count() > 0)) {
-            return Ok(ErasureState::Pending { erased, target, erase_by, family_masked: true });
+            return Ok(ErasureState::Pending {
+                erased, target, erase_by, family_masked: true, replica_unavailable_regions: Default::default(),
+            });
         }
         let (mut settled, mut pages, mut sections) = (erased.system_time, 0, 0);
         for member in all_copies.members.values() {

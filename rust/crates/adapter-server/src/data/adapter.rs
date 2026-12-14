@@ -1086,8 +1086,15 @@ impl WriteCall {
             time_micros: Some(erased.system_time.0),
         };
         Ok(match state {
-            rtdb_typed::purge::ErasureState::Pending { erased, target, erase_by, family_masked } => {
-                EraseStatus::Pending { erased: cut(erased), target_micros: target.0, erase_by_micros: erase_by.0, family_masked }
+            rtdb_typed::purge::ErasureState::Pending { erased, target, erase_by, family_masked, replica_unavailable_regions } => {
+                let replica_unavailable = (!replica_unavailable_regions.is_empty()).then(|| proto::erase_pending::ReplicaUnavailable {
+                    regions: replica_unavailable_regions.into_iter().map(|(region, since)| proto::erase_pending::UnavailableRegion {
+                        region, since_micros: Some(since.0),
+                    }).collect(),
+                });
+                EraseStatus::Pending {
+                    erased: cut(erased), target_micros: target.0, erase_by_micros: erase_by.0, family_masked, replica_unavailable,
+                }
             }
             rtdb_typed::purge::ErasureState::Purged { erased, observed, target, erase_by, evidence } => {
                 let mut receipt = typed_wire::purge::to_wire(&rtdb_typed::purge::PurgeOutcome {

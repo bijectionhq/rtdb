@@ -3678,10 +3678,16 @@ message PurgeReceipt {
 }
 
 // Masked at erased; the physical purge is still owed, aimed at target_micros
-// and due by erase_by_micros. An erase stays pending until every copy in
-// every region is gone: a recovery region out of reach shows as an overdue
-// pending erase, never as a receipt.
+// and due by erase_by_micros. An erase stays pending until every regional copy settles.
 message ErasePending {
+  message UnavailableRegion {
+    string region = 1;
+    optional sint64 since_micros = 2;
+  }
+  message ReplicaUnavailable {
+    // Nonempty and ordered by region.
+    repeated UnavailableRegion regions = 1;
+  }
   Cut erased = 1;
   sint64 erase_by_micros = 2;
   sint64 target_micros = 3;
@@ -3689,6 +3695,8 @@ message ErasePending {
   // restore-chain incarnations. Read admission obeys this mask. Purge is
   // reported separately by a PurgeReceipt naming the covered databases.
   bool family_masked = 4;
+  // The available Replica regions have settled and the listed regions remain unavailable.
+  ReplicaUnavailable replica_unavailable = 5;
 }
 
 message EraseStatusReply {

@@ -286,7 +286,9 @@ impl DatabaseHandle {
         let family_masked = true;
         let Settled { routers, kept_totals, purge, settlement, family_mask_digest } = match settled(&site, position, &entry).await? {
             Settlement::Purged(settled) => settled,
-            Settlement::Pending => return Ok(ErasureState::Pending { erased, target, erase_by, family_masked }),
+            Settlement::Pending => return Ok(ErasureState::Pending {
+                erased, target, erase_by, family_masked, replica_unavailable_regions: Default::default(),
+            }),
             Settlement::StagingHeld => return Err(Anomaly::from_code(rtdb_erasure::errors::ERASE_STAGING_HELD,
                 "Staging or unretired payload keys still hold the erase's purge receipt")),
         };

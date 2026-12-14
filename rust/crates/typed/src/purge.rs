@@ -13,7 +13,10 @@ pub enum ErasureState {
     /// while any region still holds a copy, the recovery region's included, and while any member of the issuer's fork
     /// family has not purged its own resolution of an erase by unit. `family_masked` acknowledges the issuer's
     /// committed family mask. Physical settlement continues to require each member's purge evidence.
-    Pending { erased: Cut, target: Timestamp, erase_by: Timestamp, family_masked: bool },
+    Pending {
+        erased: Cut, target: Timestamp, erase_by: Timestamp, family_masked: bool,
+        replica_unavailable_regions: BTreeMap<String, Timestamp>,
+    },
     /// The database's erase job covered the erase at `erased` and found every regional copy of its punctured keyrings
     /// holding the punctures, as observed at `observed`, with what it recorded and the target and legal bound it was
     /// owed by.

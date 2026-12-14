@@ -2586,11 +2586,17 @@ async fn adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_
 
     const ERASURE: &[u8] = &[0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0];
     let mut backend = TestBackend::new();
-    backend.erase_status = Some(EraseStatus::Pending { erased: cut(10), target_micros: 86_400_000_051, erase_by_micros: 1_051, family_masked: true });
+    let replica_unavailable = Some(proto::erase_pending::ReplicaUnavailable {
+        regions: vec![proto::erase_pending::UnavailableRegion { region: "west".into(), since_micros: Some(51) }],
+    });
+    backend.erase_status = Some(EraseStatus::Pending {
+        erased: cut(10), target_micros: 86_400_000_051, erase_by_micros: 1_051, family_masked: true,
+        replica_unavailable: replica_unavailable.clone(),
+    });
     let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();
     assert_eq!(reply.database_id, to_wire(BOUND));
     assert_eq!(reply.outcome, Some(Outcome::Pending(proto::ErasePending {
-        erased: Some(cut(10)), erase_by_micros: 1_051, target_micros: 86_400_000_051, family_masked: true,
+        erased: Some(cut(10)), erase_by_micros: 1_051, target_micros: 86_400_000_051, family_masked: true, replica_unavailable,
     })));
 
     let receipt = proto::PurgeReceipt {

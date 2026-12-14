@@ -950,8 +950,10 @@ where
     let database_id = to_wire(request.database);
     let outcome = if request.database == bound {
         match status(request).await {
-            Ok(EraseStatus::Pending { erased, target_micros, erase_by_micros, family_masked }) => {
-                Outcome::Pending(proto::ErasePending { erased: Some(erased), erase_by_micros, target_micros, family_masked })
+            Ok(EraseStatus::Pending { erased, target_micros, erase_by_micros, family_masked, replica_unavailable }) => {
+                Outcome::Pending(proto::ErasePending {
+                    erased: Some(erased), erase_by_micros, target_micros, family_masked, replica_unavailable,
+                })
             }
             Ok(EraseStatus::Purged(receipt)) => Outcome::Purged(receipt),
             Ok(EraseStatus::Retired(receipt)) => Outcome::Retired(receipt),
