@@ -176,26 +176,25 @@ async fn native_query_admits_syntax_after_the_reached_read_basis() {
     let placed = placed().await;
     let node = &placed.node;
     let mut session = node.session("rtdb", placed::principal().await).unwrap();
-    let memory = node.memory();
+    let memory = node.query_memory();
     let baseline = memory.used_bytes();
-    let context = session.query_context().await.unwrap();
-    let context_bytes = memory.used_bytes() - baseline;
-    assert!(context_bytes > 0);
-    drop(context);
-    assert_eq!(memory.used_bytes(), baseline);
-
     let source = format!("SELECT '{}'; SELECT @", "é".repeat(64));
-    let expected = rtdb_sql::parse_in(&source, memory).unwrap_err();
+    let expected = rtdb_sql::parse_in(&source, &rtdb_budget::memory::MemoryBudget::new(memory.limit_bytes())).unwrap_err();
     assert_eq!(expected.code.name, "rtdb.sql/sql-error");
 
-    let pressure = memory.reserve(memory.limit_bytes() - baseline - context_bytes).unwrap();
-    let Err(error) = session.query_sql(&source, Vec::new()).await else { panic!("syntax reservation must be refused"); };
-    assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
+    let inline = "XTQL ($$(rel [{:v 7}] [v])$$)";
+    let pressure = memory.reserve(memory.available_bytes()).unwrap();
+    drop(session.query_context().await.unwrap());
+    let Err(error) = session.query_sql(inline, Vec::new()).await else { panic!("inline XTQL metadata reservation must be refused"); };
+    assert_eq!(error.code, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED);
+    assert_eq!(error.context["position"], serde_json::json!(inline.find("$$").unwrap() + 1));
     assert_eq!(memory.used_bytes(), baseline + pressure.bytes());
     drop(pressure);
+    assert_eq!(rows(session.query_sql(inline, Vec::new()).await.unwrap()).await, [vec![Value::I64(7)]]);
 
     let Err(error) = session.query_sql(&source, Vec::new()).await else { panic!("malformed source must be rejected"); };
     assert_eq!(error, expected);
+    drop(error);
     assert_eq!(memory.used_bytes(), baseline);
 
     session.state().cancellation().cancel();
