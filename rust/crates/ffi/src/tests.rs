@@ -51,7 +51,7 @@ fn memory_exhausted(status: i32, error: u64) -> rtdb_value::error::Anomaly {
     anomaly
 }
 
-struct Native { database: u64, session: u64, retained: Vec<u64>, name: String, identity: Option<String> }
+struct Native { database: u64, session: u64, retained: Vec<u64>, name: String, _identity: Option<CellIdentity> }
 
 #[test]
 fn abi_v2_table_reports_major_size_and_non_null_entries() {
@@ -357,6 +357,18 @@ process:
 /// Attaching a fresh name creates a database whose birth grants tenant access to the local root account.
 struct Cell { free: std::sync::Mutex<Vec<String>>, returned: std::sync::Condvar }
 
+struct CellIdentity {
+    cell: &'static Cell,
+    configuration: String,
+}
+
+impl Drop for CellIdentity {
+    fn drop(&mut self) {
+        self.cell.free.lock().unwrap().push(std::mem::take(&mut self.configuration));
+        self.cell.returned.notify_one();
+    }
+}
+
 impl Cell {
     fn get() -> &'static Self {
         static CELL: std::sync::OnceLock<Cell> = std::sync::OnceLock::new();
@@ -368,15 +380,10 @@ impl Cell {
         })
     }
 
-    fn take(&self) -> String {
+    fn take(&'static self) -> CellIdentity {
         let free = self.free.lock().unwrap();
         let mut free = self.returned.wait_while(free, |free| free.is_empty()).unwrap();
-        free.pop().unwrap()
-    }
-
-    fn give(&self, config: String) {
-        self.free.lock().unwrap().push(config);
-        self.returned.notify_one();
+        CellIdentity { cell: self, configuration: free.pop().unwrap() }
     }
 }
 
@@ -401,23 +408,18 @@ impl Native {
             (abi().session_open)(database, name.as_ptr(), name.len(), app.as_ptr(), app.len(), 0, std::ptr::null(), 0,
                 std::ptr::null(), 0, &mut session, &mut error)
         }, error);
-        Self { database, session, retained: Vec::new(), name, identity: None }
+        Self { database, session, retained: Vec::new(), name, _identity: None }
     }
 
     fn attach(name: &str) -> Self {
         let identity = Cell::get().take();
-        let config = identity.as_bytes();
-        let mut database = 0; let mut session = 0; let mut error = 0;
-        let status = unsafe { (abi().database_attach)(config.as_ptr(), config.len(), name.as_ptr(), name.len(), 512 * 1024 * 1024, std::ptr::null(), 0, &mut database, &mut error) };
-        if status != 0 {
-            Cell::get().give(identity);
-            ok(status, error);
-            unreachable!();
-        }
-        ok(status, error);
+        let config = identity.configuration.as_bytes();
+        let (mut database, mut error) = (0, 0);
+        ok(unsafe { (abi().database_attach)(config.as_ptr(), config.len(), name.as_ptr(), name.len(), 512 * 1024 * 1024, std::ptr::null(), 0, &mut database, &mut error) }, error);
+        let mut native = Self { database, session: 0, retained: Vec::new(), name: name.to_owned(), _identity: Some(identity) };
         let app = b"ffi-test";
-        ok(unsafe { (abi().session_open)(database, name.as_ptr(), name.len(), app.as_ptr(), app.len(), 0, std::ptr::null(), 0, std::ptr::null(), 0, &mut session, &mut error) }, error);
-        Self { database, session, retained: Vec::new(), name: name.to_owned(), identity: Some(identity) }
+        ok(unsafe { (abi().session_open)(database, name.as_ptr(), name.len(), app.as_ptr(), app.len(), 0, std::ptr::null(), 0, std::ptr::null(), 0, &mut native.session, &mut error) }, error);
+        native
     }
     /// The catalog name the node attached this database under.
     fn catalog(&self) -> String { handles::database(self.database).unwrap().0.catalog(&self.name).unwrap().to_owned() }
@@ -462,13 +464,13 @@ impl Native {
 fn native_attach_returns_the_scope_of_the_open_database() {
     let name = fresh_name();
     let identity = Cell::get().take();
-    let config = identity.as_bytes();
+    let config = identity.configuration.as_bytes();
     let (mut database, mut scope, mut error) = (0, 0, 0);
     ok(unsafe {
         (abi().database_attach_scoped)(config.as_ptr(), config.len(), name.as_ptr(), name.len(), 512 * 1024 * 1024,
             std::ptr::null(), 0, &mut database, &mut scope, &mut error)
     }, error);
-    let native = Native { database, session: 0, retained: vec![scope], name, identity: Some(identity) };
+    let native = Native { database, session: 0, retained: vec![scope], name, _identity: Some(identity) };
     let mut view = RtdbSlice { data: std::ptr::null(), length: 0 };
     ok(unsafe { (abi().bytes)(scope, &mut view, &mut error) }, error);
     let scope_json: serde_json::Value = serde_json::from_slice(unsafe { std::slice::from_raw_parts(view.data, view.length) }).unwrap();
@@ -489,7 +491,6 @@ impl Drop for Native {
     fn drop(&mut self) {
         for handle in self.retained.drain(..).rev() { let _ = handles::release(handle); }
         let _ = handles::release(self.session); let _ = handles::release(self.database);
-        if let Some(identity) = self.identity.take() { Cell::get().give(identity); }
     }
 }
 
@@ -1682,11 +1683,11 @@ fn embedded_ffi_calls_succeed_from_a_constrained_host_thread_stack() {
         .stack_size(512 * 1024)
         .spawn(|| {
             let identity = Cell::get().take();
-            let config = identity.as_bytes();
+            let config = identity.configuration.as_bytes();
             let name = fresh_name();
             let app = b"constrained-stack";
             let props = b"{}";
-            let (mut database, mut session, mut operation, mut error) = (0, 0, 0, 0);
+            let (mut database, mut error) = (0, 0);
             ok(unsafe {
                 (abi().database_attach)(
                     config.as_ptr(), config.len(), name.as_ptr(), name.len(), 256 * 1024 * 1024,
@@ -1694,43 +1695,40 @@ fn embedded_ffi_calls_succeed_from_a_constrained_host_thread_stack() {
                     &mut database, &mut error,
                 )
             }, error);
+            let mut native = Native { database, session: 0, retained: Vec::new(), name, _identity: Some(identity) };
             ok(unsafe {
                 (abi().session_open)(
-                    database, name.as_ptr(), name.len(), app.as_ptr(), app.len(),
-                    0, std::ptr::null(), 0, std::ptr::null(), 0, &mut session, &mut error,
+                    database, native.name.as_ptr(), native.name.len(), app.as_ptr(), app.len(),
+                    0, std::ptr::null(), 0, std::ptr::null(), 0, &mut native.session, &mut error,
                 )
             }, error);
-            ok(unsafe { (abi().operation_new)(session, &mut operation, &mut error) }, error);
+            let session = native.session;
+            let operation = native.operation();
 
             let insert_sql = b"INSERT INTO docs (_id, v) VALUES (1, 'ok')";
             let (mut insert_stmt, mut affected) = (0, 0i64);
             ok(unsafe { (abi().statement_new)(session, insert_sql.as_ptr(), insert_sql.len(), 0, &mut insert_stmt, &mut error) }, error);
+            native.retained.push(insert_stmt);
             ok(unsafe { (abi().statement_update)(insert_stmt, operation, &mut affected, &mut error) }, error);
             ok(unsafe { (abi().close)(insert_stmt, &mut error) }, error);
-            ok(unsafe { (abi().release)(insert_stmt, &mut error) }, error);
 
             let sql = b"SELECT _id, v FROM docs";
             let (mut statement, mut cursor, mut present) = (0, 0, 0u32);
             let mut array = FFI_ArrowArray::empty();
             let mut schema = FFI_ArrowSchema::empty();
             ok(unsafe { (abi().statement_new)(session, sql.as_ptr(), sql.len(), 0, &mut statement, &mut error) }, error);
+            native.retained.push(statement);
             ok(unsafe { (abi().statement_prepare)(statement, operation, &mut error) }, error);
             ok(unsafe { (abi().statement_query)(statement, operation, &mut cursor, &mut error) }, error);
+            native.retained.push(cursor);
             ok(unsafe { (abi().cursor_next)(cursor, &mut array, &mut schema, &mut present, &mut error) }, error);
             assert_eq!(present, 1);
             let rows = StructArray::from(unsafe { from_ffi(array, &schema) }.unwrap());
             assert_eq!(rows.len(), 1);
             ok(unsafe { (abi().close)(cursor, &mut error) }, error);
-            ok(unsafe { (abi().release)(cursor, &mut error) }, error);
             ok(unsafe { (abi().close)(statement, &mut error) }, error);
-            ok(unsafe { (abi().release)(statement, &mut error) }, error);
-
-            ok(unsafe { (abi().release)(operation, &mut error) }, error);
             ok(unsafe { (abi().close)(session, &mut error) }, error);
-            ok(unsafe { (abi().release)(session, &mut error) }, error);
             ok(unsafe { (abi().close)(database, &mut error) }, error);
-            ok(unsafe { (abi().release)(database, &mut error) }, error);
-            Cell::get().give(identity);
         })
         .unwrap()
         .join()
