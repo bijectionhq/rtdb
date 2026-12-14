@@ -39,7 +39,9 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | IncorrectKind::NotDisposed
             | IncorrectKind::NotEnded
             | IncorrectKind::StaleWorkBoundLowered
+            | IncorrectKind::ClientAdmissionTagInvalid
             | IncorrectKind::PublicationWrongDatabase => SqlState("08P01"),
+            IncorrectKind::ClientAdmissionTagTooLarge => SqlState("54000"),
             IncorrectKind::TransactionCharacteristicsFixed => SqlState("25001"),
             IncorrectKind::NumericValueOutOfRange => SqlState("22003"),
             IncorrectKind::UnindexedTx => SqlState("0B000"),
@@ -77,7 +79,8 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             ForbiddenKind::AuthenticationFailed => SqlState("28P01"),
             ForbiddenKind::PermissionDenied | ForbiddenKind::OutOfScope | ForbiddenKind::LedgerClass | ForbiddenKind::NotOwner
             | ForbiddenKind::GrantRootRotationNotAuthorized | ForbiddenKind::ProtectedRowUnreadable
-            | ForbiddenKind::ConstraintAboveWriter | ForbiddenKind::FenceEnrolledCellMove => {
+            | ForbiddenKind::ConstraintAboveWriter | ForbiddenKind::FenceEnrolledCellMove
+            | ForbiddenKind::ReactionAuthorityRevoked => {
                 SqlState("42501")
             }
         },
@@ -104,7 +107,8 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::IncarnationChanged | ConflictKind::FenceLineageSuperseded
             | ConflictKind::GlobalChanged
             | ConflictKind::LayoutGenerationStale
-            | ConflictKind::ReactionFiringNotPending => SqlState("55000"),
+            | ConflictKind::ReactionFiringNotPending
+            | ConflictKind::RetryBirthRebound => SqlState("55000"),
             ConflictKind::Conflict
             | ConflictKind::Suspended
             | ConflictKind::HeadMoved

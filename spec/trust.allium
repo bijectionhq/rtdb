@@ -677,3 +677,9 @@ invariant ScopedCredentialEnforcesScope {
 -- Signed assignment access contains Read, Shape, Recover and Export together.
 -- Aggregate grants and the bootstrap assignment ceiling exclude Export.
 -- The admitting authority is live against the same observed roots as the exact birth decision.
+
+-- A submitted client admission tag carries version one and at most 1024 opaque payload bytes.
+-- An unsupported version or oversized payload receives a definite refusal before any write effect.
+-- A committed tag retains its exact payload, separately from the actor, grant identity and authority position of the admitting Permit.
+-- A client tag grants no authority and changes no admission, revocation or reaction decision.
+-- A rebind refusal established by authenticated original-birth absence and a reaction revocation refusal are definite.

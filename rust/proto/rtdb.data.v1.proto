@@ -4728,6 +4728,12 @@ message Refusal {
     StagingRelease publication_abandoned = 145;
     StagingRelease staged_erased = 146;
     StagingRelease staged_restored = 147;
+    Empty client_admission_tag_invalid = 148;
+    Empty client_admission_tag_too_large = 149;
+    // The original owner proved absence and the admitting name now binds another birth.
+    Empty retry_birth_rebound = 150;
+    // The current authority snapshot revokes the permit recorded by the triggering event.
+    Empty reaction_authority_revoked = 151;
     Empty founder_undeclared = 152;
     Empty founder_authority_integrity = 153;
     Empty not_a_founder = 154;

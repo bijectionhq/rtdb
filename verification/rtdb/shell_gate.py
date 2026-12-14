@@ -1013,6 +1013,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("authz-signed-pools", law, original, (mutant,))
 
+    def test_client_admission_contract_mutants(self):
+        for law, original, mutant in (
+            ("reject unsupported tag versions", "if version != Self::VERSION {", "if false {"),
+            ("reject oversized tags before retaining bytes", "if payload.len() > Self::MAX_BYTES {", "if false {"),
+            ("preserve all accepted payload bytes", "Ok(Self(payload.to_vec()))", "Ok(Self(Vec::new()))"),
+            ("encode the accepted bytes verbatim", "payload: tag.payload().to_vec()", "payload: Vec::new()"),
+            ("authority and tag have separate output fields", "PermitProvenance provenance = 1;", "ClientAdmissionTag provenance = 1;"),
+            ("the authority-refusal responses are definite after handoff",
+             "        | Reason::RetryBirthRebound(_)\n        | Reason::ReactionAuthorityRevoked(_)\n        | Reason::PublicationAbandoned(_)",
+             "        | Reason::PublicationAbandoned(_)"),
+        ):
+            self.check_rejected_replacements("authz-client-admission", law, original, (mutant,))
+
     def test_signed_member_actor_mutants(self):
         for law, original, mutant in (
             ("the signed member actor replaces the retired unqualified principal field",

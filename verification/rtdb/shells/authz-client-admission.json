@@ -1,0 +1,38 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/value/src/admission.rs"
+      ],
+      "require": {
+        "reject unsupported tag versions": "(?s)pub const VERSION: u32 = 1;.*?if version != Self::VERSION \\{\\s*return Err\\(Anomaly::from_code\\(Kind::Incorrect\\(IncorrectKind::ClientAdmissionTagInvalid\\)",
+        "reject oversized tags before retaining bytes": "(?s)pub const MAX_BYTES: usize = 1024;.*?if payload.len\\(\\) > Self::MAX_BYTES \\{\\s*return Err\\(Anomaly::from_code\\(Kind::Incorrect\\(IncorrectKind::ClientAdmissionTagTooLarge\\)",
+        "preserve all accepted payload bytes": "Ok\\(Self\\(payload\\.to_vec\\(\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/wire/src/admission.rs"
+      ],
+      "require": {
+        "encode the accepted bytes verbatim": "version: ClientAdmissionTag::VERSION, payload: tag\\.payload\\(\\)\\.to_vec\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/proto/rtdb.admission.v1.proto"
+      ],
+      "require": {
+        "authority and tag have separate output fields": "(?s)message WriteAdmission \\{\\s*PermitProvenance provenance = 1;\\s*ClientAdmissionTag client_tag = 2;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/status.rs"
+      ],
+      "require": {
+        "the authority-refusal responses are definite after handoff": "(?s)pub fn effect_for.*?\\| Reason::ClientAdmissionTagInvalid\\(_\\)\\s*\\| Reason::ClientAdmissionTagTooLarge\\(_\\)\\s*\\| Reason::RetryBirthRebound\\(_\\)\\s*\\| Reason::ReactionAuthorityRevoked\\(_\\)[^}]*=> RefusalEffect::NotApplied,"
+      }
+    }
+  ]
+}

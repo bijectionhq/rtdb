@@ -31,3 +31,38 @@ message Actor {
   }
   Proof proof = 4;
 }
+
+// A client-owned tag. Version 1 accepts 0 to 1024 opaque bytes.
+message ClientAdmissionTag {
+  uint32 version = 1;
+  bytes payload = 2;
+}
+
+message Authority {
+  oneof kind {
+    bytes configured_grant_id = 1;
+    bytes chain_member_digest = 2;
+    bytes development_rule_id = 3;
+  }
+}
+
+message AuthorityPosition {
+  uint64 epoch = 1;
+  bytes source = 2;
+  bytes incarnation = 3;
+  uint64 version = 4;
+}
+
+// Issued by RTDB from the permit that admitted the committed event.
+message PermitProvenance {
+  uint32 version = 1;
+  Actor actor = 2;
+  Authority authority = 3;
+  AuthorityPosition position = 4;
+}
+
+// Disclosed only with read access to the event or retained receipt.
+message WriteAdmission {
+  PermitProvenance provenance = 1;
+  ClientAdmissionTag client_tag = 2;
+}

@@ -1,7 +1,22 @@
+use rtdb_value::admission::ClientAdmissionTag;
 use rtdb_value::{error::{Anomaly, ForbiddenKind, Kind, Result}, names::CellName, tenant::{TenantMember, TenantSelector}};
 
 pub mod v1 {
     include!(concat!(env!("OUT_DIR"), "/rtdb.admission.v1.rs"));
+}
+
+impl TryFrom<&v1::ClientAdmissionTag> for ClientAdmissionTag {
+    type Error = Anomaly;
+
+    fn try_from(wire: &v1::ClientAdmissionTag) -> Result<Self> {
+        Self::from_versioned(wire.version, &wire.payload)
+    }
+}
+
+impl From<&ClientAdmissionTag> for v1::ClientAdmissionTag {
+    fn from(tag: &ClientAdmissionTag) -> Self {
+        Self { version: ClientAdmissionTag::VERSION, payload: tag.payload().to_vec() }
+    }
 }
 
 /// Encodes an identity already authenticated by the node issuing the delegation.

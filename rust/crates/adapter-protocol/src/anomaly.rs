@@ -173,6 +173,10 @@ pub(super) fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Incorrect(IncorrectKind::FounderAuthorityIntegrity) => Reason::FounderAuthorityIntegrity(Empty {}),
         Kind::Incorrect(IncorrectKind::NotAFounder) => Reason::NotAFounder(Empty {}),
         Kind::NotFound(NotFoundKind::FounderUndeclared) => Reason::FounderUndeclared(Empty {}),
+        Kind::Incorrect(IncorrectKind::ClientAdmissionTagInvalid) => Reason::ClientAdmissionTagInvalid(Empty {}),
+        Kind::Incorrect(IncorrectKind::ClientAdmissionTagTooLarge) => Reason::ClientAdmissionTagTooLarge(Empty {}),
+        Kind::Conflict(ConflictKind::RetryBirthRebound) => Reason::RetryBirthRebound(Empty {}),
+        Kind::Forbidden(ForbiddenKind::ReactionAuthorityRevoked) => Reason::ReactionAuthorityRevoked(Empty {}),
         Kind::Conflict(ConflictKind::PublicationAbandoned { position, released_bytes }) =>
             Reason::PublicationAbandoned(proto::refusal::StagingRelease { position, cap: None, released_bytes: Some(released_bytes) }),
         Kind::Conflict(ConflictKind::StagedErased { position, released_bytes }) =>

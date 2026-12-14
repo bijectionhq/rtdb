@@ -25,9 +25,11 @@ pub fn grpc_code(kind: &Kind) -> Code {
             | ForbiddenKind::GrantRootRotationNotAuthorized
             | ForbiddenKind::ProtectedRowUnreadable
             | ForbiddenKind::ConstraintAboveWriter
-            | ForbiddenKind::FenceEnrolledCellMove,
+            | ForbiddenKind::FenceEnrolledCellMove
+            | ForbiddenKind::ReactionAuthorityRevoked,
         ) => Code::PermissionDenied,
-        Kind::Conflict(ConflictKind::Duplicate | ConflictKind::CapacityExceeded | ConflictKind::GenerationEnded | ConflictKind::GenerationBelowFloor) => Code::FailedPrecondition,
+        Kind::Conflict(ConflictKind::Duplicate | ConflictKind::CapacityExceeded | ConflictKind::GenerationEnded
+            | ConflictKind::GenerationBelowFloor | ConflictKind::RetryBirthRebound) => Code::FailedPrecondition,
         Kind::Conflict(ConflictKind::ReservationStockExhausted(_)) => Code::ResourceExhausted,
         Kind::Conflict(_) => Code::Aborted,
         Kind::Busy(BusyKind::EraseStagingHeld | BusyKind::ErasureFenced) => Code::FailedPrecondition,

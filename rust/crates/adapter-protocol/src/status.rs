@@ -90,6 +90,10 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::FounderUndeclared(_)
         | Reason::FounderAuthorityIntegrity(_)
         | Reason::NotAFounder(_)
+        | Reason::ClientAdmissionTagInvalid(_)
+        | Reason::ClientAdmissionTagTooLarge(_)
+        | Reason::RetryBirthRebound(_)
+        | Reason::ReactionAuthorityRevoked(_)
         | Reason::PublicationAbandoned(_)
         | Reason::StagedErased(_)
         | Reason::StagedRestored(_)
@@ -181,10 +185,13 @@ pub fn status_code(reason: &Reason) -> Code {
     match reason {
         Reason::Unauthorized(_) => Code::Unauthenticated,
         Reason::Forbidden(_) | Reason::LedgerClass(_) | Reason::GrantRootRotationNotAuthorized(_)
-        | Reason::ProtectedRowUnreadable(_) | Reason::ConstraintAboveWriter(_) | Reason::FenceEnrolledCellMove(_) => Code::PermissionDenied,
+        | Reason::ProtectedRowUnreadable(_) | Reason::ConstraintAboveWriter(_) | Reason::FenceEnrolledCellMove(_)
+        | Reason::ReactionAuthorityRevoked(_) => Code::PermissionDenied,
         Reason::InvalidRequest(_)
         | Reason::FounderAuthorityIntegrity(_)
         | Reason::NotAFounder(_)
+        | Reason::ClientAdmissionTagInvalid(_)
+        | Reason::ClientAdmissionTagTooLarge(_)
         | Reason::InvalidPredicate(_)
         | Reason::KeyColumnChanged(_)
         | Reason::MemberIpv4(_)
@@ -243,6 +250,7 @@ pub fn status_code(reason: &Reason) -> Code {
         | Reason::StagedErased(_)
         | Reason::StagedRestored(_)
         | Reason::KeyConflict(_)
+        | Reason::RetryBirthRebound(_)
         | Reason::KeyExpired(_)
         | Reason::PinConflict(_)
         | Reason::NameTaken(_)

@@ -164,6 +164,8 @@ pub enum IncorrectKind {
     /// A committed founder or its signing authority cannot be authenticated.
     FounderAuthorityIntegrity,
     NotAFounder,
+    ClientAdmissionTagInvalid,
+    ClientAdmissionTagTooLarge,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -215,6 +217,7 @@ pub enum ForbiddenKind {
     /// The caller cannot observe the domain of an ordered constraint.
     ConstraintAboveWriter,
     FenceEnrolledCellMove,
+    ReactionAuthorityRevoked,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -243,6 +246,7 @@ pub enum ConflictKind {
     StagedErased { position: u64, released_bytes: Option<u64> },
     StagedRestored { position: u64, cap: u64, released_bytes: u64 },
     RetryUnverifiable { position: u64 },
+    RetryBirthRebound,
     Suspended,
     HeadMoved,
     CutUndone,
@@ -517,6 +521,7 @@ impl Kind {
                 | ConflictKind::RankedContinuationStale
                 | ConflictKind::FusionImageConflict
                 | ConflictKind::KeyConflict
+                | ConflictKind::RetryBirthRebound
                 | ConflictKind::PublicationMoved { .. }
                 | ConflictKind::PublicationAbandoned { .. }
                 | ConflictKind::StagedErased { .. }
@@ -694,6 +699,8 @@ impl Kind {
             Self::Incorrect(IncorrectKind::StaleWorkBoundLowered) => "rtdb.error/incorrect-stale-work-bound-lowered",
             Self::Incorrect(IncorrectKind::FounderAuthorityIntegrity) => "rtdb.error/incorrect-founder-authority-integrity",
             Self::Incorrect(IncorrectKind::NotAFounder) => "rtdb.error/incorrect-not-a-founder",
+            Self::Incorrect(IncorrectKind::ClientAdmissionTagInvalid) => "rtdb.error/incorrect-client-admission-tag-invalid",
+            Self::Incorrect(IncorrectKind::ClientAdmissionTagTooLarge) => "rtdb.error/incorrect-client-admission-tag-too-large",
             Self::Incorrect(IncorrectKind::MemberIpv4) => "rtdb.net/member-ipv4",
             Self::Conflict(ConflictKind::RankedContinuationStale) => "rtdb.error/conflict-ranked-continuation-stale",
             Self::Conflict(ConflictKind::FusionImageConflict) => "rtdb.error/conflict-fusion-image",
@@ -713,6 +720,7 @@ impl Kind {
             Self::Busy(BusyKind::FenceRegisterRebuilt) => "rtdb/fence-register-rebuilt",
             Self::Busy(BusyKind::SpanBusy) => "rtdb.shard/span-busy",
             Self::Forbidden(ForbiddenKind::FenceEnrolledCellMove) => "rtdb/fence-enrolled-cell-move",
+            Self::Forbidden(ForbiddenKind::ReactionAuthorityRevoked) => "rtdb.error/forbidden-reaction-authority-revoked",
             Self::Conflict(ConflictKind::WriterEpochStale) => "rtdb.error/conflict-writer-epoch-stale",
             Self::Conflict(ConflictKind::Quarantined) => "rtdb.error/conflict-quarantined",
             Self::Conflict(ConflictKind::NameTaken) => "rtdb.error/conflict-name-taken",
@@ -740,6 +748,7 @@ impl Kind {
             Self::Conflict(ConflictKind::StagedErased { .. }) => "rtdb.error/conflict-staged-erased",
             Self::Conflict(ConflictKind::StagedRestored { .. }) => "rtdb.error/conflict-staged-restored",
             Self::Conflict(ConflictKind::RetryUnverifiable { .. }) => "rtdb/retry-unverifiable",
+            Self::Conflict(ConflictKind::RetryBirthRebound) => "rtdb.error/conflict-retry-birth-rebound",
             Self::Conflict(ConflictKind::PoolNotEmpty) => "rtdb.error/conflict-pool-not-empty",
             Self::Conflict(ConflictKind::PoolClosed) => "rtdb.error/conflict-pool-closed",
             Self::Conflict(ConflictKind::GrantRootRotationStale) => "rtdb.error/conflict-grant-root-rotation-stale",

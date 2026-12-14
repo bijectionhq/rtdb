@@ -1,6 +1,7 @@
 //! Passive values, time, numeric text, and errors.
 
 pub mod rendezvous;
+pub mod admission;
 pub mod calendar;
 pub mod cell;
 pub mod cell_account;
