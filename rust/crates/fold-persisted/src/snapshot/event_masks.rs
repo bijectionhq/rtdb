@@ -184,7 +184,7 @@ mod tests {
         let mut page = rows.page_events().unwrap();
         for event in &mut page {
             assert!(mask_page_for_compaction(&masks, &table, event, [1; 32], 0,
-                |event| crate::catalog::erasure_units_of(&table, event, &memory)).unwrap());
+                |event| rtdb_catalog::erasure_units_of(&table, event, &memory)).unwrap());
         }
         assert_eq!(page[0].admission_bytes(), None);
         assert_eq!(page[1].admission_bytes(), Some(b"opaque encoded evidence".as_slice()));
