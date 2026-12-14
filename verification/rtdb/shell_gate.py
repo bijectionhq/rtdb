@@ -8330,7 +8330,8 @@ class ShellTests(unittest.TestCase):
             self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
         for law, original, replacement in (
             ("birth publishes the initial head by a create-only write",
-             "match self.put_head(&record, Condition::Absent).await? {", "match self.put_head(&record, condition).await? {"),
+             "match self.put_head(&record, Condition::Absent, None).await? {",
+             "match self.put_head(&record, condition, None).await? {"),
             ("unborn retirement occupies the same head key by a create-only write",
              ".put_if(&head_key(db), receipt.bytes().into(), Condition::Absent)",
              ".put_if(&format!(\"{}/retired\", head_key(db)), receipt.bytes().into(), Condition::Absent)"),
@@ -16252,7 +16253,9 @@ class ShellTests(unittest.TestCase):
              "ResealRefusal::Retain(busy)", "ResealRefusal::Consume(busy)"),
             ("writer reseal admits at most sixteen envelopes",
              "pub const MAX_RESEAL_ATTEMPTS: usize = 16;", "pub const MAX_RESEAL_ATTEMPTS: usize = 17;"),
-            ("a roll must name the exact Hot predecessor segment", "Some(segment) => segment == from,", "Some(_) => true,"),
+            ("a roll must name the exact Hot predecessor segment",
+             "-> bool {\n    match from {\n        None => true,\n        Some(from) => match current {\n            Some(segment) => segment == from,",
+             "-> bool {\n    match from {\n        None => true,\n        Some(from) => match current {\n            Some(_) => true,"),
             ("seal checks scope before reading and validates the recorded pool again on retry",
              "self.heads.scoped_record(&current, next)?;", ""),
         ):
