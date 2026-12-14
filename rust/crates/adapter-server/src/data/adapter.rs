@@ -35,7 +35,7 @@ use crate::protocol::{
 use rtdb_database::{MinCut, ReplicaRead};
 use rtdb_value::coord::{DatabaseId, SpeculativeGeneration, Version, WriterEpoch};
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedPinRequest, feed_pin_name};
-use rtdb_auth::{Principal, Right, RightSet};
+use rtdb_auth::{Coverage, Principal, Right, RightSet};
 use rtdb_value::labels::ReaderScope;
 use rtdb_cell::handoff::HandToSuccessor;
 use rtdb_effects::{WallClock, WallTime};
