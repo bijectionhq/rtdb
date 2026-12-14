@@ -469,15 +469,14 @@ impl ScratchFile {
     /// Opens an authenticating, seekable plaintext reader over this scratch file.
     pub fn open(&self) -> io::Result<ScratchReader> {
         let file = File::open(self.path())?;
-        if file.metadata()?.len() != self.0.charged_bytes {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "Scratch file extent mismatch"));
-        }
-        Ok(ScratchReader {
+        let reader = ScratchReader {
             file,
             entry: Arc::clone(&self.0),
             position: 0,
             cached_block: None,
-        })
+        };
+        reader.check_extent()?;
+        Ok(reader)
     }
 
     /// Reads and authenticates the entire plaintext of this scratch file.
@@ -499,6 +498,13 @@ pub struct ScratchReader {
 }
 
 impl ScratchReader {
+    pub fn check_extent(&self) -> io::Result<()> {
+        if self.file.metadata()?.len() != self.entry.charged_bytes {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "Scratch file extent mismatch"));
+        }
+        Ok(())
+    }
+
     fn load_block(&mut self, block_index: u64) -> io::Result<&[u8]> {
         if self.cached_block.as_ref().is_some_and(|(idx, _)| *idx == block_index) {
             return Ok(&self.cached_block.as_ref().expect("checked").1);

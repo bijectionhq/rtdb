@@ -273,16 +273,18 @@ async fn canceled_reference_rejects_the_next_page_without_retaining_a_partial_pa
 #[tokio::test]
 async fn incomplete_framed_spill_is_rejected_without_retaining_output_rows() {
     let context = context(1);
-    let mut writer = context.spill.create().unwrap();
+    let mut writer = context.spill.create(&context.memory).unwrap();
     writer.write_frame(&[1]).unwrap();
     let file = writer.finish().unwrap();
+    let manifest_bytes = context.memory.used_bytes();
     let work: Arc<dyn MaterializedWork> = Arc::clone(&context) as Arc<dyn MaterializedWork>;
     let mut cursor = ColumnReference::new(&file, &work, 1).unwrap();
     assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "rtdb.query/invalid-spill");
-    assert_eq!(context.memory.used_bytes(), 0);
+    assert_eq!(context.memory.used_bytes(), manifest_bytes);
     drop(cursor);
     drop(file);
     assert_eq!(context.spill_bytes(), 0);
+    assert_eq!(context.memory.used_bytes(), 0);
 }
 
 #[tokio::test]

@@ -1597,13 +1597,14 @@ fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota(
         let memory = MemoryBudget::new(1 << 20);
         let context = QueryContext::hosted(catalog, QueryHost::detached(), crate::Observation::unobserved(), crate::ReadSettings::at(rtdb_value::timestamp::Timestamp(0), "UTC"), Arc::clone(&memory), QueryOptions::default(), &parent, &owner)?;
         let execution = context.execution_child();
-        let mut writer = context.spill.create()?;
+        let mut writer = context.spill.create(&context.memory)?;
         writer.write_frame(b"first")?;
         writer.write_frame(&[0])?;
         let file = writer.finish()?;
         let stored_bytes = context.spill_bytes();
         assert!(stored_bytes > 22);
         let mut reader = execution.spill_reader(&file)?;
+        let manifest_bytes = memory.used_bytes();
         let (bytes, charge) = reader.read_frame(1)?.unwrap();
         assert_eq!(bytes.as_slice(), b"first");
 
@@ -1611,7 +1612,8 @@ fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota(
         assert!(!context.cancellation.is_cancelled());
         assert_eq!(reader.read_frame(1).err().unwrap(), cancelled());
         assert_eq!(reader.read_columns(0).err().unwrap(), cancelled());
-        assert_eq!(memory.used_bytes(), charge.bytes());
+        assert!(manifest_bytes > 0);
+        assert_eq!(memory.used_bytes(), manifest_bytes + charge.bytes());
         assert_eq!(context.spill_bytes(), stored_bytes);
 
         drop((reader, file));
@@ -1646,14 +1648,14 @@ impl rtdb_columnar::BatchWork for Execution {
 
 impl rtdb_query_operators::batch_join::JoinWork for QueryContext {
     fn join_build_rows(&self) -> i64 { self.options.join_build_rows }
-    fn create_spill(&self) -> Result<rtdb_query_operators::spill::SpillWriter> { self.spill.create() }
+    fn create_spill(&self) -> Result<rtdb_query_operators::spill::SpillWriter> { self.spill.create(&self.memory) }
     fn spill_reader(&self, file: &Arc<SpillFile>) -> Result<SpillReader> { self.spill_reader(file) }
 }
 
 impl rtdb_query_operators::materialized::MaterializedWork for QueryContext {
     fn materialized_spill_rows(&self) -> usize { self.options.materialized_spill_rows }
     fn materialized_memory_bytes(&self) -> usize { self.options.materialized_memory_bytes }
-    fn create_spill(&self) -> Result<rtdb_query_operators::spill::SpillWriter> { self.spill.create() }
+    fn create_spill(&self) -> Result<rtdb_query_operators::spill::SpillWriter> { self.spill.create(&self.memory) }
     fn spill_reader(&self, file: &Arc<SpillFile>) -> Result<SpillReader> { self.spill_reader(file) }
 }
 

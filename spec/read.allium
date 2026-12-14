@@ -539,6 +539,11 @@ entity SealedSnapshotRead {
 -- If close wins, the unpublished owners return their funding.
 -- Accepted Arrow owners keep their funding through their independent release callbacks.
 -- Failed conformance or export retires the advancing position, and subsequent pulls on an uncancelled handle return no batch.
+-- A sealed query spill run owns a funded inventory of complete frame extents.
+-- A replay position names one frame boundary of that run.
+-- Before allocating a body, the reader checks its length against that frame's remaining extent after the prefix.
+-- A complete replay ends only at the certified frame count and physical extent.
+-- An incomplete append cannot publish a manifest.
 -- Signed index totals and text corpus statistics account only for versions admitted by the same visibility rule.
 -- A cached block summary may contribute only when every version in the block passes that rule and the erase mask.
 -- For live, replicated and sealed typed reads, report_work adds one QueryWork per query in request order.

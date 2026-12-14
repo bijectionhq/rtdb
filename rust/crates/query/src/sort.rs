@@ -45,7 +45,7 @@ impl SortWork for SortRuntime {
     }
 
     fn create_run(&self) -> Result<Box<dyn RunWriter>> {
-        let writer = self.0.context.spill.create()?;
+        let writer = self.0.context.spill.create(&self.0.context.memory)?;
         Ok(Box::new(SortWriter { writer, context: Arc::clone(&self.0.context) }))
     }
 }

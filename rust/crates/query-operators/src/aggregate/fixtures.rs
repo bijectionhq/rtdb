@@ -117,7 +117,7 @@ impl SortWork for TestExecution {
         Ok(order.iter().map(|order| order.expr.data_type()).collect())
     }
     fn create_run(&self) -> Result<Box<dyn RunWriter>> {
-        Ok(Box::new(TestWriter { writer: self.context.spill.create()?, context: Arc::clone(&self.context) }))
+        Ok(Box::new(TestWriter { writer: self.context.spill.create(self.context.memory())?, context: Arc::clone(&self.context) }))
     }
 }
 

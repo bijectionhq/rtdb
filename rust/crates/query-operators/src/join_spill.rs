@@ -9,7 +9,7 @@ use rtdb_plan::Schema;
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result};
 
 use {
-    crate::{batch_join::JoinWork, invalid, join_key::hash_join_row, spill::{SpillFile, SpillReader, SpillWriter}},
+    crate::{batch_join::JoinWork, invalid, join_key::hash_join_row, spill::{SpillFile, SpillPosition, SpillReader, SpillWriter}},
     rtdb_columnar::{Column, ColumnBatch, relayout_output}, crate::{keys::{JoinHash, KeyColumns}},
 };
 use crate::join_storage::partition_count;
@@ -231,8 +231,8 @@ impl BlockWriter {
     }
 }
 
-fn finish_file(mut writer: SpillWriter, total: Option<&mut u64>) -> Result<Arc<SpillFile>> {
-    let bytes = if total.is_some() { writer.position()? } else { 0 };
+fn finish_file(writer: SpillWriter, total: Option<&mut u64>) -> Result<Arc<SpillFile>> {
+    let bytes = writer.plaintext_bytes();
     let file = writer.finish()?;
     if let Some(total) = total { *total = total.saturating_add(bytes); }
     Ok(file)
@@ -294,7 +294,7 @@ impl SpilledBlocks {
     ) -> Result<Partitions> {
         let memory = context.memory();
         let count = partition_count(self.blocks, minimum)?;
-        let base = count.checked_mul(size_of::<Vec<u64>>()).and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
+        let base = count.checked_mul(size_of::<Vec<SpillPosition>>()).and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
         let mut reservation = memory.reserve(base)?;
         let mut offsets = vec![Vec::new(); count];
         let width = self.schema.logical.len();
@@ -313,7 +313,7 @@ impl SpilledBlocks {
                 if picks.is_empty() { continue; }
                 context.check_cancelled()?;
                 let selected = gather_rows(&[&batch], &picks, &positions, GatherCustody::Compact, memory)?;
-                let at = writer.position()?;
+                let at = writer.position();
                 if compatible_schema(&self.schema.logical)
                     && let Some((record, _copied, _reservation)) = self.schema.record(&selected, context)? {
                     writer.write_single_join_record(&record, memory)?;
@@ -321,7 +321,7 @@ impl SpilledBlocks {
                     writer.write_columns(&selected, &self.schema.logical, memory)?;
                 }
                 let lease = Arc::get_mut(&mut reservation).expect("The shuffle owns its frame inventory");
-                lease.grow_to(lease.bytes().checked_add(4 * size_of::<u64>()).ok_or_else(size_error)?)?;
+                lease.grow_to(lease.bytes().checked_add(4 * size_of::<SpillPosition>()).ok_or_else(size_error)?)?;
                 offsets.push(at);
             }
         }
@@ -343,7 +343,7 @@ fn partition_rows(
 
 pub struct Partitions {
     reader: SpillReader,
-    offsets: Vec<Vec<u64>>,
+    offsets: Vec<Vec<SpillPosition>>,
     schema: SpillSchema,
     _reservation: Arc<MemoryReservation>,
 }
@@ -355,7 +355,7 @@ impl Partitions {
     pub fn read(&mut self, partition: usize, frame: usize) -> Result<ColumnBatch> {
         let offset = self.offsets.get(partition).and_then(|frames| frames.get(frame))
             .ok_or_else(|| invalid(crate::errors::JOIN_SPILL, "Join spill frame is absent"))?;
-        self.reader.seek(*offset)?;
+        self.reader.seek(offset)?;
         self.schema.read(&mut self.reader)?
             .ok_or_else(|| invalid(crate::errors::JOIN_SPILL, "Join spill ended before its frame"))
     }

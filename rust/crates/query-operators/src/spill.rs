@@ -11,7 +11,7 @@ use arrow_ipc::{
 };
 use arrow_schema::{ArrowError, DataType, Field as ArrowField, SchemaRef};
 use rtdb_columnar::{FundedAllocation, FundedBatch};
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::{credit::{Credit, FundedVec, try_reserve}, memory::{MemoryBudget, MemoryReservation}};
 use rtdb_format::ipc::RecordSpans;
 use rtdb_scratch::{ScratchFile, ScratchReader, ScratchRegion, ScratchWriter};
 use rtdb_value::{logical::LogicalType, error::Result};
@@ -37,11 +37,15 @@ impl SpillRegion {
     pub fn retained_bytes(&self) -> u64 { self.scratch.retained_bytes() }
     pub fn peak_bytes(&self) -> u64 { self.scratch.peak_bytes() }
 
-    pub fn create(self: &Arc<Self>) -> Result<SpillWriter> {
+    pub fn create(self: &Arc<Self>, memory: &Arc<MemoryBudget>) -> Result<SpillWriter> {
+        let manifest_charge = memory.reserve(512)?;
         let writer = self.scratch.create().map_err(io_error)?;
         Ok(SpillWriter {
             file: BufWriter::with_capacity(WRITER_BUFFER_BYTES, writer),
-            position: 0,
+            run: Arc::new(()),
+            frame_ends: FundedVec::new_in(Credit::with_chunk(memory, 0).allocator()),
+            manifest_charge,
+            failure: None,
             region: Arc::clone(self),
         })
     }
@@ -55,31 +59,52 @@ fn spill_limit(message: &str) -> rtdb_value::error::Anomaly {
 
 pub struct SpillFile {
     file: ScratchFile,
+    run: Arc<()>,
+    frame_ends: FundedVec<u64>,
+    _manifest_charge: Arc<MemoryReservation>,
 }
 
 impl SpillFile {
     pub fn reader(self: &Arc<Self>, memory: Arc<MemoryBudget>, cancellation: [CancellationToken; 2]) -> Result<SpillReader> {
         let file = self.file.open().map_err(io_error)?;
-        Ok(SpillReader { file: BufReader::new(file), retained: Arc::clone(self), memory, cancellation })
+        Ok(SpillReader { file: BufReader::new(file), retained: Arc::clone(self), next_frame: Some(0), memory, cancellation })
     }
+}
+
+/// A frame boundary in the one run that issued it.
+pub struct SpillPosition {
+    run: Arc<()>,
+    frame: usize,
 }
 
 pub struct SpillWriter {
     file: BufWriter<ScratchWriter>,
-    position: u64,
+    run: Arc<()>,
+    frame_ends: FundedVec<u64>,
+    manifest_charge: Arc<MemoryReservation>,
+    failure: Option<rtdb_value::error::Anomaly>,
     region: Arc<SpillRegion>,
 }
 
 impl SpillWriter {
-    pub fn position(&mut self) -> Result<u64> { Ok(self.position) }
+    pub fn position(&self) -> SpillPosition {
+        SpillPosition { run: Arc::clone(&self.run), frame: self.frame_ends.len() }
+    }
+
+    pub fn plaintext_bytes(&self) -> u64 { self.frame_ends.last().copied().unwrap_or(0) }
+
     pub fn write_frame(&mut self, bytes: &[u8]) -> Result<()> {
         self.write_frame_parts(&[bytes])
     }
 
     fn write_frame_parts(&mut self, parts: &[&[u8]]) -> Result<()> {
+        self.write_framed_parts(None, parts)
+    }
+
+    fn write_framed_parts(&mut self, marker: Option<u8>, parts: &[&[u8]]) -> Result<()> {
         let overflow = || invalid(crate::errors::ROW_SIZE, "Spill row size overflow");
         let length = parts.iter().try_fold(0u64, |bytes, part| bytes.checked_add(part.len() as u64).ok_or_else(overflow))?;
-        self.write_frame_with(None, length, |file| {
+        self.write_frame_with(marker, length, |file| {
             for part in parts { file.write_all(part).map_err(io_error)?; }
             Ok(())
         })
@@ -88,35 +113,53 @@ impl SpillWriter {
     fn write_frame_with(
         &mut self, marker: Option<u8>, length: u64, write: impl FnOnce(&mut BufWriter<ScratchWriter>) -> Result<()>,
     ) -> Result<()> {
-        let count = length.checked_add(8 + if marker.is_some() { 9 } else { 0 })
-            .ok_or_else(|| invalid(crate::errors::ROW_SIZE, "Spill row size overflow"))?;
-        self.file.flush().map_err(io_error)?;
+        if let Some(error) = &self.failure { return Err(error.clone()); }
+        let start = self.plaintext_bytes();
+        let overflow = || invalid(crate::errors::ROW_SIZE, "Spill row size overflow");
+        let frame_start = start.checked_add(if marker.is_some() { 9 } else { 0 }).ok_or_else(overflow)?;
+        let end = frame_start.checked_add(8).and_then(|start| start.checked_add(length)).ok_or_else(overflow)?;
         let already_charged = self.file.get_ref().sealed_bytes_written();
         self.region
             .scratch
-            .check_growth(self.position, count, already_charged)
+            .check_growth(start, end - start, already_charged)
             .map_err(|_| spill_limit("Query spill byte limit exceeded"))?;
-        if let Some(marker) = marker {
-            self.file.write_all(&1u64.to_le_bytes()).map_err(io_error)?;
-            self.file.write_all(&[marker]).map_err(io_error)?;
+        try_reserve(&mut self.frame_ends, 1 + usize::from(marker.is_some()))?;
+
+        let result = (|| {
+            if let Some(marker) = marker {
+                self.file.write_all(&1u64.to_le_bytes()).map_err(io_error)?;
+                self.file.write_all(&[marker]).map_err(io_error)?;
+            }
+            self.file.write_all(&length.to_le_bytes()).map_err(io_error)?;
+            write(&mut self.file)?;
+            self.file.flush().map_err(io_error)?;
+            if self.file.get_ref().plaintext_position() != end {
+                return Err(replay_fault("Spill writer produced a different extent"));
+            }
+            Ok(())
+        })();
+        if let Err(error) = result {
+            self.failure = Some(error.clone());
+            return Err(error);
         }
-        self.file.write_all(&length.to_le_bytes()).map_err(io_error)?;
-        write(&mut self.file)?;
-        self.file.flush().map_err(io_error)?;
-        self.position += count;
+        if marker.is_some() { self.frame_ends.push(frame_start); }
+        self.frame_ends.push(end);
         Ok(())
     }
 
     pub fn write_single_join_record(&mut self, batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<()> {
-        self.write_frame(&[3])?;
         if let Some(spans) = RecordSpans::exact(batch, IPC_ALIGNMENT, memory)? {
-            return self.write_spanned_record(&spans);
+            return self.write_spanned_frame(Some(3), &spans);
         }
-        self.write_record(batch, memory)
+        self.write_record_frame(Some(3), batch, memory)
     }
 
     /// Writes a batch whose fixed schema the caller retains through spill and replay.
     pub fn write_record(&mut self, batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<()> {
+        self.write_record_frame(None, batch, memory)
+    }
+
+    fn write_record_frame(&mut self, marker: Option<u8>, batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<()> {
         let overflow = || invalid(crate::errors::JOIN_SPILL, "Arrow spill encoding exceeds addressable memory");
         let bytes = batch.schema_ref().fields().iter().try_fold(8192usize, |bytes, field| {
             field.size().checked_mul(8).and_then(|size| bytes.checked_add(size)).ok_or_else(overflow)
@@ -129,15 +172,19 @@ impl SpillWriter {
         ).map_err(ipc_error)?;
         if !dictionaries.is_empty() { return Err(invalid(crate::errors::JOIN_SPILL, "Spilled records require a dictionary-free schema")); }
         let header = (data.ipc_message.len() as u64).to_le_bytes();
-        self.write_frame_parts(&[&header, &data.ipc_message, &data.arrow_data])
+        self.write_framed_parts(marker, &[&header, &data.ipc_message, &data.arrow_data])
     }
 
     pub fn write_spanned_record(&mut self, record: &RecordSpans) -> Result<()> {
+        self.write_spanned_frame(None, record)
+    }
+
+    fn write_spanned_frame(&mut self, marker: Option<u8>, record: &RecordSpans) -> Result<()> {
         let (metadata, body) = record.metadata().map_err(ipc_error)?;
         let header = (metadata.len() as u64).to_le_bytes();
         let length = 8u64.checked_add(metadata.len() as u64).and_then(|len| len.checked_add(body as u64))
             .ok_or_else(|| invalid(crate::errors::ROW_SIZE, "Spill row size overflow"))?;
-        self.write_frame_with(None, length, |file| {
+        self.write_frame_with(marker, length, |file| {
             file.write_all(&header).map_err(io_error)?;
             file.write_all(&metadata).map_err(io_error)?;
             record.write_body(file).map_err(io_error)
@@ -206,9 +253,14 @@ impl SpillWriter {
     }
 
     pub fn finish(self) -> Result<Arc<SpillFile>> {
+        if let Some(error) = self.failure { return Err(error); }
+        let plaintext_bytes = self.frame_ends.last().copied().unwrap_or(0);
         let writer = self.file.into_inner().map_err(|error| io_error(error.into_error()))?;
         let file = writer.finish().map_err(io_error)?;
-        Ok(Arc::new(SpillFile { file }))
+        if file.len() != plaintext_bytes {
+            return Err(replay_fault("Spill manifest and file extent disagree"));
+        }
+        Ok(Arc::new(SpillFile { file, run: self.run, frame_ends: self.frame_ends, _manifest_charge: self.manifest_charge }))
     }
 }
 
@@ -311,6 +363,7 @@ fn spill_fragment_vector(batch: &ColumnBatch, position: usize) -> Option<Option<
 pub struct SpillReader {
     file: BufReader<ScratchReader>,
     retained: Arc<SpillFile>,
+    next_frame: Option<usize>,
     memory: Arc<MemoryBudget>,
     cancellation: [CancellationToken; 2],
 }
@@ -336,28 +389,64 @@ fn read_frame_body(file: &mut impl Read, bytes: &mut [u8], cancellation: &[Cance
 
 impl SpillReader {
     pub(crate) fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
-    pub fn seek(&mut self, offset: u64) -> Result<()> {
-        if offset > self.retained.file.len() { return Err(invalid(crate::errors::INVALID_SPILL,"Spill offset exceeds its file")); }
+    pub fn seek(&mut self, position: &SpillPosition) -> Result<()> {
+        if !Arc::ptr_eq(&position.run, &self.retained.run) {
+            return Err(replay_fault("Spill position belongs to another run"));
+        }
+        self.seek_frame(position.frame)
+    }
+
+    pub fn rewind(&mut self) -> Result<()> { self.seek_frame(0) }
+
+    fn seek_frame(&mut self, frame: usize) -> Result<()> {
+        let offset = self.frame_start(frame)?;
+        if self.next_frame.take().is_none() {
+            return Err(replay_fault("Spill reader has a failed frame"));
+        }
         self.file.seek(SeekFrom::Start(offset)).map_err(io_error)?;
+        self.next_frame = Some(frame);
         Ok(())
     }
-    pub fn rewind(&mut self) -> Result<()> { self.file.seek(SeekFrom::Start(0)).map_err(io_error)?; Ok(()) }
-    fn read_frame_length(&mut self) -> std::io::Result<Option<u64>> {
+
+    fn frame_start(&self, frame: usize) -> Result<u64> {
+        match frame.checked_sub(1) {
+            None => Ok(0),
+            Some(previous) => self.retained.frame_ends.get(previous).copied()
+                .ok_or_else(|| replay_fault("Spill position exceeds the sealed frame count")),
+        }
+    }
+
+    fn begin_frame(&mut self) -> Result<Option<(usize, usize)>> {
+        let frame = self.next_frame.take().ok_or_else(|| replay_fault("Spill reader has a failed frame"))?;
+        let start = self.frame_start(frame)?;
+        let Some(end) = self.retained.frame_ends.get(frame).copied() else {
+            if start != self.retained.file.len() {
+                return Err(replay_fault("Spill run ended before its sealed extent"));
+            }
+            self.file.get_ref().check_extent().map_err(io_error)?;
+            self.next_frame = Some(frame);
+            return Ok(None);
+        };
+        let body = end.checked_sub(start).and_then(|len| len.checked_sub(8))
+            .filter(|_| end <= self.retained.file.len())
+            .ok_or_else(|| replay_fault("Invalid sealed spill frame extent"))?;
         let mut prefix = [0u8; 8];
-        if self.file.read(&mut prefix[..1])? == 0 { return Ok(None); }
-        self.file.read_exact(&mut prefix[1..])?;
-        Ok(Some(u64::from_le_bytes(prefix)))
+        self.file.read_exact(&mut prefix).map_err(io_error)?;
+        if u64::from_le_bytes(prefix) != body {
+            return Err(replay_fault("Spill frame length differs from its sealed extent"));
+        }
+        let length = usize::try_from(body).map_err(|_| replay_fault("Spill frame length exceeds addressable memory"))?;
+        Ok(Some((frame + 1, length)))
     }
 
     pub fn read_frame(&mut self, expansion: usize) -> Result<Option<(Vec<u8>, Arc<MemoryReservation>)>> {
         check_cancelled(&self.cancellation)?;
-        let Some(length) = self.read_frame_length().map_err(io_error)? else { return Ok(None); };
-        let length = usize::try_from(length).map_err(io_error)?;
-        if length as u64 > self.retained.file.len() { return Err(invalid(crate::errors::INVALID_SPILL, "Spill row exceeds its file")); }
+        let Some((next, length)) = self.begin_frame()? else { return Ok(None); };
         let bound = length.checked_mul(expansion).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid(crate::errors::ROW_SIZE, "Decoded spill size overflow"))?;
         let reservation = self.memory.reserve(bound)?;
         let mut bytes = vec![0; length];
         read_frame_body(&mut self.file, &mut bytes, &self.cancellation)?;
+        self.next_frame = Some(next);
         Ok(Some((bytes, reservation)))
     }
 
@@ -388,12 +477,11 @@ impl SpillReader {
 
     pub fn read_columns(&mut self, width: usize) -> Result<Option<ColumnBatch>> {
         check_cancelled(&self.cancellation)?;
-        let Some(length) = self.read_frame_length()
-            .map_err(|error| io_error(format_args!("Reading spill page marker length: {error}")))? else { return Ok(None); };
-        if length != 1 { return Err(invalid(crate::errors::INVALID_SPILL, "Spill page marker must be one byte")); }
+        let Some((next, length)) = self.begin_frame()? else { return Ok(None); };
+        if length != 1 { return Err(replay_fault("Spill page marker must be one byte")); }
         let mut marker = [0];
-        self.file.read_exact(&mut marker)
-            .map_err(|error| io_error(format_args!("Reading spill page marker: {error}")))?;
+        self.file.read_exact(&mut marker).map_err(io_error)?;
+        self.next_frame = Some(next);
         self.read_columns_frame(&marker, width)
     }
 
@@ -461,7 +549,13 @@ const WRITER_BUFFER_BYTES: usize = 8 << 10;
 
 fn ipc_error(error: impl std::fmt::Display) -> rtdb_value::error::Anomaly { invalid(crate::errors::JOIN_SPILL, error) }
 
-fn io_error(error: impl std::fmt::Display) -> rtdb_value::error::Anomaly { rtdb_value::error::Anomaly::from_code(crate::errors::SPILL_IO, error.to_string()) }
+fn replay_fault(message: &'static str) -> rtdb_value::error::Anomaly {
+    invalid(crate::errors::SPILL_IO, message)
+}
+
+fn io_error(error: std::io::Error) -> rtdb_value::error::Anomaly {
+    invalid(crate::errors::SPILL_IO, error)
+}
 
 #[cfg(test)]
 impl SpillFile {
@@ -499,7 +593,7 @@ fn a_configured_spill_limit_refuses_past_it() {
     let unlimited = Arc::new(SpillRegion::new(u64::MAX).unwrap());
     assert!(unlimited.scratch.check_capacity(1 << 40).is_ok());
     let limited = Arc::new(SpillRegion::new(ScratchRegion::sealed_size_for(1 << 10).unwrap()).unwrap());
-    let mut writer = limited.create().unwrap();
+    let mut writer = limited.create(&MemoryBudget::new(1 << 20)).unwrap();
     writer.write_frame(&vec![1u8; (1 << 10) - 8]).unwrap();
     assert!(writer.write_frame(&[0]).unwrap_err().is(&Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Configuration))));
 }
@@ -509,7 +603,7 @@ fn empty_spill_page_needs_only_its_output_reservation() {
     let memory = MemoryBudget::new(256);
     let spill = Arc::new(SpillRegion::new(ScratchRegion::sealed_size_for(9).unwrap()).unwrap());
     let batch = ColumnBatch::empty_with_width(0, &memory).unwrap();
-    let mut writer = spill.create().unwrap();
+    let mut writer = spill.create(&MemoryBudget::new(1 << 20)).unwrap();
     writer.write_columns(&batch, &rtdb_plan::Schema::default(), &memory).unwrap();
     drop(batch);
 
@@ -530,20 +624,66 @@ fn malformed_column_spill_markers_fail_before_body_admission() {
     let zero_width = 0u64.to_le_bytes();
     let wide_marker = u64::MAX.to_le_bytes();
     let unknown_marker = [1, 0, 0, 0, 0, 0, 0, 0, 3];
-    for (bytes, code, message) in [
-        (&missing_marker[..1], "rtdb.query/spill-io", "Reading spill page marker length"),
-        (&missing_marker[..], "rtdb.query/spill-io", "Reading spill page marker:"),
-        (&zero_width[..], "rtdb.query/invalid-spill", "Spill page marker must be one byte"),
-        (&wide_marker[..], "rtdb.query/invalid-spill", "Spill page marker must be one byte"),
-        (&unknown_marker[..], "rtdb.query/invalid-spill", "Invalid spill page header"),
+    for (bytes, expected) in [
+        (&missing_marker[..1], replay_fault("Invalid sealed spill frame extent")),
+        (&missing_marker[..], replay_fault("Spill frame length differs from its sealed extent")),
+        (&zero_width[..], replay_fault("Spill page marker must be one byte")),
+        (&wide_marker[..], replay_fault("Spill frame length differs from its sealed extent")),
+        (&unknown_marker[..], invalid(crate::errors::INVALID_SPILL, "Invalid spill page header")),
     ] {
-        let mut writer = spill.create().unwrap();
+        let mut writer = spill.create(&MemoryBudget::new(1 << 20)).unwrap();
+        try_reserve(&mut writer.frame_ends, 1).unwrap();
+        writer.frame_ends.push(bytes.len() as u64);
         writer.file.write_all(bytes).unwrap();
         let mut reader = writer.finish().unwrap().test_reader(&memory).unwrap();
         let error = reader.read_columns(0).err().unwrap();
-        assert_eq!(error.code.name, code);
-        assert!(error.message.as_deref().unwrap().starts_with(message));
+        assert_eq!(error, expected);
     }
+}
+
+#[test]
+fn spill_bounds_the_body_by_its_frame_after_the_prefix() {
+    let memory = MemoryBudget::new(1 << 20);
+    let region = Arc::new(SpillRegion::new(u64::MAX).unwrap());
+    let mut writer = region.create(&memory).unwrap();
+    writer.write_frame(&[0; 82]).unwrap();
+    assert_eq!(writer.plaintext_bytes(), 90);
+    try_reserve(&mut writer.frame_ends, 1).unwrap();
+    writer.file.write_all(&16u64.to_le_bytes()).unwrap();
+    writer.file.write_all(&[0; 2]).unwrap();
+    writer.frame_ends.push(100);
+    let mut reader = writer.finish().unwrap().test_reader(&memory).unwrap();
+    assert_eq!(reader.read_frame(1).unwrap().unwrap().0.len(), 82);
+    let _stop_allocating = memory.reserve(memory.available_bytes()).unwrap();
+    assert_eq!(reader.read_frame(1).err().unwrap(), replay_fault("Spill frame length differs from its sealed extent"));
+    assert_eq!(reader.read_frame(1).err().unwrap(), replay_fault("Spill reader has a failed frame"));
+}
+
+#[test]
+fn spill_positions_name_their_run_and_certified_end() {
+    let memory = MemoryBudget::new(1 << 20);
+    let region = Arc::new(SpillRegion::new(u64::MAX).unwrap());
+    let mut first = region.create(&memory).unwrap();
+    let head = first.position();
+    first.write_frame(b"first").unwrap();
+    let end = first.position();
+    let first = first.finish().unwrap();
+    let mut second = region.create(&memory).unwrap();
+    let wrong = second.position();
+    second.write_frame(b"other").unwrap();
+    let second = second.finish().unwrap();
+
+    let mut reader = first.test_reader(&memory).unwrap();
+    assert_eq!(reader.seek(&wrong).unwrap_err(), replay_fault("Spill position belongs to another run"));
+    reader.seek(&end).unwrap();
+    assert!(reader.read_frame(1).unwrap().is_none());
+    reader.seek(&head).unwrap();
+    assert_eq!(reader.read_frame(1).unwrap().unwrap().0, b"first");
+    let physical = std::fs::File::options().write(true).open(first.file.path()).unwrap();
+    physical.set_len(first.file.sealed_bytes() + 1).unwrap();
+    assert_eq!(reader.read_frame(1).err().unwrap().code, crate::errors::SPILL_IO);
+    drop((reader, first, second));
+    assert_eq!(memory.used_bytes(), 0);
 }
 
 #[test]
@@ -563,13 +703,13 @@ fn join_spill_replays_small_records_across_offsets() {
     ]).unwrap();
     let first = batch(1, Some("first"));
     let second = batch(2, None);
-    let mut writer = spill.create().unwrap();
+    let mut writer = spill.create(&MemoryBudget::new(1 << 20)).unwrap();
     writer.write_single_join_record(&first, &scratch).unwrap();
-    let offset = writer.position().unwrap();
+    let offset = writer.position();
     writer.write_single_join_record(&second, &scratch).unwrap();
     assert_eq!(scratch.used_bytes(), 0);
     let mut reader = writer.finish().unwrap().test_reader(&memory).unwrap();
-    reader.seek(offset).unwrap();
+    reader.seek(&offset).unwrap();
     assert_eq!(reader.read_frame(1).unwrap().unwrap().0, [3]);
     assert_eq!(reader.read_record(&schema, 0).unwrap().unwrap().as_record_batch(), &second);
     assert!(reader.read_record(&schema, 0).unwrap().is_none());
@@ -607,20 +747,19 @@ fn single_join_spill_matches_the_encoded_record_with_only_span_scratch() {
     let size = expected.len() as u64 + 17;
 
     let spill = Arc::new(SpillRegion::new(ScratchRegion::sealed_size_for(size + 9).unwrap()).unwrap());
-    let mut writer = spill.create().unwrap();
+    let mut writer = spill.create(&MemoryBudget::new(1 << 20)).unwrap();
     writer.write_single_join_record(batch, &scratch).unwrap();
-    assert_eq!(writer.position().unwrap(), size);
+    assert_eq!(writer.plaintext_bytes(), size);
     let error = writer.write_single_join_record(batch, &scratch).unwrap_err();
     assert_eq!(error.code.name, "rtdb.query/spill-limit");
     assert!(error.is(&Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Configuration))));
-    assert_eq!(writer.position().unwrap(), size + 9);
-    assert_eq!(spill.retained_bytes(), ScratchRegion::sealed_size_for(size + 9).unwrap());
+    assert_eq!(writer.plaintext_bytes(), size);
+    assert_eq!(spill.retained_bytes(), ScratchRegion::sealed_size_for(size).unwrap());
     assert_eq!(scratch.used_bytes(), 0);
 
     let mut reader = writer.finish().unwrap().test_reader(&memory).unwrap();
     assert_eq!(reader.read_frame(1).unwrap().unwrap().0, [3]);
     assert_eq!(reader.read_frame(1).unwrap().unwrap().0, expected);
-    assert_eq!(reader.read_frame(1).unwrap().unwrap().0, [3]);
     assert!(reader.read_frame(1).unwrap().is_none());
     reader.rewind().unwrap();
     assert_eq!(reader.read_frame(1).unwrap().unwrap().0, [3]);
@@ -651,10 +790,10 @@ fn homogeneous_spill_writes_exact_ipc_framing_and_checks_quota_before_writing() 
     let size = expected.len() as u64 + 8;
 
     let spill = Arc::new(SpillRegion::new(ScratchRegion::sealed_size_for(size).unwrap()).unwrap());
-    let mut writer = spill.create().unwrap();
+    let mut writer = spill.create(&MemoryBudget::new(1 << 20)).unwrap();
     writer.write_arrow(None, batch.as_record_batch(), 0, &memory, crate::errors::SPILL_COLUMNS).unwrap();
     assert_eq!(writer.write_arrow(None, batch.as_record_batch(), 0, &memory, crate::errors::SPILL_COLUMNS).unwrap_err().code.name, "rtdb.query/spill-limit");
-    assert_eq!(writer.position().unwrap(), size);
+    assert_eq!(writer.plaintext_bytes(), size);
     assert_eq!(spill.retained_bytes(), ScratchRegion::sealed_size_for(size).unwrap());
     let mut reader = writer.finish().unwrap().test_reader(&memory).unwrap();
     assert_eq!(reader.read_frame(1).unwrap().unwrap().0, expected);
@@ -668,7 +807,7 @@ fn homogeneous_spill_writes_exact_ipc_framing_and_checks_quota_before_writing() 
 #[test]
 fn a_zero_spill_quota_refuses_the_first_byte_as_an_exceeded_temporary_file_limit() {
     let spill = Arc::new(SpillRegion::new(0).unwrap());
-    let mut writer = spill.create().unwrap();
+    let mut writer = spill.create(&MemoryBudget::new(1 << 20)).unwrap();
     let error = writer.write_frame(&[0]).unwrap_err();
     assert_eq!(error.code.name, "rtdb.query/spill-limit");
     assert!(error.is(&Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Configuration))));
@@ -704,10 +843,10 @@ fn column_spill_lends_funded_nested_payloads_to_the_writer() {
     let size = bytes.len() as u64 + 17;
 
     let spill = Arc::new(SpillRegion::new(ScratchRegion::sealed_size_for(size + 9).unwrap()).unwrap());
-    let mut writer = spill.create().unwrap();
+    let mut writer = spill.create(&MemoryBudget::new(1 << 20)).unwrap();
     writer.write_columns(&batch, &schema, &memory).unwrap();
     assert_eq!(writer.write_columns(&batch, &schema, &memory).unwrap_err().code.name, "rtdb.query/spill-limit");
-    assert_eq!(writer.position().unwrap(), size);
+    assert_eq!(writer.plaintext_bytes(), size);
     assert_eq!(spill.peak_bytes(), ScratchRegion::sealed_size_for(size).unwrap());
     assert_eq!(memory.used_bytes(), retained);
     drop(batch);
@@ -760,11 +899,11 @@ fn homogeneous_spill_streams_exact_ipc_with_only_span_scratch() {
     let size = expected.len() as u64 + 17;
 
     let spill = Arc::new(SpillRegion::new(ScratchRegion::sealed_size_for(size + 9).unwrap()).unwrap());
-    let mut writer = spill.create().unwrap();
+    let mut writer = spill.create(&MemoryBudget::new(1 << 20)).unwrap();
     writer.write_arrow(Some(1), batch.as_record_batch(), 0, &scratch, crate::errors::SPILL_COLUMNS).unwrap();
     let error = writer.write_arrow(Some(1), batch.as_record_batch(), 0, &scratch, crate::errors::SPILL_COLUMNS).unwrap_err();
     assert_eq!(error.code.name, "rtdb.query/spill-limit");
-    assert_eq!(writer.position().unwrap(), size);
+    assert_eq!(writer.plaintext_bytes(), size);
     assert_eq!(spill.retained_bytes(), ScratchRegion::sealed_size_for(size).unwrap());
     assert_eq!(spill.peak_bytes(), ScratchRegion::sealed_size_for(size).unwrap());
     assert_eq!(scratch.used_bytes(), 0);
@@ -785,7 +924,7 @@ fn homogeneous_spill_preserves_unused_bits_in_aligned_bitmap_slices() {
         Arc::new(BooleanArray::from(vec![true; 8]).slice(0, 3)) as ArrayRef,
         Arc::new(Int32Array::from(vec![None, Some(1), None, Some(2), Some(3)]).slice(0, 3)) as ArrayRef,
     ];
-    let mut writer = spill.create().unwrap();
+    let mut writer = spill.create(&MemoryBudget::new(1 << 20)).unwrap();
     let expected = arrays.into_iter().map(|array| {
         let record = RecordBatch::try_from_iter([("value", array)]).unwrap();
         assert!(RecordSpans::exact(&record, IPC_ALIGNMENT, &memory).unwrap().is_none());
@@ -819,7 +958,7 @@ fn spill_replays_mixed_struct_fields_as_arrow_positions() {
     let mut batch = ColumnBatch::settled(vec![], values.len(), memory.reserve(256).unwrap()).unwrap();
     batch.append_column(column, charge, &memory).unwrap();
 
-    let mut writer = spill.create().unwrap();
+    let mut writer = spill.create(&MemoryBudget::new(1 << 20)).unwrap();
     writer.write_columns(&batch, &schema, &memory).unwrap();
     let file = writer.finish().unwrap();
     let wire_bytes = usize::try_from(spill.retained_bytes()).unwrap();
@@ -876,7 +1015,7 @@ fn mixed_spill_replays_wide_decimal_parameters_inside_a_selected_record() {
     let mut batch = ColumnBatch::settled(vec![], values.len(), memory.reserve(256).unwrap()).unwrap();
     batch.append_column(column, charge, &memory).unwrap();
 
-    let mut writer = spill.create().unwrap();
+    let mut writer = spill.create(&MemoryBudget::new(1 << 20)).unwrap();
     writer.write_columns(&batch, &schema, &memory).unwrap();
     let mut reader = writer.finish().unwrap().test_reader(&memory).unwrap();
     assert_eq!(reader.read_frame(1).unwrap().unwrap().0, [2]);
@@ -936,7 +1075,7 @@ fn mixed_spill_assembly_keeps_whole_fragments_and_distinguishes_missing_cells() 
 fn malformed_spill_fragments_keep_the_decoder_error() {
     let memory = MemoryBudget::new(1 << 20);
     let spill = Arc::new(SpillRegion::new(ScratchRegion::sealed_size_for(64).unwrap()).unwrap());
-    let mut writer = spill.create().unwrap();
+    let mut writer = spill.create(&MemoryBudget::new(1 << 20)).unwrap();
     writer.write_frame(&[2]).unwrap();
     writer.write_frame(&[0; 7]).unwrap();
     let mut reader = writer.finish().unwrap().test_reader(&memory).unwrap();
@@ -954,9 +1093,9 @@ fn sealed_spill_files_hold_no_readable_rows_and_replay_from_any_offset() {
     let mut ciphertexts = Vec::new();
     for region in [SpillRegion::new(1 << 18).unwrap(), SpillRegion::new(1 << 18).unwrap()] {
         let spill = Arc::new(region);
-        let mut writer = spill.create().unwrap();
+        let mut writer = spill.create(&MemoryBudget::new(1 << 20)).unwrap();
         writer.write_frame(b"first").unwrap();
-        let start = writer.position().unwrap();
+        let start = writer.position();
         writer.write_frame(&secret).unwrap();
         writer.write_frame(&long).unwrap();
         let file = writer.finish().unwrap();
@@ -965,7 +1104,7 @@ fn sealed_spill_files_hold_no_readable_rows_and_replay_from_any_offset() {
         assert!(!raw.windows(secret.len()).any(|window| window == secret.as_slice()), "spill is always sealed");
         ciphertexts.push(raw);
         let mut reader = file.test_reader(&memory).unwrap();
-        reader.seek(start).unwrap();
+        reader.seek(&start).unwrap();
         assert_eq!(reader.read_frame(1).unwrap().unwrap().0, secret);
         assert_eq!(reader.read_frame(1).unwrap().unwrap().0, long);
         assert!(reader.read_frame(1).unwrap().is_none());
