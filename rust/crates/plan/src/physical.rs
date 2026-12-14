@@ -337,7 +337,7 @@ pub enum PhysicalOperator<'a> {
     Let { binding: &'a Arc<MaterializedBinding> },
     Reference { binding: &'a Arc<MaterializedBinding> },
     Filter { predicate: &'a Expr, row_number_limit: Option<&'a WindowRowNumberLimit> },
-    Join { kind: JoinKind, condition: &'a Option<Expr> },
+    Join { kind: JoinKind, condition: &'a Option<Expr>, evidence: Option<JoinPlanEvidence> },
     Apply { arguments: &'a Vec<(usize, Expr)>, kind: ApplyKind, output: &'a Option<Field> },
     Mark { arguments: &'a Vec<(usize, Expr)>, condition: &'a Option<Expr>, comparison: &'a Expr, output: &'a Field },
     Aggregate { groups: &'a Vec<NamedExpr>, aggregates: &'a Vec<AggregateExpr> },
@@ -358,43 +358,40 @@ impl PhysicalNode {
     }
 
     pub fn lower_with_scan_paths(relation: Arc<Relation>, select: &impl Fn(&Scan) -> ScanPath) -> Arc<Self> {
-        Self::lower_with_strategies(relation, select, &|_| None)
-    }
-
-    pub(crate) fn lower_with_strategies(
-        relation: Arc<Relation>, select: &impl Fn(&Scan) -> ScanPath, evidence: &impl Fn(&Relation) -> Option<JoinPlanEvidence>,
-    ) -> Arc<Self> {
         stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || {
-            let lower = |input: &Arc<Relation>| Self::lower_with_strategies(Arc::clone(input), select, evidence);
-            let shape = match relation.node() {
-                RelationNode::Scan(scan) => Shape::Scan(select(scan)),
-                RelationNode::Filter { input, predicate } => {
-                    let child = lower(input);
-                    let row_number_limit = WindowRowNumberLimit::plan(&child, predicate);
-                    Shape::Filter { input: [child], row_number_limit }
-                }
-                RelationNode::Window { input, partition_by, order_by, .. } => {
-                    let child = lower(input);
-                    let input_order = WindowInputOrder::plan(&child, partition_by, order_by);
-                    Shape::Window { input: [child], input_order }
-                }
-                RelationNode::Join { left, right, .. } => Shape::Join {
-                    inputs: [lower(left), lower(right)],
-                    evidence: evidence(&relation),
-                },
-                _ => match relation.children().as_slice() {
-                    [] => Shape::Leaf,
-                    [input] => Shape::Unary([lower(input)]),
-                    [left, right] => Shape::Binary([lower(left), lower(right)]),
-                    _ => unreachable!("a relation has at most two inputs"),
-                },
-            };
-            Arc::new(Self { relation, shape })
+            let children = relation.children().into_iter()
+                .map(|child| Self::lower_with_scan_paths(Arc::clone(child), select)).collect();
+            Self::with_inputs(relation, children, select, None)
         })
     }
 
-    pub fn join_evidence(&self) -> Option<JoinPlanEvidence> {
-        match self.shape { Shape::Join { evidence, .. } => evidence, _ => None }
+    pub(crate) fn with_inputs(
+        relation: Arc<Relation>, mut children: Vec<Arc<Self>>, select: &impl Fn(&Scan) -> ScanPath,
+        evidence: Option<JoinPlanEvidence>,
+    ) -> Arc<Self> {
+        let shape = match relation.node() {
+            RelationNode::Scan(scan) => Shape::Scan(select(scan)),
+            RelationNode::Filter { predicate, .. } => {
+                let child = children.pop().expect("a filter has one input");
+                let row_number_limit = WindowRowNumberLimit::plan(&child, predicate);
+                Shape::Filter { input: [child], row_number_limit }
+            }
+            RelationNode::Window { partition_by, order_by, .. } => {
+                let child = children.pop().expect("a window has one input");
+                let input_order = WindowInputOrder::plan(&child, partition_by, order_by);
+                Shape::Window { input: [child], input_order }
+            }
+            RelationNode::Join { .. } => Shape::Join {
+                inputs: children.try_into().expect("a join has two inputs"), evidence,
+            },
+            _ => match children.len() {
+                0 => Shape::Leaf,
+                1 => Shape::Unary(children.try_into().expect("one input")),
+                2 => Shape::Binary(children.try_into().expect("two inputs")),
+                _ => unreachable!("a relation has at most two inputs"),
+            },
+        };
+        Arc::new(Self { relation, shape })
     }
 
     pub fn logical(&self) -> &Arc<Relation> { &self.relation }
@@ -431,7 +428,10 @@ impl PhysicalNode {
                 let Shape::Filter { row_number_limit, .. } = &self.shape else { unreachable!("a filter carries its planned strategy") };
                 Op::Filter { predicate, row_number_limit: row_number_limit.as_ref() }
             }
-            RelationNode::Join { kind, condition, .. } => Op::Join { kind: *kind, condition },
+            RelationNode::Join { kind, condition, .. } => {
+                let Shape::Join { evidence, .. } = &self.shape else { unreachable!("a join carries its planned evidence") };
+                Op::Join { kind: *kind, condition, evidence: *evidence }
+            }
             RelationNode::Apply { arguments, kind, output, .. } => Op::Apply { arguments, kind: *kind, output },
             RelationNode::Mark { arguments, condition, comparison, output, .. } => Op::Mark { arguments, condition, comparison, output },
             RelationNode::Aggregate { groups, aggregates, .. } => Op::Aggregate { groups, aggregates },

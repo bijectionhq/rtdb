@@ -209,7 +209,7 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
                 if field.id == document { field_type(field, field.data_type.clone().maybe()) } else { field.clone() }
             }).collect())?
         }
-        Op::Join { kind, condition } => {
+        Op::Join { kind, condition, .. } => {
             let (left, right) = (child()?, child()?);
             if let Some(condition) = condition { type_of(condition, &left.concat(&right)?)?; }
             match kind {

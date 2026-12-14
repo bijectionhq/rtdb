@@ -91,7 +91,7 @@ pub(crate) fn operator_trace(physical: &PhysicalNode, context: &Arc<QueryContext
     let _name = context.memory.reserve(extra.saturating_add(1024)).ok()?;
     let name = match physical.operator() { PhysicalOperator::Scan { scan, .. } => format!("query.cursor.scan.{}.{}", scan.table.name.table.schema, scan.table.name.table.table), _ => format!("query.cursor.{kind}") };
     let mut trace = CursorTrace::new(context, kind, &name, true)?;
-    trace.join_evidence = physical.join_evidence();
+    if let PhysicalOperator::Join { evidence, .. } = physical.operator() { trace.join_evidence = evidence; }
     Some(trace)
 }
 pub(crate) fn wrap_batches(

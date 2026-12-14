@@ -507,11 +507,11 @@ async fn build_batches_at(
             let join = rtdb_query_operators::cross::CrossBatchJoin::new(left, right, execution.context);
             Ok(Some(Box::new(join)))
         }
-        Op::Join { kind, condition } => {
+        Op::Join { kind, condition, evidence } => {
             let [left, right] = physical.children() else { unreachable!("a join has two inputs") };
             let (left, right) = (left.logical(), right.logical());
             let (Some(build_projected),Some(probe_projected)) = (batch_shape(&runtime.child(0)?)?,batch_shape(&runtime.child(1)?)?) else { return Ok(None) };
-            let swapped = match physical.join_evidence() {
+            let swapped = match evidence {
                 Some(evidence) if kind == rtdb_plan::JoinKind::Inner => !evidence.build_left,
                 _ => !crate::join::build_left(left, right, kind, &execution)?,
             };
