@@ -278,6 +278,7 @@ rust/crates/temporal/src/ceiling_step.rs	ceiling	verus	merge	r-w4-temporal	tempo
 rust/crates/tenure/src/activation_rules.rs	activation	verus	retire	r-w6-tenure	RTDB.Activation	design	retired
 rust/crates/tenure/src/policy_rules.rs	takeover_policy	verus	retire	r-w6-tenure	RTDB.Writer / RTDB.Serve	design	retired
 rust/crates/tenure/src/session_rules.rs	writer_session	verus	retire	r-w6-tenure	RTDB.Writer.Session	design	retired
+rust/crates/trust/src/receipt_namespace/f2/preimage.rs	receipt_f2	verus	keep	eg-w8-access	Candidate preimage commits authority and exact birth coordinates [rtdb-trust]	design	active
 rust/crates/typed/src/judge/bounded_add.rs	sql_resolution_candidate	verus	keep	r-w4-temporal	RTDB.Core.Resolve bounded add (ff4048cdaf)	design	active
 rust/crates/typed/src/judge/judge_step.rs	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps (01b43a436c)	design	active
 rust/crates/tx/src/control_order.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	area owned_flight_decision deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
@@ -572,31 +573,59 @@ verification/ordered-index/ScopeRetirementLiveness.cfg	-	tla	retire	r-w5-compact
 verification/ordered-index/SeekRange.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Layout	design	active
 verification/ordered-index/Temporal.lean	-	lean	merge	r-w4-temporal	RTDB.Core.Temporal	design	active
 verification/ordered-index/domain.rs	-	rust	keep	r-w5-compaction	RTDB.Repr.Layout	design	active
+verification/ordered-index/domain_model.rs	-	rust	keep	r-w5-compaction	RTDB.Repr.Layout	design	active
 verification/ordered-index/seek.rs	-	rust	keep	r-w5-compaction	RTDB.Repr.Layout	design	active
+verification/ordered-index/seek_model.rs	-	rust	keep	r-w5-compaction	RTDB.Repr.Layout	design	active
 verification/rtdb/shells/adopted-census.json	-	shell	keep	r-w7-erase	The ordered erase suffix joins the adopted census prefix [rtdb-erase-ledger]	design	active
 verification/rtdb/shells/authz-admin-work-classes.json	-	shell	keep	eg-w8-access	Admin authorizes lifecycle work before opening it [rtdb-adapter-server]	design	active
+verification/rtdb/shells/authz-authority-cut.json	-	shell	keep	eg-w8-access	Control-only register keys are cell scoped [rtdb-store]	design	active
+verification/rtdb/shells/authz-client-admission-commitment.json	-	shell	keep	eg-w8-access	The canonical request commits the versioned payload as a digest [rtdb-tx]	design	active
+verification/rtdb/shells/authz-client-admission-ingress.json	-	shell	keep	eg-w8-access	Native validates the tag before obtaining the database [rtdb-native-api]	design	active
+verification/rtdb/shells/authz-client-admission.json	-	shell	keep	eg-w8-access	Reject unsupported tag versions [rtdb-value]	design	active
 verification/rtdb/shells/authz-configured-construction.json	-	shell	keep	eg-w8-access	Configured admission consumes the proved account [rtdb-auth]	design	active
+verification/rtdb/shells/authz-copy-export-actor.json	-	shell	keep	eg-w8-access	The export permit binds a realm-checked actor and the verified member key [rtdb-trust]	design	active
+verification/rtdb/shells/authz-copy-export-authority.json	-	shell	keep	eg-w8-access	Export is explicit and aggregate rights exclude it [rtdb-trust]	design	active
+verification/rtdb/shells/authz-copy-publication.json	-	shell	keep	eg-w8-access	The two Attach dispositions are mutually exclusive [rtdb-adapter-server]	design	active
 verification/rtdb/shells/authz-deny-by-default.json	-	shell	keep	eg-w8-access	Birth and delegation retain the verified creator and grant boundaries [rtdb-trust]	design	active
+verification/rtdb/shells/authz-embedded-work-classes.json	-	shell	keep	eg-w8-access	The counter is on the embedded catalog lookup [rtdb-ffi]	design	active
+verification/rtdb/shells/authz-erasure.json	-	shell	keep	eg-w8-access	Assigned database erasure needs both explicit right and access [rtdb-trust]	design	active
+verification/rtdb/shells/authz-event-custody.json	-	shell	keep	eg-w8-access	The positioned event digest includes the exact admission bytes [rtdb-format]	design	active
+verification/rtdb/shells/authz-feed-admission.json	-	shell	keep	eg-w8-access	Only actual readable nonredacted events project stored admission [rtdb-database]	design	active
+verification/rtdb/shells/authz-member-actor.json	-	shell	keep	eg-w8-access	The signed member actor replaces the retired unqualified principal field [rust/proto/rtdb.data.v1.proto]	design	active
+verification/rtdb/shells/authz-ordered-admission.json	-	shell	keep	eg-w8-access	The ordered decision takes admission only from trusted authority and actual application effects [rtdb-tx]	design	active
+verification/rtdb/shells/authz-reaction-authority.json	-	shell	keep	eg-w8-access	Reaction authority is bound to the exact authenticated event and birth [rtdb-trust]	design	active
+verification/rtdb/shells/authz-read-release.json	-	shell	keep	eg-w8-access	Read release consumes the permit and requires the Read effect [rtdb-trust]	design	active
+verification/rtdb/shells/authz-receipt-birth.json	-	shell	keep	eg-w8-access	The proposed horizon explicitly records a cutoff or the original omission [rtdb-cell]	design	active
+verification/rtdb/shells/authz-receipt-f2.json	-	shell	keep	eg-w8-access	The capability candidate checks the exact birth and both pool facts [rtdb-trust]	design	active
 verification/rtdb/shells/authz-release-notes.json	-	shell	keep	eg-w8-access	Release names the tenant authorization cutover [rust/release/CHANGELOG.adoc]	design	active
 verification/rtdb/shells/authz-root-observation-cell.json	-	shell	keep	eg-w8-access	Grant root observations bind the source Cell and signer pool [rtdb-cell]	design	active
+verification/rtdb/shells/authz-signed-pools.json	-	shell	keep	eg-w8-access	Every signed link intersects its parent's pool ceiling [rtdb-trust]	design	active
+verification/rtdb/shells/authz-write-admission-evidence.json	-	shell	keep	eg-w8-access	Every recorded position has a positive epoch and exact nonzero coordinates [rtdb-value]	design	active
 verification/rtdb/shells/azure-credential-network.json	-	shell	keep	eg-w8-access	Azure credential acquisition uses admitted HTTP [rtdb-cloud-identity]	design	active
 verification/rtdb/shells/capability-use.json	-	shell	keep	eg-w8-access	Capability positions compare within one target and observation source [rtdb-trust]	design	active
+verification/rtdb/shells/cell-health-work-classes.json	-	shell	keep	eg-w8-access	Cell counts calls to the real protected log port [rtdb-host]	design	active
+verification/rtdb/shells/cell-published-audience.json	-	shell	keep	eg-w8-access	A capability route proves published membership before matching its coverage [rtdb-adapter-server]	design	active
 verification/rtdb/shells/copy-opening.json	-	shell	keep	r-w4-query	COPY admits memory and checks the footer before reading frames [rtdb-format]	design	active
 verification/rtdb/shells/database-runtime.json	-	shell	keep	s3e	The database runtime owns request judgment and Home sequencing [rtdb-writer]	design	active
 verification/rtdb/shells/dated-unit-frame.json	-	shell	keep	r-w1-log-link	Dated mint openings bind the exact database and aligned version [rtdb-tx]	design	active
+verification/rtdb/shells/dated-work-admission.json	-	shell	keep	r-w7-erase	The separate fixed expiry is bound to the exact authenticated request and issuance policy [rtdb-typed]	design	active
 verification/rtdb/shells/exact-replica-admission.json	-	shell	keep	eg-w8-access	An exact replica read proves tenant membership before rights [rtdb-session]	design	active
+verification/rtdb/shells/family-erase-seal.json	-	shell	keep	r-w7-erase	Every retirement horizon is strictly behind the keeper witness and the committed floor never regresses [rtdb-keys]	design	active
 verification/rtdb/shells/family-head.json	-	shell	keep	r-w3-storage	Regional preparations precede the family witness compare [rtdb-keys]	design	active
 verification/rtdb/shells/ffi-tenant-fixtures.json	-	shell	keep	r-w11-adapter	Hosted FFI tests present loopback grant and explicit birth access [rtdb-ffi]	design	active
 verification/rtdb/shells/flight-upload-fixtures.json	-	shell	keep	r-w11-adapter	The Flight LZ4 fixture accounts for its exact wire length [rtdb-grpc]	design	active
 verification/rtdb/shells/founder-authority.json	-	shell	keep	eg-w8-access	Founder authority reopens and compares authenticated predecessors [rtdb-cell]	design	active
 verification/rtdb/shells/founder-installation-create.json	-	shell	keep	eg-w8-access	Admitted founder creation crosses Control placement before birth [rtdb-adapter-server]	design	active
+verification/rtdb/shells/framed-admin-authority.json	-	shell	keep	eg-w8-access	Framed administration requires a live control member of the exact cell [rtdb-cell]	design	active
 verification/rtdb/shells/gcs-network.json	-	shell	keep	eg-w8-access	GCS object scope cannot acquire credentials at metadata origins [rtdb-identity]	design	active
 verification/rtdb/shells/head-annex-budget.json	-	shell	keep	r-w1-log-link	The head annex respects its encoded total and prefix budgets [rtdb-log]	design	active
 verification/rtdb/shells/head-decisions.json	-	shell	keep	s3e	Home keeps owner ordinal zero and uses the selected head decisions [rtdb-value, rtdb-log]	design	active
 verification/rtdb/shells/host-maintenance-authority.json	-	shell	keep	eg-w8-access	Expiry authority is exact to the nominated database and request [rtdb-writer]	design	active
 verification/rtdb/shells/hosted-history-basis.json	-	shell	keep	r-w4-temporal	Hosted history admits the first inclusive version in the surviving span [rtdb-history]	design	active
+verification/rtdb/shells/invisible-name.json	-	shell	keep	eg-w8-access	Pgwire checks installation through the admitted session [rtdb-pgwire]	design	active
 verification/rtdb/shells/member-service-network.json	-	shell	keep	eg-w8-access	Job and cache endpoints require exact live member channels [rtdb-identity]	design	active
 verification/rtdb/shells/membership-gossip-network.json	-	shell	keep	r-w6-tenure	Membership gossip binds ALPN and the exact advertised live writer [rtdb-identity]	design	active
+verification/rtdb/shells/oidc-active-proof.json	-	shell	keep	eg-w8-access	Discovery binds the configured issuer and supplies the introspection endpoint [rtdb-auth]	design	active
 verification/rtdb/shells/oidc-proof-lifetime.json	-	shell	keep	eg-w8-access	Configured account admission retains the verified OIDC proof lifetime [rtdb-auth]	design	active
 verification/rtdb/shells/oidc-validity.json	-	shell	keep	eg-w8-access	OIDC proves audience, issuer and validity before admission [rtdb-auth]	design	active
 verification/rtdb/shells/ordered-principal-revocations.json	-	shell	keep	eg-w8-access	Ready revocations fence later writer decisions [rtdb-writer]	design	active
@@ -611,6 +640,8 @@ verification/rtdb/shells/record-extension.json	-	shell	keep	r-w1-log-link	The se
 verification/rtdb/shells/recovery-certificate.json	-	shell	keep	r-w3-storage	The live bucket journal and exact keeper tenure gate a complete authenticated family cut [rtdb-keys]	design	active
 verification/rtdb/shells/retained-trust-predecessor.json	-	shell	keep	r-w1-log-link	Trust replay requires both exact predecessor identities [rtdb-tx]	design	active
 verification/rtdb/shells/scalar-trace.json	-	shell	keep	r-w4-query	The scalar result matrix relates evaluation and lowered query behavior [rtdb-sql]	design	active
+verification/rtdb/shells/scoped-feed-frontier.json	-	shell	keep	eg-w8-access	Native feed refuses before reading a cut [rtdb-native-api]	design	active
+verification/rtdb/shells/scoped-progress.json	-	shell	keep	eg-w8-access	Data refuses the raw read response before routing or opening [rtdb-adapter-server]	design	active
 verification/rtdb/shells/scoped-text-corpus.json	-	shell	keep	r-w4-query	Text rank depends only on the admitted corpus [rtdb-host]	design	active
 verification/rtdb/shells/signed-slice-replacement.json	-	shell	keep	r-w4-temporal	Slice replacement preserves the unaffected signed intervals [rtdb-index]	design	active
 verification/rtdb/shells/speculative-submit-settlement.json	-	shell	keep	r-w6-tenure	A queued Submit retry joins the deciding key before checking a fresh basis [rtdb-writer]	design	active
@@ -1752,6 +1783,7 @@ verification/verus/native_append_projection/proof.rs	-	verus	merge	r-w2-fold	fra
 verification/verus/native_append_projection/proof.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	retired
 verification/verus/ordered_replay/area.json	-	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
 verification/verus/ordered_replay/area.json	ordered_replay	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
+verification/verus/ordered_replay/model.rs	-	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
 verification/verus/ordered_replay/proof.rs	-	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
 verification/verus/ordered_replay/proof.rs	ordered_replay	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
 verification/verus/owned_change_group/area.json	-	verus	retire	r-w9-retire-docs	input deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
@@ -1797,6 +1829,10 @@ verification/verus/readback_identity/projection.rs	-	verus	retire	r-w2-fold	clas
 verification/verus/readback_identity/projection.rs	readback_identity	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 verification/verus/readback_identity/proof.rs	-	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 verification/verus/readback_identity/proof.rs	readback_identity	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
+verification/verus/receipt_f2/area.json	-	verus	keep	eg-w8-access	Candidate preimage commits authority and exact birth coordinates [rtdb-trust]	design	active
+verification/verus/receipt_f2/area.json	receipt_f2	verus	keep	eg-w8-access	Candidate preimage commits authority and exact birth coordinates [rtdb-trust]	design	active
+verification/verus/receipt_f2/proof.rs	-	verus	keep	eg-w8-access	Candidate preimage commits authority and exact birth coordinates [rtdb-trust]	design	active
+verification/verus/receipt_f2/proof.rs	receipt_f2	verus	keep	eg-w8-access	Candidate preimage commits authority and exact birth coordinates [rtdb-trust]	design	active
 verification/verus/receipt_step/area.json	-	verus	keep	pass-C	RTDB.Cell.ReceiptRace admitStep/finishStep	design	active
 verification/verus/receipt_step/area.json	receipt_step	verus	keep	pass-C	RTDB.Cell.ReceiptRace admitStep/finishStep	design	active
 verification/verus/receipt_step/laws.rs	-	verus	keep	pass-C	RTDB.Cell.ReceiptRace admitStep/finishStep	design	active
@@ -1986,6 +2022,7 @@ verification/verus/search_member/area.json	-	verus	keep	r-w4-query	RTDB.Query	de
 verification/verus/search_member/area.json	search_member	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/search_member/laws.rs	-	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/search_member/laws.rs	search_member	verus	keep	r-w4-query	RTDB.Query	design	active
+verification/verus/search_member/model.rs	-	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/search_member/proof.rs	-	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/search_member/proof.rs	search_member	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/search_visibility/area.json	-	verus	keep	r-w4-query	RTDB.Query	design	active
@@ -1998,6 +2035,7 @@ verification/verus/search_windows/area.json	-	verus	keep	r-w4-query	RTDB.Query	d
 verification/verus/search_windows/area.json	search_windows	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/search_windows/laws.rs	-	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/search_windows/laws.rs	search_windows	verus	keep	r-w4-query	RTDB.Query	design	active
+verification/verus/search_windows/model.rs	-	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/search_windows/proof.rs	-	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/search_windows/proof.rs	search_windows	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/shared_plans/README.md	-	verus	keep	r-w4-query	RTDB.Query	design	active
