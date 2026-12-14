@@ -2244,6 +2244,22 @@ async fn admission_counts_the_rows_a_stalled_upload_holds() {
 }
 
 #[tokio::test]
+async fn a_fresh_cut_already_covered_by_the_reader_does_not_rewind_it() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "before the probe")).await.unwrap();
+    let observed = writer.seat.fresh.as_ref().unwrap().cut().await.unwrap();
+    writer.apply_transaction(&put(2, 2, "after the probe")).await.unwrap();
+
+    let mut reader = cell.reader(DATABASE).await;
+    let applied = reader.state().head;
+    assert!(applied > observed.position());
+    assert_eq!(reader.seat_lifecycle().confirm_cut(observed).await.unwrap(), observed.position());
+    assert_eq!(reader.state().head, applied);
+}
+
+#[tokio::test]
 async fn a_read_index_names_the_probe_target_even_after_the_writer_advances() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

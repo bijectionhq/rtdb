@@ -79,7 +79,13 @@ impl SeatLifecycle<'_> {
             }
         } else {
             match cut {
-                FreshCut::Hot { target, .. } => self.database.catch_up(target).await?,
+                FreshCut::Hot { target, .. } => {
+                    // The fresh round can complete before the actor applies
+                    // more of the same log. A covered cut needs no replay.
+                    if !self.database.seat.health.ready().is_some_and(|state| state.head >= target) {
+                        self.database.catch_up(target).await?;
+                    }
+                }
                 FreshCut::Cold { through, .. } if self.database.seat.health.prefix().is_some_and(|state| state.head == through) => {}
                 FreshCut::Cold { .. } => return Err(Anomaly::from_code(crate::errors::PARKED,
                     "The database is parked at a root this database has not opened")),
