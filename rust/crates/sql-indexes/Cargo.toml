@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 async-trait.workspace = true
 futures.workspace = true
+rtdb-budget.workspace = true
 rtdb-catalog.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-format.workspace = true
@@ -19,9 +20,6 @@ rtdb-plan.workspace = true
 rtdb-query-scan.workspace = true
 rtdb-text.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
-
-[dev-dependencies]
-rtdb-budget.workspace = true
 
 [lints]
 workspace = true

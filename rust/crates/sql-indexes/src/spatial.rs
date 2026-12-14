@@ -1,21 +1,25 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_fold_persisted::index::sql::captured_sections;
 use rtdb_format::{
     derived::{IndexDeclaration, IndexSpec, KindId},
     ordered_index_key::KeyCodec,
     spatial_index_spec::{SPATIAL_KIND, SpatialSpec, TAGGED_WKB_V1},
 };
 use rtdb_geometry::GeometryWork;
-use rtdb_index::{derive::sliced_entry_key, section::{ScanDirection, SignedEntry}, spatial::{COVERING_GEOMETRY, GEOMETRY_RESIDUAL}};
+use rtdb_index::{section::SignedEntry, spatial::{COVERING_GEOMETRY, GEOMETRY_RESIDUAL}};
 use rtdb_geometry::spatial_read::{Location, Predicate, WORK_BYTES, WORK_STEPS};
-use rtdb_plan::{AccessClaim, BinaryOp, ClaimContext, ClaimProvider, ClaimShape, Expr, ParameterIndex, ScalarId};
+use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ScalarId};
 use rtdb_query_scan::side_index::{IndexAnswer, IndexReader, PartitionReadContext, SideIndexPlugin};
-use rtdb_query_scan::CandidateIids;
 use rtdb_value::{
     error::{Anomaly, Result}, id::{Iid, TableRef}, index_key::{ordered_place, prefix_range, split_ordered_place},
     numeric, value::Value,
+};
+
+use crate::common::{
+    Candidates, capture, check_cancellation, claim, declarations, decode_fixed, encode_fixed,
+    find_conjunct, fixed_operand, invalid_claim, place_entries, posting_key, read_array, read_bytes,
+    read_text, write_bytes,
 };
 
 /// Passive registry of named geometry encodings; `tagged-wkb-v1` is built in and application encodings register via Pass A.
@@ -96,94 +100,110 @@ impl IndexSpec for SpatialSpecCodec {
     }
 }
 
-/// One operand of the claimed `spatial_match(column, region, operation[, radius])`: a literal or a bound parameter.
 #[derive(Clone, Debug, PartialEq)]
-pub enum ClaimOperand {
-    Literal(Value),
-    Parameter(ParameterIndex),
+enum SpatialLiteral<B, T> {
+    Binary(B),
+    Text(T),
+    Number(f64),
+    Null,
 }
 
-/// The operands a spatial claim carries, resolved against the read's parameters at read time.
+type Operand = Fixed<SpatialLiteral<Vec<u8>, String>>;
+
+impl<'a> SpatialLiteral<&'a [u8], &'a str> {
+    fn from_value(value: &'a Value) -> Option<Self> {
+        match value {
+            Value::Binary(bytes) => Some(Self::Binary(bytes)),
+            Value::Utf8(text) => Some(Self::Text(text)),
+            Value::Null | Value::Undefined => Some(Self::Null),
+            other => numeric::number(other).map(Self::Number),
+        }
+    }
+
+    fn into_owned(self) -> SpatialLiteral<Vec<u8>, String> {
+        match self {
+            Self::Binary(bytes) => SpatialLiteral::Binary(bytes.to_vec()),
+            Self::Text(text) => SpatialLiteral::Text(text.to_owned()),
+            Self::Number(number) => SpatialLiteral::Number(number),
+            Self::Null => SpatialLiteral::Null,
+        }
+    }
+}
+
+fn operand(expr: &Expr) -> Option<Operand> {
+    fixed_operand(expr, |value| SpatialLiteral::from_value(value).map(SpatialLiteral::into_owned))
+}
+
+fn resolve<'a>(
+    operand: &'a Operand, partition: &'a PartitionReadContext<'_>,
+) -> Result<Option<SpatialLiteral<&'a [u8], &'a str>>> {
+    Ok(match operand {
+        Fixed::Literal(literal) => Some(match literal {
+            SpatialLiteral::Binary(bytes) => SpatialLiteral::Binary(bytes.as_slice()),
+            SpatialLiteral::Text(text) => SpatialLiteral::Text(text.as_str()),
+            SpatialLiteral::Number(number) => SpatialLiteral::Number(*number),
+            SpatialLiteral::Null => SpatialLiteral::Null,
+        }),
+        Fixed::Parameter(index) => SpatialLiteral::from_value(partition.parameters.get(*index)?),
+    })
+}
+
+fn encode_operand(operand: &Operand, out: &mut Vec<u8>) {
+    encode_fixed(operand, out, |literal, out| match literal {
+        SpatialLiteral::Binary(bytes) => {
+            out.push(0);
+            write_bytes(bytes, out);
+        }
+        SpatialLiteral::Text(text) => {
+            out.push(1);
+            write_bytes(text.as_bytes(), out);
+        }
+        SpatialLiteral::Number(number) => {
+            out.push(2);
+            out.extend_from_slice(&number.to_be_bytes());
+        }
+        SpatialLiteral::Null => out.push(3),
+    });
+}
+
+fn decode_operand(bytes: &mut &[u8]) -> Result<Operand> {
+    decode_fixed(bytes, |bytes| Ok(match read_array::<1>(bytes)? {
+        [0] => SpatialLiteral::Binary(read_bytes(bytes)?.to_vec()),
+        [1] => SpatialLiteral::Text(read_text(bytes)?),
+        [2] => SpatialLiteral::Number(f64::from_be_bytes(read_array(bytes)?)),
+        [3] => SpatialLiteral::Null,
+        _ => return Err(invalid_claim()),
+    }))
+}
+
+/// The operands of a claimed spatial predicate, resolved at read time.
 #[derive(Clone, Debug, PartialEq)]
-pub struct SpatialClaimPayload {
-    pub region: ClaimOperand,
-    pub operation: ClaimOperand,
-    pub radius: Option<ClaimOperand>,
-}
-
-fn invalid_payload() -> Anomaly {
-    Anomaly::from_code(crate::errors::spatial::INVALID_CLAIM, "Malformed spatial claim payload")
-}
-
-impl ClaimOperand {
-    fn of(expr: &Expr) -> Option<Self> {
-        match expr {
-            Expr::Literal(value @ (Value::Binary(_) | Value::Utf8(_) | Value::Null)) => Some(Self::Literal(value.clone())),
-            Expr::Literal(value) => numeric::number(value).map(|number| Self::Literal(Value::F64(number))),
-            Expr::Parameter { index, .. } => Some(Self::Parameter(ParameterIndex(*index))),
-            _ => None,
-        }
-    }
-
-    fn encode(&self, out: &mut Vec<u8>) {
-        let mut tagged = |tag: u8, bytes: &[u8]| {
-            out.push(tag);
-            out.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
-            out.extend_from_slice(bytes);
-        };
-        match self {
-            Self::Literal(Value::Binary(bytes)) => tagged(0, bytes),
-            Self::Literal(Value::Utf8(text)) => tagged(1, text.as_bytes()),
-            Self::Literal(Value::F64(number)) => tagged(2, &number.to_be_bytes()),
-            Self::Literal(_) => tagged(3, &[]),
-            Self::Parameter(index) => tagged(4, &(index.0 as u64).to_be_bytes()),
-        }
-    }
-
-    fn decode(bytes: &mut &[u8]) -> Result<Self> {
-        if bytes.len() < 5 {
-            return Err(invalid_payload());
-        }
-        let tag = bytes[0];
-        let len = u32::from_be_bytes(bytes[1..5].try_into().unwrap()) as usize;
-        let body = bytes.get(5..5 + len).ok_or_else(invalid_payload)?;
-        *bytes = &bytes[5 + len..];
-        Ok(match (tag, body.len()) {
-            (0, _) => Self::Literal(Value::Binary(body.to_vec())),
-            (1, _) => Self::Literal(Value::Utf8(std::str::from_utf8(body).map_err(|_| invalid_payload())?.to_owned())),
-            (2, 8) => Self::Literal(Value::F64(f64::from_be_bytes(body.try_into().unwrap()))),
-            (3, 0) => Self::Literal(Value::Null),
-            (4, 8) => Self::Parameter(ParameterIndex(u64::from_be_bytes(body.try_into().unwrap()) as usize)),
-            _ => return Err(invalid_payload()),
-        })
-    }
-
-    fn resolve<'a>(&'a self, partition: &'a PartitionReadContext<'_>) -> Result<&'a Value> {
-        match self {
-            Self::Literal(value) => Ok(value),
-            Self::Parameter(index) => partition.parameters.get(*index),
-        }
-    }
+struct SpatialClaimPayload {
+    region: Operand,
+    operation: Operand,
+    radius: Option<Operand>,
 }
 
 impl SpatialClaimPayload {
-    pub fn encode(&self) -> Vec<u8> {
-        let mut out = vec![1];
-        self.region.encode(&mut out);
-        self.operation.encode(&mut out);
+    fn encode(&self) -> Vec<u8> {
+        let mut out = vec![2];
+        encode_operand(&self.region, &mut out);
+        encode_operand(&self.operation, &mut out);
         if let Some(radius) = &self.radius {
-            radius.encode(&mut out);
+            encode_operand(radius, &mut out);
         }
         out
     }
 
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let Some((&1, mut rest)) = bytes.split_first() else { return Err(invalid_payload()) };
-        let region = ClaimOperand::decode(&mut rest)?;
-        let operation = ClaimOperand::decode(&mut rest)?;
-        let radius = if rest.is_empty() { None } else { Some(ClaimOperand::decode(&mut rest)?) };
-        if !rest.is_empty() {
-            return Err(invalid_payload());
+    fn decode(mut bytes: &[u8]) -> Result<Self> {
+        if read_array::<1>(&mut bytes)? != [2] {
+            return Err(invalid_claim());
+        }
+        let region = decode_operand(&mut bytes)?;
+        let operation = decode_operand(&mut bytes)?;
+        let radius = if bytes.is_empty() { None } else { Some(decode_operand(&mut bytes)?) };
+        if !bytes.is_empty() {
+            return Err(invalid_claim());
         }
         Ok(Self { region, operation, radius })
     }
@@ -191,9 +211,6 @@ impl SpatialClaimPayload {
     /// The payload of a `spatial_match(column, region, operation[, radius])` conjunct over `column`.
     fn of(expr: &Expr, column: &str, context: &ClaimContext<'_>) -> Option<Self> {
         match expr {
-            Expr::Binary { op: BinaryOp::And, left, right } => {
-                Self::of(left, column, context).or_else(|| Self::of(right, column, context))
-            }
             Expr::Call { dispatch, args, .. } if dispatch.scalar_id() == ScalarId::SpatialMatch => {
                 let (Expr::Column { id, .. }, region, operation, radius) = (match args.as_slice() {
                     [value, region, operation] => (value, region, operation, None),
@@ -206,11 +223,11 @@ impl SpatialClaimPayload {
                     return None;
                 }
                 Some(Self {
-                    region: ClaimOperand::of(region)?,
-                    operation: ClaimOperand::of(operation)?,
+                    region: operand(region)?,
+                    operation: operand(operation)?,
                     radius: match radius {
                         None => None,
-                        Some(radius) => Some(ClaimOperand::of(radius)?),
+                        Some(radius) => Some(operand(radius)?),
                     },
                 })
             }
@@ -226,20 +243,10 @@ impl ClaimProvider for SpatialClaimProvider {
 
     fn propose(&self, context: &ClaimContext<'_>) -> Vec<AccessClaim> {
         let mut claims = Vec::new();
-        for declaration in context.declarations {
-            if declaration.kind != SPATIAL_KIND || declaration.table != context.table.name.table {
-                continue;
-            }
+        for declaration in declarations(context, SPATIAL_KIND) {
             let Some(column) = declaration.columns.first() else { continue; };
-            if let Some(payload) = context.predicates.iter().find_map(|predicate| SpatialClaimPayload::of(predicate, column, context)) {
-                claims.push(AccessClaim {
-                    kind: SPATIAL_KIND,
-                    declaration_name: declaration.name.clone(),
-                    declaration_generation: declaration.generation,
-                    shape: ClaimShape::Narrow,
-                    cost: 25,
-                    payload: payload.encode(),
-                });
+            if let Some(payload) = find_conjunct(context.predicates, |expr| SpatialClaimPayload::of(expr, column, context)) {
+                claims.push(claim(declaration, ClaimShape::Narrow, 25, payload.encode()));
             }
         }
         claims
@@ -248,22 +255,19 @@ impl ClaimProvider for SpatialClaimProvider {
 
 pub struct SpatialReader;
 
-fn cancelled() -> Anomaly {
-    Anomaly::from_code(crate::errors::spatial::CANCELLED, "Spatial index read cancelled")
-}
-
 /// Computes a conservative cover when the scalar can use one.
 fn cover(
     payload: &SpatialClaimPayload, partition: &PartitionReadContext<'_>,
 ) -> Result<Option<Vec<rtdb_geometry::KeyRange>>> {
-    let (Value::Binary(region), Value::Utf8(operation)) =
-        (payload.region.resolve(partition)?, payload.operation.resolve(partition)?)
+    let (Some(SpatialLiteral::Binary(region)), Some(SpatialLiteral::Text(operation))) =
+        (resolve(&payload.region, partition)?, resolve(&payload.operation, partition)?)
     else { return Ok(None); };
-    let radius = match payload.radius.as_ref().map(|operand| operand.resolve(partition)).transpose()? {
-        None | Some(Value::Null | Value::Undefined) => None,
-        Some(value) => {
-            let Some(number) = numeric::number(value) else { return Ok(None); };
-            Some(number)
+    let radius = match &payload.radius {
+        None => None,
+        Some(operand) => match resolve(operand, partition)? {
+            Some(SpatialLiteral::Null) => None,
+            Some(SpatialLiteral::Number(number)) => Some(number),
+            _ => return Ok(None),
         }
     };
     let Ok(predicate) = Predicate::parse(operation, radius, false) else { return Ok(None); };
@@ -282,7 +286,7 @@ fn cover(
 
 fn meets_cover(entry: &SignedEntry, partitions: usize, cover: Option<&[rtdb_geometry::KeyRange]>) -> Result<bool> {
     let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid SQL spatial section key");
-    let (_, mut rest) = sliced_entry_key(&entry.key).and_then(split_ordered_place).ok_or_else(corrupt)?;
+    let mut rest = posting_key(entry)?;
     for _ in 0..partitions { KeyCodec::decode_atom(&mut rest)?; }
     match rest.split_first().ok_or_else(corrupt)? {
         (&GEOMETRY_RESIDUAL, id) => {
@@ -312,30 +316,20 @@ impl IndexReader for SpatialReader {
         partition: &PartitionReadContext<'_>,
     ) -> Result<IndexAnswer> {
         let payload = SpatialClaimPayload::decode(&claim.payload)?;
-        if partition.cancellation.is_cancelled() { return Err(cancelled()); }
+        check_cancellation(partition)?;
         let cover = cover(&payload, partition)?;
-        let range = prefix_range(ordered_place(b""));
-        let held = captured_sections(
-            partition.partition, partition.storage, partition.memory, declaration, 0, &range,
-        ).await?;
+        let range = |place: &[u8]| prefix_range(ordered_place(place));
+        let held = capture(partition, declaration, 0, &range(b"")).await?;
         let read = held.read();
-        let now = partition.index_clock();
-        let mut candidates = BTreeSet::new();
-        let mut charge = partition.memory.reserve(0)?;
-        let allocation = Arc::get_mut(&mut charge).expect("the reader owns the candidate reservation");
-        let entries = held.places().iter().flat_map(|place| {
-            let range = prefix_range(ordered_place(place));
-            read.entries_bitemporal(&range, ScanDirection::Forward, partition.bounds, now)
-        });
-        for entry in entries {
-            if partition.cancellation.is_cancelled() { return Err(cancelled()); }
+        let mut candidates = Candidates::new(partition.memory)?;
+        for entry in place_entries(&read, held.places(), partition.bounds, partition.index_clock(), |place| [range(place)]) {
+            check_cancellation(partition)?;
             let iid = Iid(entry.version.iid);
-            if !candidates.contains(&iid) && meets_cover(entry, declaration.partition_columns.len(), cover.as_deref())? {
-                allocation.grow_to(allocation.bytes().saturating_add(64))?;
-                candidates.insert(iid);
+            if !candidates.contains(iid) && meets_cover(entry, declaration.partition_columns.len(), cover.as_deref())? {
+                candidates.insert(iid)?;
             }
         }
-        Ok(IndexAnswer::Candidates(CandidateIids::from_set(candidates, partition.memory)?))
+        candidates.finish()
     }
 }
 
@@ -368,6 +362,7 @@ pub fn scalar_defs() -> Vec<rtdb_lang::FunctionDef> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_plan::ParameterIndex;
 
     #[test]
     fn signed_spatial_candidates_match_inclusive_cover_and_keep_residual_rows() {
@@ -407,14 +402,14 @@ mod tests {
     #[test]
     fn spatial_claim_payloads_round_trip_literals_parameters_and_an_optional_radius() {
         let within = SpatialClaimPayload {
-            region: ClaimOperand::Literal(Value::Binary(vec![0, 1, 2])),
-            operation: ClaimOperand::Literal(Value::Utf8("within_distance".into())),
-            radius: Some(ClaimOperand::Parameter(ParameterIndex(3))),
+            region: Fixed::Literal(SpatialLiteral::Binary(vec![0, 1, 2])),
+            operation: Fixed::Literal(SpatialLiteral::Text("within_distance".into())),
+            radius: Some(Fixed::Parameter(ParameterIndex(3))),
         };
         assert_eq!(SpatialClaimPayload::decode(&within.encode()).unwrap(), within);
         let intersects = SpatialClaimPayload {
-            region: ClaimOperand::Parameter(ParameterIndex(0)),
-            operation: ClaimOperand::Literal(Value::Utf8("intersects".into())),
+            region: Fixed::Parameter(ParameterIndex(0)),
+            operation: Fixed::Literal(SpatialLiteral::Text("intersects".into())),
             radius: None,
         };
         assert_eq!(SpatialClaimPayload::decode(&intersects.encode()).unwrap(), intersects);

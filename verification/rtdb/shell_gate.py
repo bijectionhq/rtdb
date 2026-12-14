@@ -8317,8 +8317,11 @@ class ShellTests(unittest.TestCase):
         shell = "section-coverage"
         for law, original, replacements in (
             ("SQL ordered reads use the claimed range and captured temporal bounds",
-             "read.entries_bitemporal(&range, ScanDirection::Forward, partition.bounds, now)",
-             ("read.entries_bitemporal(&(Vec::new(), Vec::new()), ScanDirection::Forward, partition.bounds, now)",)),
+             "partition.index_clock(), |place| [range(place)]",
+             ("partition.index_clock(), |_| [(Vec::new(), Vec::new())]",)),
+            ("Shared SQL reads seek signed entries with their captured temporal bounds",
+             "read.entries_bitemporal(range, ScanDirection::Forward, bounds, now)",
+             ("read.entries_bitemporal(&(Vec::new(), Vec::new()), ScanDirection::Forward, bounds, now)",)),
             ("bitemporal entries net both signs within the half-open system window",
              "if first < system_to && entry.time <= first",
              ("if first <= system_to && entry.time <= first",)),

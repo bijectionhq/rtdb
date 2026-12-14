@@ -4,24 +4,28 @@ use std::{
 };
 
 use async_trait::async_trait;
-use rtdb_fold_persisted::index::sql::captured_sections;
 use rtdb_format::{
     SystemColumn,
     derived::{IndexDeclaration, IndexSpec, KindId},
     ordered_index_key::{Atom, KeyCodec, ORDERED_KIND},
 };
-use rtdb_plan::{AccessClaim, BinaryOp, ClaimContext, ClaimProvider, ClaimShape, Expr, ParameterIndex};
+use rtdb_plan::{AccessClaim, BinaryOp, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed};
 use rtdb_query_scan::side_index::{
-    IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext, SideIndexPlugin,
+    IndexAnswer, IndexReader, PartitionReadContext, SideIndexPlugin,
 };
-use rtdb_query_scan::CandidateIids;
-use rtdb_index::{derive::sliced_entry_key, section::{ScanDirection, SignedEntry}};
+use rtdb_index::section::SignedEntry;
 use rtdb_value::{
     error::{Anomaly, Result},
     id::{Iid, TableRef},
-    index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place},
-    order::{Direction, OrderBound},
+    index_key::{KeyRange, ordered_place, prefix_range},
+    order::Direction,
     value::Value,
+};
+
+use crate::common::{
+    Candidates, OrderedCandidates, capture, check_cancellation, claim, declarations, decode_fixed,
+    encode_fixed, find_conjunct, fixed_operand, invalid_claim, ordered_shape, place_entries, posting_key,
+    read_array,
 };
 
 pub struct OrderedSpecCodec;
@@ -65,20 +69,13 @@ impl IndexSpec for OrderedSpecCodec {
     }
 }
 
-/// One bound endpoint carried in an ordered-index [`AccessClaim`] payload.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ClaimBoundValue {
-    Literal(Atom),
-    Parameter(ParameterIndex),
-}
-
 /// One single-column range predicate carried on an ordered-index [`AccessClaim`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OrderedClaimPayload {
     FullOrder,
     Predicate {
         op: ClaimOp,
-        bound: ClaimBoundValue,
+        bound: Fixed<Atom>,
     },
 }
 
@@ -99,63 +96,33 @@ impl OrderedClaimPayload {
             Self::Predicate { op, bound } => {
                 out.push(1);
                 out.push(*op as u8);
-                match bound {
-                    ClaimBoundValue::Literal(atom) => {
-                        out.push(0);
-                        KeyCodec::encode_atom(atom.borrowed(), &mut out);
-                    }
-                    ClaimBoundValue::Parameter(idx) => {
-                        out.push(1);
-                        out.extend_from_slice(&(idx.0 as u64).to_be_bytes());
-                    }
-                }
+                encode_fixed(bound, &mut out, |atom, out| KeyCodec::encode_atom(atom.borrowed(), out));
             }
         }
         out
     }
 
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let invalid = || {
-            Anomaly::from_code(crate::errors::ordered::INVALID_CLAIM, "Malformed ordered-index claim payload")
-        };
-        let (&tag, rest) = bytes.split_first().ok_or_else(invalid)?;
-        match tag {
-            0 if rest.is_empty() => Ok(Self::FullOrder),
-            1 => {
-                if rest.len() < 2 {
-                    return Err(invalid());
-                }
-                let op = match rest[0] {
-                    0 => ClaimOp::Eq,
-                    1 => ClaimOp::Lt,
-                    2 => ClaimOp::LtEq,
-                    3 => ClaimOp::Gt,
-                    4 => ClaimOp::GtEq,
-                    _ => return Err(invalid()),
+    pub fn decode(mut bytes: &[u8]) -> Result<Self> {
+        let payload = match read_array::<1>(&mut bytes)? {
+            [0] => Self::FullOrder,
+            [1] => {
+                let op = match read_array::<1>(&mut bytes)? {
+                    [0] => ClaimOp::Eq,
+                    [1] => ClaimOp::Lt,
+                    [2] => ClaimOp::LtEq,
+                    [3] => ClaimOp::Gt,
+                    [4] => ClaimOp::GtEq,
+                    _ => return Err(invalid_claim()),
                 };
-                let mut tail = &rest[2..];
-                let bound = match rest[1] {
-                    0 => {
-                        let atom = KeyCodec::decode_atom(&mut tail)?;
-                        if !tail.is_empty() {
-                            return Err(invalid());
-                        }
-                        ClaimBoundValue::Literal(atom)
-                    }
-                    1 => {
-                        if tail.len() != 8 {
-                            return Err(invalid());
-                        }
-                        ClaimBoundValue::Parameter(ParameterIndex(
-                            u64::from_be_bytes(tail.try_into().unwrap()) as usize,
-                        ))
-                    }
-                    _ => return Err(invalid()),
-                };
-                Ok(Self::Predicate { op, bound })
+                let bound = decode_fixed(&mut bytes, KeyCodec::decode_atom)?;
+                Self::Predicate { op, bound }
             }
-            _ => Err(invalid()),
+            _ => return Err(invalid_claim()),
+        };
+        if !bytes.is_empty() {
+            return Err(invalid_claim());
         }
+        Ok(payload)
     }
 }
 
@@ -168,10 +135,7 @@ impl ClaimProvider for OrderedClaimProvider {
 
     fn propose(&self, context: &ClaimContext<'_>) -> Vec<AccessClaim> {
         let mut claims = Vec::new();
-        for declaration in context.declarations {
-            if declaration.kind != ORDERED_KIND || declaration.table != context.table.name.table {
-                continue;
-            }
+        for declaration in declarations(context, ORDERED_KIND) {
             let Some(lead) = declaration.columns.first() else {
                 continue;
             };
@@ -179,32 +143,10 @@ impl ClaimProvider for OrderedClaimProvider {
                 && let Expr::Column { id, .. } = &first.expr
                 && context.column_name(*id) == Some(lead.as_str())
             {
-                claims.push(AccessClaim {
-                    kind: ORDERED_KIND,
-                    declaration_name: declaration.name.clone(),
-                    declaration_generation: declaration.generation,
-                    shape: ClaimShape::Ordered {
-                        order_key: first.expr.clone(),
-                        descending: first.descending,
-                        nulls_first: first.nulls_first,
-                    },
-                    cost: 12,
-                    payload: OrderedClaimPayload::FullOrder.encode(),
-                });
+                claims.push(claim(declaration, ordered_shape(first), 12, OrderedClaimPayload::FullOrder.encode()));
             }
-            if let Some(predicate_payload) = context
-                .predicates
-                .iter()
-                .find_map(|predicate| extract_ordered_predicate(predicate, lead, context))
-            {
-                claims.push(AccessClaim {
-                    kind: ORDERED_KIND,
-                    declaration_name: declaration.name.clone(),
-                    declaration_generation: declaration.generation,
-                    shape: ClaimShape::Narrow,
-                    cost: 30,
-                    payload: predicate_payload.encode(),
-                });
+            if let Some(payload) = find_conjunct(context.predicates, |expr| extract_ordered_predicate(expr, lead, context)) {
+                claims.push(claim(declaration, ClaimShape::Narrow, 30, payload.encode()));
             }
         }
         claims
@@ -217,12 +159,6 @@ fn extract_ordered_predicate(
     context: &ClaimContext<'_>,
 ) -> Option<OrderedClaimPayload> {
     match expr {
-        Expr::Binary {
-            op: BinaryOp::And,
-            left,
-            right,
-        } => extract_ordered_predicate(left, column, context)
-            .or_else(|| extract_ordered_predicate(right, column, context)),
         Expr::Binary { op, left, right } => {
             let (claim_op, rhs) = match (left.as_ref(), right.as_ref()) {
                 (Expr::Column { id, .. }, other) if context.column_name(*id) == Some(column) => {
@@ -249,19 +185,7 @@ fn extract_ordered_predicate(
                 }
                 _ => return None,
             };
-            let bound = match rhs {
-                Expr::Literal(val) => {
-                    let atom = Atom::of(val)?;
-                    if !atom.borrowed().is_bound() {
-                        return None;
-                    }
-                    ClaimBoundValue::Literal(atom)
-                }
-                Expr::Parameter { index, .. } => {
-                    ClaimBoundValue::Parameter(ParameterIndex(*index))
-                }
-                _ => return None,
-            };
+            let bound = fixed_operand(rhs, |value| Atom::of(value).filter(|atom| atom.borrowed().is_bound()))?;
             Some(OrderedClaimPayload::Predicate { op: claim_op, bound })
         }
         _ => None,
@@ -290,9 +214,7 @@ fn section_range(place: &[u8], predicate: Option<&(ClaimOp, Atom)>) -> KeyRange 
 }
 
 fn section_lead(entry: &SignedEntry) -> Result<Atom> {
-    let (_, mut rest) = sliced_entry_key(&entry.key).and_then(split_ordered_place)
-        .ok_or_else(|| Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid SQL ordered section key"))?;
-    KeyCodec::decode_atom(&mut rest)
+    KeyCodec::decode_atom(&mut posting_key(entry)?)
 }
 
 pub struct OrderedReader;
@@ -315,76 +237,48 @@ impl IndexReader for OrderedReader {
             OrderedClaimPayload::FullOrder => None,
             OrderedClaimPayload::Predicate { op, bound } => {
                 let atom = match bound {
-                    ClaimBoundValue::Literal(atom) => Some(atom.clone()),
-                    ClaimBoundValue::Parameter(idx) => Atom::of(partition.parameters.get(*idx)?)
+                    Fixed::Literal(atom) => Some(atom.clone()),
+                    Fixed::Parameter(idx) => Atom::of(partition.parameters.get(*idx)?)
                         .filter(|atom| atom.borrowed().is_bound()),
                 };
                 atom.map(|atom| (*op, atom))
             }
         };
 
-        if partition.cancellation.is_cancelled() {
-            return Err(Anomaly::from_code(crate::errors::ordered::CANCELLED, "Ordered index read cancelled"));
-        }
-        let range = section_range(b"", resolved_predicate.as_ref());
-        let held = captured_sections(
-            partition.partition, partition.storage, partition.memory, declaration, 0, &range,
-        ).await?;
+        let range = |place: &[u8]| section_range(place, resolved_predicate.as_ref());
+        let held = capture(partition, declaration, 0, &range(b"")).await?;
         let read = held.read();
-        let now = partition.index_clock();
-        let mut narrow_iids = BTreeSet::new();
-        let mut ordered_rows = Vec::new();
-        let mut order_memory = partition.memory.reserve(0)?;
-
-        let entries = held.places().iter().flat_map(|place| {
-            let range = section_range(place, resolved_predicate.as_ref());
-            read.entries_bitemporal(&range, ScanDirection::Forward, partition.bounds, now)
-        });
-        for entry in entries {
-            if partition.cancellation.is_cancelled() {
-                return Err(Anomaly::from_code(crate::errors::ordered::CANCELLED, "Ordered index read cancelled"));
-            }
-            let iid = Iid(entry.version.iid);
-            let charge = Arc::get_mut(&mut order_memory).expect("the reader owns the reservation");
-            match &claim.shape {
-                ClaimShape::Narrow => {
-                    if !narrow_iids.contains(&iid) {
-                        charge.grow_to(charge.bytes().saturating_add(64))?;
-                        narrow_iids.insert(iid);
-                    }
-                }
-                ClaimShape::Ordered { .. } => {
-                    let lead = section_lead(entry)?;
-                    charge.grow_to(charge.bytes().saturating_add(128).saturating_add(entry.key.len()))?;
-                    ordered_rows.push((lead.to_order_key(), iid));
-                }
-            }
-        }
-
+        let entries = place_entries(&read, held.places(), partition.bounds, partition.index_clock(), |place| [range(place)]);
         match &claim.shape {
-            ClaimShape::Narrow => Ok(IndexAnswer::Candidates(
-                CandidateIids::from_set(narrow_iids, partition.memory)?,
-            )),
-            ClaimShape::Ordered {
-                descending,
-                nulls_first,
-                ..
-            } => {
+            ClaimShape::Narrow => {
+                let mut candidates = Candidates::new(partition.memory)?;
+                for entry in entries {
+                    check_cancellation(partition)?;
+                    candidates.insert(Iid(entry.version.iid))?;
+                }
+                candidates.finish()
+            }
+            ClaimShape::Ordered { descending, nulls_first, .. } => {
                 let direction = Direction::new(*descending, *nulls_first);
-                ordered_rows.sort_by(|(a_key, a_iid), (b_key, b_iid)| {
-                    direction.compare_row(a_key, *a_iid, b_key, *b_iid)
-                });
-                let stream = futures::stream::iter(ordered_rows.into_iter().map(move |(key, iid)| {
-                    let _held = &order_memory;
-                    Ok(OrderedEntry {
-                        iid,
-                        bound: OrderBound::new(key, Some(iid), direction),
-                    })
-                }));
-                Ok(IndexAnswer::Ordered(Box::pin(stream)))
+                ordered_answer(entries, direction, partition.memory, || check_cancellation(partition))
             }
         }
     }
+}
+
+fn ordered_answer<'a>(
+    entries: impl Iterator<Item = &'a SignedEntry>,
+    direction: Direction,
+    memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+    check_cancellation: impl Fn() -> Result<()>,
+) -> Result<IndexAnswer> {
+    let mut candidates = OrderedCandidates::new(direction, memory)?;
+    for entry in entries {
+        check_cancellation()?;
+        let key = section_lead(entry)?.to_order_key();
+        candidates.insert(Iid(entry.version.iid), key, entry.key.len() as u64)?;
+    }
+    Ok(candidates.finish())
 }
 
 pub fn ordered_index_plugin() -> SideIndexPlugin {
@@ -398,6 +292,8 @@ pub fn ordered_index_plugin() -> SideIndexPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_index::section::ScanDirection;
+    use rtdb_plan::ParameterIndex;
 
     #[test]
     fn signed_ordered_ranges_bound_the_leading_atom_and_keep_all_matching_iids() {
@@ -449,6 +345,35 @@ mod tests {
     }
 
     #[test]
+    fn ordered_bounds_emit_each_visible_iid_once_in_either_direction() {
+        use futures::{TryStreamExt, executor::block_on};
+        use rtdb_index::{projection::VersionId, section::{EraseMask, IndexRead, Section, Sign, Summary, ValidSlice}};
+        use rtdb_value::time::TemporalBounds;
+
+        let posting = |iid, system_from, score| {
+            let version = VersionId { iid: [iid; 16], system_from, version: 0, ordinal: 1 };
+            let mut key = ordered_place(b"");
+            KeyCodec::encode_atom(Atom::Integer(score).borrowed(), &mut key);
+            version.encode(&mut key);
+            ValidSlice { from: 0, to: 50 }.append(&mut key);
+            SignedEntry { key, version, at: 1, time: system_from, sign: Sign::Plus, payload: vec![], summary: Summary::default() }
+        };
+        let sections = [Section::new(vec![posting(1, 10, 10), posting(1, 20, 30), posting(2, 20, 20)])];
+        let mask = EraseMask::default();
+        let read = IndexRead::new(&sections, 1, &mask);
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        for (descending, best) in [(false, 10), (true, 30)] {
+            let range = section_range(b"", None);
+            let entries = read.entries_bitemporal(&range, ScanDirection::Forward, TemporalBounds::default(), 20);
+            let answer = ordered_answer(entries, Direction::new(descending, false), &memory, || Ok(())).unwrap();
+            let IndexAnswer::Ordered(stream) = answer else { panic!("expected ordered bounds") };
+            let rows = block_on(stream.try_collect::<Vec<_>>()).unwrap();
+            assert_eq!(rows.iter().map(|row| row.iid).collect::<Vec<_>>(), [Iid([1; 16]), Iid([2; 16])]);
+            assert_eq!(*rows[0].bound.key(), Atom::Integer(best).to_order_key());
+        }
+    }
+
+    #[test]
     fn ordered_spec_codec_validates_distinct_stored_columns() {
         let codec = OrderedSpecCodec;
         let table = TableRef::new("public", "events");
@@ -484,13 +409,13 @@ mod tests {
     fn ordered_claim_payload_round_trips_literal_and_parameter() {
         let lit = OrderedClaimPayload::Predicate {
             op: ClaimOp::GtEq,
-            bound: ClaimBoundValue::Literal(Atom::Integer(42)),
+            bound: Fixed<Atom>::Literal(Atom::Integer(42)),
         };
         assert_eq!(OrderedClaimPayload::decode(&lit.encode()).unwrap(), lit);
 
         let param = OrderedClaimPayload::Predicate {
             op: ClaimOp::Eq,
-            bound: ClaimBoundValue::Parameter(ParameterIndex(2)),
+            bound: Fixed::Parameter(ParameterIndex(2)),
         };
         assert_eq!(OrderedClaimPayload::decode(&param.encode()).unwrap(), param);
         assert_eq!(

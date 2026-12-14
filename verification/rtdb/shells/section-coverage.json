@@ -5,7 +5,15 @@
         "rust/crates/sql-indexes/src/ordered.rs"
       ],
       "require": {
-        "SQL ordered reads use the claimed range and captured temporal bounds": "read\\.entries_bitemporal\\(&range, ScanDirection::Forward, partition\\.bounds, now\\)"
+        "SQL ordered reads use the claimed range and captured temporal bounds": "place_entries\\(&read, held\\.places\\(\\), partition\\.bounds, partition\\.index_clock\\(\\), \\|place\\| \\[range\\(place\\)\\]\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/sql-indexes/src/common.rs"
+      ],
+      "require": {
+        "Shared SQL reads seek signed entries with their captured temporal bounds": "read\\.entries_bitemporal\\(range, ScanDirection::Forward, bounds, now\\)"
       }
     },
     {

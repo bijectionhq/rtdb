@@ -1,20 +1,22 @@
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_catalog::Admission;
-use rtdb_fold_persisted::{index::{sql::{captured_router_sections, captured_sections, captured_target}}};
+use rtdb_fold_persisted::index::sql::{captured_router_sections, captured_target};
 use rtdb_format::{derived::{IndexDeclaration, KindId}, vector_index_spec::{VECTOR_KIND, VectorSpec, cosine_components}};
 use rtdb_plan::{AccessClaim, ClaimShape, Expr, ParameterIndex};
-use rtdb_query_scan::side_index::{IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext};
-use rtdb_index::{projection::{SQL_VECTOR_EXCEPTIONS, SQL_VECTOR_NULL, SQL_VECTOR_RESIDUAL, vector_cell_prefix, vector_generation_prefix}, router::{CommittedRouter, FLAT_POPULATION, invalid_record}, section::{ScanDirection, SignedEntry}};
+use rtdb_query_scan::side_index::{IndexAnswer, IndexReader, PartitionReadContext};
+use rtdb_index::{projection::{SQL_VECTOR_EXCEPTIONS, SQL_VECTOR_NULL, SQL_VECTOR_RESIDUAL, vector_cell_prefix, vector_generation_prefix}, router::{CommittedRouter, FLAT_POPULATION, invalid_record}, section::SignedEntry};
 use rtdb_index::{projection::vector_flat_range, router::FirstPageRecall};
 use rtdb_value::{
     error::{Anomaly, Result},
     id::Iid,
-    index_key::{KeyRange, prefix_range},
-    order::{Direction, OrderBound, OrderKey, OwnedOrderKey, TotalF64},
+    index_key::prefix_range,
+    order::{Direction, OrderKey, OwnedOrderKey, TotalF64},
     value::Value,
 };
+
+use crate::common::{OrderedCandidates, capture, check_cancellation, entries};
 
 #[async_trait]
 pub trait RouterRecords: Send + Sync {
@@ -30,7 +32,7 @@ impl IndexReader for VectorReader {
     async fn read(
         &self, claim: &AccessClaim, declaration: &IndexDeclaration, partition: &PartitionReadContext<'_>,
     ) -> Result<IndexAnswer> {
-        let invalid_claim = || Anomaly::from_code(crate::errors::vector::INVALID_CLAIM, "Malformed SQL vector claim");
+        let invalid_claim = || Anomaly::from_code(crate::errors::INVALID_CLAIM, "Malformed SQL vector claim");
         let ClaimShape::Ordered { order_key: Expr::Call { args, .. }, descending: false, nulls_first } = &claim.shape
         else { return Err(invalid_claim()); };
         let [_, probe] = args.as_slice() else { return Err(invalid_claim()); };
@@ -45,7 +47,9 @@ impl IndexReader for VectorReader {
         let components = cosine_components(probe).filter(|(exact, _)| exact.len() == dimensions);
         let read = partition.partition.read();
         let target = captured_target(partition.partition, declaration, 0)?;
-        let mut candidates = Candidates::new(Direction::new(false, *nulls_first), partition)?;
+        check_cancellation(partition)?;
+        let mut candidates = OrderedCandidates::new(Direction::new(false, *nulls_first), partition.memory)?;
+        let now = partition.index_clock();
 
         let limits_match_cut = partition.bounds.system_time.is_point()
             && partition.partition.cut().recorded_time == Some(partition.bounds.system_time.lower())
@@ -70,14 +74,14 @@ impl IndexReader for VectorReader {
         let home_exceptions = prefix_range(vector_generation_prefix(b"", SQL_VECTOR_EXCEPTIONS));
         let check_home_exceptions = read.snapshot().placement(&declaration.table).is_home() && calibrated(b"").is_some();
         let range = if check_home_exceptions { &home_exceptions } else { &all };
-        let sections = captured_sections(partition.partition, partition.storage, partition.memory, declaration, 0, range).await?;
+        let sections = capture(partition, declaration, 0, range).await?;
         let view = sections.read();
         for place in sections.places() {
             if let Some(router) = calibrated(place)
                 && let Some((exact, routing)) = &components
             {
                 let exceptions = prefix_range(vector_generation_prefix(place, SQL_VECTOR_EXCEPTIONS));
-                if entries(&view, &exceptions, partition).next().is_none() {
+                if entries(&view, &exceptions, partition.bounds, now).next().is_none() {
                     let probe = CalibratedProbe { router, exact, routing, limit, recall: spec.recall };
                     probe.collect(declaration, partition, &mut candidates).await?;
                     continue;
@@ -85,42 +89,39 @@ impl IndexReader for VectorReader {
             }
 
             let exact = if check_home_exceptions {
-                Some(captured_sections(partition.partition, partition.storage, partition.memory, declaration, 0, &all).await?)
+                Some(capture(partition, declaration, 0, &all).await?)
             } else {
                 None
             };
             let exact_view = exact.as_ref().map(|sections| sections.read());
             let view = exact_view.as_ref().unwrap_or(&view);
             let flat = vector_flat_range(place);
-            for entry in entries(view, &flat, partition) {
+            for entry in entries(view, &flat, partition.bounds, now) {
                 let key = match &components {
                     Some((exact, _)) => distance_key(score(entry, exact)?),
                     None if matches!(probe, Value::Null | Value::Undefined) => OrderKey::Null,
-                    None => candidates.minimum(),
+                    None => minimum(candidates.direction),
                 };
-                candidates.add(entry, key, partition)?;
+                check_cancellation(partition)?;
+                candidates.insert(Iid(entry.version.iid), key, 0)?;
             }
             let exception = |tag| {
                 let mut prefix = vector_generation_prefix(place, SQL_VECTOR_EXCEPTIONS);
                 prefix.push(tag);
                 prefix_range(prefix)
             };
-            for entry in entries(view, &exception(SQL_VECTOR_NULL), partition) {
-                candidates.add(entry, OrderKey::Null, partition)?;
+            for entry in entries(view, &exception(SQL_VECTOR_NULL), partition.bounds, now) {
+                check_cancellation(partition)?;
+                candidates.insert(Iid(entry.version.iid), OrderKey::Null, 0)?;
             }
-            for entry in entries(view, &exception(SQL_VECTOR_RESIDUAL), partition) {
-                let key = if matches!(probe, Value::Null | Value::Undefined) { OrderKey::Null } else { candidates.minimum() };
-                candidates.add(entry, key, partition)?;
+            for entry in entries(view, &exception(SQL_VECTOR_RESIDUAL), partition.bounds, now) {
+                let key = if matches!(probe, Value::Null | Value::Undefined) { OrderKey::Null } else { minimum(candidates.direction) };
+                check_cancellation(partition)?;
+                candidates.insert(Iid(entry.version.iid), key, 0)?;
             }
         }
         Ok(candidates.finish())
     }
-}
-
-fn entries<'read, 'section: 'read>(
-    view: &'read rtdb_index::section::IndexRead<'section>, range: &KeyRange, partition: &PartitionReadContext<'_>,
-) -> impl Iterator<Item = &'section SignedEntry> + use<'read, 'section> {
-    view.entries_bitemporal(range, ScanDirection::Forward, partition.bounds, partition.index_clock())
 }
 
 fn score(entry: &SignedEntry, probe: &[f64]) -> Result<f64> {
@@ -139,45 +140,8 @@ fn score(entry: &SignedEntry, probe: &[f64]) -> Result<f64> {
 
 fn distance_key(distance: f64) -> OwnedOrderKey { OrderKey::Float(TotalF64::new(distance)) }
 
-struct Candidates {
-    direction: Direction,
-    admission: Admission,
-    keys: BTreeMap<Iid, OwnedOrderKey>,
-}
-
-impl Candidates {
-    fn new(direction: Direction, partition: &PartitionReadContext<'_>) -> Result<Self> {
-        Ok(Self { direction, admission: Admission::read(partition.memory)?, keys: BTreeMap::new() })
-    }
-
-    fn minimum(&self) -> OwnedOrderKey {
-        if self.direction.nulls_first { OrderKey::Null } else { distance_key(0.0) }
-    }
-
-    fn add(&mut self, entry: &SignedEntry, key: OwnedOrderKey, partition: &PartitionReadContext<'_>) -> Result<()> {
-        use std::collections::btree_map::Entry;
-        if partition.cancellation.is_cancelled() { return Err(cancelled()); }
-        match self.keys.entry(Iid(entry.version.iid)) {
-            Entry::Vacant(slot) => {
-                self.admission.charge((4 * size_of::<OrderedEntry>()) as u64)?;
-                slot.insert(key);
-            }
-            Entry::Occupied(mut slot) => {
-                if self.direction.compare_key(&key, slot.get()).is_lt() { slot.insert(key); }
-            }
-        }
-        Ok(())
-    }
-
-    fn finish(self) -> IndexAnswer {
-        let Self { direction, admission, keys } = self;
-        let mut ordered: Vec<_> = keys.into_iter().map(|(iid, key)| OrderedEntry {
-            iid, bound: OrderBound::new(key, Some(iid), direction),
-        }).collect();
-        ordered.sort_unstable_by(|a, b| direction.compare_row(a.bound.key(), a.iid, b.bound.key(), b.iid));
-        let entries = ordered.into_iter().map(move |entry| { let _held = &admission; Ok(entry) });
-        IndexAnswer::Ordered(Box::pin(futures::stream::iter(entries)))
-    }
+fn minimum(direction: Direction) -> OwnedOrderKey {
+    if direction.nulls_first { OrderKey::Null } else { distance_key(0.0) }
 }
 
 struct CalibratedProbe<'a> {
@@ -190,7 +154,7 @@ struct CalibratedProbe<'a> {
 
 impl CalibratedProbe<'_> {
     async fn collect(
-        &self, declaration: &IndexDeclaration, partition: &PartitionReadContext<'_>, candidates: &mut Candidates,
+        &self, declaration: &IndexDeclaration, partition: &PartitionReadContext<'_>, candidates: &mut OrderedCandidates,
     ) -> Result<()> {
         let id = self.router.generation.id();
         let sections = captured_router_sections(
@@ -202,21 +166,24 @@ impl CalibratedProbe<'_> {
             .cells(self.limit, self.recall, self.router.model.leaves());
         candidates.admission.charge((required * size_of::<TotalF64>()) as u64)?;
         let mut first_page = FirstPageRecall::new(required);
-        let prior_candidates = candidates.keys.len();
+        let prior_candidates = candidates.len();
+        let now = partition.index_clock();
         for (index, cell) in self.router.model.probe(self.routing)?.into_iter().enumerate() {
-            if partition.cancellation.is_cancelled() { return Err(cancelled()); }
-            if index >= budget && candidates.keys.len() - prior_candidates > FLAT_POPULATION
+            check_cancellation(partition)?;
+            if index >= budget && candidates.len() - prior_candidates > FLAT_POPULATION
                 && first_page.certifies(sql_lower_bound(cell.lower_bound))
             {
                 break;
             }
             let range = prefix_range(vector_cell_prefix(&id.scope.place, id.staged_at.0, &cell.path));
-            for entry in entries(&view, &range, partition) {
+            for entry in entries(&view, &range, partition.bounds, now) {
                 let distance = score(entry, self.exact)?;
-                if !candidates.keys.contains_key(&Iid(entry.version.iid)) {
+                let iid = Iid(entry.version.iid);
+                if !candidates.contains(iid) {
                     first_page.observe(distance);
                 }
-                candidates.add(entry, distance_key(distance), partition)?;
+                check_cancellation(partition)?;
+                candidates.insert(iid, distance_key(distance), 0)?;
             }
         }
         Ok(())
@@ -227,10 +194,6 @@ fn sql_lower_bound(router_bound: f64) -> f64 {
     // Both normalized float32 operands are rounded before routing. This covers the sum of their
     // unit-vector error bounds and the float64 accumulations for at most 4096 components.
     (router_bound - 1e-6).max(0.0)
-}
-
-fn cancelled() -> Anomaly {
-    Anomaly::from_code(crate::errors::vector::CANCELLED, "Vector index read cancelled")
 }
 
 #[cfg(test)]

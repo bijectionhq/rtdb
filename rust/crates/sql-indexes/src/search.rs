@@ -1,20 +1,26 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_fold_persisted::index::sql::{SEARCH_KIND, captured_sections};
+use rtdb_catalog::Admission;
+use rtdb_fold_persisted::index::sql::SEARCH_KIND;
 use rtdb_format::derived::{IndexDeclaration, IndexSpec, KindId};
-use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ParameterIndex, ScalarId};
-use rtdb_query_scan::side_index::{IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext, SideIndexPlugin};
-use rtdb_query_scan::CandidateIids;
-use rtdb_index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId}, section::{IndexRead, ScanDirection, SignedEntry}};
+use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ScalarId};
+use rtdb_query_scan::side_index::{IndexAnswer, IndexReader, PartitionReadContext, SideIndexPlugin};
+use rtdb_index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId}, section::{IndexRead, SignedEntry}};
 use rtdb_text::{Analyzer, query::Query, spec::SearchSpec};
 use rtdb_value::{
     error::{Anomaly, Result},
     id::{Iid, TableRef},
     index_key::{ordered_bytes, ordered_place, prefix_range},
-    order::{Direction, OrderBound, OrderKey, OwnedOrderKey, TotalF64},
+    order::{Direction, OrderKey, OwnedOrderKey, TotalF64},
     time::TemporalBounds,
     value::Value,
+};
+
+use crate::common::{
+    Candidates, OrderedCandidates, capture, check_cancellation, claim, declarations, decode_fixed,
+    encode_fixed, find_conjunct, fixed_operand, invalid_claim, ordered_shape, place_entries,
+    read_array, read_text, write_bytes,
 };
 
 /// Opaque payload carried on a search [`AccessClaim`] so [`SearchReader::read`] resolves every parameter
@@ -27,70 +33,30 @@ pub struct SearchClaimPayload {
 
 impl SearchClaimPayload {
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        out.push(2); // payload version
-        out.extend_from_slice(&(self.column.len() as u32).to_be_bytes());
-        out.extend_from_slice(self.column.as_bytes());
-        match &self.query {
-            Fixed::Literal(text) => {
-                out.push(0);
-                out.extend_from_slice(&(text.len() as u32).to_be_bytes());
-                out.extend_from_slice(text.as_bytes());
-            }
-            Fixed::Parameter(idx) => {
-                out.push(1);
-                out.extend_from_slice(&(idx.0 as u64).to_be_bytes());
-            }
-        }
+        let mut out = vec![2];
+        write_bytes(self.column.as_bytes(), &mut out);
+        encode_fixed(&self.query, &mut out, |text, out| write_bytes(text.as_bytes(), out));
         out
     }
 
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let invalid = || Anomaly::from_code(crate::errors::search::INVALID_CLAIM, "Malformed search claim payload");
-        let (&version, mut rest) = bytes.split_first().ok_or_else(invalid)?;
-        if version != 2 || rest.len() < 4 {
-            return Err(invalid());
+    pub fn decode(mut bytes: &[u8]) -> Result<Self> {
+        if read_array::<1>(&mut bytes)? != [2] {
+            return Err(invalid_claim());
         }
-        let col_len = u32::from_be_bytes(rest[..4].try_into().unwrap()) as usize;
-        rest = &rest[4..];
-        if rest.len() < col_len {
-            return Err(invalid());
+        let column = read_text(&mut bytes)?;
+        let query = decode_fixed(&mut bytes, read_text)?;
+        if !bytes.is_empty() {
+            return Err(invalid_claim());
         }
-        let column = std::str::from_utf8(&rest[..col_len]).map_err(|_| invalid())?.to_owned();
-        rest = &rest[col_len..];
-
-        let (&query_tag, tail) = rest.split_first().ok_or_else(invalid)?;
-        rest = tail;
-        let query = match query_tag {
-            0 => {
-                if rest.len() < 4 { return Err(invalid()); }
-                let len = u32::from_be_bytes(rest[..4].try_into().unwrap()) as usize;
-                rest = &rest[4..];
-                if rest.len() < len { return Err(invalid()); }
-                let text = std::str::from_utf8(&rest[..len]).map_err(|_| invalid())?.to_owned();
-                rest = &rest[len..];
-                Fixed::Literal(text)
-            }
-            1 => {
-                if rest.len() < 8 { return Err(invalid()); }
-                let idx = u64::from_be_bytes(rest[..8].try_into().unwrap()) as usize;
-                rest = &rest[8..];
-                Fixed::Parameter(ParameterIndex(idx))
-            }
-            _ => return Err(invalid()),
-        };
-
-        if !rest.is_empty() { return Err(invalid()); }
         Ok(Self { column, query })
     }
 }
 
 fn fixed_text(expr: &Expr) -> Option<Fixed<String>> {
-    match expr {
-        Expr::Literal(Value::Utf8(text)) => Some(Fixed::Literal(text.clone())),
-        Expr::Parameter { index, .. } => Some(Fixed::Parameter(ParameterIndex(*index))),
+    fixed_operand(expr, |value| match value {
+        Value::Utf8(text) => Some(text.clone()),
         _ => None,
-    }
+    })
 }
 
 pub struct SearchSpecCodec;
@@ -156,10 +122,7 @@ impl ClaimProvider for SearchClaimProvider {
 
     fn propose(&self, context: &ClaimContext<'_>) -> Vec<AccessClaim> {
         let mut claims = Vec::new();
-        for declaration in context.declarations {
-            if declaration.kind != SEARCH_KIND || declaration.table != context.table.name.table {
-                continue;
-            }
+        for declaration in declarations(context, SEARCH_KIND) {
             let Ok(spec) = SearchSpec::decode(&declaration.spec) else { continue; };
             if let Some([first, ..]) = context.order_by
                 && first.descending
@@ -176,36 +139,13 @@ impl ClaimProvider for SearchClaimProvider {
                     column: col_name.to_owned(),
                     query,
                 };
-                claims.push(AccessClaim {
-                    kind: SEARCH_KIND,
-                    declaration_name: declaration.name.clone(),
-                    declaration_generation: declaration.generation,
-                    shape: ClaimShape::Ordered {
-                        order_key: first.expr.clone(),
-                        descending: first.descending,
-                        nulls_first: first.nulls_first,
-                    },
-                    cost: 10,
-                    payload: payload.encode(),
-                });
+                claims.push(claim(declaration, ordered_shape(first), 10, payload.encode()));
             }
-            if let Some((col_name, query)) = context
-                .predicates
-                .iter()
-                .find_map(|predicate| find_search_predicate(predicate, &declaration.columns, spec.analyzer, context))
-            {
-                let payload = SearchClaimPayload {
-                    column: col_name.to_owned(),
-                    query,
-                };
-                claims.push(AccessClaim {
-                    kind: SEARCH_KIND,
-                    declaration_name: declaration.name.clone(),
-                    declaration_generation: declaration.generation,
-                    shape: ClaimShape::Narrow,
-                    cost: 20,
-                    payload: payload.encode(),
-                });
+            if let Some((col_name, query)) = find_conjunct(context.predicates, |expr| {
+                find_search_predicate(expr, &declaration.columns, spec.analyzer, context)
+            }) {
+                let payload = SearchClaimPayload { column: col_name.to_owned(), query };
+                claims.push(claim(declaration, ClaimShape::Narrow, 20, payload.encode()));
             }
         }
         claims
@@ -219,10 +159,6 @@ fn find_search_predicate<'a>(
     context: &ClaimContext<'a>,
 ) -> Option<(&'a str, Fixed<String>)> {
     match expr {
-        Expr::Binary { op: rtdb_plan::BinaryOp::And, left, right } => {
-            find_search_predicate(left, columns, analyzer, context)
-                .or_else(|| find_search_predicate(right, columns, analyzer, context))
-        }
         Expr::Call { dispatch, args, .. } if dispatch.scalar_id() == ScalarId::Match => {
             let Expr::Column { id, .. } = args.first()? else { return None; };
             let col = context.column_name(*id)?;
@@ -244,39 +180,33 @@ pub struct SearchReader;
 fn term_entries<'read, 'section>(
     read: &'read IndexRead<'section>, places: &'read [Vec<u8>], term: &'read str, bounds: TemporalBounds, now: i64,
 ) -> impl Iterator<Item = &'section SignedEntry> + use<'read, 'section> {
-    places.iter().flat_map(move |place| {
+    place_entries(read, places, bounds, now, move |place| {
         let mut prefix = ordered_place(place);
         prefix.push(TEXT_TERM);
         ordered_bytes(term.as_bytes(), &mut prefix);
-        read.entries_bitemporal(&prefix_range(prefix), ScanDirection::Forward, bounds, now)
+        [prefix_range(prefix)]
     })
 }
 
 fn document_entries<'read, 'section>(
     read: &'read IndexRead<'section>, places: &'read [Vec<u8>], bounds: TemporalBounds, now: i64,
 ) -> impl Iterator<Item = &'section SignedEntry> + use<'read, 'section> {
-    places.iter().flat_map(move |place| {
+    place_entries(read, places, bounds, now, move |place| {
         let mut prefix = ordered_place(place);
         prefix.push(TEXT_DOCUMENT);
-        read.entries_bitemporal(&prefix_range(prefix), ScanDirection::Forward, bounds, now)
+        [prefix_range(prefix)]
     })
 }
 
 fn document_candidates(
     read: &IndexRead<'_>, places: &[Vec<u8>], partition: &PartitionReadContext<'_>, now: i64,
 ) -> Result<IndexAnswer> {
-    let mut charge = partition.memory.reserve(0)?;
-    let admission = Arc::get_mut(&mut charge).expect("the reader owns the document reservation");
-    let mut iids = BTreeSet::new();
+    let mut candidates = Candidates::new(partition.memory)?;
     for entry in document_entries(read, places, partition.bounds, now) {
         check_cancellation(partition)?;
-        let iid = Iid(entry.version.iid);
-        if !iids.contains(&iid) {
-            admission.grow_to(admission.bytes().saturating_add(64))?;
-            iids.insert(iid);
-        }
+        candidates.insert(Iid(entry.version.iid))?;
     }
-    Ok(IndexAnswer::Candidates(CandidateIids::from_set(iids, partition.memory)?))
+    candidates.finish()
 }
 
 fn term_counts(entry: &SignedEntry) -> Result<(u32, u32)> {
@@ -284,13 +214,6 @@ fn term_counts(entry: &SignedEntry) -> Result<(u32, u32)> {
         return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid SQL search section payload"));
     };
     Ok((u32::from_be_bytes(*frequency), u32::from_be_bytes(*length)))
-}
-
-fn check_cancellation(partition: &PartitionReadContext<'_>) -> Result<()> {
-    if partition.cancellation.is_cancelled() {
-        return Err(Anomaly::from_code(crate::errors::search::CANCELLED, "Search read cancelled"));
-    }
-    Ok(())
 }
 
 #[async_trait]
@@ -306,17 +229,13 @@ impl IndexReader for SearchReader {
         let spec = SearchSpec::decode(&declaration.spec)?;
         let payload = SearchClaimPayload::decode(&claim.payload)?;
         let ordinal = declaration.columns.iter().position(|column| column == &payload.column)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::search::INVALID_CLAIM, "The search claim names an undeclared column"))?;
-        check_cancellation(partition)?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_CLAIM, "The search claim names an undeclared column"))?;
         let range = prefix_range(ordered_place(b""));
-        let held = captured_sections(
-            partition.partition, partition.storage, partition.memory, declaration, ordinal, &range,
-        ).await?;
+        let held = capture(partition, declaration, ordinal, &range).await?;
         let read = held.read();
         let places = held.places();
         let now = partition.index_clock();
-        let mut charge = partition.memory.reserve(0)?;
-        let allocation = Arc::get_mut(&mut charge).expect("the reader owns the posting reservation");
+        let mut admission = Admission::read(partition.memory)?;
         match &claim.shape {
             ClaimShape::Narrow => {
                 let text = partition.parameters.resolve_fixed_text(&payload.query)?;
@@ -327,16 +246,20 @@ impl IndexReader for SearchReader {
                     for entry in term_entries(&read, places, term, partition.bounds, now) {
                         check_cancellation(partition)?;
                         if offset == 0 {
-                            allocation.grow_to(allocation.bytes().saturating_add(96))?;
+                            admission.charge(96)?;
                             hits.insert(entry.version, 1);
                         } else if let Some(seen) = hits.get_mut(&entry.version).filter(|seen| **seen == offset) {
                             *seen += 1;
                         }
                     }
                 }
-                let iids = hits.into_iter().filter(|(_, hits)| *hits == query.terms().len())
-                    .map(|(version, _)| Iid(version.iid)).collect();
-                Ok(IndexAnswer::Candidates(CandidateIids::from_set(iids, partition.memory)?))
+                let mut candidates = Candidates::new(partition.memory)?;
+                for (version, count) in hits {
+                    if count == query.terms().len() {
+                        candidates.insert(Iid(version.iid))?;
+                    }
+                }
+                candidates.finish()
             }
             ClaimShape::Ordered { descending: true, nulls_first, .. } => {
                 let Some(rank) = partition.text_scorer.and_then(|scorer| scorer.for_ranking()) else {
@@ -350,37 +273,24 @@ impl IndexReader for SearchReader {
                         let (frequency, length) = term_counts(entry)?;
                         let bound = rank.term_bound(offset, frequency, length);
                         if !scores.contains_key(&entry.version) {
-                            allocation.grow_to(allocation.bytes().saturating_add(96))?;
+                            admission.charge(96)?;
                         }
                         *scores.entry(entry.version).or_default() += bound;
                     }
                 }
 
-                let mut leading = BTreeMap::<Iid, OwnedOrderKey>::new();
+                let mut candidates = OrderedCandidates::new(direction, partition.memory)?;
                 for document in document_entries(&read, places, partition.bounds, now) {
                     check_cancellation(partition)?;
                     let key = document_bound(
                         scores.remove(&document.version).unwrap_or_default(),
                         document.summary.length, *nulls_first,
                     );
-                    let iid = Iid(document.version.iid);
-                    if let Some(prior) = leading.get_mut(&iid) {
-                        if direction.compare_key(&key, prior).is_lt() { *prior = key; }
-                    } else {
-                        allocation.grow_to(allocation.bytes().saturating_add(96))?;
-                        leading.insert(iid, key);
-                    }
+                    candidates.insert(Iid(document.version.iid), key, 0)?;
                 }
-
-                let mut entries: Vec<_> = leading.into_iter().collect();
-                entries.sort_by(|(left_iid, left), (right_iid, right)| direction.compare_row(left, *left_iid, right, *right_iid));
-                let stream = futures::stream::iter(entries.into_iter().map(move |(iid, key)| {
-                    let _held = &charge;
-                    Ok(OrderedEntry { iid, bound: OrderBound::new(key, Some(iid), direction) })
-                }));
-                Ok(IndexAnswer::Ordered(Box::pin(stream)))
+                Ok(candidates.finish())
             }
-            ClaimShape::Ordered { .. } => Err(Anomaly::from_code(crate::errors::search::INVALID_CLAIM, "Search bounds require descending scores")),
+            ClaimShape::Ordered { .. } => Err(Anomaly::from_code(crate::errors::INVALID_CLAIM, "Search bounds require descending scores")),
         }
     }
 }

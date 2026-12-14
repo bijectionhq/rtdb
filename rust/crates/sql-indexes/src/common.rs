@@ -1,0 +1,228 @@
+//! Shared planning and read operations for the passive SQL index plugins.
+
+use std::{collections::{BTreeMap, BTreeSet, btree_map::Entry}, sync::Arc};
+
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_catalog::Admission;
+use rtdb_fold_persisted::index::sql::{CapturedSections, captured_sections};
+use rtdb_format::derived::{IndexDeclaration, KindId};
+use rtdb_index::{derive::sliced_entry_key, section::{IndexRead, ScanDirection, SignedEntry}};
+use rtdb_plan::{AccessClaim, BinaryOp, ClaimContext, ClaimShape, Expr, Fixed, ParameterIndex, SortExpr};
+use rtdb_query_scan::{CandidateIids, side_index::{IndexAnswer, OrderedEntry, PartitionReadContext}};
+use rtdb_value::{
+    error::{Anomaly, Result},
+    id::Iid,
+    index_key::{KeyRange, split_ordered_place},
+    order::{Direction, OrderBound, OwnedOrderKey},
+    time::TemporalBounds,
+    value::Value,
+};
+
+pub(crate) fn declarations<'a>(
+    context: &'a ClaimContext<'_>, kind: KindId,
+) -> impl Iterator<Item = &'a IndexDeclaration> {
+    context.declarations.iter().filter(move |declaration| {
+        declaration.kind == kind && declaration.table == context.table.name.table
+    })
+}
+
+pub(crate) fn claim(declaration: &IndexDeclaration, shape: ClaimShape, cost: u64, payload: Vec<u8>) -> AccessClaim {
+    AccessClaim {
+        kind: declaration.kind.clone(),
+        declaration_name: declaration.name.clone(),
+        declaration_generation: declaration.generation,
+        shape,
+        cost,
+        payload,
+    }
+}
+
+pub(crate) fn ordered_shape(sort: &SortExpr) -> ClaimShape {
+    ClaimShape::Ordered {
+        order_key: sort.expr.clone(),
+        descending: sort.descending,
+        nulls_first: sort.nulls_first,
+    }
+}
+
+pub(crate) fn find_conjunct<'a, T>(predicates: &'a [Expr], mut find: impl FnMut(&'a Expr) -> Option<T>) -> Option<T> {
+    fn visit<'a, T>(expr: &'a Expr, find: &mut impl FnMut(&'a Expr) -> Option<T>) -> Option<T> {
+        match expr {
+            Expr::Binary { op: BinaryOp::And, left, right } => visit(left, find).or_else(|| visit(right, find)),
+            other => find(other),
+        }
+    }
+    predicates.iter().find_map(|expr| visit(expr, &mut find))
+}
+
+pub(crate) fn fixed_operand<T>(expr: &Expr, literal: impl FnOnce(&Value) -> Option<T>) -> Option<Fixed<T>> {
+    match expr {
+        Expr::Literal(value) => literal(value).map(Fixed::Literal),
+        Expr::Parameter { index, .. } => Some(Fixed::Parameter(ParameterIndex(*index))),
+        _ => None,
+    }
+}
+
+pub(crate) fn encode_fixed<T>(fixed: &Fixed<T>, out: &mut Vec<u8>, literal: impl FnOnce(&T, &mut Vec<u8>)) {
+    match fixed {
+        Fixed::Literal(value) => {
+            out.push(0);
+            literal(value, out);
+        }
+        Fixed::Parameter(index) => {
+            out.push(1);
+            out.extend_from_slice(&(index.0 as u64).to_be_bytes());
+        }
+    }
+}
+
+pub(crate) fn decode_fixed<T>(bytes: &mut &[u8], literal: impl FnOnce(&mut &[u8]) -> Result<T>) -> Result<Fixed<T>> {
+    match read_array::<1>(bytes)? {
+        [0] => literal(bytes).map(Fixed::Literal),
+        [1] => {
+            let index = u64::from_be_bytes(read_array(bytes)?);
+            let index = usize::try_from(index).map_err(|_| invalid_claim())?;
+            Ok(Fixed::Parameter(ParameterIndex(index)))
+        }
+        _ => Err(invalid_claim()),
+    }
+}
+
+pub(crate) fn read_array<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N]> {
+    let (value, rest) = bytes.split_first_chunk().ok_or_else(invalid_claim)?;
+    *bytes = rest;
+    Ok(*value)
+}
+
+pub(crate) fn write_bytes(bytes: &[u8], out: &mut Vec<u8>) {
+    out.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
+    out.extend_from_slice(bytes);
+}
+
+pub(crate) fn read_bytes<'a>(bytes: &mut &'a [u8]) -> Result<&'a [u8]> {
+    let len = u32::from_be_bytes(read_array(bytes)?) as usize;
+    let (value, rest) = bytes.split_at_checked(len).ok_or_else(invalid_claim)?;
+    *bytes = rest;
+    Ok(value)
+}
+
+pub(crate) fn read_text(bytes: &mut &[u8]) -> Result<String> {
+    String::from_utf8(read_bytes(bytes)?.to_vec()).map_err(|_| invalid_claim())
+}
+
+pub(crate) fn invalid_claim() -> Anomaly {
+    Anomaly::from_code(crate::errors::INVALID_CLAIM, "Malformed SQL side-index claim payload")
+}
+
+pub(crate) fn check_cancellation(partition: &PartitionReadContext<'_>) -> Result<()> {
+    if partition.cancellation.is_cancelled() {
+        return Err(Anomaly::from_code(crate::errors::CANCELLED, "SQL side-index read cancelled"));
+    }
+    Ok(())
+}
+
+pub(crate) async fn capture(
+    partition: &PartitionReadContext<'_>, declaration: &IndexDeclaration, ordinal: usize, home_range: &KeyRange,
+) -> Result<CapturedSections> {
+    check_cancellation(partition)?;
+    captured_sections(
+        partition.partition, partition.storage, partition.memory, declaration, ordinal, home_range,
+    ).await
+}
+
+pub(crate) fn entries<'read, 'section>(
+    read: &'read IndexRead<'section>, range: &KeyRange, bounds: TemporalBounds, now: i64,
+) -> impl Iterator<Item = &'section SignedEntry> + use<'read, 'section> {
+    read.entries_bitemporal(range, ScanDirection::Forward, bounds, now)
+}
+
+pub(crate) fn place_entries<'read, 'section, R>(
+    read: &'read IndexRead<'section>,
+    places: &'read [Vec<u8>],
+    bounds: TemporalBounds,
+    now: i64,
+    ranges: impl Fn(&[u8]) -> R + 'read,
+) -> impl Iterator<Item = &'section SignedEntry> + 'read
+where
+    R: IntoIterator<Item = KeyRange>,
+    R::IntoIter: 'read,
+{
+    places.iter().flat_map(move |place| {
+        ranges(place).into_iter().flat_map(move |range| entries(read, &range, bounds, now))
+    })
+}
+
+/// The body of a signed SQL posting past its logical place and before its valid-time slice.
+pub(crate) fn posting_key(entry: &SignedEntry) -> Result<&[u8]> {
+    sliced_entry_key(&entry.key).and_then(split_ordered_place).map(|(_, key)| key)
+        .ok_or_else(|| Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid SQL section key"))
+}
+
+pub(crate) struct Candidates {
+    admission: Admission,
+    iids: BTreeSet<Iid>,
+}
+
+impl Candidates {
+    pub(crate) fn new(memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Ok(Self { admission: Admission::read(memory)?, iids: BTreeSet::new() })
+    }
+
+    pub(crate) fn contains(&self, iid: Iid) -> bool { self.iids.contains(&iid) }
+
+    pub(crate) fn insert(&mut self, iid: Iid) -> Result<()> {
+        if !self.contains(iid) {
+            self.admission.charge(64)?;
+            self.iids.insert(iid);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn finish(self) -> Result<IndexAnswer> {
+        Ok(IndexAnswer::Candidates(CandidateIids::from_set(self.iids, self.admission.reservation().budget())?))
+    }
+}
+
+pub(crate) struct OrderedCandidates {
+    pub(crate) direction: Direction,
+    pub(crate) admission: Admission,
+    keys: BTreeMap<Iid, (OwnedOrderKey, u64)>,
+}
+
+impl OrderedCandidates {
+    pub(crate) fn new(direction: Direction, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Ok(Self { direction, admission: Admission::read(memory)?, keys: BTreeMap::new() })
+    }
+
+    pub(crate) fn len(&self) -> usize { self.keys.len() }
+
+    pub(crate) fn contains(&self, iid: Iid) -> bool { self.keys.contains_key(&iid) }
+
+    pub(crate) fn insert(&mut self, iid: Iid, key: OwnedOrderKey, key_bytes: u64) -> Result<()> {
+        match self.keys.entry(iid) {
+            Entry::Vacant(slot) => {
+                self.admission.charge((4 * size_of::<OrderedEntry>()) as u64 + key_bytes)?;
+                slot.insert((key, key_bytes));
+            }
+            Entry::Occupied(mut slot) => {
+                let (prior, prior_bytes) = slot.get();
+                if self.direction.compare_key(&key, prior).is_lt() {
+                    self.admission.charge(key_bytes.saturating_sub(*prior_bytes))?;
+                    self.admission.release(prior_bytes.saturating_sub(key_bytes));
+                    slot.insert((key, key_bytes));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn finish(self) -> IndexAnswer {
+        let Self { direction, admission, keys } = self;
+        let mut ordered: Vec<_> = keys.into_iter().map(|(iid, (key, _))| OrderedEntry {
+            iid, bound: OrderBound::new(key, Some(iid), direction),
+        }).collect();
+        ordered.sort_unstable_by(|a, b| direction.compare_row(a.bound.key(), a.iid, b.bound.key(), b.iid));
+        let entries = ordered.into_iter().map(move |entry| { let _held = &admission; Ok(entry) });
+        IndexAnswer::Ordered(Box::pin(futures::stream::iter(entries)))
+    }
+}

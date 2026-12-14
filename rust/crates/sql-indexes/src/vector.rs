@@ -3,6 +3,8 @@ mod read;
 pub use read::RouterRecords;
 use read::VectorReader;
 
+use crate::common::{claim, declarations, ordered_shape};
+
 use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
@@ -10,7 +12,7 @@ use rtdb_format::{
     derived::{IndexDeclaration, IndexSpec, KindId},
     vector_index_spec::{Method, VECTOR_KIND, VectorSpec},
 };
-use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, Expr, ScalarId};
+use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, Expr, ScalarId};
 use rtdb_query_scan::side_index::SideIndexPlugin;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, numeric, value::Value};
 
@@ -94,28 +96,15 @@ impl ClaimProvider for VectorClaimProvider {
         if !matches!(probe, Expr::Literal(_) | Expr::Parameter { .. }) {
             return claims;
         }
-        for declaration in context.declarations {
-            if declaration.kind != VECTOR_KIND || declaration.table != context.table.name.table {
-                continue;
-            }
+        for declaration in declarations(context, VECTOR_KIND) {
             if declaration.columns.first().map(String::as_str) != Some(col_name) {
                 continue;
             }
             if VectorSpec::decode(&declaration.spec).is_err() {
                 continue;
             }
-            claims.push(AccessClaim {
-                kind: VECTOR_KIND,
-                declaration_name: declaration.name.clone(),
-                declaration_generation: declaration.generation,
-                shape: ClaimShape::Ordered {
-                    order_key: first.expr.clone(),
-                    descending: first.descending,
-                    nulls_first: first.nulls_first,
-                },
-                cost: 15,
-                payload: vec![context.top_k.filter(|&k| (1..=128).contains(&k)).map_or(0, |k| k as u8)],
-            });
+            let limit = context.top_k.filter(|&k| (1..=128).contains(&k)).map_or(0, |k| k as u8);
+            claims.push(claim(declaration, ordered_shape(first), 15, vec![limit]));
         }
         claims
     }

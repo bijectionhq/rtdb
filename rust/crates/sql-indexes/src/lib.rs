@@ -2,6 +2,7 @@
 
 //! SQL access claims and readers over captured signed bitemporal index sections.
 
+mod common;
 mod errors;
 
 pub mod ordered;

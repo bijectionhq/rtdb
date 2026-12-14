@@ -1167,9 +1167,7 @@
    "rtdb.node/submit-result",
    "rtdb.node/transaction-state",
    "rtdb.observe/invalid-metric-name",
-   "rtdb.ordered-index/cancelled",
    "rtdb.ordered-index/format",
-   "rtdb.ordered-index/invalid-claim",
    "rtdb.ordered-index/invalid-columns",
    "rtdb.ordered-index/invalid-partition",
    "rtdb.ordered-index/invalid-spec",
@@ -1474,8 +1472,6 @@
    "rtdb.s3/key-bucket-answer",
    "rtdb.seal/invalid-range",
    "rtdb.seal/io",
-   "rtdb.search/cancelled",
-   "rtdb.search/invalid-claim",
    "rtdb.search/invalid-columns",
    "rtdb.search/invalid-option",
    "rtdb.search/invalid-partition",
@@ -1569,9 +1565,7 @@
    "rtdb.side-index/kind-mismatch",
    "rtdb.side-index/reserved-kind",
    "rtdb.side-index/unknown-kind",
-   "rtdb.spatial/cancelled",
    "rtdb.spatial/invalid",
-   "rtdb.spatial/invalid-claim",
    "rtdb.spatial/invalid-columns",
    "rtdb.spatial/invalid-encoding",
    "rtdb.spatial/invalid-option",
@@ -1580,6 +1574,8 @@
    "rtdb.spatial/unknown-option",
    "rtdb.spatial/unsupported",
    "rtdb.spatial/work-limit",
+   "rtdb.sql-indexes/cancelled",
+   "rtdb.sql-indexes/invalid-claim",
    "rtdb.sql/batch-size",
    "rtdb.sql/control-size",
    "rtdb.sql/illegal-arg",
@@ -1705,11 +1701,9 @@
    "rtdb.value/time-overflow",
    "rtdb.value/unsupported-run-end-type",
    "rtdb.value/unsupported-type-rendering",
-   "rtdb.vector/cancelled",
    "rtdb.vector/component",
    "rtdb.vector/definition",
    "rtdb.vector/dimensions",
-   "rtdb.vector/invalid-claim",
    "rtdb.vector/invalid-columns",
    "rtdb.vector/invalid-spec",
    "rtdb.vector/method",
@@ -10384,6 +10378,19 @@
   ]
  },
  "renames": [
+  {
+   "names": [
+    "error.code rtdb.ordered-index/cancelled",
+    "error.code rtdb.ordered-index/invalid-claim",
+    "error.code rtdb.search/cancelled",
+    "error.code rtdb.search/invalid-claim",
+    "error.code rtdb.spatial/cancelled",
+    "error.code rtdb.spatial/invalid-claim",
+    "error.code rtdb.vector/cancelled",
+    "error.code rtdb.vector/invalid-claim"
+   ],
+   "reason": "The SQL side-index plugins share malformed-claim and cancellation codes."
+  },
   {
    "names": [
     "error.code rtdb.multi/loss-successor-unrooted"

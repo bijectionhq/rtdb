@@ -54,6 +54,7 @@ rule RepairOrderedSection {
 rule OrderedCandidatesNarrowExactResolution {
     -- Each visible match has a nominated IID.
     -- Ordered claims also emit a sound bound on the leading order key.
+    -- The ordered stream nominates each IID once using its earliest bound in the scan direction across visible versions.
     -- Row admission and predicate rechecks still apply.
     when: OrderedScanExecuted(section, snapshot, shape, candidates, visible_matches)
     requires: (shape == narrow or shape == ordered)

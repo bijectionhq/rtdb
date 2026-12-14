@@ -1,16 +1,14 @@
 //! Typed anomalies raised by the SQL side-index plugins.
 
-pub(crate) mod ordered {
-    use rtdb_value::error::{Code, IncorrectKind, InterruptedKind, Kind};
+use rtdb_value::error::{Code, IncorrectKind, InterruptedKind, Kind};
 
-    pub const CANCELLED: Code = Code::new(
-        "rtdb.ordered-index/cancelled",
-        Kind::Interrupted(InterruptedKind::Cancelled),
-    );
-    pub const INVALID_CLAIM: Code = Code::new(
-        "rtdb.ordered-index/invalid-claim",
-        Kind::Incorrect(IncorrectKind::Invalid),
-    );
+pub(crate) const INVALID_CLAIM: Code = Code::new("rtdb.sql-indexes/invalid-claim", Kind::Incorrect(IncorrectKind::Invalid));
+
+pub(crate) const CANCELLED: Code = Code::new("rtdb.sql-indexes/cancelled", Kind::Interrupted(InterruptedKind::Cancelled));
+
+pub(crate) mod ordered {
+    use rtdb_value::error::{Code, IncorrectKind, Kind};
+
     pub const INVALID_COLUMNS: Code = Code::new(
         "rtdb.ordered-index/invalid-columns",
         Kind::Incorrect(IncorrectKind::Invalid),
@@ -30,16 +28,8 @@ pub(crate) mod ordered {
 }
 
 pub(crate) mod search {
-    use rtdb_value::error::{Code, IncorrectKind, InterruptedKind, Kind};
+    use rtdb_value::error::{Code, IncorrectKind, Kind};
 
-    pub const CANCELLED: Code = Code::new(
-        "rtdb.search/cancelled",
-        Kind::Interrupted(InterruptedKind::Cancelled),
-    );
-    pub const INVALID_CLAIM: Code = Code::new(
-        "rtdb.search/invalid-claim",
-        Kind::Incorrect(IncorrectKind::Invalid),
-    );
     pub const INVALID_COLUMNS: Code = Code::new(
         "rtdb.search/invalid-columns",
         Kind::Incorrect(IncorrectKind::Invalid),
@@ -59,18 +49,10 @@ pub(crate) mod search {
 }
 
 pub(crate) mod vector {
-    use rtdb_value::error::{Code, IncorrectKind, InterruptedKind, Kind};
+    use rtdb_value::error::{Code, IncorrectKind, Kind};
 
-    pub const CANCELLED: Code = Code::new(
-        "rtdb.vector/cancelled",
-        Kind::Interrupted(InterruptedKind::Cancelled),
-    );
     pub const DEFINITION: Code = Code::new(
         "rtdb.vector/definition",
-        Kind::Incorrect(IncorrectKind::Invalid),
-    );
-    pub const INVALID_CLAIM: Code = Code::new(
-        "rtdb.vector/invalid-claim",
         Kind::Incorrect(IncorrectKind::Invalid),
     );
     pub const INVALID_COLUMNS: Code = Code::new(
@@ -88,16 +70,8 @@ pub(crate) mod vector {
 }
 
 pub(crate) mod spatial {
-    use rtdb_value::error::{Code, IncorrectKind, InterruptedKind, Kind};
+    use rtdb_value::error::{Code, IncorrectKind, Kind};
 
-    pub const CANCELLED: Code = Code::new(
-        "rtdb.spatial/cancelled",
-        Kind::Interrupted(InterruptedKind::Cancelled),
-    );
-    pub const INVALID_CLAIM: Code = Code::new(
-        "rtdb.spatial/invalid-claim",
-        Kind::Incorrect(IncorrectKind::Invalid),
-    );
     pub const INVALID_COLUMNS: Code = Code::new(
         "rtdb.spatial/invalid-columns",
         Kind::Incorrect(IncorrectKind::Invalid),
