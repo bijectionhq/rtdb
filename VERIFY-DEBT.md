@@ -744,6 +744,12 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   Run `python3 verification/rtdb/shell_gate.py --logkeeper-root <83970bd3 checkout>` and `--selftest` with the same root: the frame-commitment, restorable-floor and unborn-retirement dependency laws were rebound to the windowed keeper history and the `HeadRegister` field (`self.register`); `logkeeper-seat-roll.json` "the segment key write is create only" already failed at `ad94dcf1` and still does.
   Qualify keeper store version 7 (a checkpointed tombstone keeps its genesis scope and writer key) and the refusal of version 6 keeper media, and a `Bucket` that reports object sizes (`list_sizes`) skipping key-home tombstones without a GET.
 
+- PC-D37 awake recovery over a certified quorum fence: `fix(cell): recover a live member's failed handoff only over a certified quorum fence`.
+  Run `cargo test --locked -p rtdb-log --lib keeper::tier::tests::a_quorum_fence_is_certified_at_the_fenced_end_only_once_a_quorum_fenced_and_writes_nothing` and `cargo test --locked -p rtdb-log --lib keeper::tier::tests::a_quorum_fence_acts_only_on_a_certificate_that_verifies_again_here`.
+  Run `cargo test --locked -p rtdb-cell --lib due_runner::node_executor::tests` (`a_certified_quorum_fence_recovers_the_live_members_exact_hot_revision`, `an_unknown_quorum_fence_recovers_nothing_and_leaves_the_due_to_retry`, `a_certificate_for_another_segment_is_corrupted_never_a_basis`, `a_contradicting_fence_round_surfaces_as_the_typed_corrupted_refusal`).
+  Qualify end to end on a hosted cell: a planned handoff whose source fenced and whose successor frame was lost, with the source still a live member, is recovered by another node's awake due at the exact Hot revision; the same with one keeper unreachable (Unknown, the due retries, no seal); a healthy remote writer (Unknown every round: the due keeps retrying at the escalation ceiling until the head parks or moves); and a writer's own roll racing the recovery (one exact CAS wins).
+  Run the `tenure-fences` source mutation controls for the four new and rebound laws.
+
 ## RG-833 certified Cell projection
 
 - `feat(keys): project each certified database with its live bucket end and witness time`: written and unrun `cargo test --locked -p rtdb-adapter-api --lib evidence::recovery_certificate::tests::wire_recovery_rejects_an_omitted_database_stale_chain_and_destroyed_or_expired_generation` and `cargo check --locked -p rtdb-keys -p rtdb-adapter-api -p rtdb-adapter-server -p rtdb-cell --tests`.

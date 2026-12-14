@@ -24,7 +24,7 @@ pub mod terminal;
 pub mod terminal_register;
 pub mod time;
 
-pub use database_scope::{DatabaseLog, PoolLog, fenced_end, fork_child};
+pub use database_scope::{DatabaseLog, PoolLog, QuorumFenced, fenced_end, fork_child};
 pub use segment_log::{AppliedWatch, SegmentLogError, SegmentLogResult, QuorumHead};
 pub use limits::{CellLimits, ROLL_LEAD, backstop, roll_lead};
 pub use fresh::{FreshCut, FreshProbe, WeakFreshProbe};

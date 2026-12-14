@@ -5,7 +5,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use logkeeper_contract::{
     BatchSeal, Birth, Checkpoint, CheckpointEvidence, Clock, ColdImage, Cut, DbRef, Digest32, EndCause, Ending, FeedKey,
-    FenceCertificate, Head, HeadReads, HeadVersion, Heads, IdentityVerifier, Lsn, Maintenance, Next, ReadResult, Refusal,
+    FenceCertificate, Head, HeadReads, HeadVersion, Heads, IdentityVerifier, Lsn, Maintenance, Next, QuorumFenceOutcome, ReadResult, Refusal,
     RootBasis, Scope, SealEnvelope, Sealed, SegmentGenesis, SegmentId, SegmentKeys, SegmentReads, SegmentRef, Versioned, WriteError, WriteResult, fork_chain,
 };
 use rtdb_value::error::{Anomaly, Result};
@@ -192,6 +192,24 @@ pub struct DatabaseLog {
 }
 
 impl DatabaseLog {
+    /// One read-only quorum-fence round of `segment`, a segment of this database (Logkeeper QUORUM-FENCE-CERT). It
+    /// fences, repairs and writes nothing. `Certified` only when the round's certificate verifies again here, against
+    /// `segment` under this log's verifier and the segment's own writer binding; Logkeeper's `Unknown` stays
+    /// [`QuorumFenced::Unknown`]. Verified fenced positions that contradict each other are Logkeeper's `Corrupted`,
+    /// and a certificate that does not verify here is refused as its check refuses it.
+    pub async fn quorum_fence(&self, segment: &SegmentRef) -> ReadResult<QuorumFenced> {
+        if !segment.db().same_database(&self.db) || !segment.genesis.verify_writer_binding(self.verifier.as_ref()) {
+            return Err(Refusal::Corrupted);
+        }
+        match self.segments.quorum_fence(segment).await? {
+            QuorumFenceOutcome::Certified(fence) => {
+                let (end, chain) = fence.verify(segment, self.verifier.as_ref())?;
+                Ok(QuorumFenced::Certified { segment: segment.id, end, chain })
+            }
+            QuorumFenceOutcome::Unknown { .. } => Ok(QuorumFenced::Unknown),
+        }
+    }
+
     pub fn facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
         self.scoped_heads.as_ref().map_or(&rtdb_history::frame_facts::AlignedFacts, |registers| registers.facts)
     }
@@ -920,6 +938,16 @@ pub(crate) async fn segment_holding_from(
 /// parent checkpoint's and the cap.
 pub fn fork_child(parent: &Checkpoint, cap: Lsn) -> Cut {
     Cut { through: cap, chain: fork_chain(parent, cap), last_masking: Lsn(parent.last_masking.0.min(cap.0)) }
+}
+
+/// What one read-only quorum-fence round proved of a segment ([`DatabaseLog::quorum_fence`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuorumFenced {
+    /// A quorum of the segment's members is fenced, verified again where it was read: no position above `end` ever
+    /// commits, and `chain` is the ciphertext chain at `end`.
+    Certified { segment: SegmentId, end: Lsn, chain: Digest32 },
+    /// Not proven either way. Never "the writer is live" and never a fence: the caller asks again later.
+    Unknown,
 }
 
 /// The end and chain digest a fence recovered, once its certificate holds a quorum of replies signed by keeper

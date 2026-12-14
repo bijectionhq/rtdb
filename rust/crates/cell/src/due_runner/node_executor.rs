@@ -8,7 +8,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use logkeeper_contract::{EndCause, Head, KeeperId, KeyDigest, Member, Refusal, SegmentId, WriteError};
 use rtdb_effects::WallClock;
-use rtdb_log::{KeeperTime, PoolLog, log_error, write_error};
+use rtdb_log::{KeeperTime, PoolLog, QuorumFenced, log_error, write_error};
 use rtdb_log::ended::LogEnded;
 use rtdb_store::fork_upload::staging::{ForkStagingPhase, staging_pending};
 use rtdb_store::register::{Cell, Db, Millis, Pool};
@@ -85,9 +85,39 @@ pub enum SegmentFenceOutcome {
 }
 
 /// A keeper-confirmed fence of the segment in one checked Hot revision.
+#[derive(Debug, PartialEq, Eq)]
 pub struct ConfirmedSegmentFence {
     database: Db,
     predecessor: Handed,
+}
+
+/// What the awake timer does with a `Hot` head another node's writer holds.
+enum AwakeAct {
+    /// Wake under this basis.
+    Wake(WakeBasis),
+    /// Seat over the exact `Hot` revision whose segment a certified quorum fence confirmed.
+    Recover(ConfirmedSegmentFence),
+}
+
+/// The exact `Hot` revision `subject` names, recoverable once a read-only quorum-fence round of its own segment
+/// certified, and verified again where it was read, that no position above its fenced end ever commits. An unknown
+/// round is neither "the writer is live" nor a fence, so it recovers nothing and the due retries. A certificate for
+/// another segment contradicts the checked head: it is `Corrupted`, never a basis.
+fn certified_predecessor(db: Db, subject: &HotWriter, fenced: QuorumFenced) -> Result<Option<ConfirmedSegmentFence>> {
+    match fenced {
+        QuorumFenced::Certified { segment, end, chain } if segment == subject.segment() => {
+            tracing::info!(
+                %db, version = subject.version(), segment = %segment.0, end = end.0, chain = ?chain,
+                "A quorum of the live member's segment is fenced; recovering its exact Hot predecessor",
+            );
+            Ok(Some(ConfirmedSegmentFence {
+                database: db,
+                predecessor: Handed { version: subject.version(), last_writer: subject.writer() },
+            }))
+        }
+        QuorumFenced::Certified { .. } => Err(log_error(Refusal::Corrupted)),
+        QuorumFenced::Unknown => Ok(None),
+    }
 }
 
 /// The base results of a hold-close visit.
@@ -543,22 +573,29 @@ impl NodeDueExecutor {
         }
     }
 
-    /// The awake timer's basis for `db`'s `Hot` head. This node's own head is reevaluated. Another node's writer is
+    /// What the awake timer does with `db`'s `Hot` head. This node's own head is reevaluated. Another node's writer is
     /// fenced only after its exact advertisement, chosen by the genesis's verified writer binding, settles absent. A
-    /// live writer is reevaluated and its wake redirects. An unresolved writer leaves the due to its retry.
-    async fn awake_basis(&self, db: Db) -> Result<Option<WakeBasis>> {
-        let Some((_, Place::Writer(_))) = self.acts.heads().locate(db).await? else { return Ok(Some(WakeBasis::Reevaluate)) };
+    /// live member's writer is recovered only over a certified quorum fence of its segment (a handoff that fenced it
+    /// and failed). An unresolved writer, or a live one whose fence is unproven, leaves the due to its retry.
+    async fn awake_basis(&self, db: Db) -> Result<Option<AwakeAct>> {
+        let Some((_, Place::Writer(_))) = self.acts.heads().locate(db).await? else {
+            return Ok(Some(AwakeAct::Wake(WakeBasis::Reevaluate)));
+        };
         let log = self.log.database(db.0);
         let head = log.head().await.map_err(log_error)?;
         let Some(subject) = HotWriter::bound(&log, &head) else { return Ok(None) };
         let records = self.registers.control_records();
         let deadline = DispatchBudget::standard().deadline();
-        Ok(match Membership::exact_writer_standing(&records, &self.cell, &self.pool, subject, self.wall.as_ref(), deadline).await {
+        Ok(match Membership::exact_writer_standing(&records, &self.cell, &self.pool, subject.clone(), self.wall.as_ref(), deadline).await {
             NamedWriter::Absent(absence) => {
                 absence.trace_nomination();
-                Some(WakeBasis::Absent(absence))
+                Some(AwakeAct::Wake(WakeBasis::Absent(absence)))
             }
-            NamedWriter::Live => Some(WakeBasis::Reevaluate),
+            NamedWriter::Live => {
+                let Some(segment) = head.value.segment() else { return Ok(None) };
+                let fenced = log.quorum_fence(&segment).await.map_err(log_error)?;
+                certified_predecessor(db, &subject, fenced)?.map(AwakeAct::Recover)
+            }
             NamedWriter::Unknown => None,
         })
     }
@@ -818,15 +855,22 @@ impl DueExecutor for NodeDueExecutor {
                 }
             }
             DuePurpose::Awake { .. } => match self.classify_head(db).await? {
-                HeadFireState::Hot => {
-                    let Some(basis) = self.awake_basis(db).await? else { return Ok(FireOutcome::NotYet) };
-                    match self.acts.wake(db, basis, SeatKind::Serving).await? {
+                HeadFireState::Hot => match self.awake_basis(db).await? {
+                    None => Ok(FireOutcome::NotYet),
+                    Some(AwakeAct::Wake(basis)) => match self.acts.wake(db, basis, SeatKind::Serving).await? {
                         Outcome::Writing { .. } | Outcome::Redirect { .. } | Outcome::Done | Outcome::Created { .. } => {
                             Ok(FireOutcome::Done)
                         }
                         Outcome::Gone | Outcome::Elsewhere { .. } => Ok(FireOutcome::Superseded),
-                    }
-                }
+                    },
+                    Some(AwakeAct::Recover(certified)) => match self.acts.handoff(certified.database, certified.predecessor).await {
+                        Err(error) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => Ok(FireOutcome::NotYet),
+                        Ok(Outcome::Redirect { .. }) => Ok(FireOutcome::NotYet),
+                        Ok(Outcome::Gone | Outcome::Elsewhere { .. }) => Ok(FireOutcome::Superseded),
+                        Ok(_) => Ok(FireOutcome::Done),
+                        Err(error) => Err(error),
+                    },
+                },
                 HeadFireState::Cold
                 | HeadFireState::Suspended
                 | HeadFireState::EndDropped
@@ -931,6 +975,51 @@ mod tests {
         let successor = logs.writer(issuer, 2).await.unwrap();
         assert!(matches!(successor.status().role, rtdb_writer::Role::Writer(successor_epoch) if successor_epoch.0 > epoch));
         assert!(SlotRecord::current(store, issuer).await.unwrap().instances.is_empty());
+    }
+
+    fn live_member_writer(segment: u128) -> (Db, HotWriter) {
+        let db = logkeeper_contract::DbRef {
+            cell: logkeeper_contract::CellId::new("c1").unwrap(),
+            pool: logkeeper_contract::PoolId::new(
+                logkeeper_contract::DomainId::new("d1").unwrap(), logkeeper_contract::PoolName::new("p1").unwrap(),
+            ),
+            db: logkeeper_contract::DbId(101),
+        };
+        let subject = HotWriter::named(
+            db, 6, SegmentId(segment), [4; 32], rtdb_store::register::NodeId::new("live-member"),
+        );
+        (Db(Uuid::from_u128(101)), subject)
+    }
+
+    #[test]
+    fn a_certified_quorum_fence_recovers_the_live_members_exact_hot_revision() {
+        let (db, subject) = live_member_writer(9);
+        let certified = QuorumFenced::Certified { segment: SegmentId(9), end: logkeeper_contract::Lsn(12), chain: [5; 32] };
+        assert_eq!(
+            certified_predecessor(db, &subject, certified).unwrap(),
+            Some(ConfirmedSegmentFence { database: db, predecessor: Handed { version: 6, last_writer: [4; 32] } }),
+        );
+    }
+
+    #[test]
+    fn an_unknown_quorum_fence_recovers_nothing_and_leaves_the_due_to_retry() {
+        let (db, subject) = live_member_writer(9);
+        assert_eq!(certified_predecessor(db, &subject, QuorumFenced::Unknown).unwrap(), None);
+    }
+
+    #[test]
+    fn a_certificate_for_another_segment_is_corrupted_never_a_basis() {
+        let (db, subject) = live_member_writer(9);
+        let foreign = QuorumFenced::Certified { segment: SegmentId(10), end: logkeeper_contract::Lsn(12), chain: [5; 32] };
+        let error = certified_predecessor(db, &subject, foreign).unwrap_err();
+        assert_eq!(error, log_error(Refusal::Corrupted));
+    }
+
+    #[test]
+    fn a_contradicting_fence_round_surfaces_as_the_typed_corrupted_refusal() {
+        let error = log_error(Refusal::Corrupted);
+        assert_eq!(error.code, rtdb_log::errors::REFUSED_FAULT);
+        assert_ne!(error.code, log_error(Refusal::Unreachable).code, "contradicting signed fences are not unavailability");
     }
 
     #[test]

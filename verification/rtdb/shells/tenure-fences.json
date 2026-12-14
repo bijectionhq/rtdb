@@ -281,7 +281,17 @@
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "the awake timer fences another node's writer only on its settled exact absence and retries an unresolved one (PC-D37 slice 3)": "NamedWriter::Absent\\(absence\\) => \\{\\s*absence\\.trace_nomination\\(\\);\\s*Some\\(WakeBasis::Absent\\(absence\\)\\)\\s*\\}\\s*NamedWriter::Live => Some\\(WakeBasis::Reevaluate\\),\\s*NamedWriter::Unknown => None,[\\s\\S]*?let Some\\(basis\\) = self\\.awake_basis\\(db\\)\\.await\\? else \\{ return Ok\\(FireOutcome::NotYet\\) \\};\\s*match self\\.acts\\.wake\\(db, basis, SeatKind::Serving\\)\\.await\\?"
+        "the awake timer fences another node's writer only on its settled exact absence and retries an unresolved one (PC-D37 slice 3)": "NamedWriter::Absent\\(absence\\) => \\{\\s*absence\\.trace_nomination\\(\\);\\s*Some\\(AwakeAct::Wake\\(WakeBasis::Absent\\(absence\\)\\)\\)\\s*\\}[\\s\\S]*?NamedWriter::Unknown => None,[\\s\\S]*?HeadFireState::Hot => match self\\.awake_basis\\(db\\)\\.await\\? \\{\\s*None => Ok\\(FireOutcome::NotYet\\),\\s*Some\\(AwakeAct::Wake\\(basis\\)\\) => match self\\.acts\\.wake\\(db, basis, SeatKind::Serving\\)\\.await\\?",
+        "the awake timer recovers a live member's writer only over a certified quorum fence of its own segment and retries an unknown round (PC-D37 quorum fence)": "fn certified_predecessor\\(db: Db, subject: &HotWriter, fenced: QuorumFenced\\) -> Result<Option<ConfirmedSegmentFence>> \\{\\s*match fenced \\{\\s*QuorumFenced::Certified \\{ segment, end, chain \\} if segment == subject\\.segment\\(\\) => \\{[\\s\\S]*?predecessor: Handed \\{ version: subject\\.version\\(\\), last_writer: subject\\.writer\\(\\) \\},[\\s\\S]*?QuorumFenced::Certified \\{ \\.\\. \\} => Err\\(log_error\\(Refusal::Corrupted\\)\\),\\s*QuorumFenced::Unknown => Ok\\(None\\),[\\s\\S]*?NamedWriter::Live => \\{\\s*let Some\\(segment\\) = head\\.value\\.segment\\(\\) else \\{ return Ok\\(None\\) \\};\\s*let fenced = log\\.quorum_fence\\(&segment\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*certified_predecessor\\(db, &subject, fenced\\)\\?\\.map\\(AwakeAct::Recover\\)\\s*\\}",
+        "a certified awake recovery seats only the exact Hot revision it confirmed (PC-D37 quorum fence)": "Some\\(AwakeAct::Recover\\(certified\\)\\) => match self\\.acts\\.handoff\\(certified\\.database, certified\\.predecessor\\)\\.await \\{\\s*Err\\(error\\) if error\\.is\\(&Kind::Conflict\\(ConflictKind::HeadMoved\\)\\) => Ok\\(FireOutcome::NotYet\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/database_scope.rs"
+      ],
+      "require": {
+        "a quorum fence is certified only when its certificate verifies again where it is read, and an unknown round stays unknown (PC-D37 quorum fence)": "pub async fn quorum_fence\\(&self, segment: &SegmentRef\\) -> ReadResult<QuorumFenced> \\{\\s*if !segment\\.db\\(\\)\\.same_database\\(&self\\.db\\) \\|\\| !segment\\.genesis\\.verify_writer_binding\\(self\\.verifier\\.as_ref\\(\\)\\) \\{\\s*return Err\\(Refusal::Corrupted\\);\\s*\\}\\s*match self\\.segments\\.quorum_fence\\(segment\\)\\.await\\? \\{\\s*QuorumFenceOutcome::Certified\\(fence\\) => \\{\\s*let \\(end, chain\\) = fence\\.verify\\(segment, self\\.verifier\\.as_ref\\(\\)\\)\\?;\\s*Ok\\(QuorumFenced::Certified \\{ segment: segment\\.id, end, chain \\}\\)\\s*\\}\\s*QuorumFenceOutcome::Unknown \\{ \\.\\. \\} => Ok\\(QuorumFenced::Unknown\\),"
       }
     },
     {

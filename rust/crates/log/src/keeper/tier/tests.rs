@@ -1170,3 +1170,101 @@ async fn a_seal_lookup_on_a_stale_observation_leaves_other_tasks_head_register_r
     assert_eq!(reads.seen_by_lookup.lock().clone().unwrap().version, stale.head.version);
     assert_eq!(reads.seen_by_other_task.lock().clone().unwrap().version, current.version);
 }
+
+/// A segment reader whose quorum-fence round answers what the test sets, and delegates everything else.
+struct ScriptedFenceRound {
+    inner: Arc<dyn logkeeper_contract::SegmentReads>,
+    round: parking_lot::Mutex<Option<logkeeper_contract::ReadResult<logkeeper_contract::QuorumFenceOutcome>>>,
+}
+
+impl logkeeper_contract::SegmentReads for ScriptedFenceRound {
+    fn query<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Query>> {
+        self.inner.query(segment)
+    }
+    fn read<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, from: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Page>> {
+        self.inner.read(segment, from, max)
+    }
+    fn predecessor<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::SegmentRef>>> {
+        self.inner.predecessor(segment)
+    }
+    fn genesis<'a>(&'a self, segment: logkeeper_contract::SegmentId, members: &'a [logkeeper_contract::Member]) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::SegmentRef>> {
+        self.inner.genesis(segment, members)
+    }
+    fn latest_seal<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<logkeeper_contract::BatchSeal>>> {
+        self.inner.latest_seal(segment)
+    }
+    fn seals_after<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, after: logkeeper_contract::Lsn, max: usize) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Vec<logkeeper_contract::BatchSeal>>> {
+        self.inner.seals_after(segment, after, max)
+    }
+    fn seal_holding<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, at: logkeeper_contract::Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::BatchSeal>> {
+        self.inner.seal_holding(segment, at)
+    }
+    fn plain_batch<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, at: logkeeper_contract::Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::PlainBatch>> {
+        self.inner.plain_batch(segment, at)
+    }
+    fn recovery_bound<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, held: &'a logkeeper_contract::BatchSeal) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::RecoveryBound>> {
+        self.inner.recovery_bound(segment, held)
+    }
+    fn stamp<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Stamps>> {
+        self.inner.stamp(segment)
+    }
+    fn quorum_fence<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::QuorumFenceOutcome>> {
+        let scripted = self.round.lock().take();
+        Box::pin(async move {
+            match scripted {
+                Some(round) => round,
+                None => self.inner.quorum_fence(segment).await,
+            }
+        })
+    }
+}
+
+async fn serving_database(keepers: &MemoryKeepers, id: u128) -> (crate::DatabaseLog, logkeeper_contract::SegmentRef, Box<dyn logkeeper_contract::Writer>) {
+    let cell = CellId::new("cell").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let tier = tier(keepers, &cell, &pool, &cell);
+    let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+        .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(id));
+    let born = log.create(Bytes::from_static(b"root")).await.unwrap();
+    let Sealed::Hot { head, writer } = log.seal(born.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap()
+        else { panic!("expected a serving epoch"); };
+    (log, head.value.segment().unwrap(), writer)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_quorum_fence_is_certified_at_the_fenced_end_only_once_a_quorum_fenced_and_writes_nothing() {
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(CellId::new("cell").unwrap()).unwrap();
+    let (log, segment, _writer) = serving_database(&keepers, 61).await;
+    let before = log.observe_head().await.unwrap().head;
+    assert_eq!(log.quorum_fence(&segment).await, Ok(crate::QuorumFenced::Unknown), "an open segment is never certified");
+    assert_eq!(log.observe_head().await.unwrap().head, before, "an unknown round fences nothing");
+    let fenced = log.maintenance.fence(&segment).await.unwrap();
+    let (end, chain) = crate::fenced_end(log.verifier.as_ref(), &segment, fenced).unwrap();
+    assert_eq!(
+        log.quorum_fence(&segment).await,
+        Ok(crate::QuorumFenced::Certified { segment: segment.id, end, chain }),
+    );
+    assert_eq!(log.observe_head().await.unwrap().head, before, "the certified round wrote nothing");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_quorum_fence_acts_only_on_a_certificate_that_verifies_again_here() {
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(CellId::new("cell").unwrap()).unwrap();
+    let (mut log, segment, _writer) = serving_database(&keepers, 62).await;
+    let scripted = Arc::new(ScriptedFenceRound { inner: Arc::clone(&log.segments), round: parking_lot::Mutex::new(None) });
+    log.segments = scripted.clone();
+
+    let forged = logkeeper_contract::QuorumFence {
+        segment: segment.id,
+        certificate: logkeeper_contract::FenceCertificate { replies: Vec::new() },
+    };
+    *scripted.round.lock() = Some(Ok(logkeeper_contract::QuorumFenceOutcome::Certified(forged)));
+    assert_eq!(log.quorum_fence(&segment).await, Err(Refusal::InvalidFence), "a certificate without a quorum is never acted on");
+
+    *scripted.round.lock() = Some(Err(Refusal::Corrupted));
+    assert_eq!(log.quorum_fence(&segment).await, Err(Refusal::Corrupted), "contradicting fenced positions stay corrupted");
+
+    let mut foreign = segment.clone();
+    foreign.genesis.db.db = DbId(63);
+    assert_eq!(log.quorum_fence(&foreign).await, Err(Refusal::Corrupted), "another database's segment is never this one's proof");
+}

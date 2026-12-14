@@ -5988,3 +5988,12 @@ The selftest controls follow `19f593963f`, which split out `rtdb-index-witness` 
 | Seal reads carry the envelope, other reads carry the bound input, and the seal CAS and its readback carry the original envelope. | Rebound from `Objects` to Logkeeper's `HeadRegister` field. | `logkeeper-restorable-floor.json` and `logkeeper-unborn-retirement.json` bind `self.register`; the existing mutants are unchanged. |
 | The segment key write is create only. | Rebound to the generation-bound segment key envelope. | `logkeeper-seat-roll.json` binds `seg_aad(pool, Some(generation), ..)` and `seg_payload(pool, generation, ..)` before the create-only commit. It already failed at `ad94dcf1`. |
 | RTDB's head judge is reached by every head read and seal of a client. | Strengthened. | `ScopedHeadRegisters` implements `HeadRegister` and no longer `Objects`, so no client can address it as a plain store; plain stores reach Logkeeper only through the blanket `HeadRegister` defaults, which refuse register inputs and move controls. |
+
+## PC-D37 awake recovery over a certified quorum fence
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| The awake timer fences another node's writer only on its settled exact absence and retries an unresolved one. | Preserved and rebound to `AwakeAct::Wake`. | `tenure-fences.json`; the Unknown mutant now returns a reevaluating wake. |
+| The awake timer redirects to a live writer and answers Done without a fence. | GONE BY DESIGN. A live member's writer is recovered only over a certified quorum fence of its own segment, and an unknown round leaves the due to retry instead of answering Done. | `tenure-fences.json` binds the Live branch to `DatabaseLog::quorum_fence` and `certified_predecessor`. Mutants: an unknown round recovering, a certificate for any segment, a foreign certificate settling as `Ok(None)`, and the Live branch reevaluating. |
+| A certified recovery seats only the exact Hot revision it confirmed. | Added. | Binds `self.acts.handoff(certified.database, certified.predecessor)` with `HeadMoved` retried. The mutant wakes ordinarily. |
+| A quorum fence is certified only when its certificate verifies again where it is read, and an unknown round stays unknown. | Added. | Binds `QuorumFence::verify` against the segment under the log's verifier, the database and writer-binding check, and `Unknown` mapping to `QuorumFenced::Unknown`. Mutants: skipping verification, certifying an unknown round, and dropping the database check. |

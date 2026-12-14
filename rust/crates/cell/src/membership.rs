@@ -82,6 +82,10 @@ impl HotWriter {
 
     pub(crate) fn version(&self) -> u64 { self.version }
 
+    pub(crate) fn segment(&self) -> logkeeper_contract::SegmentId { self.segment }
+
+    pub(crate) fn writer(&self) -> logkeeper_contract::KeyDigest { self.writer }
+
     #[cfg(test)]
     pub(crate) fn named(
         db: logkeeper_contract::DbRef, version: u64, segment: logkeeper_contract::SegmentId,

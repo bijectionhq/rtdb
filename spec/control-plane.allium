@@ -421,7 +421,7 @@ rule NamedWriterAbsenceSettled {
     -- The nomination names the database, Hot head version, segment, writer key and node.
     -- A wake that locates a different head version or writer discards it and redirects, and the keeper seal compares the same version.
     -- Demand wake, the awake timer and the receiving SealAbsent each resolve their own exact read.
-    -- The awake timer reevaluates this node's own head, redirects to a live writer and leaves an unresolved writer to its retry.
+    -- The awake timer reevaluates this node's own head and leaves an unresolved writer to its retry; a live writer is recovered only under rule AwakeRecoversCertifiedQuorumFence.
     when: WriterAbsenceNominated(predecessor, binding_verified, read, settled_at, nomination)
     requires: binding_verified
         and read.node == predecessor.writer_node
@@ -558,6 +558,28 @@ rule SegmentDueSeatsConfirmedPredecessor {
 
     ensures:
         seal.predecessor = predecessor
+}
+
+rule AwakeRecoversCertifiedQuorumFence {
+    -- The awake timer may recover a Hot head whose bound writer is still a live member, as when that writer's handoff fenced its segment and then failed.
+    -- The only basis is a read-only quorum-fence round of the head's own segment that Logkeeper answers Certified.
+    -- The certificate is verified again where it is used, against the segment and the cell's keeper identities, and yields the fenced end E and its chain.
+    -- No position of the predecessor above E ever commits, so the recovery seals over that exact Hot revision and its writer; a changed revision refuses the seal.
+    -- An Unknown round is never evidence that the writer is live and never a fence: the due retries.
+    -- Verified fenced positions that contradict each other, or a certificate for another segment, are the typed Corrupted refusal and recover nothing.
+    -- The round fences, repairs and writes nothing.
+    when: AwakeQuorumRecovery(predecessor, member_live, round, certificate, seal)
+    requires: member_live
+        and predecessor.kind == Hot
+        and round.outcome == Certified
+        and certificate.segment == predecessor.segment
+        and certificate.verified_at_use
+        and certificate.holds_quorum
+
+    ensures:
+        seal.predecessor = predecessor
+        seal.predecessor_writer = predecessor.writer
+        seal.certified_end = certificate.end
 }
 
 rule LifecycleDispatchUsesCallerDeadline {
