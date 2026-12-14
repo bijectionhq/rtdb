@@ -495,3 +495,106 @@ fn a_follower_reads_what_a_node_reads_and_writes_only_its_own_member_record() {
     }
     assert_eq!(strings(&statement(&follower, "FollowerKeeperHeadsAndHints")["Action"]), ["s3:GetObject"]);
 }
+
+fn s3_decisions<'a>(
+    statements: &'a [Value], action: &str, resource: &str, request: &[(&str, &str)],
+) -> Vec<&'a Value> {
+    statements.iter().filter(|statement| {
+        strings(&statement["Action"]).iter().any(|pattern| covers(pattern, action)) &&
+            strings(&statement["Resource"]).iter().any(|pattern| covers(pattern, resource)) &&
+            statement.get("Condition").is_none_or(|condition| {
+                condition.as_object().unwrap().iter().all(|(operator, entries)| {
+                    entries.as_object().unwrap().iter().all(|(key, expected)| {
+                        let actual = request.iter().find_map(|(name, value)| (*name == key.as_str()).then_some(*value));
+                        strings(expected).iter().any(|expected| match operator.as_str() {
+                            "Null" => actual.is_none().to_string() == *expected,
+                            "StringEquals" | "Bool" => actual == Some(expected.as_str()),
+                            "StringLike" | "ArnLike" => actual.is_some_and(|actual| covers(expected, actual)),
+                            "ArnNotEquals" => actual != Some(expected.as_str()),
+                            _ => panic!("unhandled IAM operator {operator}"),
+                        })
+                    })
+                })
+            })
+    }).collect()
+}
+
+fn s3_allowed(statements: &[Value], action: &str, resource: &str, request: &[(&str, &str)]) -> bool {
+    let matches = s3_decisions(statements, action, resource, request);
+    matches.iter().any(|statement| statement["Effect"] == "Allow")
+        && !matches.iter().any(|statement| statement["Effect"] == "Deny")
+}
+
+#[test]
+fn effective_register_bucket_policy_preserves_conditional_heads_and_annexes() {
+    use logkeeper_contract::{CellId, DbId, DbRef, DomainId, PoolId, PoolName};
+
+    let address = |domain| DbRef {
+        cell: CellId::new("c1").unwrap(),
+        pool: PoolId::new(DomainId::new(domain).unwrap(), PoolName::new("p1").unwrap()),
+        db: DbId(1),
+    };
+    let keys = |db: &DbRef| {
+        let control = rtdb_log::scoped_head::control_record_key(db, [0; 32]);
+        let (annex, _) = control.rsplit_once('/').unwrap();
+        [logkeeper::head_key(db), format!("{annex}/seal-preparations"), control]
+    };
+    let bucket = section(None, "bucket");
+    let tls = [("aws:SecureTransport", "true")];
+    let node = [section(Some("p1"), "node"), bucket.clone()].concat();
+    let node_context = [("aws:SecureTransport", "true"), ("aws:PrincipalArn", "arn:aws:iam::1:role/rtdb.c1.p1.node")];
+    let conditional = |header| [node_context[0], node_context[1], header];
+    let set = conditional(("s3:if-match", "\"stale\""));
+    let absent = conditional(("s3:if-none-match", "*"));
+    let wrong = conditional(("s3:if-none-match", "\"another-tag\""));
+    let protected = [
+        section(Some("p1"), "worker"), section(Some("p1"), "follower"),
+        section(None, "issuer"), section(None, "ingress"),
+    ];
+    for key in keys(&address("d1")) {
+        let resource = format!("{REGISTERS}/{key}");
+        assert!(s3_allowed(&node, "s3:GetObject", &resource, &tls));
+        assert!(s3_allowed(&node, "s3:PutObject", &resource, &set));
+        assert!(s3_allowed(&node, "s3:PutObject", &resource, &absent));
+        assert!(!s3_allowed(&node, "s3:PutObject", &resource, &wrong));
+        assert!(!s3_allowed(&node, "s3:PutObject", &resource, &node_context));
+        assert!(!s3_allowed(&node, "s3:PutObject", &format!("arn:aws:s3:::foreign/{key}"), &absent));
+        assert!(s3_allowed(&protected[1], "s3:GetObject", &resource, &tls));
+        for role in &protected {
+            let effective = [role.to_vec(), bucket.clone()].concat();
+            assert!(!s3_allowed(&effective, "s3:PutObject", &resource, &absent));
+            assert!(!s3_allowed(&effective, "s3:PutObject", &resource, &set));
+            assert!(!s3_allowed(&effective, "s3:DeleteObject", &resource, &set));
+        }
+    }
+    for key in keys(&address("d12")) {
+        let resource = format!("{REGISTERS}/{key}");
+        assert!(!s3_allowed(&node, "s3:GetObject", &resource, &tls));
+        assert!(!s3_allowed(&node, "s3:PutObject", &resource, &set));
+        assert!(!s3_allowed(&node, "s3:PutObject", &resource, &absent));
+    }
+    let hint = |cell| format!("{REGISTERS}/{}", logkeeper_proto::hint_object_key(cell, logkeeper_contract::KeeperId(1)));
+    assert!(s3_allowed(&node, "s3:GetObject", &hint("c1"), &tls));
+    assert!(!s3_allowed(&node, "s3:GetObject", &hint("c12"), &tls));
+}
+
+#[test]
+fn effective_control_list_distinguishes_the_census_grant_from_bucket_listing() {
+    let control = [section(None, "control"), section(None, "bucket")].concat();
+    let family = ControlFamily::FenceEnrollment.declaration();
+    let exact = family.prefix("c1", &[]).unwrap();
+    let scoped = family.prefix("c1", &["ns"]).unwrap();
+    let exact = format!("registers/{exact}");
+    let scoped = format!("registers/{scoped}");
+    for (prefix, scoped_grant) in [
+        ("head/", true), (exact.trim_end_matches('/'), true), (exact.as_str(), true), (scoped.as_str(), true),
+        ("head/d1/", false), ("head-annex/", false), ("registers/rtdb/cell/c12/", false), ("", false),
+    ] {
+        let context = [("aws:SecureTransport", "true"), ("s3:prefix", prefix)];
+        let matches = s3_decisions(&control, "s3:ListBucket", REGISTERS, &context);
+        assert_eq!(matches.iter().any(|statement| statement["Sid"] == "ControlFenceRecoveryList"), scoped_grant, "{prefix}");
+        assert!(matches.iter().any(|statement| statement["Sid"] == "ControlPoolSelfRead"), "{prefix}");
+        assert!(s3_allowed(&control, "s3:ListBucket", REGISTERS, &context), "{prefix}");
+    }
+    assert!(!s3_allowed(&control, "s3:ListBucket", "arn:aws:s3:::foreign", &[("s3:prefix", "head/")]));
+}

@@ -7429,3 +7429,13 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun: `cargo test --locked -p rtdb-keys --lib disk_loss_rejects_reused_voter_ids_and_recovers_the_original_membership_change`.
 - Mount membership through the qualified consensus journal and verify old-ID fencing, durable retention of the retired identities, ambiguity after membership change, replacement under quorum loss, and independence of the three regions in final-phase fault tests.
+
+## PC-D30 Wave 4 · mounted IAM baseline
+
+- Written and unrun. Run `cargo test --locked -p rtdb-deploy --lib mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces`, `cargo test --locked -p rtdb-deploy --lib effective_register_bucket_policy`, `cargo test --locked -p rtdb-deploy --lib effective_control_list`, and `cargo test --locked -p rtdb-deploy --lib each_roots_terraform_template_is_its_rendered_policy`.
+- Initialize both AWS roots and run `terraform -chdir=aws/terraform/rtdb-cell test` and `terraform -chdir=aws/terraform/rtdb-pool test` with their mock providers.
+- Run `python3 -m unittest discover -s rust/release -p test_manifest.py` and qualify the module trees, node image, pinned fleet image and proof inputs against the same release manifest.
+- Live qualification still owes signed S3 requests from the actual ECS principal, both installed policies and all applicable boundaries and denies, the pinned fleet's hint and advance-directory operations, and a one-database activation checkpoint.
+- The current `ControlPoolSelfRead` policy allows bucket `ListBucket` without a prefix condition, so Control can list `head/d1/`, `head-annex/` and an empty prefix independently of `ControlFenceRecoveryList`.
+  Record the same inherited bucket listing for node, worker, follower and ingress roles where their other effective policy permits it.
+  Preserve baseline policy bytes pending owner disposition of this reach.

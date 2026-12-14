@@ -55,9 +55,7 @@ pub(super) async fn with_log_objects(
         Deployment::Cloud(cloud) => {
             let http = super::aws_http(effects)?;
             let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).http_client(http.clone()).load().await;
-            let controls = open_s3(&cloud.registers, effects, http, &aws).await?;
-            // Logkeeper's keepers and IAM use the bucket's head/ and hint/ namespaces.
-            let media = Arc::new(logkeeper_net::S3Objects::new(aws_sdk_s3::Client::new(&aws), &cloud.registers.bucket));
+            let (controls, media) = aws_register_spaces(&cloud.registers, effects, http, &aws).await?;
             Ok((controls, media.clone(), media))
         }
         Deployment::Local(local) => {
@@ -68,6 +66,15 @@ pub(super) async fn with_log_objects(
             Ok((controls, heads, hints))
         }
     }
+}
+
+async fn aws_register_spaces(
+    location: &S3Location, effects: &Effects, http: rtdb_outbound::AwsHttpClient, aws: &aws_config::SdkConfig,
+) -> Result<(rtdb_blob::RegisterSpace, Arc<logkeeper_net::S3Objects>)> {
+    let controls = open_s3(location, effects, http, aws).await?;
+    // Logkeeper's keepers and IAM use the bucket's head/ and hint/ namespaces.
+    let media = Arc::new(logkeeper_net::S3Objects::new(aws_sdk_s3::Client::new(aws), &location.bucket));
+    Ok((controls, media))
 }
 
 /// Read the raw files published by local Logkeeper servers in their configured hint directory.
@@ -124,6 +131,9 @@ async fn open_s3(
     let opened = cfg.open(http, creds, rtdb_blob::IoRegion::new(), &storage_root).await?;
     Ok(opened.registers)
 }
+
+#[cfg(test)]
+mod iam_parity;
 
 #[cfg(test)]
 mod tests {

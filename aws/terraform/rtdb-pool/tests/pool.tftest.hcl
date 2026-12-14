@@ -130,6 +130,23 @@ run "a_member_pool_runs_locally_and_points_to_home_storage" {
     )
     error_message = "Member tasks translate zone names to home and retain home register and storage authority."
   }
+  assert {
+    condition = alltrue([
+      for role, sid in { node = "NodeKeeperHeadsAndHints", follower = "FollowerKeeperHeadsAndHints" } :
+      length([for statement in jsondecode(aws_iam_role_policy.registers[role].policy).Statement : statement if statement.Sid == sid]) == 1 &&
+      alltrue([
+        for statement in jsondecode(aws_iam_role_policy.registers[role].policy).Statement :
+        statement.Effect == "Allow" && toset(statement.Action) == toset(["s3:GetObject"]) &&
+        toset(statement.Resource) == toset([
+          "${var.cell.registers_arn}/head/main/*",
+          "${var.cell.registers_arn}/head-annex/main/*",
+          "${var.cell.registers_arn}/hint/cell-a/*",
+        ]) && !can(statement.Condition)
+        if statement.Sid == sid
+      ])
+    ])
+    error_message = "Both installed member role policies read heads and annexes in the bound home domain and hints in the cell."
+  }
 }
 
 run "a_member_cluster_cannot_fall_back_to_the_home_network" {

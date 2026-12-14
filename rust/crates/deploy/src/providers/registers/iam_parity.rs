@@ -1,0 +1,180 @@
+use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc, time::{Duration, SystemTime}};
+
+use aws_sdk_s3::config::{Credentials, SharedCredentialsProvider};
+use bytes::Bytes;
+use logkeeper::{Condition, Objects, RegisterError, Tag, head_key};
+use logkeeper_contract::{CellId, DbId, DbRef, DomainId, KeeperId, PoolId, PoolName};
+use rtdb_blob::{ObjectKey, ReadContext};
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_cell::records::ControlFamily;
+use rtdb_identity::{ClientDomain, NodeIdentity, NodeSubject, PoolAddress, PoolRole, local::LocalAuthority, subject::logkeeper::LogkeeperSubjectCodec};
+use rtdb_log::scoped_head::{HeadCensus, control_record_key};
+use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};
+use rtdb_outbound::{AwsHttpClient, HttpClient, Infrastructure, InfrastructureEndpoint, NonZeroTimeout, TrustAnchors};
+use rtdb_store::register::{Register, RegisterStore};
+use rtdb_value::names::NodeId;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+use super::{S3Location, aws_register_spaces};
+
+const BUCKET: &str = "cell.registers";
+const REGION: &str = "eu-north-1";
+const ORIGIN: &str = "https://s3.example.test";
+const LIST: &str = "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>";
+const LIFECYCLE: &str = concat!(
+    "<LifecycleConfiguration><Rule><ID>abort</ID><Filter><Prefix></Prefix></Filter><Status>Enabled</Status>",
+    "<AbortIncompleteMultipartUpload><DaysAfterInitiation>1</DaysAfterInitiation>",
+    "</AbortIncompleteMultipartUpload></Rule></LifecycleConfiguration>",
+);
+
+struct SignedRequest {
+    method: String,
+    target: String,
+    headers: BTreeMap<String, String>,
+}
+
+impl SignedRequest {
+    fn assert_object(&self, method: &str, key: &str) {
+        assert_eq!(self.method, method);
+        assert_eq!(self.target.split('?').next().unwrap(), format!("/{BUCKET}/{key}"));
+    }
+
+    fn assert_list(&self, prefix: &str) {
+        assert_eq!(self.method, "GET");
+        let (path, query) = self.target.split_once('?').unwrap();
+        assert_eq!(path.trim_end_matches('/'), format!("/{BUCKET}"));
+        assert!(query.split('&').any(|pair| pair == "list-type=2"), "{query}");
+        let received = query.split('&').find_map(|pair| pair.strip_prefix("prefix=")).unwrap();
+        assert_eq!(received.replace("%2F", "/").replace("%2f", "/"), prefix);
+    }
+}
+
+#[tokio::test]
+async fn mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces() {
+    for (root, register_path) in [(None, "registers"), (Some("tenant-a"), "tenant-a/registers")] {
+        let db = DbRef {
+            cell: CellId::new("c1").unwrap(),
+            pool: PoolId::new(DomainId::new("d1").unwrap(), PoolName::new("p1").unwrap()),
+            db: DbId(1),
+        };
+        let head = head_key(&db);
+        let annex = control_record_key(&db, [0; 32]);
+        let hint = logkeeper_proto::hint_object_key("c1", KeeperId(1));
+        let enrollments = ControlFamily::FenceEnrollment.declaration();
+        let enrollment = enrollments.key("c1", &["ns", "ledger", "database"]).unwrap();
+        let requests = capture(root, &head, &annex, &hint, enrollment.as_str()).await;
+        let [register_read, list_family, list_namespace, head_create, stale_swap, annex_read, hint_read, census] =
+            <[SignedRequest; 8]>::try_from(requests).ok().unwrap();
+        register_read.assert_object("GET", &format!("{register_path}/{}", enrollment.as_str()));
+        list_family.assert_list(&format!("{register_path}/rtdb/cell/c1/cell-create/rtdb-cell/fence-enrollment/"));
+        list_namespace.assert_list(&format!("{register_path}/rtdb/cell/c1/cell-create/rtdb-cell/fence-enrollment/ns/"));
+        head_create.assert_object("PUT", &head);
+        assert_eq!(head_create.headers["if-none-match"], "*");
+        assert!(!head_create.headers.contains_key("if-match"));
+        stale_swap.assert_object("PUT", &head);
+        assert_eq!(stale_swap.headers["if-match"], "\"stale\"");
+        assert!(!stale_swap.headers.contains_key("if-none-match"));
+        annex_read.assert_object("GET", &annex);
+        hint_read.assert_object("GET", &hint);
+        census.assert_list("head/");
+        assert!(head.starts_with("head/d1/"));
+        assert!(annex.starts_with("head-annex/d1/"));
+        assert!(hint.starts_with("hint/c1/"));
+    }
+}
+
+async fn capture(root: Option<&str>, head: &str, annex: &str, hint: &str, enrollment: &str) -> Vec<SignedRequest> {
+    let timeout = Duration::from_secs(10);
+    let effects = rtdb_effects::system::effects();
+    let authority = LocalAuthority::serving(
+        Arc::clone(effects.wall()), timeout * 60, LogkeeperSubjectCodec,
+        ClientDomain::new("example.test").unwrap(),
+    ).unwrap();
+    let subject = NodeSubject {
+        node: NodeId::new(uuid::Uuid::new_v4()).unwrap(),
+        scope: PoolAddress::new("c1", "s3").unwrap(),
+        role: PoolRole::Member,
+    };
+    let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), SystemTime::now()).await.unwrap();
+    let acceptance = Acceptance::Tls(Arc::new(identity.server_only_config().unwrap()));
+    let network = Arc::new(MemoryNetwork::new(Arc::clone(effects.monotonic())));
+    let mut listener = network.bind(NetAddress::memory("s3.example.test:443")).await.unwrap();
+    let anchors = TrustAnchors::new(vec![authority.root().as_ref().to_vec()]).unwrap();
+    let endpoint = InfrastructureEndpoint::new(ORIGIN, Some(anchors)).unwrap();
+    let grant = Infrastructure::new(network, vec![endpoint], None).unwrap();
+    let http = AwsHttpClient::new(
+        HttpClient::new(grant, MemoryBudget::new(1 << 20)),
+        NonZeroTimeout::new(timeout).unwrap(), NonZeroUsize::new(1 << 20).unwrap(),
+    );
+    let sdk = aws_config::SdkConfig::builder()
+        .behavior_version(aws_config::BehaviorVersion::latest())
+        .region(aws_config::Region::new(REGION))
+        .credentials_provider(SharedCredentialsProvider::new(Credentials::new("fixture", "test-secret", None, None, "test")))
+        .endpoint_url(ORIGIN)
+        .http_client(http.clone())
+        .build();
+    let location = S3Location { bucket: BUCKET.into(), prefix: root.map(str::to_owned) };
+
+    let serve = async {
+        let mut connection = listener.accept().await.unwrap().secure_server(&acceptance, timeout).await.unwrap();
+        let replies = [
+            ("200 OK", "x-amz-bucket-region: eu-north-1\r\n", ""),
+            ("200 OK", "", "<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>"),
+            ("200 OK", "", "<ObjectLockConfiguration><ObjectLockEnabled>Enabled</ObjectLockEnabled></ObjectLockConfiguration>"),
+            ("200 OK", "", LIFECYCLE),
+            ("200 OK", "etag: \"fixture\"\r\n", "register"),
+            ("200 OK", "", LIST),
+            ("200 OK", "", LIST),
+            ("200 OK", "etag: \"fixture\"\r\n", ""),
+            ("412 Precondition Failed", "", "<Error><Code>PreconditionFailed</Code></Error>"),
+            ("200 OK", "etag: \"fixture\"\r\n", "annex"),
+            ("200 OK", "etag: \"fixture\"\r\n", "hint"),
+            ("200 OK", "", LIST),
+        ];
+        let mut requests = Vec::new();
+        for (status, response_headers, body) in replies {
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") { request.push(connection.read_u8().await.unwrap()); }
+            let request = String::from_utf8(request).unwrap();
+            let mut lines = request.lines();
+            let mut request_line = lines.next().unwrap().split_whitespace();
+            let method = request_line.next().unwrap().to_owned();
+            let target = request_line.next().unwrap().to_owned();
+            let headers = lines.filter_map(|line| line.split_once(':'))
+                .map(|(name, value)| (name.to_ascii_lowercase(), value.trim().to_owned())).collect::<BTreeMap<_, _>>();
+            assert_eq!(headers["host"], "s3.example.test");
+            let authorization = &headers["authorization"];
+            assert!(authorization.starts_with("AWS4-HMAC-SHA256 Credential=fixture/"), "{authorization}");
+            assert!(authorization.contains(&format!("/{REGION}/s3/aws4_request,")), "{authorization}");
+            if let Some(length) = headers.get("content-length") {
+                let mut payload = vec![0; length.parse().unwrap()];
+                connection.read_exact(&mut payload).await.unwrap();
+            }
+            requests.push(SignedRequest { method, target, headers });
+            let response = format!(
+                "HTTP/1.1 {status}\r\n{response_headers}Content-Type: application/xml\r\nContent-Length: {}\r\n\r\n{body}", body.len(),
+            );
+            connection.write_all(response.as_bytes()).await.unwrap();
+        }
+        requests.into_iter().skip(4).collect()
+    };
+    let exercise = async {
+        let (registers, media) = aws_register_spaces(&location, &effects, http, &sdk).await.unwrap();
+        assert!(registers.namespace().as_str().contains(&format!("{REGION}:{BUCKET}")));
+        let key = ObjectKey::new(enrollment).unwrap();
+        assert_eq!(registers.get_tagged(&key, &ReadContext::foreground()).await.unwrap().unwrap().0, "register");
+        let family = Register::<()>::new(RegisterStore::new(registers), ControlFamily::FenceEnrollment.declaration());
+        for suffix in [&[][..], &["ns"][..]] {
+            let prefix = family.prefix("c1", suffix).unwrap();
+            assert!(family.list_page(&prefix, None, 1).await.unwrap().is_empty());
+        }
+        media.put_if(head, Bytes::from_static(b"head"), Condition::Absent).await.unwrap();
+        let stale = media.put_if(head, Bytes::from_static(b"head"), Condition::Matches(Tag("\"stale\"".into()))).await;
+        assert!(matches!(stale, Err(RegisterError::Lost)));
+        assert_eq!(media.get(annex).await.unwrap().unwrap().0, "annex");
+        assert_eq!(media.get(hint).await.unwrap().unwrap().0, "hint");
+        assert!(HeadCensus::new(media).keys().await.unwrap().is_empty());
+    };
+    let (requests, ()) = tokio::time::timeout(timeout, async { tokio::join!(serve, exercise) }).await.unwrap();
+    requests
+}

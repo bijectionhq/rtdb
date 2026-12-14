@@ -428,7 +428,7 @@ run "member_head_swaps_bind_both_the_caller_and_target_to_the_same_domain" {
       peerings = {}
     }
     node_pools = {
-      app = "main", m-234567890123-app = "main", m-234567890124-app = "elsewhere"
+      app = "main", m-234567890123-app = "main", m-234567890124-app = "main2"
     }
   }
   override_data {
@@ -480,6 +480,63 @@ run "member_head_swaps_bind_both_the_caller_and_target_to_the_same_domain" {
       if startswith(statement.Sid, "NodeKeeperHeadSwap")
     ])
     error_message = "Each bucket grant limits member callers and swap targets to the same registered storage domain."
+  }
+  assert {
+    condition = (
+      length([for statement in jsondecode(aws_s3_bucket_policy.registers.policy).Statement : statement
+        if startswith(statement.Sid, "FollowerKeeperHeadsAndHints")]) == 2 &&
+      alltrue([
+        for statement in jsondecode(aws_s3_bucket_policy.registers.policy).Statement :
+        statement.Effect == "Allow" && statement.Principal == "*" &&
+        toset(statement.Action) == toset(["s3:GetObject"]) &&
+        toset(statement.Resource) == toset(concat(["${local.registers_arn}/hint/${var.cell}/*"], flatten([
+          for pool in statement.Condition.StringEquals["aws:PrincipalTag/rtdb_pool"] : [
+            "${local.registers_arn}/head/${var.node_pools[pool]}/*",
+            "${local.registers_arn}/head-annex/${var.node_pools[pool]}/*"
+          ]
+        ]))) &&
+        toset(statement.Condition.StringEquals["aws:PrincipalTag/rtdb_pool"]) ==
+        toset([for pool, domain in var.node_pools : pool
+          if domain == one(distinct([for bound in statement.Condition.StringEquals["aws:PrincipalTag/rtdb_pool"] : var.node_pools[bound]]))]) &&
+        statement.Condition.ArnLike["aws:PrincipalArn"] == "arn:aws:iam::*:role/rtdb.${var.cell}.${local.pool_tag}.follower" &&
+        statement.Condition.StringEquals["aws:PrincipalOrgID"] == "o-abcdefghij" &&
+        statement.Condition.StringNotEquals["aws:PrincipalAccount"] == "123456789012" &&
+        statement.Condition.StringLike["aws:PrincipalTag/rtdb_pool"] == "m-$${aws:PrincipalAccount}-*" &&
+        statement.Condition["ForAnyValue:StringEquals"]["aws:PrincipalOrgPaths"] == var.cell_accounts.organization_path
+        if startswith(statement.Sid, "FollowerKeeperHeadsAndHints")
+      ])
+    )
+    error_message = "The final home bucket policy requires the matching domain group, account-derived pool, follower role, organization and OU for annex reads."
+  }
+  assert {
+    condition = (
+      length([for statement in jsondecode(aws_s3_bucket_policy.registers.policy).Statement : statement
+        if startswith(statement.Sid, "NodeKeeperHeadCreate") || startswith(statement.Sid, "NodeKeeperHeadSwap")]) == 4 &&
+      alltrue([
+        for statement in jsondecode(aws_s3_bucket_policy.registers.policy).Statement :
+        statement.Effect == "Allow" && statement.Principal == "*" &&
+        toset(statement.Action) == toset(["s3:PutObject"]) &&
+        toset(statement.Resource) == toset(flatten([
+          for pool in statement.Condition.StringEquals["aws:PrincipalTag/rtdb_pool"] : [
+            "${local.registers_arn}/head/${var.node_pools[pool]}/*",
+            "${local.registers_arn}/head-annex/${var.node_pools[pool]}/*"
+          ]
+        ])) &&
+        toset(statement.Condition.StringEquals["aws:PrincipalTag/rtdb_pool"]) ==
+        toset([for pool, domain in var.node_pools : pool
+          if domain == one(distinct([for bound in statement.Condition.StringEquals["aws:PrincipalTag/rtdb_pool"] : var.node_pools[bound]]))]) &&
+        statement.Condition.ArnLike["aws:PrincipalArn"] == "arn:aws:iam::*:role/rtdb.${var.cell}.${local.pool_tag}.node" &&
+        statement.Condition.StringEquals["aws:PrincipalOrgID"] == "o-abcdefghij" &&
+        statement.Condition.StringNotEquals["aws:PrincipalAccount"] == "123456789012" &&
+        statement.Condition.StringLike["aws:PrincipalTag/rtdb_pool"] == "m-$${aws:PrincipalAccount}-*" &&
+        statement.Condition["ForAnyValue:StringEquals"]["aws:PrincipalOrgPaths"] == var.cell_accounts.organization_path &&
+        (startswith(statement.Sid, "NodeKeeperHeadCreate") ?
+          try(statement.Condition.StringEquals["s3:if-none-match"] == "*", false) :
+          try(statement.Condition.Null["s3:if-match"] == "false", false))
+        if startswith(statement.Sid, "NodeKeeperHeadCreate") || startswith(statement.Sid, "NodeKeeperHeadSwap")
+      ])
+    )
+    error_message = "The final home bucket policy grants only conditional node writes over each matching caller and target group."
   }
 }
 
