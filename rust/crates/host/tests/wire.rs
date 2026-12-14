@@ -385,8 +385,7 @@ async fn percentile_planning_warning_precedes_simple_and_extended_results_withou
 
 #[tokio::test]
 async fn system_table_endpoint_retains_timestamp_description_and_emits_null() {
-    let running = Running::start_with(ServerConfig::default(), fixtures::authz::catalog_authentication()).await;
-    let mut client = Client::connect(&running.server, Some(fixtures::authz::CATALOG_PASSWORD)).await;
+    let (running, mut client) = start_catalog_wire().await;
     client.parse("endpoint", "SELECT _valid_from FROM pg_catalog.pg_namespace LIMIT 1", &[]).await;
     client.bind("endpoint", "endpoint").await;
     let mut description = vec![b'P']; description.extend_from_slice(&cstring("endpoint")); client.send(b'D', &description).await;
@@ -1162,18 +1161,46 @@ impl rustls::client::danger::ServerCertVerifier for PinnedCertificate {
     fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> { rustls::crypto::aws_lc_rs::default_provider().signature_verification_algorithms.supported_schemes() }
 }
 
-#[tokio::test]
-async fn ssl_upgrade_authenticates_and_queries_over_the_owned_tls_transport() {
-    use rustls::{self, pki_types::{CertificateDer, PrivateKeyDer, ServerName, pem::PemObject}};
+fn tls_for_wire() -> (ServerConfig, Arc<rustls::ClientConfig>) {
+    use rustls::pki_types::{PrivateKeyDer, pem::PemObject};
     let certificate = CertificateDer::from_pem_slice(include_bytes!("wire_fixtures/xtdb.example.com.crt")).unwrap();
     let key = PrivateKeyDer::from_pem_slice(include_bytes!("wire_fixtures/xtdb.example.com.key")).unwrap();
-    let tls = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider())).with_safe_default_protocol_versions().unwrap().with_no_client_auth().with_single_cert(vec![certificate.clone()], key).unwrap();
-    let running = Running::start(ServerConfig { transport: rtdb_pgwire::ListenerTransport::Tls(Arc::new(tls)), ..Default::default() }, None).await;
-    let client = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider())).with_safe_default_protocol_versions().unwrap().dangerous().with_custom_certificate_verifier(Arc::new(PinnedCertificate(certificate))).with_no_client_auth();
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let server = rustls::ServerConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions().unwrap()
+        .with_no_client_auth().with_single_cert(vec![certificate.clone()], key).unwrap();
+    let config = ServerConfig { transport: rtdb_pgwire::ListenerTransport::Tls(Arc::new(server)), ..Default::default() };
+    let client = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions().unwrap()
+        .dangerous().with_custom_certificate_verifier(Arc::new(PinnedCertificate(certificate)))
+        .with_no_client_auth();
+    (config, Arc::new(client))
+}
+
+async fn upgrade_wire(server: &ServerHandle, client: Arc<rustls::ClientConfig>) -> rtdb_net::NetStream {
+    use rustls::pki_types::ServerName;
     let network = rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic());
-    let mut socket = rtdb_net::Network::dial(&network, running.server.address(), Duration::from_secs(5)).await.unwrap();
-    socket.write_all(&[0, 0, 0, 8, 4, 210, 22, 47]).await.unwrap(); assert_eq!(socket.read_u8().await.unwrap(), b'S');
-    let mut socket = socket.secure_client(ServerName::try_from("xtdb.example.com").unwrap(), Arc::new(client), Duration::from_secs(5)).await.unwrap();
+    let timeout = Duration::from_secs(5);
+    let mut socket = rtdb_net::Network::dial(&network, server.address(), timeout).await.unwrap();
+    socket.write_all(&[0, 0, 0, 8, 4, 210, 22, 47]).await.unwrap();
+    assert_eq!(socket.read_u8().await.unwrap(), b'S');
+    socket.secure_client(ServerName::try_from("xtdb.example.com").unwrap(), client, timeout).await.unwrap()
+}
+
+async fn start_catalog_wire() -> (Running, Client<rtdb_net::NetStream>) {
+    let (config, client) = tls_for_wire();
+    let running = Running::start_with(config, fixtures::authz::catalog_authentication()).await;
+    let socket = upgrade_wire(&running.server, client).await;
+    let client = Client::startup_on(socket, "rtdb", "rtdb", Some(fixtures::authz::CATALOG_PASSWORD), None)
+        .await.unwrap_or_else(|error| panic!("Catalog startup failed: {}", String::from_utf8_lossy(&error)));
+    (running, client)
+}
+
+#[tokio::test]
+async fn ssl_upgrade_authenticates_and_queries_over_the_owned_tls_transport() {
+    let (config, client) = tls_for_wire();
+    let running = Running::start(config, None).await;
+    let mut socket = upgrade_wire(&running.server, client).await;
     let mut startup = 196608i32.to_be_bytes().to_vec(); startup.extend_from_slice(b"user\0rtdb\0database\0rtdb\0\0");
     socket.write_i32(startup.len() as i32 + 4).await.unwrap(); socket.write_all(&startup).await.unwrap();
     async fn receive<S: tokio::io::AsyncRead + Unpin>(socket: &mut S) -> (u8, Vec<u8>) { let tag = socket.read_u8().await.unwrap(); let length = socket.read_i32().await.unwrap(); let mut bytes = vec![0; (length - 4) as usize]; socket.read_exact(&mut bytes).await.unwrap(); (tag, bytes) }
@@ -1319,8 +1346,7 @@ async fn whole_simple_markers_bypass_tokenization_and_preserve_transaction_statu
 
 #[tokio::test]
 async fn dbeaver_namespace_projection_is_rewritten_only_for_the_whole_simple_message() {
-    let running = Running::start_with(ServerConfig::default(), fixtures::authz::catalog_authentication()).await;
-    let mut client = Client::connect(&running.server, Some(fixtures::authz::CATALOG_PASSWORD)).await;
+    let (running, mut client) = start_catalog_wire().await;
     let query = "SELECT n.oid,n.*,d.description FROM pg_catalog.pg_namespace n LEFT OUTER JOIN pg_catalog.pg_description d ON d.objoid=n.oid AND d.objsubid=0 AND d.classoid='pg_namespace'::regclass ORDER BY nspname";
     let normalized = format!("\u{1c}\u{2003}{query};\t\r\n");
     for source in [query, normalized.as_str()] {
@@ -1355,8 +1381,7 @@ async fn dbeaver_namespace_projection_is_rewritten_only_for_the_whole_simple_mes
 
 #[tokio::test]
 async fn extended_namespace_rewrite_preserves_the_registration_after_a_case_mismatch() {
-    let running = Running::start_with(ServerConfig::default(), fixtures::authz::catalog_authentication()).await;
-    let mut client = Client::connect(&running.server, Some(fixtures::authz::CATALOG_PASSWORD)).await;
+    let (running, mut client) = start_catalog_wire().await;
     let query = "SELECT n.oid,n.*,d.description FROM pg_catalog.pg_namespace n LEFT OUTER JOIN pg_catalog.pg_description d ON d.objoid=n.oid AND d.objsubid=0 AND d.classoid='pg_namespace'::regclass ORDER BY nspname";
     let describe = b"Snamespace\0";
     client.parse("namespace", query, &[]).await;
@@ -1610,8 +1635,7 @@ async fn locale_dependent_keyword_responses_bypass_only_matching_range_grammar()
 
 #[tokio::test]
 async fn extended_client_probes_keep_emulation_and_sql_prepare_children_use_ordinary_sql() {
-    let running = Running::start_with(ServerConfig::default(), fixtures::authz::catalog_authentication()).await;
-    let mut client = Client::connect(&running.server, Some(fixtures::authz::CATALOG_PASSWORD)).await;
+    let (running, mut client) = start_catalog_wire().await;
     let keywords = "SELECT string_agg(word, ',') FROM pg_catalog.pg_get_keywords()";
     let namespace = "SELECT n.oid,n.*,d.description FROM pg_catalog.pg_namespace n LEFT OUTER JOIN pg_catalog.pg_description d ON d.objoid=n.oid AND d.objsubid=0 AND d.classoid='pg_namespace'::regclass ORDER BY nspname";
     let cases = [
@@ -2161,8 +2185,7 @@ async fn a_user_limited_by_grants_uses_only_the_databases_it_is_granted() {
 
 #[tokio::test]
 async fn ordered_index_ddl_and_keyset_queries_use_the_pgwire_entry_point() {
-    let running = Running::start_with(ServerConfig::default(), fixtures::authz::catalog_authentication()).await;
-    let mut client = Client::connect(&running.server, Some(fixtures::authz::CATALOG_PASSWORD)).await;
+    let (running, mut client) = start_catalog_wire().await;
     let statements = [
         ("/* define access path */ CREATE INDEX orders_customer_priority ON orders (customer, priority, _id)", "CREATE INDEX"),
         ("INSERT INTO orders RECORDS {_id: 10, customer: 'a', priority: 1}, {_id: 11, customer: 'a', priority: 1}, {_id: 12, customer: 'a', priority: 3}", "INSERT 0 0"),
