@@ -55,23 +55,31 @@ impl Sign {
 /// The additive summary of a set of entries: rows, a length (a text document's token count, or a term's frequency)
 /// and one unscaled sum per measure. A stored entry uses the 128-bit contribution type.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Summary<S = i128> {
+pub struct Summary {
     pub rows: i64,
     pub length: i64,
-    pub sums: Vec<S>,
+    pub sums: Vec<i128>,
 }
 
-/// A fold must represent intermediate totals even when the answer later fits in i128.
-/// A 256-bit coefficient holds the sum of any addressable number of signed 128-bit entries.
-pub type WideSummary = Summary<i256>;
+/// Wide arithmetic holds the sum of any addressable number of stored contributions.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WideSummary {
+    pub rows: i128,
+    pub length: i128,
+    pub sums: Vec<i256>,
+}
 
 impl Summary {
     pub fn widen(&self) -> WideSummary {
-        WideSummary { rows: self.rows, length: self.length, sums: self.sums.iter().copied().map(i256::from_i128).collect() }
+        WideSummary {
+            rows: i128::from(self.rows),
+            length: i128::from(self.length),
+            sums: self.sums.iter().copied().map(i256::from_i128).collect(),
+        }
     }
 }
 
-impl Summary<i256> {
+impl WideSummary {
     /// The summary of no entries, with `sums` summed columns.
     pub fn zero(sums: usize) -> Self { Self { rows: 0, length: 0, sums: vec![i256::ZERO; sums] } }
 
@@ -89,12 +97,17 @@ impl Summary<i256> {
         let invalid = || rtdb_value::error::Anomaly::from_code(crate::errors::CORRUPT_SECTION,
             "An expiry summary changes measure width or exceeds the admitted row count");
         if self.sums.len() != other.sums.len() { return Err(invalid()); }
-        let rows = self.rows.checked_add(other.rows).ok_or_else(invalid)?;
+        // An expiry carry can be persisted in an existing signed-64-bit checkpoint slot.
+        let rows = self.rows.checked_add(other.rows).filter(|rows| i64::try_from(*rows).is_ok()).ok_or_else(invalid)?;
         Ok(Self { rows, length: 0, sums: self.sums.iter().zip(&other.sums).map(|(left, right)| *left + *right).collect() })
     }
 
     pub fn negate(&self) -> Self {
-        Self { rows: -self.rows, length: -self.length, sums: self.sums.iter().map(|sum| -*sum).collect() }
+        Self {
+            rows: -self.rows,
+            length: -self.length,
+            sums: self.sums.iter().map(|sum| -*sum).collect(),
+        }
     }
 }
 
@@ -745,7 +758,7 @@ impl<'a> IndexRead<'a> {
     }
 
     /// Count and contributor evidence use the same cut, validity and erase admission.
-    pub fn count(&self, range: &KeyRange, window: Option<(ValidSlice, i64)>) -> (i64, ContributorDigest) {
+    pub fn count(&self, range: &KeyRange, window: Option<(ValidSlice, i64)>) -> (i128, ContributorDigest) {
         let (values, contributors) = self.summary_evidence(range, window, 0);
         (values.rows, contributors)
     }
@@ -908,6 +921,34 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn section_rows_and_lengths_remain_exact_through_a_wide_intermediate_total() {
+        let mut first = entry(b"a", 1, 1, Sign::Plus, 0);
+        first.summary.rows = i64::MAX;
+        first.summary.length = i64::MAX;
+        let mut second = entry(b"b", 2, 2, Sign::Plus, 0);
+        second.summary.length = 1;
+        let retraction = SignedEntry { at: 3, sign: Sign::Minus, ..second.clone() };
+        let sections = [Section::new(vec![first]), Section::new(vec![second, retraction])];
+        let mask = EraseMask::default();
+        let all = (Vec::new(), Vec::new());
+        let ordinary = i128::from(i64::MAX);
+        let wide = read(&sections, 2, &mask).summary(&all, 0);
+        assert_eq!((wide.rows, wide.length), (ordinary + 1, ordinary + 1));
+        let settled = read(&sections, 3, &mask).summary(&all, 0);
+        assert_eq!((settled.rows, settled.length), (ordinary, ordinary));
+    }
+
+    #[test]
+    fn a_retraction_widens_before_negating_an_i64_minimum() {
+        let mut retraction = entry(b"a", 1, 1, Sign::Minus, 0);
+        retraction.summary.rows = i64::MIN;
+        retraction.summary.length = i64::MIN;
+        let signed = retraction.signed_summary();
+        let expected = -i128::from(i64::MIN);
+        assert_eq!((signed.rows, signed.length), (expected, expected));
     }
 
     #[test]

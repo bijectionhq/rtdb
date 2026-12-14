@@ -295,7 +295,7 @@ impl SummaryMatch for TotalWitness {
             delta = delta.add(&entry.signed_summary());
             after_contributors = after_contributors.combine(ContributorDigest::signed(entry));
         }
-        let mut changed = i128::from(delta.rows) + kept_rows != 0 || after_contributors != *contributors;
+        let mut changed = delta.rows + kept_rows != 0 || after_contributors != *contributors;
         for (sum, delta) in sums.iter_mut().zip(delta.sums) {
             let before = i256::from_le_bytes(*sum);
             let after = before + delta;
@@ -709,7 +709,7 @@ impl SummaryClock {
     }
 
     fn admit_kept(&mut self, count: KeptCount, time: Timestamp) -> i128 {
-        if !self.keys.contains_candidate(&count.key) { return 0; }
+        if count.rows == 0 || !self.keys.contains_candidate(&count.key) { return 0; }
         if let SummaryWindow::Moving(valid_at) = self.valid && count.at.0 > valid_at {
             if let Some(admission) = crate::section::clock_at_valid_boundary(self.start.0, valid_at, count.at.0).map(Timestamp) {
                 if admission <= time {

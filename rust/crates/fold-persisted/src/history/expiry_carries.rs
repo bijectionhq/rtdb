@@ -44,8 +44,7 @@ impl GroupedExpiryCarries {
 
     fn admit(&mut self, section: SectionKey, carry: &KeptContribution, at: TimedCut, live_erase: bool) -> Result<()> {
         let key = (section, carry.group().to_vec(), (at.system_time, at.basis.version()), live_erase, None);
-        let sum = carry.summary();
-        let added = WideSummary { rows: sum.rows, length: 0, sums: sum.sums.iter().copied().map(i256::from_i128).collect() };
+        let added = carry.summary().widen();
         let summary = match self.0.get(&key) {
             Some(held) => held.add_expiry(&added)?,
             None => added,
@@ -137,7 +136,7 @@ impl Schema for GroupedExpiryCarries {
     const ID: SchemaId = GROUPED_EXPIRY_CARRIES_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        let admissions = self.0.iter().map(|((section, group, (time, version), live_erase, origin), summary)| proto::grouped_expiry_carries::Admission {
+        let admissions = self.0.iter().map(|((section, group, (time, version), live_erase, origin), summary)| Ok(proto::grouped_expiry_carries::Admission {
             schema: section.table.schema.clone(),
             table: section.table.table.clone(),
             projection: section.identity.to_vec(),
@@ -145,12 +144,13 @@ impl Schema for GroupedExpiryCarries {
             ordered_group: group.clone(),
             admitted_micros: time.0,
             admitted_version: Some(version.0),
-            rows: summary.rows as u64,
+            rows: u64::try_from(summary.rows).ok().filter(|rows| (1..=i64::MAX as u64).contains(rows))
+                .ok_or_else(|| invalid("Invalid grouped expiry row count"))?,
             sums: summary.sums.iter().map(|sum| sum.to_be_bytes().to_vec()).collect(),
             live_erase: *live_erase,
             absorbed_shard: origin.map(|(shard, _)| shard),
             absorbed_place: origin.map(|(_, place)| place),
-        }).collect();
+        })).collect::<Result<Vec<_>>>()?;
         Ok(proto::GroupedExpiryCarries { admissions }.encode_to_vec())
     }
 
@@ -188,7 +188,7 @@ impl Schema for GroupedExpiryCarries {
                 _ => return Err(invalid("A grouped expiry absorption must name its giver and its Place version")),
             };
             let key = (section, admission.ordered_group, (Timestamp(admission.admitted_micros), version), admission.live_erase, origin);
-            if carries.0.insert(key, WideSummary { rows, length: 0, sums }).is_some() {
+            if carries.0.insert(key, WideSummary { rows: i128::from(rows), length: 0, sums }).is_some() {
                 return Err(invalid("A grouped expiry checkpoint admits the same group and coordinate twice"));
             }
         }

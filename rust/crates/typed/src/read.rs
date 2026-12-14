@@ -1452,8 +1452,9 @@ fn aggregate_page(
                         count = count.checked_add(added).ok_or_else(invalid_count)?;
                         if let Some(work) = &mut work { work.examined(added, true); }
                         if rows > 0 && let Some(groups) = &mut groups {
+                            let rows = i64::try_from(rows).map_err(|_| invalid_count())?;
                             if let Some(input) = group_inputs.get_mut(&prefix.fields) {
-                                *input += rows;
+                                *input = input.checked_add(rows).ok_or_else(invalid_count)?;
                             } else {
                                 let fields = prefix.fields.iter().map(|(name, value)| {
                                     std::mem::size_of::<(String, TypedValue)>() + name.len() + value.charged_bytes()

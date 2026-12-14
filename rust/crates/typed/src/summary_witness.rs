@@ -82,7 +82,7 @@ impl MinimumWitness {
             let Some(mut prefix) = self.fields.prefix(&entry.key) else { return true; };
             let Some(value) = prefix.fields.remove(&self.column) else { return true; };
             if value.is_null() { continue; }
-            let rows = i128::from(entry.signed_summary().rows);
+            let rows = entry.signed_summary().rows;
             match self.value.as_ref().map(|minimum| value.cmp(minimum)) {
                 None | Some(std::cmp::Ordering::Less) => *lower.entry(value).or_default() += rows,
                 Some(std::cmp::Ordering::Equal) => {
@@ -115,13 +115,13 @@ impl SummaryMatch for SummaryWitness {
                         let Some(prefix) = covered.fields.prefix(&entry.key) else { return Effect::Recheck; };
                         if covered.residual.as_ref().is_some_and(|filter| !prefix.matches(filter)) { continue; }
                     }
-                    delta += i128::from(entry.signed_summary().rows);
+                    delta += entry.signed_summary().rows;
                     after = after.combine(ContributorDigest::signed(entry));
                 }
                 (i128::from(*count) + delta, after) != (i128::from(*count), *contributors)
             }
             Self::Groups { covered, keys, measures, inputs, contributors } => {
-                let mut deltas = GroupInputs::new();
+                let mut deltas = BTreeMap::<_, i128>::new();
                 let mut after = *contributors;
                 for entry in entries {
                     let Some(prefix) = covered.fields.prefix(&entry.key) else { return Effect::Recheck; };
@@ -141,15 +141,16 @@ impl SummaryMatch for SummaryWitness {
                 let before = answer(inputs);
                 for (fields, delta) in deltas {
                     let rows = inputs.entry(fields).or_default();
-                    *rows += delta;
-                    if *rows < 0 { return Effect::Recheck; }
+                    let Ok(next) = i64::try_from(i128::from(*rows) + delta) else { return Effect::Recheck; };
+                    if next < 0 { return Effect::Recheck; }
+                    *rows = next;
                 }
                 inputs.retain(|_, rows| *rows > 0);
                 answer(inputs) != before || after != *contributors
             }
             Self::Total(total) => return total.commit(entries, kept_rows),
             Self::Minimum(minimum) => minimum.changed(entries),
-            Self::EmptyRange { .. } => entries.map(|entry| i128::from(entry.signed_summary().rows)).sum::<i128>() != 0,
+            Self::EmptyRange { .. } => entries.map(|entry| entry.signed_summary().rows).sum::<i128>() != 0,
         };
         if changed { Effect::Recheck } else { Effect::Stable }
     }

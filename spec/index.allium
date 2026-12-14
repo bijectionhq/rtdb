@@ -158,6 +158,7 @@ rule ReadTotal {
     -- A Decimal measure declares precision from 1 to 38 digits and scale from zero through precision.
     -- Each coefficient uses its declaration's scale, and null contributes zero.
     -- Signed sums remain exact through the prefix, section and place folds, including intermediate totals outside the answer domain.
+    -- Signed row counts and lengths use 128-bit intermediates across retractions, prefixes, sections and owners.
     -- On final overflow of the signed 128-bit coefficient domain, Refuse returns NumericValueOutOfRange and Clamp bounds the coefficient to its nearest endpoint.
     -- The result carries each signed coefficient as 16 bytes, with scale taken from the named total's column definition at the cut.
     -- A grouped stored visibility label can admit or exclude the whole range for a scoped total.

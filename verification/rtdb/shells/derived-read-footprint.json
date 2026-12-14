@@ -37,7 +37,7 @@
         "rust/crates/index/src/witness.rs"
       ],
       "require": {
-        "total witnesses compare both value and contributor changes after netting all signs": "(?s)let mut after_contributors = \\*contributors;\\s*for entry in entries \\{.*?after_contributors = after_contributors\\.combine\\(ContributorDigest::signed\\(entry\\)\\);.*?let mut changed = i128::from\\(delta\\.rows\\) \\+ kept_rows != 0 \\|\\| after_contributors != \\*contributors;.*?if changed \\{ Effect::Recheck \\} else \\{ Effect::Stable \\}"
+        "total witnesses compare both value and contributor changes after netting all signs": "(?s)let mut after_contributors = \\*contributors;\\s*for entry in entries \\{.*?after_contributors = after_contributors\\.combine\\(ContributorDigest::signed\\(entry\\)\\);.*?let mut changed = delta\\.rows \\+ kept_rows != 0 \\|\\| after_contributors != \\*contributors;.*?if changed \\{ Effect::Recheck \\} else \\{ Effect::Stable \\}"
       }
     },
     {
@@ -62,7 +62,7 @@
         "rust/crates/typed/src/summary_witness.rs"
       ],
       "require": {
-        "counts compare cardinality and occurrence evidence after the complete commit": "(?s)let mut after = \\*contributors;.*?delta \\+= i128::from\\(entry\\.signed_summary\\(\\)\\.rows\\);\\s*after = after\\.combine\\(ContributorDigest::signed\\(entry\\)\\);\\s*\\}\\s*\\(i128::from\\(\\*count\\) \\+ delta, after\\) != \\(i128::from\\(\\*count\\), \\*contributors\\)",
+        "counts compare cardinality and occurrence evidence after the complete commit": "(?s)let mut after = \\*contributors;.*?delta \\+= entry\\.signed_summary\\(\\)\\.rows;\\s*after = after\\.combine\\(ContributorDigest::signed\\(entry\\)\\);\\s*\\}\\s*\\(i128::from\\(\\*count\\) \\+ delta, after\\) != \\(i128::from\\(\\*count\\), \\*contributors\\)",
         "groups compare the value after the complete commit and totals use their own matcher": "(?s)Self::Groups.*?let before = answer\\(inputs\\);.*?answer\\(inputs\\) != before.*?Self::Total\\(total\\) => return total\\.commit\\(entries, kept_rows\\)"
       }
     },

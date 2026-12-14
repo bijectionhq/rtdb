@@ -154,7 +154,7 @@ pub fn answer(
 pub fn finish(total: WideSummary, overflow: Overflow) -> Result<Total> {
     let count = u64::try_from(total.rows).map_err(|_| Anomaly::from_code(
         crate::errors::CORRUPT_SECTION,
-        "A summarized projection has a negative count",
+        "A summarized projection has a count outside the unsigned 64-bit domain",
     ))?;
     let sums = total.sums.into_iter().map(|sum| {
         observed_sum(sum, overflow).ok_or_else(|| Anomaly::from_code(
@@ -176,11 +176,19 @@ pub(crate) fn observed_sum(sum: i256, overflow: Overflow) -> Option<i128> {
 mod tests {
     use super::*;
 
-    fn part(rows: i64, sum: i256) -> WideSummary { WideSummary { rows, length: 0, sums: vec![sum] } }
+    fn part(rows: i128, sum: i256) -> WideSummary { WideSummary { rows, length: 0, sums: vec![sum] } }
 
     fn total(parts: &[WideSummary], overflow: Overflow) -> Result<Total> { finish(combine(parts, 1), overflow) }
 
     fn max() -> i256 { i256::from_i128(i128::MAX) }
+
+    #[test]
+    fn a_total_keeps_the_unsigned_row_count_domain() {
+        let rows = i128::from(i64::MAX);
+        let parts = [part(rows, i256::ZERO), part(rows, i256::ZERO), part(1, i256::ZERO)];
+        assert_eq!(total(&parts, Overflow::Refuse).unwrap().count, u64::MAX);
+        assert!(finish(combine(&parts, 1).add(&part(1, i256::ZERO)), Overflow::Refuse).is_err());
+    }
 
     #[test]
     fn a_sum_that_overflows_only_in_total_is_refused_once() {

@@ -3350,9 +3350,9 @@ class ShellTests(unittest.TestCase):
         for law, original, mutants in (
             (live, "(Sections::Summary(_, summary), Use::Live)", ("(Sections::Summary(_, summary), Use::Unchanged)",)),
             (live, "keys.contains_candidate(&entry.key) && residual(entry)", ("residual(entry)",)),
-            (count, "delta += i128::from(entry.signed_summary().rows);", ("delta += i128::from(entry.summary.rows);",)),
-            (count, "delta += i128::from(entry.signed_summary().rows);\n                    after = after.combine(ContributorDigest::signed(entry));",
-             ("delta += i128::from(entry.signed_summary().rows);\n                    after = *contributors;",)),
+            (count, "delta += entry.signed_summary().rows;", ("delta += i128::from(entry.summary.rows);",)),
+            (count, "delta += entry.signed_summary().rows;\n                    after = after.combine(ContributorDigest::signed(entry));",
+             ("delta += entry.signed_summary().rows;\n                    after = *contributors;",)),
             (count, "(i128::from(*count) + delta, after) != (i128::from(*count), *contributors)", ("delta != 0", "after != *contributors")),
             (groups, "answer(inputs) != before", ("true",)),
             (groups, "Self::Total(total) => return total.commit(entries, kept_rows)", ("Self::Total(_) => return Effect::Stable",)),
@@ -3368,8 +3368,8 @@ class ShellTests(unittest.TestCase):
             (groups, "return if after == *contributors { Effect::Stable } else { Effect::Recheck };",
              ("return Effect::Stable;", "return Effect::Recheck;")),
             (groups, "answer(inputs) != before || after != *contributors", ("answer(inputs) != before",)),
-            (totals, "let mut changed = i128::from(delta.rows) + kept_rows != 0 || after_contributors != *contributors;",
-             ("let mut changed = true;", "let mut changed = i128::from(delta.rows) + kept_rows != 0;")),
+            (totals, "let mut changed = delta.rows + kept_rows != 0 || after_contributors != *contributors;",
+             ("let mut changed = true;", "let mut changed = delta.rows + kept_rows != 0;")),
             (seed, "let image = Image { row, version };", ("let image = Image { row, version: synthetic };",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
