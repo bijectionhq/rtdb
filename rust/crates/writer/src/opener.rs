@@ -341,7 +341,6 @@ impl DatabaseOpener {
     }
 
     async fn open(&self, db_id: Uuid) -> Result<WriterCore> {
-        rtdb_erase_ledger::retirement::check_erase_retirement(self.reclaim.retires_erase_ledger())?;
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
         let options = WriterOptions {
             head_extension: self.head_codec(),

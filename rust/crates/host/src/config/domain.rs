@@ -113,7 +113,6 @@ impl DomainSettings {
             .map_err(|_| invalid("domainStorage.eraseRewriteThroughput must not be negative"))?;
         let plaintext_cache = fields.take_nullable("plaintextCache").map(PlaintextCacheSettings::decode).transpose()?;
         let erase_retirement = fields.take_nullable("eraseRetirement");
-        rtdb_erase_ledger::retirement::check_erase_retirement(erase_retirement.is_some())?;
         let erase_retirement = erase_retirement.map(EraseRetirementSettings::decode).transpose()?;
         if let Some(retirement) = &erase_retirement { retirement.authorize()?; }
         fields.finish()?;

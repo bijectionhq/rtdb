@@ -87,7 +87,6 @@ pub struct EnabledRetirement(Windows);
 
 impl EnabledRetirement {
     pub fn authorize(windows: Windows, producers: &BTreeSet<String>) -> Result<Self> {
-        check_erase_retirement(true)?;
         if !producers.contains("typed.family-subject-scan") || !producers.contains("typed.unit-binding-adoption") {
             return Err(Anomaly::from_code(crate::errors::FORMAT_UNSUPPORTED,
                 "Erase retirement requires both family subject scan and unit binding adoption producers"));
@@ -96,23 +95,6 @@ impl EnabledRetirement {
     }
 
     pub fn windows(self) -> Windows { self.0 }
-}
-
-/// Root erase-by-name scans descendant bindings, including placed members (CU0: `3cb2224e5a`, `7f1d4152be`).
-/// Landing adoption checks unit liveness, including the placed POINT receiver (CU1: `b916a57a30`, `45ce76e2a6`, `fe1c779c0f`).
-fn erase_retirement_safe() -> bool {
-    true
-}
-
-/// Checks whether a domain may enable erase-record retirement.
-pub fn check_erase_retirement(enabled: bool) -> Result<()> {
-    if enabled && !erase_retirement_safe() {
-        return Err(Anomaly::from_code(
-            crate::errors::FORMAT_UNSUPPORTED,
-            "domainStorage.eraseRetirement requires landing adoption to prove unit liveness instead of using plain Propose, and root erase-by-name to scan bindings issued in descendant databases",
-        ));
-    }
-    Ok(())
 }
 
 pub fn erase_retired() -> Anomaly {
