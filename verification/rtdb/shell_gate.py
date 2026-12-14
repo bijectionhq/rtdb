@@ -8604,7 +8604,8 @@ class ShellTests(unittest.TestCase):
         shell = "floor-evidence"
         for law, original, mutant in (
             ("the marker publication requires prepared evidence and absence of tombstones, final retirement and roots",
-             "if self.is_disposed(database).await?", "if false"),
+             "if self.is_disposed(database).await?\n            || self.has_final_retirement(database).await?",
+             "if self.has_final_retirement(database).await?"),
             ("the marker publication requires prepared evidence and absence of tombstones, final retirement and roots",
              "|| self.has_final_retirement(database).await?", ""),
             ("the marker publication requires prepared evidence and absence of tombstones, final retirement and roots",
