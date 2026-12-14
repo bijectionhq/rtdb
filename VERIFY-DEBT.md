@@ -5673,9 +5673,11 @@ It did not compile or run Rust tests, Terraform, Lean, Verus or TLC.
 - `cargo test --locked -p rtdb-log --lib founder_revision`
 - `RTDB_N1_CURRENT=<capture-directory> cargo test --locked -p rtdb-writer --lib a_capture_is_deterministic`
 
-The one-time runtime golden capture regenerates `unflushed-tail`, `puts-deletes-flush`, `many-tables` and `parked-store-units` once, with the completed P9/P11 sections and the post-F3 framing.
-This capture requires the writer test harness and is deferred under implementation-only item 31.
-The fixtures and differential baseline metadata still carry their upstream values.
+The one-time runtime golden capture regenerated `unflushed-tail`, `puts-deletes-flush`, `many-tables` and `parked-store-units` from main at `29224a24d1` with the completed P9/P11 sections and post-F3 framing.
+It also incorporates the qualified Home restore marker, ordered staging lease, retained release and cutoff evidence, and retired bound-movement descriptor changes.
+The only differences from the initial capture at `4367f32fec` were occurrences of the staging schema ID changed by `f309013802`.
+The new fixture metadata records the actual capture revision.
+The strict successor regression is `n1_frames_keyring_names_and_units_equal_the_qualified_golden`, including all four catalog objects previously exempted for pre-recapture format changes.
 The expected immediately preceding TxBatch schema is captured in the descriptor refusal test.
 Runtime, placement, admission, loss and replay regressions listed in the design remain owed after their decision paths are mounted.
 
@@ -5707,7 +5709,7 @@ Runtime, placement, admission, loss and replay regressions listed in the design 
 - Run `cargo test --locked -p rtdb-tx --lib external_redemption_and_installation_fit_share_the_create_once_decision`, `cargo test --locked -p rtdb-tx --lib escrow_capacity`, and `cargo test --locked -p rtdb-shard --lib a_placed_predecessor_refuses_fresh_external_redemption`.
 - Exercise the hosted path from a signed founder birth designation through Issue, a hold-only Redeem and its Exact recovery, and a normal writer handoff.
 - Exercise a restored historical issuer opening against the original writer epoch and the current head-annex floor after the historical revision fold is mounted.
-- The one-time runtime golden capture above still requires the writer test harness and remains deferred under implementation-only item 31.
+- The Writer harness completed the joint P9/P11 runtime golden capture at `29224a24d1` as recorded above.
 
 ## P9 issuer and holder Release
 

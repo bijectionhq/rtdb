@@ -1,5 +1,5 @@
-//! The N = 1 differential (SHARD-v1 §10 "Differential replay"): recorded workloads, run at N = 1 through today's build
-//! and through a build from before the SHARD changes, must leave
+//! The N = 1 differential from SHARD-v1 §10 compares the current build with the qualified golden for four never-placed workloads.
+//! The workloads must leave
 //!
 //! - the same application plaintext, entry framing and recorded time, subject to explicit format changes;
 //! - the same keyring unit names, modulo the naming scheme: a frame's payload was sealed as
@@ -10,15 +10,15 @@
 //! - every frame on home's stream at its log position: offset 0, ordinal 0 (the header's offset is signed since F2, and
 //!   an aligned frame keeps its pre-SHARD bytes).
 //!
-//! There is no single format version any more: each persisted family carries its own `SchemaId` (Pass B), so a
-//! plaintext is compared byte for byte. The fixtures are a frozen golden of N = 1 bytes (SHARD design ruling on Q2,
-//! 2026-12-08). Pre-SHARD equality was established by verify-n1b (`5571cbfb42`, 2026-12-07). They are re-captured from
-//! main at N = 1 in the final build pass, and after that they change only in an explicit commit that names the format
-//! change it absorbs. [`n1_structure`] checks the structural N = 1 law, which needs no golden bytes.
+//! Each persisted family carries its own `SchemaId` (Pass B).
+//! The original pre-SHARD comparison is recorded at `5571cbfb42`.
+//! The current fixtures were captured during S3E qualification from [`BASELINE`].
+//! Future captures require an explicit commit that names the format change.
+//! [`n1_structure`] checks the structural N = 1 law independently.
 //!
-//! A workload is a request stream of `GuardedWrite`s and flushes at fixed clock readings. [`capture`] runs one through
-//! today's writer on an in-memory placed cell and records it as JSON; [`compare`] diffs that against the golden
-//! fixture the [historical capture tool](https://github.com/bijectionhq/rtdb/blob/16f4027ce5a86b9f2d2409e01b4f72ec603d18d5/dev/differential/shard-n1/capture_n1.rs) records on a checkout of [`BASELINE`].
+//! A workload is a request stream of `GuardedWrite`s and flushes at fixed clock readings.
+//! [`capture`] runs the workload through the current writer on an in-memory cell and records it as JSON.
+//! [`compare`] checks that capture against the recorded fixture.
 //! The fixtures live in [`fixture_dir`].
 
 use rtdb_keys::StorageDomain;
@@ -46,35 +46,11 @@ const FIXTURE_MISSING: Code = Code::new("rtdb.shard-testkit/fixture-missing", Ki
 const JSON: Code = Code::new("rtdb.shard-testkit/json", Kind::Fault(FaultKind::Internal));
 const UNSTABLE: Code = Code::new("rtdb.shard-testkit/unstable", Kind::Fault(FaultKind::Internal));
 
-/// The last build before the SHARD changes, the parent of `f5fd092042` (SHARD-v1 F1): golden fixtures are captured on a
-/// checkout of this commit.
-pub const BASELINE: &str = "1a6f6bab45";
+/// The main revision used for the authorized P9/P11 and post-F3 capture after S3E qualification.
+pub const BASELINE: &str = "29224a24d1";
 
-/// The two later commits that are not SHARD's but change N = 1 bytes, ported onto [`BASELINE`] before its fixtures are
-/// captured using the [historical patch](https://github.com/bijectionhq/rtdb/blob/16f4027ce5a86b9f2d2409e01b4f72ec603d18d5/dev/differential/shard-n1/baseline-ports-490599fcea-9199ae8352.patch), so that the differential
-/// isolates SHARD: `490599fcea` opens a created database's log with a `Created` birth record, moving every later
-/// position up by one; `9199ae8352` records each batch's keeper-witnessed `commit_ts` after its `admitted_at`.
-pub const BASELINE_PORTS: &[&str] = &["490599fcea", "9199ae8352"];
-
-/// The store units whose bytes later non-SHARD commits changed and no port reproduces, by workload and stable unit
-/// name: their bytes are not compared, but a unit named here must still exist in the current capture, and a unit not
-/// named here is compared byte for byte. Every one is the parked workload's catalog root top page, or the census page
-/// a root lists:
-///
-/// - a root top page's format moved from 13 to 22 through nine non-SHARD commits (cd53bfca0c, 94c99e6c58, 2e560bee13,
-///   830a60c6f9, 1d45382bd8, a5fa123c77, 36fb716253, 9b6a5145a2, 08e0c57204), its head gained the persisted census
-///   (`census`, `census_registers`, `filtered_birth_census`: cd53bfca0c, 1d45382bd8, 94c99e6c58, 8207bcad8a,
-///   9b6a5145a2) and the inherited lineage masks (`applied_lineage_erases`, `applied_lineage_revocations`:
-///   36fb716253), and its `next_page` counts the census page;
-/// - the census page (`8000000000000016`) is the paged census continuation (830a60c6f9).
-///
-/// An alignment of each root against the baseline's leaves no other byte different (VERIFY-DEBT, lane verify-n1b).
-pub const NON_SHARD_UNIT_DRIFT: &[(&str, &str)] = &[
-    ("parked-store-units", "catalog/e3120d5f328d5628d7b5a7a7fae3d7f2074c2d548a6d48d0b1575dccf39ca106/c000000000000006-*"),
-    ("parked-store-units", "catalog/e3120d5f328d5628d7b5a7a7fae3d7f2074c2d548a6d48d0b1575dccf39ca106/c00000000000000c-*"),
-    ("parked-store-units", "catalog/e3120d5f328d5628d7b5a7a7fae3d7f2074c2d548a6d48d0b1575dccf39ca106/c00000000000000d-*"),
-    ("parked-store-units", "catalog/e3120d5f328d5628d7b5a7a7fae3d7f2074c2d548a6d48d0b1575dccf39ca106/8000000000000016"),
-];
+/// The qualification capture uses the baseline source without ports.
+pub const BASELINE_PORTS: &[&str] = &[];
 
 /// The one database every workload writes.
 pub const DATABASE: Uuid = Uuid::from_u128(0x5ea7_0000_0000_4000_8000_0000_0000_0001);
@@ -629,23 +605,15 @@ pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
             .collect()
     };
     let (golden_units, current_units) = (units(golden), units(current));
-    let drifted = |name: &str| NON_SHARD_UNIT_DRIFT.iter()
-        .any(|(workload, unit)| field(golden, "workload").as_str() == Some(*workload) && *unit == name);
     for (name, plaintext) in &golden_units {
         match current_units.get(name) {
             None => differences.push(format!("unit {name} is gone")),
-            Some(_) if drifted(name) => {}
             Some(current) if !plaintexts_agree(plaintext, current) => differences.push(format!("unit {name} has other bytes")),
             Some(_) => {}
         }
     }
-    for name in current_units.keys().filter(|name| !golden_units.contains_key(*name) && !drifted(name)) {
+    for name in current_units.keys().filter(|name| !golden_units.contains_key(*name)) {
         differences.push(format!("unit {name} is new"));
-    }
-    for (workload, unit) in NON_SHARD_UNIT_DRIFT {
-        if field(golden, "workload").as_str() == Some(*workload) && !current_units.contains_key(*unit) {
-            differences.push(format!("unit {unit}, a known non-SHARD drift, is gone"));
-        }
     }
     differences
 }
