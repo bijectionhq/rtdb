@@ -54,22 +54,21 @@ pub(crate) struct StoredReceipt {
 }
 
 impl StoredReceipt {
+    /// The row a replayed record writes, its publication intent derived from the record's canonical request.
     pub(super) fn of(receipt: Receipt, tx: &ResolvedTransact) -> Result<Self> {
         let publication_intent = if receipt.adapter.is_some() {
             let request = tx.canonical_request().ok_or_else(invalid_record)?.decode()?;
-            let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
-            adapter.publication_intent.map(|intent| {
-                let intent = crate::adapter::bind_custody_edep_fingerprint(intent, adapter.custody_edep);
-                crate::adapter::bind_client_admission_fingerprint(intent, request.client_admission_digest())
-            })
+            request.adapter.as_ref().ok_or_else(invalid_record)?;
+            request.retained_publication_intent()
         } else {
             None
         };
-        Ok(Self {
-            receipt, fingerprint: tx.fingerprint.into(), receipt_namespace: tx.receipt_namespace,
-            publication_intent,
-            anchor: tx.anchor(),
-        })
+        Ok(Self::new(receipt, tx, publication_intent))
+    }
+
+    /// The row a record writes whose retained publication intent its decision already holds.
+    pub(super) fn new(receipt: Receipt, tx: &ResolvedTransact, publication_intent: Option<[u8; 32]>) -> Self {
+        Self { receipt, fingerprint: tx.fingerprint.into(), receipt_namespace: tx.receipt_namespace, publication_intent, anchor: tx.anchor() }
     }
 
     /// The row's body: its receipt, adapter evidence included, its fingerprint unless redacted, and its namespace.

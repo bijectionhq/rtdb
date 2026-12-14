@@ -532,6 +532,13 @@ impl GuardedWrite {
         Ok(self)
     }
 
+    /// The publication intent a typed Publish's receipt row retains: its intent bound to its custody dependency and client admission
+    /// tag. `None` for a request that publishes nothing.
+    pub(crate) fn retained_publication_intent(&self) -> Option<[u8; 32]> {
+        let adapter = self.adapter.as_ref()?;
+        Some(crate::publication::retained_intent(adapter.publication_intent?, adapter.custody_edep, self.client_admission_digest()))
+    }
+
     /// The principal and submission of an adapter transaction.
     pub fn adapter_submit(&self) -> Option<(&[u8; 32], &rtdb_typed::submit::Submit)> {
         self.adapter.as_ref().map(|submission| (&submission.principal, &submission.submit))

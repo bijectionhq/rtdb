@@ -275,7 +275,14 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     }
     batch.set_time_assignment(time);
     let frame = batch.encode()?;
-    let evidence = SubmitFrame::decode(&frame)?.evidence(adapter::batch_digest(&frame));
+    let evidence = batch.evidence(adapter::batch_digest(&frame));
+    let typed = TypedArtifacts {
+        selected: match batch.outcome() {
+            BatchOutcome::Writes { branch, .. } => Some(*branch),
+            BatchOutcome::Refused(_) => None,
+        },
+        publication_intent: request.retained_publication_intent(),
+    };
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
         erasure: effects.iter().any(Effect::records_erasure)
@@ -301,6 +308,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             adapter_frame: Some(frame), write_admission: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
         },
         cut,
+        typed: Some(typed),
     })
 }
 

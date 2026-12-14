@@ -5,7 +5,7 @@
         "rust/crates/tx/src/transact/receipts.rs"
       ],
       "require": {
-        "every recorded adapter outcome takes publication intent from its canonical request": "(?s)let publication_intent = if receipt\\.adapter\\.is_some\\(\\) \\{\\s*let request = tx\\.canonical_request\\(\\)\\.ok_or_else\\(invalid_record\\)\\?\\.decode\\(\\)\\?;\\s*let adapter = request\\.adapter\\.as_ref\\(\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*adapter\\.publication_intent\\.map\\(\\|intent\\| \\{\\s*let intent = crate::adapter::bind_custody_edep_fingerprint\\(intent, adapter\\.custody_edep\\);\\s*crate::adapter::bind_client_admission_fingerprint\\(intent, request\\.client_admission_digest\\(\\)\\)",
+        "every recorded adapter outcome takes publication intent from its canonical request": "(?s)let publication_intent = if receipt\\.adapter\\.is_some\\(\\) \\{\\s*let request = tx\\.canonical_request\\(\\)\\.ok_or_else\\(invalid_record\\)\\?\\.decode\\(\\)\\?;\\s*request\\.adapter\\.as_ref\\(\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*request\\.retained_publication_intent\\(\\)",
         "every occupied publication receipt key closes Stage": "(?s)pub fn require_open_publication\\((?:(?!pub fn retry_publication).)*?if find_receipt\\(reads, key, None\\)\\?\\.is_some\\(\\) \\{\\s*return Err\\(conflicting_key\\(\\)\\);",
         "a missing Publish intent occupies its key and returns the original position as unverifiable": "None => Refusal::RetryUnverifiable \\{ position: stored\\.receipt\\.basis\\.version\\(\\) \\}"
       },

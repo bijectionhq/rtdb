@@ -15,11 +15,22 @@ pub(crate) enum Decision {
     Answer(Receipt),
     /// Non-terminal refusal when `witnessed_lo < not_before`: writes nothing and receipts nothing.
     NotYet { retry_after: std::time::Duration },
-    /// `cut` is where the record publishes: its own position.
+    /// `cut` is where the record publishes: its own position. A typed decision carries what its judgment already knows of
+    /// the record, which staging reads instead of decoding the record's request and frame again.
     Append {
         position: u64, tx: ResolvedTransact, cut: Cut,
         typed_puts: BTreeMap<usize, rtdb_typed::model::Row>,
+        typed: Option<TypedArtifacts>,
     },
+}
+
+/// What a typed judgment knows of the record it decided, beyond the record itself: transient, never encoded.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct TypedArtifacts {
+    /// The arm whose writes the record commits; `None` for a recorded refusal.
+    pub(crate) selected: Option<rtdb_typed::submit::Branch>,
+    /// The publication intent its receipt row retains ([`GuardedWrite::retained_publication_intent`]).
+    pub(crate) publication_intent: Option<[u8; 32]>,
 }
 
 pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision> {
@@ -134,7 +145,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         fingerprint, receipt, metadata, effects, receipt_namespace, admitted_at: now, census_moment,
         request: Some(canonical_request), adapter_frame: None, write_admission: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
-    Ok(Decision::Append { position, tx, cut, typed_puts: BTreeMap::new() })
+    Ok(Decision::Append { position, tx, cut, typed_puts: BTreeMap::new(), typed: None })
 }
 
 pub(super) struct OpsDecisionInput<'a> {

@@ -820,7 +820,7 @@ pub(crate) fn prepare(
     match result? {
         super::decide::Decision::Answer(receipt) => Ok(Resolved::Answered(receipt)),
         super::decide::Decision::NotYet { retry_after } => Ok(Resolved::NotYet { retry_after }),
-        super::decide::Decision::Append { position, mut tx, cut, typed_puts } => {
+        super::decide::Decision::Append { position, mut tx, cut, typed_puts, typed } => {
             if tx.adapter_frame.is_none() {
                 let cancelled = super::adapter_resolve::cancelled_deadlines(&view, &tx.row_removals());
                 let misses = reads.misses();
@@ -829,15 +829,14 @@ pub(crate) fn prepare(
                 }
                 tx.receipt.cancelled_deadlines = cancelled?;
             }
-            let stored = StoredReceipt::of(tx.receipt.clone(), &tx)?;
+            let stored = StoredReceipt::new(tx.receipt.clone(), &tx, typed.and_then(|typed| typed.publication_intent));
             let row = stored.row(tx.receipt_namespace)?;
             let floor = head.catalog().fold().read_floor();
             let mut keys = set.reaction_keys().cloned().unwrap_or_default();
             if let Some(submit) = submit.filter(|submit| submit.has_reaction_edits())
-                && let Some(frame) = tx.adapter_frame().map(crate::adapter::SubmitFrame::decode).transpose()?
-                && let rtdb_typed::judge::BatchOutcome::Writes { branch, .. } = frame.outcome()
+                && let Some(branch) = typed.and_then(|typed| typed.selected)
             {
-                let ops = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
+                let ops = submit.selected_ops(branch).ok_or_else(invalid_record)?;
                 keys.extend(ops.iter().filter_map(|op| match op {
                     rtdb_typed::submit::Mutation::Reaction(rtdb_typed::submit::reaction::ReactionMutation::Enroll(interest)) => Some(interest),
                     _ => None,

@@ -1115,7 +1115,8 @@ class ShellTests(unittest.TestCase):
             ("ordered typed retries compare the admitted tag digest",
              "ordered_fingerprint(adapter, submit, request.client_admission_digest())", "ordered_fingerprint(adapter, submit, None)"),
             ("the retained publication intent retains the same tag commitment",
-             "bind_client_admission_fingerprint(intent, request.client_admission_digest())", "bind_client_admission_fingerprint(intent, None)"),
+             "retained_intent(adapter.publication_intent?, adapter.custody_edep, self.client_admission_digest())",
+             "retained_intent(adapter.publication_intent?, adapter.custody_edep, None)"),
         ):
             self.check_rejected_replacements("authz-client-admission-commitment", law, original, (mutant,))
 

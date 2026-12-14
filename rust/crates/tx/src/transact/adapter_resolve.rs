@@ -16,7 +16,7 @@ use rtdb_value::coord::{LogCut, LogId, Version};
 use rtdb_value::labels::RowAccess;
 
 use super::candidate::{Candidate, Decided};
-use super::decide::Decision;
+use super::decide::{Decision, TypedArtifacts};
 use rtdb_value::coord::TimedCut as Cut;
 use super::db_writer::{Effect, event_after, event_version, point, typed_point, whole_table};
 use rtdb_fold_persisted::persisted::{CountRange, ReadKey};

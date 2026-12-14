@@ -83,7 +83,7 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
         write_admission: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None,
         appended: None,
     };
-    Ok(Decision::Append { position, tx, cut, typed_puts: BTreeMap::new() })
+    Ok(Decision::Append { position, tx, cut, typed_puts: BTreeMap::new(), typed: None })
 }
 
 /// The receipt of the member's resolution of the same erase, where it committed one: a resolution decides once.
