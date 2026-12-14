@@ -461,7 +461,6 @@ impl Cell {
         let network = Arc::new(rtdb_net::TcpNetwork::new(effects.monotonic().clone()));
         let listener = network.bind("[::1]:0".parse::<std::net::SocketAddr>().unwrap().into()).await?;
         let addr = peer::advertised(&listener.local_addr(), None)?;
-        // The node's source registry, as `start_node` builds it: this build installs no adapter, so it refuses every bind.
         // Every node of the test cell seals portable session state under the one key its pool shares.
         let session_state = rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x53; 32]));
         let (server, driver) = Box::pin(ServerDriver::open_hosted_application(configuration, ALLOCATION_LIMIT, Arc::clone(&memory), placed, session_state, effects.clone(), network.clone())).await?;

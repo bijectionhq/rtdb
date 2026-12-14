@@ -48,10 +48,10 @@ fi
 # below by file and field.
 positional_crates=(tx budget value index columnar format history plan sql query spatial lang eval keys unit-store metrics catalog cow-tree fold-core fold-persisted maintenance)
 self_describing_skips=(
-  'rust/crates/erase-ledger/src/erase_ledger.rs:(anchors|shards|source_cursor|bulk_closure|scoped_partitions|custody_edep)'
+  'rust/crates/erase-ledger/src/erase_ledger.rs:(anchors|shards|bulk_closure|scoped_partitions|custody_edep)'
   'rust/crates/erase-ledger/src/masking_mark.rs:publisher_marks'
   'rust/crates/value/src/diagnostics.rs:(code|data|message)'
-  'rust/crates/fold-persisted/src/meta/fold_meta.rs:(admitted_schemas|ancestors|attached|count_epochs|custody|definitions|edge|erase_by|erasures_closed_through|evicted_restore|fork_caps|fork_depth|fork_pins|history_window_micros|index_since|kept_names|latest_custody_revocation|pins|restores|scoped_holds|shard_placement|source|source_cursor|source_reinstated|source_replay_below|succeeds_loss|witnessed_lo)'
+  'rust/crates/fold-persisted/src/meta/fold_meta.rs:(admitted_schemas|ancestors|attached|count_epochs|custody|definitions|edge|erase_by|erasures_closed_through|evicted_restore|fork_caps|fork_depth|fork_pins|history_window_micros|index_since|kept_names|latest_custody_revocation|pins|restores|scoped_holds|shard_placement|succeeds_loss|witnessed_lo)'
   'rust/crates/fold-persisted/src/meta/fold_meta/custody.rs:(created_at|original|releases|reservations|revoked_at)'
   # The placement map is reached only through fold metadata's CBOR.
   # A row-deadline timer is JSON alone: an invitation's payload and the fired index's register envelope.
@@ -66,7 +66,6 @@ self_describing_skips=(
   'rust/crates/tx/src/transact.rs:adapter'
   'rust/crates/tx/src/transact/receipts.rs:(installed|receipt_namespace|workload|workload_digest)'
   'rust/crates/tx/src/transaction_api/workload.rs:authoring_controls'
-  'rust/crates/tx/src/transaction_api/workload.rs:clear_source_tables'
 )
 skip_roots=("${positional_crates[@]/#/rust/crates/}")
 skip_roots=("${skip_roots[@]/%//src}")

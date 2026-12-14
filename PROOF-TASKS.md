@@ -62,7 +62,15 @@ S3E retired obligations for removed mechanisms. Their original statements remain
 - status: written 28b4ee5554
 - answered: bug, fixed in 7aaaae9e3d: `owe_committed_revocations` owes each group the request names that the head holds revoked by this database, not the latest revocation's, and `transact_in` replies only once that owe succeeds, so retrying A owes A or fails.
 - answered: bug, fixed in bdf77ea91a: `Work::batchable` refuses a request with any `revoked_groups`, as it refuses an erase, so every revocation goes through `transact_in`, which awaits `owe_committed_revocations` before it replies.
-- answered: no other commit route can revoke. Funded writes are refused by `Transact::check_funded_shape` (`uses_custody`); managed workloads only carry a client transaction under `Write`/`CustodyWrite`, whose `check_write` denies `RevokeCustodyGroup`, or `CloseWriterGuarded`, which must have no ops; adapter submits carry only key-value `adapter::Op`s; Store appends, timed or not, refuse any op beside their one Store op and any `otherwise`; source ingest and binds build only `Put`/`Delete`/source ops; session writes build only `Put`/`Delete`/`Erase`/`Declare`; Store holds, beacons, closure scans and terminals append control records. The inherited revocation `revoke_inherited` issues goes through `transact_in`.
+- answered: no other commit route can revoke.
+  `Transact::check_funded_shape` refuses funded writes that use custody.
+  Managed `Write` and `CustodyWrite` run `check_write`, which denies `RevokeCustodyGroup`.
+  `CloseWriterGuarded` requires an empty op list.
+  Adapter submits carry key-value `adapter::Op`s.
+  Store appends reject any other op and any `otherwise`.
+  Session writes build `Put`, `Delete`, `Erase` and `Declare`.
+  Store holds, beacons, closure scans and terminals append control records.
+  The inherited revocation from `revoke_inherited` goes through `transact_in`.
 - answered: one transaction revoking several groups, or a revocation beside a custody release, was always owed in full: the fold stamps every revocation of a transaction with its basis.
 - answered: disposal ordering. The remaining-due check runs before any deletion; a disposal with any unexecuted custody-due record deletes nothing and defers (as DisposalUnresolved), raising an incident within DEADLINE_MARGIN; `:183`'s skipped uncovered destroy makes `:648` defer, not proceed. Prove against the fixed ordering once it lands.
 - files: `collection/custody-due` record writer and executor, `erase_ledger::MaskedThrough`, the key-home destroy (`538d2899b2`, `adee66a136`, `2dab06fb12`)
