@@ -158,12 +158,20 @@ fn fence_floors_reject_an_empty_image_a_zero_raise_and_duplicate_ledger_scopes()
 }
 
 #[test]
-fn fence_floor_legacy_enrollment_without_a_lineage_tag_requires_readmission() -> Result<()> {
+fn fence_floors_without_a_lineage_tag_keep_the_floor_but_require_readmission() -> Result<()> {
     let head = enrolled_head()?;
     let mut encoded = FenceFloors(head.fence_floors().clone()).wire();
     encoded.ledgers[0].enrollment = None;
+    assert_eq!(
+        FenceFloors::try_decode(&encoded.encode_to_vec()).unwrap_err().code,
+        crate::errors::FOLD_INVALID_SNAPSHOT,
+    );
+
+    encoded.ledgers[0].enrolled = false;
+    encoded.ledgers[0].active_enrollment = false;
     let opened = FenceFloors::try_decode(&encoded.encode_to_vec())?.0;
     assert!(!opened.is_enrolled(NAMESPACE, LEDGER));
+    assert_eq!(opened.claim_enrollment(NAMESPACE, LEDGER), None);
     assert_eq!(opened.get(FENCE), head.fence_floors().get(FENCE));
     Ok(())
 }
