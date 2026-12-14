@@ -717,6 +717,10 @@ impl SessionState {
         if !matches!(&self.txn, TxnState::Writing(_)) {
             return Err(Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot write in a read-only transaction"));
         }
+        if let Err(error) = self.service.admit_staged_erasure(self.database(), &operation, &self.cancellation).await {
+            self.txn.fail();
+            return Err(error);
+        }
         let memory = Arc::clone(self.service.memory());
         self.open_writing().await?;
         let TxnState::Writing(tx) = &mut self.txn else {

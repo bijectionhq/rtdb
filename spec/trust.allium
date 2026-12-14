@@ -204,6 +204,8 @@ rule RetireTokenKeyGeneration {
 -- Revalidation of an account-bearing capability requires both its live chain and the retained provider proof.
 -- A reissued watch subscription carries the original account's provider proof.
 -- Trust derives receipt namespace bytes from the authenticated identity or capability and raw coverage.
+-- The Erase right occupies ordinal 9, outside the two aggregate grant sets.
+-- Assigned chains constrain Erase with the independent access bit 16.
 -- A change to reader projection alone leaves those bytes unchanged.
 -- The configured single-root mode grants its built-in local account access independently of user-list and OIDC grants.
 -- With client listeners enabled the host requires a root password or an explicit authentication configuration.

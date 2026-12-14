@@ -968,6 +968,30 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("authz-deny-by-default", law, original, (mutant,))
 
+    def test_explicit_erasure_mutants(self):
+        for law, original, mutant in (
+            ("erasure occupies ordinal nine outside the aggregate rights",
+             "pub const ALL: Self = Self(0x7f);", "pub const ALL: Self = Self(0x27f);"),
+            ("erasure uses its own assignment bit outside the default ceiling",
+             ".with(Right::ReadFootprint).with(Right::ReadProtected).with(Right::Span).with(Right::RetirePool);",
+             ".with(Right::ReadFootprint).with(Right::ReadProtected).with(Right::Span).with(Right::RetirePool).with(Right::Erase);"),
+            ("assigned database erasure needs both explicit right and access",
+             "if self.contains(Self::ERASE) {", "if self.contains(Self::WRITE) {"),
+            ("erasure requires a proved actor and whole-target label coverage",
+             "&& self.labels_on(database) == &LabelCoverage::All {", "{"),
+            ("erase status and floor raising select different authorities and seats",
+             "Right::Write, WriterPurpose::Serving).await? {", "Right::Write, WriterPurpose::Erasure).await? {"),
+            ("public staging and publication reject erasing branches before storage dispatch",
+             "if terminal.as_ref().is_some_and(Part::carries_erasure) {", "if false {"),
+            ("native ordering rechecks erasure and other writes on the bound attachment",
+             "if request.uses_other_writes() {", "if false {"),
+            ("SQL and document erasure recheck before opening a staged write",
+             "self.service.admit_staged_erasure(self.database(), &operation, &self.cancellation).await", "Ok(())"),
+            ("SQL and document erasure recheck for fresh submission",
+             "TxOp::EraseDocs { .. } => true,", "TxOp::EraseDocs { .. } => false,"),
+        ):
+            self.check_rejected_replacements("authz-erasure", law, original, (mutant,))
+
     def test_keeper_certified_zone_and_scoped_cas_mutants(self):
         for shell, law, original, mutant in (
             ("keeper-certified-zones", "the ASG keys and tags use subnet AZ IDs",
@@ -11731,7 +11755,8 @@ class ShellTests(unittest.TestCase):
         law = "a typed submit places the admitted principal scope on the writer decision"
         self.check_rejected_replacements(
             "decisions-refuse", law,
-            "if visibility.bound_authority() != rtdb_value::labels::BoundAuthority::Write {",
+            "if visibility.bound_authority() != rtdb_value::labels::BoundAuthority::Write\n"
+            "            && !rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref())\n        {",
             ("if false {",),
         )
         self.check_rejected_replacements(
@@ -16602,14 +16627,13 @@ class ShellTests(unittest.TestCase):
             ("self.require_scope_admitting(writer_epoch, pool, rtdb_tx::request::RequestKind::Erasure).await",),
         )
         for original, replacement in (
-            # A capability without the write right would carry erase rights;
-            ("erases: cap.rights().contains(Right::Write),", "erases: true,"),
+            ("erases: cap.rights().contains(Right::Erase),", "erases: cap.rights().contains(Right::Write),"),
             # or the grant's expiry would not be the capability's.
             ("expiry: rtdb_value::timestamp::Timestamp(cap.expires_at().as_micros()),",
              "expiry: rtdb_value::timestamp::Timestamp(i64::MAX),"),
         ):
             self.check_rejected_replacements(
-                "suspension", "a capability erases under the write right", original, (replacement,))
+                "suspension", "a capability supplies its explicit erase right and expiry at writer order", original, (replacement,))
 
     def test_an_erasure_s_own_puts_are_classified_by_origin_and_a_client_put_never_is(self):
         law = "an erasure's own puts are classified by their origin and a client put never is"
@@ -16713,17 +16737,15 @@ class ShellTests(unittest.TestCase):
             ("!adds && every().next().is_some() && ", "!adds && !ops.is_empty() && "),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
-        law = "the wake and the writer classify erasure by one function"
+        law = "the wake and the writer classify erasure from the same decoded first frame"
         for original, replacement in (
             # The defect: the wake requires a primary mutation the writer does not, so an erase-only alternative with no
             # primary mutation is erasure at the writer and never wakes a parked suspended database;
-            ("if decoded.as_ref().is_ok_and(DecodedSubmit::erases_only) {",
-             "if decoded.as_ref().is_ok_and(DecodedSubmit::erases_only) && !first.mutations.is_empty() {"),
+            ("if needed == Right::Erase {", "if needed == Right::Erase && !first.mutations.is_empty() {"),
             # or reads the frame some other way than the writer's lowering.
-            ("first_decoded.insert(DecodedSubmit::decode(&first, first_wire_bytes))",
-             "first_decoded.insert(DecodedSubmit::decode(&SubmitRequest::default(), first_wire_bytes))"),
-            ("first_decoded.unwrap_or_else(|| DecodedSubmit::decode(&first, first_wire_bytes))",
-             "DecodedSubmit::decode(&first, first_wire_bytes)"),
+            ("let first_decoded = DecodedSubmit::decode(&first, first_wire_bytes);",
+             "let first_decoded = DecodedSubmit::decode(&SubmitRequest::default(), first_wire_bytes);"),
+            ("let first = first_decoded;", "let first = DecodedSubmit::decode(&first, first_wire_bytes);"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         self.check_rejected_replacements(
@@ -16734,8 +16756,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "suspension", "the writer lowers a submit's branches as the wake lowers them",
-            "tx::erases_only(&transaction.ops, transaction.alternative.as_ref())",
-            ("!transaction.ops.is_empty() && transaction.ops.iter().all(|op| matches!(op, tx::Mutation::Erase(_)))",),
+            "tx::erases_only(&self.ops, self.alternative.as_ref())",
+            ("!self.ops.is_empty() && self.ops.iter().all(|op| matches!(op, tx::Mutation::Erase(_)))",),
         )
         self.check_rejected_replacements(
             "suspension", "the hosted writer orders the same transaction that the suspended wake can classify",

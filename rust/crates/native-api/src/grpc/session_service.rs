@@ -234,7 +234,16 @@ impl NativeService {
 
     pub async fn v1_transact(&self, call: &NativeCall, request: proto::TransactRequest) -> Result<proto::Receipt, Status> {
         check_key(&request.key)?;
-        let right = if request.ops.is_empty() && request.otherwise.is_empty() {
+        let operations = || request.ops.iter().chain(&request.otherwise);
+        let erases = |op: &proto::Op| matches!(&op.op, Some(proto::op::Op::Erase(_)));
+        let uses_erasure = operations().any(erases);
+        if uses_erasure {
+            call.caller.principal.require_erasure(&call.database).map_err(rtdb_wire::grpc::anomaly)?;
+        }
+        let erases_only = uses_erasure && operations().all(erases);
+        let right = if erases_only {
+            Right::Erase
+        } else if operations().next().is_none() {
             Right::Read
         } else {
             Right::Write

@@ -195,6 +195,7 @@ impl Node {
     /// for this call, resubmitting within `min(statement_timeout, not_after)` (Pass N §3.1).
     #[allow(clippy::too_many_arguments)]
     async fn submit(&self, database: &str, operations: Vec<TxOp>, mut options: SubmitOptions, open: Option<OpenWrite>, commit: CommitKey, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+        self.admit_operation_erasure(database, &operations, principal, placement, cancellation).await?;
         self.admit_attached(database, Right::Write, principal, placement, cancellation).await?;
         let visibility = principal.decision_visibility(database);
         let database = self.writable_database(database, placement)?;
@@ -206,6 +207,22 @@ impl Node {
         let clocks = SubmitClocks { wall: self.clock().as_ref(), monotonic: monotonic.as_ref() };
         let result = crate::connection::submit_placed_write(&database, operations, options, open, visibility, submitting, clocks, || self.now(), cancellation).await?;
         Ok(SubmittedTx { database: DatabaseId(database.database_id()), tx_id: result.tx_key().tx_id, settled: Some(result) })
+    }
+
+    async fn admit_operation_erasure(&self, database: &str, operations: &[TxOp], principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<()> {
+        for operation in operations {
+            let erases = match operation {
+                TxOp::EraseDocs { .. } => true,
+                TxOp::Sql { sql, .. } => rtdb_sql::parse_syntax_in(sql, self.memory())?.uses_erasure(),
+                _ => false,
+            };
+            if erases {
+                principal.require_erasure(database)?;
+                self.admit_attached(database, Right::Erase, principal, placement, cancellation).await?;
+                break;
+            }
+        }
+        Ok(())
     }
 
     /// Opens a read-write transaction on `database` at a tracked read of it ([`OpenWrite`]).
@@ -402,6 +419,10 @@ impl SessionPlacement {
     }
     pub(crate) async fn open_transaction(&self, database: &str, options: SubmitOptions, cancellation: &CancellationToken) -> Result<OpenWrite> {
         self.node.open_write(database, options, self.identity.as_ref(), Some(&self.placement()), cancellation).await
+    }
+
+    pub(crate) async fn admit_staged_erasure(&self, database: &str, operation: &TxOp, cancellation: &CancellationToken) -> Result<()> {
+        self.node.admit_operation_erasure(database, std::slice::from_ref(operation), &self.identity, Some(&self.placement()), cancellation).await
     }
     pub(crate) async fn commit_transaction(&self, database: &str, open: OpenWrite, operations: Vec<TxOp>, options: SubmitOptions, commit: CommitKey, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.node.submit(database, operations, options, Some(open), commit, self.identity.as_ref(), Some(&self.placement()), cancellation).await

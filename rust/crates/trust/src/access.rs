@@ -40,9 +40,11 @@ impl AssignmentRoot {
         &self.key
     }
 
-    /// Every database of the cell with every right: the access field each link of a chain carries narrows it.
+    /// The default assignment authority for the cell, narrowed by each link's access.
     pub fn ceiling() -> RootCeiling {
-        RootCeiling { coverage: Coverage::Cell, rights: RightSet::ALL }
+        let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::HandoffWriter)
+            .with(Right::ReadFootprint).with(Right::ReadProtected).with(Right::Span).with(Right::RetirePool);
+        RootCeiling { coverage: Coverage::Cell, rights }
     }
 
     /// The registration of this key as the cell's assignment root.
@@ -66,7 +68,7 @@ impl TryFrom<String> for AssignmentRoot {
     }
 }
 
-/// Access bits: Read 1, Write 2, Shape 4, Recover 8.
+/// Access bits: Read 1, Write 2, Shape 4, Recover 8, Erase 16.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Access(u8);
 
@@ -96,11 +98,12 @@ impl Access {
     pub const WRITE: Self = Self(2);
     pub const SHAPE: Self = Self(4);
     pub const RECOVER: Self = Self(8);
-    const ALL: u8 = 0b1111;
+    pub const ERASE: Self = Self(0x10);
+    const KNOWN_BITS: u8 = 0x1f;
 
-    /// The access whose bits are `bits`: nonempty and within Read, Write, Shape and Recover.
+    /// The access whose bits are `bits`, nonempty and within the known vocabulary.
     pub const fn from_bits(bits: u8) -> Option<Self> {
-        if bits != 0 && bits & !Self::ALL == 0 { Some(Self(bits)) } else { None }
+        if bits != 0 && bits & !Self::KNOWN_BITS == 0 { Some(Self(bits)) } else { None }
     }
 
     pub const fn bits(self) -> u8 {
@@ -135,7 +138,7 @@ impl Access {
         self.0 & needed != 0
     }
 
-    /// Read and Write retain their respective data rights.
+    /// Data rights are limited by the matching signed access bit.
     pub fn database_rights(self, rights: RightSet) -> RightSet {
         let mut kept = RightSet::NONE;
         if self.contains(Self::READ) {
@@ -146,6 +149,9 @@ impl Access {
         }
         if self.contains(Self::WRITE) {
             kept = kept.with(Right::Write).with(Right::HandoffWriter);
+        }
+        if self.contains(Self::ERASE) {
+            kept = kept.with(Right::Erase);
         }
         rights.iter().filter(|right| kept.contains(*right)).collect()
     }
@@ -182,7 +188,8 @@ mod tests {
     #[test]
     fn access_bits_are_closed_nonempty_and_admit_their_verbs() {
         assert_eq!(Access::from_bits(0), None);
-        assert_eq!(Access::from_bits(16), None);
+        assert_eq!(Access::from_bits(0x20), None);
+        assert_eq!(Access::from_bits(0x10), Some(Access::ERASE));
         assert_eq!(Access::from_bits(15).map(Access::bits), Some(15));
         assert!(Access::READ.admits(AccessVerb::Feed));
         assert!(Access::SHAPE.admits(AccessVerb::Feed));
@@ -207,5 +214,14 @@ mod tests {
         assert!(Access::SHAPE.database_rights(all).is_empty());
         assert!(Access::SHAPE.feed_rights(all).contains(Right::Read));
         assert!(Access::RECOVER.feed_rights(all).is_empty());
+    }
+
+    #[test]
+    fn a_signed_assignment_requires_both_explicit_erasure_bits() {
+        let erase = RightSet::only(Right::Erase);
+        assert_eq!(Access::ERASE.database_rights(erase), erase);
+        assert_eq!(Access::ERASE.database_rights(RightSet::ALL), RightSet::NONE);
+        assert_eq!(Access::WRITE.union(Access::RECOVER).database_rights(erase), RightSet::NONE);
+        assert!(!AssignmentRoot::ceiling().rights.contains(Right::Erase));
     }
 }

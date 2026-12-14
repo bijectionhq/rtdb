@@ -112,7 +112,7 @@ async fn per_owner_ordered_sections_serve_keyset_pages_across_repeated_l0_compac
 #[tokio::test]
 async fn an_erased_indexed_row_never_appears_through_the_index() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
+    let mut session = placed.node.session("rtdb", placed::eraser().await).unwrap();
     indexed_orders(&placed, &mut session).await;
     assert_eq!(ids(session.query_sql(ORDERED, vec![]).await.unwrap()).await, [10, 11, 12]);
 

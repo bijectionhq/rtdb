@@ -19,6 +19,12 @@ impl NativeWrite {
     pub fn from_request(request: request::ClientWrite, memory: Arc<MemoryReservation>) -> Result<Self> {
         OrderedTransaction::from_native(request, memory).map(Self)
     }
+
+    pub(crate) fn uses_erasure(&self) -> bool { self.0.uses_erasure() }
+
+    pub(crate) fn uses_guards(&self) -> bool { self.0.uses_guards() }
+
+    pub(crate) fn uses_other_writes(&self) -> bool { self.0.uses_other_writes() }
 }
 
 impl TransactionWriter<'_> {

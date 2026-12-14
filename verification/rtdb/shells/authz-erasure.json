@@ -1,0 +1,57 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/trust/src/rights.rs",
+        "rust/crates/trust/src/access.rs"
+      ],
+      "require": {
+        "assigned database erasure needs both explicit right and access": "if self\\.contains\\(Self::ERASE\\) \\{\\s*kept = kept\\.with\\(Right::Erase\\);\\s*\\}\\s*rights\\.iter\\(\\)\\.filter\\(\\|right\\| kept\\.contains\\(\\*right\\)\\)\\.collect\\(\\)",
+        "erasure occupies ordinal nine outside the aggregate rights": "(?s)Erase = 9,.*?pub const ALL: Self = Self\\(0x7f\\);\\s*const KNOWN_BITS: Self = Self::ALL\\.with\\(Right::Erase\\);",
+        "erasure uses its own assignment bit outside the default ceiling": "(?s)pub fn ceiling\\(\\) -> RootCeiling \\{\\s*let rights = RightSet::only\\(Right::Read\\)\\.with\\(Right::Write\\)\\.with\\(Right::HandoffWriter\\)\\s*\\.with\\(Right::ReadFootprint\\)\\.with\\(Right::ReadProtected\\)\\.with\\(Right::Span\\)\\.with\\(Right::RetirePool\\);.*?pub const ERASE: Self = Self\\(0x10\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/auth/src/lib.rs"
+      ],
+      "require": {
+        "erasure requires a proved actor and whole-target label coverage": "(?s)pub fn require_erasure\\(.*?if self\\.tenant_member\\(\\)\\.is_some\\(\\) && rights\\.contains\\(Right::Erase\\) && self\\.labels_on\\(database\\) == &LabelCoverage::All \\{\\s*return Ok\\(\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
+      "require": {
+        "erase status and floor raising select different authorities and seats": "(?s)async fn erase_status\\(.*?require_erasure\\(&body\\.database\\)\\.map_err\\(pre\\)\\?;.*?Right::Erase, purpose\\)\\.await\\?\\s*\\{.*?async fn raise_floor\\(.*?proved_account\\(\\)\\.is_none\\(\\).*?authorize_control\\(&body\\.database\\)\\.map_err\\(pre\\)\\?;.*?Right::Write, WriterPurpose::Serving\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter/publication.rs"
+      ],
+      "require": {
+        "public staging and publication reject erasing branches before storage dispatch": "(?s)fn stage_body\\(.*?if part\\.carries_erasure\\(\\) \\{\\s*return Err\\(unsupported_status\\(\"publication-erase\".*?async fn publish_parts\\(.*?if terminal\\.as_ref\\(\\)\\.is_some_and\\(Part::carries_erasure\\)\\s*\\{\\s*return Err\\(unsupported_status\\(\"publication-erase\".*?let \\(writer, id\\) = self\\.publication_binding"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/admission.rs"
+      ],
+      "require": {
+        "native ordering rechecks erasure and other writes on the bound attachment": "(?s)pub async fn transact\\(.*?if request\\.uses_erasure\\(\\) \\{\\s*ports\\.principal\\.require_erasure\\(ports\\.database\\.name\\(\\)\\)\\?;\\s*authorize_principal\\(ports\\.principal, ports\\.database, Right::Erase, ports\\.node\\.now\\(\\)\\)\\?;.*?if request\\.uses_other_writes\\(\\) \\{\\s*authorize_principal\\(ports\\.principal, ports\\.database, Right::Write, ports\\.node\\.now\\(\\)\\)\\?;.*?self\\.transaction_writer\\(\\)\\.transact\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/session/state.rs",
+        "rust/crates/session/src/connection/attached_connection.rs"
+      ],
+      "require": {
+        "SQL and document erasure recheck before opening a staged write": "(?s)async fn stage_operation\\(.*?admit_staged_erasure\\(self\\.database\\(\\), &operation, &self\\.cancellation\\)\\.await.*?self\\.open_writing\\(\\)\\.await\\?;",
+        "SQL and document erasure recheck for fresh submission": "(?s)async fn submit\\(.*?self\\.admit_operation_erasure\\(database, &operations, principal, placement, cancellation\\)\\.await\\?;.*?async fn admit_operation_erasure\\(.*?TxOp::EraseDocs \\{ \\.\\. \\} => true,.*?parse_syntax_in\\(sql, self\\.memory\\(\\)\\)\\?\\.uses_erasure\\(\\),.*?principal\\.require_erasure\\(database\\)\\?;\\s*self\\.admit_attached\\(database, Right::Erase, principal, placement, cancellation\\)\\.await\\?;"
+      }
+    }
+  ]
+}

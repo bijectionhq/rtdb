@@ -1064,6 +1064,15 @@ impl Principal {
         self.rights_on(database).contains(Right::HandoffWriter)
     }
 
+    /// Checks the actor and raw label entitlement. Capability callers still admit the exact target.
+    pub fn require_erasure(&self, database: &str) -> Result<()> {
+        let rights = self.capability().map_or_else(|| self.rights_on(database), AdmittedCapability::rights);
+        if self.tenant_member().is_some() && rights.contains(Right::Erase) && self.labels_on(database) == &LabelCoverage::All {
+            return Ok(());
+        }
+        Err(Anomaly::from_code(crate::errors::DATABASE_NOT_GRANTED, "Erasure requires authority over the whole database"))
+    }
+
     pub fn decision_visibility(&self, database: &str) -> rtdb_value::labels::DecisionVisibility {
         use rtdb_value::labels::{BoundAuthority, WriteLabels};
         let rights = self.capability().map_or_else(|| self.rights_on(database), AdmittedCapability::rights);

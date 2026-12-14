@@ -214,6 +214,9 @@ impl WriteCall {
         let custody_edep = request.custody_edep;
         let terminal = publication_terminal(request.terminal, request.expect_global, target.expected_incarnation);
         let terminal = terminal.map(|part| lower_part(Verb::Publish, &target, part, wire_bytes)).transpose()?;
+        if terminal.as_ref().is_some_and(Part::carries_erasure) {
+            return Err(unsupported_status("publication-erase", "A publication cannot carry erasure"));
+        }
         let (writer, id) = self.publication_binding(Verb::Publish, &target).await?;
         if self.principal.capability().is_some() {
             // Authenticate the grant's pool against the serving writer.

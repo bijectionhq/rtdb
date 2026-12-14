@@ -2,6 +2,7 @@ use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
 use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError, AppendMode, binding_refs};
 use rtdb_adapter_api::typed::rows::SubmitRow;
+use rtdb_auth::{Right, RightSet};
 use rtdb_tx::publication::{Part, PartError};
 use rtdb_tx::transact::FencePremises;
 use crate::database::to_wire;
@@ -448,10 +449,10 @@ impl DecodedSubmit {
         Ok(Self { database: frame.database, seal, order })
     }
 
-    pub fn erases_only(&self) -> bool {
+    pub fn required_rights(&self) -> RightSet {
         self.order.as_ref()
             .and_then(|order| order.transaction.as_ref().ok())
-            .is_some_and(|transaction| tx::erases_only(&transaction.ops, transaction.alternative.as_ref()))
+            .map_or_else(|| RightSet::only(Right::Write), SubmitTransaction::required_rights)
     }
 }
 
@@ -465,6 +466,23 @@ pub struct SubmitTransaction {
 }
 
 impl SubmitTransaction {
+    pub fn required_rights(&self) -> RightSet {
+        let mut rights = if tx::erases_only(&self.ops, self.alternative.as_ref()) {
+            RightSet::only(Right::Erase)
+        } else {
+            RightSet::only(Right::Write)
+        };
+        if self.ops.iter().chain(self.alternative.iter().flat_map(|branch| &branch.on_false))
+            .any(|op| matches!(op, tx::Mutation::Erase(_)))
+        {
+            rights = rights.with(Right::Erase);
+        }
+        if !self.guards.is_empty() || self.alternative.is_some() {
+            rights = rights.with(Right::Read);
+        }
+        rights
+    }
+
     pub fn bind(self, db_log: LogId) -> tx::Submit {
         tx::Submit {
             database_id: db_log.bytes(),
@@ -999,7 +1017,7 @@ mod tests {
         let decoded = DecodedSubmit::decode(&request, request.encoded_len()).unwrap();
         assert_eq!(decoded.database, database);
         assert_eq!(decoded.seal, proto::SealKind::Exact);
-        assert!(decoded.erases_only());
+        assert_eq!(decoded.required_rights(), RightSet::only(Right::Erase));
         let order = decoded.order.unwrap();
         assert_eq!(order.basis, Some(basis));
         assert_eq!(order.seal, proto::SealKind::Exact);
@@ -1012,7 +1030,7 @@ mod tests {
 
         let oversized = DecodedSubmit::decode(&request, tx::SUBMIT_ENVELOPE.max_bytes as usize + 1).unwrap();
         assert!(oversized.order.is_none());
-        assert!(!oversized.erases_only());
+        assert_eq!(oversized.required_rights(), RightSet::only(Right::Write));
         let mut retired = request.encode_to_vec();
         prost::encoding::bytes::encode(16, &vec![11; 31], &mut retired);
         assert!(rtdb_adapter_api::evidence::retired_wire::check_request_fields::<proto::SubmitRequest>(&retired).is_err());

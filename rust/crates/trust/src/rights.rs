@@ -12,10 +12,11 @@ pub enum Right {
     Span = 5,
     RetirePool = 6,
     // Ordinals 7 and 8 are reserved.
+    Erase = 9,
 }
 
 impl Right {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Read,
         Self::Write,
         Self::HandoffWriter,
@@ -23,6 +24,7 @@ impl Right {
         Self::ReadProtected,
         Self::Span,
         Self::RetirePool,
+        Self::Erase,
     ];
 }
 
@@ -32,6 +34,7 @@ pub struct RightSet(u16);
 impl RightSet {
     pub const NONE: Self = Self(0);
     pub const ALL: Self = Self(0x7f);
+    const KNOWN_BITS: Self = Self::ALL.with(Right::Erase);
     pub const DATABASE_ALL: Self = Self::only(Right::Read)
         .with(Right::Write)
         .with(Right::ReadFootprint)
@@ -54,7 +57,7 @@ impl RightSet {
     }
 
     pub const fn from_bits(bits: u16) -> Option<Self> {
-        if Self(bits).is_subset_of(Self::ALL) { Some(Self(bits)) } else { None }
+        if Self(bits).is_subset_of(Self::KNOWN_BITS) { Some(Self(bits)) } else { None }
     }
 
     pub const fn is_empty(self) -> bool {
@@ -132,11 +135,22 @@ mod tests {
 
     #[test]
     fn retired_rights_are_rejected_in_masks_and_names() {
-        for mask in [0x080, 0x100, 0x17f, 0x200] {
+        for mask in [0x080, 0x100, 0x17f, 0x400] {
             assert_eq!(RightSet::from_bits(mask), None);
         }
         for names in [r#"["escrow-hold"]"#, r#"["assert-reader-scope"]"#] {
             assert!(serde_json::from_str::<RightSet>(names).is_err());
         }
+    }
+
+    #[test]
+    fn erasure_is_an_explicit_right_outside_aggregate_grants() {
+        let erase = RightSet::only(Right::Erase);
+        assert_eq!(RightSet::from_bits(0x0200), Some(erase));
+        assert_eq!(serde_json::from_str::<RightSet>(r#"["erase"]"#).unwrap(), erase);
+        for grant in [RightSet::ALL, RightSet::DATABASE_ALL, RightSet::only(Right::Write)] {
+            assert!(!grant.contains(Right::Erase));
+        }
+        assert!(!erase.contains(Right::Write));
     }
 }

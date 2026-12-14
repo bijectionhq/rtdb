@@ -35,7 +35,7 @@ use std::{
 use futures::{Stream, StreamExt, stream::BoxStream};
 use prost::Message;
 use rtdb_adapter_api::{DataClient, data_paths};
-use rtdb_auth::Right;
+use rtdb_auth::{Right, RightSet};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_database::ReadConsistency;
 use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, egress::{ConnectionEgress, routed_answer_cutoff}};
@@ -294,13 +294,14 @@ fn authorize(admitted: &Admitted, name: &str, needed: Right, pool: Option<&str>)
                     Right::Read => "The capability does not grant read access",
                     Right::ReadFootprint => "The capability does not grant footprint access",
                     Right::HandoffWriter => "The capability does not grant writer handoff",
+                    Right::Erase => "The capability does not grant erasure",
                     _ => "The capability does not grant write access",
                 }));
             }
         }
         None => {
             principal.authorize_scoped(name, needed).map_err(pre)?;
-            if pool.is_none() && needed != Right::Read {
+            if pool.is_none() && !matches!(needed, Right::Read | Right::Erase) {
                 principal.authorize_scoped(name, Right::Read).map_err(pre)?;
             }
         }
@@ -1142,8 +1143,8 @@ impl DataService {
         // An erase status under the database's own authority wakes a parked database for erasure; one bound to a writer
         // epoch asks the serving writer.
         let purpose = if body.writer_epoch.is_none() { WriterPurpose::Erasure } else { WriterPurpose::Serving };
-        self.admit_whole(&admitted, &body.database, Right::Write)?;
-        let (call, _held) = match self.writer(&admitted, &body.database, body.writer_epoch, Right::Write, purpose).await? {
+        admitted.principal().require_erasure(&body.database).map_err(pre)?;
+        let (call, _held) = match self.writer(&admitted, &body.database, body.writer_epoch, Right::Erase, purpose).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
                 let mut client = relay_to_peer(peer).await?;
@@ -1158,16 +1159,17 @@ impl DataService {
         Ok(Response::new(reply))
     }
 
-    /// Raises a database's history floor on its writer, as an erase status is served: under the database's own authority
-    /// it wakes a parked database for erasure; one bound to a writer epoch asks the serving writer.
+    /// Raises a database's history floor under its configured control authority on a serving seat.
     async fn raise_floor(&self, request: Request<proto::RaiseFloorRequest>) -> Result<Response<proto::RaiseFloorReply>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let (metadata, _, body) = request.into_parts();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
-        let purpose = match body.writer_epoch { None => WriterPurpose::Erasure, Some(_) => WriterPurpose::Serving };
-        self.admit_whole(&admitted, &body.database, Right::Write)?;
-        let (call, _held) = match self.writer(&admitted, &body.database, body.writer_epoch, Right::Write, purpose).await? {
+        if admitted.principal().proved_account().is_none() {
+            return Err(forbidden_status("History floor authority requires a proved account"));
+        }
+        admitted.principal().authorize_control(&body.database).map_err(pre)?;
+        let (call, _held) = match self.writer(&admitted, &body.database, body.writer_epoch, Right::Write, WriterPurpose::Serving).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
                 let mut client = relay_to_peer(peer).await?;
@@ -1194,10 +1196,17 @@ impl DataService {
             return Ok(Response::new(futures::stream::empty().boxed()));
         };
         let (name, writer_epoch) = (first.database.clone(), first.writer_epoch);
-        self.admit(&admitted, &name, Right::Write)?;
         let first_wire_bytes = first.encoded_len();
         let first_charge = charge(admitted.memory(), first_wire_bytes, 32)?;
-        let mut first_decoded = None;
+        let first_decoded = DecodedSubmit::decode(&first, first_wire_bytes);
+        let rights = first_decoded.as_ref().map(DecodedSubmit::required_rights).unwrap_or_else(|_| RightSet::only(Right::Write));
+        if rights.contains(Right::Erase) {
+            admitted.principal().require_erasure(&name).map_err(pre)?;
+        }
+        let needed = if rights.contains(Right::Write) { Right::Write } else { Right::Erase };
+        for right in rights.iter() {
+            self.admit(&admitted, &name, right)?;
+        }
         let (database, held) = match self.ingress() {
             Some(ingress) => {
                 let target = match ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Serving).await {
@@ -1206,8 +1215,7 @@ impl DataService {
                     // blocks the right to erasure. Its writer admits each submit by its own kind, so a later write is
                     // still refused; a first submit that asks more keeps the refusal, and nothing wakes for a write.
                     Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) && writer_epoch.is_none() => {
-                        let decoded = first_decoded.insert(DecodedSubmit::decode(&first, first_wire_bytes));
-                        if decoded.as_ref().is_ok_and(DecodedSubmit::erases_only) {
+                        if needed == Right::Erase {
                             ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Erasure).await
                         } else {
                             Err(error)
@@ -1222,9 +1230,9 @@ impl DataService {
             }
             None => self.attachment(&admitted, &name, None).map_err(unsettled_write_status)?,
         };
-        let mut call = self.unbound(&admitted, writer_epoch).bind(database, Right::Write).map_err(pre)?;
+        let mut call = self.unbound(&admitted, writer_epoch).bind(database, needed).map_err(pre)?;
         let first_digest = rtdb_adapter_api::evidence::member_read::message_digest(&first);
-        let first = first_decoded.unwrap_or_else(|| DecodedSubmit::decode(&first, first_wire_bytes));
+        let first = first_decoded;
         let binding = match &first {
             Ok(_) => Ok(run(&admitted, call.bind_submit_writer(), RefusalEffect::MayHaveApplied).await?
                 .map_err(|error| status_from_anomaly(error.with_prior_use_unknown(), RefusalEffect::MayHaveApplied))?),
@@ -1996,7 +2004,8 @@ mod tests {
     }
 
     fn erases_only(request: &SubmitRequest) -> bool {
-        DecodedSubmit::decode(request, request.encoded_len()).is_ok_and(|decoded| decoded.erases_only())
+        DecodedSubmit::decode(request, request.encoded_len())
+            .is_ok_and(|decoded| decoded.required_rights().contains(Right::Erase) && !decoded.required_rights().contains(Right::Write))
     }
 
     /// Pool ingress retries a submit session refused `rtdb/suspended` with an erasure wake only when its first submit

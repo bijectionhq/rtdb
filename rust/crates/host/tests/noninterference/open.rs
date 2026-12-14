@@ -173,7 +173,6 @@ async fn database_read_permit_checks_full_capability_target() {
 }
 
 #[tokio::test]
-#[ignore = "OPEN C8: ordinary Write still authorizes erasure"]
 async fn write_grant_does_not_authorize_erasure() {
     let world = World::start(Difference::HiddenLabels, false).await;
     let mut writer = world.pg_client(OWNER, MAIN).await;

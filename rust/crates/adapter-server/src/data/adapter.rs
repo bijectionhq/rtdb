@@ -938,13 +938,15 @@ impl WriteCall {
         let fences = std::mem::take(&mut transaction.fences);
         let mut submit = transaction.bind(writer.db_log);
         submit.resolve_literal_unions();
-        if !self.principal.is_capability() && (submit.erases() || submit.explicitly_raises_generation_floor()) {
+        if !self.principal.is_capability() && submit.explicitly_raises_generation_floor() {
             rtdb_auth::require_unrestricted_read(&self.reader_scope())
                 .map_err(|error| refusal_of(&error))?;
         }
         let turn = order.turn?;
         let visibility = self.principal.decision_visibility(self.database.name());
-        if visibility.bound_authority() != rtdb_value::labels::BoundAuthority::Write {
+        if visibility.bound_authority() != rtdb_value::labels::BoundAuthority::Write
+            && !rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref())
+        {
             return Err(Reason::Unauthorized(Default::default()));
         }
         let epoch = self.writer_epoch.unwrap_or(writer.epoch.0);
@@ -1184,6 +1186,7 @@ impl WriteCall {
 impl WriteCall {
     /// The status of an erase a typed submit recorded.
     pub(crate) async fn erase_status(&self, request: DecodedEraseStatus) -> Outcome<EraseStatus> {
+        self.require_submit_rights(RightSet::only(Right::Erase))?;
         self.bound_scope().await?;
         self.erase_status_bound(request).await
     }
@@ -1199,6 +1202,11 @@ impl WriteCall {
         &self, writer: WriterBinding, order: SubmitOrder, decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
     ) -> SubmitAnswer {
         if let Err(reason) = self.check_reader_authority().await {
+            return SubmitAnswer { outcome: Err(reason), work: None };
+        }
+        if let Ok(transaction) = &order.transaction
+            && let Err(reason) = self.require_submit_rights(transaction.required_rights())
+        {
             return SubmitAnswer { outcome: Err(reason), work: None };
         }
         let basis = if order.report_work {
@@ -1228,6 +1236,24 @@ impl WriteCall {
             _ => None,
         };
         SubmitAnswer { outcome, work }
+    }
+
+    fn require_submit_rights(&self, rights: RightSet) -> Outcome<()> {
+        let name = self.database.name();
+        if rights.contains(Right::Erase) {
+            self.principal.require_erasure(name).map_err(|error| refusal_of(&error))?;
+        }
+        if let Some(capability) = self.principal.capability() {
+            let attachment = self.attachment();
+            let (pool, birth_key) = attachment.capability_scope().ok_or_else(|| Reason::Unauthorized(Default::default()))?;
+            capability.authorize_database(pool, attachment.database_id(), birth_key, rights, self.wall.now())
+                .map_err(|error| refusal_of(&error))?;
+        } else {
+            for right in rights.iter() {
+                self.principal.authorize_scoped(name, right).map_err(|error| refusal_of(&error))?;
+            }
+        }
+        Ok(())
     }
 
     /// The writer handoff, and the deployment's placement of the successor's claim, if it places one.
@@ -1263,13 +1289,11 @@ fn refusal_of(error: &Anomaly) -> Reason {
     anomaly_refusal(error).unwrap_or(Reason::Unavailable(proto::Empty {}))
 }
 
-/// The grant a granted submit carries to its writer decision: a capability's expiry, with erase rights iff it grants
-/// [`Right::Write`], the right that admits the adapter's erasure verbs. A suspended database admits a granted
-/// erase-only submit only under a grant that erases. Configured access carries no grant.
+/// A capability's expiry and independently granted erasure authority for writer order.
 fn submit_grant(principal: &Principal) -> Option<rtdb_typed::submit::SubmitGrant> {
     principal.capability().map(|cap| rtdb_typed::submit::SubmitGrant {
         expiry: rtdb_value::timestamp::Timestamp(cap.expires_at().as_micros()),
-        erases: cap.rights().contains(Right::Write),
+        erases: cap.rights().contains(Right::Erase),
     })
 }
 

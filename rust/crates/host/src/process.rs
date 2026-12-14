@@ -327,6 +327,7 @@ struct PoolAdapter {
     /// The client bounded reads this node routes: its share of its pool's read demand.
     demand: Arc<PoolReadDemand>,
     monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    wall: Arc<dyn rtdb_effects::WallClock>,
 }
 
 impl std::fmt::Debug for PoolAdapter {
@@ -377,8 +378,18 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
         purpose: rtdb_adapter_server::data::adapter::WriterPurpose,
     ) -> Result<rtdb_adapter_server::data::adapter::WriterTarget> {
         let agent = self.agent()?;
-        let (db_id, _) = agent.residency().reads().admit(name, principal.tenant_member(), principal.capability()).await?;
         use rtdb_adapter_server::data::adapter::{WriterPurpose, WriterTarget};
+        let reads = agent.residency().reads();
+        let (db_id, _) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
+        if purpose == WriterPurpose::Erasure {
+            principal.revalidate(rtdb_value::timestamp::Timestamp(self.wall.now().as_micros())).await?;
+            principal.require_erasure(name)?;
+            if let Some(capability) = principal.capability() {
+                let birth_key = reads.feed_key(db_id).await?;
+                capability.authorize_database(self.pool.as_str(), db_id.0, &birth_key,
+                    rtdb_auth::RightSet::only(rtdb_auth::Right::Erase), self.wall.now())?;
+            }
+        }
         let origin = if origin.relayed {
             AdapterOrigin::Relay
         } else {
@@ -650,7 +661,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let demand = Arc::new(PoolReadDemand::new(effects.monotonic().now(), settings.follower_read_target, settings.agent.admission.max_open));
     let adapter = Arc::new(PoolAdapter {
         pool: pool.as_str().to_owned(), memory: Arc::clone(&settings.memory), agent: Default::default(), demand: Arc::clone(&demand),
-        monotonic: Arc::clone(effects.monotonic()),
+        monotonic: Arc::clone(effects.monotonic()), wall: Arc::clone(effects.wall()),
     });
     let pool_data = rtdb_adapter_server::data::service::PoolData {
         ingress: adapter.clone(),

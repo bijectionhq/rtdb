@@ -53,6 +53,8 @@
 | --- | --- | --- |
 | A granted erasure passes a suspended scope only under erase rights. | Strengthened to require erasure authority for every possible erasure before deciding which writer seat is eligible. | `suspension.json` checks the effect union before seat classification, including on an ordinary writer. Mutants remove the erasure check, classify only erase-exclusive requests or admit ordinary writes to the erasure seat. |
 | A serial grant checks the scope using its erase rights. | Preserved at the fresh-order boundary and now propagates an authorization refusal from classification. | The existing bypass and ordinary-scope substitution mutants remain in `shell_gate.py`. |
+| A capability erases under the Write right. | Strengthened to require the independent Erase right and preserve the original expiry check. | `suspension.json` and the mutation that substitutes Write for Erase. |
+| The erasure wake and writer classify the same first submitted frame. | Preserved through a single decode before wake, plus explicit Erase admission before either seat is contacted. | `suspension.json` keeps the controls for replacing the decoded frame, dropping the alternate branch and changing the wake predicate. |
 
 This document records the mandatory law check (per `holistic-rtdb/implementation/rules.md`, "Deleting a shell: mandatory law check") for every proof-shell rule removed or renamed in commits `ec352c5cfc` and `d3b8d044b9`.
 

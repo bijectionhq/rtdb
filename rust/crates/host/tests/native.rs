@@ -1934,7 +1934,7 @@ async fn ordered_distinct_compound_prefix_pages_without_table_payloads() {
 #[tokio::test]
 async fn ordered_index_retires_erased_keys_and_a_dropped_and_recreated_index_serves_the_same_rows() {
     let placed = placed().await;
-    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
+    let mut session = placed.node.session("rtdb", placed::eraser().await).unwrap();
     index_sql(&mut session, "CREATE INDEX orders_key ON orders (customer, _id)").await;
     let original = index_sql(&mut session, "INSERT INTO orders RECORDS {_id: 1, customer: 'erased-index-value'}, {_id: 2, customer: 'retained'}").await;
     placed.flush("rtdb").await;

@@ -39,6 +39,20 @@ pub async fn principal() -> Arc<rtdb_auth::Principal> {
     fixtures::authz::configured_principal("rtdb", [("*".into(), policy)].into(), &rtdb_budget::memory::MemoryBudget::new(1 << 20)).await
 }
 
+pub async fn eraser() -> Arc<rtdb_auth::Principal> {
+    use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
+
+    let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::Erase);
+    let config = AuthConfig::UserList {
+        users: [("rtdb".into(), PasswordHash::bcrypt("secret").unwrap())].into(),
+        rules: vec![MethodRule::any(Method::Password)],
+        grants: [("rtdb".into(), [("*".into(), PolicyGrant::rights(rights))].into())].into(),
+    };
+    let auth = Authenticator::open(config, rtdb_budget::memory::MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None)
+        .await.unwrap();
+    auth.verify_password("rtdb", "secret").await.unwrap()
+}
+
 /// A clock that moves on a millisecond at every reading unless held, and by whole durations when a test moves it.
 pub struct TestClock {
     micros: AtomicI64,

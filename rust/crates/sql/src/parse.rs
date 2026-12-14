@@ -93,6 +93,10 @@ impl<'input> StatementSyntaxBatch<'input> {
         self.source
     }
 
+    pub fn uses_erasure(&self) -> bool {
+        self.statements.iter().any(|statement| matches!(&statement.syntax.tree.statement, ast::Statement::Erase(_)))
+    }
+
     pub fn resolve_in(self, memory: &Arc<MemoryBudget>) -> Result<Vec<ParsedStatement<'input>>> {
         require_syntax_budget(&self.memory, memory)?;
         self.resolve()

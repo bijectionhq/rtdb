@@ -103,6 +103,16 @@ impl OrderedTransaction {
         Ok(Self { anchor, ..Self::from(transaction) })
     }
 
+    pub fn uses_erasure(&self) -> bool { self.request.uses_erasure() }
+
+    pub fn uses_guards(&self) -> bool { !self.request.guards.is_empty() || !self.request.requires.is_empty() }
+
+    pub fn uses_other_writes(&self) -> bool {
+        [&self.request.then, &self.request.otherwise].into_iter().any(|branch| {
+            !branch.catalog.is_empty() || branch.rows.iter().any(|effect| !effect.is_erase())
+        })
+    }
+
     /// Carries the admitted authority with the request through local ordered submission and retries.
     pub fn with_visibility(mut self, visibility: rtdb_value::labels::DecisionVisibility) -> Self {
         self.visibility = Some(visibility);
