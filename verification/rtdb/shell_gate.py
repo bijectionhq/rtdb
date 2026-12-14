@@ -2426,9 +2426,9 @@ class ShellTests(unittest.TestCase):
             ("change interests check their own scope before opening authority",
              "require_feed_visibility(&principal.reader_scope(opened.database.name()))?;", ""),
             ("owner feeds constrain both configured and capability readers",
-             "        crate::protocol::change_feed::require_feed_visibility(&scope)?;\n        Ok(scope)", "        Ok(scope)"),
+             "        rtdb_adapter_protocol::change_feed::require_feed_visibility(&scope)?;\n        Ok(scope)", "        Ok(scope)"),
             ("sealed feed refuses before archive open",
-             "crate::protocol::change_feed::require_feed_visibility(&scope)?;", ""),
+             "rtdb_adapter_protocol::change_feed::require_feed_visibility(&scope)?;", ""),
             ("two worlds compare Native and Data feed refusals after one hidden commit",
              "assert_eq!(left_feeds, right_feeds);", "assert_eq!(left_feeds, left_feeds);"),
         ):
@@ -14244,7 +14244,7 @@ class ShellTests(unittest.TestCase):
               "if false {",
               "if scope != ReaderScope::Unrestricted && queries.iter().any(|query| query.query.predicate.every_place()) {")),
             ("a terminal feed checks unrestricted scope for every place after admitting Read (R79 §3.6)",
-             "crate::protocol::change_feed::require_feed_visibility(&scope)?;",
+             "rtdb_adapter_protocol::change_feed::require_feed_visibility(&scope)?;",
              ("if scope == ReaderScope::Unrestricted { return Err(Reason::Unauthorized(Default::default())); }", "")),
         ):
             self.check_rejected_replacements("every-place-authority", law, original, mutants)

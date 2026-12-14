@@ -78,7 +78,7 @@ impl OwnerAuthority {
     fn admit_reader(&self, principal: &Principal, owner_pool: &str, now: WallTime) -> Reply<rtdb_value::labels::ReaderScope> {
         let Some(capability) = principal.capability() else {
             let scope = principal.authorize_scoped(self.name(), Right::Read).map_err(|error| refusal(&error))?;
-            crate::protocol::change_feed::require_feed_visibility(&scope)?;
+            rtdb_adapter_protocol::change_feed::require_feed_visibility(&scope)?;
             return Ok(scope);
         };
         let home = rtdb_value::names::PoolName::try_from(self.binding.pool.clone())
@@ -90,7 +90,7 @@ impl OwnerAuthority {
         let scope = capability.authorize_database(owner_pool, self.database().0, &birth_key, RightSet::only(Right::Read), now)
             .map(|permit| permit.into_reader_scope())
             .map_err(|error| refusal(&error))?;
-        crate::protocol::change_feed::require_feed_visibility(&scope)?;
+        rtdb_adapter_protocol::change_feed::require_feed_visibility(&scope)?;
         Ok(scope)
     }
 }

@@ -15,7 +15,7 @@ use super::{
 };
 
 /// These feed envelopes include positions and evidence for the entire database.
-pub(crate) fn require_feed_visibility(scope: &rtdb_value::labels::ReaderScope) -> Outcome<()> {
+pub fn require_feed_visibility(scope: &rtdb_value::labels::ReaderScope) -> Outcome<()> {
     if *scope != rtdb_value::labels::ReaderScope::Unrestricted {
         return Err(proto::refusal::Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_auth::ROW_VISIBILITY.into() }));
     }

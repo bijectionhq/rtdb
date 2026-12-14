@@ -138,7 +138,7 @@
         "rust/crates/adapter-cell/src/heads/route/owner_feed.rs"
       ],
       "require": {
-        "owner feed interests project under their admitted scoped right": "(?s)let scope = principal\\.authorize_scoped\\(self\\.name\\(\\), Right::Read\\)\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?;\\s*crate::protocol::change_feed::require_feed_visibility\\(&scope\\)\\?;.*?binding\\.admit_reader\\(principal,\\s*&self\\.local_pool,\\s+self\\.wall\\.now\\(\\)\\).*?let\\s+scope\\s+=\\s+self\\.check_interest\\(\\&principal\\)\\.await\\?;"
+        "owner feed interests project under their admitted scoped right": "(?s)let scope = principal\\.authorize_scoped\\(self\\.name\\(\\), Right::Read\\)\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?;\\s*rtdb_adapter_protocol::change_feed::require_feed_visibility\\(&scope\\)\\?;.*?binding\\.admit_reader\\(principal,\\s*&self\\.local_pool,\\s+self\\.wall\\.now\\(\\)\\).*?let\\s+scope\\s+=\\s+self\\.check_interest\\(\\&principal\\)\\.await\\?;"
       }
     },
     {
