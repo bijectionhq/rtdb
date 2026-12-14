@@ -394,7 +394,7 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
         error: Anomaly::from_code(rtdb_tx::errors::REQUIREMENT_FAILED, "Requirement 1 failed"),
     });
     assert_eq!(refused.basis, receipt.basis);
-    assert_eq!(refused.system_time, receipt.system_time);
+    assert!(refused.system_time > raw.system_time, "the refusal keeps its own ordered receipt time");
     assert!(driver.feed().changes_scoped(changes(), &scope, &cancel).await.unwrap().groups.is_empty());
     let mut replayed = refused;
     replayed.replayed = true;
