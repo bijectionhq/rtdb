@@ -1,14 +1,13 @@
 use rtdb_session::StatementOptions;
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::Arc;
 use arrow_flight::FlightData;
 use arrow_schema::Schema;
 use bytes::Bytes;
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::{connection::{ControlExecutionOptions, ControlKind, ControlResult, SessionControl}, session::Session, PreparedSql};
 use rtdb_session::{ResultCursor, StatementAdmission, StatementRead};
 use rtdb_session::UploadedSqlArguments;
 use rtdb_value::{error::Anomaly, logical::LogicalType};
-use rtdb_value::instant_text::Instant;
 use tokio_util::sync::{CancellationToken, DropGuard};
 use tonic::{Response, Status};
 use rtdb_grpc::status::{cancelled, invalid};
@@ -54,15 +53,6 @@ async fn open_query(prepared: &PreparedSql, context: StatementAdmission, params:
 }
 
 /// Each database's last visible system time in a captured catalog, by name, so that a later read, after a restart too, can be capped to the same cut.
-fn visible_cut(context: &StatementRead, memory: &Arc<MemoryBudget>) -> Result<(BTreeMap<String, Option<Instant>>, Arc<MemoryReservation>), Status> {
-    let bytes = context.database_names().try_fold(256usize, |bytes, name| wire::add(bytes, wire::add(name.len(), 96)?))?;
-    let charge = memory.reserve(bytes).map_err(status)?;
-    let cut = context.database_names().map(|name| {
-        Ok((name.to_owned(), context.visible_time(name).map_err(status)?))
-    }).collect::<Result<_, Status>>()?;
-    Ok((cut, charge))
-}
-
 impl Service {
     pub async fn prepare_shape(&self, connection: Arc<ConnectionResource>, source: &str) -> Result<Shape, Status> {
         let mut native = connection.borrow().await?;
@@ -143,7 +133,6 @@ impl Service {
         let token = native.state().cancellation().child_token(); let _cancel = token.clone().drop_guard();
         let options = options(&native);
         let database = native.state().database().to_owned();
-        let mut cut_charge = None;
         let (schema, ticket) = if let Some(control) = options.parse_control(source, self.memory()).map_err(status)? {
             let Some(schema) = control.statement().schema().map_err(status)? else {
                 let arguments = params.as_ref().map(|params| params.admit_arguments(self.memory(), UploadedSqlArguments::from_arrow, UploadedSqlArguments::types)).transpose()?;
@@ -176,7 +165,7 @@ impl Service {
             context.check_reading().await.map_err(status)?;
             let cut = match &basis.resume_token {
                 Some(token) => Cut::Snapshot(token.clone()),
-                None => { let (cut, charge) = visible_cut(&context, self.memory())?; cut_charge = Some(charge); Cut::Visible(cut) }
+                None => Cut::Exact(context.visible_cut(&database).map_err(status)?.ok_or_else(invalid_ticket)?),
             };
             let params = params.filter(|params| params.batch().num_columns() != 0)
                 .map(|params| wire::parameter_ipc(params.batch(), self.memory())).transpose()?.flatten();
@@ -189,7 +178,7 @@ impl Service {
         let fields = self.memory().reserve(ticket.fields_bound()?).map_err(status)?;
         let encoded = ticket.encode(&self.ticket_binding(call), self.memory())?;
         drop(ticket);
-        drop((fields, cut_charge));
+        drop(fields);
         let ticket = query_ticket(encoded, self.memory())?;
         // DoGet sends the handle inside `flight::Ticket`, whose field tag and length add at most 16 bytes.
         if wire::add(ticket.len(), 16)? > self.request_bytes() {
@@ -235,7 +224,9 @@ impl Service {
                     _ => return Err(invalid_ticket()),
                 };
                 let databases = self.0.node.catalog().database_names();
-                let context = Box::pin(native.readmission_for_statement(&run.basis.query_basis(databases), &token)).await.map_err(status)?
+                let context = Box::pin(native.readmission_for_statement(
+                    &run.basis.query_basis(databases), run.basis.exact_cut(), &token,
+                )).await.map_err(status)?
                     .under_trace_parent(call.trace_parent);
                 let plans = native.shared_plans().cloned();
                 drop(native);

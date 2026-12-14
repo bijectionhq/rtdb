@@ -96,7 +96,7 @@ impl Node {
     }
 
     pub async fn query_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, principal: &Arc<Principal>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
-        self.query_admission_in_placement(database, basis, QueryCaller::Session(principal), None, false, None, cancellation).await?.open(Default::default())
+        self.query_admission_in_placement(database, basis, QueryCaller::Session(principal), None, None, None, cancellation).await?.open(Default::default())
     }
 
     /// Captures one database with the node's clock and time zone, from its writer's confirmed head when `linearizable`.
@@ -123,7 +123,7 @@ impl Node {
             has_await_floor: false, snapshot_time: None, current_time,
             timezone: self.default_timezone().to_owned(),
         };
-        self.query_admission_in_placement(database, &basis, QueryCaller::Wire(principal), Some(&placement), false, None, cancellation).await
+        self.query_admission_in_placement(database, &basis, QueryCaller::Wire(principal), Some(&placement), None, None, cancellation).await
             .map(crate::StatementAdmission::over)
     }
 
@@ -160,7 +160,7 @@ impl Node {
     /// Reads `database` at `basis` through the Multi head its driver serves: the capture `basis` carries, or one this read
     /// opens at the selector derived from `basis` and `linearizable`.
     #[allow(clippy::too_many_arguments)]
-    async fn query_admission_in_placement(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, caller: QueryCaller<'_>, placement: Option<&Weak<Database>>, linearizable: bool, application_name: Option<&str>, cancellation: &CancellationToken) -> Result<QueryAdmission> {
+    async fn query_admission_in_placement(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, caller: QueryCaller<'_>, placement: Option<&Weak<Database>>, selector: Option<ReadSelector>, application_name: Option<&str>, cancellation: &CancellationToken) -> Result<QueryAdmission> {
         let (principal, system_reader) = match caller {
             QueryCaller::Session(principal) => (principal.as_ref(), Some(principal)),
             QueryCaller::Wire(principal) => (principal, None),
@@ -187,7 +187,7 @@ impl Node {
             &held, held.storage(), basis.capture.as_ref(),
             || async {
                 let time = basis.snapshot_time.unwrap_or(basis.current_time.as_micros()?);
-                let at = if linearizable { ReadSelector::linearizable() } else { ReadSelector::as_of(time) };
+                let at = selector.unwrap_or_else(|| ReadSelector::as_of(time));
                 open_log_sql(&held, at, time, cancellation).await
             },
             build, delivery, || lost_placement(database),
@@ -260,10 +260,10 @@ impl SessionPlacement {
         self.node.attached_database(&self.database, Some(&self.placement()))
     }
 
-    async fn query_admission_at_cut(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, linearizable: bool,
+    pub(crate) async fn query_admission_at_cut(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, selector: Option<ReadSelector>,
         application_name: &str, cancellation: &CancellationToken,
     ) -> Result<QueryAdmission> {
-        self.while_placed(database, || self.query_admission_on_attachment(database, basis, linearizable, application_name, cancellation)).await
+        self.while_placed(database, || self.query_admission_on_attachment(database, basis, selector, application_name, cancellation)).await
     }
 
     async fn while_placed<T, F: Future<Output = Result<T>>>(&self, database: &str, read: impl FnMut() -> F) -> Result<T> {
@@ -274,10 +274,10 @@ impl SessionPlacement {
         ).await
     }
 
-    async fn query_admission_on_attachment(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, linearizable: bool,
+    async fn query_admission_on_attachment(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, selector: Option<ReadSelector>,
         application_name: &str, cancellation: &CancellationToken,
     ) -> Result<QueryAdmission> {
-        self.node.query_admission_in_placement(database, basis, QueryCaller::Session(&self.identity), Some(&self.placement()), linearizable, Some(application_name), cancellation).await
+        self.node.query_admission_in_placement(database, basis, QueryCaller::Session(&self.identity), Some(&self.placement()), selector, Some(application_name), cancellation).await
     }
 
     async fn fresh_snapshot_basis_once(&self, default_sql_clock: Option<rtdb_value::instant_text::Instant>, cancellation: &CancellationToken)
@@ -304,12 +304,12 @@ impl SessionPlacement {
     }
 
     pub(crate) async fn query_admission(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, application_name: &str, cancellation: &CancellationToken) -> Result<QueryAdmission> {
-        self.query_admission_at_cut(database, basis, false, application_name, cancellation).await
+        self.query_admission_at_cut(database, basis, None, application_name, cancellation).await
     }
 
     pub(crate) async fn inspection_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, application_name: &str, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         let linearizable = basis.capture.is_none() && basis.resume_token.is_none();
-        self.query_admission_at_cut(database, basis, linearizable, application_name, cancellation).await?.open(Default::default())
+        self.query_admission_at_cut(database, basis, linearizable.then(ReadSelector::linearizable), application_name, cancellation).await?.open(Default::default())
     }
 
     pub(crate) fn visible_databases(&self) -> Result<BTreeMap<String, Arc<Database>>> {

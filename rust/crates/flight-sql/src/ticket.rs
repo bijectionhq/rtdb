@@ -6,13 +6,13 @@
 //! Replaces XTDB JSON tickets, the `params` placeholder, and `XTDB_BASE64`.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::{mem::size_of, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::{connection::CallerOwner, session::QueryBasis};
 use rtdb_session::portable::{PortableBinding, Sealed, SessionStateKeyring};
-use rtdb_value::{error::{Anomaly, Code, IncorrectKind, Kind}, instant_text::Instant, position::TimeBasis, timestamp::Timestamp};
+use rtdb_value::{coord::Cut as LogCut, error::{Anomaly, Code, IncorrectKind, Kind}, instant_text::Instant, position::TimeBasis, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use tonic::Status;
 
@@ -63,13 +63,22 @@ pub(crate) struct TicketBasis {
 pub(crate) enum Cut {
     Snapshot(String),
     Visible(BTreeMap<String, Option<Instant>>),
+    Exact(LogCut),
 }
 
 impl TicketBasis {
+    pub fn exact_cut(&self) -> Option<LogCut> {
+        match self.cut {
+            Cut::Exact(cut) => Some(cut),
+            _ => None,
+        }
+    }
+
     /// `databases` are those the node now holds, so that one attached after the cut was captured stays empty.
     pub fn query_basis<C>(&self, databases: BTreeSet<String>) -> QueryBasis<C> {
         let (snapshot, resume_token) = match &self.cut {
             Cut::Snapshot(token) => (TimeBasis::default(), Some(token.clone())),
+            Cut::Exact(_) => (TimeBasis::default(), None),
             Cut::Visible(visible) => (
                 TimeBasis {
                     databases: databases
@@ -159,6 +168,7 @@ impl Ticket {
             Self::Run(run) => {
                 let cut = match &run.basis.cut {
                     Cut::Snapshot(token) => text(token.len())?,
+                    Cut::Exact(_) => size_of::<LogCut>(),
                     Cut::Visible(databases) => databases
                         .keys()
                         .try_fold(0usize, |bytes, name| wire::add(bytes, wire::add(name.len(), 32)?))?,

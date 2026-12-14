@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_columnar::{FundedBatch, FundedColumn};
+use rtdb_database::read_selector::ReadSelector;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use {rtdb_budget::allocation::AllocationScope as EvaluationScope, rtdb_eval::Parameters};
 use rtdb_lang::{CatalogNamesAdapter, DeclaredLocale, NeverCancelled, PgCatalogLookup, ServerIdentity, SessionEnv, StatementInstant};
@@ -229,13 +230,15 @@ impl Session {
     /// Revalidates and awaits this session before opening the supplied captured basis.
     /// `cancellation` must descend from `state().cancellation()`; this does not resolve the current transaction's access mode.
     pub async fn query_context_at(&mut self, basis: &QueryBasis<QueryCapture<Database>>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
-        self.query_admission_at(basis, cancellation).await?.open(Default::default())
+        self.query_admission_at(basis, None, cancellation).await?.open(Default::default())
     }
 
-    pub(crate) async fn query_admission_at(&mut self, basis: &QueryBasis<QueryCapture<Database>>, cancellation: &CancellationToken) -> Result<QueryAdmission> {
+    pub(crate) async fn query_admission_at(
+        &mut self, basis: &QueryBasis<QueryCapture<Database>>, selector: Option<ReadSelector>, cancellation: &CancellationToken,
+    ) -> Result<QueryAdmission> {
         cancellation.run_until_cancelled(async {
             self.state.prepare_basis().await?;
-            self.service.query_admission(self.state.database(), basis, self.state.application_name(), cancellation).await
+            self.service.query_admission_at_cut(self.state.database(), basis, selector, self.state.application_name(), cancellation).await
         }).await.ok_or_else(cancelled)?
     }
 

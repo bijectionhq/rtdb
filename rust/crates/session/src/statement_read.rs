@@ -22,7 +22,7 @@ pub use rtdb_plan::Schema;
 use rtdb_plan::{Binder, QualifiedTable, TableBinding};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryAdmission, QueryBinding, QueryContext, QueryCpu, QueryCursor, QueryHost, QueryOptions, ReadSettings, open_source};
 use rtdb_sql::DeferredStatementSyntax;
-use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, id::TableRef, timestamp::Timestamp, value::Value};
+use rtdb_value::{coord::Cut, error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, id::TableRef, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::{BoundSqlArguments, QueryCapture, node_runtime::Database, session::{Session, QueryBasis}, PreparedSql, SharedPlans, StatementOptions};
@@ -258,10 +258,11 @@ impl Session {
     }
 
     pub async fn readmission_for_statement(
-        &mut self, basis: &QueryBasis<QueryCapture<Database>>, cancellation: &CancellationToken,
+        &mut self, basis: &QueryBasis<QueryCapture<Database>>, cut: Option<Cut>, cancellation: &CancellationToken,
     ) -> Result<StatementAdmission> {
         let claims = basis.capture.as_ref().and_then(QueryCapture::claim_reads).cloned();
-        let read = self.query_admission_at(basis, cancellation).await?;
+        let selector = cut.map(rtdb_database::read_selector::ReadSelector::exact);
+        let read = self.query_admission_at(basis, selector, cancellation).await?;
         Ok(StatementAdmission { read, claims })
     }
 }
@@ -318,14 +319,9 @@ impl StatementRead {
         self.0.catalog.table_binding_reserved(&name, memory)
     }
 
-    pub fn visible_time(&self, name: &str) -> Result<Option<rtdb_value::instant_text::Instant>> {
+    pub fn visible_cut(&self, name: &str) -> Result<Option<Cut>> {
         let database = self.0.catalog.database(name)?;
-        Ok(database.partitions().first().and_then(|partition| {
-            let snapshot = partition.snapshot();
-            snapshot.tx_basis().map(|head| {
-                snapshot.system_time_cap().map_or(head.system_time, |cap| cap.min(head.system_time)).into()
-            })
-        }))
+        Ok(database.partitions().first().map(|partition| partition.cut().basis))
     }
 
     pub fn binding(&self) -> StatementBinding<'_> {
