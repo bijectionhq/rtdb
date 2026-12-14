@@ -39,15 +39,21 @@ fn pool_id() -> PoolId { logkeeper_testkit::test_pool("pool") }
 
 fn address(db: Db) -> DbRef { rtdb_log::log_address::db_ref(&Scope { cell: cell_id(), pool: pool_id() }, db.0) }
 
-struct OneLog {
+struct RouteLogs {
     log: Arc<Log>,
     scoped_heads: Arc<ScopedHeadRegisters>,
     verifier: Arc<dyn IdentityVerifier>,
+    destination: Arc<std::sync::OnceLock<PoolLog>>,
 }
 
 #[async_trait::async_trait]
-impl PoolLogs for OneLog {
-    async fn of(&self, _: &Pool) -> Result<PoolLog> {
+impl PoolLogs for RouteLogs {
+    async fn of(&self, pool: &Pool) -> Result<PoolLog> {
+        if let Some(destination) = self.destination.get()
+            && pool.as_str() == destination.scope.pool.name.as_str()
+        {
+            return Ok(destination.clone());
+        }
         Ok(PoolLog::new(Arc::clone(&self.log), Arc::clone(&self.verifier), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id(), pool: pool_id() })
             .with_scoped_heads(Arc::clone(&self.scoped_heads)))
     }
@@ -253,6 +259,7 @@ struct Fixture {
     keepers: Arc<CountingPort>,
     head_registers: Arc<CountingRegisters>,
     logs: Arc<dyn PoolLogs>,
+    destination: Arc<std::sync::OnceLock<PoolLog>>,
     log: Arc<Log>,
     scoped_heads: Arc<ScopedHeadRegisters>,
     changing: Arc<ChangingRegisters>,
@@ -303,7 +310,11 @@ impl Fixture {
         ).unwrap());
         scoped_heads.bind_log(&log, Scope { cell: cell_id(), pool: pool_id() }, root_fetch, Some(|_| Ok(None)));
         let feed = Arc::new(rtdb_cell::pool_feed::PoolFeed::new(source));
-        let logs: Arc<dyn PoolLogs> = Arc::new(OneLog { log: Arc::clone(&log), scoped_heads: Arc::clone(&scoped_heads), verifier: memory.identities() });
+        let destination = Arc::new(std::sync::OnceLock::new());
+        let logs: Arc<dyn PoolLogs> = Arc::new(RouteLogs {
+            log: Arc::clone(&log), scoped_heads: Arc::clone(&scoped_heads), verifier: memory.identities(),
+            destination: Arc::clone(&destination),
+        });
         let heads = NodeHeads::new(HeadAccess::new(
             registers.clone(), Arc::clone(&logs), Some((Pool::new("pool"), Arc::clone(&feed))), Cell::new("cell"),
         ), &rtdb_history::frame_facts::AlignedFacts);
@@ -313,7 +324,21 @@ impl Fixture {
         heads.attach_pool_watch("pool".into(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), follower.freshness());
         let rotations = rtdb_cell::grant_roots::GrantRotations::new(registers.shared().clone(), Cell::new("cell"), Pool::new("pool"));
         drop(tokio::spawn(follower.follow(rotations, CancellationToken::new())));
-        Self { memory, keepers, head_registers, logs, log, scoped_heads, changing, feed, registers, heads, roots }
+        Self { memory, keepers, head_registers, logs, destination, log, scoped_heads, changing, feed, registers, heads, roots }
+    }
+
+    fn add_destination(&self, pool: &Pool) -> PoolLog {
+        use rtdb_log::keeper::{LogTier, Placement};
+        let cell = cell_id();
+        let pool = logkeeper_testkit::test_pool(pool.as_str());
+        let port = self.memory.port([2; 32], NodeId(2), cell.clone(), pool.clone());
+        let tier = LogTier::new(port, self.head_registers.clone(), Placement::Static(self.memory.members()),
+            cell.clone(), pool.clone(), Q.as_millis() as u64, LogConfig::new(Q), self.memory.identities(),
+            Arc::new(MemorySegmentKeys::new()), self.roots.clone()).unwrap();
+        let log = PoolLog::new(tier.log().unwrap(), self.memory.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+            .with_scoped_heads(tier.scoped_heads());
+        assert!(self.destination.set(log.clone()).is_ok());
+        log
     }
 
     async fn bind(&self, name: &str, n: u128) -> Db {
@@ -1460,9 +1485,11 @@ async fn serving_scope_reads_only_the_head_register_of_the_authorized_database()
 #[tokio::test]
 async fn the_route_read_after_a_pool_move_shows_the_destination_and_the_next_route_generation() {
     let fixture = Fixture::new();
-    let db = fixture.bind("moving", 41).await;
+    let db = fixture.create("moving", 41).await;
     let id = Bytes::copy_from_slice(db.0.as_bytes());
     let (cell, source, dest) = (Cell::new("cell"), Pool::new("pool"), Pool::new("dest"));
+    let destination = fixture.add_destination(&dest).database(db.0);
+    let source_log = fixture.logs.of(&source).await.unwrap().database(db.0);
     let route = Arc::clone(&fixture.heads);
 
     assert_eq!(
@@ -1471,6 +1498,12 @@ async fn the_route_read_after_a_pool_move_shows_the_destination_and_the_next_rou
     );
     let before = route.bind(reader(&["moving"]).await, None).database_route(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
     assert_eq!(before, proto::DatabaseRoute { pool: "pool".into(), route_generation: 1 });
+
+    let move_id = Uuid::from_u128(42);
+    let opened = source_log.observe_head().await.unwrap();
+    source_log.fence_parked_for_move(&opened, move_id, Bytes::from_static(b"route fixture move")).await.unwrap();
+    let fenced = source_log.observe_head().await.unwrap();
+    destination.adopt_move_at(&fenced, move_id).await.unwrap();
 
     let records = fixture.registers.control_records();
     records.put_name(&dest, "moving", None, &NameRecord::bound(db)).await.unwrap();
@@ -1482,6 +1515,8 @@ async fn the_route_read_after_a_pool_move_shows_the_destination_and_the_next_rou
     );
 
     records.move_route(&cell, "moving", &source, &dest, db).await.unwrap();
+    let adopted = destination.observe_head().await.unwrap();
+    destination.finish_move(&adopted, move_id, Bytes::new()).await.unwrap();
     let after = route.bind(reader(&["moving"]).await, None).database_route(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
     assert_eq!(after, proto::DatabaseRoute { pool: "dest".into(), route_generation: before.route_generation + 1 });
 }
