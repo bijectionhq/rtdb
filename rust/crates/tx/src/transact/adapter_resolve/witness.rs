@@ -142,7 +142,7 @@ fn indexed_guard_basis(
                     // A registry row on a cell another owner holds is that owner's to replay: never dropped, never counted twice.
                     if owns.is_some_and(|owns| !owns(&table, registry.place.as_slice(), Some(id.as_slice()))) { continue; }
                     let history = unmasked_generation(view, &table, generation, events);
-                    visible.extend(cells::visible_rows(defined, id, history.iter().filter(|event| cut == view.cut || !event_after(event, cut)))?);
+                    visible.extend(cells::visible_rows(defined, id, history.iter().map(Cow::as_ref).filter(|event| cut == view.cut || !event_after(event, cut)))?);
                 }
                 slot.insert(visible)
             }
@@ -616,7 +616,7 @@ fn witness_part_at(
                 let ranges = places.iter().map(|place| index::place_rows(place));
                 for (id, events) in seeks(view, &table, ranges)?.into_iter().flatten() {
                     let history = unmasked(view, &table, events);
-                    rows.extend(cells::visible_versions(defined, id, history.iter().filter(|event| !event_after(event, at)), |_| true)?
+                    rows.extend(cells::visible_versions(defined, id, history.iter().map(Cow::as_ref).filter(|event| !event_after(event, at)), |_| true)?
                         .into_iter().map(|(event, row)| (rtdb_fold_persisted::index::derive::version_of(event), row)));
                 }
                 rows
@@ -745,7 +745,7 @@ fn membership_commits(
     let visibility = view.meta().visibility(table);
     let access = scope.for_table(visibility.is_some());
     let label = visibility.map(|visibility| visibility.column.as_str());
-    let histories = histories.into_iter().flat_map(|(_, events)| unmasked(view, table, events)).collect();
+    let histories = histories.into_iter().flat_map(|(_, events)| unmasked(view, table, events)).collect::<Vec<_>>();
     crate::typed::derive::witness_commits(defined, generation, histories, at, Some(predicate.valid), access, label, witness.footprint()).map(Some)
 }
 

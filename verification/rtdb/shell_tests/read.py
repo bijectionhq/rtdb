@@ -51,10 +51,10 @@ class ReadShellTests(ShellCase):
     def test_retained_place_census(self):
         for law, original, mutants in (
             ("every retained put contributes even when its table declares no indexes (R77)",
-             "if header.op == EventOp::Put {\n                let place = cells::event_binary",
-             ("if header.op == EventOp::Put && derives_images {\n                let place = cells::event_binary",)),
+             "if header.op == EventOp::Put {\n                delta.get_mut(&occupancy)",
+             ("if header.op == EventOp::Put && derives_images {\n                delta.get_mut(&occupancy)",)),
             ("a filtered fork derives occupancy from all retained birth versions (R77)",
-             "let postings = occupancy_section(&events)?.into_entries();",
+             "let postings = events.iter().filter(|event| event.header().op == EventOp::Put)\n        .map(|event| columnar_occupancy(defined, event, None)).collect::<Result<Vec<_>>>()?;",
              ("let postings = Vec::new();",)),
             ("a census admits only retained versions at its cut under lineage erasure (R77)",
              "entry.at <= cut && snapshot.admits_index_version(entry.at, Timestamp(entry.time))\n                && !hidden(erased, table, &entry.version) && !occupancy::closed(entry, |unit| erased.closes(unit))?",

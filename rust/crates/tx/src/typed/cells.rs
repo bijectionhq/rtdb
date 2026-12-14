@@ -32,13 +32,14 @@ mod encode;
 
 pub(crate) use encode::document;
 
-pub(crate) use columnar::{event_binary, event_row, event_units, event_visibility_label, event_written_position};
+pub use columnar::{event_binary, event_row, event_visibility_label, event_written_basis};
+pub(crate) use columnar::{event_units, event_written_position};
 
 const LONGITUDE: &str = "lon";
 const LATITUDE: &str = "lat";
 const UTC: &str = "UTC";
 
-pub use rtdb_fold_persisted::typed_definition::{DEFINITION_CELL, decode_definition, definition_id, definitions, encode_definition};
+pub use rtdb_fold_persisted::typed_definition::{DEFINITION_CELL, decode_definition, decode_definition_bytes, definition_id, definitions, encode_definition};
 
 fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::errors::STORED_ROW, message.into()) }
 
@@ -356,7 +357,7 @@ mod tests {
             cells.insert("_id".into(), Stored::Binary(row.key()));
             cells.insert(SystemColumn::WrittenBasis.name().into(), Stored::Binary(Basis::new([0; 16], position).to_bytes().to_vec()));
             events.push(StoredEvent {
-                position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([0; 16]),
+                admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([0; 16]),
                 system_from: Timestamp(position as i64), valid_time: interval(&defined.def, row.valid).unwrap(),
                 operation: StoredOperation::Put(cells), recency: None, admission: None,
             });

@@ -6,8 +6,8 @@
 //! read that keeps only these versions answers as one that keeps the whole retained history, and its cost per key
 //! follows the key's visible timeline, not the number of times the key was written.
 
-use rtdb_format::event::{StoredEvent, StoredOperation};
-use rtdb_value::time::{EventHeader, EventPosition, Interval};
+use rtdb_format::event::StoredEvent;
+use rtdb_value::time::{EventHeader, EventOp, EventPosition, Interval};
 use rtdb_value::timestamp::Timestamp;
 
 /// The order of versions within one key's history: by system time, then by the position that wrote them.
@@ -19,22 +19,34 @@ fn header_recency(header: &EventHeader) -> (Timestamp, Option<(i64, u64)>) {
     recency(header.system_from, header.position)
 }
 
-fn event_recency(event: &StoredEvent) -> (Timestamp, Option<(i64, u64)>) {
-    recency(event.system_from, event.position)
+fn event_recency(event: &impl HistoryEvent) -> (Timestamp, Option<(i64, u64)>) {
+    header_recency(&event.header())
+}
+
+pub(super) trait HistoryEvent {
+    fn header(&self) -> EventHeader;
+}
+
+impl HistoryEvent for StoredEvent {
+    fn header(&self) -> EventHeader { self.header() }
 }
 
 /// One key's versions a read at its cut sees, newest first. Once it holds the version that settles the key, an older
 /// version is not wanted: it is neither decoded from the live index nor charged.
-#[derive(Debug, Default)]
-pub(super) struct VisibleHistory {
-    events: Vec<StoredEvent>,
+#[derive(Debug)]
+pub(super) struct VisibleHistory<E> {
+    events: Vec<E>,
     settled: bool,
 }
 
-impl VisibleHistory {
+impl<E> Default for VisibleHistory<E> {
+    fn default() -> Self { Self { events: Vec::new(), settled: false } }
+}
+
+impl<E: HistoryEvent> VisibleHistory<E> {
     /// Once the history covers every valid instant, only versions at or above this system time can affect it.
     pub(super) fn settled_system_from(&self) -> Option<Timestamp> {
-        self.events.last().filter(|_| self.settled).map(|event| event.system_from)
+        self.events.last().filter(|_| self.settled).map(|event| event.header().system_from)
     }
 
     /// Whether a version with `header` could still be seen at the cut: any version while the history is unsettled, and
@@ -44,14 +56,14 @@ impl VisibleHistory {
     }
 
     /// Places `event`, which [`Self::wants`], among the held versions, and drops every version it leaves superseded.
-    pub(super) fn insert(&mut self, event: StoredEvent) {
+    pub(super) fn insert(&mut self, event: E) {
         let order = event_recency(&event);
         let at = self.events.partition_point(|held| event_recency(held) >= order);
         self.events.insert(at, event);
         self.settle();
     }
 
-    pub(super) fn into_events(self) -> Vec<StoredEvent> {
+    pub(super) fn into_events(self) -> Vec<E> {
         self.events
     }
 
@@ -60,10 +72,11 @@ impl VisibleHistory {
     fn settle(&mut self) {
         let mut covered = Vec::<(Timestamp, Timestamp)>::new();
         for (index, event) in self.events.iter().enumerate() {
-            let settles = match event.operation {
-                StoredOperation::Erase => true,
-                StoredOperation::Put(_) | StoredOperation::Delete | StoredOperation::Redacted => {
-                    cover(&mut covered, event.valid_time);
+            let header = event.header();
+            let settles = match header.op {
+                EventOp::Erase => true,
+                EventOp::Put | EventOp::Delete | EventOp::Redacted => {
+                    cover(&mut covered, header.valid_time);
                     covered == [(Interval::ALL.lower(), Interval::ALL.upper())]
                 }
             };
@@ -94,6 +107,7 @@ fn cover(covered: &mut Vec<(Timestamp, Timestamp)>, valid: Interval) {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_format::event::StoredOperation;
     use rtdb_value::{id::Iid, position::TxId};
 
     use super::*;

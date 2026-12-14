@@ -16,11 +16,11 @@ fn cell<'a>(event: &EventRef<'a>, name: &str) -> Option<ArrowCell<'a>> {
     Some(ArrowCell { field, array, row })
 }
 
-pub(crate) fn event_binary<'a>(event: &EventRef<'a>, name: &str) -> Option<&'a [u8]> {
+pub fn event_binary<'a>(event: &EventRef<'a>, name: &str) -> Option<&'a [u8]> {
     cell(event, name)?.binary()
 }
 
-pub(crate) fn event_visibility_label<'a>(event: &EventRef<'a>, name: &str) -> Option<&'a [u8]> {
+pub fn event_visibility_label<'a>(event: &EventRef<'a>, name: &str) -> Option<&'a [u8]> {
     let cell = cell(event, name)?.physical().ok()?;
     if cell.field.metadata().contains_key(EXTENSION_NAME_KEY) || cell.array.is_null(cell.row) { return None; }
     match cell.field.data_type() {
@@ -29,22 +29,28 @@ pub(crate) fn event_visibility_label<'a>(event: &EventRef<'a>, name: &str) -> Op
     }.filter(|label| !label.is_empty())
 }
 
+pub fn event_written_basis(event: &EventRef<'_>) -> Option<Basis> {
+    Basis::from_bytes(event_binary(event, SystemColumn::WrittenBasis.name())?).ok()
+}
+
 pub(crate) fn event_written_position(event: &EventRef<'_>) -> Option<u64> {
-    Basis::from_bytes(event_binary(event, SystemColumn::WrittenBasis.name())?).ok().map(|basis| basis.position())
+    event_written_basis(event).map(|basis| basis.position())
 }
 
 pub(crate) fn event_units<'a>(
     event: &EventRef<'a>, table: &'a TableName,
 ) -> Result<impl Iterator<Item = Result<&'a [u8]>> + 'a> {
-    let list = cell(event, UNITS).map(|cell| {
-        cell.list().ok_or_else(|| invalid(format!("A row of {table} holds units that are not a list")))
-    }).transpose()?;
+    let list = match cell(event, UNITS) {
+        Some(cell) if !cell.is_undefined()? => Some(cell.list()
+            .ok_or_else(|| invalid(format!("A row of {table} holds units that are not a list")))?),
+        _ => None,
+    };
     Ok(list.into_iter().flatten().map(move |cell| {
         cell.binary().ok_or_else(|| invalid(format!("A row of {table} holds a unit that is not binary")))
     }))
 }
 
-pub(crate) fn event_row(defined: &Defined, event: &EventRef<'_>, key: &[u8]) -> Result<Row> {
+pub fn event_row(defined: &Defined, event: &EventRef<'_>, key: &[u8]) -> Result<Row> {
     read_row(defined, key, event.header().valid_time, event_binary(event, PLACE),
         || event_units(event, &defined.def.table)?.map(|unit| unit.map(<[u8]>::to_vec)).collect(),
         || match cell(event, EXPIRES) {

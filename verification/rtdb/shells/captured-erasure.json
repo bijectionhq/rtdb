@@ -252,7 +252,7 @@
         "rust/crates/database/src/feeds/adapter_read.rs"
       ],
       "require": {
-        "typed row versions resolve the ordered projection under their admitted access": "for event in captured\\.history\\(&table, events, access\\)"
+        "typed row versions resolve the ordered projection under their admitted access": "if !access\\.admits\\(visibility\\.and_then\\(\\|held\\| cells::event_visibility_label\\(event, &held\\.column\\)\\)\\)\\s*\\{\\s*return Ok\\(None\\);\\s*\\}"
       }
     },
     {

@@ -176,6 +176,8 @@ entity TypedRead {
     -- The primary page distinguishes exhaustion, a known matching successor and unresolved progress.
     -- Unresolved progress has no answer witness.
     -- Live row histories check the header allowance before collecting candidates for a key.
+    -- Typed row seeks project retained puts directly from admitted event pages while deletes and hidden assertions retain their valid-time coverage and an erase ends the history.
+    -- Retained typed history projects held-copy sources and filtered-fork sections from the same Arrow pages that carry their original versions.
     -- A query is sought at its places alone: every row at each place, or the rows named by an ordered index's entries at the cut.
     -- An ordered row contributes at its selected version's own key, in both temporal and atemporal sections.
     -- When resolving nominated row histories, a data page can be omitted if its authenticated system-time upper bound is strictly older than every candidate key's settling version that the page could contain.

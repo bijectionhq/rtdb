@@ -62,8 +62,9 @@ pub(super) fn expiring_rows(
         .filter_map(|(key, _)| index::entry_row(key, 8)).collect();
     let mut rows = Vec::new();
     for (id, events) in points(view, &table, keys)? {
-        let at_basis: Vec<StoredEvent> = unmasked(view, &table, events).into_iter().filter(|event| !event_after(event, basis)).collect();
-        rows.extend(cells::visible_versions(defined, &id, at_basis.iter(), |_| true)?.into_iter()
+        let history = unmasked(view, &table, events);
+        let at_basis = history.iter().map(Cow::as_ref).filter(|event| !event_after(event, basis));
+        rows.extend(cells::visible_versions(defined, &id, at_basis, |_| true)?.into_iter()
             .filter(|(_, row)| predicate.admits_place(&row.place) && row.expires.is_some() && row.live_at(live_at.0))
             .map(|(event, row)| (rtdb_fold_persisted::index::derive::version_of(event), row)));
     }

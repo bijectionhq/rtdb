@@ -23,17 +23,18 @@ pub async fn retained_hold_versions(
 
     let registry = cells::definitions();
     let mut definitions = BTreeMap::<_, BTreeMap<_, _>>::new();
-    for (_, events) in retained_table_history(head, buffers, &registry, admission, |_| Ok(true)).await? {
-        for event in unerased_puts(events) {
-            let StoredOperation::Put(stored) = &event.operation else { continue };
-            let defined = cells::decode_definition(stored)?;
-            let table = defined.def.table.table_ref();
-            let branch = head.meta.definition_at_version(&table, event.header().version().transaction_version())
-                .filter(|branch| !branch.dropped);
-            if let Some(branch) = branch {
-                definitions.entry(table).or_default().entry(branch.generation)
-                    .or_insert_with(|| (defined, branch.visibility.as_ref().map(|rule| rule.column.clone())));
-            }
+    let registered = retained_table_history(head, buffers, &registry, admission, |event| {
+        let version = event.header().version().transaction_version();
+        let definition = cells::decode_definition_bytes(cells::event_binary(event, cells::DEFINITION_CELL));
+        Ok(Some((version, definition)))
+    }).await?;
+    for (version, defined) in registered {
+        let defined = defined?;
+        let table = defined.def.table.table_ref();
+        let branch = head.meta.definition_at_version(&table, version).filter(|branch| !branch.dropped);
+        if let Some(branch) = branch {
+            definitions.entry(table).or_default().entry(branch.generation)
+                .or_insert_with(|| (defined, branch.visibility.as_ref().map(|rule| rule.column.clone())));
         }
     }
 
@@ -49,32 +50,37 @@ pub async fn retained_hold_versions(
         if head.catalog().retirement(&table).is_some() && definitions.contains_key(&table) {
             return Err(fenced());
         }
-        let history = retained_table_history(head, buffers, &table, admission, |stored| {
-            Ok(!cells::attached_units(stored, &name)?.is_disjoint(units))
-        }).await?;
-        for (key, events) in history {
-            for event in unerased_puts(events) {
-                let StoredOperation::Put(stored) = &event.operation else { continue };
-                let version = event.header().version().transaction_version();
+        let found = retained_table_history(head, buffers, &table, admission, |event| {
+            let mut attached = false;
+            for unit in cells::event_units(event, &name)? {
+                attached |= units.contains(unit?);
+            }
+            if !attached { return Ok(None); }
+            let project = || {
+                let header = event.header();
+                let version = header.version().transaction_version();
                 let branch = head.meta.definition_at_version(&table, version)
                     .filter(|branch| !branch.dropped).ok_or_else(fenced)?;
                 let (defined, label_column) = definitions.get(&table)
                     .and_then(|generations| generations.get(&branch.generation)).ok_or_else(fenced)?;
-                let basis = rtdb_format::event::written_basis(&event).ok_or_else(fenced)?;
+                let basis = cells::event_written_basis(event).ok_or_else(fenced)?;
+                let key = cells::event_binary(event, typed::ID).ok_or_else(fenced)?;
                 let source = UnitVersion {
                     table: name.clone(),
-                    version: VersionAt { system_from: event.system_from, version: version.0, ordinal: event.header().ordinal() },
-                    row: cells::row(defined, &key, event.valid_time, stored)?,
+                    version: VersionAt { system_from: header.system_from, version: version.0, ordinal: header.ordinal() },
+                    row: cells::event_row(defined, event, key)?,
                     origin: basis.position(),
                 };
-                versions.push(adapter::FamilyHoldVersion {
+                Ok(adapter::FamilyHoldVersion {
                     database: DatabaseId(basis.database_id()),
                     source,
                     label_column: label_column.clone(),
                     presence: Default::default(),
-                });
-            }
-        }
+                })
+            };
+            Ok(Some(project()))
+        }).await?;
+        versions.extend(found.into_iter().collect::<Result<Vec<_>>>()?);
     }
     Ok(versions)
 }
@@ -180,7 +186,7 @@ pub(in crate::transact) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8;
 
 /// The put versions of one entity's `events`, newest first, above its newest erase marker: an erase of the whole entity
 /// erased every version below it, so none of them may be found, re-erased or held again.
-pub(super) fn unerased_puts(events: Vec<StoredEvent>) -> impl Iterator<Item = StoredEvent> {
-    events.into_iter().take_while(|event| !matches!(event.operation, StoredOperation::Erase))
-        .filter(|event| matches!(event.operation, StoredOperation::Put(_)))
+pub(super) fn unerased_puts<E: std::borrow::Borrow<StoredEvent>>(events: Vec<E>) -> impl Iterator<Item = E> {
+    events.into_iter().take_while(|event| !matches!(event.borrow().operation, StoredOperation::Erase))
+        .filter(|event| matches!(event.borrow().operation, StoredOperation::Put(_)))
 }

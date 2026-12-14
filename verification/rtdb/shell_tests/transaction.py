@@ -2768,7 +2768,7 @@ class TransactionShellTests(ShellCase):
             ("a before image must also be live at the batch's time",
              "self.before.retain(matches);",
              "self.before.retain(|row| selection.matches(row));"),
-            ("a typed read answers only rows live at its evaluation time", "if row.live_at(live_at.0) {", "if true {"),
+            ("a typed read answers only rows live at its evaluation time", "&& row.live_at(live_at.0)", "&& true"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

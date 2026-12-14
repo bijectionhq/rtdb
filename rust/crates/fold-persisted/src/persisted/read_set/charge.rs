@@ -32,5 +32,6 @@ pub(super) fn event_bytes(event: &StoredEvent) -> Result<usize> {
 }
 
 pub(super) type Visit<'v> = dyn FnMut(StoredEvent) -> Result<()> + Send + 'v;
-pub(super) type ChargeEvent<'v> = dyn FnMut(&StoredEvent) -> Result<()> + Send + 'v;
+pub(super) type ChargeEvent<'v, E = StoredEvent> = dyn FnMut(&E) -> Result<()> + Send + 'v;
+pub(super) type OpenEvent<'v, E> = dyn Fn(&EventBatch, usize, EventHeader) -> Result<Option<E>> + Send + Sync + 'v;
 pub(super) type RangeEntries = Vec<(Vec<u8>, Vec<StoredEvent>)>;

@@ -5,20 +5,20 @@ use super::*;
 /// The events of one entity of `table`, newest first, as the lineage's erase ledgers leave them: without the versions
 /// an erase of their entity hides or that were written before the table's current generation, and with each version an
 /// erase by unit named exactly read as a tombstone over its own valid-time slice.
-pub(super) fn unmasked(view: &View<'_>, table: &TableRef, events: &[StoredEvent]) -> Vec<StoredEvent> {
+pub(super) fn unmasked<'e>(view: &View<'_>, table: &TableRef, events: &'e [StoredEvent]) -> Vec<Cow<'e, StoredEvent>> {
     let generation = view.meta().table(table).map_or(0, |definition| definition.generation);
     unmasked_generation(view, table, generation, events)
 }
 
-pub(super) fn unmasked_generation(view: &View<'_>, table: &TableRef, generation: u64, events: &[StoredEvent]) -> Vec<StoredEvent> {
+pub(super) fn unmasked_generation<'e>(view: &View<'_>, table: &TableRef, generation: u64, events: &'e [StoredEvent]) -> Vec<Cow<'e, StoredEvent>> {
     let erasures = view.head.snapshot().lineage_erasures();
     events.iter().filter_map(|event| match &event.operation {
-        StoredOperation::Erase => Some(event.clone()),
+        StoredOperation::Erase => Some(Cow::Borrowed(event)),
         StoredOperation::Put(stored) if generation > 0
             && cells::written_position(stored).is_none_or(|position| position < generation) => None,
         _ => match erasures.slot(table, event.iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal()) {
-            None => Some(event.clone()),
-            Some(Slot::Tombstone) => Some(tombstone(event)),
+            None => Some(Cow::Borrowed(event)),
+            Some(Slot::Tombstone) => Some(Cow::Owned(tombstone(event))),
             Some(Slot::Erased) => None,
         },
     }).collect()
@@ -27,13 +27,17 @@ pub(super) fn unmasked_generation(view: &View<'_>, table: &TableRef, generation:
 /// An exactly erased version as every read takes it: a payload-free delete over its own valid-time slice, at its own
 /// system time and ordinal.
 fn tombstone(event: &StoredEvent) -> StoredEvent {
-    StoredEvent { admission: None, operation: StoredOperation::Delete, ..event.clone() }
+    StoredEvent {
+        admission: None, operation: StoredOperation::Delete, iid: event.iid, valid_time: event.valid_time,
+        system_from: event.system_from, position: event.position, commit_position: event.commit_position,
+        origin: event.origin, recency: event.recency, entity_key: event.entity_key.clone(),
+    }
 }
 
 pub(super) fn entity_rows(view: &View<'_>, defined: &Defined, id: &[u8]) -> Result<Vec<typed::Row>> {
     let table = defined.def.table.table_ref();
     let iid = view.reads.entity_iid(&table, &entity_id(id))?;
-    cells::visible_rows(defined, id, unmasked(view, &table, view.reads.point(&table, iid)?).iter())
+    cells::visible_rows(defined, id, unmasked(view, &table, view.reads.point(&table, iid)?).iter().map(Cow::as_ref))
 }
 
 /// The entries of each of `ranges` of `table`, sought through its key index.
@@ -76,7 +80,7 @@ pub(super) fn sought_rows(view: &View<'_>, defined: &Defined, predicate: &Predic
                 .filter(|key| rtdb_value::place::split_key(key).is_some_and(|(place, _)| predicate.admits_place(place)))
                 .collect();
             for (id, events) in points(view, &table, keys)? {
-                rows.extend(cells::visible_rows(defined, &id, unmasked(view, &table, events).iter())?);
+                rows.extend(cells::visible_rows(defined, &id, unmasked(view, &table, events).iter().map(Cow::as_ref))?);
             }
         }
         GuardSeek::Expires(from, to) => {
@@ -85,12 +89,12 @@ pub(super) fn sought_rows(view: &View<'_>, defined: &Defined, predicate: &Predic
             let keys = seeks(view, &Index::Expires.of(&def.table), ranges)?.into_iter().flatten()
                 .filter_map(|(key, _)| index::entry_row(key, 8)).collect();
             for (id, events) in points(view, &table, keys)? {
-                rows.extend(cells::visible_rows(defined, &id, unmasked(view, &table, events).iter())?);
+                rows.extend(cells::visible_rows(defined, &id, unmasked(view, &table, events).iter().map(Cow::as_ref))?);
             }
         }
         GuardSeek::Places => {
             for (id, events) in seeks(view, &table, selected_rows(view, &def.table, predicate)?)?.into_iter().flatten() {
-                rows.extend(cells::visible_rows(defined, id, unmasked(view, &table, events).iter())?);
+                rows.extend(cells::visible_rows(defined, id, unmasked(view, &table, events).iter().map(Cow::as_ref))?);
             }
         }
     }
@@ -138,7 +142,7 @@ pub(super) fn staged_absence_rows(
     let keys = changed_rows(view, &predicate.table, predicate, Version(through))?;
     let mut rows = Vec::new();
     for (id, events) in points(view, &table, keys)? {
-        rows.extend(cells::visible_rows(defined, &id, unmasked(view, &table, events).iter())?);
+        rows.extend(cells::visible_rows(defined, &id, unmasked(view, &table, events).iter().map(Cow::as_ref))?);
     }
     Ok(Some(rows))
 }

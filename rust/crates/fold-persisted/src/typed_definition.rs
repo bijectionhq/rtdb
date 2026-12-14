@@ -20,6 +20,11 @@ pub fn decode_definition(cells: &StructFields<Value>) -> Result<Defined> {
     let Some(Value::Binary(body)) = cells.get(DEFINITION_CELL) else {
         return Err(invalid("The typed registry row lacks a binary definition"));
     };
+    decode_definition_bytes(Some(body))
+}
+
+pub fn decode_definition_bytes(body: Option<&[u8]>) -> Result<Defined> {
+    let body = body.ok_or_else(|| invalid("The typed registry row lacks a binary definition"))?;
     let body = body.strip_prefix(ENCODING).ok_or_else(|| invalid("Unknown typed definition format"))?;
     serde_json::from_slice(body).map_err(|error| invalid(error.to_string()))
 }

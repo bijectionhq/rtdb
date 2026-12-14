@@ -211,7 +211,7 @@ pub async fn plan_router_maintenance_for(
     let typed = TypedDerivation {
         cut_time: cut.system_time,
         definitions: if holds_registry {
-            registry_definitions(prefetched.catalog_rows(&registry)?.into_iter().flatten().collect())?
+            registry_definitions(prefetched.range(&registry, &[], &[])?.iter().flat_map(|(_, events)| events))?
         } else {
             BTreeMap::new()
         },

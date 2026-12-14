@@ -44,7 +44,7 @@ fn a_history_page_is_omitted_only_below_every_selected_iids_settling_version() {
     assert!(needs_history_page(&iids, &histories, first_only, Some(Timestamp(100))));
     assert!(needs_history_page(&iids, &histories, first_only, None));
     assert!(needs_history_page(&iids, &histories, None, Some(Timestamp(99))));
-    assert!(needs_history_page(&iids[..1], &[SoughtHistory::Retained(Vec::new())], first_only, Some(Timestamp(99))));
+    assert!(needs_history_page(&iids[..1], &[SoughtHistory::<StoredEvent>::Retained(Vec::new())], first_only, Some(Timestamp(99))));
 }
 
 #[test]
@@ -120,6 +120,43 @@ async fn a_bounded_live_unit_seek_nominates_only_the_requested_prefix_in_each_di
     allowance.unread = 0;
     let refused = reader.seek(&table, &[bounded], &|_| true, SeekVersions::Visible, Some(&mut allowance), &mut |_| Ok(())).await.unwrap_err();
     assert_eq!(refused.code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+}
+
+#[tokio::test]
+async fn a_columnar_seek_keeps_hidden_put_coverage_without_a_document() {
+    use crate::live::{IndexBatch, LiveIndex, StagedWrite, TableWrite};
+    use rtdb_format::trie::TrieConfig;
+    use rtdb_value::position::{TransactionKey, TxId};
+
+    let memory = MemoryBudget::new(1 << 24);
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+    let table = TableRef::new("app", "rows");
+    let make = |time| put(1, time, (i64::MIN, i64::MAX), StructFields::from([
+        ("_id".into(), Value::Binary(b"key".to_vec())),
+    ]));
+    let live = LiveIndex::new(None, TrieConfig::default());
+    let live = [1, 2].into_iter().fold(live, |live, time| {
+        let batch = IndexBatch::copy_events(&[make(time)], &StructFields::new(), &memory).unwrap();
+        let write = TableWrite::new(StructFields::new(), Some(batch));
+        let tx = TransactionKey { tx_id: TxId(time), system_time: Timestamp(time) };
+        let staged = StagedWrite::new(tx, live.latest_completed_tx(), BTreeMap::from([(table.clone(), write)])).unwrap();
+        live.apply(&staged).unwrap()
+    });
+    let snapshot = Snapshot::new(Arc::default(), Arc::default(), Arc::new(live), rtdb_keys::memory::lineage_keys());
+    let reader = Reader::whole(snapshot, &storage, memory);
+    let range = TypedRange::between(&EntityId::Binary(b"key".to_vec()), Some(&EntityId::Binary(b"key\0".to_vec()))).unwrap();
+    let seeks = [KeySeek { range: &range, reverse: false, wanted: Some(1) }];
+    let project = |event: &EventRef<'_>| {
+        Ok((event.header().system_from == Timestamp(1)).then_some(b"old".to_vec()))
+    };
+    let open = reader.projection(&table, &project);
+    let seen = reader.seek_projecting(&table, &seeks, &|_| true, SeekVersions::Visible, None, &open, &mut |_| Ok(())).await.unwrap();
+    let (id, history) = &seen.entries[0][0];
+    assert_eq!(id, &EntityId::Binary(b"key".to_vec()));
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].header.system_from, Timestamp(2));
+    assert_eq!(history[0].header.op, EventOp::Put);
+    assert!(history[0].put.is_none());
 }
 
 #[test]

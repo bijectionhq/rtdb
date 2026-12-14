@@ -33,36 +33,58 @@ pub async fn label_index_versions(
     Ok(admitted)
 }
 
-/// Selected retained versions of a binary-keyed table, including versions in historical files.
-/// Whole-entity erases accompany selected puts so a caller cannot recover a put the erase covered.
-pub async fn retained_table_history(
+/// Projects retained puts, including versions in historical files, while their event pages are readable.
+pub async fn retained_table_history<T: Send>(
     head: &crate::HeadState, storage: &Arc<BufferPool>, table: &TableRef, admission: &mut Admission,
-    select: impl Fn(&StructFields<Value>) -> Result<bool> + Send + Sync,
-) -> Result<Vec<(Vec<u8>, Vec<StoredEvent>)>> {
+    project: impl Fn(&EventRef<'_>) -> Result<Option<T>> + Send + Sync,
+) -> Result<Vec<T>> {
     let resident = head.make_resident(std::slice::from_ref(table)).await?;
     let reader = Reader::history(&resident, storage, Arc::clone(admission.reservation_mut().budget()))?;
+    let open = reader.projection(table, &project);
     let mut charge = Charge { admission, bytes: 0 };
-    let mut rows = BTreeMap::<Iid, (Option<Vec<u8>>, Vec<StoredEvent>)>::new();
-    reader.visit(table, (Iid::MIN, Iid::MAX), &mut |event| {
-        let key = match &event.operation {
-            StoredOperation::Put(cells) if select(cells)? => {
-                Some(cells.get("_id").and_then(key_bytes).ok_or_else(|| unordered_id(table))?)
-            }
-            StoredOperation::Erase => None,
-            _ => return Ok(()),
-        };
-        charge.event(&event)?;
-        let row = rows.entry(event.iid).or_default();
-        if row.0.is_none() {
-            row.0 = key.map(<[u8]>::to_vec);
+    let mut rows = BTreeMap::<Iid, Vec<ProjectedEvent<T>>>::new();
+    let mut retain = |batch: &EventBatch, row, header: EventHeader| -> Result<()> {
+        if header.system_from > reader.cut.system_time
+            || header.position.is_some_and(|position| position.transaction.0 > reader.position)
+            || !matches!(header.op, EventOp::Put | EventOp::Erase)
+        {
+            return Ok(());
         }
-        row.1.push(event);
+        let Some(event) = open(batch, row, header)? else { return Ok(()); };
+        if event.put.is_some() {
+            charge.hold(EVENT_OVERHEAD.saturating_add(batch.borrow_event(row)?.document_allocation_bound()?))?;
+        } else if event.header.op == EventOp::Erase {
+            charge.hold(EVENT_OVERHEAD)?;
+        } else {
+            return Ok(());
+        }
+        rows.entry(header.iid).or_default().push(event);
         Ok(())
-    }).await?;
-    Ok(rows.into_values().filter_map(|(key, mut events)| {
-        newest_first(&mut events);
-        Some((key?, events))
-    }).collect())
+    };
+    for segment in reader.snapshot.iter_segments(table) {
+        for row in segment.ordered_events()? {
+            retain(row.source.batch.view(), row.source.row, row.header)?;
+        }
+    }
+    if let Some(entry) = reader.snapshot.table_entry(table) {
+        for trie in reader.files(table, None) {
+            super::super::page_reader::visit_full_trie_events(
+                storage, &reader.memory, &reader.cancellation, &entry.slug, trie, |batch| {
+                    for row in 0..batch.len() {
+                        let header = batch.header(row)?;
+                        if !trie.hides(&header) { retain(batch, row, header)?; }
+                    }
+                    Ok(())
+                },
+            ).await?;
+        }
+    }
+    let mut puts = Vec::new();
+    for mut events in rows.into_values() {
+        events.sort_by_key(|event| std::cmp::Reverse(visible::recency(event.header.system_from, event.header.position)));
+        puts.extend(events.into_iter().take_while(|event| event.header.op != EventOp::Erase).filter_map(|event| event.put));
+    }
+    Ok(puts)
 }
 
 /// Every entity of `table` that some version at or below `head`'s cut put under one of `iids`, at any system or valid

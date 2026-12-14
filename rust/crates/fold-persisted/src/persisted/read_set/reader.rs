@@ -220,8 +220,18 @@ impl<'a> Reader<'a> {
 
     pub(super) async fn seek(
         &self, table: &TableRef, seeks: &[KeySeek<'_>], counts: &(dyn Fn(&[StoredEvent]) -> bool + Send + Sync),
-        versions: SeekVersions, mut allowance: Option<&mut RowWindowAllowance>, charge: &mut ChargeEvent<'_>,
+        versions: SeekVersions, allowance: Option<&mut RowWindowAllowance>, charge: &mut ChargeEvent<'_>,
     ) -> Result<RangeSeek> {
+        let erased = self.snapshot.lineage_erasures();
+        let open = |page: &EventBatch, row, _header| Ok(masked_stored_event(erased, table, page.read_event(row)?));
+        self.seek_projecting(table, seeks, counts, versions, allowance, &open, charge).await
+    }
+
+    pub(super) async fn seek_projecting<E: HistoryEvent + Send>(
+        &self, table: &TableRef, seeks: &[KeySeek<'_>], counts: &(dyn Fn(&[E]) -> bool + Send + Sync),
+        versions: SeekVersions, mut allowance: Option<&mut RowWindowAllowance>, open: &OpenEvent<'_, E>,
+        charge: &mut ChargeEvent<'_, E>,
+    ) -> Result<RangeSeek<E>> {
         let mut work = OrderedWork::default();
         if seeks.is_empty() { return Ok(RangeSeek { entries: Vec::new(), work }); }
         let erased = self.snapshot.lineage_erasures();
@@ -253,7 +263,7 @@ impl<'a> Reader<'a> {
         let tries = self.history_files(table);
         let mut keyed = Vec::with_capacity(tries.len());
         if let Some(entry) = self.snapshot.table_entry(table) {
-            for trie in &tries { keyed.push(crate::persisted::page_reader::KeyedTrie::open(self.storage, &self.memory, &entry.slug, trie).await?); }
+            for trie in &tries { keyed.push(super::super::page_reader::KeyedTrie::open(self.storage, &self.memory, &entry.slug, trie).await?); }
         }
         let mut decoded = BTreeMap::<(usize, usize), u64>::new();
 
@@ -351,7 +361,7 @@ impl<'a> Reader<'a> {
                 iids.sort();
                 iids.dedup();
                 let mut histories = self.seek_histories(
-                    table, &tries, &mut keyed, &iids, &mut decoded, versions, allowance.as_deref_mut(), charge,
+                    table, &tries, &mut keyed, &iids, &mut decoded, versions, allowance.as_deref_mut(), open, charge,
                 ).await?;
                 for (key, iid) in batch {
                     if !resolved.insert(iid) { continue; }
@@ -424,25 +434,39 @@ impl<'a> Reader<'a> {
         Ok(iids.into_iter().collect())
     }
 
+    pub(super) fn projection<'p, T>(
+        &'p self, table: &'p TableRef, project: &'p (impl Fn(&EventRef<'_>) -> Result<Option<T>> + Sync),
+    ) -> impl Fn(&EventBatch, usize, EventHeader) -> Result<Option<ProjectedEvent<T>>> + Send + Sync + 'p {
+        move |page, row, mut header| {
+            let event = page.borrow_event(row)?;
+            let erased = self.snapshot.lineage_erasures();
+            let Some(op) = crate::snapshot::masked_event_op(erased, table, header, || {
+                rtdb_catalog::erasure_units_of(table, &event, &self.memory)
+            })? else { return Ok(None); };
+            header.op = op;
+            let put = if op == EventOp::Put { project(&event)? } else { None };
+            Ok(Some(ProjectedEvent { header, put }))
+        }
+    }
+
     /// The history of each of the sorted `iids`, newest first: from the live segments, and of each file from the pages
     /// whose IID bounds may hold one of them, each version `versions` keeps charged to `charge`. Every page decoded is
     /// recorded in `decoded` with its row count.
     /// A visible history can omit a data page once every selected key it could hold settles above the page's upper
     /// system-time bound. Retained histories keep their full page footprint.
-    pub(super) async fn seek_histories(
-        &self, table: &TableRef, tries: &[&CatalogTrie], keyed: &mut [crate::persisted::page_reader::KeyedTrie], iids: &[Iid],
+    pub(super) async fn seek_histories<E: HistoryEvent + Send>(
+        &self, table: &TableRef, tries: &[&CatalogTrie], keyed: &mut [super::super::page_reader::KeyedTrie], iids: &[Iid],
         decoded: &mut BTreeMap<(usize, usize), u64>, versions: SeekVersions,
-        mut allowance: Option<&mut RowWindowAllowance>, charge: &mut ChargeEvent<'_>,
-    ) -> Result<Vec<Vec<StoredEvent>>> {
-        let erased = self.snapshot.lineage_erasures();
+        mut allowance: Option<&mut RowWindowAllowance>, open: &OpenEvent<'_, E>, charge: &mut ChargeEvent<'_, E>,
+    ) -> Result<Vec<Vec<E>>> {
         let selected = EventSelection::Selected(iids);
         let mut histories = iids.iter().map(|_| SoughtHistory::of(versions)).collect::<Vec<_>>();
-        let mut retain = |event: &StoredEvent, allowance: &mut Option<&mut RowWindowAllowance>| {
+        let mut retain = |event: &E, allowance: &mut Option<&mut RowWindowAllowance>| {
             if let Some(allowance) = allowance.as_deref_mut() { allowance.retain()?; }
             charge(event)
         };
-        // A version an erase by unit named exactly is kept as its tombstone, so that what it overlaid stays overlaid.
-        let admitted = |event: StoredEvent| masked_stored_event(erased, table, event).filter(|event| self.admits(event));
+        let admitted = |header: EventHeader| header.system_from <= self.cut.system_time
+            && header.position.is_none_or(|position| position.transaction.0 <= self.position);
         for segment in self.snapshot.iter_segments(table) {
             for (index, &iid) in iids.iter().enumerate() {
                 let mut located = Vec::new();
@@ -454,8 +478,8 @@ impl<'a> Reader<'a> {
                     visible::recency(right.system_from, right.position).cmp(&visible::recency(left.system_from, left.position))
                 });
                 for (header, row) in located {
-                    if !histories[index].wants(&header) { continue; }
-                    let Some(event) = admitted(row.batch.view().read_event_with_put_columns(row.row, None)?) else { continue };
+                    if !admitted(header) || !histories[index].wants(&header) { continue; }
+                    let Some(event) = open(row.batch.view(), row.row, header)? else { continue; };
                     histories[index].offer(event, &mut |event| retain(event, &mut allowance))?;
                 }
             }
@@ -473,19 +497,21 @@ impl<'a> Reader<'a> {
                 if let Some(allowance) = allowance.as_deref_mut() && !decoded.contains_key(&(trie, page)) {
                     allowance.read(keyed.page_rows(page, &self.memory).await?)?;
                 }
-                let events = keyed.events(page, &self.memory, None).await?;
+                let (events, _charge) = keyed.event_page(page, &self.memory, None).await?;
                 decoded.insert((trie, page), events.len() as u64);
                 let mut held = Vec::new();
-                for event in events {
-                    if tries[trie].hides(&event.header()) { continue; }
-                    let Ok(index) = iids.binary_search(&event.iid) else { continue };
-                    if let Some(event) = admitted(event) { held.push((index, event)); }
+                for row in 0..events.len() {
+                    let header = events.header(row)?;
+                    if tries[trie].hides(&header) || !admitted(header) { continue; }
+                    let Ok(index) = iids.binary_search(&header.iid) else { continue };
+                    held.push((index, row, header));
                 }
-                held.sort_by(|(_, left), (_, right)| {
-                    visible::recency(right.system_from, right.position).cmp(&visible::recency(left.system_from, left.position))
-                });
-                for (index, event) in held {
-                    histories[index].offer(event, &mut |event| retain(event, &mut allowance))?;
+                held.sort_by_key(|(_, _, header)| std::cmp::Reverse(visible::recency(header.system_from, header.position)));
+                for (index, row, header) in held {
+                    if !histories[index].wants(&header) { continue; }
+                    if let Some(event) = open(&events, row, header)? {
+                        histories[index].offer(event, &mut |event| retain(event, &mut allowance))?;
+                    }
                 }
             }
         }
@@ -618,13 +644,13 @@ pub(super) enum SeekVersions {
 }
 
 /// One key's history as a seek gathers it.
-pub(super) enum SoughtHistory {
-    Retained(Vec<StoredEvent>),
-    Visible(visible::VisibleHistory),
+pub(super) enum SoughtHistory<E> {
+    Retained(Vec<E>),
+    Visible(visible::VisibleHistory<E>),
 }
 
 pub(super) fn needs_history_page(
-    iids: &[Iid], histories: &[SoughtHistory], bounds: Option<(Iid, Iid)>, newest: Option<Timestamp>,
+    iids: &[Iid], histories: &[SoughtHistory<impl HistoryEvent>], bounds: Option<(Iid, Iid)>, newest: Option<Timestamp>,
 ) -> bool {
     let (first, last) = bounds.unwrap_or((Iid::MIN, Iid::MAX));
     let start = iids.partition_point(|iid| *iid < first);
@@ -637,7 +663,7 @@ pub(super) fn needs_history_page(
     })
 }
 
-impl SoughtHistory {
+impl<E: HistoryEvent> SoughtHistory<E> {
     pub(super) fn of(versions: SeekVersions) -> Self {
         match versions {
             SeekVersions::Retained => Self::Retained(Vec::new()),
@@ -653,7 +679,7 @@ impl SoughtHistory {
     }
 
     /// Keeps `event`, charged to `charge`, where this history wants it.
-    pub(super) fn offer(&mut self, event: StoredEvent, charge: &mut ChargeEvent<'_>) -> Result<()> {
+    pub(super) fn offer(&mut self, event: E, charge: &mut ChargeEvent<'_, E>) -> Result<()> {
         if !self.wants(&event.header()) { return Ok(()); }
         charge(&event)?;
         match self {
@@ -664,10 +690,13 @@ impl SoughtHistory {
     }
 
     /// The history newest first.
-    pub(super) fn into_events(self) -> Vec<StoredEvent> {
+    pub(super) fn into_events(self) -> Vec<E> {
         match self {
             Self::Retained(mut events) => {
-                newest_first(&mut events);
+                events.sort_by_key(|event| {
+                    let header = event.header();
+                    std::cmp::Reverse(visible::recency(header.system_from, header.position))
+                });
                 events
             }
             Self::Visible(history) => history.into_events(),

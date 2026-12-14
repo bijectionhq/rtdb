@@ -657,10 +657,16 @@ impl KeyedTrie {
     pub(crate) async fn events(
         &mut self, page: usize, memory: &Arc<MemoryBudget>, put_columns: Option<&[String]>,
     ) -> Result<Vec<super::StoredEvent>> {
-        let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
-        let (batch, _charge) = self.file.decode_event_page(page, memory, projection, true).await?;
-        let events = EventBatch::new(batch)?;
+        let (events, _charge) = self.event_page(page, memory, put_columns).await?;
         (0..events.len()).map(|row| events.read_event(row)).collect()
+    }
+
+    pub(crate) async fn event_page(
+        &mut self, page: usize, memory: &Arc<MemoryBudget>, put_columns: Option<&[String]>,
+    ) -> Result<(EventBatch, Arc<MemoryReservation>)> {
+        let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
+        let (batch, charge) = self.file.decode_event_page(page, memory, projection, true).await?;
+        Ok((EventBatch::new(batch)?, charge))
     }
 }
 

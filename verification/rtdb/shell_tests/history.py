@@ -699,7 +699,7 @@ class HistoryShellTests(ShellCase):
             ("captured-erasure", "ordered history projects after applying the mask and before returning the slice",
              "rtdb_fold_persisted::snapshot::project_read_event(&mut event, access);", ""),
             ("captured-erasure", "typed row versions resolve the ordered projection under their admitted access",
-             "captured.history(&table, events, access)", "captured.history(&table, events, RowAccess::All)"),
+             "if !access.admits(visibility.and_then(|held| cells::event_visibility_label(event, &held.column))) {", "if false {"),
             ("captured-erasure", "typed feed projects both the receipt and predecessor under the receipt visibility",
              "StoredOperation::Redacted if disclose_redaction => AdapterChange::ErasedImage,",
              "StoredOperation::Redacted => AdapterChange::ErasedImage,"),
@@ -1373,7 +1373,7 @@ class HistoryShellTests(ShellCase):
             ("a row erase covers versions by full event precedence",
              "event.header().precedence() <= mark", "event.system_from <= mark.0"),
             ("a positioned row takes its origin from the write version before any time lookup",
-             "let position = u64::try_from(event.position?.transaction.0).ok()?;", "let position = 0;"),
+             "let position = u64::try_from(header.position?.transaction.0).ok()?;", "let position = 0;"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         for name, law, original, mutant in (

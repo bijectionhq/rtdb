@@ -118,8 +118,8 @@ pub struct OrderedWork {
 
 /// Each seek's entries in its direction, the uncounted ones included, and what reading them decoded.
 #[derive(Debug)]
-pub struct RangeSeek {
-    pub entries: Vec<Vec<(EntityId, Vec<StoredEvent>)>>,
+pub struct RangeSeek<E = StoredEvent> {
+    pub entries: Vec<Vec<(EntityId, Vec<E>)>>,
     pub work: OrderedWork,
 }
 
@@ -149,18 +149,43 @@ pub async fn seek_row_window(
     seek_at(head, storage, table, at, &seeks, &|_| true, Some(allowance), admission).await
 }
 
+/// One event retained by an ordered seek, with a value projected directly from a put's page.
+pub struct ProjectedEvent<T> {
+    pub header: EventHeader,
+    pub put: Option<T>,
+}
+
+impl<T> HistoryEvent for ProjectedEvent<T> {
+    fn header(&self) -> EventHeader { self.header }
+}
+
+/// Seeks ordered histories and projects their admitted puts while their Arrow pages are in memory.
+pub async fn seek_projected<T: Send>(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
+    allowance: Option<&mut RowWindowAllowance>, admission: &mut Admission,
+    project: impl Fn(&EventRef<'_>) -> Result<Option<T>> + Send + Sync, retained_bytes: impl Fn(&T) -> usize + Send + Sync,
+) -> Result<RangeSeek<ProjectedEvent<T>>> {
+    let reader = seek_reader(head, storage, table, at, admission)?;
+    let open = reader.projection(table, &project);
+    let mut charge = Charge { admission, bytes: 0 };
+    reader.seek_projecting(table, seeks, &|_| true, SeekVersions::Visible, allowance, &open, &mut |event| {
+        charge.hold(EVENT_OVERHEAD.saturating_add(event.put.as_ref().map_or(0, &retained_bytes)))
+    }).await
+}
+
 /// A prefix of one ownership run with complete histories for the examined IIDs.
-pub struct IidWindow {
-    pub histories: Vec<(Iid, Vec<StoredEvent>)>,
+pub struct IidWindow<T> {
+    pub histories: Vec<(Iid, Vec<ProjectedEvent<T>>)>,
     /// First cell left for the next page, absent when this run was exhausted.
     pub next: Option<u64>,
 }
 
 /// Resolves a physical-IID prefix at one retained cut, without splitting any cell.
-pub async fn seek_iid_window(
+pub async fn seek_iid_window<T: Send>(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut,
     cells: rtdb_domain::cell::CellRange, target: std::num::NonZeroUsize, admission: &mut Admission,
-) -> Result<IidWindow> {
+    project: impl Fn(&EventRef<'_>) -> Result<Option<T>> + Send + Sync, retained_bytes: impl Fn(&T) -> usize + Send + Sync,
+) -> Result<IidWindow<T>> {
     const MAX_CELL_ROWS: usize = 4096;
     if target.get() > MAX_CELL_ROWS { return Err(row_window_exhausted()); }
     if at != head.cut() {
@@ -182,7 +207,7 @@ pub async fn seek_iid_window(
     }).collect();
     let mut keyed = Vec::with_capacity(tries.len());
     for trie in &tries {
-        keyed.push(crate::persisted::page_reader::KeyedTrie::open(storage, &reader.memory, &entry.slug, trie).await?);
+        keyed.push(super::super::page_reader::KeyedTrie::open(storage, &reader.memory, &entry.slug, trie).await?);
     }
 
     let wanted = target.get() + 1;
@@ -209,8 +234,9 @@ pub async fn seek_iid_window(
     if iids.is_empty() { return Ok(IidWindow { histories: Vec::new(), next }); }
     let mut decoded = BTreeMap::new();
     let mut charge = Charge { admission, bytes: 0 };
+    let open = reader.projection(table, &project);
     let histories = reader.seek_histories(table, &tries, &mut keyed, &iids, &mut decoded, SeekVersions::Visible,
-        None, &mut |event| charge.event(event)).await?;
+        None, &open, &mut |event| charge.hold(EVENT_OVERHEAD.saturating_add(event.put.as_ref().map_or(0, &retained_bytes)))).await?;
     Ok(IidWindow { histories: iids.into_iter().zip(histories).collect(), next })
 }
 
@@ -253,15 +279,21 @@ pub(super) async fn seek_at(
     counts: &(dyn Fn(&[StoredEvent]) -> bool + Send + Sync), allowance: Option<&mut RowWindowAllowance>,
     admission: &mut Admission,
 ) -> Result<RangeSeek> {
+    let reader = seek_reader(head, storage, table, at, admission)?;
+    let mut charge = Charge { admission, bytes: 0 };
+    reader.seek(table, seeks, counts, SeekVersions::Visible, allowance, &mut |event| charge.event(event)).await
+}
+
+fn seek_reader<'a>(
+    head: &impl ReadBasis, storage: &'a Arc<BufferPool>, table: &TableRef, at: Cut, admission: &mut Admission,
+) -> Result<Reader<'a>> {
     if at != head.cut() {
         head.check_not_undone(at.basis.position())?;
     }
     if !head.unresident([table]).is_empty() {
         return Err(Anomaly::from_code(crate::errors::RANGE_SEEK_UNRESIDENT, "A range is sought on a head that holds its table"));
     }
-    let reader = Reader::new(head, storage, at, Arc::clone(admission.reservation_mut().budget()))?;
-    let mut charge = Charge { admission, bytes: 0 };
-    reader.seek(table, seeks, counts, SeekVersions::Visible, allowance, &mut |event| charge.event(event)).await
+    Reader::new(head, storage, at, Arc::clone(admission.reservation_mut().budget()))
 }
 
 /// The snapshot a read at `cut` sees, the cut's position, and whether the cut is the head's.

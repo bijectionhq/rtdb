@@ -54,18 +54,18 @@ pub(crate) async fn read_strict_scan_at(
     {
         let run = remaining;
         let captured = OrderedRanges::open(head, storage, at_owner(head, cut), &tables).await?;
-        let rows = captured.seek_iid_window(&table, run, NonZeroUsize::new(limit).expect("positive scan limit"), &mut budget).await?;
-        end = rows.next.or(run.end);
-        examined += rows.histories.len();
-        for (_, events) in rows.histories {
-            let fields = events.iter().find_map(|event| match &event.operation {
-                StoredOperation::Put(cells) => Some(cells),
-                _ => None,
-            });
-            let Some(fields) = fields else { continue; };
-            let Some(Value::Binary(key)) = fields.get("_id") else { return Err(not_typed(&defined.def.table)); };
-            let id = EntityId::Binary(key.clone());
-            let mut rows = row_versions(&captured, cut, cut.system_time, &defined, &id, &events, RowAccess::All, |_| true).await?;
+        let page = captured.seek_iid_window(
+            &table, run, NonZeroUsize::new(limit).expect("positive scan limit"), &mut budget,
+            typed_put(&defined, visibility, RowAccess::All), put_bytes,
+        ).await?;
+        end = page.next.or(run.end);
+        examined += page.histories.len();
+        for (_, events) in page.histories {
+            let mut rows = Vec::new();
+            visit_row_versions(&captured, cut, cut.system_time, defined.def.valid_time, events, |version, row| {
+                rows.push((version, row));
+                Ok(())
+            }).await?;
             rows.sort_unstable_by_key(|(_, (row, _))| row.valid.from);
             for (_, (row, origin)) in rows {
                 if query.predicate.matches(&row) {

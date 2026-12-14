@@ -105,7 +105,7 @@
         "rust/crates/tx/src/typed/derive.rs"
       ],
       "require": {
-        "a typed witness emits commits after its cut by version": "(?s)let committed = \\|event: &StoredEvent\\| crate::transact::db_writer::event_after\\(event, after\\);.*?let delta = derive_events\\(&indexes, &events, committed,"
+        "a typed witness emits commits after its cut by version": "(?s)let committed = \\|event: &StoredEvent\\| crate::transact::db_writer::event_after\\(event, after\\);.*?let delta = derive_events\\(&indexes, events\\.iter\\(\\)\\.copied\\(\\), committed,"
       }
     },
     {
@@ -223,7 +223,7 @@
         "rust/crates/database/src/feeds/adapter_read.rs"
       ],
       "require": {
-        "a positioned row takes its origin from the write version before any time lookup": "(?s)match recorded_origin\\(own, stored, &event\\) \\{\\s*Some\\(origin\\) => origin,\\s*None => AdapterOrigin::Committed \\{ database: None, position: captured\\.written_at\\(event\\.system_from\\)\\.await\\? \\},.*?let position = u64::try_from\\(event\\.position\\?\\.transaction\\.0\\)\\.ok\\(\\)\\?;"
+        "a positioned row takes its origin from the write version before any time lookup": "(?s)match recorded_origin\\(own, written, header\\) \\{\\s*Some\\(origin\\) => origin,\\s*None => AdapterOrigin::Committed \\{ database: None, position: captured\\.written_at\\(header\\.system_from\\)\\.await\\? \\},.*?let position = u64::try_from\\(header\\.position\\?\\.transaction\\.0\\)\\.ok\\(\\)\\?;"
       }
     },
     {

@@ -16,15 +16,15 @@ use crate::{
     read_files::{DatabaseFiles, ReadBudget},
     visibility::visibility_at_cut,
 };
-use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
 use rtdb_tx::typed::{cells, derive::{RoutedDerivation, TypedDerivation}};
-use rtdb_fold_persisted::index::{SectionCoverage as PersistedCoverage, derive::version_of, section_coverage};
-use rtdb_fold_persisted::persisted::RowWindowAllowance;
+use rtdb_fold_persisted::index::{SectionCoverage as PersistedCoverage, section_coverage};
+use rtdb_fold_persisted::persisted::{ProjectedEvent, RowWindowAllowance};
 use rtdb_index::{projection::VersionId, ranked_sections::RankedSectionsAtPlace, router::CommittedRouter, section::{ScanDirection, SectionKey}};
 use rtdb_typed::{
     filter::Predicate,
     interest::{IndexedSelection, RegistrySnapshot, WitnessInterest},
-    model::{Defined, TableName, legal_hold_definition},
+    model::{Defined, ID, Row, TableName, ValidTime, legal_hold_definition},
     query::Query,
     read::{self, AdapterOrigin, AdapterRow, KeyIndex, LocalRankedSections, OwnerSectionSource, RankedSectionViews, RowRange, RowWindow, SectionSource, QueryWork, StageProgress, TypedAnswer, unknown_table},
     recorded_answer::RecordedAnswer,
@@ -35,9 +35,8 @@ use rtdb_value::{
     id::{EntityId, Iid, Place, TableRef, TypedRange},
     index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place, successor},
     place::{row_key, split_key},
-    labels::{ReaderScope, RowAccess},
-    ordered::StructFields,
-    time::Interval,
+    labels::{ReaderScope, RowAccess, Visibility},
+    time::{EventHeader, EventOp},
     value::Value,
 };
 use rtdb_domain::{cell::{CellRange}};
@@ -101,13 +100,6 @@ fn whole() -> Result<TypedRange> {
 fn byte_range((lo, hi): KeyRange) -> Result<TypedRange> {
     let end = (!hi.is_empty()).then(|| EntityId::Binary(hi));
     TypedRange::between(&EntityId::Binary(lo), end.as_ref())
-}
-
-/// Seeks each of `ranges` of `table` in key order.
-async fn seek_ranges(
-    captured: &OrderedRanges<'_>, table: &TableRef, ranges: Vec<KeyRange>, admission: &mut ReadBudget,
-) -> Result<Vec<Vec<(EntityId, Vec<StoredEvent>)>>> {
-    seek_limited_ranges(captured, table, ranges, None, admission).await
 }
 
 async fn seek_limited_ranges(
@@ -534,17 +526,19 @@ impl SectionSource for DurableSections<'_> {
         let wanted = limit.get() + 1;
         let visibility = visibility_at_cut(self.head, &table, self.cut.basis);
         let access = self.scope.for_table(visibility.is_some());
-        let visible = |cells: &StructFields<Value>| access.admits(visibility.and_then(|column| column.label(cells)));
         let mut allowance = RowWindowAllowance::new(limit);
         for range in ranges {
             let Some(remaining) = NonZeroUsize::new(wanted - window.keys_examined) else { break; };
             let keys = byte_range(range.keys.clone())?;
-            let found = self.range.seek_row_window(&table, &keys, range.reverse, remaining, &mut allowance, budget).await?;
+            let seek = OrderedSeek { range: &keys, reverse: range.reverse, wanted: Some(remaining.get()) };
+            let found = self.range.seek_projected(
+                &table, &[seek], Some(&mut allowance), budget, typed_put(def, visibility, access), put_bytes,
+            ).await?.entries.into_iter().next().expect("one storage-key range");
             window.keys_examined += found.len();
             for (id, events) in found {
                 let EntityId::Binary(key) = &id else { return Err(not_typed(&def.def.table)); };
                 window.set_frontier(key.clone());
-                visit_row_versions(&self.range, self.cut, self.cut.system_time, def, &id, &events, access, visible, |version, row| {
+                visit_row_versions(&self.range, self.cut, self.cut.system_time, def.def.valid_time, events, |version, row| {
                     budget.charge(row.0.charged_bytes() as u64)?;
                     window.push(version, row)
                 }).await?;
@@ -595,59 +589,74 @@ async fn seek_rank_rows(
     ranges: Vec<KeyRange>, live_at: Timestamp, budget: &mut ReadBudget,
 ) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
     let table = def.def.table.table_ref();
-    let found = seek_ranges(captured, &table, ranges, budget).await?;
+    let ranges = ranges.into_iter().map(byte_range).collect::<Result<Vec<_>>>()?;
+    let seeks: Vec<_> = ranges.iter().map(|range| OrderedSeek { range, reverse: false, wanted: None }).collect();
     let visibility = visibility_at_cut(head, &table, cut.basis);
     let access = scope.for_table(visibility.is_some());
-    let visible = |cells: &StructFields<Value>| access.admits(visibility.and_then(|column| column.label(cells)));
+    let found = captured.seek_projected(&table, &seeks, None, budget, typed_put(def, visibility, access), put_bytes).await?.entries;
     let mut entries = Vec::with_capacity(found.len());
     for group in found {
         let mut rows = Vec::new();
         for (id, events) in group {
-            rows.extend(row_versions(captured, cut, live_at, def, &id, &events, access, visible).await?);
+            let EntityId::Binary(_) = id else { return Err(not_typed(&def.def.table)); };
+            visit_row_versions(captured, cut, live_at, def.def.valid_time, events, |version, row| {
+                rows.push((version, row));
+                Ok(())
+            }).await?;
         }
         entries.push(rows);
     }
     Ok(entries)
 }
 
-/// The typed version slices this captured cut sees, before any query-specific filter or projection.
-async fn row_versions(
-    captured: &OrderedRanges<'_>, cut: Cut, live_at: Timestamp, defined: &Defined, id: &EntityId, events: &[StoredEvent],
-    access: RowAccess<'_>, visible: impl Fn(&StructFields<Value>) -> bool,
-) -> Result<Vec<(VersionId, AdapterRow)>> {
-    let mut rows = Vec::new();
-    visit_row_versions(captured, cut, live_at, defined, id, events, access, visible, |version, row| {
-        rows.push((version, row));
-        Ok(())
-    }).await?;
-    Ok(rows)
+type TypedPut = (Row, Option<Basis>);
+
+fn typed_put<'a>(
+    defined: &'a Defined, visibility: Option<&'a Visibility>, access: RowAccess<'a>,
+) -> impl Fn(&EventRef<'_>) -> Result<Option<TypedPut>> + Send + Sync + 'a {
+    move |event| {
+        if !access.admits(visibility.and_then(|held| cells::event_visibility_label(event, &held.column))) {
+            return Ok(None);
+        }
+        let key = cells::event_binary(event, ID).ok_or_else(|| not_typed(&defined.def.table))?;
+        let row = cells::event_row(defined, event, key)?;
+        Ok(Some((row, cells::event_written_basis(event))))
+    }
 }
 
+fn put_bytes(put: &TypedPut) -> usize { put.0.charged_bytes() }
+
+/// The typed version slices this captured cut sees, before any query-specific filter or projection.
 async fn visit_row_versions(
-    captured: &OrderedRanges<'_>, cut: Cut, live_at: Timestamp, defined: &Defined, id: &EntityId, events: &[StoredEvent],
-    access: RowAccess<'_>, visible: impl Fn(&StructFields<Value>) -> bool, mut visit: impl FnMut(VersionId, AdapterRow) -> Result<()>,
+    captured: &OrderedRanges<'_>, cut: Cut, live_at: Timestamp, valid_time: bool,
+    events: Vec<ProjectedEvent<TypedPut>>, mut visit: impl FnMut(VersionId, AdapterRow) -> Result<()>,
 ) -> Result<()> {
-    let EntityId::Binary(id) = id else { return Err(not_typed(&defined.def.table)) };
-    let table = defined.def.table.table_ref();
     let own = cut.basis.database_id();
+    let erase = events.iter().filter(|event| event.header.op == EventOp::Erase)
+        .map(|event| event.header.precedence()).max();
     let mut covered = Vec::new();
-    for event in captured.history(&table, events, access) {
-        let stored = match &event.operation {
-            StoredOperation::Put(stored) => Some(stored),
-            StoredOperation::Delete | StoredOperation::Redacted => None,
-            StoredOperation::Erase => break,
-        };
-        let (lo, hi) = (event.valid_time.lower().0, event.valid_time.upper().0);
-        let shown = rtdb_index::derive::uncovered(&covered, lo, hi);
-        if let Some(stored) = stored && !shown.is_empty() && visible(stored) {
-            let origin = match recorded_origin(own, stored, &event) {
-                Some(origin) => origin,
-                None => AdapterOrigin::Committed { database: None, position: captured.written_at(event.system_from).await? },
-            };
-            for (from, to) in shown {
-                let row = cells::row(defined, id, Interval::from_micros(from, to)?, stored)?;
-                if row.live_at(live_at.0) {
-                    visit(version_of(&event), (row, origin))?;
+    for ProjectedEvent { header, put } in events {
+        if erase.is_some_and(|erase| header.precedence() <= erase) { continue; }
+        let lo = header.valid_time.lower().0;
+        let hi = header.valid_time.upper().0;
+        if let Some((mut row, written)) = put
+            && row.live_at(live_at.0)
+        {
+            let mut shown = rtdb_index::derive::uncovered(&covered, lo, hi).into_iter().peekable();
+            if shown.peek().is_some() {
+                let origin = match recorded_origin(own, written, header) {
+                    Some(origin) => origin,
+                    None => AdapterOrigin::Committed { database: None, position: captured.written_at(header.system_from).await? },
+                };
+                while let Some((from, to)) = shown.next() {
+                    if valid_time {
+                        row.valid = ValidTime { from, to: (to < i64::MAX).then_some(to) };
+                    }
+                    if shown.peek().is_none() {
+                        visit(header.version().into(), (row, origin))?;
+                        break;
+                    }
+                    visit(header.version().into(), (row.clone(), origin))?;
                 }
             }
         }
@@ -687,36 +696,31 @@ pub(super) fn written(cells: &rtdb_value::ordered::StructFields<Value>) -> Optio
     }
 }
 
-fn recorded_origin(own: [u8; 16], cells: &rtdb_value::ordered::StructFields<Value>, event: &StoredEvent) -> Option<AdapterOrigin> {
-    if let Some(basis) = written(cells) {
+fn recorded_origin(own: [u8; 16], written: Option<Basis>, header: EventHeader) -> Option<AdapterOrigin> {
+    if let Some(basis) = written {
         return Some(AdapterOrigin::Committed {
             database: (basis.database_id() != own).then_some(basis.database_id()), position: basis.position(),
         });
     }
-    let position = u64::try_from(event.position?.transaction.0).ok()?;
+    let position = u64::try_from(header.position?.transaction.0).ok()?;
     Some(AdapterOrigin::Committed { database: None, position })
 }
 
 #[cfg(test)]
 #[test]
 fn read_origin_uses_the_recorded_version_of_a_tied_row() {
-    use rtdb_value::{ordered::StructFields, position::TxId, time::EventPosition};
+    use rtdb_value::{position::TxId, time::{EventPosition, Interval}};
 
     let own = [1; 16];
-    let event = |version| StoredEvent {
-        admission: None,
+    let event = |version| EventHeader {
         position: Some(EventPosition { transaction: TxId(version), ordinal: 1 }),
-        origin: None, commit_position: 0, entity_key: None, iid: Iid([3; 16]),
-        system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
-        operation: StoredOperation::Put(StructFields::new()),
+        commit_position: 0, iid: Iid([3; 16]), system_from: Timestamp(10), valid_time: Interval::ALL,
+        op: EventOp::Put,
     };
-    let bare = StructFields::new();
-    assert_eq!(recorded_origin(own, &bare, &event(7)), Some(AdapterOrigin::Committed { database: None, position: 7 }));
-    assert_eq!(recorded_origin(own, &bare, &event(8)), Some(AdapterOrigin::Committed { database: None, position: 8 }));
-    let written = StructFields::from([(
-        rtdb_format::SystemColumn::WrittenBasis.name().into(), Value::Binary(Basis::new([2; 16], 5).to_bytes().to_vec()),
-    )]);
-    assert_eq!(recorded_origin(own, &written, &event(8)), Some(AdapterOrigin::Committed { database: Some([2; 16]), position: 5 }));
+    assert_eq!(recorded_origin(own, None, event(7)), Some(AdapterOrigin::Committed { database: None, position: 7 }));
+    assert_eq!(recorded_origin(own, None, event(8)), Some(AdapterOrigin::Committed { database: None, position: 8 }));
+    let written = Some(Basis::new([2; 16], 5));
+    assert_eq!(recorded_origin(own, written, event(8)), Some(AdapterOrigin::Committed { database: Some([2; 16]), position: 5 }));
 }
 
 fn not_typed(table: &TableName) -> Anomaly {

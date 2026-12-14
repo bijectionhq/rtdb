@@ -2,9 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_format::event::{EncodedEvent, StoredEvent};
 use rtdb_index::{derive::{Asserted, IndexTarget, ProjectableImage}, projection::VersionId, section::{IndexDelta, Section}};
-use rtdb_value::{error::Result, id::Iid, time::Interval};
+use rtdb_value::{error::Result, id::Iid, time::{EventOp, Interval}};
 
 pub fn version_of(event: &StoredEvent) -> VersionId {
     event.header().version().into()
@@ -13,10 +13,11 @@ pub fn version_of(event: &StoredEvent) -> VersionId {
 fn span(valid: &Interval) -> (i64, i64) { (valid.lower().0, valid.upper().0) }
 
 pub fn derive_event<I: ProjectableImage>(
-    held: &mut Vec<Asserted<I>>, event: &StoredEvent, put: Option<I>, stamp: Option<(u64, i64)>,
+    held: &mut Vec<Asserted<I>>, event: &impl EncodedEvent, put: Option<I>, stamp: Option<(u64, i64)>,
     indexes: &[IndexTarget<'_, I::Backfill>], delta: &mut IndexDelta,
 ) {
-    let span = if matches!(event.operation, StoredOperation::Erase) { (i64::MIN, i64::MAX) } else { span(&event.valid_time) };
+    let header = event.header();
+    let span = if header.op == EventOp::Erase { (i64::MIN, i64::MAX) } else { span(&header.valid_time) };
     rtdb_index::derive::derive_event(held, span, put, stamp, indexes, delta);
 }
 
@@ -36,11 +37,11 @@ pub fn derive_file<'a, I: ProjectableImage>(
 }
 
 /// Applies retained events in commit order, emitting only the events selected for the destination section.
-pub fn derive_events<'a, I: ProjectableImage>(
+pub fn derive_events<'a, I: ProjectableImage, E: EncodedEvent + 'a>(
     indexes: &[IndexTarget<'_, I::Backfill>],
-    events: impl IntoIterator<Item = &'a StoredEvent>,
-    emit: impl Fn(&StoredEvent) -> bool,
-    image: impl Fn(&'a StoredEvent) -> Result<Option<I>>,
+    events: impl IntoIterator<Item = &'a E>,
+    emit: impl Fn(&E) -> bool,
+    image: impl Fn(&'a E) -> Result<Option<I>>,
 ) -> Result<IndexDelta> {
     let mut delta: IndexDelta = indexes.iter().map(|target| (target.key.clone(), Vec::new())).collect();
     if indexes.is_empty() { return Ok(delta); }
@@ -48,9 +49,10 @@ pub fn derive_events<'a, I: ProjectableImage>(
     events.sort_by_key(|event| event.header().precedence());
     let mut rows: BTreeMap<Iid, Vec<Asserted<I>>> = BTreeMap::new();
     for event in events {
-        let at = event.position.map_or(0, |position| u64::try_from(position.transaction.0).unwrap_or(0));
-        let stamp = emit(event).then_some((at, event.system_from.0));
-        let held = rows.entry(event.iid).or_default();
+        let header = event.header();
+        let at = header.position.map_or(0, |position| u64::try_from(position.transaction.0).unwrap_or(0));
+        let stamp = emit(event).then_some((at, header.system_from.0));
+        let held = rows.entry(header.iid).or_default();
         derive_event(held, event, image(event)?, stamp, indexes, &mut delta);
     }
     Ok(delta)

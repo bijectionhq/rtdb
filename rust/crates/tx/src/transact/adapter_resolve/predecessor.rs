@@ -197,8 +197,8 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             let id = entity_id(&cells::definition_id(&expiry.table));
             let iid = view.reads.entity_iid(&registry, &id)?;
             let events = unmasked(view, &registry, view.reads.point(&registry, iid)?);
-            if let Some(StoredOperation::Put(stored)) = events.into_iter().next().map(|event| event.operation) {
-                let defined = cells::decode_definition(&stored)?;
+            if let Some(StoredOperation::Put(stored)) = events.first().map(|event| &event.operation) {
+                let defined = cells::decode_definition(stored)?;
                 if defined.def.table != expiry.table { return Err(invalid_record()); }
                 predecessor.definitions.insert(expiry.table.clone(), defined);
             }
@@ -226,7 +226,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             let predicate = rtdb_typed::bound::parents_of(&table);
             let mut rows = Vec::new();
             for (id, events) in seeks(view, &parents_table, [rtdb_typed::bound::parents_range(&table)])?.into_iter().flatten() {
-                rows.extend(cells::visible_rows(parents, id, unmasked(view, &parents_table, events).iter())?);
+                rows.extend(cells::visible_rows(parents, id, unmasked(view, &parents_table, events).iter().map(Cow::as_ref))?);
             }
             Ok((predicate, rows))
         }))?;
@@ -675,9 +675,10 @@ pub(super) fn definitions_at(view: &View<'_>, cut: Cut) -> Result<BTreeMap<Table
     let mut definitions: BTreeMap<TableName, Defined> = [typed::legal_hold_definition(), rtdb_typed::bound::bounds_table(), rtdb_typed::bound::bound_blocks_table()]
         .into_iter().map(|def| (def.table.clone(), Defined::fresh(def))).collect();
     for (_, events) in view.reads.range(&registry, &[], &[])? {
-        let Some(StoredOperation::Put(stored)) = unmasked(view, &registry, events).into_iter()
-            .find(|event| cut == view.cut || !event_after(event, cut)).map(|event| event.operation) else { continue };
-        let defined = cells::decode_definition(&stored)?;
+        let history = unmasked(view, &registry, events);
+        let Some(StoredOperation::Put(stored)) = history.iter()
+            .find(|event| cut == view.cut || !event_after(event, cut)).map(|event| &event.operation) else { continue };
+        let defined = cells::decode_definition(stored)?;
         definitions.insert(defined.def.table.clone(), defined);
     }
     Ok(definitions)

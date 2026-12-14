@@ -2,7 +2,7 @@
   "requires": ["authz-client-admission", "authz-member-actor"],
   "checks": [
     {
-      "paths": ["rust/crates/value/src/admission.rs"],
+      "paths": ["rust/crates/domain/src/admission.rs"],
       "require": {
         "every recorded position has a positive epoch and exact nonzero coordinates": "(?s)pub fn from_coordinates\\(epoch: u64, source: Coordinate, incarnation: \\[u8; 16\\], version: u64\\).*?NonZeroU64::new\\(epoch\\)\\.ok_or_else\\(invalid_provenance\\)\\?;\\s*if source == \\[0; 32\\] \\|\\| incarnation == \\[0; 16\\]",
         "an opaque tag is distinct from typed authority provenance": "pub struct WriteAdmission \\{\\s*pub provenance: PermitProvenance,\\s*pub client_tag: Option<ClientAdmissionTag>,\\s*\\}"

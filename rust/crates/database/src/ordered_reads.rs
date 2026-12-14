@@ -56,11 +56,27 @@ impl<'a> OrderedRanges<'a> {
         Ok(seek.entries.into_iter().next().expect("one storage-key range"))
     }
 
-    pub(crate) async fn seek_iid_window(
+    pub(crate) async fn seek_projected<T: Send>(
+        &self, table: &TableRef, ranges: &[OrderedSeek<'_>], allowance: Option<&mut RowWindowAllowance>,
+        budget: &mut ReadBudget,
+        project: impl Fn(&rtdb_format::event::EventRef<'_>) -> Result<Option<T>> + Send + Sync,
+        retained_bytes: impl Fn(&T) -> usize + Send + Sync,
+    ) -> Result<rtdb_fold_persisted::persisted::RangeSeek<rtdb_fold_persisted::persisted::ProjectedEvent<T>>> {
+        let seeks: Vec<_> = ranges.iter().map(|seek| KeySeek { range: seek.range, reverse: seek.reverse, wanted: seek.wanted }).collect();
+        let seek = rtdb_fold_persisted::persisted::seek_projected(
+            &*self.head, self.storage.engine_files(), table, self.cut, &seeks, allowance, &mut budget.0, project, retained_bytes,
+        ).await?;
+        tracing::trace!(target: "rtdb::operator::typed_seek", pages_decoded = seek.work.pages, versions_decoded = seek.work.versions);
+        Ok(seek)
+    }
+
+    pub(crate) async fn seek_iid_window<T: Send>(
         &self, table: &TableRef, cells: rtdb_domain::cell::CellRange, target: std::num::NonZeroUsize, budget: &mut ReadBudget,
-    ) -> Result<rtdb_fold_persisted::persisted::IidWindow> {
+        project: impl Fn(&rtdb_format::event::EventRef<'_>) -> Result<Option<T>> + Send + Sync,
+        retained_bytes: impl Fn(&T) -> usize + Send + Sync,
+    ) -> Result<rtdb_fold_persisted::persisted::IidWindow<T>> {
         rtdb_fold_persisted::persisted::seek_iid_window(
-            &*self.head, self.storage.engine_files(), table, self.cut, cells, target, &mut budget.0,
+            &*self.head, self.storage.engine_files(), table, self.cut, cells, target, &mut budget.0, project, retained_bytes,
         ).await
     }
 

@@ -411,7 +411,7 @@ impl TransactState {
 
         let registry = cells::definitions();
         let mut definitions = derive::registry_definitions(
-            reads.range(&registry, &[], &[])?.iter().flat_map(|(_, events)| events.first().cloned()).collect(),
+            reads.range(&registry, &[], &[])?.iter().filter_map(|(_, events)| events.first()),
         )?;
         for effect in &tx.effects {
             if let Effect::Put { table, cells, .. } = effect
