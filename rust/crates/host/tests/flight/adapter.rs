@@ -2254,6 +2254,12 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
         running.node.attach_hosted("tenant".into(), serving, AttachmentAt { database: DATABASE, version: epoch, segment: 1 }, permit).await.unwrap();
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
+        // A census answer fences its transport through that answer's grant.
+        let place_census = async |body| {
+            let mut reader = Data::connect(&running.server, Some("rtdb:secret")).await;
+            let request = reader.request(body);
+            reader.client.place_census(request).await.map(tonic::Response::into_inner)
+        };
         let row_at = |place: &[u8], id: &[u8]| Row { place: place.to_vec(), units: Default::default(), ..row(id, b"") };
         assert!(matches!(send(&mut client, define_and_put(1, &[row_at(b"a", b"old"), row_at(b"b", b"live")])).await,
             submit_reply::Outcome::Applied(_)));
@@ -2276,18 +2282,15 @@ use rtdb_adapter_server::data::service::DataRoutes;
             assert!(refusal.work.is_empty());
             assert!(refusal.edep_evidence.is_none());
         }
-        let request = client.request(census(None));
-        let first = client.client.place_census(request).await.unwrap().into_inner();
+        let first = place_census(census(None)).await.unwrap();
         assert_eq!(first.places, [Bytes::from_static(b"a")]);
         let Some(Next::Continuation(continuation)) = first.next else { panic!("expected a continuation") };
         let mut bad = continuation.to_vec();
         bad[0] ^= 1;
-        let request = client.request(census(Some(Start::Continuation(bad.into()))));
-        assert!(client.client.place_census(request).await.is_err());
+        assert!(place_census(census(Some(Start::Continuation(bad.into())))).await.is_err());
 
         assert!(matches!(send(&mut client, puts(3, &[row_at(b"b", b"also-live")])).await, submit_reply::Outcome::Applied(_)));
-        let request = client.request(census(Some(Start::Continuation(continuation))));
-        let last = client.client.place_census(request).await.unwrap().into_inner();
+        let last = place_census(census(Some(Start::Continuation(continuation)))).await.unwrap();
         assert_eq!(last.cut, first.cut);
         assert_eq!(last.places, [Bytes::from_static(b"b")]);
         let Some(Next::Witness(witness)) = last.next else { panic!("expected a publication witness") };
@@ -2327,8 +2330,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         };
         assert!(matches!(super::pin_feed(&mut client, request).await, proto::pin_feed_reply::Outcome::Recorded(_)));
         let held_census = |start, limit| proto::PlaceCensusRequest { pin_id: Some(81), limit, ..census(start) };
-        let request = client.request(held_census(None, 1));
-        let first = client.client.place_census(request).await.unwrap().into_inner();
+        let first = place_census(held_census(None, 1)).await.unwrap();
         assert_eq!(first.places, [Bytes::from_static(b"a")]);
         let Some(Next::Continuation(cursor)) = first.next else { panic!("expected a held continuation") };
         let first_cut = first.cut.unwrap().position;
@@ -2341,8 +2343,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         })], vec![]);
         assert!(matches!(send(&mut client, delete).await, submit_reply::Outcome::Applied(_)));
         seat.maintenance().retained_root(None).await.unwrap();
-        let request = client.request(held_census(Some(Start::Continuation(cursor)), 8));
-        let tail = client.client.place_census(request).await.unwrap().into_inner();
+        let tail = place_census(held_census(Some(Start::Continuation(cursor)), 8)).await.unwrap();
         assert!(tail.cut.unwrap().position > first_cut);
         assert_eq!(tail.places, [Bytes::from_static(b"b"), Bytes::from_static(b"c"), Bytes::from_static(b"d")]);
         assert!(tail.next.is_none());
@@ -2389,8 +2390,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let published = client.client.publish(request).await.unwrap().into_inner();
         assert!(matches!(published.outcome, Some(submit_reply::Outcome::Applied(_))));
 
-        let request = client.request(held_census(None, 2));
-        let refreshed = client.client.place_census(request).await.unwrap().into_inner();
+        let refreshed = place_census(held_census(None, 2)).await.unwrap();
         assert_eq!(refreshed.places, [Bytes::from_static(b"0"), Bytes::from_static(b"a")]);
         let retry = proto::SubmitRequest {
             guards: vec![proto::Guard {
