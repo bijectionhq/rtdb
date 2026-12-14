@@ -137,12 +137,17 @@ fn leg_cast_volatility(leg: &LogicalType, target: &CastTarget) -> Result<Volatil
         }
         return Ok(vol);
     }
-    let target_ty = target.logical_type();
-    if leg == &target_ty {
+    let declared = target.logical_type();
+    let mut target_ty = &declared;
+    // Volatility is determined by the cast of the non-null value.
+    while let LogicalType::Maybe(inner) = target_ty {
+        target_ty = inner;
+    }
+    if leg == target_ty {
         return Ok(Volatility::Immutable);
     }
 
-    match (leg, &target_ty) {
+    match (leg, target_ty) {
         (LogicalType::Scalar(ScalarType::RegClass | ScalarType::RegProc), LogicalType::Scalar(ScalarType::Utf8)) => {
             return Ok(Volatility::Stable);
         }
@@ -169,7 +174,7 @@ fn leg_cast_volatility(leg: &LogicalType, target: &CastTarget) -> Result<Volatil
         _ => {}
     }
 
-    match (leg, &target_ty) {
+    match (leg, target_ty) {
         (_, LogicalType::Scalar(ScalarType::Utf8)) => Ok(Volatility::Immutable),
         (LogicalType::Scalar(_), LogicalType::Scalar(_)) => Ok(Volatility::Immutable),
         (LogicalType::List { .. }, LogicalType::List { .. }) => Ok(Volatility::Immutable),
@@ -763,6 +768,17 @@ fn overflow() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn list_cast_plans_nullable_float_elements() {
+        let f32_type = LogicalType::Scalar(ScalarType::F32);
+        let source = LogicalType::list(f32_type.clone());
+        let target = LogicalType::list(f32_type.maybe());
+        let plan = CastPlan::plan(&source, &CastTarget::fixed(target.clone())).unwrap();
+
+        assert_eq!(plan.result_type(), &target);
+        assert_eq!(plan.volatility(), Volatility::Immutable);
+    }
 
     #[test]
     fn cast_plan_classifies_zone_free_as_immutable_and_zone_or_catalog_as_stable() {
