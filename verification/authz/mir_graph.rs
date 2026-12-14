@@ -52,8 +52,8 @@ impl Callbacks for Export {
         for (index, (symbol, node)) in functions.into_iter().enumerate() {
             if index != 0 { out.push_str(",\n"); }
             let implements = node.implements.as_ref().map_or_else(|| "null".to_owned(), |value| quoted(value));
-            write!(out, "{}:{{\"exported\":{},\"implements\":{implements},\"owned_args\":{},\"calls\":{},\"unresolved\":{}}}",
-                quoted(&symbol), node.exported, array(&node.owned_args), array(&node.calls), array(&node.unresolved)).unwrap();
+            write!(out, "{}:{{\"exported\":{},\"implements\":{implements},\"owned_args\":{},\"constructs\":{},\"calls\":{},\"unresolved\":{}}}",
+                quoted(&symbol), node.exported, array(&node.owned_args), array(&node.constructs), array(&node.calls), array(&node.unresolved)).unwrap();
         }
         out.push_str("}}\n");
         let stem = format!("{name}-{}", std::process::id());
@@ -67,6 +67,7 @@ struct Node {
     exported: bool,
     implements: Option<String>,
     owned_args: BTreeSet<String>,
+    constructs: BTreeSet<String>,
     calls: BTreeSet<String>,
     unresolved: BTreeSet<String>,
 }
@@ -107,6 +108,9 @@ fn inspect<'tcx>(tcx: TyCtxt<'tcx>, definition: DefId) -> Node {
             let StatementKind::Assign(assignment) = &statement.kind else { continue };
             match &assignment.1 {
                 Rvalue::Aggregate(kind, _) => match kind.as_ref() {
+                    AggregateKind::Adt(definition, ..) => {
+                        node.constructs.insert(tcx.def_path_str(*definition));
+                    }
                     AggregateKind::Closure(definition, _)
                     | AggregateKind::Coroutine(definition, _)
                     | AggregateKind::CoroutineClosure(definition, _) => {

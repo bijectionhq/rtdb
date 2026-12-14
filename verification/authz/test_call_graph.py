@@ -13,6 +13,11 @@ def policy():
         "artifact": "rtdb",
         "features": ["hosted"],
         "entrypoints": {"receive": "client", "compact": "host"},
+        "constructors": {
+            "Authorized": {"authorize": ["client"]},
+            "AnswerRelease": {"finalize": ["client"]},
+            "MaintenanceRead": {"mint_job": ["host"]},
+        },
         "boundaries": {
             "read_with_permit": {"authority": "permit", "consumes": "Authorized<ReadTarget>", "allows": ["read"]},
             "release_with_permit": {"authority": "permit", "consumes": "AnswerRelease", "allows": ["release"]},
@@ -24,19 +29,24 @@ def policy():
 
 
 def graph():
-    return {
+    compiled = {
         "profile": "hosted", "artifact": "rtdb", "features": ["hosted"], "entrypoints": ["receive", "compact"],
         "functions": {
-            "receive": {"calls": ["authorize", "read_with_permit", "release_with_permit"]},
-            "authorize": {"calls": []},
+            "receive": {"calls": ["authorize", "read_with_permit", "finalize", "release_with_permit"]},
+            "authorize": {"calls": [], "constructs": ["Authorized"]},
             "read_with_permit": {"calls": ["read_store"], "consumes": "Authorized<ReadTarget>"},
             "read_store": {"calls": [], "effect": "read"},
+            "finalize": {"calls": [], "constructs": ["AnswerRelease"]},
             "release_with_permit": {"calls": ["send"], "consumes": "AnswerRelease"},
             "send": {"calls": [], "effect": "release"},
-            "compact": {"calls": ["read_with_job"]},
+            "compact": {"calls": ["mint_job", "read_with_job"]},
+            "mint_job": {"calls": [], "constructs": ["MaintenanceRead"]},
             "read_with_job": {"calls": ["read_store"], "consumes": "MaintenanceRead"},
         },
     }
+    for node in compiled["functions"].values():
+        node.setdefault("constructs", [])
+    return compiled
 
 
 class CallGraphTests(unittest.TestCase):
@@ -70,9 +80,43 @@ class CallGraphTests(unittest.TestCase):
 
     def test_mutant_feature_unification_substitutes_an_unsealed_constructor(self):
         compiled = graph()
+        nodes = compiled["functions"]
+        nodes["fixture_constructor"] = {"calls": [], "constructs": ["Authorized"]}
+        nodes["receive"]["calls"].append("fixture_constructor")
+        failures, _ = check(compiled, policy())
+        self.assertEqual(failures["fixture_constructor", "unreviewed-constructor:Authorized"],
+                         ("receive", "fixture_constructor"))
+
+    def test_mutant_consumer_accepts_an_unsealed_database_id(self):
+        compiled = graph()
         compiled["functions"]["read_with_permit"]["consumes"] = "DatabaseId"
         with self.assertRaisesRegex(ValueError, "does not consume"):
             check(compiled, policy())
+
+    def test_mutant_client_calls_the_host_mint_directly(self):
+        compiled = graph()
+        compiled["functions"]["receive"]["calls"].append("mint_job")
+        failures, _ = check(compiled, policy())
+        self.assertEqual(failures["mint_job", "unreviewed-constructor:MaintenanceRead"], ("receive", "mint_job"))
+
+    def test_mutant_omits_a_consumed_token_from_the_constructor_inventory(self):
+        reviewed = policy()
+        del reviewed["profiles"]["hosted"]["constructors"]["Authorized"]
+        with self.assertRaisesRegex(ValueError, "every consumed authority type"):
+            check(graph(), reviewed)
+
+    def test_pre_constructor_export_cannot_qualify(self):
+        reviewed = policy()
+        reviewed["profiles"]["hosted"]["crate_features"] = {"rtdb": ["hosted"]}
+        with TemporaryDirectory() as work:
+            reports = Path(work)
+            (reports / "old.json").write_text(json.dumps({
+                "crate": "rtdb", "features": ["hosted"],
+                "functions": {symbol: {"exported": False, "owned_args": [], "calls": [], "unresolved": []}
+                              for symbol in graph()["functions"]},
+            }))
+            with self.assertRaisesRegex(ValueError, "missing compiler constructor evidence"):
+                compiled_graph(reports, "hosted", reviewed)
 
     def test_mutant_alternate_listener_escapes_inventory(self):
         compiled = graph()

@@ -12,6 +12,11 @@ The policy lists exact workspace crate features, the artifact crate, its entrypo
 The profile must account for every workspace crate in that export directory.
 The entrypoint map classifies each listener and each standalone egress or maintenance entry as `client` or `host`.
 Any extra compiled external symbol must also be classified.
+Each profile declares `constructors` for every consumed authority type, using the nominal type name before its generic arguments.
+Each constructor entry binds a compiled definition path to its permitted entrypoint origins.
+The MIR report records the nominal type of every ADT aggregate built by a function.
+A reachable aggregate for a sealed authority type must come from its reviewed constructor and origin.
+An alternate constructor fails qualification even in a profile that reports other OPEN paths.
 A deferred edge crosses a queue or another ownership handoff and restarts the admission check at its destination.
 An external leaf entry is a review assertion that the boundary cannot call back into protected RTDB operations.
 A closed dispatch entry asserts that the compiled profile contains every implementation of that method, and the graph follows each implementation and any default body.

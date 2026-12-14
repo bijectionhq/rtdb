@@ -67,6 +67,7 @@ def validate(graph, policy):
         if node.get("effect") and boundaries.get(symbol, {}).get("effect") != node["effect"]:
             fail(f"{symbol} has an undeclared compiler-discovered effect")
 
+    required_types = defaultdict(set)
     for symbol, boundary in boundaries.items():
         if "effect" in boundary:
             if boundary["effect"] not in EFFECTS:
@@ -80,8 +81,22 @@ def validate(graph, policy):
             effects(boundary["allows"], symbol)
             if nodes[symbol].get("consumes") != boundary["consumes"]:
                 fail(f"{symbol} does not consume the reviewed authority type")
+            required_types[boundary["consumes"].split("<", 1)[0]].add(gate)
 
-    return nodes, roots, boundaries, expected.get("open", {})
+    constructors = expected["constructors"]
+    if constructors.keys() != required_types.keys():
+        fail(f"{profile} must review constructors for every consumed authority type")
+    for authority_type, definitions in constructors.items():
+        if not definitions or not definitions.keys() <= nodes.keys():
+            fail(f"{authority_type} has an absent or empty constructor inventory")
+        allowed_origins = {origin for origin, gate in PREMISES.items() if gate in required_types[authority_type]}
+        for symbol, origins in definitions.items():
+            if not origins or not set(origins) <= allowed_origins:
+                fail(f"{symbol} has an invalid origin for constructing {authority_type}")
+            if authority_type not in nodes[symbol]["constructs"]:
+                fail(f"{symbol} does not construct its reviewed authority type {authority_type}")
+
+    return nodes, roots, boundaries, constructors, expected.get("open", {})
 
 
 def check(graph, policy):
@@ -91,7 +106,7 @@ def check(graph, policy):
     authority can cover effects in its own call subtree. That authority never
     propagates back to its caller or over to a sibling call.
     """
-    nodes, roots, boundaries, known_open = validate(graph, policy)
+    nodes, roots, boundaries, constructors, known_open = validate(graph, policy)
     reached = {State(symbol, origin, frozenset()): None for symbol, origin in sorted(roots.items())}
     pending = deque(reached)
     problems = {}
@@ -109,6 +124,10 @@ def check(graph, policy):
             found = open_paths if (symbol in known_open and kind in known_open[symbol]) else problems
             found.setdefault(key, chain(state, reached))
 
+        for authority_type in node["constructs"]:
+            if authority_type in constructors and state.origin not in constructors[authority_type].get(symbol, ()):
+                kind = f"unreviewed-constructor:{authority_type}"
+                problems.setdefault((symbol, kind), chain(state, reached))
         if node.get("effect") and node["effect"] not in admitted:
             problem(f"unmediated-{node['effect']}")
         for site in node.get("unresolved", ()):
@@ -163,7 +182,7 @@ def compiled_graph(directory, profile, policy):
     for symbol in external & nodes.keys():
         fail(f"{symbol} has MIR and cannot be treated as an external leaf")
     for symbol in external:
-        nodes[symbol] = {"calls": [], "owned_args": [], "unresolved": []}
+        nodes[symbol] = {"calls": [], "owned_args": [], "constructs": [], "unresolved": []}
 
     implementations = defaultdict(set)
     for symbol, node in nodes.items():
@@ -177,6 +196,8 @@ def compiled_graph(directory, profile, policy):
             fail(f"{method} has no compiled implementation in this closed dispatch profile")
 
     for symbol, node in nodes.items():
+        if "constructs" not in node:
+            fail(f"{symbol} is missing compiler constructor evidence")
         boundary = boundaries.get(symbol, {})
         if boundary.get("effect"):
             node["effect"] = boundary["effect"]
