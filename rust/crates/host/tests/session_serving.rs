@@ -478,6 +478,55 @@ async fn anchored_writes_route_with_or_without_a_namespace_and_visibility() {
 }
 
 #[tokio::test]
+async fn native_anchor_routing_uses_cached_lineage_keys_without_confirming_a_head() {
+    use futures::FutureExt;
+    use rtdb_database::transaction::{AnchorRouter, AnchoredRequest, OrderedTransaction};
+    use rtdb_tx::{transact::Receipt, transaction_api::request::{Anchor, ClientWrite}};
+    use rtdb_value::{error::RouteRefusal, id::Place};
+
+    struct Router(Place);
+
+    #[async_trait::async_trait]
+    impl AnchorRouter for Router {
+        async fn route(&self, _: &DatabaseHandle, _: &str, place: Place, request: AnchoredRequest) -> Result<Receipt> {
+            assert_eq!(place, self.0);
+            match request {
+                AnchoredRequest::Transact { request, namespace, .. } => {
+                    assert_eq!(request.anchor, place);
+                    assert_eq!(namespace, [4; 32]);
+                }
+                AnchoredRequest::Status { key, namespace } => {
+                    assert_eq!(key, [1; 16]);
+                    assert_eq!(namespace, [4; 32]);
+                }
+                AnchoredRequest::InternalTransact { .. } => panic!("expected a namespaced request"),
+            }
+            Err(Anomaly::from_code(Kind::Route(RouteRefusal::NotSeat).code(), "Test routing reached the seated owner"))
+        }
+    }
+
+    let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = Arc::new(cell.writer(id, 1).await);
+    let anchor = Anchor { group: "customer".into(), locality: EntityId::Integer(42) };
+    let head = writer.confirmed_head().await.unwrap();
+    let router = Router(anchor.place(head.snapshot().lineage_keys()));
+    let handle = DatabaseHandle::open(writer);
+    let key = vec![1; 16];
+    let request = OrderedTransaction::from_native(ClientWrite {
+        key: key.clone(), require: vec![], window: Default::default(), requires: vec![], guards: vec![],
+        then: Default::default(), otherwise: Default::default(), anchor: Some(anchor.clone()),
+    }, cell.memory.reserve(64).unwrap()).unwrap().with_receipt_namespace([4; 32]);
+
+    let error = handle.transact_via(request, Some((&router, "pool"))).now_or_never().unwrap().unwrap_err();
+    assert_eq!(error.kind, Kind::Route(RouteRefusal::NotSeat));
+    let error = handle.tx_status_anchored_via(&key, Some([4; 32]), &anchor, Some((&router, "pool")))
+        .now_or_never().unwrap().unwrap_err();
+    assert_eq!(error.kind, Kind::Route(RouteRefusal::NotSeat));
+}
+
+#[tokio::test]
 async fn native_decisions_refuse_unreadable_versions_and_occ_conflicts() {
     use rtdb_database::transaction::OrderedTransaction;
     use rtdb_keys::claims::ClaimEvidence;

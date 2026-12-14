@@ -324,6 +324,7 @@ rule CommitTransaction {
 -- A credit leaving debt zero and more than one eighth of the maximum free reopens lending.
 -- An exact authenticated receipt replays at its original cut before fresh fence and authority checks.
 -- Native Transact and TxStatus use the same receipt namespace from the authenticated principal and raw target coverage for every verb.
+-- Native Transact and TxStatus resolve a named anchor from the immutable lineage keys loaded when the database opened, without confirming a head.
 -- A labelled native writer with effective PublicOnly visibility never counts a protected-label batch in its projected receipt position, including on guard-only Transact, exact retry and TxStatus.
 -- If native Transact obtains an ordered receipt and its final attachment check fails, the typed refusal keeps the attachment reason and reports MAY_HAVE_APPLIED for the caller's key.
 -- An authorized exact retry can still obtain the original decision and its original outcome.

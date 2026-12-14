@@ -71,6 +71,7 @@ pub trait ReaderScope: Send + Sync {
 /// ```
 pub struct DatabaseHandle {
     database_id: [u8; 16],
+    lineage_keys: rtdb_keys::lineage::LineageKeys,
     monotonic: Arc<dyn rtdb_effects::Monotonic>,
     wall: Arc<dyn rtdb_effects::WallClock>,
     tokens: self::read_tokens::ReadTokens,
@@ -158,6 +159,7 @@ impl DatabaseHandle {
 
     fn assembled(writes: Arc<WriterHandle>, reader: Option<Arc<dyn ReaderScope>>, follower: Option<Followed>) -> Self {
         let database_id = writes.database_id();
+        let lineage_keys = writes.lineage_keys().clone();
         let monotonic = writes.monotonic();
         let wall = writes.wall();
         let features = writes.write_features();
@@ -168,7 +170,7 @@ impl DatabaseHandle {
         let tokens = if follower.is_none() { tokens.with_writer(&writes) } else { tokens };
         let exact_mirror = writes.exact_mirror();
         Self {
-            writes, database_id, tokens, features, buffers, monotonic, wall, exact_mirror, reader, follower,
+            writes, database_id, lineage_keys, tokens, features, buffers, monotonic, wall, exact_mirror, reader, follower,
             bound: Mutex::default(),
             heads: FreshViewCoalescer::default(), quorum_head: FreshViewCoalescer::default(),
         }

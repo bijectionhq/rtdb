@@ -282,6 +282,7 @@ pub struct WriterHandle {
     control: mpsc::Sender<Control>,
     _task: AbortOnDropHandle<()>,
     database_id: [u8; 16],
+    lineage_keys: rtdb_keys::lineage::LineageKeys,
     monotonic: Arc<dyn rtdb_effects::Monotonic>,
     wall: Arc<dyn rtdb_effects::WallClock>,
     tokens: Arc<dyn TokenKeyRing>,
@@ -385,6 +386,7 @@ impl WriterHandle {
     pub fn fixture(database: WriterCore) -> Self { Self::new(database) }
 
     pub fn database_id(&self) -> [u8; 16] { self.database_id }
+    pub fn lineage_keys(&self) -> &rtdb_keys::lineage::LineageKeys { &self.lineage_keys }
     pub fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::clone(&self.monotonic) }
     pub fn wall(&self) -> Arc<dyn rtdb_effects::WallClock> { Arc::clone(&self.wall) }
     pub fn token_keys(&self) -> Arc<dyn TokenKeyRing> { Arc::clone(&self.tokens) }
@@ -552,6 +554,7 @@ impl WriterHandle {
 
     pub(crate) fn new(database: WriterCore) -> Self {
         let database_id = database.database_id();
+        let lineage_keys = database.options.lineage_keys.clone();
         let monotonic = database.monotonic();
         let wall = database.wall();
         let tokens = database.token_keys();
@@ -582,6 +585,7 @@ impl WriterHandle {
             control,
             _task: AbortOnDropHandle::new(task),
             database_id,
+            lineage_keys,
             monotonic,
             wall,
             tokens,

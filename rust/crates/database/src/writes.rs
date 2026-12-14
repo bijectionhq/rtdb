@@ -6,11 +6,8 @@ use super::transaction::{AnchorRouter, AnchoredRequest, OrderedReceipt, OrderedT
 
 impl DatabaseHandle {
     /// `request` as the writer takes it, anchored at the place its client's anchor names in this database's lineage.
-    /// A request with no client anchor reads no head.
-    async fn kernel_request(&self, request: OrderedTransaction) -> Result<rtdb_tx::transact::GuardedWrite> {
-        if request.anchor().is_none() { return Ok(request.into_kernel_request()); }
-        let head = self.current_head().await?;
-        Ok(request.anchored(head.fold().snapshot().lineage_keys()))
+    fn kernel_request(&self, request: OrderedTransaction) -> rtdb_tx::transact::GuardedWrite {
+        request.anchored(&self.lineage_keys)
     }
 
     pub async fn transact(&self, request: OrderedTransaction) -> Result<OrderedReceipt> {
@@ -22,7 +19,7 @@ impl DatabaseHandle {
     ) -> Result<OrderedReceipt> {
         let visibility = request.take_visibility();
         let namespace = request.receipt_namespace();
-        let request = self.kernel_request(request).await?;
+        let request = self.kernel_request(request);
         let place = request.anchor;
         // Declarations and adapter submissions keep home's admission and settlement rules.
         let routed = !place.is_home() && request.adapter.is_none()
@@ -56,13 +53,13 @@ impl DatabaseHandle {
         &self, mut request: OrderedTransaction, labels: LabelScope, receipt_namespace: [u8; 32],
     ) -> Result<OrderedReceipt> {
         let visibility = request.take_visibility().unwrap_or_else(|| ReaderScope::scoped(labels.clone()).for_decision());
-        self.writes.transact_scoped(self.kernel_request(request).await?, labels, receipt_namespace, visibility)
+        self.writes.transact_scoped(self.kernel_request(request), labels, receipt_namespace, visibility)
             .await.map(Into::into)
     }
 
     pub async fn transact_at_epoch(&self, request: OrderedTransaction, epoch: u64, expiry: Timestamp) -> Result<OrderedReceipt> {
         request.require_unrestricted_decision()?;
-        self.writes.transact_at_epoch(self.kernel_request(request).await?, epoch, expiry).await.map(Into::into)
+        self.writes.transact_at_epoch(self.kernel_request(request), epoch, expiry).await.map(Into::into)
     }
 
     pub async fn tx_status(&self, key: &[u8]) -> Result<OrderedReceipt> {
@@ -93,8 +90,7 @@ impl DatabaseHandle {
     pub async fn tx_status_anchored_via(
         &self, key: &[u8], namespace: Option<[u8; 32]>, anchor: &rtdb_tx::transaction_api::request::Anchor, route: Option<(&dyn AnchorRouter, &str)>,
     ) -> Result<OrderedReceipt> {
-        let head = self.current_head().await?;
-        let place = anchor.place(head.fold().snapshot().lineage_keys());
+        let place = anchor.place(&self.lineage_keys);
         self.tx_status_at_via(key, namespace, place, route).await
     }
 
