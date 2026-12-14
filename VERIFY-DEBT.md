@@ -744,3 +744,7 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - `rtdb-deploy` build break, found by source review at `8664418e5c`: `decode_with_environment` in `rust/crates/deploy/src/config.rs` still matches `CloudObjects::Azure`, which 3fb80a9bb8 removed (`CloudObjects` now has only `S3`); eb3e6afbbe brought the match back on rebase.
   Remove the Azure branch and its `azure_managed_identity` helper in `rust/crates/deploy/src/secret.rs`, then run `cargo check --locked -p rtdb-deploy --all-targets` and `cargo test --locked -p rtdb-deploy` (unrun).
+## Gate-fix PO-1 descriptor recapture
+
+- The `placed-only-descriptors-frozen` source digests were recaptured for `catalog/proto/publication.proto` (8e2a8127ad, d6cdd3c827) and `tx/proto/outcome.proto` (d7a3fafeeb); no Cargo was run.
+  Run `cargo test --locked -p rtdb-fold-persisted --lib never_placed_open_admits_the_pinned_schema_identities`: those base descriptor changes alter the schema IDs of the families whose closures import them (TxBatch, CatalogPublish and kin), so `open_schema_ids` in the same manifest is expected to need recapture from that test's output.

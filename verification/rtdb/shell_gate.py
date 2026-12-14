@@ -20875,6 +20875,8 @@ class ShellTests(unittest.TestCase):
              "message Mutation {\n  bytes placed_extension = 98;\n  reserved 11;", "PO-1 descriptor source changed"),
             ("rust/crates/fold-persisted/proto/registers.proto", "message BranchTableEntry {",
              "message BranchTableEntry { bytes placed_stage = 98;", "PO-1 descriptor source changed"),
+            ("rust/crates/catalog/proto/publication.proto", "    message Derivation {",
+             "    message Derivation { bytes placed_owner = 98;", "PO-1 descriptor source changed"),
             ("rust/crates/fold-persisted/src/catalog/roots.rs", "inventory.add_lazy::<crate::history::FenceEdits>()",
              "inventory.add::<crate::history::FenceEdits>()", "PO-1 open admission set changed"),
             ("rust/crates/fold-persisted/src/catalog/roots.rs", "inventory.add_lazy::<crate::history::custody_edep::CustodyEdep>()",

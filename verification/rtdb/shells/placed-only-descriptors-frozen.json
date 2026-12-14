@@ -38,7 +38,7 @@
         "rust/crates/fold-persisted/proto/expiry_carries.proto": "013c3738faf3b31de0b495ea97cdf683ed435f0476a7522838cc36524d3f2358",
         "rust/crates/fold-persisted/proto/fence_edits.proto": "621d85a4a41c6ac3532531f89095c163721e40acd04d53595426439187380a39",
         "rust/crates/fold-persisted/proto/fence_floors.proto": "8e3eda9cc54a7b2f83a96e94996e2c83aab9106a911cf8d7fdef2105e379b391",
-        "rust/crates/catalog/proto/publication.proto": "38c9eaa752131df75d3f00d73aa7948897aeeba4d597f2c284dc6ecfcd209cc4",
+        "rust/crates/catalog/proto/publication.proto": "f8396e9328b12ebd2c6c79712a82c205dae0f861673fb7b7c6abd1f5b8ab24fa",
         "rust/crates/fold-persisted/proto/registers.proto": "008fc503d67a49d4993784b069da041bfb5e9535629dd9dd53bc716e75a277c9",
         "rust/crates/fold-persisted/proto/retention.proto": "586694150872037d816a7a00fac0b49bef7481953162b235c794eabd0e47d614",
         "rust/crates/fold-persisted/proto/rows.proto": "5e29c204add85b36d6d7d75742ad9c4201e131e4d608d0272e8f77f4e3aad96b",
@@ -53,9 +53,9 @@
         "rust/crates/history/proto/entry.proto": "ae009f5e40a08886d3edf326fe5cea1b80281987af3df71b46d812ee215a9818",
         "rust/crates/history/proto/fork_entry.proto": "ec3e26ca0842c238061a777d0f2ecaea6537e07fc089ac915ccd905c7795bc7a",
         "rust/crates/history/proto/lineage.proto": "3e4f24f9f236fc355bc61062ab22aad1e9fce787d48a2cf790b542b8aff41768",
-        "rust/crates/tx/proto/outcome.proto": "f06ed973cacf63868bf8b04baa874655025ed7a282ca32ca791b1f3889e7cd14"
+        "rust/crates/tx/proto/outcome.proto": "b7ec064b1f80a7e1d53f6dc21e1821b9eae588bb1a797dd781c663a223e8b5d9"
       },
-      "note": "Frozen non-lazy descriptor source closures, including TxBatch through outcome.proto (PO-1). CU1 changes the shared transaction descriptor for single-owner and placed adoption. LW adds the shared lineage-attachment verdict. R74 fixed fan-out replaces the shared keyed reaction edit. S3E qualification refreshes the intentional Home restore-time, staged lease and release, and retired bound-movement descriptor cuts. The keyed firing check adds its consumed cursor to the shared reaction edit."
+      "note": "Frozen non-lazy descriptor source closures, including TxBatch through outcome.proto (PO-1). CU1 changes the shared transaction descriptor for single-owner and placed adoption. LW adds the shared lineage-attachment verdict. R74 fixed fan-out replaces the shared keyed reaction edit. S3E qualification refreshes the intentional Home restore-time, staged lease and release, and retired bound-movement descriptor cuts. The keyed firing check adds its consumed cursor to the shared reaction edit. Typed published unit sets and index backfills extend the shared publication descriptor, and the retired trie detail messages leave it. The explicit generation floor raise leaves the shared mutation, its number and name reserved."
     },
     {
       "paths": [
