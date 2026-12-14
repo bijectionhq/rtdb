@@ -7122,3 +7122,9 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-host --features hosted --lib keeper_owner_feed_replay_cannot_substitute_a_current_head_for_a_selected_transition`.
 - Rerun `cargo test --locked -p rtdb-cell --lib continuous_changes_before_gap_are_delivered_first_then_reset` and `cargo test --locked -p rtdb-adapter-server --lib pool_head_replay_delivers_the_changes_before_a_gap_as_more_then_refuses_only_the_lost_range`.
 - Qualify the `pool-feed` source controls for current-head substitution, selected history loss, bounded examination of excluded coordinates and original ceiling preservation.
+
+## PC-D5 Wave 4 · shared live and overlay source selection
+
+- Extended and unrun: `cargo test --locked -p rtdb-fold-persisted --lib a_staged_index_cannot_publish_or_activate_over_an_uncovered_live_prefix`.
+- At qualification, run `cargo test --locked -p rtdb-fold-persisted --lib a_partially_indexed_live_segment_repairs_before_the_read_nets_it`.
+- Written and unrun: the rebound `section-coverage` mutations for inclusive source boundaries, shared coverage and repair selection, and missing overlay evidence.

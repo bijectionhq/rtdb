@@ -356,12 +356,7 @@ impl Snapshot {
 
     /// Whether each overlay with rows of the generation derived that projection at its decision basis.
     pub(crate) fn covers_overlay_sections(&self, key: &SectionKey) -> bool {
-        self.visible.layers(&key.table).all(|layer| {
-            layer.rows.row_count() == 0 || layer.write.as_ref().is_some_and(|write| {
-                u64::try_from(write.tx_key().tx_id.0).is_ok_and(|at| at < key.generation)
-                    || write.index().contains_key(key)
-            })
-        })
+        self.index_overlays(key).all(|section| section.is_some())
     }
 
     pub fn system_time_cap(&self) -> Option<Timestamp> { self.visible.system_time_cap }

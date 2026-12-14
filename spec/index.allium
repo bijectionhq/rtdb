@@ -529,6 +529,7 @@ rule RefuseStageHeld {
 
 rule RefuseDefineWhileBuilding {
     -- Coverage counts retained files, durable live segments and speculative writes at the decision basis.
+    -- Coverage and read repair enumerate live segments with the same cut and generation checks and use the same overlay prefix.
     -- Missing owner evidence refuses retryably.
     -- An evolving definition naming a new projection needs both a matching live stage and complete coverage.
     -- The lifecycle checks coverage and the dialect's preparation requirement using the facts projected by the decision.

@@ -22,6 +22,8 @@ Typed tables supply declarations and rows through `rtdb-typed::index_projection`
 The typed judge supplies a matching live stage for each new projection during evolution, and SQL supplies a matching live stage or a direct declaration.
 The catalog supplies the observed counts at the decision basis.
 Describe also receives any recorded stall information.
+Fold-Persisted enumerates the same live-segment and overlay sources for coverage and read repair at a cut.
+Repair may reconstruct a missing section for its pinned read while the coverage observation still reports it as missing.
 The typed write and replay adapter is `rtdb-tx::typed::derive`.
 `rtdb-tx::index_derive` adapts SQL writes.
 Each index is a place-partitioned derived ordered structure whose entries are a deterministic function of one row version.

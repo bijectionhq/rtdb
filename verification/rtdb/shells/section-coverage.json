@@ -37,8 +37,9 @@
         "rust/crates/fold-persisted/src/live/state.rs"
       ],
       "require": {
-        "an unflushed segment of the table covers an index only through its head section (SHARD-v2 ix-guard)": "if segment\\.sections\\.get\\(key\\)\\.is_some_and\\(\\|section\\| section\\.complete\\) \\{ held \\+= 1 \\} else \\{ missing \\+= 1 \\}",
-        "a segment begun above the cut, or ended before the index's generation, owes no section": "if position\\(first\\) > cut \\|\\| segment\\.last_rows_at\\.get\\(&key\\.table\\)\\.is_none_or\\(\\|last\\| \\*last < key\\.generation\\) \\{ continue; \\}"
+        "an unflushed segment of the table covers an index only through its head section (SHARD-v2 ix-guard)": "self\\.sections\\.get\\(key\\)\\.filter\\(\\|section\\| section\\.complete\\)\\.map\\(\\|section\\| &section\\.entries\\)[\\s\\S]*?if segment\\.complete_section\\(key\\)\\.is_some\\(\\) \\{ held \\+= 1 \\} else \\{ missing \\+= 1 \\}",
+        "a segment begun above the cut, or ended before the index's generation, owes no section": "self\\.last_rows_at\\.get\\(&key\\.table\\)\\.is_some_and\\(\\|last\\| \\*last >= key\\.generation\\)[\\s\\S]*?segment\\.span\\.is_some_and\\(\\|\\(first, _\\)\\| u64::try_from\\(first\\.tx_id\\.0\\)\\.unwrap_or\\(0\\) <= cut\\)\\s*&& segment\\.meets_generation\\(key\\)",
+        "repair and coverage enumerate live sources at the same cut with the same completeness check": "self\\.section_sources_at\\(key, cut\\)\\.filter_map\\(move \\|segment\\| \\{\\s*if let Some\\(section\\) = segment\\.complete_section\\(key\\) \\{[\\s\\S]*?for segment in self\\.section_sources_at\\(key, cut\\)"
       }
     },
     {
@@ -121,6 +122,14 @@
       ],
       "require": {
         "a refused record cannot carry write effects or metadata": "matches!\\(&receipt\\.outcome, Outcome::Refused \\{ \\.\\. \\}\\)\\s*&& \\(!tx\\.effects\\.is_empty\\(\\) \\|\\| !tx\\.metadata\\.is_empty\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
+      ],
+      "require": {
+        "repair and coverage examine the same overlays and preserve missing projection evidence": "(?s)pub\\(crate\\) fn index_overlays.*?self\\.visible\\.layers\\(&key\\.table\\)\\.filter\\(\\|layer\\| layer\\.rows\\.row_count\\(\\) > 0 && !layer\\.write\\.as_ref\\(\\)\\.is_some_and\\(\\|write\\| \\{\\s*u64::try_from\\(write\\.tx_key\\(\\)\\.tx_id\\.0\\)\\.is_ok_and\\(\\|at\\| at < key\\.generation\\)\\s*\\}\\)\\)\\s*\\.map\\(\\|layer\\| layer\\.write\\.as_ref\\(\\)\\.and_then\\(\\|write\\| write\\.index\\(\\)\\.get\\(key\\)\\)\\.map\\(Vec::as_slice\\)\\).*?fn covers_overlay_sections\\(&self, key: &SectionKey\\) -> bool \\{\\s*self\\.index_overlays\\(key\\)\\.all\\(\\|section\\| section\\.is_some\\(\\)\\)"
       }
     }
   ]

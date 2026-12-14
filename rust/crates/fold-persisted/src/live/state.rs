@@ -1026,9 +1026,16 @@ impl LiveSegment {
         self.last_rows_at.remove(table);
     }
 
+    fn meets_generation(&self, key: &rtdb_index::section::SectionKey) -> bool {
+        self.last_rows_at.get(&key.table).is_some_and(|last| *last >= key.generation)
+    }
+
+    fn complete_section(&self, key: &rtdb_index::section::SectionKey) -> Option<&crate::index::HeadSection> {
+        self.sections.get(key).filter(|section| section.complete).map(|section| &section.entries)
+    }
+
     fn covers(&self, key: &rtdb_index::section::SectionKey) -> bool {
-        self.last_rows_at.get(&key.table).is_none_or(|last| *last < key.generation)
-            || self.sections.get(key).is_some_and(|section| section.complete)
+        !self.meets_generation(key) || self.complete_section(key).is_some()
     }
 
     fn retained_bytes(&self) -> u64 {
@@ -1145,15 +1152,9 @@ impl LiveIndex {
     pub(crate) fn sections_at<'a>(
         &'a self, key: &'a rtdb_index::section::SectionKey, cut: u64,
     ) -> impl Iterator<Item = crate::index::LiveSectionRead<'a>> + 'a {
-        self.segments().filter_map(move |segment| {
-            let (first, _) = segment.span?;
-            if u64::try_from(first.tx_id.0).unwrap_or(0) > cut
-                || segment.last_rows_at.get(&key.table).is_none_or(|last| *last < key.generation)
-            {
-                return None;
-            }
-            if let Some(section) = segment.sections.get(key).filter(|section| section.complete) {
-                return Some(crate::index::LiveSectionRead::Held(&section.entries));
+        self.section_sources_at(key, cut).filter_map(move |segment| {
+            if let Some(section) = segment.complete_section(key) {
+                return Some(crate::index::LiveSectionRead::Held(section));
             }
             segment.tables.get(&key.table).map(|rows| crate::index::LiveSectionRead::Missing(rows))
         })
@@ -1169,14 +1170,20 @@ impl LiveIndex {
     /// the index's generation (an older one holds none of its entries). Unflushed rows are evidence only through a
     /// complete head section; a segment's row count is not.
     pub fn section_coverage(&self, key: &rtdb_index::section::SectionKey, cut: u64) -> (u64, u64) {
-        let position = |tx: TransactionKey| u64::try_from(tx.tx_id.0).unwrap_or(0);
         let (mut held, mut missing) = (0u64, 0u64);
-        for segment in self.segments() {
-            let Some((first, _)) = segment.span else { continue };
-            if position(first) > cut || segment.last_rows_at.get(&key.table).is_none_or(|last| *last < key.generation) { continue; }
-            if segment.sections.get(key).is_some_and(|section| section.complete) { held += 1 } else { missing += 1 }
+        for segment in self.section_sources_at(key, cut) {
+            if segment.complete_section(key).is_some() { held += 1 } else { missing += 1 }
         }
         (held, missing)
+    }
+
+    fn section_sources_at<'a>(
+        &'a self, key: &'a rtdb_index::section::SectionKey, cut: u64,
+    ) -> impl Iterator<Item = &'a LiveSegment> + 'a {
+        self.segments().filter(move |segment| {
+            segment.span.is_some_and(|(first, _)| u64::try_from(first.tx_id.0).unwrap_or(0) <= cut)
+                && segment.meets_generation(key)
+        })
     }
 
     /// Every table with live rows, once each.
@@ -1441,12 +1448,22 @@ mod tests {
         );
         let uncovered = snapshot.with_staged(&[Arc::new(write(1, None, false)), Arc::new(write(2, Some(1), true))]).unwrap();
         assert!(!crate::index::covered(&uncovered, &section));
+        assert_eq!(uncovered.index_overlays(&section).map(|entries| entries.is_some()).collect::<Vec<_>>(), [false, true]);
+        assert_eq!(crate::index::section_coverage(&uncovered, &section, 2).missing, 1);
         let covered = snapshot.with_staged(&[Arc::new(write(1, None, true))]).unwrap();
         assert!(crate::index::covered(&covered, &section));
+        assert_eq!(crate::index::section_coverage(&covered, &section, 1).counts(),
+            rtdb_index::lifecycle::SectionCoverage { held: 0, missing: 0, owners: 1 });
 
         let live = empty.apply(&write(1, None, false)).unwrap();
         let renewed = SectionKey { generation: 2, ..section.clone() };
         assert!(live.covers_sections(&renewed));
+        assert_eq!(live.section_coverage(&section, 0), (0, 0));
+        assert_eq!(live.sections_at(&section, 0).count(), 0);
+        assert_eq!(live.section_coverage(&section, 1), (0, 1));
+        assert!(matches!(live.sections_at(&section, 1).next(), Some(crate::index::LiveSectionRead::Missing(_))));
+        assert_eq!(live.section_coverage(&renewed, 1), (0, 0));
+        assert_eq!(live.sections_at(&renewed, 1).count(), 0);
         let live = live.apply(&write(2, Some(1), true)).unwrap().seal();
         assert_eq!(live.freeze(tx(2)).unwrap().sections(&table).count(), 0);
         assert!(!live.covers_sections(&section));
@@ -1456,6 +1473,8 @@ mod tests {
         assert!(!live.covers_sections(&section));
         let live = live.absorb(tx(2)).unwrap();
         assert!(live.covers_sections(&section));
+        assert_eq!(live.section_coverage(&section, 3), (1, 0));
+        assert!(matches!(live.sections_at(&section, 3).next(), Some(crate::index::LiveSectionRead::Held(_))));
         assert_eq!(live.head_sections(&section).count(), 1);
         let live = live.apply(&write(4, Some(3), false)).unwrap();
         let live = live.apply(&write(5, Some(4), true)).unwrap();
