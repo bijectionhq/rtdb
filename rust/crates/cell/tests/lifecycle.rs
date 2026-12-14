@@ -22,8 +22,8 @@ use rtdb_standing::ReceiptKey;
 use rtdb_cell::records::{DropRecord, HistoryPolicy, NameRecord, RouteGeneration};
 use rtdb_cell::routing::{CellRouter as Edge, Next as EdgeNext, RouteControl as Control};
 
-async fn created<L>(node: &Node<L>, name: &str) -> Db {
-    node.create(name, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.expect("create")
+async fn created<L>(registers: &Registers, node: &Node<L>, name: &str) -> Db {
+    node.create(registers, name, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.expect("create")
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -38,7 +38,7 @@ async fn two_wakes_from_one_head_install_one_writer() {
     let x = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(1)))], "x", key(1));
     let hooked = shared.as_writer(key(2));
     let y = node(&registers, &storage, vec![(p, hooked.clone())], "y", key(2));
-    let db = created(&x, "n").await;
+    let db = created(&registers, &x, "n").await;
 
     let rival = Arc::clone(&x.acts);
     hooked.before_seal(move || Box::pin(async move {
@@ -118,7 +118,7 @@ async fn a_pool_move_rehomes_the_same_parked_head() {
     let x = logs.node(&registers, &storage, vec![a.clone(), b.clone()], "x", key(1));
     let y = logs.node(&registers, &storage, vec![b.clone(), a.clone()], "y", key(2));
     let name = DatabaseName::parse("n").unwrap();
-    let db = created(&x, "n").await;
+    let db = created(&registers, &x, "n").await;
     assert_eq!(x.wake(db, false).await.expect("wake"), Outcome::Writing { db });
 
     let (outcome, parked) = run_move(&registers, &x, &y, name, db, |_| {}).await.expect("move");
@@ -156,7 +156,7 @@ async fn a_parked_move_with_a_forged_certificate_is_refused_before_adoption() {
     let forged = logs.forged_move_view();
     let x = logs.node(&registers, &storage, vec![a.clone(), b.clone()], "x", key(1));
     let y = logs.node_with_registers(&registers, &storage, vec![b.clone(), a.clone()], "y", key(2), forged.clone());
-    let db = created(&x, "n").await;
+    let db = created(&registers, &x, "n").await;
     assert_eq!(x.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     x.seats.append_history_window(db, Duration::from_secs(60 * 60)).await.unwrap();
     let name = DatabaseName::parse("n").unwrap();
@@ -186,7 +186,7 @@ async fn a_wake_from_a_cold_head_with_a_forged_certificate_is_refused_before_its
     let x = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(1)))], "x", key(1));
     let forged = shared.as_writer(key(2));
     let y = node(&registers, &storage, vec![(p, forged.clone())], "y", key(2));
-    let db = created(&x, "n").await;
+    let db = created(&registers, &x, "n").await;
     assert_eq!(x.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     x.acts.park(db).await.expect("park");
     let parked = head(&x.log, db).await;
@@ -206,7 +206,7 @@ async fn a_drop_seals_end_and_reports_disposal() {
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
     let x = ScopedLogs::new().node(&registers, &storage, vec![p.clone()], "x", key(1));
-    let db = created(&x, "n").await;
+    let db = created(&registers, &x, "n").await;
     assert_eq!(x.wake(db, false).await.expect("wake"), Outcome::Writing { db });
 
     let name = DatabaseName::parse("n").unwrap();
@@ -234,7 +234,7 @@ async fn a_drop_waits_while_an_instance_its_database_issued_stands() {
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
     let x = ScopedLogs::new().node(&registers, &storage, vec![p.clone()], "x", key(1));
-    let db = created(&x, "n").await;
+    let db = created(&registers, &x, "n").await;
     assert_eq!(x.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     let store = storage.unit_store();
     let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
@@ -277,7 +277,7 @@ async fn a_request_sent_by_a_stale_ring_is_redirected_to_the_writer() {
     let y = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(2)))], "y", key(2));
     advertise(&registers, &p, "x", key(1)).await;
     let control = Control { registers: registers.clone(), cell: Cell::new("c") };
-    let db = created(&x, "n").await;
+    let db = created(&registers, &x, "n").await;
     let wall = rtdb_effects::system::wall();
     let edge = Edge::new(registers.clone(), Cell::new("c"), Duration::from_secs(60), None, Arc::clone(&wall));
     let authority = rtdb_identity::local::LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
@@ -309,7 +309,7 @@ async fn before_seal_hook_runs_once_per_seal() {
     let p = pool("p");
     let hooked = SharedLog::default().as_writer(key(1));
     let x = node(&registers, &storage, vec![(p, hooked.clone())], "x", key(1));
-    let db = created(&x, "n").await;
+    let db = created(&registers, &x, "n").await;
     let observed = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&observed);
     hooked.before_seal(move || Box::pin(async move {

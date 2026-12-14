@@ -626,9 +626,19 @@ impl Node<MemoryLog> {
 
 impl<L> Node<L> {
     /// Creates a new database named `name` with `window`, born parked.
-    pub async fn create(&self, name: &str, window: Duration) -> Result<Db> {
+    pub async fn create(&self, registers: &Registers, name: &str, window: Duration) -> Result<Db> {
+        use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, local::LocalAuthority, subject::logkeeper::LogkeeperSubjectCodec};
+        use rtdb_tx::founder_authority::StaleWorkBound;
+
         let db = Db(uuid::Uuid::new_v4());
         let name = DatabaseName::parse(name)?;
+        let cell = self.acts.cell();
+        let wall = rtdb_effects::system::wall();
+        let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), LogkeeperSubjectCodec)?;
+        let subject = NodeSubject::member(rtdb_value::names::NodeId::new(uuid::Uuid::new_v4())?, PoolAddress::control(cell.as_str())?);
+        let now = wall.now().to_system_time().ok_or_else(|| Anomaly::from_code(CREATE, "The test clock is outside system time"))?;
+        let control = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), now).await?;
+        registers.control_records().create_founder_authority(cell, db, self.acts.pool(), StaleWorkBound::Undeclared, &control).await?;
         let created = Created {
             window,
             class: DatabaseClass::Data,
