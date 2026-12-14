@@ -660,18 +660,26 @@ fn read_status_preserves_and_joins_refusal_evidence() {
     let refused = |status| decode_status_refusal(&status).unwrap();
     assert_eq!(refused(read_status(status.clone(), &ReadReport::default())).edep_evidence, None);
     let remote = ReadReport::default();
-    remote.observe_registry_cover(2, Some(0)).unwrap();
-    let peer = read_status(status, &remote);
+    remote.observe_cover(Some(0)).unwrap();
+    remote.observe_registry_cover(2, None).unwrap();
+    let peer = read_status(status.clone(), &remote);
+    assert_eq!(refused(peer.clone()).edep_evidence, edep::encode(Some(0), edep::Opening::SingleLog).unwrap());
     let local = ReadReport::default();
     local.observe_cover(Some(41)).unwrap();
     local.observe_registry_cover(3, None).unwrap();
     let reply = refused(read_status(peer, &local));
-    let placed = edep::Opening::CriticalPlaced;
-    assert_eq!(reply.edep_evidence, edep::encode(Some(41), placed).unwrap());
+    assert_eq!(reply.reason, Some(Reason::Withheld(Empty {})));
+    assert_eq!(reply.edep_evidence, edep::encode(Some(41), edep::Opening::SingleLog).unwrap());
     assert_eq!(reply.registry_owners, [
-        crate::protocol::proto::refusal::RegistryOwnerEvidence { owner: 2, edep_evidence: edep::encode(Some(0), placed).unwrap() },
+        crate::protocol::proto::refusal::RegistryOwnerEvidence { owner: 2, edep_evidence: None },
         crate::protocol::proto::refusal::RegistryOwnerEvidence { owner: 3, edep_evidence: None },
     ]);
+
+    let placed = ReadReport::default();
+    placed.observe_registry_cover(2, Some(0)).unwrap();
+    let reply = refused(read_status(status, &placed));
+    let Some(Reason::Unsupported(unsupported)) = reply.reason else { panic!("expected unsupported cut evidence") };
+    assert_eq!(unsupported.feature, rtdb_adapter_api::evidence::certificate::UNSUPPORTED_CUT_EXTENSION.name);
 }
 
 #[test]
