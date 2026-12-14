@@ -27,9 +27,19 @@ pub enum Decision {
     NeedReads(BTreeSet<ReadKey>),
 }
 
-/// The system time assigned to a decision: `time::assign` against the predecessor and witnessed
-/// interval, or the refusal it answered.
-pub type GrantedTime = std::result::Result<Timestamp, crate::system_time::TimeRefusal>;
+/// The inputs the sequencer used to assign a decision time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GrantedTime {
+    pub predecessor: Option<Timestamp>,
+    pub request: crate::system_time::TimeReq,
+    pub lead: Option<u64>,
+}
+
+impl GrantedTime {
+    pub fn assigned(self) -> std::result::Result<Timestamp, crate::system_time::TimeRefusal> {
+        crate::system_time::assign(self.lead, self.predecessor.map(|time| time.0), self.request).map(Timestamp)
+    }
+}
 
 /// The version and time one decision takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -18,7 +18,7 @@ use rtdb_value::coord::HOME_OWNER;
 use logkeeper_contract::Lsn;
 use rtdb_value::coord::WriterEpoch;
 use rtdb_history::frame_header::FrameCoordinates;
-use rtdb_tx::{system_time::{self, TimeReq}, time_window::{TimeWindow, WindowFit}, transact::{Frame, GrantedTime}};
+use rtdb_tx::{system_time::TimeReq, time_window::{TimeWindow, WindowFit}, transact::{Frame, GrantedTime}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
 /// How many versions one transaction takes: its own, and the adjacent one of a framed grant.
@@ -201,12 +201,13 @@ impl Sequencer {
             if gate.ceiling().is_some_and(|ceiling| last > ceiling) {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant passes an uncommitted global record"));
             }
-            let time = system_time::assign(None, previous.map(|time| time.0), observed_at(request.time, floor.0)).map(Timestamp);
-            if let Ok(time) = time {
-                previous = Some(time);
+            let time = GrantedTime { predecessor: previous, request: observed_at(request.time, floor.0), lead: None };
+            let assigned = time.assigned();
+            if let Ok(assigned) = assigned {
+                previous = Some(assigned);
             }
             // R55: the instant is the line's, and the window is judged against it here, once.
-            let fit = time.map_or(WindowFit::Inside, |time| request.window.fit(time));
+            let fit = assigned.map_or(WindowFit::Inside, |time| request.window.fit(time));
             grants.push(Grant {
                 version, terminal, time, fit, shard: seat.shard, epoch: seat.epoch, home_epoch: self.home_epoch,
             });
@@ -245,6 +246,7 @@ fn exhausted() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_tx::system_time;
     use rtdb_tx::system_time::TimeRefusal;
 
     /// A small deterministic generator, so a failing case replays.
@@ -280,7 +282,7 @@ mod tests {
     }
 
     impl Today {
-        fn reserve(&self, stream: FrameCoordinates, kind: Kind, now: i64) -> (Version, Option<Version>, GrantedTime) {
+        fn reserve(&self, stream: FrameCoordinates, kind: Kind, now: i64) -> (Version, Option<Version>, std::result::Result<Timestamp, system_time::TimeRefusal>) {
             let position = stream.version(self.next).unwrap();
             let terminal = match kind {
                 Kind::Plain => None,
@@ -347,13 +349,13 @@ mod tests {
                 let after = Predecessor { next_lsn: today.next, time: today.previous.map(Timestamp) };
                 let grants = sequencer.grant(stream, after, GlobalGate::Owner, &[ask(kind, now)]).unwrap();
                 let [grant] = grants.as_slice() else { panic!("one grant per request") };
-                assert_eq!((grant.version, grant.terminal, grant.time), expected, "seed {seed}, {kind:?} at {now}");
+                assert_eq!((grant.version, grant.terminal, grant.time.assigned()), expected, "seed {seed}, {kind:?} at {now}");
                 assert_eq!((grant.shard, grant.epoch, grant.home_epoch), (HOME_OWNER, epoch.0, epoch), "N = 1 epochs are constant");
                 assert_eq!(grant.version.0 - stream.own_lsn(grant.version).unwrap().0, u64::try_from(stream.offset).unwrap(), "version − lsn == d");
                 stream.check_aligned(today.next, grant.version).unwrap();
                 // A decision that answers or fails takes nothing, and its versions are granted again.
                 if draw.below(8) == 0 { continue; }
-                let Ok(time) = grant.time else { continue };
+                let Ok(time) = grant.time.assigned() else { continue };
                 sequencer.took(grant.last());
                 today.take(stream, grant.last(), time);
                 if grant.terminal.is_some() { last_terminal = grant.terminal; }
@@ -372,7 +374,7 @@ mod tests {
             GrantRequest::observed(Timestamp(50), false),
         ];
         let grants = sequencer.grant(stream, after, GlobalGate::Owner, &batch).unwrap();
-        let shape: Vec<_> = grants.iter().map(|grant| (grant.version, grant.terminal, grant.time)).collect();
+        let shape: Vec<_> = grants.iter().map(|grant| (grant.version, grant.terminal, grant.time.assigned())).collect();
         assert_eq!(shape, vec![
             (Version(17), None, Ok(Timestamp(1_000))),
             (Version(18), Some(Version(19)), Ok(Timestamp(1_001))),
@@ -401,7 +403,7 @@ mod tests {
         let seat = Seat { shard: 1, epoch: 4 };
         let batch = [GrantRequest::observed(Timestamp(9), false), GrantRequest::observed(Timestamp(9), false)];
         let grants = sequencer.grant_to(seat, stream, after, GlobalGate::Shard { uncommitted: None }, &batch).unwrap();
-        assert_eq!(grants.iter().map(|grant| (grant.version, grant.time)).collect::<Vec<_>>(),
+        assert_eq!(grants.iter().map(|grant| (grant.version, grant.time.assigned())).collect::<Vec<_>>(),
             vec![(Version(21), Ok(Timestamp(9))), (Version(22), Ok(Timestamp(10)))]);
         assert_eq!((grants[0].shard, grants[0].epoch, grants[0].home_epoch), (1, 4, WriterEpoch(2)));
         let aligned = sequencer.grant(stream, after, GlobalGate::Owner, &batch[..1]).unwrap_err();
@@ -436,7 +438,7 @@ mod tests {
             asked(TimeWindow::OPEN),
         ];
         let grants = sequencer.grant(stream, after, GlobalGate::Owner, &batch).unwrap();
-        let shape: Vec<_> = grants.iter().map(|grant| (grant.time, grant.fit)).collect();
+        let shape: Vec<_> = grants.iter().map(|grant| (grant.time.assigned(), grant.fit)).collect();
         assert_eq!(shape, vec![
             (Ok(Timestamp(1_000)), WindowFit::Inside),
             (Ok(Timestamp(1_001)), WindowFit::Inside),
@@ -453,7 +455,7 @@ mod tests {
         let after = Predecessor { next_lsn: Lsn(1), time: Some(Timestamp(i64::MAX - 1)) };
         let request = [GrantRequest { window: TimeWindow { not_before: None, before: Some(Timestamp(5)) }, ..GrantRequest::observed(Timestamp(0), false) }];
         let grants = sequencer.grant(stream, after, GlobalGate::Owner, &request).unwrap();
-        assert_eq!((grants[0].time, grants[0].fit), (Err(TimeRefusal::Exhausted), WindowFit::Inside));
+        assert_eq!((grants[0].time.assigned(), grants[0].fit), (Err(TimeRefusal::Exhausted), WindowFit::Inside));
     }
 
     #[test]
@@ -463,13 +465,13 @@ mod tests {
         let after = Predecessor { next_lsn: Lsn(1), time: Some(Timestamp(i64::MAX - 1)) };
         let request = [GrantRequest::observed(Timestamp(0), false)];
         let first = sequencer.grant(stream, after, GlobalGate::Owner, &request).unwrap();
-        assert_eq!(first[0].time, Err(TimeRefusal::Exhausted));
+        assert_eq!(first[0].time.assigned(), Err(TimeRefusal::Exhausted));
         assert_eq!(sequencer.grant(stream, after, GlobalGate::Owner, &request).unwrap(), first, "granting takes nothing");
         sequencer.took(first[0].last());
         let after = Predecessor { next_lsn: Lsn(2), time: Some(Timestamp(5)) };
         assert_eq!(sequencer.grant(stream, after, GlobalGate::Owner, &request).unwrap()[0].version, Version(2));
         assert_eq!(first[0].frame(), Frame {
-            position: Version(1), time: Some(Err(TimeRefusal::Exhausted)), census_moment: None, witnessed_lower: None,
+            position: Version(1), time: Some(first[0].time), census_moment: None, witnessed_lower: None,
         });
     }
 }

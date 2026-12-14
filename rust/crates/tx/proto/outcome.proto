@@ -387,8 +387,55 @@ message Effect {
   }
 }
 
-// A transaction's outcome: its `then` branch applied, its `otherwise` branch applied with the guards that failed, or
-// refused with the anomaly's JSON form (the form `rtdb.error` anomalies persist in).
+// The declared code of a definite caller refusal recorded by an ordered transaction.
+enum RecordedRefusalCode {
+  RECORDED_REFUSAL_CODE_UNSPECIFIED = 0;
+  RECORDED_REFUSAL_CODE_KIND = 1;
+  RECORDED_REFUSAL_CODE_WINDOW_EXPIRED = 2;
+  RECORDED_REFUSAL_CODE_KEY_EXPIRED = 3;
+  RECORDED_REFUSAL_CODE_KEY_WINDOW_TOO_LONG = 4;
+  RECORDED_REFUSAL_CODE_INVALID_WINDOW = 5;
+  RECORDED_REFUSAL_CODE_INVALID_REQUIREMENT = 6;
+  RECORDED_REFUSAL_CODE_REQUIREMENT_FAILED = 7;
+  RECORDED_REFUSAL_CODE_WRITTEN_BASIS = 8;
+  RECORDED_REFUSAL_CODE_FEATURE_REQUIRED = 9;
+  RECORDED_REFUSAL_CODE_UNKNOWN_INDEX = 10;
+  RECORDED_REFUSAL_CODE_UNKNOWN_TABLE = 11;
+  RECORDED_REFUSAL_CODE_ALREADY_PRESENT = 12;
+  RECORDED_REFUSAL_CODE_CONSTRAINT_EXISTS = 13;
+  RECORDED_REFUSAL_CODE_EMPTY_VALID_TIME = 14;
+  RECORDED_REFUSAL_CODE_INDEX_EXISTS = 15;
+  RECORDED_REFUSAL_CODE_INDEX_IN_USE = 16;
+  RECORDED_REFUSAL_CODE_INDEX_KEY = 17;
+  RECORDED_REFUSAL_CODE_INVALID_CONSTRAINT = 18;
+  RECORDED_REFUSAL_CODE_INVALID_INDEX = 19;
+  RECORDED_REFUSAL_CODE_INVALID_TABLE = 20;
+  RECORDED_REFUSAL_CODE_INVALID_TTL = 21;
+  RECORDED_REFUSAL_CODE_INVALID_VALID_TIME = 22;
+  RECORDED_REFUSAL_CODE_LABELLED_TIME = 23;
+  RECORDED_REFUSAL_CODE_MIXED_VISIBILITY_LABELS = 24;
+  RECORDED_REFUSAL_CODE_SCHEMA_HISTORY = 25;
+  RECORDED_REFUSAL_CODE_SYSTEM_TABLE = 26;
+  RECORDED_REFUSAL_CODE_VISIBILITY_COLUMN_REQUIRED = 27;
+  RECORDED_REFUSAL_CODE_VISIBILITY_DECLARATION = 28;
+  RECORDED_REFUSAL_CODE_VISIBILITY_LABEL = 29;
+  RECORDED_REFUSAL_CODE_WRITE_SCOPE = 30;
+  RECORDED_REFUSAL_CODE_CLOCK_REFUSED = 31;
+  RECORDED_REFUSAL_CODE_PLACEMENT_IMMUTABLE = 32;
+  RECORDED_REFUSAL_CODE_PLACEMENT_LOCALITY = 33;
+  RECORDED_REFUSAL_CODE_RESERVED_FIELD = 34;
+  RECORDED_REFUSAL_CODE_FENCES_UNENROLLED = 35;
+  RECORDED_REFUSAL_CODE_FENCES_UNCONFIRMED = 36;
+  RECORDED_REFUSAL_CODE_FENCED = 37;
+}
+
+message RecordedRefusal {
+  optional RecordedRefusalCode code = 1;
+  // The typed anomaly kind, message and context, with the declared code carried above.
+  optional bytes details = 2;
+}
+
+// A transaction's ordered outcome.
 message Outcome {
   message Otherwise {
     repeated uint64 failed = 1;
@@ -396,7 +443,8 @@ message Outcome {
   oneof kind {
     Empty then = 1;
     Otherwise otherwise = 2;
-    bytes refused = 3;
+    bytes refused = 3; // Read existing JSON receipts only.
+    RecordedRefusal recorded_refusal = 4;
   }
 }
 
@@ -1789,6 +1837,12 @@ message SubmitFrame {
   FenceOutcome fences = 16;
   // Native bound reclaim effects ordered with a capacity refusal.
   repeated Write reclaimed_bounds = 17;
+  // The canonical metadata applied beside this batch.
+  optional bytes metadata_digest = 20;
+  optional sint64 effective_observed = 21;
+  optional sint64 system_time_hint = 22;
+  optional uint64 system_time_lead = 23;
+  optional sint64 ordering_predecessor_time = 24;
   oneof outcome {
     Writes writes = 10;
     TimeRefusal refused = 11;

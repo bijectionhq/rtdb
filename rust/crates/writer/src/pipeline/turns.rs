@@ -162,19 +162,19 @@ impl super::WriterCore {
         let deciding = conflict.deciding().ok_or_else(|| rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket))?;
         let head = self.head();
         let basis = head.cut().basis;
-        let incarnation = head.meta.incarnation_at(basis.position());
+        let incarnation = head.incarnation();
         if conflict.database() != basis.database_id()
             && let Some(succession) = self.turns.succession().filter(|succession| succession.predecessor == conflict.database())
         {
             return Err(rtdb_tx::transact::reservation_succeeded(succession));
         }
-        if conflict.database() != basis.database_id() || deciding.predecessor > basis.position() {
+        if conflict.database() != basis.database_id() || deciding.predecessor > head.ordering_position() {
             return Err(rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket));
         }
         // SHARD-v2 R60 §3: a conflict of an incarnation a restore ended is refused naming the restore's marker, before any
         // receipt is replayed; one of no incarnation this head knows is refused as before.
         if conflict.incarnation() != incarnation || head.meta.incarnation_at(deciding.predecessor) != incarnation {
-            return Err(match head.meta.restore_coverage(basis.position()) {
+            return Err(match head.meta.restore_coverage(head.ordering_position()) {
                 RestoreCoverage::Last(mark) if conflict.incarnation() < incarnation || head.meta.incarnation_at(deciding.predecessor) < incarnation =>
                     rtdb_tx::transact::reservation_restored(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)),
                 _ => rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket),
@@ -193,7 +193,7 @@ impl super::WriterCore {
         let limits = self.reservation_limits().await?.ok_or_else(|| rtdb_tx::transact::reservation_refused(Refusal::Disabled))?;
         let now = self.reservation_now();
         let mut book = reservations.reopen_local_book(now, incarnation)?;
-        book.resume_above(basis.position());
+        book.resume_above(head.ordering_position());
         let footprint = Footprint::encode_all(conflict.footprint().map_err(rtdb_tx::transact::reservation_refused)?)
             .map_err(rtdb_tx::transact::reservation_refused)?;
         let principal = conflict.principal();
@@ -239,7 +239,7 @@ impl super::WriterCore {
         }
         let head = self.head();
         let basis = head.cut().basis;
-        let incarnation = head.meta.incarnation_at(basis.position());
+        let incarnation = head.incarnation();
         let mut book = head.meta.reservation_register().reopen_local_book(now, incarnation)?;
         if let Some(succession) = self.turns.succession() {
             book.succeed(succession);
@@ -275,7 +275,7 @@ impl super::WriterCore {
                 _ => Ok(()),
             };
         }
-        if let RestoreCoverage::Last(mark) = head.meta.restore_coverage(basis.position()) && ticket.sequence() <= mark.at {
+        if let RestoreCoverage::Last(mark) = head.meta.restore_coverage(head.ordering_position()) && ticket.sequence() <= mark.at {
             return Err(rtdb_tx::transact::reservation_restored(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)));
         }
         Ok(())
@@ -296,7 +296,7 @@ impl super::WriterCore {
     pub fn local_turns(&self) -> Arc<dyn TurnAuthority> {
         let head = self.head();
         let cut = head.cut();
-        let incarnation = head.meta.incarnation_at(cut.basis.position());
+        let incarnation = head.incarnation();
         let wall = Arc::clone(&self.options.wall);
         let witnessed = self.db_log.seat().map(|seat| Arc::clone(&seat.witnessed));
         let clock: TurnClock = Arc::new(move || {

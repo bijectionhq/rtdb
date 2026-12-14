@@ -1795,9 +1795,13 @@ async fn a_restored_ticket_replays_its_surviving_receipt_without_spending_a_turn
     submit(&mut writer, epoch, undone).await;
     cell.reach(kept.system_time.0 + 2_000);
     writer.forks().restore_to(kept.system_time, None).await.unwrap();
-    let before = writer.head().cut();
-    let book = writer.head().meta.reservation_register().clone();
-    let marker = writer.head().meta.incarnation_at(before.basis.position());
+    let restored = writer.head();
+    let before = restored.cut();
+    let book = restored.meta.reservation_register().clone();
+    let marker = restored.incarnation();
+    assert_eq!(Some(Version(marker)), restored.meta.last_restore_marker());
+    assert!(restored.ordering_position() >= marker);
+    assert!(before.basis.position() < marker);
     assert!(grant.ticket.sequence() <= marker);
     assert!(before.system_time < grant.lapse);
 
@@ -1815,9 +1819,10 @@ async fn a_restored_ticket_replays_its_surviving_receipt_without_spending_a_turn
     let redemption = writer.redeem_local_conflict(epoch, conflict, Timestamp(before.system_time.0 + 100_000)).await.unwrap_err();
     assert_eq!(redemption.code, rtdb_tx::errors::RESERVATION_RESTORED);
     assert_eq!(redemption.effect(), OutcomeEffect::NotApplied);
+    assert_eq!(redemption.context.get("restored-marker").and_then(|at| at.as_u64()), Some(marker));
     let renewed = AfterConflict::admitted(DecidingConflict {
         database: before.basis.database_id(), principal: PRINCIPAL, scope: [1; 32],
-        incarnation: marker, position: before.basis.position(), attempt: [6; 32], guard: 0,
+        incarnation: marker, position: restored.ordering_position(), attempt: [6; 32], guard: 0,
     }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
     let fresh = writer.redeem_local_conflict(epoch, renewed, Timestamp(before.system_time.0 + 100_000)).await.unwrap();
     assert!(fresh.ticket.sequence() > marker);
@@ -1870,8 +1875,9 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
 
     let head = writer.head();
     let restored = head.cut();
-    let marker = head.meta.incarnation_at(restored.basis.position());
+    let marker = head.incarnation();
     let book = head.meta.reservation_register().clone();
+    assert_eq!(Some(Version(marker)), head.meta.last_restore_marker());
     assert!(ticket.sequence() <= marker);
     assert!(restored.system_time < expiry);
     assert_eq!(head.meta.staging_root().charged_bytes(), 0);
@@ -2022,6 +2028,7 @@ async fn queued_typed_submits_share_one_batch_and_each_keeps_its_receipt_and_exa
     let (writer, epoch) = writer_with_history(&cell).await;
     let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"a", b"one")]);
     let second = submission(&cell, &writer, 2, vec![], vec![put_value(b"b", b"two")]);
+    let keys = (GuardedWrite::adapter(PRINCIPAL, first.clone()).key, GuardedWrite::adapter(PRINCIPAL, second.clone()).key);
     let pipeline = crate::WriterHandle::new(writer);
 
     let (first, second) = tokio::join!(
@@ -2030,7 +2037,7 @@ async fn queued_typed_submits_share_one_batch_and_each_keeps_its_receipt_and_exa
     );
     let ((first, first_seal), (second, second_seal)) = (first.unwrap(), second.unwrap());
     assert!(matches!(first.adapter, Some(Evidence::Applied { .. })) && matches!(second.adapter, Some(Evidence::Applied { .. })));
-    assert_eq!((first.key.clone(), second.key.clone()), (vec![1; 16], vec![2; 16]), "each submit keeps its own receipt");
+    assert_eq!((first.key.clone(), second.key.clone()), keys);
     assert_eq!(second.basis.position(), first.basis.position() + 1, "decided in arrival order at consecutive positions");
     let (first_frame, second_frame) = (first_seal.clone().unwrap().frame, second_seal.clone().unwrap().frame);
     assert_eq!(second_frame.path.index, first_frame.path.index + 1, "each reply proves its own frame of the batch");

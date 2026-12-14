@@ -805,7 +805,7 @@ mod tests {
         let kernel = Request::Write(Box::new(timed));
         let (head, keys) = head_state.read_keys_for(&kernel, None).unwrap();
         let mut reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
-        let frame = Frame::at(Version(1)).granted(Ok(Timestamp(2_000))).with_census_moment(Timestamp(5_000));
+        let frame = Frame::at(Version(1)).granted(rtdb_tx::transact::GrantedTime { predecessor: None, request: rtdb_tx::system_time::TimeReq::Observed(2_000), lead: None }).with_census_moment(Timestamp(5_000));
         let context = DecisionContext::for_write(frame, Timestamp(1_000), WriteContext::new(&[TIMED_TRANSACT], &NoClaims, None));
         loop {
             match head_state.decide_kernel(&kernel, &reads, context, None, admission.staging_room()).unwrap() {

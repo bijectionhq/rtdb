@@ -62,7 +62,7 @@ pub(crate) mod frame;
 mod publication;
 pub(crate) mod receipts;
 use receipts::{StoredReceipt, replay, unknown_receipt, validate_key};
-pub use receipts::{Lookup, ReceiptMatch, read_until, require_retained_staging_release};
+pub use receipts::{Lookup, ReceiptMatch, RetryVerdict, read_until, require_retained_staging_release};
 pub use adapter_resolve::probe_single_log_descendant_bindings;
 pub(crate) mod state;
 pub use state::{
@@ -683,6 +683,11 @@ impl GuardedWrite {
     /// The reservation turn the decision is ordered by, `None` for a request without a typed submission.
     pub fn turn(&self) -> Option<&rtdb_typed::reservation::Turn> {
         self.adapter.as_ref().map(|adapter| &adapter.turn)
+    }
+
+    /// The ticket held by this submission, when it has a dedicated attempt.
+    pub fn ticket(&self) -> Option<&rtdb_typed::reservation::Ticket> {
+        self.turn()?.attempt.as_ref()
     }
 
     /// The tables every branch the request may take writes or declares (SHARD-v2 R45): the constraint domains its decision is

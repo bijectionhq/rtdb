@@ -44,7 +44,7 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
     }
     let (key, fingerprint) = resolution.retry();
     let position = frame.position.0;
-    let time = frame.time.ok_or_else(invalid_record)?.map_err(crate::system_time::time_refusal)?;
+    let time = frame.time.ok_or_else(invalid_record)?.assigned().map_err(crate::system_time::time_refusal)?;
     let census_moment = frame.census_moment.ok_or_else(invalid_record)?;
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: time };
     let mut candidate = Candidate::new(view, cut, None)?;
@@ -91,7 +91,7 @@ pub(in crate::transact) fn retry_receipt(view: &View<'_>, resolution: &FamilyRes
     let Some(stored) = view.receipt(key.namespace, &key.key)? else { return Ok(None) };
     stored.require_comparable_body()?;
     if stored.fingerprint != fingerprint {
-        return Err(crate::ledger::conflicting_key_with(&stored.receipt));
+        return Err(crate::transact::receipts::conflicting_key());
     }
     Ok(Some(replay(&stored.receipt)))
 }

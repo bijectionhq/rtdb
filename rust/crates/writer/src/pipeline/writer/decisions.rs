@@ -239,7 +239,7 @@ impl Writes<'_> {
             }
         }
         if let Planned::Append(write) = &mut planned
-            && let Some(ticket) = request.turn().and_then(|turn| turn.attempt.as_ref())
+            && let Some(ticket) = request.ticket()
         {
             write.admit_before = Some(ticket.lapse());
             write.entry.record = Record::Reservation(ReservationRecord {
@@ -282,6 +282,7 @@ impl Writes<'_> {
                 };
                 let now = witnessed.lower();
                 if self.database.authority()?.epoch != writer_epoch.epoch { return Err(no_writer()); }
+                let checked = self.database.check_local_turn(request, self.database.reservation_now().max(now))?;
                 let stream = self.database.state().stream;
                 let admitted = self.database.erasure().admit_erase_ancestry(request).await?;
                 let head = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?.pipeline.meta();
@@ -306,7 +307,7 @@ impl Writes<'_> {
                     reads,
                     &mut admission,
                     Some(&answer_replays),
-                    None,
+                    checked.as_ref(),
                     &kernel,
                     context,
                     None,
@@ -455,7 +456,7 @@ impl WriterCore {
             }
         };
         if !matches!(order, TransactionOrder::Granted { .. } | TransactionOrder::Typed { grant: Some(_), .. }) {
-            resolved.receipt = self.write_view().project_receipt(resolved.receipt, order.authority()).await?;
+            resolved.receipt = self.write_view().project_receipt(resolved.receipt, order.authority()).await?.into_receipt();
         }
         Ok(resolved)
     }
@@ -470,6 +471,7 @@ impl WriterCore {
     async fn retry_transaction(
         &self, request: &GuardedWrite, order: TransactionOrder<'_>, basis: Option<SpeculativeGeneration>,
     ) -> Result<Option<Receipt>> {
+        use rtdb_tx::transact::RetryVerdict;
         match order {
             TransactionOrder::Maintenance(permit) => permit.check(self, request)?,
             _ => {
@@ -478,12 +480,16 @@ impl WriterCore {
                 }
             }
         }
-        let receipt = self.write_view().retry_receipt(request, order.authority()).await?;
-        if receipt.is_none() {
-            self.require_speculative_basis(basis)?;
-            self.require_fresh_transaction_order(request, order).await?;
+        let view = self.write_view();
+        match view.retry_receipt(request, order.authority()).await? {
+            Some(RetryVerdict::Replay(receipt)) => Ok(Some(receipt)),
+            Some(RetryVerdict::KeyConflict(receipt)) => Err(view.retry_conflict(receipt, order.authority(), request).await),
+            None => {
+                self.require_speculative_basis(basis)?;
+                self.require_fresh_transaction_order(request, order).await?;
+                Ok(None)
+            }
         }
-        Ok(receipt)
     }
 
     async fn require_fresh_transaction_order(&self, request: &GuardedWrite, order: TransactionOrder<'_>) -> Result<()> {
@@ -671,7 +677,7 @@ mod tests {
         let next = writer.next;
         let witnessed = writer.keeper_time.witness().await.unwrap();
         let grant = writer.grant_witnessed(stream, &witnessed, witnessed.upper(), rtdb_tx::time_window::TimeWindow::OPEN).unwrap();
-        let reservation = rtdb_typed::reservation::Check { lapse: Some(grant.time.unwrap()), ..Default::default() };
+        let reservation = rtdb_typed::reservation::Check { lapse: Some(grant.time.assigned().unwrap()), ..Default::default() };
         let (head, keys) = writer.pipeline.read_keys_for(&kernel, None).unwrap();
         let reads = prefetch(&head, &database.buffers, &keys, head.cut(), &mut admission).await.unwrap();
         let claims = VerifiedClaims::default();

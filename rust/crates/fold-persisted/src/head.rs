@@ -76,6 +76,11 @@ impl HeadState {
 
     pub fn applied_version(&self) -> Version { self.applied_version }
 
+    /// The applied Home position, including control records beyond the row cut.
+    pub fn ordering_position(&self) -> u64 { self.applied_version.0 }
+
+    pub fn incarnation(&self) -> u64 { self.meta.incarnation_at(self.ordering_position()) }
+
     pub fn with_applied_version(mut self, version: Version) -> Self {
         if version > self.applied_version {
             self.recorded_cut = None;

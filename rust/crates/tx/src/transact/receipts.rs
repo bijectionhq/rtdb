@@ -133,6 +133,12 @@ pub enum Lookup<T> {
     NeedReads(BTreeSet<rtdb_fold_persisted::persisted::ReadKey>),
 }
 
+/// A durable comparison whose receipt still needs the caller's projection.
+pub enum RetryVerdict {
+    Replay(Receipt),
+    KeyConflict(Receipt),
+}
+
 /// Answers a read-only query at `head`, prefetching `first` and then each set of keys the query names, and returns the reads it answered over.
 pub async fn read_until<T>(
     head: &HeadState, buffers: &Arc<BufferPool>, admission: &mut Admission, first: BTreeSet<ReadKey>,
@@ -206,7 +212,7 @@ impl TransactState {
             if stored.publication_intent.is_none() {
                 return Err(crate::ledger::retry_unverifiable(stored.receipt.basis.position()));
             }
-            Err(crate::ledger::conflicting_key_with(&stored.receipt))
+            Err(conflicting_key())
         })
     }
 
@@ -316,7 +322,12 @@ impl TransactState {
     ) -> Result<Lookup<Option<Receipt>>> {
         use crate::request::Request;
         match request {
-            Request::Write(write) => self.retry_receipt(set, write, namespace),
+            Request::Write(write) => match self.retry_receipt(set, write, namespace)? {
+                Lookup::Found(Some(RetryVerdict::KeyConflict(_))) => Err(conflicting_key()),
+                Lookup::Found(Some(RetryVerdict::Replay(receipt))) => Ok(Lookup::Found(Some(receipt))),
+                Lookup::Found(None) => Ok(Lookup::Found(None)),
+                Lookup::NeedReads(keys) => Ok(Lookup::NeedReads(keys)),
+            },
             Request::Resolve(resolution) => self.resolution_retry(set, resolution),
             Request::Publication(_) => Ok(Lookup::Found(None)),
             Request::Router(router) => {
@@ -333,14 +344,14 @@ impl TransactState {
     /// Reads the durable receipt for a row write, catalog write or erase before admission.
     pub fn retry_receipt(
         &self, set: &ReadSet, request: &GuardedWrite, namespace: Option<[u8; 32]>,
-    ) -> Result<Lookup<Option<Receipt>>> {
+    ) -> Result<Lookup<Option<RetryVerdict>>> {
         self.retry_receipt_at(set, request, namespace, request.anchor)
     }
 
     /// Compares the request at the anchor found in its retained receipt identity.
     pub fn retry_receipt_at(
         &self, set: &ReadSet, request: &GuardedWrite, namespace: Option<[u8; 32]>, anchor: Place,
-    ) -> Result<Lookup<Option<Receipt>>> {
+    ) -> Result<Lookup<Option<RetryVerdict>>> {
         let namespace = request.receipt_namespace(namespace);
         lookup(set, self.head(), self.record_facts(), |reads| {
             let Some(stored) = find_receipt_at(reads, anchor, &request.key, namespace)? else {
@@ -349,13 +360,13 @@ impl TransactState {
             if request.adapter_submit().is_some() {
                 return super::adapter_resolve::retry_adapter(
                     self.head().cut(), &self.head().meta, request, &stored, self.adapter_receipt_retention(),
-                ).map(Some);
+                ).map(|receipt| Some(RetryVerdict::Replay(receipt)));
             }
             stored.require_comparable_body()?;
             if stored.fingerprint != request.retry_fingerprint(&request.canonical_request()?) {
-                return Err(crate::ledger::conflicting_key_with(&stored.receipt));
+                return Ok(Some(RetryVerdict::KeyConflict(stored.receipt)));
             }
-            Ok(Some(replay(&stored.receipt)))
+            Ok(Some(RetryVerdict::Replay(replay(&stored.receipt))))
         })
     }
 }
@@ -377,11 +388,11 @@ pub(super) fn replay(receipt: &Receipt) -> Receipt {
 
 impl Receipt {
     /// Answers a retry joined to a write whose receipt has reached the durable head.
-    pub fn replay_for(&self, original: &GuardedWrite, retry: &GuardedWrite) -> Result<Self> {
+    pub fn replay_for(&self, original: &GuardedWrite, retry: &GuardedWrite) -> Result<RetryVerdict> {
         let requested = retry.retry_fingerprint(&retry.canonical_request()?);
         let decided = original.retry_fingerprint(&original.canonical_request()?);
-        if requested != decided { return Err(crate::ledger::conflicting_key_with(self)); }
-        Ok(replay(self))
+        if requested != decided { return Ok(RetryVerdict::KeyConflict(self.clone())); }
+        Ok(RetryVerdict::Replay(replay(self)))
     }
 }
 

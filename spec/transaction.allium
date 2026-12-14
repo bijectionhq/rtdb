@@ -614,6 +614,9 @@ entity TypedSubmit {
 -- Definite outcomes from the transaction judge keep their recorded or unrecorded projection.
 -- Data.PublishPages orders or replays the same publication and delivers consecutive bounded slices of one canonical reply.
 -- A page's commitment binds the manifest, principal-scoped receipt key, database and complete reply, including the original cut and frame digest.
+-- A Submit frame binds the canonical metadata of its batch and carries the effective inputs used to assign its system time.
+-- A recorded refusal preserves its declared code and context when it is answered and replayed.
+-- An idempotency conflict carries the receipt at the caller's projected position.
 -- An admitted capability's pool signer signs the page commitment.
 -- Every page is covered by the serving writer binding and the request's delivery admission.
 -- Data.Publish takes the exact manifest, optional terminal part, optional common global expectations, and optional history-time window as decision inputs.

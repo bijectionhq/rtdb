@@ -47,7 +47,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     let fingerprint = request.retry_fingerprint(&canonical_request);
     if let Some(stored) = &stored {
         if stored.fingerprint != fingerprint {
-            return Err(crate::ledger::conflicting_key_with(&stored.receipt));
+            return Err(super::receipts::conflicting_key());
         }
         return Ok(Decision::Answer(replay(&stored.receipt)));
     }
@@ -86,7 +86,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         }
         // The grant assigned the time against the database-wide predecessor and this floor (SHARD-v1 §5).
         let system_time = match time {
-            Some(granted) => granted,
+            Some(granted) => granted.assigned(),
             None => crate::system_time::assign(
                 None,
                 (head.basis.position() > 0).then_some(head.system_time.0),
@@ -104,7 +104,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         Ok(decision) => decision,
         Err(error) if db_writer::needs_reads(&error)
             || error.is(&Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable)) => return Err(error),
-        Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Decided::default()),
+        Err(error) if error.is_caller_error() => (super::outcome::record_plain_refusal(&error)?, Decided::default()),
         Err(error) => return Err(error),
     };
     sql_indexes::check(view, &decided, cut.system_time)?;

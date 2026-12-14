@@ -27,7 +27,7 @@
       ],
       "require": {
         "a submit frame's time may tie its predecessor's, never fall below it": "\\|\\|\\s*previous\\.is_some_and\\(\\|last\\|\\s*time\\.0\\s*<\\s*last\\)",
-        "a refused frame's time is the one the clock assigns or its predecessor's tie": "if\\s+expected\\s*!=\\s*Ok\\(time\\.0\\)\\s*&&\\s*previous\\s*!=\\s*Some\\(time\\.0\\)\\s*\\{"
+        "a refused frame must reproduce its assigned time": "let assignment = crate::transact::GrantedTime \\{\\s*request, lead: frame\\.system_time_lead, predecessor: frame\\.ordering_predecessor_time\\.map\\(Timestamp\\),\\s*\\};\\s*if assignment\\.predecessor < predecessor\\.time \\|\\| assignment\\.assigned\\(\\) != Ok\\(time\\) \\{\\s*return Err\\(invalid_frame\\(\\)\\);[\\s\\S]*?if time_assignment\\.is_none\\(\\) && expected != Ok\\(time\\.0\\) \\{\\s*return Err\\(invalid_frame\\(\\)\\);"
       },
       "forbid": {
         "no decoder requires a frame's time to advance strictly past its predecessor's": "system_time::advances\\("

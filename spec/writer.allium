@@ -206,6 +206,7 @@ use "./read.allium" as read
 -- Within the same incarnation a recorded retry returns its original receipt even after its turn has ended or lapsed.
 -- Embedded retries check the authenticated request fingerprint with its erasure dependency stamp before reservation admission.
 -- A single-log restore ends earlier turns and releases their stock at the restore marker.
+-- The book, ticket admission and conflict redemption use the applied Home position, including a restore marker beyond the visible row cut.
 -- The writer replays a surviving comparable receipt before checking a prior incarnation's ticket.
 -- On a receipt miss the old ticket receives ReservationRestored, of the CutUndone kind and naming the restore marker, with key-relative MAY_HAVE_APPLIED.
 -- The single-log writer refuses a prior incarnation's deciding conflict with ReservationRestored before replaying any grant, and a conflict of the restored incarnation redeems fresh above the marker.
@@ -213,6 +214,7 @@ use "./read.allium" as read
 -- A deferred Submit waits outside the ordering task and starts its next decision on the new predecessor.
 -- A turn lapses at the earlier of the caller's deadline and the configured attempt lease.
 -- A dedicated submission that would invalidate an earlier live intersecting turn defers, including a submission without a ticket.
+-- A submission without a ticket can share an append group and applies the same reservation check at its speculative predecessor.
 -- An R81 range witness reserves the authenticated table and passed interval after a caller guard conflict.
 -- For a candidate put, the turn intersects exactly when its place is in that interval in that table and no retained unerased put of the table generation occupies that place at the candidate's ordered predecessor.
 -- For a split place, any admitted owner can supply the predecessor occupancy, and absence requires complete coverage of all its cells.

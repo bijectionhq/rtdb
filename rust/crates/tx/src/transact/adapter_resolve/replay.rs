@@ -27,6 +27,7 @@ pub(in crate::transact) fn check_record(
     }
     let manifest = adapter.publication_manifest;
     let frame = SubmitFrame::decode(frame_bytes)?;
+    frame.check_metadata_digest(tx.metadata.submit_digest()?)?;
     let receipt = &tx.receipt;
     let applied = frame.head();
     let db_log = LogId::of(head.basis.database);

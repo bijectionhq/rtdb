@@ -19,6 +19,8 @@ pub struct SubmitFrame {
     retry_key: Vec<u8>,
     fingerprint: Digest,
     publication_manifest: Option<Digest>,
+    metadata_digest: Option<Digest>,
+    time_assignment: Option<crate::transact::GrantedTime>,
     fences: Option<Vec<rtdb_typed::fence::FenceState>>,
     outcome: BatchOutcome,
     reclaimed_bounds: Vec<Write>,
@@ -35,6 +37,8 @@ impl SubmitFrame {
             retry_key: batch.retry_key().to_vec(),
             fingerprint: *batch.fingerprint(),
             publication_manifest: None,
+            metadata_digest: None,
+            time_assignment: None,
             fences: None,
             reclaimed_bounds: batch.reclaimed_bounds().to_vec(),
             outcome: batch.into_outcome(),
@@ -48,6 +52,21 @@ impl SubmitFrame {
 
     pub(crate) fn set_fences(&mut self, states: Vec<rtdb_typed::fence::FenceState>) {
         self.fences = Some(states);
+    }
+
+    pub(crate) fn set_metadata_digest(&mut self, digest: Option<Digest>) {
+        self.metadata_digest = digest;
+    }
+
+    pub(crate) fn set_time_assignment(&mut self, time: crate::transact::GrantedTime) {
+        self.time_assignment = Some(time);
+    }
+
+    pub(crate) fn check_metadata_digest(&self, expected: Option<Digest>) -> Result<()> {
+        if self.metadata_digest != expected {
+            return Err(invalid_frame());
+        }
+        Ok(())
     }
 
     pub(crate) fn fences(&self) -> Option<&[rtdb_typed::fence::FenceState]> {
@@ -68,6 +87,8 @@ impl SubmitFrame {
         Ok(Self {
             predecessor, position, time, observed, principal: submission.principal, retry_key: submission.submit.retry_key.clone(),
             publication_manifest: submission.publication_manifest,
+            metadata_digest: None,
+            time_assignment: None,
             fences: None,
             reclaimed_bounds: Vec::new(),
             fingerprint: super::ordered_fingerprint(submission, &submission.submit)
@@ -103,6 +124,11 @@ impl SubmitFrame {
             BatchOutcome::Refused(Refusal::Fence(cause)) => Outcome::FenceRefused(crate::family::fences::refusal(*cause)),
             BatchOutcome::Refused(_) => return Err(invalid_frame()),
         };
+        let (effective_observed, system_time_hint) = match self.time_assignment.map(|time| time.request) {
+            Some(TimeReq::Observed(observed)) => (Some(observed), None),
+            Some(TimeReq::Hint { hint, observed }) => (Some(observed), Some(hint)),
+            None => (None, None),
+        };
         Ok(proto::SubmitFrame {
             database_id: Some(self.predecessor.cut.log.bytes().to_vec()),
             predecessor_position: Some(self.predecessor.cut.through.0),
@@ -114,6 +140,11 @@ impl SubmitFrame {
             retry_key: Some(self.retry_key().to_vec()),
             fingerprint: Some(self.fingerprint.to_vec()),
             publication_manifest: self.publication_manifest.map(|digest| digest.to_vec()),
+            metadata_digest: self.metadata_digest.map(|digest| digest.to_vec()),
+            effective_observed,
+            system_time_hint,
+            system_time_lead: self.time_assignment.and_then(|time| time.lead),
+            ordering_predecessor_time: self.time_assignment.and_then(|time| time.predecessor.map(|time| time.0)),
             fences: self.fences.as_ref().map(|states| proto::FenceOutcome {
                 states: states.iter().map(crate::family::fences::state).collect(),
             }),
@@ -131,6 +162,7 @@ impl SubmitFrame {
         let observed = Timestamp(present(frame.observed)?);
         let retry_key = present(frame.retry_key)?;
         let publication_manifest = frame.publication_manifest.map(|manifest| digest(Some(manifest))).transpose()?;
+        let metadata_digest = frame.metadata_digest.map(|binding| digest(Some(binding))).transpose()?;
         let predecessor = Head {
             cut: LogCut {
                 log: LogId::from_bytes(digest(frame.database_id)?),
@@ -139,6 +171,24 @@ impl SubmitFrame {
             time: frame.predecessor_time.map(Timestamp),
         };
         let previous = predecessor.time.map(|time| time.0);
+        let time_assignment = if let Some(observed) = frame.effective_observed {
+            let request = match frame.system_time_hint {
+                Some(hint) => TimeReq::Hint { hint, observed },
+                None => TimeReq::Observed(observed),
+            };
+            let assignment = crate::transact::GrantedTime {
+                request, lead: frame.system_time_lead, predecessor: frame.ordering_predecessor_time.map(Timestamp),
+            };
+            if assignment.predecessor < predecessor.time || assignment.assigned() != Ok(time) {
+                return Err(invalid_frame());
+            }
+            Some(assignment)
+        } else {
+            if frame.system_time_hint.is_some() || frame.system_time_lead.is_some() || frame.ordering_predecessor_time.is_some() {
+                return Err(invalid_frame());
+            }
+            None
+        };
         if predecessor_position.checked_add(1) != Some(position)
             || time == Timestamp::MAX
             || previous.is_some_and(|last| time.0 < last)
@@ -164,7 +214,8 @@ impl SubmitFrame {
                 let addresses = cancelled.iter().map(|ended| (&ended.address.key, &ended.address.role))
                     .collect::<std::collections::BTreeSet<_>>();
                 if writes.is_empty() && (
-                    publication_manifest.is_none() && frame.fences.is_none() && row_deadlines.is_empty() && adds.is_empty() && erasures.is_empty() && fit_denials.is_empty()
+                    publication_manifest.is_none() && metadata_digest.is_none() && frame.fences.is_none()
+                        && row_deadlines.is_empty() && adds.is_empty() && erasures.is_empty() && fit_denials.is_empty()
                     || adds.iter().any(|add| add.effective_delta != 0)
                 )
                     || !fit_denials.is_empty() && branch != rtdb_typed::submit::Branch::Alternative
@@ -187,7 +238,7 @@ impl SubmitFrame {
             Outcome::Refused(refusal) => {
                 let expected =
                     system_time::assign(None, previous, TimeReq::Observed(observed.0));
-                if expected != Ok(time.0) && previous != Some(time.0) {
+                if time_assignment.is_none() && expected != Ok(time.0) {
                     return Err(invalid_frame());
                 }
                 let refusal = match proto::TimeRefusal::try_from(refusal) {
@@ -207,6 +258,9 @@ impl SubmitFrame {
             }
             Outcome::FenceRefused(refusal) => BatchOutcome::Refused(Refusal::Fence(crate::family::fences::refusal_of(refusal)?)),
         };
+        if metadata_digest.is_some() && !matches!(outcome, BatchOutcome::Writes { .. }) {
+            return Err(invalid_frame());
+        }
         let fences = frame.fences.map(|fences| fences.states.into_iter().map(crate::family::fences::state_of)
             .collect::<Result<Vec<_>>>()).transpose()?;
         if fences.as_ref().is_some_and(|states| !matches!(outcome, BatchOutcome::Writes { .. })
@@ -229,6 +283,8 @@ impl SubmitFrame {
             retry_key,
             fingerprint: digest(frame.fingerprint)?,
             publication_manifest,
+            metadata_digest,
+            time_assignment,
             fences,
             outcome,
             reclaimed_bounds,
@@ -343,6 +399,11 @@ mod tests {
             retry_key: Some(vec![3; 16]),
             fingerprint: Some(vec![4; 32]),
             publication_manifest: None,
+            metadata_digest: None,
+            effective_observed: None,
+            system_time_hint: None,
+            system_time_lead: None,
+            ordering_predecessor_time: None,
             fences: None,
             reclaimed_bounds: Vec::new(),
             outcome: Some(proto::submit_frame::Outcome::Refused(proto::TimeRefusal::ClockExhausted as i32)),
@@ -378,6 +439,18 @@ mod tests {
     }
 
     #[test]
+    fn a_metadata_only_submit_binds_its_companion_edit() {
+        let frame = proto::SubmitFrame {
+            metadata_digest: Some(vec![7; 32]),
+            ..applied(Vec::new(), Vec::new())
+        };
+        let opened = SubmitFrame::decode(&frame.encode_to_vec()).unwrap();
+        opened.check_metadata_digest(Some([7; 32])).unwrap();
+        assert!(opened.check_metadata_digest(Some([8; 32])).is_err());
+        assert!(opened.check_metadata_digest(None).is_err());
+    }
+
+    #[test]
     fn retired_escrow_refusal_tag_cannot_supply_a_submit_outcome() {
         let wire = proto::SubmitFrame { outcome: None, ..valid() };
         let mut bytes = wire.encode_to_vec();
@@ -402,7 +475,7 @@ mod tests {
         assert!(SubmitFrame::decode(&valid().encode_to_vec()).is_ok());
         assert!(SubmitFrame::decode(&proto::SubmitFrame { predecessor_time: None, time: Some(100), ..valid() }.encode_to_vec()).is_ok(),
             "the first committed timestamp can follow an untimed predecessor");
-        assert!(SubmitFrame::decode(&proto::SubmitFrame { time: Some(100), ..valid() }.encode_to_vec()).is_ok(), "V11: a tie with the predecessor's time is accepted");
+        assert!(SubmitFrame::decode(&proto::SubmitFrame { time: Some(100), ..valid() }.encode_to_vec()).is_err());
         assert!(SubmitFrame::decode(&proto::SubmitFrame { time: Some(100), ..applied(Vec::new(), vec![AddResult { mutation_ordinal: 0, effective_delta: 0 }]) }.encode_to_vec()).is_ok(), "V11: an applied frame may tie too");
         assert_eq!(SubmitFrame::decode(&[0xff, 7]).unwrap_err().code.name, "rtdb.adapter/invalid-submit-frame", "bytes that are no frame");
         for frame in invalid {
@@ -412,6 +485,21 @@ mod tests {
         let zero = AddResult { mutation_ordinal: 0, effective_delta: 0 };
         assert!(SubmitFrame::decode(&applied(Vec::new(), vec![zero]).encode_to_vec()).is_ok());
         assert_eq!(SubmitFrame::decode(&applied(Vec::new(), vec![zero, zero]).encode_to_vec()).unwrap_err().code.name, "rtdb.adapter/invalid-submit-frame");
+    }
+
+    #[test]
+    fn a_submit_reproduces_its_floored_and_hinted_time_assignments() {
+        for (hint, time, outcome) in [(None, 200, valid().outcome), (Some(400), 220, applied(Vec::new(), vec![AddResult { mutation_ordinal: 0, effective_delta: 0 }]).outcome)] {
+            let wire = proto::SubmitFrame {
+                time: Some(time), effective_observed: Some(200), system_time_hint: hint,
+                system_time_lead: hint.map(|_| 20), ordering_predecessor_time: Some(150), outcome, ..valid()
+            };
+            let encoded = wire.encode_to_vec();
+            let decoded = SubmitFrame::decode(&encoded).unwrap();
+            assert_eq!(decoded.encode().unwrap(), encoded);
+            let wrong = proto::SubmitFrame { time: Some(time + 1), ..wire };
+            assert!(SubmitFrame::decode(&wrong.encode_to_vec()).is_err());
+        }
     }
 
     #[test]

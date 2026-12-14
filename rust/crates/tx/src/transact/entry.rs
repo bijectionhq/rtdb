@@ -183,7 +183,11 @@ impl Metadata {
         if self.is_empty() {
             return Ok(None);
         }
-        Ok(Some(proto::TransactionMetadata {
+        Ok(Some(self.message_fields()?))
+    }
+
+    fn message_fields(&self) -> Result<proto::TransactionMetadata> {
+        Ok(proto::TransactionMetadata {
             definitions: (!self.defines.is_empty())
                 .then(|| owner_section(&TableDefinitions { floor: Timestamp::MIN, defines: self.defines.clone() }))
                 .transpose()?,
@@ -193,7 +197,24 @@ impl Metadata {
             fence_edits: self.fence_edits.as_ref().map(owner_section).transpose()?,
             set_globals: self.set_globals.as_ref().map(owner_section).transpose()?,
             owner_counter_edit: self.owner_counter_edit.as_ref().map(owner_section).transpose()?,
-        }))
+        })
+    }
+
+    pub(crate) fn submit_digest(&self) -> Result<Option<[u8; 32]>> {
+        use sha2::{Digest, Sha256};
+
+        if self.is_empty() {
+            return Ok(None);
+        }
+        let metadata = self.message_fields()?.encode_to_vec();
+        let mut digest = Sha256::new();
+        digest.update(b"rtdb/submit-metadata/v1\0");
+        digest.update((metadata.len() as u64).to_be_bytes());
+        digest.update(metadata);
+        if let Some(stamp) = &self.custody_edep {
+            digest.update(owner_section(stamp)?.encode_to_vec());
+        }
+        Ok(Some(digest.finalize().into()))
     }
 
     /// The metadata [`Metadata::message`] carried, refusing a message that changes nothing (a record that changes
@@ -416,6 +437,12 @@ impl ResolvedTransact {
         let mut metadata = MetadataSections::from_entry(entry)?;
         metadata.staging = Some(edit.clone());
         self.metadata.settle_staging(edit);
+        if let Some(bytes) = &mut self.adapter_frame {
+            let mut frame = crate::adapter::SubmitFrame::decode(bytes)?;
+            frame.set_metadata_digest(self.metadata.submit_digest()?);
+            *bytes = frame.encode()?;
+            self.receipt.adapter = Some(frame.evidence(rtdb_typed::submit::batch_digest(bytes)));
+        }
         let rebuilt = TransactionRecord::Tx(self.clone()).entry(&metadata)?;
         let mut sections = rebuilt.sections().to_vec();
         // Preserve append-owner sections that are outside transaction metadata.
@@ -514,6 +541,9 @@ impl EntryBatch {
         }
         let sections = MetadataSections::from_entry(entry)?;
         tx.metadata = sections.metadata()?;
+        if let Some(bytes) = &tx.adapter_frame {
+            crate::adapter::SubmitFrame::decode(bytes)?.check_metadata_digest(tx.metadata.submit_digest()?)?;
+        }
         tx.check_custody_edep()?;
         tx.check_custody_edep_binding()?;
         tx.appended = Some(sections);

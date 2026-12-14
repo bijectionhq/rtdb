@@ -420,14 +420,19 @@ impl JoinedRetries {
         };
         if let Some(retries) = self.0.remove(&work.key()) {
             for retry in retries {
+                use rtdb_tx::transact::RetryVerdict;
+                let view = database.write_view();
+                let scope = retry.origin.transaction().authority();
                 let answer = match receipt.replay_for(&work.request, &retry.request) {
-                    Ok(replayed) => database.write_view().project_receipt(replayed, retry.origin.scope().map(Scope::authority)).await,
+                    Ok(RetryVerdict::Replay(replayed)) => view.project_receipt(replayed, scope).await.map(rtdb_tx::ledger::ProjectedReceipt::into_receipt),
+                    Ok(RetryVerdict::KeyConflict(receipt)) => Err(view.retry_conflict(receipt, scope, &retry.request).await),
                     Err(error) => Err(error),
                 };
                 retry.origin.reply(database, answer).await;
             }
         }
-        let answer = database.write_view().project_receipt(receipt, work.origin.scope().map(Scope::authority)).await;
+        let answer = database.write_view().project_receipt(receipt, work.origin.transaction().authority()).await
+            .map(rtdb_tx::ledger::ProjectedReceipt::into_receipt);
         work.origin.reply(database, answer).await;
     }
 

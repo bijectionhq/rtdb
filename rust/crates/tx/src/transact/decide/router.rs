@@ -173,7 +173,7 @@ pub(crate) fn decide_calibration(
 }
 
 fn append_router(view: &View<'_>, key: TxKey, effects: Vec<Effect>, frame: Frame, now: Timestamp) -> Result<Decision> {
-    let time = frame.time.ok_or_else(invalid_record)?.map_err(crate::system_time::time_refusal)?;
+    let time = frame.time.ok_or_else(invalid_record)?.assigned().map_err(crate::system_time::time_refusal)?;
     let census_moment = frame.census_moment.ok_or_else(invalid_record)?;
     let at = frame.position;
     let fingerprint = key.key.as_slice().try_into().map_err(|_| invalid_record())?;

@@ -6125,6 +6125,8 @@ class ShellTests(unittest.TestCase):
             ("a grouped witnessed write decides at its witnessed grant's frame",
              group, group.replace(".with_witnessed_lower(witnessed.lower())", "")),
             ("a grouped witnessed write decides at its witnessed grant's frame",
+             "                    checked.as_ref(),\n                    &kernel,", "                    None,\n                    &kernel,"),
+            ("a grouped witnessed write decides at its witnessed grant's frame",
              "let kernel = Request::Write(Box::new(self.database.with_local_fence_gate(admitted, head)?));",
              "let kernel = Request::Write(Box::new(request.clone()));"),
             ("a grouped witnessed write decides at its witnessed grant's frame",
@@ -6187,7 +6189,7 @@ class ShellTests(unittest.TestCase):
             (expired, "}).fit(time) == crate::time_window::WindowFit::Late", "}).fit(sample) == crate::time_window::WindowFit::Late"),
             (expired, 'Anomaly::from_code(crate::errors::WINDOW_EXPIRED,', 'Anomaly::from_code(crate::errors::WINDOW_PENDING,'),
             ("a caller refusal is decided as a receipted Refused outcome with no effects and no metadata",
-             "        Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Decided::default()),\n", ""),
+             "        Err(error) if error.is_caller_error() => (super::outcome::record_plain_refusal(&error)?, Decided::default()),\n", ""),
             ("no ordinary timed write reserves a terminal position, so it publishes at its own",
              "Cut { basis: Basis::new(head.basis.database_id(), position), system_time }",
              "Cut { basis: Basis::new(head.basis.database_id(), position + 1), system_time }"),
@@ -8030,8 +8032,8 @@ class ShellTests(unittest.TestCase):
             ("a write decided at or past its deadline is refused rtdb/window-expired",
              "}).fit(time) == crate::time_window::WindowFit::Late", "}).fit(time) == crate::time_window::WindowFit::Inside"),
             ("a caller error is refused with no effects and no metadata and still appended",
-             "Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Decided::default()),",
-             "Err(error) if error.is_caller_error() => (Outcome::Refused { error }, request_effects(request)),"),
+             "Err(error) if error.is_caller_error() => (super::outcome::record_plain_refusal(&error)?, Decided::default()),",
+             "Err(error) if error.is_caller_error() => (super::outcome::record_plain_refusal(&error)?, request_effects(request)),"),
             ("a conflict is a caller error",
              "| AnomalyCategory::NotFound | AnomalyCategory::Forbidden | AnomalyCategory::Conflict)",
              "| AnomalyCategory::NotFound | AnomalyCategory::Forbidden)"),
@@ -9148,9 +9150,9 @@ class ShellTests(unittest.TestCase):
             ("previous.is_some_and(|last| time.0 <= last)", "previous.is_some_and(|last| time.0 > last)", "false"),
         )
         self.check_rejected_replacements(
-            shell, "a refused frame's time is the one the clock assigns or its predecessor's tie",
-            "if expected != Ok(time.0) && previous != Some(time.0) {",
-            ("if expected != Ok(time.0) {", "if previous != Some(time.0) {"),
+            shell, "a refused frame must reproduce its assigned time",
+            "assignment.assigned() != Ok(time)",
+            ("false", "assignment.assigned() == Ok(time)"),
         )
         self.check_forbidden_replacements(
             shell, "no decoder requires a frame's time to advance strictly past its predecessor's",
@@ -11343,7 +11345,7 @@ class ShellTests(unittest.TestCase):
         answered = ("a judge refusal, an Expired among them, is an answer that writes nothing, so a cross-shard decision "
                     "refuses it (SHARD-v2 X3)")
         for law, original, replacement in (
-            (judged, "Some(Ok(granted)) => Ok(granted),", "Some(Ok(_)) => Ok(now),"),
+            (judged, "time.assigned().map_err(Refusal::from)", "Ok(now)"),
             (judged, "SubmitJudge::judge_at_with_fences(&predecessor, visibility, *principal, submit, now, fingerprint, assign,\n            Some(Version(position)), adapter.work.as_ref(), || fence_gate.judge(view.meta(), &adapter.fences.claims)) {",
              "SubmitJudge::judge_at_with_fences(&predecessor, visibility, *principal, submit, now, fingerprint, |_| Ok(now),\n            Some(Version(position)), adapter.work.as_ref(), || fence_gate.judge(view.meta(), &adapter.fences.claims)) {"),
             (answered,
@@ -11802,7 +11804,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "the sequencer grants time after the database-wide predecessor at its batch's maximum floor",
-            "system_time::assign(None, previous", ("system_time::assign(Some(0), previous",),
+            "predecessor: previous, request: observed_at(request.time, floor.0), lead: None",
+            ("predecessor: None, request: observed_at(request.time, floor.0), lead: None",),
         )
         self.check_rejected_replacements(
             shell, "every production ask takes the observed time at its floor with no lead",
@@ -14280,8 +14283,8 @@ class ShellTests(unittest.TestCase):
              "for (work, decision) in queued.into_iter().zip(decisions)",
              "for (work, decision) in queued.into_iter().zip(decisions.into_iter().rev())"),
             ("only a retained receipt miss requires the fresh transaction order (F1)",
-             "if receipt.is_none() {\n            self.require_speculative_basis(basis)?;\n            self.require_fresh_transaction_order(request, order).await?;\n        }",
-             "self.require_fresh_transaction_order(request, order).await?;"),
+             "None => {\n                self.require_speculative_basis(basis)?;\n                self.require_fresh_transaction_order(request, order).await?;\n                Ok(None)",
+             "None => {\n                Ok(None)"),
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
              "let submitted = self.order(request.clone().with_binding_adoption(probes.evidence()), claims, |reply| Origin::Typed {\n                epoch, grant, seal, options: attempt, reply,",
              "let submitted = self.order(request.clone().with_binding_adoption(probes.evidence()), claims, |reply| Origin::Typed {\n                epoch: 0, grant, seal, options: attempt, reply,"),
@@ -17090,8 +17093,8 @@ class ShellTests(unittest.TestCase):
              "row_deadline_receipt(edit, mutation, identity.fingerprint, identity.time, identity.position)",
              ("row_deadline_receipt(edit, mutation, identity.fingerprint, Timestamp(0), identity.position)",)),
             ("a granted write supplies the grant's time to the same Submit judge",
-             "Some(Ok(granted)) => Ok(granted),",
-             ("Some(Ok(_)) => Ok(now),",)),
+             "time.assigned().map_err(Refusal::from)",
+             ("Ok(now)",)),
         ):
             self.check_rejected_replacements("adapter-window", law, original, mutants)
 
@@ -17111,8 +17114,8 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "adapter-judge-step",
             "the submission judge uses the ordered grant and assigns an observed time only for a validation",
-            "Some(Ok(granted)) => Ok(granted),",
-            ("Some(Ok(_)) => Ok(now),",),
+            "time.assigned().map_err(Refusal::from)",
+            ("Ok(now)",),
         )
 
     def test_adapter_callers_bind_the_pure_judge_step_functions(self):
@@ -18585,7 +18588,7 @@ class ShellTests(unittest.TestCase):
             ("the reservation lapse is exclusive at the candidate's ordered time",
              "candidate.cut().system_time >= lapse", "candidate.cut().system_time > lapse"),
             ("the local decision checks the turn and judges the candidate before taking the grant",
-             "checked.as_ref(),", "None,"),
+             "            checked.as_ref(),\n            &kernel,", "            None,\n            &kernel,"),
             ("the local decision checks the turn and judges the candidate before taking the grant",
              "let mut planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read)?",
              "let mut planned = stage_ordered(writer, decision, other_grant, writer_epoch, stream, family_mask_read)?"),
@@ -18597,6 +18600,9 @@ class ShellTests(unittest.TestCase):
              "self.next_generation();\n        let mut dropped = Vec::new();", "let mut dropped = Vec::new();"),
             ("a ticket of an earlier single-log incarnation returns the restore refusal",
              "&& ticket.sequence() <= mark.at", "&& false"),
+            ("a ticket of an earlier single-log incarnation returns the restore refusal",
+             "head.meta.restore_coverage(head.ordering_position()) && ticket.sequence() <= mark.at",
+             "head.meta.restore_coverage(basis.position()) && ticket.sequence() <= mark.at"),
             ("a conflict from a prior incarnation cannot replay its reservation grant",
              "if conflict.incarnation() != incarnation || ", "if "),
             ("a conflict from a prior incarnation cannot replay its reservation grant",

@@ -53,7 +53,7 @@
         "rust/crates/history/proto/entry.proto": "ae009f5e40a08886d3edf326fe5cea1b80281987af3df71b46d812ee215a9818",
         "rust/crates/history/proto/fork_entry.proto": "ec3e26ca0842c238061a777d0f2ecaea6537e07fc089ac915ccd905c7795bc7a",
         "rust/crates/history/proto/lineage.proto": "3e4f24f9f236fc355bc61062ab22aad1e9fce787d48a2cf790b542b8aff41768",
-        "rust/crates/tx/proto/outcome.proto": "172ca1faa64a381a7c0209025d197e3f6de4466ae92fb0d1d5315bfc0cc432e4"
+        "rust/crates/tx/proto/outcome.proto": "c31e00760b1bd9221be652f1a5310795edf4afc74f20c01595723ac890f7cbfd"
       },
       "note": "Frozen non-lazy descriptor source closures, including TxBatch through outcome.proto (PO-1). CU1 changes the shared transaction descriptor for single-owner and placed adoption. LW adds the shared lineage-attachment verdict. R74 fixed fan-out replaces the shared keyed reaction edit. S3E qualification refreshes the intentional Home restore-time, staged lease and release, and retired bound-movement descriptor cuts."
     },

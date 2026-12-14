@@ -269,7 +269,7 @@ impl Work {
     }
 
     fn batchable(&self) -> bool {
-        !self.request.uses_erasure() && !self.request.validates_only() && self.request.turn().is_none()
+        !self.request.uses_erasure() && !self.request.validates_only() && self.request.ticket().is_none()
             && !self.request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits()
                 || submit.has_issued_fence_writes())
     }
@@ -1492,7 +1492,7 @@ impl WriteView<'_> {
         read_until(state.head(), &self.database.buffers, &mut admission, first, |set| query(&state, set)).await
     }
 
-    async fn retry_receipt(&self, request: &GuardedWrite, scope: Option<WriteAuthority<'_>>) -> Result<Option<Receipt>> {
+    async fn retry_receipt(&self, request: &GuardedWrite, scope: Option<WriteAuthority<'_>>) -> Result<Option<rtdb_tx::transact::RetryVerdict>> {
         self.database.require_locally_clear().map_err(Anomaly::with_prior_use_unknown)?;
         if self.database.seat.health.prefix().is_none() {
             return Err(no_writer().with_prior_use_unknown());
@@ -1769,7 +1769,7 @@ impl Writes<'_> {
     ) -> Result<Receipt> {
         self.database.refresh().await?;
         let receipt = self.database.write_view().current_tx_status(key, scope).await?;
-        self.database.write_view().project_receipt(receipt, scope).await
+        self.database.write_view().project_receipt(receipt, scope).await.map(rtdb_tx::ledger::ProjectedReceipt::into_receipt)
     }
 
     pub(super) fn note_flush_pressure(&mut self) {
@@ -2038,12 +2038,28 @@ impl WriteView<'_> {
         &self,
         receipt: Receipt,
         scope: Option<WriteAuthority<'_>>,
-    ) -> Result<Receipt> {
-        match scope.and_then(|authority| authority.labels) {
-            Some(labels) => project_scoped_receipt(
-                self.database.durable_transactions().head(), &self.database.buffers, &self.database.options.memory, receipt, labels,
-            ).await,
-            None => Ok(receipt),
+    ) -> Result<rtdb_tx::ledger::ProjectedReceipt> {
+        rtdb_tx::ledger::ProjectedReceipt::project(
+            self.database.durable_transactions().head(), &self.database.buffers, &self.database.options.memory,
+            receipt, scope.and_then(|authority| authority.labels),
+        ).await
+    }
+
+    pub(super) async fn retry_conflict(&self, receipt: Receipt, scope: Option<WriteAuthority<'_>>, request: &GuardedWrite) -> Anomaly {
+        use rtdb_value::labels::ReaderScope;
+
+        let public = LabelScope::default();
+        let labels = scope.and_then(|scope| scope.labels).or_else(|| match request.read_scope() {
+            Some(ReaderScope::Scoped { labels }) => Some(labels),
+            Some(ReaderScope::PublicOnly) => Some(&public),
+            Some(ReaderScope::Unrestricted) | None => None,
+        });
+        let projected = rtdb_tx::ledger::ProjectedReceipt::project(
+            self.database.durable_transactions().head(), &self.database.buffers, &self.database.options.memory, receipt, labels,
+        ).await;
+        match projected {
+            Ok(projected) => rtdb_tx::ledger::SubmitRefusal::KeyConflict { receipt: projected }.into(),
+            Err(error) => error,
         }
     }
 
@@ -2175,18 +2191,6 @@ fn control_anchors(record: &Record, sections: &rtdb_history::Entry, version: u64
             || sections.section(rtdb_fold_persisted::sections::TxBatch::NAME).is_none())
         .map(|section| Anchor::Control { section: section.clone(), version });
     ordering.into_iter().chain(controls).collect()
-}
-
-/// `receipt` as `labels` sees it: its basis counts the `rtdb$batches` rows at the receipt's exact cut that write a
-/// label the scope reads.
-async fn project_scoped_receipt(
-    head: &rtdb_fold_persisted::head::HeadState, storage: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>, mut receipt: Receipt,
-    labels: &LabelScope,
-) -> Result<Receipt> {
-    let cut = rtdb_value::coord::TimedCut { basis: receipt.basis, system_time: receipt.system_time };
-    let position = rtdb_fold_persisted::persisted::projected_basis(head, storage, memory, cut, labels).await?;
-    receipt.basis = rtdb_value::coord::Cut::new(receipt.basis.database_id(), position);
-    Ok(receipt)
 }
 
 #[cfg(test)]
@@ -3356,6 +3360,58 @@ mod waiting_tests {
     }
 
     #[tokio::test]
+    async fn a_group_defers_an_unticketed_submit_that_overlaps_a_live_turn() {
+        use std::num::{NonZeroU32, NonZeroU64};
+        use crate::test_support::{Cell, DATABASE};
+        use super::super::tests::{adapter_definition, adapter_put, adapter_table};
+        use rtdb_typed::{
+            filter::{Predicate, ValidSelect},
+            reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit},
+            submit::{Evidence, Mutation, Submit},
+        };
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let principal = [1; 32];
+        let submission = |key, ops| GuardedWrite::adapter(principal, Submit {
+            database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*DATABASE.as_bytes())).bytes(),
+            retry_key: vec![key; 16], guards: Vec::new(), ops, alternative: None, within: None,
+        });
+        writer.apply_transaction(&submission(1, vec![Mutation::Define(adapter_definition())])).await.unwrap();
+        let lease = NonZeroU64::new(100_000).unwrap();
+        writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits {
+            attempt_lease_micros: lease, stock: StockLimit { count: NonZeroU32::MIN, lease_micros: lease },
+        }));
+        let head = writer.head();
+        let conflict = AfterConflict::admitted(DecidingConflict {
+            database: *DATABASE.as_bytes(), principal: [2; 32], scope: [3; 32], incarnation: head.incarnation(),
+            position: head.ordering_position(), attempt: [4; 32], guard: 0,
+        }, vec![Footprint::Predicate(Predicate {
+            table: adapter_table(), places: BTreeSet::from([b"home".to_vec()]), families: BTreeSet::new(),
+            valid: ValidSelect::All, filter: None,
+        })]);
+        let authority = writer.authority().unwrap();
+        let deadline = Timestamp(writer.reservation_now().0 + 1_000);
+        writer.redeem_local_conflict(authority.epoch.0, conflict, deadline).await.unwrap();
+
+        let blocked = submission(2, vec![adapter_put(b"reserved", b"blocked", &[])]);
+        let mut definition = adapter_definition();
+        definition.table = rtdb_typed::model::TableName::new("app", "unrelated").unwrap();
+        let sibling = submission(3, vec![Mutation::Define(definition)]);
+        let decisions = writer.writes().decide_group(vec![
+            (&blocked, None, TransactionOrder::Local, None),
+            (&sibling, None, TransactionOrder::Local, None),
+        ], &VerifiedClaims::default()).await;
+        let [blocked, sibling]: [_; 2] = decisions.try_into().ok().unwrap();
+        assert!(matches!(blocked, Err(error) if error.code == rtdb_tx::errors::RESERVATION_DEFERRED));
+        let Planned::Append(write) = sibling.unwrap() else { panic!("the unrelated submission must append") };
+        let (_, receipts) = writer.writes().commit_one(authority, write).await.unwrap();
+        let [receipt]: [Receipt; 1] = receipts.try_into().unwrap();
+        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
+    }
+
+    #[tokio::test]
     async fn a_durable_row_retry_is_answered_before_parking_refuses_admission() {
         use crate::test_support::{Cell, DATABASE};
         use super::super::tests::put;
@@ -3416,6 +3472,65 @@ mod waiting_tests {
         let retry = retry_answer.await.unwrap().unwrap();
         assert_eq!(retry, Receipt { replayed: true, ..original });
         assert_eq!(changed_answer.await.unwrap().unwrap_err().code.name, "rtdb/idempotency-key");
+    }
+
+    #[tokio::test]
+    async fn retained_and_joined_conflicts_expose_only_the_callers_projected_receipt_position() {
+        use crate::test_support::{Cell, DATABASE};
+        use super::super::tests::{put, request, table};
+        use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, RowEffect};
+        use rtdb_value::{labels::{ReaderScope, Visibility}, value::Value};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let declaration = request(1, CatalogEffect::Declare {
+            table: table(), change: Declaration::Visibility(Visibility { column: "label".into() }),
+        });
+        writer.apply_transaction(&declaration).await.unwrap();
+        let labelled = |key, id, label, value| {
+            let mut write = put(key, id, value);
+            let RowEffect::Put { rows, .. } = &mut write.then.rows[0] else { unreachable!() };
+            rows[0].cells.insert("label".into(), TxCell::Value(Value::Binary(vec![label])));
+            write
+        };
+        writer.apply_transaction(&labelled(2, 1, 2, "hidden before")).await.unwrap();
+        let scope = || {
+            let labels = LabelScope { read: BTreeSet::from([vec![1]]), write: BTreeSet::from([vec![1]]) };
+            let visibility = ReaderScope::scoped(labels.clone()).for_decision();
+            Scope { labels, namespace: [7; 32], visibility }
+        };
+        let work = |request| {
+            let (reply, answer) = oneshot::channel();
+            (Work { request, claims: VerifiedClaims::default(), origin: Origin::Scoped(scope(), reply), prefetched: None }, answer)
+        };
+        let visible = labelled(3, 2, 1, "visible");
+        let different = labelled(3, 2, 1, "different");
+        let (original, original_answer) = work(visible.clone());
+        let (joined_retry, joined_answer) = work(different.clone());
+        let mut staged = VecDeque::new();
+        let mut joined = JoinedRetries::default();
+        stage_batch(&mut writer, &mut staged, &mut joined, vec![original, joined_retry]).await;
+        let Staged { work, write, .. } = staged.pop_front().unwrap();
+        let mut authority = writer.write_view().append_authority(write.entry.epoch).unwrap();
+        let Appended { accepted, frame_digests, .. } = authority.append(vec![write], 0).await.ok().unwrap();
+        let [receipt]: [Receipt; 1] = writer.writes().publish_staged(authority.writer_epoch, accepted, frame_digests)
+            .await.unwrap().try_into().unwrap();
+        let raw = receipt.basis.position();
+        joined.answer(&writer, work, Ok(receipt)).await;
+        let projected = original_answer.await.unwrap().unwrap().basis.position();
+        let conflict = joined_answer.await.unwrap().unwrap_err();
+        let position = |error: &Anomaly| error.context.get("receipt-position").and_then(|value| value.as_u64());
+        assert!(projected < raw);
+        assert_eq!(position(&conflict), Some(projected));
+
+        writer.apply_transaction(&labelled(4, 3, 2, "hidden after")).await.unwrap();
+        let pipeline = WriterHandle::new(writer);
+        let replay = pipeline.transact_scoped(visible, scope().labels, [7; 32], scope().visibility).await.unwrap();
+        let conflict = pipeline.transact_scoped(different, scope().labels, [7; 32], scope().visibility).await.unwrap_err();
+        assert!(replay.replayed);
+        assert_eq!(replay.basis.position(), projected);
+        assert_eq!(position(&conflict), Some(projected));
     }
 
     fn record(inputs: u64, absorbs_erase: Option<Version>) -> Box<PublishRecord> {

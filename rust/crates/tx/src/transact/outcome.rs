@@ -202,6 +202,76 @@ pub(super) fn receipt_of(receipt: Option<proto::Receipt>) -> Result<Receipt> {
     })
 }
 
+const REFUSAL_CODES: &[(proto::RecordedRefusalCode, rtdb_value::error::Code)] = &[
+    (proto::RecordedRefusalCode::WindowExpired, crate::errors::WINDOW_EXPIRED),
+    (proto::RecordedRefusalCode::KeyExpired, crate::errors::KEY_EXPIRED),
+    (proto::RecordedRefusalCode::KeyWindowTooLong, crate::errors::KEY_WINDOW_TOO_LONG),
+    (proto::RecordedRefusalCode::InvalidWindow, crate::errors::INVALID_WINDOW),
+    (proto::RecordedRefusalCode::InvalidRequirement, crate::errors::INVALID_REQUIREMENT),
+    (proto::RecordedRefusalCode::RequirementFailed, crate::errors::REQUIREMENT_FAILED),
+    (proto::RecordedRefusalCode::WrittenBasis, crate::errors::WRITTEN_BASIS),
+    (proto::RecordedRefusalCode::FeatureRequired, crate::errors::FEATURE_REQUIRED),
+    (proto::RecordedRefusalCode::UnknownIndex, crate::errors::UNKNOWN_INDEX),
+    (proto::RecordedRefusalCode::UnknownTable, crate::errors::UNKNOWN_TABLE),
+    (proto::RecordedRefusalCode::AlreadyPresent, crate::errors::ALREADY_PRESENT),
+    (proto::RecordedRefusalCode::ConstraintExists, crate::errors::CONSTRAINT_EXISTS),
+    (proto::RecordedRefusalCode::EmptyValidTime, crate::errors::EMPTY_VALID_TIME),
+    (proto::RecordedRefusalCode::IndexExists, crate::errors::INDEX_EXISTS),
+    (proto::RecordedRefusalCode::IndexInUse, crate::errors::INDEX_IN_USE),
+    (proto::RecordedRefusalCode::IndexKey, crate::errors::INDEX_KEY),
+    (proto::RecordedRefusalCode::InvalidConstraint, crate::errors::INVALID_CONSTRAINT),
+    (proto::RecordedRefusalCode::InvalidIndex, crate::errors::INVALID_INDEX),
+    (proto::RecordedRefusalCode::InvalidTable, crate::errors::INVALID_TABLE),
+    (proto::RecordedRefusalCode::InvalidTtl, crate::errors::INVALID_TTL),
+    (proto::RecordedRefusalCode::InvalidValidTime, crate::errors::INVALID_VALID_TIME),
+    (proto::RecordedRefusalCode::LabelledTime, crate::errors::LABELLED_TIME),
+    (proto::RecordedRefusalCode::MixedVisibilityLabels, crate::errors::MIXED_VISIBILITY_LABELS),
+    (proto::RecordedRefusalCode::SchemaHistory, crate::errors::SCHEMA_HISTORY),
+    (proto::RecordedRefusalCode::SystemTable, crate::errors::SYSTEM_TABLE),
+    (proto::RecordedRefusalCode::VisibilityColumnRequired, crate::errors::VISIBILITY_COLUMN_REQUIRED),
+    (proto::RecordedRefusalCode::VisibilityDeclaration, crate::errors::VISIBILITY_DECLARATION),
+    (proto::RecordedRefusalCode::VisibilityLabel, crate::errors::VISIBILITY_LABEL),
+    (proto::RecordedRefusalCode::WriteScope, crate::errors::WRITE_SCOPE),
+    (proto::RecordedRefusalCode::ClockRefused, crate::errors::CLOCK_REFUSED),
+    (proto::RecordedRefusalCode::PlacementImmutable, rtdb_fold_persisted::errors::PLACEMENT_IMMUTABLE),
+    (proto::RecordedRefusalCode::PlacementLocality, rtdb_fold_persisted::errors::PLACEMENT_LOCALITY),
+    (proto::RecordedRefusalCode::ReservedField, rtdb_fold_persisted::errors::RESERVED_FIELD),
+    (proto::RecordedRefusalCode::FencesUnenrolled, rtdb_typed::errors::FENCES_UNENROLLED),
+    (proto::RecordedRefusalCode::FencesUnconfirmed, rtdb_typed::errors::FENCES_UNCONFIRMED),
+    (proto::RecordedRefusalCode::Fenced, rtdb_typed::errors::FENCED),
+];
+
+fn encode_refusal(error: &Anomaly) -> Result<proto::RecordedRefusal> {
+    let code = REFUSAL_CODES.iter().find(|(_, code)| *code == error.code).map(|(wire, _)| *wire)
+        .or_else(|| (error.is_caller_error() && error.code == error.kind.code()).then_some(proto::RecordedRefusalCode::Kind));
+    let code = code.filter(|_| !error.prior_use_unknown())
+        .ok_or_else(|| Anomaly::from_code(crate::errors::RECORD_ENCODING, "Only a definite recorded refusal may enter a receipt"))?;
+    let details = serde_json::to_vec(error)
+        .map_err(|error| Anomaly::from_code(crate::errors::RECORD_ENCODING, error.to_string()))?;
+    Ok(proto::RecordedRefusal { code: Some(code as i32), details: Some(details) })
+}
+
+fn decode_refusal(wire: proto::RecordedRefusal) -> Result<Anomaly> {
+    let wire_code = proto::RecordedRefusalCode::try_from(required(wire.code, "a recorded refusal's code")?)
+        .map_err(|_| invalid_record())?;
+    let mut error: Anomaly = serde_json::from_slice(&required(wire.details, "a recorded refusal's details")?)
+        .map_err(|_| invalid_record())?;
+    if error.prior_use_unknown() {
+        return Err(invalid_record());
+    }
+    if wire_code == proto::RecordedRefusalCode::Kind && error.is_caller_error() {
+        return Ok(error);
+    }
+    let (_, code) = REFUSAL_CODES.iter().find(|(kind, code)| *kind == wire_code && code.kind == error.kind)
+        .ok_or_else(invalid_record)?;
+    error.code = code.clone();
+    Ok(error)
+}
+
+pub(super) fn record_plain_refusal(error: &Anomaly) -> Result<Outcome> {
+    Ok(Outcome::Refused { error: decode_refusal(encode_refusal(error)?)? })
+}
+
 fn outcome(outcome: &Outcome) -> Result<proto::Outcome> {
     use proto::outcome::Kind;
     let kind = match outcome {
@@ -209,8 +279,7 @@ fn outcome(outcome: &Outcome) -> Result<proto::Outcome> {
         Outcome::Otherwise { failed } => Kind::Otherwise(proto::outcome::Otherwise {
             failed: failed.iter().map(|&guard| guard as u64).collect(),
         }),
-        Outcome::Refused { error } => Kind::Refused(serde_json::to_vec(error)
-            .map_err(|error| Anomaly::from_code(crate::errors::RECORD_ENCODING, error.to_string()))?),
+        Outcome::Refused { error } => Kind::RecordedRefusal(encode_refusal(error)?),
     };
     Ok(proto::Outcome { kind: Some(kind) })
 }
@@ -222,6 +291,7 @@ fn outcome_of(outcome: Option<proto::Outcome>) -> Result<Outcome> {
         Kind::Otherwise(otherwise) => Outcome::Otherwise {
             failed: otherwise.failed.into_iter().map(|guard| index(guard, "failed guard")).collect::<Result<_>>()?,
         },
+        Kind::RecordedRefusal(refused) => Outcome::Refused { error: decode_refusal(refused)? },
         Kind::Refused(error) => Outcome::Refused {
             error: serde_json::from_slice(&error).map_err(|error| family::invalid(error.to_string()))?,
         },
@@ -708,6 +778,20 @@ mod tests {
 
     use super::*;
     use rtdb_typed::submit::{AddResult, Branch, Key, RowDeadlineAddress, RowDeadlineEdited};
+
+    #[test]
+    fn every_declared_receipted_refusal_preserves_its_code_and_context() {
+        let codes = REFUSAL_CODES.iter().map(|(_, code)| code.clone())
+            .chain(std::iter::once(rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict).code()));
+        for code in codes {
+            let error = Anomaly::from_code(code, "a definite refusal").with_context("before", 12.into());
+            let original = Outcome::Refused { error: error.clone() };
+            let stored = outcome(&original).unwrap();
+            assert!(matches!(stored.kind, Some(proto::outcome::Kind::RecordedRefusal(_))));
+            assert_eq!(outcome_of(Some(stored)).unwrap(), original);
+            assert!(encode_refusal(&error.with_prior_use_unknown()).is_err());
+        }
+    }
 
     fn record(effects: Vec<Effect>, metadata: Metadata) -> ResolvedTransact {
         let request = GuardedWrite {

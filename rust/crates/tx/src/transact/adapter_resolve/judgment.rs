@@ -96,12 +96,13 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             "Owner counter settlement requires unrestricted authority and the current incarnation",
         ));
     }
-    let assign = |previous| match time {
-        Some(Ok(granted)) => Ok(granted),
-        Some(Err(refusal)) => Err(refusal.into()),
-        None => crate::system_time::assign(None, previous, crate::system_time::TimeReq::Observed(now.0))
-            .map(Timestamp)
-            .map_err(Refusal::from),
+    let time = time.unwrap_or(GrantedTime {
+        predecessor: head(view).time,
+        request: crate::system_time::TimeReq::Observed(now.0),
+        lead: None,
+    });
+    let assign = |_| {
+        time.assigned().map_err(Refusal::from)
     };
     let assigned = assign(head(view).time.map(|time| time.0)).ok();
     let mut predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, assigned, typed_places, answer_replays)?;
@@ -218,8 +219,6 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     } else {
         None
     };
-    let frame = batch.encode()?;
-    let evidence = SubmitFrame::decode(&frame)?.evidence(adapter::batch_digest(&frame));
     // The tables the head places by their keys' places; a table this batch defines placed is placed from its define on.
     let placed = |table: &TableRef| view.head.snapshot().placement(table).placed_by_key_place();
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: batch.time() };
@@ -268,6 +267,10 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             (Outcome::Refused { error: recorded_refusal(cause) }, Decided { effects, ..Decided::default() })
         }
     };
+    batch.set_metadata_digest(metadata.submit_digest()?);
+    batch.set_time_assignment(time);
+    let frame = batch.encode()?;
+    let evidence = SubmitFrame::decode(&frame)?.evidence(adapter::batch_digest(&frame));
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
         erasure: effects.iter().any(Effect::records_erasure)

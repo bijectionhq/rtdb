@@ -4603,7 +4603,7 @@ async fn a_seated_grant_cannot_precede_its_seed_rounds_not_durable_before() {
         db.state().stream, &witnessed, Timestamp::MIN, rtdb_tx::time_window::TimeWindow::OPEN,
     ).unwrap();
     let position = db.state().stream.lsn(grant.version).unwrap();
-    let time = grant.time.unwrap();
+    let time = grant.time.assigned().unwrap();
     assert_eq!(position, spec.next);
     assert_eq!(time, seed_upper);
     assert!(time.0 >= seed.not_durable_before(position).unwrap());
@@ -4625,7 +4625,7 @@ async fn witnessed_write_grant_advances_only_after_position_validation() {
     let census_floor = Timestamp(witnessed.upper().0 + 1);
     let window = TimeWindow { before: Some(census_floor), ..TimeWindow::OPEN };
     let grant = spec.grant_witnessed(stream, &witnessed, census_floor, window).unwrap();
-    assert_eq!(grant.time, Ok(census_floor));
+    assert_eq!(grant.time.assigned(), Ok(census_floor));
     assert_eq!(grant.fit, WindowFit::Late);
     assert_eq!(grant.version, stream.version(before_next).unwrap());
     assert_eq!(grant.frame().position, grant.version);
