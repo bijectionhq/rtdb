@@ -252,6 +252,11 @@ async fn a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repai
     assert!(keys[0].starts_with(&format!("{prefix}00000000000000000000/after_erase/{}/", retired.id)));
 
     let timers = restarted.timers();
+    let page = timers.armed_row_deadlines(&pool, (0, 0), None, 1, 1, |_, _| true).await.unwrap();
+    assert!(page.deadlines.is_empty());
+    let next = timers.armed_row_deadlines(&pool, (0, 0), page.resume.as_ref(), 1, 1, |_, _| true).await.unwrap();
+    assert_eq!(next.deadlines[0].timer, row);
+
     let rebuilt = timers.rebuild(&pool, &bucket).await.unwrap();
     assert_eq!(rebuilt.len(), 1);
     assert_eq!(rebuilt[0].marker, home);
@@ -262,9 +267,7 @@ async fn a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repai
     assert_eq!(timers.due(&pool, &bucket, 0, 1).await.unwrap(), rebuilt);
 
     let page = timers.armed_row_deadlines(&pool, (0, 0), None, 1, 1, |_, _| true).await.unwrap();
-    assert!(page.deadlines.is_empty());
-    let next = timers.armed_row_deadlines(&pool, (0, 0), page.resume.as_ref(), 1, 1, |_, _| true).await.unwrap();
-    assert_eq!(next.deadlines[0].timer, row);
+    assert_eq!(page.deadlines[0].timer, row);
 
     runner.fire_work(&rebuilt[0], false).await.unwrap();
     assert_eq!(*exec.row_fires.lock(), vec![row.event_id]);
