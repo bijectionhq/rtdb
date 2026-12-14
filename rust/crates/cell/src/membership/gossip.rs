@@ -237,7 +237,7 @@ mod tests {
         let node = Arc::new(GossipNode(Membership::default()));
         publish(&node, &registers, &pool, wall.as_ref()).await;
         let cancel = CancellationToken::new();
-        let serving = tokio::spawn(peer::serve(listener, network.monotonic().clone(), identity, Arc::clone(&wall), node.clone(), cancel.clone()));
+        let serving = tokio::spawn(peer::serve(listener, network.monotonic().clone(), identity.clone(), Arc::clone(&wall), node.clone(), cancel.clone()));
 
         let Followed::Behind(summary) = client.follow(&pool, &target, None, wall.as_ref()).await.unwrap() else {
             panic!("a follower without a view reads the checkpoint from storage");
@@ -259,11 +259,19 @@ mod tests {
         assert_eq!(second.records().len(), 514);
 
         assert!(client.follow(&Pool::new("wrong-pool"), &target, None, wall.as_ref()).await.is_err());
-        let newest = node.0.pool(&pool).unwrap();
-        node.0.replace(&pool, Some(newest.as_ref()), Some(PoolView::new(
+        cancel.cancel();
+        serving.await.unwrap().unwrap();
+
+        let stale = Arc::new(GossipNode(Membership::default()));
+        stale.0.replace(&pool, None, Some(PoolView::new(
             first.tag.clone(), MembershipSummaryRecord::clone(&first.summary), first.adverts.clone(), first.log.clone(),
         ).unwrap()));
-        assert!(client.follow(&pool, &target, Some(&second), wall.as_ref()).await.is_err(), "an older peer view is stale");
+        let listener = network.bind(NetAddress::memory("node.test:7000")).await.unwrap();
+        let cancel = CancellationToken::new();
+        let serving = tokio::spawn(peer::serve(listener, network.monotonic().clone(), identity, Arc::clone(&wall), stale, cancel.clone()));
+        let error = client.follow(&pool, &target, Some(&second), wall.as_ref()).await.err().unwrap();
+        assert_eq!(error.code, crate::errors::MEMBERSHIP_GOSSIP);
+        assert_eq!(error.message.as_deref(), Some("Peer membership is stale"));
 
         cancel.cancel();
         serving.await.unwrap().unwrap();
