@@ -231,7 +231,7 @@ mod tests {
         holder.install(GenerationFloorLease { epoch: 3, floors: closed, expires_at: now + Duration::from_secs(20) });
         assert_eq!(holder.floor(now, &protection), Ok(Some(GenerationFloor::Exhausted)));
 
-        let unit = GenerationUnit { protection, generation: 9 }.into_unit();
+        let unit = GenerationUnit { protection, generation: 9 }.to_unit();
         let units = BTreeSet::from([unit]);
         let arm = GenerationFloors::default();
         assert_eq!(

@@ -779,7 +779,6 @@ mod tests {
     #[test]
     fn a_recorded_answer_opens_only_under_its_original_address_and_cut() {
         use rtdb_index::witness::MembershipRange;
-        use rtdb_value::key_range::KeyRange;
 
         let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(40) };
         let selection = WitnessSelection {
@@ -791,7 +790,7 @@ mod tests {
         };
         let footprint = DerivedFootprint::place_selection().with_membership(MembershipRange {
             section: SectionKey { table: TableRef::new("app", "registry"), identity: [2; 32], generation: 1 },
-            range: KeyRange::new(vec![1], Some(vec![2])).unwrap(),
+            range: (vec![1], vec![2]),
             place: b"registry".to_vec(), family: b"family".to_vec(), arity: 1, member_column: 0, valid: None,
         });
         let answer = RecordedAnswer {
