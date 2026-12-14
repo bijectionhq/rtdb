@@ -76,7 +76,7 @@ impl DatabaseLog {
         let mut annex = self.read_annex(&observed).await?;
         if annex.row_deadline_append.is_some() { return Err(Refusal::Busy.into()); }
         annex.row_deadlines = next;
-        self.write_annex(observed.version, annex).await
+        self.update_annex(&observed, annex).await
     }
 
     /// Commits the row-deadline firing into the head annex via the same head CAS.
@@ -109,7 +109,7 @@ impl DatabaseLog {
         if annex.row_deadline_append == Some(append) { return Ok(observed); }
         if annex.row_deadline_append.is_some() { return Err(Refusal::Busy.into()); }
         annex.row_deadline_append = Some(append);
-        self.write_annex(observed.version, annex).await
+        self.update_annex(&observed, annex).await
     }
 
     pub async fn cancel_unwritten_row_deadline_append(&self, observed: Versioned<Head>, append: RowDeadlineAppend) -> WriteResult<Versioned<Head>> {
@@ -118,7 +118,7 @@ impl DatabaseLog {
             return Err(Refusal::InvalidBasis.into());
         }
         annex.row_deadline_append = None;
-        self.write_annex(observed.version, annex).await
+        self.update_annex(&observed, annex).await
     }
 
     /// Selects the index roots from the exact append. A sealed head can resolve its frozen index without a new CAS.
@@ -149,7 +149,7 @@ impl DatabaseLog {
         if annex.row_deadline_append.is_none() { return Ok(observed); }
         annex.row_deadlines = self.decided_row_deadline_roots(&observed.value, &annex).await?;
         annex.row_deadline_append = None;
-        self.write_annex(observed.version, annex).await
+        self.update_annex(&observed, annex).await
     }
 
     async fn decided_row_deadline_roots(&self, head: &Head, annex: &HeadAnnex) -> ReadResult<RowDeadlineRoots> {

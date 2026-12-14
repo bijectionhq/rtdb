@@ -198,21 +198,24 @@ impl HeadAnnex {
         self.control_digest.filter(|control| control.kind == kind)
     }
 
-    pub fn encode(&self) -> Bytes {
+    /// The annex's bytes. `TooLarge` when the inline control section or the lineage stamps exceed the `u16` their
+    /// lengths are written in: an annex that cannot be read back is never written.
+    pub fn encode(&self) -> Result<Bytes, logkeeper_contract::Refusal> {
         if let Some(control) = self.control_digest {
-            return bounded::encode(self, control);
+            return Ok(bounded::encode(self, control));
         }
         if *self == Self::default() {
-            return Bytes::new();
+            return Ok(Bytes::new());
         }
-        let control_len = u16::try_from(self.control.len()).expect("control annex section fits u16");
+        let too_large = || logkeeper_contract::Refusal::TooLarge { max: usize::from(u16::MAX) };
+        let control_len = u16::try_from(self.control.len()).map_err(|_| too_large())?;
         let mut bytes = Vec::new();
         if let Some(at) = self.floor_lsn {
             bytes.extend_from_slice(TAG_V7);
             bytes.extend_from_slice(&at.0.to_be_bytes());
         }
         if !self.lineage_stamps.is_empty() {
-            let count = u16::try_from(self.lineage_stamps.len()).expect("lineage stamp annex section fits u16");
+            let count = u16::try_from(self.lineage_stamps.len()).map_err(|_| too_large())?;
             bytes.extend_from_slice(TAG_V6);
             bytes.extend_from_slice(&count.to_be_bytes());
             for namespace in &self.lineage_stamps {
@@ -247,7 +250,7 @@ impl HeadAnnex {
         if let Some(retained) = self.retained_deadline_slots {
             bytes.extend_from_slice(&retained);
         }
-        bytes.into()
+        Ok(bytes.into())
     }
 }
 
@@ -286,14 +289,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_annex_whose_sections_exceed_their_length_field_refuses_to_encode() {
+        let control = HeadAnnex { control: Bytes::from(vec![0; usize::from(u16::MAX) + 1]), ..HeadAnnex::default() };
+        assert_eq!(control.encode(), Err(logkeeper_contract::Refusal::TooLarge { max: usize::from(u16::MAX) }));
+        let stamps = (0..=u32::from(u16::MAX)).map(|n| {
+            let mut namespace = [0; 32];
+            namespace[..4].copy_from_slice(&n.to_be_bytes());
+            namespace
+        }).collect();
+        let stamped = HeadAnnex { lineage_stamps: stamps, ..HeadAnnex::default() };
+        assert_eq!(stamped.encode(), Err(logkeeper_contract::Refusal::TooLarge { max: usize::from(u16::MAX) }));
+    }
+
+    #[test]
     fn a_raised_floor_round_trips_its_physical_archive_bound_separately() {
         let mut annex = full();
-        let legacy = HeadAnnex::decode(&annex.encode()).unwrap();
+        let legacy = HeadAnnex::decode(&annex.encode().unwrap()).unwrap();
         assert_eq!(legacy.floor.position, 9);
         assert_eq!(legacy.floor_lsn, None);
 
         annex.floor_lsn = Some(Lsn(5));
-        let encoded = annex.encode();
+        let encoded = annex.encode().unwrap();
         assert!(encoded.starts_with(TAG_V7));
         assert_eq!(HeadAnnex::decode(&encoded), Some(annex));
         let head = logkeeper_contract::Versioned {
@@ -314,11 +330,11 @@ mod tests {
             retained_deadline_slots: value.row_deadlines.slots,
             ..value.clone()
         };
-        let terminal = retired.encode();
+        let terminal = retired.encode().unwrap();
         assert!(terminal.len() <= logkeeper_contract::MAX_HEAD_ANNEX);
         assert_eq!(HeadAnnex::decode(&terminal), Some(retired));
 
-        let encoded = value.encode();
+        let encoded = value.encode().unwrap();
         assert!(encoded.len() <= logkeeper_contract::MAX_HEAD_ANNEX);
         assert_eq!(HeadAnnex::decode(&encoded), Some(value));
         assert_eq!(HeadAnnex::decode(&encoded[..encoded.len() - 1]), None);
@@ -343,11 +359,11 @@ mod tests {
             collected_before: 7,
             ..HeadAnnex::default()
         };
-        assert_eq!(HeadAnnex::decode(&annex.encode()), Some(annex.clone()));
+        assert_eq!(HeadAnnex::decode(&annex.encode().unwrap()), Some(annex.clone()));
         annex.collected_before = 10;
-        assert_eq!(HeadAnnex::decode(&annex.encode()), None);
+        assert_eq!(HeadAnnex::decode(&annex.encode().unwrap()), None);
         annex.collected_before = 0;
-        assert_eq!(HeadAnnex::decode(&annex.encode()), Some(annex));
+        assert_eq!(HeadAnnex::decode(&annex.encode().unwrap()), Some(annex));
     }
 
     /// The v4 bytes of `full()`, written out by hand from the v4 layout as RTDB wrote it before R60: the bytes an annex with
@@ -395,21 +411,21 @@ mod tests {
 
     #[test]
     fn an_annex_without_a_version_ceiling_encodes_the_v4_bytes_unchanged() {
-        assert_eq!(full().encode().as_ref(), v4_bytes().as_slice());
+        assert_eq!(full().encode().unwrap().as_ref(), v4_bytes().as_slice());
         assert_eq!(HeadAnnex::decode(&v4_bytes()), Some(full()));
         let floor_only = HeadAnnex { floor: RestorableFloor { position: 3, time_micros: None }, ..HeadAnnex::default() };
         let mut v4 = b"rtdb/head-annex/v4\0".to_vec();
         v4.extend_from_slice(&3u64.to_be_bytes());
         v4.extend_from_slice(&[0, 0, 0, 0, 0, 0]);
-        assert_eq!(floor_only.encode().as_ref(), v4.as_slice());
-        assert!(HeadAnnex::default().encode().is_empty(), "an empty annex stays empty");
+        assert_eq!(floor_only.encode().unwrap().as_ref(), v4.as_slice());
+        assert!(HeadAnnex::default().encode().unwrap().is_empty(), "an empty annex stays empty");
     }
 
     #[test]
     fn the_head_annex_v5_round_trips_the_version_ceiling_over_the_v4_body() {
         let ceiling = Version(1 << 32);
         let value = HeadAnnex { version_ceiling: Some(ceiling), ..full() };
-        let encoded = value.encode();
+        let encoded = value.encode().unwrap();
         assert!(encoded.len() <= logkeeper_contract::MAX_HEAD_ANNEX);
         let mut expected = b"rtdb/head-annex/v5\0".to_vec();
         expected.extend_from_slice(&ceiling.0.to_be_bytes());
@@ -422,9 +438,9 @@ mod tests {
         assert_eq!(HeadAnnex::decode(&trailing), None);
 
         let ceiling_only = HeadAnnex { version_ceiling: Some(ceiling), ..HeadAnnex::default() };
-        assert_eq!(HeadAnnex::decode(&ceiling_only.encode()), Some(ceiling_only));
+        assert_eq!(HeadAnnex::decode(&ceiling_only.encode().unwrap()), Some(ceiling_only));
         let dropped = HeadAnnex { version_ceiling: None, ..value };
-        assert_eq!(dropped.encode().as_ref(), v4_bytes().as_slice());
+        assert_eq!(dropped.encode().unwrap().as_ref(), v4_bytes().as_slice());
     }
 
     #[test]
@@ -440,7 +456,7 @@ mod tests {
         for (original, body) in [(HeadAnnex::default(), default_body), (full(), v4), (ceiled, v5)] {
             let stamped = HeadAnnex { lineage_stamps: namespaces.clone(), ..original.clone() };
             let expected = [prefix.as_slice(), body.as_slice()].concat();
-            assert_eq!(stamped.encode().as_ref(), expected.as_slice());
+            assert_eq!(stamped.encode().unwrap().as_ref(), expected.as_slice());
             assert_eq!(HeadAnnex::decode(&expected), Some(stamped));
             assert_eq!(HeadAnnex::decode(&expected[..prefix.len()]), None);
             let empty_prefix = [b"rtdb/head-annex/v6\0\0\0".as_slice(), body.as_slice()].concat();
@@ -451,20 +467,20 @@ mod tests {
                 noncanonical[first_namespace..first_namespace + 32].fill(first_namespace_byte);
                 assert_eq!(HeadAnnex::decode(&noncanonical), None);
             }
-            assert!(!original.encode().starts_with(TAG_V6));
+            assert!(!original.encode().unwrap().starts_with(TAG_V6));
         }
     }
 
     #[test]
     fn retired_v8_prefix_is_refused_over_a_valid_annex() {
-        let surviving = full().encode();
+        let surviving = full().encode().unwrap();
         let retired = b"rtdb/head-annex/v8\0\0\x01\0\0\0\0\0\0\0\x01\0\x08external";
         assert!(HeadAnnex::decode(&[retired.as_slice(), surviving.as_ref()].concat()).is_none());
     }
 
     #[test]
     fn retired_v9_prefix_is_refused_over_a_valid_annex() {
-        let surviving = full().encode();
+        let surviving = full().encode().unwrap();
         let retired = [
             b"rtdb/head-annex/v9\0\0\x01".as_slice(),
             &[2; 16],

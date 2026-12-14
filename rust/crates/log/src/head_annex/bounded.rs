@@ -165,7 +165,7 @@ mod tests {
         };
         for kind in [ControlKind::Standing, ControlKind::Move, ControlKind::Terminal, ControlKind::Resume] {
             let annex = HeadAnnex { control_digest: Some(ControlDigest { kind, digest: [5; 32] }), ..annex.clone() };
-            let bytes = annex.encode();
+            let bytes = annex.encode().unwrap();
             assert_eq!(bytes.len(), 238);
             assert_eq!(HeadAnnex::decode(&bytes), Some(annex));
             let mut corrupted = bytes.to_vec();

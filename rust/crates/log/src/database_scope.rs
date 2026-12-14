@@ -18,7 +18,8 @@ use crate::log_address;
 use crate::append_capacity::AppendCapacity;
 use crate::recovery_history::SegmentShipper;
 
-const MAX_ANNEX_RETRY: usize = 16;
+/// Compare-and-set attempts an annex change makes over the heads competing annex writes leave before answering Busy.
+pub(crate) const MAX_ANNEX_RETRY: usize = 16;
 
 mod terminal_segments;
 pub use terminal_segments::{TerminalSegment, TerminalSegments};
@@ -613,7 +614,7 @@ impl DatabaseLog {
         }
         match &self.scoped_heads {
             Some(registers) => registers.encode_annex(&self.db, &mut annex).await.map_err(crate::scoped_head::read_error),
-            None => Ok(annex.encode()),
+            None => annex.encode(),
         }
     }
 
@@ -676,14 +677,18 @@ impl DatabaseLog {
         }
     }
 
-    pub(crate) async fn write_annex(
-        &self, version: HeadVersion, mut annex: crate::head_annex::HeadAnnex,
+    /// The one path every annex change takes: `annex`, opened from `head` by [`Self::read_annex`] and changed, is
+    /// compare-and-set at `head`'s version. A moving head is refused first, and the scoped register externalizes the
+    /// neutral record and gates a resuming head, so no caller encodes an annex or chooses those checks itself.
+    pub(crate) async fn update_annex(
+        &self, head: &Versioned<Head>, mut annex: HeadAnnex,
     ) -> WriteResult<Versioned<Head>> {
+        self.require_not_moving(head).await?;
         let bytes = match &self.scoped_heads {
             Some(registers) => registers.encode_annex(&self.db, &mut annex).await.map_err(crate::scoped_head::read_error)?,
-            None => annex.encode(),
+            None => annex.encode()?,
         };
-        self.heads.set_annex(&self.db, version, bytes).await
+        self.heads.set_annex(&self.db, head.version, bytes).await
     }
 
     /// Opens the Cell standing named by the observed head's annex.
@@ -708,7 +713,7 @@ impl DatabaseLog {
 
     /// Marks a namespace in its ledger's head before appending its first lineage stamp.
     pub async fn mark_lineage_stamp(&self, writer_epoch: u64, namespace: Digest32) -> WriteResult<()> {
-        for _ in 0..8 {
+        for _ in 0..MAX_ANNEX_RETRY {
             let observed = self.observe_head().await?;
             self.require_not_moving(&observed.head).await?;
             if observed.writer_epoch != writer_epoch || !matches!(&observed.head.value, Head::Hot { .. }) {
@@ -718,7 +723,7 @@ impl DatabaseLog {
             if !annex.lineage_stamps.insert(namespace) {
                 return Ok(());
             }
-            match self.write_annex(observed.head.version, annex).await {
+            match self.update_annex(&observed.head, annex).await {
                 Ok(kept) => {
                     if !self.read_annex(&kept).await?.lineage_stamps.contains(&namespace) {
                         return Err(Refusal::Corrupted.into());
@@ -749,7 +754,7 @@ impl DatabaseLog {
         } else {
             return Err(Refusal::Corrupted.into());
         }
-        self.write_annex(observed.version, annex).await
+        self.update_annex(&observed, annex).await
     }
 
     async fn birth_feed_key(&self) -> WriteResult<FeedKey> {

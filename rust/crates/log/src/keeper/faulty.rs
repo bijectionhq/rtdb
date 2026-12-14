@@ -1,11 +1,12 @@
 //! Passive deterministic fault decorators for Logkeeper's [`KeeperPort`] and [`Objects`],
 //! constructible only from [`Consultation`] (Pass O §3.2, N10(b), N10(c)).
 
-use std::sync::Arc;
+use std::{future::Future, sync::Arc};
 
 use bytes::Bytes;
 use logkeeper::{Condition, KeeperPort, PortError, RegisterError, Objects, Tag};
-use logkeeper_contract::{BoxFuture, KeeperId, KeyDigest, Member, NodeId};
+use logkeeper_contract::{BoxFuture, DbRef, KeeperId, KeyDigest, Member, NodeId, SealEnvelope};
+use logkeeper_proto::TaggedObject;
 use logkeeper_proto::{SegReply, SegRequest};
 use rtdb_effects::deterministic::{CallSite, Consultation, ProcessIdentity};
 
@@ -138,26 +139,39 @@ impl<R> FaultyRegisters<R> {
     }
 }
 
+impl<R: Objects + Send + Sync> FaultyRegisters<R> {
+    /// Runs `call` under the fault plan's verdict for `operation` on `key`: a refused consultation fails before the
+    /// call, and a lost acknowledgement turns the call's outcome `Ambiguous` after it took effect.
+    async fn faulted<T, F>(
+        &self, operation: &'static str, key: &str, call: impl FnOnce() -> F,
+    ) -> Result<T, RegisterError>
+    where
+        F: Future<Output = Result<T, RegisterError>>,
+    {
+        let site = CallSite::new("registers", operation, key);
+        let lose_ack = self
+            .consultation
+            .consult_call_async(&self.process, &site)
+            .await
+            .map_err(|a| {
+                RegisterError::Failed(format!("{}: {}", a.code, a.message.unwrap_or_default()))
+            })?;
+        let out = call().await?;
+        if lose_ack {
+            return Err(RegisterError::Ambiguous);
+        }
+        Ok(out)
+    }
+}
+
+/// Every [`Objects`] method reaches the inner registers under the same fault plan: a register's own register-input and
+/// seal paths are never replaced by the trait's defaults.
 impl<R: Objects + Send + Sync> Objects for FaultyRegisters<R> {
     fn get<'a>(
         &'a self,
         key: &'a str,
     ) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
-        Box::pin(async move {
-            let site = CallSite::new("registers", "get", key);
-            let lose_ack = self
-                .consultation
-                .consult_call_async(&self.process, &site)
-                .await
-                .map_err(|a| {
-                    RegisterError::Failed(format!("{}: {}", a.code, a.message.unwrap_or_default()))
-                })?;
-            let out = self.inner.get(key).await?;
-            if lose_ack {
-                return Err(RegisterError::Ambiguous);
-            }
-            Ok(out)
-        })
+        Box::pin(self.faulted("get", key, move || self.inner.get(key)))
     }
 
     fn put_if<'a>(
@@ -166,21 +180,42 @@ impl<R: Objects + Send + Sync> Objects for FaultyRegisters<R> {
         bytes: Bytes,
         condition: Condition,
     ) -> BoxFuture<'a, Result<Tag, RegisterError>> {
-        Box::pin(async move {
-            let site = CallSite::new("registers", "put", key);
-            let lose_ack = self
-                .consultation
-                .consult_call_async(&self.process, &site)
-                .await
-                .map_err(|a| {
-                    RegisterError::Failed(format!("{}: {}", a.code, a.message.unwrap_or_default()))
-                })?;
-            let out = self.inner.put_if(key, bytes, condition).await?;
-            if lose_ack {
-                return Err(RegisterError::Ambiguous);
-            }
-            Ok(out)
-        })
+        Box::pin(self.faulted("put", key, move || self.inner.put_if(key, bytes, condition)))
+    }
+
+    fn get_with_register_input<'a>(
+        &'a self,
+        key: &'a str,
+        db: &'a DbRef,
+        input: &'a Bytes,
+    ) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
+        Box::pin(self.faulted("get", key, move || self.inner.get_with_register_input(key, db, input)))
+    }
+
+    fn get_for_seal<'a>(
+        &'a self,
+        key: &'a str,
+        envelope: &'a SealEnvelope,
+    ) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
+        Box::pin(self.faulted("get", key, move || self.inner.get_for_seal(key, envelope)))
+    }
+
+    fn put_for_seal<'a>(
+        &'a self,
+        key: &'a str,
+        bytes: Bytes,
+        condition: Condition,
+        envelope: &'a SealEnvelope,
+    ) -> BoxFuture<'a, Result<Tag, RegisterError>> {
+        Box::pin(self.faulted("put", key, move || self.inner.put_for_seal(key, bytes, condition, envelope)))
+    }
+
+    fn get_if_changed<'a>(
+        &'a self,
+        key: &'a str,
+        known: Option<&'a Tag>,
+    ) -> BoxFuture<'a, Result<TaggedObject, RegisterError>> {
+        Box::pin(self.faulted("get", key, move || self.inner.get_if_changed(key, known)))
     }
 }
 
@@ -202,5 +237,39 @@ impl Objects for ArcObjects {
         condition: Condition,
     ) -> BoxFuture<'a, Result<Tag, RegisterError>> {
         self.0.put_if(key, bytes, condition)
+    }
+    fn get_with_register_input<'a>(
+        &'a self,
+        key: &'a str,
+        db: &'a DbRef,
+        input: &'a Bytes,
+    ) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
+        self.0.get_with_register_input(key, db, input)
+    }
+
+    fn get_for_seal<'a>(
+        &'a self,
+        key: &'a str,
+        envelope: &'a SealEnvelope,
+    ) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
+        self.0.get_for_seal(key, envelope)
+    }
+
+    fn put_for_seal<'a>(
+        &'a self,
+        key: &'a str,
+        bytes: Bytes,
+        condition: Condition,
+        envelope: &'a SealEnvelope,
+    ) -> BoxFuture<'a, Result<Tag, RegisterError>> {
+        self.0.put_for_seal(key, bytes, condition, envelope)
+    }
+
+    fn get_if_changed<'a>(
+        &'a self,
+        key: &'a str,
+        known: Option<&'a Tag>,
+    ) -> BoxFuture<'a, Result<TaggedObject, RegisterError>> {
+        self.0.get_if_changed(key, known)
     }
 }

@@ -52,17 +52,17 @@ impl DatabaseLog {
     /// retried over the head it left; an outcome left unknown is settled by reading the head back, since a raise repeated
     /// over its own landed write changes nothing.
     pub async fn raise_version_ceiling(&self, ceiling: Version) -> WriteResult<Version> {
-        for _ in 0..8 {
+        for _ in 0..crate::database_scope::MAX_ANNEX_RETRY {
             let head = self.observe_head().await?.head;
             if let Head::End { .. } = &head.value {
                 return Err(Refusal::Ended { current: Box::new(head) }.into());
             }
-            let mut annex = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?;
+            let mut annex = self.read_annex(&head).await?;
             if let Some(held) = annex.version_ceiling.filter(|held| *held >= ceiling) {
                 return Ok(held);
             }
             annex.version_ceiling = Some(ceiling);
-            match self.heads.set_annex(&self.db, head.version, annex.encode()).await {
+            match self.update_annex(&head, annex).await {
                 Ok(committed) => {
                     return version_ceiling(&committed)?.filter(|held| *held >= ceiling).ok_or_else(|| Refusal::Corrupted.into());
                 }

@@ -160,7 +160,7 @@
         "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
-        "marking a ledger stamp compares the current writer epoch and the observed head version (R84 G3)": "pub async fn mark_lineage_stamp[\\s\\S]*?observed\\.writer_epoch != writer_epoch[\\s\\S]*?\\.lineage_stamps\\.insert\\(namespace\\)[\\s\\S]*?write_annex\\(observed\\.head\\.version, annex\\)"
+        "marking a ledger stamp compares the current writer epoch and the observed head version (R84 G3)": "pub async fn mark_lineage_stamp[\\s\\S]*?observed\\.writer_epoch != writer_epoch[\\s\\S]*?\\.lineage_stamps\\.insert\\(namespace\\)[\\s\\S]*?update_annex\\(&observed\\.head, annex\\)"
       }
     },
     {

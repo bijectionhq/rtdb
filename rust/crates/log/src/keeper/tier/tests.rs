@@ -1074,7 +1074,7 @@ async fn a_controlled_park_selects_the_standing_at_the_epoch_ending_seal() {
     let park = Next::Park { root: Bytes::from_static(b"parked"), through: end, chain, last_masking: Lsn(0) };
     let mut newer = HeadAnnex::default();
     newer.control = Bytes::from_static(b"predecessor standing");
-    let newer = log.heads.set_annex(&log.db, head.version, newer.encode()).await.unwrap();
+    let newer = log.heads.set_annex(&log.db, head.version, newer.encode().unwrap()).await.unwrap();
     let standing = Bytes::from_static(b"suspended at the park seal");
     let stale = log.seal_parked_with_standing(head.version, park.clone(), RecordedCut::default(), standing.clone()).await.unwrap_err();
     assert!(matches!(stale, WriteError::Definite(Refusal::HeadMoved { .. })));

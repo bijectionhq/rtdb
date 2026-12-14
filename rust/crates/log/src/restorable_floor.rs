@@ -47,10 +47,10 @@ impl DatabaseLog {
         if let Head::End { .. } = &head.value {
             return Err(Refusal::Ended { current: Box::new(head.clone()) }.into());
         }
-        let mut annex = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?;
+        let mut annex = self.read_annex(head).await?;
         let now = crate::KeeperTime::new(self).witness().await.map_err(|_| Refusal::Unreachable)?;
         if record_release(&mut annex, candidate, now)? {
-            let committed = self.heads.set_annex(&self.db, head.version, annex.encode()).await?;
+            let committed = self.update_annex(head, annex).await?;
             return Ok(RetainedHistory::from_head(&committed)?);
         }
         Ok(RetainedHistory::from_head(head)?)
@@ -75,7 +75,7 @@ impl DatabaseLog {
     ) -> WriteResult<Versioned<Head>> {
         let epoch = observed.writer_epoch;
         let original = observed.head.clone();
-        for _ in 0..8 {
+        for _ in 0..crate::database_scope::MAX_ANNEX_RETRY {
             let head = observed.head;
             self.require_not_moving(&head).await?;
             let current = RestorableFloor::from_head(&head)?;
@@ -105,7 +105,7 @@ impl DatabaseLog {
             }
             annex.floor = floor;
             annex.floor_lsn = archive_boundary;
-            match self.heads.set_annex(&self.db, head.version, annex.encode()).await {
+            match self.update_annex(&head, annex).await {
                 Ok(committed) if RestorableFloor::from_head(&committed)?.position >= floor.position => return Ok(committed),
                 Ok(_) => return Err(Refusal::Corrupted.into()),
                 Err(WriteError::Definite(Refusal::HeadMoved { .. })) => observed = self.observe_head().await?,
@@ -153,7 +153,7 @@ mod tests {
         let mut annex = HeadAnnex { floor: RestorableFloor { position: 11, time_micros: None }, ..HeadAnnex::default() };
         assert!(record_release(&mut annex, 12, now(0)).is_err());
         assert!(record_release(&mut annex, 7, now(0)).unwrap());
-        let mut reopened = HeadAnnex::decode(&annex.encode()).unwrap();
+        let mut reopened = HeadAnnex::decode(&annex.encode().unwrap()).unwrap();
         let deadline = i64::try_from(logkeeper_contract::L_KEY.as_micros()).unwrap();
         assert!(!record_release(&mut reopened, 11, now(deadline - 1)).unwrap());
         assert_eq!(reopened.collected_before, 0);

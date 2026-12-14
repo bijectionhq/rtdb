@@ -662,7 +662,7 @@ mod tests {
     fn annexed(value: Head, standing: &Standing) -> Versioned<Head> {
         let mut annex = rtdb_log::head_annex::HeadAnnex::default();
         annex.control = standing.encode().unwrap();
-        Versioned { version: HeadVersion(7), value, pool: logkeeper_testkit::test_pool("p1"), annex: annex.encode() }
+        Versioned { version: HeadVersion(7), value, pool: logkeeper_testkit::test_pool("p1"), annex: annex.encode().unwrap() }
     }
 
     fn cold(through: u64) -> Head {

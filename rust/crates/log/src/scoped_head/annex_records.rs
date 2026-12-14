@@ -251,7 +251,10 @@ impl ScopedHeadRegisters {
                 None
             };
         }
-        Ok(annex.encode())
+        annex.encode().map_err(|refusal| RegisterError::Refused {
+            code: crate::errors::REFUSED_INCORRECT.name.to_owned(),
+            detail: format!("The head annex cannot be encoded: {refusal:?}"),
+        })
     }
 }
 
