@@ -15,6 +15,12 @@
       "require": {
         "the configured host fixture uses the verifier": "(?s)pub async fn configured_principal\\(.*?Authenticator::open\\(AuthConfig::UserList.*?auth\\.verify_password\\(user, \"fixture-password\"\\)\\.await\\.unwrap\\(\\)"
       }
+    },
+    {
+      "paths": ["rust/crates/host/tests/noninterference/open.rs"],
+      "require": {
+        "the tenant proof regression controls for the same name and Trust rule on an open attachment": "(?s)async fn tenant_membership_requires_proof_of_the_account\\(\\).*?world\\.pg_client\\(TENANT_B, TENANT\\)\\.await;.*?MethodRule::any\\(Method::Trust\\).*?wire::Client::startup\\(&listener, TENANT_B, MAIN, None, None\\)\\.await.*?wire::rows\\(&named\\.query\\(.*?wire::Client::startup\\(&listener, TENANT_B, TENANT, None, None\\)\\.await.*?assert_eq!\\(wire::error_fields\\(&refusal\\)\\.0, \"42501\"\\);"
+      }
     }
   ]
 }

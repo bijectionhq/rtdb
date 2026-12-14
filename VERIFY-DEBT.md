@@ -6633,6 +6633,9 @@ Rust regressions and the new static mutation control are written and remain unru
 - Updated and unrun in `rtdb-trust`: `cargo test --locked -p rtdb-trust leafless_prefix_verifies_round_trips_and_extends_to_a_complete_chain`, `cargo test --locked -p rtdb-trust a_chain_under_a_cell_root_admits_in_every_pool_of_the_cell`, and `cargo test --locked -p rtdb-trust a_pool_signer_chain_admits_only_in_the_pool_it_names`.
 ## Authz noninterference qualification
 
+- Written and unrun. Run `cargo test --locked -p rtdb-host --test authz_noninterference tenant_membership_requires_proof_of_the_account -- --ignored` and `ShellTests.test_named_tenant_admission_positive_control_mutants`.
+  The Pgwire fixture checks the same named account against an open attachment and a restricted audience, with a successful password login as the restricted attachment's control.
+
 - Receipt namespace byte-preservation regression, written and unrun. Run `cargo test --locked -p rtdb-trust existing_receipt_namespace_bytes_are_preserved` and the controls in `ShellTests.test_receipt_namespace_encoding_mutants`.
 - OIDC proof lifetime across login outcomes and account capabilities, written and unrun. Run `cargo test --locked -p rtdb-auth --test oidc login_outcomes_and_account_capabilities_keep_the_oidc_proof` and the controls in `ShellTests.test_oidc_proof_is_preserved_in_login_and_chain_mutants`.
 - Delegated creator lockout, updated and unrun. Run `cargo test --locked -p rtdb-host --features hosted --lib hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read_its_birth` and the creator member controls in `ShellTests.test_authz_deny_by_default_mutants`.

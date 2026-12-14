@@ -2029,6 +2029,15 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("authz-configured-construction", law, original, (mutant,))
 
+    def test_named_tenant_admission_positive_control_mutants(self):
+        law = "the tenant proof regression controls for the same name and Trust rule on an open attachment"
+        for original, mutant in (
+            ("wire::Client::startup(&listener, TENANT_B, MAIN, None, None)",
+             "wire::Client::startup(&listener, CATALOG_READER, MAIN, None, None)"),
+            ('assert_eq!(wire::error_fields(&refusal).0, "42501");', 'assert!(!refusal.is_empty());'),
+        ):
+            self.check_rejected_replacements("authz-configured-construction", law, original, (mutant,))
+
     def test_root_observation_cell_mutants(self):
         for law, original, mutant in (
             ("observations use the authenticated source cell and signer pool",

@@ -599,3 +599,6 @@ invariant ScopedCredentialEnforcesScope {
 -- Installation administration evaluates the caller's grant on the requested effect before accessing the installation lifecycle.
 -- Denied Admin Create and Delete disclose the same refusal for an absent installation and a private installation.
 -- A denied Admin request performs its admission check and performs no installation lookup or effect.
+
+-- A configured name admitted by plaintext Trust can exercise its configured read grant on an open attachment.
+-- The same name cannot use the restricted tenant selector without proof of that account.

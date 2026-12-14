@@ -29,7 +29,8 @@ async fn tenant_membership_requires_proof_of_the_account() {
     );
     drop(authenticated);
 
-    let AuthConfig::UserList { users, grants, .. } = auth_config() else { unreachable!() };
+    let AuthConfig::UserList { users, mut grants, .. } = auth_config() else { unreachable!() };
+    grants.get_mut(TENANT_B).unwrap().insert(MAIN.into(), PolicyGrant::rights(RightSet::only(Right::Read)));
     let auth = AuthConfig::UserList { users, grants, rules: vec![MethodRule::any(Method::Trust)] };
     let auth =
         Authenticator::open(auth, world.running.node.memory().clone(), world.running.node.monotonic(), None)
@@ -43,7 +44,13 @@ async fn tenant_membership_requires_proof_of_the_account() {
         world.running.node.memory().clone(),
     )
     .await;
-    assert!(wire::Client::startup(&listener, TENANT_B, TENANT, None, None).await.is_err());
+    let mut named = wire::Client::startup(&listener, TENANT_B, MAIN, None, None).await
+        .ok().expect("the same name and Trust rule reach an open attachment");
+    assert_eq!(wire::rows(&named.query("SELECT COUNT(*) FROM visible_rows").await), [vec![Some(b"1".to_vec())]]);
+    drop(named);
+    let refusal = wire::Client::startup(&listener, TENANT_B, TENANT, None, None).await
+        .err().expect("the immutable tenant audience requires proof");
+    assert_eq!(wire::error_fields(&refusal).0, "42501");
     listener.shutdown();
     task.await.unwrap().unwrap();
     world.stop().await;
