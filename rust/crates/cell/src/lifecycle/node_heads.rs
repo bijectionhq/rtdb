@@ -124,7 +124,11 @@ impl HeadAuthority for NodeHeads {
                 self.heads.end_parked(db, expected_version, &decision).await
             }
             SealOp::Restore { expected_version, target_position, next_standing, retry_digest, kept, custody_edep } => {
-                let version = self.parked_version(db, expected_version).await?;
+                let version = if matches!(self.seats.locate(db).await?, Some((_, Place::Here))) {
+                    self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &next_standing).await?.version.0
+                } else {
+                    self.parked_version(db, expected_version).await?
+                };
                 let restored = self.seats.restore(db, version, target_position, retry_digest, kept, custody_edep).await?;
                 self.with_standing(db, restored, &next_standing).await
             }

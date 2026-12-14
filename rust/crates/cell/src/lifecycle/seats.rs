@@ -594,7 +594,7 @@ impl Seats {
         self.park_for(db, ParkPurpose::Idle).await
     }
 
-    /// An idle park may advance past annex edits that preserve the selected writer and Standing.
+    /// A park may advance past annex edits that preserve the selected writer and Standing.
     pub(super) async fn park_selected(&self, db: Db, expected: HeadVersion, standing: &Standing) -> Result<Versioned<Head>> {
         let log = self.log(db);
         let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
@@ -603,7 +603,7 @@ impl Seats {
             || observed.last_seal.0 > expected.0 || observed.head.version.0 < expected.0
             || Standing::read_live(&log, &observed.head).await? != *standing
         {
-            return Err(head_moved(db, "the writer or Standing selected for idle Park changed"));
+            return Err(head_moved(db, "the writer or Standing selected for Park changed"));
         }
         self.park(db).await
     }
