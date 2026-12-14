@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 rtdb-budget.workspace = true
+rtdb-sql-ident.workspace = true
 rtdb-value.workspace = true
 stacker.workspace = true
 

@@ -1,6 +1,6 @@
 //! String, identifier-quoting, and regex scalar callables (Pass I §3.2, §3.1).
 //!
-//! `quote_ident` delegates directly to `rtdb_sql_syntax::quote_ident`, sharing the single lexicon.
+//! `quote_ident` delegates directly to `rtdb_sql_ident::quote_ident`, sharing the single lexicon.
 //! `lower` and `upper` carry both text overloads and period-bound overloads in one `FunctionDef`
 //! so the catalog has one canonical name per callable.
 
@@ -359,7 +359,7 @@ fn eval_quote_ident(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let [a] = args else { return Err(str_err("QUOTE_IDENT expects 1 argument")); };
     if is_null(a) { return Ok(Value::Null); }
     let Value::Utf8(s) = a else { return Err(str_err("QUOTE_IDENT requires text input")); };
-    Ok(Value::Utf8(rtdb_sql_syntax::quote_ident(s)))
+    Ok(Value::Utf8(rtdb_sql_ident::quote_ident(s)))
 }
 
 fn eval_parse_ident(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -402,7 +402,7 @@ fn eval_format(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
             }
             Some('I') => {
                 if let Some(Value::Utf8(s)) = args.get(arg_idx) {
-                    out.push_str(&rtdb_sql_syntax::quote_ident(s));
+                    out.push_str(&rtdb_sql_ident::quote_ident(s));
                 }
                 arg_idx += 1;
             }

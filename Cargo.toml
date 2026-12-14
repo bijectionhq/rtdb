@@ -64,6 +64,7 @@ rtdb-query-operators = { path = "rust/crates/query-operators" }
 rtdb-query-scan = { path = "rust/crates/query-scan" }
 rtdb-sql-indexes = { path = "rust/crates/sql-indexes" }
 rtdb-sql = { path = "rust/crates/sql" }
+rtdb-sql-ident = { path = "rust/crates/sql-ident" }
 rtdb-sql-syntax = { path = "rust/crates/sql-syntax" }
 rtdb-index = { path = "rust/crates/index" }
 rtdb-typed = { path = "rust/crates/typed" }

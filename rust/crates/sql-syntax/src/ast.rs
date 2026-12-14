@@ -20,7 +20,7 @@ impl Ident {
         if self.quoted {
             self.value.clone()
         } else {
-            crate::lexicon::fold_unquoted_ident(&self.value)
+            rtdb_sql_ident::fold_unquoted_ident(&self.value)
         }
     }
 }

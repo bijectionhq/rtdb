@@ -1,9 +1,9 @@
-//! Single RTDB SQL lexer producing spanned tokens over [`Lexicon`](crate::lexicon::Lexicon)
+//! Single RTDB SQL lexer producing spanned tokens over [`Lexicon`](rtdb_sql_ident::Lexicon)
 //! and [`ParseBudget`](crate::budget::ParseBudget) (Pass I §3.1).
 
 use crate::budget::ParseBudget;
 use crate::diagnostic::{Found, ParseError, Span, SyntaxError};
-use crate::lexicon::{Keyword, Lexicon};
+use rtdb_sql_ident::{Keyword, Lexicon};
 
 /// One punctuation or operator symbol.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

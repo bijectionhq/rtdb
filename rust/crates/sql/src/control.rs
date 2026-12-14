@@ -201,7 +201,7 @@ pub(super) fn prepare_name(input: &str, tokens: &[Token]) -> Result<Option<Strin
     };
     let name = match &name_tok.kind {
         TokenKind::QuotedIdent(s) => s.clone(),
-        TokenKind::Word { raw, keyword } if !keyword.is_some_and(|kw| kw.class == rtdb_sql_syntax::KeywordClass::Reserved) => {
+        TokenKind::Word { raw, keyword } if !keyword.is_some_and(|kw| kw.is_reserved()) => {
             raw.to_ascii_lowercase()
         }
         _ => return Err(sql_error("Expected a prepared statement name", input, name_tok.span)),

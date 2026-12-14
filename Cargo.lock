@@ -3604,11 +3604,13 @@ dependencies = [
  "rtdb-history",
  "rtdb-identity",
  "rtdb-index",
+ "rtdb-issuer-records",
  "rtdb-keys",
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-maintenance",
  "rtdb-net",
+ "rtdb-network-caps",
  "rtdb-observe",
  "rtdb-pool-feed",
  "rtdb-read-tiers",
@@ -3806,6 +3808,7 @@ dependencies = [
  "rtdb-host",
  "rtdb-identity",
  "rtdb-identity-aws",
+ "rtdb-issuer-records",
  "rtdb-keys",
  "rtdb-log",
  "rtdb-net",
@@ -4230,6 +4233,7 @@ dependencies = [
  "rtdb-metrics",
  "rtdb-native-api",
  "rtdb-net",
+ "rtdb-network-caps",
  "rtdb-observe",
  "rtdb-outbound",
  "rtdb-pg-codec",
@@ -4282,16 +4286,10 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
- "bytes",
- "http 1.5.0",
  "parking_lot",
  "rcgen",
- "rtdb-budget",
  "rtdb-crypto",
  "rtdb-effects",
- "rtdb-net",
- "rtdb-outbound",
- "rtdb-store",
  "rtdb-tls",
  "rtdb-value",
  "rustls",
@@ -4324,6 +4322,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-effects",
  "rtdb-identity",
+ "rtdb-issuer-records",
  "rtdb-net",
  "rtdb-outbound",
  "rtdb-store",
@@ -4348,10 +4347,10 @@ dependencies = [
  "aws-sdk-s3",
  "reqwest",
  "rtdb-budget",
- "rtdb-cell",
  "rtdb-effects",
  "rtdb-identity",
  "rtdb-identity-aws",
+ "rtdb-issuer-records",
  "rtdb-net",
  "rtdb-outbound",
  "rtdb-value",
@@ -4374,6 +4373,17 @@ dependencies = [
  "serde",
  "sha2 0.10.9",
  "zeroize",
+]
+
+[[package]]
+name = "rtdb-issuer-records"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "rtdb-store",
+ "rtdb-value",
+ "serde",
+ "tokio",
 ]
 
 [[package]]
@@ -4420,7 +4430,7 @@ dependencies = [
  "rtdb-effects",
  "rtdb-geometry",
  "rtdb-pg-codec",
- "rtdb-sql-syntax",
+ "rtdb-sql-ident",
  "rtdb-text",
  "rtdb-value",
  "serde",
@@ -4593,6 +4603,20 @@ dependencies = [
  "tokio-rustls",
  "tokio-util",
  "tracing",
+]
+
+[[package]]
+name = "rtdb-network-caps"
+version = "0.1.0"
+dependencies = [
+ "rtdb-crypto",
+ "rtdb-effects",
+ "rtdb-identity",
+ "rtdb-net",
+ "rtdb-value",
+ "rustls",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -5082,6 +5106,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-sql-ident"
+version = "0.1.0"
+
+[[package]]
 name = "rtdb-sql-indexes"
 version = "0.1.0"
 dependencies = [
@@ -5105,6 +5133,7 @@ name = "rtdb-sql-syntax"
 version = "0.1.0"
 dependencies = [
  "rtdb-budget",
+ "rtdb-sql-ident",
  "rtdb-value",
  "stacker",
 ]

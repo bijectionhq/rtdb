@@ -24,8 +24,8 @@ pub struct Keyword {
 }
 
 impl Keyword {
-    pub const fn name(self) -> &'static str {
-        self.canonical
+    pub const fn is_reserved(self) -> bool {
+        matches!(self.class, KeywordClass::Reserved)
     }
 }
 
@@ -46,6 +46,15 @@ macro_rules! lexicon_table {
             $(Keyword { canonical: $unres, class: KeywordClass::Unreserved },)*
         ];
 
+        fn lookup_canonical(word: &str) -> Option<Keyword> {
+            match word {
+                $($res => Some(Keyword { canonical: $res, class: KeywordClass::Reserved }),)*
+                $($ty => Some(Keyword { canonical: $ty, class: KeywordClass::TypeName }),)*
+                $($fun => Some(Keyword { canonical: $fun, class: KeywordClass::FunctionName }),)*
+                $($unres => Some(Keyword { canonical: $unres, class: KeywordClass::Unreserved }),)*
+                _ => None,
+            }
+        }
     };
 }
 
@@ -143,10 +152,27 @@ lexicon_table! {
     ],
 }
 
+const MAX_KEYWORD_LEN: usize = {
+    let mut longest = 0;
+    let mut index = 0;
+    while index < ALL_KEYWORDS.len() {
+        let len = ALL_KEYWORDS[index].canonical.len();
+        if len > longest {
+            longest = len;
+        }
+        index += 1;
+    }
+    longest
+};
+
 impl Lexicon {
     /// Looks up an SQL keyword case-insensitively.
     pub fn lookup(word: &str) -> Option<Keyword> {
-        ALL_KEYWORDS.iter().find(|keyword| word.eq_ignore_ascii_case(keyword.canonical)).copied()
+        let mut canonical = [0; MAX_KEYWORD_LEN];
+        let bytes = canonical.get_mut(..word.len())?;
+        bytes.copy_from_slice(word.as_bytes());
+        bytes.make_ascii_uppercase();
+        lookup_canonical(std::str::from_utf8(bytes).ok()?)
     }
 
     /// Returns `true` if `word` is an RTDB SQL keyword.
@@ -156,7 +182,7 @@ impl Lexicon {
 
     /// Returns `true` if `word` is a reserved SQL keyword.
     pub fn is_reserved(word: &str) -> bool {
-        Self::lookup(word).is_some_and(|kw| kw.class == KeywordClass::Reserved)
+        Self::lookup(word).is_some_and(Keyword::is_reserved)
     }
 
     /// Iterates every canonical keyword in the lexicon.
@@ -185,39 +211,20 @@ impl Lexicon {
         simple && !Self::is_keyword(ident)
     }
 
-    /// Returns `true` if `ident` must be double-quoted when rendered as SQL.
-    pub fn identifier_needs_quotes(ident: &str) -> bool {
-        !Self::is_unquoted_identifier(ident)
-    }
-
-    /// Quotes `ident` using the single RTDB SQL lexicon, escaping embedded `"` as `""`.
-    pub fn quote_ident(ident: &str) -> String {
-        if Self::identifier_needs_quotes(ident) {
-            format!("\"{}\"", ident.replace('"', "\"\""))
-        } else {
-            ident.to_owned()
-        }
-    }
-
-    /// Applies RTDB SQL unquoted identifier case folding (ASCII lowercase).
-    pub fn fold_unquoted_ident(raw: &str) -> String {
-        raw.to_ascii_lowercase()
-    }
 }
 
-/// Convenience wrapper for [`Lexicon::identifier_needs_quotes`].
-pub fn identifier_needs_quotes(ident: &str) -> bool {
-    Lexicon::identifier_needs_quotes(ident)
-}
-
-/// Convenience wrapper for [`Lexicon::quote_ident`].
+/// Quotes `ident` using the single RTDB SQL lexicon, escaping embedded `"` as `""`.
 pub fn quote_ident(ident: &str) -> String {
-    Lexicon::quote_ident(ident)
+    if Lexicon::is_unquoted_identifier(ident) {
+        ident.to_owned()
+    } else {
+        format!("\"{}\"", ident.replace('"', "\"\""))
+    }
 }
 
-/// Convenience wrapper for [`Lexicon::fold_unquoted_ident`].
+/// Applies RTDB SQL unquoted identifier case folding (ASCII lowercase).
 pub fn fold_unquoted_ident(raw: &str) -> String {
-    Lexicon::fold_unquoted_ident(raw)
+    raw.to_ascii_lowercase()
 }
 
 #[cfg(test)]
@@ -235,6 +242,16 @@ mod tests {
         assert_eq!(quote_ident("Foo"), "\"Foo\"");
         assert_eq!(quote_ident("a\"b"), "\"a\"\"b\"");
         assert_eq!(quote_ident(""), "\"\"");
+    }
+
+    #[test]
+    fn lookup_matches_the_entire_table_case_insensitively() {
+        for &keyword in Lexicon::all() {
+            assert_eq!(Lexicon::lookup(keyword.canonical), Some(keyword));
+            assert_eq!(Lexicon::lookup(&keyword.canonical.to_ascii_lowercase()), Some(keyword));
+        }
+        assert_eq!(Lexicon::lookup("CuRrEnT_tImEsTaMp"), Lexicon::lookup("CURRENT_TIMESTAMP"));
+        assert_eq!(Lexicon::lookup("sélect"), None);
     }
 
     #[test]
