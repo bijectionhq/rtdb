@@ -1625,8 +1625,7 @@ async fn simple_batch_grammar_errors_preserve_transactions_and_reached_errors_fa
     assert_eq!(idle[1].1, b"I");
     let (state, message, detail) = error_fields(&idle[0].1);
     assert_eq!(state, "08P01");
-    assert_eq!(message, initial_statement_mismatch(2, 0));
-    assert_eq!(detail, serde_json::json!({"category": "incorrect", "code": "rtdb.sql/sql-error", "message": message, "data": {"sql": source}}));
+    assert_statement_token(&message, &detail, source, "SELEC");
 
     let begun = client.query("BEGIN").await;
     assert_eq!(tags(&begun), b"CZ");
@@ -1844,8 +1843,14 @@ async fn extended_control_errors_preserve_coordinates_and_the_registered_stateme
     let bounded = "SET TIME ZONE /* café */ 'UTC' TRAILING";
     let control_error = format!("-- début\r\n; ; {bounded}; ;");
     let lexical_error = "-- début\r\n; SET TIME ZONE 'UTC'; SELECT @; ;";
+    let trailing = bounded.find("TRAILING").unwrap();
+    let control_message = format!(
+        "Errors parsing SQL statement:
+  - Syntax error at byte {trailing}..{}: expected 'end of input', found 'TRAILING'",
+        bounded.len(),
+    );
     for (source, message, start, end) in [
-        (control_error.as_str(), "Unexpected input after control statement", bounded.find("TRAILING").unwrap(), bounded.len()),
+        (control_error.as_str(), control_message.as_str(), trailing, bounded.len()),
         (lexical_error, "Invalid character in SQL source", lexical_error.find('@').unwrap(), lexical_error.find('@').unwrap() + 1),
     ] {
         client.parse("zone", source, &[]).await;
