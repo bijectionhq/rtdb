@@ -142,6 +142,9 @@ rule RetireTokenKeyGeneration {
 -- Renewal verifies the persisted node and local AZ ID before replacing the certificate over the same key.
 -- At keeper transport startup, the certificate's storage domain must agree with the domain of the pool's key home.
 -- A mutual TLS peer channel admits only through the earliest expiry in the presented certificate chain.
+-- Peer I/O derives its monotonic stop from the tick preceding the wall sample and checks a fresh pair before publishing the stream.
+-- A peer stream that observes expiry at either bound, an invalid wall sample or a regressed monotonic sample stays closed.
+-- That closure wakes pending reads and writes and prevents flush or shutdown from publishing buffered bytes.
 -- Its next connection proves the renewed identity in a full handshake.
 -- A user-list or OIDC login without a capability requires an explicit authentication rule matching the request.
 -- Omitted or empty authentication rules match no login.

@@ -8,7 +8,7 @@ use hyper_util::rt::{TokioExecutor, TokioIo};
 use parking_lot::Mutex;
 use rtdb_cell::{peer::Dialer, routing::{Candidate, CellRouter}};
 use rtdb_database::delivery::{DeliveryCutoff, egress::{ConnectionEgress, EgressIo}};
-use rtdb_effects::{Effects, Tick, WallTime};
+use rtdb_effects::{Effects, Tick};
 use rtdb_grpc::origin::{GATEWAY_ANSWER_DEADLINE_HEADER, set_routed_client};
 use rtdb_identity::ingress::{ClientPoolTrust, IngressClient};
 use rtdb_net::{NetStream, listen::Listening};
@@ -69,13 +69,16 @@ impl RoutedIngress {
     }
 
     async fn session(self: Arc<Self>, stream: NetStream) -> Result<()> {
-        let invalid = || Anomaly::from_code(rtdb_identity::errors::INVALID_CERTIFICATE, "Client certificate required by cell ingress");
-        let chain = stream.peer_chain().ok_or_else(invalid)?;
-        let now = self.effects.wall().now().to_system_time().ok_or_else(invalid)?;
-        let client = Arc::new(self.clients.client(chain, now)?);
+        let (stream, client) = stream.admit_peer_lifetime(self.effects.wall().clone(), |stream, now| {
+            let chain = stream.peer_chain().ok_or_else(|| {
+                Anomaly::from_code(rtdb_identity::errors::INVALID_CERTIFICATE, "Client certificate required by cell ingress")
+            })?;
+            let client = self.clients.client(chain, now)?;
+            let not_after = client.not_after();
+            Ok((Arc::new(client), not_after))
+        })?;
         let remote = stream.peer_addr().as_tcp();
         let hint: Arc<str> = format!("{}:{}", stream.server_name().unwrap_or_default(), stream.peer_addr()).into();
-        let stream = stream.with_peer_expiry(WallTime::from_system_time(client.not_after()), self.effects.wall().clone())?;
         let fence = Arc::new(ConnectionEgress::default());
         let socket = TokioIo::new(EgressIo::new(stream, fence.clone()));
         // HTTP/2 can poll each forwarding path on a separate task.

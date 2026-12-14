@@ -20519,6 +20519,26 @@ class ShellTests(unittest.TestCase):
                 self.check_rejected_replacements(shell, law, original, replacements)
 
 
+    def test_peer_io_lifetime_is_terminal(self):
+        for law, original, mutant in (
+            ("the earliest tick and checked wall remainder bound admission",
+             "before.checked_add(remaining)", "after.checked_add(remaining)"),
+            ("the earliest tick and checked wall remainder bound admission",
+             "verify(&self, verified_at)?", "verify(&self, wall.now().to_system_time().unwrap())?"),
+            ("observed expiry closes the exact handshake and cannot reopen",
+             "if self.closed.is_cancelled() {\n            return false;\n        }", ""),
+            ("observed expiry closes the exact handshake and cannot reopen",
+             "|| !valid_wall(wall) || wall >= self.endpoint", "|| !valid_wall(wall) || wall > self.endpoint"),
+            ("terminal closure wakes the other I/O direction",
+             "_ = closed.cancelled() => (),", ""),
+            ("read, write, flush and shutdown all gate their actual I/O poll",
+             "self.poll_peer_expiry(cx, true)?;\n        Pin::new(&mut *self.inner).poll_shutdown(cx)",
+             "Pin::new(&mut *self.inner).poll_shutdown(cx)"),
+            ("ingress verifies the presented client chain at the stream's paired sample",
+             "self.clients.client(chain, now)?", "self.clients.client(chain, SystemTime::now())?"),
+        ):
+            self.check_rejected_replacements("peer-io-lifetime", law, original, (mutant,))
+
     def test_cell_ingress_pool_authority_is_bound_to_the_certificate(self):
         self.check_rejected_replacements(
             "cell-ingress", "a request is authorized only for a live certificate's granted pool",

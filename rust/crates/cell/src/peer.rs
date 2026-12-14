@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_identity::subject::logkeeper::KEEPERS_POOL;
-use rtdb_effects::{WallClock, WallTime};
+use rtdb_effects::WallClock;
 use rtdb_identity::{CONTROL_POOL, INGRESS_POOL, Certified, NodeIdentity, PoolAddress, Trust, Usage, PeerPolicy, PoolRole};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
@@ -239,11 +239,12 @@ pub fn admit_tls_peer(
     stream: NetStream, trust: &Trust, wall: Arc<dyn WallClock>, usage: Usage,
 ) -> Result<(NetStream, Certified)> {
     stream.peer_addr().require_member_family()?;
-    let chain = stream.peer_chain().ok_or_else(unauthenticated)?;
-    let now = wall.now().to_system_time().ok_or_else(unauthenticated)?;
-    let peer = trust.verify(chain, now, usage)?;
-    let stream = stream.with_peer_expiry(WallTime::from_system_time(peer.not_after), wall)?;
-    Ok((stream, peer))
+    stream.admit_peer_lifetime(wall, |stream, now| {
+        let chain = stream.peer_chain().ok_or_else(unauthenticated)?;
+        let peer = trust.verify(chain, now, usage)?;
+        let not_after = peer.not_after;
+        Ok((peer, not_after))
+    })
 }
 
 /// Dials peers with this process's certificate.

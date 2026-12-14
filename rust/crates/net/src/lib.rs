@@ -18,7 +18,7 @@ use std::{
     str::FromStr,
     sync::Arc,
     task::{Context, Poll},
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 use async_trait::async_trait;
@@ -27,6 +27,7 @@ use rtdb_effects::{Monotonic, Pause, Tick, WallClock, WallTime};
 use rtdb_value::error::{Anomaly, Result};
 use rustls_pki_types::CertificateDer;
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, sync::OwnedSemaphorePermit};
+use tokio_util::sync::CancellationToken;
 
 pub use memory::MemoryNetwork;
 pub use tcp::{MemberNetwork, TcpNetwork};
@@ -159,18 +160,49 @@ struct StreamExpiry {
     wall: Arc<dyn WallClock>,
     endpoint: WallTime,
     deadline: Tick,
+    last_tick: Tick,
+    closed: CancellationToken,
     read: Pause<'static>,
     write: Pause<'static>,
 }
 
 impl StreamExpiry {
+    fn sample_live(&mut self, clock: &dyn Monotonic) -> bool {
+        if self.closed.is_cancelled() {
+            return false;
+        }
+        let before = clock.now();
+        let wall = self.wall.now();
+        let after = clock.now();
+        if before < self.last_tick || after < before || after >= self.deadline
+            || !valid_wall(wall) || wall >= self.endpoint
+        {
+            self.closed.cancel();
+            return false;
+        }
+        self.last_tick = after;
+        true
+    }
+
     fn poll(&mut self, clock: &dyn Monotonic, cx: &mut Context<'_>, writing: bool) -> io::Result<()> {
+        if !self.sample_live(clock) {
+            return Err(peer_expired_io());
+        }
         let timer = if writing { &mut self.write } else { &mut self.read };
-        if self.wall.now() >= self.endpoint || clock.now() >= self.deadline || timer.as_mut().poll(cx).is_ready() {
-            return Err(io::Error::new(io::ErrorKind::ConnectionAborted, "The TLS peer certificate expired"));
+        if timer.as_mut().poll(cx).is_ready() {
+            self.closed.cancel();
+            return Err(peer_expired_io());
         }
         Ok(())
     }
+}
+
+fn valid_wall(time: WallTime) -> bool {
+    time != WallTime::MIN && time != WallTime::MAX && time.to_system_time().is_some()
+}
+
+fn peer_expired_io() -> io::Error {
+    io::Error::new(io::ErrorKind::ConnectionAborted, "The TLS peer certificate expired")
 }
 
 impl NetStream {
@@ -188,20 +220,44 @@ impl NetStream {
         self
     }
 
-    /// Bounds a verified TLS channel by the certificate endpoint observed at admission.
-    pub fn with_peer_expiry(mut self, endpoint: WallTime, wall: Arc<dyn WallClock>) -> Result<Self> {
+    /// Verifies the peer at the paired sample and binds the returned certificate lifetime to its stream.
+    pub fn admit_peer_lifetime<T>(
+        mut self,
+        wall: Arc<dyn WallClock>,
+        verify: impl FnOnce(&Self, SystemTime) -> Result<(T, SystemTime)>,
+    ) -> Result<(Self, T)> {
+        let before = self.monotonic.now();
         let now = wall.now();
-        if !self.is_tls() || now >= endpoint || self.expiry.is_some() {
+        let after = self.monotonic.now();
+        if !self.is_tls() || self.expiry.is_some() || after < before {
             return Err(Anomaly::from_code(errors::TLS_PEER_EXPIRED, "The TLS channel cannot admit this peer certificate lifetime"));
         }
-        let deadline = self.monotonic.now().checked_add(endpoint.saturating_duration_since(now))
+        let verified_at = now.to_system_time().filter(|_| valid_wall(now))
+            .ok_or_else(|| Anomaly::from_code(errors::TLS_PEER_EXPIRED, "The TLS handshake wall sample is invalid"))?;
+        let (peer, endpoint) = verify(&self, verified_at)?;
+        let endpoint = WallTime::from_system_time(endpoint);
+        if !valid_wall(endpoint) || now >= endpoint {
+            return Err(Anomaly::from_code(errors::TLS_PEER_EXPIRED, "The TLS peer certificate expired at admission"));
+        }
+        let deadline = endpoint.duration_since(now).and_then(|remaining| before.checked_add(remaining))
             .ok_or_else(|| Anomaly::from_code(errors::TLS_PEER_EXPIRED, "The TLS certificate lifetime is outside the clock range"))?;
+        let closed = CancellationToken::new();
         let wait = || -> Pause<'static> {
             let clock = Arc::clone(&self.monotonic);
-            Box::pin(async move { clock.sleep_until(deadline).await })
+            let closed = closed.clone();
+            Box::pin(async move {
+                tokio::select! {
+                    _ = clock.sleep_until(deadline) => (),
+                    _ = closed.cancelled() => (),
+                }
+            })
         };
-        self.expiry = Some(StreamExpiry { wall, endpoint, deadline, read: wait(), write: wait() });
-        Ok(self)
+        let mut expiry = StreamExpiry { wall, endpoint, deadline, last_tick: after, read: wait(), write: wait(), closed };
+        if !expiry.sample_live(self.monotonic.as_ref()) {
+            return Err(Anomaly::from_code(errors::TLS_PEER_EXPIRED, "The TLS peer certificate expired at admission"));
+        }
+        self.expiry = Some(expiry);
+        Ok((self, peer))
     }
 
     pub fn peer_deadline(&self) -> Option<Tick> {
@@ -270,6 +326,7 @@ impl AsyncWrite for NetStream {
     }
 
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.poll_peer_expiry(cx, true)?;
         Pin::new(&mut *self.inner).poll_shutdown(cx)
     }
 }

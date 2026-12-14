@@ -7373,3 +7373,10 @@ Rust regressions and the new static mutation control are written and remain unru
 - Run `cargo test --locked -p rtdb-cloud-identity --lib azure_sdk_transport_keeps_the_exact_managed_token_endpoint`, `cargo test --locked -p rtdb-cloud-identity --lib developer_token_file_sources_load_and_refuse_empty_files`, and `cargo test --locked -p rtdb-azure --lib`.
   Qualify the SDK constructors, VM and App Service managed refresh, trusted workload exchange, wrong tenant or endpoint, plaintext App Service literal address and file-backed rotation.
   Verify dependency resolution with both lockfiles after disabling the SDK's default transport.
+
+## PC-D29 terminal peer I/O
+
+- Run `cargo test --locked -p rtdb-net --lib observing_wall_expiry_permanently_closes_peer_io_before_monotonic_expiry` and `cargo test --locked -p rtdb-net --lib a_verified_channel_wakes_a_blocked_read_at_peer_expiry`.
+  Qualify the paired deadline under monotonic regression, wall rollback, a blocked read or flush, and a fresh handshake after renewal.
+  Run the source mutation cases in `ShellTests.test_peer_io_lifetime_is_terminal` and the existing IPv6 and certificate admission controls.
+  The composed peer-channel and final relay handoff controls are still owed.

@@ -101,7 +101,7 @@
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
-        "peer TLS checks the remote IP before admitting identity": "stream\\.peer_addr\\(\\)\\.require_member_family\\(\\)\\?;\\s+let chain = stream\\.peer_chain\\(",
+        "peer TLS checks the remote IP before admitting identity": "stream\\.peer_addr\\(\\)\\.require_member_family\\(\\)\\?;\\s*stream\\.admit_peer_lifetime\\(wall, \\|stream, now\\| \\{\\s*let chain = stream\\.peer_chain\\(",
         "an advertised IP is checked before publication": "rtdb_net::check_member_endpoint\\(&endpoint\\)\\?;\\s+Ok\\(endpoint\\)"
       }
     },

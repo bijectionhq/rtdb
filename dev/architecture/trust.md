@@ -88,6 +88,9 @@ Its first attempt falls between `T_cert/3` and `5·T_cert/12`, and failures back
 RTDB's renewal schedule follows SPEC P6, which requires hand-off before expiry.
 Keepers use Logkeeper's renewal schedule.
 RTDB mutual TLS peers reauthenticate on every connection and stop using the channel at the earliest expiry in the presented chain.
+The transport pairs the wall sample with ticks on both sides and derives the deadline from the earlier tick.
+Once a protected read, write, flush or shutdown observes a terminal clock sample, every subsequent I/O poll on that handshake refuses.
+Terminal closure wakes the other I/O direction even if its monotonic timer has yet to reach the deadline.
 The resolver presents the installed chain, and the process hands off before the installed identity expires.
 A node presents that same identity to its clients: `NodeIdentity::client_listener_config` resolves the current chain at each handshake, with optional possession-only client authentication and no session resumption.
 AWS IAM attests the caller's task role and account.
