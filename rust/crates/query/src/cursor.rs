@@ -151,12 +151,20 @@ impl PreparedQuery {
         while let Some(relation) = pending.pop() {
             if matches!(relation.node(), RelationNode::Apply { .. } | RelationNode::Mark { .. })
                 || relation.expressions().into_iter().any(|expr| {
-                    if track_catalog && expr.volatility() >= rtdb_lang::Volatility::Stable { return true; }
-                    let mut corpus = false;
+                    let mut database_read = false;
                     expr.visit(&mut |expr| {
-                        corpus |= matches!(expr, Expr::Call { dispatch, .. } if dispatch.scalar_id() == rtdb_plan::ScalarId::SearchScore);
+                        database_read |= match expr {
+                            Expr::Call { dispatch, .. } => match dispatch.scalar_id() {
+                                rtdb_plan::ScalarId::SearchScore => true,
+                                // DML uses the fixed statement clock for its default valid time.
+                                rtdb_plan::ScalarId::CurrentTimestamp => false,
+                                _ => track_catalog && dispatch.volatility() >= rtdb_lang::Volatility::Stable,
+                            },
+                            Expr::Cast { plan, .. } => track_catalog && plan.volatility() >= rtdb_lang::Volatility::Stable,
+                            _ => false,
+                        };
                     });
-                    corpus
+                    database_read
                 })
             {
                 return ClaimFootprint::default();

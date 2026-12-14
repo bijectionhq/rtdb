@@ -64,6 +64,7 @@
 -- A failed input pull or fund acquisition settles before the patch is applied.
 -- An ordered adapter submission binds to the log identity derived from its database.
 -- Transaction claims carry the bounded union of reads from the base and its staged overlays.
+-- A statement’s fixed clock, including the default valid time of a DML write, adds no database read region.
 -- The writer checks a session resolution's claim at the ordered predecessor. A missed claim writes no effects
 -- and saves no receipt under the session's logical intent key. An unread transaction may resolve again with
 -- the same key. An observed transaction reports a serialization failure.
