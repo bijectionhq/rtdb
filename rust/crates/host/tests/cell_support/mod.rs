@@ -1193,6 +1193,12 @@ impl Node {
         self.transact(db, put_op(rows), key).await.map(drop)
     }
 
+    /// Puts `docs` rows addressed by their binary storage keys through the native writer.
+    pub async fn put_binary_keys(&self, db: Db, rows: &[(Vec<u8>, &str)]) -> Result<()> {
+        let op = put_entities(rows.iter().map(|(key, value)| (EntityId::Binary(key.clone()), *value)));
+        self.transact(db, op, uuid::Uuid::new_v4().into_bytes()).await.map(drop)
+    }
+
     /// Erases the `docs` entities `ids`, every version of them, as one transaction.
     pub async fn erase(&self, db: Db, ids: &[i64]) -> Result<()> {
         self.transact(db, RowEffect::Erase { table: docs(), ids: ids.iter().copied().map(EntityId::Integer).collect(), permit_digest: None },
@@ -1423,10 +1429,14 @@ pub fn now_micros() -> i64 { chrono::Utc::now().timestamp_micros() }
 
 /// `rows` put into `docs` as one operation.
 fn put_op(rows: &[(i64, &str)]) -> RowEffect {
-    let rows = rows.iter().map(|(id, v)| Row {
-        id: EntityId::Integer(*id),
+    put_entities(rows.iter().map(|(id, value)| (EntityId::Integer(*id), *value)))
+}
+
+fn put_entities<'a>(rows: impl IntoIterator<Item = (EntityId, &'a str)>) -> RowEffect {
+    let rows = rows.into_iter().map(|(id, value)| Row {
+        id,
         valid: None,
-        cells: StructFields::from([("v".into(), TxCell::Value(Value::Utf8((*v).into())))]),
+        cells: StructFields::from([("v".into(), TxCell::Value(Value::Utf8(value.into())))]),
     }).collect();
     RowEffect::Put { table: docs(), rows, if_absent: false }
 }

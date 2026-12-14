@@ -2226,9 +2226,9 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
     let parent = cell.create("parent", &node).await.unwrap();
-    node.session(parent).await.unwrap().execute(
-        "INSERT INTO docs (_id, v) VALUES (X('000770617469656e7469642d7374617274'), 'inherited'), (X('7a'), 'filtered out')",
-    ).await.unwrap();
+    let selected = rtdb_value::place::row_key(b"patient", b"id-start");
+    let outside = rtdb_value::place::row_key(b"patient", b"z");
+    node.put_binary_keys(parent, &[(selected.clone(), "inherited"), (outside.clone(), "filtered out")]).await.unwrap();
     node.park(parent).await.unwrap();
     let observed = node.head_evidence(parent).await.unwrap();
     let ConfirmedKind::Parked { evidence: Some(ParkedEvidence::Exact(parent_seal)), .. } = observed.kind else {
@@ -2292,11 +2292,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
 
     let attached = node.acts().attach(child, Some(&DatabaseName::parse("child").unwrap())).await.unwrap();
     assert!(matches!(attached, LifecycleOutcome::Created { database, .. } if database == child));
-    let session = node.session(child).await.unwrap();
-    session.execute(
-        "INSERT INTO docs (_id, v) VALUES (X('000770617469656e7469642d7374617274'), 'changed'), (X('7a'), 'child only')",
-    ).await.unwrap();
-    drop(session);
+    node.put_binary_keys(child, &[(selected, "changed"), (outside, "child only")]).await.unwrap();
     let cut = header.birth().unwrap().forked().unwrap().branch().unwrap();
     let to = TerminalCut { position: cut.cut.basis.version.0, time_micros: cut.time_micros() };
     let receipt = node.restore(child, to.position, None).await.unwrap().unwrap();
@@ -2429,11 +2425,11 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     let node = cell.start_node().await.unwrap();
     let parent = cell.create("parent", &node).await.unwrap();
     let (older, older_time) = node.put_recorded(parent, &[(1, "older")]).await.unwrap();
-    let session = node.session(parent).await.unwrap();
-    session.execute("INSERT INTO docs (_id, v) VALUES (X('01'), 'at cut'), (X('02'), 'excluded by filter')").await.unwrap();
+    let selected = rtdb_value::place::row_key(&[1], b"selected");
+    let outside = rtdb_value::place::row_key(&[2], b"outside");
+    node.put_binary_keys(parent, &[(selected.clone(), "at cut"), (outside, "excluded by filter")]).await.unwrap();
     let (position, time) = node.put_recorded(parent, &[(2, "cut marker")]).await.unwrap();
-    session.execute("INSERT INTO docs (_id, v) VALUES (X('01'), 'after cut')").await.unwrap();
-    drop(session);
+    node.put_binary_keys(parent, &[(selected, "after cut")]).await.unwrap();
     let Head::Hot { segment, .. } = head(&node, parent).await else { panic!("expected a writer"); };
     node.park(parent).await.unwrap();
     assert_eq!(cell.segment_key(POOL, parent, segment).await.unwrap(), SegmentKey::Retired);
@@ -2455,7 +2451,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     let sealed = log.head().await.unwrap();
     assert_eq!(RestorableFloor::from_head(&sealed).unwrap(), floor);
 
-    let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), &[1]).unwrap();
+    let filter = ForkFilter::family(rtdb_value::id::TableRef::new("public", "docs"), &[1]).unwrap();
     let prepare = |child, cut, evidence| node.acts().prepare_fork(child, PreparedFork {
         custody_edep: None,
         parent,
