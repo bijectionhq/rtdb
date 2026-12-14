@@ -75,7 +75,7 @@ impl HeadAuthority for StubHeads {
         let mut map = self.standings.lock();
         let entry = map.entry(db).or_insert((1, 0, Standing::default()));
         match op {
-            SealOp::Drop { expected_version, evidence } => {
+            SealOp::Drop { expected_version, evidence, .. } => {
                 assert_eq!(entry.0, expected_version);
                 entry.0 += 1;
                 entry.2 = Standing::Ended(TerminalDecision::Dropped { end_position: entry.1 });

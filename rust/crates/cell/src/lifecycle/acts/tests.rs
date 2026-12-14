@@ -189,7 +189,7 @@ impl HeadAuthority for Trace {
                 }
             }
             SealOp::SeatHandoff { .. } => unreachable!("fixture exercises lifecycle desk transitions"),
-            SealOp::Drop { expected_version, evidence } => {
+            SealOp::Drop { expected_version, evidence, .. } => {
                 assert_eq!(state.0, expected_version);
                 state.0 += 1;
                 state.2 = Standing::Ended(TerminalDecision::Dropped { end_position: state.1 });

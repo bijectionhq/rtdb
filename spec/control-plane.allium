@@ -988,6 +988,7 @@ rule DropAndLossSelectOriginalEvidence {
     -- The lifecycle desk fixes the first authenticated Drop plan and retains the selected Drop record in the receipt.
     -- A scoped retry opens that plan before looking up the current name or keeper time.
     -- The plan includes the label, original keeper-witnessed unreadability deadline, and original authority.
+    -- The local writer can park for Drop across annex-only revisions that preserve its selected writer and Standing.
     -- A Drop selects its immutable evidence in the exact End CAS, including when it disposes an occupied fork reservation.
     -- A declared loss selects the admitted operator evidence and original successor birth in the exact End CAS after the keeper's quorum-loss decision.
     -- The keeper head selects the original evidence before the name or disposal projection can complete.

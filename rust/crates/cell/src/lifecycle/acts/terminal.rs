@@ -59,6 +59,8 @@ impl LifecycleActs {
     /// report, and records the drop evidence and `Dropped` name after the seal. A quarantined
     /// database is dropped only in [`DropScope::EvenQuarantined`].
     pub async fn drop_database(&self, db: Db, name: &DatabaseName, record: DropRecord, scope: DropScope) -> Result<LifecycleOutcome> {
+        let tenancy = self.residency.tenancy(db);
+        let _turn = tenancy.lock_turn().await;
         let (version, lsn, current) = self.heads.read_standing(db).await?;
         let dropped = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
         if let Standing::Ended(TerminalDecision::Dropped { end_position }) = current {
@@ -79,11 +81,12 @@ impl LifecycleActs {
             dropped.clone(),
             SealOp::Drop {
                 expected_version: version,
+                standing: current,
                 evidence: DropEvidence::Named { name: name.clone(), record, scope },
             },
             version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?,
         );
-        match self.execute_seal_plan(db, plan, Vec::new()).await? {
+        match self.execute_seal_plan_locked(db, &tenancy, plan, Vec::new()).await? {
             SealOutcome::Sealed { version, lsn, .. } => self.drop_outcome(db, name, version, lsn).await,
             SealOutcome::Equivocated(_) => Err(quarantined_during("drop")),
         }
@@ -387,7 +390,11 @@ impl LifecycleActs {
         let plan = SealPlan::for_drop(
             &standing_set,
             dropped_set,
-            SealOp::Drop { expected_version: view.version, evidence: DropEvidence::Unbound { record: drop_record } },
+            SealOp::Drop {
+                expected_version: view.version,
+                standing: view.standing,
+                evidence: DropEvidence::Unbound { record: drop_record },
+            },
             view.version + 1,
         );
         match self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await? {

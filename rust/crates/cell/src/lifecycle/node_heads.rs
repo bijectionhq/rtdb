@@ -113,9 +113,13 @@ impl HeadAuthority for NodeHeads {
                     writer_epoch: self.heads.read(db).await?.map_or(0, |committed| committed.writer_epoch),
                 })
             }
-            SealOp::Drop { expected_version, evidence } => {
+            SealOp::Drop { expected_version, standing, evidence } => {
                 self.seats.require_hold_drained(db).await?;
-                let version = self.parked_version(db, expected_version).await?;
+                let version = if matches!(self.seats.locate(db).await?, Some((_, Place::Here))) {
+                    self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await?.version.0
+                } else {
+                    self.parked_version(db, expected_version).await?
+                };
                 let due = self.seats.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
                 let successor = version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
                 self.seats.report_due(db, ReportPosition::cover(successor), &due).await?;

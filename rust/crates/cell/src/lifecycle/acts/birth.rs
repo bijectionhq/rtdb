@@ -427,6 +427,7 @@ impl LifecycleActs {
                                 dropped_set,
                                 SealOp::Drop {
                                     expected_version: version,
+                                    standing: current,
                                     evidence: DropEvidence::ForkDiscard { order, target: Box::new(target.clone()) },
                                 },
                                 version + 1,

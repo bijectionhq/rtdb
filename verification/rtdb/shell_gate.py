@@ -5665,7 +5665,11 @@ class ShellTests(unittest.TestCase):
         unbound = ("let plan = SealPlan::for_drop(\n"
                    "            &standing_set,\n"
                    "            dropped_set,\n"
-                   "            SealOp::Drop { expected_version: view.version, evidence: DropEvidence::Unbound { record: drop_record } },")
+                   "            SealOp::Drop {\n"
+                   "                expected_version: view.version,\n"
+                   "                standing: view.standing,\n"
+                   "                evidence: DropEvidence::Unbound { record: drop_record },\n"
+                   "            },")
         self.check_rejected_replacements(
             "drop-deadline", "an unbound end seals via SealPlan::for_drop",
             unbound, (unbound.replace("SealPlan::for_drop", "SealPlan::unbracketed"),),
@@ -12953,8 +12957,8 @@ class ShellTests(unittest.TestCase):
              "Ok(self.seats.park(db).await?.version.0)",
              ("Ok(version)",)),
             ("a local writer is parked before routing and an ended local head uses recovery",
-             "let version = self.parked_version(db, expected_version).await?;\n                let due =",
-             ("let version = expected_version;\n                let due =",)),
+             "self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await?.version.0",
+             ("expected_version",)),
             ("the terminal ending passes the requested position to the versioned seal",
              "expected_end: through,\n            memo: TerminalMemo { successor: *successor, capture_digest: *capture_digest }",
              ("expected_end: Lsn(0),\n            memo: TerminalMemo { successor: *successor, capture_digest: *capture_digest }",)),

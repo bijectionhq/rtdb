@@ -13,8 +13,8 @@
         "rust/crates/cell/src/lifecycle/acts/terminal.rs"
       ],
       "require": {
-        "the drop plan records drop evidence and seals via SealPlan::for_drop": "let plan = SealPlan::for_drop\\(\\s*&standing,\\s*dropped\\.clone\\(\\),\\s*SealOp::Drop\\s*\\{\\s*expected_version:\\s*version,\\s*evidence: DropEvidence::Named \\{ name: name\\.clone\\(\\), record, scope \\},\\s*\\},",
-        "an unbound end seals via SealPlan::for_drop": "let plan = SealPlan::for_drop\\(\\s*&standing_set,\\s*dropped_set,\\s*SealOp::Drop \\{ expected_version: view\\.version, evidence: DropEvidence::Unbound \\{ record: drop_record \\} \\},"
+        "the drop plan records drop evidence and seals via SealPlan::for_drop": "let plan = SealPlan::for_drop\\(\\s*&standing,\\s*dropped\\.clone\\(\\),\\s*SealOp::Drop\\s*\\{\\s*expected_version:\\s*version,\\s*standing:\\s*current,\\s*evidence: DropEvidence::Named \\{ name: name\\.clone\\(\\), record, scope \\},\\s*\\},",
+        "an unbound end seals via SealPlan::for_drop": "let plan = SealPlan::for_drop\\(\\s*&standing_set,\\s*dropped_set,\\s*SealOp::Drop \\{\\s*expected_version: view\\.version,\\s*standing: view\\.standing,\\s*evidence: DropEvidence::Unbound \\{ record: drop_record \\},\\s*\\},"
       }
     },
     {

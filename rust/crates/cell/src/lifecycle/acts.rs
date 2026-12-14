@@ -111,7 +111,7 @@ pub enum SealOp {
     /// Ends the specified serving epoch and publishes its suspension at the Park seal.
     Suspend { expected_version: u64, identity: SuspensionId },
     /// Seal a Drop using the evidence admitted for this database.
-    Drop { expected_version: u64, evidence: DropEvidence },
+    Drop { expected_version: u64, standing: Standing, evidence: DropEvidence },
     /// Seal a terminal `End` carrying `Standing::Ended(decision)`.
     End { expected_version: u64, decision: TerminalDecision },
     /// Restore the database to `target_position` under `next_standing`: an append under the seated
