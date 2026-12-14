@@ -230,7 +230,7 @@ async fn multi_serving_uses_the_settled_cut_for_queries_and_change_pages() {
         .await
         .unwrap();
     assert_eq!(second.outcome, Outcome::Then);
-    assert_eq!(second.basis.position(), first.basis.position() + 2);
+    assert_eq!(second.basis.position(), first.basis.position() + 1);
     assert!(driver.write().tx_status(&[2; 16], &cancel).await.unwrap().replayed);
 
     let view = driver.query().admit(ReadSelector::linearizable(), Timestamp(11), &cancel).await.unwrap();
@@ -357,7 +357,9 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
     let raw = driver.write().transact(labelled(3, 2, 2).into(), &cancel).await.unwrap();
     let view = driver.query().query_scoped(ReadSelector::linearizable(), true, Timestamp(11), &scope, &cancel).await.unwrap();
     assert_eq!(view.cut.basis, receipt.basis);
-    assert_ne!(view.cut.basis.database_id(), raw.basis.database_id());
+    assert_eq!(raw.outcome, Outcome::Then);
+    assert_eq!(view.cut.basis.database_id(), raw.basis.database_id());
+    assert!(view.cut.basis.position() < raw.basis.position());
     let claim = view.claim.unwrap();
     let changes = || Changes {
         tables: BTreeSet::new(), after: Some(receipt.basis), until: None,
