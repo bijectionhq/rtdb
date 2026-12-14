@@ -123,6 +123,7 @@ mod tests {
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(3);
         cell.create(id).await;
+        let _writer = cell.writer(id, 1).await;
         let followers = Followers::new(4);
         let opens = std::sync::atomic::AtomicUsize::new(0);
         let (opens, cell) = (&opens, &cell);
@@ -143,6 +144,8 @@ mod tests {
         let (one, two) = (Uuid::from_u128(4), Uuid::from_u128(5));
         cell.create(one).await;
         cell.create(two).await;
+        let _first_writer = cell.writer(one, 1).await;
+        let _second_writer = cell.writer(two, 1).await;
         let followers = Followers::new(1);
         let cell = &cell;
         let open = |id: Uuid| move || async move { DatabaseHandle::follow(std::sync::Arc::new(cell.reader(id).await)).await };
