@@ -138,8 +138,9 @@ impl LocalAuthority {
             ExtendedKeyUsagePurpose::ServerAuth,
         ];
         params.use_authority_key_identifier_extension = true;
-        params.not_before =
-            OffsetDateTime::from(self.wall.now().to_system_time().unwrap_or(SystemTime::UNIX_EPOCH));
+        let now = self.wall.now().to_system_time()
+            .ok_or_else(|| crate::subject::invalid("The local CA clock is outside its supported range"))?;
+        params.not_before = OffsetDateTime::from(now);
         params.not_after = OffsetDateTime::from(not_after);
         params.serial_number = Some(SerialNumber::from(
             self.serial.fetch_add(1, Ordering::SeqCst),
@@ -175,9 +176,9 @@ impl LocalIdentityPort {
             .authority
             .wall
             .now()
-            .saturating_add(self.authority.lifetime)
-            .to_system_time()
-            .unwrap_or(SystemTime::UNIX_EPOCH);
+            .checked_add(self.authority.lifetime)
+            .and_then(rtdb_effects::WallTime::to_system_time)
+            .ok_or_else(|| crate::subject::invalid("The local certificate expiry is outside the clock range"))?;
         self.authority.sign(&key.csr()?, &IssuableSubject::task(self.subject.clone())?, not_after)
     }
 }

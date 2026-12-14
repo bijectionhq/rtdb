@@ -113,7 +113,7 @@ fn caller_parts(arn: &str) -> Result<(&str, &str, &str)> {
     Ok((account, name, session))
 }
 
-fn instance_id(session: &str) -> Result<&str> {
+pub(crate) fn instance_id(session: &str) -> Result<&str> {
     let suffix = session.strip_prefix("i-").ok_or_else(|| forbidden("The keeper's session is not an EC2 instance ID"))?;
     if !matches!(suffix.len(), 8 | 17) || !suffix.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')) {
         return Err(forbidden("The keeper's session is not an EC2 instance ID"));

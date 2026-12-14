@@ -23,7 +23,7 @@
 
 use std::{
     sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime},
 };
 
 use parking_lot::Mutex;
@@ -257,8 +257,7 @@ async fn run(
         // The identity may already hold a renewed chain that a hook failed to
         // install: then only the hooks are repeated.
         let renewed = if Validity::of(&identity) == presented {
-            let now_sys = wall.now().to_system_time().unwrap_or(UNIX_EPOCH);
-            renew(&identity, port.as_ref(), now_sys).await
+            renew(&identity, port.as_ref(), wall.now()).await
         } else {
             Ok(())
         };
@@ -308,7 +307,8 @@ fn install(identity: &NodeIdentity, hooks: &Hooks) -> rtdb_value::error::Result<
     hooks.iter().try_for_each(|hook| hook(identity))
 }
 
-async fn renew(identity: &NodeIdentity, port: &dyn IdentityPort, now: SystemTime) -> rtdb_value::error::Result<()> {
+async fn renew(identity: &NodeIdentity, port: &dyn IdentityPort, now: WallTime) -> rtdb_value::error::Result<()> {
+    let now = now.to_system_time().ok_or_else(|| crate::subject::invalid("The certificate renewal clock is outside its supported range"))?;
     let certificate = port.renew(identity.key()).await?;
     identity.install(certificate, now)
 }

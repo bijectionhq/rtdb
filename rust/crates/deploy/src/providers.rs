@@ -4,7 +4,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use rtdb_cell::registers::Registers;
 use rtdb_effects::{Effects, Monotonic, WallClock, WallTime, deadline_tick};
@@ -216,7 +216,9 @@ pub async fn open_identity(trust: &Path, source: &IdentitySource, effects: &Effe
             let grant = rtdb_outbound::Infrastructure::new(network, vec![endpoint], None)?;
             let http = rtdb_outbound::HttpClient::new(grant, memory);
             let port = rtdb_identity_aws::FunctionUrlPort::from_environment(url, trust.clone(), Arc::clone(&wall), http, aws).await?;
-            let now = wall.now().to_system_time().unwrap_or(SystemTime::UNIX_EPOCH);
+            let now = wall.now().to_system_time().ok_or_else(|| {
+                Anomaly::from_code(rtdb_identity::errors::INVALID_CERTIFICATE, "The deployment identity clock is outside its supported range")
+            })?;
             let identity = NodeIdentity::obtain(port.as_ref(), trust, now).await?;
             let renewal = Renewal::spawn(identity.clone(), port as Arc<dyn IdentityPort>, Policy::default(), wall, monotonic);
             Ok((identity, Certification::Renewed(renewal)))
@@ -233,7 +235,9 @@ fn fixed_identity(
 ) -> Result<(NodeIdentity, Certification)> {
     let certificate = Certificate::from_pem(&read(&files.certificate)?)?;
     let key = NodeKey::from_pkcs8(&read(&files.private_key)?)?;
-    let now = wall.now().to_system_time().unwrap_or(SystemTime::UNIX_EPOCH);
+    let now = wall.now().to_system_time().ok_or_else(|| {
+        Anomaly::from_code(rtdb_identity::errors::INVALID_CERTIFICATE, "The deployment identity clock is outside its supported range")
+    })?;
     let identity = NodeIdentity::new(key, certificate, trust, now)?;
     Ok((identity.clone(), Certification::Fixed(static_standing(identity, wall, monotonic))))
 }

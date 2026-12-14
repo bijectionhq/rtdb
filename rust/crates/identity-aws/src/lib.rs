@@ -47,6 +47,11 @@ fn unavailable(code: Code, error: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(code, error.to_string())
 }
 
+fn signing_time(wall: &dyn WallClock, code: Code) -> Result<SystemTime> {
+    wall.now().to_system_time().filter(|now| *now >= UNIX_EPOCH)
+        .ok_or_else(|| unavailable(code, "The AWS signing clock is outside its supported range"))
+}
+
 /// Reads the pool's current create-only storage-domain binding at issuance time.
 #[async_trait]
 pub trait PoolDomainSource: Send + Sync {
@@ -111,9 +116,11 @@ impl CertificateAuthority for PrivateCa {
             .duration_since(UNIX_EPOCH)
             .map_err(|_| unavailable(crate::errors::PRIVATE_CA, "validity precedes 1970"))?
             .as_secs();
+        let seconds = i64::try_from(seconds)
+            .map_err(|_| unavailable(crate::errors::PRIVATE_CA, "Validity exceeds the Private CA timestamp range"))?;
         let validity = Validity::builder()
             .r#type(ValidityPeriodType::Absolute)
-            .value(seconds as i64)
+            .value(seconds)
             .build()
             .map_err(|error| unavailable(crate::errors::PRIVATE_CA, error))?;
         let mut extensions = Extensions::builder()
@@ -231,8 +238,9 @@ impl FunctionUrlPort {
     async fn request(&self, key: &NodeKey) -> Result<Certificate> {
         let body = serde_json::to_vec(&Request::new(&key.csr()?))
             .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
+        let now = signing_time(self.wall.as_ref(), crate::errors::ISSUANCE)?;
         let request = signed_post(&self.credentials, &self.region, "lambda", self.url.as_str(),
-            "application/json", self.wall.now().to_system_time().unwrap_or(UNIX_EPOCH), &body).await?
+            "application/json", now, &body).await?
             .body(body.into())
             .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
         let response = self.http.stream(request, NonZeroTimeout::from_secs(30)?,
@@ -343,6 +351,19 @@ mod tests {
             tokio::join!(port.obtain(&node_key), server)
         }).await.unwrap();
         assert_eq!(response.err().unwrap().code, rtdb_identity::errors::ISSUANCE_REFUSED);
+    }
+
+    #[test]
+    fn aws_signing_refuses_a_clock_before_the_unix_epoch() {
+        struct BeforeEpoch;
+
+        impl WallClock for BeforeEpoch {
+            fn now(&self) -> rtdb_effects::WallTime {
+                rtdb_effects::WallTime::from_micros(-1)
+            }
+        }
+
+        assert_eq!(signing_time(&BeforeEpoch, crate::errors::ISSUANCE).unwrap_err().code, crate::errors::ISSUANCE);
     }
 
     #[test]

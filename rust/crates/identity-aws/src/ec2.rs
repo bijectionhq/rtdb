@@ -1,13 +1,13 @@
 //! EC2's placement is the authority for a keeper's IMDS zone claim.
 
-use std::{num::NonZeroUsize, sync::Arc, time::UNIX_EPOCH};
+use std::{num::NonZeroUsize, sync::Arc};
 
 use aws_credential_types::provider::SharedCredentialsProvider;
 use rtdb_effects::WallClock;
 use rtdb_outbound::{HttpClient, Infrastructure, NonZeroTimeout};
 use rtdb_value::{cell_account::AccountId, error::Result, names::AvailabilityZoneId};
 
-use crate::{errors::KEEPER_PLACEMENT, issuance::KeeperPlacement, signed_post, unavailable};
+use crate::{errors::KEEPER_PLACEMENT, issuance::{KeeperPlacement, instance_id}, signed_post, signing_time, unavailable};
 
 /// A passive DescribeInstances client for the issuer's home account and region.
 pub struct Ec2KeeperPlacement {
@@ -31,9 +31,11 @@ impl Ec2KeeperPlacement {
 #[async_trait::async_trait]
 impl KeeperPlacement for Ec2KeeperPlacement {
     async fn zone(&self, instance: &str) -> Result<Option<AvailabilityZoneId>> {
+        let instance = instance_id(instance)?;
+        let now = signing_time(self.wall.as_ref(), KEEPER_PLACEMENT)?;
         let body = format!("Action=DescribeInstances&Version=2016-11-15&InstanceId.1={instance}");
         let request = signed_post(&self.credentials, &self.region, "ec2", &self.endpoint,
-            "application/x-www-form-urlencoded", self.wall.now().to_system_time().unwrap_or(UNIX_EPOCH), body.as_bytes()).await?
+            "application/x-www-form-urlencoded", now, body.as_bytes()).await?
             .body(body.into_bytes().into()).map_err(|error| unavailable(KEEPER_PLACEMENT, error))?;
         let response = self.http.stream(request, NonZeroTimeout::from_secs(4)?, NonZeroUsize::new(1 << 16).unwrap())
             .await.map_err(|error| unavailable(KEEPER_PLACEMENT, error))?;
