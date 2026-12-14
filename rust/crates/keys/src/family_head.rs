@@ -16,6 +16,8 @@ use crate::{
 pub mod erase_seal;
 pub mod recovery;
 
+const HEADER_PURPOSE: &[u8] = b"rtdb.family-head/v1\0";
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FamilyAddress {
     pub domain: StorageDomain,
@@ -52,19 +54,8 @@ impl FamilyHeader {
         }
         let revision = predecessor.map_or(0, |head| head.revision).checked_add(1)
             .ok_or_else(|| Anomaly::from_code(KEY_HOME_FAULT, "Family head revision exhausted"))?;
-        let domain = family.domain.as_str().as_bytes();
-        let mut digest = Sha256::new();
-        digest.update(b"rtdb.family-head/v1\0");
-        digest.update((domain.len() as u64).to_be_bytes());
-        digest.update(domain);
-        digest.update(family.founder.as_bytes());
-        digest.update(revision.to_be_bytes());
-        if let Some(previous) = predecessor {
-            digest.update(previous.digest);
-        }
-        digest.update(operation);
-        digest.update(state_root);
-        let identity = HeadIdentity { revision, digest: digest.finalize().into() };
+        let bytes = header_bytes(&family, revision, predecessor, operation, state_root);
+        let identity = HeadIdentity { revision, digest: Sha256::digest(&bytes).into() };
         Ok(Self { family, predecessor, identity, operation, state_root })
     }
 
@@ -73,6 +64,29 @@ impl FamilyHeader {
     pub fn identity(&self) -> HeadIdentity { self.identity }
     pub fn operation(&self) -> [u8; 32] { self.operation }
     pub fn state_root(&self) -> [u8; 32] { self.state_root }
+}
+
+fn header_prefix(family: &FamilyAddress) -> Vec<u8> {
+    let domain = family.domain.as_str().as_bytes();
+    let mut bytes = Vec::with_capacity(HEADER_PURPOSE.len() + domain.len() + 128);
+    bytes.extend_from_slice(HEADER_PURPOSE);
+    bytes.extend_from_slice(&(domain.len() as u64).to_be_bytes());
+    bytes.extend_from_slice(domain);
+    bytes.extend_from_slice(family.founder.as_bytes());
+    bytes
+}
+
+fn header_bytes(
+    family: &FamilyAddress, revision: u64, predecessor: Option<HeadIdentity>, operation: [u8; 32], state_root: [u8; 32],
+) -> Vec<u8> {
+    let mut bytes = header_prefix(family);
+    bytes.extend_from_slice(&revision.to_be_bytes());
+    if let Some(previous) = predecessor {
+        bytes.extend_from_slice(&previous.digest);
+    }
+    bytes.extend_from_slice(&operation);
+    bytes.extend_from_slice(&state_root);
+    bytes
 }
 
 /// The quorum journal lives outside key-home media and escrow.
