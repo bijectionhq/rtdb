@@ -556,10 +556,9 @@ mod tests {
         enrollments.store.create(&scanned, &HeldEnrollment::Legacy(())).await.unwrap();
         let cursor = enrollments.cutover.key(cell.as_str(), &[DISPOSAL_INDEX_CUTOVER]).unwrap();
         let family = enrollments.store.prefix(cell.as_str(), &[]).unwrap();
-        let (_, next) = enrollments.store.scan_page(&family, None, 1).await.unwrap();
-        let next = next.unwrap();
-        assert_eq!(next.as_str(), scanned.as_str());
-        enrollments.cutover.create(&cursor, &EnrollmentCutover::Scanning(next)).await.unwrap();
+        let (page, next) = enrollments.store.scan_page(&family, None, 1).await.unwrap();
+        assert_eq!(page, vec![scanned]);
+        enrollments.cutover.create(&cursor, &EnrollmentCutover::Scanning(next.unwrap())).await.unwrap();
 
         enrollments.remove_disposed(database).await.unwrap();
         assert!(enrollments.list(namespace, None, 10).await.unwrap().is_empty());
@@ -607,7 +606,7 @@ mod tests {
         let authority = FenceSwapAuthority::Installation(&units);
         assert!(matches!(lineages.swap(namespace, &proposal, authority).await.unwrap(), FenceLineageSwap::Swapped(_)));
         let key = lineages.store.key(cell.as_str(), &[&hex_bytes(&namespace.0)]).unwrap();
-        lineages.store.delete(&key).await.unwrap();
+        registers.objects().delete(key.as_str()).await.unwrap();
         assert_eq!(lineages.swap(namespace, &proposal, authority).await.unwrap_err().code,
                    rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE);
     }
