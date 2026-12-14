@@ -15,6 +15,8 @@ mod globals;
 mod owner_counters;
 mod index_coverage;
 mod reaction_lanes;
+mod unary;
+use unary::refusal;
 mod family;
 mod family_subjects;
 use family::FamilyRelay;
@@ -40,11 +42,11 @@ use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, egress::{Connection
 use rtdb_adapter_cell::heads::route::{BoundHeads, NodeHeads, OwnerFeedOpen, OwnerFeedPort};
 use crate::verbs;
 use rtdb_adapter_protocol::{
-    DecodedSubmit, ReadStream, RefusalEffect,
+    DecodedSubmit, ReadStream, RefusalEffect, Verb,
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
         cancelled_status, forbidden_status, internal_status, read_status, status_from_anomaly,
-        status_from_external, status_from_refusal, unsettled_write_status, unavailable_status, unsupported_status,
+        RefusalVerbExt as _, status_from_external, status_from_refusal, unsettled_write_status, unavailable_status, unsupported_status,
     },
 };
 use rtdb_auth::chain::ChainAdmission;
