@@ -1884,7 +1884,7 @@ async fn invalid_set_time_zone_leaves_the_session_usable_in_both_protocol_modes(
     let (state, message, detail) = error_fields(&simple[0].1);
     assert_eq!(state, "08P01");
     assert_eq!(message, "Unknown time-zone ID: Mars/Olympus");
-    assert_eq!(detail["code"], "rtdb.value/invalid-timezone");
+    assert_eq!(detail["code"], rtdb_value::errors::INVALID_TIMEZONE.name);
     assert_eq!(simple[1].1, b"I");
 
     client.parse("bad_zone", sql, &[]).await;
@@ -2136,7 +2136,7 @@ async fn extended_parse_reports_native_syntax_before_refusing_multiple_statement
     for (source, marker, token_len, message_fragment) in [
         ("SELEC 7", "SELEC", 5, "expected SELECT"),
         ("SELECT '🙂';\nSELECT 1 LIMIT ALL; DELETE docs", "ALL", 3, "LIMIT requires an unsigned integer or parameter"),
-        ("SELECT 1; UPDATE docs SET a 1; DELETE docs", "1;", 1, "expected ="),
+        ("SELECT 1; UPDATE docs SET a 1; DELETE docs", "1;", 1, "expected '='"),
     ] {
         client.parse("broken", source, &[]).await;
         client.send(b'S', &[]).await;
@@ -2899,10 +2899,10 @@ async fn pgwire_filters_queries_and_refuses_decisions_when_a_delegated_leaf_omit
                 assert!(!tags(&update).contains(&b'E'), "{update:?}");
                 assert_eq!(rows(&update), vec![vec![Some(b"14".to_vec())]]);
             } else {
-                let update = client.query("UPDATE protected_rows SET n = n + 1 WHERE n = 13 RETURNING n").await;
+                let update = client.query("UPDATE protected_rows SET n = 14 RETURNING 1").await;
                 let (_, body) = update.iter().find(|frame| frame.0 == b'E').expect("protected update refused");
                 let (state, _, detail) = error_fields(body);
-                assert_eq!(state, "42501");
+                assert_eq!(state, "42501", "{detail}");
                 assert_eq!(detail["code"], "rtdb.error/forbidden-protected-row-unreadable");
                 assert!(rows(&update).is_empty());
 
