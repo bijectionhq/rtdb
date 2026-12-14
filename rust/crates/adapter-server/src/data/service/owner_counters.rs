@@ -34,7 +34,7 @@ impl DataService {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
                 let mut client = self.relay(peer).await?;
-                return relayed_reply(
+                return relayed_read_reply(
                     run(
                         &admitted,
                         client.owner_counter_page(relayed(&metadata, body)),

@@ -85,7 +85,7 @@ impl DataService {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
                 let mut client = self.relay(peer).await?;
-                return relayed_reply(run(&admitted, client.read_fences(relayed(&metadata, body)), RefusalEffect::NotApplied).await);
+                return relayed_read_reply(run(&admitted, client.read_fences(relayed(&metadata, body)), RefusalEffect::NotApplied).await);
             }
         };
         let refused = |reason| status_from_refusal(

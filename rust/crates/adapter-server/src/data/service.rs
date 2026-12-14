@@ -275,8 +275,13 @@ fn read_request_bytes(request: &mut proto::ReadRequest) -> usize {
     bytes
 }
 
+/// Normalize errors on a relayed write after the request may have reached the writer.
 fn relayed_reply<T>(reply: Result<Result<Response<T>, Status>, Status>) -> Result<Response<T>, Status> {
     reply?.map_err(|error| status_from_external(error, RefusalEffect::MayHaveApplied))
+}
+
+fn relayed_read_reply<T>(reply: Result<Result<Response<T>, Status>, Status>) -> Result<Response<T>, Status> {
+    reply?.map_err(|error| status_from_external(error, RefusalEffect::NotApplied))
 }
 
 fn relay_read_deadline() -> Status {
@@ -423,7 +428,7 @@ impl DataService {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
                 let mut client = self.relay(peer).await?;
-                return relayed_reply(run(&admitted, client.place(relayed(&metadata, body)), RefusalEffect::NotApplied).await);
+                return relayed_read_reply(run(&admitted, client.place(relayed(&metadata, body)), RefusalEffect::NotApplied).await);
             }
         };
         let refused = |reason| status_from_refusal(proto::Refusal::new(reason, RefusalEffect::NotApplied), "Place refused");
@@ -463,7 +468,7 @@ impl DataService {
                 let mut client = self.relay(peer).await?;
                 let mut request = relayed(&metadata, body);
                 request.metadata_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
-                let mut reply = relayed_reply(run(&admitted, client.place_census(request), RefusalEffect::NotApplied).await)?;
+                let mut reply = relayed_read_reply(run(&admitted, client.place_census(request), RefusalEffect::NotApplied).await)?;
                 observe_wire_edep(report, reply.get_ref().edep_evidence.as_ref(), None)?;
                 let wire = reply.metadata().get(GATEWAY_ANSWER_DEADLINE_HEADER).ok_or_else(relay_read_deadline)?;
                 let serving_deadline = wire.to_str().ok().and_then(|value| value.parse().ok())
@@ -971,7 +976,7 @@ impl DataService {
             }
         };
         let forwarded = futures::stream::once(std::future::ready(first)).chain(rest);
-        let replies = relayed_reply(run(&admitted, client.changes(relayed(&metadata, forwarded)), RefusalEffect::NotApplied).await)?;
+        let replies = relayed_read_reply(run(&admitted, client.changes(relayed(&metadata, forwarded)), RefusalEffect::NotApplied).await)?;
         let replies: Replies<proto::ChangesReply> = Box::pin(replies.into_inner().map(move |reply| {
             let _admitted = &admitted;
             reply.map_err(|error| status_from_external(error, RefusalEffect::NotApplied))
@@ -1114,14 +1119,14 @@ impl DataService {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
                 let mut client = self.relay(peer).await?;
-                return relayed_reply(run(&admitted, client.erase_status(relayed(&metadata, body)), RefusalEffect::MayHaveApplied).await);
+                return relayed_read_reply(run(&admitted, client.erase_status(relayed(&metadata, body)), RefusalEffect::NotApplied).await);
             }
         };
         let bound = call.database_id();
         let request = DecodedEraseStatus::try_from(&body)?;
         let status = verbs::erase_status(bound, request, |request| call.erase_status(request));
-        let reply = run(&admitted, status, RefusalEffect::MayHaveApplied).await??;
-        self.check(&admitted, call.database(), RefusalEffect::MayHaveApplied)?;
+        let reply = run(&admitted, status, RefusalEffect::NotApplied).await??;
+        self.check(&admitted, call.database(), RefusalEffect::NotApplied)?;
         Ok(Response::new(reply))
     }
 
@@ -1691,6 +1696,25 @@ impl Service<http::Request<Body>> for DataService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bare_peer_transport_errors_on_reads_are_not_applied() {
+        for peer in [Status::unavailable("disconnected"), Status::cancelled("stream reset")] {
+            let code = peer.code();
+            let error = relayed_read_reply::<()>(Ok(Err(peer))).unwrap_err();
+            assert_eq!(error.code(), code);
+            let refusal = rtdb_adapter_protocol::status::decode_status_refusal(&error).unwrap();
+            assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+        }
+    }
+
+    #[test]
+    fn relaying_preserves_the_peers_typed_refusal() {
+        let peer = unavailable_status("refused before delivery", RefusalEffect::NotApplied);
+        let error = relayed_reply::<()>(Ok(Err(peer))).unwrap_err();
+        let refusal = rtdb_adapter_protocol::status::decode_status_refusal(&error).unwrap();
+        assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+    }
 
     #[test]
     fn report_work_changes_neither_the_charged_request_nor_peer_cut_admission() {
