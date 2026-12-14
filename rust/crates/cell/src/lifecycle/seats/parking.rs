@@ -110,11 +110,19 @@ impl Seats {
             let log = self.log(db);
             match purpose {
                 ParkPurpose::Idle => Ok(None),
-                ParkPurpose::Erase { writer_epoch, mut standing } => {
+                ParkPurpose::Erase { writer_epoch, standing } => {
                     if current.writer_epoch != writer_epoch || Standing::read_live(&log, &current.head).await? != standing {
                         return Err(head_moved(db, "the transient erase-only writer changed before Park"));
                     }
-                    standing.close_erase_seat(cut, writer_epoch)?;
+                    let Standing::Live { service: Service::Suspended { cut: previous, .. }, .. } = &standing else {
+                        return Err(StandingRefusal::InvalidState { expected: "an erase-only suspension" }.into_anomaly());
+                    };
+                    let standing = standing.step(StandingEvent::EraseWhileSuspended {
+                        expected_head: ExpectedHead { position: previous.head_position, version: previous.head_version },
+                        next_cut: cut,
+                        writer_epoch,
+                        non_erase_at: None,
+                    }).map_err(StandingRefusal::into_anomaly)?;
                     Ok(Some(rtdb_writer::ParkControl::Suspension { expected: current.head.version, standing: standing.encode()? }))
                 }
                 ParkPurpose::Suspend { identity, standing } => {

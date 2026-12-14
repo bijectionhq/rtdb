@@ -357,7 +357,24 @@ impl PoolHeads {
             return Ok(committed.sealed());
         }
         let log = self.log(db);
-        match log.compare_control_annex(committed.head.clone(), next.encode()?).await {
+        let control = next.encode()?;
+        let change = if matches!(
+            (&committed.standing, next),
+            (
+                Standing::Live { service: rtdb_standing::Service::Resuming { .. }, quarantine: Some(_) },
+                Standing::Live { service: rtdb_standing::Service::Serving { .. }, quarantine: Some(mark) },
+            ) if mark.verified_through.is_some()
+        ) {
+            // Recovering a seated Resume releases its keeper fence before the quarantined segment can roll.
+            let observed = log.observe_head().await.map_err(log_error)?;
+            if observed.head != committed.head {
+                return Err(head_moved(db, "the quarantined Resume changed before verification"));
+            }
+            log.complete_resume(&observed, control).await
+        } else {
+            log.compare_control_annex(committed.head.clone(), control).await
+        };
+        match change {
             Ok(head) => Ok(SealOutcome::Sealed {
                 version: head.version.0,
                 lsn: head.value.recorded().0,
@@ -532,20 +549,15 @@ impl PoolHeads {
             });
         }
         let current = Standing::read_live(&local, &observed.head).await?;
-        let mut next = current.step(StandingEvent::RecordQuarantine(mark))
-            .map_err(rtdb_standing::StandingRefusal::into_anomaly)?;
-        if let Standing::Live { service: rtdb_standing::Service::Resuming { identity, retired_through, selected }, quarantine } = &next {
-            if matches!(&observed.head.value, Head::Cold(_)) {
-                let version = observed.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
-                next = Standing::Live {
-                    service: rtdb_standing::Service::Suspended {
-                        identity: identity.clone(), fence: selected.fence,
-                        cut: rtdb_standing::SuspensionCut { head_version: version, ..selected.cut },
-                        verified_through: selected.verified_through, non_erase_at: None, retired_through: *retired_through,
-                    },
-                    quarantine: *quarantine,
-                };
-            }
+        let resuming = matches!(&current, Standing::Live { service: rtdb_standing::Service::Resuming { .. }, .. });
+        let event = if resuming && matches!(&observed.head.value, Head::Cold(_)) {
+            let next_head_version = observed.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
+            StandingEvent::QuarantineUnseatedResume { mark, next_head_version }
+        } else {
+            StandingEvent::RecordQuarantine(mark)
+        };
+        let next = current.step(event).map_err(rtdb_standing::StandingRefusal::into_anomaly)?;
+        if resuming {
             let changed = local.quarantine_resume(&observed, next.encode()?).await.map_err(rtdb_log::write_error)?;
             return Ok(SealOutcome::Sealed {
                 version: changed.version.0, lsn: changed.value.recorded().0, writer_epoch: observed.writer_epoch,

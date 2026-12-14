@@ -947,6 +947,34 @@ async fn accepting_a_quarantine_verifies_the_held_bound_installs_its_successor_t
 }
 
 #[tokio::test]
+async fn accepting_quarantine_reseats_above_an_interrupted_resume_epoch() {
+    let db = Db(Uuid::from_u128(54));
+    let evidence = quarantine_evidence(db);
+    let (trace, acts, _) = quarantined_harness(&evidence).await;
+    let fence = SuspensionCut { head_version: 4, head_position: 10, time_micros: None, frame_digest: None };
+    let identity = SuspensionId { database_id: db.0, writer_epoch: 3, retry_key: b"suspend".to_vec() };
+    let selected = ResumeSelection {
+        order: test_resume_order(1), pool: Pool::new("p1"), fence, cut: fence,
+        verified_through: 10, successor_epoch: 6, fence_sealed: None, sealed: None, due: DueSet::empty(),
+    };
+    let pending = Standing::default().suspend_at(identity, fence).unwrap()
+        .step(StandingEvent::BeginResume {
+            expected_head: ExpectedHead { position: 10, version: 4 }, retire_through: 3, selected: Box::new(selected),
+        }).unwrap()
+        .step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest: evidence.digest(), verified_through: None }))
+        .unwrap();
+    *trace.standing.lock() = (7, 10, pending);
+    *trace.verified_bound.lock() = Some(10);
+
+    let cleared = acts.act(LifecycleAct::ClearQuarantine { name: name("orders"), db, seal: vec![2] }).await.unwrap();
+    assert_eq!(cleared, LifecycleOutcome::QuarantineCleared { database: db });
+    assert!(trace.events.lock().iter().any(|event| event.starts_with("seat:") && event.ends_with(":e7")));
+    assert!(matches!(&trace.standing.lock().2, Standing::Live {
+        service: Service::Serving { retired_through: 6, resumed: None }, quarantine: None,
+    }));
+}
+
+#[tokio::test]
 async fn accepting_a_quarantine_refuses_evidence_its_standing_does_not_reference() {
     let db = Db(Uuid::from_u128(53));
     let evidence = quarantine_evidence(db);

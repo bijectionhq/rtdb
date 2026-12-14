@@ -1186,6 +1186,11 @@ rule ResumeDatabaseWithCas {
     -- BeginResume selects the original keyed order, fence, verified parked extent and successor epoch by exact keeper CAS before seating.
     -- The Cold-to-Hot seal explicitly sets the selected Resume annex from that exact Cold revision and witnesses the installed successor.
     -- A competing Resume receives retryable busy while the original order is pending.
+    -- A floor raise or an annex revision can advance the keeper revision at the same parked cut.
+    -- BeginResume selects that newer keeper revision only when the observed position still agrees with the verified parked cut.
+    -- Quarantining a pending Resume before the successor seats restores its parked suspension.
+    -- For a seated successor, verifying the incident retires that epoch and releases the pending Resume fence while preserving quarantine.
+    -- Clearance then continues the verified history through its direct-roll successor.
     -- Completion keeps the original scope, cut, and seals available to its desk receipt.
     -- Ordinary head scope opens and deferred row deadlines become eligible only after completion.
     when: DatabaseResumed(db, expected_head)

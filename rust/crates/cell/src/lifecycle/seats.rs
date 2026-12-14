@@ -66,7 +66,7 @@ use crate::records::{
 };
 use crate::registers::Registers;
 use crate::residency::{Opened, Residency, Seated, TenancyState};
-use rtdb_standing::{Service, Standing, SuspensionCut, SuspensionId};
+use rtdb_standing::{ExpectedHead, Service, Standing, StandingEvent, StandingRefusal, SuspensionCut, SuspensionId};
 
 /// How many times a seal whose outcome is unknown is sent again from a head that did not move.
 const SEAL_ATTEMPTS: usize = 3;

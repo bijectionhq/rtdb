@@ -226,6 +226,7 @@ pub enum StandingEvent {
     EraseWhileSuspended {
         expected_head: ExpectedHead,
         next_cut: SuspensionCut,
+        writer_epoch: u64,
         non_erase_at: Option<u64>,
     },
     /// Restorable-floor raise while `Live` (admitted while `Suspended`, advancing `head_version`).
@@ -238,7 +239,9 @@ pub enum StandingEvent {
     CompleteResume { successor_epoch: u64, completion_version: u64 },
     /// Record writer equivocation quarantine (withdraws writer; blocks terminal seal).
     RecordQuarantine(Quarantine),
-    /// Advance verified recovery bound on an active quarantine.
+    /// Quarantine a Resume whose successor has not seated, retaining the parked suspension.
+    QuarantineUnseatedResume { mark: Quarantine, next_head_version: u64 },
+    /// Advance the verified recovery bound and retire any quarantined Resume seat.
     VerifyQuarantine { verified_through: u64 },
     /// Operator-admitted clearance of quarantine.
     ClearQuarantine,
@@ -350,7 +353,12 @@ impl Standing {
         };
 
         if let Service::Resuming { selected, .. } = service
-            && !matches!(&event, StandingEvent::CompleteResume { .. } | StandingEvent::RecordQuarantine(_))
+            && !matches!(&event, StandingEvent::CompleteResume { .. }
+                | StandingEvent::RecordQuarantine(_)
+                | StandingEvent::QuarantineUnseatedResume { .. }
+                | StandingEvent::VerifyQuarantine { .. }
+                | StandingEvent::RaiseFloor { .. }
+                | StandingEvent::PoolMove { .. })
         {
             return Err(StandingRefusal::ResumeBusy { fingerprint: selected.order.fingerprint });
         }
@@ -382,7 +390,7 @@ impl Standing {
                 _ => Err(StandingRefusal::InvalidState { expected: "suspending" }),
             },
 
-            StandingEvent::EraseWhileSuspended { expected_head, next_cut, non_erase_at } => match service {
+            StandingEvent::EraseWhileSuspended { expected_head, next_cut, writer_epoch, non_erase_at } => match service {
                 Service::Suspended { identity, fence, cut, verified_through, non_erase_at: existing_non_erase, retired_through } => {
                     if expected_head.position != cut.head_position || expected_head.version != cut.head_version {
                         return Err(StandingRefusal::HeadMismatch {
@@ -390,6 +398,9 @@ impl Standing {
                             current_version: cut.head_version,
                             suspension_identity: identity.clone(),
                         });
+                    }
+                    if next_cut.head_position < cut.head_position || next_cut.head_version <= cut.head_version {
+                        return Err(StandingRefusal::InvalidState { expected: "the successor of the erase-only seat" });
                     }
                     let merged_non_erase = match (*existing_non_erase, non_erase_at) {
                         (Some(a), Some(b)) => Some(a.min(b)),
@@ -406,7 +417,7 @@ impl Standing {
                                 *verified_through
                             },
                             non_erase_at: merged_non_erase,
-                            retired_through: *retired_through,
+                            retired_through: (*retired_through).max(writer_epoch),
                         },
                         quarantine: *quarantine,
                     })
@@ -415,8 +426,7 @@ impl Standing {
             },
 
             StandingEvent::RaiseFloor { next_head_version } | StandingEvent::PoolMove { next_head_version } => {
-                // Admitted in every Live service state; preserves SuspensionId and cut position
-                // while advancing head_version (Amendment 8).
+                // Preserve the SuspensionId and cut position while advancing head_version (Amendment 8).
                 let next_service = match service {
                     Service::Serving { .. } => service.clone(),
                     Service::Suspending { identity, cut, retired_through } => Service::Suspending {
@@ -451,6 +461,8 @@ impl Standing {
                 if let Some(position) = *non_erase_at {
                     return Err(StandingRefusal::NonEraseObserved { position });
                 }
+                // Floor and annex revisions can advance the keeper head without changing this parked cut.
+                // The caller must compare the exact observed keeper version again when it seals BeginResume.
                 if expected_head.position != cut.head_position || expected_head.version < cut.head_version
                     || selected.fence != *fence || selected.cut.head_version != expected_head.version
                     || selected.cut.head_position != expected_head.position
@@ -496,9 +508,32 @@ impl Standing {
                 quarantine: Some(quarantine.unwrap_or(mark)),
             }),
 
+            StandingEvent::QuarantineUnseatedResume { mark, next_head_version } => {
+                let Service::Resuming { identity, retired_through, selected } = service else {
+                    return Err(StandingRefusal::InvalidState { expected: "resuming" });
+                };
+                Ok(Self::Live {
+                    service: Service::Suspended {
+                        identity: identity.clone(),
+                        fence: selected.fence,
+                        cut: SuspensionCut { head_version: next_head_version, ..selected.cut },
+                        verified_through: selected.verified_through,
+                        non_erase_at: None,
+                        retired_through: *retired_through,
+                    },
+                    quarantine: Some(quarantine.unwrap_or(mark)),
+                })
+            }
+
             StandingEvent::VerifyQuarantine { verified_through } => match quarantine {
                 Some(existing) => Ok(Self::Live {
-                    service: service.clone(),
+                    service: match service {
+                        Service::Resuming { selected, .. } => Service::Serving {
+                            retired_through: selected.successor_epoch,
+                            resumed: None,
+                        },
+                        _ => service.clone(),
+                    },
                     quarantine: Some(Quarantine {
                         evidence_digest: existing.evidence_digest,
                         verified_through: Some(existing.verified_through.map_or(verified_through, |v| v.max(verified_through))),
@@ -521,20 +556,6 @@ impl Standing {
                 Ok(Self::Ended(decision))
             }
         }
-    }
-
-    /// The park of an authenticated erase-only seat extends the verified interval and retires its epoch.
-    pub fn close_erase_seat(&mut self, parked: SuspensionCut, writer_epoch: u64) -> Result<()> {
-        let Self::Live { service: Service::Suspended { cut, verified_through, non_erase_at, retired_through, .. }, .. } = self else {
-            return Err(StandingRefusal::InvalidState { expected: "an erase-only suspension" }.into_anomaly());
-        };
-        if parked.head_position < cut.head_position || parked.head_version <= cut.head_version {
-            return Err(StandingRefusal::InvalidState { expected: "the successor of the erase-only seat" }.into_anomaly());
-        }
-        if non_erase_at.is_none() { *verified_through = parked.head_position; }
-        *cut = parked;
-        *retired_through = (*retired_through).max(writer_epoch);
-        Ok(())
     }
 
     pub fn require_not_resuming(&self) -> Result<()> {
@@ -663,6 +684,7 @@ mod tests {
         let mismatch = moved.step(StandingEvent::EraseWhileSuspended {
             expected_head: ExpectedHead { position: 10, version: 5 },
             next_cut: cut(11, 8),
+            writer_epoch: 8,
             non_erase_at: None,
         }).unwrap_err();
         assert_eq!(mismatch, StandingRefusal::HeadMismatch {
@@ -675,8 +697,13 @@ mod tests {
         let erased = moved.step(StandingEvent::EraseWhileSuspended {
             expected_head: ExpectedHead { position: 10, version: 7 },
             next_cut: cut(11, 8),
+            writer_epoch: 8,
             non_erase_at: None,
         }).unwrap();
+
+        assert!(matches!(&erased, Standing::Live {
+            service: Service::Suspended { retired_through: 8, verified_through: 11, .. }, ..
+        }));
 
         let selected = Box::new(ResumeSelection {
             order: ResumeOrder {
@@ -703,6 +730,51 @@ mod tests {
         );
         let serving = resuming.step(StandingEvent::CompleteResume { successor_epoch: 10, completion_version: 11 }).unwrap();
         assert!(matches!(serving, Standing::Live { service: Service::Serving { retired_through: 8, resumed: Some(_) }, quarantine: None }));
+    }
+
+    #[test]
+    fn a_quarantined_resume_retires_its_seat_on_verification_and_can_be_cleared() {
+        let parked_cut = cut(10, 5);
+        let suspended = Standing::default().suspend_at(id(), parked_cut).unwrap();
+        let selected = ResumeSelection {
+            order: ResumeOrder {
+                key: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() },
+                fingerprint: [2; 32], retry_key: vec![3; 16],
+            },
+            pool: rtdb_store::register::Pool::new("pool"),
+            fence: parked_cut, cut: cut(10, 7), verified_through: 10,
+            successor_epoch: 9, fence_sealed: None, sealed: None, due: rtdb_writer::due::DueSet::empty(),
+        };
+        let resuming = suspended.step(StandingEvent::BeginResume {
+            expected_head: ExpectedHead { position: 10, version: 7 },
+            retire_through: 5,
+            selected: Box::new(selected),
+        }).unwrap();
+        let busy = StandingRefusal::ResumeBusy { fingerprint: [2; 32] };
+        assert_eq!(resuming.step(StandingEvent::RaiseFloor { next_head_version: 11 }), Err(busy.clone()));
+        assert_eq!(resuming.step(StandingEvent::PoolMove { next_head_version: 11 }), Err(busy));
+
+        let mark = Quarantine { evidence_digest: [9; 32], verified_through: None };
+        let unseated = resuming.step(StandingEvent::QuarantineUnseatedResume { mark, next_head_version: 9 }).unwrap();
+        assert!(matches!(unseated, Standing::Live {
+            service: Service::Suspended { identity, fence, cut: restored, retired_through: 5, .. },
+            quarantine: Some(recorded),
+        } if identity == id() && fence == parked_cut && restored == cut(10, 9) && recorded == mark));
+
+        let quarantined = resuming.step(StandingEvent::RecordQuarantine(mark)).unwrap();
+        assert_eq!(
+            quarantined.step(StandingEvent::CompleteResume { successor_epoch: 9, completion_version: 11 }),
+            Err(StandingRefusal::Quarantined),
+        );
+        let verified = quarantined.step(StandingEvent::VerifyQuarantine { verified_through: 12 }).unwrap();
+        assert!(matches!(&verified, Standing::Live {
+            service: Service::Serving { retired_through: 9, resumed: None },
+            quarantine: Some(Quarantine { verified_through: Some(12), .. }),
+        }));
+        let cleared = verified.step(StandingEvent::ClearQuarantine).unwrap();
+        assert!(!cleared.is_quarantined());
+        let end = TerminalDecision::Dropped { end_position: 12 };
+        assert_eq!(cleared.step(StandingEvent::End(end.clone())).unwrap(), Standing::Ended(end));
     }
 
     #[test]

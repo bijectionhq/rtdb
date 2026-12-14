@@ -311,18 +311,15 @@ impl LifecycleActs {
             return Err(quarantined(db));
         }
         let verified_through = self.heads.verify_quarantine_bound(db, &evidence, seal).await?;
-        let verified = if quarantine.verified_through == Some(verified_through) {
-            current
-        } else {
-            let verified = current
-                .step(StandingEvent::VerifyQuarantine { verified_through })
-                .map_err(|refusal| refusal.into_anomaly())?;
+        let verified = current
+            .step(StandingEvent::VerifyQuarantine { verified_through })
+            .map_err(|refusal| refusal.into_anomaly())?;
+        if verified != current {
             let op = SealOp::CommitStanding { expected_version: version, next_standing: verified.clone() };
             if let SealOutcome::Equivocated(_) = self.heads.apply_seal(db, op).await? {
                 return Err(quarantined_during("quarantine verification"));
             }
-            verified
-        };
+        }
         self.heads.install_quarantine_successor(db, &evidence, seal, verified_through).await?;
         let (version, _, _) = self.heads.read_standing(db).await?;
         let next_standing = verified.step(StandingEvent::ClearQuarantine).map_err(|refusal| refusal.into_anomaly())?;
