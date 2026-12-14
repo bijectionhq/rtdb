@@ -1,0 +1,1305 @@
+use {rtdb_value::object::ObjectName, rtdb_catalog::publish::Publication, rtdb_value::coord::Version};
+use rtdb_typed::{filter::{Predicate, ValidSelect}, submit::{self as adapter, BoundedAdd}};
+
+use super::*;
+use super::publication::StagingRootInstall;
+use super::transact_kind_tests::{add, erase, table};
+
+#[test]
+fn binding_park_honors_the_shorter_caller_deadline_without_extending_it() {
+    use rtdb_effects::monotonic::Tick;
+    use rtdb_typed::submit::{HistoryWindow, SubmitGrant};
+    use std::time::{Duration, Instant};
+
+    let now = Tick::from_std(Instant::now());
+    let grant = Some(SubmitGrant { expiry: Timestamp(201), erases: false });
+    let within = Some(HistoryWindow::Between { not_before: Timestamp(50), before: Timestamp(401) });
+    let caller_end = binding_caller_end(within, grant);
+    assert_eq!(caller_end, Some(Timestamp(201)));
+    assert_eq!(binding_caller_end(within, None), Some(Timestamp(401)));
+    assert_eq!(binding_caller_end(Some(HistoryWindow::NotBefore(Timestamp(50))), None), None);
+
+    let end = binding_park_end(now, 101, caller_end, None);
+    assert_eq!(end - now, Duration::from_micros(100));
+    assert_eq!(binding_park_end(now, 90, caller_end, Some(end)), end);
+    assert_eq!(binding_park_end(now, 201, caller_end, Some(end)), now);
+    assert_eq!(binding_park_end(now, 101, None, None) - now, Duration::from_secs(15));
+}
+
+/// admits an inline Submit's: a writer with no durable deadline index refuses them. GUESSED: the test cell's writer is unsharded,
+/// and the predicate is exercised directly.
+#[tokio::test]
+async fn reaction_edits_require_a_durable_deadline_index() {
+    use crate::test_support::{Cell, DATABASE};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.options.row_deadline_store = None;
+    assert_eq!(writer.require_reaction_index().unwrap_err().code, crate::errors::ROW_DEADLINE_TIMER);
+}
+
+#[tokio::test]
+async fn publish_refuses_a_foreign_database_before_key_classification() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_tx::publication::PublicationId;
+    use rtdb_value::{coord::{DatabaseId, LogId}, error::IncorrectKind};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let bound = writer.writes().adapter_writer().await.unwrap();
+    let admission = PublicationAdmission { writer: bound, grant: None };
+    let id = PublicationId { database: LogId::of(DatabaseId([0; 16])), principal: [3; 32], key: vec![4; 16] };
+    let head = writer.head().cut();
+    let error = writer.publish_publication(admission, &id, [0; 32], None, None, DecisionVisibility::unrestricted())
+        .await.unwrap_err();
+    assert_eq!(error.kind, Kind::Incorrect(IncorrectKind::PublicationWrongDatabase));
+    assert_eq!(error.effect(), rtdb_value::error::OutcomeEffect::MayHaveApplied);
+    assert_eq!(writer.head().cut(), head);
+}
+
+#[tokio::test]
+async fn an_ordered_lease_lapse_at_equality_survives_reopen() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId, StageLease};
+    use rtdb_value::{coord::{DatabaseId, LogId}, error::PublicationMoveCause};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+    let id = PublicationId { database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [3; 32], key: vec![5; 16] };
+    let key = PartKey { cell: PartCell::HOME, name: vec![1] };
+    let deadline = Timestamp(20_000);
+    let part = |until| Part::new(Vec::new(), Vec::new(), None).unwrap()
+        .with_stage_lease(Some(StageLease::Requested { until }));
+    cell.at(10_000);
+    let staged = writer.stage_publication_part(admission, &id, key.clone(), None, part(deadline), 4096).await.unwrap();
+    let held = writer.head().meta.staging_root().clone();
+    let row_cut = writer.head().cut();
+    let log_head = writer.state().head;
+    assert!(writer.head().meta.publication_order_time() < deadline);
+    writer.require_live_publication_time(Timestamp(deadline.0 - 1), deadline).await.unwrap();
+    assert_eq!(writer.state().head, log_head);
+
+    let lapse = writer.require_live_publication_time(deadline, deadline).await.unwrap_err();
+    assert_eq!(lapse.kind, Kind::Conflict(ConflictKind::PublicationMoved { cause: PublicationMoveCause::Lease }));
+    assert!(writer.state().head > log_head);
+    assert_eq!(writer.head().cut(), row_cut);
+    assert_eq!(writer.head().meta.staging_root(), &held);
+    drop(writer);
+
+    let mut writer = cell.writer(DATABASE, 2).await;
+    let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+    assert_eq!(writer.head().meta.publication_order_time(), deadline);
+    let renewal = writer.stage_publication_part(admission, &id, key, Some(staged.part), part(Timestamp(25_000)), 4096)
+        .await.unwrap_err();
+    assert_eq!(renewal.kind, Kind::Conflict(ConflictKind::PublicationMoved { cause: PublicationMoveCause::Lease }));
+    assert_eq!(writer.head().meta.staging_root(), &held);
+}
+
+#[tokio::test]
+async fn publish_requires_every_staged_leg_live_at_its_grant() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId, StageLease};
+    use rtdb_value::coord::{DatabaseId, LogId};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+    let id = PublicationId { database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [3; 32], key: vec![4; 16] };
+    let key = |name| PartKey { cell: PartCell::HOME, name: vec![name] };
+    let part = |until| Part::new(Vec::new(), Vec::new(), None).unwrap()
+        .with_stage_lease(Some(StageLease::Requested { until: Timestamp(until) }));
+
+    cell.at(10_000);
+    let first = writer.stage_publication_part(admission, &id, key(1), None, part(20_000), 4096).await.unwrap();
+    let second = writer.stage_publication_part(admission, &id, key(2), None, part(30_000), 4096).await.unwrap();
+    cell.at(15_000);
+    let renewed = writer.stage_publication_part(admission, &id, key(1), Some(first.part), part(40_000), 4096).await.unwrap();
+    assert_eq!(renewed.part, first.part);
+    assert_eq!(renewed.manifest, second.manifest);
+
+    cell.at(31_000);
+    let root = writer.head().meta.staging_root().clone();
+    let refused = writer.publish_publication(admission, &id, renewed.manifest, None, None, DecisionVisibility::unrestricted())
+        .await.unwrap_err();
+    assert!(refused.is(&Kind::Conflict(ConflictKind::PublicationMoved { cause: rtdb_value::error::PublicationMoveCause::Lease })));
+    assert_eq!(writer.head().meta.staging_root(), &root);
+    let late = writer.stage_publication_part(admission, &id, key(2), Some(second.part), part(50_000), 4096).await;
+    assert!(late.is_err());
+    assert_eq!(writer.head().meta.staging_root(), &root);
+    assert_eq!(writer.abandon_publication(admission, &id, renewed.manifest).await.unwrap(), root.charged_bytes());
+    assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+}
+
+/// SHARD-v2 R40: a staged Publish at a single log carries a reservation turn and is ordered by the writer's own book like any
+/// turn-bearing decision: a ticket the book holds no live turn for is refused before the manifest settles anything (the staged
+/// stock is kept), and the holder's publication takes its turn and ends it in its receipt frame. (Unrun; guessed fixture: the
+/// deadline formula of `local_reservation_defers_a_candidate_until_the_holder_settles_and_replays_its_receipt`.)
+#[tokio::test]
+async fn a_staged_publish_takes_its_turn_and_ends_it_with_its_receipt() {
+    use std::num::{NonZeroU32, NonZeroU64};
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_typed::{
+        filter::{Predicate, ValidSelect},
+        model::TableName,
+        reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit, Ticket, Turn},
+        submit::Evidence,
+    };
+    use rtdb_value::coord::{DatabaseId, LogId};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+    let lease = NonZeroU64::new(1_000).unwrap();
+    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits {
+        attempt_lease_micros: lease,
+        stock: StockLimit { count: NonZeroU32::new(4).unwrap(), lease_micros: lease },
+    }));
+    let head = writer.head();
+    let basis = head.cut().basis;
+    let predicate = Predicate {
+        table: TableName::new("app", "items").unwrap(), places: [b"a".to_vec()].into(), families: Default::default(),
+        valid: ValidSelect::All, filter: None,
+    };
+    let conflict = AfterConflict::admitted(DecidingConflict {
+        database: basis.database_id(), principal: [3; 32], scope: [1; 32],
+        incarnation: head.meta.incarnation_at(basis.position()), position: basis.position(), attempt: [4; 32], guard: 0,
+    }, vec![Footprint::Predicate(predicate)]);
+    let deadline = Timestamp(writer.reservation_now().0 + 500);
+    let issued = writer.redeem_local_conflict(admission.writer.epoch, conflict, deadline).await.unwrap();
+
+    let id = PublicationId { database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [3; 32], key: vec![4; 16] };
+    let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
+    let staged = writer.stage_publication_part(admission, &id, PartKey { cell: PartCell::HOME, name: vec![1] }, None, part, 2).await.unwrap();
+    let held = writer.head().meta.staging_root().charged_bytes();
+    assert!(held > 0, "the part holds staging stock until its publication settles");
+
+    let unknown = Turn {
+        attempt: Some(Ticket::new(basis.database_id(), issued.ticket.sequence() + 9, issued.lapse)),
+    };
+    let refused = writer.publish_publication_ordered(
+        admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), unknown, false, None, None, None, Default::default(),
+    ).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_INVALID, "the book holds no live turn for the ticket");
+    assert_eq!(writer.head().meta.staging_root().charged_bytes(), held, "a refused publication settles nothing");
+
+    let own = Turn { attempt: Some(issued.ticket.clone()) };
+    let receipt = writer.publish_publication_ordered(
+        admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), own, false, None, None, None, Default::default(),
+    ).await.unwrap();
+    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
+    assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+    assert_eq!(writer.head().meta.reservation_register().reservations().count(), 0, "the turn ended in the publication's receipt frame");
+}
+
+#[tokio::test]
+async fn a_publication_installs_a_home_global_and_placed_rows_at_one_version() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_typed::{
+        model::{ColumnDef, ColumnType, PlaceBy, TableDef},
+        submit::{Evidence, Mutation, Submit},
+    };
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let binding = writer.writes().adapter_writer().await.unwrap();
+    let admission = PublicationAdmission { writer: binding, grant: None };
+    let id = PublicationId { database: binding.db_log, principal: [3; 32], key: vec![4; 16] };
+    let register = b"selector";
+    writer.apply_transaction(&GuardedWrite::adapter(id.principal, Submit {
+        fence_lineage: None,
+        database_id: binding.db_log.bytes(), retry_key: vec![2; 16], guards: vec![],
+        ops: vec![Mutation::Define(TableDef {
+            table: table(), columns: vec![ColumnDef {
+                name: "n".into(), ty: ColumnType::Int64, nullable: true, backfill: None,
+            }], indexes: vec![], valid_time: false, expires: false, place_by: Some(PlaceBy::place()),
+        })], alternative: None, within: None,
+    })).await.unwrap();
+    let before = writer.head().cut().basis.version();
+
+    let global = Part::new(vec![], vec![Mutation::SetGlobal {
+        key: register.to_vec(), value_digest: [8; 32],
+    }], None).unwrap();
+    let add = add();
+    let row_cell = {
+        let head = writer.head();
+        let snapshot = head.snapshot();
+        let table = add.table.table_ref();
+        let keys = snapshot.lineage_keys();
+        let place = rtdb_tx::typed::placer::place_in(keys, snapshot.placement(&table), &add.place);
+        rtdb_tx::typed::placer::cell_in(keys, &table, place, &rtdb_value::place::row_key(&add.place, &add.id))
+    };
+    let placed = PartKey { cell: PartCell::at(row_cell), name: b"placed".to_vec() };
+    assert_ne!(placed.cell, PartCell::HOME);
+    assert!(writer.stage_publication_part(admission, &id, placed.clone(), None, global.clone(), 8192).await.is_err());
+    writer.stage_publication_part(admission, &id, PartKey {
+        cell: PartCell::HOME, name: b"global".to_vec(),
+    }, None, global, 8192).await.unwrap();
+    let staged = writer.stage_publication_part(admission, &id, placed, None,
+        Part::new(vec![], vec![Mutation::Add(add)], None).unwrap(), 8192).await.unwrap();
+    assert_eq!(writer.head().cut().basis.version(), before);
+    assert_eq!(writer.head().meta.named_generation(register, before), None);
+
+    let receipt = writer.publish_publication(admission, &id, staged.manifest, None,
+        None, DecisionVisibility::unrestricted()).await.unwrap();
+    let Some(Evidence::Applied { adds, .. }) = receipt.adapter else { panic!("applied receipt") };
+    assert_eq!(adds.len(), 1);
+    let version = receipt.basis.version();
+    assert!(version > before);
+    assert_eq!(writer.head().meta.named_generation(register, version), Some(version));
+    assert_eq!(writer.head().meta.named_generation(register, before), None);
+    assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+}
+
+#[tokio::test]
+async fn staged_global_expectations_follow_the_decider_and_bind_replay() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_typed::submit::{Evidence, GlobalRef, Guard, Mutation, Refusal, Submit};
+    use rtdb_value::coord::Version;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let binding = writer.writes().adapter_writer().await.unwrap();
+    let admission = PublicationAdmission { writer: binding, grant: None };
+    let id = PublicationId { database: binding.db_log, principal: [3; 32], key: vec![4; 16] };
+    let key = PartKey { cell: PartCell::HOME, name: b"selector".to_vec() };
+    let set = |byte| Mutation::SetGlobal { key: key.name.clone(), value_digest: [byte; 32] };
+    let change = |byte| GuardedWrite::adapter(id.principal, Submit {
+        fence_lineage: None,
+        database_id: binding.db_log.bytes(), retry_key: vec![byte; 16], guards: vec![],
+        ops: vec![set(byte)], alternative: None, within: None,
+    });
+    let incarnation = writer.head().meta.fence_incarnation();
+    let part = |generation, expected, ops| Part::new(vec![Guard::Global {
+        record: GlobalRef::Named(key.name.clone()), generation,
+    }], ops, None).unwrap().with_expected_incarnation(Some(expected)).unwrap();
+    let first = writer.apply_transaction(&change(1)).await.unwrap().basis.version();
+
+    let staged = writer.stage_publication_part(admission, &id, key.clone(), None,
+        part(first, incarnation, vec![set(4)]), 8192).await.unwrap();
+    let second = writer.apply_transaction(&change(2)).await.unwrap().basis.version();
+    let visibility = DecisionVisibility::unrestricted();
+    let refused = writer.publish_publication(admission, &id, staged.manifest, None,
+        None, visibility.clone()).await.unwrap();
+    assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::GlobalChangedAt { guard: 0 }))));
+    assert_eq!(writer.head().cut().basis.version(), second);
+
+    let other_incarnation = rtdb_typed::fence::FenceIncarnation { marker: Version(second.0 + 1), ..incarnation };
+    let fresh = writer.stage_publication_part(admission, &id, key.clone(), Some(staged.part),
+        part(second, other_incarnation, vec![set(4)]), 8192).await.unwrap();
+    let refused = writer.publish_publication(admission, &id, fresh.manifest, None,
+        None, visibility.clone()).await.unwrap();
+    assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::IncarnationChanged))));
+    assert_eq!(writer.head().cut().basis.version(), second);
+
+    let correct = writer.stage_publication_part(admission, &id, key.clone(), Some(fresh.part),
+        part(second, incarnation, vec![set(4)]), 8192).await.unwrap();
+    assert_ne!(fresh.manifest, correct.manifest);
+    let tail = part(second, incarnation, vec![]);
+    let receipt = writer.publish_publication(admission, &id, correct.manifest, Some(&tail),
+        None, visibility.clone()).await.unwrap();
+    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
+    assert_eq!(writer.head().meta.named_generation(&key.name, receipt.basis.version()), Some(receipt.basis.version()));
+    let retry = writer.publish_publication(admission, &id, correct.manifest, Some(&tail),
+        None, visibility.clone()).await.unwrap();
+    assert_eq!(retry, Receipt { replayed: true, ..receipt });
+    let changed = part(first, incarnation, vec![]);
+    let refused = writer.publish_publication(admission, &id, correct.manifest, Some(&changed),
+        None, visibility).await.unwrap();
+    assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict))));
+}
+
+#[tokio::test]
+async fn publish_commits_its_receipt_and_releases_stock_at_one_order_point() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_tx::publication::{self, Part, PartCell, PartKey, PublicationId};
+    use rtdb_typed::submit::{Evidence, HistoryWindow, Refusal};
+    use rtdb_value::coord::{DatabaseId, LogId};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+    let before = writer.head().cut();
+    let id = PublicationId { database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [3; 32], key: vec![4; 16] };
+    let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
+    let part_key = PartKey { cell: PartCell::HOME, name: vec![1] };
+    let staged = writer.stage_publication_part(admission, &id, part_key.clone(), None, part.clone(), 2).await.unwrap();
+    let receipt = writer.publish_publication(admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let Some(Evidence::Applied { head, .. }) = receipt.adapter else { panic!("applied receipt") };
+    assert_eq!(head.cut.through, receipt.basis.version());
+    assert!(receipt.basis.version() > before.basis.version());
+    assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+    let key = publication::receipt_key(&id.principal, &id.key);
+    drop(writer);
+    let mut writer = cell.writer(DATABASE, 2).await;
+    let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+    let reopened = writer.writes().tx_status(&key).await.unwrap();
+    assert_eq!(reopened.basis, receipt.basis);
+    assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+
+    let replayed = writer.publish_publication(admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(replayed.replayed);
+    assert_eq!(replayed, reopened);
+    for (manifest, tail, within) in [
+        ([0; 32], None, None),
+        (staged.manifest, Some(&part), None),
+        (staged.manifest, None, Some(HistoryWindow::NotBefore(Timestamp(3)))),
+    ] {
+        let changed = writer.publish_publication(admission, &id, manifest, tail, within, DecisionVisibility::unrestricted()).await.unwrap();
+        assert!(matches!(changed.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict))));
+    }
+    let error = writer.stage_publication_part(admission, &id, part_key, None, part, 2).await.unwrap_err();
+    assert_eq!(error.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
+    assert_eq!(writer.head().cut().basis, receipt.basis);
+}
+
+#[tokio::test]
+async fn recorded_publish_window_refusal_closes_stage_even_when_the_prepared_root_is_current() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_typed::submit::{Evidence, HistoryWindow, Refusal, WindowSide};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+    let id = PublicationId { database: admission.writer.db_log, principal: [3; 32], key: vec![4; 16] };
+    let key = PartKey { cell: PartCell::HOME, name: b"first".to_vec() };
+    let other = PartKey { cell: PartCell::HOME, name: b"second".to_vec() };
+    let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
+    let staged = writer.stage_publication_part(admission, &id, key.clone(), None, part.clone(), 8192).await.unwrap();
+
+    let head = writer.head();
+    let held = head.meta.staging_root().clone();
+    let units = part.validate_stage(head.snapshot(), other.cell).unwrap();
+    let pages = writer.publication_pages().unwrap();
+    let directory = crate::publication::Directory::new(&pages, &writer.options.memory);
+    let (_, edit) = directory.stage(&held, &id, other, None, part.clone(), 8192).await.unwrap();
+    let edit = edit.unwrap();
+    pages.finish().await.unwrap();
+
+    let within = Some(HistoryWindow::Before(head.cut().system_time));
+    let original = writer.publish_publication(admission, &id, staged.manifest, None, within,
+        DecisionVisibility::unrestricted()).await.unwrap();
+    assert_eq!(original.adapter, Some(Evidence::Refused(Refusal::OutsideWindow(WindowSide::Late))));
+    assert_eq!(writer.head().meta.staging_root(), &held);
+    let install = StagingRootInstall::Stage { units: &units, staging_limit: 8192, manifest: [0; 32], lease_until: None, lease_cutoff: None };
+    let error = writer.commit_staging_root(admission, &id, edit, install).await.unwrap_err();
+    assert_eq!(error.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
+    let duplicate = writer.stage_publication_part(admission, &id, key, None, part, 8192).await.unwrap_err();
+    assert_eq!(duplicate.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
+    assert_eq!(writer.head().meta.staging_root(), &held);
+
+    let released = writer.abandon_publication(admission, &id, staged.manifest).await.unwrap();
+    assert_eq!(released, held.charged_bytes());
+    drop(writer);
+    let mut writer = cell.writer(DATABASE, 2).await;
+    let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+    let replayed = writer.publish_publication(admission, &id, staged.manifest, None, within,
+        DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(replayed.replayed);
+    assert_eq!((replayed.basis, replayed.system_time, replayed.adapter), (original.basis, original.system_time, original.adapter));
+    let changed = writer.publish_publication(admission, &id, staged.manifest, None, None,
+        DecisionVisibility::unrestricted()).await.unwrap();
+    assert_eq!(changed.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict)));
+    assert_eq!(writer.head().cut().basis, original.basis);
+    assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+}
+
+#[tokio::test]
+async fn staged_parts_survive_writer_replay_and_abandon_has_no_row_effects() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_value::coord::{DatabaseId, LogId};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+    let before = writer.head().cut();
+    let id = PublicationId { database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [2; 32], key: vec![3; 16] };
+    let key = PartKey { cell: PartCell::HOME, name: vec![4] };
+    let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
+    let staged = writer.stage_publication_part(admission, &id, key.clone(), None, part.clone(), 2).await.unwrap();
+    drop(writer);
+    let mut writer = cell.writer(DATABASE, 2).await;
+    let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+    let pages = rtdb_fold_persisted::history::StagingPageReader::new(&writer.store);
+    let protected = writer.head().meta.staging_root().reachable_objects(&pages).await.unwrap();
+    let claims = rtdb_reclaim_ledger::collection::CollectionRecords::new(&writer.store).log_tail_claims(DATABASE).await.unwrap();
+    let tail = claims.into_iter().map(|claim| claim.object).collect::<BTreeSet<_>>();
+    assert!(!protected.is_empty());
+    assert!(protected.is_subset(&tail));
+    assert_eq!(writer.stage_publication_part(admission, &id, key.clone(), None, part.clone(), 2).await.unwrap(), staged);
+    assert_eq!(writer.head().meta.staging_root().charged_bytes(), 2);
+    assert_eq!(writer.abandon_publication(admission, &id, staged.manifest).await.unwrap(), 2);
+    assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+    assert_eq!(writer.head().cut(), before);
+    drop(writer);
+    let mut writer = cell.writer(DATABASE, 3).await;
+    let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+    assert_eq!(writer.abandon_publication(admission, &id, staged.manifest).await.unwrap(), 2);
+    assert!(writer.abandon_publication(admission, &id, [0; 32]).await.is_err());
+    assert!(writer.stage_publication_part(admission, &id, key, None, part, 2).await.is_err());
+    assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+    assert_eq!(writer.head().cut(), before);
+}
+
+#[tokio::test]
+async fn publication_commands_require_the_seated_writer_binding() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_typed::submit::{AdapterWriter, Evidence, SubmitGrant, SubmitSeal};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut core = cell.writer(DATABASE, 1).await;
+    core.options.staging_stock_bytes = 2;
+    let handle = WriterHandle::new(core);
+    let writer = handle.adapter_writer().await.unwrap();
+    let admission = PublicationAdmission { writer, grant: None };
+    let stale = PublicationAdmission { writer: AdapterWriter { epoch: writer.epoch + 1, ..writer }, grant: None };
+    let expired = PublicationAdmission { writer, grant: Some(SubmitGrant { expiry: Timestamp::MIN, erases: false }) };
+    let id = PublicationId { database: writer.db_log, principal: [2; 32], key: vec![3; 16] };
+    let key = PartKey { cell: PartCell::HOME, name: vec![4] };
+    let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
+    let stage = |admission| handle.stage_publication_part(admission, id.clone(), key.clone(), None, part.clone());
+
+    assert_eq!(stage(stale).await.unwrap_err().code, crate::errors::FENCED);
+    assert_eq!(stage(expired).await.unwrap_err().code, crate::errors::WORKLOAD_GRANT);
+    let overstock = PartKey { cell: PartCell::HOME, name: vec![4, 5] };
+    assert_eq!(
+        handle.stage_publication_part(admission, id.clone(), overstock, None, part.clone()).await.unwrap_err().code,
+        crate::errors::STAGING_EXHAUSTED,
+    );
+    let staged = stage(admission).await.unwrap();
+    let publish = |admission| handle.publish_publication(admission, id.clone(), staged.manifest,
+        None, None, DecisionVisibility::unrestricted(), SubmitSeal::ReceiptOnly);
+    assert_eq!(handle.abandon_publication(stale, id.clone(), staged.manifest).await.unwrap_err().code, crate::errors::FENCED);
+    let refused = publish(stale).await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::FENCED);
+    assert!(refused.prior_use_unknown());
+    let original = publish(admission).await.unwrap().0;
+    assert!(matches!(original.adapter, Some(Evidence::Applied { .. })));
+    let replayed = publish(stale).await.unwrap().0;
+    assert!(replayed.replayed);
+    assert_eq!(replayed.basis, original.basis);
+}
+
+#[tokio::test]
+async fn a_staging_directory_is_charged_at_its_order_point_without_moving_the_row_cut() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_fold_persisted::history::{StagingRoot, StagingRootEdit};
+    use rtdb_format::cow_page::{PageDigest, RootRef};
+    use rtdb_value::object::PhysicalObjectName;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let binding = writer.writes().adapter_writer().await.unwrap();
+    let admission = PublicationAdmission { writer: binding, grant: None };
+    let id = rtdb_tx::publication::PublicationId {
+        database: binding.db_log, principal: [1; 32], key: vec![2; 16],
+    };
+    let before = writer.head().cut();
+    let next = StagingRoot::new(
+        Some(RootRef {
+            address: PhysicalObjectName { database_id: Uuid::from_u128(0x00000000000040008000000000000002), sequence: 10 },
+            digest: PageDigest([1; 32]), length: 1024, height: 0, summary: vec![],
+        }),
+        2048,
+        None,
+        None,
+    ).unwrap();
+    let stage = StagingRootEdit::new(StagingRoot::EMPTY, next.clone());
+    let units = rtdb_tx::publication::Part::new(vec![], vec![], None).unwrap()
+        .validate_stage(writer.head().snapshot(), rtdb_tx::publication::PartCell::HOME).unwrap();
+    let install = |staging_limit| StagingRootInstall::Stage { units: &units, staging_limit, manifest: [0; 32], lease_until: None, lease_cutoff: None };
+    let refused = writer.commit_staging_root(admission, &id, stage.clone(), install(2047)).await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::STAGING_EXHAUSTED);
+    assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
+    writer.commit_staging_root(admission, &id, stage.clone(), install(2048)).await.unwrap();
+    assert_eq!(writer.head().meta.staging_root(), &next);
+    let stale = writer.commit_staging_root(admission, &id, stage, install(0)).await.unwrap_err();
+    assert_eq!(stale.kind, Kind::Conflict(ConflictKind::PublicationMoved {
+        cause: rtdb_value::error::PublicationMoveCause::Root,
+    }));
+    let unchanged = StagingRootEdit::new(next.clone(), next.clone());
+    writer.commit_staging_root(admission, &id, unchanged, install(0)).await.unwrap();
+    writer.commit_staging_root(admission, &id, StagingRootEdit::new(next, StagingRoot::EMPTY), StagingRootInstall::Abandon).await.unwrap();
+    assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
+    assert_eq!(writer.head().cut(), before);
+}
+
+#[tokio::test]
+async fn a_grant_that_expires_before_staging_root_install_leaves_the_root_and_cut_held() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_fold_persisted::history::{StagingRoot, StagingRootEdit};
+    use rtdb_typed::submit::SubmitGrant;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let binding = writer.writes().adapter_writer().await.unwrap();
+    let id = rtdb_tx::publication::PublicationId {
+        database: binding.db_log, principal: [1; 32], key: vec![2; 16],
+    };
+    let expiry = Timestamp(writer.options.wall.now().as_micros().saturating_add(100));
+    let admission = PublicationAdmission { writer: binding, grant: Some(SubmitGrant { expiry, erases: false }) };
+    writer.begin_publication(admission, &id).await.unwrap();
+    let cut = writer.head().cut();
+    cell.time.store(expiry.0, std::sync::atomic::Ordering::SeqCst);
+    let edit = StagingRootEdit::new(StagingRoot::EMPTY, StagingRoot::EMPTY);
+    let error = writer.commit_staging_root(admission, &id, edit, StagingRootInstall::Abandon).await.unwrap_err();
+    assert_eq!(error.code, crate::errors::WORKLOAD_GRANT);
+    assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
+    assert_eq!(writer.head().cut(), cut);
+}
+
+#[tokio::test]
+async fn protected_staging_abandons_or_erases_only_the_retired_part_keys() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_blob::{error::Error, key::ObjectKey};
+    use rtdb_fold_persisted::history::StagingPageReader;
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_typed::submit::Submit;
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let bind = writer.writes().adapter_writer().await.unwrap();
+    let admission = PublicationAdmission { writer: bind, grant: None };
+    let publication = |key| PublicationId { database: bind.db_log, principal: [1; 32], key: vec![key; 16] };
+    let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
+    let protected = |unit: &[u8]| Part::new(Vec::new(), vec![adapter::Mutation::Add(BoundedAdd {
+        units_on_create: [unit.to_vec()].into(), ..add()
+    })], None).unwrap();
+    let store = cell.units();
+    let read = StagingPageReader::new(&store);
+    let before = writer.head().cut();
+    let abandoned = writer.stage_publication_part(admission, &publication(2), key.clone(), None, protected(b"unit/other"), 4096).await.unwrap();
+    let first = writer.head().meta.staging_root().protected_payloads(&read).await.unwrap();
+    assert_eq!(first.len(), 1);
+    let erased = writer.stage_publication_part(admission, &publication(3), key.clone(), None, protected(b"unit/subject"), 4096).await.unwrap();
+    assert_ne!(abandoned.manifest, erased.manifest);
+    assert_eq!(writer.head().cut(), before);
+    let both = writer.head().meta.staging_root().protected_payloads(&read).await.unwrap();
+    let abandoned_object = ObjectKey::new(first.first().unwrap().to_string()).unwrap();
+    let erased_object = ObjectKey::new(both.difference(&first).next().unwrap().to_string()).unwrap();
+
+    drop(writer);
+    let mut writer = cell.writer(DATABASE, 2).await;
+    let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+    let charge = writer.abandon_publication(admission, &publication(2), abandoned.manifest).await.unwrap();
+    assert_eq!(writer.abandon_publication(admission, &publication(2), abandoned.manifest).await.unwrap(), charge);
+    assert!(matches!(store.read_object(&abandoned_object, rtdb_store::ObjectRead::Fresh).await, Err(Error::KeyPunctured { .. })));
+    assert!(store.read_object(&erased_object, rtdb_store::ObjectRead::Fresh).await.is_ok());
+
+    let request = GuardedWrite::adapter([1; 32], Submit {
+        fence_lineage: None,
+        database_id: bind.db_log.bytes(), retry_key: vec![6; 16], guards: vec![], ops: vec![erase()],
+        alternative: None, within: None,
+    });
+    let previous = writer.state().head;
+    let receipt = writer.apply_transaction(&request).await.unwrap();
+    assert!(receipt.erasure.is_some());
+    assert_eq!(writer.state().head.0, previous.0 + 1);
+    assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+    drop(writer);
+    let mut writer = cell.writer(DATABASE, 3).await;
+    let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+    let release = writer.abandon_publication(admission, &publication(3), erased.manifest).await.unwrap_err();
+    assert!(matches!(release.kind, Kind::Conflict(ConflictKind::StagedErased { position, released_bytes: Some(bytes) })
+        if position == receipt.basis.position() && bytes > 0));
+    let publish = writer.publish_publication(admission, &publication(3), erased.manifest, None, None, DecisionVisibility::unrestricted())
+        .await.unwrap_err();
+    assert_eq!(publish.kind, release.kind);
+    assert!(matches!(store.read_object(&erased_object, rtdb_store::ObjectRead::Fresh).await, Err(Error::KeyPunctured { .. })));
+    assert!(CollectionRecords::new(&store).staged_payload_page(DATABASE, None).await.unwrap().0.is_empty());
+    let refusal = writer.stage_publication_part(admission, &publication(3), key, None, protected(b"unit/subject"), 4096).await.unwrap_err();
+    assert_eq!(refusal.erased_unit(), Some(b"unit/subject".as_slice()));
+}
+
+#[tokio::test]
+async fn restore_preserves_surviving_abandon_and_records_its_own_staging_release() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_typed::submit::Submit;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let bind = writer.writes().adapter_writer().await.unwrap();
+    let admission = PublicationAdmission { writer: bind, grant: None };
+    let id = |tag| PublicationId { database: bind.db_log, principal: [1; 32], key: vec![tag; 16] };
+    let key = PartKey { cell: PartCell::HOME, name: vec![1] };
+    let body = Part::new(Vec::new(), Vec::new(), None).unwrap();
+    let write = |tag| GuardedWrite::adapter([1; 32], Submit {
+        fence_lineage: None,
+        database_id: bind.db_log.bytes(),
+        retry_key: vec![tag; 16],
+        guards: vec![],
+        ops: vec![adapter::Mutation::SetGlobal { key: vec![1], value_digest: [tag; 32] }],
+        alternative: None,
+        within: None,
+    });
+
+    cell.at(10_000);
+    let surviving = writer.stage_publication_part(admission, &id(2), key.clone(), None, body.clone(), 4096).await.unwrap();
+    let bytes = writer.abandon_publication(admission, &id(2), surviving.manifest).await.unwrap();
+    let cap = writer.apply_transaction(&write(5)).await.unwrap();
+    cell.at(20_000);
+    writer.apply_transaction(&write(6)).await.unwrap();
+    let undone = writer.stage_publication_part(admission, &id(3), key.clone(), None, body.clone(), 4096).await.unwrap();
+    writer.abandon_publication(admission, &id(3), undone.manifest).await.unwrap();
+    let pending = writer.stage_publication_part(admission, &id(4), key.clone(), None, body.clone(), 4096).await.unwrap();
+    let pending_bytes = writer.head().meta.staging_root().charged_bytes();
+
+    cell.at(30_000);
+    writer.forks().restore_to(cap.system_time, None).await.unwrap();
+    let marker = writer.head().meta.last_restore_marker().unwrap().0;
+    assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+    assert!(writer.head().meta.staging_root().release_ledger().is_some());
+    drop(writer);
+
+    let mut writer = cell.writer(DATABASE, 2).await;
+    let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+    let at = writer.state().head;
+    assert_eq!(writer.abandon_publication(admission, &id(2), surviving.manifest).await.unwrap(), bytes);
+    let former = writer.abandon_publication(admission, &id(3), undone.manifest).await.unwrap_err();
+    assert_eq!(former.kind, Kind::Conflict(ConflictKind::PublicationMoved {
+        cause: rtdb_value::error::PublicationMoveCause::Manifest,
+    }));
+    let release = writer.abandon_publication(admission, &id(4), pending.manifest).await.unwrap_err();
+    assert_eq!(release.kind, Kind::Conflict(ConflictKind::StagedRestored {
+        position: marker, cap: cap.basis.position(), released_bytes: pending_bytes,
+    }));
+    assert_eq!(writer.state().head, at);
+    assert_eq!(writer.stage_publication_part(admission, &id(3), key, None, body, 4096).await.unwrap(), undone);
+}
+
+#[tokio::test]
+async fn staged_payload_retirement_respects_the_home_root_and_writer_epoch() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_blob::{error::Error, key::ObjectKey};
+    use rtdb_fold_persisted::history::{StagingPageReader, StagingRoot};
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let bind = writer.writes().adapter_writer().await.unwrap();
+    let admission = PublicationAdmission { writer: bind, grant: None };
+    let id = PublicationId { database: bind.db_log, principal: [1; 32], key: vec![2; 16] };
+    let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
+    let body = Part::new(Vec::new(), vec![adapter::Mutation::Add(BoundedAdd {
+        units_on_create: [b"unit/held".to_vec()].into(), ..add()
+    })], None).unwrap();
+    let staged = writer.stage_publication_part(admission, &id, key, None, body, 4096).await.unwrap();
+    let store = cell.units();
+    let head = writer.head();
+    let root = head.meta.staging_root();
+    let reader = StagingPageReader::new(&store);
+    let payloads = root.protected_payloads(&reader).await.unwrap();
+    let object = ObjectKey::new(payloads.first().unwrap().to_string()).unwrap();
+
+    super::publication::retire_unheld_payloads(
+        &store, DATABASE, bind.epoch.checked_sub(1).unwrap(), writer.options.units.lineage(), &StagingRoot::EMPTY,
+    ).await.unwrap();
+    assert!(store.read_object(&object, rtdb_store::ObjectRead::Fresh).await.is_ok());
+
+    writer.retire_staged_payload_keys().await.unwrap();
+    assert!(store.read_object(&object, rtdb_store::ObjectRead::Fresh).await.is_ok());
+    writer.abandon_publication(admission, &id, staged.manifest).await.unwrap();
+    assert!(matches!(store.read_object(&object, rtdb_store::ObjectRead::Fresh).await, Err(Error::KeyPunctured { .. })));
+}
+
+#[tokio::test]
+async fn publish_rejects_an_unreadable_home_part_without_settling_its_stock() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_blob::{error::MISSING_OBJECT, key::ObjectKey};
+    use rtdb_fold_persisted::history::StagingPageReader;
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let bind = writer.writes().adapter_writer().await.unwrap();
+    let admission = PublicationAdmission { writer: bind, grant: None };
+    let id = PublicationId { database: bind.db_log, principal: [1; 32], key: vec![2; 16] };
+    let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
+    let body = Part::new(Vec::new(), vec![adapter::Mutation::Add(BoundedAdd {
+        units_on_create: [b"unit/counter".to_vec()].into(), ..add()
+    })], None).unwrap();
+    let staged = writer.stage_publication_part(admission, &id, key, None, body, 4096).await.unwrap();
+    let store = cell.units();
+    let reader = StagingPageReader::new(&store);
+    let cut = writer.head().cut();
+    let root = writer.head().meta.staging_root().clone();
+    let payloads = root.protected_payloads(&reader).await.unwrap();
+    let object = ObjectKey::new(payloads.first().unwrap().to_string()).unwrap();
+    cell.lose(&object).await;
+
+    let error = writer.publish_publication(admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted())
+        .await.unwrap_err();
+    assert_eq!(error.code, MISSING_OBJECT);
+    assert_eq!(writer.head().cut(), cut);
+    assert_eq!(writer.head().meta.staging_root(), &root);
+}
+
+#[tokio::test]
+async fn stage_refuses_a_closed_binding_proposal_before_installing_a_part() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_typed::{erase::binding::{BindingIntent, BindingRef, BoundUnit}, submit::{EraseUnits, PutRow, Submit}};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let binding = writer.writes().adapter_writer().await.unwrap();
+    let admission = PublicationAdmission { writer: binding, grant: None };
+    let id = PublicationId { database: binding.db_log, principal: [1; 32], key: vec![2; 16] };
+    let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
+    let old = BoundUnit::new_dated(37, 0, [5; 10]).unwrap();
+    let fresh = BoundUnit::new_dated(37, 0, [6; 10]).unwrap();
+    let erase = GuardedWrite::adapter(id.principal, Submit {
+        fence_lineage: None,
+        database_id: id.database.bytes(), retry_key: vec![3; 16], guards: vec![], alternative: None, within: None,
+        ops: vec![adapter::Mutation::Erase(EraseUnits { units: [old.bytes()].into(), permit: [1; 32], hold: None })],
+    });
+    let receipt = writer.apply_transaction(&erase).await.unwrap();
+    assert!(receipt.erasure.is_some());
+
+    let part = |unit| Part::new(Vec::new(), vec![adapter::Mutation::PutBound {
+        table: table(), row: PutRow {
+            bound_debits: Default::default(),
+            id: b"row".to_vec(), place: b"place".to_vec(), units: BTreeSet::new(),
+            valid_from: None, valid_to: None, expires: None, columns: Default::default(),
+        }, bindings: vec![BindingRef { place: b"place".to_vec(), subject: [7; 32], intent: BindingIntent::Propose(unit) }],
+    }], None).unwrap();
+    let refused = writer.stage_publication_part(admission, &id, key.clone(), None, part(old), 4096).await.unwrap_err();
+    assert_eq!(refused.erased_unit(), Some(old.bytes().as_slice()));
+    assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+    assert_eq!(writer.head().cut().basis, receipt.basis);
+
+    writer.stage_publication_part(admission, &id, key, None, part(fresh), 4096).await.unwrap();
+    assert!(writer.head().meta.staging_root().charged_bytes() > 0);
+}
+
+
+#[tokio::test]
+async fn staged_binding_conflict_names_the_reference_without_settling_the_part() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_typed::{
+        erase::binding::{self, BindingIntent, BindingRef, BoundUnit},
+        model::TableDef,
+        submit::PutRow,
+    };
+    use rtdb_value::{cell::Cell as CellAddress, labels::{ReaderScope, Visibility, WriteLabels}};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let writer_binding = writer.writes().adapter_writer().await.unwrap();
+    let admission = PublicationAdmission { writer: writer_binding, grant: None };
+    let id = PublicationId { database: writer_binding.db_log, principal: [1; 32], key: vec![2; 16] };
+    let write = |retry, ops| GuardedWrite::adapter(id.principal, adapter::Submit {
+        fence_lineage: None,
+        database_id: id.database.bytes(), retry_key: vec![retry; 16], guards: vec![], alternative: None, within: None, ops,
+    });
+    let defined = writer.apply_transaction(&write(3, vec![
+        adapter::Mutation::Define(TableDef {
+            table: table(), columns: vec![], indexes: vec![], valid_time: false, expires: false, place_by: None,
+        }),
+        adapter::Mutation::DefineGoverned {
+            def: binding::definition(), visibility: Visibility { column: "_place".into() },
+        },
+    ])).await.unwrap();
+    assert!(matches!(defined.adapter, Some(adapter::Evidence::Applied { .. })));
+
+    let place = b"singleton".to_vec();
+    let proposal = |subject: [u8; 32], nonce: u8| {
+        let key = rtdb_value::place::row_key(&place, &subject);
+        let CellAddress::At(cell) =
+        rtdb_tx::typed::placer::place_row(&writer.head(), &binding::table(), &key).unwrap()
+            else { panic!("binding point has a numeric cell"); };
+        BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(BoundUnit::new_dated(cell, 0, [nonce; 10]).unwrap()) }
+    };
+    let incumbent = proposal([7; 32], 1);
+    let conflicting = proposal([7; 32], 2);
+    let first = proposal([9; 32], 3);
+    let carrier = |id: &[u8], bindings| adapter::Mutation::PutBound {
+        table: table(), row: PutRow {
+            bound_debits: Default::default(),
+            id: id.to_vec(), place: place.clone(), units: BTreeSet::new(),
+            valid_from: None, valid_to: None, expires: None, columns: Default::default(),
+        }, bindings,
+    };
+    cell.reach(writer.head().cut().system_time.0 + 1);
+    let seeded = writer.apply_transaction(&write(4, vec![carrier(b"seed", vec![incumbent.clone()])])).await.unwrap();
+    assert!(matches!(seeded.adapter, Some(adapter::Evidence::Applied { .. })));
+    cell.reach(writer.head().cut().system_time.0 + 1);
+
+    let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
+    let part = Part::new(vec![], vec![carrier(b"staged", vec![first, conflicting.clone()])], None).unwrap();
+    let staged = writer.stage_publication_part(admission, &id, key, None, part, 8192).await.unwrap();
+    let before = writer.head().cut();
+    let held = writer.head().meta.staging_root().clone();
+    let blind = ReaderScope::PublicOnly.for_decision().with_write_labels(WriteLabels::Only([place].into()));
+    let refused = writer.publish_publication(admission, &id, staged.manifest, None, None, blind).await.unwrap();
+    assert_eq!(refused.adapter, Some(adapter::Evidence::Unrecorded(adapter::Refusal::BindingConflict {
+        mutation: 0, current: incumbent.intent.unit(), binding_ref_index: 1, binding_ref: conflicting,
+    })));
+    assert_eq!(writer.head().cut(), before);
+    assert_eq!(writer.head().meta.staging_root(), &held);
+}
+
+#[tokio::test]
+async fn a_unit_closed_after_stage_preparation_prevents_root_installation() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_fold_persisted::history::StagingRoot;
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_typed::submit::Submit;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let binding = writer.writes().adapter_writer().await.unwrap();
+    let admission = PublicationAdmission { writer: binding, grant: None };
+    let id = PublicationId { database: binding.db_log, principal: [1; 32], key: vec![2; 16] };
+    let part_key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
+    let subject = b"unit/subject".to_vec();
+    let part = Part::new(Vec::new(), vec![adapter::Mutation::Add(BoundedAdd {
+        units_on_create: [subject.clone()].into(), ..add()
+    })], None).unwrap();
+    let units = part.validate_stage(writer.head().snapshot(), part_key.cell).unwrap();
+    writer.require_staging_units_open(&units).await.unwrap();
+    let pages = writer.publication_pages().unwrap();
+    let directory = crate::publication::Directory::new(&pages, &writer.options.memory);
+    let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, part_key, None, part, 4096).await.unwrap();
+    pages.finish().await.unwrap();
+    let erase = GuardedWrite::adapter(id.principal, Submit {
+        fence_lineage: None,
+        database_id: id.database.bytes(), retry_key: vec![6; 16], guards: vec![], ops: vec![erase()],
+        alternative: None, within: None,
+    });
+    let receipt = writer.apply_transaction(&erase).await.unwrap();
+    assert!(receipt.erasure.is_some());
+    let staging = StagingRootInstall::Stage { units: &units, staging_limit: 4096, manifest: [0; 32], lease_until: None, lease_cutoff: None };
+    let error = writer.commit_staging_root(admission, &id, edit.unwrap(), staging).await.unwrap_err();
+    assert_eq!(error.erased_unit(), Some(subject.as_slice()));
+    assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
+    assert_eq!(writer.head().cut().basis, receipt.basis);
+}
+
+#[tokio::test]
+async fn staged_unchanged_guards_survive_reopen_and_conflict_only_on_their_covered_rows() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_typed::{model::TableDef, submit::{Evidence, PutRow, Refusal, Submit}};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let binding = writer.writes().adapter_writer().await.unwrap();
+    let admission = PublicationAdmission { writer: binding, grant: None };
+    let publication = |key| PublicationId { database: binding.db_log, principal: [1; 32], key: vec![key; 16] };
+    let write = |key, ops| GuardedWrite::adapter([1; 32], Submit {
+        fence_lineage: None,
+        database_id: binding.db_log.bytes(), retry_key: vec![key; 16],
+        guards: vec![], ops, alternative: None, within: None,
+    });
+    let row = |place: &[u8]| adapter::Mutation::Put {
+        table: table(), row: PutRow {
+            bound_debits: Default::default(),
+            id: b"row".to_vec(), place: place.to_vec(), units: BTreeSet::new(),
+            valid_from: None, valid_to: None, expires: None, columns: Default::default(),
+        },
+    };
+    let before = writer.apply_transaction(&write(3, vec![adapter::Mutation::Define(TableDef {
+        table: table(), columns: vec![], indexes: vec![], valid_time: false, expires: false, place_by: None,
+    })])).await.unwrap().basis.position();
+    writer.apply_transaction(&write(4, vec![row(b"earlier-unrelated")])).await.unwrap();
+    let part = Part::new(vec![adapter::Guard::Unchanged {
+        predicate: Predicate {
+            table: table(), places: [b"guarded".to_vec()].into(), families: BTreeSet::new(), valid: ValidSelect::All, filter: None,
+        },
+        since: before,
+    }, adapter::Guard::Absent {
+        predicate: Predicate {
+            table: table(), places: [b"empty".to_vec()].into(), families: BTreeSet::new(), valid: ValidSelect::All, filter: None,
+        },
+    }], vec![], None).unwrap();
+    let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
+    let first = writer.stage_publication_part(admission, &publication(5), key.clone(), None, part.clone(), 4096).await.unwrap();
+    let second = writer.stage_publication_part(admission, &publication(6), key.clone(), None, part, 4096).await.unwrap();
+    drop(writer);
+
+    let mut writer = cell.writer(DATABASE, 2).await;
+    let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+    writer.apply_transaction(&write(7, vec![row(b"later-unrelated")])).await.unwrap();
+    let applied = writer.publish_publication(admission, &publication(5), first.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
+    let charge = writer.head().meta.staging_root().charged_bytes();
+    assert!(charge > 0);
+
+    writer.apply_transaction(&write(8, vec![row(b"empty")])).await.unwrap();
+    let conflict = writer.publish_publication(admission, &publication(6), second.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 1 }))));
+    writer.apply_transaction(&write(9, vec![row(b"guarded")])).await.unwrap();
+    let conflict = writer.publish_publication(admission, &publication(6), second.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
+    assert_eq!(writer.head().meta.staging_root().charged_bytes(), charge);
+}
+
+
+#[tokio::test]
+async fn row_retries_need_an_available_durable_prefix() {
+    use crate::test_support::{Cell, DATABASE};
+    use super::super::{seat::Health, tests::put};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.seat.health = Health::Unavailable(None);
+    let claims = VerifiedClaims::default();
+    let request = put(1, 1, "unavailable");
+
+    let single = writer.writes().decide_one(&request, TransactionOrder::Local, &claims, None, None).await;
+    assert!(matches!(single, Err(error) if error.code.name == "rtdb/no-writer"));
+    let group = writer.writes().decide_group(vec![
+        (&request, None, TransactionOrder::Local, None),
+        (&put(2, 2, "unavailable"), None, TransactionOrder::Local, None),
+    ], &claims).await;
+    assert_eq!(group.len(), 2);
+    assert!(group.into_iter().all(|result| matches!(result, Err(error) if error.code.name == "rtdb/no-writer")));
+}
+
+#[tokio::test]
+async fn grouped_witnessed_writes_take_successive_grant_versions_and_times() {
+    use crate::test_support::{Cell, DATABASE};
+    use super::super::tests::put;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let predecessor = writer.apply_transaction(&put(1, 1, "prior")).await.unwrap();
+    cell.at(10_000);
+    let speculation = writer.write_state.writer.as_ref().unwrap();
+    let first = speculation.next;
+    let upper = speculation.keeper_time.witness().await.unwrap().upper();
+    let time = upper.max(predecessor.system_time.next().unwrap());
+    let stream = writer.state().stream;
+    let writes = [put(2, 2, "first"), put(3, 3, "second")];
+    let requests = writes.iter().map(|request| (request, None, TransactionOrder::Local, None)).collect();
+
+    let decisions = writer.writes().decide_group(requests, &VerifiedClaims::default()).await;
+    assert_eq!(decisions.len(), 2);
+    let expected = [(first, time), (Lsn(first.0 + 1), time.next().unwrap())];
+    for (decision, (position, time)) in decisions.into_iter().zip(expected) {
+        let Planned::Append(write) = decision.unwrap() else { panic!("expected an append"); };
+        let Some(EntryBatch::Application(tx)) = EntryBatch::read(&write.entry.sections, &rtdb_format::log_record::AlignedRecordFacts).unwrap() else {
+            panic!("expected a transaction record");
+        };
+        let version = stream.version(position).unwrap();
+        assert_eq!(write.at, position);
+        assert_eq!(write.version, version);
+        assert_eq!(tx.receipt().basis.version(), version);
+        assert_eq!(tx.receipt().system_time, time);
+    }
+}
+
+#[tokio::test]
+async fn a_group_defers_an_unticketed_submit_that_overlaps_a_live_turn() {
+    use std::num::{NonZeroU32, NonZeroU64};
+    use crate::test_support::{Cell, DATABASE};
+    use super::super::tests::{adapter_definition, adapter_put, adapter_table};
+    use rtdb_typed::{
+        filter::{Predicate, ValidSelect},
+        reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit},
+        submit::{Evidence, Mutation, Submit},
+    };
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let principal = [1; 32];
+    let submission = |key, ops| GuardedWrite::adapter(principal, Submit {
+        fence_lineage: None,
+        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*DATABASE.as_bytes())).bytes(),
+        retry_key: vec![key; 16], guards: Vec::new(), ops, alternative: None, within: None,
+    });
+    writer.apply_transaction(&submission(1, vec![Mutation::Define(adapter_definition())])).await.unwrap();
+    let lease = NonZeroU64::new(100_000).unwrap();
+    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits {
+        attempt_lease_micros: lease, stock: StockLimit { count: NonZeroU32::MIN, lease_micros: lease },
+    }));
+    let head = writer.head();
+    let conflict = AfterConflict::admitted(DecidingConflict {
+        database: *DATABASE.as_bytes(), principal: [2; 32], scope: [3; 32], incarnation: head.incarnation(),
+        position: head.ordering_position(), attempt: [4; 32], guard: 0,
+    }, vec![Footprint::Predicate(Predicate {
+        table: adapter_table(), places: BTreeSet::from([b"home".to_vec()]), families: BTreeSet::new(),
+        valid: ValidSelect::All, filter: None,
+    })]);
+    let authority = writer.authority().unwrap();
+    let deadline = Timestamp(writer.reservation_now().0 + 1_000);
+    writer.redeem_local_conflict(authority.epoch.0, conflict, deadline).await.unwrap();
+
+    let blocked = submission(2, vec![adapter_put(b"reserved", b"blocked", &[])]);
+    let mut definition = adapter_definition();
+    definition.table = rtdb_typed::model::TableName::new("app", "unrelated").unwrap();
+    let sibling = submission(3, vec![Mutation::Define(definition)]);
+    let decisions = writer.writes().decide_group(vec![
+        (&blocked, None, TransactionOrder::Local, None),
+        (&sibling, None, TransactionOrder::Local, None),
+    ], &VerifiedClaims::default()).await;
+    let [blocked, sibling]: [_; 2] = decisions.try_into().ok().unwrap();
+    assert!(matches!(blocked, Err(error) if error.code == rtdb_tx::errors::RESERVATION_DEFERRED));
+    let Planned::Append(write) = sibling.unwrap() else { panic!("the unrelated submission must append") };
+    let (_, receipts) = writer.writes().commit_one(authority, write).await.unwrap();
+    let [receipt]: [Receipt; 1] = receipts.try_into().unwrap();
+    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
+}
+
+#[tokio::test]
+async fn a_durable_row_retry_is_answered_before_parking_refuses_admission() {
+    use crate::test_support::{Cell, DATABASE};
+    use super::super::tests::put;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let request = put(1, 1, "original");
+    let original = writer.apply_transaction(&request).await.unwrap();
+    let before = writer.db_log.head().await.unwrap();
+    writer.seat.parking = true;
+
+    let retry = writer.apply_transaction(&request).await.unwrap();
+    assert_eq!(retry, Receipt { replayed: true, ..original });
+
+    let claims = VerifiedClaims::default();
+    let mut decisions = writer.writes().decide_group(vec![
+        (&put(1, 2, "changed"), None, TransactionOrder::Local, None),
+        (&put(2, 2, "new"), None, TransactionOrder::Local, None),
+    ], &claims).await.into_iter();
+    assert!(matches!(decisions.next(), Some(Err(error)) if error.code.name == "rtdb/idempotency-key"));
+    assert!(matches!(decisions.next(), Some(Err(error)) if error.code.name == "rtdb/parking"));
+    assert_eq!(writer.db_log.head().await.unwrap(), before);
+}
+
+#[tokio::test]
+async fn a_retry_and_conflicting_body_wait_for_the_original_receipt() {
+    use crate::test_support::{Cell, DATABASE};
+    use super::super::tests::put;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let work = |request| {
+        let (reply, answer) = oneshot::channel();
+        (Work { request, claims: VerifiedClaims::default(), origin: Origin::Local(reply), prefetched: None }, answer)
+    };
+    let (original, mut original_answer) = work(put(1, 1, "original"));
+    let (retry, mut retry_answer) = work(put(1, 1, "original"));
+    let (changed, mut changed_answer) = work(put(1, 2, "changed"));
+    let mut staged = VecDeque::new();
+    let mut joined = JoinedRetries::default();
+
+    stage_batch(&mut writer, &mut staged, &mut joined, vec![original, retry, changed]).await;
+    assert_eq!(staged.len(), 1);
+    assert!(matches!(original_answer.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
+    assert!(matches!(retry_answer.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
+    assert!(matches!(changed_answer.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
+
+    let Staged { work, write, .. } = staged.pop_front().unwrap();
+    let mut authority = writer.write_view().append_authority(write.entry.epoch).unwrap();
+    let Appended { accepted, frame_digests, .. } = authority.append(vec![write], 0).await.ok().unwrap();
+    let receipts = writer.writes().publish_staged(authority.writer_epoch, accepted, frame_digests).await.unwrap();
+    let [receipt]: [Receipt; 1] = receipts.try_into().unwrap();
+    joined.answer(&writer, work, Ok(receipt)).await;
+
+    let original = original_answer.await.unwrap().unwrap();
+    let retry = retry_answer.await.unwrap().unwrap();
+    assert_eq!(retry, Receipt { replayed: true, ..original });
+    assert_eq!(changed_answer.await.unwrap().unwrap_err().code.name, "rtdb/idempotency-key");
+}
+
+#[tokio::test]
+async fn retained_and_joined_conflicts_expose_only_the_callers_projected_receipt_position() {
+    use crate::test_support::{Cell, DATABASE};
+    use super::super::tests::{put, request, table};
+    use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, RowEffect};
+    use rtdb_value::{labels::{ReaderScope, Visibility}, value::Value};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let declaration = request(1, CatalogEffect::Declare {
+        table: table(), change: Declaration::Visibility(Visibility { column: "label".into() }),
+    });
+    writer.apply_transaction(&declaration).await.unwrap();
+    let labelled = |key, id, label, value| {
+        let mut write = put(key, id, value);
+        let RowEffect::Put { rows, .. } = &mut write.then.rows[0] else { unreachable!() };
+        rows[0].cells.insert("label".into(), TxCell::Value(Value::Binary(vec![label])));
+        write
+    };
+    writer.apply_transaction(&labelled(2, 1, 2, "hidden before")).await.unwrap();
+    let scope = || {
+        let labels = LabelScope { read: BTreeSet::from([vec![1]]), write: BTreeSet::from([vec![1]]) };
+        let visibility = ReaderScope::scoped(labels.clone()).for_decision();
+        Scope { labels, namespace: [7; 32], visibility }
+    };
+    let work = |request| {
+        let (reply, answer) = oneshot::channel();
+        (Work { request, claims: VerifiedClaims::default(), origin: Origin::Scoped(scope(), reply), prefetched: None }, answer)
+    };
+    let visible = labelled(3, 2, 1, "visible");
+    let different = labelled(3, 2, 1, "different");
+    let (original, original_answer) = work(visible.clone());
+    let (joined_retry, joined_answer) = work(different.clone());
+    let mut staged = VecDeque::new();
+    let mut joined = JoinedRetries::default();
+    stage_batch(&mut writer, &mut staged, &mut joined, vec![original, joined_retry]).await;
+    let Staged { work, write, .. } = staged.pop_front().unwrap();
+    let mut authority = writer.write_view().append_authority(write.entry.epoch).unwrap();
+    let Appended { accepted, frame_digests, .. } = authority.append(vec![write], 0).await.ok().unwrap();
+    let [receipt]: [Receipt; 1] = writer.writes().publish_staged(authority.writer_epoch, accepted, frame_digests)
+        .await.unwrap().try_into().unwrap();
+    let raw = receipt.basis.position();
+    joined.answer(&writer, work, Ok(receipt)).await;
+    let projected = original_answer.await.unwrap().unwrap().basis.position();
+    let conflict = joined_answer.await.unwrap().unwrap_err();
+    let position = |error: &Anomaly| error.context.get("receipt-position").and_then(|value| value.as_u64());
+    assert!(projected < raw);
+    assert_eq!(position(&conflict), Some(projected));
+
+    writer.apply_transaction(&labelled(4, 3, 2, "hidden after")).await.unwrap();
+    let pipeline = WriterHandle::new(writer);
+    let replay = pipeline.transact_scoped(visible, scope().labels, [7; 32], scope().visibility).await.unwrap();
+    let conflict = pipeline.transact_scoped(different, scope().labels, [7; 32], scope().visibility).await.unwrap_err();
+    assert!(replay.replayed);
+    assert_eq!(replay.basis.position(), projected);
+    assert_eq!(position(&conflict), Some(projected));
+}
+
+fn record(inputs: u64, absorbs_erase: Option<Version>) -> Box<PublishRecord> {
+    let publication = Publication {
+        table_oid: 1,
+        base: rtdb_value::coord::Lsn(1),
+        inputs: (0..inputs).map(|seq| ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([1; 32]), seq }).collect(),
+        tail: None,
+        outputs: Vec::new(),
+        drop_markers_below: None,
+        absorbs_erase, horizon: None,
+    };
+    Box::new(PublishRecord::new(&publication, Vec::new()).unwrap())
+}
+
+fn offer(waiting: &mut Waiting, record: Box<PublishRecord>, deadline: Option<Timestamp>) {
+    offer_rewrite(waiting, record, deadline, None);
+}
+
+fn offer_rewrite(waiting: &mut Waiting, record: Box<PublishRecord>, deadline: Option<Timestamp>, rewrite: Option<CapRewrite>) {
+    let class = DerivedClass::of(&record, |_| deadline.ok_or_else(|| Anomaly::from_code(rtdb_value::error::Code::new("test/unknown-deadline", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "unknown")), rewrite);
+    assert!(waiting.offer(class, Box::new(PublicationRequest::new(*record, rtdb_fold_core::erasure::LedgerMark::empty())), oneshot::channel().0).is_ok());
+}
+
+#[tokio::test]
+async fn a_planned_entry_carries_its_grants_version_and_the_append_checks_its_position_holds_it() {
+    use crate::test_support::{Cell, DATABASE};
+    use super::super::tests::put;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let Planned::Append(mut sample) = writer.writes().decide_one(&put(1, 1, "planned"), TransactionOrder::Local, &VerifiedClaims::default(), None, None).await.unwrap()
+    else { panic!("decide_one plans an append") };
+    assert!(sample.entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some());
+    assert!(places_version(writer.state().stream, &sample));
+    for offset in [0, 9] {
+        let stream = FrameCoordinates::aligned_at(Lsn(7), Version(7 + offset)).unwrap();
+        sample.version = Version(7 + offset);
+        sample.at = Lsn(7);
+        assert!(places_version(stream, &sample));
+        sample.at = Lsn(8);
+        assert!(!places_version(stream, &sample), "a position that holds another version is refused at append");
+    }
+}
+
+#[test]
+fn an_erasure_rewrite_is_admitted_before_a_compaction_that_waited_longer() {
+    let mut waiting = Waiting::default();
+    offer(&mut waiting, record(2, None), None);
+    offer(&mut waiting, record(0, Some(Version(1))), Some(Timestamp(10)));
+    let classes = waiting.drain().into_iter().map(|(class, ..)| class).collect::<Vec<_>>();
+    assert_eq!(classes, [DerivedClass::Erasure { deadline: Timestamp(10) }, DerivedClass::Compaction]);
+    assert!(waiting.drain().is_empty(), "one gap admits every waiting publication");
+}
+
+#[test]
+fn the_erasure_rewrite_with_the_earlier_deadline_is_admitted_first_whatever_the_arrival_order() {
+    let mut waiting = Waiting::default();
+    offer(&mut waiting, record(0, Some(Version(1))), Some(Timestamp(20)));
+    offer(&mut waiting, record(0, Some(Version(2))), Some(Timestamp(10)));
+    offer(&mut waiting, record(0, Some(Version(3))), None);
+    offer(&mut waiting, record(0, Some(Version(4))), Some(Timestamp(10)));
+    let admitted = waiting.drain().into_iter()
+        .map(|(class, derived, _)| (class, derived.record().publication().absorbs_erase))
+        .collect::<Vec<_>>();
+    assert_eq!(admitted, [
+        (DerivedClass::Erasure { deadline: Timestamp::MIN }, Some(Version(3))),
+        (DerivedClass::Erasure { deadline: Timestamp(10) }, Some(Version(2))),
+        (DerivedClass::Erasure { deadline: Timestamp(10) }, Some(Version(4))),
+        (DerivedClass::Erasure { deadline: Timestamp(20) }, Some(Version(1))),
+    ], "an unknown deadline is due now, then earliest deadline first, arrival order within a tie");
+}
+
+#[test]
+fn a_horizon_rewrite_is_admitted_after_a_compaction() {
+    let mut waiting = Waiting::default();
+    let expired = Publication { horizon: Some(Timestamp(5)), ..record(1, None).publication().clone() };
+    offer(&mut waiting, Box::new(PublishRecord::new(&expired, Vec::new()).unwrap()), None);
+    offer(&mut waiting, record(2, None), None);
+    let classes = waiting.drain().into_iter().map(|(class, ..)| class).collect::<Vec<_>>();
+    assert_eq!(classes, [DerivedClass::Compaction, DerivedClass::Horizon]);
+}
+
+#[test]
+fn an_indexed_tables_cap_rewrite_is_admitted_after_erasures_and_before_compactions_and_an_unindexed_one_last() {
+    let mut waiting = Waiting::default();
+    offer_rewrite(&mut waiting, record(1, None), None, Some(CapRewrite::Unindexed));
+    offer(&mut waiting, record(2, None), None);
+    let expired = Publication { horizon: Some(Timestamp(5)), ..record(1, None).publication().clone() };
+    offer(&mut waiting, Box::new(PublishRecord::new(&expired, Vec::new()).unwrap()), None);
+    offer_rewrite(&mut waiting, record(1, None), None, Some(CapRewrite::Indexed));
+    offer(&mut waiting, record(0, Some(Version(1))), Some(Timestamp(10)));
+    let classes = waiting.drain().into_iter().map(|(class, ..)| class).collect::<Vec<_>>();
+    assert_eq!(classes, [
+        DerivedClass::Erasure { deadline: Timestamp(10) }, DerivedClass::RestoreIndexes,
+        DerivedClass::Compaction, DerivedClass::Horizon, DerivedClass::Materialize,
+    ]);
+}
+
+#[test]
+fn a_full_slot_hands_the_publication_back() {
+    let mut waiting = Waiting::default();
+    for _ in 0..WAITING_CAPACITY {
+        offer(&mut waiting, record(2, None), None);
+    }
+    assert!(waiting.offer(DerivedClass::Compaction, Box::new(PublicationRequest::new(*record(2, None), rtdb_fold_core::erasure::LedgerMark::empty())), oneshot::channel().0).is_err());
+}

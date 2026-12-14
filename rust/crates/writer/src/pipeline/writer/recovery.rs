@@ -1,6 +1,7 @@
 //! Settles interrupted appends and restores the writer from its fenced durable prefix.
 
 use super::*;
+use super::super::quarantine::WriterEquivocation;
 
 impl Writes<'_> {
     pub(super) async fn append_failed(&mut self, error: AttemptError) -> Anomaly {
