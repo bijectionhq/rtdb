@@ -536,7 +536,6 @@ impl Seats {
             Err(ResealRefused { anomaly, withdrawn: None }) => return Err(anomaly),
         };
         let seat_version = won.version.0;
-        if is_resume && seat_version != writer_epoch { return Err(head_moved(db, "the sealed Resume epoch differs from its selection")); }
         let (serving, opened) = self.open_won(db, won, grant).await?;
         self.residency.tenancy(db).swap_state(TenancyState::Held(Seated { seat_version, grant, seat: serving, opened, kind }));
         Ok(Rolled::Reseated)

@@ -68,8 +68,7 @@ impl MoveFence {
     pub fn selected_digest(&self, head: &logkeeper_contract::Versioned<Head>) -> Result<[u8; 32]> {
         self.original_digest.or_else(|| {
             rtdb_log::head_annex::HeadAnnex::decode(&head.annex)
-                .and_then(|annex| annex.control_digest)
-                .filter(|control| control.kind == rtdb_log::head_annex::ControlKind::Move)
+                .and_then(|annex| annex.selected_control(rtdb_log::head_annex::ControlKind::Move))
                 .map(|control| control.digest)
         }).ok_or_else(|| log_error(Refusal::Corrupted))
     }

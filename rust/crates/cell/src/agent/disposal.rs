@@ -254,8 +254,8 @@ impl DatabaseHeads for HeadRegisters {
         let head: Versioned<Head> = record.into();
         if matches!(&head.value, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty()) {
             use rtdb_log::head_annex::{ControlKind, HeadAnnex};
-            let control = HeadAnnex::decode(&head.annex).and_then(|annex| annex.control_digest)
-                .filter(|control| control.kind == ControlKind::Terminal)
+            let control = HeadAnnex::decode(&head.annex)
+                .and_then(|annex| annex.selected_control(ControlKind::Terminal))
                 .ok_or_else(|| unreadable(format!("{db}'s Drop has no selected envelope")))?;
             let key = rtdb_log::scoped_head::control_record_key(&address, control.digest);
             let Some((bytes, _)) = self.objects.get_tagged(&key).await? else {

@@ -193,6 +193,11 @@ impl HeadAnnex {
         (self.row_deadline_append.is_some() || !self.lineage_stamps.is_empty()).then_some(())
     }
 
+    /// The control record selected by this annex for the required kind.
+    pub fn selected_control(&self, kind: ControlKind) -> Option<ControlDigest> {
+        self.control_digest.filter(|control| control.kind == kind)
+    }
+
     pub fn encode(&self) -> Bytes {
         if let Some(control) = self.control_digest {
             return bounded::encode(self, control);
