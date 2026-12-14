@@ -6424,7 +6424,8 @@ Rust regressions and the new static mutation control are written and remain unru
 - `a_standing_one_log_hold_survives_its_due_until_issuer_seat_settle` failed in the Cell lib run at `1abe3ce1ab` when the successor opening returned `NoWriter`.
   The earlier Busy restore, original standing instance and re-arm assertions passed.
 - `hold_close_rearms_the_existing_scope_marker_and_keeps_the_member_payload` passed in the Cell lib run and the surviving `hold_close_wakes_only_its_issuer_and_retries_unreachable_home` passed in `lifecycle_cutover`.
-- Owed existing hosted regressions: `cargo test --locked -p rtdb-host --features hosted --test cell a_pool_move_rehomes_one_head_with_continuous_versions` and `cargo test --locked -p rtdb-host --features hosted --test cell a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at_its_final_cut`.
+- The hosted terminal regression `a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at_its_final_cut` passed after using a definitely mismatched awake cut.
+- The hosted `a_pool_move_rehomes_one_head_with_continuous_versions` run passed both exact head-version assertions and destination read/write continuity, then failed the old-pool Moved route assertion.
 - Qualify never-placed and placed-before-merge deadline snapshots, pending pages and pool moves against their checked heads, and terminal sealing against its exact parked predecessor.
 
 ### Revision R A1 post-review catalog boundary
@@ -6446,7 +6447,8 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - The Fold Persisted crate run at `7962a7747b` passed `an_aligned_head_with_no_owner_roots_holds_the_full_history`.
 - The two placed controls belonged to the retired `rtdb-shard` and `rtdb-shard-api` crates.
-- Run `cargo test --locked -p rtdb-host --test sealed_changes` during final qualification.
+- The hosted `sealed_changes` target ran with six passing and eight failing cases at `36c52a162e`.
+  The never-placed retained-single-log case stopped at Park and terminal observation.
 
 ### S3E P4 change-feed event values
 
@@ -6522,14 +6524,16 @@ Rust regressions and the new static mutation control are written and remain unru
 ### S3E P5 single-log owner archives
 
 - `single_log_owner_pages_use_home_and_finish_a_partial_commit_before_advancing` passed in the Writer lib run at `e8181989b8` before an unrelated test exceeded its thread stack.
-  Owed hosted qualification: `cargo test --locked -p rtdb-host --features hosted --test sealed_changes` on the base build and the shard case at its pre-land revision.
+  The base hosted `sealed_changes` run is recorded under P3.
+  The historical shard-feature run remains owed.
 - FINISH-RTDB reviews `cell::head_access::owner_archive` and the Home log selection.
   Hosted assembly takes both the archive pool and the resolver's local pool from the same `LogkeeperLogs`, whose `PoolLogs::of` clones the same domain verifier for every accepted pool.
   `PoolLog::database` clones that verifier into the scoped log and changing only the recorded pool on the old resolver path cannot alter the verifier.
 ### S3E P6 · base idle-owner peer
 
-- Written and unrun in the base and shard builds: `cargo test --locked -p rtdb-host --features hosted --test cell a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner` and the same command with `--features shard` at the pre-land.
-  The two-node regression exercises the authenticated route, refusal of a seated claim, zero for an ineligible request, and the advanced checked archive after a remote Beacon.
+- The hosted two-node `a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner` passed using the authenticated owner certificate of the reopened archive.
+  The ineligible request returned zero, and the later reply authenticated a later owner version and time while the logical write cut was unchanged.
+  The pre-land run with `--features shard` remains owed.
 - `remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced_reply` passed in the hosted `sealed_changes` run at `35225d4ff3`.
   The pre-land run with `--features shard` remains owed.
 - Shared peer opening and placed compatibility at the pre-land: `cargo test --locked -p rtdb-cell adapter_and_shard_alpn_apply_certificate_admission_on_one_listener` and `cargo test --locked -p rtdb-shard-api a_follower_marks_and_registers_over_the_wire`.
@@ -6594,7 +6598,7 @@ Rust regressions and the new static mutation control are written and remain unru
 - Passed in the same run: `a_base_installation_refuses_a_child_with_an_inherited_placed_catalog` and `a_first_open_refuses_a_placed_schema_admitted_only_in_the_tail`.
 - Passed in the Database lib run at `1abe3ce1ab`: `a_followed_reader_refuses_a_placed_held_manifest`.
 - `only_a_same_pool_unseated_opening_can_reach_owner_time` passed in the Cell lib run at `1abe3ce1ab`.
-  Owed hosted checks: `cargo test --locked -p rtdb-host --features hosted --test cell a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner` and `cargo test --locked -p rtdb-host --features hosted --test sealed_changes remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced_reply`.
+  Both hosted idle-owner regressions passed as recorded under P6 above.
 - Passed in the Log crate run at `7962a7747b`: `retired_placement_evidence_is_refused_in_both_head_scope_envelopes`.
 - Passed in the Writer lib run at `1abe3ce1ab`: `a_certified_fork_is_refused_by_the_single_log_lifecycle`.
 - Passed in the Log crate run at `7962a7747b`: `a_framed_retired_parent_certificate_refuses_typed`.
