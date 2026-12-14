@@ -167,6 +167,62 @@ fn with_chain<T>(body: T, chain: &rtdb_trust::capability::Chain) -> tonic::Reque
 }
 
 #[tokio::test]
+async fn control_retirement_refuses_the_same_unauthorized_order_before_membership() {
+    use rtdb_cell::{
+        lifecycle::desk::PoolRetirement, peer::{Answer, Dialer, Request},
+        records::{ControlRecords, MemberRecord, MemberRole},
+    };
+    use rtdb_store::register::{NodeId, Pool};
+    use rtdb_trust::{access::{Access, AssignmentRoot}, capability::{Coverage, PoolSigner}, rights::{Right, RightSet}};
+
+    let media = media();
+    let signer = PoolSigner::new(1, &[19; 32]);
+    let control = ProcessSpec {
+        role: Role::Control(ControlSections {
+            listen: "127.0.0.1:0".parse().unwrap(), advertise_host: None, home_account: None,
+            assignment_root: Some(AssignmentRoot::new(signer.slot().key().clone())),
+            genesis_databases: Vec::new(), legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
+        }),
+    };
+    let (control, driver) = assemble(control, media.control_providers().await.unwrap()).await.unwrap();
+    let running = tokio::spawn(driver.run());
+    let serving = tokio::time::timeout(Duration::from_secs(10), control.lifecycle().serving()).await.unwrap().unwrap();
+    let address = serving.peer.as_ref().unwrap().to_string();
+    let (member, _renewal) = media.issue_identity("pool-a", rtdb_identity::PoolRole::Member).await.unwrap();
+    let wall = media.effects.wall().clone();
+    let now = wall.now();
+    let dialer = Dialer::new(media.network(), member.clone(), Duration::from_secs(10), wall).unwrap();
+    let holder = [7; 32];
+    let denied = assignment_chain(&signer, holder, Coverage::Cell, RightSet::only(Right::Read), Access::RECOVER, now);
+    let mut retry_key = now.as_millis().to_be_bytes().to_vec();
+    retry_key.extend(1u64.to_be_bytes());
+    let pool = Pool::new("pool-a");
+    let request = Request::RetirePool {
+        pool: pool.clone(), mode: PoolRetirement::RetireIfEmpty, retry_key,
+        chain: denied.encode_base64url().into_bytes(), proved_key: holder,
+    };
+    let (empty, _) = dialer.request(&address, &request).await.unwrap();
+    assert!(matches!(&empty, Answer::Refused(error) if error.code == rtdb_cell::errors::ACCESS_DENIED));
+
+    let records = ControlRecords::new(media.registers.clone());
+    let node = NodeId::new(member.node().to_string());
+    let key = records.member_key(&pool, &node).unwrap();
+    let advertisement = MemberRecord {
+        node, instance: Default::default(), zone: "a".into(),
+        role: MemberRole::Node { writer_key: member.key().digest(), addr: "[::1]:7000".into(), peer_cache: None,
+            cache: None, schemas: Default::default(), draining: false },
+        expires_at_millis: now.as_millis() + 60_000, utilization: 0.0,
+        writer_append_capacity: None, placement_load: None,
+    };
+    records.members().create(&key, &advertisement).await.unwrap().applied().unwrap();
+    let (populated, _) = dialer.request(&address, &request).await.unwrap();
+    assert_eq!(empty, populated);
+
+    control.shutdown();
+    running.await.unwrap().unwrap();
+}
+
+#[tokio::test]
 async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
     use rtdb_adapter_api::{
         cell::v1::{PoolRetirementMode, RetirePoolRequest, retire_pool_reply::Outcome},

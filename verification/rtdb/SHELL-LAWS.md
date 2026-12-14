@@ -5752,3 +5752,9 @@ No shared descriptor source changed in S3E.
 | Selected writer identity and freshness precede every protected frame. | Preserved with the caller cutoff on both dial and exchange. | The membership and tenure-fences bindings still require the same certificate and after-TLS freshness checks. The Mover and handoff bindings still require the exact candidate. |
 | Membership, peer retries, and forwarding share the caller deadline. | Strengthened to reject an attempt at equality and to allow a late waiter one fresh probe within its own deadline. | The mutants restore a private retry delay or remove the late waiter's replacement attempt. |
 | A durable original decision takes precedence over another lifecycle dispatch. | Preserved on normal admission and strengthened for an elapsed exchange whose request may have been used. | Replay opens the same receipt and checks the fingerprint before returning its outcome. Existing receipt-watermark, expiry, adoption and source cleanup bindings retain their order. |
+
+## Control retirement grant order
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| The forwarding node must be live and the retirement grant must still be valid before Control dispatches. | Preserved and strengthened to check the grant before querying membership and to recheck the grant before disclosing the membership result or dispatching. | The Cell receipt and membership shells follow the same chain, live-member and dispatch checks. The written two-world regression compares the full peer refusal before and after the forwarding advertisement is present. |

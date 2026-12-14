@@ -197,8 +197,8 @@ async fn pool_retirement_retries_share_one_receipt_and_event() {
 
     let expected = LifecycleOutcome::PoolRetired { pool: pool.clone(), position: crate::records::RoutePosition(1) };
     let (first, retry) = tokio::join!(
-        desk.retire_pool(pool.clone(), PoolRetirement::RetireIfEmpty, &key, 1_000),
-        desk.retire_pool(pool.clone(), PoolRetirement::RetireIfEmpty, &key, 1_001),
+        desk.retire_pool(pool.clone(), PoolRetirement::RetireIfEmpty, &key, 1_000, DispatchBudget::standard()),
+        desk.retire_pool(pool.clone(), PoolRetirement::RetireIfEmpty, &key, 1_001, DispatchBudget::standard()),
     );
     assert_eq!(first.unwrap(), expected);
     assert_eq!(retry.unwrap(), expected);

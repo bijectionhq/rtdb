@@ -316,9 +316,8 @@ impl LifecycleDesk {
 
     /// The caller presented a pool-lifecycle grant at the control process.
     pub(crate) async fn retire_pool(
-        &self, pool: Pool, mode: PoolRetirement, receipt_key: &ReceiptKey, now_millis: i64,
+        &self, pool: Pool, mode: PoolRetirement, receipt_key: &ReceiptKey, now_millis: i64, budget: DispatchBudget,
     ) -> Result<LifecycleOutcome> {
-        let budget = DispatchBudget::standard();
         let mut hash = Sha256::new();
         hash.update(match mode {
             PoolRetirement::RetireIfEmpty => b"rtdb/retire-pool/v1\0".as_slice(),

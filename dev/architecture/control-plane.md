@@ -415,7 +415,8 @@ An expired Move with no available outcome leaves prior use indeterminate.
 Both `RetireIfEmpty` and `BeginDrain` require a TLS-key-bound, cell-wide capability expressly granting `retire-pool`.
 An assignment-root chain also requires Recover access.
 The listener refuses a supplied writer epoch in either mode.
-The serving node presents the client chain and the key proved on the connection to control, which verifies the live node and rechecks the chain under the current cell roots before executing the act on its lifecycle desk.
+The serving node presents the client chain and the key proved on the connection to Control.
+Control checks the chain before looking up the forwarding member and rechecks the chain under current cell roots after member admission, before dispatching the act on its lifecycle desk.
 The requested pool names the journal and receipt scope, independently of the serving pool.
 The successful reply is kept in the target pool's lifecycle receipts and reports the pool-local closure position.
 A route or outstanding admission naming the pool causes `PoolNotEmpty` and no closure.

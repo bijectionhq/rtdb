@@ -29,6 +29,7 @@ impl LifecycleDesk {
     }
 
     pub(super) async fn dispatch(&self, pool: &Pool, act: LifecycleAct, budget: DispatchBudget) -> Result<LifecycleOutcome> {
+        if budget.expired() { return Err(crate::lifecycle::dispatch_unavailable()); }
         match act {
             LifecycleAct::RetirePool { pool, mode: PoolRetirement::RetireIfEmpty } => {
                 let position = self.records.retire_route_pool(&self.cell, &pool).await?;

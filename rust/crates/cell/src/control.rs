@@ -641,21 +641,16 @@ impl ControlPlane {
     async fn retire_pool(
         &self, peer: Certified, pool: Pool, mode: PoolRetirement, retry_key: Vec<u8>, chain: Vec<u8>, proved_key: rtdb_crypto::KeyDigest,
     ) -> Result<LifecycleOutcome> {
-        use rtdb_trust::capability::{Chain, PoolRoots};
-        use rtdb_value::{names::{CellName, PoolName}, timestamp::Timestamp};
+        use rtdb_trust::capability::Chain;
+        use rtdb_value::names::PoolName;
 
+        let budget = DispatchBudget::standard();
         let pool = peer::data_pool(pool.as_str())?;
         PoolName::try_from(pool.as_str().to_owned())?;
         let source_pool = PoolName::try_from(peer.scope.pool().to_owned())?;
-        self.require_live_node(&peer, &Pool::new(source_pool.as_str())).await?;
+        let forwarding_pool = Pool::new(source_pool.as_str());
         let chain = Chain::decode_base64url(&chain)?;
-        let cell = CellName::try_from(self.control.cell.as_str().to_owned())?;
-        let roots = PoolRoots::new(cell, source_pool, self.grant_root_set().await?, None);
-        let now = self.wall.now();
-        let leaf = chain.verify(&roots, proved_key, Timestamp(now.as_micros()))?;
-        if !leaf.admits_pool_retirement() {
-            return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "A pool retirement needs its own cell grant"));
-        }
+        self.admit_pool_retirement(&source_pool, &chain, proved_key).await?;
         let issued_at_millis = retry_key.get(..8)
             .and_then(|bytes| <[u8; 8]>::try_from(bytes).ok())
             .map(i64::from_be_bytes)
@@ -663,7 +658,26 @@ impl ControlPlane {
             .ok_or_else(|| Anomaly::from_code(crate::errors::RETIRE_POOL_KEY, "Pool retirement needs a stamped 16- to 64-byte retry key"))?;
         let principal = format!("retire-pool:{}", rtdb_value::ordered_hex::hex_bytes(&proved_key));
         let key = ReceiptKey { issued_at_millis, principal, key: rtdb_value::ordered_hex::hex_bytes(&retry_key) };
-        self.desk.retire_pool(pool, mode, &key, now.as_millis()).await
+        let live = budget.run(self.require_live_node(&peer, &forwarding_pool)).await;
+        let now = self.admit_pool_retirement(&source_pool, &chain, proved_key).await?;
+        live.ok_or_else(dispatch_unavailable)??;
+        self.desk.retire_pool(pool, mode, &key, now.as_millis(), budget).await
+    }
+
+    async fn admit_pool_retirement(
+        &self, source_pool: &rtdb_value::names::PoolName, chain: &rtdb_trust::capability::Chain, proved_key: rtdb_crypto::KeyDigest,
+    ) -> Result<rtdb_effects::WallTime> {
+        use rtdb_trust::capability::PoolRoots;
+        use rtdb_value::{names::CellName, timestamp::Timestamp};
+
+        let cell = CellName::try_from(self.control.cell.as_str().to_owned())?;
+        let roots = PoolRoots::new(cell, source_pool.clone(), self.grant_root_set().await?, None);
+        let now = self.wall.now();
+        let leaf = chain.verify(&roots, proved_key, Timestamp(now.as_micros()))?;
+        if !leaf.admits_pool_retirement() {
+            return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "A pool retirement needs its own cell grant"));
+        }
+        Ok(now)
     }
 
     /// Answers one request from a certified same-cell Control operator.

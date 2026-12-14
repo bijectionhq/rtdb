@@ -1397,6 +1397,7 @@ rule RetirePoolAtTheSettledRouteTip {
     -- Both modes require a current TLS-key-bound cell-covering retire-pool capability, plus Recover when the leaf is assigned.
     -- Both modes refuse any writer_epoch.
     -- The node forwards the admitted chain and the proved key for control to verify against current roots.
+    -- Control refuses an unauthorized request before looking up the forwarding member and rechecks the grant after member admission.
     -- It runs as a lifecycle act on the control desk, keeping the successful outcome and its journal position under the pool's retry key.
     -- A populated pool refuses PoolNotEmpty without a closure entry.
     -- An empty result from the pool's reference prefix authorizes closure only under that same pool's journal CAS tag.
