@@ -201,6 +201,8 @@ impl SeatLifecycle<'_> {
         if !covered {
             self.database.flush_writer().publish_current_root(writer_epoch).await?;
         }
+        // Segment retirement requires its predecessor cut to be protected by the root register.
+        self.database.flush_read().register_roots(writer_epoch, None).await?;
         self.database.flush_writer().drop_covered_segments(writer_epoch).await?;
         if self.database.db_log.seat().is_some_and(|seat| !seat.stand().tail.is_empty()) {
             return Err(Anomaly::from_code(crate::errors::PARK_TAIL_RETAINED,
