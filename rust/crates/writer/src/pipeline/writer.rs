@@ -2237,7 +2237,7 @@ mod transact_kind_tests {
 
     use super::*;
 
-    pub(super) fn table() -> TableName { TableName { schema: "public".into(), name: "notes".into() } }
+    pub(super) fn table() -> TableName { TableName::new("app", "notes").unwrap() }
 
     pub(super) fn erase() -> adapter::Mutation {
         adapter::Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [7; 32], hold: None })
@@ -3071,7 +3071,7 @@ mod waiting_tests {
         let root = writer.head().meta.staging_root().clone();
         let payloads = root.protected_payloads(&reader).await.unwrap();
         let object = ObjectKey::new(payloads.first().unwrap().to_string()).unwrap();
-        store.delete(&object).await.unwrap();
+        cell.lose(&object).await;
 
         let error = writer.publish_publication(admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted())
             .await.unwrap_err();
