@@ -46,7 +46,12 @@ async fn an_applied_batch_read_stops_at_its_captured_head() {
 
 #[tokio::test]
 async fn client_receipt_status_reads_only_its_tagged_key() {
-    use rtdb_tx::ledger::{LedgerKey, PrincipalKey, ReceiptStatus, RetryKey};
+    use rtdb_tx::{
+        ledger::{LedgerKey, PrincipalKey, ReceiptStatus, RetryKey},
+        transact::{Cell, Effects, Row, RowEffect},
+        transaction_api::settlement::Outcome,
+    };
+    use rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, value::Value};
 
     let cell = crate::test_support::hosted_cell::HostedCell::new(std::sync::Arc::new(|| Timestamp(10)));
     let id = uuid::Uuid::from_u128(1);
@@ -61,12 +66,21 @@ async fn client_receipt_status_reads_only_its_tagged_key() {
         window: rtdb_tx::transact::Window { not_before: None, before: None, not_after: Some(not_after) },
         requires: vec![],
         guards: vec![],
-        then: rtdb_tx::transact::Effects::default(),
-        otherwise: rtdb_tx::transact::Effects::default(),
+        then: Effects::rows(vec![RowEffect::Put {
+            table: TableRef::new("public", "receipts_fixture"),
+            rows: vec![Row {
+                id: EntityId::Integer(1),
+                valid: None,
+                cells: StructFields::from([("number".into(), Cell::Value(Value::I64(1)))]),
+            }],
+            if_absent: false,
+        }]),
+        otherwise: Effects::default(),
         adapter: None,
         request_digest: None,
         request_memory: None, anchor: Default::default(),
     }.into()).await.unwrap();
+    assert!(matches!(settled.outcome, Outcome::Then));
     let stored = handle.tx_status(&key).await.unwrap();
     assert_eq!(stored.basis, settled.basis);
     assert_eq!(stored.key, key);
