@@ -5722,6 +5722,13 @@ class ShellTests(unittest.TestCase):
             ('b"rtdb/head-annex/v10\\0"', 'b"rtdb/head-annex/v100"'),
         )
 
+    def test_annex_only_standing_write_cannot_install_a_suspension(self):
+        guard = "        committed.standing.require_annex_preserves_suspension(next)?;\n"
+        self.check_rejected_replacements(
+            "standing", "an annex-only standing write checks the suspension at its exact observed version",
+            guard, ("",),
+        )
+
     def test_standing_ends_only_by_end_and_keeps_a_suspension_under_its_cas(self):
         shell = "standing"
         ended = ("let Self::Live { service, quarantine } = self else {\n"

@@ -825,6 +825,8 @@ rule SuspendDatabase {
     -- Amendment 8: suspending parks the database under a fresh SuspensionId, releases its idle seat, and defers pending row deadlines without dropping them.
     -- Adapter suspension requests name an installed writer epoch and carry a 16 to 64 byte retry key.
     -- The exact Hot-to-Cold Park seal publishes suspended standing, retires the serving epoch and names the checked cut.
+    -- An annex-only standing update can carry suspended standing only with the suspension identity and fence already selected by Park.
+    -- Suspending is transient planning state and cannot be published by an annex update.
     -- Receipt recovery uses the original fence, which erasure, flooring and movement preserve.
     -- Scoped head evidence, pending row deadlines and census use the standing selected by the same head observation.
     -- Census compares register revisions without interpreting them as writer epochs.

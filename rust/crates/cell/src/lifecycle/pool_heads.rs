@@ -344,6 +344,7 @@ impl PoolHeads {
         if committed.standing.is_ended() {
             return Err(Anomaly::from_code(crate::errors::STANDING_STATE, format!("{db} has ended")));
         }
+        committed.standing.require_annex_preserves_suspension(next)?;
         if committed.standing == *next {
             return Ok(committed.sealed());
         }
@@ -644,6 +645,32 @@ mod tests {
             cut: logkeeper_contract::Cut { through: Lsn(through), chain: [0; 32], last_masking: Lsn(0) },
             basis: RootBasis::Empty,
         })
+    }
+
+    #[test]
+    fn an_annex_edit_can_carry_only_the_suspension_selected_by_park() {
+        use crate::standing::{Quarantine, Service, StandingEvent};
+
+        let sealed = suspended();
+        let Standing::Live { service: Service::Suspended { identity, fence, .. }, .. } = &sealed else {
+            panic!("expected a sealed suspension");
+        };
+        let serving = Standing::default();
+        let suspending = serving.step(StandingEvent::BeginSuspend { identity: identity.clone(), cut: *fence }).unwrap();
+        for invalid in [&suspending, &sealed] {
+            assert_eq!(serving.require_annex_preserves_suspension(invalid).unwrap_err().code, crate::errors::STANDING_STATE);
+        }
+
+        let amended = sealed.step(StandingEvent::RecordQuarantine(Quarantine {
+            evidence_digest: [1; 32], verified_through: None,
+        })).unwrap();
+        sealed.require_annex_preserves_suspension(&amended).unwrap();
+
+        let other_id = SuspensionId { retry_key: b"other".to_vec(), ..identity.clone() };
+        let later_fence = SuspensionCut { head_version: fence.head_version + 1, ..*fence };
+        for changed in [serving.suspend_at(other_id, *fence).unwrap(), serving.suspend_at(identity.clone(), later_fence).unwrap()] {
+            assert_eq!(sealed.require_annex_preserves_suspension(&changed).unwrap_err().code, crate::errors::STANDING_STATE);
+        }
     }
 
     fn ended(cause: EndCause) -> Head {

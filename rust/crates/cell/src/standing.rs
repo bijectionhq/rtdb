@@ -354,6 +354,22 @@ impl Standing {
         suspending.step(StandingEvent::CompleteSuspend { identity, cut }).map_err(StandingRefusal::into_anomaly)
     }
 
+    pub(crate) fn require_annex_preserves_suspension(&self, next: &Self) -> Result<()> {
+        let allowed = match next {
+            Self::Live { service: Service::Suspending { .. }, .. } => false,
+            Self::Live { service: Service::Suspended { identity, fence, .. }, .. } => matches!(
+                self,
+                Self::Live { service: Service::Suspended { identity: current, fence: sealed, .. }, .. }
+                    if identity == current && fence == sealed
+            ),
+            _ => true,
+        };
+        if !allowed {
+            return Err(Anomaly::from_code(crate::errors::STANDING_STATE, "A new suspension requires the epoch-ending Park seal"));
+        }
+        Ok(())
+    }
+
     /// Total pure state transition over `Standing::Live`, refusing every event on `Standing::Ended`.
     pub fn step(&self, event: StandingEvent) -> std::result::Result<Self, StandingRefusal> {
         let Self::Live { service, quarantine } = self else {

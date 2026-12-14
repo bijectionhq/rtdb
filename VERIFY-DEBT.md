@@ -6965,3 +6965,7 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun: `cargo test --locked -p rtdb-log --lib bounded_annex_has_238_bytes_with_every_section_present` and the `test_bounded_head_annex_rejects_an_oversized_prefix` source mutants.
 - Qualify the 19-byte private prefix and the exact 238-byte maximum alongside the existing bounded annex goldens.
+
+## PC-D18 Wave 3 review · suspension annex guard
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib an_annex_edit_can_carry_only_the_suspension_selected_by_park` and the `test_annex_only_standing_write_cannot_install_a_suspension` source mutant.

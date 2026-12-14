@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell/src/lifecycle/pool_heads.rs"
+      ],
+      "require": {
+        "an annex-only standing write checks the suspension at its exact observed version": "(?s)pub async fn commit_standing\\(.*?let committed = self\\.expect\\(db, expected_version\\)\\.await\\?;(?:(?!compare_control_annex).)*?committed\\.standing\\.require_annex_preserves_suspension\\(next\\)\\?;(?:(?!compare_control_annex).)*?compare_control_annex\\(committed\\.head\\.clone\\(\\), next\\.encode\\(\\)\\?\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/standing.rs"
       ],
       "require": {
