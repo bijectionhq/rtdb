@@ -2,6 +2,7 @@
 
 use rtdb_value::{
     error::{Anomaly, Result},
+    errors::OVERFLOW_ERROR,
     id::Keyword,
     logical::{LogicalType, ScalarType},
     numeric::integer,
@@ -105,7 +106,7 @@ pub fn array_bound_value(length: Option<usize>, dimension: &Value, lower: bool) 
     }
     if lower { return Ok(Value::I32(1)); }
     i32::try_from(length).map(Value::I32).map_err(|_| {
-        Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "data exception - overflow error")
+        Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")
     })
 }
 
@@ -132,7 +133,7 @@ pub fn trim_array_length(length: usize, count: &Value) -> Result<usize> {
         return Err(Anomaly::from_code(crate::errors::ARRAY_ELEMENT_ERROR, "TRIM_ARRAY count out of range"));
     }
     length.checked_sub(count).and_then(|length| usize::try_from(length).ok()).ok_or_else(|| {
-        Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "data exception - overflow error")
+        Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")
     })
 }
 
@@ -142,7 +143,7 @@ fn eval_trim_array(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let Some(view) = arr.list_view() else { return Err(col_err("TRIM_ARRAY requires array operand")); };
     let keep = trim_array_length(view.len(), count)?;
     if i32::try_from(keep).is_err() {
-        return Err(Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "data exception - overflow error"));
+        return Err(Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error"));
     }
     ctx.allocation.reserve(rtdb_budget::allocation::checked_mul(keep, std::mem::size_of::<Value>())?)?;
     let mut items: Vec<Value> = view.iter().take(keep).map(|v| v.into_owned()).collect();

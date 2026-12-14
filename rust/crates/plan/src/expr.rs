@@ -1,5 +1,5 @@
 use rtdb_lang::{ComputeDispatch, FunctionCatalog, Resolved, ScalarId, Selected, TemporalArithOp};
-use rtdb_value::{error::{Anomaly, Result}, ordered::OrderedSet, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, errors::OVERFLOW_ERROR, ordered::OrderedSet, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, value::Value};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -166,7 +166,7 @@ impl Expr {
         let scale = scale.ok_or_else(|| Anomaly::from_code(crate::errors::TYPE_ERROR,
             "ROUND of an exact number requires an integer literal scale"))?;
         let scale = i32::try_from(scale).map_err(|_| {
-            Anomaly::from_code(rtdb_lang::errors::OVERFLOW_ERROR, "ROUND scale exceeds signed 32 bits")
+            Anomaly::from_code(OVERFLOW_ERROR, "ROUND scale exceeds signed 32 bits")
         })?;
         Ok(Some(rtdb_lang::CastTarget::Decimal {
             precision, scale, bit_width, rounding: rtdb_lang::DecimalRounding::HalfUp,
@@ -571,7 +571,7 @@ pub(crate) fn is_null_only(ty: &LogicalType) -> bool {
     *ty == LogicalType::Null || ty.legs() == OrderedSet::from([LogicalType::Null])
 }
 
-pub(crate) fn decimal_scale_error() -> Anomaly { Anomaly::from_code(rtdb_lang::errors::OVERFLOW_ERROR, "Decimal scale exceeds signed 32 bits") }
+pub(crate) fn decimal_scale_error() -> Anomaly { Anomaly::from_code(OVERFLOW_ERROR, "Decimal scale exceeds signed 32 bits") }
 
 fn boolean_type(nullable: bool) -> LogicalType {
     let ty = LogicalType::Scalar(ScalarType::Bool);

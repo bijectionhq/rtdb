@@ -1,5 +1,6 @@
 use rtdb_lang::functions::collection::{array_bound_value, trim_array_length};
 use rtdb_lang::{CastPlan, CastTarget, ScalarId};
+use rtdb_value::errors::OVERFLOW_ERROR;
 
 use super::*;
 
@@ -41,7 +42,7 @@ fn deferred_array(node: &ProgramNode) -> bool {
 fn checked_length(len: usize) -> Result<i32> {
     i32::try_from(len).map_err(|_| {
         Anomaly::from_code(
-            rtdb_lang::errors::OVERFLOW_ERROR,
+            OVERFLOW_ERROR,
             "data exception - overflow error",
         )
     })

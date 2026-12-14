@@ -13,6 +13,7 @@ use rtdb_value::{
     decimal_float::decimal_bytes_to_f64,
     decimal_text::{decimal_text, hexadecimal_digit, parse_decimal},
     error::{Anomaly, Result},
+    errors::OVERFLOW_ERROR,
     id::Keyword,
     instant_text::Instant,
     logical::{LogicalType, ScalarType, TimeUnit},
@@ -756,7 +757,7 @@ fn cast_err(msg: impl Into<String>) -> Anomaly {
 }
 
 fn overflow() -> Anomaly {
-    Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "data exception - overflow error")
+    Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@
 use rtdb_value::{
     calendar::{CivilDate, CivilDateTime, DateUnit},
     error::{Anomaly, Result},
+    errors::OVERFLOW_ERROR,
     instant_text::Instant,
     logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit},
     numeric::integer,
@@ -27,7 +28,7 @@ fn time_err(msg: impl Into<String>) -> Anomaly {
 }
 
 fn overflow() -> Anomaly {
-    Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "data exception - overflow error")
+    Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")
 }
 
 /// Clock results use the smallest Arrow unit that can carry the declared precision.

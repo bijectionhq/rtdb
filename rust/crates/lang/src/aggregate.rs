@@ -8,6 +8,7 @@ use std::cmp::Ordering;
 
 use rtdb_value::{
     error::{Anomaly, Result},
+    errors::OVERFLOW_ERROR,
     logical::{LogicalType, ScalarType},
     numeric::{integer, number},
     order::{OrderKey, OwnedOrderKey},
@@ -230,7 +231,7 @@ impl Reducer for SumReducer {
         } else {
             i64::try_from(self.int_sum)
                 .map(Value::I64)
-                .map_err(|_| Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "SUM overflowed i64"))
+                .map_err(|_| Anomaly::from_code(OVERFLOW_ERROR, "SUM overflowed i64"))
         }
     }
 }

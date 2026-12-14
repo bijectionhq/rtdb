@@ -4,12 +4,12 @@ use arrow_schema::DataType;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::{read_value, to_field};
 use rtdb_effects::{Effects, deterministic::{DeterministicEffects, FaultPlan, Seed}};
-use rtdb_lang::errors::{DIVISION_BY_ZERO, OVERFLOW_ERROR};
+use rtdb_lang::errors::DIVISION_BY_ZERO;
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, NamedExpr, PreparedStatement, Relation, RelationNode, Schema};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, PreparedQuery, QueryContext, QueryHost, QueryOptions, ReadSettings};
 use rtdb_sql::PrepareOptions;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::Result, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
+use rtdb_value::{error::Result, errors::OVERFLOW_ERROR, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Copy, Debug)]

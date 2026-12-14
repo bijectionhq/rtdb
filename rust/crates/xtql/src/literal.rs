@@ -3,7 +3,7 @@ use bigdecimal::BigDecimal;
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 use num_traits::{ToPrimitive, Zero};
-use rtdb_value::{decimal_text::DecimalValue, id::Keyword, error::Result, logical::TimeUnit, value::Value};
+use rtdb_value::{decimal_text::DecimalValue, id::Keyword, error::Result, errors::OVERFLOW_ERROR, logical::TimeUnit, value::Value};
 use std::str::FromStr;
 
 pub(crate) fn value(form: &Edn) -> Result<Value> {
@@ -238,4 +238,4 @@ fn iso_interval(text: &str) -> Result<IsoParts> {
 }
 
 fn interval_overflow() -> rtdb_value::error::Anomaly { error(crate::errors::INVALID_LITERAL, "Interval exceeds its physical representation") }
-fn expression_overflow() -> rtdb_value::error::Anomaly { error(rtdb_lang::errors::OVERFLOW_ERROR, "data exception - overflow error") }
+fn expression_overflow() -> rtdb_value::error::Anomaly { error(OVERFLOW_ERROR, "data exception - overflow error") }

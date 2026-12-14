@@ -25,6 +25,7 @@ use rtdb_value::{
     calendar::{CivilDate, CivilDateTime},
     decimal_text::DecimalValue,
     error::{Anomaly, Result},
+    errors::OVERFLOW_ERROR,
     instant_text::Instant,
     list_value::{FloatComponent, ListValue, ListView},
     logical::{ListKind, LogicalType, ScalarType, TimeUnit},
@@ -41,7 +42,7 @@ use crate::{
 };
 
 fn overflow() -> Anomaly {
-    Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "Arithmetic or size overflow")
+    Anomaly::from_code(OVERFLOW_ERROR, "Arithmetic or size overflow")
 }
 
 fn parse_zone(timezone: &str) -> Result<ZoneId> {

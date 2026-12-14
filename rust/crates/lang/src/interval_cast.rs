@@ -5,6 +5,7 @@ use num_traits::ToPrimitive;
 use regex::Regex;
 use rtdb_value::{
     error::{Anomaly, Result},
+    errors::OVERFLOW_ERROR,
     logical::{IntervalUnit, LogicalType, ScalarType},
     numeric::integer,
     temporal_text::interval_parts,
@@ -14,7 +15,7 @@ use rtdb_value::{
 use crate::{EvalContext, IntervalField as F, IntervalQualifier, errors};
 
 fn interval_overflow() -> Anomaly {
-    Anomaly::from_code(errors::OVERFLOW_ERROR, "data exception - overflow error")
+    Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")
 }
 
 #[derive(Clone, Copy)]

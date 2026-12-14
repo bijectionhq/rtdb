@@ -7,6 +7,7 @@ use std::cmp::Ordering;
 
 use rtdb_value::{
     error::{Anomaly, Result},
+    errors::OVERFLOW_ERROR,
     logical::{LogicalType, ScalarType},
     numeric::{integer, number},
     order::{OrderKey, compare_predicate_values, compare_values},
@@ -116,7 +117,7 @@ fn compare_buffers(a: &[u8], b: &[u8]) -> Result<i32> {
         }
     }
     i32::try_from(a.len() as i128 - b.len() as i128)
-        .map_err(|_| Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "Comparator length difference exceeds i32"))
+        .map_err(|_| Anomaly::from_code(OVERFLOW_ERROR, "Comparator length difference exceeds i32"))
 }
 
 fn scalar_comparison(a: &Value, b: &Value, ctx: &EvalContext<'_>) -> Result<i32> {

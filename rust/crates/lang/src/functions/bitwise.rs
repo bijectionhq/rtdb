@@ -2,6 +2,7 @@
 
 use rtdb_value::{
     error::{Anomaly, Result},
+    errors::OVERFLOW_ERROR,
     logical::LogicalType,
     numeric::{integer, integer_value},
     value::Value,
@@ -79,7 +80,7 @@ fn shift_bit(args: &[Value], shift: fn(i64, u32) -> i64) -> Result<Value> {
         return Ok(Value::I64(shift(value as i64, count as u32)));
     }
     let count = i32::try_from(count).map_err(|_| {
-        Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "data exception - overflow error")
+        Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")
     })?;
     let out = shift(value as i64, (count as u32) & 31);
     match left {

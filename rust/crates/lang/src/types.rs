@@ -3,6 +3,7 @@
 
 use rtdb_value::{
     error::{Anomaly, Result},
+    errors::OVERFLOW_ERROR,
     logical::{IntervalUnit, ListKind, LogicalType, ScalarType, TimeUnit},
 };
 use serde::{Deserialize, Serialize};
@@ -435,10 +436,10 @@ impl CastTarget {
             return Err(Anomaly::from_code(crate::errors::UNSUPPORTED_PRECISION, format!("Unsupported precision: {precision}")));
         }
         let precision = i32::try_from(precision).map_err(|_| {
-            Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "Decimal precision exceeds signed 32 bits")
+            Anomaly::from_code(OVERFLOW_ERROR, "Decimal precision exceeds signed 32 bits")
         })?;
         let scale = i32::try_from(scale.unwrap_or(0)).map_err(|_| {
-            Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "Decimal scale exceeds signed 32 bits")
+            Anomaly::from_code(OVERFLOW_ERROR, "Decimal scale exceeds signed 32 bits")
         })?;
         Ok(Self::Decimal {
             precision,

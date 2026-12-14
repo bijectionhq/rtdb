@@ -9,6 +9,7 @@ use rtdb_value::{
     decimal_float::decimal_bytes_to_f64,
     decimal_text::decimal_text,
     error::Result,
+    errors::OVERFLOW_ERROR,
     logical::{LogicalType, ScalarType, TimeUnit},
     order::{Direction, compare_values},
     value::Value,
@@ -149,7 +150,7 @@ impl ScalarAccumulator {
         let sum = match self.accumulator {
             ScalarState::Empty => coefficient,
             ScalarState::Decimal128(sum) => i128::from_ne_bytes(sum).checked_add(coefficient).ok_or_else(|| {
-                rtdb_value::error::Anomaly::from_code(rtdb_lang::errors::OVERFLOW_ERROR, "data exception - overflow error")
+                rtdb_value::error::Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")
             })?,
             _ => return Err(sum_state()),
         };

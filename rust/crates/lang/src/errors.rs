@@ -144,10 +144,6 @@ pub const NEGATIVE_SUBSTRING_LENGTH: Code = Code::new(
     "rtdb.lang/negative-substring-length",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const OVERFLOW_ERROR: Code = Code::new(
-    "rtdb.lang/overflow-error",
-    Kind::Incorrect(IncorrectKind::NumericValueOutOfRange),
-);
 pub const UNKNOWN_FUNCTION: Code = Code::new(
     "rtdb.lang/unknown-function",
     Kind::Incorrect(IncorrectKind::Invalid),

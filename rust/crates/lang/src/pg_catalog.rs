@@ -3,6 +3,7 @@
 use rtdb_budget::allocation::AllocationScope;
 use rtdb_value::{
     error::{Anomaly, Result},
+    errors::OVERFLOW_ERROR,
     hash::ValueHash,
     id::TableRef,
 };
@@ -73,7 +74,7 @@ pub fn format_relation_name(table: &TableRef, allocation: &AllocationScope) -> R
         .checked_add(table.table.len())
         .and_then(|bytes| bytes.checked_add(256))
         .ok_or_else(|| {
-            Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "Relation name size overflow")
+            Anomaly::from_code(OVERFLOW_ERROR, "Relation name size overflow")
         })?;
     allocation.reserve(bytes)?;
     Ok(if matches!(table.schema.as_str(), "public" | "pg_catalog") {

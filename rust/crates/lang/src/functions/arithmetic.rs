@@ -5,6 +5,7 @@ use std::cmp::Ordering;
 use rtdb_value::{
     calendar::CivilDateTime,
     error::{Anomaly, Result},
+    errors::OVERFLOW_ERROR,
     instant_text::Instant,
     logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit},
     numeric::{integer, number},
@@ -21,7 +22,7 @@ use crate::volatility::Volatility;
 use super::temporal::{TemporalArithOp, temporal_arithmetic_type};
 
 fn overflow() -> Anomaly {
-    Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "data exception - overflow error")
+    Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")
 }
 
 fn div_zero() -> Anomaly {

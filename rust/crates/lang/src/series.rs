@@ -6,6 +6,7 @@ use rtdb_budget::allocation::AllocationScope;
 use rtdb_value::{
     calendar::CivilDate,
     error::{Anomaly, Result},
+    errors::OVERFLOW_ERROR,
     logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit},
     value::Value,
     zone::{FixedOffset, ZoneId},
@@ -16,7 +17,7 @@ use crate::{EvalContext, errors};
 const MAX_ITEMS: usize = i32::MAX as usize;
 
 fn overflow() -> Anomaly {
-    Anomaly::from_code(errors::OVERFLOW_ERROR, "data exception - overflow error")
+    Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")
 }
 
 fn mismatch() -> Anomaly {
