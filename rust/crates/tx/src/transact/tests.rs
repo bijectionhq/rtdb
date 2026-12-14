@@ -313,7 +313,7 @@ fn an_anchored_request_carries_its_anchor_in_its_canonical_encoding_and_a_home_r
         requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, anchor: Place::Home,
     };
     let bytes = home.canonical_request().unwrap();
-    assert_eq!(bytes.as_bytes(), crate::family::request::guarded_write(&home).encode_to_vec().as_slice(),
+    assert_eq!(bytes.as_bytes(), crate::family::request::guarded_write(&home, home.window).encode_to_vec().as_slice(),
         "a home request's canonical bytes are its message");
     assert_eq!(bytes.anchor(), Place::Home);
 
@@ -334,7 +334,8 @@ fn an_anchored_request_carries_its_anchor_in_its_canonical_encoding_and_a_home_r
 
 #[test]
 fn no_canonical_message_begins_with_the_anchor_tag_s_first_byte() {
-    let message = crate::family::request::guarded_write(&request_value(vec![4; 16]));
+    let request = request_value(vec![4; 16]);
+    let message = crate::family::request::guarded_write(&request, request.window);
     assert_eq!(message.encode_to_vec()[0], 0x0a, "the key, field 1 as bytes, is encoded first");
     assert_eq!(ANCHOR_CANONICAL[0] & 7, 7, "the anchor tag's first byte names wire type 7, which no protobuf key takes");
     assert!(crate::family::proto::RequestKey::decode(ANCHOR_CANONICAL).is_err());
@@ -522,11 +523,12 @@ fn publication_scope_is_request_local_and_the_retired_part_token_is_refused() {
 
 #[test]
 fn bytes_that_do_not_re_encode_to_themselves_are_not_a_canonical_request() {
-    let mut message = crate::family::request::guarded_write(&request_value(vec![4; 16]));
+    let request = request_value(vec![4; 16]);
+    let mut message = crate::family::request::guarded_write(&request, request.window);
     message.require.reverse();
     let unsorted = message.encode_to_vec();
     assert_eq!(GuardedWrite::decode_canonical_request(&unsorted).unwrap_err().code.name, "rtdb/transaction-encoding");
-    let mut message = crate::family::request::guarded_write(&request_value(vec![4; 16]));
+    let mut message = crate::family::request::guarded_write(&request, request.window);
     message.then.as_mut().unwrap().rows[0].kind = Some(crate::family::proto::row_effect::Kind::Put(crate::family::proto::row_effect::Put {
         table: Some(crate::family::table_ref(&TableRef::new("public", "docs"))),
         rows: vec![crate::family::proto::RequestRow {
