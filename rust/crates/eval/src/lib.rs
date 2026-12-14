@@ -152,6 +152,32 @@ mod tests {
     }
 
     #[test]
+    fn catalog_can_defer_folding_of_a_literal_calls_operands() {
+        let catalog = FunctionCatalog::builtins();
+        let effects = DeterministicEffects::new(Seed(13), FaultPlan::empty()).unwrap().effects();
+        let budget = MemoryBudget::new(1 << 20);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&effects, &budget, &scope, &[]);
+        let ty = LogicalType::Scalar(ScalarType::I64);
+        let rtdb_lang::Selected::Compute { dispatch, result_type } = catalog
+            .select_scalar(rtdb_lang::ScalarId::Greatest, &[LogicalType::Null, ty])
+            .unwrap() else { panic!("GREATEST must be compute"); };
+        let expr = Expr::Call {
+            dispatch,
+            return_type: result_type,
+            args: vec![
+                Expr::Literal(Value::Null),
+                Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), Expr::Literal(Value::I64(0))),
+            ],
+        };
+        let folded = fold_unconditional_immutable(&expr, &catalog, &ctx).unwrap();
+        assert_eq!(folded, expr);
+        let program = Program::bind(&folded, &Schema::default(), &catalog).unwrap();
+        let params = BoundParameters::empty();
+        assert_eq!(ProgramRun::new(&program, &catalog, &params).eval_scalar(&ctx).unwrap(), Value::Null);
+    }
+
+    #[test]
     fn unconditional_immutable_div_zero_fails_at_bind_fold() {
         let catalog = FunctionCatalog::builtins();
         let det = DeterministicEffects::new(Seed(2), FaultPlan::empty()).unwrap();

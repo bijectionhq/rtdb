@@ -83,9 +83,7 @@ fn fold_node(
             Ok(Expr::Binary { op: *op, left: Box::new(left), right: Box::new(right) })
         }
 
-        Expr::Call { dispatch, .. }
-            if matches!(dispatch.scalar_id(), rtdb_lang::ScalarId::LikeRegex | rtdb_lang::ScalarId::RegexpReplace | rtdb_lang::ScalarId::Greatest | rtdb_lang::ScalarId::Least) =>
-        {
+        Expr::Call { dispatch, .. } if !catalog.permits_bind_fold(dispatch.scalar_id()) => {
             Ok(expr.clone())
         }
 
