@@ -236,7 +236,14 @@ impl HeadState {
 
     /// This head reading its files through `successors` for the reading database.
     pub fn following(&self, successors: Arc<dyn rtdb_catalog::Successors>) -> Self {
-        self.clone().with_catalog(Arc::new(self.catalog().with_successors(successors)))
+        let prior = self.catalog().successors();
+        if Arc::ptr_eq(prior, &successors) || (prior.none_apply() && successors.none_apply()) {
+            return self.clone();
+        }
+        let tries = self.snapshot().trie_catalog();
+        let retirements = tries.retaining(|table| tries.retired_as_of(table).is_some());
+        let snapshot = self.snapshot().clone().with_trie_catalog(Arc::new(retirements));
+        self.clone().with_snapshot(snapshot).with_catalog(Arc::new(self.catalog().with_successors(successors)))
     }
 
     /// This head following the successors `previous` follows, where its own catalog, rebuilt from an image, follows
@@ -988,6 +995,19 @@ mod tests {
         let head = head.with_meta(reflected);
         assert_eq!(slot(&head, whole, 6), Some(Slot::Erased));
         assert_eq!(slot(&head, whole, 7), None);
+    }
+
+    #[tokio::test]
+    async fn binding_a_successor_scope_reopens_even_cached_files_through_that_scope() {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let (_, cached) = flushed_head(&store);
+        assert!(reads_unfollowed(&cached));
+
+        let scoped = cached.following(Arc::new(Followed));
+        assert_eq!(scoped.unresident([&docs()]), [docs()]);
+        let resolved = scoped.make_resident(&[docs()]).await.unwrap();
+        assert_eq!(resolved.snapshot().trie_entries(&docs()).len(), 1);
+        assert!(!reads_unfollowed(&resolved));
     }
 
     #[tokio::test]

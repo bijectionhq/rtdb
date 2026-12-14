@@ -70,6 +70,7 @@ value OwnerView {
 }
 
 -- An absent metadata key denotes Stored, and a present metadata key denotes Patched with that key.
+-- When a catalog binds a reader's successor scope, the reader reopens cached file descriptors through that scope before serving them.
 
 value TrieEntry {
     key: TrieKey
