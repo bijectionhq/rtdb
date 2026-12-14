@@ -284,11 +284,8 @@ impl PartitionState {
     pub fn add_tries(&self, additions: &BTreeMap<TableRef, Vec<CatalogTrie>>, as_of: Timestamp) -> Result<()> {
         let mut value = self.value.write();
         let mut trie_catalog = value.trie_catalog.as_ref().clone();
-        let epoch = trie_catalog.naming_epoch();
         for (table, tries) in additions {
-            // A completed job can reach the replica log after a compactor reset.
-            let current = tries.iter().filter(|trie| trie.key.level() == 0 || trie.key.epoch() == epoch);
-            trie_catalog = trie_catalog.with_tries(table.clone(), current.cloned(), as_of)?;
+            trie_catalog = trie_catalog.with_tries(table.clone(), tries.iter().cloned(), as_of)?;
         }
         let mut next = value.as_ref().clone();
         next.trie_catalog = Arc::new(trie_catalog);

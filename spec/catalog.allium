@@ -29,10 +29,10 @@
 -- A backfill records all of its section runs together or a failure marker with a code.
 -- Installing the runs removes a prior failure for the same projection identity and generation.
 -- The descriptor reaches the unit set, every index run and each failure marker as physical objects.
--- Catalog subsystem: per-table trie inventory and supersession, derived-artefact records
--- keyed by (trie, definition_generation) with OwnerView coverage (staged -> published -> retired),
--- and artefact-job planning from catalog state.
--- Trie keys require base-four partition digits, and artefact packs require bounded, disjoint primary members with shared recency.
+-- TableCat decides publication and supersession and holds each file's lifetime.
+-- TrieCatalog presents the live published files to scans as descriptors with physical object names.
+-- Trie keys specify the base-four partition, recency and data-through version.
+-- Intrinsic derived files record the OwnerView that supplied their inputs.
 
 use "./history.allium" as history
 
@@ -49,9 +49,8 @@ value TrieKey {
 }
 
 enum TrieState {
-    nascent
     live
-    garbage
+    retiring
 }
 
 enum ArtefactState {
@@ -88,8 +87,7 @@ value DerivedRecord {
     receipt_digest: Bytes
 }
 
-entity TrieCatalog {
-    -- A catalog time floor keeps definition ordinals whose end equals the floor so exact cuts within the tie still resolve them.
+entity TableCat {
     table: TableRef
     tries: Map<TrieKey, TrieEntry>
     artefacts: List<DerivedRecord>
@@ -107,6 +105,9 @@ entity TrieCatalog {
             tries[k].admitted_at.value >= 0
     }
 }
+
+-- A catalog time floor keeps definition ordinals whose end equals the floor so exact cuts within the tie still resolve them.
+-- A scan view is a projection of the published files still live at its captured cut.
 
 ---- Rules
 
@@ -128,7 +129,7 @@ rule InsertL0Trie {
 }
 
 rule SupersedeTries {
-    -- Accepting a compaction output promotes the completed output tries to live and marks every replaced input trie garbage.
+    -- Accepting a compaction output promotes the completed output tries to live and closes every replaced input trie's lifetime.
     when: CompactionPublished(cat, inputs, outputs)
     requires: not cat.retired
         and (for inp in inputs: cat.tries.contains(inp) and cat.tries[inp].state == live)
@@ -136,7 +137,7 @@ rule SupersedeTries {
 
     ensures:
         for inp in inputs:
-            cat.tries[inp].state = garbage
+            cat.tries[inp].state = retiring
         for out in outputs:
             cat.tries[out.key] = TrieEntry {
                 key: out.key,
@@ -179,7 +180,7 @@ rule RetireSupersededArtefacts {
     requires: index >= 0 and index < cat.artefacts.length
         and cat.artefacts[index].state == published
         and (not cat.tries.contains(cat.artefacts[index].trie)
-             or cat.tries[cat.artefacts[index].trie].state == garbage
+             or cat.tries[cat.artefacts[index].trie].state == retiring
              or cat.tries[cat.artefacts[index].trie].owner_view != cat.artefacts[index].owner_view
              or cat.intrinsic_history_format != cat.artefacts[index].format_generation)
 
@@ -191,7 +192,7 @@ rule RetireSupersededArtefacts {
 
 invariant CoveredArtefactMatchesOwnerView {
     -- Pass K coverage invariant: a derived record covers a trie only when its OwnerView equals the trie's current OwnerView.
-    for cat in TrieCatalog:
+    for cat in TableCat:
         for rec in cat.artefacts:
             (rec.state == published and cat.tries.contains(rec.trie) and cat.tries[rec.trie].owner_view == rec.owner_view)
                 implies rec.format_generation >= 0

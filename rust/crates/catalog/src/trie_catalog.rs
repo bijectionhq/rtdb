@@ -12,8 +12,6 @@ use rtdb_value::object::ObjectName;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use rtdb_value::cell::{Cell, CellMask};
 
-mod naming;
-
 mod membership;
 
 pub type TrieState = membership::TrieState<()>;
@@ -573,7 +571,6 @@ impl TableTries {
 pub struct TrieCatalog {
     tables: imbl::OrdMap<TableRef, Arc<TableTries>>,
     file_size_target: i64,
-    naming_epoch: u64,
 }
 
 /// The files of one view read under a fork's cap, per table: while a view holds any, an access path that answers from
@@ -592,13 +589,13 @@ impl RestoringIndexes {
 }
 
 impl Default for TrieCatalog {
-    fn default() -> Self { Self { tables: imbl::OrdMap::new(), file_size_target: 100 * 1024 * 1024, naming_epoch: 0 } }
+    fn default() -> Self { Self { tables: imbl::OrdMap::new(), file_size_target: 100 * 1024 * 1024 } }
 }
 
 impl TrieCatalog {
     pub fn new(file_size_target: i64) -> Result<Self> {
         if file_size_target <= 0 { return Err(invalid("Trie file size target must be positive")); }
-        Ok(Self { tables: imbl::OrdMap::new(), file_size_target, naming_epoch: 0 })
+        Ok(Self { tables: imbl::OrdMap::new(), file_size_target })
     }
     fn table_or_default(&mut self, table: TableRef) -> &mut TableTries {
         Arc::make_mut(self.tables.entry(table).or_default())
@@ -647,7 +644,7 @@ impl TrieCatalog {
     /// The view of only the tables `keep` admits.
     pub fn retaining(&self, keep: impl Fn(&TableRef) -> bool) -> Self {
         let tables = self.tables.iter().filter(|(table, _)| keep(table)).map(|(table, tries)| (table.clone(), Arc::clone(tries))).collect();
-        Self { tables, file_size_target: self.file_size_target, naming_epoch: self.naming_epoch }
+        Self { tables, file_size_target: self.file_size_target }
     }
 
     pub fn file_size_target(&self) -> i64 { self.file_size_target }

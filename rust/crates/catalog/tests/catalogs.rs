@@ -78,18 +78,6 @@ fn l1_current_before_historical_and_replayed_l0_are_idempotent_4301_4545() {
 
 
 #[test]
-fn reset_relocates_the_compacted_primary_from_a_checkpoint() {
-    let before = apply(&[("l00-rc-b01", 10), ("l01-rc-b01", 10)]);
-    let primary = apply(&[("l01-rc-b01", 10)]);
-    let (reset, files_epoch) = before.reset_from_primary(primary, Version(1)).unwrap();
-    assert_eq!(current(&reset), BTreeSet::from([notification("l01-rc-b01", 10).key.with_epoch(files_epoch).to_string()]));
-    assert_eq!(reset.naming_epoch(), 1);
-    assert_eq!(reset.l0_source(&table(), Version(0), Version(1)).count(), 1);
-}
-
-
-
-#[test]
 fn absent_columns_widen_only_when_the_other_side_has_put_data_5911() {
     let old = StructFields::from([("a".into(), LogicalType::Scalar(ScalarType::I64))]);
     let declared = StructFields::from([("b".into(), LogicalType::Nothing)]);
