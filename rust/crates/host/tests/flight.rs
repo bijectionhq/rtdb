@@ -269,9 +269,8 @@ async fn query_ticket_keeps_an_empty_cut_and_the_original_clock() {
 }
 
 #[tokio::test]
-async fn a_query_ticket_one_nanosecond_ahead_of_the_indexed_head_is_refused() {
+async fn an_altered_sealed_query_ticket_is_refused() {
     use arrow_flight::{Ticket, sql::TicketStatementQuery};
-    use rtdb_value::instant_text::Instant;
 
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
@@ -279,19 +278,16 @@ async fn a_query_ticket_one_nanosecond_ahead_of_the_indexed_head_is_refused() {
     let info = client.info("SELECT count(*) AS n FROM docs", None).await;
     let original = info.endpoint[0].ticket.as_ref().unwrap();
     let wrapped = Any::decode(original.ticket.as_ref()).unwrap();
-    let run = wrapped.unpack::<TicketStatementQuery>().unwrap().unwrap();
-    let mut json: serde_json::Value = serde_json::from_slice(&run.statement_handle).unwrap();
-    let snapshot_token = json["basis"]["snapshotToken"].as_str().unwrap();
-    let mut basis = rtdb_format::basis::decode_time_basis(snapshot_token).unwrap();
-    let first_partition = &mut basis.databases.get_mut("rtdb").unwrap()[0];
-    let head = first_partition.unwrap();
-    *first_partition = Some(Instant::new(head.seconds(), head.nanos() + 1).unwrap());
-    json["basis"]["snapshotToken"] = rtdb_format::basis::encode_time_basis(&basis).into();
-    let run = TicketStatementQuery { statement_handle: serde_json::to_vec(&json).unwrap().into() };
+    let mut run = wrapped.unpack::<TicketStatementQuery>().unwrap().unwrap();
+    let mut altered = run.statement_handle.to_vec();
+    *altered.last_mut().expect("a sealed ticket carries an authenticated payload") ^= 1;
+    run.statement_handle = altered.into();
     let request = client.request(Ticket { ticket: run.as_any().encode_to_vec().into() });
     let error = client.client.do_get(request).await.unwrap_err();
     assert_eq!(error.code(), tonic::Code::InvalidArgument);
-    assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&error).unwrap().kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
+    let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error).unwrap();
+    assert_eq!(anomaly.kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
+    assert_eq!(anomaly.message.as_deref(), Some("invalid ticket"));
     assert_eq!(integer(&client.redeem(&info).await[0], 0, 0), 1);
     running.stop().await;
 }
