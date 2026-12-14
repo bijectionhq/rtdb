@@ -429,8 +429,8 @@ impl AdmittedCapability {
 
     /// Admits export of a complete source birth under the same signed assignment as the inherited-history effects.
     pub fn authorize_copy_export(
-        &self, pool: &str, id: [u8; 16], birth_key: &[u8], now: WallTime,
-    ) -> Result<Authorized<DatabaseTarget>> {
+        &self, pool: &str, id: [u8; 16], birth_key: &[u8], actor: rtdb_value::tenant::TenantSelector, now: WallTime,
+    ) -> Result<Authorized<authorization::CopyExportTarget>> {
         use crate::{capability::LabelCoverage, rights::Right};
 
         let current = self.observed_roots(now)?;
@@ -438,7 +438,8 @@ impl AdmittedCapability {
             return Err(invalid_grant());
         }
         let needed = RightSet::only(Right::Read).with(Right::ReadProtected).with(Right::Export);
-        authorization::authorize(current, pool, id, birth_key, needed)
+        authorization::authorize(current, pool, id, birth_key, needed)?
+            .bind_copy_actor(actor, self.tenant_member_key().ok_or_else(invalid_grant)?)
     }
 
     /// Admits the exact database birth in its current logical pool under the verified chain.
@@ -796,17 +797,25 @@ mod tests {
             fresh.admit(&chain, leaf.subject_key, now).unwrap()
         };
         let whole = admit(LabelCoverage::All, rights, access);
-        assert!(whole.authorize_copy_export("pool", source, &[9], now).is_ok());
-        let actor = rtdb_value::tenant::TenantSelector::Local { realm: cell(), subject: "preparer".into() };
+        use rtdb_value::tenant::TenantSelector;
+        let actor = TenantSelector::Local { realm: cell(), subject: "preparer".into() };
         let position = |version| rtdb_value::admission::AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], version).unwrap();
-        let permit = whole.authorize_copy_export("pool", source, &[9], now).unwrap();
-        let provenance = permit.record_copy_export(actor.clone(), position(1)).unwrap();
+        let permit = whole.authorize_copy_export("pool", source, &[9], actor.clone(), now).unwrap();
+        let provenance = permit.record_copy_export(position(1)).unwrap();
         assert_eq!(provenance.position(), position(1));
         assert_eq!(provenance.origin(), &rtdb_value::admission::PermitOrigin::Capability { actor: actor.clone(), member: whole.chain_digest() });
-        assert!(whole.authorize_copy_export("pool", source, &[9], now).unwrap().record_copy_export(actor, position(2)).is_err());
-        assert!(whole.authorize_copy_export("other", source, &[9], now).is_err());
-        assert!(whole.authorize_copy_export("pool", source, &[8], now).is_err());
-        assert!(whole.authorize_copy_export("pool", source, &[9], WallTime::from_micros(10)).is_err());
+        assert!(whole.authorize_copy_export("pool", source, &[9], actor.clone(), now).unwrap().record_copy_export(position(2)).is_err());
+        assert!(whole.authorize_copy_export("other", source, &[9], actor.clone(), now).is_err());
+        assert!(whole.authorize_copy_export("pool", source, &[8], actor.clone(), now).is_err());
+        assert!(whole.authorize_copy_export("pool", source, &[9], actor.clone(), WallTime::from_micros(10)).is_err());
+        let key = |key_digest| TenantSelector::CapabilityKey { cell: cell(), key_digest };
+        let proved = key(whole.tenant_member_key().unwrap());
+        let provenance = whole.authorize_copy_export("pool", source, &[9], proved.clone(), now).unwrap()
+            .record_copy_export(position(1)).unwrap();
+        assert_eq!(provenance.origin(), &rtdb_value::admission::PermitOrigin::Capability { actor: proved, member: whole.chain_digest() });
+        assert!(whole.authorize_copy_export("pool", source, &[9], key([99; 32]), now).is_err());
+        let wrong_realm = TenantSelector::Local { realm: CellName::try_from("other".to_owned()).unwrap(), subject: "preparer".into() };
+        assert!(whole.authorize_copy_export("pool", source, &[9], wrong_realm, now).is_err());
         let no_export = RightSet::only(Right::Read).with(Right::ReadProtected);
         let no_protected = RightSet::only(Right::Read).with(Right::Export);
         let scoped = LabelCoverage::Only(rtdb_value::labels::LabelScope { read: [b"one".to_vec()].into(), write: Default::default() });
@@ -816,7 +825,7 @@ mod tests {
             admit(scoped, rights, access),
             admit(LabelCoverage::All, rights, Access::READ.union(Access::SHAPE).union(Access::RECOVER)),
         ] {
-            assert!(refused.authorize_copy_export("pool", source, &[9], now).is_err());
+            assert!(refused.authorize_copy_export("pool", source, &[9], actor.clone(), now).is_err());
         }
     }
 

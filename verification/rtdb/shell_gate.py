@@ -2488,6 +2488,22 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("authz-copy-export-authority", law, original, (mutant,))
 
+    def test_copy_export_actor_custody_mutants(self):
+        for law, original, mutant in (
+            ("the export permit binds a realm-checked actor and the verified member key",
+             "actor.member_in(&database.cell).ok_or_else(invalid_grant)?", "unqualified_member(&actor)"),
+            ("the export permit binds a realm-checked actor and the verified member key",
+             "if key_digest != verified_member", "if false"),
+            ("recorded provenance consumes the same actor and root position",
+             "if position.version() != database.positions.cell {", "if false {"),
+            ("recorded provenance consumes the same actor and root position",
+             "PermitOrigin::Capability { actor, member: database.chain_digest }",
+             "PermitOrigin::Capability { actor: substituted_actor, member: database.chain_digest }"),
+            ("the publication opens provenance from the sealed source permit",
+             "permit.record_copy_export(position)", "permit.record_copy_export(proof.actor.clone(), position)"),
+        ):
+            self.check_rejected_replacements("authz-copy-export-actor", law, original, (mutant,))
+
     def test_copy_publication_mutants(self):
         for law, original, mutant in (
             ("the two Attach dispositions are mutually exclusive",

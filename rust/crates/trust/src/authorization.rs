@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rtdb_effects::{Tick, WallTime};
 use rtdb_value::{
     admission::{AuthorityPosition, PermitOrigin, PermitProvenance},
-    error::Result, labels::{DecisionVisibility, ReaderScope}, names::{CellName, PoolName}, tenant::TenantSelector,
+    error::Result, labels::{DecisionVisibility, ReaderScope}, names::{CellName, PoolName}, tenant::{TenantMember, TenantSelector},
 };
 
 use crate::{
@@ -36,6 +36,12 @@ pub struct DatabaseTarget {
 /// A checked grant for one target and one observation.
 pub struct Authorized<Target> {
     target: Target,
+}
+
+/// Complete source export with the actor selected at admission.
+pub struct CopyExportTarget {
+    database: DatabaseTarget,
+    actor: TenantSelector,
 }
 
 impl Authorized<DatabaseTarget> {
@@ -85,19 +91,30 @@ impl Authorized<DatabaseTarget> {
         self.target.fresh_until
     }
 
-    pub fn observed_cell_version(&self) -> u64 { self.target.positions.cell }
-
-    /// Consumes the source permit into a publication record after the placement authority supplies the active stream.
-    pub fn record_copy_export(self, actor: TenantSelector, position: AuthorityPosition) -> Result<PermitProvenance> {
-        let target = self.target;
+    pub(crate) fn bind_copy_actor(self, actor: TenantSelector, verified_member: [u8; 32]) -> Result<Authorized<CopyExportTarget>> {
+        let database = self.target;
         let needed = RightSet::only(Right::Read).with(Right::ReadProtected).with(Right::Export);
-        if target.needed != needed || *target.visibility.read_scope() != ReaderScope::Unrestricted
-            || position.version() != target.positions.cell
+        let member = actor.member_in(&database.cell).ok_or_else(invalid_grant)?;
+        if database.needed != needed || *database.visibility.read_scope() != ReaderScope::Unrestricted
+            || matches!(member, TenantMember::CapabilityKey { key_digest, .. } if key_digest != verified_member)
         {
             return Err(invalid_grant());
         }
-        PermitProvenance::recorded(&target.cell, PermitProvenance::VERSION, position,
-            PermitOrigin::Capability { actor, member: target.chain_digest })
+        Ok(Authorized { target: CopyExportTarget { database, actor } })
+    }
+}
+
+impl Authorized<CopyExportTarget> {
+    pub fn observed_cell_version(&self) -> u64 { self.target.database.positions.cell }
+
+    pub fn fresh_until(&self) -> Tick { self.target.database.fresh_until }
+
+    /// Records the sealed export actor under the exact authority revision that admitted the source.
+    pub fn record_copy_export(self, position: AuthorityPosition) -> Result<PermitProvenance> {
+        let CopyExportTarget { database, actor } = self.target;
+        if position.version() != database.positions.cell { return Err(invalid_grant()); }
+        PermitProvenance::recorded(&database.cell, PermitProvenance::VERSION, position,
+            PermitOrigin::Capability { actor, member: database.chain_digest })
     }
 }
 

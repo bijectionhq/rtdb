@@ -699,6 +699,9 @@ invariant ScopedCredentialEnforcesScope {
 -- Signed assignment access contains Read, Shape, Recover and Export together.
 -- Aggregate grants and the bootstrap assignment ceiling exclude Export.
 -- The admitting authority is live against the same observed roots as the exact birth decision.
+-- Source export seals the authenticated actor in the Permit before recording provenance.
+-- A key-only actor matches the verified stable assignment key in the exact cell.
+-- Recording the provenance consumes the seated Permit with its original actor and root revision.
 -- The Copy reservation belongs to the stable assigned member and exact proved actor across leaf renewals.
 -- The placement authority reopens signed Export evidence against the published source birth, its immutable audience and its actual pool.
 -- The one-use publication permit binds the exact receiving child, reservation and fresh audience.
