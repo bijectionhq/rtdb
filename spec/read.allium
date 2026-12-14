@@ -47,8 +47,9 @@ use "./history.allium" as history
 -- A bound C ABI query takes one argument row and returns a columnar cursor.
 -- A protocol preparation or schema request binds over an admitted catalog without pinning a bare BEGIN.
 -- Restricted readers bind governed tables from their SQL declarations, excluding row-derived names and types from result descriptions and wildcard expansion.
--- Relation discovery for restricted readers omits governed table identities and system relations that require unrestricted visibility.
--- Reading or binding a catalog or storage inventory system relation requires unrestricted row visibility and otherwise returns PermissionDenied.
+-- Relation discovery for restricted readers omits governed table identities, their index declarations, and system relations that require unrestricted visibility.
+-- A restricted reader's catalog relations project exactly the relations discovery lists, each with the schema the reader's own binding gives it.
+-- Reading or binding a storage inventory or live inventory system relation, whose rows derive from stored rows, requires unrestricted row visibility and otherwise returns PermissionDenied.
 -- The metrics gauge relation exposes process gauges and database gauges tagged with the session's database.
 -- A direct session query binds against its admitted catalog.
 -- Prepared protocol execution keeps the same admitted catalog, pins, observation and delivery guard through rebinding.

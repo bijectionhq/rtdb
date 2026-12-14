@@ -400,8 +400,14 @@ impl CatalogSnapshot {
         self.restricts_schema && database.snapshots().any(|snapshot| snapshot.label_column(table).is_some())
     }
 
+    /// A restricted reader's catalog relations project only what it can bind; inventories derived from stored rows stay closed.
     fn permits_system_family(&self, family: SystemRelationFamily) -> bool {
-        !self.restricts_schema || !matches!(family, SystemRelationFamily::Catalog | SystemRelationFamily::StorageInventory)
+        !self.restricts_schema || !matches!(family, SystemRelationFamily::StorageInventory | SystemRelationFamily::LiveInventory)
+    }
+
+    /// Whether relation discovery discloses `table`'s identity: a restricted reader is never shown a governed table.
+    pub(crate) fn discloses_table(&self, database: &str, table: &TableRef) -> Result<bool> {
+        Ok(!self.declared_schema_only(self.database(database)?, table))
     }
 
     pub(crate) fn require_system_relation(&self, id: SystemRelationId) -> Result<()> {
@@ -411,7 +417,7 @@ impl CatalogSnapshot {
         if self.permits_system_family(id.family()) { return Ok(()); }
         Err(Anomaly::from_code(
             rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied).code(),
-            "Catalog and storage inventory system relations require unrestricted row visibility",
+            "Storage and live inventory system relations require unrestricted row visibility",
         ))
     }
 

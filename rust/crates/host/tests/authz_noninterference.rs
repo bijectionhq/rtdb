@@ -946,7 +946,6 @@ async fn data_tenant_refusal_matches_an_absent_database() {
 }
 
 #[tokio::test]
-#[ignore = "OPEN S1: restricted catalog needs an admitted projection of visible table identities and columns"]
 async fn restricted_catalog_projects_the_visible_schema() {
     let left = World::start(Difference::HiddenLabels, false).await;
     let right = World::start(Difference::HiddenLabels, true).await;
@@ -954,9 +953,15 @@ async fn restricted_catalog_projects_the_visible_schema() {
     pair.compare(
         "SELECT column_name FROM information_schema.columns WHERE table_name = 'visible_rows' ORDER BY column_name",
         true,
-        Expected::Rows(3),
+        Expected::Rows(7),
     )
     .await;
+    for query in [
+        "SELECT table_name FROM information_schema.tables WHERE table_name = 'governed_rows'",
+        "SELECT column_name FROM information_schema.columns WHERE table_name = 'governed_rows'",
+    ] {
+        pair.compare(query, false, Expected::Rows(0)).await;
+    }
     drop(pair);
     left.stop().await;
     right.stop().await;

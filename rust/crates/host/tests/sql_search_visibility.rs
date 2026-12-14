@@ -132,7 +132,7 @@ async fn open(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &s
 }
 
 #[tokio::test]
-async fn restricted_catalog_binding_excludes_hidden_fields_and_refuses_inventory() -> Result<()> {
+async fn restricted_catalog_binding_excludes_hidden_fields_and_governed_identities_and_refuses_inventory() -> Result<()> {
     use rtdb_value::error::{ForbiddenKind, Kind};
 
     let (visible, _) = open(&history(false)?, [1], "SELECT * FROM docs", false).await?;
@@ -146,7 +146,16 @@ async fn restricted_catalog_binding_excludes_hidden_fields_and_refuses_inventory
     let described_schema = described.result_schema(mixed_query.context(), &[])?;
     assert_eq!(described_schema.schema(), visible.schema());
 
-    for sql in ["SELECT * FROM information_schema.columns LIMIT 0", "SELECT * FROM xt.live_tables", "SELECT * FROM xt.live_trie_artefacts"] {
+    for sql in [
+        "SELECT column_name FROM information_schema.columns WHERE table_name = 'docs'",
+        "SELECT table_name FROM information_schema.tables WHERE table_name = 'docs'",
+        "SELECT relname FROM pg_catalog.pg_class WHERE relname = 'docs'",
+        "SELECT name FROM xt.indexes",
+    ] {
+        assert_eq!(query(&history(false)?, [1], sql).await?, query(&mixed, [1], sql).await?, "{sql}");
+        assert!(query(&mixed, [1], sql).await?.is_empty(), "{sql}");
+    }
+    for sql in ["SELECT * FROM xt.live_tables", "SELECT * FROM xt.live_columns", "SELECT * FROM xt.live_trie_artefacts", "SELECT * FROM xt.trie_stats"] {
         let error = open(&mixed, [1], sql, false).await.err().expect("restricted inventory must be refused");
         assert_eq!(error.code, Kind::Forbidden(ForbiddenKind::PermissionDenied).code());
     }

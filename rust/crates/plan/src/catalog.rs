@@ -37,8 +37,12 @@ pub enum PlaceDemand {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename = "VirtualRelationFamily")]
 pub enum SystemRelationFamily {
+    /// Relation identities and schemas a reader can bind, projected from its admitted catalog.
     Catalog,
+    /// Every partition's stored artefacts.
     StorageInventory,
+    /// Home relations derived from the live stored rows: row counts and observed column types.
+    LiveInventory,
     Auth,
     Metrics,
 }
@@ -305,8 +309,8 @@ system_relations! {
     TrieStats => ("xt", "trie_stats", StorageInventory, EveryPlace, "schema_name:s table_name:s trie_key:s level:i recency:date? trie_state:s data_file_size:l row_count:l? temporal_metadata:temporal?"),
     Indexes => ("xt", "indexes", Catalog, Home, "table:s name:s kind:s columns:ls partition_columns:ls generation:l options:tags"),
     LiveTrieArtefacts => ("xt", "live_trie_artefacts", StorageInventory, EveryPlace, "schema_name:s table_name:s object_key:s owner:s kind:s definition_name:s? generation:l format:s historical:b file_size:l?"),
-    LiveTables => ("xt", "live_tables", Catalog, Home, "schema_name:s table_name:s row_count:l"),
-    LiveColumns => ("xt", "live_columns", Catalog, Home, "schema_name:s table_name:s col_name:s col_type:s"),
+    LiveTables => ("xt", "live_tables", LiveInventory, Home, "schema_name:s table_name:s row_count:l"),
+    LiveColumns => ("xt", "live_columns", LiveInventory, Home, "schema_name:s table_name:s col_name:s col_type:s"),
     MetricsTimers => ("xt", "metrics_timers", Metrics, Home, "name:s tags:tags count:l mean_time:duration? p75_time:duration? p95_time:duration? p99_time:duration? p999_time:duration? max_time:duration?"),
     MetricsGauges => ("xt", "metrics_gauges", Metrics, Home, "name:s tags:tags value:f"),
     MetricsCounters => ("xt", "metrics_counters", Metrics, Home, "name:s tags:tags count:f"),

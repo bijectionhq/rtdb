@@ -666,6 +666,7 @@ fn catalog_pages(
             SystemRelationId::Indexes => {
                 let mut declarations = BTreeMap::new();
                 for declaration in context.catalog.database(database)?.index_declarations() {
+                    if !context.catalog.discloses_table(database, &declaration.table)? { continue; }
                     let key = (declaration.table.clone(), declaration.name.clone());
                     let existing = declarations.entry(key).or_insert_with(|| declaration.clone());
                     if declaration.generation > existing.generation { *existing = declaration; }
