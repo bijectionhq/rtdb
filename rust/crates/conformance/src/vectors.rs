@@ -49,6 +49,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.bounded_add());
     vectors.push(f.answer_guard());
     vectors.push(f.global_guard_ordinal());
+    vectors.push(f.place_census());
     vectors.push(f.complete_summary_witnesses());
     vectors.extend(f.total_frames());
     vectors.extend(f.refusals());
@@ -61,6 +62,42 @@ struct Fixture {
 }
 
 impl Fixture {
+    fn place_census(&self) -> Vector {
+        let def = self.def("place_census");
+        let insert = |place: &[u8], id| put(&def, row(place, id, "occupied"));
+        let census = |at, witness, places: &[&[u8]]| Check {
+            operation: Operation::PlaceCensus { at, table: def.table.clone(), witness },
+            expected: Expected::CensusPages(if places.is_empty() {
+                vec![vec![]]
+            } else {
+                places.iter().map(|place| vec![place.to_vec()]).collect()
+            }),
+        };
+        let guard = |retry, expected| Check {
+            operation: Operation::CensusGuard { check: self.batch(retry, vec![]), witness: "before" }, expected,
+        };
+        Vector {
+            name: "retained place census and ordered witness redemption",
+            features: &["typed.place-census"],
+            setup: vec![],
+            operation: vec![
+                applied(self.batch(1, vec![Mutation::Define(def.clone())]), "defined"),
+                census("defined", "empty", &[]),
+                applied(self.batch(2, vec![insert(b"z", 2), insert(b"a", 1)]), "occupied"),
+                applied(self.batch(3, vec![Mutation::Delete {
+                    table: def.table.clone(), place: b"a".to_vec(), id: vec![1],
+                }]), "deleted"),
+                census("deleted", "before", &[b"a", b"z"]),
+                applied(self.batch(4, vec![insert(b"z", 3)]), "same-place"),
+                guard(5, Expected::Validated),
+                applied(self.batch(6, vec![insert(b"m", 4)]), "new-place"),
+                guard(7, Expected::Refused(Refusal::AssertFailed { guard: 0 })),
+                census("deleted", "retained", &[b"a", b"z"]),
+                census("new-place", "current", &[b"a", b"m", b"z"]),
+            ],
+        }
+    }
+
     fn time(&self, seconds: i64) -> Timestamp {
         Timestamp(self.epoch.0 + seconds * 1_000_000)
     }

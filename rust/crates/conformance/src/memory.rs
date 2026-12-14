@@ -1,3 +1,5 @@
+use std::num::NonZeroUsize;
+
 use rtdb_typed_memory::memory::MemoryDatabase;
 use rtdb_history::row_deadline::RowRange;
 use rtdb_typed::{
@@ -5,6 +7,7 @@ use rtdb_typed::{
     errors::{INVALID_PREDICATE, UNKNOWN_TABLE},
     interest::Selection,
     model::TableName,
+    place_census::{Request, Start},
     query::{Answer, Query},
     submit::{Evidence, GlobalRef, Submit},
 };
@@ -15,7 +18,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use crate::{Batch, Change, Database, Decision, Due, Read, ReadAnswer, Receipt, Result, Runner};
+use crate::{Batch, CensusPage, Change, Database, Decision, Due, Read, ReadAnswer, Receipt, Result, Runner};
 
 /// Owns the fixture's parent and optional fork on the caller's task.
 pub struct Memory {
@@ -40,6 +43,12 @@ impl Memory {
 }
 
 impl Runner for Memory {
+    async fn place_census(&mut self, table: &TableName, start: Start, limit: NonZeroUsize) -> Result<CensusPage> {
+        let request = Request { table: table.clone(), limit, start, hold: None };
+        let page = self.parent.place_census(request, &ReaderScope::Unrestricted).await?.page;
+        Ok(CensusPage { position: page.cut.basis.position(), places: page.places, next: page.next })
+    }
+
     async fn submit(&mut self, batch: &Batch) -> Result<Decision> {
         self.now = self.now.max(batch.at);
         let id = DatabaseId(self.parent.cut().basis.database_id());

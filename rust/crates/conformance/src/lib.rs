@@ -10,7 +10,7 @@ mod memory;
 mod refusal;
 mod vectors;
 
-use std::{collections::BTreeMap, future::Future};
+use std::{collections::BTreeMap, future::Future, num::NonZeroUsize};
 
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
@@ -109,6 +109,15 @@ pub enum Operation {
         at: Mark,
         records: Vec<GlobalRef>,
     },
+    PlaceCensus {
+        at: Mark,
+        table: TableName,
+        witness: Mark,
+    },
+    CensusGuard {
+        check: Batch,
+        witness: Mark,
+    },
     Changes {
         after: Mark,
         through: Mark,
@@ -166,6 +175,12 @@ pub struct Read {
     pub recorded_answer: Option<rtdb_typed::recorded_answer::AnswerObservation>,
 }
 
+pub struct CensusPage {
+    pub position: u64,
+    pub places: Vec<Vec<u8>>,
+    pub next: rtdb_typed::place_census::Next,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Change {
     pub place: Vec<u8>,
@@ -216,6 +231,7 @@ pub enum Expected {
     Changes(Vec<(Vec<u8>, Vec<u8>)>),
     ChangeImages(Vec<Change>),
     GlobalGenerations(Vec<Option<Mark>>),
+    CensusPages(Vec<Vec<Vec<u8>>>),
     Dues(Vec<Due>),
     FloorPinnedAt(Mark),
     Done,
@@ -250,6 +266,12 @@ pub trait Runner {
         at: u64,
         records: &[GlobalRef],
     ) -> impl Future<Output = Result<Vec<(GlobalRef, Option<Version>)>>>;
+    fn place_census(
+        &mut self,
+        table: &TableName,
+        start: rtdb_typed::place_census::Start,
+        limit: NonZeroUsize,
+    ) -> impl Future<Output = Result<CensusPage>>;
     fn dues(
         &mut self,
         table: &TableName,
@@ -270,6 +292,7 @@ pub trait Runner {
 struct Observations {
     receipts: BTreeMap<Mark, Receipt>,
     stages: BTreeMap<Mark, ([u8; 32], SectionCoverage)>,
+    census_witnesses: BTreeMap<Mark, Vec<u8>>,
 }
 
 impl Observations {
@@ -461,6 +484,35 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                     assert_eq!(record, requested);
                     assert_eq!(*generation, mark.map(|mark| Version(observed.position(mark))));
                 }
+            }
+            Operation::PlaceCensus { at, table, witness } => {
+                use rtdb_typed::place_census::{Next, Start};
+
+                let Expected::CensusPages(pages) = expected else { panic!("expected census pages") };
+                assert!(!pages.is_empty());
+                let at = observed.position(at);
+                let mut start = Start::At(at);
+                let mut pages = pages.iter().peekable();
+                while let Some(places) = pages.next() {
+                    let page = runner.place_census(table, start, NonZeroUsize::MIN).await?;
+                    assert_eq!(page.position, at);
+                    assert_eq!(&page.places, places);
+                    match page.next {
+                        Next::Continuation(cursor) if pages.peek().is_some() && !cursor.is_empty() => {
+                            start = Start::Resume(cursor);
+                        }
+                        Next::Witness(seal) if pages.peek().is_none() && !seal.is_empty() => {
+                            assert!(observed.census_witnesses.insert(*witness, seal).is_none());
+                            break;
+                        }
+                        _ => panic!("expected a continuation before the final census page and a witness on it"),
+                    }
+                }
+            }
+            Operation::CensusGuard { check, witness } => {
+                let mut check = check.clone();
+                check.guards.push(Guard::Witnessed { sealed: observed.census_witnesses[witness].clone() });
+                observed.decision(runner.submit(&check).await?, expected);
             }
             Operation::Changes {
                 after,

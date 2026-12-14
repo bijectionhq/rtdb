@@ -4,6 +4,7 @@ mod submit;
 
 use std::{
     collections::BTreeMap,
+    num::NonZeroUsize,
     time::{Duration, SystemTime},
 };
 
@@ -18,6 +19,7 @@ use rtdb_typed::{
     changes::ChangeAction,
     interest::Selection,
     model::{Defined, TableName},
+    place_census::{Next, Start},
     query::{Answer, Query},
     submit::GlobalRef,
 };
@@ -30,7 +32,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Status, metadata::AsciiMetadataValue, transport::Channel};
 use uuid::Uuid;
 
-use crate::{Batch, Change, Database, Decision, Due, Read, ReadAnswer, Result, Runner};
+use crate::{Batch, CensusPage, Change, Database, Decision, Due, Read, ReadAnswer, Result, Runner};
 
 #[derive(Clone)]
 pub struct Target {
@@ -91,6 +93,10 @@ impl Adapter {
     }
 
     pub async fn serving_epoch(&mut self, expected: &str) -> Result<u64> {
+        self.current_serving_epoch(Some(expected)).await
+    }
+
+    async fn current_serving_epoch(&mut self, expected: Option<&str>) -> Result<u64> {
         let request = self.request(cell::ServingScopeRequest {
             database_id: Bytes::copy_from_slice(&self.target.id),
             writer_epoch: self.target.writer_epoch,
@@ -104,7 +110,7 @@ impl Adapter {
             .ok_or("adapter omitted the fixture's serving reference")?;
         if reply.database_id.as_ref() != self.target.id
             || reference.database_id.as_ref() != self.target.id
-            || scope.pool != expected
+            || expected.is_some_and(|pool| scope.pool != pool)
         {
             return Err(
                 "adapter serves a different database or pool than Atlas commissioned".into(),
@@ -130,6 +136,37 @@ impl Adapter {
 }
 
 impl Runner for Adapter {
+    async fn place_census(&mut self, table: &TableName, start: Start, limit: NonZeroUsize) -> Result<CensusPage> {
+        use wire::{place_census_reply, place_census_request};
+
+        let epoch = match self.target.writer_epoch {
+            Some(epoch) => epoch,
+            None => self.current_serving_epoch(None).await?,
+        };
+        let request = self.request(wire::PlaceCensusRequest {
+            database: self.target.name.clone(), database_id: Bytes::copy_from_slice(&self.target.id),
+            writer_epoch: Some(epoch), table: Some(typed::table_to_wire(table)),
+            limit: u32::try_from(limit.get())?,
+            start: match start {
+                Start::Head => None,
+                Start::At(at) => Some(place_census_request::Start::At(at)),
+                Start::Resume(token) => Some(place_census_request::Start::Continuation(token.into())),
+            },
+            pin_id: None,
+        });
+        let reply = self.data.place_census(request).await?.into_inner();
+        let cut = reply.cut.ok_or("census omitted its cut")?;
+        if cut.database_id.as_ref() != self.target.id {
+            return Err("census named another database".into());
+        }
+        let next = match (reply.next, reply.range_witness) {
+            (Some(place_census_reply::Next::Continuation(token)), None) => Next::Continuation(token.to_vec()),
+            (Some(place_census_reply::Next::Witness(token)), None) => Next::Witness(token.to_vec()),
+            _ => return Err("expected an ordinary census page".into()),
+        };
+        Ok(CensusPage { position: cut.position, places: reply.places.into_iter().map(|place| place.to_vec()).collect(), next })
+    }
+
     async fn submit(&mut self, batch: &Batch) -> Result<Decision> {
         self.submit_batch(batch).await
     }
