@@ -25,7 +25,6 @@ use rtdb_writer::reclaim::DomainReclaim as _;
 use crate::decide::{Outcome, Place};
 use crate::due::{AfterErase, AppDue, DuePurpose, HoldFenceClose, RowDeadlineDue, ScopeJobDue};
 use crate::due_queue::SegmentSubject;
-use crate::head_access::SlotHolders;
 use crate::lifecycle::acts::LifecycleActs;
 use crate::lifecycle::seats::SeatKind;
 use crate::registers::Registers;
@@ -140,24 +139,14 @@ pub struct NodePoolDueWork {
     family_peers: Option<Arc<crate::agent::mover::Mover>>,
 }
 
-/// The fired-index check and the executor resolve the same Home deadline holder.
-#[async_trait]
-impl crate::head_access::DeadlineOwners for NodePoolDueWork {
-    async fn deadline_holders(&self, home: Db, _: &rtdb_value::id::TableRef, _: &[u8]) -> Result<Option<SlotHolders>> {
-        self.current_deadline_owner(home).await
-    }
-}
-
 impl NodePoolDueWork {
-    /// A locally held or registered Home is the only deadline holder.
-    async fn current_deadline_owner(&self, home: Db) -> Result<Option<SlotHolders>> {
-        let holder = SlotHolders::One(HOME_OWNER, home);
+    async fn home_exists(&self, home: Db) -> Result<bool> {
         if self.acts.residency().get(home).and_then(|tenancy| tenancy.held()).is_some() {
-            return Ok(Some(holder));
+            return Ok(true);
         }
         match self.log.database(home.0).head().await {
-            Ok(_) => Ok(Some(holder)),
-            Err(Refusal::NotFound) => Ok(None),
+            Ok(_) => Ok(true),
+            Err(Refusal::NotFound) => Ok(false),
             Err(error) => Err(log_error(error)),
         }
     }
@@ -384,7 +373,7 @@ impl PoolDueWork for NodePoolDueWork {
     }
 
     async fn require_deadline_home(&self, home: Db) -> Result<()> {
-        if self.current_deadline_owner(home).await?.is_some() {
+        if self.home_exists(home).await? {
             return Ok(());
         }
         let _ = self.acts.wake(home, false, SeatKind::Serving).await?;

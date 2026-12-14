@@ -1069,7 +1069,7 @@ async fn restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_disp
     let fork = LifecycleRequest::PrepareFork {
         custody_edep: None, parent: None, parent_db: parent, child, pool: pool.clone(),
         cut: TerminalCut { position: 15, time_micros: None },
-        evidence: crate::lifecycle::acts::ForkParentEvidence::LogSeal(vec![2]), filter: None, feed_key: vec![3],
+        evidence: vec![2], filter: None, feed_key: vec![3],
         history_window: None,
     };
     let fork_key = ReceiptKey { issued_at_millis: 10, principal: "alice".into(), key: "prepare".into() };

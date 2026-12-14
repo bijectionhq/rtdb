@@ -35,7 +35,7 @@ pub use floors::{Incarnation, IncarnationFloor, IncarnationFloors, MAX_INCARNATI
 pub use footprint::{FootprintBound, FootprintInventory, FootprintUnknown, RetainedFootprint};
 pub use logical_census::{Census, CensusAt, CensusContents, CensusHead};
 pub use row_deadlines::{
-    ARMED_DEADLINE_SCAN, DeadlineOwners, FIRED_DEADLINE_SCAN, FiredDueGate, FiredDuePage, FiredRowDue, PendingDuesRead, PendingResume, PendingRowDues, PendingRowDuesError, PendingRowPosition, PendingScope, PendingWatermark, ReactionDebtRead, SlotHolders,
+    ARMED_DEADLINE_SCAN, FIRED_DEADLINE_SCAN, FiredDueGate, FiredDuePage, FiredRowDue, PendingDuesRead, PendingResume, PendingRowDues, PendingRowDuesError, PendingRowPosition, PendingScope, PendingWatermark, ReactionDebtRead,
 };
 pub use crate::fired_dues::{FiredDue, FiredDuePosition, FiredSelection, FiredTables};
 pub use crate::due_queue::{ArmedDeadlinePage, ArmedDeadlinePosition, ArmedRowDeadline};
@@ -48,8 +48,6 @@ pub struct HeadAccess {
     logs: Arc<dyn PoolLogs>,
     pool_feed: Option<(Pool, Arc<PoolFeed>)>,
     cell: Cell,
-    /// Resolves a row's deadline slot to the database of the shard that owns its place now; unset, every slot is home's.
-    owners: std::sync::OnceLock<Arc<dyn DeadlineOwners>>,
     route_view: Arc<RouteView>,
     owner_time_seats: std::sync::OnceLock<std::sync::Weak<crate::lifecycle::seats::Seats>>,
 }
@@ -212,12 +210,9 @@ impl HeadAccess {
         pool_feed: Option<(Pool, Arc<PoolFeed>)>,
         cell: Cell,
     ) -> Self {
-        Self { registers, logs, pool_feed, cell, owners: std::sync::OnceLock::new(), route_view: Arc::default(),
+        Self { registers, logs, pool_feed, cell, route_view: Arc::default(),
             owner_time_seats: std::sync::OnceLock::new() }
     }
-
-    /// Installs the resolver the fired-index check reads a row's slot through (once; a second install is ignored).
-    pub fn install_deadline_owners(&self, owners: Arc<dyn DeadlineOwners>) { let _ = self.owners.set(owners); }
 
     pub fn cell(&self) -> &str { self.cell.as_str() }
 

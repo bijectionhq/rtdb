@@ -661,7 +661,7 @@ pub struct DecodedFork {
     pub mode: Option<proto::LifecycleMode>,
     pub feed_key: Vec<u8>,
     pub retry_key: ForkRetryKey,
-    pub evidence: rtdb_cell::lifecycle::acts::ForkParentEvidence,
+    pub evidence: Vec<u8>,
 }
 
 impl DecodedFork {
@@ -670,7 +670,7 @@ impl DecodedFork {
         request: &proto::ForkRequest,
     ) -> Result<Self, Status> {
         use crate::fields::{exact_writer_seal, reserved_uuid};
-        use rtdb_cell::lifecycle::acts::ForkParentEvidence;
+
         let child = reserved_uuid(&request.child_database_id)?;
         let bound = rtdb_log::feed_key::MAX_FEED_KEY;
         require_limit(request.feed_key.len() <= bound, proto::refusal::LimitKind::FeedKeyBytes,
@@ -689,7 +689,7 @@ impl DecodedFork {
         if writer.genesis.db.db.0.to_be_bytes() != *parent.0.as_bytes() {
             return Err(invalid());
         }
-        let evidence = ForkParentEvidence::LogSeal(writer.bytes().ok_or_else(invalid)?);
+        let evidence = writer.bytes().ok_or_else(invalid)?;
         Ok(Self {
             child,
             parent,
@@ -1110,7 +1110,7 @@ mod tests {
         assert_eq!(decoded.retry_key.wire_bytes().as_slice(), request.retry_key.as_ref());
         assert_eq!(decoded.feed_key, b"fork-feed");
         assert_eq!(decoded.filter.unwrap().entries().len(), 1);
-        let rtdb_cell::lifecycle::acts::ForkParentEvidence::LogSeal(seal) = decoded.evidence;
+        let seal = decoded.evidence;
         assert_eq!(rtdb_log::writer_seal::WriterSeal::decode(&seal).unwrap().seal, Some(batch));
 
         request.parent_cut.as_mut().unwrap().database_id = vec![3; 16].into();

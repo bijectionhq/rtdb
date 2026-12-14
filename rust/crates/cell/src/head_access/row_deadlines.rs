@@ -127,25 +127,6 @@ impl SealedChangesReader {
 
 
 
-/// The owner of a deadline slot.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SlotHolders {
-    One(u32, Db),
-}
-
-impl SlotHolders {
-    pub fn holds(&self, ordinal: u32) -> bool {
-        let Self::One(owner, _) = self;
-        *owner == ordinal
-    }
-}
-
-/// Finds the database whose deadline index holds the row.
-fn holders_of(head: &rtdb_database::read_capture::CapturedHead, home: Uuid, row: &RowAddress) -> Result<SlotHolders> {
-    deadline_holders_at_head(head, home, &row.table, &row.row_key)
-}
-
-
 /// A typed row's cell, located by its table's placement in the head: `Home` for a table no placement declares.
 fn row_cell_at_head(head: &rtdb_database::read_capture::CapturedHead, table: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<rtdb_value::cell::Cell> {
     Ok(match rtdb_value::place::split_key(row_key) {
@@ -174,15 +155,6 @@ struct RowDeadlineRead {
     handle: DatabaseHandle,
     terminal: bool,
     roots: RowDeadlineRoots,
-}
-
-/// Resolves the databases that hold a row's deadline slots now: the database of the shard that owns the row's place at
-/// `home`'s head (SHARD-v2 R4, R12), or of each custodian of a split reaction member place (R73), the resolver a fire reads
-/// through (`ShardReads::deadline_holders`).
-#[async_trait::async_trait]
-pub trait DeadlineOwners: Send + Sync {
-    /// `None` where the placement cannot yet be resolved; `home` itself where `home` runs one shard.
-    async fn deadline_holders(&self, home: Db, table: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<Option<SlotHolders>>;
 }
 
 /// Decides whether a caller may see one fired deadline: the caller's authority over its table and database.
@@ -250,11 +222,6 @@ impl HeadAccess {
     /// head read and one slot read of its database, and the selection's entries are the only ones listed, so a page
     /// costs what the fired deadlines it reaches cost, never an armed deadline or a database without one. An entry found
     /// spurious is forgotten (and recorded again if a head CAS made it pending meanwhile), so it costs one page once.
-    ///
-    /// The index is one key space for every holder of a sharded database's slots, so one position orders the page across
-    /// holders and a split between pages moves no entry's place in that order; each entry is verified at the database
-    /// that owns its row's place when it is read ([`DeadlineOwners`]), so a slot is listed from one holder only and a
-    /// giver's stale copy is never read (SHARD-v2 R30). At one shard the position and the behaviour are as before.
     ///
     /// `admits` is the caller's authority and is applied to each entry first, before it is counted, verified or named
     /// by a position: an entry it refuses is skipped as though the index did not hold it, so it never shapes the order,
@@ -328,24 +295,7 @@ impl HeadAccess {
         if self.registers.control_records().holds_incoming_dues(&self.cell, pool, due.db).await? {
             return Ok(FiredStanding::Undecided);
         }
-        let Some(owners) = self.owners.get() else {
-            return self.standing_at(pool, due, HOME_OWNER, due.db).await;
-        };
-        let Some(holders) = owners.deadline_holders(due.db, &due.timer.table, &due.timer.row_key).await? else {
-            return Ok(FiredStanding::Undecided);
-        };
-        let SlotHolders::One(owner, holder) = holders;
-        let standing = self.standing_at(pool, due, owner, holder).await?;
-        if owners.deadline_holders(due.db, &due.timer.table, &due.timer.row_key).await?.as_ref() != Some(&holders) {
-            return Ok(FiredStanding::Undecided);
-        }
-        Ok(standing)
-    }
-
-
-    /// What `holder`'s head says of `due`: `holder` is the database whose slots are read.
-    async fn standing_at(&self, pool: &Pool, due: &FiredDue, owner: u32, holder: Db) -> Result<FiredStanding> {
-        let log = self.logs.of(pool).await?.database(holder.0);
+        let log = self.logs.of(pool).await?.database(due.db.0);
         let observed = match log.observe_head().await {
             Ok(observed) => observed,
             Err(Refusal::NotFound) => return Ok(FiredStanding::Undecided),
@@ -364,11 +314,11 @@ impl HeadAccess {
             RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => return Ok(FiredStanding::Spurious),
         };
         let memory = MemoryBudget::new(1 << 20);
-        let index = RowDeadlineIndex::new(self.registers.shared().objects(), &memory, pool, holder);
+        let index = RowDeadlineIndex::new(self.registers.shared().objects(), &memory, pool, due.db);
         let row = RowAddress { table: due.timer.table.clone(), row_key: due.timer.row_key.clone() };
         Ok(match index.slots(roots, &row).await?.get(&due.timer.role) {
             Some(Slot::FiredPending(slot)) if slot.armed.event_id == due.timer.event_id =>
-                FiredStanding::Pending { writer_epoch: observed.writer_epoch, owner, slot },
+                FiredStanding::Pending { writer_epoch: observed.writer_epoch, owner: HOME_OWNER, slot },
             Some(Slot::Armed(armed)) if armed.event_id == due.timer.event_id => FiredStanding::Undecided,
             _ => FiredStanding::Spurious,
         })
@@ -422,7 +372,7 @@ impl HeadAccess {
         let head = read.handle.current_head().await?;
         let admission = read.handle.admit_replica_read(Some(head.cut().basis.position())).await?;
         let head = admission.mask(&head);
-        let SlotHolders::One(_, holder) = holders_of(&head, database, place.ordinary())?;
+        let holder = Db(database);
         let tables = std::slice::from_ref(&place.ordinary().table);
         head.check_erasure_pending(head.cut(), tables).await?;
         let roots = read.roots;
@@ -707,42 +657,11 @@ async fn row_is_visible(
 mod tests {
     use super::*;
 
-    const HOME: Uuid = Uuid::from_u128(1);
-    const OWN: Uuid = Uuid::from_u128(77);
-
-
     fn roots(fired: u8) -> RowDeadlineRoots { RowDeadlineRoots { slots: None, fired: Some([fired; 32]) } }
-
-    #[tokio::test]
-    async fn a_never_placed_head_holds_both_row_and_reaction_deadline_slots_at_home() {
-        use crate::test_support::hosted_cell::HostedCell;
-        use rtdb_typed::submit::reaction::ReactionAddress;
-        use rtdb_value::id::TableRef;
-
-        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
-        cell.create(HOME).await;
-        let database = DatabaseHandle::open(Arc::new(cell.writer(HOME, 1).await));
-        let head = database.current_head().await.unwrap();
-        let table = TableRef::new("public", "rows");
-        let reaction = ReactionAddress::new(table.clone(), b"member", Uuid::from_u128(2)).unwrap();
-
-        for key in [b"row".as_slice(), reaction.row().row_key.as_slice()] {
-            let holders = deadline_holders_at_head(&head, HOME, &table, key).unwrap();
-            assert_eq!(holders, SlotHolders::One(HOME_OWNER, Db(HOME)));
-        }
-    }
-
 
     #[test]
     fn a_pending_cursor_keeps_the_home_fired_root() {
         assert_eq!(home_cursor_root(roots(1), false), Some([1; 32]));
         assert_eq!(home_cursor_root(RowDeadlineRoots::default(), false), None);
     }
-}
-
-/// Row and reaction deadlines share the database's own slot index.
-pub(crate) fn deadline_holders_at_head(
-    _head: &CapturedHead, home: Uuid, _table: &rtdb_value::id::TableRef, _row_key: &[u8],
-) -> Result<SlotHolders> {
-    Ok(SlotHolders::One(HOME_OWNER, Db(home)))
 }

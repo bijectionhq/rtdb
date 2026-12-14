@@ -623,7 +623,6 @@ impl Cell {
             tasks.spawn(async move { agent.run(cancellation).await; Ok(()) });
         }
         let heads = rtdb_cell::head_access::HeadAccess::new(self.registers.clone(), logs, None, agent.acts().cell().clone());
-        heads.install_deadline_owners(agent.deadline_owners());
         self.wait_for_member(&pool, &node_id).await?;
         Ok(Node { identity, me, pool: options.pool, databases, keyrings, incidents, agent, heads, server, pgwire, pgwire_tls, cancellation, tasks, keepers: self.keepers.clone(), _standing })
     }

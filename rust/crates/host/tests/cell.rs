@@ -26,7 +26,7 @@ use rtdb_fold_persisted::durable_roots::{ColdRoot, ForkCut, ForkRoot};
 use rtdb_erasure::{Collector, LossReleaseRefusal, Reclamation};
 use rtdb_reclaim::AwaitReason;
 use rtdb_cell::decide::LossEvidence;
-use rtdb_cell::lifecycle::acts::{ForkParentEvidence, PreparedFork};
+use rtdb_cell::lifecycle::acts::PreparedFork;
 use rtdb_cell::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer, TerminalReplay};
 use rtdb_cell::name::DatabaseName;
 use rtdb_cell::peer::Verdict;
@@ -2323,7 +2323,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     let (outcome, reservation) = desk.prepare("parent", child, PreparedFork {
         parent,
         cut: TerminalCut { position: observed.position, time_micros: observed.time_micros },
-        evidence: ForkParentEvidence::LogSeal(parent_seal.bytes().unwrap()),
+        evidence: parent_seal.bytes().unwrap(),
         filter: Some(filter.clone()),
         feed_key: b"filtered-fork".to_vec(),
         window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
@@ -2531,7 +2531,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
         custody_edep: None,
         parent,
         cut,
-        evidence: ForkParentEvidence::LogSeal(evidence),
+        evidence,
         filter: Some(filter.clone()),
         feed_key: b"retained-fork".to_vec(),
         window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
@@ -2569,7 +2569,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
         custody_edep: None,
         parent,
         cut: expected,
-        evidence: ForkParentEvidence::LogSeal(end_evidence),
+        evidence: end_evidence,
         filter: None,
         feed_key: b"retained-end-fork".to_vec(),
         window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
@@ -2600,7 +2600,7 @@ async fn a_plain_drop_cannot_supply_a_reserved_fork_even_with_exact_evidence() {
     let refused = node.acts().prepare_fork(Db(uuid::Uuid::new_v4()), PreparedFork {
         parent,
         cut: TerminalCut { position, time_micros: Some(time) },
-        evidence: ForkParentEvidence::LogSeal(evidence),
+        evidence,
         filter: None,
         feed_key: b"dropped-fork".to_vec(),
         window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
@@ -2622,7 +2622,7 @@ async fn a_suspended_parent_replays_a_prepared_fork_and_refuses_a_fresh_fork() {
     let fork = PreparedFork {
         parent,
         cut: rtdb_value::coord::TerminalCut { position, time_micros: Some(time) },
-        evidence: ForkParentEvidence::LogSeal(evidence),
+        evidence,
         filter: None,
         feed_key: b"reserved-before-suspension".to_vec(),
         window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,

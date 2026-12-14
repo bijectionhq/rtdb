@@ -202,8 +202,7 @@ impl LifecycleApi {
                 let mode = req.mode.ok_or_else(|| Reason::Unsupported(Unsupported { feature: "mode".into() }))?;
                 if mode == proto::LifecycleMode::ReplayOnly {
                     let parent_name = self.resolve_name_for_db(parent_db).await.map_err(|e| refusal(&e))?;
-                    let rtdb_cell::lifecycle::acts::ForkParentEvidence::LogSeal(seal) = req.evidence;
-                    let log_cut = Some((parent_db, req.cut, seal));
+                    let log_cut = Some((parent_db, req.cut, req.evidence));
                     let read_req = LifecycleReadRequest {
                         name: parent_name,
                         pool: self.pool.clone(),
@@ -233,7 +232,7 @@ impl LifecycleApi {
                     child,
                     pool: self.pool.clone(),
                     cut: req.cut,
-                    evidence: req.evidence,
+                    evidence: seal,
                     filter: req.filter,
                     feed_key: req.feed_key,
                     history_window: None,
@@ -322,7 +321,7 @@ impl LifecycleApi {
                     name,
                     pool: self.pool.clone(),
                     db,
-                    evidence: req.evidence,
+                    evidence: seal,
                 };
                 match self.desk.admit(caller, &key, now, cell_req).await {
                     Ok(outcome) => self.render_terminal_outcome(db, &outcome, requested_digest).await.unwrap_or_else(|e| Err(refusal(&e))),

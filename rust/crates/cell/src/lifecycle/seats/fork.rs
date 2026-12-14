@@ -26,7 +26,7 @@ use rtdb_writer::{WriterHandle, runtime::{ForkImageRequest, ForkRequest, Runtime
 use super::Seats;
 use crate::decide::{self, Place};
 use crate::due_queue::{DueKind, DueMarker};
-use crate::lifecycle::acts::{Born, ForkParentEvidence, PreparedFork};
+use crate::lifecycle::acts::{Born, PreparedFork};
 use rtdb_standing::Standing;
 use crate::records::ParkedSeal;
 
@@ -67,7 +67,7 @@ impl Seats {
         let feed_key = FeedKey::new(rtdb_log::feed_key::at_birth(&fork.feed_key, child.0))
             .ok_or_else(|| Anomaly::from_code(crate::errors::FORK, "The fork feed key is invalid"))?;
         let version = Version(fork.cut.position);
-        let ForkParentEvidence::LogSeal(seal) = &fork.evidence;
+        let seal = &fork.evidence;
         let selection = fork
             .filter
             .as_ref()

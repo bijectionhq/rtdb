@@ -324,7 +324,6 @@ pub struct Agent {
     membership_client: crate::membership::MembershipClient,
     mover: Arc<Mover>,
     due_runner: Arc<DueRunner>,
-    pool_work: Arc<NodePoolDueWork>,
     /// Cancelled when the node must exit: drained, or certificate expired.
     exit: CancellationToken,
 }
@@ -416,7 +415,7 @@ impl Agent {
             acts: Arc::clone(residency.acts()),
             registers: registers.clone(),
             log,
-            work: pool_work.clone(),
+            work: pool_work,
             disposal: register_disposal,
         }));
         let due_runner = Arc::new(DueRunner::new(DueRunnerParts {
@@ -435,7 +434,6 @@ impl Agent {
             membership_client,
             mover,
             due_runner,
-            pool_work,
             exit,
         });
         Ok(agent)
@@ -457,7 +455,6 @@ impl Agent {
     pub fn mover(&self) -> &Mover { &self.mover }
     pub fn due_runner(&self) -> &Arc<DueRunner> { &self.due_runner }
     /// The placement-owner resolver the pool's fired-index check reads a row's slot through (SHARD-v2 R12).
-    pub fn deadline_owners(&self) -> Arc<dyn crate::head_access::DeadlineOwners> { self.pool_work.clone() }
 
     pub fn bind_pool_acts(&self, acts: &PoolActs) {
         acts.install(self.acts(), &self.presence);

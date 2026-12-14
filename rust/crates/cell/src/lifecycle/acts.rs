@@ -149,13 +149,6 @@ pub enum WriterSeat {
     Transient,
 }
 
-/// The evidence selected by a fork order. A placed proof has a version and no cut anchor in the home log.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(untagged)]
-pub enum ForkParentEvidence {
-    LogSeal(Vec<u8>),
-    }
-
 /// A two-phase fork preparation: signed parent cut evidence, optional key-range filter, birth feed key,
 /// child history window and reservation expiry (Pass C §3.2).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -163,7 +156,7 @@ pub struct PreparedFork {
     pub custody_edep: Option<u64>,
     pub parent: Db,
     pub cut: TerminalCut,
-    pub evidence: ForkParentEvidence,
+    pub evidence: Vec<u8>,
     pub filter: Option<ForkFilter>,
     pub feed_key: Vec<u8>,
     pub window: Duration,

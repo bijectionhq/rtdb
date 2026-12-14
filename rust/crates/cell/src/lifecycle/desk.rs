@@ -164,7 +164,7 @@ pub enum LifecycleRequest {
         child: Db,
         pool: Pool,
         cut: TerminalCut,
-        evidence: super::acts::ForkParentEvidence,
+        evidence: Vec<u8>,
         filter: Option<ForkFilter>,
         feed_key: Vec<u8>,
         history_window: Option<Duration>,
@@ -506,7 +506,7 @@ impl LifecycleRequest {
                 h.update(parent_db.0.as_bytes());
                 h.update(child.0.as_bytes());
                 json(&mut h, cut)?;
-                let super::acts::ForkParentEvidence::LogSeal(seal) = evidence;
+                let seal = evidence;
                 h.update((seal.len() as u64).to_be_bytes());
                 h.update(seal);
                 json(&mut h, filter)?;
@@ -571,7 +571,7 @@ pub enum LifecycleAct {
         parent: Db,
         child: Db,
         cut: TerminalCut,
-        evidence: super::acts::ForkParentEvidence,
+        evidence: Vec<u8>,
         filter: Option<ForkFilter>,
         feed_key: Vec<u8>,
         window: Duration,
