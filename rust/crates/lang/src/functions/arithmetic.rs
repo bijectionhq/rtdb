@@ -3,11 +3,13 @@
 use std::cmp::Ordering;
 
 use rtdb_value::{
+    calendar::CivilDateTime,
     error::{Anomaly, Result},
-    logical::{IntervalUnit, LogicalType, ScalarType},
+    instant_text::Instant,
+    logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit},
     numeric::{integer, number},
     order::{Direction, OrderKey},
-    temporal_text::interval_parts,
+    temporal_text::{interval_parts, nanos},
     value::Value,
 };
 
@@ -111,6 +113,80 @@ fn eval_sub(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         |a, b| a.checked_sub(b).ok_or_else(overflow),
         |a, b| Ok(a - b),
     )
+}
+
+fn timestamp_arithmetic_type(op: TemporalArithOp, args: &[LogicalType]) -> Result<LogicalType> {
+    let [LogicalType::Scalar(left), LogicalType::Scalar(right)] = args else {
+        return Err(type_mismatch("Timestamp arithmetic requires two temporal operands"));
+    };
+    temporal_arithmetic_type(op, left, right)
+        .map(LogicalType::Scalar)
+        .ok_or_else(|| type_mismatch("Incompatible timestamp arithmetic operands"))
+}
+
+fn timestamp_ticks(nanoseconds: i128, unit: TimeUnit) -> Result<i64> {
+    let nanos_per_tick = 1_000_000_000 / i128::from(unit.units_per_second());
+    i64::try_from(nanoseconds.div_euclid(nanos_per_tick)).map_err(|_| overflow())
+}
+
+fn calendar_shift(value: i64, unit: TimeUnit, timezone: Option<&str>, months: i64, days: i64) -> Result<i128> {
+    let zone = timezone.map_or_else(|| Ok(rtdb_value::zone::ZoneId::utc()), super::temporal::truncation_zone)?;
+    let ticks_per_second = unit.units_per_second();
+    let seconds = value.div_euclid(ticks_per_second);
+    let subsecond = value.rem_euclid(ticks_per_second) * (1_000_000_000 / ticks_per_second);
+    let instant = Instant::new(seconds, subsecond as u32)?;
+    let local = zone.local_datetime(instant)?;
+    let target = CivilDateTime::new(local.date().plus_months(months)?.plus_days(days)?, local.nano_of_day())?;
+    let shifted = zone.resolve_local(target, Some(zone.offset_at(seconds)?))?;
+    Ok(i128::from(shifted.seconds()) * 1_000_000_000 + i128::from(shifted.nanos()))
+}
+
+fn shift_timestamp(op: TemporalArithOp, timestamp: &Value, offset: &Value) -> Result<Value> {
+    let Value::Timestamp { value, unit, .. } = timestamp else {
+        return Err(type_mismatch("Timestamp arithmetic requires a timestamp"));
+    };
+    let LogicalType::Scalar(ScalarType::Timestamp { unit: output, timezone }) =
+        timestamp_arithmetic_type(op, &[timestamp.logical_type(), offset.logical_type()])?
+    else {
+        return Err(type_mismatch("Timestamp offset must preserve the timestamp type"));
+    };
+    let direction = if op == TemporalArithOp::Add { 1 } else { -1 };
+    let (base, offset) = if let Value::Duration { value: offset, unit: duration_unit } = offset {
+        (nanos(*value, *unit), nanos(*offset, *duration_unit))
+    } else {
+        let (months, days, subday) = interval_parts(offset)
+            .ok_or_else(|| type_mismatch("Timestamp offset must be a duration or interval"))?;
+        let base = if months == 0 && days == 0 {
+            nanos(*value, *unit)
+        } else {
+            calendar_shift(*value, *unit, timezone.as_deref(), i64::from(months) * direction, i64::from(days) * direction)?
+        };
+        (base, i128::from(subday))
+    };
+    let value = timestamp_ticks(base + offset * i128::from(direction), output)?;
+    Ok(Value::Timestamp { value, unit: output, timezone })
+}
+
+fn eval_timestamp_add(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [left, right] = args else { return Err(type_mismatch("Timestamp addition requires two operands")); };
+    if is_null(left) || is_null(right) { return Ok(Value::Null); }
+    let (timestamp, offset) = if matches!(left, Value::Timestamp { .. }) { (left, right) } else { (right, left) };
+    shift_timestamp(TemporalArithOp::Add, timestamp, offset)
+}
+
+fn eval_timestamp_sub(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [left, right] = args else { return Err(type_mismatch("Timestamp subtraction requires two operands")); };
+    if is_null(left) || is_null(right) { return Ok(Value::Null); }
+    if let (Value::Timestamp { value: a, unit: a_unit, .. }, Value::Timestamp { value: b, unit: b_unit, .. }) = (left, right) {
+        let LogicalType::Scalar(ScalarType::Duration(unit)) =
+            timestamp_arithmetic_type(TemporalArithOp::Sub, &[left.logical_type(), right.logical_type()])?
+        else {
+            return Err(type_mismatch("Timestamp difference must produce a duration"));
+        };
+        let value = timestamp_ticks(nanos(*a, *a_unit) - nanos(*b, *b_unit), unit)?;
+        return Ok(Value::Duration { value, unit });
+    }
+    shift_timestamp(TemporalArithOp::Sub, left, right)
 }
 
 fn eval_date_difference(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -433,6 +509,16 @@ pub fn defs() -> Vec<FunctionDef> {
                 kernel: Kernel::Elementwise(eval_interval_add),
                 volatility: Volatility::Immutable,
             });
+            for offset in [TypePattern::Duration, TypePattern::Interval] {
+                for params in [[TypePattern::Timestamp, offset.clone()], [offset, TypePattern::Timestamp]] {
+                    overloads.push(ComputeOverload {
+                        params: Params::fixed(params),
+                        result: ResultRule::Derived(|args| timestamp_arithmetic_type(TemporalArithOp::Add, args)),
+                        kernel: Kernel::Elementwise(eval_timestamp_add),
+                        volatility: Volatility::Immutable,
+                    });
+                }
+            }
             def
         },
         {
@@ -444,6 +530,14 @@ pub fn defs() -> Vec<FunctionDef> {
                 kernel: Kernel::Elementwise(eval_date_difference),
                 volatility: Volatility::Immutable,
             });
+            for offset in [TypePattern::Duration, TypePattern::Interval, TypePattern::Timestamp] {
+                overloads.push(ComputeOverload {
+                    params: Params::fixed([TypePattern::Timestamp, offset]),
+                    result: ResultRule::Derived(|args| timestamp_arithmetic_type(TemporalArithOp::Sub, args)),
+                    kernel: Kernel::Elementwise(eval_timestamp_sub),
+                    volatility: Volatility::Immutable,
+                });
+            }
             def
         },
         {
