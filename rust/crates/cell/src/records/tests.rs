@@ -513,7 +513,7 @@ fn a_listing_timeout_preserves_exact_withdrawal_evidence() {
 
     let (opened, _) = MemoryBlobStore::new("membership-withdrawal").open_with_retirement(&StorageRoot::root()).unwrap();
     let effects = DeterministicEffects::new(Seed(22), FaultPlan::empty().with_call_rule(CallRule {
-        process: None, domain: "blob".into(), operation: Some("list_page".into()), detail: None,
+        process: None, domain: "blob".into(), operation: Some("list_children".into()), detail: None,
         occurrence: Occurrence::Every, fault: CallFault::Delay(crate::control::ACT_TIMEOUT + Duration::from_secs(1)),
     })).unwrap();
     effects.block_on(async {

@@ -189,7 +189,7 @@ mod tests {
 
     #[test]
     fn one_deadline_covers_both_complete_scans_even_for_an_empty_prefix() {
-        let (control, effects) = delayed_snapshot(&[("list_page", Occurrence::Every)]);
+        let (control, effects) = delayed_snapshot(&[("list_children", Occurrence::Every)]);
         effects.block_on(async {
             let error = control.terminal_principal_revocations(&Cell::new("cell-one")).await.unwrap_err();
             assert_eq!(error.code, rtdb_store::errors::STORE);
@@ -198,7 +198,7 @@ mod tests {
 
     #[test]
     fn row_verification_cannot_use_a_fresh_deadline_after_the_two_scans() {
-        let (control, effects) = delayed_snapshot(&[("list_page", Occurrence::At(0)), ("get_tagged", Occurrence::At(0))]);
+        let (control, effects) = delayed_snapshot(&[("list_children", Occurrence::At(0)), ("get_tagged", Occurrence::At(0))]);
         effects.block_on(async {
             let cell = Cell::new("cell-one");
             let row = control.revoke_principal(&cell, [1; 32]).await.unwrap();
@@ -210,7 +210,7 @@ mod tests {
 
     #[test]
     fn a_create_between_scans_makes_the_snapshot_unavailable_until_it_is_observed() {
-        let (control, effects) = delayed_snapshot(&[("list_page", Occurrence::At(1))]);
+        let (control, effects) = delayed_snapshot(&[("list_children", Occurrence::At(1))]);
         effects.block_on(async {
             let cell = Cell::new("cell-one");
             let create = async {

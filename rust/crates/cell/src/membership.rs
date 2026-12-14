@@ -1693,7 +1693,7 @@ mod tests {
             let mut wait = std::pin::pin!(membership.resolve_dispatch(&registers, &wall, query, DispatchBudget::standard()));
             assert!(tokio::time::timeout(Duration::from_secs(1), &mut wait).await.is_err());
             assert!(membership.pool(&pool).is_none());
-            assert!(effects.trace().iter().any(|entry| entry.domain == "blob" && entry.operation == "list_page"));
+            assert!(effects.trace().iter().any(|entry| entry.domain == "blob" && entry.operation == "list_children"));
             assert!(matches!(tokio::time::timeout(summary_delay, &mut wait).await.unwrap(),
                 DispatchResolution::Live(_)));
             let view = membership.pool(&pool).unwrap();
@@ -1732,7 +1732,7 @@ mod tests {
                 DispatchQuery { cell: &cell, pool: &pool, key: "items", schemas: None }, long));
             assert!(futures::poll!(&mut late).is_pending());
             assert_eq!(membership.dispatch_probes.lock().get(&pool).unwrap().strong_count(), 2);
-            assert!(effects.trace().iter().any(|entry| entry.domain == "blob" && entry.operation == "list_page"));
+            assert!(effects.trace().iter().any(|entry| entry.domain == "blob" && entry.operation == "list_children"));
             advertise(&records, &pool, &node_record("arrived", 60_000)).await;
 
             let (first, late) = tokio::join!(&mut first, &mut late);
