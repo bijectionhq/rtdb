@@ -72,7 +72,8 @@
 -- Fence enrollment conditionally creates the database-keyed disposal entry before creating the namespace directory entry for the authenticated namespace, ledger and data database.
 -- Both entries are created before a first fence append.
 -- The disposal index uses the same register family and write authority as the namespace directory.
--- After writers switch to the indexed enrollment protocol, the first disposal completes a retryable backfill of earlier namespace entries before deleting them.
+-- After writers switch to the indexed enrollment protocol, disposal completes a backfill of earlier namespace entries before deleting them.
+-- Control checkpoints each backfill page after publishing its entries and resumes an interrupted backfill at the last checkpoint.
 -- Listing enrollments uses the authenticated principal's fence namespace, in ledger and database order after the last returned pair.
 -- A dropped database is identified by its terminal evidence until disposal removes its directory entries.
 -- Terminal disposal lists only the indexed database's enrollment attempts.

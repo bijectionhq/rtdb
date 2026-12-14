@@ -168,7 +168,7 @@ pub enum ControlFamily {
     FenceLineage,
     /// The one-time installation admission, outside the lost lineage objects.
     FenceInstallation,
-    /// Control's loss admission, outside the fence installation's lost prefix.
+    /// Control-owned fence recovery progress, outside the fence installation's lost prefix.
     FenceRebuild,
 }
 

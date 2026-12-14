@@ -60,7 +60,7 @@ impl FenceEnrollment {
 }
 
 const ENROLLMENTS_BY_DATABASE: &str = "by-database";
-const DISPOSAL_INDEX_COMPLETE: &str = "disposal-index-complete";
+const DISPOSAL_INDEX_CUTOVER: &str = "enrollment-disposal-index";
 const ENROLLMENT_PAGE_SIZE: usize = 128;
 
 fn parse_namespace(text: &str) -> Option<FenceNamespace> {
@@ -77,6 +77,7 @@ fn parse_namespace(text: &str) -> Option<FenceNamespace> {
 pub struct FenceEnrollments {
     store: Register<HeldEnrollment>,
     disposal_index: Register<()>,
+    cutover: Register<EnrollmentCutover>,
     cell: Cell,
 }
 
@@ -87,10 +88,21 @@ enum HeldEnrollment {
     Legacy(()),
 }
 
+#[derive(Serialize, Deserialize)]
+enum EnrollmentCutover {
+    IndexedThrough(String),
+    Complete,
+}
+
 impl FenceEnrollments {
     pub fn new(store: RegisterStore, cell: Cell) -> Self {
         let family = ControlFamily::FenceEnrollment.declaration();
-        Self { store: Register::new(store.clone(), family), disposal_index: Register::new(store, family), cell }
+        Self {
+            store: Register::new(store.clone(), family),
+            disposal_index: Register::new(store.clone(), family),
+            cutover: Register::new(store, ControlFamily::FenceRebuild.declaration()),
+            cell,
+        }
     }
 
     pub async fn enroll(&self, namespace: FenceNamespace, enrollment: FenceEnrollment) -> Result<()> {
@@ -168,28 +180,33 @@ impl FenceEnrollments {
     /// The first disposal after upgrade backfills the durable directory before collecting any enrollment.
     /// New enrollments publish the disposal key first, including entries inserted behind the cutover scan's cursor.
     async fn complete_disposal_index(&self) -> Result<()> {
-        let complete = self.disposal_index.key(self.cell.as_str(), &[DISPOSAL_INDEX_COMPLETE])?;
-        if self.disposal_index.read(&complete).await?.is_some() { return Ok(()); }
+        let cursor = self.cutover.key(self.cell.as_str(), &[DISPOSAL_INDEX_CUTOVER])?;
         let prefix = self.store.prefix(self.cell.as_str(), &[])?;
-        let mut after = None;
         loop {
-            let page = self.store.list_page(&prefix, after.as_deref(), ENROLLMENT_PAGE_SIZE).await?;
+            let progress = self.cutover.read(&cursor).await?;
+            let after = match progress.as_ref().map(|progress| &progress.value) {
+                Some(EnrollmentCutover::Complete) => return Ok(()),
+                Some(EnrollmentCutover::IndexedThrough(key)) => Some(key.as_str()),
+                None => None,
+            };
+            let page = self.store.list_page(&prefix, after, ENROLLMENT_PAGE_SIZE).await?;
             for key in &page {
-                let suffix = key.strip_prefix(prefix.as_str()).ok_or_else(invalid_record)?;
-                let Some((namespace, enrollment)) = suffix.split_once('/') else {
-                    if suffix == DISPOSAL_INDEX_COMPLETE { continue; }
-                    return Err(invalid_record());
-                };
+                let (namespace, enrollment) = key.strip_prefix(prefix.as_str())
+                    .and_then(|suffix| suffix.split_once('/')).ok_or_else(invalid_record)?;
                 if namespace == ENROLLMENTS_BY_DATABASE { continue; }
                 let namespace = parse_namespace(namespace).ok_or_else(invalid_record)?;
                 let enrollment = FenceEnrollment::parse(enrollment).ok_or_else(invalid_record)?;
                 self.index(namespace, enrollment).await?;
             }
-            if page.len() < ENROLLMENT_PAGE_SIZE { break; }
-            after = page.into_iter().last();
+            let done = page.len() < ENROLLMENT_PAGE_SIZE;
+            let next = if done {
+                EnrollmentCutover::Complete
+            } else {
+                EnrollmentCutover::IndexedThrough(page.into_iter().last().ok_or_else(invalid_record)?)
+            };
+            let advanced = self.cutover.cas(&cursor, progress.as_ref().map(|held| &held.tag), &next).await?;
+            if done && matches!(advanced, CasOutcome::Applied(_)) { return Ok(()); }
         }
-        self.disposal_index.create(&complete, &()).await?;
-        Ok(())
     }
 
     /// The terminal head proves no writer can enroll the database again.
@@ -534,6 +551,10 @@ mod tests {
         let key = enrollments.enrollment_key(namespace, legacy).unwrap();
         enrollments.store.create(&key, &HeldEnrollment::Legacy(())).await.unwrap();
         enrollments.enroll(other_namespace, other).await.unwrap();
+        let scanned = enrollments.store.key(cell.as_str(), &["0"]).unwrap();
+        enrollments.store.create(&scanned, &HeldEnrollment::Legacy(())).await.unwrap();
+        let cursor = enrollments.cutover.key(cell.as_str(), &[DISPOSAL_INDEX_CUTOVER]).unwrap();
+        enrollments.cutover.create(&cursor, &EnrollmentCutover::IndexedThrough(scanned.as_str().into())).await.unwrap();
 
         enrollments.remove_disposed(database).await.unwrap();
         assert!(enrollments.list(namespace, None, 10).await.unwrap().is_empty());
