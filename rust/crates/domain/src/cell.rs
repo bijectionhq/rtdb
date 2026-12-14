@@ -16,10 +16,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{
+use rtdb_value::{
     error::{Anomaly, Result},
-    id::{Iid, Place},
-    unit_digest::HOME_UNIT_PREFIX,
+    cell::Cell,
+    id::Place,
 };
 
 mod hash_range;
@@ -27,113 +27,6 @@ pub use hash_range::KeyHashRange;
 
 /// The number of cells in one place: the coordinate is four bytes.
 pub const PLACE_CELLS: u64 = 1 << 32;
-
-/// The row's ownership key: `Home` for a row of a table no placement places, otherwise the 64-bit cell its iid starts with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum Cell {
-    Home,
-    At(u64),
-}
-
-impl Cell {
-    /// The cell of the row with `iid` at `place`: `Home` at `Home` (a home iid is a whole 16-byte digest, which names no
-    /// cell), otherwise `iid[0..8]`. A placed iid starts with its place's four bytes.
-    pub fn of(place: Place, iid: &Iid) -> Self {
-        match place {
-            Place::Home => Self::Home,
-            Place::At(prefix) => {
-                debug_assert_eq!(iid.0[..4], prefix, "a placed iid starts with its place");
-                Self::At(iid.cell())
-            }
-        }
-    }
-
-    /// The cell at coordinate `coordinate` of `place`; `Home` at `Home`.
-    pub fn in_place(place: Place, coordinate: u32) -> Self {
-        match place {
-            Place::Home => Self::Home,
-            Place::At(prefix) => Self::At(u64::from(u32::from_be_bytes(prefix)) << 32 | u64::from(coordinate)),
-        }
-    }
-
-    /// The place this cell lies in.
-    pub fn place(self) -> Place {
-        match self {
-            Self::Home => Place::Home,
-            Self::At(cell) => Place::At(((cell >> 32) as u32).to_be_bytes()),
-        }
-    }
-
-    /// The coordinate within its place, `None` at `Home`.
-    pub fn coordinate(self) -> Option<u32> {
-        match self {
-            Self::Home => None,
-            Self::At(cell) => Some(cell as u32),
-        }
-    }
-
-    /// The 64-bit cell number, `None` at `Home`.
-    pub fn number(self) -> Option<u64> {
-        match self {
-            Self::Home => None,
-            Self::At(cell) => Some(cell),
-        }
-    }
-
-    /// The first eight bytes a unit minter writes, as a big-endian number.
-    pub fn unit_prefix(self) -> u64 {
-        match self {
-            Self::Home => HOME_UNIT_PREFIX,
-            Self::At(cell) => cell,
-        }
-    }
-
-    pub fn is_home(self) -> bool { matches!(self, Self::Home) }
-}
-
-impl Iid {
-    /// The 64-bit cell number a placed iid starts with (`iid[0..8]`, big-endian): its place, then its coordinate.
-    pub fn cell(&self) -> u64 {
-        let mut bytes = [0; 8];
-        bytes.copy_from_slice(&self.0[..8]);
-        u64::from_be_bytes(bytes)
-    }
-
-    /// The iid of a row derived from a base row that has its own iid (a held copy, a witness row): the base row's cell
-    /// `iid[0..8]`, then eight bytes of the derived row's own digest, so routing the iid by its cell reaches the base
-    /// row's owner.
-    ///
-    /// **Uniqueness.** Within a place the iid carries 96 bits of identity, as a base row's does: the 32 bits of coordinate
-    /// the row shares with its base row, and 64 bits of its own digest. Two derived rows can collide only if their base rows
-    /// share a coordinate (probability `2^-32` per pair) and their own digests agree on all 64 bits (`2^-64` per pair), so a
-    /// pair collides with probability `2^-96`, the odds of two base rows of one place colliding on their 96 bits; the
-    /// derived rows of one base row share the cell and are told apart by the 64 bits alone, of which a base row has a handful.
-    pub fn derived(base: &Iid, digest: &[u8]) -> Self {
-        let mut bytes = [0; 16];
-        bytes[..8].copy_from_slice(&base.0[..8]);
-        bytes[8..].copy_from_slice(&digest[..8]);
-        Self(bytes)
-    }
-}
-
-impl Place {
-    /// The cell a request anchored at this place is routed and receipted by: the first of its cells, `Cell::Home` at `Home`
-    /// (SHARD-v2 R57 §3). The anchor names the coordinator only, and a request's rows decide its participants by their own
-    /// cells, so a request anchored at a split place is coordinated by the owner of its first cell and is an Xact where its
-    /// rows lie with other owners.
-    pub fn anchor_cell(self) -> Cell { Cell::in_place(self, 0) }
-
-    /// The cells of this place: `[p << 32, (p + 1) << 32)`. `None` at `Home`, which has none and cannot be split.
-    pub fn cells(self) -> Option<CellRange> {
-        match self {
-            Self::Home => None,
-            Self::At(prefix) => {
-                let first = u64::from(u32::from_be_bytes(prefix));
-                Some(CellRange { start: first << 32, end: (first + 1 < PLACE_CELLS).then(|| (first + 1) << 32) })
-            }
-        }
-    }
-}
 
 /// A canonical half-open range `[start, end)` of cell numbers; `end` `None` reaches the top of the cell space, `2^64`.
 /// A range is never empty.
@@ -155,13 +48,24 @@ pub enum Tiling {
 }
 
 impl CellRange {
+    /// The cells of this place: `[p << 32, (p + 1) << 32)`. `None` at `Home`, which has none and cannot be split.
+    pub fn of_place(place: Place) -> Option<CellRange> {
+        match place {
+            Place::Home => None,
+            Place::At(prefix) => {
+                let first = u64::from(u32::from_be_bytes(prefix));
+                Some(CellRange { start: first << 32, end: (first + 1 < PLACE_CELLS).then(|| (first + 1) << 32) })
+            }
+        }
+    }
+
     /// Every cell of the 64-bit cell space.
     pub const ALL: Self = Self { start: 0, end: None };
 
     /// The range `[start, end)`, refused where it is empty.
     pub fn new(start: u64, end: Option<u64>) -> Result<Self> {
         if end.is_some_and(|end| end <= start) {
-            return Err(Anomaly::from_code(crate::errors::INVALID_CELL_RANGE, "A cell range ends after it starts")
+            return Err(Anomaly::from_code(rtdb_value::errors::INVALID_CELL_RANGE, "A cell range ends after it starts")
                 .with_context("start", start.into()));
         }
         Ok(Self { start, end })
@@ -172,7 +76,7 @@ impl CellRange {
     /// space, `None`. `coordinate` is at most `2^32`.
     pub fn end_bound(place: u32, coordinate: u64) -> Result<Option<u64>> {
         if coordinate > PLACE_CELLS {
-            return Err(Anomaly::from_code(crate::errors::INVALID_CELL_RANGE, "A cell coordinate is at most 2^32")
+            return Err(Anomaly::from_code(rtdb_value::errors::INVALID_CELL_RANGE, "A cell coordinate is at most 2^32")
                 .with_context("coordinate", coordinate.into()));
         }
         Ok(Self::narrow((u128::from(place) << 32) + u128::from(coordinate)))
@@ -281,7 +185,7 @@ impl CellMask {
     /// decoded mask may have.
     pub fn from_runs(runs: Vec<CellRange>) -> Result<Self> {
         if runs.windows(2).any(|pair| u128::from(pair[1].start) <= pair[0].end_wide()) {
-            return Err(Anomaly::from_code(crate::errors::INVALID_CELL_RANGE, "A cell mask's runs are out of order, overlap or touch"));
+            return Err(Anomaly::from_code(rtdb_value::errors::INVALID_CELL_RANGE, "A cell mask's runs are out of order, overlap or touch"));
         }
         Ok(Self(runs))
     }
@@ -334,43 +238,15 @@ impl CellMask {
 mod tests {
     use super::*;
 
-    fn iid(prefix: [u8; 4], coordinate: [u8; 4]) -> Iid {
-        let mut bytes = [0xee; 16];
-        bytes[..4].copy_from_slice(&prefix);
-        bytes[4..8].copy_from_slice(&coordinate);
-        Iid(bytes)
-    }
-
-    #[test]
-    fn a_placed_row_s_cell_is_its_first_eight_iid_bytes_and_a_home_row_has_none() {
-        let row = iid([0, 0, 0, 7], [0x80, 0, 0, 1]);
-        assert_eq!(Cell::of(Place::At([0, 0, 0, 7]), &row), Cell::At(7 << 32 | 0x8000_0001));
-        assert_eq!(row.cell(), 7 << 32 | 0x8000_0001);
-        assert_eq!(Cell::of(Place::Home, &row), Cell::Home);
-        let cell = Cell::At(7 << 32 | 0x8000_0001);
-        assert_eq!(cell.place(), Place::At([0, 0, 0, 7]));
-        assert_eq!(cell.coordinate(), Some(0x8000_0001));
-        assert_eq!(Cell::in_place(Place::At([0, 0, 0, 7]), 0x8000_0001), cell);
-        assert_eq!(Cell::Home.place(), Place::Home);
-    }
-
-    #[test]
-    fn a_derived_iid_takes_its_base_row_s_cell_and_eight_bytes_of_its_own_digest() {
-        let base = iid([1, 2, 3, 4], [5, 6, 7, 8]);
-        let derived = Iid::derived(&base, &[9; 12]);
-        assert_eq!(derived.cell(), base.cell());
-        assert_eq!(derived.0[8..], [9; 8]);
-    }
-
     #[test]
     fn a_place_s_cells_are_the_two_to_the_thirty_two_cells_after_its_prefix() {
-        let range = Place::At([0, 0, 0, 3]).cells().unwrap();
+        let range = CellRange::of_place(Place::At([0, 0, 0, 3])).unwrap();
         assert_eq!(range, CellRange { start: 3 << 32, end: Some(4 << 32) });
         assert!(range.contains(Cell::At(3 << 32)) && range.contains(Cell::At((4 << 32) - 1)));
         assert!(!range.contains(Cell::At(4 << 32)));
         assert!(!range.contains(Cell::Home));
-        assert_eq!(Place::At([0xff; 4]).cells().unwrap(), CellRange { start: 0xffff_ffff << 32, end: None });
-        assert_eq!(Place::Home.cells(), None, "home has no cells and cannot be split");
+        assert_eq!(CellRange::of_place(Place::At([0xff; 4])).unwrap(), CellRange { start: 0xffff_ffff << 32, end: None });
+        assert_eq!(CellRange::of_place(Place::Home), None, "home has no cells and cannot be split");
         assert_eq!(Place::At([0, 0, 0, 3]).anchor_cell(), Cell::At(3 << 32), "an anchor routes by the first cell of its place");
         assert_eq!(Place::Home.anchor_cell(), Cell::Home);
         assert!(range.is_place_aligned());
@@ -384,11 +260,11 @@ mod tests {
         assert_eq!(CellRange::end_bound(5, 9).unwrap(), Some(5 << 32 | 9));
         assert_eq!(CellRange::end_bound(0xffff_ffff, PLACE_CELLS).unwrap(), None, "the end of the last place is the top of the cell space");
         assert_eq!(CellRange::end_bound(0xffff_ffff, 9).unwrap(), Some(0xffff_ffff << 32 | 9));
-        assert_eq!(CellRange::end_bound(5, PLACE_CELLS + 1).unwrap_err().code, crate::errors::INVALID_CELL_RANGE);
+        assert_eq!(CellRange::end_bound(5, PLACE_CELLS + 1).unwrap_err().code, rtdb_value::errors::INVALID_CELL_RANGE);
         let range = CellRange::new(5 << 32, Some(6 << 32)).unwrap();
         assert_eq!(range.end_parts(), (6, 0), "a range ending at a place's end is written (p + 1, 0)");
         assert_eq!(CellRange::ALL.end_parts(), (PLACE_CELLS, 0));
-        assert_eq!(CellRange::new(4, Some(4)).unwrap_err().code, crate::errors::INVALID_CELL_RANGE);
+        assert_eq!(CellRange::new(4, Some(4)).unwrap_err().code, rtdb_value::errors::INVALID_CELL_RANGE);
     }
 
     #[test]

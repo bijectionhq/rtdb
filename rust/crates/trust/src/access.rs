@@ -11,6 +11,8 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use rtdb_crypto::PublicKey;
 use rtdb_value::{
     error::{Anomaly, Result},
+};
+use rtdb_domain::{
     names::RootId,
 };
 use serde::Deserialize;

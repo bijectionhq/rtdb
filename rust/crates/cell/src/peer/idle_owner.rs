@@ -191,7 +191,7 @@ mod tests {
         let own = PoolAddress::new("cell-a", "pool-a").unwrap();
         let member = Certified {
             placement: None,
-            node: rtdb_value::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap(),
+            node: rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap(),
             scope: own.clone(),
             role: PoolRole::Member,
             not_after: std::time::SystemTime::UNIX_EPOCH,

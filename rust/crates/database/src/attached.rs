@@ -319,16 +319,16 @@ pub fn placed_opens_for(memory_bytes: u64) -> usize {
 pub enum TenantAccess {
     Hidden,
     Open,
-    Restricted { identities: rtdb_value::tenant::TenantSelectors },
+    Restricted { identities: rtdb_domain::tenant::TenantSelectors },
 }
 
 impl TenantAccess {
-    pub fn restricted(identities: rtdb_value::tenant::TenantSelectors) -> Self {
+    pub fn restricted(identities: rtdb_domain::tenant::TenantSelectors) -> Self {
         Self::Restricted { identities }
     }
 
-    pub fn for_local(realm: rtdb_value::names::CellName, subject: &str) -> Result<Self> {
-        rtdb_value::tenant::TenantSelectors::for_local(realm, subject, None).map(Self::restricted)
+    pub fn for_local(realm: rtdb_domain::names::CellName, subject: &str) -> Result<Self> {
+        rtdb_domain::tenant::TenantSelectors::for_local(realm, subject, None).map(Self::restricted)
     }
 }
 

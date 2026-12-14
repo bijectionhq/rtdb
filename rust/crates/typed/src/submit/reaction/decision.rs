@@ -2,12 +2,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_history::row_deadline::{Armed, Slots};
 use rtdb_value::{
-    cell::KeyHashRange,
     coord::Version,
     error::{Anomaly, ConflictKind, FaultKind, IncorrectKind, Kind, Result},
     hash::Digest,
     id::TableRef,
     place::split_key,
+};
+use rtdb_domain::{
+    cell::KeyHashRange,
 };
 use uuid::Uuid;
 

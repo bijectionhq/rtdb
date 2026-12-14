@@ -422,7 +422,7 @@ impl rtdb_adapter_server::data::adapter::FamilyMemberRouting for PoolAdapter {
     }
 
     async fn family_root(
-        &self, name: &str, account: Option<rtdb_value::tenant::TenantMember<'_>>,
+        &self, name: &str, account: Option<rtdb_domain::tenant::TenantMember<'_>>,
         capability: &rtdb_trust::trust_roots::AdmittedCapability,
     ) -> Result<(rtdb_value::coord::DatabaseId, rtdb_database::read_tokens::ReadTokens)> {
         self.agent()?.residency().reads().family_root(name, account, capability).await
@@ -436,21 +436,21 @@ impl rtdb_adapter_server::data::adapter::FamilyMemberRouting for PoolAdapter {
 
     async fn family_member_pool(
         &self, member: rtdb_value::coord::DatabaseId,
-    ) -> Result<rtdb_value::names::PoolName> {
+    ) -> Result<rtdb_domain::names::PoolName> {
         let pool = self.agent()?.residency().reads().family_member_pool(member).await?;
-        rtdb_value::names::PoolName::try_from(pool.as_str().to_owned())
+        rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())
     }
 
     async fn admit_routed_family(
         &self, root: rtdb_value::coord::DatabaseId, root_name: Option<&str>, member: rtdb_value::coord::DatabaseId,
-        home: &rtdb_value::names::PoolName, account: Option<rtdb_value::tenant::TenantMember<'_>>, coverage: &rtdb_auth::Coverage,
+        home: &rtdb_domain::names::PoolName, account: Option<rtdb_domain::tenant::TenantMember<'_>>, coverage: &rtdb_auth::Coverage,
     ) -> Result<()> {
         let home = rtdb_store::register::Pool::new(home.as_str());
         self.agent()?.residency().reads().admit_routed_family(root, root_name, member, &home, account, coverage).await
     }
 
     async fn admit_family_member(
-        &self, member: rtdb_value::coord::DatabaseId, account: Option<rtdb_value::tenant::TenantMember<'_>>, coverage: &rtdb_auth::Coverage,
+        &self, member: rtdb_value::coord::DatabaseId, account: Option<rtdb_domain::tenant::TenantMember<'_>>, coverage: &rtdb_auth::Coverage,
     ) -> Result<()> {
         self.agent()?.residency().reads().admit_family_member(member, account, coverage).await
     }
@@ -538,7 +538,7 @@ impl AdapterIngress for PoolGrpc {
         self.0.accept_pool_relay(stream, proof, remote)
     }
 
-    fn accept_cell_ingress(&self, stream: NetStream, pool: rtdb_value::names::PoolName) -> Result<()> {
+    fn accept_cell_ingress(&self, stream: NetStream, pool: rtdb_domain::names::PoolName) -> Result<()> {
         self.0.accept_cell_ingress(stream, pool)
     }
 }
@@ -906,7 +906,7 @@ pub(crate) struct PeerCache<'a> {
     pub(crate) settings: &'a PeerCacheSettings,
     pub(crate) cache: Arc<DiskCache>,
     /// The cache's lifetime, from [`zone_peers::cache_lifetime`].
-    pub(crate) lifetime: rtdb_value::names::NodeId,
+    pub(crate) lifetime: rtdb_domain::names::NodeId,
     pub(crate) memory: &'a Arc<MemoryBudget>,
     /// Where the verified peer-cache listener binds.
     pub(crate) bind: SocketAddr,

@@ -1,6 +1,7 @@
 use rtdb_typed::erase::binding::{BindingPoint, BoundUnit};
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_value::{cell::Cell, error::Result, id::TableRef, timestamp::Timestamp, unit_digest::UnitAnchorKey};
+use rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, unit_digest::UnitAnchorKey};
+use rtdb_value::cell::{Cell};
 
 use crate::{history::UnitAnchor, snapshot::Snapshot};
 

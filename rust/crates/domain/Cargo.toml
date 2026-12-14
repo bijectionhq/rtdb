@@ -1,0 +1,17 @@
+[package]
+name = "rtdb-domain"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MPL-2.0 AND LicenseRef-FSL-1.1-Apache-2.0"
+publish = false
+
+[dependencies]
+rtdb-value.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+sha2.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

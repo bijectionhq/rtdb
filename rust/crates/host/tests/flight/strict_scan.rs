@@ -12,7 +12,8 @@ use rtdb_trust::{
     trust_roots::TrustRootFreshness,
 };
 use rtdb_typed::{model::{PlaceBy, TableDef, TableName}, query::Answer, submit::{Mutation, PutRow, Submit, SubmitSeal}};
-use rtdb_value::{cell::CellRange, coord::LogId, names::{CellName, PoolName, RootId}, timestamp::Timestamp};
+use rtdb_value::{coord::LogId, timestamp::Timestamp};
+use rtdb_domain::{cell::CellRange, names::{CellName, PoolName, RootId}};
 use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 
 use super::*;

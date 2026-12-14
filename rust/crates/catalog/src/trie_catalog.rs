@@ -9,7 +9,8 @@ use rtdb_store::ExpectedObject;
 use rtdb_blob::key::ObjectKey;
 use rtdb_value::object::ObjectName;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
-use rtdb_value::cell::{Cell, CellMask};
+use rtdb_domain::cell::{CellMask};
+use rtdb_value::cell::{Cell};
 
 /// A fork at a cut below its basis root: the events of every file the catalog admitted at or before `at`, the root's
 /// position, are visible only at or below the cut's `(system_time, position)` in the parent's log.

@@ -103,7 +103,7 @@ pub enum Shape {
     /// Historical absence in a leading binary index column, up to the answering cut.
     EmptyRange { index: String, after: rtdb_value::coord::Version, lower: Vec<u8>, upper: Vec<u8> },
     /// A committed physical-IID page that completes whole cells.
-    StrictScan { cells: rtdb_value::cell::CellRange, project: Projection, limit: u32 },
+    StrictScan { cells: rtdb_domain::cell::CellRange, project: Projection, limit: u32 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -381,7 +381,7 @@ mod tests {
         let cell = host.acts.cell();
         let wall = rtdb_effects::system::wall();
         let authority = LocalAuthority::new(Arc::clone(&wall), std::time::Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
-        let node = rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap();
+        let node = rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4()).unwrap();
         let subject = NodeSubject::member(node, PoolAddress::control(cell.as_str()).unwrap());
         let control = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap();
         registers.control_records().create_founder_authority(cell, db, &pool, StaleWorkBound::Undeclared, &control).await.unwrap();

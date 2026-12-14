@@ -37,7 +37,7 @@ mod tests {
 
     use super::*;
 
-    use rtdb_value::names::NodeId;
+    use rtdb_domain::names::NodeId;
 
     fn node_id(id: u8) -> NodeId {
         NodeId::new(

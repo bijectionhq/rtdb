@@ -92,7 +92,7 @@ pub struct BoundLifecycle {
     api: Arc<LifecycleApi>,
     caller: CallerScope,
     capability: AdmittedCapability,
-    creator: rtdb_value::tenant::TenantSelector,
+    creator: rtdb_domain::tenant::TenantSelector,
     wall: Arc<dyn WallClock>,
 }
 
@@ -247,7 +247,7 @@ impl PoolLifecycle {
         if capability.pool().as_str() != self.pool.as_str() {
             return None;
         }
-        let creator = rtdb_value::tenant::TenantSelector::from_member(capability.cell(), principal.tenant_member()?)?;
+        let creator = rtdb_domain::tenant::TenantSelector::from_member(capability.cell(), principal.tenant_member()?)?;
         let principal = rtdb_trust::actor::lifecycle_principal(capability.tenant_member_key()?, &creator);
         Some(BoundLifecycle {
             api: Arc::clone(&self.api),
@@ -263,14 +263,14 @@ impl PoolLifecycle {
 /// decides under retry keys derived from the request.
 #[async_trait::async_trait]
 pub trait InstallationLifecycle: Send + Sync {
-    fn realm(&self) -> Result<rtdb_value::names::CellName>;
+    fn realm(&self) -> Result<rtdb_domain::names::CellName>;
 
     async fn create_installation(
-        &self, request: admin::CreateInstallationRequest, actor: &rtdb_value::tenant::TenantSelector,
+        &self, request: admin::CreateInstallationRequest, actor: &rtdb_domain::tenant::TenantSelector,
     ) -> rtdb_value::error::Result<admin::Installation>;
 
     async fn delete_installation(
-        &self, request: admin::DeleteInstallationRequest, actor: &rtdb_value::tenant::TenantSelector,
+        &self, request: admin::DeleteInstallationRequest, actor: &rtdb_domain::tenant::TenantSelector,
     ) -> rtdb_value::error::Result<admin::ErasureProof>;
 }
 
@@ -282,12 +282,12 @@ impl fmt::Debug for dyn InstallationLifecycle {
 
 #[async_trait::async_trait]
 impl InstallationLifecycle for PoolLifecycle {
-    fn realm(&self) -> Result<rtdb_value::names::CellName> {
+    fn realm(&self) -> Result<rtdb_domain::names::CellName> {
         self.api.installation_realm()
     }
 
     async fn create_installation(
-        &self, request: admin::CreateInstallationRequest, actor: &rtdb_value::tenant::TenantSelector,
+        &self, request: admin::CreateInstallationRequest, actor: &rtdb_domain::tenant::TenantSelector,
     ) -> Result<admin::Installation> {
         self.api.require_current_installation_actor(actor).await?;
         let caller = CallerScope::Pool { principal: rtdb_trust::actor::installation_principal(actor), pool: self.pool.clone() };
@@ -300,7 +300,7 @@ impl InstallationLifecycle for PoolLifecycle {
         response
     }
 
-    async fn delete_installation(&self, request: admin::DeleteInstallationRequest, actor: &rtdb_value::tenant::TenantSelector) -> Result<admin::ErasureProof> {
+    async fn delete_installation(&self, request: admin::DeleteInstallationRequest, actor: &rtdb_domain::tenant::TenantSelector) -> Result<admin::ErasureProof> {
         self.api.require_current_installation_actor(actor).await?;
         let caller = CallerScope::Pool { principal: rtdb_trust::actor::installation_principal(actor), pool: self.pool.clone() };
         let response = match self.api.delete_installation(&caller, &request).await {

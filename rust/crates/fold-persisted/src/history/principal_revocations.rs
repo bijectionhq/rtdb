@@ -7,8 +7,10 @@ use rtdb_value::{
     coord::Version,
     error::{Anomaly, Result},
     hash::Digest,
-    principal_revocation::{PrincipalRevocations, TerminalPrincipalRevocation},
     schema::{Schema, SchemaId},
+};
+use rtdb_domain::{
+    principal_revocation::{PrincipalRevocations, TerminalPrincipalRevocation},
 };
 use uuid::Uuid;
 

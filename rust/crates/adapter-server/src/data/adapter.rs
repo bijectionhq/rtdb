@@ -102,7 +102,7 @@ pub trait FamilyMemberRouting: Send + Sync {
     ) -> rtdb_value::error::Result<rtdb_database::serving::FamilySubjectHistory>;
 
     async fn family_root(
-        &self, name: &str, account: Option<rtdb_value::tenant::TenantMember<'_>>,
+        &self, name: &str, account: Option<rtdb_domain::tenant::TenantMember<'_>>,
         capability: &rtdb_trust::trust_roots::AdmittedCapability,
     ) -> rtdb_value::error::Result<(DatabaseId, rtdb_database::read_tokens::ReadTokens)>;
 
@@ -110,15 +110,15 @@ pub trait FamilyMemberRouting: Send + Sync {
         &self, roster: &mut rtdb_cell::pool_reads::FamilyRoster, visits: &mut u32, max_members: usize,
     ) -> rtdb_value::error::Result<Option<std::collections::BTreeSet<DatabaseId>>>;
 
-    async fn family_member_pool(&self, member: DatabaseId) -> rtdb_value::error::Result<rtdb_value::names::PoolName>;
+    async fn family_member_pool(&self, member: DatabaseId) -> rtdb_value::error::Result<rtdb_domain::names::PoolName>;
 
     async fn admit_routed_family(
-        &self, root: DatabaseId, root_name: Option<&str>, member: DatabaseId, home: &rtdb_value::names::PoolName,
-        account: Option<rtdb_value::tenant::TenantMember<'_>>, coverage: &Coverage,
+        &self, root: DatabaseId, root_name: Option<&str>, member: DatabaseId, home: &rtdb_domain::names::PoolName,
+        account: Option<rtdb_domain::tenant::TenantMember<'_>>, coverage: &Coverage,
     ) -> rtdb_value::error::Result<()>;
 
     async fn admit_family_member(
-        &self, member: DatabaseId, account: Option<rtdb_value::tenant::TenantMember<'_>>, coverage: &Coverage,
+        &self, member: DatabaseId, account: Option<rtdb_domain::tenant::TenantMember<'_>>, coverage: &Coverage,
     ) -> rtdb_value::error::Result<()>;
 
     async fn family_member_target(
@@ -1533,7 +1533,7 @@ mod tests {
         #[tokio::test]
         async fn data_binding_rejects_a_verified_chain_for_another_birth_or_pool() {
             use rtdb_trust::{capability::{PoolRoots, PoolSigner, RootSet}, trust_roots::TrustRootFreshness};
-            use rtdb_value::names::{CellName, PoolName};
+            use rtdb_domain::names::{CellName, PoolName};
 
             let registers = Registers::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
@@ -1567,7 +1567,7 @@ mod tests {
             };
             use rtdb_database::delivery::AnswerRead;
             use rtdb_unit_store::{HeldView, ReadLease};
-            use rtdb_value::names::{CellName, PoolName};
+            use rtdb_domain::names::{CellName, PoolName};
             use tokio::io::AsyncWriteExt;
 
             struct FixedWall;

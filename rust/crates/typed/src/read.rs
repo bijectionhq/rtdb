@@ -25,13 +25,15 @@ use rtdb_value::{coord::WriterEpoch, timestamp::Timestamp};
 use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet, BinaryHeap}, future::Future};
 
 use rtdb_value::{
-    cell::CellRange,
     coord::{TimedCut as Cut, Version},
     error::{Anomaly, Result},
     id::TableRef,
     index_key::{KeyRange, split_ordered_place, successor},
     labels::{ReaderScope, RowAccess},
     place::{family_of, row_key, split_key},
+};
+use rtdb_domain::{
+    cell::CellRange,
 };
 use sha2::{Digest, Sha256};
 

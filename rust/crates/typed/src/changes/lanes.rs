@@ -4,9 +4,11 @@ use std::{collections::BTreeMap, num::NonZeroU16};
 
 use rtdb_history::row_deadline::{Slot, Slots};
 use rtdb_value::{
-    cell::KeyHashRange,
     coord::Version,
     error::{Anomaly, ConflictKind, IncorrectKind, Kind, Result},
+};
+use rtdb_domain::{
+    cell::KeyHashRange,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

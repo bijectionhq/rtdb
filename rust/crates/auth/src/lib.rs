@@ -310,7 +310,7 @@ impl AccessPolicy {
     }
 
     /// The stable identity of the configured entry that decides `database` for the proved `actor`.
-    pub fn grant_id_on(&self, actor: &rtdb_value::tenant::TenantSelector, database: &str) -> [u8; 32] {
+    pub fn grant_id_on(&self, actor: &rtdb_domain::tenant::TenantSelector, database: &str) -> [u8; 32] {
         let (key, grant) = self.overrides.get_key_value(database)
             .map_or(("*", &self.default), |(key, grant)| (key.as_str(), grant));
         rtdb_trust::actor::configured_grant(actor, key, grant.rights, &grant.labels, grant.control == DatabaseControl::Granted)
@@ -883,8 +883,8 @@ impl Principal {
     }
 
     /// The tenant identity of this principal, independent of its operation rights.
-    pub fn tenant_member(&self) -> Option<rtdb_value::tenant::TenantMember<'_>> {
-        use rtdb_value::tenant::TenantMember;
+    pub fn tenant_member(&self) -> Option<rtdb_domain::tenant::TenantMember<'_>> {
+        use rtdb_domain::tenant::TenantMember;
 
         match &self.authority {
             Authority::Configured { proof: AccountProof::Named, .. } => None,
@@ -1090,14 +1090,14 @@ mod tests {
         admin::{Held, RootRegisterWrite, SignerRegisterWrite, Successor, TrustRootAdmin},
         capability::{DUE_TICKET_MICROS, Leaf, PoolRoots, PoolSigner, PoolSignerSlot, RootCeiling, RootRule, RootSet, RootTransition, SignerCustody},
     };
-    use rtdb_value::names::{CellName, PoolName, RootId};
+    use rtdb_domain::names::{CellName, PoolName, RootId};
 
     use super::*;
 
     #[test]
     fn a_configured_grant_id_names_the_deciding_entry() {
         let realm = CellName::try_from("cell".to_owned()).unwrap();
-        let alice = rtdb_value::tenant::TenantSelector::Local { realm, subject: "alice".into() };
+        let alice = rtdb_domain::tenant::TenantSelector::Local { realm, subject: "alice".into() };
         let read = PolicyGrant::rights(RightSet::only(Right::Read));
         let policy = AccessPolicy::with_labels(read.clone(), [("orders".to_owned(), read.clone().with_control().unwrap())].into());
         let default = policy.grant_id_on(&alice, "other");

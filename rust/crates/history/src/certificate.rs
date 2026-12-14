@@ -16,7 +16,8 @@
 pub use logkeeper_contract::IdentityVerifier;
 
 use logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentId};
-use rtdb_value::{cell::CellRange, coord::{HOME_OWNER, Lsn as HomeLsn}, error::Anomaly, timestamp::Timestamp};
+use rtdb_value::{coord::{HOME_OWNER, Lsn as HomeLsn}, error::Anomaly, timestamp::Timestamp};
+use rtdb_domain::{cell::CellRange};
 
 use crate::frame_header::{FrameHeader, FrameOpening};
 use crate::writer_evidence::{authenticate_frame, segment_genesis_digest};

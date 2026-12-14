@@ -3,7 +3,7 @@ use std::sync::Arc;
 use keyhome::{Kms, Result};
 use logkeeper_proto::Bucket;
 use rtdb_trust::capability::PoolSigner;
-use rtdb_value::names::{CellName, DomainName, PoolName};
+use rtdb_domain::names::{CellName, DomainName, PoolName};
 
 use super::pool_keys::{PoolKeyPurpose, PoolKeys};
 

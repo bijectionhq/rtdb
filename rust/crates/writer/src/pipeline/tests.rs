@@ -4712,7 +4712,8 @@ async fn a_page_between_two_restores_uses_frame_ten_for_owner_time() {
     use std::collections::BTreeMap;
     use rtdb_fold_persisted::history::{DbHead, RestoreRecord};
     use rtdb_history::certificate::{Selection, SingleLogTimeWitness};
-    use rtdb_value::{cell::CellRange, coord::{Cut, TimedCut}};
+    use rtdb_value::{coord::{Cut, TimedCut}};
+    use rtdb_domain::{cell::CellRange};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;

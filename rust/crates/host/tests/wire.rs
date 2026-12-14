@@ -11,7 +11,8 @@ use rtdb_auth::AuthConfig;
 use rtdb_crypto::signed::Signed;
 use rtdb_pgwire::{ServerConfig, ServerHandle};
 use rtdb_trust::capability::{Chain, Coverage, Delegation, Leaf, PoolSigner, RootRef};
-use rtdb_value::{error::Result, names::{CellName, RootId}, timestamp::Timestamp};
+use rtdb_value::{error::Result, timestamp::Timestamp};
+use rtdb_domain::{names::{CellName, RootId}};
 use support::{Client, Running, cstring, error_fields, rows, tags};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -2657,7 +2658,7 @@ async fn start_chain_server(registered: &PoolSigner) -> (Running, CertificateDer
         capability::{PoolRoots, RootCeiling, RootRule, RootSet, RootTransition},
         trust_roots::TrustRootFreshness,
     };
-    use rtdb_value::names::PoolName;
+    use rtdb_domain::names::PoolName;
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let certificate = CertificateDer::from_pem_slice(include_bytes!("wire_fixtures/xtdb.example.com.crt")).unwrap();
     let key = PrivateKeyDer::from_pem_slice(include_bytes!("wire_fixtures/xtdb.example.com.key")).unwrap();

@@ -147,9 +147,9 @@ impl KeyHomeMedia {
 
     /// The due-ticket signing keys of `cell`'s `pool`, kept in this key home.
     pub fn due_signing_keys(&self, cell: &str, pool: &str) -> Result<crate::due_signing::DueSigningCustody> {
-        let domain = rtdb_value::names::DomainName::try_from(self.domain.as_str().to_owned())?;
-        let cell = rtdb_value::names::CellName::try_from(cell.to_owned())?;
-        let pool = rtdb_value::names::PoolName::try_from(pool.to_owned())?;
+        let domain = rtdb_domain::names::DomainName::try_from(self.domain.as_str().to_owned())?;
+        let cell = rtdb_domain::names::CellName::try_from(cell.to_owned())?;
+        let pool = rtdb_domain::names::PoolName::try_from(pool.to_owned())?;
         let keys = rtdb_unit_store::crypt::due_signing::DueSigningKeys::new(
             &domain, &cell, &pool, Arc::clone(&self.primary), Arc::clone(&self.secondary), Arc::clone(&self.kms),
         );
@@ -158,9 +158,9 @@ impl KeyHomeMedia {
 
     /// The session-state keys of `cell`'s `pool`, kept in this key home.
     pub fn session_state_keys(&self, cell: &str, pool: &str) -> Result<rtdb_unit_store::crypt::session_state::SessionStateKeys> {
-        let domain = rtdb_value::names::DomainName::try_from(self.domain.as_str().to_owned())?;
-        let cell = rtdb_value::names::CellName::try_from(cell.to_owned())?;
-        let pool = rtdb_value::names::PoolName::try_from(pool.to_owned())?;
+        let domain = rtdb_domain::names::DomainName::try_from(self.domain.as_str().to_owned())?;
+        let cell = rtdb_domain::names::CellName::try_from(cell.to_owned())?;
+        let pool = rtdb_domain::names::PoolName::try_from(pool.to_owned())?;
         Ok(rtdb_unit_store::crypt::session_state::SessionStateKeys::new(
             &domain, &cell, &pool, Arc::clone(&self.primary), Arc::clone(&self.secondary), Arc::clone(&self.kms),
         ))

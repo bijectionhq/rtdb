@@ -21,7 +21,7 @@ use rustls::{
 };
 use zeroize::Zeroizing;
 
-use rtdb_value::names::NodeId;
+use rtdb_domain::names::NodeId;
 
 use crate::{
     Certificate, Certified, IdentityPort, NodeKey, PoolAddress, Trust, Usage,
@@ -32,7 +32,7 @@ use crate::{
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum PeerPolicy {
     Any,
-    Cell(rtdb_value::names::CellName),
+    Cell(rtdb_domain::names::CellName),
     Pool(PoolAddress),
 }
 

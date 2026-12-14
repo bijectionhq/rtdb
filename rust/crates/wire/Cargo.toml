@@ -10,6 +10,7 @@ publish.workspace = true
 grpc = ["dep:tonic"]
 
 [dependencies]
+rtdb-domain.workspace = true
 bytes.workspace = true
 prost.workspace = true
 prost-types.workspace = true

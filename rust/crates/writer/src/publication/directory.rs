@@ -593,7 +593,8 @@ mod tests {
     use super::*;
     use rtdb_blob::key::ObjectKey;
     use rtdb_cow_tree::PackedPageStore;
-    use rtdb_value::{cell::Cell, coord::{DatabaseId, LogId}};
+    use rtdb_value::{coord::{DatabaseId, LogId}};
+    use rtdb_value::cell::{Cell};
 
     fn with_staging(root: &StagingRoot) -> DbHead {
         let edit = StagingRootEdit::new(StagingRoot::EMPTY, root.clone());

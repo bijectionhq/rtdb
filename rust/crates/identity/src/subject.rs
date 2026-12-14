@@ -3,7 +3,8 @@
 use std::{fmt, ops::Deref, time::SystemTime};
 
 use rtdb_crypto::KeyDigest;
-use rtdb_value::{error::{Anomaly, Result}, names::{AvailabilityZoneId, CellName, DomainName, NodeId, PoolName}};
+use rtdb_value::{error::{Anomaly, Result}};
+use rtdb_domain::{names::{AvailabilityZoneId, CellName, DomainName, NodeId, PoolName}};
 use uuid::Uuid;
 
 /// The pool of a cell's control plane: the only writer of `route/<cell>/`, and the only sender of lifecycle acts and

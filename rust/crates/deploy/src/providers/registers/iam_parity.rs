@@ -14,7 +14,7 @@ use rtdb_log::scoped_head::{HeadCensus, control_record_key};
 use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};
 use rtdb_outbound::{AwsHttpClient, HttpClient, Infrastructure, InfrastructureEndpoint, NonZeroTimeout, TrustAnchors};
 use rtdb_store::register::{Register, RegisterStore};
-use rtdb_value::names::{AvailabilityZoneId, NodeId};
+use rtdb_domain::names::{AvailabilityZoneId, NodeId};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::{RegistersBucket, register_spaces};

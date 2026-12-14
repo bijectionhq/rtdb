@@ -275,7 +275,7 @@ impl BoundHeads {
         struct CapabilityGate<'a> {
             access: &'a HeadAccess,
             capability: &'a rtdb_trust::trust_roots::AdmittedCapability,
-            member: Option<rtdb_value::tenant::TenantMember<'a>>,
+            member: Option<rtdb_domain::tenant::TenantMember<'a>>,
             now: rtdb_effects::WallTime,
             readable: std::collections::BTreeMap<Db, bool>,
         }

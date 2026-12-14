@@ -174,7 +174,7 @@ async fn test_key_home() -> Arc<keyhome::KeyHome> {
 
 async fn certified(authority: &Arc<rtdb_identity::local::LocalAuthority>, pool: &str) -> rtdb_identity::NodeIdentity {
     let subject = rtdb_identity::NodeSubject::member(
-        rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
+        rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
         rtdb_identity::PoolAddress::new("cell", pool).unwrap(),
     );
     rtdb_identity::NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()

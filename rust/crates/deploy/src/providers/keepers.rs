@@ -10,7 +10,7 @@ use logkeeper_net::{CaIdentityVerifier, Transport};
 use rtdb_identity::{NodeIdentity, Trust};
 use rtdb_log::keeper::{KeeperBoundary, KeeperDirectory, Placement, Scale, Zones};
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_value::names::AvailabilityZoneId;
+use rtdb_domain::names::AvailabilityZoneId;
 use rtdb_keys::StorageDomain;
 
 /// The regional AZ IDs a node reads keeper hints in.
@@ -39,7 +39,7 @@ impl KeeperTransport {
 pub(super) fn open(
     identity: &NodeIdentity, domain: &StorageDomain, hints: Arc<dyn Objects>, scale: Scale, zones: Zones,
 ) -> Result<(KeeperBoundary, KeeperTransport)> {
-    if identity.certified().domain().map(rtdb_value::names::DomainName::as_str) != Some(domain.as_str()) {
+    if identity.certified().domain().map(rtdb_domain::names::DomainName::as_str) != Some(domain.as_str()) {
         return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "The certificate's storage domain differs from the pool's key home"));
     }
     let transport_identity = transport_identity(identity).map_err(tier_error)?;
@@ -93,13 +93,13 @@ mod tests {
     #[tokio::test]
     async fn the_keeper_transport_renews_in_place_under_the_same_domain() {
         use rtdb_identity::{NodeSubject, UrnSubjectCodec};
-        use rtdb_value::names::DomainName;
+        use rtdb_domain::names::DomainName;
 
         let authority = rtdb_identity::local::LocalAuthority::new(
             rtdb_effects::system::wall(), std::time::Duration::from_secs(3600), UrnSubjectCodec::logkeeper(),
         ).unwrap();
         let subject = NodeSubject::follower(
-            rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
+            rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
             rtdb_identity::PoolAddress::new("cell", "pool").unwrap(),
         ).unwrap().with_domain(DomainName::try_from("bound".to_owned()).unwrap()).unwrap();
         let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap();

@@ -4,7 +4,7 @@ use std::num::NonZeroU64;
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "String")]
@@ -13,7 +13,7 @@ pub struct AccountId(String);
 impl AccountId {
     pub fn parse(account: &str) -> Result<Self> {
         if account.len() != 12 || !account.bytes().all(|byte| byte.is_ascii_digit()) {
-            return Err(Anomaly::from_code(crate::errors::ACCOUNT_ID, "Expected a twelve-digit AWS account id"));
+            return Err(Anomaly::from_code(rtdb_value::errors::ACCOUNT_ID, "Expected a twelve-digit AWS account id"));
         }
         Ok(Self(account.to_owned()))
     }

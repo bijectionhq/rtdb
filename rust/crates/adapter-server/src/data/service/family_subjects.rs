@@ -1,6 +1,6 @@
 //! An issuance-bounded family scan and the receiving member exchanges.
 
-use rtdb_value::tenant::{TenantMember, TenantSelector};
+use rtdb_domain::tenant::{TenantMember, TenantSelector};
 use rtdb_adapter_api::evidence::edep;
 use std::{num::NonZeroU32, sync::Arc, time::Duration};
 
@@ -23,6 +23,8 @@ use rtdb_typed::{
 use rtdb_value::{
     error::{Kind, NotFoundKind},
     labels::{ProtectedRowUnreadable, ReaderScope},
+};
+use rtdb_domain::{
     names::PoolName,
 };
 use sha2::{Digest, Sha256};

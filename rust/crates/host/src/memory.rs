@@ -168,7 +168,7 @@ impl MemoryMedia {
     async fn issue_identity(&self, pool: &str, role: PoolRole) -> Result<(NodeIdentity, Certification)> {
         let mut node = [0; 16];
         self.effects.entropy().fill_bytes(&mut node)?;
-        let node = rtdb_value::names::NodeId::new(uuid::Builder::from_random_bytes(node).into_uuid())?;
+        let node = rtdb_domain::names::NodeId::new(uuid::Builder::from_random_bytes(node).into_uuid())?;
         let scope = PoolAddress::new(MEMORY_CELL, pool)?;
         let subject = match role {
             PoolRole::Member => NodeSubject::member(node, scope),

@@ -848,7 +848,8 @@ async fn staged_binding_conflict_names_the_reference_without_settling_the_part()
         model::TableDef,
         submit::PutRow,
     };
-    use rtdb_value::{cell::Cell as CellAddress, labels::{ReaderScope, Visibility, WriteLabels}};
+    use rtdb_value::{labels::{ReaderScope, Visibility, WriteLabels}};
+    use rtdb_value::cell::{Cell as CellAddress};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;

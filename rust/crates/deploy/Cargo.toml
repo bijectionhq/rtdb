@@ -10,6 +10,7 @@ description = "RTDB deployment assembly: the configuration document, the real pr
 [features]
 
 [dependencies]
+rtdb-domain.workspace = true
 async-trait.workspace = true
 rtdb-budget.workspace = true
 rtdb-outbound.workspace = true

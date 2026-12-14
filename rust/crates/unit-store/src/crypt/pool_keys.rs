@@ -6,7 +6,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use keyhome::{Error, Key32, Kms, Result};
 use logkeeper_proto::{Bucket, Condition};
-use rtdb_value::names::{CellName, DomainName, PoolName};
+use rtdb_domain::names::{CellName, DomainName, PoolName};
 
 /// What a pool key is for: its path segment under the domain's keys, its envelope format and its wrapping context.
 pub(crate) struct PoolKeyPurpose {

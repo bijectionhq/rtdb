@@ -20,10 +20,10 @@
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_fold_persisted::live::sql_place;
 use rtdb_value::{
-    cell::Cell,
     error::{Anomaly, Result},
     id::{EntityId, Iid, KEY_PLACE_COLUMN, Place, PlacementClass, RowIids, TableRef},
 };
+use rtdb_value::cell::{Cell};
 
 use crate::transact::HeadState;
 

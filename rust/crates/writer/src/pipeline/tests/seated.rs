@@ -2964,7 +2964,7 @@ async fn n1_idle_floor_read(writer: &crate::WriterHandle, handle: &DatabaseLog, 
         genesis: sealed.witness.genesis, seal: sealed.witness.seal.unwrap(),
         opening: sealed.frame.opening, path: sealed.frame.path,
     };
-    let selection = Selection { tables: vec![1], windows: vec![rtdb_value::cell::CellRange::ALL] };
+    let selection = Selection { tables: vec![1], windows: vec![rtdb_domain::cell::CellRange::ALL] };
     let kind = ReadKind::OwnerPage { after, owner: 0, witness: Some(SingleLogTimeWitness::Judge) };
     let verified = verify_single_log_owner_cut(&frame, handle.database().into_bytes(), at.0, &selection, &kind,
         &mut ClientState::default(), Some(handle.verifier.as_ref())).unwrap();

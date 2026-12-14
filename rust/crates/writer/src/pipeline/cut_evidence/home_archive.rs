@@ -8,7 +8,8 @@ use rtdb_history::{
     frame_facts::{AlignedFacts, FrameClock, FrameFacts},
 };
 use rtdb_log::{DatabaseLog, log_anomaly, restorable_floor::RetainedHistory, sealed_frame::SealedFrame};
-use rtdb_value::{cell::CellRange, coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_domain::{cell::CellRange};
 
 use super::ArchiveSource;
 

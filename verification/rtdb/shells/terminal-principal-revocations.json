@@ -32,7 +32,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/domain/principal_revocation.rs"
+        "rust/crates/domain/src/principal_revocation.rs"
       ],
       "require": {
         "the predecessor delta preserves installed facts and rejects conflicting or foreign evidence": "if self\\.cell != observed\\.cell \\{\\s*return Err\\(unavailable\\([^\\n]+\\)\\);\\s*\\}[\\s\\S]+?for row in observed\\.rows\\(\\) \\{\\s*match self\\.get\\(&row\\.principal\\(\\)\\) \\{\\s*None => new_rows\\.push\\(row\\),\\s*Some\\(known\\) if known == row => \\{\\}\\s*Some\\(_\\) => return Err\\(unavailable\\([^\\n]+\\)\\),",
@@ -73,7 +73,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/domain/principal_revocation.rs"
+        "rust/crates/domain/src/principal_revocation.rs"
       ],
       "require": {
         "coverage preserves identical rows in the same cell": "fn covers\\(&self, accepted: &Self\\) -> bool \\{\\s*self\\.cell == accepted\\.cell\\s*&& accepted\\.rows\\.iter\\(\\)\\.all\\(\\|\\(principal, row\\)\\| self\\.rows\\.get\\(principal\\) == Some\\(row\\)\\)"

@@ -740,7 +740,7 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
         Wire::StrictScan(scan) => {
             let cells = scan.cells.as_ref().ok_or_else(|| invalid("a strict scan needs a cell window"))?;
             Shape::StrictScan {
-                cells: rtdb_value::cell::CellRange::new(cells.start, cells.end)
+                cells: rtdb_domain::cell::CellRange::new(cells.start, cells.end)
                     .map_err(|_| invalid("a strict scan needs a nonempty cell window"))?,
                 project: projection(scan.project.as_ref()),
                 limit: scan.limit,

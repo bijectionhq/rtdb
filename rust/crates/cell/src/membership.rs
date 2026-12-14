@@ -30,7 +30,8 @@ use crate::records::{
 use crate::registers::Registers;
 use crate::registers::ring_position;
 use rtdb_blob::Tag;
-use rtdb_value::{error::{Anomaly, Result}, names};
+use rtdb_value::{error::{Anomaly, Result}};
+use rtdb_domain::{names};
 use tokio_util::sync::CancellationToken;
 
 use crate::rank::{Candidate, K, MemberKey, follower_order, order, placement_order};

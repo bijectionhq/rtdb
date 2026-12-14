@@ -1,10 +1,9 @@
-use rtdb_value::{
-    admission::{AuthorityPosition, PermitOrigin, PermitProvenance},
-    error::{Anomaly, ForbiddenKind, Kind, Result},
+use rtdb_value::{error::{Anomaly, ForbiddenKind, Kind, Result}, time::EventPosition};
+use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance};
+use rtdb_domain::{
     names::{CellName, PoolName},
     principal_revocation::PrincipalRevocations,
     tenant::TenantSelector,
-    time::EventPosition,
 };
 
 use crate::{actor::{self, Purpose}, receipt_namespace::ExactBirth};
@@ -64,7 +63,8 @@ impl Authorized<ReactionTarget> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::{position::TxId, principal_revocation::TerminalPrincipalRevocation};
+    use rtdb_value::{position::TxId};
+    use rtdb_domain::{principal_revocation::TerminalPrincipalRevocation};
 
     use super::*;
 

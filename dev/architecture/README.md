@@ -48,15 +48,17 @@ External connectors submit data through RTDB's transaction surface and own upstr
 
 ## 1. Foundation
 
-**Crates.** `rtdb-budget`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-effects`, `rtdb-format`, `rtdb-geometry`, `rtdb-history`, `rtdb-index`, `rtdb-index-witness`, `rtdb-layout`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-seal`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed`, `rtdb-value`, `rtdb-wire`.
+**Crates.** `rtdb-budget`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-geometry`, `rtdb-history`, `rtdb-index`, `rtdb-index-witness`, `rtdb-layout`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-seal`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed`, `rtdb-value`, `rtdb-wire`.
 
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-value` owns passive values, time, identities, numeric text, error values, diagnostic JSON and generic schema framing.
-Its `cell_account` module owns the passive account identifiers, states and edit results used by cell administration and certificate admission.
-Its `claim` module owns the bounded claim footprint and the `ClaimReads` accumulator for one transaction's reads.
+Its `claim` module owns the passive bounded claim footprint used by bound plans.
+Its `object` module owns the stable object references and storage key codec used by persisted formats.
 Its `id` module owns `TableIids` and `RowIids`, and delegates keyed derivation to the lineage's keying implementation.
 It owns the one error vocabulary: the `Kind` tree, the `Code` an owner declares bound to one kind in its `errors.rs`, and `Anomaly`, whose `code` is that typed `Code`; `Kind::code` names each kind's own `rtdb.error/<family>-<leaf>` code, which is the only code any carriage writes or decodes.
 Its default features are empty, and Arrow-backed values opt in via `arrow`.
+`rtdb-domain` owns cluster, deployment cell, tenancy and authorization identities, including the account states shared by cell administration and certificate admission.
+Its `claim` module owns the `ClaimReads` accumulator for one transaction's reads.
 `rtdb-budget` owns memory admission, allocation lifetimes and allocation-shaped containers.
 `rtdb-columnar` owns funded batch layouts, cursors, cells and selections, the Arrow schema translation bound (`ipc::schema_translation_bound`), and document normalization (`documents::{Documents, ArrowDocuments}`).
 `rtdb-crypto` owns canonical public keys, deterministic signed envelopes, AES-GCM, AES-SIV and HKDF-SHA256.
@@ -99,7 +101,7 @@ The crate-graph check uses this numbered band for both layers.
 **Owns.** `rtdb-blob` owns the provider-neutral byte-storage contract (`BlobStore` with required methods only, `BlobRetirement`, `ProviderProfile` with sum-type dimensions carrying `VersionInventory`/`RetentionHolds`/`LocalFiles`, `NamespaceId`, `StorageRoot`, disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`RetirementHandle`, content-addressed `publish`, and `IoRegion`/`IoLane`/`ReadLease`/`ReadReservation`).
 `rtdb-cow-tree` owns copy-on-write page traversal and editing through separate page reader and store ports.
 `rtdb-read-tiers` owns sealed-byte read tiers (`DiskCache` with its Active Object writer, concrete `ReadTiers`, the unified buffer-pool admission Monitor `CacheBudget`, and the peer client port) with no keys, no plaintext, and no TLS server.
-The peer cache ranks validated cache lifetimes using the shared `rtdb-value::names::NodeId` and the existing compact UUID encoding.
+The peer cache ranks validated cache lifetimes using the shared `rtdb-domain::names::NodeId` and the existing compact UUID encoding.
 The peer fetch port takes that cache identity; the host resolves the current process and checks its authenticated channel.
 `rtdb-store` owns the generic conditional register primitive.
 A create-only put claims an absent key.

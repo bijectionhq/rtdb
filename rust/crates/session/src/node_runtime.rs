@@ -135,7 +135,7 @@ impl Node {
     pub fn catalog(&self) -> &Arc<LocalCatalog<Database>> { self.placement.catalog() }
 
     /// The database used for installation-wide Control grants.
-    pub fn system_database(&self) -> &str { rtdb_value::names::DEFAULT_DATABASE }
+    pub fn system_database(&self) -> &str { rtdb_domain::names::DEFAULT_DATABASE }
 
     /// The attachment lookup port for the node's serving protocols.
     pub fn serving_catalog(&self) -> Arc<dyn rtdb_database::serving::ServingCatalog> { self.catalog().clone() }

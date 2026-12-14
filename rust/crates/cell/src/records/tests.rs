@@ -760,10 +760,10 @@ async fn named_records_enforce_immutable_feed_key_formats_and_loss() {
     let tenant = serde_json::from_str::<TenantAccess>(wire).unwrap();
     assert_eq!(serde_json::to_string(&tenant).unwrap(), wire);
     let access = rtdb_database::serving::AttachmentAccess::from_birth(
-        rtdb_value::names::CellName::try_from("c1".to_owned()).unwrap(), tenant,
+        rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(), tenant,
     );
-    assert!(access.admits(Some(rtdb_value::tenant::TenantMember::Local("ada"))));
-    assert!(!access.admits(Some(rtdb_value::tenant::TenantMember::Local("bea"))));
+    assert!(access.admits(Some(rtdb_domain::tenant::TenantMember::Local("ada"))));
+    assert!(!access.admits(Some(rtdb_domain::tenant::TenantMember::Local("bea"))));
     assert!(!access.admits(None));
     assert_eq!(serde_json::to_string(&TenantAccess::Hidden).unwrap(), r#"{"state":"hidden"}"#);
 }

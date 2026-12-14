@@ -672,7 +672,7 @@ mod tests {
     #[tokio::test]
     async fn a_keyed_feed_delivers_its_signed_marker_without_opening_the_ordinary_scan() {
         use rtdb_typed::changes::{KeySelector, WriterChangeCursor, lanes::Lane};
-        use rtdb_value::cell::KeyHashRange;
+        use rtdb_domain::cell::KeyHashRange;
 
         struct KeyedMarkers(Recording);
         #[async_trait::async_trait]
@@ -983,8 +983,9 @@ mod tests {
 
     #[tokio::test]
     async fn positioned_change_pages_reuse_an_erased_events_receipt_without_returning_its_key() {
-        use rtdb_value::admission::{AuthorityPosition, ClientAdmissionTag, PermitOrigin, PermitProvenance, WriteAdmission};
-        use rtdb_value::tenant::TenantSelector;
+        use rtdb_value::admission::{ClientAdmissionTag};
+        use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance, WriteAdmission};
+        use rtdb_domain::tenant::TenantSelector;
 
         let touch = |key, change, visible| rtdb_database::feeds::AdapterTouch {
             admission: None,
@@ -998,7 +999,7 @@ mod tests {
         interests.register_scoped(3, selection("items", &[b"elsewhere"]), ReaderScope::Unrestricted, None).unwrap();
         let limits = ChangeLimits { events: 1, ..Default::default() };
         let database = DatabaseId([1; 16]);
-        let realm = rtdb_value::names::CellName::try_from("home".to_owned()).unwrap();
+        let realm = rtdb_domain::names::CellName::try_from("home".to_owned()).unwrap();
         let recorded = WriteAdmission {
             provenance: PermitProvenance::recorded(&realm, 1, AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 9).unwrap(),
                 PermitOrigin::Configured { actor: TenantSelector::Local { realm: realm.clone(), subject: "writer".into() }, grant: [3; 32] }).unwrap(),

@@ -46,7 +46,7 @@ pub(super) fn operation(request: &Request) -> OperatorOperation {
 
 /// A fixture actor standing in for one admitted control channel.
 #[cfg(test)]
-pub(super) fn fixture_actor(cell: rtdb_value::names::CellName, node: u8, key: u8, not_after: WallTime) -> FramedOperator {
+pub(super) fn fixture_actor(cell: rtdb_domain::names::CellName, node: u8, key: u8, not_after: WallTime) -> FramedOperator {
     FramedOperator::authenticated_control_member(cell, [node; 16], [key; 32], not_after)
 }
 

@@ -4,7 +4,7 @@ use std::{future::pending, time::Duration};
 
 use futures::future::BoxFuture;
 use rtdb_fold_persisted::history::TrustRevocations;
-use rtdb_value::principal_revocation::PrincipalRevocations;
+use rtdb_domain::principal_revocation::PrincipalRevocations;
 
 use super::*;
 

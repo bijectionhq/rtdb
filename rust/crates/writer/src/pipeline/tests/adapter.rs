@@ -362,7 +362,7 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
     assert_eq!(writer.head().meta.fence_floors().claim_enrollment(fence.namespace, lineage.ledger), Some(issuer));
     assert!(matches!(writer.apply_transaction(&write).await.unwrap().adapter, Some(Evidence::Applied { .. })));
 
-    use rtdb_value::principal_revocation::{PrincipalRevocations, TerminalPrincipalRevocation};
+    use rtdb_domain::principal_revocation::{PrincipalRevocations, TerminalPrincipalRevocation};
     let cell_name = writer.db_log.seat().unwrap().log.scope().cell.to_string();
     let mut observation = PrincipalRevocations::empty(cell_name.clone());
     let row = TerminalPrincipalRevocation::new(cell_name.clone(), PRINCIPAL, Uuid::from_u128(73)).unwrap();

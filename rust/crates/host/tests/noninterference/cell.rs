@@ -22,9 +22,11 @@ use rtdb_trust::{
     trust_roots::TrustRootFreshness,
 };
 use rtdb_value::{
+    timestamp::Timestamp,
+};
+use rtdb_domain::{
     names::{CellName, PoolName, RootId},
     tenant::{TenantSelector, TenantSelectors},
-    timestamp::Timestamp,
 };
 
 use super::*;

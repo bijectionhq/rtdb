@@ -20,9 +20,11 @@ use rtdb_value::{
     error::{Anomaly, Result},
     id::{EntityId, TableRef},
     labels::ReaderScope,
+    timestamp::Timestamp,
+};
+use rtdb_domain::{
     names::CellName,
     tenant::TenantMember,
-    timestamp::Timestamp,
 };
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -159,7 +161,7 @@ impl AdapterWitnessHead {
 pub enum AttachmentAccess {
     Open,
     Closed,
-    Restricted { realm: CellName, identities: rtdb_value::tenant::TenantSelectors },
+    Restricted { realm: CellName, identities: rtdb_domain::tenant::TenantSelectors },
 }
 
 impl AttachmentAccess {
@@ -175,7 +177,7 @@ impl AttachmentAccess {
         matches!(self, Self::Closed)
     }
 
-    pub fn contains_audience(&self, audience: &rtdb_value::tenant::TenantSelectors) -> bool {
+    pub fn contains_audience(&self, audience: &rtdb_domain::tenant::TenantSelectors) -> bool {
         match self {
             Self::Open => true,
             Self::Restricted { identities, .. } =>
@@ -210,8 +212,8 @@ mod attachment_access_tests {
         let other = CellName::try_from("other".to_owned()).unwrap();
         let key = [5; 32];
         let member = Some(TenantMember::CapabilityKey { cell: &realm, key_digest: key });
-        let identities = rtdb_value::tenant::TenantSelectors::try_from([
-            rtdb_value::tenant::TenantSelector::CapabilityKey { cell: realm.clone(), key_digest: key },
+        let identities = rtdb_domain::tenant::TenantSelectors::try_from([
+            rtdb_domain::tenant::TenantSelector::CapabilityKey { cell: realm.clone(), key_digest: key },
         ].into_iter().collect::<BTreeSet<_>>()).unwrap();
         let access = AttachmentAccess::from_birth(realm.clone(), TenantAccess::Restricted { identities });
         assert!(access.admits(member));
@@ -221,8 +223,8 @@ mod attachment_access_tests {
         assert!(!access.admits(Some(TenantMember::CapabilityKey { cell: &realm, key_digest: [6; 32] })));
         assert!(!AttachmentAccess::default().admits(member));
         assert!(!AttachmentAccess::from_birth(realm.clone(), TenantAccess::Hidden).admits(member));
-        let identities = rtdb_value::tenant::TenantSelectors::provision(
-            rtdb_value::tenant::TenantSelector::Local { realm: realm.clone(), subject: "tenant".to_owned() },
+        let identities = rtdb_domain::tenant::TenantSelectors::provision(
+            rtdb_domain::tenant::TenantSelector::Local { realm: realm.clone(), subject: "tenant".to_owned() },
             None,
         ).unwrap();
         assert!(!AttachmentAccess::from_birth(realm.clone(), TenantAccess::restricted(identities)).admits(member));

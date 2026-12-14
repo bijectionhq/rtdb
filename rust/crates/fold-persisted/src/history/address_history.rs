@@ -3,8 +3,10 @@ use std::{ops::{Bound, RangeInclusive}, sync::Arc};
 use prost::Message;
 use rtdb_history::change_positions::HashRangeIndex;
 use rtdb_typed::changes::{KeySelector, WriterChangeCursor, lanes::Lane};
-use rtdb_value::{
-    cell::{CellMask, KeyHashRange}, coord::{Cut, Version}, error::Result, id::{Iid, TableRef}, schema::{Schema, SchemaId},
+use rtdb_value::{ coord::{Cut, Version}, error::Result, id::{Iid, TableRef}, schema::{Schema, SchemaId},
+};
+use rtdb_domain::{
+    cell::{CellMask, KeyHashRange},
 };
 
 use crate::{

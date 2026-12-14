@@ -341,7 +341,7 @@ impl FlightClientSession {
             FlightSessionState::Closed if close => None,
             FlightSessionState::Closed => return Err(Status::not_found("session closed")),
         };
-        let database = header.or_else(|| self.placed_database()).or(catalog).unwrap_or(rtdb_value::names::DEFAULT_DATABASE);
+        let database = header.or_else(|| self.placed_database()).or(catalog).unwrap_or(rtdb_domain::names::DEFAULT_DATABASE);
         let attachment = self.require_database(database, node)?;
         Ok((database.into(), attachment))
     }

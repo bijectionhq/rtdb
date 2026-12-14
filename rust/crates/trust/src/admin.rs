@@ -2,6 +2,8 @@ use std::future::Future;
 
 use rtdb_value::{
     error::{Anomaly, Result},
+};
+use rtdb_domain::{
     names::CellName,
 };
 
@@ -227,7 +229,7 @@ mod tests {
         assert_eq!(admin.genesis(&assignment(1)).await.unwrap(), Genesis::Registered);
         let first = admin.register.current().await.unwrap().value;
         assert_eq!(first.version(), 1);
-        let id = rtdb_value::names::RootId::try_from(crate::access::ASSIGNMENT_ROOT.to_owned()).unwrap();
+        let id = rtdb_domain::names::RootId::try_from(crate::access::ASSIGNMENT_ROOT.to_owned()).unwrap();
         assert_eq!(first.root(&id).unwrap().rule(), &crate::capability::RootRule::Single { key: assignment(1).key().clone() });
         assert_eq!(first.root(&id).unwrap().ceiling(), &AssignmentRoot::ceiling());
 

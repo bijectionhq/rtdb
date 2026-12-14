@@ -4,8 +4,8 @@ use rtdb_database::attached::TenantAccess;
 use rtdb_format::census::CensusRegister;
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool, Tagged};
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_value::names::PoolName;
-use rtdb_value::tenant::TenantSelectors;
+use rtdb_domain::names::PoolName;
+use rtdb_domain::tenant::TenantSelectors;
 use serde::{Deserialize, Serialize};
 
 use super::{IdClaim, LifecycleAct, LifecycleDesk};
@@ -73,7 +73,7 @@ impl GenesisDatabase {
     pub(super) fn birth_access(&self, cell: &Cell) -> Result<TenantAccess> {
         let creator = self.creator()?;
         let identities = TenantSelectors::for_local(
-            rtdb_value::names::CellName::try_from(cell.to_string())?, creator, self.tenant_grants.clone(),
+            rtdb_domain::names::CellName::try_from(cell.to_string())?, creator, self.tenant_grants.clone(),
         )?;
         Ok(TenantAccess::Restricted { identities })
     }

@@ -12,7 +12,8 @@ use rtdb_typed::erase::binding::BindingRef;
 use rtdb_typed::fence::FenceIncarnation;
 use rtdb_typed::generation_floor::GenerationLease;
 use rtdb_typed::submit::{AdapterWriter, HistoryWindow, SubmitSeal};
-use rtdb_value::{admission::ClientAdmissionTag, cell::CellRange, coord::DatabaseId, error::Anomaly, hash::Digest, timestamp::Timestamp};
+use rtdb_value::{admission::ClientAdmissionTag, coord::DatabaseId, error::Anomaly, hash::Digest, timestamp::Timestamp};
+use rtdb_domain::{cell::CellRange};
 use sha2::{Digest as _, Sha256};
 use tonic::Status;
 

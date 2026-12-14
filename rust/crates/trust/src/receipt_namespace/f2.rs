@@ -1,7 +1,8 @@
 use std::num::NonZeroU64;
 
 use minicbor::Encoder;
-use rtdb_value::{error::Result, names::{CellName, PoolName}, tenant::TenantSelector};
+use rtdb_value::{error::Result};
+use rtdb_domain::{names::{CellName, PoolName}, tenant::TenantSelector};
 use sha2::{Digest, Sha256};
 
 use crate::{

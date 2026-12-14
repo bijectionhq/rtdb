@@ -513,6 +513,8 @@ mod tenant_admission_tests {
     };
     use rtdb_value::{
         labels::LabelScope,
+    };
+    use rtdb_domain::{
         names::{CellName, PoolName, RootId},
         tenant::{TenantSelector, TenantSelectors},
     };

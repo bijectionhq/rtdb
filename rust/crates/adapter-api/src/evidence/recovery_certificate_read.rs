@@ -10,6 +10,8 @@ use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_value::{
     coord::DatabaseId,
     error::{Anomaly, IncorrectKind, Kind, Result},
+};
+use rtdb_domain::{
     names::{CellName, PoolName},
 };
 use sha2::{Digest, Sha256};

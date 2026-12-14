@@ -3,7 +3,8 @@ use std::time::{Duration, SystemTime};
 use async_trait::async_trait;
 use rcgen::{PublicKeyData, SanType};
 use rtdb_crypto::PublicKey;
-use rtdb_value::{error::{Anomaly, Result}, names::{AvailabilityZoneId, NodeId}};
+use rtdb_value::{error::{Anomaly, Result}};
+use rtdb_domain::{names::{AvailabilityZoneId, NodeId}};
 use rustls::pki_types::CertificateSigningRequestDer;
 use x509_parser::{certification_request::X509CertificationRequest, prelude::FromDer};
 

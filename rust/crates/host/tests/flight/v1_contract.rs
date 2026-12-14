@@ -481,7 +481,8 @@ async fn narrowed_replica_capability_is_refused(
         capability::{Chain, Coverage, LabelCoverage, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule, RootSet, RootTransition, RootVersions},
         trust_roots::TrustRootFreshness,
     };
-    use rtdb_value::{labels::LabelScope, names::{CellName, PoolName, RootId}};
+    use rtdb_value::{labels::LabelScope};
+    use rtdb_domain::{names::{CellName, PoolName, RootId}};
     use rtdb_wire::error::v1::{Error, ErrorKind, OutcomeEffect};
     use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 
@@ -2397,8 +2398,10 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
     };
     use rtdb_value::{
         labels::LabelScope,
-        names::{CellName, PoolName, RootId},
         timestamp::Timestamp,
+    };
+    use rtdb_domain::{
+        names::{CellName, PoolName, RootId},
     };
 
     struct MemRegister(Arc<Mutex<RootSet>>);
@@ -2675,7 +2678,8 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
         capability::{Chain, Coverage, Delegation, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule, RootSet, RootTransition},
         trust_roots::TrustRootFreshness,
     };
-    use rtdb_value::{names::{CellName, PoolName, RootId}, timestamp::Timestamp};
+    use rtdb_value::{timestamp::Timestamp};
+    use rtdb_domain::{names::{CellName, PoolName, RootId}};
 
     let running = Running::start(None, FlightTransport::default()).await;
     let mut setup = V1::connect(&running.server, None).await;

@@ -215,7 +215,7 @@ mod tests {
     use crate::{ClientDomain, IdentityPort, NodeIdentity, NodeSubject, PoolAddress, Policy, Renewal, UrnSubjectCodec};
 
     fn subject(pool: PoolAddress) -> NodeSubject {
-        NodeSubject::member(rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), pool)
+        NodeSubject::member(rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), pool)
     }
 
     #[tokio::test]
@@ -224,7 +224,7 @@ mod tests {
         let now = wall.now().to_system_time().unwrap();
         let ca = LocalAuthority::new(wall, Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
         let subject = subject(PoolAddress::new("cell", "orders").unwrap());
-        let domain = |s: &str| rtdb_value::names::DomainName::try_from(s.to_owned()).unwrap();
+        let domain = |s: &str| rtdb_domain::names::DomainName::try_from(s.to_owned()).unwrap();
         let bound = ca.caller(subject.clone().with_domain(domain("blue")).unwrap());
         let identity = NodeIdentity::obtain(&bound, ca.trust(), now).await.unwrap();
         assert_eq!(identity.certified().domain(), Some(&domain("blue")));

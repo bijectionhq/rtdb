@@ -32,7 +32,7 @@ impl PoolDomainRecord {
 mod tests {
     use super::*;
     use crate::issuer_records::accounts::account_key;
-    use rtdb_value::cell_account::AccountId;
+    use rtdb_domain::cell_account::AccountId;
 
     #[test]
     fn issuer_records_use_the_deployed_register_namespaces() {

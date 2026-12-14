@@ -58,7 +58,7 @@ pub struct MembershipClient(GossipDialer);
 
 impl MembershipClient {
     pub fn new(network: Arc<dyn Network>, cell: &str, trust: Trust, wall: &Arc<dyn WallClock>) -> Result<Self> {
-        let cell = rtdb_value::names::CellName::try_from(cell.to_owned())?;
+        let cell = rtdb_domain::names::CellName::try_from(cell.to_owned())?;
         GossipDialer::bind(GossipDial { cell, trust, within: EXCHANGE_WITHIN }, network, Arc::clone(wall)).map(Self)
     }
 
@@ -198,7 +198,7 @@ mod tests {
         let wall = rtdb_effects::system::wall();
         let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let pool = Pool::new("pool");
-        let subject = NodeSubject::member(rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), PoolAddress::new("cell", pool.as_str()).unwrap());
+        let subject = NodeSubject::member(rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), PoolAddress::new("cell", pool.as_str()).unwrap());
         let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap();
         let network = Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic()));
         let listener = network.bind(rtdb_net::NetAddress::memory("node.test:7000")).await.unwrap();

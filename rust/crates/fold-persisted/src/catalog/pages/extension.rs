@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 
 use rtdb_format::log_record::scope::PlaceRange;
-use rtdb_value::{cell::CellMask, coord::Version, error::Anomaly, object::ObjectRef};
+use rtdb_value::{coord::Version, error::Anomaly, object::ObjectRef};
+use rtdb_domain::{cell::CellMask};
 
 
 /// File masks and their pages, projected for the ordinary table and file walks.

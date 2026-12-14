@@ -5,7 +5,8 @@ use std::{num::NonZeroUsize, sync::Arc};
 use aws_credential_types::provider::SharedCredentialsProvider;
 use rtdb_effects::WallClock;
 use rtdb_outbound::{HttpClient, Infrastructure, NonZeroTimeout};
-use rtdb_value::{cell_account::AccountId, error::Result, names::AvailabilityZoneId};
+use rtdb_value::{error::Result};
+use rtdb_domain::{cell_account::AccountId, names::AvailabilityZoneId};
 
 use crate::{errors::KEEPER_PLACEMENT, issuance::{KeeperPlacement, instance_id}, signed_post, signing_time, unavailable};
 

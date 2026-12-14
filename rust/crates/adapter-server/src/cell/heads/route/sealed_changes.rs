@@ -5,7 +5,7 @@ use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, LineClock, rea
     read_definition, read_sealed_registry_window};
 use rtdb_database::read_capture::CapturedHead;
 use rtdb_history::certificate::{ReadKind, Selection};
-use rtdb_value::cell::CellRange;
+use rtdb_domain::cell::CellRange;
 use rtdb_typed::interest::RegistryPin;
 use rtdb_typed::model::{Defined, TableName};
 use rtdb_value::coord::{Cut, TimedCut, Version};

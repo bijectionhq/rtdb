@@ -38,7 +38,8 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/domain/cell.rs"
+        "rust/crates/value/src/cell.rs",
+        "rust/crates/domain/src/cell.rs"
       ],
       "require": {
         "a minter writes the Home prefix or the exact row cell (HP-4)": "pub fn unit_prefix\\(self\\) -> u64 \\{\\s*match self \\{\\s*Self::Home => HOME_UNIT_PREFIX,\\s*Self::At\\(cell\\) => cell,"

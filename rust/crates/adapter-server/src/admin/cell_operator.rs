@@ -9,7 +9,7 @@ use rtdb_adapter_api::evidence::{recovery_certificate, recovery_certificate_read
 use rtdb_cell::control::ControlPlane;
 use rtdb_cell::lifecycle::region_recovery::{ImportRequest, OperatorRecovery, SurvivingCertificateRequest};
 use rtdb_keys::family_head::recovery::CertificateReadRefusal;
-use rtdb_value::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountState};
+use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountState};
 use rtdb_value::error::{Anomaly, OutcomeEffect};
 use tonic::{
     Request, Response, Status,
@@ -96,7 +96,7 @@ impl CellOperatorService {
     ) -> Result<proto::ReadSurvivingRecoveryCertificateReply, Status> {
         use proto::read_surviving_recovery_certificate_reply::Outcome;
 
-        let source_cell = rtdb_value::names::CellName::try_from(body.source_cell)
+        let source_cell = rtdb_domain::names::CellName::try_from(body.source_cell)
             .map_err(|_| invalid_request_status("A valid source Cell is required"))?;
         let source_database = uuid::Uuid::from_slice(&body.source_database_id).ok().filter(|id| !id.is_nil())
             .ok_or_else(|| invalid_request_status("A nonzero source database UUID is required"))?;

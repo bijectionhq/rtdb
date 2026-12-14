@@ -18,7 +18,7 @@
     {
       "paths": ["rust/crates/host/src/config/authentication.rs"],
       "require": {
-        "installation authority compares typed actors and keeps the creator verb separate": "(?s)struct InstallationAdministrators \\{\\s*administrators: BTreeSet<rtdb_value::tenant::TenantSelector>,\\s*creators: BTreeSet<rtdb_value::tenant::TenantSelector>,.*?if self\\.administrators\\.contains\\(actor\\)\\s*\\|\\| matches!\\(action, rtdb_adapter_server::admin::installation::InstallationAdminAction::Create \\{ \\.\\. \\}\\) && self\\.creators\\.contains\\(actor\\)"
+        "installation authority compares typed actors and keeps the creator verb separate": "(?s)struct InstallationAdministrators \\{\\s*administrators: BTreeSet<rtdb_domain::tenant::TenantSelector>,\\s*creators: BTreeSet<rtdb_domain::tenant::TenantSelector>,.*?if self\\.administrators\\.contains\\(actor\\)\\s*\\|\\| matches!\\(action, rtdb_adapter_server::admin::installation::InstallationAdminAction::Create \\{ \\.\\. \\}\\) && self\\.creators\\.contains\\(actor\\)"
       }
     },
     {

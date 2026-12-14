@@ -216,7 +216,7 @@ pub struct ForkDesk {
     control: rtdb_cell::control::ControlLifecycleClient,
     pool: Pool,
     caller: CallerScope,
-    audience: rtdb_value::tenant::TenantSelectors,
+    audience: rtdb_domain::tenant::TenantSelectors,
 }
 
 struct LocalActs {
@@ -384,7 +384,7 @@ impl Cell {
 
     async fn start_control(&self) -> Result<TestControl> {
         let pool = Pool::new(rtdb_identity::CONTROL_POOL);
-        let node = rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap();
+        let node = rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4()).unwrap();
         let subject = NodeSubject::member(node, PoolAddress::new(CELL, pool.as_str())?);
         let identity = NodeIdentity::obtain(&self.authority.caller(subject), self.authority.trust(), SystemTime::now()).await?;
         let (standing, certification) = watch::channel(Standing::Serving { not_after: identity.not_after() });
@@ -422,7 +422,7 @@ impl Cell {
 
     pub async fn create(&self, name: &str, owner: &Node) -> Result<Db> {
         use rtdb_cell::admin::{Reply, Request};
-        use rtdb_value::{names::CellName, tenant::TenantSelectors};
+        use rtdb_domain::{names::CellName, tenant::TenantSelectors};
 
         let control = self.control.get().ok_or_else(|| Anomaly::from_code(CREATE, "The test cell has no Control process"))?;
         let peer = control.process.lifecycle().serving().await?.peer
@@ -459,7 +459,7 @@ impl Cell {
         let acts = LocalActs { pool: pool.clone(), acts: Arc::clone(node.acts()) };
         let principal = "rtdb".to_owned();
         let caller = CallerScope::Pool { principal: principal.clone(), pool: pool.clone() };
-        let audience = rtdb_value::tenant::TenantSelectors::for_local(rtdb_value::names::CellName::try_from(CELL.to_owned())?, &principal, None)?;
+        let audience = rtdb_domain::tenant::TenantSelectors::for_local(rtdb_domain::names::CellName::try_from(CELL.to_owned())?, &principal, None)?;
         let desk = LifecycleDesk::new(
             rtdb_store::register::Cell::new(CELL), records, Default::default(),
             60_000, Arc::new(AllowAuthorized), Arc::new(acts), Duration::from_secs(60),
@@ -517,7 +517,7 @@ impl Cell {
     pub async fn start_node_with(&self, options: NodeOptions) -> Result<Node> {
         self.control.get_or_try_init(|| Box::pin(self.start_control())).await?;
         let subject = NodeSubject::member(
-            rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
+            rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
             PoolAddress::new(CELL, options.pool.as_str())?,
         );
         let identity = NodeIdentity::obtain(&self.authority.caller(subject), self.authority.trust(), SystemTime::now()).await?;
@@ -707,7 +707,7 @@ impl Cell {
     /// A node certificate for `{CELL, pool}` and a fresh node id over `key`, as the cell's CA issues it, and what a
     /// keeper derives from it: the names it carries and the key's digest.
     pub async fn certificate(&self, pool: &str, key: &NodeKey) -> Result<Certified> {
-        let port = self.authority.caller(NodeSubject::member(rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), PoolAddress::new(CELL, pool)?));
+        let port = self.authority.caller(NodeSubject::member(rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), PoolAddress::new(CELL, pool)?));
         let certificate = port.obtain(key).await?;
         port.verify(certificate.chain(), SystemTime::now())
     }

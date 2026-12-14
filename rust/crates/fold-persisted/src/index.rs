@@ -332,7 +332,7 @@ pub fn file_section<'a>(
 /// A masked file's section answers only for the rows at its owned cells (SHARD-v2 R60 P1 §5): every entry of another
 /// cell is dropped as it is read, as every read of the file's rows drops them.
 pub async fn read_section(
-    store: &UnitStore, object: &PublishedObject, cap: Option<ForkCap>, owned: Option<&rtdb_value::cell::CellMask>, memory: &Arc<MemoryBudget>,
+    store: &UnitStore, object: &PublishedObject, cap: Option<ForkCap>, owned: Option<&rtdb_domain::cell::CellMask>, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<Section>> {
     let read = object.expected.as_ref().map_or(ObjectRead::Whole, ObjectRead::Sealed);
     let size = object.expected.as_ref().and_then(|expected| expected.length);
@@ -353,7 +353,7 @@ pub async fn read_section(
     }
 }
 
-fn owned_only(section: Section, owned: Option<&rtdb_value::cell::CellMask>) -> Section {
+fn owned_only(section: Section, owned: Option<&rtdb_domain::cell::CellMask>) -> Section {
     match owned {
         Some(owned) => section.retaining(|entry| owned.holds(rtdb_value::cell::Cell::At(rtdb_value::id::Iid(entry.version.iid).cell()))),
         None => section,
@@ -672,7 +672,7 @@ mod tests {
         let low = entry(b"low", 0x10, 1, Sign::Plus);
         let high = entry(b"high", 0xf0, 1, Sign::Plus);
         let section = Section::new(vec![low.clone(), high.clone()]);
-        let lower = rtdb_value::cell::CellMask::of([rtdb_value::cell::CellRange::new(0, Some(1 << 63)).unwrap()]);
+        let lower = rtdb_domain::cell::CellMask::of([rtdb_domain::cell::CellRange::new(0, Some(1 << 63)).unwrap()]);
         assert_eq!(owned_only(section.clone(), Some(&lower)).entries(), &[low]);
         assert_eq!(owned_only(section.clone(), None).entries(), section.entries(), "a file read whole keeps every entry");
     }

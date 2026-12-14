@@ -638,7 +638,7 @@ impl<L> Node<L> {
         let cell = self.acts.cell();
         let wall = rtdb_effects::system::wall();
         let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper())?;
-        let subject = NodeSubject::member(rtdb_value::names::NodeId::new(uuid::Uuid::new_v4())?, PoolAddress::control(cell.as_str())?);
+        let subject = NodeSubject::member(rtdb_domain::names::NodeId::new(uuid::Uuid::new_v4())?, PoolAddress::control(cell.as_str())?);
         let now = wall.now().to_system_time().ok_or_else(|| Anomaly::from_code(CREATE, "The test clock is outside system time"))?;
         let control = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), now).await?;
         registers.control_records().create_founder_authority(cell, db, self.acts.pool(), StaleWorkBound::Undeclared, &control).await?;
@@ -647,7 +647,7 @@ impl<L> Node<L> {
             class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(),
             access: rtdb_database::attached::TenantAccess::for_local(
-                rtdb_value::names::CellName::try_from(self.acts.cell().to_string())?, "rtdb",
+                rtdb_domain::names::CellName::try_from(self.acts.cell().to_string())?, "rtdb",
             )?,
             claim: IdClaim::First,
             custody_edep: None,

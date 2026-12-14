@@ -2974,7 +2974,8 @@ fn memory_changes_deliver_before_and_after_rows_in_commit_order() {
 #[test]
 fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge() {
     use rtdb_typed::changes::lanes::Lane;
-    use rtdb_value::{cell::KeyHashRange, labels::LabelScope};
+    use rtdb_value::{labels::LabelScope};
+    use rtdb_domain::{cell::KeyHashRange};
 
     let mut root = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(def) = definition() else { panic!("a table definition") };
@@ -3323,7 +3324,7 @@ fn embedded_keyed_postings_keep_declared_receipts_after_images_are_purged() {
         visibility: None,
         column_coordinates: BTreeMap::from([("tenant".into(), 5)]),
     }];
-    let range = rtdb_value::cell::KeyHashRange::new(5, 6).unwrap();
+    let range = rtdb_domain::cell::KeyHashRange::new(5, 6).unwrap();
     let selection = KeyedSelection::new(table(), b"one".to_vec(), range, KeySelector::DeclaredColumn("tenant".into()), true).unwrap();
     let after = KeyedAfter::Page(ChangeCursor::Commit(Version(1)));
     history.record(2, &feed, &db.row_iids);
@@ -3335,7 +3336,7 @@ fn embedded_keyed_postings_keep_declared_receipts_after_images_are_purged() {
 
 #[test]
 fn keyed_changes_keep_original_receipts_and_page_only_matching_ids() {
-    use rtdb_value::cell::KeyHashRange;
+    use rtdb_domain::cell::KeyHashRange;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
@@ -3609,7 +3610,7 @@ fn memory_cursor_pin_warns_while_retained_and_advances_only_on_acknowledgement()
 #[test]
 fn a_merged_lane_pin_covers_its_oldest_constituent_frontier() {
     use rtdb_typed::changes::lanes::{LaneCount, LaneProgress, Layout};
-    use rtdb_value::cell::{KeyHashRange, PLACE_CELLS};
+    use rtdb_domain::cell::{KeyHashRange, PLACE_CELLS};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);

@@ -3,7 +3,8 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::trie::TrieConfig;
 use rtdb_typed::{bound, erase::binding::{BindingPoint, BoundUnit}};
-use rtdb_value::{cell::Cell, unit_digest::UnitAnchorKey};
+use rtdb_value::{unit_digest::UnitAnchorKey};
+use rtdb_value::cell::{Cell};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis, position::{TransactionKey, TxId}},
     rtdb_keys::lineage::LineageKeys,
@@ -584,7 +585,7 @@ impl HeadState {
 
     /// This head with the merge whose `Place` at `place` moves `moved` into it pending in its catalog (SHARD-v2 R60 P1 §3,
     /// [`BoundedCatalog::with_pending_merge`]): what home folds beside the `Place` in its placement map.
-    pub fn with_pending_merge(&self, place: Version, moved: rtdb_value::cell::CellMask) -> Self {
+    pub fn with_pending_merge(&self, place: Version, moved: rtdb_domain::cell::CellMask) -> Self {
         if moved.is_empty() { return self.clone(); }
         self.clone().with_catalog(Arc::new(self.catalog().with_pending_merge(place, moved)))
     }

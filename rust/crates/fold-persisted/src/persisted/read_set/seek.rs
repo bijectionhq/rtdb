@@ -159,7 +159,7 @@ pub struct IidWindow {
 /// Resolves a physical-IID prefix at one retained cut, without splitting any cell.
 pub async fn seek_iid_window(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut,
-    cells: rtdb_value::cell::CellRange, target: std::num::NonZeroUsize, admission: &mut Admission,
+    cells: rtdb_domain::cell::CellRange, target: std::num::NonZeroUsize, admission: &mut Admission,
 ) -> Result<IidWindow> {
     const MAX_CELL_ROWS: usize = 4096;
     if target.get() > MAX_CELL_ROWS { return Err(row_window_exhausted()); }

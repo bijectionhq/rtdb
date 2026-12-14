@@ -370,7 +370,7 @@ impl Dialer {
     }
 
     /// Dials one registered data member as the cell ingress, before a client request can leave the ingress.
-    pub async fn open_ingress_http2(&self, pool: &rtdb_value::names::PoolName, member: &crate::rank::Candidate) -> Result<NetStream> {
+    pub async fn open_ingress_http2(&self, pool: &rtdb_domain::names::PoolName, member: &crate::rank::Candidate) -> Result<NetStream> {
         if !self.identity().scope().is_ingress() {
             return Err(unauthenticated());
         }
@@ -535,7 +535,7 @@ pub async fn serve(
                     if !admits_ingress_http2(&scope, channel.peer()) {
                         return Err(open_forbidden());
                     }
-                    let pool = rtdb_value::names::PoolName::try_from(scope.pool().to_owned())?;
+                    let pool = rtdb_domain::names::PoolName::try_from(scope.pool().to_owned())?;
                     let ingress = handler.ingress_http2().ok_or_else(open_forbidden)?;
                     return ingress.accept_cell_ingress(channel.into_stream(), pool);
                 }
@@ -625,7 +625,7 @@ pub fn unreachable(addr: &str) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::names::NodeId;
+    use rtdb_domain::names::NodeId;
 
     fn certified(pool: &str) -> Certified {
         Certified {
@@ -763,7 +763,7 @@ mod tests {
         assert!(!admits(&control, &certified(CONTROL_POOL), &rotated));
 
         let rotation = Request::RotateGrantRoot(rtdb_trust::rotation::Rotation {
-            root_id: rtdb_value::names::RootId::try_from("assignment".to_owned()).unwrap(),
+            root_id: rtdb_domain::names::RootId::try_from("assignment".to_owned()).unwrap(),
             from_version: 1,
             ceiling: rtdb_trust::capability::RootCeiling {
                 pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
@@ -812,7 +812,7 @@ mod tests {
         use crate::standing::ReceiptKey;
         use crate::{control::{PlacedAttach, PlacedAttachAudience, PlacedCreate}, name::DatabaseName, pool_envelope::PoolClass, records::{DatabaseClass}};
         use rtdb_format::census::CensusRegister;
-        use rtdb_value::tenant::{TenantSelector, TenantSelectors};
+        use rtdb_domain::tenant::{TenantSelector, TenantSelectors};
 
         let audience = TenantSelectors::provision(
             TenantSelector::CapabilityKey { cell: "cell-a".to_owned().try_into().unwrap(), key_digest: [8; 32] }, None,

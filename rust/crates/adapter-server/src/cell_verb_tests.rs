@@ -29,7 +29,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         capability::{Chain, Coverage, DUE_TICKET_MICROS, LabelCoverage, Leaf, RootCeiling, RootRef, RootRule, RootTransition},
         rights::{Right, RightSet},
     };
-    use rtdb_value::names::{CellName, RootId};
+    use rtdb_domain::names::{CellName, RootId};
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));

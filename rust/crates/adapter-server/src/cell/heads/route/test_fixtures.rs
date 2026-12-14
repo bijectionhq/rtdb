@@ -399,7 +399,7 @@ pub async fn route_feed_chains(fixture: &Fixture, store: rtdb_blob::RegisterSpac
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
     use rtdb_trust::capability::{Chain, Coverage, DUE_TICKET_MICROS, Leaf, RootCeiling, RootRef, RootRule, RootTransition};
-    use rtdb_value::names::{CellName, RootId};
+    use rtdb_domain::names::{CellName, RootId};
 
     let key = NodeKey::generate().unwrap();
     let roots = GrantRoots::new(store, Cell::new("cell"));

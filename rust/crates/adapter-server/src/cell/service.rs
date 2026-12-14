@@ -343,7 +343,7 @@ impl CellService {
             let pool = rtdb_cell::peer::data_pool(&body.pool).map_err(|error| {
                 anomaly_refusal(&error).unwrap_or(Reason::InvalidRequest(Empty {}))
             })?;
-            let target = rtdb_value::names::PoolName::try_from(pool.as_str().to_owned())
+            let target = rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())
                 .map_err(|_| Reason::InvalidRequest(Empty {}))?;
             let capability = admitted.principal().capability()
                 .filter(|capability| capability.leaf().admits_pool_retirement(&target))
@@ -452,7 +452,7 @@ impl CellService {
     async fn rotate_grant_root(&self, request: Request<proto::RotateGrantRootRequest>) -> Result<Response<proto::RotateGrantRootReply>, Status> {
         use proto::{Empty, refusal::{Reason, Unsupported}, rotate_grant_root_reply::Outcome};
         use rtdb_trust::rotation::Rotation;
-        use rtdb_value::names::RootId;
+        use rtdb_domain::names::RootId;
 
         let call = PublicCall::of(&request)?;
         let body = request.into_inner();

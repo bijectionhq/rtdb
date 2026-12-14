@@ -70,7 +70,7 @@ impl CompactionInput {
 
     /// This input read at the cells its catalog masks it to (SHARD-v2 R60 P1 §5): its rows outside them are dropped as it
     /// is read, as every read drops them, so the output carries no mask.
-    fn with_owned(mut self, owned: Option<rtdb_value::cell::CellMask>) -> Self {
+    fn with_owned(mut self, owned: Option<rtdb_domain::cell::CellMask>) -> Self {
         self.trie = self.trie.with_owned(owned);
         self
     }

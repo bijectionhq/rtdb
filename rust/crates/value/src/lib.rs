@@ -1,5 +1,6 @@
 //! Passive values, time, numeric text, and errors.
 
+pub mod cell;
 pub mod admission;
 pub mod calendar;
 #[cfg(feature = "arrow")]
@@ -7,8 +8,8 @@ pub mod calendar_value;
 #[cfg(feature = "arrow")]
 pub mod canonical_size;
 pub mod compat;
+pub mod claim;
 pub mod coord;
-pub mod domain;
 #[cfg(feature = "arrow")]
 pub mod decimal_arrow;
 pub mod decimal_float;
@@ -36,6 +37,7 @@ pub mod murmur3;
 pub mod numeric;
 #[cfg(feature = "arrow")]
 pub mod numeric_list;
+pub mod object;
 pub mod order;
 pub mod ordered;
 pub mod ordered_hex;
@@ -56,6 +58,4 @@ pub mod value;
 pub mod zone;
 pub mod unit_digest;
 
-// Shared imports for existing consumers of domain and compatibility types.
 pub use compat::type_edn;
-pub use domain::{cell, cell_account, claim, names, object, principal_revocation, rendezvous, tenant};

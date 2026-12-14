@@ -18,7 +18,8 @@ use rtdb_fold_persisted::persisted::{DataProjection, route_pages};
 use rtdb_format::{batch::EventBatch, event::PageEvent, table_keys::TableSlug};
 use rtdb_store::{ExpectedObject, ObjectRead};
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
-use rtdb_value::{cell::Cell, error::Result, id::{Iid, TableRef}, time::EventOp, unit_digest::UnitAnchorKey};
+use rtdb_value::{error::Result, id::{Iid, TableRef}, time::EventOp, unit_digest::UnitAnchorKey};
+use rtdb_value::cell::{Cell};
 
 /// What a file's rows attach: each unit and the cell of the row it is attached to.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -16,7 +16,7 @@ pub(super) struct InputSegment {
     pub(super) key: TrieKey,
     pub(super) data: PrimaryReader,
     pub(super) cap: Option<ForkCap>,
-    pub(super) owned: Option<Arc<rtdb_value::cell::CellMask>>,
+    pub(super) owned: Option<Arc<rtdb_domain::cell::CellMask>>,
     pub(super) data_digest: [u8; 32],
 }
 

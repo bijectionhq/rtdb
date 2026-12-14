@@ -52,7 +52,8 @@ async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
         pool_reads::HomeRoute,
     };
     use rtdb_history::certificate::{Selection, SingleLogTimeWitness};
-    use rtdb_value::{cell::CellRange, coord::{DatabaseId, Version}, id::TableRef};
+    use rtdb_value::{coord::{DatabaseId, Version}, id::TableRef};
+    use rtdb_domain::{cell::CellRange};
 
     let cell = Cell::new();
     let owner = cell.start_node().await.unwrap();

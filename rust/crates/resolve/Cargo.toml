@@ -7,6 +7,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+rtdb-domain.workspace = true
 rtdb-budget.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-keys.workspace = true
@@ -26,7 +27,6 @@ arrow-buffer.workspace = true
 arrow-schema.workspace = true
 async-trait.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
 tokio-util.workspace = true
 
 [dev-dependencies]

@@ -874,7 +874,7 @@ fn placed_registry() -> TableCatalog {
 
 
 /// The upper half of the cell space.
-fn upper_cells() -> CellMask { CellMask::of([rtdb_value::cell::CellRange::new(1 << 63, None).unwrap()]) }
+fn upper_cells() -> CellMask { CellMask::of([rtdb_domain::cell::CellRange::new(1 << 63, None).unwrap()]) }
 
 
 #[test]
@@ -917,7 +917,7 @@ fn legacy_placed_tails_are_refused_with_the_typed_format_anomaly() {
 fn a_birth_admits_a_shared_name_once_at_its_lower_admission_and_honours_each_listing_s_mask() {
     use rtdb_catalog::publish::MergeFence;
     let own = database_id();
-    let lower = CellMask::of([rtdb_value::cell::CellRange::new(0, Some(1 << 63)).unwrap()]);
+    let lower = CellMask::of([rtdb_domain::cell::CellRange::new(0, Some(1 << 63)).unwrap()]);
     let record = |event: CatalogEvent| match event { CatalogEvent::Publish(record) => record, _ => unreachable!("a flush") };
     let early = TableCat::default().publish(Version(2), own, own, &record(flush(0, 1, 101)), MergeFence::NONE).unwrap();
     fn edit_leaves(cat: &mut TableCat, edit: impl Fn(&mut Leaf)) {

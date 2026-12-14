@@ -12,7 +12,8 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_auth::{Authorized, DatabaseTarget, LabelCoverage, Principal, Right, RightSet};
 use rtdb_database::serving::AttachmentAccess;
-use rtdb_value::{labels::ReaderScope, names::{CellName, PoolName}};
+use rtdb_value::{labels::ReaderScope};
+use rtdb_domain::{names::{CellName, PoolName}};
 use crate::{
     AdmittedQuery, NativeWrite, ServingScope, StatementRead, TransactionWriter,
     connection::Caller,

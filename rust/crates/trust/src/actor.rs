@@ -1,6 +1,9 @@
 //! Canonical coordinates of a verified principal, with distinct digest purposes.
 
-use rtdb_value::{admission::PermitOrigin, hash::Digest as ActorDigest, names::CellName, tenant::TenantSelector};
+use rtdb_value::{hash::Digest as ActorDigest};
+
+use rtdb_domain::admission::{PermitOrigin};
+use rtdb_domain::{names::CellName, tenant::TenantSelector};
 use sha2::{Digest, Sha256};
 
 use crate::{capability::LabelCoverage, rights::RightSet};
@@ -106,7 +109,7 @@ pub fn installation_principal(actor: &TenantSelector) -> String {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::names::CellName;
+    use rtdb_domain::names::CellName;
 
     use super::*;
 

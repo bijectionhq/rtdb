@@ -8,7 +8,8 @@
 
 use rtdb_crypto::KeyDigest;
 use rtdb_effects::WallTime;
-use rtdb_value::{error::{Anomaly, Result}, names::CellName, principal_revocation::PrincipalRevocations};
+use rtdb_value::{error::{Anomaly, Result}};
+use rtdb_domain::{names::CellName, principal_revocation::PrincipalRevocations};
 use sha2::{Digest, Sha256};
 
 use crate::errors::OPERATOR_DENIED;
@@ -157,7 +158,7 @@ fn denied(message: &'static str) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::principal_revocation::TerminalPrincipalRevocation;
+    use rtdb_domain::principal_revocation::TerminalPrincipalRevocation;
 
     use super::*;
 

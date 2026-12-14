@@ -30,7 +30,6 @@ use rtdb_typed::{
     recorded_answer::RecordedAnswer,
 };
 use rtdb_value::{
-    cell::{Cell, CellRange},
     coord::{Cut as Basis, DatabaseId, TimedCut as Cut},
     error::{Anomaly, Result},
     id::{EntityId, Iid, Place, TableRef, TypedRange},
@@ -41,6 +40,8 @@ use rtdb_value::{
     time::Interval,
     value::Value,
 };
+use rtdb_domain::{cell::{CellRange}};
+use rtdb_value::cell::{Cell};
 use sha2::Digest as _;
 use tokio_util::sync::CancellationToken;
 

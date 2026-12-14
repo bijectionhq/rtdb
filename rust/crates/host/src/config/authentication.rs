@@ -176,13 +176,13 @@ fn rules(values: Option<Vec<Yaml>>) -> Result<Vec<MethodRule>> {
 
 #[derive(Debug)]
 struct InstallationAdministrators {
-    administrators: BTreeSet<rtdb_value::tenant::TenantSelector>,
-    creators: BTreeSet<rtdb_value::tenant::TenantSelector>,
+    administrators: BTreeSet<rtdb_domain::tenant::TenantSelector>,
+    creators: BTreeSet<rtdb_domain::tenant::TenantSelector>,
 }
 
 impl rtdb_adapter_server::admin::installation::InstallationAdminAuthority for InstallationAdministrators {
     fn authorize(
-        &self, actor: &rtdb_value::tenant::TenantSelector, action: rtdb_adapter_server::admin::installation::InstallationAdminAction<'_>,
+        &self, actor: &rtdb_domain::tenant::TenantSelector, action: rtdb_adapter_server::admin::installation::InstallationAdminAction<'_>,
     ) -> Result<()> {
         if self.administrators.contains(actor)
             || matches!(action, rtdb_adapter_server::admin::installation::InstallationAdminAction::Create { .. }) && self.creators.contains(actor)
@@ -207,8 +207,8 @@ pub(super) fn installation_administrators(
 
 fn installation_selectors(
     field: &str, values: Option<Vec<Yaml>>,
-) -> Result<BTreeSet<rtdb_value::tenant::TenantSelector>> {
-    use rtdb_value::{names::CellName, tenant::{TenantSelector, TenantSelectors}};
+) -> Result<BTreeSet<rtdb_domain::tenant::TenantSelector>> {
+    use rtdb_domain::{names::CellName, tenant::{TenantSelector, TenantSelectors}};
 
     let mut principals = BTreeSet::new();
     for value in values.into_iter().flatten() {
@@ -234,7 +234,7 @@ fn installation_selectors(
 mod installation_tests {
     use super::*;
     use rtdb_adapter_server::admin::installation::InstallationAdminAction::{Create, Delete};
-    use rtdb_value::tenant::TenantSelector;
+    use rtdb_domain::tenant::TenantSelector;
 
     #[test]
     fn installation_grants_distinguish_issuer_realm_and_action() {

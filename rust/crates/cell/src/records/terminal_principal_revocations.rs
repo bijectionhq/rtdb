@@ -6,6 +6,8 @@ use parking_lot::Mutex;
 use rtdb_blob::{ChildCursor, ChildRequest, ChildTail};
 use rtdb_value::{
     error::{Anomaly, Result}, hash::Digest, ordered_hex::hex_bytes,
+};
+use rtdb_domain::{
     principal_revocation::{PrincipalRevocations, TerminalPrincipalRevocation},
 };
 use uuid::Uuid;
@@ -114,9 +116,9 @@ impl ControlRecords {
     }
 
     /// Claims the current terminal observation for this exact, already authenticated application actor.
-    pub async fn require_current_actor(&self, cell: &Cell, actor: &rtdb_value::tenant::TenantSelector) -> Result<()> {
+    pub async fn require_current_actor(&self, cell: &Cell, actor: &rtdb_domain::tenant::TenantSelector) -> Result<()> {
         use rtdb_trust::actor::{Purpose, digest};
-        let realm = rtdb_value::names::CellName::try_from(cell.as_str().to_owned())?;
+        let realm = rtdb_domain::names::CellName::try_from(cell.as_str().to_owned())?;
         let denied = || Anomaly::from_code(crate::errors::ACCESS_DENIED, "The installation authority is unavailable");
         if actor.member_in(&realm).is_none() { return Err(denied()); }
         let principal = digest(Purpose::TerminalRevocation, actor);

@@ -2,7 +2,7 @@ use rtdb_grpc::status;
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_value::tenant::TenantSelector;
+use rtdb_domain::tenant::TenantSelector;
 use tonic::Status;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

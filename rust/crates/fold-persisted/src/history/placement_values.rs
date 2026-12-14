@@ -1,7 +1,8 @@
 //! Ownership coordinates exchanged across the head decision and erasure ports.
 
 use rtdb_format::log_record::scope::{PlaceRange};
-use rtdb_value::cell::{Cell, CellRange};
+use rtdb_domain::cell::{CellRange};
+use rtdb_value::cell::{Cell};
 use serde::{Deserialize, Serialize};
 
 const TOP: u128 = 1 << 64;

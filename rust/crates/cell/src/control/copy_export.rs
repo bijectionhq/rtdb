@@ -8,9 +8,9 @@ use rtdb_trust::{
     capability::{Chain, PoolRoots, RootRegisterRead},
     trust_roots::TrustRootFreshness,
 };
-use rtdb_value::{
-    admission::WriteAdmission,
-    error::{Anomaly, Result},
+use rtdb_value::{error::{Anomaly, Result}};
+use rtdb_domain::admission::{WriteAdmission};
+use rtdb_domain::{
     names::CellName,
     tenant::{TenantMember, TenantSelector, TenantSelectors},
 };

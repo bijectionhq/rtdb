@@ -11,6 +11,7 @@ publish.workspace = true
 cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
 
 [dependencies]
+rtdb-domain.workspace = true
 libc = "0.2"
 rtdb-reclaim-ledger.workspace = true
 rtdb-lineage.workspace = true

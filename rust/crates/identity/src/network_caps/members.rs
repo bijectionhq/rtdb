@@ -6,7 +6,8 @@ use rtdb_net::{
     Acceptance, BoundListener, NetAddress, NetStream, Network, dial_name, timeout,
     listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening},
 };
-use rtdb_value::{error::{Anomaly, Result}, names::NodeId};
+use rtdb_value::{error::{Anomaly, Result}};
+use rtdb_domain::{names::NodeId};
 use rustls::{ClientConfig, ServerConfig, pki_types::ServerName};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_util::sync::CancellationToken;

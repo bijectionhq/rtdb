@@ -1,8 +1,10 @@
 use std::collections::BTreeSet;
 
 use rtdb_value::{
-    cell::KeyHashRange,
     error::{Anomaly, IncorrectKind, Kind, Result},
+};
+use rtdb_domain::{
+    cell::KeyHashRange,
 };
 
 use crate::{interest::Selection, model::{MAX_KEY_BYTES, TableName, declared_identifier}};

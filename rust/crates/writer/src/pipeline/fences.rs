@@ -33,7 +33,7 @@ pub trait FenceRegisters: Send + Sync {
 /// The authenticated, complete Cell Control view used by the ordering task.
 #[async_trait::async_trait]
 pub trait PrincipalRevocationReader: Send + Sync {
-    async fn read_principal_revocations(&self, cell: &Cell) -> Result<Arc<rtdb_value::principal_revocation::PrincipalRevocations>>;
+    async fn read_principal_revocations(&self, cell: &Cell) -> Result<Arc<rtdb_domain::principal_revocation::PrincipalRevocations>>;
 }
 
 /// Admission at the current open. Claim tags live in the ordered fold.

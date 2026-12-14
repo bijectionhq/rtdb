@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_blob::{error::Result, key::ObjectKey};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::names::NodeId;
+use rtdb_domain::names::NodeId;
 use tokio::sync::Semaphore;
 
 /// Domain separator for zone peer-cache rendezvous ranking.
@@ -116,7 +116,7 @@ impl PeerFetch {
             .filter(|node| *node != self.this)
             .map(|node| (peer_rank_id(node), node))
             .collect();
-        rtdb_value::rendezvous::rank(PEER_CACHE_DOMAIN, key.as_str(), &peers, |(node, _)| {
+        rtdb_domain::rendezvous::rank(PEER_CACHE_DOMAIN, key.as_str(), &peers, |(node, _)| {
             node.as_str()
         })
         .first()

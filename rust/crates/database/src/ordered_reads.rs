@@ -57,7 +57,7 @@ impl<'a> OrderedRanges<'a> {
     }
 
     pub(crate) async fn seek_iid_window(
-        &self, table: &TableRef, cells: rtdb_value::cell::CellRange, target: std::num::NonZeroUsize, budget: &mut ReadBudget,
+        &self, table: &TableRef, cells: rtdb_domain::cell::CellRange, target: std::num::NonZeroUsize, budget: &mut ReadBudget,
     ) -> Result<rtdb_fold_persisted::persisted::IidWindow> {
         rtdb_fold_persisted::persisted::seek_iid_window(
             &*self.head, self.storage.engine_files(), table, self.cut, cells, target, &mut budget.0,

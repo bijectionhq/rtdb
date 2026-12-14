@@ -5,7 +5,7 @@ use std::num::NonZeroU64;
 
 use rtdb_store::register::{Db, Pool};
 use rtdb_tx::founder_authority::{FounderAuthority, StaleWorkBound};
-use rtdb_value::tenant::TenantSelectors;
+use rtdb_domain::tenant::TenantSelectors;
 use serde::{Deserialize, Serialize};
 
 use crate::lifecycle::restore_points::RestorePoints;

@@ -275,14 +275,14 @@ impl HeadAccess {
     }
 
     pub async fn binding(
-        &self, database: Uuid, user: Option<rtdb_value::tenant::TenantMember<'_>>, may_read: impl FnOnce(Option<&str>) -> Result<bool>,
+        &self, database: Uuid, user: Option<rtdb_domain::tenant::TenantMember<'_>>, may_read: impl FnOnce(Option<&str>) -> Result<bool>,
     ) -> Result<std::result::Result<Binding, BindingRefusal>> {
         Ok(head_evidence::binding(&self.registers, &self.cell, Db(database), user, may_read).await?.map(Binding::from))
     }
 
     /// The published logical database of an owner feed, with its route generation from the same directory read.
     pub async fn owner_feed_binding(
-        &self, database: Uuid, user: Option<rtdb_value::tenant::TenantMember<'_>>, name: Option<&str>,
+        &self, database: Uuid, user: Option<rtdb_domain::tenant::TenantMember<'_>>, name: Option<&str>,
     ) -> Result<std::result::Result<(Binding, crate::records::RouteGeneration), BindingRefusal>> {
         Ok(head_evidence::binding(&self.registers, &self.cell, Db(database), user, |bound| {
             Ok(bound.is_some_and(|bound| name.is_none_or(|name| bound == name)))
@@ -336,7 +336,7 @@ impl HeadAccess {
     /// Authorizes a read of a sealed database, including after a drop during its retention hold,
     /// using the database's original pool and name recorded with its settled terminal decision.
     pub async fn sealed_binding(
-        &self, database: Uuid, user: Option<rtdb_value::tenant::TenantMember<'_>>, may_read: impl FnOnce(Option<&str>) -> Result<bool>,
+        &self, database: Uuid, user: Option<rtdb_domain::tenant::TenantMember<'_>>, may_read: impl FnOnce(Option<&str>) -> Result<bool>,
     ) -> Result<std::result::Result<Binding, BindingRefusal>> {
         let db = Db(database);
         let records = self.registers.control_records();
@@ -596,7 +596,7 @@ impl HeadAccess {
     }
 
     pub async fn admitted_birth_feed_key(
-        &self, database: Uuid, member: Option<rtdb_value::tenant::TenantMember<'_>>,
+        &self, database: Uuid, member: Option<rtdb_domain::tenant::TenantMember<'_>>,
     ) -> Result<Option<Vec<u8>>> {
         let binding = self.registers.control_records().binding(&self.cell, Db(database)).await?;
         Ok(binding.filter(|binding| binding.access.admits(member))
@@ -621,7 +621,7 @@ impl HeadAccess {
 
     /// Reopens the source departure and current verified destination for a covered read.
     pub async fn moved_from(
-        &self, source_pool: &str, database: Uuid, member: Option<rtdb_value::tenant::TenantMember<'_>>,
+        &self, source_pool: &str, database: Uuid, member: Option<rtdb_domain::tenant::TenantMember<'_>>,
     ) -> Result<Option<(Vec<u8>, crate::records::RouteRecord)>> {
         let db = Db(database);
         let records = self.registers.control_records();

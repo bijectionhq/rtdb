@@ -1616,7 +1616,8 @@ async fn a_keyed_wire_interest_never_admits_an_ordinary_selection() {
 async fn a_bound_keyed_registration_returns_its_guard_and_complete_constituent_frontier() {
     use proto::{changes_command::Command, changes_reply::Outcome, interest::Target};
     use rtdb_typed::changes::{WriterChangeCursor, lanes::Lane};
-    use rtdb_value::{cell::KeyHashRange, coord::Version};
+    use rtdb_value::{coord::Version};
+    use rtdb_domain::{cell::KeyHashRange};
 
     let range = KeyHashRange::new(17, 100).unwrap();
     let lane = Lane::uniform(range, WriterChangeCursor::commit(Version(2)), Version(3));

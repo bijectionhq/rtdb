@@ -5,12 +5,12 @@ use std::collections::BTreeMap;
 use prost::Message;
 use rtdb_typed::{changes::KeySelector, model::declared_identifier};
 use rtdb_value::{
-    cell::Cell,
     coord::Version,
     error::{Anomaly, Result},
     id::{Iid, TableRef},
     schema::{Schema, SchemaId},
 };
+use rtdb_value::cell::{Cell};
 
 use crate::{proto, schemas::{ROW_ADDRESSES_ID, ROW_ADDRESSES_NAME}};
 

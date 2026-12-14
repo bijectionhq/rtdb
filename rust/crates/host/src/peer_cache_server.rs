@@ -12,7 +12,8 @@ use rtdb_read_tiers::peer_cache::{
     MAX_PEER_RANGE_BYTES, PeerCacheConfig, PeerFetch, PeerTransport,
 };
 use rtdb_read_tiers::DiskCache;
-use rtdb_value::{error::Result, names::NodeId};
+use rtdb_value::{error::Result};
+use rtdb_domain::{names::NodeId};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use rtdb_identity::network_caps::{Cache, MemberChannel, MemberDialer, MemberListener, NamedMember};
 use rtdb_net::BoundListener;

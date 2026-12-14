@@ -109,7 +109,7 @@ pub(super) fn trust_of(message: proto::TrustRevocations) -> Result<rtdb_fold_per
     let rows = message.rows.into_iter().map(|row| {
         let principal = array(row.principal, "revoked principal")?;
         let id = uuid::Uuid::from_slice(&row.revocation_id).map_err(|_| invalid_record())?;
-        rtdb_value::principal_revocation::TerminalPrincipalRevocation::new(row.cell, principal, id)
+        rtdb_domain::principal_revocation::TerminalPrincipalRevocation::new(row.cell, principal, id)
     }).collect::<Result<_>>()?;
     rtdb_fold_persisted::history::TrustRevocations::new(rows)?.ok_or_else(invalid_record)
 }

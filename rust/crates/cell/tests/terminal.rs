@@ -151,7 +151,7 @@ async fn setup(db: Db) -> (ControlRecords, LifecycleDesk) {
     use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, local::LocalAuthority, UrnSubjectCodec};
     let wall = rtdb_effects::system::wall();
     let authority = LocalAuthority::new(wall.clone(), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
-    let subject = NodeSubject::member(rtdb_value::names::NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::control(cell.as_str()).unwrap());
+    let subject = NodeSubject::member(rtdb_domain::names::NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::control(cell.as_str()).unwrap());
     let control = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap();
     records.create_founder_authority(&cell, db, &pool, rtdb_tx::founder_authority::StaleWorkBound::Undeclared, &control).await.unwrap();
     let acts = Arc::new(LifecycleActs::new(
@@ -188,7 +188,7 @@ async fn terminal_retention_cannot_exceed_the_policy_cap() {
         10,
         LifecycleRequest::Create {
             founder: rtdb_cell::lifecycle::desk::FounderProvision::Declare { stale_work_bound_micros: None },
-            audience: rtdb_value::tenant::TenantSelectors::for_local("c".to_owned().try_into().unwrap(), "op", None).unwrap(),
+            audience: rtdb_domain::tenant::TenantSelectors::for_local("c".to_owned().try_into().unwrap(), "op", None).unwrap(),
             custody_edep: None,
             name: name.clone(),
             pool: Pool::new("p"),
@@ -236,7 +236,7 @@ async fn a_plain_drop_refuses_a_terminal_seal_without_creating_evidence() {
         10,
         LifecycleRequest::Create {
             founder: rtdb_cell::lifecycle::desk::FounderProvision::Declare { stale_work_bound_micros: None },
-            audience: rtdb_value::tenant::TenantSelectors::for_local("c".to_owned().try_into().unwrap(), "op", None).unwrap(),
+            audience: rtdb_domain::tenant::TenantSelectors::for_local("c".to_owned().try_into().unwrap(), "op", None).unwrap(),
             custody_edep: None,
             name: name.clone(),
             pool: Pool::new("p"),

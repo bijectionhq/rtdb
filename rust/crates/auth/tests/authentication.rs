@@ -83,7 +83,7 @@ async fn root_password_changes_method_without_granting_another_user_root() {
     assert!(named.tenant_member().is_none());
     let owner = trust.authenticate_default_trust().unwrap();
     assert!(owner.proved_account().is_none());
-    assert!(matches!(owner.tenant_member(), Some(rtdb_value::tenant::TenantMember::Local("rtdb"))));
+    assert!(matches!(owner.tenant_member(), Some(rtdb_domain::tenant::TenantMember::Local("rtdb"))));
     assert!(principal.proved_account().is_some());
     assert!(named.authorize_control("rtdb").is_ok());
     assert!(principal.authorize_control("rtdb").is_ok());
@@ -145,7 +145,7 @@ async fn configured_users_require_proof_and_reject_unsupported_oauth() {
     assert_eq!(auth.known_users(), vec!["alice"]);
     let alice = auth.verify_password("alice", "secret").await.unwrap();
     assert_eq!(alice.user_id(), Some("alice"));
-    for database in [rtdb_value::names::DEFAULT_DATABASE, "tenant"] {
+    for database in [rtdb_domain::names::DEFAULT_DATABASE, "tenant"] {
         assert_eq!(alice.rights_on(database), rtdb_trust::rights::RightSet::NONE);
     }
     let wrong = auth.verify_password("alice", "wrong").await.err().unwrap();

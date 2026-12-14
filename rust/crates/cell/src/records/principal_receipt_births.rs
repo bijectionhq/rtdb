@@ -1,7 +1,8 @@
 //! Control resolves a full key in its authenticated actor's namespace before first admission.
 
 use rtdb_trust::actor::{Purpose, digest};
-use rtdb_value::{error::{Anomaly, Result}, names::CellName, ordered_hex::hex_bytes, tenant::TenantSelector, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, ordered_hex::hex_bytes, timestamp::Timestamp};
+use rtdb_domain::{names::CellName, tenant::TenantSelector};
 use serde::{Deserialize, Serialize};
 
 use super::{CasOutcome, Cell, ControlFamily, ControlRecords, Db, Pool, Register, RegisterKey};

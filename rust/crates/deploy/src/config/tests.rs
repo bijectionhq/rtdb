@@ -330,10 +330,10 @@ fn a_control_config_carries_the_exact_genesis_database_id_name_and_pool() {
     assert_eq!(database.pool.as_str(), "pool-a");
     assert_eq!(database.stale_work_bound_micros, Some(2_592_000_000_000));
     assert_eq!(database.access, rtdb_cell::lifecycle::desk::GenesisCreator::for_principal("rtdb"));
-    let cell = rtdb_value::names::CellName::try_from("local".to_owned()).unwrap();
+    let cell = rtdb_domain::names::CellName::try_from("local".to_owned()).unwrap();
     let access = database.tenant_grants.as_ref().unwrap();
-    assert!(access.admits(&cell, rtdb_value::tenant::TenantMember::CapabilityKey { cell: &cell, key_digest: [0xab; 32] }));
-    assert!(!access.admits(&cell, rtdb_value::tenant::TenantMember::CapabilityKey { cell: &cell, key_digest: [0xcd; 32] }));
+    assert!(access.admits(&cell, rtdb_domain::tenant::TenantMember::CapabilityKey { cell: &cell, key_digest: [0xab; 32] }));
+    assert!(!access.admits(&cell, rtdb_domain::tenant::TenantMember::CapabilityKey { cell: &cell, key_digest: [0xcd; 32] }));
     assert_eq!(database.database_id.0.to_string(), "4a7c7c75-a187-4a56-8e0b-9bbcedc18c6f");
 }
 

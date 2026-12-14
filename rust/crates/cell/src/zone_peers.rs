@@ -11,7 +11,8 @@ use std::sync::Arc;
 
 use rtdb_read_tiers::peer_cache::ZonePeers;
 use rtdb_store::register::Pool;
-use rtdb_value::{error::{Anomaly, Result}, names::NodeId};
+use rtdb_value::{error::{Anomaly, Result}};
+use rtdb_domain::{names::NodeId};
 use uuid::Uuid;
 
 use crate::membership::{CacheRoute, Membership};

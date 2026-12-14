@@ -13,7 +13,8 @@ use rtdb_effects::{Effects, Tick};
 use rtdb_grpc::origin::{GATEWAY_ANSWER_DEADLINE_HEADER, set_routed_client};
 use rtdb_identity::ingress::{ClientPoolTrust, IngressClient};
 use rtdb_net::{NetStream, listen::Listening};
-use rtdb_value::{error::{Anomaly, Result}, names::PoolName};
+use rtdb_value::{error::{Anomaly, Result}};
+use rtdb_domain::{names::PoolName};
 use rtdb_adapter_api::pool_relay::{FAMILY_RELAY_FEATURE, authorized_pool_feature, ingress_only_path};
 use rtdb_wire::grpc::{anomaly, pool::take_target};
 use tokio::sync::OnceCell;
@@ -229,7 +230,7 @@ mod tests {
     use super::*;
     use prost::Message;
     use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType};
-    use rtdb_value::names::CellName;
+    use rtdb_domain::names::CellName;
     use rtdb_adapter_api::pool_relay::OWNER_RELAY_FEATURE;
     use rtdb_wire::{gateway::v1::RoutedClient, grpc::pool::{POOL_TARGET_HEADER, target, target_owner_feed}};
     use std::time::{Duration, UNIX_EPOCH};

@@ -9,7 +9,8 @@ use std::{pin::Pin, sync::Arc, task::{Context, Poll}, time::SystemTime};
 use rtdb_crypto::KeyDigest;
 use rtdb_effects::{Tick, WallClock};
 use rtdb_net::{NetAddress, NetStream};
-use rtdb_value::{error::{Anomaly, Result}, names::{CellName, NodeId}};
+use rtdb_value::{error::{Anomaly, Result}};
+use rtdb_domain::{names::{CellName, NodeId}};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use crate::{Certified, NodeIdentity, PoolAddress, PoolRole, Usage, errors::INVALID_CERTIFICATE};

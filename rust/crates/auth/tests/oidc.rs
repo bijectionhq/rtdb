@@ -352,7 +352,7 @@ async fn login_outcomes_and_account_capabilities_keep_the_oidc_proof() {
         capability::{PoolRoots, PoolSigner, RootSet},
         trust_roots::TrustRootFreshness,
     };
-    use rtdb_value::names::{CellName, PoolName};
+    use rtdb_domain::names::{CellName, PoolName};
 
     let (auth, script, clock) = setup(
         vec![
@@ -460,7 +460,7 @@ async fn chain_admission_revalidates_its_account_after_waiting_for_roots() {
         capability::{PoolRoots, PoolSigner, RootSet, RootVersions},
         trust_roots::TrustRootFreshness,
     };
-    use rtdb_value::names::{CellName, PoolName};
+    use rtdb_domain::names::{CellName, PoolName};
 
     struct Lookup {
         clock: Arc<TestClock>,
@@ -568,7 +568,7 @@ async fn oidc_uses_only_the_configured_subjects_database_and_label_grant() {
     ).await;
     let principal = auth.verify_password("different-login-name", "secret").await.unwrap();
     assert_eq!(principal.rights_on("other"), RightSet::NONE);
-    assert_eq!(principal.rights_on(rtdb_value::names::DEFAULT_DATABASE), RightSet::NONE);
+    assert_eq!(principal.rights_on(rtdb_domain::names::DEFAULT_DATABASE), RightSet::NONE);
     assert_eq!(principal.rights_on("tenant"), RightSet::only(Right::Read).with(Right::ReadProtected));
     assert_eq!(principal.reader_scope("tenant"), ReaderScope::Scoped {
         labels: LabelScope { read: [b"private".to_vec()].into(), write: Default::default() },

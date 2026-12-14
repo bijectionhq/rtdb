@@ -5,7 +5,7 @@ use std::sync::{Arc, Weak};
 use async_trait::async_trait;
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_database::transaction::ResolvedEffects;
-use rtdb_value::claim::ClaimReads;
+use rtdb_domain::claim::ClaimReads;
 use rtdb_query::OverlaidCapture;
 use rtdb_tx::resolution::{ResolutionBatch, ReturnedRows, WriteIntent};
 use rtdb_tx::transaction_api::submission::SubmitOptions;

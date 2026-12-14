@@ -16,6 +16,8 @@ use rtdb_trust::{
 use rtdb_value::{
     error::{Anomaly, Result},
     hash::Digest,
+};
+use rtdb_domain::{
     names::{CellName, PoolName},
 };
 use serde::{Deserialize, Serialize};
@@ -297,7 +299,8 @@ mod tests {
         rights::{Right, RightSet},
     };
     use rtdb_crypto::signed::Signed;
-    use rtdb_value::{key_range::KeyRange, names::RootId, timestamp::Timestamp};
+    use rtdb_value::{key_range::KeyRange, timestamp::Timestamp};
+    use rtdb_domain::{names::RootId};
 
     struct SeedCustody(u8);
 

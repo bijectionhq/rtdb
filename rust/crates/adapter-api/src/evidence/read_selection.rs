@@ -9,7 +9,8 @@ use rtdb_crypto::signed::{Signable, Signed};
 use rtdb_history::certificate::{Invalid, Selection};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_typed::read::{ReadBinding, RowCell, point_keys};
-use rtdb_value::{cell::CellRange, error::Result};
+use rtdb_value::{error::Result};
+use rtdb_domain::{cell::CellRange};
 use sha2::{Digest as _, Sha256};
 
 use crate::{data::v1 as proto, typed};

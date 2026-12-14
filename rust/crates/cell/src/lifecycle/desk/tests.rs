@@ -1,5 +1,6 @@
 use crate::standing::ReceiptKey;
-use rtdb_value::{error::{OutcomeEffect, Retry}, tenant::TenantSelectors};
+use rtdb_value::{error::{OutcomeEffect, Retry}};
+use rtdb_domain::{tenant::TenantSelectors};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
@@ -106,7 +107,7 @@ async fn a_prepared_fork_is_adopted_before_its_first_route_is_published() {
     }).await.unwrap();
     let request = LifecycleRequest::Attach {
         child, name: None, pool: source.clone(), placement: destination.clone(), reservation_receipt: owner.clone(),
-        audience: rtdb_value::tenant::TenantSelectors::for_local(desk.cell().as_str().to_owned().try_into().unwrap(), "admin", None).unwrap(),
+        audience: rtdb_domain::tenant::TenantSelectors::for_local(desk.cell().as_str().to_owned().try_into().unwrap(), "admin", None).unwrap(),
     };
     let retry = ReceiptKey { key: "attach".into(), ..owner };
     let outcome = desk.admit(&caller, &retry, 1_001, request.clone()).await.unwrap();
@@ -251,9 +252,9 @@ async fn genesis_refuses_a_name_and_id_born_under_another_creator() {
     };
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     records.create_named(&cell, db, &crate::records::NamedRecord {
-        birth_access: Some(TenantAccess::restricted(rtdb_value::tenant::TenantSelectors::provision(
-            rtdb_value::tenant::TenantSelector::Local {
-                realm: rtdb_value::names::CellName::try_from(cell.to_string()).unwrap(), subject: "bob".to_owned(),
+        birth_access: Some(TenantAccess::restricted(rtdb_domain::tenant::TenantSelectors::provision(
+            rtdb_domain::tenant::TenantSelector::Local {
+                realm: rtdb_domain::names::CellName::try_from(cell.to_string()).unwrap(), subject: "bob".to_owned(),
             }, None,
         ).unwrap())),
         ..crate::records::NamedRecord::new(name.as_str())
@@ -266,8 +267,8 @@ async fn genesis_refuses_a_name_and_id_born_under_another_creator() {
     assert_eq!(desk.genesis_database(&database).await.unwrap_err().code, crate::errors::GENESIS_DATABASE_CONFLICT);
     assert!(dispatcher.0.lock().is_empty());
     let access = records.binding(&cell, db).await.unwrap().unwrap().access;
-    assert!(access.admits(Some(rtdb_value::tenant::TenantMember::Local("bob"))));
-    assert!(!access.admits(Some(rtdb_value::tenant::TenantMember::Local("alice"))));
+    assert!(access.admits(Some(rtdb_domain::tenant::TenantMember::Local("bob"))));
+    assert!(!access.admits(Some(rtdb_domain::tenant::TenantMember::Local("alice"))));
 }
 
 /// K11: a drop's deadline is the keepers' lower bound plus the bound the desk was configured with, not a default.

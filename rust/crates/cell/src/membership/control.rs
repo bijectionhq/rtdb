@@ -65,7 +65,7 @@ impl Membership {
                     ControlRank::RegisterDisposal(subject) => (b"rtdb.cell.register-disposal.v1\0", subject),
                     ControlRank::ClassBalance(class) => (b"rtdb.cell.class-balancer.v1\0", class),
                 };
-                rtdb_value::rendezvous::rank(domain, key, &live, |member| member.member.value.rank_id())
+                rtdb_domain::rendezvous::rank(domain, key, &live, |member| member.member.value.rank_id())
                     .into_iter().cloned().collect()
             }
         };

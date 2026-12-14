@@ -8,7 +8,8 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use rtdb_net::{Acceptance, BoundListener, NetStream, Network, dial_name, timeout};
 use rtdb_net::listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening};
-use rtdb_value::{cell::Cell, coord::DatabaseId, error::{Anomaly, Result}};
+use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
+use rtdb_value::cell::{Cell};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
@@ -189,7 +190,7 @@ pub async fn serve(listener: Box<dyn BoundListener>, splice: Arc<Splice>, cancel
 /// The first DNS label of the pool hostname.
 pub fn sni_pool(host: &str) -> Option<String> {
     let label = host.split('.').next()?.to_ascii_lowercase();
-    rtdb_value::names::PoolName::try_from(label).ok().map(String::from)
+    rtdb_domain::names::PoolName::try_from(label).ok().map(String::from)
 }
 
 /// `addr`'s host at the nodes' client port.

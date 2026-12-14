@@ -121,7 +121,7 @@ mod key_home_bucket_tests {
     use rtdb_identity::{ClientDomain, NodeIdentity, NodeSubject, PoolAddress, local::LocalAuthority, UrnSubjectCodec};
     use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};
     use rtdb_outbound::{AwsHttpClient, HttpClient, Infrastructure, InfrastructureEndpoint, NonZeroTimeout, TrustAnchors};
-    use rtdb_value::names::NodeId;
+    use rtdb_domain::names::NodeId;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use logkeeper_net::SharedHttpClient;

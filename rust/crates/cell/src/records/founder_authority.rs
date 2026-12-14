@@ -6,7 +6,8 @@ use rtdb_identity::{NodeIdentity, PoolRole, Trust, UrnSubjectCodec};
 use rtdb_tx::founder_authority::{FounderAuthority, FounderEdit, FounderEditOutcome, StaleWorkBound, signing_bytes};
 use rtdb_lineage::lineage_secrets;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{error::{ConflictKind, IncorrectKind, Kind, NotFoundKind}, names::CellName};
+use rtdb_value::{error::{ConflictKind, IncorrectKind, Kind, NotFoundKind}};
+use rtdb_domain::{names::CellName};
 use rustls::pki_types::CertificateDer;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -435,7 +436,8 @@ mod tests {
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
     use rtdb_identity::{NodeSubject, PoolAddress, SubjectCodec, local::LocalAuthority};
     use rtdb_store::register::RegisterStore;
-    use rtdb_value::{error::{OutcomeEffect, Retry}, names::NodeId};
+    use rtdb_value::{error::{OutcomeEffect, Retry}};
+    use rtdb_domain::{names::NodeId};
     use uuid::Uuid;
 
     use super::*;

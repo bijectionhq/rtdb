@@ -36,7 +36,7 @@ const RANK_DOMAIN: &[u8] = b"rtdb.cell.rank.v1\0";
 /// Orders ring candidates for `key` by rendezvous score over their rank ids, after the hard filters. Pure.
 pub fn order(key: &str, candidates: Vec<Candidate>, now: Millis, schemas: Option<&AdmittedSchemas>) -> Vec<Candidate> {
     let eligible: Vec<Candidate> = candidates.into_iter().filter(|candidate| candidate.record.is_candidate(now, schemas)).collect();
-    let ranked = rtdb_value::rendezvous::rank(RANK_DOMAIN, key, &eligible, |candidate| candidate.record.rank_id());
+    let ranked = rtdb_domain::rendezvous::rank(RANK_DOMAIN, key, &eligible, |candidate| candidate.record.rank_id());
     ranked.into_iter().cloned().collect()
 }
 
@@ -53,7 +53,7 @@ pub(crate) fn follower_order(key: &str, followers: &[Candidate], now: Millis, sc
 fn by_headroom(key: &str, eligible: Vec<Candidate>) -> Vec<Candidate> {
     let mut ranked: Vec<_> = eligible.into_iter()
         .map(|candidate| {
-            let score = rtdb_value::rendezvous::score(RANK_DOMAIN, key, candidate.record.rank_id());
+            let score = rtdb_domain::rendezvous::score(RANK_DOMAIN, key, candidate.record.rank_id());
             let sample = u64::from_be_bytes(score[..8].try_into().expect("eight score bytes")) >> 12;
             let uniform = (sample + 1) as f64 / ((1_u64 << 52) + 1) as f64;
             let headroom = 1.0 - candidate.record.utilization().clamp(0.0, 1.0);

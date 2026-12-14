@@ -299,7 +299,7 @@ async fn a_forks_own_files_are_never_capped() {
 /// with a giver that lists nothing: every file admitted before the `Place` is read at its cells in the lower half (SHARD-v2
 /// R60 P1 §3). Guessed fixture: an empty giver stands for one whose files hold no row of the moved cells.
 fn masked_catalog(files: Vec<publication::File>) -> BoundedCatalog {
-    use rtdb_value::cell::{CellMask, CellRange};
+    use rtdb_domain::cell::{CellMask, CellRange};
     let home = catalog(files);
     let table = TableRef::new("public", "foo");
     let placed = home.table_catalog().as_ref().clone()

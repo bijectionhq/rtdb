@@ -18,8 +18,10 @@ use rtdb_keys::family_head::recovery::{
 };
 use rtdb_value::{
     error::{Anomaly, ForbiddenKind, Kind, NotFoundKind, Result},
-    names::CellName,
     timestamp::Timestamp,
+};
+use rtdb_domain::{
+    names::CellName,
 };
 use uuid::Uuid;
 

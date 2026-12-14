@@ -1,7 +1,7 @@
 //! The request-level route on the cell ingress HTTP/2 endpoint.
 
 use prost::Message;
-use rtdb_value::names::PoolName;
+use rtdb_domain::names::PoolName;
 use tonic::{Request, Status, metadata::{MetadataMap, MetadataValue}};
 
 use crate::gateway::v1::PoolTarget;

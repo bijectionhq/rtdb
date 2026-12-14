@@ -56,7 +56,7 @@ impl PoolReads {
 
     /// The database `name` serves in this pool, if `user` may reach it.
     pub async fn admit(
-        &self, name: &str, user: Option<rtdb_value::tenant::TenantMember<'_>>,
+        &self, name: &str, user: Option<rtdb_domain::tenant::TenantMember<'_>>,
         capability: Option<&rtdb_trust::trust_roots::AdmittedCapability>,
     ) -> Result<(DatabaseId, AttachmentAccess)> {
         let unknown = || Anomaly::gone("The pool has no binding for this database");
@@ -180,8 +180,8 @@ mod tests {
         let provisioned = Db(Uuid::from_u128(22));
         records.create_named(&cell, unprovisioned, &NamedRecord::new("unprovisioned")).await.unwrap();
         records.create_named(&cell, provisioned, &NamedRecord {
-            birth_access: Some(TenantAccess::restricted(rtdb_value::tenant::TenantSelectors::for_local(
-                rtdb_value::names::CellName::try_from(cell.to_string()).unwrap(), "alice", None,
+            birth_access: Some(TenantAccess::restricted(rtdb_domain::tenant::TenantSelectors::for_local(
+                rtdb_domain::names::CellName::try_from(cell.to_string()).unwrap(), "alice", None,
             ).unwrap())),
             ..NamedRecord::new("provisioned")
         }).await.unwrap();
@@ -192,11 +192,11 @@ mod tests {
             cell, pool, registers, log: host.logs().observer_pool(), opener: host.storage().clone(),
             max_followed: 1,
         });
-        let absent = reads.admit("absent", Some(rtdb_value::tenant::TenantMember::Local("bob")), None).await.unwrap_err();
+        let absent = reads.admit("absent", Some(rtdb_domain::tenant::TenantMember::Local("bob")), None).await.unwrap_err();
         assert!(absent.is_gone());
-        assert_eq!(reads.admit("unprovisioned", Some(rtdb_value::tenant::TenantMember::Local("bob")), None).await.unwrap_err(), absent);
-        assert_eq!(reads.admit("provisioned", Some(rtdb_value::tenant::TenantMember::Local("bob")), None).await.unwrap_err(), absent);
-        assert_eq!(reads.admit("provisioned", Some(rtdb_value::tenant::TenantMember::Local("alice")), None).await.unwrap().0, DatabaseId::from(provisioned.0));
+        assert_eq!(reads.admit("unprovisioned", Some(rtdb_domain::tenant::TenantMember::Local("bob")), None).await.unwrap_err(), absent);
+        assert_eq!(reads.admit("provisioned", Some(rtdb_domain::tenant::TenantMember::Local("bob")), None).await.unwrap_err(), absent);
+        assert_eq!(reads.admit("provisioned", Some(rtdb_domain::tenant::TenantMember::Local("alice")), None).await.unwrap().0, DatabaseId::from(provisioned.0));
     }
 
     #[tokio::test]

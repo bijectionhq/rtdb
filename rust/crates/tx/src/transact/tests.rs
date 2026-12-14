@@ -35,9 +35,10 @@ fn a_stored_receipt_survives_its_row_encoding() {
 async fn ordered_admission_bytes_stay_with_application_events_after_replay() -> Result<()> {
     use rtdb_fold_persisted::persisted::{ReadSet, prefetch, read_admission};
     use rtdb_format::event::EventAdmission;
-    use rtdb_value::{
-        admission::{AuthorityPosition, ClientAdmissionTag, PermitOrigin, PermitProvenance, WriteAdmission},
-        names::CellName, schema::{Framed, Schema}, tenant::TenantSelector,
+    use rtdb_value::{admission::{ClientAdmissionTag}, schema::{Framed, Schema}};
+    use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance, WriteAdmission};
+    use rtdb_domain::{
+        names::CellName, tenant::TenantSelector,
     };
 
     let store = rtdb_unit_store::memory::writer();
@@ -241,7 +242,8 @@ fn a_trust_batch_opens_its_exact_singleton_bytes_as_an_untimed_observation() -> 
     use rtdb_fold_persisted::sections::TxBatch;
     use rtdb_format::log_record::AlignedRecordFacts;
     use rtdb_history::{Entry, frame_header::ContinuingTime};
-    use rtdb_value::{principal_revocation::TerminalPrincipalRevocation, schema::Schema};
+    use rtdb_value::{schema::Schema};
+    use rtdb_domain::{principal_revocation::TerminalPrincipalRevocation};
 
     let row = TerminalPrincipalRevocation::new("cell".into(), [1; 32], uuid::Uuid::from_bytes([2; 16]))?;
     let edit = TrustRevocations::new(vec![row])?.unwrap();
@@ -1636,9 +1638,10 @@ impl BoundedSeats {
 async fn refusal_time_exact_transition_is_adopted_and_replayed() -> Result<()> {
     use rtdb_format::event::EventAdmission;
     use rtdb_typed::{bound::{self, ledger::Mode}, submit::Write};
-    use rtdb_value::{
-        admission::{AuthorityPosition, ClientAdmissionTag, PermitOrigin, PermitProvenance, WriteAdmission},
-        names::CellName, schema::Schema, tenant::TenantSelector,
+    use rtdb_value::{admission::{ClientAdmissionTag}, schema::Schema};
+    use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance, WriteAdmission};
+    use rtdb_domain::{
+        names::CellName, tenant::TenantSelector,
     };
 
     let mut seats = BoundedSeats::new().await?;

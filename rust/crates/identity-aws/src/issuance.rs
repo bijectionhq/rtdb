@@ -2,13 +2,14 @@ use std::sync::Arc;
 
 use base64::Engine;
 use rtdb_identity::issuer_records::accounts::CellAccountSource;
-use rtdb_value::cell_account::{AccountId, CellAccountState};
+use rtdb_domain::cell_account::{AccountId, CellAccountState};
 use rtdb_identity::{
     CONTROL_POOL, INGRESS_POOL, Certificate, NodeSubject, PoolAddress, PoolRole,
     issuance::{CertificateAuthority, IssuableSubject, Issuance, PlatformAttestation},
     KEEPERS_POOL,
 };
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, names::{AvailabilityZoneId, NodeId}};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}};
+use rtdb_domain::{names::{AvailabilityZoneId, NodeId}};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -497,7 +498,7 @@ mod tests {
 
         #[async_trait::async_trait]
         impl CellAccountSource for Unavailable {
-            async fn current(&self, _: &AccountId) -> Result<Option<rtdb_value::cell_account::CellAccount>> {
+            async fn current(&self, _: &AccountId) -> Result<Option<rtdb_domain::cell_account::CellAccount>> {
                 Err(super::super::unavailable(crate::errors::ISSUANCE, "account view unavailable"))
             }
         }
@@ -516,7 +517,7 @@ mod tests {
 
         #[async_trait::async_trait]
         impl CellAccountSource for Denied {
-            async fn current(&self, _: &AccountId) -> Result<Option<rtdb_value::cell_account::CellAccount>> {
+            async fn current(&self, _: &AccountId) -> Result<Option<rtdb_domain::cell_account::CellAccount>> {
                 Err(Anomaly::from(rtdb_blob::Error::PermissionDenied {
                     key: "registers/rtdb/cell/cell-a/cell-admin/rtdb-identity/member-account/222233334444".into(),
                     message: "AccessDenied".into(),

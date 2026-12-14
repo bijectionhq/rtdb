@@ -6,7 +6,8 @@ use rtdb_typed::{
     model::{MAX_KEY_BYTES, declared_identifier},
     submit::reaction::{ReactionFiring, ReactionLaneLookup, ReactionLaneMutation, reaction_id},
 };
-use rtdb_value::{cell::KeyHashRange, coord::Version};
+use rtdb_value::{coord::Version};
+use rtdb_domain::{cell::KeyHashRange};
 use tonic::Status;
 use uuid::Uuid;
 

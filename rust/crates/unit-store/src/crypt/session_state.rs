@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use keyhome::{Key32, Kms, Result};
 use logkeeper_proto::Bucket;
-use rtdb_value::names::{CellName, DomainName, PoolName};
+use rtdb_domain::names::{CellName, DomainName, PoolName};
 
 use super::pool_keys::{PoolKeyPurpose, PoolKeys};
 

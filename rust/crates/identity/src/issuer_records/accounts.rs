@@ -8,7 +8,7 @@ use rtdb_store::register::{
     UpdateOutcome, WriteDiscipline, decode_envelope,
 };
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_value::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountPage, CellAccountState};
+use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountPage, CellAccountState};
 
 pub const CELL_ACCOUNTS: RegisterFamily = RegisterFamily::new(
     GrantClass::CellAdmin,

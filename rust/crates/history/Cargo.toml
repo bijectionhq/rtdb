@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rtdb-domain.workspace = true
 imbl.workspace = true
 logkeeper-contract.workspace = true
 prost.workspace = true

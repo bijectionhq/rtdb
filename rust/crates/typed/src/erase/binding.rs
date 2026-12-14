@@ -785,7 +785,8 @@ mod tests {
 
     #[test]
     fn a_binding_at_the_numeric_home_prefix_keeps_its_point_and_anchors_at_home() {
-        use rtdb_value::{cell::Cell, unit_digest::HOME_UNIT_PREFIX};
+        use rtdb_value::{unit_digest::HOME_UNIT_PREFIX};
+        use rtdb_value::cell::{Cell};
 
         let unit = BoundUnit::new_dated(HOME_UNIT_PREFIX, 0, [1; 10]).unwrap();
         let point = BindingPoint { cell: HOME_UNIT_PREFIX, ..POINT };

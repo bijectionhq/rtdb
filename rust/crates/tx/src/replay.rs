@@ -1588,7 +1588,8 @@ mod schema_admission_tests {
     async fn a_trust_batch_needs_an_earlier_enrollment_before_it_can_fold() -> Result<()> {
         use super::*;
         use rtdb_fold_persisted::{history::{PrincipalRevocationCheckpoint, TrustRevocations}, sections::TxBatch};
-        use rtdb_value::{principal_revocation::TerminalPrincipalRevocation, schema::Schema};
+        use rtdb_value::{schema::Schema};
+        use rtdb_domain::{principal_revocation::TerminalPrincipalRevocation};
 
         let catalogs = crate::follower::tests::test_catalogs();
         let db = Uuid::from_u128(42);
@@ -1620,7 +1621,8 @@ mod schema_admission_tests {
     async fn retained_trust_checks_the_overlapping_and_adjacent_predecessors() -> Result<()> {
         use super::*;
         use rtdb_fold_persisted::{history::{PrincipalRevocationCheckpoint, TrustRevocations}, sections::TxBatch};
-        use rtdb_value::{principal_revocation::TerminalPrincipalRevocation, schema::Schema};
+        use rtdb_value::{schema::Schema};
+        use rtdb_domain::{principal_revocation::TerminalPrincipalRevocation};
 
         let catalogs = crate::follower::tests::test_catalogs();
         let db = Uuid::from_u128(42);
@@ -1708,7 +1710,8 @@ mod schema_admission_tests {
     async fn a_trust_batch_folds_the_scoped_observation_without_an_application_receipt() {
         use super::*;
         use rtdb_fold_persisted::history::{PrincipalRevocationCheckpoint, TrustRevocations};
-        use rtdb_value::{principal_revocation::TerminalPrincipalRevocation, schema::Schema};
+        use rtdb_value::{schema::Schema};
+        use rtdb_domain::{principal_revocation::TerminalPrincipalRevocation};
 
         let database = Uuid::from_u128(42);
         let catalogs = crate::follower::tests::test_catalogs();

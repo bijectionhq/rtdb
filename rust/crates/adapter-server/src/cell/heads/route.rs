@@ -357,7 +357,7 @@ impl BoundHeads {
                 // An unknown database answers as one the capability does not cover: no existence leaks.
                 Err(_) => return Err(Reason::Unauthorized(Default::default())),
             };
-            let pool = rtdb_value::names::PoolName::try_from(route.pool.as_str().to_owned())
+            let pool = rtdb_domain::names::PoolName::try_from(route.pool.as_str().to_owned())
                 .map_err(|_| Reason::Unauthorized(Default::default()))?;
             if !capability.leaf().pool_ceiling.admits(&pool) {
                 return Err(Reason::Unauthorized(Default::default()));
@@ -397,7 +397,7 @@ impl BoundHeads {
             } else if let Some((birth_key, route)) = self.heads.access.moved_from(
                 capability.pool().as_str(), db, self.principal.tenant_member(),
             ).await.map_err(|error| refusal(&error))? {
-                let destination = rtdb_value::names::PoolName::try_from(route.pool.as_str().to_owned())
+                let destination = rtdb_domain::names::PoolName::try_from(route.pool.as_str().to_owned())
                     .map_err(|_| Reason::Unauthorized(Default::default()))?;
                 if !capability.leaf().pool_ceiling.admits(&destination) {
                     return Err(Reason::Unauthorized(Default::default()));

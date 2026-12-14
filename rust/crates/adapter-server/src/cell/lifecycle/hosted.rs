@@ -116,11 +116,11 @@ impl LifecycleApi {
         }
     }
 
-    pub(super) fn installation_realm(&self) -> Result<rtdb_value::names::CellName> {
-        rtdb_value::names::CellName::try_from(self.desk.cell().as_str().to_owned())
+    pub(super) fn installation_realm(&self) -> Result<rtdb_domain::names::CellName> {
+        rtdb_domain::names::CellName::try_from(self.desk.cell().as_str().to_owned())
     }
 
-    pub(super) async fn require_current_installation_actor(&self, actor: &rtdb_value::tenant::TenantSelector) -> Result<()> {
+    pub(super) async fn require_current_installation_actor(&self, actor: &rtdb_domain::tenant::TenantSelector) -> Result<()> {
         self.desk.records().require_current_actor(self.desk.cell(), actor).await
     }
 
@@ -128,7 +128,7 @@ impl LifecycleApi {
         &self,
         caller: &CallerScope,
         request: &admin::CreateInstallationRequest,
-        actor: &rtdb_value::tenant::TenantSelector,
+        actor: &rtdb_domain::tenant::TenantSelector,
     ) -> Reply<Done> {
         let name = DatabaseName::parse(&request.installation).map_err(|e| refusal(&e))?;
         let planned = match request.database_id.as_deref() {
@@ -175,14 +175,14 @@ impl LifecycleApi {
     }
 
     pub(super) async fn dispatch(
-        &self, caller: &CallerScope, creator: Option<&rtdb_value::tenant::TenantSelector>,
+        &self, caller: &CallerScope, creator: Option<&rtdb_domain::tenant::TenantSelector>,
         capability: Option<&rtdb_trust::trust_roots::AdmittedCapability>, request: Request,
     ) -> Reply<Done> {
         let audience = |additional| {
             let creator = creator.cloned().ok_or_else(|| Anomaly::from_code(
                 rtdb_cell::errors::ACCESS_DENIED, "Publication requires an authenticated creator",
             ))?;
-            rtdb_value::tenant::TenantSelectors::provision(creator, additional)
+            rtdb_domain::tenant::TenantSelectors::provision(creator, additional)
         };
         match request {
             Request::Create(req) => {

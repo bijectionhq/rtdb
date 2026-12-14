@@ -2,7 +2,7 @@ use std::{fmt, ops::Deref};
 
 use uuid::Uuid;
 
-use crate::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 /// The database chosen when a native session omits its catalog.
 pub const DEFAULT_DATABASE: &str = "rtdb";
@@ -56,7 +56,7 @@ impl TryFrom<String> for CellName {
 
     fn try_from(name: String) -> Result<Self> {
         if !valid_segment(&name) {
-            return Err(Anomaly::from_code(crate::errors::INVALID_CELL_NAME, "A cell name requires 1 to 63 bytes of [a-z0-9-]"));
+            return Err(Anomaly::from_code(rtdb_value::errors::INVALID_CELL_NAME, "A cell name requires 1 to 63 bytes of [a-z0-9-]"));
         }
         Ok(Self(name))
     }
@@ -89,7 +89,7 @@ impl TryFrom<String> for PoolName {
 
     fn try_from(name: String) -> Result<Self> {
         if !valid_segment(&name) || matches!(name.as_str(), "control" | "ingress" | "keepers") {
-            return Err(Anomaly::from_code(crate::errors::INVALID_POOL_NAME, "A data pool requires 1 to 63 bytes of [a-z0-9-] and a non-reserved name"));
+            return Err(Anomaly::from_code(rtdb_value::errors::INVALID_POOL_NAME, "A data pool requires 1 to 63 bytes of [a-z0-9-] and a non-reserved name"));
         }
         Ok(Self(name))
     }
@@ -122,7 +122,7 @@ impl TryFrom<String> for DomainName {
 
     fn try_from(name: String) -> Result<Self> {
         if !valid_segment(&name) {
-            return Err(Anomaly::from_code(crate::errors::INVALID_DOMAIN_NAME, "A domain name requires 1 to 63 bytes of [a-z0-9-]"));
+            return Err(Anomaly::from_code(rtdb_value::errors::INVALID_DOMAIN_NAME, "A domain name requires 1 to 63 bytes of [a-z0-9-]"));
         }
         Ok(Self(name))
     }
@@ -155,7 +155,7 @@ impl TryFrom<String> for RootId {
 
     fn try_from(name: String) -> Result<Self> {
         if !valid_root_id(&name) {
-            return Err(Anomaly::from_code(crate::errors::INVALID_ROOT_ID, "A root id requires 1 to 128 ASCII letters, digits, '-', '_' or '.'"));
+            return Err(Anomaly::from_code(rtdb_value::errors::INVALID_ROOT_ID, "A root id requires 1 to 128 ASCII letters, digits, '-', '_' or '.'"));
         }
         Ok(Self(name))
     }
@@ -182,7 +182,7 @@ pub struct NodeId(Uuid);
 impl NodeId {
     pub fn new(id: Uuid) -> Result<Self> {
         if id.is_nil() {
-            return Err(Anomaly::from_code(crate::errors::INVALID_NODE_ID, "A node id must be a nonzero UUID"));
+            return Err(Anomaly::from_code(rtdb_value::errors::INVALID_NODE_ID, "A node id must be a nonzero UUID"));
         }
         Ok(Self(id))
     }

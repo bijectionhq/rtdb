@@ -19,7 +19,7 @@ use std::{
     sync::Arc,
 };
 
-use rtdb_value::tenant::TenantSelector;
+use rtdb_domain::tenant::TenantSelector;
 use crate::admin::installation::{InstallationAdminAction, InstallationAdminAuthority, database_id};
 use crate::cell::lifecycle::InstallationLifecycle;
 use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};

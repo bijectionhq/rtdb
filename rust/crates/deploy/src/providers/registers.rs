@@ -9,7 +9,8 @@ use rtdb_identity::KEEPERS_POOL;
 use rtdb_identity_aws::network::{Aws, AwsService};
 use rtdb_outbound::AwsScope;
 use rtdb_store::register::Domain;
-use rtdb_value::{error::{Anomaly, Result}, names::{DomainName, PoolName}};
+use rtdb_value::{error::{Anomaly, Result}};
+use rtdb_domain::{names::{DomainName, PoolName}};
 
 use super::Bound;
 use crate::deployment::{Deployment, RegistersBucket};

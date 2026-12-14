@@ -2,7 +2,7 @@ use rtdb_grpc::status;
 use bytes::Bytes;
 use prost::Message as _;
 use rtdb_trust::capability::{RootCeiling, RootRule, RootSet, RootTransition};
-use rtdb_value::names::RootId;
+use rtdb_domain::names::RootId;
 use tonic::Status;
 
 use rtdb_wire::admin::v1 as proto;

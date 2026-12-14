@@ -129,7 +129,7 @@ async fn bound(registers: &Registers, pool: &Pool, name: &str) -> Result<Option<
 /// Creates `name` in the node's pool. A create another process won first answers the database it bound.
 async fn create(node: &NodeParts, name: &str) -> Result<DatabaseId> {
     let request = admin::CreateInstallationRequest { installation: name.to_owned(), database_id: None };
-    let operator = rtdb_value::tenant::TenantSelector::Local {
+    let operator = rtdb_domain::tenant::TenantSelector::Local {
         realm: node.lifecycle.realm()?, subject: rtdb_auth::ROOT_USERNAME.into(),
     };
     match node.lifecycle.create_installation(request, &operator).await {

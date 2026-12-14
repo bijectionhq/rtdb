@@ -341,7 +341,7 @@ impl IndexHead {
 
     /// Ordered point routes in a certified owner window, before reader authorization or image materialization.
     pub fn keyed_row_addresses(
-        &self, table: &TableRef, place: rtdb_value::id::Iid, range: rtdb_value::cell::KeyHashRange,
+        &self, table: &TableRef, place: rtdb_value::id::Iid, range: rtdb_domain::cell::KeyHashRange,
         key: &rtdb_typed::changes::KeySelector,
         first: std::ops::Bound<(Version, [u8; 32])>, through: Version,
     ) -> impl Iterator<Item = (Version, &KeyedRowAddress)> {
@@ -352,7 +352,7 @@ impl IndexHead {
     pub fn keyed_lane_row_addresses(
         &self, table: &TableRef, place: rtdb_value::id::Iid,
         key: &rtdb_typed::changes::KeySelector,
-        windows: impl IntoIterator<Item = (rtdb_value::cell::KeyHashRange, std::ops::Bound<(Version, [u8; 32])>)>,
+        windows: impl IntoIterator<Item = (rtdb_domain::cell::KeyHashRange, std::ops::Bound<(Version, [u8; 32])>)>,
         through: rtdb_typed::changes::WriterChangeCursor,
     ) -> impl Iterator<Item = (Version, &KeyedRowAddress)> {
         self.row_addresses.keyed_windows(table, place, key, windows, through)
@@ -371,7 +371,7 @@ impl IndexHead {
     pub fn newest_keyed_lane_row_address(
         &self, table: &TableRef, place: rtdb_value::id::Iid,
         key: &rtdb_typed::changes::KeySelector,
-        windows: impl IntoIterator<Item = (rtdb_value::cell::KeyHashRange, std::ops::Bound<(Version, [u8; 32])>)>,
+        windows: impl IntoIterator<Item = (rtdb_domain::cell::KeyHashRange, std::ops::Bound<(Version, [u8; 32])>)>,
         through: Version,
     ) -> Option<(Version, &KeyedRowAddress)> {
         self.row_addresses.newest_keyed(table, place, key, windows, through)
@@ -934,7 +934,7 @@ impl Head<HostRegisters> {
     }
 
     /// Composes the giver's retained signed address shares when the receiver installs the moved files.
-    pub(crate) fn with_merged_row_addresses(&self, giver: &Self, moved: &rtdb_value::cell::CellMask, place: Version) -> Result<Self> {
+    pub(crate) fn with_merged_row_addresses(&self, giver: &Self, moved: &rtdb_domain::cell::CellMask, place: Version) -> Result<Self> {
         let cut = self.head().basis;
         let floor = Version(self.raised_floor().map_or(0, |raised| raised.position));
         let mut next = self.clone();
@@ -1574,7 +1574,8 @@ mod tests {
     #[test]
     fn signed_row_addresses_survive_checkpoint_without_the_entry_and_trim_below_the_floor() {
         use crate::sections::RowAddress;
-        use rtdb_value::{cell::Cell, coord::Version};
+        use rtdb_value::{coord::Version};
+        use rtdb_value::cell::{Cell};
 
         let inventory = crate::catalog::roots::base_inventory();
         let address = RowAddress {

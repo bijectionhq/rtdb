@@ -11,7 +11,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_typed::{bound::{BOUND_PLACE, block_owner_of_key, bound_blocks_table, bounds_table, read_parent, read_parent_key}, model::{Defined, ID, Row, TableDef}};
-use rtdb_value::{cell::Cell, error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, value::Value as Stored};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, value::Value as Stored};
+use rtdb_value::cell::{Cell};
 
 use crate::transact::{Effect, ResolvedTransact};
 

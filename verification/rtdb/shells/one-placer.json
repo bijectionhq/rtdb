@@ -12,7 +12,8 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/domain/cell.rs"
+        "rust/crates/value/src/cell.rs",
+        "rust/crates/domain/src/cell.rs"
       ],
       "require": {
         "a derived row's iid is its base row's first eight iid bytes then eight bytes of its own digest, so its cell is its base row's": "bytes\\[\\.\\.8\\]\\.copy_from_slice\\(&base\\.0\\[\\.\\.8\\]\\);\\s*bytes\\[8\\.\\.\\]\\.copy_from_slice\\(&digest\\[\\.\\.8\\]\\);",

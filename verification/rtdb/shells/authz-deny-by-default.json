@@ -204,7 +204,7 @@
         "rust/crates/cell/src/lifecycle/desk/genesis.rs"
       ],
       "require": {
-        "genesis requires one creator and dispatches its checked grant": "if principals\\.len\\(\\) != 1 \\{ return Err\\(invalid\\(\\)\\); \\}[\\s\\S]*?let creator = self\\.creator\\(\\)\\?;\\s*let identities = TenantSelectors::for_local\\(\\s*rtdb_value::names::CellName::try_from\\(cell\\.to_string\\(\\)\\)\\?, creator, self\\.tenant_grants\\.clone\\(\\),\\s*\\)\\?;[\\s\\S]*?if current\\.value\\.database != \\*database \\{\\s*return Err\\(database\\.conflict\\(\\)\\);\\s*\\}[\\s\\S]*?access: access\\.clone\\(\\),\\s*claim: IdClaim::Genesis,",
+        "genesis requires one creator and dispatches its checked grant": "if principals\\.len\\(\\) != 1 \\{ return Err\\(invalid\\(\\)\\); \\}[\\s\\S]*?let creator = self\\.creator\\(\\)\\?;\\s*let identities = TenantSelectors::for_local\\(\\s*rtdb_domain::names::CellName::try_from\\(cell\\.to_string\\(\\)\\)\\?, creator, self\\.tenant_grants\\.clone\\(\\),\\s*\\)\\?;[\\s\\S]*?if current\\.value\\.database != \\*database \\{\\s*return Err\\(database\\.conflict\\(\\)\\);\\s*\\}[\\s\\S]*?access: access\\.clone\\(\\),\\s*claim: IdClaim::Genesis,",
         "a genesis retry verifies the permanent birth grant before completing": "\\&\\&\\s+birth\\.birth_access\\.as_ref\\(\\)\\s+==\\s+Some\\(access\\)[\\s\\S]*?\\.is_some_and\\(\\|birth\\| GenesisDatabase::matches_birth\\(name, \\&access, \\&birth\\.value\\)\\)[\\s\\S]*?GenesisRecord\\s+\\{\\s+database:\\s+database\\.clone\\(\\),\\s+created:\\s+true\\s+\\}"
       }
     },
@@ -301,12 +301,12 @@
         "rust/crates/adapter-server/src/cell/lifecycle.rs"
       ],
       "require": {
-        "Cell lifecycle derives the creator from the same proved tenant member used by reads": "let creator = rtdb_value::tenant::TenantSelector::from_member\\(capability\\.cell\\(\\), principal\\.tenant_member\\(\\)\\?\\)\\?;"
+        "Cell lifecycle derives the creator from the same proved tenant member used by reads": "let creator = rtdb_domain::tenant::TenantSelector::from_member\\(capability\\.cell\\(\\), principal\\.tenant_member\\(\\)\\?\\)\\?;"
       }
     },
     {
       "paths": [
-        "rust/crates/value/src/domain/tenant.rs"
+        "rust/crates/domain/src/tenant.rs"
       ],
       "require": {
         "restricted audiences match the same tenant selector that publication derives": "TenantSelector::from_member\\(realm, member\\)\\.is_some_and\\(\\|selector\\| self\\.0\\.contains\\(\\&selector\\)\\)"

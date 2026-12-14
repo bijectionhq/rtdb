@@ -132,7 +132,8 @@ mod tests {
     use std::collections::BTreeSet;
     use rtdb_typed::{model::TableName, submit::reaction::ReactionAddress};
     use uuid::Uuid;
-    use rtdb_value::{cell::KeyHashRange, coord::Version, place::{Selector, row_key}, time::Interval};
+    use rtdb_value::{coord::Version, place::{Selector, row_key}, time::Interval};
+    use rtdb_domain::{cell::KeyHashRange};
 
     #[tokio::test]
     async fn signed_hashes_materialize_first_progress_using_the_boundary_layout() {

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, btree_map::Entry};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{error::{Anomaly, Kind, Result, UnavailableKind}, hash::Digest};
+use rtdb_value::{error::{Anomaly, Kind, Result, UnavailableKind}, hash::Digest};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -291,7 +291,7 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
     use rtdb_adapter_api::evidence::certificate::verify_owner_change_page;
     use rtdb_adapter_api::evidence::certificate::ClientState;
     use rtdb_history::certificate::Selection;
-    use rtdb_value::cell::CellRange;
+    use rtdb_domain::cell::CellRange;
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
@@ -1327,7 +1327,8 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
         erase::binding::{self, BindingIntent, BindingRef, BoundUnit, SubjectHit},
         filter::{Predicate, ValidSelect},
     };
-    use rtdb_value::{cell::Cell as RowCell, coord::{DatabaseId, LogId}, labels::{ProtectedRowUnreadable, ReaderScope, Visibility}};
+    use rtdb_value::{coord::{DatabaseId, LogId}, labels::{ProtectedRowUnreadable, ReaderScope, Visibility}};
+    use rtdb_value::cell::{Cell as RowCell};
     use tokio_util::sync::CancellationToken;
 
     struct Grant(ReaderScope);

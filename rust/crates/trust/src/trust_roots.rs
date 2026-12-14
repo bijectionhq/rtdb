@@ -2,11 +2,10 @@ use std::{sync::{Arc, Mutex}, time::Duration};
 
 use rtdb_crypto::{KeyDigest, signed::Signed};
 use rtdb_effects::{Monotonic, Tick, WallTime};
-use rtdb_value::{
-    admission::AuthorityPosition,
-    error::{Anomaly, Result},
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_domain::admission::{AuthorityPosition};
+use rtdb_domain::{
     names::{CellName, PoolName},
-    timestamp::Timestamp,
 };
 use tokio::sync::{Notify, watch};
 
@@ -438,7 +437,7 @@ impl AdmittedCapability {
 
     /// Admits export of a complete source birth under the same signed assignment as the inherited-history effects.
     pub fn authorize_copy_export(
-        &self, pool: &str, id: [u8; 16], birth_key: &[u8], actor: rtdb_value::tenant::TenantSelector, now: WallTime,
+        &self, pool: &str, id: [u8; 16], birth_key: &[u8], actor: rtdb_domain::tenant::TenantSelector, now: WallTime,
     ) -> Result<Authorized<authorization::CopyExportTarget>> {
         use crate::{capability::LabelCoverage, rights::Right};
 
@@ -484,7 +483,7 @@ mod tests {
     use crate::rights::Right;
     use crate::capability::{LabelCoverage, RootCeiling, RootRule, RootSet, RootTransition, SignerActivation};
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
-    use rtdb_value::names::RootId;
+    use rtdb_domain::names::RootId;
 
     fn cell() -> CellName {
         CellName::try_from("cell".to_owned()).unwrap()
@@ -811,12 +810,12 @@ mod tests {
         };
         let admit = |labels, rights, access| fresh.admit(&chain_of(labels, rights, access), [8; 32], now).unwrap();
         let whole = admit(LabelCoverage::All, rights, access);
-        use rtdb_value::tenant::TenantSelector;
+        use rtdb_domain::tenant::TenantSelector;
         let actor = TenantSelector::Local { realm: cell(), subject: "preparer".into() };
         let permit = whole.authorize_copy_export("pool", source, &[9], actor.clone(), now).unwrap();
         let provenance = permit.record_copy_export().unwrap();
         assert_eq!(provenance.position(), stream.position(1).unwrap());
-        assert_eq!(provenance.origin(), &rtdb_value::admission::PermitOrigin::Capability { actor: actor.clone(), member: whole.chain_digest() });
+        assert_eq!(provenance.origin(), &rtdb_domain::admission::PermitOrigin::Capability { actor: actor.clone(), member: whole.chain_digest() });
         let outside_epoch = closed.admit(&chain_of(LabelCoverage::All, rights, access), [8; 32], now).unwrap();
         assert!(outside_epoch.authorize_copy_export("pool", source, &[9], actor.clone(), now).unwrap().record_copy_export().is_err());
         assert!(whole.authorize_copy_export("other", source, &[9], actor.clone(), now).is_err());
@@ -825,7 +824,7 @@ mod tests {
         let proved = key(whole.tenant_member_key().unwrap());
         let provenance = whole.authorize_copy_export("pool", source, &[9], proved.clone(), now).unwrap()
             .record_copy_export().unwrap();
-        assert_eq!(provenance.origin(), &rtdb_value::admission::PermitOrigin::Capability { actor: proved, member: whole.chain_digest() });
+        assert_eq!(provenance.origin(), &rtdb_domain::admission::PermitOrigin::Capability { actor: proved, member: whole.chain_digest() });
         assert!(whole.authorize_copy_export("pool", source, &[9], key([99; 32]), now).is_err());
         let wrong_realm = TenantSelector::Local { realm: CellName::try_from("other".to_owned()).unwrap(), subject: "preparer".into() };
         assert!(whole.authorize_copy_export("pool", source, &[9], wrong_realm, now).is_err());

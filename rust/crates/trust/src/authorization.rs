@@ -3,10 +3,9 @@
 use std::sync::Arc;
 
 use rtdb_effects::{Tick, WallTime};
-use rtdb_value::{
-    admission::{AuthorityPosition, PermitOrigin, PermitProvenance},
-    error::Result, labels::{DecisionVisibility, ReaderScope}, names::{CellName, PoolName}, tenant::{TenantMember, TenantSelector},
-};
+use rtdb_value::{error::Result, labels::{DecisionVisibility, ReaderScope}};
+use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance};
+use rtdb_domain::{names::{CellName, PoolName}, tenant::{TenantMember, TenantSelector}};
 
 use crate::{
     capability::{AccessTarget, RootVersions},

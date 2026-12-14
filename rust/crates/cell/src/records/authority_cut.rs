@@ -3,7 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_store::register::{RegisterNamespace, ScopeKind};
-use rtdb_value::{error::{Anomaly, Result}, hash::Digest, names::CellName};
+use rtdb_value::{error::{Anomaly, Result}, hash::Digest};
+use rtdb_domain::names::CellName;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;

@@ -4,7 +4,8 @@ use std::{collections::BTreeSet, sync::Arc, time::{SystemTime, UNIX_EPOCH}};
 
 use rtdb_crypto::{KeyDigest, PublicKey};
 use rtdb_net::tls::validation::PeerChainVerifier;
-use rtdb_value::{error::Result, names::{CellName, PoolName}};
+use rtdb_value::{error::Result};
+use rtdb_domain::{names::{CellName, PoolName}};
 use rustls::{pki_types::{CertificateDer, UnixTime, pem::PemObject}, server::danger::ClientCertVerifier};
 use x509_parser::{certificate::X509Certificate, extensions::GeneralName};
 
@@ -171,7 +172,7 @@ mod tests {
     #[tokio::test]
     async fn an_ingress_listener_requires_client_trust_for_its_certified_cell() {
         use crate::{INGRESS_POOL, NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
-        use rtdb_value::names::NodeId;
+        use rtdb_domain::names::NodeId;
 
         let wall = rtdb_effects::manual::FixedWall::at_micros(2_000_000_000_000_000);
         let now = wall.now().to_system_time().unwrap();

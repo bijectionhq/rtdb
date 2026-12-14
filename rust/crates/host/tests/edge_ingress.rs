@@ -149,7 +149,7 @@ async fn a_client_that_opens_with_ssl_request_is_closed_unrouted() {
 #[tokio::test]
 async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     use rtdb_identity::{Certified, PoolAddress};
-    use rtdb_value::names::NodeId as CertifiedNode;
+    use rtdb_domain::names::NodeId as CertifiedNode;
     use fixtures::cell::key;
     use rtdb_value::coord::DatabaseId;
 

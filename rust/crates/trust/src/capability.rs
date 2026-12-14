@@ -11,13 +11,10 @@ use rtdb_crypto::{
     KeyDigest, PublicKey, SignatureAlgorithm, Signer,
     signed::{Signable, Signed},
 };
-use rtdb_value::{
-    admission::AuthorityPosition,
-    error::{Anomaly, Result},
-    key_range::{KeyRange, MAX_KEY_RANGE_BYTES},
-    labels::{BoundAuthority, DecisionVisibility, LabelScope, ReaderScope, WriteLabels},
+use rtdb_value::{error::{Anomaly, Result}, key_range::{KeyRange, MAX_KEY_RANGE_BYTES}, labels::{BoundAuthority, DecisionVisibility, LabelScope, ReaderScope, WriteLabels}, timestamp::Timestamp};
+use rtdb_domain::admission::{AuthorityPosition};
+use rtdb_domain::{
     names::{CellName, PoolName, RootId},
-    timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

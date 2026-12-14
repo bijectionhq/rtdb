@@ -159,7 +159,8 @@ fn hash_database_target(
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::{labels::LabelScope, names::RootId, ordered_hex::hex_bytes};
+    use rtdb_value::{labels::LabelScope, ordered_hex::hex_bytes};
+    use rtdb_domain::{names::RootId};
 
     use super::*;
 

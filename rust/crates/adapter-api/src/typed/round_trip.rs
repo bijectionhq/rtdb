@@ -401,7 +401,7 @@ fn a_strict_scan_cursor_round_trips_and_pins_its_read() {
     let scan = Query {
         predicate,
         shape: Shape::StrictScan {
-            cells: rtdb_value::cell::CellRange::new(4, Some(99)).unwrap(),
+            cells: rtdb_domain::cell::CellRange::new(4, Some(99)).unwrap(),
             project: Projection::All,
             limit: 3,
         },

@@ -50,7 +50,7 @@ use rtdb_catalog::{Decision, NoSuccessors, Successors};
 use super::{BoundedCatalogDecision, CatalogRefusal};
 
 use rtdb_catalog::publish::{CatalogEvent, Leaf, Life, LiveFile, MergeFence, OwnedCells, TableCat, TableLeaves, TableRetirement};
-use rtdb_value::cell::CellMask;
+use rtdb_domain::cell::CellMask;
 use rtdb_fold_core::publish::{accepts_erase_position, covers_cut};
 use rtdb_catalog::{SketchDrop, SketchGeneration, TableCatalog};
 

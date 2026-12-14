@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use rtdb_value::{cell::{CellMask, CellRange}, coord::Version, error::Result, hash::Digest, object::{ObjectName, ObjectSpace}};
+use rtdb_value::{coord::Version, error::Result, hash::Digest, object::{ObjectName, ObjectSpace}};
+use rtdb_domain::{cell::{CellMask, CellRange}};
 
 use super::{Leaf, OwnedCells, corrupt};
 

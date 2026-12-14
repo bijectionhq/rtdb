@@ -3,7 +3,8 @@ use std::sync::Arc;
 use rtdb_identity::issuer_records::PoolDomainRecord;
 use rtdb_identity::PoolAddress;
 use rtdb_identity_aws::{PoolDomainSource, registers::S3IssuerRegisters};
-use rtdb_value::{error::Result, names::DomainName};
+use rtdb_value::{error::Result};
+use rtdb_domain::{names::DomainName};
 
 pub(super) struct S3PoolDomains(pub(super) Arc<S3IssuerRegisters>);
 

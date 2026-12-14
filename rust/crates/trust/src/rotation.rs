@@ -1,7 +1,7 @@
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use minicbor::{Decoder, Encoder};
 use rtdb_crypto::signed::{Signable, Signed};
-use rtdb_value::names::{CellName, RootId};
+use rtdb_domain::names::{CellName, RootId};
 use serde::{Deserialize, Serialize};
 
 use crate::capability::{RootCeiling, RootRule, RootSigned, decode_ceiling, decode_rule, encode_ceiling, encode_rule, MAX_KEYS};

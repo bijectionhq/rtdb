@@ -152,8 +152,8 @@ fn assignment_chain(
     };
     let leaf = Leaf {
         pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
-        cell: rtdb_value::names::CellName::try_from(MEMORY_CELL.to_owned()).unwrap(),
-        root: RootRef::Operator(rtdb_value::names::RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap()),
+        cell: rtdb_domain::names::CellName::try_from(MEMORY_CELL.to_owned()).unwrap(),
+        root: RootRef::Operator(rtdb_domain::names::RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap()),
         root_version: 1, parent_digest: [0; 32], subject_key, coverage, rights,
         expires_at: rtdb_value::timestamp::Timestamp(now.as_micros() + 120_000_000),
         access: Some(access),
@@ -333,7 +333,8 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
         capability::{Chain, Coverage, Delegation, LabelCoverage, Leaf, PoolSigner, RootCeiling, RootRef, RootTransition},
         rights::{Right, RightSet},
     };
-    use rtdb_value::{names::{CellName, RootId}, timestamp::Timestamp};
+    use rtdb_value::{timestamp::Timestamp};
+    use rtdb_domain::{names::{CellName, RootId}};
 
     let media = media();
     let signer = PoolSigner::new(1, &[19; 32]);
@@ -510,8 +511,8 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     let realm = CellName::try_from(MEMORY_CELL.to_owned()).unwrap();
     let binding = records.binding(&cell, database).await.unwrap().unwrap();
     let stable_key = membership.delegate.digest();
-    assert!(binding.access.admits(Some(rtdb_value::tenant::TenantMember::CapabilityKey { cell: &realm, key_digest: stable_key })));
-    assert!(!binding.access.admits(Some(rtdb_value::tenant::TenantMember::CapabilityKey { cell: &realm, key_digest: holder })));
+    assert!(binding.access.admits(Some(rtdb_domain::tenant::TenantMember::CapabilityKey { cell: &realm, key_digest: stable_key })));
+    assert!(!binding.access.admits(Some(rtdb_domain::tenant::TenantMember::CapabilityKey { cell: &realm, key_digest: holder })));
     let birth = Coverage::Database {
         id: *database.0.as_bytes(),
         birth_key: rtdb_log::feed_key::at_birth(&[], database.0),
@@ -720,7 +721,7 @@ async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_th
     use rtdb_identity::ingress::ClientPoolTrust;
     use rtdb_net::Network;
     use rtdb_trust::{access::{Access, AssignmentRoot}, capability::{Coverage, PoolSigner}, rights::{Right, RightSet}};
-    use rtdb_value::names::{CellName, PoolName};
+    use rtdb_domain::names::{CellName, PoolName};
     use rustls::pki_types::PrivatePkcs8KeyDer;
 
     let media = media();
@@ -1031,7 +1032,7 @@ async fn control_operator_repeats_a_terminal_principal_revocation_receipt() {
 #[tokio::test]
 async fn control_operator_records_cell_accounts_over_cell_v1() {
     use rtdb_adapter_api::{CellClient, cell::v1 as proto};
-    use rtdb_value::cell_account::AccountId;
+    use rtdb_domain::cell_account::AccountId;
     use proto::CellAccountState::{Closed, Open};
 
     let media = media();
@@ -1112,7 +1113,7 @@ async fn a_control_process_registers_the_deployments_assignment_root_at_genesis_
     let media = media();
     let key = |seed| rtdb_trust::capability::PoolSigner::new(1, &[seed; 32]).slot().key().clone();
     let grants = rtdb_cell::grant_roots::GrantRoots::new(media.registers.clone(), Cell::new(MEMORY_CELL));
-    let assignment = rtdb_value::names::RootId::try_from(rtdb_trust::access::ASSIGNMENT_ROOT.to_owned()).unwrap();
+    let assignment = rtdb_domain::names::RootId::try_from(rtdb_trust::access::ASSIGNMENT_ROOT.to_owned()).unwrap();
     for seed in [3, 4] {
         let spec = ProcessSpec {
             role: Role::Control(ControlSections {
@@ -1166,9 +1167,9 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
                 database_id,
                 pool: pool.clone(),
                 stale_work_bound_micros: Some(initial_bound),
-                tenant_grants: Some(rtdb_value::tenant::TenantSelectors::try_from(std::collections::BTreeSet::from([
-                    rtdb_value::tenant::TenantSelector::CapabilityKey {
-                        cell: rtdb_value::names::CellName::try_from(MEMORY_CELL.to_owned()).unwrap(),
+                tenant_grants: Some(rtdb_domain::tenant::TenantSelectors::try_from(std::collections::BTreeSet::from([
+                    rtdb_domain::tenant::TenantSelector::CapabilityKey {
+                        cell: rtdb_domain::names::CellName::try_from(MEMORY_CELL.to_owned()).unwrap(),
                         key_digest: [11; 32],
                     },
                 ])).unwrap()),
@@ -1199,11 +1200,11 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     assert_eq!(records.name(&pool, name).await.unwrap().unwrap().value.serving(), Some(id));
     assert_eq!(records.named(&cell, id).await.unwrap().unwrap().value.feed_key.as_slice(), id.0.as_bytes());
     let binding = records.binding(&cell, id).await.unwrap().unwrap();
-    assert!(binding.access.admits(Some(rtdb_value::tenant::TenantMember::Local(name))));
-    assert!(!binding.access.admits(Some(rtdb_value::tenant::TenantMember::Local("another-account"))));
-    let realm = rtdb_value::names::CellName::try_from(MEMORY_CELL.to_owned()).unwrap();
-    assert!(binding.access.admits(Some(rtdb_value::tenant::TenantMember::CapabilityKey { cell: &realm, key_digest: [11; 32] })));
-    assert!(!binding.access.admits(Some(rtdb_value::tenant::TenantMember::CapabilityKey { cell: &realm, key_digest: [12; 32] })));
+    assert!(binding.access.admits(Some(rtdb_domain::tenant::TenantMember::Local(name))));
+    assert!(!binding.access.admits(Some(rtdb_domain::tenant::TenantMember::Local("another-account"))));
+    let realm = rtdb_domain::names::CellName::try_from(MEMORY_CELL.to_owned()).unwrap();
+    assert!(binding.access.admits(Some(rtdb_domain::tenant::TenantMember::CapabilityKey { cell: &realm, key_digest: [11; 32] })));
+    assert!(!binding.access.admits(Some(rtdb_domain::tenant::TenantMember::CapabilityKey { cell: &realm, key_digest: [12; 32] })));
     tokio::time::timeout(Duration::from_secs(10), node_handle.lifecycle().serving()).await.unwrap().unwrap();
     let attachment = node_handle.attach(name).await.unwrap();
     let server = attachment.session();
@@ -1241,7 +1242,7 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
     use rtdb_cell::{admin::{Reply, Request}, peer::{self, Dialer}, records::ControlRecords};
     use rtdb_identity::{CONTROL_POOL, PoolRole};
     use rtdb_store::register::Pool;
-    use rtdb_value::tenant::TenantMember;
+    use rtdb_domain::tenant::TenantMember;
 
     let media = media();
     let records = ControlRecords::new(media.registers.clone());

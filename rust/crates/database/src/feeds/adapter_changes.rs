@@ -416,7 +416,7 @@ async fn owner_time(head: &CapturedHead, storage: &DatabaseFiles, line: &dyn Lin
 /// Projects a single certified owner archive. Cell membership comes from the stored IID or the signed row address before
 /// the page strips erased coordinates. A carried owner head can hold other owners' rows.
 pub async fn read_adapter_owner_changes(
-    home: &CapturedHead, owner: &CapturedHead, cells: Option<rtdb_value::cell::CellRange>, storage: &DatabaseFiles,
+    home: &CapturedHead, owner: &CapturedHead, cells: Option<rtdb_domain::cell::CellRange>, storage: &DatabaseFiles,
     request: &AdapterChangesRequest, complete: u64, min_floor: u64, line: &dyn LineClock,
 ) -> Result<AdapterChanges> {
     let after = request.after;
@@ -537,7 +537,7 @@ struct OwnerAddressPage {
 
 fn scan_owner_addresses(
     head: &IndexHead, request: &AdapterChangesRequest, through: Version, requested: usize,
-    cells: Option<rtdb_value::cell::CellRange>,
+    cells: Option<rtdb_domain::cell::CellRange>,
 ) -> OwnerAddressPage {
     let first = Version(request.after.saturating_add(u64::from(request.after_event.is_none())));
     let mut events = BTreeMap::new();
@@ -565,7 +565,7 @@ fn scan_owner_addresses(
 fn read_address_markers(
     index: &IndexHead, request: &AdapterChangesRequest,
     through: u64, frontier: Option<EventPosition>, touches: &[AdapterTouch], budget: &mut ReadBudget,
-    cells: Option<rtdb_value::cell::CellRange>,
+    cells: Option<rtdb_domain::cell::CellRange>,
 ) -> Result<Vec<Marker>> {
     // A routing cell cannot prove membership in a requested row-key range.
     let first = request.after.saturating_add(u64::from(request.after_event.is_none()));
@@ -579,7 +579,7 @@ fn read_address_markers(
 fn collect_address_markers<'a>(
     commits: impl IntoIterator<Item = &'a RowAddresses>, head: &IndexHead, request: &AdapterChangesRequest,
     frontier: Option<EventPosition>, touches: &[AdapterTouch], budget: &mut ReadBudget,
-    cells: Option<rtdb_value::cell::CellRange>,
+    cells: Option<rtdb_domain::cell::CellRange>,
 ) -> Result<Vec<Marker>> {
     let mut markers = BTreeMap::new();
     for commit in commits {
@@ -639,7 +639,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, budget: &mut ReadBudget,
     after: u64, after_time: Timestamp, through: u64, through_time: Timestamp, frontier: Option<EventPosition>,
     time_at: &(impl Fn(u64) -> Fut + Sync), order: &rtdb_fold_persisted::HeadState,
-    cells: Option<rtdb_value::cell::CellRange>,
+    cells: Option<rtdb_domain::cell::CellRange>,
 ) -> Result<Vec<AdapterTouch>> {
     let AdapterChangesRequest { table, ranges, scope, .. } = request;
     let includes = |position| (after < position || (request.after_event.is_some() && after == position)) && position <= through;
@@ -1546,8 +1546,8 @@ mod tests {
         let delivered = |ordinal| (EventPosition { at: Version(6), key: receipt(ordinal) }, table.clone());
         assert_eq!(markers(&request, None, None), vec![delivered(3), delivered(9)]);
         assert_eq!(markers(&request, None, Some(delivered(3).0)), vec![delivered(3)]);
-        assert_eq!(markers(&request, Some(rtdb_value::cell::CellRange { start: 9, end: Some(10) }), None), vec![delivered(3), delivered(9)]);
-        assert!(markers(&request, Some(rtdb_value::cell::CellRange { start: 10, end: None }), None).is_empty());
+        assert_eq!(markers(&request, Some(rtdb_domain::cell::CellRange { start: 9, end: Some(10) }), None), vec![delivered(3), delivered(9)]);
+        assert!(markers(&request, Some(rtdb_domain::cell::CellRange { start: 10, end: None }), None).is_empty());
         let public = delivered(9);
         request.scope = ReaderScope::scoped(Default::default());
         assert_eq!(markers(&request, None, None), vec![public.clone()]);

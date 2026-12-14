@@ -173,7 +173,8 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
         model::{TableDef, TableName},
         submit::{Evidence, Mutation, PutRow, Submit, SubmitSeal},
     };
-    use rtdb_value::{coord::LogId, labels::Visibility, names::{CellName, PoolName, RootId}, timestamp::Timestamp};
+    use rtdb_value::{coord::LogId, labels::Visibility, timestamp::Timestamp};
+    use rtdb_domain::{names::{CellName, PoolName, RootId}};
     use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 
     async fn next(replies: &mut tonic::Streaming<proto::ChangesReply>) -> Outcome {
@@ -672,7 +673,8 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     use rtdb_store::register::{Cell as CellId, Db, Pool};
     use rtdb_trust::trust_roots::TrustRootFreshness;
     use rtdb_typed::{model::{TableDef, TableName}, submit::{Mutation, PutRow, Submit, SubmitSeal}};
-    use rtdb_value::{cell::CellRange, coord::LogId};
+    use rtdb_value::{coord::LogId};
+    use rtdb_domain::{cell::CellRange};
 
     struct OwnerLogs(CellLogs);
     #[async_trait::async_trait]
@@ -1370,7 +1372,7 @@ mod pool_desk {
     #[tokio::test]
     async fn control_installation_refuses_a_receipt_for_another_actor() {
         use rtdb_cell::control::InstallationCreate;
-        use rtdb_value::tenant::TenantSelector;
+        use rtdb_domain::tenant::TenantSelector;
 
         let (desk, access, pool) = desk();
         let now = rtdb_effects::system::wall().now().as_millis();
@@ -1431,8 +1433,8 @@ mod pool_desk {
 struct Administrators;
 
 impl rtdb_adapter_server::admin::installation::InstallationAdminAuthority for Administrators {
-    fn authorize(&self, actor: &rtdb_value::tenant::TenantSelector, action: rtdb_adapter_server::admin::installation::InstallationAdminAction<'_>) -> rtdb_value::error::Result<()> {
-        assert!(matches!(actor, rtdb_value::tenant::TenantSelector::Local { realm, subject } if realm.as_str() == "c" && subject == "rtdb"));
+    fn authorize(&self, actor: &rtdb_domain::tenant::TenantSelector, action: rtdb_adapter_server::admin::installation::InstallationAdminAction<'_>) -> rtdb_value::error::Result<()> {
+        assert!(matches!(actor, rtdb_domain::tenant::TenantSelector::Local { realm, subject } if realm.as_str() == "c" && subject == "rtdb"));
         assert!(matches!(action,
             rtdb_adapter_server::admin::installation::InstallationAdminAction::Create { installation: "ledger" } | rtdb_adapter_server::admin::installation::InstallationAdminAction::Delete { installation: "ledger" }));
         Ok(())
@@ -1465,7 +1467,7 @@ async fn installations_are_administered_through_the_lifecycle_desk_over_admin_gr
     let create = admin::CreateInstallationRequest { installation: "ledger".into(), database_id: Some(TENANT.0.to_vec()) };
     let created = client.create_installation(cell.request(create.clone())).await.unwrap().into_inner();
     let control = pool.installations_at_control.lock().unwrap().clone();
-    let actor = rtdb_value::tenant::TenantSelector::Local { realm: "c".to_owned().try_into().unwrap(), subject: "rtdb".into() };
+    let actor = rtdb_domain::tenant::TenantSelector::Local { realm: "c".to_owned().try_into().unwrap(), subject: "rtdb".into() };
     assert!(matches!(control.as_slice(), [request] if request.name.as_str() == "ledger" && request.database.0.as_bytes() == &TENANT.0 && request.actor == actor));
     assert_eq!(created, admin::Installation {
         installation: "ledger".into(), basis: None, database_id: TENANT.0.to_vec(),
@@ -1651,7 +1653,8 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
         rotation::Rotation,
         trust_roots::follower::TrustRootFollower,
     };
-    use rtdb_value::{names::{NodeId as CertifiedNodeId, RootId}, timestamp::Timestamp};
+    use rtdb_value::{timestamp::Timestamp};
+    use rtdb_domain::{names::{NodeId as CertifiedNodeId, RootId}};
     use tokio_util::sync::CancellationToken;
 
     let effects = system::effects();

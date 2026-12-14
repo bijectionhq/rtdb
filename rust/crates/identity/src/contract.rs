@@ -30,6 +30,8 @@ mod tests {
     };
     use rtdb_value::{
         error::Anomaly,
+    };
+    use rtdb_domain::{
         names::NodeId,
     };
 

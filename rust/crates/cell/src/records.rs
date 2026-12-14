@@ -552,7 +552,7 @@ pub struct Provisioned {
 #[serde(deny_unknown_fields)]
 pub struct ForkPublication {
     pub name: Option<String>,
-    pub audience: rtdb_value::tenant::TenantSelectors,
+    pub audience: rtdb_domain::tenant::TenantSelectors,
     pub owner: ReceiptKey,
     pub birth_bytes: Vec<u8>,
     pub export: Option<ExportedSource>,
@@ -917,7 +917,7 @@ impl ControlRecords {
                 _ => access = Some(TenantAccess::Hidden),
             }
         }
-        let realm = rtdb_value::names::CellName::try_from(cell.to_string())?;
+        let realm = rtdb_domain::names::CellName::try_from(cell.to_string())?;
         let access = match access {
             Some(tenant) => rtdb_database::serving::AttachmentAccess::from_birth(realm, tenant),
             None => rtdb_database::serving::AttachmentAccess::Closed,

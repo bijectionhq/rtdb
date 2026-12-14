@@ -208,7 +208,7 @@ pub struct IngressProcess {
 pub struct ControlProcess {
     pub listen: SocketAddr,
     #[serde(default)]
-    pub home_account: Option<rtdb_value::cell_account::AccountId>,
+    pub home_account: Option<rtdb_domain::cell_account::AccountId>,
     #[serde(default)]
     pub advertise_host: Option<String>,
     /// The public half of the cell's KMS assignment key, base64 DER SubjectPublicKeyInfo, which the process registers

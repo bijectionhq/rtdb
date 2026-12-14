@@ -505,10 +505,12 @@ fn due_table(table: Option<proto::Table>) -> Result<TableRef, Status> {
 
 fn tenant_disposition(
     disposition: Option<proto::TenantDisposition>,
-) -> rtdb_value::error::Result<Option<rtdb_value::tenant::TenantSelectors>> {
+) -> rtdb_value::error::Result<Option<rtdb_domain::tenant::TenantSelectors>> {
     use proto::{identity_selector::Identity, tenant_disposition::Disposition};
     use rtdb_value::{
         error::{Anomaly, Kind, UnsupportedKind},
+    };
+    use rtdb_domain::{
         names::CellName,
         tenant::{INVALID_TENANT_SELECTOR, TenantSelector, TenantSelectors},
     };
@@ -543,7 +545,7 @@ fn tenant_disposition(
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecodedCreate {
-    pub placement: PlacedCreate<Option<rtdb_value::tenant::TenantSelectors>>,
+    pub placement: PlacedCreate<Option<rtdb_domain::tenant::TenantSelectors>>,
     pub retry_key: Bytes,
 }
 
@@ -653,8 +655,8 @@ pub struct DecodedAttach {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AttachAudience {
-    Inherited(Option<rtdb_value::tenant::TenantSelectors>),
-    Fresh(rtdb_value::tenant::TenantSelectors),
+    Inherited(Option<rtdb_domain::tenant::TenantSelectors>),
+    Fresh(rtdb_domain::tenant::TenantSelectors),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1023,9 +1025,9 @@ mod tests {
         };
         assert!(tenant_disposition(Some(declaration(vec![7; 31]))).is_err());
         let access = tenant_disposition(Some(declaration(vec![7; 32]))).unwrap().unwrap();
-        let cell = rtdb_value::names::CellName::try_from("cell".to_owned()).unwrap();
-        assert!(access.admits(&cell, rtdb_value::tenant::TenantMember::CapabilityKey { cell: &cell, key_digest: [7; 32] }));
-        assert!(!access.admits(&cell, rtdb_value::tenant::TenantMember::Local("cell")));
+        let cell = rtdb_domain::names::CellName::try_from("cell".to_owned()).unwrap();
+        assert!(access.admits(&cell, rtdb_domain::tenant::TenantMember::CapabilityKey { cell: &cell, key_digest: [7; 32] }));
+        assert!(!access.admits(&cell, rtdb_domain::tenant::TenantMember::Local("cell")));
     }
 
     #[test]

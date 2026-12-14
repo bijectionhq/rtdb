@@ -39,7 +39,8 @@ mod tests {
         network::{self, JobClient, JobServer, MemberContext, NamedMember},
     };
     use rtdb_maintenance::jobs::{JobKind, JobReply, JobRequest, JobRoot, request_job};
-    use rtdb_value::{id::TableRef, names::NodeId, timestamp::Timestamp};
+    use rtdb_value::{id::TableRef, timestamp::Timestamp};
+    use rtdb_domain::{names::NodeId};
     use uuid::Uuid;
     struct Unoffered;
 

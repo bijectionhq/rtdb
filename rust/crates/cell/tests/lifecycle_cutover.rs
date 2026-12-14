@@ -368,8 +368,8 @@ fn harness() -> (ControlRecords, Arc<FakeHeads>, Arc<LifecycleActs>, Arc<DirectD
 #[tokio::test]
 async fn a_named_fork_keeps_its_parents_tenant_access() {
     use rtdb_database::attached::TenantAccess;
-    use rtdb_value::names::CellName;
-    use rtdb_value::tenant::TenantMember;
+    use rtdb_domain::names::CellName;
+    use rtdb_domain::tenant::TenantMember;
 
     let (records, heads, acts, _, _) = harness();
     let cell = Cell::new("c1");
@@ -399,7 +399,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
     let child = Db(Uuid::from_u128(101));
     records.create_named(&Cell::new("c1"), parent, &rtdb_cell::records::NamedRecord {
         birth_access: Some(rtdb_database::attached::TenantAccess::for_local(
-            rtdb_value::names::CellName::try_from("c1".to_owned()).unwrap(), "alice",
+            rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(), "alice",
         ).unwrap()),
         ..rtdb_cell::records::NamedRecord::new("orders")
     }).await.unwrap();
@@ -457,9 +457,9 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
         pool: Pool::new("p1"),
         placement: Pool::new("p1"),
         reservation_receipt: fork_key.clone(),
-        audience: rtdb_value::tenant::TenantSelectors::provision(
-            rtdb_value::tenant::TenantSelector::Local {
-                realm: rtdb_value::names::CellName::try_from("c1".to_owned()).unwrap(),
+        audience: rtdb_domain::tenant::TenantSelectors::provision(
+            rtdb_domain::tenant::TenantSelector::Local {
+                realm: rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(),
                 subject: "alice".to_owned(),
             },
             None,
@@ -469,8 +469,8 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
 
     // Attach from owning principal binds pool name, claims route, and transitions ForkDisposition to Attached.
     let attach_key = ReceiptKey { issued_at_millis: 1_020, principal: "alice".into(), key: "att-1".into() };
-    let excluded = rtdb_value::tenant::TenantSelectors::for_local(
-        rtdb_value::names::CellName::try_from("c1".to_owned()).unwrap(), "bob", None,
+    let excluded = rtdb_domain::tenant::TenantSelectors::for_local(
+        rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(), "bob", None,
     ).unwrap();
     let LifecycleRequest::Attach { child, name, pool, placement, reservation_receipt, .. } = attach_req.clone()
         else { unreachable!() };
@@ -503,9 +503,9 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
         pool: Pool::new("p1"),
         placement: Pool::new("p1"),
         reservation_receipt: fork_key,
-        audience: rtdb_value::tenant::TenantSelectors::provision(
-            rtdb_value::tenant::TenantSelector::Local {
-                realm: rtdb_value::names::CellName::try_from("c1".to_owned()).unwrap(),
+        audience: rtdb_domain::tenant::TenantSelectors::provision(
+            rtdb_domain::tenant::TenantSelector::Local {
+                realm: rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(),
                 subject: "alice".to_owned(),
             },
             None,
@@ -540,9 +540,9 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
     let retry = ReceiptKey { issued_at_millis: 1_030, principal: "alice".into(), key: "attach".into() };
     let attach = LifecycleRequest::Attach {
         child, name: None, pool: pool.clone(), placement: pool.clone(),
-        reservation_receipt: fork.clone(), audience: rtdb_value::tenant::TenantSelectors::provision(
-            rtdb_value::tenant::TenantSelector::Local {
-                realm: rtdb_value::names::CellName::try_from("c1".to_owned()).unwrap(),
+        reservation_receipt: fork.clone(), audience: rtdb_domain::tenant::TenantSelectors::provision(
+            rtdb_domain::tenant::TenantSelector::Local {
+                realm: rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(),
                 subject: "alice".to_owned(),
             },
             None,
@@ -566,9 +566,9 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
     let other_caller = CallerScope::Pool { principal: "bob".into(), pool: pool.clone() };
     let forged = LifecycleRequest::Attach {
         child, name: None, pool: pool.clone(), placement: pool,
-        reservation_receipt: other_fork, audience: rtdb_value::tenant::TenantSelectors::provision(
-            rtdb_value::tenant::TenantSelector::Local {
-                realm: rtdb_value::names::CellName::try_from("c1".to_owned()).unwrap(),
+        reservation_receipt: other_fork, audience: rtdb_domain::tenant::TenantSelectors::provision(
+            rtdb_domain::tenant::TenantSelector::Local {
+                realm: rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(),
                 subject: "alice".to_owned(),
             },
             None,

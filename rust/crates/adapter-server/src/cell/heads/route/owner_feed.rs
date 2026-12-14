@@ -81,7 +81,7 @@ impl OwnerAuthority {
             crate::protocol::change_feed::require_feed_visibility(&scope)?;
             return Ok(scope);
         };
-        let home = rtdb_value::names::PoolName::try_from(self.binding.pool.clone())
+        let home = rtdb_domain::names::PoolName::try_from(self.binding.pool.clone())
             .map_err(|_| Reason::Forbidden(Empty {}))?;
         if !capability.leaf().pool_ceiling.admits(&home) {
             return Err(Reason::Forbidden(Empty {}));
@@ -421,7 +421,7 @@ mod tests {
         capability::{Chain, LabelCoverage, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule, RootSet, RootTransition, RootVersions},
         trust_roots::TrustRootFreshness,
     };
-    use rtdb_value::names::{CellName, PoolName, RootId};
+    use rtdb_domain::names::{CellName, PoolName, RootId};
 
     use super::*;
 

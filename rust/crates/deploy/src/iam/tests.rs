@@ -284,7 +284,7 @@ fn the_authority_cut_rejects_all_deletions_and_limits_observation_and_order_to_c
 #[test]
 fn the_issuer_can_read_cell_accounts_and_control_cannot_delete_them() {
     use rtdb_identity::issuer_records::accounts::account_key;
-    use rtdb_value::cell_account::AccountId;
+    use rtdb_domain::cell_account::AccountId;
 
     let key = account_key("c1", &AccountId::parse("000011112222").unwrap()).unwrap();
     let resource = format!("{REGISTERS}/registers/{key}");
@@ -418,7 +418,7 @@ fn member_resource_grants_use_the_same_scope_as_pool_identity_grants() {
 
 #[test]
 fn concrete_register_policy_refuses_unbound_or_invalid_data_pool_slots() {
-    use rtdb_value::names::{CellName, DomainName, PoolName};
+    use rtdb_domain::names::{CellName, DomainName, PoolName};
 
     assert_eq!(concrete(Root::Pool, &facts(None)).unwrap_err().code, rtdb_value::errors::INVALID_POOL_NAME);
     for invalid in ["*", "${scope}", "p1/p2", "."] {

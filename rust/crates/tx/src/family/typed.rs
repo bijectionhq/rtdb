@@ -816,7 +816,7 @@ fn reaction(edit: &rtdb_typed::submit::reaction::ReactionMutation) -> proto::Rea
 
     let edit = match edit {
         ReactionMutation::Enroll(interest) => {
-            let range = |range: rtdb_value::cell::KeyHashRange| KeyHashRange { start: Some(range.start()), end: Some(range.end()) };
+            let range = |range: rtdb_domain::cell::KeyHashRange| KeyHashRange { start: Some(range.start()), end: Some(range.end()) };
             let enrollment = Enroll {
                 id: Some(interest.id.as_bytes().to_vec()), table: Some(table(&interest.table)),
                 members: interest.members.as_ref().map(|members| match members {
@@ -851,7 +851,7 @@ fn reaction(edit: &rtdb_typed::submit::reaction::ReactionMutation) -> proto::Rea
 
 fn reaction_of(wire: proto::ReactionEdit) -> Result<rtdb_typed::submit::reaction::ReactionMutation> {
     use proto::reaction_edit::{Edit, Enroll, enroll::Members, enroll_keyed::By};
-    use rtdb_value::cell::KeyHashRange;
+    use rtdb_domain::cell::KeyHashRange;
     use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{ReactionInterest, ReactionMutation}};
     use rtdb_value::{coord::Version, place::Selector};
 
@@ -1986,7 +1986,7 @@ mod tests {
 
     #[test]
     fn reaction_mutations_round_trip_in_the_canonical_request() {
-        use rtdb_value::cell::KeyHashRange;
+        use rtdb_domain::cell::KeyHashRange;
         use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{ReactionInterest, ReactionMutation}};
         use rtdb_value::{coord::Version, place::Selector};
         let id = uuid::Uuid::from_u128(73);

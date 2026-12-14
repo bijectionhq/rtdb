@@ -4,7 +4,7 @@ use std::num::NonZeroU64;
 
 use prost::Message;
 use rtdb_value::error::Result;
-use rtdb_value::names::CellName;
+use rtdb_domain::names::CellName;
 
 use crate::family::{array, decode, invalid, proto};
 

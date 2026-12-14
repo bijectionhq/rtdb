@@ -15,7 +15,8 @@ use crate::erasure_bridge::DomainCollection;
 use crate::registers::Registers;
 use crate::membership::{Membership, WorkerPeer};
 use rtdb_identity::network_caps::{Job, MemberDialer};
-use rtdb_value::{error::{Anomaly, Result}, names::NodeId};
+use rtdb_value::{error::{Anomaly, Result}};
+use rtdb_domain::{names::NodeId};
 
 use rtdb_value::coord::DatabaseId;
 

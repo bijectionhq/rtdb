@@ -8,7 +8,8 @@ use rtdb_history::{
     certificate::{self as core, ClientState as HistoryState, CutEvidence, Invalid, ReadKind, SealedFrame, Selection,
         Verdict, Verified},
 };
-use rtdb_value::{cell::CellRange, coord::Lsn, error::{Anomaly, Code, Kind, Result, UnsupportedKind}};
+use rtdb_value::{coord::Lsn, error::{Anomaly, Code, Kind, Result, UnsupportedKind}};
+use rtdb_domain::{cell::CellRange};
 
 use crate::data::v1::{self as proto, cut_certificate::Opening};
 
@@ -146,7 +147,7 @@ pub fn verify_loss(
 
 
 fn coverage() -> Selection {
-    Selection { tables: Vec::new(), windows: vec![rtdb_value::cell::CellRange::ALL] }
+    Selection { tables: Vec::new(), windows: vec![rtdb_domain::cell::CellRange::ALL] }
 }
 
 /// A required wire field, refused as malformed evidence when absent.

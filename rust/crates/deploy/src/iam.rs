@@ -20,7 +20,8 @@ use rtdb_blob::{RegisterSpace, StorageRoot};
 use logkeeper::locator::{Part, cell_prefixes, domain_prefixes};
 use logkeeper_contract::{CellId, DomainId};
 use rtdb_store::register::{GrantClass, RegisterNamespace, ScopeKind};
-use rtdb_value::{error::{Anomaly, Result}, names::{CellName, DomainName, PoolName}};
+use rtdb_value::{error::{Anomaly, Result}};
+use rtdb_domain::{names::{CellName, DomainName, PoolName}};
 use serde_json::{Map, Value, json};
 
 mod register_access;

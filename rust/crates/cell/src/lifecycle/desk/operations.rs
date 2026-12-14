@@ -255,7 +255,7 @@ impl LifecycleDesk {
         child: Db,
         name: Option<&DatabaseName>,
         reservation_receipt: &ReceiptKey,
-        audience: &rtdb_value::tenant::TenantSelectors,
+        audience: &rtdb_domain::tenant::TenantSelectors,
         copy: Option<crate::control::CopyAttachPermit>,
         watermark: i64,
     ) -> Result<()> {

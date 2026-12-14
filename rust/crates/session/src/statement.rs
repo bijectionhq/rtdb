@@ -376,7 +376,7 @@ impl PreparedSql {
         &self,
         read: impl ReadExecution,
         arguments: Vec<Value>,
-        claim_reads: Option<&rtdb_value::claim::ClaimReads>,
+        claim_reads: Option<&rtdb_domain::claim::ClaimReads>,
     ) -> Result<QueryCursor> {
         let bound = arguments.iter().try_fold(1024usize, |bytes, value| bytes.checked_add(value.retained_bytes()?.checked_mul(8).ok_or_else(size_error)?).ok_or_else(size_error))?;
         let _types = read.binding().memory.reserve(bound)?;
@@ -400,14 +400,14 @@ impl PreparedSql {
         read: impl ReadExecution,
         arguments: Vec<Value>,
         types: &[LogicalType],
-        claim_reads: Option<&rtdb_value::claim::ClaimReads>,
+        claim_reads: Option<&rtdb_domain::claim::ClaimReads>,
     ) -> Result<QueryCursor> {
         self.open_query_batches(read, arguments, types, true, false, claim_reads).await.map(|(cursor, _)| cursor)
     }
 
     pub(crate) async fn open_tracked_query_columns(
         &self, read: QueryAdmission, arguments: Vec<Value>, types: &[LogicalType],
-        claim_reads: Option<&rtdb_value::claim::ClaimReads>,
+        claim_reads: Option<&rtdb_domain::claim::ClaimReads>,
     ) -> Result<(QueryCursor, rtdb_value::claim::ClaimFootprint)> {
         self.open_query_batches(read, arguments, types, true, true, claim_reads).await
     }
@@ -421,7 +421,7 @@ impl PreparedSql {
         read: impl ReadExecution,
         arguments: &FundedBatch,
         types: &[LogicalType],
-        claim_reads: Option<&rtdb_value::claim::ClaimReads>,
+        claim_reads: Option<&rtdb_domain::claim::ClaimReads>,
     ) -> Result<Option<QueryCursor>> {
         if arguments.as_record_batch().num_rows() == 0 { return Ok(None); }
         self.open_arrow(read, arguments, types, true, None, claim_reads).await.map(Some)
@@ -429,7 +429,7 @@ impl PreparedSql {
 
     pub(crate) async fn open_tracked_query_arrow(
         &self, read: QueryAdmission, arguments: &FundedBatch, types: &[LogicalType],
-        claim_reads: Option<&rtdb_value::claim::ClaimReads>,
+        claim_reads: Option<&rtdb_domain::claim::ClaimReads>,
     ) -> Result<(QueryCursor, rtdb_value::claim::ClaimFootprint)> {
         let mut footprint = Default::default();
         let cursor = self.open_arrow(read, arguments, types, true, Some(&mut footprint), claim_reads).await?;
@@ -445,7 +445,7 @@ impl PreparedSql {
         read: impl ReadExecution,
         arguments: &FundedBatch,
         types: &[LogicalType],
-        claim_reads: Option<&rtdb_value::claim::ClaimReads>,
+        claim_reads: Option<&rtdb_domain::claim::ClaimReads>,
     ) -> Result<QueryCursor> {
         self.open_arrow(read, arguments, types, false, None, claim_reads).await
     }
@@ -457,7 +457,7 @@ impl PreparedSql {
         types: &[LogicalType],
         columnar: bool,
         claim: Option<&mut rtdb_value::claim::ClaimFootprint>,
-        claim_reads: Option<&rtdb_value::claim::ClaimReads>,
+        claim_reads: Option<&rtdb_domain::claim::ClaimReads>,
     ) -> Result<QueryCursor> {
         if arguments.as_record_batch().num_columns() != self.parameter_count() {
             return Err(parameter_error("Argument count differs from the prepared statement"));
@@ -624,7 +624,7 @@ impl PreparedSql {
         types: &[LogicalType],
         columnar: bool,
         track: bool,
-        claim_reads: Option<&rtdb_value::claim::ClaimReads>,
+        claim_reads: Option<&rtdb_domain::claim::ClaimReads>,
     ) -> Result<(QueryCursor, rtdb_value::claim::ClaimFootprint)> {
         if arguments.len() != self.parameter_count() { return Err(parameter_error("Argument count differs from the prepared statement")); }
         arguments.iter_mut().try_for_each(rtdb_columnar::admit_execution_value)?;

@@ -201,7 +201,7 @@ async fn ingress_providers(bound: &Bound<'_>, ingress: &crate::config::IngressPr
     let registers = register_store(bound).await?;
     let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
     let http2 = if ingress.flight_listen.is_some() {
-        let cell = rtdb_value::names::CellName::try_from(ingress.cell.clone())?;
+        let cell = rtdb_domain::names::CellName::try_from(ingress.cell.clone())?;
         let anchors = match &ingress.client_ca_pem {
             Some(pem) => pem.as_bytes().to_vec(),
             None => trust_pem(deployment)?,

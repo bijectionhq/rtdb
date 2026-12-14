@@ -26,7 +26,8 @@ use aws_sigv4::{
     sign::v4,
 };
 use aws_smithy_runtime_api::client::identity::Identity;
-use rtdb_value::{error::{Anomaly, Code, Result}, names::DomainName};
+use rtdb_value::{error::{Anomaly, Code, Result}};
+use rtdb_domain::{names::DomainName};
 use rustls::pki_types::CertificateDer;
 
 use rtdb_effects::WallClock;
@@ -286,7 +287,7 @@ impl IdentityPort for FunctionUrlPort {
 mod tests {
     use super::*;
     use rtdb_identity::NodeSubject;
-    use rtdb_value::names::AvailabilityZoneId;
+    use rtdb_domain::names::AvailabilityZoneId;
 
     #[tokio::test]
     async fn issuance_posts_its_signed_request_over_pinned_https() {
@@ -374,7 +375,7 @@ mod tests {
         use rtdb_identity::UrnSubjectCodec;
 
         let clients = ClientDomain::new("cell.example.com").unwrap();
-        let node = rtdb_value::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
+        let node = rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
         let scope = PoolAddress::new("cell", "orders").unwrap();
         let domain = DomainName::try_from("storage-main".to_owned()).unwrap();
         let bindings = TestPoolDomains(std::sync::Mutex::new(Ok(Some(domain.clone()))));
@@ -406,7 +407,7 @@ mod tests {
     #[tokio::test]
     async fn issuance_rechecks_the_domain_and_refuses_missing_foreign_or_unavailable_bindings() {
         let codec = rtdb_identity::UrnSubjectCodec::logkeeper();
-        let node = rtdb_value::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
+        let node = rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
         let subject = IssuableSubject::task(NodeSubject::member(node, PoolAddress::new("cell", "orders").unwrap())).unwrap();
         let domain = DomainName::try_from("storage-main".to_owned()).unwrap();
         let bindings = TestPoolDomains(std::sync::Mutex::new(Ok(Some(domain.clone()))));
@@ -427,7 +428,7 @@ mod tests {
         let domain = DomainName::try_from("storage-main".to_owned()).unwrap();
         let bindings = TestPoolDomains(std::sync::Mutex::new(Ok(None)));
         let clients = ClientDomain::new("cell.example.com").unwrap();
-        let node = rtdb_value::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
+        let node = rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
         for (pool, dns) in [
             ("control", None),
             (rtdb_identity::INGRESS_POOL, Some("*.cell.example.com")),
@@ -448,7 +449,7 @@ mod tests {
         let domain = DomainName::try_from("storage-main".to_owned()).unwrap();
         let bindings = TestPoolDomains(std::sync::Mutex::new(Ok(None)));
         let clients = ClientDomain::new("cell.example.com").unwrap();
-        let node = rtdb_value::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
+        let node = rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
         let zone = AvailabilityZoneId::parse("euw1-az1").unwrap();
         let keeper = IssuableSubject::keeper(node, "cell", zone).unwrap();
         let names = alternative_names(&codec, Some(&clients), &domain, &bindings, &keeper).await.unwrap();

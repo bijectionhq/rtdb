@@ -8,7 +8,7 @@ use std::net::SocketAddr;
 use prost::Message;
 use rtdb_auth::ListenerAuth;
 use rtdb_crypto::{ConnectionProof, KeyDigest};
-use rtdb_value::names::PoolName;
+use rtdb_domain::names::PoolName;
 use rtdb_wire::gateway::v1::RoutedClient;
 use tonic::{Status, metadata::{MetadataMap, MetadataValue}};
 

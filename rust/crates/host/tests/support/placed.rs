@@ -12,7 +12,7 @@ use std::{
 use async_trait::async_trait;
 use rtdb_maintenance::jobs::{JobDispatcher, JobWorkers};
 use rtdb_keys::StorageDomain;
-use rtdb_value::names::NodeId;
+use rtdb_domain::names::NodeId;
 use rtdb_fold_persisted::HeadState;
 
 use rtdb_catalog::TrieCatalog;

@@ -5,7 +5,7 @@ use rtdb_typed::{
     query::{Answer, Query, ScanPredecessor, SectionCursor, SectionPosition, Shape, effective_limit},
     read::{AccessPath, QueryWork, ReadBinding},
 };
-use rtdb_value::cell::CellRange;
+use rtdb_domain::cell::CellRange;
 
 use super::*;
 

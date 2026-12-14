@@ -64,7 +64,7 @@ impl From<PendingWatermark> for PendingResume {
 pub struct PendingScope<'a> {
     pub rows: RowRange<'a>,
     pub owner: Option<u32>,
-    pub hashes: Option<rtdb_value::cell::KeyHashRange>,
+    pub hashes: Option<rtdb_domain::cell::KeyHashRange>,
     pub reader: &'a ReaderScope,
 }
 

@@ -21,7 +21,8 @@ use rtdb_format::census::CensusRegister;
 use rtdb_identity::{Certified, network_caps::{CellChannel, ControlOperator}};
 use rtdb_store::register::{Cell, Db, Domain, NodeId, Pool};
 use rtdb_tx::founder_authority::{FounderAuthority, StaleWorkBound};
-use rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result}, names::CellName, tenant::{TenantMember, TenantSelector, TenantSelectors}};
+use rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result}};
+use rtdb_domain::{names::CellName, tenant::{TenantMember, TenantSelector, TenantSelectors}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -63,7 +64,7 @@ pub const ACT_TIMEOUT: Duration = Duration::from_secs(120);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct PlacedCreate<A = rtdb_value::tenant::TenantSelectors> {
+pub struct PlacedCreate<A = rtdb_domain::tenant::TenantSelectors> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custody_edep: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -774,7 +775,7 @@ impl ControlPlane {
         &self, peer: Certified, pool: Pool, mode: PoolRetirement, retry_key: Vec<u8>, chain: Vec<u8>, proved_key: rtdb_crypto::KeyDigest,
     ) -> Result<LifecycleOutcome> {
         use rtdb_trust::capability::Chain;
-        use rtdb_value::names::PoolName;
+        use rtdb_domain::names::PoolName;
 
         let budget = DispatchBudget::standard();
         let pool = peer::data_pool(pool.as_str())?;
@@ -797,11 +798,11 @@ impl ControlPlane {
     }
 
     async fn admit_pool_retirement(
-        &self, source_pool: &rtdb_value::names::PoolName, target_pool: &rtdb_value::names::PoolName,
+        &self, source_pool: &rtdb_domain::names::PoolName, target_pool: &rtdb_domain::names::PoolName,
         chain: &rtdb_trust::capability::Chain, proved_key: rtdb_crypto::KeyDigest,
     ) -> Result<rtdb_effects::WallTime> {
         use rtdb_trust::{capability::PoolRoots, trust_roots::TrustRootFreshness};
-        use rtdb_value::names::CellName;
+        use rtdb_domain::names::CellName;
 
         let cell = CellName::try_from(self.control.cell.as_str().to_owned())?;
         let observed_at = self.dialer.monotonic().now();
@@ -1557,7 +1558,7 @@ mod tests {
         let cell = CellName::try_from("cell-one".to_owned()).unwrap();
         let actor = framed::fixture_actor(cell.clone(), node, key, WallTime::from_micros(2_000_000));
         let request = Request::Move { name: "orders".into(), to_pool: Pool::new("blue") };
-        let accepted = rtdb_value::principal_revocation::PrincipalRevocations::empty(cell.to_string());
+        let accepted = rtdb_domain::principal_revocation::PrincipalRevocations::empty(cell.to_string());
         let permit = rtdb_trust::operator::authorize(
             &cell, actor, framed::operation(&request), &accepted, WallTime::from_micros(1_000_000),
         ).unwrap();
@@ -1566,7 +1567,7 @@ mod tests {
 
     #[test]
     fn framed_admin_uses_one_certified_caller_for_the_move_and_its_receipt() {
-        use rtdb_value::tenant::TenantMember;
+        use rtdb_domain::tenant::TenantMember;
 
         let now = WallTime::from_micros(1_000_000);
         let (operator, other) = (admitted(0x81, 0x51), admitted(0x82, 0x51));

@@ -96,7 +96,8 @@ mod tests {
     use std::{future::pending, sync::{Mutex, atomic::{AtomicUsize, Ordering}}, time::Duration};
 
     use rtdb_effects::{WallTime, deterministic::{DeterministicEffects, FaultPlan, Seed}};
-    use rtdb_value::{names::{CellName, PoolName}, timestamp::Timestamp};
+    use rtdb_value::{timestamp::Timestamp};
+    use rtdb_domain::{names::{CellName, PoolName}};
     use tokio::sync::Semaphore;
 
     use super::*;

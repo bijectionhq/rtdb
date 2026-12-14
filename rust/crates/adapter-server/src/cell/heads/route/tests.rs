@@ -44,7 +44,7 @@ async fn default_closed_heads_hide_unprovisioned_databases_from_routes_and_seale
     let fixture = Fixture::with_root_fetch(Registers::in_memory(), None, Default::default());
     let database = DatabaseId::from(fixture.bind_with_birth_access("orders", 1, None).await.0);
     let access = rtdb_database::attached::TenantAccess::for_local(
-        rtdb_value::names::CellName::try_from("cell".to_owned()).unwrap(), "other",
+        rtdb_domain::names::CellName::try_from("cell".to_owned()).unwrap(), "other",
     ).unwrap();
     let denied = DatabaseId::from(fixture.bind_with_birth_access("other", 3, Some(access)).await.0);
     let absent = DatabaseId::from(Uuid::from_u128(2));
@@ -256,7 +256,7 @@ async fn the_root_set_is_answered_to_any_caller_and_carries_only_public_verifica
     assert_eq!(set.roots[0].version, 1);
     assert_eq!(serde_json::from_slice::<RootRule>(&set.roots[0].rule).unwrap(), signer.slot().rule());
     let signer_ceiling = RootCeiling {
-        pool_ceiling: rtdb_trust::capability::PoolCeiling::only(rtdb_value::names::PoolName::try_from(pool.as_str().to_owned()).unwrap()),
+        pool_ceiling: rtdb_trust::capability::PoolCeiling::only(rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned()).unwrap()),
         coverage: rtdb_trust::capability::Coverage::Cell,
         rights: PoolSigner::RIGHTS,
     };
@@ -615,7 +615,7 @@ fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
     use std::sync::atomic::Ordering;
     use rtdb_crypto::KeyDigest;
     use rtdb_trust::capability::PoolSigner;
-    use rtdb_value::names::{CellName, PoolName};
+    use rtdb_domain::names::{CellName, PoolName};
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let source = Arc::new(EmptyAdvanceSource::default());
@@ -713,7 +713,8 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
         capability::{Chain, Coverage, DUE_TICKET_MICROS, Leaf, RootCeiling, RootRef, RootRule, RootTransition},
         rights::{Right, RightSet},
     };
-    use rtdb_value::{key_range::KeyRange, names::{CellName, RootId}};
+    use rtdb_value::{key_range::KeyRange};
+    use rtdb_domain::{names::{CellName, RootId}};
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
@@ -805,7 +806,8 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
         capability::{Chain, Coverage, DUE_TICKET_MICROS, Leaf, RootCeiling, RootRef, RootRule, RootTransition},
         rights::{Right, RightSet},
     };
-    use rtdb_value::{key_range::KeyRange, names::{CellName, RootId}};
+    use rtdb_value::{key_range::KeyRange};
+    use rtdb_domain::{names::{CellName, RootId}};
     use std::sync::{OnceLock, atomic::{AtomicBool, Ordering}};
 
     struct RepairSource {
@@ -1888,7 +1890,8 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
         capability::{Chain, Coverage, DUE_TICKET_MICROS, LabelCoverage, Leaf, RootCeiling, RootRef, RootRule, RootTransition},
         rights::{Right, RightSet},
     };
-    use rtdb_value::{key_range::KeyRange, names::{CellName, RootId}};
+    use rtdb_value::{key_range::KeyRange};
+    use rtdb_domain::{names::{CellName, RootId}};
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
@@ -2271,7 +2274,8 @@ async fn feed_range_reader(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
     use rtdb_trust::capability::{Chain, Coverage, DUE_TICKET_MICROS, Leaf, RootCeiling, RootRef, RootRule, RootTransition};
-    use rtdb_value::{key_range::KeyRange, names::{CellName, RootId}};
+    use rtdb_value::{key_range::KeyRange};
+    use rtdb_domain::{names::{CellName, RootId}};
 
     let roots = GrantRoots::new(store, Cell::new("cell"));
     roots.install_test_epoch().await.unwrap();

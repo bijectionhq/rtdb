@@ -387,9 +387,9 @@ impl HeadAuthority for Trace {
 }
 
 fn test_birth_access(cell: &Cell, subject: &str) -> rtdb_database::attached::TenantAccess {
-    let realm = rtdb_value::names::CellName::try_from(cell.to_string()).unwrap();
+    let realm = rtdb_domain::names::CellName::try_from(cell.to_string()).unwrap();
     rtdb_database::attached::TenantAccess::restricted(
-        rtdb_value::tenant::TenantSelectors::for_local(realm, subject, None).unwrap(),
+        rtdb_domain::tenant::TenantSelectors::for_local(realm, subject, None).unwrap(),
     )
 }
 
@@ -606,7 +606,7 @@ async fn founder_control() -> rtdb_identity::NodeIdentity {
     use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
     let wall = rtdb_effects::system::wall();
     let ca = LocalAuthority::new(wall.clone(), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
-    let subject = NodeSubject::member(rtdb_value::names::NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::control("c1").unwrap());
+    let subject = NodeSubject::member(rtdb_domain::names::NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::control("c1").unwrap());
     NodeIdentity::obtain(&ca.caller(subject), ca.trust(), wall.now().to_system_time().unwrap()).await.unwrap()
 }
 
@@ -644,8 +644,8 @@ async fn create_births_cold_binds_the_name_and_reports_exact_before_answering_an
     assert_eq!(*trace.events.lock(), vec![format!("birth:{db}"), "exact:v1".into(), "hygiene".into()]);
     let binding = records.binding(&Cell::new("c1"), db).await.unwrap().unwrap();
     assert_eq!(binding.birth.name.as_deref(), Some("orders"));
-    assert!(binding.access.admits(Some(rtdb_value::tenant::TenantMember::Local("alice"))));
-    assert!(!binding.access.admits(Some(rtdb_value::tenant::TenantMember::Local("bob"))));
+    assert!(binding.access.admits(Some(rtdb_domain::tenant::TenantMember::Local("alice"))));
+    assert!(!binding.access.admits(Some(rtdb_domain::tenant::TenantMember::Local("bob"))));
     assert_eq!(records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value.serving(), Some(db));
     let route = records.read_named_route(&Cell::new("c1"), "orders").await.unwrap().unwrap().value;
     assert_eq!((route.pool, route.database), (Pool::new("p1"), db), "a birth claims the name's route");

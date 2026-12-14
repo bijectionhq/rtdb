@@ -559,7 +559,7 @@ pub struct SealedChangeRange {
 #[derive(Clone, Debug)]
 pub struct DecodedOwnerScope {
     pub table: rtdb_typed::model::TableName,
-    pub cells: rtdb_value::cell::CellRange,
+    pub cells: rtdb_domain::cell::CellRange,
     pub hint: Option<u32>,
 }
 
@@ -570,7 +570,7 @@ impl TryFrom<&proto::OwnerScope> for DecodedOwnerScope {
         let table = scope.table.as_ref().and_then(|table| rtdb_typed::model::TableName::new(&table.schema, &table.name))
             .ok_or_else(|| invalid_request_status("an owner scope names one typed table"))?;
         let cells = scope.cells.as_ref().ok_or_else(|| invalid_request_status("an owner scope names a cell window"))?;
-        let cells = rtdb_value::cell::CellRange::new(cells.start, cells.end)
+        let cells = rtdb_domain::cell::CellRange::new(cells.start, cells.end)
             .map_err(|_| invalid_request_status("an owner scope names a nonempty cell window"))?;
         Ok(Self { table, cells, hint: scope.owner_hint })
     }
@@ -719,7 +719,7 @@ pub struct DecodedPendingRowDues {
     pub range: Option<PendingDueRange>,
     pub continuation: Option<Bytes>,
     /// The window of the placement coordinate the read is scoped to (SHARD-v2 R78); every coordinate when absent.
-    pub place_hash: Option<rtdb_value::cell::KeyHashRange>,
+    pub place_hash: Option<rtdb_domain::cell::KeyHashRange>,
     /// The one owner the read is scoped to (SHARD-v2 R78); every owner when absent.
     pub owner: Option<u32>,
     /// The watermark of an earlier page to resume after at any cut (SHARD-v2 R78); never with a continuation.
@@ -761,7 +761,7 @@ impl TryFrom<proto::PendingRowDuesRequest> for DecodedPendingRowDues {
         require(request.continuation.is_none() || request.watermark.is_none(),
             "a pending row due read resumes from a continuation or a watermark, not both")?;
         let place_hash = request.place_hash
-            .map(|window| rtdb_value::cell::KeyHashRange::new(window.start, window.end))
+            .map(|window| rtdb_domain::cell::KeyHashRange::new(window.start, window.end))
             .map(|window| window.ok_or_else(|| invalid_request_status("pending row due place hash window must be increasing within the placement coordinate")))
             .transpose()?;
         let owner = request.owner;
@@ -1022,7 +1022,7 @@ mod tests {
         assert_eq!(decoded.pin_id, Some(27));
         assert!(decoded.seal.is_some());
         let scope = decoded.owner_scope.unwrap();
-        assert_eq!(scope.cells, rtdb_value::cell::CellRange::new(5, Some(9)).unwrap());
+        assert_eq!(scope.cells, rtdb_domain::cell::CellRange::new(5, Some(9)).unwrap());
         assert_eq!(scope.hint, Some(2));
 
         open.pin_id = None;

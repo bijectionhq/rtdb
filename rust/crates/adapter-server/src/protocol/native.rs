@@ -755,7 +755,8 @@ mod tests {
     #[test]
     fn public_reaction_edits_round_trip_through_submit_admission() {
         use rtdb_typed::submit::reaction::{ReactionInterest, ReactionMutation};
-        use rtdb_value::{cell::KeyHashRange, coord::Version, place::Selector};
+        use rtdb_value::{coord::Version, place::Selector};
+        use rtdb_domain::{cell::KeyHashRange};
         use uuid::Uuid;
 
         let database = DatabaseId([7; 16]);

@@ -3,7 +3,7 @@
 use std::{cmp::Reverse, collections::BinaryHeap, ops::Bound};
 
 use imbl::OrdMap;
-use rtdb_value::cell::{KeyHashRange, PLACE_CELLS};
+use rtdb_domain::cell::{KeyHashRange, PLACE_CELLS};
 
 /// An owner's payload-free postings for one key in one table and logical place.
 /// A point is stored at each of its nine radix-16 prefixes, in original receipt order.

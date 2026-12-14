@@ -4,7 +4,8 @@ use minicbor::{Decoder, Encoder};
 use prost::Message;
 use rtdb_crypto::signed::{Signable, Signed};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
-use rtdb_value::{error::{Anomaly, ForbiddenKind, Kind, Result}, names::CellName, tenant::TenantSelector};
+use rtdb_value::{error::{Anomaly, ForbiddenKind, Kind, Result}};
+use rtdb_domain::{names::CellName, tenant::TenantSelector};
 use sha2::{Digest, Sha256};
 
 use crate::data::v1::{DescendantBindingProbeRequest, MemberReadDelegation, ReadRequest};
@@ -154,7 +155,7 @@ mod tests {
         let member = [7; 16];
         let mut delegation = MemberReadDelegation {
             admission: Some(rtdb_wire::admission::proved_actor(&CellName::try_from("cell".to_owned()).unwrap(),
-                rtdb_value::tenant::TenantMember::Oidc { issuer: "https://identity.example/realm", subject: "reader" }).unwrap()),
+                rtdb_domain::tenant::TenantMember::Oidc { issuer: "https://identity.example/realm", subject: "reader" }).unwrap()),
             grant_chain: vec![2; 32].into(),
             request_digest: request_digest(&request).to_vec().into(),
             member: member.to_vec().into(),
@@ -184,7 +185,7 @@ mod tests {
         changed_chain.grant_chain = vec![3; 32].into();
         assert!(verify(&changed_chain, request_digest(&request), member, "cell", "pool", &slot).is_err());
         let realm = CellName::try_from("cell".to_owned()).unwrap();
-        let substituted = rtdb_wire::admission::proved_actor(&realm, rtdb_value::tenant::TenantMember::Local("reader")).unwrap();
+        let substituted = rtdb_wire::admission::proved_actor(&realm, rtdb_domain::tenant::TenantMember::Local("reader")).unwrap();
         delegation.admission = Some(substituted);
         assert!(verify(&delegation, request_digest(&request), member, "cell", "pool", &slot).is_err());
 

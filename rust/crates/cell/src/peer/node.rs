@@ -23,7 +23,7 @@ pub trait AdapterIngress: Send + Sync {
         client_addr: Option<std::net::SocketAddr>,
     ) -> Result<()>;
 
-    fn accept_cell_ingress(&self, stream: NetStream, pool: rtdb_value::names::PoolName) -> Result<()>;
+    fn accept_cell_ingress(&self, stream: NetStream, pool: rtdb_domain::names::PoolName) -> Result<()>;
 }
 
 /// A peer adapter connection admitted to the local protocol driver.

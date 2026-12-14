@@ -2,7 +2,7 @@
 
 use aws_sdk_s3::{config::http::HttpResponse, error::SdkError, operation::get_object::GetObjectError};
 use rtdb_blob::{ObjectKey, RegisterSpace, StorageRoot};
-use rtdb_value::cell_account::AccountId;
+use rtdb_domain::cell_account::AccountId;
 use rtdb_value::error::{Anomaly, Result};
 
 const MAX_RECORD_BYTES: i64 = 4096;

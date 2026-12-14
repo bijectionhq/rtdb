@@ -31,7 +31,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::log_record::scope::{FreezeAttempt};
 use rtdb_typed::erase::binding::{BindingPoint, BoundUnit};
-use rtdb_value::{cell::Cell, error::{Anomaly, Result}, id::Place, unit_digest::UnitAnchorKey};
+use rtdb_value::{error::{Anomaly, Result}, id::Place, unit_digest::UnitAnchorKey};
+use rtdb_value::cell::{Cell};
 use serde::{Deserialize, Serialize};
 
 use crate::errors::ANCHOR_INVALID;

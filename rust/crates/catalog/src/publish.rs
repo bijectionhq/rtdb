@@ -8,7 +8,7 @@ use crate::{PublishRecord, proto::publication};
 use crate::Decision;
 use rtdb_format::trie::{FileClass, FileMeta};
 use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_value::hash::Digest};
-use rtdb_value::cell::{CellMask, CellRange};
+use rtdb_domain::cell::{CellMask, CellRange};
 
 use rtdb_fold_core::publish::{attaches_tail, can_close_below, covers_cut, erase_since_plan, erase_witness_covers_input, input_available};
 

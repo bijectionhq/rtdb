@@ -6,7 +6,8 @@ use logkeeper_contract::{Head, PoolId};
 use rtdb_database::{DatabaseHandle, ReadAdmission, read_capture::CapturedHead, read_files::DatabaseFiles};
 use rtdb_history::certificate::{SealedFrame, Selection, SingleLogTimeWitness, VerifiedOwnerPage};
 use rtdb_log::restorable_floor::RestorableFloor;
-use rtdb_value::{cell::CellRange, coord::Version, error::Result, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
+use rtdb_domain::{cell::CellRange};
 use rtdb_writer::{
     DatabaseOpener, WriterHandle,
     cut_evidence::{CertifiedHomePage, HOME_OWNER, HomeArchive, owner_certificate_required, single_log_scope_owner},

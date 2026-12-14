@@ -2,13 +2,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_history::{fork_filter::ForkFilter, row_deadline::{Armed, REACTION_PURPOSE, RowAddress, Slot, Slots}};
 use rtdb_value::{
-    cell::KeyHashRange,
     coord::Version,
     id::TableRef,
     error::{Anomaly, BusyKind, ConflictKind, ForbiddenKind, IncorrectKind, Kind, Result},
     hash::Digest,
     labels::ReaderScope,
     place::Selector,
+};
+use rtdb_domain::{
+    cell::KeyHashRange,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

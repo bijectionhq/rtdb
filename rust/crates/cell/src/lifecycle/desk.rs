@@ -21,7 +21,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_database::attached::TenantAccess;
 use rtdb_identity::issuer_records::accounts::{AccountRecords, CellAccountSource};
-use rtdb_value::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountPage, CellAccountState};
+use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountPage, CellAccountState};
 use rtdb_store::register::CasOutcome;
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::register::{Cell, Db, Millis, Pool, UpdateOutcome};
@@ -143,7 +143,7 @@ pub enum LifecycleRequest {
         /// The class the database is born with, fixed for its life.
         class: DatabaseClass,
         census: CensusRegister,
-        audience: rtdb_value::tenant::TenantSelectors,
+        audience: rtdb_domain::tenant::TenantSelectors,
     },
     Fork {
         custody_edep: Option<u64>,
@@ -178,7 +178,7 @@ pub enum LifecycleRequest {
         pool: Pool,
         placement: Pool,
         reservation_receipt: ReceiptKey,
-        audience: rtdb_value::tenant::TenantSelectors,
+        audience: rtdb_domain::tenant::TenantSelectors,
     },
     DiscardFork {
         child: DatabaseName,

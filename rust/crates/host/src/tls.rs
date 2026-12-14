@@ -115,9 +115,9 @@ mod grant_rotation_tests {
         let primary = Arc::new(MemoryKeyBucket::new("primary"));
         let replica = Arc::new(MemoryKeyBucket::new("replica"));
         let kms = Arc::new(MemoryKms::new(Key32::new([2; 32])));
-        let domain = rtdb_value::names::DomainName::try_from("domain".to_owned()).unwrap();
-        let cell = rtdb_value::names::CellName::try_from("cell".to_owned()).unwrap();
-        let pool_name = rtdb_value::names::PoolName::try_from("pool".to_owned()).unwrap();
+        let domain = rtdb_domain::names::DomainName::try_from("domain".to_owned()).unwrap();
+        let cell = rtdb_domain::names::CellName::try_from("cell".to_owned()).unwrap();
+        let pool_name = rtdb_domain::names::PoolName::try_from("pool".to_owned()).unwrap();
         let home = || DueSigningCustody::new(DueSigningKeys::new(&domain, &cell, &pool_name, primary.clone(), replica.clone(), kms.clone()));
         let effects = rtdb_effects::system::effects();
         let store = rtdb_store::register::RegisterStore::in_memory().space().clone();

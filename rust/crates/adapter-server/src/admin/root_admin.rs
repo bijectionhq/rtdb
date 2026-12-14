@@ -211,7 +211,7 @@ use rtdb_cell::lifecycle::region_recovery::OperatorRecovery;
 /// Serves operator RPCs on the connections admitted by the control listener's mTLS boundary.
 pub async fn serve_operator(
     backend: Arc<dyn GrantRootAdmin>,
-    cell: Option<(Arc<rtdb_cell::control::ControlPlane>, Option<rtdb_value::cell_account::AccountId>)>,
+    cell: Option<(Arc<rtdb_cell::control::ControlPlane>, Option<rtdb_domain::cell_account::AccountId>)>,
     recovery: OperatorRecovery,
     incoming: mpsc::Receiver<NetStream>,
     cancellation: CancellationToken,
