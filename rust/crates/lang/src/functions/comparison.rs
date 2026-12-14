@@ -9,7 +9,7 @@ use rtdb_value::{
     error::{Anomaly, Result},
     errors::OVERFLOW_ERROR,
     logical::{LogicalType, ScalarType},
-    numeric::{integer, number},
+    numeric::number,
     order::{OrderKey, compare_predicate_values, compare_values},
     value::Value,
 };
@@ -206,34 +206,6 @@ fn eval_boolean(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     )))
 }
 
-fn eval_boolean_pred(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    Ok(Value::Bool(matches!(args.first(), Some(Value::Bool(_)))))
-}
-
-fn eval_number_pred(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    Ok(Value::Bool(args.first().is_some_and(|v| number(v).is_some() || matches!(v, Value::Decimal(_)))))
-}
-
-fn eval_integer_pred(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    Ok(Value::Bool(args.first().is_some_and(|v| integer(v).is_some())))
-}
-
-fn eval_float_pred(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    Ok(Value::Bool(matches!(args.first(), Some(Value::F16(_) | Value::F32(_) | Value::F64(_)))))
-}
-
-fn eval_keyword_pred(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    Ok(Value::Bool(matches!(args.first(), Some(Value::Keyword(_)))))
-}
-
-fn eval_list_pred(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    Ok(Value::Bool(matches!(args.first(), Some(Value::List(_) | Value::FixedSizeList(_)))))
-}
-
-fn eval_map_pred(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    Ok(Value::Bool(matches!(args.first(), Some(Value::Struct(_) | Value::Map { .. }))))
-}
-
 fn bool_nullable() -> ResultRule {
     ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Bool))
 }
@@ -330,19 +302,6 @@ pub fn defs() -> Vec<FunctionDef> {
         unary_pred_def(ScalarId::IsFalse, Nameable::SyntaxOnly, bool_nonnull(), eval_is_false),
         unary_pred_def(ScalarId::Not, Nameable::named("not"), bool_nullable(), eval_not),
         unary_pred_def(ScalarId::Boolean, Nameable::named("boolean"), bool_nonnull(), eval_boolean),
-        unary_pred_def(ScalarId::BooleanPred, Nameable::named("boolean?"), bool_nonnull(), eval_boolean_pred),
-        unary_pred_def(ScalarId::NilPred, Nameable::named("nil?"), bool_nonnull(), eval_is_null),
-        unary_pred_def(ScalarId::NumberPred, Nameable::named("number?"), bool_nonnull(), eval_number_pred),
-        unary_pred_def(ScalarId::IntegerPred, Nameable::named("integer?"), bool_nonnull(), eval_integer_pred),
-        unary_pred_def(ScalarId::FloatPred, Nameable::named("float?"), bool_nonnull(), eval_float_pred),
-        unary_pred_def(ScalarId::KeywordPred, Nameable::named("keyword?"), bool_nonnull(), eval_keyword_pred),
-        unary_pred_def(ScalarId::ListPred, Nameable::named("list?"), bool_nonnull(), eval_list_pred),
-        unary_pred_def(ScalarId::MapPred, Nameable::named("map?"), bool_nonnull(), eval_map_pred),
-        unary_pred_def(ScalarId::FalsePred, Nameable::named("false?"), bool_nonnull(), eval_is_false),
-        unary_pred_def(ScalarId::TruePred, Nameable::named("true?"), bool_nonnull(), eval_is_true),
-        unary_pred_def(ScalarId::StringPred, Nameable::named("string?"), bool_nonnull(), |args, _| Ok(Value::Bool(matches!(args.first(), Some(Value::Utf8(_)))))),
-        unary_pred_def(ScalarId::UuidPred, Nameable::named("uuid?"), bool_nonnull(), |args, _| Ok(Value::Bool(matches!(args.first(), Some(Value::Uuid(_)))))),
-        unary_pred_def(ScalarId::SetPred, Nameable::named("set?"), bool_nonnull(), |args, _| Ok(Value::Bool(matches!(args.first(), Some(Value::Set(_)))))),
         FunctionDef {
             id: ScalarId::IdEqAny,
             names: Nameable::named("_id_eq_any"),

@@ -375,9 +375,8 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
             }
             if args.iter().map(Expr::data_type).eq(types.iter().cloned()) { return Ok(return_type.clone()); }
             let nullable_call = !matches!(id, Patch | Coalesce | Nullif | Period | Set | Str | StringToArray
-                | Format | FormatType | NilPred | IsNull | TruePred | FalsePred | IsTrue | IsFalse | DistinctFrom
-                | CompareNullsFirst | CompareNullsLast | Boolean | NullEq | StrictEq | BooleanPred | NumberPred
-                | IntegerPred | FloatPred | StringPred | KeywordPred | UuidPred | ListPred | SetPred | MapPred);
+                | Format | FormatType | IsNull | IsTrue | IsFalse | DistinctFrom
+                | CompareNullsFirst | CompareNullsLast | Boolean | NullEq | StrictEq);
             if nullable_call && types.contains(&L::Null) { L::Null }
             else if id == Nullif { types[0].clone().maybe() }
             else {
