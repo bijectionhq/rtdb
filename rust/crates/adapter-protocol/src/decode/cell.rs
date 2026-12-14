@@ -573,6 +573,7 @@ impl TryFrom<proto::CreateRequest> for DecodedCreate {
         let name = DatabaseName::parse(&request.name).map_err(invalid)?;
         let placement = PlacedCreate {
             custody_edep: request.custody_edep,
+            stale_work_bound_micros: request.stale_work_bound_micros,
             ordering: rtdb_typed::reservation::DatabaseOrdering::Shared,
             name,
             pool_class,
@@ -1016,6 +1017,7 @@ mod tests {
             pool_class: "installation".into(),
             class: proto::DatabaseClass::Ledger.into(),
             window_micros: Some(23),
+            stale_work_bound_micros: Some(2_592_000_000_000),
             tenant_disposition: Some(restricted_test_audience(&["alice", "bob", "alice"])),
             feed_key: Bytes::from_static(b"orders-and-returns"),
             ..Default::default()
@@ -1028,6 +1030,7 @@ mod tests {
         assert_eq!(decoded.placement.pool_class, PoolClass::parse("installation").unwrap());
         assert_eq!(decoded.placement.class, DatabaseClass::Ledger);
         assert_eq!(decoded.placement.history_window, Some(Duration::from_micros(23)));
+        assert_eq!(decoded.placement.stale_work_bound_micros, request.stale_work_bound_micros);
         assert_eq!(decoded.placement.audience, tenant_disposition(Some(restricted_test_audience(&["bob", "alice"]))).unwrap());
         assert_eq!(decoded.placement.feed_key, b"orders-and-returns");
         assert_eq!(decoded.placement.census, rtdb_format::census::CensusRegister::ungrouped());

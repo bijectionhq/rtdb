@@ -853,6 +853,8 @@ message CreateRequest {
   reserved "escrow_issuer_principal";
   // Omission admits just the authenticated creator. Restricted adds exact identities.
   TenantDisposition tenant_disposition = 15;
+  // The initial founder stale-work bound. Absent leaves the founder undeclared.
+  optional uint64 stale_work_bound_micros = 16;
 }
 
 message TenantDisposition {

@@ -791,6 +791,7 @@ mod tests {
         let name = DatabaseName::parse("orders").unwrap();
         let create = Request::CreatePlaced { order: order.clone(), request: PlacedCreate {
             custody_edep: None, ordering: rtdb_typed::reservation::DatabaseOrdering::Shared,
+            stale_work_bound_micros: Some(2_592_000_000_000),
             pool_class: PoolClass::parse("default").unwrap(), name: name.clone(), database, history_window: None,
             class: DatabaseClass::Data, census: CensusRegister::ungrouped(), audience: audience.clone(), feed_key: Vec::new(),
         } };
@@ -800,6 +801,9 @@ mod tests {
             assert_eq!(serde_json::from_value::<Request>(wire.clone()).unwrap(), request);
             let payload = wire.pointer_mut(path).unwrap().as_object_mut().unwrap();
             assert_eq!(payload["audience"][0]["kind"], "capability_key");
+            if path == "/CreatePlaced/request" {
+                assert_eq!(payload["stale_work_bound_micros"], serde_json::json!(2_592_000_000_000u64));
+            }
             payload.insert("audience".to_owned(), serde_json::json!([]));
             assert!(serde_json::from_value::<Request>(wire.clone()).is_err());
             let payload = wire.pointer_mut(path).unwrap().as_object_mut().unwrap();

@@ -3,7 +3,7 @@
 use std::num::NonZeroU64;
 
 use rtdb_identity::{NodeIdentity, PoolRole, Trust};
-use rtdb_tx::founder_authority::{FounderAuthority, FounderEdit, FounderEditOutcome, signing_bytes};
+use rtdb_tx::founder_authority::{FounderAuthority, FounderEdit, FounderEditOutcome, StaleWorkBound, signing_bytes};
 use rtdb_unit_store::{crypt::lineage_secrets, unit_store::UnitStore};
 use rtdb_value::{error::{ConflictKind, Kind}, names::CellName};
 use serde::{Deserialize, Serialize};
@@ -105,11 +105,11 @@ impl ControlRecords {
     }
 
     pub(crate) async fn create_founder_authority(
-        &self, cell: &Cell, db: Db, pool: &Pool, control: &NodeIdentity,
+        &self, cell: &Cell, db: Db, pool: &Pool, initial_bound: StaleWorkBound, control: &NodeIdentity,
     ) -> Result<()> {
         let register = self.founders();
         let key = register.key(cell.as_str(), &[&db.to_string()])?;
-        let value = FounderAuthority::birth(CellName::try_from(cell.as_str().to_owned())?, *db.0.as_bytes())?;
+        let value = FounderAuthority::birth(CellName::try_from(cell.as_str().to_owned())?, *db.0.as_bytes(), initial_bound)?;
         let fresh = FounderRegister {
             authority: SignedFounder::sign(&value, control)?,
             receipt_pool: pool.clone(),
@@ -211,7 +211,6 @@ mod tests {
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
     use rtdb_identity::{NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
     use rtdb_store::register::RegisterStore;
-    use rtdb_tx::founder_authority::StaleWorkBound;
     use rtdb_value::{error::{OutcomeEffect, Retry}, names::NodeId};
     use uuid::Uuid;
 
@@ -234,7 +233,7 @@ mod tests {
             let foreign_control = control_identity(&effects).await;
             let cell = Cell::new("c1");
             let founder = Db(Uuid::from_u128(2));
-            let value = FounderAuthority::birth(CellName::try_from("c1".to_owned()).unwrap(), *founder.0.as_bytes()).unwrap();
+            let value = FounderAuthority::birth(CellName::try_from("c1".to_owned()).unwrap(), *founder.0.as_bytes(), StaleWorkBound::Undeclared).unwrap();
             let signed = SignedFounder::sign(&value, &control).unwrap();
             assert_eq!(signed.verify(&cell, founder, control.trust()).unwrap(), value);
             assert!(signed.verify(&cell, founder, foreign_control.trust()).is_err());
@@ -261,7 +260,8 @@ mod tests {
             let cell = Cell::new("c1");
             let pool = Pool::new("commissioning");
             let domain = rtdb_unit_store::memory::units();
-            records.create_founder_authority(&cell, founder, &pool, &identity).await.unwrap();
+            let initial = StaleWorkBound::Declared(5);
+            records.create_founder_authority(&cell, founder, &pool, initial, &identity).await.unwrap();
             lineage_secrets::write_birth(&domain, founder.0, founder.0).await.unwrap();
             lineage_secrets::write_birth(&domain, child.0, founder.0).await.unwrap();
             lineage_secrets::write_birth(&domain, successor.0, child.0).await.unwrap();
@@ -269,13 +269,15 @@ mod tests {
             let read = |member| records.member_founder_authority(&cell, &domain, member, identity.trust());
             let inherited = read(child).await.unwrap();
             assert_eq!(inherited.founder(), *founder.0.as_bytes());
-            assert_eq!(inherited.stale_work_bound(), StaleWorkBound::Undeclared);
+            assert_eq!(inherited.stale_work_bound(), initial);
+            assert_eq!(inherited.entry_revision(), NonZeroU64::MIN);
 
             lineage_secrets::forget_birth(&domain, child.0).await.unwrap();
             assert!(read(child).await.is_err());
             let retry = ReceiptKey { issued_at_millis: 100, principal: "operator".into(), key: "raise".into() };
             let request = FounderRaise { expected_revision: inherited.entry_revision(), bound_micros: 10 };
             let raised = records.raise_stale_work_bound(&cell, founder, request, &retry, 102, 1_000, &identity).await.unwrap();
+            records.create_founder_authority(&cell, founder, &pool, initial, &identity).await.unwrap();
             assert_eq!(read(successor).await.unwrap(), raised);
             assert_eq!(raised.stale_work_bound(), StaleWorkBound::Declared(10));
         });
@@ -292,7 +294,7 @@ mod tests {
             let cell = Cell::new("c1");
             let founder = Db(Uuid::from_u128(2));
             let pool = Pool::new("commissioning");
-            plain.create_founder_authority(&cell, founder, &pool, &identity).await.unwrap();
+            plain.create_founder_authority(&cell, founder, &pool, StaleWorkBound::Undeclared, &identity).await.unwrap();
 
             let retry = ReceiptKey { issued_at_millis: 100, principal: "operator".into(), key: "raise".into() };
             let request = FounderRaise { expected_revision: NonZeroU64::MIN, bound_micros: 10 };
@@ -332,7 +334,7 @@ mod tests {
             let cell = Cell::new("c1");
             let founder = Db(Uuid::from_u128(2));
             let pool = Pool::new("commissioning");
-            records.create_founder_authority(&cell, founder, &pool, &identity).await.unwrap();
+            records.create_founder_authority(&cell, founder, &pool, StaleWorkBound::Undeclared, &identity).await.unwrap();
 
             let retry = ReceiptKey { issued_at_millis: 100, principal: "operator".into(), key: "first".into() };
             let first = FounderRaise { expected_revision: NonZeroU64::MIN, bound_micros: 10 };
@@ -377,7 +379,7 @@ mod tests {
             let cell = Cell::new("c1");
             let founder = Db(Uuid::from_u128(2));
             let pool = Pool::new("commissioning");
-            records.create_founder_authority(&cell, founder, &pool, &control).await.unwrap();
+            records.create_founder_authority(&cell, founder, &pool, StaleWorkBound::Undeclared, &control).await.unwrap();
 
             let raise = |key: &'static str, expected_revision, bound_micros| {
                 let receipt = ReceiptKey { issued_at_millis: 100, principal: "operator".into(), key: key.into() };

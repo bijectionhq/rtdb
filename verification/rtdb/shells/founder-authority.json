@@ -42,8 +42,25 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "Hosted Create installs the founder authority before sending the lifecycle act": "(?s)impl ActDispatcher for ControlDispatcher.*?if matches!\\(&act, LifecycleAct::Create \\{ \\.\\. \\}\\) \\{.*?create_founder_authority\\(&cell, db, pool, control\\)\\.await\\?;\\s*\\}.*?let request = peer::Request::Act\\(act\\);",
+        "Hosted Create installs the founder authority before sending the lifecycle act": "(?s)impl ActDispatcher for ControlDispatcher.*?if matches!\\(&act, LifecycleAct::Create \\{ \\.\\. \\}\\) \\{.*?create_founder_authority\\(&cell, db, pool, initial_bound, control\\)\\.await\\?;\\s*\\}.*?let request = peer::Request::Act\\(act\\);",
+        "Control selects the initial founder bound from the exact birth reservation": "(?s)let initial_bound = match records\\.named\\(&cell, db\\)\\.await\\?\\.and_then\\(\\|record\\| record\\.value\\.provisioned\\) \\{\\s*Some\\(birth\\) if &birth\\.pool == pool => match birth\\.stale_work_bound_micros \\{\\s*Some\\(micros\\) => StaleWorkBound::Declared\\(micros\\),\\s*None => StaleWorkBound::Undeclared,.*?Some\\(_\\) => return Err\\(Anomaly::from_code\\(crate::errors::CLAIMED_ID_TAKEN,.*?None => StaleWorkBound::Undeclared,.*?records\\.create_founder_authority\\(&cell, db, pool, initial_bound, control\\)\\.await\\?;.*?async fn create_placed\\(.*?let canonical = serde_json::to_vec\\(&request\\).*?Provisioned \\{\\s*owner: owner\\.clone\\(\\), request: fingerprint\\.clone\\(\\), pool,\\s*stale_work_bound_micros: request\\.stale_work_bound_micros,.*?\\.filter\\(\\|reserved\\| reserved\\.owner == owner && reserved\\.request == fingerprint\\s*&& reserved\\.stale_work_bound_micros == request\\.stale_work_bound_micros\\)",
         "An operator raise keeps the exact client stamp and retry key under the Control principal": "(?s)Request::RaiseStaleWorkBound \\{ founder, expected_revision, bound_micros, retry_key \\} => \\{.*?i64::from_be_bytes\\(\\*issued\\);\\s*if issued_at_millis < 0.*?let receipt = ReceiptKey \\{\\s*issued_at_millis,\\s*principal: caller\\.principal\\(\\)\\.to_owned\\(\\),\\s*key: rtdb_value::ordered_hex::hex_bytes\\(&retry_key\\),\\s*\\};\\s*let authority = self\\.raise_stale_work_bound\\(&caller, founder, expected_revision, bound_micros, &receipt\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/records/founder_authority.rs"
+      ],
+      "require": {
+        "The create-only founder entry starts at revision one with the selected bound": "(?s)let value = FounderAuthority::birth\\(CellName::try_from\\(cell\\.as_str\\(\\)\\.to_owned\\(\\)\\)\\?, \\*db\\.0\\.as_bytes\\(\\), initial_bound\\)\\?;\\s*let fresh = FounderRegister \\{\\s*authority: SignedFounder::sign\\(&value, control\\)\\?,.*?if let CasOutcome::Conflict = register\\.create\\(&key, &fresh\\)\\.await\\? \\{.*?existing\\.value\\.authority\\.verify\\(cell, db, control\\.trust\\(\\)\\)\\?;\\s*if &existing\\.value\\.receipt_pool != pool"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/founder_authority.rs"
+      ],
+      "require": {
+        "The canonical founder birth body records the selected bound at revision one": "(?s)pub fn birth\\(cell: CellName, database: \\[u8; 16\\], stale_work_bound: StaleWorkBound\\) -> Result<Self> \\{.*?cell, founder: database, stale_work_bound, entry_revision: NonZeroU64::MIN,"
       }
     }
   ]

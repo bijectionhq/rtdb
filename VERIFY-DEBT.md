@@ -7213,3 +7213,9 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written or updated and unrun: `cargo test --locked -p rtdb-host --features hosted --test flight a_data_submit_replays_an_ended_basis_without_a_published_snapshot`, `cargo test --locked -p rtdb-host --features hosted --test flight a_speculative_submit_streams_decided_and_refuses_a_basis_from_before_erasure`, and `cargo test --locked -p rtdb-host --features hosted --test flight a_speculative_erase_on_an_open_scoped_submit_stream_rechecks_suspension`.
 - Updated and unrun: `cargo test --locked -p rtdb-adapter-protocol --lib every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_status`.
 - Run `ShellTests.test_an_ended_submit_basis_cannot_preempt_original_key_settlement` and the rebound `adapter-erase`, `reservation-order`, `staged-publication` and `suspension` mutation controls in final qualification.
+
+## Erase B Wave 3 · founder declaration at birth
+
+- Written and unrun: `cargo test --locked -p rtdb-tx --lib a_declared_founder_bound_is_signed_at_the_initial_revision`.
+- Updated and unrun: `cargo test --locked -p rtdb-adapter-protocol --lib create_decodes_placement_and_preserves_wire_and_verb_refusals`, `cargo test --locked -p rtdb-host --features hosted --lib hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read_its_birth`, `cargo test --locked -p rtdb-cell --lib birth_placement_peers_require_the_canonical_tenant_audience`, and `cargo test --locked -p rtdb-cell --lib a_loss_successor_reads_the_live_founder_bound_after_its_parent_is_disposed`.
+- Run the founder-authority mutation controls in the final phase and verify the Bijection hosted Create repin sends the original Store bound, including exact retry after a raise.

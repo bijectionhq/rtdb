@@ -56,10 +56,10 @@ impl FounderEdit {
 }
 
 impl FounderAuthority {
-    pub fn birth(cell: CellName, database: [u8; 16]) -> Result<Self> {
+    pub fn birth(cell: CellName, database: [u8; 16], stale_work_bound: StaleWorkBound) -> Result<Self> {
         if database == [0; 16] { return Err(invalid("A founder has a nonzero database ID")); }
         Ok(Self {
-            cell, founder: database, stale_work_bound: StaleWorkBound::Undeclared, entry_revision: NonZeroU64::MIN,
+            cell, founder: database, stale_work_bound, entry_revision: NonZeroU64::MIN,
         })
     }
 
@@ -115,7 +115,7 @@ mod tests {
     #[test]
     fn founder_birth_and_stale_work_raise_keep_the_signed_identity() {
         let cell = CellName::try_from("c1".to_owned()).unwrap();
-        let birth = FounderAuthority::birth(cell.clone(), [1; 16]).unwrap();
+        let birth = FounderAuthority::birth(cell.clone(), [1; 16], StaleWorkBound::Undeclared).unwrap();
         assert_eq!(birth.stale_work_bound(), StaleWorkBound::Undeclared);
         assert_eq!(FounderAuthority::from_canonical_body(&birth.canonical_body()).unwrap(), birth);
         assert_eq!(birth.entry_revision(), NonZeroU64::MIN);
@@ -132,9 +132,19 @@ mod tests {
     }
 
     #[test]
+    fn a_declared_founder_bound_is_signed_at_the_initial_revision() {
+        let cell = CellName::try_from("c1".to_owned()).unwrap();
+        let birth = FounderAuthority::birth(cell, [1; 16], StaleWorkBound::Declared(100)).unwrap();
+        let opened = FounderAuthority::from_canonical_body(&birth.canonical_body()).unwrap();
+        assert_eq!(opened.stale_work_bound(), StaleWorkBound::Declared(100));
+        assert_eq!(opened.entry_revision(), NonZeroU64::MIN);
+        assert!(matches!(FounderEdit::RaiseStaleWorkBound(99).apply(&opened).unwrap(), FounderEditOutcome::Lowered));
+    }
+
+    #[test]
     fn founder_canonical_decode_rejects_the_retired_issuer_field() {
         let cell = CellName::try_from("c1".to_owned()).unwrap();
-        let birth = FounderAuthority::birth(cell, [1; 16]).unwrap();
+        let birth = FounderAuthority::birth(cell, [1; 16], StaleWorkBound::Undeclared).unwrap();
         let mut body = birth.canonical_body();
         body.extend([0x22, 0x00]);
         assert!(FounderAuthority::from_canonical_body(&body).is_err());

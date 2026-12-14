@@ -5593,3 +5593,12 @@ No shared descriptor source changed in S3E.
 | --- | --- | --- |
 | `staged-publication` · the staging directory includes every sealed proposal in its protected unit set | MOVED | The staged descriptor consumes the same ordinal-bearing references as Stage diagnostics. Every reference in both arms contributes its canonical unit. |
 | `staged-publication` · Stage registers newly carried units in both arms and condition creates | KEPT | Stage custody and Submit use the carrier's original reference slice. Stage still locates each carrier at its exact cell and includes ordinary writes and condition counter creates. |
+
+## Erase B E1 · founder bound at birth
+
+| Shell and law | Disposition | Binding |
+| --- | --- | --- |
+| `founder-authority` · Hosted Create installs the founder authority before sending the lifecycle act | KEPT | The common dispatcher still completes founder commissioning before forwarding Create. |
+| `founder-authority` · Control selects the initial founder bound from the exact birth reservation | ADDED BINDING | A granted Create commits the original requested bound to its fingerprint and reservation. The dispatcher reads the exact database's reservation, checks its pool and copies its optional bound. |
+| `founder-authority` · The create-only founder entry starts at revision one with the selected bound | ADDED BINDING | The signed body carries the initial declaration in revision one. An existing authentic entry survives commissioning retries and subsequent raises. |
+| `route-journal` · granted creation dispatches only through the reserved pool and name | KEPT | The same request, pool and name checks precede dispatch, with the original bound also compared against the reservation. |

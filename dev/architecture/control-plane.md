@@ -10,6 +10,10 @@ The desk's admission module checks caller authority and request policy before re
 The in-process founder raise first checks the Control caller and ownership of the retry key.
 The Control dispatcher creates the signed founder entry before sending Create to the owning pool.
 Genesis commissioning, operator creates and granted creates all use that dispatcher.
+Granted Create carries the optional initial microsecond bound in its fingerprint and durable birth reservation.
+The dispatcher reads the reservation for the selected database and pool and signs its bound at revision one.
+Omission yields an undeclared founder.
+An exact commissioned birth can replay after a raise without replacing the live declaration.
 Founder reads and retained successful decisions verify the stored signature under a same-cell Control member certificate anchored in the configured regional trust.
 The historical certificate check applies to records already committed to the Control register and allows those records to outlive the signing credential.
 The family policy read resolves the member's founder from its immutable UnitStore birth record and opens that founder's current signed declaration.

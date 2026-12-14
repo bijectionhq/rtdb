@@ -269,6 +269,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     use rtdb_cell::{grant_roots::GrantRoots, records::ControlRecords};
     use rtdb_crypto::signed::Signed;
     use rtdb_store::register::Db;
+    use rtdb_tx::founder_authority::StaleWorkBound;
     use rtdb_trust::{
         access::{ASSIGNMENT_ROOT, Access, AssignmentRoot},
         capability::{Chain, Coverage, Delegation, LabelCoverage, Leaf, PoolSigner, RootCeiling, RootRef, RootTransition},
@@ -289,7 +290,10 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
         }),
     };
-    let (control, control_driver) = assemble(control, media.control_providers().await.unwrap()).await.unwrap();
+    let control_providers = media.control_providers().await.unwrap();
+    let Providers::Control(control_media) = &control_providers else { unreachable!() };
+    let trust = control_media.identity.trust().clone();
+    let (control, control_driver) = assemble(control, control_providers).await.unwrap();
     let control_run = tokio::spawn(control_driver.run());
     tokio::time::timeout(Duration::from_secs(10), control.lifecycle().serving()).await.unwrap().unwrap();
     let cell = Cell::new(MEMORY_CELL);
@@ -353,11 +357,13 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     let other_root = Chain::single_leaf(leaf.cell.clone(), leaf.root.clone(), leaf.root_version, Signed::sign(&leaf, &operator).unwrap()).unwrap();
     let mut retry_key = now.as_millis().to_be_bytes().to_vec();
     retry_key.extend(1u64.to_be_bytes());
+    let initial_bound = 2_592_000_000_000;
     let create = proto::CreateRequest {
         name: "commissioned".into(),
         pool_class: "installation".into(),
         database_id: database.0.as_bytes().to_vec().into(),
         retry_key: retry_key.into(),
+        stale_work_bound_micros: Some(initial_bound),
         ..Default::default()
     };
     for denied in [&shape, &narrowed, &other_root] {
@@ -369,6 +375,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     }
     let records = ControlRecords::new(media.registers.clone());
     assert!(records.named(&cell, database).await.unwrap().is_none());
+    assert!(records.founder_authority(&cell, database, &trust).await.is_err());
     let mut wrong_key = with_chain(create.clone(), &assignment_chain(&signer, [91; 32], Coverage::Cell, rights, Access::RECOVER, now));
     wrong_key.metadata_mut().insert("authorization", "Basic cnRkYjpzZWNyZXQ=".parse().unwrap());
     assert_eq!(client.create(wrong_key).await.unwrap_err().code(), tonic::Code::Unauthenticated);
@@ -417,6 +424,15 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     assert_eq!(created.database_id, create.database_id);
     assert_eq!(created.scope.as_ref().unwrap().pool, "pool-b");
     assert!(created.birth.is_some());
+    let declaration = records.founder_authority(&cell, database, &trust).await.unwrap();
+    assert_eq!(declaration.stale_work_bound(), StaleWorkBound::Declared(initial_bound));
+    assert_eq!(declaration.entry_revision(), std::num::NonZeroU64::MIN);
+    let mut conflicting = create.clone();
+    conflicting.stale_work_bound_micros = Some(initial_bound + 1);
+    let conflict = client.create(with_chain(conflicting, &recover)).await.unwrap().into_inner();
+    assert!(matches!(conflict.outcome, Some(proto::create_reply::Outcome::Refusal(refusal))
+        if matches!(refusal.reason, Some(Reason::Forbidden(_))) && refusal.effect == Effect::NotApplied as i32));
+    assert_eq!(records.founder_authority(&cell, database, &trust).await.unwrap(), declaration);
     let published = records.read_named_route(&cell, &create.name).await.unwrap().unwrap().value;
     assert_eq!(published.database, database);
     assert_eq!(published.pool.as_str(), "pool-b");

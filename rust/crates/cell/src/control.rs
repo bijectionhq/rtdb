@@ -17,7 +17,7 @@ use rtdb_effects::WallClock;
 use rtdb_format::census::CensusRegister;
 use rtdb_identity::Certified;
 use rtdb_store::register::{Cell, Db, Domain, NodeId, Pool};
-use rtdb_tx::founder_authority::FounderAuthority;
+use rtdb_tx::founder_authority::{FounderAuthority, StaleWorkBound};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -61,6 +61,8 @@ pub const ACT_TIMEOUT: Duration = Duration::from_secs(120);
 pub struct PlacedCreate<A = rtdb_value::tenant::TenantSelectors> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custody_edep: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stale_work_bound_micros: Option<u64>,
     pub ordering: rtdb_typed::reservation::DatabaseOrdering,
     pub pool_class: PoolClass,
     pub name: DatabaseName,
@@ -74,9 +76,9 @@ pub struct PlacedCreate<A = rtdb_value::tenant::TenantSelectors> {
 
 impl<A> PlacedCreate<A> {
     pub fn map_audience<B>(self, admit: impl FnOnce(A) -> Result<B>) -> Result<PlacedCreate<B>> {
-        let Self { custody_edep, ordering, pool_class, name, database, history_window, class, census, audience, feed_key } = self;
+        let Self { custody_edep, stale_work_bound_micros, ordering, pool_class, name, database, history_window, class, census, audience, feed_key } = self;
         Ok(PlacedCreate {
-            custody_edep, ordering, pool_class, name, database, history_window, class, census,
+            custody_edep, stale_work_bound_micros, ordering, pool_class, name, database, history_window, class, census,
             audience: admit(audience)?, feed_key,
         })
     }
@@ -112,7 +114,17 @@ impl ActDispatcher for ControlDispatcher {
         if matches!(&act, LifecycleAct::Create { .. }) {
             let control = self.dialer.identity();
             let cell = Cell::new(control.scope().cell.as_str());
-            self.registers.control_records().create_founder_authority(&cell, db, pool, control).await?;
+            let records = self.registers.control_records();
+            let initial_bound = match records.named(&cell, db).await?.and_then(|record| record.value.provisioned) {
+                Some(birth) if &birth.pool == pool => match birth.stale_work_bound_micros {
+                    Some(micros) => StaleWorkBound::Declared(micros),
+                    None => StaleWorkBound::Undeclared,
+                },
+                Some(_) => return Err(Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN,
+                    "The founder birth belongs to a different commissioning pool")),
+                None => StaleWorkBound::Undeclared,
+            };
+            records.create_founder_authority(&cell, db, pool, initial_bound, control).await?;
         }
         let key = db.to_string();
         let mut targets: Vec<_> = self.edge.ranked_members(pool.as_str(), &key).collect();
@@ -348,7 +360,10 @@ impl ControlPlane {
                 ordering: request.ordering,
                 class: request.class,
                 feed_key: request.feed_key,
-                provisioned: Some(Provisioned { owner: owner.clone(), request: fingerprint.clone(), pool }),
+                provisioned: Some(Provisioned {
+                    owner: owner.clone(), request: fingerprint.clone(), pool,
+                    stale_work_bound_micros: request.stale_work_bound_micros,
+                }),
                 birth_access: Some(rtdb_database::attached::TenantAccess::restricted(request.audience.clone())),
                 ..NamedRecord::new(request.name.as_str())
             };
@@ -356,7 +371,8 @@ impl ControlPlane {
         }
         let record = records.named(cell, db).await?;
         let Some(reserved) = record.and_then(|record| record.value.provisioned)
-            .filter(|reserved| reserved.owner == owner && reserved.request == fingerprint)
+            .filter(|reserved| reserved.owner == owner && reserved.request == fingerprint
+                && reserved.stale_work_bound_micros == request.stale_work_bound_micros)
         else {
             return Err(Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, "The database id belongs to a different birth"));
         };

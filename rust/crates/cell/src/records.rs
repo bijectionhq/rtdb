@@ -515,6 +515,8 @@ pub struct Provisioned {
     pub owner: RetryId,
     pub request: String,
     pub pool: Pool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stale_work_bound_micros: Option<u64>,
 }
 
 /// A reserved fork's first attachment, owned by its preparation receipt.

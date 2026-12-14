@@ -12,7 +12,12 @@
 -- The DedicatedFifo provision supplies positive attempt lease, live count and live lease-time limits.
 -- A continuing successor carries the predecessor's provision, and an independent fork has its own provision.
 -- Control writes the signed founder entry before dispatching any fresh hosted Create, including genesis commissioning, and starts its entry revision at one.
+-- An authorized Create may declare its initial stale-work bound in the immutable database birth reservation.
+-- The reservation binds the bound to the exact admitted Create request and its commissioning pool.
+-- Control signs that initial bound at revision one before dispatching the birth.
+-- Omission commissions an undeclared founder at the same revision.
 -- A repeated Create verifies the same founder entry and commission pool.
+-- A repeated Create preserves later raises, and a request that changes the reserved birth bound cannot reuse the reservation.
 -- The signed founder body includes the stale-work bound and uses one whole-entry compare-and-swap revision.
 -- Opening a committed founder entry or original accepted raise verifies its signature with the key in a same-cell Control member's certificate chain.
 -- Verify that chain against the configured regional trust at a time in its certified lifetime.
