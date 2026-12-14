@@ -8,9 +8,10 @@
 //! fails releases the writer it seated: no writer serves before its report.
 
 use logkeeper_contract::KeyDigest;
+use rtdb_log::errors::HEAD_MOVED;
 use rtdb_store::register::Db;
 use rtdb_value::coord::Lsn;
-use rtdb_value::error::{Anomaly, ConflictKind, HEAD_MOVED, Kind, Result};
+use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 
 use super::{LifecycleActs, SealOp, SealOutcome};
 use crate::decide::{self, Outcome, Place, Wake};

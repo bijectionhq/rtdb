@@ -22,7 +22,6 @@ use crate::seal_history::{HistoryError, HistoryStart, SealHistory};
 mod remote_idle_beacon;
 pub use remote_idle_beacon::RemoteIdleBeacon;
 mod row_deadlines;
-pub(crate) use row_deadlines::deadline_holders_at_head;
 mod route_view;
 pub use route_view::RouteViewFollower;
 use route_view::RouteView;

@@ -30,7 +30,7 @@ fn discard_fence_bytes(fence: &ForkDiscardFence) -> Result<Vec<u8>> {
     }
 }
 
-fn birth_conflict(db: Db) -> Anomaly {
+pub(super) fn birth_conflict(db: Db) -> Anomaly {
     Anomaly::from_code(crate::errors::CLAIMED_ID_BOUND, format!("{db} is already bound to another name"))
 }
 

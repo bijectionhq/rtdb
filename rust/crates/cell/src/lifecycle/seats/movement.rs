@@ -115,7 +115,7 @@ impl Seats {
         let store = self.databases.opener().store();
         let family = match lineage_secrets::lineage_of(store.as_ref(), db.0).await {
             Ok(family) => family,
-            Err(error) if error.code == rtdb_unit_store::errors::LINEAGE_UNRESOLVED => return Ok(()),
+            Err(error) if error.code == rtdb_lineage::errors::LINEAGE_UNRESOLVED => return Ok(()),
             Err(error) => return Err(error),
         };
         let slot = hold_fence::SlotRecord::current(store.as_ref(), family).await?;

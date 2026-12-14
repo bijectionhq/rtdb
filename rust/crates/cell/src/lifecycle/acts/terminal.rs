@@ -15,6 +15,7 @@ use crate::records::{ControlFamily, DropRecord, ForkDisposition, LifecycleOutcom
 use crate::lifecycle::seats::SeatKind;
 use crate::residency::Tenancy;
 use rtdb_standing::{Service, Standing, StandingEvent, TerminalDecision, quarantined};
+use super::birth::birth_conflict;
 use super::verbs::{ended, quarantined_during};
 
 fn terminal_unsettled(db: Db) -> Anomaly {
