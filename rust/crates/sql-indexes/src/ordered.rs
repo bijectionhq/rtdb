@@ -317,6 +317,7 @@ mod tests {
         };
         let targets = rtdb_fold_persisted::index::sql::targets(&declaration, 0).unwrap();
         let put = |iid, score| StoredEvent {
+            admission: None,
             position: Some(EventPosition { transaction: TxId(1), ordinal: u64::from(iid) }),
             origin: None,
             entity_key: None,

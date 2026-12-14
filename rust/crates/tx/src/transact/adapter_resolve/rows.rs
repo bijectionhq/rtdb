@@ -27,7 +27,7 @@ pub(super) fn unmasked_generation(view: &View<'_>, table: &TableRef, generation:
 /// An exactly erased version as every read takes it: a payload-free delete over its own valid-time slice, at its own
 /// system time and ordinal.
 fn tombstone(event: &StoredEvent) -> StoredEvent {
-    StoredEvent { operation: StoredOperation::Delete, ..event.clone() }
+    StoredEvent { admission: None, operation: StoredOperation::Delete, ..event.clone() }
 }
 
 pub(super) fn entity_rows(view: &View<'_>, defined: &Defined, id: &[u8]) -> Result<Vec<typed::Row>> {

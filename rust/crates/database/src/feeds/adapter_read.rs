@@ -703,6 +703,7 @@ fn read_origin_uses_the_recorded_version_of_a_tied_row() {
 
     let own = [1; 16];
     let event = |version| StoredEvent {
+        admission: None,
         position: Some(EventPosition { transaction: TxId(version), ordinal: 1 }),
         origin: None, commit_position: 0, entity_key: None, iid: Iid([3; 16]),
         system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,

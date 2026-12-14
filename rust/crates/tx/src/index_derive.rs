@@ -422,6 +422,7 @@ mod tests {
         };
         let targets = sql::targets(&declaration, 0).unwrap();
         let put = |id, region: &str, body: &str, valid_time| StoredEvent {
+            admission: None,
             position: Some(EventPosition { transaction: TxId(1), ordinal: u64::from(id) }),
             origin: None, entity_key: None, iid: Iid([id; 16]), system_from: Timestamp(10),
             commit_position: 0, valid_time, recency: None,

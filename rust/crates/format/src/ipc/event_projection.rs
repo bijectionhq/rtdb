@@ -7,7 +7,7 @@ use arrow_schema::{DataType, Schema, SchemaRef, UnionFields, UnionMode};
 use rtdb_value::error::Result;
 
 use super::{invalid, projection::{self, ConfiguredField, Descriptors, Preparation}};
-use crate::event::{COMMIT_POSITION_FIELD, ENTITY_KEY_FIELD, EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD};
+use crate::event::{COMMIT_POSITION_FIELD, ENTITY_KEY_FIELD, EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD, WRITE_ADMISSION_FIELD};
 
 pub(super) struct EventProjection {
     pub(super) schema: SchemaRef,
@@ -59,7 +59,7 @@ impl EventProjection {
                     selections.push(Children(select_legs));
                 }
                 "_iid" | "_system_from" | "_valid_from" | "_valid_to" | "_recency" |
-                    ENTITY_KEY_FIELD | COMMIT_POSITION_FIELD | EVENT_ORIGIN_FIELD | EVENT_POSITION_FIELD => {
+                    ENTITY_KEY_FIELD | COMMIT_POSITION_FIELD | EVENT_ORIGIN_FIELD | EVENT_POSITION_FIELD | WRITE_ADMISSION_FIELD => {
                     fields.push(Arc::clone(field));
                     selections.push(Keep);
                 }
@@ -142,7 +142,7 @@ mod tests {
     #[test]
     fn search_arrow_projection_decodes_only_selected_children_and_borrows_the_ipc_body() {
         let position = EventPosition { transaction: TxId(21), ordinal: 3 };
-        let rows = vec![StoredEvent { position: Some(position), iid: Iid([1; 16]), entity_key: None, origin: None, commit_position: 0,
+        let rows = vec![StoredEvent { admission: None, position: Some(position), iid: Iid([1; 16]), entity_key: None, origin: None, commit_position: 0,
             system_from: Timestamp(57), valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([
                 ("_id".into(), Value::I64(42)), ("body".into(), Value::Utf8("Indexed text".into())),
@@ -184,7 +184,7 @@ mod tests {
 
     #[test]
     fn event_payload_projection_preserves_reordered_and_subset_file_columns() {
-        let value = StoredEvent { position: None, iid: Iid([2; 16]), entity_key: None, origin: None, commit_position: 0,
+        let value = StoredEvent { admission: None, position: None, iid: Iid([2; 16]), entity_key: None, origin: None, commit_position: 0,
             system_from: Timestamp(14), valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([
                 ("_id".into(), Value::I64(31)), ("body".into(), Value::Utf8("keep".into())),

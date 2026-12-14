@@ -31,7 +31,7 @@ fn registry() -> rtdb_catalog::TableCatalog {
 }
 
 fn put(live: &LiveIndex, table: &TableRef, id: i64, memory: &Arc<MemoryBudget>) -> LiveIndex {
-    let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_keys::memory::lineage_keys().table(table).of(&EntityId::Integer(id)),
+    let event = StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_keys::memory::lineage_keys().table(table).of(&EntityId::Integer(id)),
         system_from: Timestamp(id), valid_time: Interval::ALL,
         operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])), recency: None };
     let batch = IndexBatch::copy_events(&[event], &StructFields::new(), memory).unwrap();

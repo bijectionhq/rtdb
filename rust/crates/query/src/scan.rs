@@ -539,7 +539,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let memory = MemoryBudget::new(1 << 20);
         let mut write = TransactionBuffer::new(state.value().snapshot(), key, memory).unwrap();
         let events = [0x00, 0x40, 0x80].into_iter().zip(values).enumerate().map(|(index, (prefix, value))| {
-            StoredEvent { position: None,
+            StoredEvent { admission: None, position: None,
                 origin: None,
                 commit_position: 0,
                 entity_key: None,
@@ -631,7 +631,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             let mut write = TransactionBuffer::new(state.value().snapshot(),
                 TransactionKey { tx_id: TxId(tx_id as i64), system_time }, Arc::clone(&memory)).unwrap();
             for (iid, value) in rows {
-                write.append(table.clone(), StoredEvent { position: None,
+                write.append(table.clone(), StoredEvent { admission: None, position: None,
                     origin: None, commit_position: 0, entity_key: None, iid, system_from: system_time, valid_time: Interval::ALL,
                     operation: StoredOperation::Put(StructFields::from([("v".into(), Value::I64(value))])), recency: None,
                 }).unwrap();
@@ -2906,7 +2906,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
     async fn assert_combined_summary_replacement(snapshot: Snapshot, table: TableRef, store: Arc<UnitStore>) {
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(110) };
         let mut write = TransactionBuffer::new(snapshot, key, MemoryBudget::new(1 << 20)).unwrap();
-        write.append(table.clone(), StoredEvent { position: None,
+        write.append(table.clone(), StoredEvent { admission: None, position: None,
             origin: None,
             commit_position: 0,
             entity_key: None,

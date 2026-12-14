@@ -618,6 +618,7 @@ mod tests {
         assert_identity(&target, "f91a513fe71e5cb50d3eb63658a0ff86071cc65ee4318a5af5eedc44db0a30bb");
 
         let put = |at, zone: &str, location, valid_time| StoredEvent {
+            admission: None,
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
             origin: None,
             entity_key: None,
@@ -706,6 +707,7 @@ mod tests {
         let (flat, _) = registry.targets.values().next().unwrap();
 
         let put = |at, vector: [f64; 2], valid_time| StoredEvent {
+            admission: None,
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
             origin: None,
             entity_key: None,
@@ -810,6 +812,7 @@ mod tests {
         assert_eq!(targets(&declaration, 0).unwrap()[0].key, title.key);
 
         let put = |at, title: &str, body: &str, valid_time| StoredEvent {
+            admission: None,
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
             origin: None,
             entity_key: None,
@@ -874,6 +877,7 @@ mod tests {
         let targets = targets(&declaration, 0).unwrap();
         let key = targets[0].key.clone();
         let put = |at, score| StoredEvent {
+            admission: None,
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
             origin: None,
             entity_key: None,
@@ -928,6 +932,7 @@ mod tests {
         let target = targets(&declaration, 0).unwrap().pop().unwrap();
         let key = target.key.clone();
         let put = |at, score, start, end| StoredEvent {
+            admission: None,
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
             origin: None,
             entity_key: None,

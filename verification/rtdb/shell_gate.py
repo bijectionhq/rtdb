@@ -2434,6 +2434,29 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("scoped-feed-frontier", law, original, (mutant,))
 
+    def test_write_admission_event_custody_mutants(self):
+        for law, original, mutant in (
+            ("the positioned event digest includes the exact admission bytes",
+             "&(header, origin, entity_key, document, admission)", "&(header, origin, entity_key, document)"),
+            ("redacting an event revokes its admission bytes",
+             "self.op = EventOp::Redacted;\n        self.retains_admission = false;", "self.op = EventOp::Redacted;"),
+            ("the page encoding never returns masked admission bytes",
+             "self.retains_admission && admissions.is_valid(self.row)", "admissions.is_valid(self.row)"),
+            ("the batch encodes every admission outside the application documents",
+             "builder.append_option(event.admission_bytes());", "builder.append_null();"),
+            ("decoding forbids bytes on a redacted event",
+             "admission.is_empty() || view.header(row)?.op == EventOp::Redacted", "admission.is_empty()"),
+            ("internal event projection carries the admission column",
+             "| EVENT_POSITION_FIELD | WRITE_ADMISSION_FIELD =>", "| EVENT_POSITION_FIELD =>"),
+            ("the event returned for an erased assertion contains no admission bytes",
+             "StoredEvent { admission: None, operation: StoredOperation::Redacted, ..event }",
+             "StoredEvent { operation: StoredOperation::Redacted, ..event }"),
+            ("compaction selects a fixed output column whenever an input carries admission evidence",
+             "index_of(rtdb_format::event::WRITE_ADMISSION_FIELD).is_ok()",
+             "index_of(rtdb_format::event::WRITE_ADMISSION_FIELD).is_err()"),
+        ):
+            self.check_rejected_replacements("authz-event-custody", law, original, (mutant,))
+
     def test_initial_name_admission_mutants(self):
         for law, original, mutant in (
             ("pgwire checks installation through the admitted session",
@@ -3222,7 +3245,7 @@ class ShellTests(unittest.TestCase):
             ('compaction opens sealed inputs or authenticated page views as recorded by the catalog',
              'data_object.as_ref(), spill,', ('Some(&ExpectedObject { sha256: input.data_digest(), length: Some(data_size) }), spill,',)),
             ('a redaction origin uses the authenticated input digest and the original page',
-             'event.redact(input.data_digest, page);', ('event.redact(input.data_digest, row);',)),
+             'event, input.data_digest, page, |event|', ('event, input.data_digest, row, |event|',)),
             ('mixed output admits origins and encodes every page with the chosen position layout',
              'self.include_origins |= self.positions == EventPositionLayout::Mixed\n            || (masks_closed_units && self.positions == EventPositionLayout::Unpositioned);', ('',)),
         ):
@@ -3436,7 +3459,7 @@ class ShellTests(unittest.TestCase):
             ("captured-erasure", "unsharded typed and SQL change pages check the captured family mask before returning",
              "            self.handle.require_current_family(&InflightBasis::of(&head)).await?;\n            Ok(page)", ("            Ok(page)",)),
             ("captured-erasure", "a decoded redaction preserves its original event without the payload",
-             "EventMask::Erase => None,\n        EventMask::Delete => Some(StoredEvent { operation: StoredOperation::Delete, ..event }),\n        EventMask::Redact => Some(StoredEvent { operation: StoredOperation::Redacted, ..event })",
+             "EventMask::Erase => None,\n        EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::Delete, ..event }),\n        EventMask::Redact => Some(StoredEvent { admission: None, operation: StoredOperation::Redacted, ..event })",
              ("Some(StoredEvent { operation: StoredOperation::Delete, ..event })",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
@@ -3590,9 +3613,9 @@ class ShellTests(unittest.TestCase):
         for shell, law, original, mutation in (
             ("captured-erasure", "the shared encoded mask emits redacted for attachment matches",
              "EventMask::Redact => Some(EventOp::Redacted)", "EventMask::Redact => Some(EventOp::Delete)"),
-            ("held-image-erasure", "K11 persists the shared operation using the held attachment selection",
-             "event.redact(input.data_digest, page);",
-             "event.op = EventOp::Delete;"),
+            ("held-image-erasure", "the shared mask redacts the original page coordinate with the captured attachment selection",
+             "EventMask::Redact => event.redact(data_digest, page),",
+             "EventMask::Redact => event.mask_as(EventOp::Delete),"),
             ("captured-erasure", "redactions require their original position or origin and a nonempty slice",
              "((origin.is_none() && position.is_none()) || valid.is_empty())",
              "valid.is_empty()"),

@@ -773,5 +773,10 @@ invariant BirthOffsetZero {
 -- A custody dependency recorded by a birth joins the new stream at its first version.
 -- Restore rewinds the register to the surviving cut and joins the admitted client cover when the marker lands.
 -- Mask covers follow the admitted lineage and remain outside the restored register.
+
+-- Write admission is stored in the protected section of its exact event, outside the application document.
+-- The original event fingerprint commits the same bytes the event supplies to authorized release.
+-- Copying or compacting a retained event preserves those bytes unmodified.
+-- Replacing an erased event with a synthetic mask removes its write admission from the rewritten history.
 -- Unstamped births and restores omit the optional cover.
 -- A root with no named generations emits no GlobalGenerations section.

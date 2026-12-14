@@ -310,6 +310,7 @@ impl LiveTable {
                 match stored_event_mask(erased, &self.table, &event) {
                     EventMask::Erase => {
                         event.operation = StoredOperation::Erase;
+                        event.admission = None;
                         event.valid_time = Interval::ALL;
                         event.recency = None;
                         masked = true;
@@ -324,8 +325,10 @@ impl LiveTable {
                             StoredOperation::Delete
                         };
                         event.entity_key = None;
+                        event.admission = None;
                         masked = true;
                     }
+                    EventMask::Delete if event.admission.take().is_some() => masked = true,
                     _ => {}
                 }
                 events.push(event);
@@ -1369,6 +1372,7 @@ mod tests {
         let table = TableRef::new("app", "rows");
         let at = Timestamp(10);
         let put = |id, unit: &[u8]| StoredEvent {
+            admission: None,
             position: Some(EventPosition { transaction: TxId(1), ordinal: u64::from(id) }),
             origin: None, entity_key: None, commit_position: 0, iid: Iid([id; 16]), system_from: at,
             valid_time: Interval::new(Timestamp(12), Timestamp(19)).unwrap(), recency: None,
@@ -1422,6 +1426,7 @@ mod tests {
         let tx = |at| TransactionKey { tx_id: TxId(at), system_time: Timestamp(at) };
         let write = |at, previous: Option<i64>, indexed| {
             let event = StoredEvent {
+                admission: None,
                 position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
                 origin: None,
                 entity_key: None,
@@ -1482,6 +1487,7 @@ mod tests {
             let rows = |start, time, text| (start..start + 2).map(|id| {
                 let id = EntityId::Integer(id);
                 StoredEvent {
+                    admission: None,
                     position: None,
                     origin: Some(rtdb_value::time::EventOrigin([time as u8; 32])),
                     commit_position: 0,
@@ -1538,6 +1544,7 @@ mod tests {
             StoredOperation::Redacted,
         ];
         let events: Vec<_> = operations.into_iter().enumerate().map(|(index, operation)| StoredEvent {
+            admission: None,
             position: Some(EventPosition { transaction: rtdb_value::position::TxId(1), ordinal: index as u64 }),
             origin: None,
             entity_key: None,
@@ -1583,7 +1590,7 @@ mod tests {
         let make_event = |id, value| {
             let mut document = StructFields::from([("_id".into(), Value::I64(id)), ("value".into(), value)]);
             for column in 0..6 { document.insert(format!("payload_{column}"), Value::Binary(vec![id as u8; 1 << 17])); }
-            StoredEvent { position: None,
+            StoredEvent { admission: None, position: None,
                 origin: None,
                 commit_position: 0,
                 entity_key: None,

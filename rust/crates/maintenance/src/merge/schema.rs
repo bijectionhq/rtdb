@@ -15,6 +15,7 @@ pub(super) struct OutputSchema {
     pub(super) iid_encoding: Option<RunEndWidth>,
     pub(super) recency: bool,
     pub(super) include_origins: bool,
+    pub(super) include_admissions: bool,
     pub(super) positions: EventPositionLayout,
     pub(super) redacted_leg: bool,
 }
@@ -56,8 +57,13 @@ impl OutputSchema {
     pub(super) fn batch<E: EncodedEvent>(&self, events: &[E], memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
         let batch = copy_compaction_batch(events, self.put.as_deref().cloned(), self.iid_encoding, self.recency,
             self.redacted_leg, Some(self.positions), memory)?;
-        if self.include_origins && batch.as_record_batch().column_by_name(rtdb_format::event::EVENT_ORIGIN_FIELD).is_none() {
-            return rtdb_format::batch::append_origins(&batch, std::iter::repeat_n(None, events.len()), memory);
+        let batch = if self.include_origins && batch.as_record_batch().column_by_name(rtdb_format::event::EVENT_ORIGIN_FIELD).is_none() {
+            rtdb_format::batch::append_origins(&batch, std::iter::repeat_n(None, events.len()), memory)?
+        } else {
+            batch
+        };
+        if self.include_admissions && batch.as_record_batch().column_by_name(rtdb_format::event::WRITE_ADMISSION_FIELD).is_none() {
+            return rtdb_format::batch::append_empty_write_admissions(&batch, memory);
         }
         Ok(batch)
     }
@@ -66,6 +72,7 @@ impl OutputSchema {
         let mut fields = schema.fields().to_vec();
         if self.include_origins { fields.push(Arc::new(rtdb_format::event::event_origin_field())); }
         if let Some(position) = self.positions.field() { fields.push(Arc::new(position)); }
+        if self.include_admissions { fields.push(Arc::new(rtdb_format::event::write_admission_field())); }
         Ok(Arc::new(arrow_schema::Schema::new(fields)))
     }
 }

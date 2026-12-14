@@ -164,6 +164,7 @@ fn batch_time_rows(frozen: &FrozenLive, memory: &Arc<MemoryBudget>) -> Result<Li
         )?;
         let event =
             StoredEvent {
+                admission: None,
                 position: Some(EventPosition {
                     transaction: TxId(i64::try_from(at).map_err(|_| {
                         invalid("Batch position exceeds the event coordinate range")

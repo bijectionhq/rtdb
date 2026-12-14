@@ -151,6 +151,7 @@ mod tests {
 
     fn event(iid: [u8; 16], time: i64, operation: StoredOperation) -> StoredEvent {
         StoredEvent {
+            admission: None,
             iid: Iid(iid), system_from: Timestamp(time), operation, valid_time: Interval::ALL,
             position: None, commit_position: 0, origin: None, recency: None, entity_key: None,
         }

@@ -1,4 +1,4 @@
-use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_format::event::{EncodedEvent, PageEvent, StoredEvent, StoredOperation};
 use rtdb_fold_core::erasure::{LineageErasures, Slot};
 use rtdb_typed::erase::unit_columns;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, labels::RowAccess, time::{EventHeader, EventOp}, unit_digest::UnitDigest};
@@ -16,6 +16,7 @@ pub fn project_read_event(event: &mut StoredEvent, access: RowAccess<'_>) {
     let op = event.header().op;
     if project_read_op(op, access) != op {
         event.operation = StoredOperation::Delete;
+        event.admission = None;
     }
 }
 
@@ -66,12 +67,33 @@ pub fn masked_event_op(
     masks: &LineageErasures, table: &TableRef, header: EventHeader,
     read_event_units: impl FnOnce() -> Result<Vec<UnitDigest>>,
 ) -> Result<Option<EventOp>> {
-    Ok(match event_mask::<Anomaly>(masks, table, header, |_| Ok(closes_any(masks, &read_event_units()?)))? {
+    Ok(match captured_mask(masks, table, header, read_event_units)? {
         EventMask::Retain => Some(header.op),
         EventMask::Erase => None,
         EventMask::Delete => Some(EventOp::Delete),
         EventMask::Redact => Some(EventOp::Redacted),
     })
+}
+
+fn captured_mask(
+    masks: &LineageErasures, table: &TableRef, header: EventHeader,
+    read_event_units: impl FnOnce() -> Result<Vec<UnitDigest>>,
+) -> Result<EventMask> {
+    event_mask::<Anomaly>(masks, table, header, |_| Ok(closes_any(masks, &read_event_units()?)))
+}
+
+/// Applies the captured family mask before an event is copied into another stored page.
+pub fn mask_page_for_compaction(
+    masks: &LineageErasures, table: &TableRef, event: &mut PageEvent, data_digest: [u8; 32], page: usize,
+    read_event_units: impl FnOnce(&PageEvent) -> Result<Vec<UnitDigest>>,
+) -> Result<bool> {
+    match captured_mask(masks, table, event.header(), || read_event_units(event))? {
+        EventMask::Retain => (),
+        EventMask::Erase => return Ok(false),
+        EventMask::Delete => event.mask_as(EventOp::Delete),
+        EventMask::Redact => event.redact(data_digest, page),
+    }
+    Ok(true)
 }
 
 pub(crate) fn stored_event_mask(masks: &LineageErasures, table: &TableRef, event: &StoredEvent) -> EventMask {
@@ -101,7 +123,7 @@ pub fn hides_stored_event(masks: &LineageErasures, table: &TableRef, event: &Sto
 pub fn masked_batch_write(masks: &LineageErasures, table: &TableRef, event: StoredEvent) -> Option<StoredEvent> {
     match stored_event_mask(masks, table, &event) {
         EventMask::Retain => Some(event),
-        EventMask::Redact => Some(StoredEvent { operation: StoredOperation::Redacted, ..event }),
+        EventMask::Redact => Some(StoredEvent { admission: None, operation: StoredOperation::Redacted, ..event }),
         EventMask::Erase | EventMask::Delete => None,
     }
 }
@@ -111,8 +133,8 @@ pub fn masked_stored_event(masks: &LineageErasures, table: &TableRef, event: Sto
     match stored_event_mask(masks, table, &event) {
         EventMask::Retain => Some(event),
         EventMask::Erase => None,
-        EventMask::Delete => Some(StoredEvent { operation: StoredOperation::Delete, ..event }),
-        EventMask::Redact => Some(StoredEvent { operation: StoredOperation::Redacted, ..event }),
+        EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::Delete, ..event }),
+        EventMask::Redact => Some(StoredEvent { admission: None, operation: StoredOperation::Redacted, ..event }),
     }
 }
 
@@ -130,6 +152,7 @@ mod tests {
         masks.close_units([UnitDigest::of(b"closed").0], Timestamp(40));
         let table = TableRef::new("app", "rows");
         let make = |attachments: &[&[u8]]| StoredEvent {
+            admission: Some(rtdb_format::event::EventAdmission::from_encoded(b"opaque encoded evidence").unwrap()),
             position: None, origin: None, entity_key: None, iid: Iid::MIN, system_from: Timestamp(10),
             commit_position: 3, valid_time: Interval::new(Timestamp(20), Timestamp(30)).unwrap(), recency: None,
             operation: StoredOperation::Put(StructFields::from([
@@ -141,7 +164,7 @@ mod tests {
         assert!(masks.table(&table).is_none());
         assert!(hides_stored_event(&masks, &table, &erased));
         let tombstone = masked_stored_event(&masks, &table, erased.clone()).unwrap();
-        assert_eq!(tombstone, StoredEvent { operation: StoredOperation::Redacted, ..erased.clone() });
+        assert_eq!(tombstone, StoredEvent { admission: None, operation: StoredOperation::Redacted, ..erased.clone() });
         let kept = StoredEvent { system_from: Timestamp(9), ..make(&[b"kept"]) };
         assert_eq!(masked_stored_event(&masks, &table, kept.clone()), Some(kept.clone()));
         assert_eq!(masked_stored_event(&masks, &TableRef::new("public", "rows"), erased.clone()).as_ref(), Some(&tombstone));
@@ -158,6 +181,13 @@ mod tests {
         }).unwrap();
         assert_eq!(masked_op(0), Some(EventOp::Redacted));
         assert_eq!(masked_op(1), Some(EventOp::Put));
+        let mut page = rows.page_events().unwrap();
+        for event in &mut page {
+            assert!(mask_page_for_compaction(&masks, &table, event, [1; 32], 0,
+                |event| crate::catalog::erasure_units_of(&table, event, &memory)).unwrap());
+        }
+        assert_eq!(page[0].admission_bytes(), None);
+        assert_eq!(page[1].admission_bytes(), Some(b"opaque encoded evidence".as_slice()));
 
         let version = erased.header().version();
         let mark = rtdb_fold_core::erasure::EraseMark {
@@ -181,6 +211,7 @@ mod tests {
         let hold = Value::Binary(b"standing".to_vec());
         let attachments = Value::list(vec![Value::Binary(hold_unit(b"standing")), Value::Binary(next.to_unit())]);
         let event = StoredEvent {
+            admission: None,
             position: None, origin: None, entity_key: None, iid: Iid::MIN, system_from: Timestamp(10),
             commit_position: 3, valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([

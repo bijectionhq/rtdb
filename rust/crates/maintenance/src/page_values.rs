@@ -262,6 +262,7 @@ mod tests {
 
     fn event(iid: Iid, at: i64, operation: StoredOperation) -> StoredEvent {
         StoredEvent {
+            admission: None,
             position: None, origin: None, entity_key: None, iid, system_from: Timestamp(at), commit_position: 0,
             valid_time: Interval::from_micros(at, at + 100).unwrap(), operation, recency: None,
         }

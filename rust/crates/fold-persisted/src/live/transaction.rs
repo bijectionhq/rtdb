@@ -322,23 +322,23 @@ impl<S: TransactionBase> TransactionBuffer<S> {
 
     fn put_with_id(&mut self, table: TableRef, document: StructFields<Value>, valid_time: Interval, id: EntityId) -> Result<()> {
         let iid = self.row_iid(&table, &id, Some(&document))?;
-        self.append(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Put(document), recency: None })
+        self.append(table, StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Put(document), recency: None })
     }
     pub fn delete(&mut self, table: TableRef, id: &EntityId, valid_time: Interval) -> Result<()> {
         let iid = self.row_iid(&table, id, None)?;
-        self.append(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete, recency: None })
+        self.append(table, StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete, recency: None })
     }
     /// Deletes the row keyed at `iid` over `valid_time`: how a row of a table placed by a column other than `_id`, keyed
     /// by its locality value as well as its `_id` (SHARD-v1 §7), is deleted at its place.
     pub fn delete_iid(&mut self, table: &TableRef, iid: Iid, valid_time: Interval) -> Result<()> {
-        self.append_to(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete, recency: None }).map(drop)
+        self.append_to(table, StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete, recency: None }).map(drop)
     }
     pub fn erase(&mut self, table: TableRef, id: &EntityId) -> Result<()> {
         let iid = self.row_iid(&table, id, None)?;
         self.erase_iid(&table, iid)
     }
     pub fn erase_iid(&mut self, table: &TableRef, iid: Iid) -> Result<()> {
-        self.append_to(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time: Interval::ALL, operation: StoredOperation::Erase, recency: None }).map(drop)
+        self.append_to(table, StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time: Interval::ALL, operation: StoredOperation::Erase, recency: None }).map(drop)
     }
     pub fn puts_metadata_unit(&self, table: &TableRef, iid: Iid, key: Option<(u8, &[u8])>) -> Result<bool> {
         let Some(pending) = self.tables.get(table) else { return Ok(false); };
@@ -385,6 +385,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         if let StoredOperation::Put(document) = &mut event.operation { document.values_mut().try_for_each(Value::admit_object_dates)?; }
         let document_bytes = match &event.operation { StoredOperation::Put(document) => Value::document_retained_bytes(document)?, _ => 0 };
         let bytes = document_bytes.checked_add(event.entity_key.as_ref().map_or(0, |key| key.len()))
+            .and_then(|bytes| bytes.checked_add(event.admission.as_ref().map_or(0, |admission| admission.encoded().len())))
             .and_then(|bytes| bytes.checked_add(4096)).and_then(|bytes| bytes.checked_add(table.schema.len())).and_then(|bytes| bytes.checked_add(table.table.len()))
             .ok_or_else(|| invalid("Transaction event size overflow"))?;
         let reservation = self.budget.reserve(bytes)?;
@@ -707,7 +708,7 @@ fn event_batches_build_wide_document_columns_with_bounded_scratch() {
     let events = (0..100).map(|id| {
         let mut doc = StructFields::from([("_id".into(), Value::I64(id))]);
         for key in 0..10 { doc.insert(format!("field_{id}_{key}"), Value::I64(id + key)); }
-        StoredEvent { position: None,
+        StoredEvent { admission: None, position: None,
             origin: None,
             commit_position: 0,
             entity_key: None,
@@ -730,7 +731,7 @@ fn event_batches_build_wide_document_columns_with_bounded_scratch() {
 #[test]
 fn staged_batches_release_event_builder_scratch_before_they_enter_the_live_index() {
     let memory = MemoryBudget::new(16 << 20);
-    let events = (0..1024).map(|id| StoredEvent { position: None,
+    let events = (0..1024).map(|id| StoredEvent { admission: None, position: None,
         origin: None,
         commit_position: 0,
         entity_key: None,
@@ -792,6 +793,7 @@ fn staged_put_headers_are_the_headers_their_rows_decode_to() {
     assert_eq!(transaction.next_event_ordinal, 3);
 
     let event = StoredEvent {
+        admission: None,
         position: None, origin: None, commit_position: 0,
         entity_key: None, iid: test_iid(&table, &EntityId::Integer(1)), system_from: key.system_time,
         valid_time: Interval::new(Timestamp(3), Timestamp::MAX).unwrap(),
@@ -807,7 +809,7 @@ fn a_denied_append_keeps_the_transaction_schema_and_budget_unchanged() {
     let memory = MemoryBudget::new(1 << 20);
     let table = TableRef::new("public", "docs");
     let system_from = Timestamp(10);
-    let event = StoredEvent { position: None,
+    let event = StoredEvent { admission: None, position: None,
         origin: None,
         commit_position: 0,
         entity_key: None,
@@ -889,7 +891,7 @@ fn a_denied_iid_verification_proves_nothing_and_is_not_kept() {
     let table = TableRef::new("public", "docs");
     let iids = rtdb_keys::memory::lineage_keys().table(&table);
     let write = |id, system_from| {
-        let event = StoredEvent { position: None,
+        let event = StoredEvent { admission: None, position: None,
             origin: None,
             commit_position: 0,
             entity_key: None,
@@ -928,6 +930,7 @@ fn iids_are_canonical_only_under_the_lineage_and_table_they_were_derived_in() {
     let docs = TableRef::new("public", "docs");
     let iids = rtdb_keys::memory::lineage_keys().table(&docs);
     let event = StoredEvent {
+        admission: None,
         position: None, origin: None, commit_position: 0, entity_key: None, iid: iids.of(&EntityId::Integer(7)),
         system_from: Timestamp(1), valid_time: Interval::ALL,
         operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(7))])), recency: None,
@@ -953,6 +956,7 @@ fn canonical_iid_verification_reads_unsigned_execution_bits_and_active_legs() {
     ];
     let iids = rtdb_keys::memory::lineage_keys().table(&TableRef::new("public", "docs"));
     let events = documents.iter().map(|(id, value)| StoredEvent {
+        admission: None,
         position: None,
         origin: None, commit_position: 0, entity_key: None, iid: iids.of(id), system_from, valid_time: Interval::ALL,
         operation: StoredOperation::Put(StructFields::from([("_id".into(), value.clone())])), recency: None,
@@ -997,6 +1001,7 @@ fn batches_built_from_other_batches_rows_keep_the_headers_and_put_types_a_fresh_
     let memory = MemoryBudget::new(8 << 20);
     let system_from = Timestamp(1);
     let event = |id: i64, deleted: bool| StoredEvent {
+        admission: None,
         position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(id)),
         system_from, valid_time: Interval::ALL,
         operation: if deleted { StoredOperation::Delete } else { StoredOperation::Put(StructFields::from([
@@ -1176,6 +1181,7 @@ mod row_column_type_tests {
     #[test]
     fn event_schema_preserves_field_order_and_joins_rows_with_missing_or_retyped_cells() {
         let put = |document| StoredEvent {
+            admission: None,
             position: None, origin: None, entity_key: None, commit_position: 0,
             iid: Iid([1; 16]),
             system_from: Timestamp(10),
@@ -1245,7 +1251,7 @@ mod chunk_tests {
         let mut live = LiveTable::new(table, TrieConfig::default());
         let mut snapshot = None;
         for id in 0..10_000i64 {
-            let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(id)), system_from: Timestamp(id), valid_time: Interval::ALL,
+            let event = StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(id)), system_from: Timestamp(id), valid_time: Interval::ALL,
                 operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id)), ("v".into(), Value::F64(id as f64))])), recency: None };
             live = live.append(&TableWrite::new(StructFields::new(), Some(IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap())), Timestamp(id)).unwrap();
             if id == 1023 { snapshot = Some(live.clone()); }
@@ -1266,7 +1272,7 @@ mod chunk_tests {
     }
 
     fn put(id: i64, memory: &Arc<MemoryBudget>) -> TableWrite {
-        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(id)), system_from: Timestamp(id), valid_time: Interval::ALL,
+        let event = StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(id)), system_from: Timestamp(id), valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])), recency: None };
         TableWrite::new(StructFields::new(), Some(IndexBatch::copy_events(&[event], &StructFields::new(), memory).unwrap()))
     }
@@ -1276,7 +1282,7 @@ mod chunk_tests {
         let memory = MemoryBudget::new(1 << 24);
         let docs = TableRef::new("public", "docs");
         let iid = test_iid(&docs, &EntityId::Integer(1));
-        let event = |at: i64, operation| StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid,
+        let event = |at: i64, operation| StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid,
             system_from: Timestamp(at), valid_time: Interval::ALL, operation, recency: None };
         let put = || StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(1))]));
         let mut live = LiveTable::new(docs.clone(), TrieConfig::default());
@@ -1298,7 +1304,7 @@ mod chunk_tests {
         for tx in 0..128i64 {
             let events = (tx * 64..tx * 64 + 64).map(|n| {
                 let id = match (n - tx * 64) % 3 { 0 => Value::I16(n as i16), 1 => Value::I32(n as i32), _ => Value::I64(n) };
-                StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(n)), system_from: Timestamp(tx), valid_time: Interval::ALL,
+                StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(n)), system_from: Timestamp(tx), valid_time: Interval::ALL,
                     operation: StoredOperation::Put(StructFields::from([("_id".into(), id), ("sku".into(), Value::Utf8(format!("sku-{n}")))])), recency: None }
             }).collect::<Vec<_>>();
             live = live.append(&TableWrite::new(StructFields::new(), Some(IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap())), Timestamp(tx)).unwrap();
@@ -1342,7 +1348,7 @@ mod chunk_tests {
         let mut saved = None;
         for id in 0..1000i64 {
             let key = format!("{id:032x}/0");
-            let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(&table, &EntityId::String(key.clone())), system_from: Timestamp(id), valid_time: Interval::ALL,
+            let event = StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(&table, &EntityId::String(key.clone())), system_from: Timestamp(id), valid_time: Interval::ALL,
                 operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::Utf8(key))])), recency: None };
             let batch = IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap();
             let write = TableWrite::new(StructFields::new(), Some(batch));
@@ -1381,7 +1387,7 @@ mod cut_tests {
     use super::*;
 
     fn put(live: &LiveIndex, table: &TableRef, id: i64, memory: &Arc<MemoryBudget>) -> LiveIndex {
-        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(table, &EntityId::Integer(id)),
+        let event = StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(table, &EntityId::Integer(id)),
             system_from: Timestamp(id), valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])), recency: None };
         let batch = IndexBatch::copy_events(&[event], &StructFields::new(), memory).unwrap();
@@ -1426,6 +1432,7 @@ fn a_live_table_holding_an_erase_says_so_and_one_without_does_not() {
     let fields = StructFields::from([("v".into(), Value::I64(7).logical_type().maybe())]);
     let live_of = |operations: Vec<StoredOperation>| {
         let events: Vec<_> = operations.into_iter().enumerate().map(|(index, operation)| StoredEvent {
+            admission: None,
             position: Some(EventPosition { transaction: rtdb_value::position::TxId(1), ordinal: index as u64 }),
             origin: None, entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(1), commit_position: 0,
             valid_time: Interval::ALL, operation, recency: None,

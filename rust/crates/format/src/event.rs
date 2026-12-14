@@ -20,6 +20,7 @@ pub const ENTITY_KEY_FIELD: &str = "_entity_key";
 pub(crate) const COMMIT_POSITION_FIELD: &str = "_commit_position";
 pub const EVENT_ORIGIN_FIELD: &str = "_event_origin";
 pub const EVENT_POSITION_FIELD: &str = "_event_position";
+pub const WRITE_ADMISSION_FIELD: &str = "_write_admission";
 
 pub fn entity_key_field() -> Field {
     Field::new(ENTITY_KEY_FIELD, DataType::Binary, false)
@@ -35,6 +36,10 @@ pub fn event_origin_field() -> Field {
 
 pub fn event_position_field() -> Field {
     Field::new(EVENT_POSITION_FIELD, DataType::FixedSizeBinary(EventPosition::WIDTH), false)
+}
+
+pub fn write_admission_field() -> Field {
+    Field::new(WRITE_ADMISSION_FIELD, DataType::Binary, true)
 }
 
 /// How an event segment stores assigned positions across all its pages.
@@ -136,8 +141,28 @@ pub enum StoredOperation {
     Redacted,
 }
 
+/// Encoded admission evidence in a protected event. Its authority comes from the authenticated event.
+#[derive(Clone, PartialEq, Eq)]
+pub struct EventAdmission(Arc<[u8]>);
+
+impl EventAdmission {
+    pub fn from_encoded(bytes: &[u8]) -> Result<Self> {
+        if bytes.is_empty() { return Err(invalid("An encoded write admission must be nonempty")); }
+        Ok(Self(Arc::from(bytes)))
+    }
+
+    pub fn encoded(&self) -> &[u8] { &self.0 }
+}
+
+impl std::fmt::Debug for EventAdmission {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.debug_struct("EventAdmission").field("bytes", &self.0.len()).finish()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct StoredEvent {
+    pub admission: Option<EventAdmission>,
     pub position: Option<EventPosition>,
     pub origin: Option<EventOrigin>,
     /// Canonical complete identity for governed data. IID stays a physical route.
@@ -163,6 +188,7 @@ impl StoredEvent {
     /// field order and compaction's physical recency annotation.
     pub(crate) fn history_fingerprint(mut self) -> Result<[u8; 32]> {
         let header = self.header();
+        let admission = self.admission.as_ref().map(EventAdmission::encoded);
         let document = match &mut self.operation {
             StoredOperation::Put(document) => {
                 order_document(document);
@@ -170,7 +196,7 @@ impl StoredEvent {
             }
             StoredOperation::Delete | StoredOperation::Erase | StoredOperation::Redacted => None,
         };
-        history_fingerprint(header, self.origin, self.entity_key.as_deref(), document)
+        history_fingerprint(header, self.origin, self.entity_key.as_deref(), document, admission)
     }
 
     pub fn retained_history_fingerprint(&self) -> Result<[u8; 32]> {
@@ -178,7 +204,7 @@ impl StoredEvent {
             StoredOperation::Put(document) => Some(FingerprintDocument(document)),
             StoredOperation::Delete | StoredOperation::Erase | StoredOperation::Redacted => None,
         };
-        history_fingerprint(self.header(), self.origin, self.entity_key.as_deref(), document)
+        history_fingerprint(self.header(), self.origin, self.entity_key.as_deref(), document, self.admission_bytes())
     }
 }
 
@@ -206,6 +232,7 @@ impl serde::Serialize for FingerprintDocument<'_> {
 
 pub(crate) fn history_fingerprint(
     header: EventHeader, origin: Option<EventOrigin>, entity_key: Option<&[u8]>, document: Option<impl serde::Serialize>,
+    admission: Option<&[u8]>,
 ) -> Result<[u8; 32]> {
     use sha2::{Digest, Sha256};
 
@@ -219,9 +246,14 @@ pub(crate) fn history_fingerprint(
     }
 
     let mut writer = HashWriter(Sha256::new());
-    writer.0.update(b"rtdb/positioned-fact-event/v1\0");
-    serde_json::to_writer(&mut writer, &(header, origin.map(|origin| origin.0), entity_key, document))
-        .map_err(invalid)?;
+    let origin = origin.map(|origin| origin.0);
+    if let Some(admission) = admission {
+        writer.0.update(b"rtdb/positioned-fact-event/v2\0");
+        serde_json::to_writer(&mut writer, &(header, origin, entity_key, document, admission)).map_err(invalid)?;
+    } else {
+        writer.0.update(b"rtdb/positioned-fact-event/v1\0");
+        serde_json::to_writer(&mut writer, &(header, origin, entity_key, document)).map_err(invalid)?;
+    }
     Ok(writer.0.finalize().into())
 }
 
@@ -254,6 +286,7 @@ pub trait EncodedEvent {
     fn recency(&self) -> Option<Timestamp>;
     fn entity_key(&self) -> Option<&[u8]> { None }
     fn origin(&self) -> Option<EventOrigin> { None }
+    fn admission_bytes(&self) -> Option<&[u8]> { None }
     /// Whether every column the event's put document holds is among `fields`.
     fn put_within(&self, fields: &StructFields<LogicalType>) -> bool;
     /// The put document's `name` cell under the column type `ty`, as `struct_field_cell` takes it of the decoded document.
@@ -275,6 +308,7 @@ impl EncodedEvent for StoredEvent {
     fn recency(&self) -> Option<Timestamp> { self.recency }
     fn entity_key(&self) -> Option<&[u8]> { self.entity_key.as_deref() }
     fn origin(&self) -> Option<EventOrigin> { self.origin }
+    fn admission_bytes(&self) -> Option<&[u8]> { self.admission.as_ref().map(EventAdmission::encoded) }
     fn put_within(&self, fields: &StructFields<LogicalType>) -> bool {
         match &self.operation { StoredOperation::Put(document) => document.keys().all(|name| fields.contains_key(name)), _ => true }
     }
@@ -301,14 +335,21 @@ pub struct PageEvent {
     pub op: EventOp,
     pub recency: Option<Timestamp>,
     pub(crate) origin: Option<EventOrigin>,
+    pub(crate) retains_admission: bool,
     /// `document_bytes`, once asked for, since compaction charges an event's document at each stage it passes.
     pub(crate) bytes: std::sync::OnceLock<usize>,
 }
 
-#[derive(Debug)]
 pub(crate) struct EventPage {
     pub(crate) put: Option<(StructArray, Vec<LogicalType>)>,
     pub(crate) keys: Option<BinaryArray>,
+    pub(crate) admissions: Option<BinaryArray>,
+}
+
+impl std::fmt::Debug for EventPage {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.debug_struct("EventPage").finish_non_exhaustive()
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -361,6 +402,7 @@ pub struct EventRef<'a> {
     pub(crate) put: Option<PutRef<'a>>,
     pub(crate) entity_key: Option<&'a [u8]>,
     pub(crate) origin: Option<EventOrigin>,
+    pub(crate) admission: Option<&'a [u8]>,
 }
 
 pub use rtdb_columnar::TextCell as PutText;
@@ -418,7 +460,8 @@ impl<'a> EventRef<'a> {
     pub fn physical_entity_key(&self) -> Option<&'a [u8]> { self.entity_key }
 
     pub fn history_fingerprint_without_document(&self) -> Option<Result<[u8; 32]>> {
-        self.put.is_none().then(|| history_fingerprint(self.header, self.origin, self.entity_key, None::<&StructFields<Value>>))
+        self.put.is_none().then(|| history_fingerprint(self.header, self.origin, self.entity_key,
+            None::<&StructFields<Value>>, self.admission))
     }
 
     pub fn put_identity(&self) -> Result<Option<rtdb_columnar::EntityIdRef<'a>>> {
@@ -436,6 +479,7 @@ impl EncodedEvent for EventRef<'_> {
     fn recency(&self) -> Option<Timestamp> { self.recency }
     fn entity_key(&self) -> Option<&[u8]> { self.entity_key }
     fn origin(&self) -> Option<EventOrigin> { self.origin }
+    fn admission_bytes(&self) -> Option<&[u8]> { self.admission }
     fn put_within(&self, fields: &StructFields<LogicalType>) -> bool { self.put.is_none_or(|put| put.within(fields)) }
     fn put_cell(&self, name: &str, ty: &LogicalType) -> Result<std::borrow::Cow<'_, Value>> {
         let put = self.put.ok_or_else(|| invalid("Only a put event has document cells"))?;
@@ -465,6 +509,12 @@ impl PageEvent {
     pub fn redact(&mut self, data_digest: [u8; 32], page: usize) {
         self.identify_legacy(data_digest, page);
         self.op = EventOp::Redacted;
+        self.retains_admission = false;
+    }
+
+    pub fn mask_as(&mut self, op: EventOp) {
+        self.retains_admission = false;
+        self.op = op;
     }
 
     pub fn put_offset(&self) -> Option<usize> { self.put_ref().map(|put| put.offset) }
@@ -491,6 +541,10 @@ impl EncodedEvent for PageEvent {
     fn recency(&self) -> Option<Timestamp> { self.recency }
     fn entity_key(&self) -> Option<&[u8]> { self.page.keys.as_ref().map(|keys| keys.value(self.row)) }
     fn origin(&self) -> Option<EventOrigin> { self.origin }
+    fn admission_bytes(&self) -> Option<&[u8]> {
+        self.page.admissions.as_ref().filter(|admissions| self.retains_admission && admissions.is_valid(self.row))
+            .map(|admissions| admissions.value(self.row))
+    }
     fn put_within(&self, fields: &StructFields<LogicalType>) -> bool {
         self.put_ref().is_none_or(|put| put.within(fields))
     }
@@ -518,6 +572,7 @@ mod tests {
     fn written_basis_reads_the_protected_system_column() {
         let basis = Basis::new([7; 16], 42);
         let put = StoredEvent {
+            admission: None,
             position: None,
             origin: None,
             entity_key: None,

@@ -878,7 +878,7 @@ mod tests {
     fn stored(values: Vec<Value>) -> Vec<StoredEvent> {
         values.into_iter().map(|value| {
             let header = ArrowOnly(PutColumn::Absent).header();
-            StoredEvent { position: header.position, iid: header.iid, system_from: header.system_from, commit_position: 0, valid_time: header.valid_time,
+            StoredEvent { admission: None, position: header.position, iid: header.iid, system_from: header.system_from, commit_position: 0, valid_time: header.valid_time,
                 origin: None, entity_key: None, recency: None, operation: StoredOperation::Put(StructFields::from([("v".into(), value)])) }
         }).collect()
     }

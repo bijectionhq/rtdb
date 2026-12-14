@@ -1,0 +1,47 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/format/src/event.rs"
+      ],
+      "require": {
+        "the positioned event digest includes the exact admission bytes": "if let Some\\(admission\\) = admission \\{\\s*writer\\.0\\.update\\(b\"rtdb/positioned-fact-event/v2\\\\0\"\\);\\s*serde_json::to_writer\\(&mut writer, &\\(header, origin, entity_key, document, admission\\)\\)",
+        "redacting an event revokes its admission bytes": "pub fn redact\\(&mut self, data_digest: \\[u8; 32\\], page: usize\\) \\{\\s*self\\.identify_legacy\\(data_digest, page\\);\\s*self\\.op = EventOp::Redacted;\\s*self\\.retains_admission = false;",
+        "the page encoding never returns masked admission bytes": "self\\.page\\.admissions\\.as_ref\\(\\)\\.filter\\(\\|admissions\\| self\\.retains_admission && admissions\\.is_valid\\(self\\.row\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/batch.rs"
+      ],
+      "require": {
+        "the batch encodes every admission outside the application documents": "(?s)let batch = with_event_positions\\(batch, headers\\.iter\\(\\)\\.map\\(\\|header\\| header\\.position\\), positions\\)\\?;\\s*with_write_admissions\\(batch, events, memory\\).*?for event in events \\{ builder\\.append_option\\(event\\.admission_bytes\\(\\)\\); \\}.*?fields\\.push\\(Arc::new\\(write_admission_field\\(\\)\\)\\);",
+        "decoding forbids bytes on a redacted event": "admission\\.is_empty\\(\\) \\|\\| view\\.header\\(row\\)\\?\\.op == EventOp::Redacted"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/ipc/event_projection.rs"
+      ],
+      "require": {
+        "internal event projection carries the admission column": "EVENT_ORIGIN_FIELD \\| EVENT_POSITION_FIELD \\| WRITE_ADMISSION_FIELD => \\{\\s*fields\\.push\\(Arc::clone\\(field\\)\\);\\s*selections\\.push\\(Keep\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/snapshot/event_masks.rs"
+      ],
+      "require": {
+        "the event returned for an erased assertion contains no admission bytes": "EventMask::Redact => Some\\(StoredEvent \\{ admission: None, operation: StoredOperation::Redacted, \\.\\.event \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/merge.rs"
+      ],
+      "require": {
+        "compaction selects a fixed output column whenever an input carries admission evidence": "(?s)let include_admissions = inputs\\.iter\\(\\)\\.any\\(\\|input\\| input\\.data\\.reader\\.schema\\(\\)\\.index_of\\(rtdb_format::event::WRITE_ADMISSION_FIELD\\)\\.is_ok\\(\\)\\);.*?put, iid_encoding: None, recency: false, include_origins, include_admissions, positions, redacted_leg,"
+      }
+    }
+  ]
+}

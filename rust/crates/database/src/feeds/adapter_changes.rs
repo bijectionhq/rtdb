@@ -1204,6 +1204,7 @@ mod tests {
             1 << 20, rtdb_effects::system::monotonic(),
         )));
         let row = |version, operation| StoredEvent {
+            admission: None,
             position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
             origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
             system_from: Timestamp(50), valid_time: Interval::ALL, recency: None, operation,
@@ -1447,6 +1448,7 @@ mod tests {
 
         let time = Timestamp(50);
         let row = |version| StoredEvent {
+            admission: None,
             position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
             origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
             system_from: time, valid_time: Interval::ALL, recency: None,
@@ -1466,6 +1468,7 @@ mod tests {
         let scope = ReaderScope::scoped(LabelScope { read: BTreeSet::from([vec![7]]), ..LabelScope::default() });
         let time = Timestamp(50);
         let put = |version| StoredEvent {
+            admission: None,
             position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
             origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
             system_from: time, valid_time: Interval::ALL, recency: None,

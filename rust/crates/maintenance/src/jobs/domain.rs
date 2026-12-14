@@ -637,6 +637,7 @@ mod tests {
         let fields = StructFields::from([(UNITS.into(), units.logical_type())]);
         let valid_time = Interval::new(Timestamp(20), Timestamp::MAX)?;
         let row = |iid| StoredEvent {
+            admission: None,
             position: None, origin: None, entity_key: None, iid: Iid([iid; 16]), system_from: Timestamp(10),
             commit_position: 0, valid_time, recency: None,
             operation: StoredOperation::Put(StructFields::from([(UNITS.into(), units.clone())])),

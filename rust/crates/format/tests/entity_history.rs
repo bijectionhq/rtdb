@@ -8,7 +8,7 @@ use rtdb_value::{coord::Version, time::{EventOrigin, Interval}, id::Iid, timesta
 #[test]
 fn history_ranges_keep_mixed_event_identities_and_reject_unbound_bytes() {
     let stable = EventOrigin::at([3; 16], 11, Version(8));
-    let events = [None, Some(stable)].into_iter().enumerate().map(|(row, origin)| StoredEvent { position: None,
+    let events = [None, Some(stable)].into_iter().enumerate().map(|(row, origin)| StoredEvent { admission: None, position: None,
         iid: Iid([row as u8; 16]), system_from: Timestamp(40), valid_time: Interval::ALL,
         operation: StoredOperation::Delete, recency: None, entity_key: None, commit_position: 0, origin,
     }).collect::<Vec<_>>();
@@ -41,7 +41,7 @@ fn history_ranges_keep_mixed_event_identities_and_reject_unbound_bytes() {
 #[test]
 fn forward_witness_projects_one_revision_and_requires_the_same_logical_event() {
     let origin = EventOrigin::at([3; 16], 11, Version(8));
-    let events: Vec<_> = (0..128).map(|row| StoredEvent { position: None,
+    let events: Vec<_> = (0..128).map(|row| StoredEvent { admission: None, position: None,
         iid: Iid([row; 16]), system_from: Timestamp(40), valid_time: Interval::ALL, operation: StoredOperation::Delete,
         recency: None, entity_key: None, commit_position: 0, origin: (row != 2).then_some(origin),
     }).collect();

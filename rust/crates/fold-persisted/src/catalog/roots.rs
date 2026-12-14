@@ -690,6 +690,7 @@ mod tests {
         let table_oid = registry.entry(&batches_table()).unwrap().oid;
         let before = BoundedCatalog::empty(database_id(PARENT), registry, catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache));
         let events = [(1, 100), (2, 200)].map(|(version, time)| StoredEvent {
+            admission: None,
             position: Some(EventPosition { transaction: TxId(version as i64), ordinal: 0 }),
             origin: None, entity_key: None, iid: batch_iid(version), system_from: Timestamp(time), commit_position: 0,
             valid_time: Interval::ALL, recency: None,

@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/tx/src/transact/candidate.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/candidate.rs"
+      ],
       "require": {
         "native row and catalog effects cannot bypass the typed hold judge": "pub\\(super\\) fn execute\\(&mut self, effects: &Effects, visibility: &DecisionVisibility\\) -> Result<\\(\\)> \\{\\s*if effects\\.tables\\(\\)\\.any\\(crate::typed::hold_places::is_legal_hold_storage\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SYSTEM_TABLE,"
       }
@@ -41,7 +43,9 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve/erasure.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/erasure.rs"
+      ],
       "require": {
         "hosted erase decisions recheck the posting candidates by the same membership": "carrying_versions\\(view, definitions, &ranges, \\|row\\| !row\\.units\\.is_disjoint\\(units\\)\\)"
       }
@@ -67,7 +71,7 @@
         "rust/crates/maintenance/src/merge.rs"
       ],
       "require": {
-        "K11 persists the shared operation using the held attachment selection": "let Some\\(op\\) = rtdb_fold_persisted::snapshot::masked_event_op\\(mask, &job\\.table, event\\.header\\(\\), \\|\\| \\{\\s*rtdb_catalog::erasure_units_of\\(&job\\.table, event, &self\\.memory\\)\\s*\\}\\)\\? else \\{ continue \\};\\s*if op == EventOp::Redacted \\{\\s*event\\.redact\\(input\\.data_digest, page\\);\\s*\\} else \\{\\s*event\\.op = op;\\s*\\}"
+        "K11 persists the shared operation using the held attachment selection": "if !rtdb_fold_persisted::snapshot::mask_page_for_compaction\\(mask, &job\\.table, event, input\\.data_digest, page, \\|event\\| \\{\\s*rtdb_catalog::erasure_units_of\\(&job\\.table, event, &self\\.memory\\)\\s*\\}\\)\\? \\{\\s*continue;\\s*\\}"
       }
     },
     {
@@ -100,6 +104,14 @@
       ],
       "require": {
         "held reads are governed by hold ID": "pub fn builtin\\(table: &crate::id::TableRef\\) -> Option<&'static Self> \\{\\s*static HELD:[^\\n]*?Visibility \\{ column: \"hold\"\\.into\\(\\) \\}\\);\\s*table\\.is_legal_hold\\(\\)\\.then\\(\\|\\| &\\*HELD\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/snapshot/event_masks.rs"
+      ],
+      "require": {
+        "the shared mask redacts the original page coordinate with the captured attachment selection": "match captured_mask\\(masks, table, event\\.header\\(\\), \\|\\| read_event_units\\(event\\)\\)\\? \\{\\s*EventMask::Retain => \\(\\),\\s*EventMask::Erase => return Ok\\(false\\),\\s*EventMask::Delete => event\\.mask_as\\(EventOp::Delete\\),\\s*EventMask::Redact => event\\.redact\\(data_digest, page\\),"
       }
     }
   ]

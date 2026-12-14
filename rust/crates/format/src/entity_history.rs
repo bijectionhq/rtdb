@@ -607,6 +607,7 @@ fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate:
 fn history_range_reuses_authenticated_arrow_buffers() {
     let iid = Iid([3; 16]);
     let event = crate::event::StoredEvent {
+        admission: None,
         position: None, origin: None, commit_position: 0, entity_key: None, recency: None,
         iid, system_from: Timestamp(4), valid_time: Interval::ALL,
         operation: crate::event::StoredOperation::Delete,
@@ -638,6 +639,7 @@ fn history_range_reuses_authenticated_arrow_buffers() {
 fn forward_ranges_preserve_bytes_for_plain_and_run_end_iids() {
     let iid = Iid([3; 16]);
     let mut events = vec![crate::event::StoredEvent {
+        admission: None,
         position: None, origin: Some(EventOrigin([7; EventOrigin::WIDTH as usize])),
         commit_position: 0, entity_key: None, recency: None, iid, system_from: Timestamp(4),
         valid_time: Interval::ALL, operation: crate::event::StoredOperation::Delete,
@@ -678,6 +680,7 @@ fn a_partially_written_history_range_cannot_be_finalized() {
 fn history_writer_append_charges_funded_columns_and_releases_on_drop() {
     let iid = Iid([5; 16]);
     let events = vec![crate::event::StoredEvent {
+        admission: None,
         position: None,
         origin: Some(EventOrigin([9; EventOrigin::WIDTH as usize])),
         commit_position: 2,

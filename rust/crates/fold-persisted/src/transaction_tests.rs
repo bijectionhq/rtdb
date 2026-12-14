@@ -22,6 +22,7 @@ fn staged_mixed_row_and_arrow_writes_keep_vector_layout_and_command_order() {
     let mut transaction = TransactionBuffer::new(base.value().snapshot(), key, Arc::clone(&memory)).unwrap();
     let table = TableRef::new("public", "vectors");
     let event = |id, value| StoredEvent {
+        admission: None,
         position: None,
         iid: test_iid(&table, &EntityId::Integer(id)), system_from: key.system_time, valid_time: Interval::ALL,
         origin: None, commit_position: 0, entity_key: None, recency: None,
@@ -157,6 +158,7 @@ fn an_incremental_snapshot_appends_the_runs_written_since_its_last_read_as_one_c
     let key = TransactionKey { tx_id: rtdb_value::position::TxId(0), system_time: Timestamp(1) };
     let mut transaction = TransactionBuffer::new(state.snapshot(), key, Arc::clone(&memory)).unwrap();
     let event = |id: u8| StoredEvent {
+        admission: None,
         position: None,
         origin: None,
         commit_position: 0,
@@ -240,6 +242,7 @@ fn batches_staged_with_their_written_headers_match_a_fresh_decode_and_the_batch_
         };
         let valid_time = if matches!(operation, StoredOperation::Erase) || id % 2 == 0 { Interval::ALL } else { Interval::new(Timestamp(id), Timestamp(100)).unwrap() };
         StoredEvent {
+            admission: None,
             position: Some(EventPosition { transaction: rtdb_value::position::TxId(3), ordinal: id as u64 }),
             origin: None, commit_position: 0, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(id)), system_from,
             valid_time, operation, recency: None,

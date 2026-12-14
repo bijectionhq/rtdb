@@ -32,9 +32,9 @@ use rtdb_value::{
 
 use crate::event::{
     COMMIT_POSITION_FIELD, ENTITY_KEY_FIELD,
-    EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD, EncodedEvent, EventPage, EventPositionLayout, EventRef, PageEvent,
+    EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD, WRITE_ADMISSION_FIELD, EncodedEvent, EventAdmission, EventPage, EventPositionLayout, EventRef, PageEvent,
     PutColumn, PutFieldTypes, PutRef, PutText, StoredEvent, StoredOperation, commit_position_field, entity_key_field,
-    event_origin_field, event_position_field, event_size, invalid,
+    event_origin_field, event_position_field, event_size, invalid, write_admission_field,
 };
 
 /// Whether selected puts can be copied directly under a compatible persisted layout.
@@ -91,6 +91,7 @@ pub struct EventBatch {
     commit_positions: Option<usize>,
     origins: Option<usize>,
     event_positions: Option<usize>,
+    admissions: Option<usize>,
     /// The put leg's logical type, derived from its field on the first put read.
     put_type: std::sync::Arc<std::sync::OnceLock<LogicalType>>,
 }
@@ -115,6 +116,12 @@ impl EventBatch {
         let commit_positions = schema.index_of(COMMIT_POSITION_FIELD).ok();
         let origins = schema.index_of(EVENT_ORIGIN_FIELD).ok();
         let event_positions = schema.index_of(EVENT_POSITION_FIELD).ok();
+        let admissions = schema.index_of(WRITE_ADMISSION_FIELD).ok();
+        if let Some(index) = admissions
+            && (!schema.field(index).is_nullable() || !batch.column(index).as_any().is::<BinaryArray>())
+        {
+            return Err(invalid("Write admission requires a nullable binary column"));
+        }
         if let Some(index) = origins && schema.field(index).data_type() != &DataType::FixedSizeBinary(EventOrigin::WIDTH) {
             return Err(invalid("Event origins have an invalid binary width"));
         }
@@ -181,7 +188,17 @@ impl EventBatch {
         {
             return Err(invalid("The final event operation must be redacted with a null payload"));
         }
-        Ok(Self { batch, iid, system_from, valid_from, valid_to, op, recency, entity_keys, commit_positions, origins, event_positions, put_type: Default::default() })
+        let view = Self { batch, iid, system_from, valid_from, valid_to, op, recency, entity_keys, commit_positions, origins, event_positions, admissions, put_type: Default::default() };
+        if let Some(admissions) = view.admissions() {
+            for (row, admission) in admissions.iter().enumerate() {
+                if let Some(admission) = admission
+                    && (admission.is_empty() || view.header(row)?.op == EventOp::Redacted)
+                {
+                    return Err(invalid("Empty admission or evidence retained on a redacted event"));
+                }
+            }
+        }
+        Ok(view)
     }
 
     pub fn put_text_column(&self, name: &str) -> PutTextColumn<'_> {
@@ -254,7 +271,7 @@ impl EventBatch {
             }
             None => None,
         };
-        let page = Arc::new(EventPage { put, keys: self.keys().cloned() });
+        let page = Arc::new(EventPage { put, keys: self.keys().cloned(), admissions: self.admissions().cloned() });
         let mut ops = [None; 128];
         for (id, leg) in legs.iter() {
             let op = match leg.name().as_str() { "put" => EventOp::Put, "delete" => EventOp::Delete, "erase" => EventOp::Erase, "redacted" => EventOp::Redacted, name => return Err(invalid(format!("Unknown event operation: {name}"))) };
@@ -286,7 +303,8 @@ impl EventBatch {
             Ok(PageEvent { page: Arc::clone(&page), offset: union.value_offset(row), row, iid, system_from: Timestamp(system_from[row]),
                 position,
                 commit_position: positions.map_or(0, |positions| positions.value(row)),
-                valid_time, op, recency: recency.map(|recency| Timestamp(recency[row])), origin, bytes: std::sync::OnceLock::new() })
+                valid_time, op, recency: recency.map(|recency| Timestamp(recency[row])), origin,
+                retains_admission: op != EventOp::Redacted, bytes: std::sync::OnceLock::new() })
         })
     }
     /// The dense union of each row's operation, whose put leg holds its document.
@@ -404,6 +422,14 @@ impl EventBatch {
         self.commit_positions.and_then(|index| self.batch.column(index).as_any().downcast_ref::<UInt32Array>())
     }
 
+    fn admissions(&self) -> Option<&BinaryArray> {
+        self.admissions.and_then(|index| self.batch.column(index).as_any().downcast_ref::<BinaryArray>())
+    }
+
+    fn admission_at(&self, row: usize) -> Option<&[u8]> {
+        self.admissions().filter(|admissions| admissions.is_valid(row)).map(|admissions| admissions.value(row))
+    }
+
     pub fn entity_key(&self, row: usize) -> Result<Option<&[u8]>> {
         if row >= self.len() { return Err(invalid("Event row exceeds batch length")); }
         Ok(self.keys().map(|keys| keys.value(row)))
@@ -477,7 +503,7 @@ impl EventBatch {
         } else { None };
         let recency = self.recency.map(|index| self.timestamp(index, row)).transpose()?;
         Ok(EventRef {
-            header, recency, put, entity_key: self.entity_key(row)?, origin: self.origin(row)?,
+            header, recency, put, entity_key: self.entity_key(row)?, origin: self.origin(row)?, admission: self.admission_at(row),
         })
     }
 
@@ -515,7 +541,8 @@ impl EventBatch {
             EventOp::Erase => StoredOperation::Erase,
             EventOp::Redacted => StoredOperation::Redacted,
         };
-        Ok(StoredEvent { position: header.position, origin: self.origin(row)?, commit_position: header.commit_position, entity_key: self.entity_key(row)?.map(Arc::from), iid: header.iid, system_from: header.system_from, valid_time: header.valid_time, operation,
+        Ok(StoredEvent { admission: self.admission_at(row).map(EventAdmission::from_encoded).transpose()?,
+            position: header.position, origin: self.origin(row)?, commit_position: header.commit_position, entity_key: self.entity_key(row)?.map(Arc::from), iid: header.iid, system_from: header.system_from, valid_time: header.valid_time, operation,
             recency: self.recency.map(|index| self.timestamp(index, row)).transpose()? })
     }
 
@@ -551,6 +578,7 @@ pub fn build_event_batch(events: &[StoredEvent], put_fields: Option<StructFields
 #[test]
 fn retained_and_header_only_fingerprints_match_the_canonical_event() {
     let mask = StoredEvent {
+        admission: None,
         position: Some(EventPosition { transaction: rtdb_value::position::TxId(5), ordinal: 1 }),
         origin: Some(EventOrigin([4; 32])),
         entity_key: None, iid: Iid([9; 16]), system_from: Timestamp(12), commit_position: 0,
@@ -585,7 +613,7 @@ fn validating_a_borrowed_document_keeps_errors_in_unread_fields() {
         ("uri".into(), LogicalType::Scalar(ScalarType::Uri)),
         ("body".into(), LogicalType::Scalar(ScalarType::Utf8)),
     ]);
-    let event = StoredEvent { position: None,
+    let event = StoredEvent { admission: None, position: None,
         origin: None,
         commit_position: 0,
         entity_key: None,
@@ -622,7 +650,7 @@ fn borrowed_events_validate_the_put_layout_when_a_put_is_read() {
     let fields = StructFields::from([("body".into(), LogicalType::Scalar(ScalarType::Utf8))]);
     let events = [StoredOperation::Delete, StoredOperation::Put(StructFields::from([
         ("body".into(), Value::Utf8("indexed text".into())),
-    ]))].into_iter().map(|operation| StoredEvent { position: None,
+    ]))].into_iter().map(|operation| StoredEvent { admission: None, position: None,
         origin: None,
         commit_position: 0,
         entity_key: None,
@@ -981,7 +1009,37 @@ fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<Lo
         plain
     };
     let batch = with_event_origins(batch, events)?;
-    with_event_positions(batch, headers.iter().map(|header| header.position), positions)
+    let batch = with_event_positions(batch, headers.iter().map(|header| header.position), positions)?;
+    with_write_admissions(batch, events, memory)
+}
+
+fn with_write_admissions<E: EncodedEvent>(batch: RecordBatch, events: &[E], memory: Option<&Arc<MemoryBudget>>) -> Result<RecordBatch> {
+    let bytes = events.iter().try_fold(0usize, |total, event| {
+        let Some(admission) = event.admission_bytes() else { return Ok(total) };
+        if admission.is_empty() || event.header().op == EventOp::Redacted {
+            return Err(invalid("Empty admission or evidence retained on a redacted event"));
+        }
+        total.checked_add(admission.len()).ok_or_else(event_size)
+    })?;
+    if bytes == 0 { return Ok(batch); }
+    i32::try_from(bytes).map_err(invalid)?;
+    let _charge = memory.map(|memory| memory.reserve(bytes)).transpose()?;
+    let mut builder = BinaryBuilder::with_capacity(events.len(), bytes);
+    for event in events { builder.append_option(event.admission_bytes()); }
+    let mut fields = batch.schema().fields().to_vec();
+    fields.push(Arc::new(write_admission_field()));
+    let mut columns = batch.columns().to_vec();
+    columns.push(Arc::new(builder.finish()));
+    RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).map_err(invalid)
+}
+
+/// A fixed segment schema preserves the column even when a page has no surviving write admission.
+pub fn append_empty_write_admissions(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
+    let rows = batch.as_record_batch().num_rows();
+    let bytes = rows.checked_mul(8).and_then(|bytes| bytes.checked_add(1024)).ok_or_else(event_size)?;
+    let charge = memory.reserve(bytes)?;
+    let array = arrow_array::new_null_array(&DataType::Binary, rows);
+    batch.with_appended_column(write_admission_field(), FundedColumn::admit_transport(array, charge, None)?)
 }
 
 pub fn origin_array(origins: impl IntoIterator<Item = Option<EventOrigin>>) -> Result<FixedSizeBinaryArray> {
@@ -1016,7 +1074,8 @@ pub fn append_origins(batch: &FundedBatch, origins: impl IntoIterator<Item = Opt
         }
     }
     let column = writer.finish()?;
-    let index = batch.schema().index_of(EVENT_POSITION_FIELD).unwrap_or(batch.num_columns());
+    let index = batch.schema().index_of(EVENT_POSITION_FIELD).or_else(|_| batch.schema().index_of(WRITE_ADMISSION_FIELD))
+        .unwrap_or(batch.num_columns());
     batch.with_inserted_column(index, event_origin_field(), column)
 }
 
@@ -1063,7 +1122,10 @@ pub fn append_event_positions(
     let field = event_position_field();
     match batch.schema().index_of(EVENT_POSITION_FIELD) {
         Ok(index) => batch.with_replaced_column(index, column),
-        Err(_) => batch.with_appended_column(field, column),
+        Err(_) => {
+            let index = batch.schema().index_of(WRITE_ADMISSION_FIELD).unwrap_or(batch.num_columns());
+            batch.with_inserted_column(index, field, column)
+        }
     }
 }
 
@@ -1304,6 +1366,40 @@ mod tests {
     use rtdb_value::coord::Coord;
 
     #[test]
+    fn write_admission_is_committed_copied_and_redacted_with_the_event() {
+        let admission = EventAdmission::from_encoded(&[0x0a, 0x03, 0x00, 0xfe, 0x01]).unwrap();
+        let mut event = StoredEvent {
+            admission: Some(admission.clone()), position: None, origin: Some(EventOrigin([1; 32])),
+            entity_key: None, iid: Iid([4; 16]), system_from: Timestamp(10), commit_position: 0,
+            valid_time: Interval::ALL, operation: StoredOperation::Delete, recency: None,
+        };
+        let original_digest = event.retained_history_fingerprint().unwrap();
+        let batch = EventBatch::new(build_event_batch(&[event.clone()], None, None).unwrap()).unwrap();
+        assert_eq!(batch.read_event(0).unwrap().admission, Some(admission.clone()));
+        let borrowed = batch.borrow_event(0).unwrap();
+        assert_eq!(borrowed.history_fingerprint_without_document().unwrap().unwrap(), original_digest);
+        assert_eq!(borrowed.admission_bytes(), Some(admission.encoded()));
+        event.admission = Some(EventAdmission::from_encoded(&[0x0a, 0x03, 0x00, 0xfe, 0x02]).unwrap());
+        assert_ne!(event.retained_history_fingerprint().unwrap(), original_digest);
+        event.admission = None;
+        assert_ne!(event.retained_history_fingerprint().unwrap(), original_digest);
+
+        let mut page = batch.page_events().unwrap();
+        let copied = copy_encoded_batch_with_recency(&page, None, None, false).unwrap();
+        let copied = EventBatch::new(copied).unwrap();
+        assert_eq!(copied.read_event(0).unwrap().admission, Some(admission));
+
+        page[0].redact([4; 32], 0);
+        let masked = copy_encoded_batch_with_recency(&page, None, None, false).unwrap();
+        assert!(masked.column_by_name(WRITE_ADMISSION_FIELD).is_none());
+        let masked = EventBatch::new(masked).unwrap().read_event(0).unwrap();
+        assert_eq!(masked.operation, StoredOperation::Redacted);
+        assert!(masked.admission.is_none());
+        assert_eq!(masked.origin, event.origin);
+        assert!(!format!("{page:?}").contains("0, 254"));
+    }
+
+    #[test]
     fn piece_key_orders_by_iid_then_descending_coordinate_then_span_start() {
         let iid = Iid([1; 16]);
         let older = Coord { t: Timestamp(10), ord: 0 };
@@ -1346,6 +1442,7 @@ mod tests {
     fn summary_uses_the_authenticated_history_coordinate() {
         let events = [
             StoredEvent {
+                admission: None,
                 position: Some(EventPosition {
                     transaction: rtdb_value::position::TxId(17),
                     ordinal: 1,
@@ -1360,6 +1457,7 @@ mod tests {
                 recency: None,
             },
             StoredEvent {
+                admission: None,
                 position: Some(EventPosition {
                     transaction: rtdb_value::position::TxId(19),
                     ordinal: 2,
@@ -1401,6 +1499,7 @@ mod tests {
         let position = EventPosition { transaction: rtdb_value::position::TxId(17), ordinal: 2 };
         let origin = EventOrigin::at([7; 16], 2, rtdb_value::coord::Version(17));
         let event = StoredEvent {
+            admission: None,
             position: None, origin: None, entity_key: None, commit_position: 0,
             iid: Iid([1; 16]), system_from: Timestamp(10),
             valid_time: Interval::from_micros(20, 30).unwrap(),
@@ -1424,6 +1523,7 @@ mod tests {
     #[test]
     fn a_mixed_event_page_keeps_positions_and_requires_origins_for_unpositioned_rows() {
         let legacy = StoredEvent {
+            admission: None,
             position: None, origin: Some(EventOrigin([1; 32])), entity_key: None, commit_position: 0,
             iid: Iid([1; 16]), system_from: Timestamp(10), valid_time: Interval::ALL,
             operation: StoredOperation::Delete, recency: None,
@@ -1545,7 +1645,7 @@ mod tests {
 
     fn page(value: Value) -> Vec<PageEvent> {
         let document = StructFields::from([("v".into(), value.clone())]);
-        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: doc_iid(1), system_from: Timestamp(1), valid_time: Interval::ALL, operation: StoredOperation::Put(document), recency: None };
+        let event = StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: doc_iid(1), system_from: Timestamp(1), valid_time: Interval::ALL, operation: StoredOperation::Put(document), recency: None };
         let types = StructFields::from([("v".into(), value.logical_type())]);
         EventBatch::new(build_event_batch(&[event], Some(types), None).unwrap()).unwrap().page_events().unwrap()
     }

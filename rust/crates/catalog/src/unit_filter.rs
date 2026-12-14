@@ -238,6 +238,7 @@ mod tests {
         use rtdb_value::{id::Iid, ordered::StructFields, time::Interval, timestamp::Timestamp};
 
         let event = |time, operation| StoredEvent {
+            admission: None,
             iid: Iid([1; 16]), system_from: Timestamp(time), operation, valid_time: Interval::ALL,
             position: None, commit_position: 0, origin: None, recency: None, entity_key: None,
         };
@@ -271,6 +272,7 @@ mod tests {
         let hold = Value::Binary(b"standing".to_vec());
         let attachments = Value::list(vec![Value::Binary(hold_unit(b"standing")), Value::Binary(next.to_unit())]);
         let rows = [StoredEvent {
+            admission: None,
             iid: Iid([1; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
             position: None, commit_position: 0, origin: None, recency: None, entity_key: None,
             operation: StoredOperation::Put(StructFields::from([

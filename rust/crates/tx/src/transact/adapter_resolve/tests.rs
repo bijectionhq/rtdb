@@ -211,6 +211,7 @@ fn a_vector_witness_detects_new_router_activation_taint_or_retirement_at_its_pla
     }, Version(9));
     let coverage = SectionCoverage { held: 1, missing: 0, owners: 1 };
     let event = |time, generation: RouterGeneration| StoredEvent {
+        admission: None,
         position: None, origin: None, entity_key: None, iid: rtdb_value::id::Iid([1; 16]),
         system_from: Timestamp(time), commit_position: 0, valid_time: rtdb_value::time::Interval::ALL,
         operation: StoredOperation::Put(generation_cells(&generation).unwrap()), recency: None,
@@ -246,6 +247,7 @@ fn a_vector_witness_detects_new_router_activation_taint_or_retirement_at_its_pla
 #[test]
 fn an_erase_by_unit_finds_no_version_below_an_erase_of_the_whole_entity() {
     let event = |system_from: i64, operation: StoredOperation| StoredEvent {
+        admission: None,
         position: None, origin: None, entity_key: None, iid: rtdb_value::id::Iid([1; 16]),
         system_from: rtdb_value::timestamp::Timestamp(system_from), commit_position: 0,
         valid_time: rtdb_value::time::Interval::ALL, operation, recency: None,

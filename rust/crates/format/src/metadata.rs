@@ -1359,6 +1359,7 @@ mod metadata_wave_tests {
     fn a_file_records_the_iid_prefixes_of_its_lowest_and_highest_rows_across_pages() {
         let page = |iids: &[[u8; 16]]| {
             let events: Vec<_> = iids.iter().map(|iid| StoredEvent {
+                admission: None,
                 position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid(*iid),
                 system_from: Timestamp(10), valid_time: Interval::ALL, operation: StoredOperation::Delete, recency: None,
             }).collect();
@@ -1377,6 +1378,7 @@ mod metadata_wave_tests {
         use rtdb_value::{time::EventPosition, coord::Version, position::TxId};
 
         let event = |iid, transaction: Option<i64>, operation| StoredEvent {
+            admission: None,
             position: transaction.map(|transaction| EventPosition { transaction: TxId(transaction), ordinal: 0 }),
             origin: None,
             commit_position: 0,
@@ -1476,6 +1478,7 @@ mod metadata_wave_tests {
                     ]);
                     let fields = row.iter().map(|(name, val)| (name.clone(), val.logical_type())).collect::<StructFields<_>>();
                     let events = [StoredEvent {
+                        admission: None,
                         position: None,
                         origin: None, commit_position: 0, entity_key: None, iid: Iid([index as u8; 16]),
                         system_from: Timestamp(10), valid_time: Interval::ALL,

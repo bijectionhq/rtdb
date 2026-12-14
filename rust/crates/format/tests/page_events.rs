@@ -10,7 +10,7 @@ fn page_events_encode_to_the_bytes_their_decoded_events_encode_to() {
         if let Some(extra) = extra { fields.insert("tags".into(), extra); }
         StoredOperation::Put(fields)
     };
-    let events = (0..12i64).map(|id| StoredEvent { position: None,
+    let events = (0..12i64).map(|id| StoredEvent { admission: None, position: None,
         origin: None,
         commit_position: 0,
         entity_key: None,
@@ -60,7 +60,7 @@ fn flat_columns_copied_from_several_pages_encode_to_the_bytes_their_decoded_even
     };
     let page = |ids: std::ops::Range<i64>, columns: &[&str]| {
         let stored: StructFields<LogicalType> = full.iter().filter(|(name, _)| *name == "_id" || columns.contains(&name.as_str())).map(|(name, ty)| (name.clone(), ty.clone())).collect();
-        let events = ids.map(|id| StoredEvent { position: None,
+        let events = ids.map(|id| StoredEvent { admission: None, position: None,
             origin: None,
             commit_position: 0,
             entity_key: None,
@@ -113,7 +113,7 @@ fn compaction_copies_evolving_nested_layouts_from_selected_arrow_positions() {
     let event = |id, value: Option<Value>| {
         let mut document = StructFields::from([("_id".into(), Value::I64(id))]);
         if let Some(value) = value { document.insert("v".into(), value); }
-        StoredEvent { position: None,
+        StoredEvent { admission: None, position: None,
             origin: None,
             commit_position: 0,
             entity_key: None,
@@ -155,7 +155,7 @@ fn compaction_copies_evolving_nested_layouts_from_selected_arrow_positions() {
 
 #[test]
 fn compaction_admits_typed_null_padding_before_allocating_it() {
-    let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: doc_iid(1), system_from: Timestamp(1), valid_time: Interval::ALL,
+    let event = StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: doc_iid(1), system_from: Timestamp(1), valid_time: Interval::ALL,
         operation: StoredOperation::Put(StructFields::new()), recency: None };
     let page = build_event_batch_with_recency(&[event], Some(StructFields::new()), None, false).unwrap();
     let page = EventBatch::new(page).unwrap().page_events().unwrap();
@@ -177,7 +177,7 @@ fn compaction_preserves_ipc_bytes_of_unions_below_null_parents() {
         ("record".into(), LogicalType::Struct(StructFields::from([("x".into(), union.clone())])).maybe()),
         ("fixed".into(), LogicalType::List { kind: ListKind::FixedSizeList(1), element: Box::new(union) }.maybe()),
     ]);
-    let event = |id, record, fixed| StoredEvent { position: None,
+    let event = |id, record, fixed| StoredEvent { admission: None, position: None,
         origin: None,
         commit_position: 0,
         entity_key: None,
@@ -209,7 +209,7 @@ fn compaction_preserves_bottom_fields_when_widening_a_visible_struct_to_a_union(
     let text = LogicalType::Scalar(ScalarType::Utf8);
     let document = |ty| StructFields::from([("v".into(), LogicalType::Struct(StructFields::from([("x".into(), ty)])))]);
     let target = document(integer.join(&text).maybe());
-    let event = |id, value| StoredEvent { position: None,
+    let event = |id, value| StoredEvent { admission: None, position: None,
         origin: None,
         commit_position: 0,
         entity_key: None,
@@ -241,7 +241,7 @@ fn compaction_retries_nested_undefined_encoding_without_allocating_inactive_unio
     let fixed = LogicalType::List { kind: ListKind::FixedSizeList(1), element: Box::new(elements) };
     let union = fixed.join(&integer).maybe();
     let fields = StructFields::from([("v".into(), LogicalType::Struct(StructFields::from([("x".into(), union)])).maybe())]);
-    let event = |id, value| StoredEvent { position: None,
+    let event = |id, value| StoredEvent { admission: None, position: None,
         origin: None,
         commit_position: 0,
         entity_key: None,
@@ -286,6 +286,7 @@ fn compaction_keeps_canonical_union_offsets_when_widening_one_arrow_source() {
         let source = StructFields::from([("v".into(), source_type.clone())]);
         let target = StructFields::from([("v".into(), source_type.join(&text))]);
         let events = values.into_iter().enumerate().map(|(row, value)| StoredEvent {
+            admission: None,
             position: None, origin: None, commit_position: 0, entity_key: None, recency: None,
             iid: doc_iid(row as i64), system_from: Timestamp(10), valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("v".into(), value)])),
@@ -307,6 +308,7 @@ fn compaction_keeps_canonical_union_offsets_when_widening_one_arrow_source() {
 #[test]
 fn row_backed_event_columns_admit_all_cells_before_building_the_uri_array() {
     let event = |value| StoredEvent {
+        admission: None,
         position: None, origin: None, commit_position: 0, entity_key: None, recency: None,
         iid: doc_iid(1), system_from: Timestamp(10), valid_time: Interval::ALL,
         operation: StoredOperation::Put(StructFields::from([("v".into(), value)])),

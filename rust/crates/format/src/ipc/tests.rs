@@ -317,6 +317,7 @@ fn narrow_event_run_preserves_page_and_event_ordinals() {
     ]);
     let pages = [0i64, 1].map(|id| {
         let put = StoredEvent {
+            admission: None,
             position: None, origin: None, entity_key: None, iid: Iid([id as u8; 16]),
             system_from: Timestamp(10), commit_position: 0, valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([
@@ -419,6 +420,7 @@ fn seekable_event_projection_funds_only_selected_decode_and_wire_with_unknown_nu
     use rtdb_value::{id::Iid, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value};
 
     let event = StoredEvent {
+        admission: None,
         position: None, origin: None, entity_key: None, iid: Iid([4; 16]),
         system_from: Timestamp(7), commit_position: 0, valid_time: Interval::ALL, recency: None,
         operation: StoredOperation::Put(StructFields::from([

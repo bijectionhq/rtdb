@@ -1251,6 +1251,7 @@ impl ReceiptRow {
         buffer.append(
             table.clone(),
             StoredEvent {
+                admission: None,
                 position: None,
                 origin: None,
                 entity_key: None,
