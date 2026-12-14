@@ -990,6 +990,12 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- Member address admission applies to the member record, a joined membership view and incoming authenticated peer transport.
 -- The AWS cell module passes private IPv6-enabled keeper subnets and the trusted IPv6 prefix list to Logkeeper.
 -- Each hosted keeper listens on IPv6 TCP port 5448 and publishes its IPv6 endpoint in its signed hint.
+-- A hosted deployment names at least three distinct keeper availability zones.
+-- A local deployment names at least one keeper zone and binds its process listeners on IPv6 loopback.
+-- On process shutdown a hosted node has 80 seconds to release its writers, and a local node has 5 seconds.
+-- A local deployment can run Control and a node under separate identities of the same cell in one OS process.
+-- The combined process publishes one ready receipt after Control and the node are both serving.
+-- The receipt carries the format version, Control's peer endpoint, the node's member ID and the SQL endpoints that serve.
 -- Each member contract binds its private IPv6-enabled subnets by physical Availability Zone ID, its node, worker and follower security groups, and the attachment to its selected regional gateway.
 -- Gateways peer within the cell region using static routes to other gateways' IPv6 aggregates.
 -- The network owner installs a static IPv6 route for each VPC attachment on its gateway and disables propagation.
@@ -2538,8 +2544,11 @@ rule FeedSubscriptionCancellationWins {
 }
 
 entity ClientFront {
-    -- Wave 46 P4: a node's client front; pgwire is optional per node, by one typed switch (`process.node.pgwire`, served or off).
-    -- A node with pgwire off runs no pgwire server and binds no pgwire listener; its front never negotiates ALPN `postgresql`, so a client offering both protocols speaks Flight SQL and one offering only pgwire is refused.
+    -- Wave 46 P4: a hosted node selects pgwire with the typed `process.node.pgwire` switch, served or off.
+    -- A local node enables pgwire with `engine.server` and Flight SQL with `engine.flightSql`.
+    -- The local Flight SQL service shares its listener with ordinary gRPC, which a local node can also enable independently.
+    -- A node with pgwire off runs no pgwire server and binds no pgwire listener.
+    -- Its front never negotiates ALPN `postgresql` and accepts h2 when gRPC is enabled.
     serves_pgwire: Boolean
     pgwire_listener_bound: Boolean
     negotiated_pgwire: Boolean

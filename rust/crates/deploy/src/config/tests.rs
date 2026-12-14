@@ -9,7 +9,7 @@ deployment:
     trust: trust.pem
     identity: {issued: {url: 'https://issuer.example', caCertificate: pinned-ca}}
     registers: {bucket: registers}
-    keepers: {zones: [use1-az1, use1-az2], quietMs: 10000}
+    keepers: {zones: [use1-az1, use1-az2, use1-az3], quietMs: 10000}
     domain: pool
     objects: {s3: {bucket: data, prefix: cells/one}}
     keys:
@@ -64,6 +64,8 @@ fn a_cloud_document_names_its_media_and_its_node() {
         panic!("expected Role::Node");
     };
     assert_eq!(sections.limits, CellLimits::from_quiet_ms(10_000, 1 << 30, 1 << 20), "q is the keepers' own");
+    assert_eq!(sections.drain_within, Duration::from_secs(80));
+    assert!(sections.configuration.grpc.as_ref().unwrap().flight_sql.is_some());
     assert_eq!(sections.peer, "[::]:3001".parse().unwrap());
     assert_eq!(sections.client, "[::]:6432".parse().unwrap());
     assert_eq!(sections.peer_cache, Some(SocketAddr::new(sections.peer.ip(), zone_peers::PEER_CACHE_PORT)));
@@ -72,6 +74,17 @@ fn a_cloud_document_names_its_media_and_its_node() {
         sections.configuration.modules.as_slice(),
         [ModuleSettings::CloudWatch { namespace }] if namespace == "rtdb.test.metrics"
     ));
+}
+
+#[test]
+fn hosted_cells_require_three_distinct_keeper_zones_and_local_cells_accept_one() {
+    for zones in ["use1-az1", "use1-az1, use1-az2", "use1-az1, use1-az2, use1-az1"] {
+        let document = CLOUD.replace("use1-az1, use1-az2, use1-az3", zones);
+        assert_eq!(Config::decode(&document).unwrap_err().code, crate::errors::INVALID_DEPLOYMENT, "{zones}");
+    }
+    assert!(Config::decode(CLOUD).is_ok());
+    let local = Config::decode(&local(LOCAL_NODE)).unwrap();
+    assert_eq!(local.deployment.keepers().zones.len(), 1);
 }
 
 #[test]
@@ -172,6 +185,7 @@ fn a_local_cell_lives_under_absolute_directories_on_loopback() {
         panic!("expected Role::Node");
     };
     assert!(sections.configuration.modules.is_empty());
+    assert_eq!(sections.drain_within, Duration::from_secs(5));
 
     let relative = local(LOCAL_NODE).replace("keys: {directory: /var/lib/rtdb/keys}", "keys: {directory: keys}");
     assert_eq!(Config::decode(&relative).unwrap_err().code, crate::errors::INVALID_DEPLOYMENT);
@@ -184,6 +198,59 @@ fn a_local_cell_lives_under_absolute_directories_on_loopback() {
         "identity: {issued: {url: 'https://issuer.example', caCertificate: pinned-ca}}",
     );
     assert_eq!(Config::decode(&issued).unwrap_err().code, crate::errors::INVALID_CONFIG, "a local cell holds a pre-issued identity");
+}
+
+const COMBINED_LOCAL: &str = "\
+  local:
+    controlIdentity: {certificate: /var/lib/rtdb/control.pem, privateKey: /var/lib/rtdb/control.key}
+    control: {listen: '[::1]:3005', legalErasureBound: P2D}
+    node: {peer: '[::1]:3001', cache: /var/lib/rtdb/cache, quotaBytes: 1024, maxRecordBytes: 64}
+";
+
+#[test]
+fn process_local_builds_control_and_node_specs_under_one_local_deployment() {
+    let config = Config::decode(&local(COMBINED_LOCAL)).unwrap();
+    let Process::Local(process) = &config.process else { panic!("a combined local process") };
+    assert_eq!(process.control_identity.certificate, PathBuf::from("/var/lib/rtdb/control.pem"));
+    let (control, node) = process.specs(&config.deployment, UNIX_EPOCH).unwrap();
+    let Role::Control(control) = control.role else { panic!("a control spec") };
+    let Role::Node(node) = node.role else { panic!("a node spec") };
+    assert_eq!(control.listen, "[::1]:3005".parse().unwrap());
+    assert_eq!(node.peer, "[::1]:3001".parse().unwrap());
+    assert_eq!(node.drain_within, Duration::from_secs(5));
+}
+
+#[test]
+fn process_local_requires_loopback_listeners_an_absolute_control_identity_and_local_media() {
+    for process in [
+        COMBINED_LOCAL.replace("[::1]:3005", "[::]:3005"),
+        COMBINED_LOCAL.replace("[::1]:3001", "[::]:3001"),
+        COMBINED_LOCAL.replace("/var/lib/rtdb/control.key", "control.key"),
+    ] {
+        assert_eq!(Config::decode(&local(&process)).unwrap_err().code, crate::errors::INVALID_CONFIG);
+    }
+    let (cloud, _) = CLOUD.split_once("process:\n").unwrap();
+    assert_eq!(Config::decode(&format!("{cloud}process:\n{COMBINED_LOCAL}")).unwrap_err().code, crate::errors::INVALID_CONFIG);
+}
+
+#[test]
+fn local_node_pgwire_and_flight_sql_are_independent_opt_ins() {
+    for (engine, pgwire, grpc, flight) in [
+        ("{}", false, false, false),
+        ("{server: {}}", true, false, false),
+        ("{flightSql: {}}", false, true, true),
+        ("{grpc: {}}", false, true, false),
+        ("{server: {}, flightSql: {}}", true, true, true),
+        ("{server: null, grpc: {}, flightSql: null}", false, true, false),
+    ] {
+        let document = local(&LOCAL_NODE.replace("maxRecordBytes: 64", &format!("maxRecordBytes: 64, engine: {engine}")));
+        let config = Config::decode(&document).unwrap();
+        let ProcessSpec { role: Role::Node(sections) } = config.spec(UNIX_EPOCH).unwrap() else { panic!("a node spec") };
+        let configuration = sections.configuration;
+        assert_eq!(configuration.server.is_some(), pgwire, "{engine}");
+        assert_eq!(configuration.grpc.is_some(), grpc, "{engine}");
+        assert_eq!(configuration.grpc.as_ref().is_some_and(|grpc| grpc.flight_sql.is_some()), flight, "{engine}");
+    }
 }
 
 #[test]
@@ -245,19 +312,19 @@ fn a_node_uses_its_positive_follower_read_target() {
 
 #[test]
 fn a_node_with_pgwire_off_runs_no_pgwire_server_and_names_no_engine_server() {
-    let configuration = |extra: &str| {
-        let config = Config::decode(&local(&LOCAL_NODE.replace("maxRecordBytes: 64", &format!("maxRecordBytes: 64{extra}"))))?;
+    let configuration = |settings: &str| {
+        let config = Config::decode(&CLOUD.replace("    engine:\n      server: {host: 127.0.0.1, port: 0}\n", settings))?;
         let ProcessSpec { role: Role::Node(sections) } = config.spec(UNIX_EPOCH)? else { panic!("expected Role::Node") };
         Ok::<_, Anomaly>(sections.configuration)
     };
-    assert!(configuration("").unwrap().server.is_some(), "pgwire is served unless the node turns it off");
-    assert!(configuration(", pgwire: served").unwrap().server.is_some());
-    assert!(configuration(", pgwire: off").unwrap().server.is_none(), "no pgwire listener when off");
-    let invalid = |extra: &str| configuration(extra).err().map(|error| error.code);
-    assert_eq!(invalid(", pgwire: off, engine: {server: {host: 127.0.0.1, port: 0}}"), Some(crate::errors::INVALID_CONFIG));
-    assert_eq!(invalid(", pgwire: off, engine: {server: null}"), Some(crate::errors::INVALID_CONFIG), "one switch, not two");
-    assert_eq!(invalid(", engine: {server: null}"), Some(crate::errors::INVALID_CONFIG), "served pgwire takes settings");
-    assert!(Config::decode(&local(&LOCAL_NODE.replace("maxRecordBytes: 64", "maxRecordBytes: 64, pgwire: maybe"))).is_err());
+    assert!(configuration("").unwrap().server.is_some());
+    assert!(configuration("    pgwire: served\n").unwrap().server.is_some());
+    assert!(configuration("    pgwire: off\n").unwrap().server.is_none());
+    let invalid = |settings: &str| configuration(settings).err().map(|error| error.code);
+    assert_eq!(invalid("    pgwire: off\n    engine: {server: {port: 0}}\n"), Some(crate::errors::INVALID_CONFIG));
+    assert_eq!(invalid("    pgwire: off\n    engine: {server: null}\n"), Some(crate::errors::INVALID_CONFIG));
+    assert_eq!(invalid("    engine: {server: null}\n"), Some(crate::errors::INVALID_CONFIG));
+    assert_eq!(invalid("    pgwire: maybe\n"), Some(crate::errors::INVALID_CONFIG));
 }
 
 #[test]

@@ -314,6 +314,7 @@ struct NodeSettings {
     cache_dir: PathBuf,
     /// Whether this node's writers compact their own databases; off when the pool has workers.
     local_compaction: bool,
+    drain_within: Duration,
     agent: AgentOptions,
     history_policy: rtdb_cell_records::records::HistoryPolicy,
     pool_class: Option<rtdb_cell_records::pool_class::PoolClass>,
@@ -555,7 +556,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     let standing = certification.standing();
     let NodeSections {
         configuration, allocation_limit_bytes, memory, limits, scale, peer, client, advertise_host, peer_cache, cache_dir,
-        local_compaction, agent, history_policy, pool_class, max_nodes, follower_read_target,
+        local_compaction, drain_within, agent, history_policy, pool_class, max_nodes, follower_read_target,
     } = sections;
     let configuration = configuration.with_cloudwatch(cloudwatch);
     let registers = DueStore::new(store.clone());
@@ -588,7 +589,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     let settings = NodeSettings {
         effects, network, identity, registers, logs: lifecycle_logs, access, own_log, runtime, standing, configuration, allocation_limit_bytes, memory,
         recovery_coverage: region_recovery.map(|recovery| recovery.coverage),
-        peer, client, client_tls, advertise_host, peer_cache, cache_dir, local_compaction, agent, history_policy,
+        peer, client, client_tls, advertise_host, peer_cache, cache_dir, local_compaction, drain_within, agent, history_policy,
         pool_limits, pool_class, follower_read_target,
     };
     let (handle, mut driver) = node(settings, domain).await?;
@@ -746,18 +747,21 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let grpc = server.grpc().map(|handle| Arc::new(PoolGrpc(handle.clone())));
     let peer = settings.network.bind(settings.peer.into()).await?;
     let peer_address = peer.local_addr();
-    let client_bind = match peer_address.as_memory() {
-        Some(name) => {
-            let port = match settings.client.port() {
-                0 => rtdb_cell::edge::ingress::NODE_CLIENT_PORT,
-                port => port,
-            };
-            NetAddress::memory(format!("{name}:{port}"))
-        }
-        None => settings.client.into(),
+    let client = if pgwire.is_some() || grpc.is_some() {
+        let client_bind = match peer_address.as_memory() {
+            Some(name) => {
+                let port = match settings.client.port() {
+                    0 => rtdb_cell::edge::ingress::NODE_CLIENT_PORT,
+                    port => port,
+                };
+                NetAddress::memory(format!("{name}:{port}"))
+            }
+            None => settings.client.into(),
+        };
+        Some(settings.network.bind(client_bind).await?)
+    } else {
+        None
     };
-    let client = settings.network.bind(client_bind).await?;
-    let client_address = client.local_addr();
     let addr = advertised(&peer_address, settings.advertise_host.as_deref())?;
     let registers = settings.registers.clone();
     let Supervision { mut driver, commands, lifecycle: host_lifecycle } = HostDriver::supervise();
@@ -808,11 +812,12 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     heads.access().install_owner_time_seats(agent.seats());
     {
         let (registers, pool, node) = (registers.clone(), agent.pool().clone(), rtdb_store::register::NodeId::new(agent.node_id()));
-        let pgwire_address = pgwire.as_ref().map(|_| client_address.clone());
+        let client_address = client.as_ref().map(|client| client.local_addr());
+        let pgwire_address = pgwire.as_ref().and(client_address.as_ref()).cloned();
         let grpc_address = server.addresses().grpc.as_ref();
         let flight_address = server.flight().and(grpc_address).cloned();
         let addresses = Addresses {
-            peer: Some(peer_address), client: Some(client_address), pgwire: pgwire_address,
+            peer: Some(peer_address), client: client_address, pgwire: pgwire_address,
             grpc: grpc_address.cloned(), flight: flight_address,
             listen: Vec::new(), node: Some(agent.node_id().to_owned()),
         };
@@ -832,8 +837,10 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     driver.exit_on(agent.exit());
     driver.spawn(server_driver.run());
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); driver.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
-    let front = Arc::new(Front { pool: pool.as_str().to_owned(), tls: settings.client_tls, pgwire, grpc: grpc.clone().map(|grpc| grpc as Arc<dyn GrpcIngress>) });
-    driver.spawn(rtdb_cell::edge::front::serve(client, front, effects.monotonic().clone(), cancellation.clone()));
+    if let Some(client) = client {
+        let front = Arc::new(Front { pool: pool.as_str().to_owned(), tls: settings.client_tls, pgwire, grpc: grpc.clone().map(|grpc| grpc as Arc<dyn GrpcIngress>) });
+        driver.spawn(rtdb_cell::edge::front::serve(client, front, effects.monotonic().clone(), cancellation.clone()));
+    }
     let heads = Arc::clone(&heads);
     let roots_rotated = Arc::new(move |version| heads.roots_rotated(version));
     let handler = Arc::new(NodeHandler {
@@ -844,7 +851,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     driver.spawn(rtdb_cell::peer::serve(peer, effects.monotonic().clone(), settings.identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
     {
         let agent = Arc::clone(&agent);
-        driver.drain_with(DRAIN_WITHIN, Box::pin(async move { let _ = agent.mover().drain().await; }));
+        driver.drain_with(settings.drain_within, Box::pin(async move { let _ = agent.mover().drain().await; }));
     }
     {
         let server = server.clone();

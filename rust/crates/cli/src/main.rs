@@ -19,7 +19,8 @@ use std::time::{Duration, SystemTime};
 
 use arguments::{Arguments, help, io, usage};
 use rtdb_cell::peer::{Dialer, Request, parse_db_id};
-use rtdb_deploy::config::{Config, Process};
+use rtdb_deploy::config::{Config, LocalProcess, Process};
+use rtdb_deploy::deployment::Deployment;
 use rtdb_deploy::providers;
 use rtdb_host::driver::Addresses;
 use rtdb_value::error::{Anomaly, Result};
@@ -111,14 +112,29 @@ async fn run(arguments: Vec<String>) -> Result<()> {
     }
 }
 
-/// `run`: the process the document names, on the deployment it names. Every role (`node`, `worker`, `follower`,
-/// `ingress`, `control`) installs process logging and dispatches through `rtdb_deploy::providers::providers` and
-/// `rtdb_host::assemble::assemble`. Only a local cell's processes take the ready-file handshake.
+/// `run`: the process the document names, on the deployment it names.
 async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> Result<()> {
     let config = arguments.config()?;
     let ready = local_ready_file(arguments, &config)?;
     install_process_logging(&config)?;
     let cancellation = process_cancellation(arguments)?;
+    let payload: fn(&Addresses) -> serde_json::Value = match &config.process {
+        Process::Local(process) => return run_local(&config.deployment, process, effects, ready, cancellation).await,
+        Process::Node(_) => |addresses| node_ready_payload(addresses, None),
+        Process::Control(_) => |addresses| serde_json::json!({
+            "format": LOCAL_PROCESS_PROTOCOL,
+            "control": addresses.peer.as_ref().map(ToString::to_string),
+        }),
+        Process::Follower(_) => |addresses| serde_json::json!({
+            "format": LOCAL_PROCESS_PROTOCOL,
+            "peer": addresses.peer.as_ref().map(ToString::to_string),
+            "node": addresses.node,
+        }),
+        Process::Worker(_) | Process::Ingress(_) => |addresses| serde_json::json!({
+            "format": LOCAL_PROCESS_PROTOCOL,
+            "listen": addresses.listen.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        }),
+    };
     let spec = config.spec(now(&effects))?;
     let providers = providers::providers(&config.deployment, &config.process, effects).await?;
     let (handle, driver) = rtdb_host::assemble::assemble(spec, providers).await?;
@@ -129,7 +145,7 @@ async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> R
             addresses = lifecycle.serving() => addresses,
             () = cancellation.cancelled() => Err(Anomaly::from_code(crate::errors::LOCAL_MEMBERSHIP, "The local process stopped before it served")),
         };
-        let published = served.and_then(|addresses| publish_ready(path, &ready_payload(&config.process, &addresses)));
+        let published = served.and_then(|addresses| publish_ready(path, &payload(&addresses)));
         if let Err(error) = published {
             handle.kill();
             let _ = running.await;
@@ -138,9 +154,59 @@ async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> R
     }
     tokio::select! {
         () = cancellation.cancelled() => handle.shutdown(),
-        finished = &mut running => return finished.map_err(|error| Anomaly::from_code(crate::errors::DRIVER, error.to_string()))?,
+        finished = &mut running => return driver_result(finished),
     }
-    running.await.map_err(|error| Anomaly::from_code(crate::errors::DRIVER, error.to_string()))?
+    driver_result(running.await)
+}
+
+/// Supervises the two local hosts for the lifetime of the CLI invocation.
+async fn run_local(
+    deployment: &Deployment, process: &LocalProcess, effects: rtdb_effects::Effects,
+    ready: Option<&Path>, cancellation: CancellationToken,
+) -> Result<()> {
+    let (control_spec, node_spec) = process.specs(deployment, now(&effects))?;
+    let (control_providers, node_providers) = providers::local_providers(deployment, process, effects).await?;
+    let (control, control_driver) = rtdb_host::assemble::assemble(control_spec, control_providers).await?;
+    let (node, node_driver) = match rtdb_host::assemble::assemble(node_spec, node_providers).await {
+        Ok(node) => node,
+        Err(error) => {
+            control.kill();
+            let _ = control_driver.run().await;
+            return Err(error);
+        }
+    };
+    let mut running = tokio::task::JoinSet::new();
+    running.spawn(control_driver.run());
+    running.spawn(node_driver.run());
+
+    let mut control_lifecycle = control.lifecycle();
+    let mut node_lifecycle = node.lifecycle();
+    let publish = async {
+        if let Some(path) = ready {
+            let (control, node) = tokio::try_join!(control_lifecycle.serving(), node_lifecycle.serving())?;
+            let endpoint = control.peer.as_ref().ok_or_else(|| {
+                Anomaly::from_code(crate::errors::LOCAL_MEMBERSHIP, "The local control host reported no peer endpoint")
+            })?;
+            publish_ready(path, &node_ready_payload(&node, Some(endpoint)))?;
+        }
+        std::future::pending::<Result<()>>().await
+    };
+    let mut result = tokio::select! {
+        biased;
+        () = cancellation.cancelled() => Ok(()),
+        Some(finished) = running.join_next() => driver_result(finished),
+        result = publish => result,
+    };
+    node.shutdown();
+    control.shutdown();
+    while let Some(finished) = running.join_next().await {
+        result = result.and(driver_result(finished));
+    }
+    result
+}
+
+fn driver_result(finished: std::result::Result<Result<()>, tokio::task::JoinError>) -> Result<()> {
+    finished.map_err(|error| Anomaly::from_code(crate::errors::DRIVER, error.to_string()))?
 }
 
 /// Every role logs through one `tracing` subscriber: a local cell's processes write to stderr, beside the
@@ -152,29 +218,20 @@ fn install_process_logging(config: &Config) -> Result<()> {
     install_logging(LogConfig::from_environment(process_environment())?, output)
 }
 
-fn ready_payload(process: &Process, addresses: &Addresses) -> serde_json::Value {
-    match process {
-        Process::Node(_) => serde_json::json!({
-            "format": LOCAL_PROCESS_PROTOCOL,
-            "peer": addresses.peer.as_ref().map(ToString::to_string),
-            "pgwire": addresses.client.as_ref().map(ToString::to_string),
-            "grpc": addresses.grpc.as_ref().map(ToString::to_string),
-            "node": addresses.node,
-        }),
-        Process::Control(_) => serde_json::json!({
-            "format": LOCAL_PROCESS_PROTOCOL,
-            "control": addresses.peer.as_ref().map(ToString::to_string),
-        }),
-        Process::Follower(_) => serde_json::json!({
-            "format": LOCAL_PROCESS_PROTOCOL,
-            "peer": addresses.peer.as_ref().map(ToString::to_string),
-            "node": addresses.node,
-        }),
-        Process::Worker(_) | Process::Ingress(_) => serde_json::json!({
-            "format": LOCAL_PROCESS_PROTOCOL,
-            "listen": addresses.listen.iter().map(ToString::to_string).collect::<Vec<_>>(),
-        }),
+fn node_ready_payload(addresses: &Addresses, control: Option<&rtdb_net::NetAddress>) -> serde_json::Value {
+    let mut payload = serde_json::json!({
+        "format": LOCAL_PROCESS_PROTOCOL,
+        "peer": addresses.peer.as_ref().map(ToString::to_string),
+        "node": addresses.node,
+        "client": addresses.client.as_ref().map(ToString::to_string),
+        "grpc": addresses.grpc.as_ref().map(ToString::to_string),
+        "pgwire": addresses.pgwire.as_ref().map(ToString::to_string),
+        "flight": addresses.flight.as_ref().map(ToString::to_string),
+    });
+    if let Some(control) = control {
+        payload["control"] = serde_json::Value::String(control.to_string());
     }
+    payload
 }
 
 fn now(effects: &rtdb_effects::Effects) -> SystemTime {
@@ -277,4 +334,41 @@ async fn shutdown_signal() {
         }
     }
     let _ = tokio::signal::ctrl_c().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn combined_readiness_names_control_and_node_and_reports_each_sql_protocol_independently() {
+        let endpoint = |address: &str| rtdb_net::NetAddress::from(address.parse::<std::net::SocketAddr>().unwrap());
+        let control = endpoint("[::1]:3005");
+        let client = endpoint("[::1]:6432");
+        let grpc = endpoint("[::1]:50051");
+        let mut addresses = Addresses {
+            peer: Some(endpoint("[::1]:3001")),
+            node: Some("node-id".into()),
+            client: Some(client.clone()),
+            grpc: Some(grpc.clone()),
+            ..Addresses::default()
+        };
+        let receipt = node_ready_payload(&addresses, Some(&control));
+        assert_eq!(receipt, serde_json::json!({
+            "format": 1, "control": "[::1]:3005", "node": "node-id", "peer": "[::1]:3001",
+            "client": "[::1]:6432", "grpc": "[::1]:50051", "pgwire": null, "flight": null,
+        }));
+
+        addresses.flight = Some(grpc);
+        let receipt = node_ready_payload(&addresses, Some(&control));
+        assert!(receipt["pgwire"].is_null());
+        assert_eq!(receipt["flight"], "[::1]:50051");
+
+        addresses.pgwire = Some(client);
+        addresses.flight = None;
+        let receipt = node_ready_payload(&addresses, None);
+        assert!(receipt.get("control").is_none());
+        assert_eq!(receipt["pgwire"], "[::1]:6432");
+        assert!(receipt["flight"].is_null());
+    }
 }

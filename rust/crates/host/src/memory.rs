@@ -139,6 +139,7 @@ impl MemoryMedia {
                 peer_cache: None,
                 cache_dir: cache_dir.to_owned(),
                 local_compaction: true,
+                drain_within: crate::process::DRAIN_WITHIN,
                 agent: rtdb_cell::agent::AgentOptions::default(),
                 history_policy: rtdb_cell_records::records::HistoryPolicy::default(),
                 pool_class: None,

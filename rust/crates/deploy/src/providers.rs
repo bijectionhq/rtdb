@@ -19,7 +19,7 @@ use rtdb_net::{MemberNetwork, Network, TcpNetwork};
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::watch;
 
-use crate::config::{FollowerProcess, NodeProcess, Process};
+use crate::config::{FollowerProcess, LocalProcess, Process};
 use crate::deployment::{CertificateFiles, CloudObjects, Deployment, IdentitySource};
 use crate::secret::Environment;
 
@@ -81,21 +81,43 @@ async fn bind_aws(settings: &AwsSettings, effects: &Effects) -> Result<Aws> {
 pub async fn providers(deployment: &Deployment, process: &Process, effects: Effects) -> Result<Providers> {
     let bound = Bound::open(deployment, effects).await?;
     match process {
-        Process::Node(node) => node_providers(&bound, node).await,
+        Process::Node(node) => Ok(Providers::Node(node_providers(&bound, node.scale()?, identity(&bound).await?).await?)),
         Process::Worker(_) => worker_providers(&bound).await,
         Process::Follower(follower) => follower_providers(&bound, follower).await,
         Process::Ingress(ingress) => ingress_providers(&bound, ingress).await,
-        Process::Control(_) => control_providers(&bound).await,
+        Process::Control(_) => Ok(Providers::Control(control_providers(&bound, identity(&bound).await?).await?)),
+        Process::Local(_) => Err(crate::config::invalid("process.local has both control and node providers")),
     }
+}
+
+/// Opens the Control and Node providers for one local cell, in that order.
+pub async fn local_providers(
+    deployment: &Deployment, process: &LocalProcess, effects: Effects,
+) -> Result<(Providers, Providers)> {
+    let Deployment::Local(local) = deployment else {
+        return Err(crate::config::invalid("process.local requires deployment.local"));
+    };
+    let bound = Bound::open(deployment, effects).await?;
+    let trust = read_trust(&local.trust)?;
+    let control = fixed_identity(&process.control_identity, trust.clone(), bound.effects())?;
+    let node = fixed_identity(&local.identity, trust, bound.effects())?;
+    let control_scope = control.0.scope();
+    let node_scope = node.0.scope();
+    if !control_scope.is_control() || !node_scope.is_data() || control_scope.cell != node_scope.cell {
+        return Err(crate::config::invalid("process.local requires control-pool and data-pool identities of the same cell"));
+    }
+    let control = control_providers(&bound, control).await?;
+    let node = node_providers(&bound, process.node.scale()?, node).await?;
+    Ok((Providers::Control(control), Providers::Node(node)))
 }
 
 /// A node's providers over `deployment`: its identity, the cell's registers, a keeper boundary presenting that
 /// identity, the storage domain's media under the domain's key home, and the cell's client certificate.
-async fn node_providers(bound: &Bound<'_>, node: &NodeProcess) -> Result<Providers> {
+async fn node_providers(
+    bound: &Bound<'_>, scale: rtdb_log::keeper::Scale, (identity, certification): (NodeIdentity, Certification),
+) -> Result<NodeProviders> {
     let deployment = bound.deployment();
     let effects = bound.effects().clone();
-    let scale = node.scale()?;
-    let (identity, certification) = identity(bound).await?;
     let (registers, heads, hints) = registers::with_log_objects(bound).await?;
     let records = rtdb_cell_records::records::ControlRecords::new(registers.clone());
     let pool = records.log_pool(&rtdb_store::register::Pool::new(identity.scope().pool.as_str())).await?;
@@ -115,7 +137,7 @@ async fn node_providers(bound: &Bound<'_>, node: &NodeProcess) -> Result<Provide
     let keeper_verifier = keepers::verifier(identity.trust());
     let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
     let cloudwatch = bound.cloudwatch()?;
-    Ok(Providers::Node(NodeProviders {
+    Ok(NodeProviders {
         effects,
         cloudwatch,
         identity,
@@ -128,7 +150,7 @@ async fn node_providers(bound: &Bound<'_>, node: &NodeProcess) -> Result<Provide
         domain,
         region_recovery: None,
         network,
-    }))
+    })
 }
 
 /// A compaction worker's providers over `deployment`: its identity, the cell's registers, and the storage domain's
@@ -222,12 +244,13 @@ async fn ingress_providers(bound: &Bound<'_>, ingress: &crate::config::IngressPr
 }
 
 /// The control process's providers over `deployment`: its control-pool identity and the cell's registers.
-async fn control_providers(bound: &Bound<'_>) -> Result<Providers> {
+async fn control_providers(
+    bound: &Bound<'_>, (identity, certification): (NodeIdentity, Certification),
+) -> Result<ControlProviders> {
     let effects = bound.effects().clone();
-    let (identity, certification) = identity(bound).await?;
     let (registers, heads, _) = registers::with_log_objects(bound).await?;
     let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
-    Ok(Providers::Control(ControlProviders {
+    Ok(ControlProviders {
         effects,
         identity,
         certification,
@@ -235,7 +258,7 @@ async fn control_providers(bound: &Bound<'_>) -> Result<Providers> {
         heads: rtdb_log::scoped_head::HeadCensus::new(heads),
         region_recovery: rtdb_cell::lifecycle::region_recovery::OperatorRecovery::Disabled,
         network,
-    }))
+    })
 }
 
 /// The cell CA's trust anchors, parsed for membership gossip on a process that holds no identity of its own (the edge).

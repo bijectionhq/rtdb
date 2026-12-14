@@ -50,6 +50,7 @@ fn minimal_node_spec(cell: &CellMedia, cache_dir: std::path::PathBuf) -> Process
             peer_cache: None,
             cache_dir,
             local_compaction: true,
+            drain_within: rtdb_host::process::DRAIN_WITHIN,
             agent: rtdb_cell::agent::AgentOptions::default(),
             history_policy: rtdb_cell_records::records::HistoryPolicy::default(),
             pool_class: None,

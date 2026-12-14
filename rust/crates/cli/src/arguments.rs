@@ -30,10 +30,12 @@ process, on the deployment the same document names, cloud or local. The document
     or {local: {directory, trust, identity: {certificate, privateKey}, keepers, domain, keys: {directory}}}\n\
   process: {node: {peer, cache, quotaBytes, maxRecordBytes, ...}} | {worker: {listen, ...}} | {follower: {peer, cache,\n\
     ...}} | {ingress: {cell, listen, ...}} | {control: {listen, legalErasureBound, ...}}\n\
+    or {local: {controlIdentity: {certificate, privateKey}, control: {...}, node: {...}}} for deployment.local only\n\
 A follower serves the reads its pool's nodes relay to it; writes and change feeds stay on the database's writer.\n\
 A cloud node publishes metrics to the CloudWatch namespace its deployment names.\n\
 A node's, a worker's and a follower's `engine` mapping holds their serving-engine settings. A local cell's processes listen on\n\
-loopback; only they take --ready-file (written once the process serves) and --parent-stdin (stop when stdin closes).\n\
+loopback; only they take --ready-file (written once all configured hosts serve) and --parent-stdin (stop when stdin closes).\n\
+Local nodes enable pgwire with engine.server and Flight SQL with engine.flightSql. Use engine.grpc for gRPC without Flight SQL.\n\
 A node places segments on the keepers that advertise themselves under hint/<cell>/ in the registers; keepers.quietMs is\n\
 the keepers' writer silence q, and keepers.zones the cell's keeper zones, where a node reads their hints.\n\
 OPERATOR is --trust FILE and either --identity-url URL --identity-ca FILE (the issuance function and its pinned CA bundle) or --certificate FILE --private-key FILE\n\

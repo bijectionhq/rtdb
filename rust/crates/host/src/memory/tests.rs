@@ -80,6 +80,7 @@ fn node_spec(media: &MemoryMedia, cache: &std::path::Path) -> ProcessSpec {
         peer_cache: None,
         cache_dir: cache.to_owned(),
         local_compaction: true,
+        drain_within: crate::process::DRAIN_WITHIN,
         agent: rtdb_cell::agent::AgentOptions::default(),
         history_policy: rtdb_cell_records::records::HistoryPolicy::default(),
         pool_class: None,
@@ -600,6 +601,24 @@ async fn a_node_assembled_over_memory_media_serves_and_drains_on_shutdown() {
     handle.shutdown();
     assert_eq!(lifecycle.stopped().await, HostExit::Drained);
     run.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_node_without_client_protocols_serves_peers_without_a_client_front() {
+    let media = media();
+    let cache = tempfile::tempdir().unwrap();
+    let spec = media.embedded_node_spec(cache.path(), 512 << 20, std::time::UNIX_EPOCH).unwrap();
+    let (handle, driver) = assemble(spec, media.providers("pool-a").await.unwrap()).await.unwrap();
+    let mut lifecycle = handle.lifecycle();
+    let running = tokio::spawn(driver.run());
+    let addresses = tokio::time::timeout(Duration::from_secs(30), lifecycle.serving()).await.unwrap().unwrap();
+    assert!(addresses.peer.is_some());
+    assert_eq!(addresses.client, None);
+    assert_eq!(addresses.pgwire, None);
+    assert_eq!(addresses.grpc, None);
+    assert_eq!(addresses.flight, None);
+    handle.shutdown();
+    running.await.unwrap().unwrap();
 }
 
 #[tokio::test]

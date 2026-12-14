@@ -190,7 +190,7 @@ impl KmsKeyArn {
 
 impl Deployment {
     /// The checks the field types cannot carry: a local deployment's directories are absolute, a cloud key home is not
-    /// its objects' bucket, and the cell's keepers are in at least one zone with a positive `q`.
+    /// its objects' bucket, and keepers have a positive `q` and enough distinct zones for the deployment.
     pub fn validate(&self) -> Result<()> {
         match self {
             Self::Cloud(cloud) => {
@@ -206,7 +206,7 @@ impl Deployment {
                 {
                     return Err(invalid("Recovery history needs its own bucket"));
                 }
-                cloud.keepers.validate()
+                cloud.keepers.validate(3)
             }
             Self::Local(local) => {
                 for (field, path) in [
@@ -220,7 +220,7 @@ impl Deployment {
                         return Err(invalid(format!("{field} must be an absolute path")));
                     }
                 }
-                local.keepers.validate()
+                local.keepers.validate(1)
             }
         }
     }
@@ -250,9 +250,13 @@ impl Deployment {
 }
 
 impl Keepers {
-    fn validate(&self) -> Result<()> {
+    fn validate(&self, minimum_zones: usize) -> Result<()> {
         if self.quiet_ms == 0 {
             return Err(invalid("keepers.quietMs must be positive"));
+        }
+        let zones = crate::providers::keeper_zones(self.zones.iter().cloned())?;
+        if zones.names().len() < minimum_zones {
+            return Err(invalid(format!("keepers.zones must name at least {minimum_zones} distinct zones")));
         }
         Ok(())
     }

@@ -16,6 +16,12 @@ pub use bounded::{ConfigurationEnvironment, EnvironmentValue, ParsedConfiguratio
 pub use hosted::HOSTED_CONFIGURATION_FIELDS;
 pub use domain::{DomainSettings, EraseRetirementSettings, PlaintextCacheSettings};
 
+#[derive(Clone, Copy)]
+enum ClientDefaults {
+    Enabled,
+    Explicit,
+}
+
 #[derive(Clone, Debug)]
 pub struct PgwireSettings { pub host: String, pub port: i32, pub read_only_port: i32, pub connections: usize, pub ssl: Option<PemIdentitySettings> }
 impl Default for PgwireSettings { fn default() -> Self { Self { host: "127.0.0.1".into(), port: 0, read_only_port: -1, connections: 42, ssl: None } } }
@@ -174,12 +180,23 @@ impl NodeConfiguration {
     /// the deployment does, and `rtdb-deploy` resolves [`SecretRef`]s on secret fields before calling here. No ambient
     /// process environment variable is consulted (Pass O §3.3, N18). A null mapping takes every default.
     /// CloudWatch export comes from the deployment document.
-    pub fn from_engine(mut value: Yaml, wall: std::time::SystemTime) -> Result<Self> {
+    pub fn from_engine(value: Yaml, wall: std::time::SystemTime) -> Result<Self> {
+        Self::from_engine_with_client_defaults(value, wall, ClientDefaults::Enabled)
+    }
+
+    /// A local deployment's node serves pgwire, gRPC and Flight SQL only when its engine requests them.
+    pub fn from_local_engine(value: Yaml, wall: std::time::SystemTime) -> Result<Self> {
+        Self::from_engine_with_client_defaults(value, wall, ClientDefaults::Explicit)
+    }
+
+    fn from_engine_with_client_defaults(
+        mut value: Yaml, wall: std::time::SystemTime, client_defaults: ClientDefaults,
+    ) -> Result<Self> {
         if value.is_null() { value = Yaml::Mapping(Default::default()); }
         reject_retired_compactor_setting(&value)?;
         reject_java_keystore(&value)?;
         hosted::check(&value)?;
-        Self::from_value(value, &|_| None, false, wall)
+        Self::from_value(value, &|_| None, false, wall, client_defaults)
     }
 
     pub fn from_ingest_yaml(text: &str, wall: std::time::SystemTime) -> Result<Self> { Self::from_yaml_with_environment(text, &|name| std::env::var(name).ok(), true, wall) }
@@ -188,9 +205,12 @@ impl NodeConfiguration {
         reject_retired_compactor_setting(&value)?;
         reject_java_keystore(&value)?;
         resolve_env_vars(&mut value, environment)?;
-        Self::from_value(value, environment, ingest, wall)
+        Self::from_value(value, environment, ingest, wall, ClientDefaults::Enabled)
     }
-    fn from_value(value: Yaml, environment: &impl Fn(&str) -> Option<String>, ingest: bool, _wall: std::time::SystemTime) -> Result<Self> {
+    fn from_value(
+        value: Yaml, environment: &impl Fn(&str) -> Option<String>, ingest: bool, _wall: std::time::SystemTime,
+        client_defaults: ClientDefaults,
+    ) -> Result<Self> {
         let mut fields = YamlFields::new(value, "node")?;
         let remotes = remotes::decode_map(fields.take("remotes"))?;
         let memory_cache = fields.take("memoryCache").map(memory_cache).transpose()?.unwrap_or_default();
@@ -223,8 +243,12 @@ impl NodeConfiguration {
                 domain_storage,
             }
         } else {
-            let server = match fields.take("server") { None => Some(PgwireSettings::default()), Some(Yaml::Null) => None, Some(value) => Some(pgwire(value)?) };
-            let grpc = grpc(fields.take("grpc"), fields.take("flightSql"))?;
+            let server = match fields.take("server") {
+                None if matches!(client_defaults, ClientDefaults::Enabled) => Some(PgwireSettings::default()),
+                None | Some(Yaml::Null) => None,
+                Some(value) => Some(pgwire(value)?),
+            };
+            let grpc = grpc(fields.take("grpc"), fields.take("flightSql"), client_defaults)?;
             let default_timezone = fields.string("defaultTz")?.as_deref().map(rtdb_lang::normalize_timezone).transpose()?;
             let statement_timeout = fields.string("statementTimeout")?.as_deref().map(parse_duration).transpose()?.filter(|timeout| !timeout.is_zero());
             let compactor = compactor(fields.take("compactor"), environment)?;
@@ -336,16 +360,20 @@ fn pgwire(value: Yaml) -> Result<PgwireSettings> {
     fields.finish()?;
     Ok(PgwireSettings { host, port, read_only_port, connections, ssl })
 }
-/// Decodes `grpc` and the `flightSql` service it mounts; either absent takes its default, and null turns it off.
-/// - Errors: a `flightSql` section beside a null `grpc`, which has no listener to mount it on.
-fn grpc(listener: Option<Yaml>, flight_sql: Option<Yaml>) -> Result<Option<GrpcSettings>> {
-    // The outer option is the section's presence, the inner whether it turns Flight SQL on.
-    let flight_sql = match flight_sql { None => None, Some(Yaml::Null) => Some(None), Some(value) => Some(Some(flight(value)?)) };
+/// Decodes the shared gRPC listener and its optional Flight SQL service.
+fn grpc(listener: Option<Yaml>, flight_sql: Option<Yaml>, client_defaults: ClientDefaults) -> Result<Option<GrpcSettings>> {
+    let flight_sql = match flight_sql {
+        None if matches!(client_defaults, ClientDefaults::Enabled) && !matches!(listener, Some(Yaml::Null)) =>
+            Some(FlightSettings::default()),
+        None | Some(Yaml::Null) => None,
+        Some(value) => Some(flight(value)?),
+    };
     let (host, port, page_token_ttl) = match listener {
-        Some(Yaml::Null) if matches!(flight_sql, Some(Some(_))) => {
+        Some(Yaml::Null) if flight_sql.is_some() => {
             return Err(invalid("flightSql requires the gRPC listener, which grpc: null turns off"));
         }
         Some(Yaml::Null) => return Ok(None),
+        None if matches!(client_defaults, ClientDefaults::Explicit) && flight_sql.is_none() => return Ok(None),
         None => ("127.0.0.1".to_owned(), 0, GrpcSettings::default().page_token_ttl),
         Some(value) => {
             let mut fields = YamlFields::new(value, "grpc")?;
@@ -359,7 +387,7 @@ fn grpc(listener: Option<Yaml>, flight_sql: Option<Yaml>) -> Result<Option<GrpcS
             (host, port, page_token_ttl)
         }
     };
-    Ok(Some(GrpcSettings { host, port, page_token_ttl, flight_sql: flight_sql.unwrap_or_else(|| Some(FlightSettings::default())) }))
+    Ok(Some(GrpcSettings { host, port, page_token_ttl, flight_sql }))
 }
 fn flight(value: Yaml) -> Result<FlightSettings> {
     let mut fields = YamlFields::new(value, "flightSql")?;

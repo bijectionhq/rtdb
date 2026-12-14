@@ -23,7 +23,7 @@ use rtdb_trust::access::AssignmentRoot;
 use rtdb_value::error::{Anomaly, Result};
 use serde::Deserialize;
 
-use crate::deployment::Deployment;
+use crate::deployment::{CertificateFiles, Deployment};
 use crate::secret::{Environment, resolve_authn, resolve_engine_secrets};
 
 /// The document a process runs from.
@@ -45,6 +45,17 @@ pub enum Process {
     Follower(FollowerProcess),
     Ingress(IngressProcess),
     Control(ControlProcess),
+    Local(LocalProcess),
+}
+
+/// One local process running Control and a node under separate identities.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LocalProcess {
+    /// Control's certificate under the deployment's trust anchors. The deployment's identity belongs to the node.
+    pub control_identity: CertificateFiles,
+    pub control: ControlProcess,
+    pub node: NodeProcess,
 }
 
 /// A node: the agent, the relay and the serving engine.
@@ -82,7 +93,7 @@ pub struct NodeProcess {
     /// The pool class's reads per second per follower.
     #[serde(default)]
     pub follower_read_target: Option<std::num::NonZeroU32>,
-    /// Whether the node serves pgwire beside Flight SQL; served when absent.
+    /// Whether the node serves pgwire. A local node also needs an engine `server` section.
     #[serde(default)]
     pub pgwire: Pgwire,
     /// How many hint leaves the node reads per keeper zone; Logkeeper's default when absent.
@@ -115,7 +126,7 @@ pub struct NodeProcess {
 }
 
 /// Whether a node serves pgwire (wave 46 P4: pgwire is optional, and off for a pool reached only by typed gRPC).
-/// `process.node.pgwire` is the one switch; the engine's `server` section only tunes a served listener.
+/// A hosted node selects pgwire with this switch; a local node also opts in through the engine's `server` section.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Pgwire {
@@ -123,8 +134,8 @@ pub enum Pgwire {
     /// `postgresql`.
     #[default]
     Served,
-    /// The node binds no pgwire listener and runs no pgwire server; its client front speaks Flight SQL only. The engine
-    /// names no `server` section.
+    /// The node binds no pgwire listener and runs no pgwire server.
+    /// The engine names no `server` section.
     Off,
 }
 
@@ -246,15 +257,15 @@ impl Config {
             cloud.aws = rtdb_identity_aws::network::AwsSettings::decode(|name| environment.get(name).map(str::to_owned))?;
         }
         config.deployment.validate()?;
-        config.process.validate_network(matches!(config.deployment, Deployment::Local(_)))?;
+        config.process.validate_network(config.is_local())?;
         match &mut config.process {
             Process::Node(node) => resolve_engine_secrets(&mut node.engine, environment)?,
             Process::Worker(worker) => resolve_engine_secrets(&mut worker.engine, environment)?,
             Process::Follower(follower) => resolve_engine_secrets(&mut follower.engine, environment)?,
-            Process::Control(control) => {
-                if let Some(access) = &mut control.configured_access {
-                    resolve_authn(access, environment)?;
-                }
+            Process::Control(control) => control.resolve_configured_access(environment)?,
+            Process::Local(local) => {
+                local.control.resolve_configured_access(environment)?;
+                resolve_engine_secrets(&mut local.node.engine, environment)?;
             }
             Process::Ingress(_) => {}
         }
@@ -264,7 +275,7 @@ impl Config {
     /// Whether the document runs on one machine's disk.
     pub fn is_local(&self) -> bool { matches!(self.deployment, Deployment::Local(_)) }
 
-    /// The `ProcessSpec` `rtdb_host::assemble::assemble` builds from this configuration document.
+    /// The spec for a single host role. A combined local process supplies two specs through `LocalProcess::specs`.
     pub fn spec(&self, wall: SystemTime) -> Result<ProcessSpec> {
         match &self.process {
             Process::Node(node) => node.spec(&self.deployment, wall),
@@ -272,34 +283,62 @@ impl Config {
             Process::Follower(follower) => follower.spec(&self.deployment, wall),
             Process::Ingress(ingress) => Ok(ingress.spec()),
             Process::Control(control) => control.spec(),
+            Process::Local(_) => Err(invalid("process.local has both a control spec and a node spec")),
         }
     }
 }
 
 impl Process {
     fn validate_network(&self, local: bool) -> Result<()> {
-        let (listen, flight, advertise_host) = match self {
-            Self::Node(node) => (node.peer, None, node.advertise_host.as_deref()),
-            Self::Worker(worker) => (worker.listen, None, worker.advertise_host.as_deref()),
-            Self::Follower(follower) => (follower.peer, None, follower.advertise_host.as_deref()),
-            Self::Control(control) => (control.listen, None, control.advertise_host.as_deref()),
-            Self::Ingress(ingress) => (ingress.listen, ingress.flight_listen, None),
-        };
-        for addr in std::iter::once(listen).chain(flight) {
-            rtdb_net::require_member_address(addr)?;
-            if local && !addr.ip().is_loopback() {
-                return Err(invalid("A local cell's processes listen on IPv6 loopback addresses"));
+        match self {
+            Self::Node(node) => validate_listener(node.peer, node.advertise_host.as_deref(), local),
+            Self::Worker(worker) => validate_listener(worker.listen, worker.advertise_host.as_deref(), local),
+            Self::Follower(follower) => validate_listener(follower.peer, follower.advertise_host.as_deref(), local),
+            Self::Control(control) => validate_listener(control.listen, control.advertise_host.as_deref(), local),
+            Self::Ingress(ingress) => {
+                validate_listener(ingress.listen, None, local)?;
+                if let Some(flight) = ingress.flight_listen {
+                    validate_listener(flight, None, local)?;
+                }
+                Ok(())
+            }
+            Self::Local(process) => {
+                if !local {
+                    return Err(invalid("process.local requires deployment.local"));
+                }
+                if !process.control_identity.certificate.is_absolute() || !process.control_identity.private_key.is_absolute() {
+                    return Err(invalid("process.local.controlIdentity requires absolute certificate and privateKey paths"));
+                }
+                validate_listener(process.control.listen, process.control.advertise_host.as_deref(), local)?;
+                validate_listener(process.node.peer, process.node.advertise_host.as_deref(), local)
             }
         }
-        if let Some(host) = advertise_host {
-            if let Ok(ip) = host.parse() {
-                rtdb_net::require_member_address(SocketAddr::new(ip, listen.port()))?;
-            }
-            if local {
-                return Err(invalid("A local cell's processes advertise their IPv6 loopback address"));
-            }
+    }
+}
+
+fn validate_listener(listen: SocketAddr, advertise_host: Option<&str>, local: bool) -> Result<()> {
+    rtdb_net::require_member_address(listen)?;
+    if local && !listen.ip().is_loopback() {
+        return Err(invalid("A local cell's processes listen on IPv6 loopback addresses"));
+    }
+    if let Some(host) = advertise_host {
+        if let Ok(ip) = host.parse() {
+            rtdb_net::require_member_address(SocketAddr::new(ip, listen.port()))?;
         }
-        Ok(())
+        if local {
+            return Err(invalid("A local cell's processes advertise their IPv6 loopback address"));
+        }
+    }
+    Ok(())
+}
+
+impl LocalProcess {
+    /// The Control and Node specs, in that order.
+    pub fn specs(&self, deployment: &Deployment, wall: SystemTime) -> Result<(ProcessSpec, ProcessSpec)> {
+        if !matches!(deployment, Deployment::Local(_)) {
+            return Err(invalid("process.local requires deployment.local"));
+        }
+        Ok((self.control.spec()?, self.node.spec(deployment, wall)?))
     }
 }
 
@@ -328,9 +367,14 @@ impl NodeProcess {
 
     /// The node's process spec, under `deployment`'s keepers.
     pub fn spec(&self, deployment: &Deployment, wall: SystemTime) -> Result<ProcessSpec> {
-        let mut configuration = NodeConfiguration::from_engine(self.engine.clone(), wall)?;
+        let local = matches!(deployment, Deployment::Local(_));
+        let mut configuration = if local {
+            NodeConfiguration::from_local_engine(self.engine.clone(), wall)?
+        } else {
+            NodeConfiguration::from_engine(self.engine.clone(), wall)?
+        };
         match self.pgwire {
-            Pgwire::Served if configuration.server.is_none() => {
+            Pgwire::Served if !local && configuration.server.is_none() => {
                 return Err(invalid("A node serving pgwire takes the engine's server settings, not null; set pgwire: off"));
             }
             Pgwire::Served => {}
@@ -368,6 +412,7 @@ impl NodeProcess {
             peer_cache: Some(SocketAddr::new(peer.ip(), self.peer_cache_port.unwrap_or(zone_peers::PEER_CACHE_PORT))),
             cache_dir: self.cache.clone(),
             local_compaction: self.local_compaction,
+            drain_within: if local { Duration::from_secs(5) } else { rtdb_host::process::DRAIN_WITHIN },
             agent,
             history_policy: rtdb_cell_records::records::HistoryPolicy::default(),
             pool_class: self.pool_class.clone(),
@@ -490,6 +535,13 @@ impl IngressProcess {
 }
 
 impl ControlProcess {
+    fn resolve_configured_access(&mut self, environment: &Environment) -> Result<()> {
+        if let Some(access) = &mut self.configured_access {
+            resolve_authn(access, environment)?;
+        }
+        Ok(())
+    }
+
     /// The control process's spec.
     pub fn spec(&self) -> Result<ProcessSpec> {
         let legal_erasure_bound = rtdb_host::config::parse_duration(&self.legal_erasure_bound)
@@ -511,7 +563,7 @@ impl ControlProcess {
     }
 }
 
-fn invalid(message: impl Into<String>) -> Anomaly {
+pub(crate) fn invalid(message: impl Into<String>) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_CONFIG, message.into())
 }
 

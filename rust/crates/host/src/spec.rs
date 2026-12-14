@@ -67,6 +67,8 @@ pub struct NodeSections {
     pub cache_dir: PathBuf,
     /// Whether this node's writers compact their own databases; off when the pool has workers.
     pub local_compaction: bool,
+    /// How long a requested shutdown waits for the node to release its writers.
+    pub drain_within: Duration,
     pub agent: AgentOptions,
     pub history_policy: HistoryPolicy,
     pub pool_class: Option<rtdb_cell_records::pool_class::PoolClass>,
