@@ -155,6 +155,13 @@ impl HostedCell {
         Collector::over(&storage, self.logs.keeper_time(Uuid::from_u128(1)))
     }
 
+    pub async fn purge_held_answers(&self, db: Uuid) -> Result<()> {
+        let storage = self.collection.erasure(self.logs.storage());
+        rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.store()), db)
+            .purge(storage.object_retirement())
+            .await
+    }
+
     /// The cell's databases' heads and segments, for their keepers' clocks and for a node that calls them through a
     /// wrapper.
     pub fn logs(&self) -> &CellLogs {

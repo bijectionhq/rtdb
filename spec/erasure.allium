@@ -805,7 +805,9 @@ rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
         erase.closed_units_removed_by_legal_deadline = true
 }
 
--- The family purge retires held answer range records before it records the covered erase as settled.
+-- A restore or a raised history floor records a monotone floor for redeeming held answer addresses.
+-- The collector physically retires old held answers through its object retirement authority.
+-- The family purge physically retires reached held answer range records through that same authority before the covered erase settles.
 -- Recognizable answers issued under the obsolete held-image attachment premise are retired before settlement.
 -- Malformed recognized answer evidence aborts the purge.
 -- The whole held body authenticates the answer's source cut.

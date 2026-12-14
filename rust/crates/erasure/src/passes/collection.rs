@@ -708,6 +708,9 @@ impl Reclamation<'_> {
             collected.pending += 1;
         }
         if !matches!(head.value, Head::End { .. }) {
+            collected.deleted += rtdb_unit_store::held_answers::HeldAnswers::new(
+                Arc::clone(self.storage.store()), log.database(),
+            ).collect_retired(self.storage.object_retirement()).await?;
             let retired = self.retire_erases(log).await?;
             collected.deleted += retired.deleted;
             collected.pending += retired.pending;

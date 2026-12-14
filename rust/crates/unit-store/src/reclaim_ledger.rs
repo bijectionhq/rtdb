@@ -219,6 +219,7 @@ pub enum CollectionKey {
     SegmentDropSenders { database: Uuid, segment: Uuid },
     RetirementSeals { database: Uuid, at: u64, root_prefix: [u8; 8] },
     FinalRetirement { database: Uuid },
+    HeldAnswerFloor { database: Uuid },
     Claim { database: Uuid, claimant: Claimant, ring: Option<KeyringId>, object: ObjectKey },
     StagedPayload { database: Uuid, address: rtdb_value::object::PhysicalObjectName },
     Tombstone { database: Uuid, version: Uuid },
@@ -235,6 +236,7 @@ impl CollectionKey {
             | Self::SegmentDropSenders { database, .. }
             | Self::RetirementSeals { database, .. }
             | Self::FinalRetirement { database }
+            | Self::HeldAnswerFloor { database }
             | Self::Claim { database, .. }
             | Self::StagedPayload { database, .. }
             | Self::Tombstone { database, .. }
@@ -255,6 +257,7 @@ impl CollectionKey {
                 format!("punctures/{}/{at:020}-{}", database.simple(), hex(root_prefix))
             }
             Self::FinalRetirement { database } => format!("final-retirement/{}", database.simple()),
+            Self::HeldAnswerFloor { database } => format!("held-answer-floor/{}", database.simple()),
             Self::Claim { database, claimant, ring, object } => {
                 validate_relative_key(object)?;
                 if exclusive_database(object).is_some_and(|owner| owner != *database) {
@@ -329,6 +332,10 @@ impl CollectionKey {
             "final-retirement" => {
                 let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid final-retirement database"))?;
                 Self::FinalRetirement { database }
+            }
+            "held-answer-floor" => {
+                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid held-answer floor database"))?;
+                Self::HeldAnswerFloor { database }
             }
             "disposal-ready" => {
                 let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid disposal database"))?;
@@ -887,19 +894,26 @@ fn segment_retirement_prefix(database: Uuid) -> String {
     format!("collection/segment-drops/{}", database.simple())
 }
 
+fn held_answer_floor_at(key: &ObjectKey, bytes: Option<&[u8]>) -> Result<u64> {
+    let Some(bytes) = bytes else { return Ok(0) };
+    let floor = bytes.try_into().map_err(|_| bad_key(key, "invalid held-answer floor value"))?;
+    Ok(u64::from_be_bytes(floor))
+}
+
 impl<'a> CollectionRecords<'a> {
     pub fn new(store: &'a UnitStore) -> Self {
         Self { store }
     }
 
     /// All per-database prefixes under `collection/` swept during disposal.
-    pub fn sweep_prefixes(database: Uuid) -> [String; 5] {
+    pub fn sweep_prefixes(database: Uuid) -> [String; 6] {
         let id = database.simple();
         [
             format!("collection/roots/{id}"),
             format!("collection/retired/{id}"),
             format!("collection/punctures/{id}"),
             format!("collection/final-retirement/{id}"),
+            format!("collection/held-answer-floor/{id}"),
             format!("collection/claims/{id}"),
         ]
     }
@@ -914,6 +928,28 @@ impl<'a> CollectionRecords<'a> {
 
     pub fn tombstone_prefix(database: Uuid) -> String {
         format!("collection/tombstone/{}", database.simple())
+    }
+
+    pub(crate) async fn held_answer_floor(&self, database: Uuid) -> Result<u64> {
+        let key = CollectionKey::HeldAnswerFloor { database }.encode()?;
+        let observed = self.store.get_tagged(&key).await?;
+        held_answer_floor_at(&key, observed.as_ref().map(|(bytes, _)| bytes.as_ref()))
+    }
+
+    /// Retires old answer addresses without granting the writer physical deletion.
+    pub(crate) async fn raise_held_answer_floor(&self, database: Uuid, floor: u64) -> Result<()> {
+        let key = CollectionKey::HeldAnswerFloor { database }.encode()?;
+        let encoded = Bytes::copy_from_slice(&floor.to_be_bytes());
+        loop {
+            let observed = self.store.get_tagged(&key).await?;
+            let current = held_answer_floor_at(&key, observed.as_ref().map(|(bytes, _)| bytes.as_ref()))?;
+            if current >= floor { return Ok(()); }
+            let applied = match &observed {
+                None => matches!(self.store.create(&key, encoded.clone()).await?, CreateOutcome::Created(_)),
+                Some((_, tag)) => matches!(self.store.replace(&key, tag, encoded.clone()).await?, ReplaceOutcome::Replaced(_)),
+            };
+            if applied { return Ok(()); }
+        }
     }
 
     // --- RootRegister (writer-epoch fenced) ---
