@@ -156,6 +156,8 @@ E2 and E4 activation require final-phase Lean results in `RTDB.Erase` and concre
 The serving writer revalidates the bound scope before answering.
 While E2 is disabled the endpoint answers `recovery_certificate_unavailable`.
 Only an activated authority can affirm that no eligible certificate exists or return a challenge-bound certificate attestation from the current pool signing slot.
+The whole-Cell cut verified at the recovery witness yields each database's certificate through `VerifiedCellCut::certified`, which fixes the bucket end from the live class window and the witness time of the verifying view.
+Control must build its per-database recovery certificates from that projection, never from a `CoveredCut` advertisement.
 
 The passive key-home protocol settles each registered preparation against the witness entry at its original revision.
 Each regional adapter fences late writers and releases that preparation's custody idempotently.

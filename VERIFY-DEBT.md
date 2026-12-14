@@ -1056,3 +1056,8 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 - Written and unrun in `rtdb-typed` via `cargo test --locked -p rtdb-typed --lib <filter>` with `typed_page_plan_captures_each_fusion_component_and_its_registry`, `primary_progress_requires_a_bound_to_continue_and_proof_to_witness`, `rank_page_and_exact_resume_share_the_operator_tie_order`, and `cursor_cuts_check_batch_agreement_before_exact_staleness`.
 - Recheck existing ingress controls with `cargo test --locked -p rtdb-adapter-api --lib typed::` and `cargo test --locked -p rtdb-adapter-protocol --lib decode::data::`.
 - Recheck the hosted and embedded parity fixtures with `cargo test --locked -p rtdb-host --test session_serving primary_rows`, `cargo test --locked -p rtdb-host --test session_serving fuse` and `cargo test --locked -p rtdb-typed-memory --lib primary_rows`.
+## RG-833 certified Cell projection
+
+- `feat(keys): project each certified database with its live bucket end and witness time`: written and unrun `cargo test --locked -p rtdb-adapter-api --lib evidence::recovery_certificate::tests::wire_recovery_rejects_an_omitted_database_stale_chain_and_destroyed_or_expired_generation` and `cargo check --locked -p rtdb-keys -p rtdb-adapter-api -p rtdb-adapter-server -p rtdb-cell --tests`.
+  The test checks that `VerifiedCellCut::certified` returns the manifest entry with the live window's bucket end and the verifying view's witness time, and refuses a database outside the cut.
+  Before Control consumes it, map each certified database to Bijection's `VerifiedRecoveryCertificate` and check the bucket end against a changed class window and the witness time against an older view.

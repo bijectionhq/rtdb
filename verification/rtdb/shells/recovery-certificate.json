@@ -75,6 +75,12 @@
       "require": {
         "all whole-Cell recovery methods demand their shared qualified service": "(?s)async fn read_recovery.*?self\\.recovery\\.service\\(\\)\\.map_err\\(not_applied\\)\\?;.*?port\\.latest\\(.*?async fn fence_recovery.*?self\\.recovery\\.service\\(\\)\\.map_err\\(not_applied\\)\\?;.*?port\\.fence\\(.*?async fn import_recovery.*?self\\.recovery\\.service\\(\\)\\.map_err\\(not_applied\\)\\?;.*?port\\.import\\("
       }
+    },
+    {
+      "paths": ["rust/crates/keys/src/family_head/recovery/cell.rs"],
+      "require": {
+        "certified database projections carry the live bucket end and witness time of the verifying view": "(?s)pub fn verify_cell_cut<'a>\\(.*?for cut in &manifest\\.databases \\{.*?check_live_bucket\\(&cut\\.bucket, &live\\.bucket, live\\.window, view\\.now\\)\\?;.*?bucket_ends\\.push\\(cut\\.bucket\\.end\\(live\\.window\\)\\?\\);\\s*\\}\\s*Ok\\(VerifiedCellCut \\{ manifest, digest, bucket_ends, witnessed_now: view\\.now \\}\\)"
+      }
     }
   ]
 }

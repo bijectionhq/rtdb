@@ -206,6 +206,20 @@ pub trait CellCoverageRead: Send + Sync {
 pub struct VerifiedCellCut<'a> {
     manifest: &'a CellManifest,
     digest: [u8; 32],
+    /// Each certified bucket's exclusive end under its live class window, in manifest order.
+    bucket_ends: Vec<Timestamp>,
+    witnessed_now: Timestamp,
+}
+
+/// One database's certificate from a whole-Cell cut verified against the independent live view.
+/// It carries the bucket end and witness time of that verification, so no consumer re-derives them.
+#[derive(Clone, Copy, Debug)]
+pub struct CertifiedDatabase<'a> {
+    pub cut: &'a DatabaseCut,
+    /// The exclusive end of the certified bucket, opened from its live class window.
+    pub bucket_end: Timestamp,
+    /// The witnessed time of the view against which the cut was verified.
+    pub witnessed_now: Timestamp,
 }
 
 impl<'a> VerifiedCellCut<'a> {
@@ -216,11 +230,28 @@ impl<'a> VerifiedCellCut<'a> {
         self.digest
     }
 
+    pub fn witnessed_now(&self) -> Timestamp {
+        self.witnessed_now
+    }
+
     pub fn database(&self, id: Uuid) -> Result<&'a DatabaseCut> {
+        self.index(id).map(|index| &self.manifest.databases[index])
+    }
+
+    /// The verified certificate of one database, with its live bucket end and the view's witness time.
+    pub fn certified(&self, id: Uuid) -> Result<CertifiedDatabase<'a>> {
+        let index = self.index(id)?;
+        Ok(CertifiedDatabase {
+            cut: &self.manifest.databases[index],
+            bucket_end: self.bucket_ends[index],
+            witnessed_now: self.witnessed_now,
+        })
+    }
+
+    fn index(&self, id: Uuid) -> Result<usize> {
         self.manifest
             .databases
             .binary_search_by_key(&id, |cut| cut.bucket.database)
-            .map(|index| &self.manifest.databases[index])
             .map_err(|_| fault("Database is absent from the certified Cell cut"))
     }
 }
@@ -247,6 +278,7 @@ pub fn verify_cell_cut<'a>(
         return Err(fault("Cell recovery witness suffix is not contiguous"));
     }
     verify_issuer_interval(manifest_link.after()?, view.head, &certificate.successors)?;
+    let mut bucket_ends = Vec::with_capacity(manifest.databases.len());
     for cut in &manifest.databases {
         let mut matches = view.live_buckets.iter().filter(|live| live.bucket == cut.bucket);
         let live = matches.next().ok_or_else(|| {
@@ -269,8 +301,9 @@ pub fn verify_cell_cut<'a>(
                 "A certified Cell cut is retired",
             ));
         }
+        bucket_ends.push(cut.bucket.end(live.window)?);
     }
-    Ok(VerifiedCellCut { manifest, digest })
+    Ok(VerifiedCellCut { manifest, digest, bucket_ends, witnessed_now: view.now })
 }
 
 pub fn verify_latest_cell_cut<'a>(

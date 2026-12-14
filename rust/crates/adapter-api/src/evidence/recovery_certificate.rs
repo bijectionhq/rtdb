@@ -2,6 +2,9 @@
 //!
 //! Obtain the key-home view independently through a fresh quorum-confirmed ReadIndex.
 //! A view reconstructed from the Cell response cannot establish freshness or generation liveness.
+//! A consumer projects each database's recovery certificate from [`VerifiedCellCut::certified`] alone:
+//! its cut, writer epoch, regional generations, bucket start, end and expiry, witness time and certificate digest.
+//! A [`wire::CoveredCut`] advertisement carries none of the bucket or witness fields and stands in for none of them.
 
 use std::num::NonZeroU64;
 
@@ -20,7 +23,7 @@ use uuid::Uuid;
 use crate::cell::v1 as wire;
 
 pub use rtdb_keys::family_head::recovery::cell::{
-    BirthBinding, CellCertificate, CellCoverageRead, CellManifest, CellRecoveryRead, CellRecoveryView, DatabaseCut,
+    BirthBinding, CellCertificate, CertifiedDatabase, CellCoverageRead, CellManifest, CellRecoveryRead, CellRecoveryView, DatabaseCut,
     DeclaredLossBirth, LiveBucket, RegionLoss, VerifiedCellCut, VerifiedCoverage, WriterFence, verify_cell_cut,
     verify_latest_cell_cut,
 };
@@ -428,6 +431,10 @@ mod tests {
         let advert = covered_cut(&cut, database).unwrap();
         assert_eq!(verify_covered_cut(&advert, &cut, database).unwrap(), 12);
         assert!(verify_covered_cut(&advert, &cut, Uuid::from_u128(1)).is_err());
+        let certified = cut.cut().certified(database).unwrap();
+        assert_eq!(certified.cut, &certificate.manifest.databases[1]);
+        assert_eq!((certified.bucket_end, certified.witnessed_now), (Timestamp(20), Timestamp(22)));
+        assert!(cut.cut().certified(Uuid::from_u128(3)).is_err());
 
         let mut forged = wire.clone();
         forged.manifest.as_mut().unwrap().databases.pop();
