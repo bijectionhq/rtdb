@@ -707,6 +707,8 @@ rule LedgerEntryCreateOnly {
 rule PunctureReachesEveryRegion {
     -- Before a pass swaps a keyring that punctures an erased leaf, it records the keyring under the erase and publishes the record.
     -- The serving region takes a keyring swap before the recovery region does, and a retried swap over a serving copy that already holds the puncture writes nothing, so the record is how the erase still names a keyring whose recovery copy may lag.
+    -- A serving-region swap that took effect succeeds even if its recovery follow was refused.
+    -- The content audit still requires serving-region evidence, and recovery settlement alone judges whether both regions hold the punctures.
     -- Each pass, after its swap and audit read the punctures in the serving copy, settles every recorded keyring through the key home: the key home follows the serving copy's revision into the recovery copy and answers only once the recovery copy holds it or a later one.
     -- Every revision of a keyring keeps every puncture before it, so a keyring that settles live holds the punctures read before in both regions, and one that settles retired holds its tombstone in both.
     -- A keyring collection retired counts only once it settles retired: a destruction still in flight leaves the recovery copy readable, and a fallback read may still serve it.

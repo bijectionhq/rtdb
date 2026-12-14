@@ -15,7 +15,7 @@ use crate::publication::UploadTag;
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use rtdb_keys::keyrings::Keyring;
+use rtdb_keys::keyrings::{Keyring, KeyringCommit};
 use rtdb_log::recovery_history::RecoveryHistory;
 use rtdb_seal::layout::Paging;
 use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId, rtdb_keys::names::UnitSeal};
@@ -291,7 +291,7 @@ impl UnitStore {
 
     /// Applies `edits` to the keyring `ring` names, as [`UnitKeyrings::erase`] does, and drops this node's plaintext of
     /// every object they name before returning.
-    pub async fn erase(&self, ring: KeyringId, edits: &[ObjectErasure]) -> Result<()> {
+    pub async fn erase(&self, ring: KeyringId, edits: &[ObjectErasure]) -> Result<KeyringCommit> {
         let erased = self.keys.erase(ring, edits).await;
         self.forget_objects(edits.iter().map(|edit| &edit.object));
         erased

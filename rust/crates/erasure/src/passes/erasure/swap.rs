@@ -221,12 +221,9 @@ impl<'a> EraseSwap<'a> {
             by_ring.entry(edit.seal.ring()).or_default().push(edit);
         }
         intent.record(by_ring.iter().filter(|(_, edits)| edits.iter().any(ObjectErasure::punctures)).map(|(ring, _)| *ring)).await?;
-        let mut swapped = Ok(());
         for (ring, edits) in by_ring {
-            swapped = self.storage.units().erase(ring, &edits).await;
-            if swapped.is_err() { break; }
+            self.storage.units().erase(ring, &edits).await?;
         }
-        swapped?;
         // The swap named the uploaded patches; release the job claims so reachability governs them.
         // If a swap failed, keep the job claims so collection deletes abandoned uploads once the erase finishes.
         uploads.release_all().await?;

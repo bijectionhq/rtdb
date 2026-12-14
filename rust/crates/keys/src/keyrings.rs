@@ -171,7 +171,7 @@ impl UnitKeyrings {
     /// Punctures every page of the object `seal` names in its keyring: this node stops opening it at once, and every
     /// other node once its lease ends.
     pub async fn puncture_object(&self, object: &ObjectKey, seal: UnitSeal) -> Result<()> {
-        self.keyrings.update(seal.lineage, &keyring_name(seal.keyring), |keyring| keyring.puncture_object(u32::from(seal.object)))
+        self.keyrings.update_in_step(seal.lineage, &keyring_name(seal.keyring), |keyring| keyring.puncture_object(u32::from(seal.object)))
             .await.map_err(|error| key_error(object, error))?;
         self.leases.lock().remove(&(seal.lineage, seal.keyring));
         Ok(())
@@ -185,9 +185,9 @@ impl UnitKeyrings {
     /// Each successor is recorded only on a leaf that still holds exactly the successors it was built over, besides
     /// itself; otherwise nothing is written and the swap refuses [`Error::SuccessorMoved`], since the leaf its patch
     /// was read from may no longer be the one its readers end at.
-    pub async fn erase(&self, ring: KeyringId, edits: &[KeyringEdit]) -> Result<()> {
+    pub async fn erase(&self, ring: KeyringId, edits: &[KeyringEdit]) -> Result<KeyringCommit> {
         if edits.is_empty() {
-            return Ok(());
+            return Ok(KeyringCommit::NoEdits);
         }
         if let Some(stray) = edits.iter().find(|edit| (edit.seal.lineage, edit.seal.keyring) != (ring.lineage, ring.keyring)) {
             return Err(Error::Task(format!("{} is not an object of keyring {}", stray.object, hex(&ring.keyring))));
@@ -221,13 +221,13 @@ impl UnitKeyrings {
                 Ok(())
             })
             .await;
-        match (updated, moved) {
+        let committed = match (updated, moved) {
             (Err(keyhome::Error::Conflict), Some((object, page))) => return Err(Error::SuccessorMoved { key: object.to_string(), page }),
-            (Err(error), _) => return Err(Error::Task(format!("Keyring {} does not record an erasure: {error}", hex(&ring.keyring)))),
-            (Ok(_), _) => {}
-        }
+            (Err(error), _) => return Err(key_error(&edits[0].object, error)),
+            (Ok(committed), _) => committed,
+        };
         self.leases.lock().remove(&(ring.lineage, ring.keyring));
-        Ok(())
+        Ok(committed)
     }
 
     /// The keyring `seal` names, read as `read` says.
@@ -309,7 +309,7 @@ impl UnitKeyrings {
 
     pub async fn publish_names(&self, ring: KeyringId, names: &BTreeMap<u16, String>) -> Result<()> {
         self.keyrings
-            .update(ring.lineage, &keyring_name(ring.keyring), |keyring| {
+            .update_in_step(ring.lineage, &keyring_name(ring.keyring), |keyring| {
                 names.iter().try_for_each(|(ordinal, name)| keyring.name_object(u32::from(*ordinal), name))
             })
             .await
@@ -343,6 +343,14 @@ impl UnitKeyrings {
         self.lineages_known.lock().insert(lineage);
         Ok(())
     }
+}
+
+/// A serving-region erase and the result of its attempt to follow in the recovery region.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyringCommit {
+    NoEdits,
+    InStep,
+    Behind,
 }
 
 /// Where the key home's two regional copies of a keyring stand, as [`UnitKeyrings::settle`] found them.
@@ -1112,6 +1120,27 @@ mod tests {
 
     async fn held(bucket: &MemoryKeyBucket, ring: KeyringId) -> Option<Bytes> {
         bucket.get(&keyring_path(ring)).await.unwrap().map(|(bytes, _)| bytes)
+    }
+
+    #[tokio::test]
+    async fn an_erase_commits_on_the_serving_region_while_its_follow_is_refused() {
+        let (keyrings, serving, recovery) = two_regions().await;
+        let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([8; 16]));
+        let object = ObjectKey::new("~objects/erase/0").unwrap();
+        let seal = publication.assign(&object).await.unwrap().seal;
+        publication.publish().await.unwrap();
+        let before = held(&recovery.inner, seal.ring()).await;
+        recovery.refusing.store(true, Ordering::SeqCst);
+
+        let edits = [ObjectErasure::puncture(object.clone(), seal, LeafPuncture::page(0))];
+        assert_eq!(keyrings.erase(seal.ring(), &edits).await.unwrap(), KeyringCommit::Behind);
+        let committed = held(&serving, seal.ring()).await;
+        assert_ne!(committed, before);
+        assert_eq!(held(&recovery.inner, seal.ring()).await, before);
+        assert!(keyrings.fresh(&object, seal).await.unwrap().is_punctured(Leaf { object: 0, page: 0 }));
+
+        assert_eq!(keyrings.erase(seal.ring(), &edits).await.unwrap(), KeyringCommit::Behind);
+        assert_eq!(held(&serving, seal.ring()).await, committed);
     }
 
     #[tokio::test]

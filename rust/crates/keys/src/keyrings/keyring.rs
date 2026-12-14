@@ -15,7 +15,7 @@ use keyhome::{Change, Error, Held, Key32, Result};
 use rtdb_crypto::symmetric::fill_random;
 
 use super::{
-    LineageId, LineageSecrets,
+    KeyringCommit, LineageId, LineageSecrets,
     ggm::{Cover, Leaf, Subtree},
     hex,
     page::PageKey,
@@ -186,14 +186,14 @@ impl Keyrings {
         }
     }
 
-    /// Applies `change` to the current keyring and settles the resulting revision in both buckets.
+    /// Applies `change` to the serving keyring and attempts to follow it in the recovery bucket.
     /// A lost compare-and-swap supplies the next base and a retry reapplies the change to it.
     pub async fn update(
         &self,
         lineage: LineageId,
         name: &KeyringName,
         mut change: impl FnMut(&mut Keyring) -> Result<()>,
-    ) -> Result<Keyring> {
+    ) -> Result<KeyringCommit> {
         let home = self.lineages.home();
         let path = path(lineage, name);
         let missing = || Error::NotFound(name.as_str().to_owned());
@@ -202,28 +202,42 @@ impl Keyrings {
             let current = self.open(lineage, name, stored.payload()).await?;
             let mut next = current.clone();
             change(&mut next)?;
-            let settled = if next == current {
-                let settled = home.commit(&path, Change::Keep).await?;
-                if matches!(&settled.held, Held::Live(latest) if latest.payload() == stored.payload()) {
-                    return Ok(current);
-                }
-                settled
+            let sealed = if next == current { None } else { Some(self.seal(lineage, name, &next).await?) };
+            let expected = sealed.as_deref().unwrap_or(stored.payload());
+            let commit = if let Some(sealed) = &sealed {
+                home.commit(&path, Change::Replace { base: &stored, payload: sealed }).await
             } else {
-                let sealed = self.seal(lineage, name, &next).await?;
-                let settled = home.commit(&path, Change::Replace { base: &stored, payload: &sealed }).await?;
-                if settled.won {
-                    return Ok(next);
-                }
-                settled
+                home.commit(&path, Change::Keep).await
             };
-            stored = match settled.held {
-                Held::Live(latest) => latest,
-                Held::Retired => return Err(Error::Punctured),
-                Held::Absent => return Err(missing()),
+            let (latest, regions) = match commit {
+                Ok(settled) => match settled.held {
+                    Held::Live(latest) => (latest, KeyringCommit::InStep),
+                    Held::Retired => return Err(Error::Punctured),
+                    Held::Absent => return Err(missing()),
+                },
+                // KeyHome follows the primary even after a lost CAS.
+                // Read back the exact payload before accepting a write whose follow failed.
+                Err(Error::Unsettled(_)) => (home.read(&path).await?.ok_or_else(missing)?, KeyringCommit::Behind),
+                Err(error) => return Err(error),
             };
+            if latest.payload() == expected {
+                return Ok(regions);
+            }
+            stored = latest;
             tokio::time::sleep(jitter(attempt)).await;
         }
         Err(Error::Busy(format!("keyring {} kept changing", name.as_str())))
+    }
+
+    pub async fn update_in_step(
+        &self, lineage: LineageId, name: &KeyringName, change: impl FnMut(&mut Keyring) -> Result<()>,
+    ) -> Result<()> {
+        if self.update(lineage, name, change).await? == KeyringCommit::Behind {
+            if self.settle(lineage, name).await? == Settled::Retired {
+                return Err(Error::Punctured);
+            }
+        }
+        Ok(())
     }
 
     /// Retires `name`'s keyring in both buckets, once every object it covers is gone: its seeds are overwritten, and

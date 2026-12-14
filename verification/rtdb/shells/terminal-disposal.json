@@ -154,7 +154,7 @@
         "rust/crates/erasure/src/passes/erasure/swap.rs"
       ],
       "require": {
-        "successor publication and puncture land in a keyring swap, after the punctured keyrings are recorded": "for edit in edits\\.into_values\\(\\) \\{\\s*outcome\\.punctured \\+= usize::from\\(edit\\.punctures\\(\\)\\);\\s*by_ring\\.entry\\(edit\\.seal\\.ring\\(\\)\\)\\.or_default\\(\\)\\.push\\(edit\\);\\s*\\}\\s*intent\\.record\\(by_ring\\.iter\\(\\)\\.filter\\(\\|\\(_, edits\\)\\| edits\\.iter\\(\\)\\.any\\(ObjectErasure::punctures\\)\\)\\.map\\(\\|\\(ring, _\\)\\| \\*ring\\)\\)\\.await\\?;\\s*let mut swapped = Ok\\(\\(\\)\\);\\s*for \\(ring, edits\\) in by_ring \\{\\s*swapped = self\\.storage\\.units\\(\\)\\.erase\\(ring, &edits\\)\\.await;"
+        "successor publication and puncture land in a keyring swap, after the punctured keyrings are recorded": "for edit in edits\\.into_values\\(\\) \\{\\s*outcome\\.punctured \\+= usize::from\\(edit\\.punctures\\(\\)\\);\\s*by_ring\\.entry\\(edit\\.seal\\.ring\\(\\)\\)\\.or_default\\(\\)\\.push\\(edit\\);\\s*\\}\\s*intent\\.record\\(by_ring\\.iter\\(\\)\\.filter\\(\\|\\(_, edits\\)\\| edits\\.iter\\(\\)\\.any\\(ObjectErasure::punctures\\)\\)\\.map\\(\\|\\(ring, _\\)\\| \\*ring\\)\\)\\.await\\?;\\s*for \\(ring, edits\\) in by_ring \\{\\s*self\\.storage\\.units\\(\\)\\.erase\\(ring, &edits\\)\\.await\\?;"
       }
     },
     {
