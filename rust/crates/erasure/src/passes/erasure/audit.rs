@@ -1,3 +1,4 @@
+use rtdb_reclaim::{AuditVerdict, PunctureScope};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
@@ -290,12 +291,14 @@ impl<'a> ErasureAudit<'a> {
         let reading: Vec<_> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
         let tables = erased.tables(&plan, &reading).await?;
         let routers = super::plan::retired_router_sections(erased.subjects);
-        let outside = plan.outside_reach(erased.issuer, &members, &subtree, &tables).await?;
+        let scope = PunctureScope {
+            outside_reached: plan.outside_reach(erased.issuer, &members, &subtree, &tables).await?,
+        };
         let mut sketches = BTreeSet::new();
         for member in members.iter().filter(|member| subtree.contains(&member.database)) {
             for catalog in plan.retained_catalogs(member).await? {
                 for page in erased.sketch_pages(&catalog).await? {
-                    if outside.contains(&page) || !sketches.insert(page.clone()) { continue; }
+                    if !scope.may_puncture(&page) || !sketches.insert(page.clone()) { continue; }
                     match self.storage.store().read_object(&page, ObjectRead::Whole).await {
                         Ok(_) => audit.sketch_pages += 1,
                         Err(rtdb_blob::error::Error::KeyPunctured { .. }) => {}
@@ -312,21 +315,25 @@ impl<'a> ErasureAudit<'a> {
                         for held in descriptor.sections.iter().filter(|held| super::plan::retired_router_section(held, &routers)) {
                             let (object, _, _) = super::sealed_object(held.object.as_ref())?
                                 .ok_or_else(|| corrupt("A retired router section has no sealed object"))?;
-                            if outside.contains(&object) || leftover.contains(&object) { continue; }
+                            if !scope.may_puncture(&object) || leftover.contains(&object) { continue; }
                             if !content.charge() { break; }
-                            if self.opens(&object).await? { leftover.insert(object); }
+                            if let AuditVerdict::Unpunctured { object } = self.audit_puncture(object).await? {
+                                leftover.insert(object);
+                            }
                         }
                         let Some((key, _, _)) = data_object(descriptor, self.storage.incidents())? else { continue };
-                        if outside.contains(&key) { continue; }
+                        if !scope.may_puncture(&key) { continue; }
                         let source = sources.bind(file.source_catalog)?;
                         if content.data_file(table, &slug, descriptor, source).await? == Read::Holds {
                             files.insert(key.clone());
                         }
                         if !replaced.insert(key.clone()) || !content.charge() { continue; }
                         for object in self.replaced_by(erased.issuer, descriptor).await? {
-                            if outside.contains(&object) || leftover.contains(&object) { continue; }
+                            if !scope.may_puncture(&object) || leftover.contains(&object) { continue; }
                             if !content.charge() { break; }
-                            if self.opens(&object).await? { leftover.insert(object); }
+                            if let AuditVerdict::Unpunctured { object } = self.audit_puncture(object).await? {
+                                leftover.insert(object);
+                            }
                         }
                     }
                     let tries = catalog.tries(table).await?;
@@ -394,10 +401,10 @@ impl<'a> ErasureAudit<'a> {
 
     /// Whether `object` opens to a reader, read from its first byte: a punctured object opens for none, and one that is
     /// absent refuses the audit rather than pass for punctured.
-    async fn opens(&self, object: &ObjectKey) -> Result<bool> {
-        match self.storage.store().read_object(object, ObjectRead::Range(0..1)).await {
-            Ok(_) => Ok(true),
-            Err(rtdb_blob::error::Error::KeyPunctured { .. }) => Ok(false),
+    async fn audit_puncture(&self, object: ObjectKey) -> Result<AuditVerdict> {
+        match self.storage.store().read_object(&object, ObjectRead::Range(0..1)).await {
+            Ok(_) => Ok(AuditVerdict::Unpunctured { object }),
+            Err(rtdb_blob::error::Error::KeyPunctured { .. }) => Ok(AuditVerdict::Clean),
             Err(error) => Err(error.into()),
         }
     }

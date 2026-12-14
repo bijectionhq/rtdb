@@ -10,6 +10,7 @@ use rtdb_unit_store::page_view::PageView;
 use rtdb_unit_store::keyrings::{L_KEY, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
 use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp}, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_log::KeeperTime;
+use rtdb_reclaim::{DeadlineVerdict, IncidentKind, PuncturePlan, PunctureScope, Witness, classify_deadline_incident, judge_deadline};
 use uuid::Uuid;
 
 use super::{
@@ -120,7 +121,7 @@ impl<'a> EraseSwap<'a> {
         let sources = SourceCuts::read(self.storage.store().as_ref(), issuer, members).await?;
         let tables = erased.tables(&plan, &reading).await?;
         let routers = super::plan::retired_router_sections(subjects);
-        let outside = plan.outside_reach(issuer, members, &subtree, &tables).await?;
+        let scope = PunctureScope { outside_reached: plan.outside_reach(issuer, members, &subtree, &tables).await? };
         // Each keyring's edits, applied in one compare-and-swap per keyring once every patch is written.
         let mut by_ring: BTreeMap<KeyringId, Vec<ObjectErasure>> = BTreeMap::new();
         let mut edits: BTreeMap<ObjectKey, ObjectErasure> = BTreeMap::new();
@@ -128,7 +129,7 @@ impl<'a> EraseSwap<'a> {
         let mut seen_metadata = BTreeMap::new();
         let pages = SegmentPages::new(&self.storage, erased.closed_units);
         let uploads = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(self.storage.store()), issuer, erased.position);
-        self.erase_sketch_pages(erased, &reading, &outside, &mut by_ring, &mut outcome).await?;
+        self.erase_sketch_pages(erased, &reading, &scope, &mut by_ring, &mut outcome).await?;
         let carried = self.carried(&reading, &tables).await?;
         for member in due {
             let lineage = self.storage.open_head(&member.catalog)?.map(|meta| meta.lineage_id())
@@ -198,11 +199,11 @@ impl<'a> EraseSwap<'a> {
             let published = PublishedPatches::publish(&keys, issuer, erased.position).await?;
             for patch in written {
                 for leaf in patch.pages {
-                    let puncture = (!outside.contains(&leaf.object)).then(|| LeafPuncture::page(leaf.page));
+                    let puncture = puncture(&scope, &leaf.object, BTreeSet::from([leaf.page]), false);
                     let successor = PageSuccessor { page: leaf.page, successor: published.successor(&leaf.patch, leaf.patch_page), over: leaf.over };
                     add_edit(&mut edits, leaf.object, leaf.seal, ObjectChange::Successors { successors: NonEmptySuccessors::one(successor), puncture });
                 }
-                let whole = |object: &ObjectKey| (!outside.contains(object)).then_some(LeafPuncture::Whole);
+                let whole = |object: &ObjectKey| puncture(&scope, object, BTreeSet::new(), true);
                 let (metadata, metadata_seal, over) = patch.metadata;
                 let puncture = whole(&metadata);
                 let successor = PageSuccessor { page: 0, successor: published.successor(&patch.record, 0), over };
@@ -257,8 +258,7 @@ impl<'a> EraseSwap<'a> {
     /// Judges the punctures of the erase at `position`: those this pass landed, and every earlier landing no witness
     /// judged. Each is late where a keeper-witnessed lower bound on now, asked after it landed, is past
     /// `erase_by − L_KEY`: a reused interval is widened down for the time since, so it bounds now all the same. With no
-    /// witness this pass's landing is recorded unjudged, never judged on the node's clock, and a later pass that gets
-    /// one judges it.
+    /// witness or with an interval spanning the deadline, this pass records the landing as unjudged for retry.
     pub(super) async fn judge_punctures(
         &self, marking: &UnitStore, domain: &str, issuer: Uuid, position: u64, erase_by: Timestamp, outcome: &mut EraseOutcome,
     ) -> Result<()> {
@@ -266,26 +266,25 @@ impl<'a> EraseSwap<'a> {
         if outcome.punctured == 0 && unjudged.is_empty() { return Ok(()); }
         let witnessed = self.time.witness_scope().await;
         let progress = EraseProgressRecords::new(marking, domain);
-        match witnessed {
-            Ok(witnessed) => {
-                let deadline = Timestamp(erase_by.0.saturating_sub(i64::try_from(L_KEY.as_micros()).unwrap_or(i64::MAX)));
-                // A reused witness is widened; judging lateness by its upper bound errs toward the incident.
-                outcome.late = (witnessed.upper() > deadline).then_some(witnessed.upper());
-                for landing in &unjudged {
-                    progress.write(issuer, position, &EraseProgress::Judged { landing: landing.clone() }).await?;
-                }
-            }
-            Err(error) if outcome.punctured > 0 => {
+        let deadline = Timestamp(erase_by.0.saturating_sub(i64::try_from(L_KEY.as_micros()).unwrap_or(i64::MAX)));
+        let witness = witnessed.as_ref().ok().map(|now| Witness { lower: now.lower(), upper: now.upper() });
+        let verdict = judge_deadline(deadline, witness);
+        if let Some(kind @ IncidentKind::PunctureUnjudged) = classify_deadline_incident(verdict) {
+            if outcome.punctured > 0 {
                 let landing = format!("{:032x}", u128::from_be_bytes(rand_landing()?));
                 progress.write(issuer, position, &EraseProgress::Landed { landing }).await?;
-                crate::incidents::record(
-                    self.storage.incidents(), crate::incidents::PUNCTURE_UNJUDGED_TOTAL, Some(issuer),
-                    format!("No keeper witness could judge punctures for erase {position}: {error}"),
-                );
-                tracing::error!(metric = crate::incidents::PUNCTURE_UNJUDGED_TOTAL, %issuer, position,
-                    code = %error.code.name, "No keeper witness judges whether an erase's punctures landed by erase_by - L_KEY; a later pass judges them");
+                crate::incidents::record(self.storage.incidents(), kind, Some(issuer),
+                    format!("Keeper witness could not judge the punctures for erase {position}: {witness:?}"));
+                tracing::error!(metric = kind.metric(), %issuer, position,
+                    "Keeper witness could not judge the puncture deadline; a later pass will retry");
             }
-            Err(_) => {}
+            return Ok(());
+        }
+        if let DeadlineVerdict::Late { witnessed, .. } = verdict {
+            outcome.late = Some(witnessed);
+        }
+        for landing in unjudged {
+            progress.write(issuer, position, &EraseProgress::Judged { landing }).await?;
         }
         Ok(())
     }
@@ -296,7 +295,7 @@ impl<'a> EraseSwap<'a> {
     /// root still reaches its published digest, holding no sketch for the table, and one replaying from it takes each
     /// later page its writer named from the root that names it.
     async fn erase_sketch_pages(
-        &self, erased: &Erased<'_>, members: &[&Member], outside: &BTreeSet<ObjectKey>,
+        &self, erased: &Erased<'_>, members: &[&Member], scope: &PunctureScope,
         edits: &mut BTreeMap<KeyringId, Vec<ObjectErasure>>, outcome: &mut EraseOutcome,
     ) -> Result<()> {
         let plan = ErasePlan::over(&self.storage);
@@ -307,18 +306,26 @@ impl<'a> EraseSwap<'a> {
             }
         }
         for object in pages {
-            if outside.contains(&object) || !rtdb_unit_store::unit_name::is_unit(&object) { continue; }
+            let Some(puncture) = puncture(scope, &object, BTreeSet::new(), true) else { continue };
+            if !rtdb_unit_store::unit_name::is_unit(&object) { continue; }
             match self.storage.store().read_object(&object, ObjectRead::Whole).await {
                 Ok(_) => {}
                 Err(rtdb_blob::error::Error::KeyPunctured { .. }) => continue,
                 Err(error) => return Err(error.into()),
             }
             let seal = self.storage.units().seal_of(&object).await?;
-            edits.entry(seal.ring()).or_default().push(ObjectErasure::puncture(object, seal, LeafPuncture::Whole));
+            edits.entry(seal.ring()).or_default().push(ObjectErasure::puncture(object, seal, puncture));
             outcome.punctured += 1;
             outcome.sketch_pages += 1;
         }
         Ok(())
+    }
+}
+
+fn puncture(scope: &PunctureScope, object: &ObjectKey, pages: BTreeSet<u32>, whole: bool) -> Option<LeafPuncture> {
+    match scope.decide(object, pages, whole)? {
+        PuncturePlan::Pages(pages) => LeafPuncture::pages(pages),
+        PuncturePlan::Whole => Some(LeafPuncture::Whole),
     }
 }
 

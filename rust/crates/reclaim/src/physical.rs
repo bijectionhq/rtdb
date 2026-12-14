@@ -5,7 +5,6 @@ use std::collections::BTreeSet;
 
 use rtdb_blob::key::ObjectKey;
 use rtdb_value::timestamp::Timestamp;
-use uuid::Uuid;
 
 use crate::evidence::Witness;
 
@@ -18,10 +17,9 @@ pub enum PuncturePlan {
 
 /// Scope of databases whose files an erase pass may puncture (Pass D §3.4 step 4).
 ///
-/// Objects reached by any database outside `in_scope` keep successors and are never punctured.
+/// Objects reached by any database outside the erase's subtree keep successors and are never punctured.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct PunctureScope {
-    pub in_scope: BTreeSet<Uuid>,
     pub outside_reached: BTreeSet<ObjectKey>,
 }
 
@@ -75,24 +73,47 @@ pub fn judge_deadline(erase_by: Timestamp, witness: Option<Witness>) -> Deadline
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum AuditVerdict {
     Clean,
-    MissingSuccessor { object: ObjectKey },
     Unpunctured { object: ObjectKey },
-    MissingDerivedPuncture { object: ObjectKey },
 }
 
-/// Pure incident classification derived from erase-pass and audit verdicts.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum IncidentKind {
-    PunctureLate,
-    PunctureUnjudged,
-    ReachedPastDeadline,
-    LostPage,
-    Unsealed,
-    IssuerUnresolved,
-    PassContended,
-    PassFailedNearDeadline,
-    DropUnreadableLate,
-    SuspendedSegmentUnread,
+/// The anomaly code recorded for a physical-erasure incident.
+pub const ERASURE_INCIDENT: rtdb_value::error::Code = rtdb_value::error::Code::new(
+    "rtdb.multi/erasure-incident", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::ErasureIncident),
+);
+
+macro_rules! incidents {
+    ($($kind:ident, $constant:ident, $metric:literal;)*) => {
+        /// Pure incident classification derived from erase-pass and audit verdicts.
+        #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+        pub enum IncidentKind { $($kind),* }
+
+        $(pub const $constant: &str = $metric;)*
+
+        impl IncidentKind {
+            pub const fn metric(self) -> &'static str {
+                match self { $(Self::$kind => $constant),* }
+            }
+        }
+
+        /// Metric and anomaly code for every registered physical-erasure incident.
+        pub const METRICS: [(&str, rtdb_value::error::Code); incidents!(@count $($kind)*)] = [
+            $((IncidentKind::$kind.metric(), ERASURE_INCIDENT)),*
+        ];
+    };
+    (@count $($kind:ident)*) => { [$(stringify!($kind)),*].len() };
+}
+
+incidents! {
+    PunctureLate, PUNCTURE_LATE_TOTAL, "rtdb_erasure_puncture_late_total";
+    PunctureUnjudged, PUNCTURE_UNJUDGED_TOTAL, "rtdb_erasure_puncture_unjudged_total";
+    ReachedPastDeadline, REACHED_PAST_DEADLINE_TOTAL, "rtdb_erasure_reached_past_deadline_total";
+    LostPage, LOST_PAGE_TOTAL, "rtdb_erasure_lost_page_total";
+    Unsealed, UNSEALED_TOTAL, "rtdb_erasure_unsealed_total";
+    IssuerUnresolved, ISSUER_UNRESOLVED_TOTAL, "rtdb_erasure_issuer_unresolved_total";
+    PassContended, PASS_CONTENDED_TOTAL, "rtdb_erasure_pass_contended_total";
+    PassFailedNearDeadline, PASS_FAILED_NEAR_DEADLINE_TOTAL, "rtdb_erasure_pass_failed_near_deadline_total";
+    DropUnreadableLate, DROP_UNREADABLE_LATE_TOTAL, "rtdb_erasure_drop_unreadable_late_total";
+    SuspendedSegmentUnread, SUSPENDED_SEGMENT_UNREAD_TOTAL, "rtdb_erasure_suspended_segment_unread_total";
 }
 
 pub fn classify_deadline_incident(verdict: DeadlineVerdict) -> Option<IncidentKind> {
@@ -138,7 +159,6 @@ mod tests {
     #[test]
     fn puncture_scope_never_punctures_outside_reached_or_empty_pages() {
         let scope = PunctureScope {
-            in_scope: BTreeSet::from([Uuid::from_u128(1)]),
             outside_reached: BTreeSet::from([key("shared")]),
         };
         assert_eq!(scope.decide(&key("shared"), BTreeSet::from([0]), false), None);
@@ -166,5 +186,18 @@ mod tests {
             judge_deadline(Timestamp(100), Some(Witness { lower: Timestamp(101), upper: Timestamp(110) })),
             DeadlineVerdict::Late { erase_by: Timestamp(100), witnessed: Timestamp(101) },
         );
+    }
+
+    #[test]
+    fn only_a_witness_strictly_past_the_deadline_reports_a_late_incident() {
+        let deadline = Timestamp(100);
+        for (lower, upper, incident) in [
+            (95, 100, None),
+            (100, 105, Some(IncidentKind::PunctureUnjudged)),
+            (101, 105, Some(IncidentKind::PunctureLate)),
+        ] {
+            let verdict = judge_deadline(deadline, Some(Witness { lower: Timestamp(lower), upper: Timestamp(upper) }));
+            assert_eq!(classify_deadline_incident(verdict), incident);
+        }
     }
 }

@@ -12011,7 +12011,7 @@ class ShellTests(unittest.TestCase):
 
     def test_erasure_follows_each_page_and_protects_shared_objects(self):
         follow = "Some(next) => at = patch_page(&next)?,"
-        puncture = "(!outside.contains(&leaf.object)).then(|| LeafPuncture::page(leaf.page))"
+        puncture = "puncture(&scope, &leaf.object, BTreeSet::from([leaf.page]), false)"
         for law, original, changed in (
             ("the view follows every page through its last applicable successor", follow, "Some(_) => break,"),
             ("data leaf punctures share the successor edit and respect outside reach",
@@ -12026,6 +12026,13 @@ class ShellTests(unittest.TestCase):
              "PatchKind::Pages => (),"),
         ):
             self.check_rejected_replacements("page-successors", law, original, (changed,))
+
+    def test_puncture_judgement_uses_both_keeper_bounds(self):
+        witness = "let witness = witnessed.as_ref().ok().map(|now| Witness { lower: now.lower(), upper: now.upper() });"
+        self.check_rejected_replacements(
+            "page-successors", "puncture judgement classifies the keeper interval in the reclaim kernel",
+            witness, (witness.replace("lower: now.lower()", "lower: now.upper()"),),
+        )
 
     def test_erasure_metadata_covers_only_the_patched_blocks_and_dropped_objects(self):
         patched = "let digests = blocks.iter().map(|(block, (_, digest))| (*block, *digest));"

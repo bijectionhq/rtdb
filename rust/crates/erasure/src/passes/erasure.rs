@@ -451,54 +451,55 @@ impl ErasureIncident {
     /// Counts the incident and logs it, once, where it is found.
     pub(crate) fn raise(&self, incidents: &dyn rtdb_observe::IncidentSink) {
         use crate::incidents as erasure_incidents;
-        let (metric, database) = match self {
+        use rtdb_reclaim::IncidentKind;
+        let (kind, database) = match self {
             Self::PunctureLate { issuer, position, erase_by, landed } => {
-                tracing::error!(metric = erasure_incidents::PUNCTURE_LATE_TOTAL, %issuer, position, erase_by = erase_by.0,
+                tracing::error!(metric = IncidentKind::PunctureLate.metric(), %issuer, position, erase_by = erase_by.0,
                     landed = landed.0, "An erase's punctures landed after erase_by - L_KEY");
-                (erasure_incidents::PUNCTURE_LATE_TOTAL, Some(*issuer))
+                (IncidentKind::PunctureLate, Some(*issuer))
             }
             Self::ReachedPastDeadline { object, erase_by, reader } => {
-                tracing::error!(metric = erasure_incidents::REACHED_PAST_DEADLINE_TOTAL, %object, erase_by = erase_by.0, %reader,
+                tracing::error!(metric = IncidentKind::ReachedPastDeadline.metric(), %object, erase_by = erase_by.0, %reader,
                     "A live database still reaches a file an erase condemned, past the erase's deadline");
-                (erasure_incidents::REACHED_PAST_DEADLINE_TOTAL, Some(*reader))
+                (IncidentKind::ReachedPastDeadline, Some(*reader))
             }
             Self::LostPage { issuer, position, object, pages, erase_by } => {
-                tracing::error!(metric = erasure_incidents::LOST_PAGE_TOTAL, %issuer, position, %object, ?pages, erase_by = erase_by.0,
+                tracing::error!(metric = IncidentKind::LostPage.metric(), %issuer, position, %object, ?pages, erase_by = erase_by.0,
                     "An erase job cannot patch a file holding an erased version: pages of it are punctured with no successor");
-                (erasure_incidents::LOST_PAGE_TOTAL, Some(*issuer))
+                (IncidentKind::LostPage, Some(*issuer))
             }
             Self::Unsealed { object } => {
-                tracing::error!(metric = erasure_incidents::UNSEALED_TOTAL, %object,
+                tracing::error!(metric = IncidentKind::Unsealed.metric(), %object,
                     "An erase job or its audit reached an object stored unsealed, which no puncture can make unreadable");
-                (erasure_incidents::UNSEALED_TOTAL, None)
+                (IncidentKind::Unsealed, None)
             }
             Self::IssuerUnresolved { issuer, positions } => {
-                tracing::error!(metric = erasure_incidents::ISSUER_UNRESOLVED_TOTAL, %issuer, ?positions,
+                tracing::error!(metric = IncidentKind::IssuerUnresolved.metric(), %issuer, ?positions,
                     "An erase job cannot scope a disposed issuer's erases while a descendant still reads its files");
-                (erasure_incidents::ISSUER_UNRESOLVED_TOTAL, Some(*issuer))
+                (IncidentKind::IssuerUnresolved, Some(*issuer))
             }
             Self::PassContended { issuer, position, erase_by, rebuilds } => {
-                tracing::error!(metric = erasure_incidents::PASS_CONTENDED_TOTAL, %issuer, position, erase_by = ?erase_by.map(|at| at.0), rebuilds,
+                tracing::error!(metric = IncidentKind::PassContended.metric(), %issuer, position, erase_by = ?erase_by.map(|at| at.0), rebuilds,
                     "An erase pass within the margin of its deadline lost every swap to another pass and landed nothing");
-                (erasure_incidents::PASS_CONTENDED_TOTAL, Some(*issuer))
+                (IncidentKind::PassContended, Some(*issuer))
             }
             Self::PassFailedNearDeadline { issuer, position, erase_by, code } => {
-                tracing::error!(metric = erasure_incidents::PASS_FAILED_NEAR_DEADLINE_TOTAL, %issuer, position, erase_by = ?erase_by.map(|at| at.0), %code,
+                tracing::error!(metric = IncidentKind::PassFailedNearDeadline.metric(), %issuer, position, erase_by = ?erase_by.map(|at| at.0), %code,
                     "An erase pass within the margin of its deadline failed before completing the erase");
-                (erasure_incidents::PASS_FAILED_NEAR_DEADLINE_TOTAL, Some(*issuer))
+                (IncidentKind::PassFailedNearDeadline, Some(*issuer))
             }
             Self::DropUnreadableLate { database, unreadable_by } => {
-                tracing::error!(metric = erasure_incidents::DROP_UNREADABLE_LATE_TOTAL, %database, unreadable_by = ?unreadable_by.map(|at| at.0),
+                tracing::error!(metric = IncidentKind::DropUnreadableLate.metric(), %database, unreadable_by = ?unreadable_by.map(|at| at.0),
                     "A dropped database's disposal is unfinished within the margin of the drop's legal deadline");
-                (erasure_incidents::DROP_UNREADABLE_LATE_TOTAL, Some(*database))
+                (IncidentKind::DropUnreadableLate, Some(*database))
             }
             Self::SuspendedSegmentUnread { database, end, erase_by } => {
-                tracing::error!(metric = erasure_incidents::SUSPENDED_SEGMENT_UNREAD_TOTAL, %database, end, erase_by = erase_by.0,
+                tracing::error!(metric = IncidentKind::SuspendedSegmentUnread.metric(), %database, end, erase_by = erase_by.0,
                     "A suspended database's segment is still unread, so undropped, within the margin of an open erase's deadline");
-                (erasure_incidents::SUSPENDED_SEGMENT_UNREAD_TOTAL, Some(*database))
+                (IncidentKind::SuspendedSegmentUnread, Some(*database))
             }
         };
-        erasure_incidents::record(incidents, metric, database, format!("{self:?}"));
+        erasure_incidents::record(incidents, kind, database, format!("{self:?}"));
     }
 
     /// The error a pass that found `incidents` fails with.

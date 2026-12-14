@@ -18,3 +18,4 @@ Only a Gone verdict over an admitted, swept database produces the `CondemnedSeri
 Before retirement it projects a checked log ending, using the lineage birth cut to check an unsealed fork.
 On retry it reads the durable ending from the final retirement or the tombstone.
 It checks current roots, claims, fork staging, lineage, and the swept prefixes again before unlinking the database or destroying its series.
+The driver publishes reclaim's physical-erasure incident classifications and maps puncture plans to keyring edits.

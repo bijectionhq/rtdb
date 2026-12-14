@@ -13,7 +13,7 @@ pub const ERASE_JOB: Code = Code::new("rtdb.multi/erase-job", Kind::Fault(FaultK
 pub const ERASE_STAGING_HELD: Code = Code::new("rtdb.erasure/erase-staging-held", Kind::Busy(BusyKind::EraseStagingHeld));
 pub const ERASE_RECOVERY_BEHIND: Code = Code::new("rtdb.multi/erase-recovery-behind", Kind::Busy(BusyKind::Busy));
 pub const ERASE_PROGRESS: Code = Code::new("rtdb.multi/erase-progress", Kind::Fault(FaultKind::Internal));
-pub const ERASURE_INCIDENT: Code = Code::new("rtdb.multi/erasure-incident", Kind::Fault(FaultKind::ErasureIncident));
+pub use rtdb_reclaim::physical::ERASURE_INCIDENT;
 pub const ERASURE_PATCH: Code = Code::new("rtdb.multi/erasure-patch", Kind::Fault(FaultKind::Internal));
 pub const LOST_ENDING: Code = Code::new("rtdb.reclaim/lost-ending", Kind::Fault(FaultKind::Internal));
 pub const NOT_DISPOSED: Code = Code::new("rtdb/not-disposed", Kind::Incorrect(IncorrectKind::NotDisposed));
