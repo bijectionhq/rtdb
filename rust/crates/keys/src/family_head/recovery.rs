@@ -637,7 +637,6 @@ pub async fn admit_restore<B: RecoveryImageBuilder>(
     request.fence.loss.check(request.verified)?;
     let cut = request.verified.database(request.source)?;
     let bucket = &cut.bucket;
-    let through = cut.covered_position;
     require_bucket_family(&family.family, bucket)?;
     if family.material.region() != request.fence.loss.partner_region {
         return Err(fault("Family material is outside the admitted recovery region"));
@@ -645,34 +644,7 @@ pub async fn admit_restore<B: RecoveryImageBuilder>(
     let regional = bucket.regional_keys.iter().find(|key| key.region == request.fence.loss.partner_region).ok_or_else(invalid_bucket)?;
     if request.member.is_nil() || request.verified.database(request.member).is_ok() { return Err(invalid_bucket()); }
     for _ in 0..16 {
-        let live = authority.open_regional_bucket(bucket, regional).await?;
-        live.check_cut(bucket, through)?;
-        drop(live);
-        let tenure = authority.tenure(bucket, cut.writer_epoch).await?;
-        let sealed = reader.get(&cut.certificate_locator).await?;
-        let current = authority.open_regional_bucket(bucket, regional).await?;
-        current.check_cut(bucket, through)?;
-        if <[u8; 32]>::from(Sha256::digest(&sealed)) != cut.certificate_digest {
-            return Err(fault("Database certificate disagrees with the Cell recovery manifest"));
-        }
-        let body = open_certificate(active, bucket, &current, &tenure, &cut.certificate_locator, &sealed)?;
-        drop(current);
-        if body.writer_epoch != cut.writer_epoch || through != body.through || cut.covered_time != body.through_time {
-            return Err(fault("Database cut disagrees with the Cell recovery manifest"));
-        }
-        let chain = family.recovery_chain(body.certified).await?;
-        let mut objects = Vec::new();
-        for object in std::iter::once(&body.base).chain(&body.suffix) {
-            let live = authority.open_regional_bucket(bucket, regional).await?;
-            live.check_cut(bucket, through)?;
-            drop(live);
-            let sealed = reader.get(&object.locator).await?;
-            let current = authority.open_regional_bucket(bucket, regional).await?;
-            current.check_cut(bucket, through)?;
-            objects.push(open_object(active, bucket, object, &current.key, &sealed)?);
-        }
-        let image = check_recovery_image(&body, &chain, objects, builder, authority).await?;
-        let observed = chain.last().ok_or_else(|| fault("Recovery needs an observed committed family head"))?.identity();
+        let (image, observed) = open_regional_image(active, family, cut, regional, reader, authority, builder).await?;
         match authority.register_exposure(RecoveryExposure {
             cut, region: regional, fence: request.fence, observed_family: observed, replacement: request.member,
         }).await? {
@@ -681,6 +653,43 @@ pub async fn admit_restore<B: RecoveryImageBuilder>(
         }
     }
     Err(Anomaly::from_code(KEY_HOME, "Recovery exposure could not settle at an exact family revision"))
+}
+
+async fn open_regional_image<B: RecoveryImageBuilder>(
+    active: &RecoveryActivation, family: &RegionalFamilyRead, cut: &cell::DatabaseCut, regional: &RegionalKey,
+    reader: &dyn RecoveryRead, authority: &dyn RecoveryAuthority, builder: &B,
+) -> Result<(B::Image, HeadIdentity)> {
+    let bucket = &cut.bucket;
+    let through = cut.covered_position;
+    let live = authority.open_regional_bucket(bucket, regional).await?;
+    live.check_cut(bucket, through)?;
+    drop(live);
+    let tenure = authority.tenure(bucket, cut.writer_epoch).await?;
+    let sealed = reader.get(&cut.certificate_locator).await?;
+    let current = authority.open_regional_bucket(bucket, regional).await?;
+    current.check_cut(bucket, through)?;
+    if <[u8; 32]>::from(Sha256::digest(&sealed)) != cut.certificate_digest {
+        return Err(fault("Database certificate disagrees with the Cell recovery manifest"));
+    }
+    let body = open_certificate(active, bucket, &current, &tenure, &cut.certificate_locator, &sealed)?;
+    drop(current);
+    if body.writer_epoch != cut.writer_epoch || through != body.through || cut.covered_time != body.through_time {
+        return Err(fault("Database cut disagrees with the Cell recovery manifest"));
+    }
+    let chain = family.recovery_chain(body.certified).await?;
+    let mut objects = Vec::new();
+    for object in std::iter::once(&body.base).chain(&body.suffix) {
+        let live = authority.open_regional_bucket(bucket, regional).await?;
+        live.check_cut(bucket, through)?;
+        drop(live);
+        let sealed = reader.get(&object.locator).await?;
+        let current = authority.open_regional_bucket(bucket, regional).await?;
+        current.check_cut(bucket, through)?;
+        objects.push(open_object(active, bucket, object, &current.key, &sealed)?);
+    }
+    let image = check_recovery_image(&body, &chain, objects, builder, authority).await?;
+    let observed = chain.last().ok_or_else(|| fault("Recovery needs an observed committed family head"))?.identity();
+    Ok((image, observed))
 }
 
 async fn check_recovery_image<B: RecoveryImageBuilder>(

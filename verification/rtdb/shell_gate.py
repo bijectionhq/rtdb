@@ -21358,8 +21358,8 @@ class ShellTests(unittest.TestCase):
              "ship_exact(custody, bucket, &partner.region, &self.locator, &sealed).await?;\n        authority.eligible_bucket(bucket).await?.check_cut(bucket, self.body.through)?;",
              "ship_exact(custody, bucket, &partner.region, &self.locator, &sealed).await?;"),
             ("restore opens the live bucket before reading any regional bytes",
-             "live.check_cut(bucket, through)?;\n        drop(live);",
-             "live.check(bucket)?;\n        drop(live);"),
+             "live.check_cut(bucket, through)?;\n    drop(live);",
+             "live.check(bucket)?;\n    drop(live);"),
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
 
