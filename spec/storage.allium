@@ -44,6 +44,12 @@
 -- Azure stages unique block IDs at a blob name and commits the exact list with a create-only precondition.
 -- An Azure staged abort acknowledges cancellation only after the provider's uncommitted block inventory shows the token's IDs absent.
 -- Azure fork cancellation stays unconfirmed because an in-flight block upload can restore an uncommitted block.
+-- GCS conditional reads use the live generation.
+-- GCS admits object operations through its I/O region and classifies missing results under the caller's lease.
+-- GCS version-observing reads use metadata for empty ranges and check the returned lengths for nonempty ranges.
+-- GCS probes per-object retention and requires the hold's physical namespace and key to match.
+-- GCS stages aligned bytes in a resumable session and records the acknowledged offset.
+-- The GCS final request supplies the exact size and any trailing fragment shorter than one 256 KiB quantum.
 -- An unchanged conditional read carries no body and a lost precondition grants no write authority.
 -- Object version and hold evidence names the exact provider namespace, key and native version.
 -- A provider's opaque tag is the exact native precondition token, including the live generation on GCS.

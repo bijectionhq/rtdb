@@ -18,11 +18,14 @@ async-trait.workspace = true
 http.workspace = true
 bytes.workspace = true
 chrono.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+zeroize = { workspace = true, features = ["derive"] }
 
 [dev-dependencies]
 rtdb-budget.workspace = true
 rtdb-net.workspace = true
-tokio.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

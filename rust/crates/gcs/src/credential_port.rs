@@ -6,12 +6,14 @@
 use async_trait::async_trait;
 use rtdb_effects::WallTime;
 use rtdb_value::error::Result;
+use zeroize::{Zeroize, ZeroizeOnDrop};
 
 /// Resolved GCS bearer credentials handed to the GCS leaf through [`GcsCredentialPort`].
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Zeroize, ZeroizeOnDrop)]
 pub struct GcsCredential {
     pub bearer_token: String,
     pub user_project: Option<String>,
+    #[zeroize(skip)]
     pub expires_at: Option<WallTime>,
 }
 

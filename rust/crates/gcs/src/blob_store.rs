@@ -6,8 +6,6 @@
 //! [`NamespaceId`] from the probed facts.
 
 use std::{
-    fs::File,
-    io::Read,
     num::NonZeroUsize,
     ops::Range,
     sync::Arc,
@@ -22,7 +20,7 @@ use rtdb_blob::{
     ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, Holds, IoRegion,
     ListContinuation, ListPage, Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile,
     ReadContext, ReplaceOutcome, RetentionHolds, RetirementHandle, StageExpiry, StagePayload,
-    StorageRoot, Tag, UploadToken, VersionEntry, VersionInventory, VersionPage, Versioning,
+    StorageRoot, Tag, TaggedObject, UploadToken, VersionEntry, VersionInventory, VersionPage, Versioning,
     error::{Error, Result},
     object::ProviderChild,
     sha256,
@@ -33,6 +31,8 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tokio::{fs::File, io::AsyncReadExt};
 use url::Url;
 
 use crate::{GcsConfig, credential_port::{GcsCredential, GcsCredentialPort}};
@@ -43,6 +43,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 
 const DEFAULT_GCS_ENDPOINT: &str = "https://storage.googleapis.com";
 /// GCS automatically expires uncommitted resumable upload sessions after 7 days.
+const RESUMABLE_CHUNK_BYTES: usize = 8 * 1024 * 1024;
+const RESUMABLE_ALIGNMENT: usize = 256 * 1024;
 const GCS_RESUMABLE_EXPIRY: Duration = Duration::from_secs(7 * 86_400);
 
 #[derive(Serialize, Deserialize)]
@@ -50,11 +52,15 @@ struct GcsUploadTokenPayload {
     session_url: String,
     digest: [u8; 32],
     size: u64,
-    payload: Vec<u8>,
+    offset: u64,
+    // The JSON API accepts an unaligned chunk only on the request that commits the object.
+    // Keep at most one partial quantum so the token also works after a process restart.
+    tail: Vec<u8>,
 }
 
 /// Passive native GCS byte store implementing [`BlobStore`], [`BlobRetirement`],
 /// [`VersionInventory`], and [`RetentionHolds`].
+#[derive(Clone)]
 pub struct GcsBlobStore {
     client: HttpClient<Infrastructure>,
     endpoint: Url,
@@ -76,8 +82,15 @@ impl GcsBlobStore {
 
     fn decode_token(&self, token: &UploadToken) -> Result<GcsUploadTokenPayload> {
         token.verify_namespace(&self.namespace)?;
-        serde_json::from_slice(token.opaque())
-            .map_err(|error| Error::Task(format!("malformed GCS upload token: {error}")))
+        let payload: GcsUploadTokenPayload = serde_json::from_slice(token.opaque())
+            .map_err(|error| Error::Task(format!("malformed GCS upload token: {error}")))?;
+        if payload.tail.len() >= RESUMABLE_ALIGNMENT
+            || payload.offset % RESUMABLE_ALIGNMENT as u64 != 0
+            || payload.size.checked_sub(payload.offset) != Some(payload.tail.len() as u64)
+        {
+            return Err(Error::Task("GCS upload token has an invalid staged range".into()));
+        }
+        Ok(payload)
     }
 
     fn object_url(&self, physical: &ObjectKey) -> Result<Url> {
@@ -105,6 +118,107 @@ impl GcsBlobStore {
             .pop_if_empty()
             .extend(["storage", "v1", "b", &self.bucket, "o"]);
         Ok(url)
+    }
+
+    async fn read_observed(
+        &self,
+        key: &ObjectKey,
+        range: Option<Range<u64>>,
+        ctx: &ReadContext,
+    ) -> Result<(Bytes, Option<PhysicalObjectVersion>)> {
+        if let Some(r) = &range {
+            if r.start > r.end {
+                return Err(Error::InvalidRange { key: key.to_string(), start: r.start, end: r.end, length: 0 });
+            }
+            if r.is_empty() {
+                let meta = self.head(key, ctx).await?;
+                if r.end > meta.size {
+                    return Err(Error::InvalidRange { key: key.to_string(), start: r.start, end: r.end, length: meta.size });
+                }
+                return Ok((Bytes::new(), meta.version));
+            }
+        }
+        let bytes_hint = range.as_ref().map_or(0, |r| r.end - r.start);
+        let key = key.clone();
+        let store = self.clone();
+        self.io.run_async_sized(ctx, bytes_hint, async move {
+            let key = &key;
+            let physical = store.physical_key(key)?;
+            let mut url = store.object_url(&physical)?;
+            url.query_pairs_mut().append_pair("alt", "media");
+            let range_header = range.as_ref().map(|r| format!("bytes={}-{}", r.start, r.end - 1));
+            let headers: Vec<(&str, &str)> = range_header.as_deref().map(|v| ("range", v)).into_iter().collect();
+            let response = store.send_authed(key, Method::GET, &url, Bytes::new(), &headers).await?;
+            let status = response.status().as_u16();
+            if !response.status().is_success() {
+                let text = response.text().await.unwrap_or_default();
+                return Err(map_status(key, status, &text));
+            }
+            let version = response.headers().get("x-goog-generation")
+                .and_then(|value| value.to_str().ok()).filter(|generation| live_generation(generation))
+                .map(|generation| PhysicalObjectVersion {
+                    namespace: store.gcs_namespace.clone(),
+                    key: physical.to_string(),
+                    version: generation.to_owned(),
+                });
+            let bytes = response.bytes().await.map_err(|error| Error::Remote {
+                key: key.to_string(),
+                message: error.to_string(),
+            })?;
+            if let Some(r) = &range {
+                if bytes.len() as u64 != r.end - r.start {
+                    return Err(Error::InvalidRange {
+                        key: key.to_string(),
+                        start: r.start,
+                        end: r.end,
+                        length: r.start.saturating_add(bytes.len() as u64),
+                    });
+                }
+            }
+            Ok((bytes, version))
+        }).await
+    }
+
+    async fn read_conditional(
+        &self,
+        key: &ObjectKey,
+        known: Option<&Tag>,
+        ctx: &ReadContext,
+    ) -> Result<TaggedObject> {
+        let known = known.map(conditional_generation).transpose()?.map(str::to_owned);
+        let key = key.clone();
+        let store = self.clone();
+        let result = self.io.run_async(ctx, async move {
+            let key = &key;
+            let physical = store.physical_key(key)?;
+            let mut url = store.object_url(&physical)?;
+            url.query_pairs_mut().append_pair("alt", "media");
+            if let Some(generation) = &known {
+                url.query_pairs_mut().append_pair("ifGenerationNotMatch", generation);
+            }
+            let response = store.send_authed(key, Method::GET, &url, Bytes::new(), &[]).await?;
+            let status = response.status().as_u16();
+            if status == 304 && known.is_some() {
+                return Ok(TaggedObject::Unchanged);
+            }
+            if !response.status().is_success() {
+                let text = response.text().await.unwrap_or_default();
+                return Err(map_status(key, status, &text));
+            }
+            let generation = response.headers().get("x-goog-generation")
+                .and_then(|value| value.to_str().ok()).map(str::to_owned);
+            let tag = tag_for_generation(generation, key)?;
+            let bytes = response.bytes().await.map_err(|error| Error::Remote {
+                key: key.to_string(),
+                message: error.to_string(),
+            })?;
+            Ok(TaggedObject::Changed(bytes, tag))
+        }).await;
+        // A missing result remains an error until the I/O region has checked the lease.
+        match result {
+            Err(Error::MissingObject(_)) => Ok(TaggedObject::Missing),
+            result => result,
+        }
     }
 
     async fn listing_page(
@@ -175,7 +289,9 @@ impl GcsBlobStore {
             key: key.to_string(),
             message: "GCS upload token carries an invalid session URL".into(),
         })?;
-        if url.origin() != self.endpoint.origin() {
+        if url.origin() != self.endpoint.origin() || !url.username().is_empty()
+            || url.password().is_some() || url.fragment().is_some()
+        {
             return Err(Error::Remote {
                 key: key.to_string(),
                 message: "GCS resumable session URL does not match configured endpoint origin".into(),
@@ -251,7 +367,7 @@ struct GcsBucketMeta {
     #[serde(default)]
     versioning: Option<GcsBucketVersioning>,
     #[serde(default)]
-    retention_policy: Option<GcsRetentionPolicy>,
+    object_retention: Option<GcsObjectRetention>,
 }
 
 #[derive(Deserialize)]
@@ -262,9 +378,9 @@ struct GcsBucketVersioning {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct GcsRetentionPolicy {
+struct GcsObjectRetention {
     #[serde(default)]
-    retention_period: Option<String>,
+    mode: Option<String>,
 }
 
 async fn open_probed(
@@ -276,10 +392,7 @@ async fn open_probed(
     if config.project_id.is_empty() || config.bucket.is_empty() {
         return Err(Error::probe_refused("gcs", "GCS requires a nonempty project_id and bucket"));
     }
-    let prefix = match config.prefix.as_deref().filter(|p| !p.is_empty()) {
-        Some(p) => Some(ObjectKey::new(p)?),
-        None => None,
-    };
+    let prefix = config.object_prefix(&StorageRoot::root())?;
     let endpoint = resolve_endpoint(config.endpoint.as_deref())?;
     client.admit_origin(endpoint.as_str()).map_err(|error| Error::probe_refused("gcs", error.to_string()))?;
 
@@ -289,22 +402,27 @@ async fn open_probed(
         .map_err(|_| Error::probe_refused("gcs", "invalid GCS endpoint path"))?
         .pop_if_empty()
         .extend(["storage", "v1", "b", &config.bucket]);
-    let cred = credentials
-        .credential()
-        .await
-        .map_err(|error| Error::probe_refused("gcs", format!("credential probe failed: {error}")))?;
-    let response = send_gcs_request(&client, &cred, Method::GET, &meta_url, Bytes::new(), &[]).await
-        .map_err(|error| Error::probe_refused("gcs", format!("bucket probe failed: {error}")))?;
-    if !response.status().is_success() {
-        return Err(Error::probe_refused(
-            "gcs",
-            format!("bucket {} probe returned HTTP {}", config.bucket, response.status().as_u16()),
-        ));
-    }
-    let bucket_meta: GcsBucketMeta = response
-        .json()
-        .await
-        .map_err(|error| Error::probe_refused("gcs", format!("invalid bucket metadata: {error}")))?;
+    let bucket = config.bucket.clone();
+    let probe_credentials = credentials.clone();
+    let probe_client = client.clone();
+    let bucket_meta: GcsBucketMeta = io.run_async(&ReadContext::foreground(), async move {
+        let cred = probe_credentials
+            .credential()
+            .await
+            .map_err(|error| Error::probe_refused("gcs", format!("credential probe failed: {error}")))?;
+        let response = send_gcs_request(&probe_client, &cred, Method::GET, &meta_url, Bytes::new(), &[]).await
+            .map_err(|error| Error::probe_refused("gcs", format!("bucket probe failed: {error}")))?;
+        if !response.status().is_success() {
+            return Err(Error::probe_refused(
+                "gcs",
+                format!("bucket {} probe returned HTTP {}", bucket, response.status().as_u16()),
+            ));
+        }
+        response
+            .json()
+            .await
+            .map_err(|error| Error::probe_refused("gcs", format!("invalid bucket metadata: {error}")))
+    }).await?;
 
     let location = bucket_meta
         .location
@@ -312,10 +430,8 @@ async fn open_probed(
         .unwrap_or_else(|| "unknown".into());
     let is_versioned = bucket_meta.versioning.is_some_and(|v| v.enabled);
     let has_retention = bucket_meta
-        .retention_policy
-        .and_then(|r| r.retention_period)
-        .and_then(|s| s.parse::<u64>().ok())
-        .is_some_and(|secs| secs > 0);
+        .object_retention
+        .is_some_and(|retention| retention.mode.as_deref() == Some("Enabled"));
 
     let namespace = NamespaceId::from_probe(format!(
         "gcs:{}:{}:{}:{}",
@@ -348,7 +464,7 @@ async fn open_probed(
         holds: if has_retention {
             Holds::Retention(Arc::clone(&store) as Arc<dyn RetentionHolds>)
         } else {
-            Holds::None { observed: "gcs:retention-policy:none".into() }
+            Holds::None { observed: "gcs:object-retention:disabled".into() }
         },
         locality: Locality::Remote { observed: "gcs".into() },
         durability: Durability::ProviderDurable { observed: "gcs".into() },
@@ -539,170 +655,135 @@ impl BlobStore for GcsBlobStore {
     }
 
     async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
-        let physical = self.physical_key(key)?;
-        let mut url = self.upload_url()?;
-        url.query_pairs_mut()
-            .append_pair("uploadType", "media")
-            .append_pair("name", physical.as_str())
-            .append_pair("ifGenerationMatch", "0");
-        let response = self
-            .send_authed(key, Method::POST, &url, bytes, &[("content-type", "application/octet-stream")])
-            .await?;
-        let status = response.status().as_u16();
-        if status == 412 {
-            return Ok(CreateOutcome::Occupied);
-        }
-        if !response.status().is_success() {
-            let text = response.text().await.unwrap_or_default();
-            return Err(map_status(key, status, &text));
-        }
-        let meta: GcsObjectMeta = response.json().await.map_err(|error| Error::Remote {
-            key: key.to_string(),
-            message: error.to_string(),
-        })?;
-        Ok(CreateOutcome::Created(gcs_tag(&meta, key)?))
+        let key = key.clone();
+        let store = self.clone();
+        self.io.run_async(&ReadContext::foreground(), async move {
+            let key = &key;
+            let physical = store.physical_key(key)?;
+            let mut url = store.upload_url()?;
+            url.query_pairs_mut()
+                .append_pair("uploadType", "media")
+                .append_pair("name", physical.as_str())
+                .append_pair("ifGenerationMatch", "0");
+            let response = store
+                .send_authed(key, Method::POST, &url, bytes, &[("content-type", "application/octet-stream")])
+                .await?;
+            let status = response.status().as_u16();
+            if status == 412 {
+                return Ok(CreateOutcome::Occupied);
+            }
+            if !response.status().is_success() {
+                let text = response.text().await.unwrap_or_default();
+                return Err(map_status(key, status, &text));
+            }
+            let meta: GcsObjectMeta = response.json().await.map_err(|error| Error::Remote {
+                key: key.to_string(),
+                message: error.to_string(),
+            })?;
+            Ok(CreateOutcome::Created(gcs_tag(&meta, key)?))
+        }).await
     }
 
     async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
-        let generation = conditional_generation(tag)?;
-        let physical = self.physical_key(key)?;
-        let mut url = self.upload_url()?;
-        url.query_pairs_mut()
-            .append_pair("uploadType", "media")
-            .append_pair("name", physical.as_str())
-            .append_pair("ifGenerationMatch", generation);
-        let response = self
-            .send_authed(key, Method::POST, &url, bytes, &[("content-type", "application/octet-stream")])
-            .await?;
-        let status = response.status().as_u16();
-        if status == 412 || status == 404 {
-            return Ok(ReplaceOutcome::Conflict);
-        }
-        if !response.status().is_success() {
-            let text = response.text().await.unwrap_or_default();
-            return Err(map_status(key, status, &text));
-        }
-        let meta: GcsObjectMeta = response.json().await.map_err(|error| Error::Remote {
-            key: key.to_string(),
-            message: error.to_string(),
-        })?;
-        Ok(ReplaceOutcome::Replaced(gcs_tag(&meta, key)?))
+        let key = key.clone();
+        let tag = tag.clone();
+        let store = self.clone();
+        self.io.run_async(&ReadContext::foreground(), async move {
+            let key = &key;
+            let tag = &tag;
+            let generation = conditional_generation(tag)?;
+            let physical = store.physical_key(key)?;
+            let mut url = store.upload_url()?;
+            url.query_pairs_mut()
+                .append_pair("uploadType", "media")
+                .append_pair("name", physical.as_str())
+                .append_pair("ifGenerationMatch", generation);
+            let response = store
+                .send_authed(key, Method::POST, &url, bytes, &[("content-type", "application/octet-stream")])
+                .await?;
+            let status = response.status().as_u16();
+            if status == 412 || status == 404 {
+                return Ok(ReplaceOutcome::Conflict);
+            }
+            if !response.status().is_success() {
+                let text = response.text().await.unwrap_or_default();
+                return Err(map_status(key, status, &text));
+            }
+            let meta: GcsObjectMeta = response.json().await.map_err(|error| Error::Remote {
+                key: key.to_string(),
+                message: error.to_string(),
+            })?;
+            Ok(ReplaceOutcome::Replaced(gcs_tag(&meta, key)?))
+        }).await
     }
 
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
-        let generation = conditional_generation(tag)?;
-        let physical = self.physical_key(key)?;
-        let mut url = self.object_url(&physical)?;
-        url.query_pairs_mut().append_pair("ifGenerationMatch", generation);
-        let response = self.send_authed(key, Method::DELETE, &url, Bytes::new(), &[]).await?;
-        match response.status().as_u16() {
-            200 | 204 | 404 => Ok(true),
-            412 => Ok(false),
-            status => {
-                let text = response.text().await.unwrap_or_default();
-                Err(map_status(key, status, &text))
+        let key = key.clone();
+        let tag = tag.clone();
+        let store = self.clone();
+        self.io.run_async(&ReadContext::foreground(), async move {
+            let key = &key;
+            let tag = &tag;
+            let generation = conditional_generation(tag)?;
+            let physical = store.physical_key(key)?;
+            let mut url = store.object_url(&physical)?;
+            url.query_pairs_mut().append_pair("ifGenerationMatch", generation);
+            let response = store.send_authed(key, Method::DELETE, &url, Bytes::new(), &[]).await?;
+            match response.status().as_u16() {
+                200 | 204 | 404 => Ok(true),
+                412 => Ok(false),
+                status => {
+                    let text = response.text().await.unwrap_or_default();
+                    Err(map_status(key, status, &text))
+                }
             }
-        }
+        }).await
     }
 
     async fn read(
-        &self,
-        key: &ObjectKey,
-        range: Option<Range<u64>>,
-        ctx: &ReadContext,
+        &self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext,
     ) -> Result<Bytes> {
-        if let Some(r) = &range {
-            if r.start > r.end {
-                return Err(Error::InvalidRange { key: key.to_string(), start: r.start, end: r.end, length: 0 });
-            }
-            if r.is_empty() {
-                let meta = self.head(key, ctx).await?;
-                if r.end > meta.size {
-                    return Err(Error::InvalidRange { key: key.to_string(), start: r.start, end: r.end, length: meta.size });
-                }
-                return Ok(Bytes::new());
-            }
-        }
-        let bytes_hint = range.as_ref().map_or(0, |r| r.end - r.start);
-        let _admission = self.io.admit_scheduled(ctx, bytes_hint).await?;
-        let physical = self.physical_key(key)?;
-        let mut url = self.object_url(&physical)?;
-        url.query_pairs_mut().append_pair("alt", "media");
-        let range_header = range.as_ref().map(|r| format!("bytes={}-{}", r.start, r.end - 1));
-        let headers: Vec<(&str, &str)> = range_header.as_deref().map(|v| ("range", v)).into_iter().collect();
-        let response = self.send_authed(key, Method::GET, &url, Bytes::new(), &headers).await?;
-        let status = response.status().as_u16();
-        if !response.status().is_success() {
-            let text = response.text().await.unwrap_or_default();
-            return Err(map_status(key, status, &text));
-        }
-        let bytes = response.bytes().await.map_err(|error| Error::Remote {
-            key: key.to_string(),
-            message: error.to_string(),
-        })?;
-        if let Some(r) = &range {
-            if bytes.len() as u64 != r.end - r.start {
-                return Err(Error::InvalidRange {
-                    key: key.to_string(),
-                    start: r.start,
-                    end: r.end,
-                    length: r.start + bytes.len() as u64,
-                });
-            }
-        }
-        Ok(bytes)
+        self.read_observed(key, range, ctx).await.map(|(bytes, _)| bytes)
     }
 
     async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
-        let _admission = self.io.admit_scheduled(ctx, 0).await?;
-        let physical = self.physical_key(key)?;
-        let url = self.object_url(&physical)?;
-        let response = self.send_authed(key, Method::GET, &url, Bytes::new(), &[]).await?;
-        let status = response.status().as_u16();
-        if !response.status().is_success() {
-            let text = response.text().await.unwrap_or_default();
-            return Err(map_status(key, status, &text));
-        }
-        let meta: GcsObjectMeta = response.json().await.map_err(|error| Error::Remote {
-            key: key.to_string(),
-            message: error.to_string(),
-        })?;
-        let size = gcs_size(&meta, key)?;
-        let tag = gcs_tag(&meta, key)?;
-        let version = meta.generation.map(|generation| PhysicalObjectVersion {
-            namespace: self.gcs_namespace.clone(),
-            key: physical.as_str().to_owned(),
-            version: generation,
-        });
-        Ok(BlobMeta { key: key.clone(), size, tag, sha256: None, version })
+        let key = key.clone();
+        let store = self.clone();
+        self.io.run_async(ctx, async move {
+            let key = &key;
+            let physical = store.physical_key(key)?;
+            let url = store.object_url(&physical)?;
+            let response = store.send_authed(key, Method::GET, &url, Bytes::new(), &[]).await?;
+            let status = response.status().as_u16();
+            if !response.status().is_success() {
+                let text = response.text().await.unwrap_or_default();
+                return Err(map_status(key, status, &text));
+            }
+            let meta: GcsObjectMeta = response.json().await.map_err(|error| Error::Remote {
+                key: key.to_string(),
+                message: error.to_string(),
+            })?;
+            let size = gcs_size(&meta, key)?;
+            let tag = gcs_tag(&meta, key)?;
+            let version = meta.generation.map(|generation| PhysicalObjectVersion {
+                namespace: store.gcs_namespace.clone(),
+                key: physical.as_str().to_owned(),
+                version: generation,
+            });
+            Ok(BlobMeta { key: key.clone(), size, tag, sha256: None, version })
+        }).await
     }
 
-    async fn get_tagged(
-        &self,
-        key: &ObjectKey,
-        ctx: &ReadContext,
-    ) -> Result<Option<(Bytes, Tag)>> {
-        let _admission = self.io.admit_scheduled(ctx, 0).await?;
-        let physical = self.physical_key(key)?;
-        let mut url = self.object_url(&physical)?;
-        url.query_pairs_mut().append_pair("alt", "media");
-        let response = self.send_authed(key, Method::GET, &url, Bytes::new(), &[]).await?;
-        let status = response.status().as_u16();
-        if status == 404 {
-            return Ok(None);
+    async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> {
+        match self.read_conditional(key, None, ctx).await? {
+            TaggedObject::Changed(bytes, tag) => Ok(Some((bytes, tag))),
+            TaggedObject::Missing => Ok(None),
+            TaggedObject::Unchanged => Err(session_error(key, "unconditional GCS read returned no body")),
         }
-        if !response.status().is_success() {
-            let text = response.text().await.unwrap_or_default();
-            return Err(map_status(key, status, &text));
-        }
-        let generation = response.headers().get("x-goog-generation")
-            .and_then(|value| value.to_str().ok()).map(str::to_owned);
-        let tag = tag_for_generation(generation, key)?;
-        let bytes = response.bytes().await.map_err(|error| Error::Remote {
-            key: key.to_string(),
-            message: error.to_string(),
-        })?;
-        Ok(Some((bytes, tag)))
+    }
+
+    async fn get_if_changed(&self, key: &ObjectKey, known: &Tag, ctx: &ReadContext) -> Result<TaggedObject> {
+        self.read_conditional(key, Some(known), ctx).await
     }
 
     /// Single paged-listing helper for GCS (Pass L §3.1, I01-29).
@@ -713,92 +794,114 @@ impl BlobStore for GcsBlobStore {
         limit: usize,
         ctx: &ReadContext,
     ) -> Result<ListPage> {
-        let _admission = self.io.admit_scheduled(ctx, 0).await?;
-        let physical_prefix = ObjectKey::provider_directory_prefix(self.prefix.as_ref(), prefix)?;
-        let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("list").expect("valid"));
-        let (items, next) = self.listing_page(
-            &err_key, Listing::Current(limit), physical_prefix.as_deref(), continuation,
-        ).await?.into_page();
-        let mut entries = Vec::new();
-        for item in items {
-            let raw_name = item.name.as_deref();
-            let Some(logical) = ObjectKey::from_provider_listing(raw_name, self.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
-            let tag = gcs_tag(&item, &logical)?;
-            let size = gcs_size(&item, &logical)?;
-            let version = item.generation.map(|generation| PhysicalObjectVersion {
-                namespace: self.gcs_namespace.clone(),
-                key: raw_name.expect("validated listing name").to_owned(),
-                version: generation,
-            });
-            entries.push(BlobMeta { key: logical, size, tag, sha256: None, version });
-        }
-        Ok(ListPage { entries, next })
+        let prefix = prefix.cloned();
+        let continuation = continuation.cloned();
+        let store = self.clone();
+        self.io.run_async(ctx, async move {
+            let prefix = prefix.as_ref();
+            let continuation = continuation.as_ref();
+            let physical_prefix = ObjectKey::provider_directory_prefix(store.prefix.as_ref(), prefix)?;
+            let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("list").expect("valid"));
+            let (items, next) = store.listing_page(
+                &err_key, Listing::Current(limit), physical_prefix.as_deref(), continuation,
+            ).await?.into_page();
+            let mut entries = Vec::new();
+            for item in items {
+                let raw_name = item.name.as_deref();
+                let Some(logical) = ObjectKey::from_provider_listing(raw_name, store.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
+                let tag = gcs_tag(&item, &logical)?;
+                let size = gcs_size(&item, &logical)?;
+                let version = item.generation.map(|generation| PhysicalObjectVersion {
+                    namespace: store.gcs_namespace.clone(),
+                    key: raw_name.expect("validated listing name").to_owned(),
+                    version: generation,
+                });
+                entries.push(BlobMeta { key: logical, size, tag, sha256: None, version });
+            }
+            Ok(ListPage { entries, next })
+        }).await
     }
 
     async fn list_children(
         &self, prefix: &ObjectKey, request: ChildRequest, ctx: &ReadContext,
     ) -> Result<ChildPage> {
-        let _admission = self.io.admit_scheduled(ctx, 0).await?;
-        let directory = format!("{}/", self.physical_key(prefix)?.as_str());
-        let (limit, continuation) = request.provider_page(NonZeroUsize::new(1_000).unwrap(), prefix)?;
-        let mut url = self.list_url()?;
-        url.query_pairs_mut().append_pair("prefix", &directory).append_pair("delimiter", "/")
-            .append_pair("maxResults", &limit.to_string()).append_pair("fields", "kind,items(name),prefixes,nextPageToken");
-        if let Some(continuation) = continuation {
-            url.query_pairs_mut().append_pair("pageToken", continuation.as_str());
-        }
-        let response = self.send_authed(prefix, Method::GET, &url, Bytes::new(), &[]).await?;
-        if !response.status().is_success() {
-            let status = response.status().as_u16();
-            let text = response.text().await.unwrap_or_default();
-            return Err(map_status(prefix, status, &text));
-        }
-        let page: GcsChildResponse = response.json().await.map_err(|error| Error::Remote {
-            key: prefix.to_string(), message: error.to_string(),
-        })?;
-        let entries = page.items.iter().map(|name| ProviderChild::Object(name.as_deref()))
-            .chain(page.prefixes.iter().map(|name| ProviderChild::Prefix(name.as_deref())));
-        Ok(ChildPage::from_provider_entries(
-            entries, prefix, self.prefix.as_ref(),
-            &directory, limit, page.tail, page.missing_names,
-        ))
+        let prefix = prefix.clone();
+        let store = self.clone();
+        self.io.run_async(ctx, async move {
+            let prefix = &prefix;
+            let directory = format!("{}/", store.physical_key(prefix)?.as_str());
+            let (limit, continuation) = request.provider_page(NonZeroUsize::new(1_000).unwrap(), prefix)?;
+            let mut url = store.list_url()?;
+            url.query_pairs_mut().append_pair("prefix", &directory).append_pair("delimiter", "/")
+                .append_pair("maxResults", &limit.to_string()).append_pair("fields", "kind,items(name),prefixes,nextPageToken");
+            if let Some(continuation) = continuation {
+                url.query_pairs_mut().append_pair("pageToken", continuation.as_str());
+            }
+            let response = store.send_authed(prefix, Method::GET, &url, Bytes::new(), &[]).await?;
+            if !response.status().is_success() {
+                let status = response.status().as_u16();
+                let text = response.text().await.unwrap_or_default();
+                return Err(map_status(prefix, status, &text));
+            }
+            let page: GcsChildResponse = response.json().await.map_err(|error| Error::Remote {
+                key: prefix.to_string(), message: error.to_string(),
+            })?;
+            let entries = page.items.iter().map(|name| ProviderChild::Object(name.as_deref()))
+                .chain(page.prefixes.iter().map(|name| ProviderChild::Prefix(name.as_deref())));
+            Ok(ChildPage::from_provider_entries(
+                entries, prefix, store.prefix.as_ref(),
+                &directory, limit, page.tail, page.missing_names,
+            ))
+        }).await
     }
 
     /// Initiates a create-only GCS resumable upload session (`ifGenerationMatch=0`), returning an
     /// opaque namespace-bound [`UploadToken`] while keeping bytes invisible until [`Self::complete`].
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
-        let bytes = match payload {
-            StagePayload::Bytes(b) => b.to_vec(),
-            StagePayload::File(path) => {
-                let mut file = File::open(&path).map_err(|error| Error::io(&path, error))?;
-                let mut out = Vec::new();
-                file.read_to_end(&mut out).map_err(|error| Error::io(&path, error))?;
-                out
-            }
-        };
-        let digest = sha256(&bytes);
-        let size = bytes.len() as u64;
-
-        let session_url = self.begin_resumable(key, size).await?;
-        let opaque = serde_json::to_vec(&GcsUploadTokenPayload {
-            session_url,
-            digest,
-            size,
-            payload: bytes,
-        })
-        .map_err(|error| Error::Task(error.to_string()))?;
-        Ok(UploadToken::mint(self.namespace.clone(), key.clone(), opaque))
+        let key = key.clone();
+        let store = self.clone();
+        self.io.run_async(&ReadContext::foreground(), async move {
+            let key = &key;
+            let session_url = store.begin_resumable(key).await?;
+            let (digest, offset, tail) = match store.upload_chunks(key, &session_url, payload).await {
+                Ok(uploaded) => uploaded,
+                Err(upload) => return match store.cancel_resumable(key, &session_url).await {
+                    Ok(()) => Err(upload),
+                    Err(abort) => Err(Error::MultipartAbort { upload: Box::new(upload), abort: Box::new(abort) }),
+                },
+            };
+            let opaque = serde_json::to_vec(&GcsUploadTokenPayload {
+                session_url: session_url.into(),
+                digest,
+                size: offset + tail.len() as u64,
+                offset,
+                tail: tail.to_vec(),
+            }).map_err(|error| Error::Task(error.to_string()))?;
+            Ok(UploadToken::mint(store.namespace.clone(), key.clone(), opaque))
+        }).await
     }
 
     async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> {
-        let payload = self.decode_token(token)?;
-        self.complete_resumable(token.key(), &payload.session_url, Bytes::from(payload.payload), payload.size).await
+        let token = token.clone();
+        let store = self.clone();
+        self.io.run_async(&ReadContext::foreground(), async move {
+            let token = &token;
+            let payload = store.decode_token(token)?;
+            let url = store.session_url(token.key(), &payload.session_url)?;
+            store.complete_resumable(token.key(), &url, payload.offset, Bytes::from(payload.tail)).await
+        }).await
     }
 
-    /// Cancels or confirms the end of the exact GCS resumable session via `DELETE` (`499 | 404 | 410`).
+    /// Cancels or confirms the end of the exact GCS resumable session via DELETE.
     async fn abort(&self, token: &UploadToken) -> Result<()> {
-        let payload = self.decode_token(token)?;
-        self.cancel_resumable(token.key(), &payload.session_url).await
+        let token = token.clone();
+        let store = self.clone();
+        self.io.run_async(&ReadContext::foreground(), async move {
+            let token = &token;
+            let payload = store.decode_token(token)?;
+            let url = store.session_url(token.key(), &payload.session_url)?;
+            store.cancel_resumable(token.key(), &url).await
+        }).await
     }
 
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
@@ -812,44 +915,55 @@ impl BlobStore for GcsBlobStore {
         if meta.size != payload.size {
             return Ok(None);
         }
-        let bytes = self.read(token.key(), None, &ctx).await?;
-        Ok((sha256(&bytes) == payload.digest).then_some(meta))
+        let tagged = self.get_tagged(token.key(), &ctx).await?;
+        Ok(tagged.filter(|(bytes, tag)| *tag == meta.tag && sha256(bytes) == payload.digest).map(|_| meta))
     }
-    async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, size: u64) -> Result<ForkUploadToken> {
-        let session_url = self.begin_resumable(key, size).await
-            .map_err(|_| fork_session_error(key, "fork resumable allocation did not return a usable reply"))?;
-        self.session_url(key, &session_url)?;
-        Ok(ForkUploadToken::mint(id, self.namespace.clone(), key.clone(), session_url.into_bytes()))
+    async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, _size: u64) -> Result<ForkUploadToken> {
+        let key = key.clone();
+        let store = self.clone();
+        self.io.run_async(&ReadContext::foreground(), async move {
+            let key = &key;
+            let session_url = store.begin_resumable(key).await?;
+            Ok(ForkUploadToken::mint(id, store.namespace.clone(), key.clone(), session_url.as_str().as_bytes().to_vec()))
+        }).await
     }
 
     async fn transfer_fork(
         &self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject,
     ) -> Result<CreateOutcome> {
-        let session_url = self.fork_session(token)?;
-        let key = token.key();
-        let bytes = payload.into_verified_bytes(key, expected).await?;
-        let size = bytes.len() as u64;
-        self.complete_resumable(key, session_url, bytes, size).await
-            .map_err(|_| fork_session_error(key, "fork resumable transfer did not return a usable reply"))
+        let token = token.clone();
+        let store = self.clone();
+        self.io.run_async(&ReadContext::foreground(), async move {
+            let token = &token;
+            let session_url = store.fork_session(token)?;
+            let key = token.key();
+            let (digest, offset, tail) = store.upload_chunks(key, &session_url, payload).await?;
+            expected.check(key, digest, offset + tail.len() as u64)?;
+            store.complete_resumable(key, &session_url, offset, tail).await
+        }).await
     }
 
     async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
-        let session_url = self.fork_session(token)?;
-        let key = token.key();
-        self.cancel_resumable(key, session_url).await
-            .map_err(|_| fork_session_error(key, "fork resumable cancellation did not return a usable reply"))?;
-        Ok(ForkCancellation::Fenced)
+        let token = token.clone();
+        let store = self.clone();
+        self.io.run_async(&ReadContext::foreground(), async move {
+            let token = &token;
+            let session_url = store.fork_session(token)?;
+            store.cancel_resumable(token.key(), &session_url).await?;
+            Ok(ForkCancellation::Fenced)
+        }).await
     }
 }
 
 impl GcsBlobStore {
-    fn fork_session<'a>(&self, token: &'a ForkUploadToken) -> Result<&'a str> {
+    fn fork_session(&self, token: &ForkUploadToken) -> Result<Url> {
         token.verify_namespace(&self.namespace)?;
-        std::str::from_utf8(token.opaque())
-            .map_err(|_| fork_session_error(token.key(), "invalid fork resumable handle"))
+        let raw = std::str::from_utf8(token.opaque())
+            .map_err(|_| session_error(token.key(), "invalid fork resumable handle"))?;
+        self.session_url(token.key(), raw)
     }
 
-    async fn begin_resumable(&self, key: &ObjectKey, size: u64) -> Result<String> {
+    async fn begin_resumable(&self, key: &ObjectKey) -> Result<Url> {
         let physical = self.physical_key(key)?;
         let mut url = self.upload_url()?;
         url.query_pairs_mut()
@@ -857,40 +971,97 @@ impl GcsBlobStore {
             .append_pair("name", physical.as_str())
             .append_pair("ifGenerationMatch", "0");
         let response = self
-            .send_authed(key, Method::POST, &url, Bytes::new(), &[("x-upload-content-length", &size.to_string())])
+            .send_authed(key, Method::POST, &url, Bytes::new(), &[("x-upload-content-type", "application/octet-stream")])
             .await?;
         let status = response.status().as_u16();
         if !response.status().is_success() {
             let text = response.text().await.unwrap_or_default();
             return Err(map_status(key, status, &text));
         }
-        response
-            .headers()
-            .get("location")
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_owned)
-            .ok_or_else(|| Error::Remote {
-                key: key.to_string(),
-                message: "GCS resumable initiation returned no Location header".into(),
-            })
+        let location = response.headers().get("location").and_then(|value| value.to_str().ok())
+            .ok_or_else(|| session_error(key, "GCS resumable initiation returned no Location header"))?;
+        self.session_url(key, location)
     }
 
-    async fn complete_resumable(&self, key: &ObjectKey, session_url: &str, bytes: Bytes, size: u64) -> Result<CreateOutcome> {
-        let url = self.session_url(key, session_url)?;
-        let range = if size == 0 {
-            "bytes */0".to_owned()
+    async fn upload_chunks(&self, key: &ObjectKey, url: &Url, payload: StagePayload) -> Result<([u8; 32], u64, Bytes)> {
+        let mut digest = Sha256::new();
+        let mut offset = 0;
+        let mut tail = Bytes::new();
+        match payload {
+            StagePayload::Bytes(bytes) => {
+                for chunk in bytes.chunks(RESUMABLE_CHUNK_BYTES) {
+                    digest.update(chunk);
+                    let split = chunk.len() / RESUMABLE_ALIGNMENT * RESUMABLE_ALIGNMENT;
+                    if split != 0 {
+                        offset = self.put_chunk(key, url, offset, bytes.slice_ref(&chunk[..split])).await?;
+                    }
+                    if split != chunk.len() {
+                        tail = Bytes::copy_from_slice(&chunk[split..]);
+                    }
+                }
+            }
+            StagePayload::File(path) => {
+                let mut file = File::open(&path).await.map_err(|error| Error::io(&path, error))?;
+                let mut buffer = vec![0; RESUMABLE_CHUNK_BYTES];
+                loop {
+                    let mut filled = 0;
+                    while filled < buffer.len() {
+                        let count = file.read(&mut buffer[filled..]).await.map_err(|error| Error::io(&path, error))?;
+                        if count == 0 { break; }
+                        filled += count;
+                    }
+                    if filled == 0 { break; }
+                    let chunk = &buffer[..filled];
+                    digest.update(chunk);
+                    let split = filled / RESUMABLE_ALIGNMENT * RESUMABLE_ALIGNMENT;
+                    if split != 0 {
+                        offset = self.put_chunk(key, url, offset, Bytes::copy_from_slice(&chunk[..split])).await?;
+                    }
+                    if split != filled {
+                        tail = Bytes::copy_from_slice(&chunk[split..]);
+                        break;
+                    }
+                }
+            }
+        }
+        Ok((digest.finalize().into(), offset, tail))
+    }
+
+    async fn put_chunk(&self, key: &ObjectKey, url: &Url, mut offset: u64, mut bytes: Bytes) -> Result<u64> {
+        let end = offset + bytes.len() as u64;
+        while offset < end {
+            let range = format!("bytes {offset}-{}/*", end - 1);
+            let response = self.send_authed(key, Method::PUT, url, bytes.clone(), &[("content-range", &range)]).await?;
+            let status = response.status().as_u16();
+            if status != 308 {
+                let text = response.text().await.unwrap_or_default();
+                return Err(map_status(key, status, &text));
+            }
+            let acknowledged = response.headers().get("range")
+                .and_then(|value| value.to_str().ok())
+                .and_then(|range| range.strip_prefix("bytes=0-"))
+                .and_then(|last| last.parse::<u64>().ok())
+                .and_then(|last| last.checked_add(1))
+                .filter(|&next| offset < next && next <= end && next % RESUMABLE_ALIGNMENT as u64 == 0)
+                .ok_or_else(|| session_error(key, "GCS did not acknowledge an advancing staged offset"))?;
+            bytes = bytes.slice((acknowledged - offset) as usize..);
+            offset = acknowledged;
+        }
+        Ok(offset)
+    }
+
+    async fn complete_resumable(&self, key: &ObjectKey, url: &Url, offset: u64, tail: Bytes) -> Result<CreateOutcome> {
+        let size = offset + tail.len() as u64;
+        let range = if tail.is_empty() {
+            format!("bytes */{size}")
         } else {
-            format!("bytes 0-{}/{}", size - 1, size)
+            format!("bytes {offset}-{}/{size}", size - 1)
         };
-        let response = self
-            .send_authed(
-                key,
-                Method::PUT,
-                &url,
-                bytes,
-                &[("content-range", &range)],
-            )
-            .await?;
+        let length = tail.len().to_string();
+        let response = self.send_authed(
+            key, Method::PUT, url, tail,
+            &[("content-length", &length), ("content-range", &range)],
+        ).await?;
         let status = response.status().as_u16();
         if status == 412 {
             return Ok(CreateOutcome::Occupied);
@@ -903,18 +1074,17 @@ impl GcsBlobStore {
             key: key.to_string(),
             message: error.to_string(),
         })?;
+        if gcs_size(&meta, key)? != size {
+            return Err(session_error(key, "GCS finalized a different size from the staged object"));
+        }
         Ok(CreateOutcome::Created(gcs_tag(&meta, key)?))
     }
 
-    async fn cancel_resumable(&self, key: &ObjectKey, session_url: &str) -> Result<()> {
-        let url = self.session_url(key, session_url)?;
-        let response = self.send_authed(key, Method::DELETE, &url, Bytes::new(), &[]).await?;
+    async fn cancel_resumable(&self, key: &ObjectKey, url: &Url) -> Result<()> {
+        let response = self.send_authed(key, Method::DELETE, url, Bytes::new(), &[]).await?;
         match response.status().as_u16() {
             499 | 404 | 410 => Ok(()),
-            status if response.status().is_success() => {
-                let _ = status;
-                Ok(())
-            }
+            _ if response.status().is_success() => Ok(()),
             status => {
                 let text = response.text().await.unwrap_or_default();
                 Err(map_status(key, status, &text))
@@ -923,7 +1093,7 @@ impl GcsBlobStore {
     }
 }
 
-fn fork_session_error(key: &ObjectKey, message: &str) -> Error {
+fn session_error(key: &ObjectKey, message: &str) -> Error {
     Error::Remote { key: key.to_string(), message: message.to_owned() }
 }
 
@@ -938,31 +1108,7 @@ impl VersionInventory for GcsBlobStore {
         key: &ObjectKey,
         range: Option<Range<u64>>,
     ) -> Result<(Bytes, Option<PhysicalObjectVersion>)> {
-        let physical = self.physical_key(key)?;
-        let mut url = self.object_url(&physical)?;
-        url.query_pairs_mut().append_pair("alt", "media");
-        let range_header = range.as_ref().and_then(|r| (!r.is_empty()).then(|| format!("bytes={}-{}", r.start, r.end - 1)));
-        let headers: Vec<(&str, &str)> = range_header.as_deref().map(|v| ("range", v)).into_iter().collect();
-        let response = self.send_authed(key, Method::GET, &url, Bytes::new(), &headers).await?;
-        let status = response.status().as_u16();
-        if !response.status().is_success() {
-            let text = response.text().await.unwrap_or_default();
-            return Err(map_status(key, status, &text));
-        }
-        let version = response
-            .headers()
-            .get("x-goog-generation")
-            .and_then(|v| v.to_str().ok())
-            .map(|g| PhysicalObjectVersion {
-                namespace: self.gcs_namespace.clone(),
-                key: physical.as_str().to_owned(),
-                version: g.to_owned(),
-            });
-        let bytes = response.bytes().await.map_err(|error| Error::Remote {
-            key: key.to_string(),
-            message: error.to_string(),
-        })?;
-        Ok((bytes, version))
+        self.read_observed(key, range, &ReadContext::foreground()).await
     }
 
     async fn list_versions(
@@ -971,33 +1117,40 @@ impl VersionInventory for GcsBlobStore {
         continuation: Option<&ListContinuation>,
         limit: usize,
     ) -> Result<VersionPage> {
-        let physical_prefix = ObjectKey::provider_directory_prefix(self.prefix.as_ref(), prefix)?;
-        let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("versions").expect("valid"));
-        let (items, next) = self.listing_page(
-            &err_key, Listing::Versions(limit), physical_prefix.as_deref(), continuation,
-        ).await?.into_page();
-        let mut entries = Vec::new();
-        for item in items {
-            let raw_name = item.name.as_deref();
-            let Some(logical) = ObjectKey::from_provider_listing(raw_name, self.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
-            let size = gcs_size(&item, &logical)?;
-            let generation = item.generation.filter(|id| !id.is_empty()).ok_or_else(|| Error::Remote {
-                key: logical.to_string(), message: "GCS version inventory lacks a generation".into(),
-            })?;
-            let is_latest = item.time_deleted.is_none();
-            entries.push(VersionEntry {
-                key: logical,
-                version: PhysicalObjectVersion {
-                    namespace: self.gcs_namespace.clone(),
-                    key: raw_name.expect("validated listing name").to_owned(),
-                    version: generation,
-                },
-                size,
-                is_latest,
-                is_delete_marker: false,
-            });
-        }
-        Ok(VersionPage { entries, next })
+        let prefix = prefix.cloned();
+        let continuation = continuation.cloned();
+        let store = self.clone();
+        self.io.run_async(&ReadContext::background(), async move {
+            let prefix = prefix.as_ref();
+            let continuation = continuation.as_ref();
+            let physical_prefix = ObjectKey::provider_directory_prefix(store.prefix.as_ref(), prefix)?;
+            let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("versions").expect("valid"));
+            let (items, next) = store.listing_page(
+                &err_key, Listing::Versions(limit), physical_prefix.as_deref(), continuation,
+            ).await?.into_page();
+            let mut entries = Vec::new();
+            for item in items {
+                let raw_name = item.name.as_deref();
+                let Some(logical) = ObjectKey::from_provider_listing(raw_name, store.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
+                let size = gcs_size(&item, &logical)?;
+                let generation = item.generation.filter(|id| !id.is_empty()).ok_or_else(|| Error::Remote {
+                    key: logical.to_string(), message: "GCS version inventory lacks a generation".into(),
+                })?;
+                let is_latest = item.time_deleted.is_none();
+                entries.push(VersionEntry {
+                    key: logical,
+                    version: PhysicalObjectVersion {
+                        namespace: store.gcs_namespace.clone(),
+                        key: raw_name.expect("validated listing name").to_owned(),
+                        version: generation,
+                    },
+                    size,
+                    is_latest,
+                    is_delete_marker: false,
+                });
+            }
+            Ok(VersionPage { entries, next })
+        }).await
     }
 }
 
@@ -1009,30 +1162,39 @@ impl RetentionHolds for GcsBlobStore {
         version: &PhysicalObjectVersion,
         retain_until: Timestamp,
     ) -> Result<()> {
-        let physical = self.physical_key(key)?;
-        let mut url = self.object_url(&physical)?;
-        url.query_pairs_mut().append_pair("generation", &version.version);
-        let body = serde_json::json!({
-            "retention": {
-                "mode": "Locked",
-                "retainUntilTime": format_rfc3339(retain_until),
+        let key = key.clone();
+        let version = version.clone();
+        let store = self.clone();
+        self.io.run_async(&ReadContext::foreground(), async move {
+            let key = &key;
+            let physical = store.physical_key(key)?;
+            if version.namespace != store.gcs_namespace || version.key != physical.as_str() || !live_generation(&version.version) {
+                return Err(Error::InvalidKey(version.key.clone()));
             }
-        });
-        let response = self
-            .send_authed(
-                key,
-                Method::PATCH,
-                &url,
-                Bytes::from(body.to_string()),
-                &[("content-type", "application/json")],
-            )
-            .await?;
-        let status = response.status().as_u16();
-        if !response.status().is_success() {
-            let text = response.text().await.unwrap_or_default();
-            return Err(map_status(key, status, &text));
-        }
-        Ok(())
+            let mut url = store.object_url(&physical)?;
+            url.query_pairs_mut().append_pair("generation", &version.version);
+            let body = serde_json::json!({
+                "retention": {
+                    "mode": "Locked",
+                    "retainUntilTime": format_rfc3339(retain_until),
+                }
+            });
+            let response = store
+                .send_authed(
+                    key,
+                    Method::PATCH,
+                    &url,
+                    Bytes::from(body.to_string()),
+                    &[("content-type", "application/json")],
+                )
+                .await?;
+            let status = response.status().as_u16();
+            if !response.status().is_success() {
+                let text = response.text().await.unwrap_or_default();
+                return Err(map_status(key, status, &text));
+            }
+            Ok(())
+        }).await
     }
 }
 
@@ -1043,62 +1205,67 @@ impl BlobRetirement for GcsBlobStore {
     }
 
     async fn erase(&self, key: &ObjectKey) -> Result<EraseOutcome> {
-        let physical = self.physical_key(key)?;
-        let mut continuation = None;
-        let mut latest_hold: Option<Timestamp> = None;
+        let key = key.clone();
+        let store = self.clone();
+        self.io.run_async(&ReadContext::background(), async move {
+            let key = &key;
+            let physical = store.physical_key(key)?;
+            let mut continuation = None;
+            let mut latest_hold: Option<Timestamp> = None;
 
-        loop {
-            let (items, next) = self.listing_page(
-                key, Listing::Retirement, Some(physical.as_str()), continuation.as_ref(),
-            ).await?.into_page();
-            for item in items {
-                if item.name.as_deref() != Some(physical.as_str()) {
-                    continue;
-                }
-                if item.temporary_hold.unwrap_or(false) {
-                    let until = item
-                        .retention_expiration_time
-                        .as_deref()
-                        .and_then(parse_rfc3339_micros)
-                        .unwrap_or(Timestamp::MAX);
-                    latest_hold = Some(latest_hold.map_or(until, |c| c.max(until)));
-                    continue;
-                }
-                let mut del_url = self.object_url(&physical)?;
-                if let Some(generation) = &item.generation {
-                    del_url.query_pairs_mut().append_pair("generation", generation);
-                }
-                let del = self.send_authed(key, Method::DELETE, &del_url, Bytes::new(), &[]).await?;
-                match del.status().as_u16() {
-                    200 | 204 | 404 => {}
-                    403 => {
-                        if let Some(until) = item
+            loop {
+                let (items, next) = store.listing_page(
+                    key, Listing::Retirement, Some(physical.as_str()), continuation.as_ref(),
+                ).await?.into_page();
+                for item in items {
+                    if item.name.as_deref() != Some(physical.as_str()) {
+                        continue;
+                    }
+                    if item.temporary_hold.unwrap_or(false) {
+                        let until = item
                             .retention_expiration_time
                             .as_deref()
                             .and_then(parse_rfc3339_micros)
-                        {
-                            latest_hold = Some(latest_hold.map_or(until, |c| c.max(until)));
-                        } else {
+                            .unwrap_or(Timestamp::MAX);
+                        latest_hold = Some(latest_hold.map_or(until, |c| c.max(until)));
+                        continue;
+                    }
+                    let mut del_url = store.object_url(&physical)?;
+                    if let Some(generation) = &item.generation {
+                        del_url.query_pairs_mut().append_pair("generation", generation);
+                    }
+                    let del = store.send_authed(key, Method::DELETE, &del_url, Bytes::new(), &[]).await?;
+                    match del.status().as_u16() {
+                        200 | 204 | 404 => {}
+                        403 => {
+                            if let Some(until) = item
+                                .retention_expiration_time
+                                .as_deref()
+                                .and_then(parse_rfc3339_micros)
+                            {
+                                latest_hold = Some(latest_hold.map_or(until, |c| c.max(until)));
+                            } else {
+                                let text = del.text().await.unwrap_or_default();
+                                return Err(map_status(key, 403, &text));
+                            }
+                        }
+                        s => {
                             let text = del.text().await.unwrap_or_default();
-                            return Err(map_status(key, 403, &text));
+                            return Err(map_status(key, s, &text));
                         }
                     }
-                    s => {
-                        let text = del.text().await.unwrap_or_default();
-                        return Err(map_status(key, s, &text));
-                    }
+                }
+                continuation = next;
+                if continuation.is_none() {
+                    break;
                 }
             }
-            continuation = next;
-            if continuation.is_none() {
-                break;
-            }
-        }
 
-        match latest_hold {
-            Some(until) => Ok(EraseOutcome::Held { until }),
-            None => Ok(EraseOutcome::Settled),
-        }
+            match latest_hold {
+                Some(until) => Ok(EraseOutcome::Held { until }),
+                None => Ok(EraseOutcome::Settled),
+            }
+        }).await
     }
 
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
@@ -1258,6 +1425,8 @@ mod tests {
         server.await.unwrap();
     }
 
+    mod http_contract;
+
     #[tokio::test]
     async fn version_listing_and_retirement_send_distinct_prefixes_and_replay_native_tokens() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1303,32 +1472,45 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
     }
 
-    async fn respond(listener: &TcpListener, status: &str, extra: &str, body: &str) -> String {
+    struct FixtureRequest {
+        reader: BufReader<tokio::net::TcpStream>,
+        head: String,
+        body: Vec<u8>,
+    }
+
+    impl FixtureRequest {
+        fn header(&self, name: &str) -> Option<&str> {
+            self.head.lines().skip(1).filter_map(|line| line.split_once(':'))
+                .find_map(|(header, value)| (header == name).then(|| value.trim()))
+        }
+
+        async fn reply(mut self, status: &str, extra: &str, body: &str) -> String {
+            let response = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n{body}",
+                body.len()
+            );
+            self.reader.get_mut().write_all(response.as_bytes()).await.unwrap();
+            self.head
+        }
+    }
+
+    async fn fixture_request(listener: &TcpListener) -> FixtureRequest {
         let (stream, _) = listener.accept().await.unwrap();
         let mut reader = BufReader::new(stream);
-        let mut req_text = String::new();
-        let mut content_len = 0usize;
+        let mut head = String::new();
         loop {
             let mut line = String::new();
-            let n = reader.read_line(&mut line).await.unwrap();
-            if n == 0 || line == "\r\n" {
-                break;
-            }
-            let lower = line.to_ascii_lowercase();
-            if let Some(v) = lower.strip_prefix("content-length:") {
-                content_len = v.trim().parse().unwrap_or(0);
-            }
-            req_text.push_str(&lower);
+            if reader.read_line(&mut line).await.unwrap() == 0 || line == "\r\n" { break; }
+            head.push_str(&line.to_ascii_lowercase());
         }
-        if content_len > 0 {
-            let mut buf = vec![0u8; content_len];
-            reader.read_exact(&mut buf).await.unwrap();
-        }
-        let reply = format!(
-            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n{body}",
-            body.len()
-        );
-        reader.get_mut().write_all(reply.as_bytes()).await.unwrap();
-        req_text
+        let mut request = FixtureRequest { reader, head, body: Vec::new() };
+        let len = request.header("content-length").map_or(0, |value| value.parse::<usize>().unwrap());
+        request.body.resize(len, 0);
+        request.reader.read_exact(&mut request.body).await.unwrap();
+        request
+    }
+
+    async fn respond(listener: &TcpListener, status: &str, extra: &str, body: &str) -> String {
+        fixture_request(listener).await.reply(status, extra, body).await
     }
 }

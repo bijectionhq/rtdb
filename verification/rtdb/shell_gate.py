@@ -5951,18 +5951,19 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "the final GCS request needs a live staging attachment",
-            "let url = self.session_url(key, session_url)?;\n        let range =",
-            ("let range =",),
+            "let url = store.session_url(token.key(), &payload.session_url)?;\n            "
+            "store.complete_resumable(token.key(), &url, payload.offset, Bytes::from(payload.tail)).await",
+            ("store.complete_resumable(token.key(), &url, payload.offset, Bytes::from(payload.tail)).await",),
         )
         self.check_rejected_replacements(
             shell, "GCS recovery cancels or confirms the end of the exact resumable session",
-            "let url = self.session_url(key, session_url)?;\n        let response = self.send_authed(key, Method::DELETE, &url, Bytes::new(), &[])",
-            ("let url = self.session_url(key, session_url)?;\n        let response = self.send_authed(key, Method::GET, &url, Bytes::new(), &[])",),
+            "let response = self.send_authed(key, Method::DELETE, url, Bytes::new(), &[])",
+            ("let response = self.send_authed(key, Method::GET, url, Bytes::new(), &[])",),
         )
         self.check_rejected_replacements(
             shell, "GCS fork allocation opens a payload-free session and persists only its URL",
-            '.send_authed(key, Method::POST, &url, Bytes::new(), &[("x-upload-content-length", &size.to_string())])',
-            ('.send_authed(key, Method::POST, &url, payload, &[("x-upload-content-length", &size.to_string())])',),
+            '.send_authed(key, Method::POST, &url, Bytes::new(), &[("x-upload-content-type", "application/octet-stream")])',
+            ('.send_authed(key, Method::POST, &url, payload, &[("x-upload-content-type", "application/octet-stream")])',),
         )
         self.check_rejected_replacements(
             shell, "Azure cancellation can delete only an uncommitted name",

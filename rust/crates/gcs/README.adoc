@@ -1,17 +1,11 @@
-= Google Cloud Storage adapter
+= RTDB Google Cloud Storage
 
-Implements byte storage against Google Cloud Storage.
-`GcsConfig` is an immutable passive value.
-`open` probes the bucket through the supplied `rtdb-outbound` Infrastructure client.
-The grant covers the exact storage endpoint and uses configured pins for HTTPS.
-The configured prefix and supplied storage-version and epoch root determine every object key.
-The project ID remains part of persisted configuration; GCS object requests address the globally named bucket.
+`rtdb-gcs` implements the blob, version inventory, retention, and retirement ports over the Cloud Storage JSON API.
+The process supplies a bearer credential port and an outbound client bound to the configured object-service origin.
+Open probes bucket location, object versioning, and per-object retention capability.
 
-The official Google authentication library supplies Application Default Credentials, including service accounts, authorized users, external-account federation, impersonation, and metadata credentials.
-The passive credential bridge preserves refresh and bearer-token behavior.
-Its HTTP connector also retains authentication headers such as the quota project, which cannot fit in the storage client's bearer-only credential type.
-Credential lookup and request dispatch complete on the calling future; there is no adapter background driver.
-
-Source references are `modules/google-cloud/src/main/kotlin/xtdb/gcp/CloudStorage.kt`, `CloudStorageTest.kt`, and `gcs.proto`.
-Rust test sources cover configuration persistence, rooted keys, token refresh, and quota-project headers.
-Provider requests, external-account federation, conditional publication, and SDK integration have not been compiled or executed during Phase 1.
+Live generations are the tags for conditional reads and mutations.
+Staging sends aligned chunks to an origin-bound resumable session and records the provider's acknowledged offset.
+Cloud Storage requires 256 KiB alignment until the final request, so the token retains a trailing partial quantum when necessary.
+Completion supplies the final size and any trailing bytes under the session's create-only precondition.
+Abort cancels the exact session.
