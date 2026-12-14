@@ -192,7 +192,10 @@ async fn one_principal_fences_under_independent_named_lineages() {
     let a_issuer_under_b = adapter::Submit {
         fence_lineage: Some(installation_b), ..submission(&cell, &writer, 3, vec![], vec![raise(lineage_a, 42)])
     };
-    assert!(!matches!(submit(&mut writer, epoch, a_issuer_under_b).await.adapter, Some(Evidence::Applied { .. })));
+    let before_refusal = writer.state().head;
+    let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, a_issuer_under_b, DecisionVisibility::unrestricted()).await.unwrap_err();
+    assert_eq!(refused.kind, Kind::Conflict(ConflictKind::FenceLineageSuperseded));
+    assert_eq!(writer.state().head, before_refusal);
 
     assert_eq!(*port.reads.lock().unwrap(), [namespace_a, namespace_b, namespace_b]);
     let floors = writer.head().meta.fence_floors().clone();

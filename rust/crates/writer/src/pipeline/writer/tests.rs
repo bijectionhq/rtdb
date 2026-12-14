@@ -35,8 +35,11 @@ async fn a_submission_deferred_again_and_again_ends_with_its_deferral_at_the_reo
     let handle = WriterHandle::new(cell.writer(DATABASE, 1).await);
     tokio::time::pause();
     let started = handle.monotonic.now();
-    let lapse = Timestamp(handle.wall.now().as_micros() + 60_000_000);
+    let wall = handle.wall.now().as_micros();
+    let lapse = Timestamp(wall + 60_000_000);
     let mut reordering = Reordering::new(None);
+    let deadline = reordering.deadline(started, wall);
+    assert_eq!(deadline - started, std::time::Duration::from_secs(15));
     let mut applied = handle.watch_applied();
     let mut waits = 0;
     let ended = loop {
@@ -44,10 +47,12 @@ async fn a_submission_deferred_again_and_again_ends_with_its_deferral_at_the_reo
             Ok(()) => waits += 1,
             Err(error) => break error,
         }
+        assert_eq!(reordering.deadline, Some(deadline));
         assert!(waits < 1_000, "a deferral that never lapses is ordered again forever");
     };
     assert_eq!(ended.code, rtdb_tx::errors::RESERVATION_DEFERRED);
-    assert!(handle.monotonic.now() - started <= std::time::Duration::from_secs(15));
+    assert_eq!(reordering.deadline, Some(deadline));
+    assert!(handle.monotonic.now() >= deadline);
     let other = Anomaly::from_code(crate::errors::INCOMPLETE, "not a refusal to wait on");
     assert_eq!(handle.reorder(&mut Reordering::new(None), &mut applied, other).await.unwrap_err().code, crate::errors::INCOMPLETE);
 }

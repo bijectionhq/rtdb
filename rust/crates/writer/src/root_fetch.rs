@@ -84,11 +84,16 @@ mod tests {
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
         let fetch = BlockingFetch::start(runtime.handle().clone()).unwrap();
         let release = occupy(&fetch);
-        while fetch.jobs.try_send(Box::new(|| {})).is_ok() {}
+        let (finished, drained) = mpsc::sync_channel(1);
+        for _ in 1..QUEUE {
+            fetch.jobs.try_send(Box::new(|| {})).unwrap();
+        }
+        fetch.jobs.try_send(Box::new(move || finished.send(()).unwrap())).unwrap();
         let asked = std::time::Instant::now();
         assert_eq!(fetch.run(Duration::from_secs(30), async { 1 }), None);
         assert!(asked.elapsed() < Duration::from_secs(5), "a full queue does not wait out the bound");
         drop(release);
+        drained.recv_timeout(Duration::from_secs(30)).unwrap();
         assert_eq!(fetch.run(Duration::from_secs(30), async { 2 }), Some(2), "the worker drains its queue and serves again");
     }
 
