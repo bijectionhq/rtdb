@@ -5475,3 +5475,9 @@ No shared descriptor source changed in S3E.
 | Standing steps through suspension, parks under it, and releases tenancy | MOVED | PC-D18 moved publication from a separate register step to the keeper Park seal in `5568879342`. Bind the same-cut Begin and Complete transition, the selected Park annex, and tenancy release before reporting and hygiene. Mutants omit completion, the selected standing, or tenancy release. |
 | Verification extends the previous verified head and stops at the first non-erasure | MOVED | The verified prefix now lives in the suspended standing. The checks bind the exact predecessor position and version, preserve the original fence, and freeze the verified prefix after the earliest non-erasure. |
 | Resume clears at the verified park and a matching retry reuses its register decision | REPLACED | PC-D18 selects Resume at the exact witnessed park, seats only its selected successor, and then completes. A matching retry reuses the pending keeper decision and its version or returns the completed receipt. Controls alter the checked head, epoch retirement, retry order, or seating version. |
+
+## Gate debt · ordered staging release
+
+| Previous clause | Classification | Live binding and reason |
+| --- | --- | --- |
+| Scoped erasure gives the order point both the removal and retired payload inventory | REPLACED | Publication cutover `7589339e41` replaces the detached inventory with a release ledger in the same staging edit. Each affected manifest and exact stock delta is recorded at the erasure commit, and the writer folds the edit into that transaction before append. Controls zero the release amount, omit its ledger, or omit the fold. |
