@@ -38,12 +38,12 @@ impl Passthrough {
     }
 
     /// `<register>/<name>`: one register object, replaced only by tag-CAS, or an index entry written once.
-    pub(crate) fn register_entry(register: Register, name: &str) -> Result<Self> {
+    pub fn register_entry(register: Register, name: &str) -> Result<Self> {
         Self::publication(format!("{}/{}", register.root(), segment(name)?))
     }
 
     /// `family/<database>`: the record of a database's place in its fork family.
-    pub(crate) fn birth_record(database: Uuid) -> Result<Self> {
+    pub fn birth_record(database: Uuid) -> Result<Self> {
         Self::publication(format!("family/{}", database.simple()))
     }
 

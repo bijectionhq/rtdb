@@ -119,7 +119,7 @@ impl From<SealedChangesError> for PendingRowDuesError {
 impl SealedChangesReader {
     /// The immutable fork-family identity of the database whose dues are being listed.
     pub async fn due_lineage(&self, database: Uuid) -> Result<[u8; 16]> {
-        rtdb_unit_store::crypt::lineage_secrets::lineage_of(self.opener.store().as_ref(), database)
+        rtdb_lineage::lineage_secrets::lineage_of(self.opener.store().as_ref(), database)
             .await.map(|lineage| *lineage.as_bytes())
     }
 }

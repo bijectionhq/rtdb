@@ -20,7 +20,7 @@ use rtdb_typed::{
     reservation::Turn,
     submit::{Submit, SubmitGrant, SubmitSeal, SubmitWork},
 };
-use rtdb_unit_store::seal_archive::Archive;
+use rtdb_reclaim_ledger::seal_archive::Archive;
 use rtdb_value::{
     coord::Version,
     error::{Anomaly, Result},

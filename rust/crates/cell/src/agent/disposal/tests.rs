@@ -6,7 +6,7 @@ use crate::records::{ForkDisposition, ForkPublication, NamedRecord, ParkedSeal, 
 use rtdb_log::terminal_register::TerminalRegisters;
 use rtdb_store::register::RegisterStore;
 use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
-use rtdb_unit_store::crypt::lineage;
+use rtdb_lineage::lineage;
 use rtdb_value::coord::DatabaseId;
 use rtdb_writer::{DatabaseOpener, WriterHandle};
 use uuid::Uuid;

@@ -4,7 +4,9 @@ use logkeeper_contract::{DbId, RootBasis};
 use rtdb_erase_ledger::{erase_ledger, retirement};
 use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
 use rtdb_log::DatabaseLog;
-use rtdb_unit_store::{crypt::lineage, reclaim_ledger::CollectionRecords, unit_store::UnitStore};
+use rtdb_lineage::lineage;
+use rtdb_reclaim_ledger::collection::CollectionRecords;
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -22,7 +24,7 @@ async fn family_members(store: &UnitStore, issuer: Uuid) -> Result<BTreeSet<Uuid
     let mut visited = BTreeSet::from([issuer]);
     while let Some(parent) = lineage::lineage(store, root).await?.parent() {
         if !visited.insert(parent) {
-            return Err(Anomaly::from_code(rtdb_unit_store::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
+            return Err(Anomaly::from_code(rtdb_lineage::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
         }
         root = parent;
     }

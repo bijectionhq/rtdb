@@ -2391,7 +2391,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     node.park(child).await.unwrap();
     assert!(node.storage().record_keys().open_fork_filter(&log).await.unwrap().is_none());
     let buffers = node.storage().buffers();
-    let archive = rtdb_unit_store::seal_archive::Archive::new(
+    let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(
         buffers.object_store().as_ref(), node.storage().domain_name(), child.0,
     );
     let (frame, witness) = archive.birth().await.unwrap().unwrap();

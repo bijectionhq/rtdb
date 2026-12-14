@@ -49,8 +49,9 @@ use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor};
 use uuid::Uuid;
 
 use super::{collector::Collector, erasure::{LineageScope, LineageSuccessors}};
-use rtdb_unit_store::reclaim_ledger::{Claim, Claimant, CollectionRecords, DisposalEnd, DisposalSettled, FinalRetirement, RegisteredRoot, Retirement, RootRegister, Tombstone};
-use rtdb_unit_store::crypt::{lineage::{self, REACH_ENTRIES, reach_limit}, lineage_secrets};
+use rtdb_reclaim_ledger::{collection::Claim, collection::CollectionRecords, collection::DisposalEnd, collection::DisposalSettled, collection::FinalRetirement, collection::RegisteredRoot, collection::Retirement, collection::RootRegister, collection::Tombstone};
+use rtdb_unit_store::publication::claims::Claimant;
+use rtdb_lineage::{lineage, lineage::REACH_ENTRIES, lineage::reach_limit, lineage_secrets};
 use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 
 pub(crate) mod coverage;
@@ -81,7 +82,7 @@ enum KeyringCollection {
 }
 
 fn require_regional_collection(ring: KeyringId, collection: KeyringCollection, regions: KeyringRegions) -> Result<()> {
-    let key = || format!("keyring {}", rtdb_unit_store::reclaim_ledger::hex(&ring.keyring));
+    let key = || format!("keyring {}", rtdb_reclaim_ledger::collection::hex(&ring.keyring));
     match (collection, regions) {
         (_, KeyringRegions::Retired)
         | (KeyringCollection::UploadClaim, KeyringRegions::Absent)
@@ -382,7 +383,7 @@ where F: Future<Output = Result<bool>> + Send,
 fn db_root(db: Uuid, through: u64, digest: [u8; 32]) -> DbRoot { DbRoot { db, root: root_ref(db, rtdb_value::coord::Lsn(through), digest) } }
 
 async fn archive_floor_bound(
-    archive: &rtdb_unit_store::seal_archive::Archive<'_>, head: Option<&Versioned<Head>>,
+    archive: &rtdb_reclaim_ledger::seal_archive::Archive<'_>, head: Option<&Versioned<Head>>,
     facts: &dyn rtdb_history::frame_facts::FrameFacts,
 ) -> Result<Option<Lsn>> {
     let Some(head) = head else { return Ok(None); };
@@ -671,7 +672,7 @@ impl Reclamation<'_> {
         {
             let candidate = self.storage.parked_retention_floor(log, &observed.head, witnessed).await?;
             if candidate.position > floor.position {
-                let archive = rtdb_unit_store::seal_archive::Archive::new(self.storage.store().as_ref(), self.storage.domain_name(), db);
+                let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(self.storage.store().as_ref(), self.storage.domain_name(), db);
                 // The floor's signed home frame gives the physical boundary the raise is judged at (engine audit A9).
                 let Some(boundary) = archive.signed_floor(rtdb_value::coord::Version(candidate.position), observed.head.value.recorded(), self.storage.frame_facts()).await? else {
                     return Err(Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE,
@@ -709,7 +710,7 @@ impl Reclamation<'_> {
             collected.pending += 1;
         }
         if !matches!(head.value, Head::End { .. }) {
-            collected.deleted += rtdb_unit_store::held_answers::HeldAnswers::new(
+            collected.deleted += rtdb_reclaim_ledger::held_answers::HeldAnswers::new(
                 Arc::clone(self.storage.store()), log.database(),
             ).collect_retired(self.storage.object_retirement()).await?;
             let retired = self.retire_erases(log).await?;
@@ -865,7 +866,7 @@ impl Reclamation<'_> {
             let seals = retirement_seals::seals(store, &record_key, async {
                 self.seals_of(&super::erasure::with_successors(store, self.storage.units(), recorded.clone()).await?).await
             }).await?;
-            let record_database = rtdb_unit_store::reclaim_ledger::CollectionKey::parse(&record_key, db)?.database();
+            let record_database = rtdb_reclaim_ledger::collection::CollectionKey::parse(&record_key, db)?.database();
             let (deleted, left) = self.settle_retired_objects(
                 family, db, record_database, Some(record.at), recorded, seals, &claims, &added,
             ).await?;
@@ -918,7 +919,7 @@ impl Reclamation<'_> {
         }
         let retired = retirement_seals::settlement_order(recorded, &seals);
         for key in &retired {
-            if rtdb_unit_store::reclaim_ledger::exclusive_database(key).is_some_and(|owner| owner != db) {
+            if rtdb_unit_store::unit_name::exclusive_database(key).is_some_and(|owner| owner != db) {
                 return Err(Anomaly::from_code(
                     crate::errors::COLLECTION_DATABASE,
                     format!("Retired object {} belongs to another database, not {db}", key.as_str()),
@@ -1104,7 +1105,7 @@ impl Reclamation<'_> {
         let ended = family.disposed || collection.has_final_retirement(db).await?;
         let registered = collection.registered_epoch(db).await?;
         let has_live_roots = collection.has_registered_root(db).await?;
-        let archive = rtdb_unit_store::seal_archive::Archive::new(store, self.storage.domain_name(), db);
+        let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(store, self.storage.domain_name(), db);
         let archive_floor = archive_floor_bound(&archive, head, self.storage.frame_facts()).await?.unwrap_or(Lsn(0));
         let mut expired: BTreeSet<_> = archive.retired(archive_floor).await?.into_iter().collect();
         expired.extend(tags.keys().filter(|key| archive.expired_upload(key, archive_floor)).cloned());
@@ -1139,7 +1140,7 @@ impl Reclamation<'_> {
         }
         claims.unrooted_tail = self.unrooted(db).await?;
         let candidates: Vec<(&ObjectKey, &[Claim])> = ended_claims.into_iter()
-            .filter(|(key, _)| expired.contains(*key) || family.disposed || !rtdb_unit_store::receipt_seals::owns(self.storage.domain_name(), db, key))
+            .filter(|(key, _)| expired.contains(*key) || family.disposed || !rtdb_reclaim_ledger::receipt_seals::owns(self.storage.domain_name(), db, key))
             .collect();
         let keys: Vec<ObjectKey> = candidates.iter().map(|(key, _)| (*key).clone()).collect();
         let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&keys).await?.into_iter().collect();
@@ -1321,7 +1322,7 @@ impl Reclamation<'_> {
             if disposal(store, live).await? == Disposal::Undisposed && !collection.has_final_retirement(live).await? {
                 collected.deleted += self.collect_retired(live, None).await?.deleted;
             }
-            ancestor = rtdb_unit_store::crypt::lineage::lineage(store, live).await?.parent();
+            ancestor = rtdb_lineage::lineage::lineage(store, live).await?.parent();
         }
         Ok((collected, progress))
     }
@@ -1466,8 +1467,8 @@ impl Reclamation<'_> {
 
     /// The database `db` succeeds as its declared-loss successor, as `db`'s lineage manifest records its birth.
     pub async fn lost_predecessor(&self, db: Uuid) -> Result<Option<Uuid>> {
-        Ok(rtdb_unit_store::crypt::lineage::lineage(self.storage.store().as_ref(), db).await?.born_of
-            .filter(|parent| parent.birth == rtdb_unit_store::crypt::lineage::Birth::DeclaredLoss).map(|parent| parent.database))
+        Ok(rtdb_lineage::lineage::lineage(self.storage.store().as_ref(), db).await?.born_of
+            .filter(|parent| parent.birth == rtdb_lineage::lineage::Birth::DeclaredLoss).map(|parent| parent.database))
     }
 
     fn next_disposal_pass(&self) -> Timestamp {

@@ -171,3 +171,43 @@ mod tests {
         assert!(stored_key(&ObjectKey::new("nowhere/a").unwrap()).is_err(), "a key in no family has no space");
     }
 }
+
+/// Returns the owning database UUID when `key` belongs to a per-database family that is never shared across a
+/// lineage (`db/<db>/roots/...`, `data/<domain>/adapter-seals/<db>/...`, `data/<domain>/erase-ledger/[<kind>/]<db>/...`).
+pub fn exclusive_database(key: &ObjectKey) -> Option<uuid::Uuid> {
+    let raw = key.as_str();
+    if let Some(rest) = raw.strip_prefix("db/")
+        && let Some((db_seg, tail)) = rest.split_once('/')
+        && tail.starts_with("roots/")
+    {
+        return uuid::Uuid::try_parse(db_seg).ok();
+    }
+    if let Some(rest) = raw.strip_prefix("data/")
+        && let Some((_, tail)) = rest.split_once('/')
+    {
+        if let Some(after) = tail.strip_prefix("adapter-seals/")
+            && let Some((db_seg, _)) = after.split_once('/')
+        {
+            return parse_simple_uuid(db_seg);
+        }
+        if let Some(after) = tail.strip_prefix("erase-ledger/") {
+            let mut segments = after.split('/');
+            if let Some(first) = segments.next() {
+                if let Some(owner) = parse_simple_uuid(first) {
+                    return Some(owner);
+                }
+                if let Some(second) = segments.next() {
+                    return parse_simple_uuid(second);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn parse_simple_uuid(text: &str) -> Option<uuid::Uuid> {
+    if text.len() != 32 || !text.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
+        return None;
+    }
+    uuid::Uuid::try_parse(text).ok()
+}

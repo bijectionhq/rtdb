@@ -9,7 +9,7 @@ use rtdb_value::{
 use uuid::Uuid;
 
 use super::{CollectionKey, CollectionRecords, bad_key};
-use crate::passthrough::delete_missing_ok;
+use rtdb_unit_store::passthrough::delete_missing_ok;
 
 /// Custody of one allocated payload leaf, independent of the lifetime of the staged directory. It records the units its part
 /// carries, never none by type, so an erase's purge receipt holds only on payloads whose units intersect its own

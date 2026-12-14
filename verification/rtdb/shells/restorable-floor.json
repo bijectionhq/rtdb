@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/reclaim_ledger.rs"
+        "rust/crates/reclaim-ledger/src/collection.rs"
       ],
       "require": {
         "a refused intent preserves its extent and cannot settle without a new admission": "async fn begin_segment_drop\\([\\s\\S]*?if current\\.extent != extent \\{\\s*return Err\\(malformed_retirement\\(\\)\\);\\s*\\}[\\s\\S]*?if current\\.state != SegmentRetirementState::Withdrawn[\\s\\S]*?Some\\(SegmentDropSenders::Refused\\), SegmentDropRequest::Retry\\) => return Ok\\(SegmentDropSend::Refused\\),[\\s\\S]*?pub async fn settle_segment_drop\\([\\s\\S]*?match record\\.state \\{\\s*SegmentRetirementState::Pending => \\{\\}\\s*SegmentRetirementState::Withdrawn => return Err\\(malformed_retirement\\(\\)\\),[\\s\\S]*?async fn segment_retirement_state\\([\\s\\S]*?SegmentDropSenders::decode\\(&bytes\\)\\? == SegmentDropSenders::Refused\\s*\\{\\s*record\\.state = SegmentRetirementState::Withdrawn;",
@@ -119,12 +119,12 @@
       ],
       "require": {
         "root retirement is bounded by the annex position and time": "let\\s+restorable\\s+=\\s+RestorableFloor::from_head\\(head\\)\\.map_err\\(rtdb_log::log_error\\)\\?;[\\s\\S]*?let\\s+restorable_time\\s+=\\s+\\[\\s+restorable\\.time_micros\\.map_or\\(Timestamp::MIN,\\s+Timestamp\\),\\s+unpinned_floor\\(catalog\\.fold\\(\\)\\.read_floor\\(\\),\\s+newest\\.root_publish\\.t_through,\\s+meta\\.as_ref\\(\\)\\),\\s+newest\\.root_publish\\.reader_lease_floor,\\s+\\]\\.into_iter\\(\\)\\.min\\(\\);\\s+let\\s+scoped_hold_floor\\s+=\\s+meta\\.as_ref\\(\\)\\.and_then\\(\\|meta\\|\\s+meta\\.live_scoped_hold_floor\\(witnessed\\)\\);\\s+let\\s+pin_floor\\s+=\\s+meta\\.as_ref\\(\\)\\.and_then\\(\\|meta\\|\\s+meta\\.live_pins\\(witnessed\\)\\.map\\(\\|\\(_,\\s+pin\\)\\|\\s+pin\\.time\\)\\.min\\(\\)\\);[\\s\\S]*?scoped_hold_floor,\\s+pin_floor,\\s+restorable_version:\\s+Version\\(restorable\\.position\\),\\s+restorable_time,",
-        "replacing the prior root requires a pruned recovery basis and archived floor seal": "&& present_recovery_basis\\(head, newest\\)\\?\\s*&& root_serves_pruned_floor\\(newest, &catalog, raised\\.position\\.min\\(restorable\\.position\\), raised\\.time\\)\\.await\\?\\s*&& rtdb_unit_store::seal_archive::Archive::new\\(store\\.as_ref\\(\\), domain, db\\)\\s*\\.signed_floor\\(rtdb_value::coord::Version\\(raised\\.position\\.min\\(restorable\\.position\\)\\), newest\\.through, facts\\)\\.await\\?\\.is_some\\(\\)"
+        "replacing the prior root requires a pruned recovery basis and archived floor seal": "&& present_recovery_basis\\(head, newest\\)\\?\\s*&& root_serves_pruned_floor\\(newest, &catalog, raised\\.position\\.min\\(restorable\\.position\\), raised\\.time\\)\\.await\\?\\s*&& rtdb_reclaim_ledger::seal_archive::Archive::new\\(store\\.as_ref\\(\\), domain, db\\)\\s*\\.signed_floor\\(rtdb_value::coord::Version\\(raised\\.position\\.min\\(restorable\\.position\\)\\), newest\\.through, facts\\)\\.await\\?\\.is_some\\(\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/seal_archive.rs"
+        "rust/crates/reclaim-ledger/src/seal_archive.rs"
       ],
       "require": {
         "every pack at the inclusive floor stays": "(?=[\\s\\S]*partition_point\\(\\|pack\\| pack\\.range\\.last < position\\))(?=[\\s\\S]*pub async fn retired\\([^\\n]*\\{\\s*if floor == Lsn\\(0\\) \\{ return Ok\\(Vec::new\\(\\)\\); \\}\\s*let \\(manifest, _\\) = self\\.manifest\\(\\)\\.await\\?;\\s*manifest\\.packs\\[\\.\\.manifest\\.seek\\(floor\\)\\]\\.iter\\(\\)\\.map\\(\\|pack\\| self\\.key\\(pack\\.range\\)\\)\\.collect\\(\\))"

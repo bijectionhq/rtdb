@@ -7,7 +7,8 @@ use std::{collections::BTreeSet, num::NonZeroU64};
 use rtdb_blob::ListContinuation;
 use rtdb_store::register::{CasOutcome, Cell, Register, RegisterKey, RegisterStore, Tagged};
 use rtdb_typed::fence::{FenceIssuer, FenceLineage, FenceNamespace, FenceRegister, LineageStamp};
-use rtdb_unit_store::{crypt::lineage, unit_store::UnitStore};
+use rtdb_lineage::lineage;
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{
     coord::DatabaseId,
     error::{Anomaly, FaultKind, IncorrectKind, Kind, Result},

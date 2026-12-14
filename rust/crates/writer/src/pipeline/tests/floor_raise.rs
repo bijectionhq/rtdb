@@ -48,7 +48,7 @@ async fn the_projected_floor_is_bounded_by_the_offset_heads_version() {
 #[tokio::test]
 async fn a_replayed_fork_pin_holds_the_authenticated_version_instead_of_its_root_lsn() {
     use rtdb_history::lineage::ForkPinned;
-    use rtdb_unit_store::reclaim_ledger::CollectionRecords;
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
     use rtdb_value::{coord::{DatabaseId, Lsn}, schema::Framed};
 
     let cell = Cell::new();
@@ -236,7 +236,7 @@ async fn a_raise_is_clamped_by_a_fork_childs_birth_cut() {
     let pending = parent.raise_floor(parent.head().cut().basis.position()).await.unwrap();
     assert_eq!(pending.clamp, Some(FloorClamp { holder: FloorHolder::ForkBirth, at }), "a pending fork's pin clamps the raise");
 
-    rtdb_unit_store::crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, None).await.unwrap();
+    rtdb_lineage::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, None).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let linked = parent.raise_floor(parent.head().cut().basis.position()).await.unwrap();
     assert_eq!(linked.clamp, Some(FloorClamp { holder: FloorHolder::ForkBirth, at }), "a linked child's birth clamps it");

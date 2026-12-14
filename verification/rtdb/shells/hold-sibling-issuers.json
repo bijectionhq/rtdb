@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/unit-store/src/crypt/lineage/hold_fence.rs"
+        "rust/crates/lineage/src/lineage/hold_fence.rs"
       ],
       "require": {
         "G3 a hold becomes its publication by its full identity, never by v alone (\u00a72.10-H.19 G3, G4)": "let\\s*Some\\(at\\)\\s*=\\s*slot\\.instances\\.iter\\(\\)\\.position\\(\\|instance\\|\\s*instance\\.identity\\s*==\\s*self\\.identity\\s*\\&\\&\\s*from\\(\\&instance\\.phase\\)\\)\\s*else\\s*\\{",

@@ -12,7 +12,8 @@ use rtdb_maintenance::jobs::SuccessorSource;
 use rtdb_store::register::{Cell, Db, RegisterStore};
 use rtdb_typed::reservation::ChargingLimits;
 use rtdb_unit_store::cache::BufferPool;
-use {rtdb_keys::{KeyService, StorageDomain, database_keys::DatabaseKeys}, rtdb_unit_store::crypt::lineage_secrets};
+use rtdb_keys::{KeyService, StorageDomain, database_keys::DatabaseKeys};
+use rtdb_lineage::lineage_secrets;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
@@ -71,7 +72,7 @@ impl DatabaseSettings {
             lineage_secrets,
             erase_backlog: crate::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: crate::DEFAULT_ERASE_LEDGER_BYTES,
-            hold_lease: rtdb_unit_store::crypt::lineage::hold_fence::HOLD_LEASE,
+            hold_lease: rtdb_lineage::lineage::hold_fence::HOLD_LEASE,
             adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             legal_erasure_bound,
             erase_inflight,
@@ -272,7 +273,7 @@ impl DatabaseOpener {
     /// Reads the skew allowance in force and any larger allowance a member's lineage used.
     pub async fn member_read_skew(&self, member: Uuid) -> Result<Option<Duration>> {
         use rtdb_erase_ledger::retirement;
-        use rtdb_unit_store::crypt::lineage;
+        use rtdb_lineage::lineage;
 
         let mut skew = self.reclaim.erase_retirement_windows().map(|windows| windows.skew);
         let mut seen = std::collections::BTreeSet::from([member]);
@@ -280,7 +281,7 @@ impl DatabaseOpener {
         let mut next = lineage::lineage(&self.store, member).await?.parent();
         while let Some(ancestor) = next {
             if !seen.insert(ancestor) {
-                return Err(Anomaly::from_code(rtdb_unit_store::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
+                return Err(Anomaly::from_code(rtdb_lineage::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
             }
             ancestors.push(ancestor);
             next = lineage::lineage(&self.store, ancestor).await?.parent();
@@ -483,7 +484,7 @@ impl DatabaseOpener {
 
     /// Whether `db_id` is disposed: a tombstone under `disposed/<db_id>`, read fresh.
     pub async fn disposed(&self, db_id: Uuid) -> Result<bool> {
-        rtdb_unit_store::reclaim_ledger::CollectionRecords::new(self.store.as_ref()).is_disposed(db_id).await
+        rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref()).is_disposed(db_id).await
     }
 
     /// The newest root object of `db` in this domain's units: a root it cut, or the birth root it was created with.
@@ -491,10 +492,10 @@ impl DatabaseOpener {
         rtdb_fold_persisted::durable_roots::newest_object(self.store.as_ref(), db).await
     }
 
-    /// The declared losses a lineage seeded with `seeds` crosses, by [`rtdb_unit_store::crypt::lineage::loss_links`].
+    /// The declared losses a lineage seeded with `seeds` crosses, by [`rtdb_lineage::lineage::loss_links`].
     #[cfg(test)]
-    pub(crate) async fn loss_links(&self, seeds: impl IntoIterator<Item = Uuid>) -> Result<rtdb_unit_store::crypt::lineage::LossLinks> {
-        rtdb_unit_store::crypt::lineage::loss_links(self.store.as_ref(), seeds).await
+    pub(crate) async fn loss_links(&self, seeds: impl IntoIterator<Item = Uuid>) -> Result<rtdb_lineage::lineage::LossLinks> {
+        rtdb_lineage::lineage::loss_links(self.store.as_ref(), seeds).await
     }
 }
 

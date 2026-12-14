@@ -217,10 +217,10 @@ pub async fn require_lineage_basis(store: &UnitStore, domain: &str, mut issuer: 
     let mut visited = BTreeSet::new();
     loop {
         if !visited.insert(issuer) {
-            return Err(Anomaly::from_code(rtdb_unit_store::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
+            return Err(Anomaly::from_code(rtdb_lineage::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
         }
         require_basis(store, domain, issuer, basis).await?;
-        let Some(parent) = rtdb_unit_store::crypt::lineage::lineage(store, issuer).await?.born_of else {
+        let Some(parent) = rtdb_lineage::lineage::lineage(store, issuer).await?.born_of else {
             return Ok(());
         };
         if basis > parent.source_through {

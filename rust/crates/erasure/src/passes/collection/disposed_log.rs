@@ -1,5 +1,5 @@
 use rtdb_log::DatabaseLog;
-use rtdb_unit_store::reclaim_ledger::{CollectionRecords, Tombstone};
+use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::Tombstone};
 use rtdb_value::error::Result;
 
 /// Completes existing key tombstones and retires the exact extents opened by the checked dropped ending.

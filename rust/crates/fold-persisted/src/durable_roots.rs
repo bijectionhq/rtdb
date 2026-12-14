@@ -843,11 +843,11 @@ pub async fn put_birth_root(
     let t_birth_hi = witnessed.map(|witness| witness.upper());
     record_birth(store, child, &root).await?;
     if let ColdRoot::Fork(fork) = &root && fork.shared.is_some() && fork.catalog_owner() == child {
-        rtdb_unit_store::crypt::lineage::reference_birth_root(store, fork.parent, child, fork.at, fork.root).await?;
+        rtdb_lineage::lineage::reference_birth_root(store, fork.parent, child, fork.at, fork.root).await?;
     }
     match (source, root.lost(), &root) {
         (Some(version), Some(lost), _) => {
-            rtdb_unit_store::crypt::lineage::record_loss(store, lost, child, version.0, t_birth_hi).await?;
+            rtdb_lineage::lineage::record_loss(store, lost, child, version.0, t_birth_hi).await?;
         }
         (Some(version), None, ColdRoot::Fork(fork)) => {
             let as_of = match (&fork.filtered, fork.cut) {
@@ -855,13 +855,13 @@ pub async fn put_birth_root(
                 (None, ForkCut::Exact { time, .. }) => Some(time),
                 (None, _) => fork.as_of(),
             };
-            let birth = rtdb_unit_store::crypt::lineage::Birth::Fork { at: version.0, as_of: as_of.map(|time| time.0) };
-            rtdb_unit_store::crypt::lineage::record_child(store, fork.parent, child, birth, t_birth_hi).await?;
+            let birth = rtdb_lineage::lineage::Birth::Fork { at: version.0, as_of: as_of.map(|time| time.0) };
+            rtdb_lineage::lineage::record_child(store, fork.parent, child, birth, t_birth_hi).await?;
         }
         _ => {}
     }
     if let ColdRoot::Fork(fork) = &root && fork.catalog_owner() != child {
-        rtdb_unit_store::crypt::lineage::reference_birth_root(
+        rtdb_lineage::lineage::reference_birth_root(
             store, fork.catalog_owner(), child, fork.at, fork.catalog_root().digest,
         ).await?;
     }
@@ -876,7 +876,7 @@ pub async fn put_birth_root(
 async fn registered_fork_version(store: &UnitStore, child: Uuid, cold: &ColdImage, fork: &ForkRoot) -> Result<Version> {
     if birth_object(store, child).await?.is_some_and(|birth| birth.object() == cold.object()) {
         // The birth object is published only after the selected version is written to the child's manifest.
-        return rtdb_unit_store::crypt::lineage::lineage(store, child).await?.born_of
+        return rtdb_lineage::lineage::lineage(store, child).await?.born_of
             .map(|parent| Version(parent.source_through)).ok_or_else(retained::unregistered);
     }
 
@@ -913,7 +913,7 @@ async fn registered_fork_version(store: &UnitStore, child: Uuid, cold: &ColdImag
 }
 
 async fn inherited_loss_version(store: &UnitStore, lost: Uuid) -> Result<Version> {
-    rtdb_unit_store::crypt::lineage::lineage(store, lost).await?
+    rtdb_lineage::lineage::lineage(store, lost).await?
         .born_of.map(|parent| Version(parent.source_through))
         .ok_or_else(|| malformed("an unflushed loss inherits a fork whose birth cut is missing"))
 }
@@ -934,8 +934,8 @@ pub async fn put_unflushed_loss_successor(
         (ColdRoot::Fork(mut fork), RootBasis::Fork { .. }) => {
             retained::RegisteredForkBirth::require(store, lost, &fork).await?;
             if fork.filtered.is_none() {
-                rtdb_unit_store::crypt::lineage::open_edge(store, fork.parent, successor, 0, Some((fork.at, fork.root))).await?;
-                rtdb_unit_store::crypt::lineage::root_edge(store, fork.parent, successor, fork.at, fork.root).await?;
+                rtdb_lineage::lineage::open_edge(store, fork.parent, successor, 0, Some((fork.at, fork.root))).await?;
+                rtdb_lineage::lineage::root_edge(store, fork.parent, successor, fork.at, fork.root).await?;
             }
             fork.birth_time = witnessed.upper();
             fork.custody_edep = fork.custody_edep.max(custody_edep);
@@ -959,7 +959,7 @@ async fn record_birth(store: &UnitStore, database: Uuid, root: &ColdRoot) -> Res
             return Err(Anomaly::from_code(crate::errors::BIRTH_ROOT, "A database is born only on an empty root or a fork root"));
         }
     };
-    rtdb_unit_store::crypt::lineage_secrets::write_birth(store, database, parent).await
+    rtdb_lineage::lineage_secrets::write_birth(store, database, parent).await
 }
 
 #[cfg(test)]
@@ -970,7 +970,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_unflushed_loss_carries_the_exact_birth_cut_below_the_checkpoint() {
-        use rtdb_unit_store::crypt::lineage::{self, Birth};
+        use rtdb_lineage::{lineage, lineage::Birth};
 
         let store = rtdb_unit_store::memory::units();
         let [parent, lost] = [1, 2].map(Uuid::from_u128);

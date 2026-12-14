@@ -1,7 +1,7 @@
 //! Prepares and acknowledges log appends under a single writer authority.
 
 use super::*;
-use rtdb_unit_store::crypt::lineage::hold_fence::{GateCheck, HoldGate};
+use rtdb_lineage::{lineage::hold_fence::GateCheck, lineage::hold_fence::HoldGate};
 
 pub(in crate::pipeline) struct Append {
     pub(super) genesis: Option<rtdb_tx::log_entry::GenesisAppend>,

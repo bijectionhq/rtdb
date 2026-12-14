@@ -70,7 +70,7 @@
       ],
       "require": {
         "registering a new fork birth checks its source before writing references": "ColdRoot::Fork\\(fork\\) => Some\\(registered_fork_version\\(store, child, cold, fork\\)\\.await\\?\\),[\\s\\S]*?record_birth\\(store, child, &root\\)\\.await\\?;[\\s\\S]*?async fn registered_fork_version\\([\\s\\S]*?if birth_object\\(store, child\\)\\.await\\?\\.is_some_and\\(\\|birth\\| birth\\.object\\(\\) == cold\\.object\\(\\)\\)[\\s\\S]*?\\.map\\(\\|parent\\| Version\\(parent\\.source_through\\)\\)\\.ok_or_else\\(retained::unregistered\\);[\\s\\S]*?retained::RegisteredForkBirth::current\\(store, lost\\)\\.await\\?[\\s\\S]*?let registered = retained::RegisteredRetainedRoot::require\\(store, fork\\.parent, Lsn\\(fork\\.at\\), fork\\.root\\)\\.await\\?;",
-        "unflushed loss checks the registered prior birth before pinning another edge": "\\(ColdRoot::Fork\\(mut fork\\), RootBasis::Fork \\{ \\.\\. \\}\\) => \\{\\s*retained::RegisteredForkBirth::require\\(store, lost, &fork\\)\\.await\\?;\\s*if fork\\.filtered\\.is_none\\(\\) \\{\\s*rtdb_unit_store::crypt::lineage::open_edge"
+        "unflushed loss checks the registered prior birth before pinning another edge": "\\(ColdRoot::Fork\\(mut fork\\), RootBasis::Fork \\{ \\.\\. \\}\\) => \\{\\s*retained::RegisteredForkBirth::require\\(store, lost, &fork\\)\\.await\\?;\\s*if fork\\.filtered\\.is_none\\(\\) \\{\\s*rtdb_lineage::lineage::open_edge"
       }
     },
     {

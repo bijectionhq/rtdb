@@ -18,13 +18,7 @@ use rtdb_tx::{
 };
 use rtdb_format::log_record::scope::{FreezeAttempt};
 use rtdb_typed::submit::{FamilyHoldVersion, Mutation};
-use rtdb_unit_store::crypt::{
-    lineage::{
-        self,
-        hold_fence::{self, Closes, FenceInstance, FencePhase, HoldFence, HoldGate, HoldLease, HoldLeaseState, HoldMarks, HoldOpen, RestoreParty},
-    },
-    lineage_secrets::lineage_of,
-};
+use rtdb_lineage::{lineage, lineage::hold_fence, lineage::hold_fence::Closes, lineage::hold_fence::FenceInstance, lineage::hold_fence::FencePhase, lineage::hold_fence::HoldFence, lineage::hold_fence::HoldGate, lineage::hold_fence::HoldLease, lineage::hold_fence::HoldLeaseState, lineage::hold_fence::HoldMarks, lineage::hold_fence::HoldOpen, lineage::hold_fence::RestoreParty, lineage_secrets::lineage_of};
 use rtdb_unit_store::{cache::BufferPool, unit_store::{LineageStore, UnitStore}};
 use rtdb_value::{
     coord::WriterEpoch,

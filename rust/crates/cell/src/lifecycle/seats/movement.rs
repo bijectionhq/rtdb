@@ -110,7 +110,7 @@ impl Seats {
     /// its family's slot holds an instance `db` issued, as the first split is (H.15.8); its own `HoldFenceClose` due removes it.
     /// A database with no birth record has no family, so no slot. Disposal follows End, so no instance is ever adopted.
     pub(in crate::lifecycle) async fn require_hold_drained(&self, db: Db) -> Result<()> {
-        use rtdb_unit_store::crypt::{lineage::hold_fence, lineage_secrets};
+        use rtdb_lineage::{lineage::hold_fence, lineage_secrets};
 
         let store = self.databases.opener().store();
         let family = match lineage_secrets::lineage_of(store.as_ref(), db.0).await {

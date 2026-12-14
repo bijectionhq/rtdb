@@ -27,7 +27,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_unit_store::keyrings::{KeyringRead, KeyringRegions, PublicationKeys, Successor};
-use rtdb_unit_store::reclaim_ledger::CollectionRecords;
+use rtdb_reclaim_ledger::collection::CollectionRecords;
 use {rtdb_value::{error::{Anomaly, ConflictKind, FaultKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectName, rtdb_keys::names::UnitSeal};
 use rtdb_log::{KeeperTime, Verdict};
 use uuid::Uuid;
@@ -134,8 +134,8 @@ impl LineageSuccessors {
     async fn lineage(&self) -> Result<&[[u8; 16]]> {
         self.lineage.get_or_try_init(|| async {
             let seeds = std::iter::once(self.database).chain(self.ancestors.iter().copied());
-            let lost = rtdb_unit_store::crypt::lineage::loss_links(self.store.as_ref(), seeds).await?;
-            let chain = rtdb_unit_store::crypt::lineage::through_losses(self.database, self.ancestors.clone(), &lost);
+            let lost = rtdb_lineage::lineage::loss_links(self.store.as_ref(), seeds).await?;
+            let chain = rtdb_lineage::lineage::through_losses(self.database, self.ancestors.clone(), &lost);
             Ok::<_, Anomaly>(std::iter::once(self.database).chain(chain).map(|db| *db.as_bytes()).collect())
         }).await.map(Vec::as_slice)
     }
@@ -629,7 +629,7 @@ impl Collector {
         let domain = self.storage.domain_name().to_owned();
         let mut outcomes = BTreeMap::new();
         // The successors record it as provenance; it fences nothing, since collection spares the uploads until named.
-        let writer_epoch = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(self.storage.store().as_ref()).registered_epoch(issuer).await?;
+        let writer_epoch = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.storage.store().as_ref()).registered_epoch(issuer).await?;
         let members = plan.members(issuer).await?;
         let resolved = match members.iter().find(|member| member.database == issuer) {
             Some(own) => self.storage.open_head(&own.catalog)?.map(|meta| (own, meta)),
@@ -643,7 +643,7 @@ impl Collector {
         let marking = self.storage.units().sealing(Arc::clone(&marks),
             rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(self.storage.store()), issuer, 0));
         // The issuer's predecessors through losses are among its own chain, so its chain's losses are all `family` reads.
-        let lost = rtdb_unit_store::crypt::lineage::loss_links(self.storage.store().as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
+        let lost = rtdb_lineage::lineage::loss_links(self.storage.store().as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);
         let source_cuts = plan::SourceCuts::read(self.storage.store().as_ref(), issuer, &members).await?;
         let (mut failed, mut unfinished): (Vec<(u64, Timestamp)>, Vec<(u64, Timestamp)>) = (Vec::new(), Vec::new());
@@ -738,7 +738,7 @@ impl Collector {
                     let answer_databases: BTreeSet<_> = members.iter().map(|member| member.database).collect();
                     for database in answer_databases {
                         use rtdb_typed::recorded_answer::RecordedAnswer;
-                        rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.storage.store()), database)
+                        rtdb_reclaim_ledger::held_answers::HeldAnswers::new(Arc::clone(self.storage.store()), database)
                             .purge_matching(self.storage.object_retirement(), |body| {
                                 // Judge the whole answer through its manifest, and retire an unrecognised body.
                                 if !RecordedAnswer::is_recorded_body(body) { return Ok(true); }

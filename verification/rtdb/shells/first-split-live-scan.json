@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/unit-store/src/reclaim_ledger.rs"
+        "rust/crates/reclaim-ledger/src/collection.rs"
       ],
       "require": {
         "home keeps its scan root in the collection union across a new root in the same epoch only (R87 §8(b))": "self\\.live\\.iter\\(\\)\\.chain\\(self\\.first_split_scan\\.iter\\(\\)\\)[\\s\\S]*?first_split_scan: \\(current\\.epoch == epoch\\)\\.then_some\\(current\\.first_split_scan\\)\\.flatten\\(\\),"

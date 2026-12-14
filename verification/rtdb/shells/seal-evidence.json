@@ -207,10 +207,10 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/receipt_seals.rs"
+        "rust/crates/reclaim-ledger/src/receipt_seals.rs"
       ],
       "require": {
-        "a restore retry receipt remains create only": "keep\\(store,\\s*restore_key\\(domain,\\s*database,\\s*retry\\)\\?,\\s*receipt\\)\\.await[\\s\\S]*?let name = crate::unit_name::UnitName::new\\(key\\)\\?;\\s*sealing\\.put_unit\\(&name, &rtdb_seal::layout::FIXED, bytes\\)\\.await\\?;\\s*Ok\\(\\(\\)\\)"
+        "a restore retry receipt remains create only": "keep\\(store,\\s*restore_key\\(domain,\\s*database,\\s*retry\\)\\?,\\s*receipt\\)\\.await[\\s\\S]*?let name = rtdb_unit_store::unit_name::UnitName::new\\(key\\)\\?;\\s*sealing\\.put_unit\\(&name, &rtdb_seal::layout::FIXED, bytes\\)\\.await\\?;\\s*Ok\\(\\(\\)\\)"
       }
     },
     {
@@ -262,7 +262,7 @@
         "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
       ],
       "require": {
-        "disposal sweeps the database kept seal prefix": "let\\s*mut\\s*objects\\s*=\\s*vec!\\[[\\s\\S]*?rtdb_unit_store::receipt_seals::prefix\\(domain,\\s*database\\),[\\s\\S]*?objects_and_claims:\\s*list\\(store,\\s*objects\\)\\.await\\?,"
+        "disposal sweeps the database kept seal prefix": "let\\s*mut\\s*objects\\s*=\\s*vec!\\[[\\s\\S]*?rtdb_reclaim_ledger::receipt_seals::prefix\\(domain,\\s*database\\),[\\s\\S]*?objects_and_claims:\\s*list\\(store,\\s*objects\\)\\.await\\?,"
       }
     },
     {
@@ -386,7 +386,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/seal_archive.rs"
+        "rust/crates/reclaim-ledger/src/seal_archive.rs"
       ],
       "require": {
         "collection retires packs strictly below the published floor": "(?=[\\s\\S]*partition_point\\(\\|pack\\| pack\\.range\\.last < position\\))(?=[\\s\\S]*manifest\\.packs\\[\\.\\.manifest\\.seek\\(floor\\)\\])"

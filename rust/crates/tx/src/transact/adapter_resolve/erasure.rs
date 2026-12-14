@@ -18,7 +18,7 @@ pub async fn retained_hold_versions(
     units: &BTreeSet<Vec<u8>>,
 ) -> Result<Vec<adapter::FamilyHoldVersion>> {
     use rtdb_fold_persisted::persisted::retained_table_history;
-    use rtdb_unit_store::crypt::lineage::hold_fence::fenced;
+    use rtdb_lineage::lineage::hold_fence::fenced;
     use rtdb_value::coord::DatabaseId;
 
     let registry = cells::definitions();

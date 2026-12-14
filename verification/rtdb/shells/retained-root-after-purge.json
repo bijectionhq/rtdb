@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/crypt/lineage.rs"
+        "rust/crates/lineage/src/lineage.rs"
       ],
       "require": {
         "admission promotes only the exact root held by the same edge revision": "if edge\\.newest != Some\\(self\\.root\\) \\{[^}]*return Err[\\s\\S]*?edge\\.roots\\.push\\(self\\.root\\);\\s*edge\\.newest = edge\\.roots\\.first\\(\\)\\.copied\\(\\);\\s*self\\.manifest\\.swap\\(store, &self\\.observed, encode\\(&self\\.lineage\\)\\?\\)\\.await"

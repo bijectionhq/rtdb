@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/unit-store/src/crypt/lineage/hold_fence.rs"
+        "rust/crates/lineage/src/lineage/hold_fence.rs"
       ],
       "require": {
         "HX a committing decision touching a held unit never appends": "if self\\.frames\\.iter\\(\\)\\.any\\(\\|\\(_, frame\\)\\| matches!\\(frame, GatedFrame::Commit\\(writes\\) if gating\\.meets\\(writes\\)\\)\\) \\{\\s*return Err\\(hold_gated\\(\\)\\);"

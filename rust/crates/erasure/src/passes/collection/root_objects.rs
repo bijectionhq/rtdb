@@ -94,7 +94,7 @@ pub(super) async fn retire_root_objects(
         && pin_floor.is_none_or(|held| held >= raised.time)
         && present_recovery_basis(head, newest)?
         && root_serves_pruned_floor(newest, &catalog, raised.position.min(restorable.position), raised.time).await?
-        && rtdb_unit_store::seal_archive::Archive::new(store.as_ref(), domain, db)
+        && rtdb_reclaim_ledger::seal_archive::Archive::new(store.as_ref(), domain, db)
             .signed_floor(rtdb_value::coord::Version(raised.position.min(restorable.position)), newest.through, facts).await?.is_some()
     {
         let materialized_birth = if meta.as_ref().is_some_and(|meta| meta.fork_edge().is_none()) {
@@ -180,7 +180,7 @@ async fn lineage_protected_roots(
     store: &UnitStore, db: Uuid,
 ) -> Result<(BTreeSet<(u64, [u8; 32])>, BTreeSet<(u64, [u8; 32])>)> {
     let records = CollectionRecords::new(store);
-    let lineage = rtdb_unit_store::crypt::lineage::lineage(store, db).await?;
+    let lineage = rtdb_lineage::lineage::lineage(store, db).await?;
     let fork_edge_roots: BTreeSet<(u64, [u8; 32])> = lineage.edges.values().flat_map(|edge| edge.pinned().copied()).collect();
     let mut birth_roots = BTreeSet::new();
     for (child, reference) in lineage::birth_root_references(store, db).await? {

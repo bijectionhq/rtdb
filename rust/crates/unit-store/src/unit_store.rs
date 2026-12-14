@@ -18,7 +18,6 @@ use bytes::Bytes;
 use sha2::{Digest, Sha256};
 use crate::artefact_io::{ArtefactStager, LocalArtefactStager, StagingDirectory};
 use rtdb_keys::keyrings::{Keyring, KeyringCommit};
-use rtdb_log::recovery_history::RecoveryHistory;
 use rtdb_seal::layout::Paging;
 use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId, rtdb_keys::names::UnitSeal};
 
@@ -209,10 +208,17 @@ struct Sealing {
     tag: Option<UploadTag>,
 }
 
+/// Independent regional custody for the original sealed bytes of an immutable object.
+#[async_trait]
+pub trait RecoveryCopies: Send + Sync {
+    async fn ship(&self, key: &ObjectKey, sealed: Bytes) -> Result<()>;
+    async fn retire(&self, key: &ObjectKey) -> Result<()>;
+}
+
 #[derive(Clone)]
 pub struct UnitStore {
     inner: Arc<ProviderBackend>,
-    recovery_history: Option<RecoveryHistory>,
+    recovery_history: Option<Arc<dyn RecoveryCopies>>,
     keys: Arc<UnitKeyrings>,
     sealing: Option<Sealing>,
     fork_staging: Option<WritingForkStaging>,
@@ -261,8 +267,8 @@ impl UnitStore {
     }
 
     /// Attaches the recovery history medium to the node that publishes and retires closures.
-    pub fn with_recovery_history(self, recovery_history: RecoveryHistory) -> Self {
-        Self { recovery_history: Some(recovery_history), ..self }
+    pub fn with_recovery_history(self, recovery_history: impl RecoveryCopies + 'static) -> Self {
+        Self { recovery_history: Some(Arc::new(recovery_history)), ..self }
     }
 
     pub fn has_recovery_history(&self) -> bool {
@@ -948,13 +954,6 @@ impl UnitStore {
         &self, directory: &ObjectKey, after: Option<&rtdb_blob::ListContinuation>, limit: usize,
     ) -> Result<rtdb_blob::ListPage> {
         self.inner.list_page(directory, after, limit, &self.read_ctx.current()).await
-    }
-
-    pub(crate) async fn list_register_page(
-        &self, directory: &ObjectKey, after: Option<&rtdb_blob::ListContinuation>, limit: usize,
-    ) -> Result<rtdb_blob::ListPage> {
-        raw_family(directory)?;
-        self.inner.registers.list_page(Some(directory), after, limit, &self.read_ctx.current()).await
     }
 
     pub async fn delete(&self, key: &ObjectKey) -> Result<()> {
@@ -1650,92 +1649,84 @@ mod tests {
         (blob, store, spaces, retirement)
     }
 
+    #[derive(Clone, Default)]
     struct RecoveryBucket {
-        inner: keyhome::MemoryKeyBucket,
-        unavailable: std::sync::atomic::AtomicBool,
+        copies: Arc<parking_lot::Mutex<std::collections::BTreeMap<ObjectKey, Bytes>>>,
+        unavailable: Arc<std::sync::atomic::AtomicBool>,
     }
 
-    impl logkeeper_proto::Objects for RecoveryBucket {
-        fn get<'a>(
-            &'a self, key: &'a str,
-        ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<(Bytes, logkeeper_proto::Tag)>, logkeeper_proto::RegisterError>> {
-            self.inner.get(key)
-        }
+    impl RecoveryBucket {
+        fn get(&self, key: &ObjectKey) -> Bytes { self.copies.lock()[key].clone() }
 
-        fn put_if<'a>(
-            &'a self, key: &'a str, value: Bytes, condition: logkeeper_proto::Condition,
-        ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_proto::Tag, logkeeper_proto::RegisterError>> {
-            Box::pin(async move {
-                if self.unavailable.load(std::sync::atomic::Ordering::Relaxed) {
-                    return Err(logkeeper_proto::RegisterError::Busy);
-                }
-                self.inner.put_if(key, value, condition).await
-            })
+        fn check_available(&self, key: &ObjectKey) -> Result<()> {
+            if self.unavailable.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(Error::Remote { key: key.to_string(), message: "Recovery storage is unavailable".into() });
+            }
+            Ok(())
         }
     }
 
-    impl logkeeper_proto::Bucket for RecoveryBucket {
-        fn name(&self) -> &str { self.inner.name() }
-
-        fn versioning(&self) -> logkeeper_contract::BoxFuture<'_, std::result::Result<logkeeper_proto::Versioning, logkeeper_proto::RegisterError>> {
-            self.inner.versioning()
+    #[async_trait]
+    impl RecoveryCopies for RecoveryBucket {
+        async fn ship(&self, key: &ObjectKey, sealed: Bytes) -> Result<()> {
+            self.check_available(key)?;
+            let mut copies = self.copies.lock();
+            match copies.entry(key.clone()) {
+                std::collections::btree_map::Entry::Vacant(slot) => { slot.insert(sealed); }
+                std::collections::btree_map::Entry::Occupied(slot) if slot.get().is_empty() => return Err(Error::ErasedUnderView),
+                std::collections::btree_map::Entry::Occupied(slot) if slot.get() != &sealed => return Err(Error::ConflictingObject(key.to_string())),
+                std::collections::btree_map::Entry::Occupied(_) => {}
+            }
+            Ok(())
         }
 
-        fn delete<'a>(&'a self, key: &'a str) -> logkeeper_contract::BoxFuture<'a, std::result::Result<(), logkeeper_proto::RegisterError>> {
-            self.inner.delete(key)
-        }
-
-        fn list<'a>(&'a self, prefix: &'a str) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Vec<String>, logkeeper_proto::RegisterError>> {
-            self.inner.list(prefix)
+        async fn retire(&self, key: &ObjectKey) -> Result<()> {
+            self.check_available(key)?;
+            self.copies.lock().insert(key.clone(), Bytes::new());
+            Ok(())
         }
     }
 
     #[tokio::test]
     async fn erase_closure_publication_and_retirement_wait_for_the_recovery_copy() {
-        use logkeeper_proto::Objects;
-        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::atomic::Ordering;
 
         let (_, store, _, retirement) = provider_store().await;
-        let replica = Arc::new(RecoveryBucket {
-            inner: keyhome::MemoryKeyBucket::new("recovery-history"),
-            unavailable: AtomicBool::new(true),
-        });
-        let store = store.with_recovery_history(RecoveryHistory::new(replica.clone()));
+        let replica = RecoveryBucket::default();
+        replica.unavailable.store(true, Ordering::Relaxed);
+        let store = store.with_recovery_history(replica.clone());
         let key = ObjectKey::new("data/d/erase-ledger/a/0000000000000001").unwrap();
         store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_seal::layout::FIXED, Bytes::from_static(b"closure")).await.unwrap();
 
         assert!(matches!(store.publish_erase_closure([key.clone()]).await, Err(Error::Remote { .. })));
         replica.unavailable.store(false, Ordering::Relaxed);
         store.publish_erase_closure([key.clone()]).await.unwrap();
-        let (sealed, _) = replica.get(key.as_str()).await.unwrap().unwrap();
+        let sealed = replica.get(&key);
         assert_eq!(&store.open_sealed(&key, &sealed).await.unwrap()[..], b"closure");
 
         let retirement = crate::retirement::ObjectRetirement::new(Arc::new(retirement));
         replica.unavailable.store(true, Ordering::Relaxed);
         assert!(retirement.retire(&store, &key).await.is_err());
-        assert_eq!(replica.get(key.as_str()).await.unwrap().unwrap().0, sealed);
+        assert_eq!(replica.get(&key), sealed);
         assert!(store.read_object(&key, ObjectRead::Whole).await.is_ok());
 
         replica.unavailable.store(false, Ordering::Relaxed);
         retirement.retire(&store, &key).await.unwrap();
-        assert!(replica.get(key.as_str()).await.unwrap().unwrap().0.is_empty());
+        assert!(replica.get(&key).is_empty());
         assert!(matches!(store.read_object(&key, ObjectRead::Whole).await, Err(Error::MissingObject(_))));
-        let replica = RecoveryHistory::new(replica);
         assert!(matches!(replica.ship(&key, sealed).await, Err(Error::ErasedUnderView)));
     }
 
     #[tokio::test]
     async fn checkpoint_dependencies_ship_with_their_original_seal() {
-        use logkeeper_proto::Objects;
-
         let (raw, store, _) = store().await;
-        let replica = Arc::new(keyhome::MemoryKeyBucket::new("recovery-history"));
-        let store = store.with_recovery_history(RecoveryHistory::new(replica.clone()));
+        let replica = RecoveryBucket::default();
+        let store = store.with_recovery_history(replica.clone());
         let key = ObjectKey::new("catalog/a").unwrap();
         store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_seal::layout::FIXED, Bytes::from_static(b"page")).await.unwrap();
 
         store.ship_recovery_object(&key).await.unwrap();
-        let recovered = replica.get(key.as_str()).await.unwrap().unwrap().0;
+        let recovered = replica.get(&key);
         assert_eq!(recovered, raw.read_object(&key, ObjectRead::Whole).await.unwrap());
         assert_ne!(recovered, Bytes::from_static(b"page"));
         assert!(matches!(store.ship_recovery_object(&ObjectKey::new("collection/roots/a").unwrap()).await, Err(Error::InvalidKey(_))));
@@ -1743,7 +1734,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_recovery_copy_stops_opening_under_its_replica_keyring_after_a_puncture() {
-        use logkeeper_proto::{Bucket, Objects};
+        use logkeeper_proto::Bucket;
         use rtdb_keys::keyrings::{LineageSecrets, PublicationKeyHome};
 
         let primary: Arc<dyn Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
@@ -1755,12 +1746,12 @@ mod tests {
             Arc::new(LineageSecrets::with_clock(Arc::new(home), kms.clone(), clock.clone())), clock.clone(),
         ));
         let (_, store) = open_at_root(keys, PlaintextTier::Off);
-        let history = Arc::new(keyhome::MemoryKeyBucket::new("recovery-history"));
-        let store = store.with_recovery_history(RecoveryHistory::new(history.clone()));
+        let history = RecoveryBucket::default();
+        let store = store.with_recovery_history(history.clone());
         let key = ObjectKey::new("data/d/erase-ledger/a/0000000000000001").unwrap();
         store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_seal::layout::FIXED, Bytes::from_static(b"closure")).await.unwrap();
         store.publish_erase_closure([key.clone()]).await.unwrap();
-        let (sealed, _) = history.get(key.as_str()).await.unwrap().unwrap();
+        let sealed = history.get(&key);
 
         let replica_home = PublicationKeyHome::open("test", replica_keys, Arc::new(keyhome::MemoryKeyBucket::new("new-replica"))).await.unwrap();
         let replica_lineage = Arc::new(LineageSecrets::with_clock(Arc::new(replica_home), kms, clock.clone()));

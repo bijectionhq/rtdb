@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/reclaim_ledger.rs"
+        "rust/crates/reclaim-ledger/src/collection.rs"
       ],
       "require": {
         "a segment drop records its admitted extent before Logkeeper deletes it, and settles its keys after (SHARD-v2 R1)": "async fn drop_prepared_segment\\([\\s\\S]*?let \\(retirement, started\\) = self\\.begin_segment_drop\\(log\\.database\\(\\), id, extent\\).await[\\s\\S]*?self\\.send_segment_drop\\(log, segment, extent, coverage, request\\)\\.await[\\s\\S]*?match log\\.drop_covered_segment\\(segment, coverage\\)\\.await \\{\\s*Ok\\(acknowledgement\\) => \\{\\s*self\\.acknowledge_segment_drop\\(log, extent, acknowledgement\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;\\s*return Ok\\(DropDisposition::Dropped\\);[\\s\\S]*?Refusal::Needed \\{ \\.\\. \\} => \\{[\\s\\S]*?self\\.withdraw_segment_drop\\(attempt\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;[\\s\\S]*?Ok\\(DropDisposition::StillNeeded\\)"

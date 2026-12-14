@@ -585,7 +585,7 @@ mod tests {
         ).unwrap();
         crate::durable_roots::root_object(PARENT, through).unwrap()
             .write(catalogs.store.as_ref(), image.object().encode().unwrap()).await.unwrap();
-        rtdb_unit_store::reclaim_ledger::CollectionRecords::new(catalogs.store.as_ref())
+        rtdb_reclaim_ledger::collection::CollectionRecords::new(catalogs.store.as_ref())
             .write_root_register(PARENT, 1, [(root_lsn.0, root.digest)], None).await.unwrap();
         ForkPin { root_lsn, root: root.digest, cap: None, exact: None }
     }

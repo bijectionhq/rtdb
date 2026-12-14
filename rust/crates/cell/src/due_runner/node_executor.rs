@@ -822,7 +822,7 @@ mod tests {
         use crate::test_support::hosted_cell::HostedCell;
         use rtdb_format::log_record::scope::FreezeAttempt;
         use rtdb_store::register::NodeId;
-        use rtdb_unit_store::crypt::lineage::hold_fence::{HoldFence, HoldOpen, SlotRecord};
+        use rtdb_lineage::{lineage::hold_fence::HoldFence, lineage::hold_fence::HoldOpen, lineage::hold_fence::SlotRecord};
         use rtdb_value::{error::BusyKind, timestamp::Timestamp};
 
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));

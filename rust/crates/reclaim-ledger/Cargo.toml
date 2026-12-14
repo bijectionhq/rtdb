@@ -1,0 +1,33 @@
+[package]
+name = "rtdb-reclaim-ledger"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+bytes.workspace = true
+futures.workspace = true
+logkeeper-contract.workspace = true
+rtdb-blob.workspace = true
+rtdb-history.workspace = true
+rtdb-index.workspace = true
+rtdb-keys.workspace = true
+rtdb-lineage.workspace = true
+rtdb-log.workspace = true
+rtdb-seal.workspace = true
+rtdb-store.workspace = true
+rtdb-unit-store.workspace = true
+rtdb-value.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+rtdb-format.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

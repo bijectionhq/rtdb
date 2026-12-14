@@ -10,10 +10,12 @@ publish.workspace = true
 [features]
 default = []
 hosted = ["multi", "dep:rtdb-adapter-cell", "dep:rtdb-adapter-protocol", "dep:rtdb-crypto", "dep:rtdb-wire", "dep:rtdb-adapter-api", "dep:rtdb-blob", "dep:rtdb-edge", "dep:rtdb-log", "rtdb-log/memory", "dep:rtdb-pool-feed", "dep:rtdb-store", "dep:logkeeper", "dep:logkeeper-contract", "dep:tonic", "dep:tower", "hyper/http2"]
-multi = ["dep:logkeeper-proto", "dep:rtdb-cell", "dep:rtdb-history", "dep:rtdb-fold-core", "dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-unit-store", "dep:rtdb-erasure", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-maintenance"]
+multi = ["dep:rtdb-reclaim-ledger", "dep:rtdb-lineage", "dep:logkeeper-proto", "dep:rtdb-cell", "dep:rtdb-history", "dep:rtdb-fold-core", "dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-unit-store", "dep:rtdb-erasure", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-maintenance"]
 cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
 
 [dependencies]
+rtdb-reclaim-ledger = { workspace = true, optional = true }
+rtdb-lineage = { workspace = true, optional = true }
 rtdb-index.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rtdb-wire = { workspace = true, features = ["grpc"], optional = true }
@@ -93,6 +95,8 @@ tracing.workspace = true
 rtdb-crypto = { workspace = true, optional = true }
 
 [dev-dependencies]
+rtdb-reclaim-ledger.workspace = true
+rtdb-lineage.workspace = true
 rtdb-delivery.workspace = true
 rtdb-pg-codec.workspace = true
 rtdb-embedded.workspace = true

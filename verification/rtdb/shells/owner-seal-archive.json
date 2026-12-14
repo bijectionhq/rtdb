@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/unit-store/src/seal_archive.rs"
+        "rust/crates/reclaim-ledger/src/seal_archive.rs"
       ],
       "note": "SHARD-v2 \u00a71 keeps Version distinct from Lsn; certified archive bounds are physical.",
       "require": {

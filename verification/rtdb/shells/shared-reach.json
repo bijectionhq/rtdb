@@ -15,7 +15,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/reclaim_ledger.rs"
+        "rust/crates/reclaim-ledger/src/collection.rs"
       ],
       "require": {
         "a retirement record never retires a key it adds (SHARD-v2 §2, K11)": "\\.filter\\(\\|object\\| !object\\.as_ref\\(\\)\\.is_ok_and\\(\\|object\\| added\\.contains\\(object\\)\\)\\)"

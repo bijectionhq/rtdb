@@ -4,7 +4,6 @@
 extern crate self as rtdb_unit_store;
 
 pub mod crypt;
-pub mod held_answers;
 pub mod cache;
 pub mod plaintext_cache;
 pub mod unit_store;
@@ -17,11 +16,8 @@ pub mod object_store;
 pub mod page_view;
 pub mod passthrough;
 pub mod publication;
-pub mod reclaim_ledger;
 pub mod errors;
-pub mod receipt_seals;
 pub mod retirement;
-pub mod seal_archive;
 
 pub use rtdb_blob::io_region;
 pub use rtdb_blob::{

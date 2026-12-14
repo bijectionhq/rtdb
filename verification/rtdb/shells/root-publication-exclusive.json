@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/crypt/lineage/hold_fence.rs"
+        "rust/crates/lineage/src/lineage/hold_fence.rs"
       ],
       "require": {
         "H.18 a publication is added beside any instance; holds stay mutually exclusive (REDESIGNED \u00a72.10-H.19 U6: a standing hold answers Busy, never an instance beside it)": "if let Some\\(standing\\) = slot\\.instances\\.iter\\(\\)\\.find\\(\\|instance\\| instance\\.is_hold\\(\\)\\) \\{[\\s\\S]*?return Ok\\(if superseded \\{ SlotEdit::Write\\(busy\\) \\} else \\{ SlotEdit::Keep\\(busy\\) \\}\\);\\s*\\}",
@@ -29,7 +29,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs"
+        "rust/crates/lineage/src/lineage/hold_fence/gate.rs"
       ],
       "require": {
         "H.16.1 a Publishing instance gates every unit": "HeldUnits::All => gating\\.all = true,"

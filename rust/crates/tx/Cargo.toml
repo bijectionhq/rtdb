@@ -7,6 +7,8 @@ license.workspace = true
 publish = false
 
 [dependencies]
+rtdb-reclaim-ledger.workspace = true
+rtdb-lineage.workspace = true
 rtdb-index.workspace = true
 rtdb-typed.workspace = true
 rtdb-history.workspace = true

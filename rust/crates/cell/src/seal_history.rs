@@ -2,7 +2,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 
 use logkeeper_contract::{BatchSeal, Digest32, Lsn, Refusal, SegmentGenesis, SegmentId, chain_base};
-use rtdb_unit_store::seal_archive::Archive;
+use rtdb_reclaim_ledger::seal_archive::Archive;
 use rtdb_log::{DatabaseLog, log_error, segment_continuity::SegmentContinuation};
 use rtdb_value::coord::Version;
 use rtdb_history::writer_evidence::VerifiedSeal;
@@ -168,7 +168,7 @@ impl SealHistory {
     /// retained restore index resolves it to, at its own home LSN, or, where none is indexed, the database's signed birth when that
     /// birth is a loss successor whose signed first version is `version`. Anything else is unsealable.
     pub(crate) async fn predecessor(&self, log: &DatabaseLog, version: Version) -> Result<Predecessor, HistoryError> {
-        if let Some(restore) = rtdb_unit_store::receipt_seals::restore_marker(self.store.as_ref(), &self.domain, &log.db, version, log.facts()).await? {
+        if let Some(restore) = rtdb_reclaim_ledger::receipt_seals::restore_marker(self.store.as_ref(), &self.domain, &log.db, version, log.facts()).await? {
             return Ok(Predecessor::Restored(restore));
         }
         if let Some(birth) = self.kept_any_birth(log).await? {

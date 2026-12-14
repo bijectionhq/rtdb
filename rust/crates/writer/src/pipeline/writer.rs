@@ -24,7 +24,7 @@ use std::{
 use sha2::{Digest, Sha256};
 use logkeeper_contract::{Lsn, Predecessor, SegmentId};
 use rtdb_effects::Tick;
-use rtdb_unit_store::reclaim_ledger::{CollectionRecords, SegmentExtent, SegmentRetirementState};
+use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::SegmentExtent, collection::SegmentRetirementState};
 use rtdb_log::SegmentLogError;
 use rtdb_store::register::{Cell, Db, RegisterStore};
 use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration, WriterEpoch};
@@ -470,7 +470,7 @@ impl WriterHandle {
 
         maintenance_authority::require_public_submit(&submit)?;
         let database = Uuid::from_bytes(self.database_id);
-        let local = rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), database);
+        let local = rtdb_reclaim_ledger::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), database);
         let holds: &dyn rtdb_tx::transact::AnswerHolds = self.answer_holds.get().map_or(&local as &dyn rtdb_tx::transact::AnswerHolds, Arc::as_ref);
         let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn).with_submit_work(work)
             .with_span(options.span)
@@ -2797,7 +2797,7 @@ mod waiting_tests {
         let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
         let pages = rtdb_fold_persisted::history::StagingPageReader::new(&writer.store);
         let protected = writer.head().meta.staging_root().reachable_objects(&pages).await.unwrap();
-        let claims = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(&writer.store).log_tail_claims(DATABASE).await.unwrap();
+        let claims = rtdb_reclaim_ledger::collection::CollectionRecords::new(&writer.store).log_tail_claims(DATABASE).await.unwrap();
         let tail = claims.into_iter().map(|claim| claim.object).collect::<BTreeSet<_>>();
         assert!(!protected.is_empty());
         assert!(protected.is_subset(&tail));
@@ -2934,7 +2934,7 @@ mod waiting_tests {
         use rtdb_fold_persisted::history::StagingPageReader;
         use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
         use rtdb_typed::submit::Submit;
-        use rtdb_unit_store::reclaim_ledger::CollectionRecords;
+        use rtdb_reclaim_ledger::collection::CollectionRecords;
 
         let cell = Cell::new();
         cell.create(DATABASE).await;

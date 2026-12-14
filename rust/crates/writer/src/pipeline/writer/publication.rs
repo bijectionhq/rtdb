@@ -6,10 +6,8 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_cow_tree::{AllocatedPageStore, PageReader};
 use rtdb_fold_persisted::history::{StagingPageReader, StagingRoot, StagingRootEdit};
 use rtdb_format::cow_page::{PageDescriptor, RootRef};
-use rtdb_unit_store::{
-    allocation::ObjectAllocator,
-    reclaim_ledger::{CollectionRecords, StagedPayloadKey}, unit_name::UnitName, unit_store::UnitStore,
-};
+use rtdb_unit_store::{allocation::ObjectAllocator, unit_name::UnitName, unit_store::UnitStore};
+use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::StagedPayloadKey};
 use rtdb_value::{error::{IncorrectKind, PublicationMoveCause, Result}, object::PhysicalObjectName, unit_digest::ProtectedUnits};
 use uuid::Uuid;
 
@@ -47,7 +45,7 @@ pub(super) async fn retire_unheld_payloads(
             }
             if payload.seal.lineage != lineage {
                 return Err(rtdb_value::error::Anomaly::from_code(
-                    rtdb_unit_store::errors::COLLECTION_KEY, "The staged payload key belongs to another lineage"));
+                    rtdb_reclaim_ledger::errors::COLLECTION_KEY, "The staged payload key belongs to another lineage"));
             }
             records.retire_staged_payload(database, payload).await?;
         }
@@ -406,7 +404,7 @@ impl WriterCore {
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let current = self.state().transactions.head().with_lineage_erasures(self.erasure_reader.current());
         let predecessor_position = self.state().stream.version(self.state().head)?.0;
-        let holds = rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), self.options.database);
+        let holds = rtdb_reclaim_ledger::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), self.options.database);
         let request = directory.prepare_publish(current.meta.staging_root(), id, manifest, tail, within, visibility, current.snapshot(), predecessor_position).await?
             .with_custody_edep(custody_edep)?
             .with_binding_adoption(adoption)

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_erase_ledger::erase_ledger::ErasureReader;
-use rtdb_unit_store::crypt::lineage::hold_fence::HoldFence;
+use rtdb_lineage::lineage::hold_fence::HoldFence;
 use rtdb_value::{coord::{Lsn, Version}, error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
@@ -238,7 +238,7 @@ impl ErasureView<'_> {
         &self, request: &rtdb_tx::transact::GuardedWrite,
     ) -> Result<rtdb_tx::transact::GuardedWrite> {
         use logkeeper_contract::{Head, Refusal};
-        use rtdb_unit_store::reclaim_ledger::CollectionRecords;
+        use rtdb_reclaim_ledger::collection::CollectionRecords;
 
         let mut request = request.clone();
         request = self.admit_unit_bindings(request).await?;
@@ -316,7 +316,7 @@ impl ErasureView<'_> {
         let marked = ledger.publish_and_mark(position).await?;
         if marked < position {
             // H.19 U5: a publication is never removed unpublished.
-            return Err(rtdb_unit_store::crypt::lineage::hold_fence::fenced());
+            return Err(rtdb_lineage::lineage::hold_fence::fenced());
         }
         fence.close(store).await?;
         Ok(marked)
@@ -359,7 +359,7 @@ impl ErasureView<'_> {
         };
         let (store, database) = (self.database.store.as_ref(), self.database.options.database);
         let scope: Vec<uuid::Uuid> = std::iter::once(database)
-            .chain(rtdb_unit_store::crypt::lineage::descendants(store, database).await?).collect();
+            .chain(rtdb_lineage::lineage::descendants(store, database).await?).collect();
         let publication = self.database.flush_read().publications()?.publication();
         ledger.write_with_kept_totals(publication.store.as_ref(), rtdb_erase_ledger::erase_ledger::OwedEntry {
             position, t_e: owed.t_e(), erase_by, erased: owed.erased(), versions: owed.versions(), units: owed.units(),

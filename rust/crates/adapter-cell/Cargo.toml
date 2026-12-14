@@ -78,6 +78,8 @@ tokio-util.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-reclaim-ledger.workspace = true
+rtdb-lineage.workspace = true
 logkeeper.workspace = true
 logkeeper-testkit.workspace = true
 parking_lot.workspace = true

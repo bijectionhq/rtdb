@@ -482,7 +482,7 @@ async fn pool_watch_waits_for_the_fenced_end_of_a_roll() {
 #[tokio::test]
 async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_retired_anchor() {
     use rtdb_cell::seal_history::{HistoryStart, SealHistory};
-    use rtdb_unit_store::seal_archive::{Archive, SegmentRange};
+    use rtdb_reclaim_ledger::{seal_archive::Archive, seal_archive::SegmentRange};
     use rtdb_log::restorable_floor::RestorableFloor;
 
     let fixture = Fixture::new();
@@ -1557,7 +1557,7 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
 #[tokio::test]
 async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     use rtdb_cell::seal_history::SealHistory;
-    use rtdb_unit_store::seal_archive::{Archive, SegmentRange};
+    use rtdb_reclaim_ledger::{seal_archive::Archive, seal_archive::SegmentRange};
     use rtdb_log::restorable_floor::RestorableFloor;
 
     let fixture = Fixture::new();
@@ -2286,7 +2286,7 @@ async fn feed_range_reader(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -
 #[tokio::test]
 async fn fired_deadline_prefix_pages_skip_unreadable_tables_before_counting_or_resuming() {
     use rtdb_cell::head_access::SealedChangesReader;
-    use rtdb_unit_store::crypt::lineage_secrets::write_birth;
+    use rtdb_lineage::lineage_secrets::write_birth;
     use proto::fired_deadlines_page::Remainder;
     use rtdb_cell::{fired_dues::FiredDue, grant_roots::GrantRoots};
 use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};

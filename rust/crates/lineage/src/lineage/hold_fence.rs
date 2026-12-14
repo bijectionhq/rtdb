@@ -738,12 +738,12 @@ fn hold_gated() -> Anomaly {
 
 /// Deletes a disposed stream's lease alongside its other lineage records.
 pub async fn delete_lease(store: &UnitStore, family: Uuid, stream: Uuid) -> Result<()> {
-    crate::passthrough::delete_missing_ok(store, &lease_key(family, stream)?).await
+    rtdb_unit_store::passthrough::delete_missing_ok(store, &lease_key(family, stream)?).await
 }
 
 /// Retires a dead family's slot after destroying its lineage secret.
 /// The caller has removed the last member and fenced new births.
-pub(in crate::crypt) async fn retire_slot(
+pub(crate) async fn retire_slot(
     store: &UnitStore, family: Uuid, destroy: impl std::future::Future<Output = Result<()>>,
 ) -> Result<()> {
     let slot = SlotRecord::read(store, family).await?;
@@ -782,7 +782,7 @@ mod tests {
 
     #[tokio::test]
     async fn retirement_waits_for_every_hold_instance_waiter_and_lease() {
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         let family = Uuid::from_u128(1);
         let stream = Uuid::from_u128(2);
         let key = slot_key(family).unwrap();
@@ -859,7 +859,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_slot_generation_moves_only_when_its_instance_set_changes() {
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         let family = Uuid::from_u128(1);
         let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
         let hold = HoldFence::hold(family, family, [2; 32], attempt, [(b"hold".to_vec(), [[7; 32]].into())].into());
@@ -895,7 +895,7 @@ mod tests {
     /// admits the next hold.
     #[tokio::test]
     async fn an_issuer_restore_takes_the_hold_party_in_the_queue() {
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         let family = Uuid::from_u128(1);
         let attempt = FreezeAttempt { coordinator: 1, epoch: 1, h: 0 };
         let hold = HoldFence::hold(family, family, [2; 32], attempt, [(b"hold".to_vec(), [[7; 32]].into())].into());
@@ -919,7 +919,7 @@ mod tests {
 
     #[tokio::test]
     async fn either_writer_can_expire_an_abandoned_ordinary_head() {
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
         for placed in [false, true] {
             let family = Uuid::new_v4();
@@ -962,7 +962,7 @@ mod tests {
     /// a non-grant close once granted, and becomes a fresh publication of `v`'s mark in one CAS.
     #[tokio::test]
     async fn a_hold_is_bound_to_its_decision_and_replaced_by_its_publication() {
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         let family = Uuid::from_u128(1);
         let attempt = FreezeAttempt { coordinator: 1, epoch: 1, h: 0 };
         let hold = HoldFence::hold(family, family, [2; 32], attempt, [(b"hold".to_vec(), [[7; 32]].into())].into());

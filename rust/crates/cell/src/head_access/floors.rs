@@ -20,7 +20,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_unit_store::crypt::lineage::{self, Birth, Parent};
+use rtdb_lineage::{lineage, lineage::Birth, lineage::Parent};
 use rtdb_value::coord::Version;
 use rtdb_value::error::{IncorrectKind, Kind, LimitKind};
 

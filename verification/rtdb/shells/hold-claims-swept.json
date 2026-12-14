@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs"
+        "rust/crates/lineage/src/lineage/hold_fence/gate.rs"
       ],
       "require": {
         "HG4 lease renewal opens the live hold lease before reading its fence slot": "self\\.open_lease\\(&mut state\\)\\.await\\?;\\s*\\}[\\s\\S]*?SlotRecord::current\\(&self\\.store, self\\.family\\)\\.await\\?;"

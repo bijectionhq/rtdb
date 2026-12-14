@@ -29,7 +29,7 @@ use rtdb_index::section::{Section, SectionKey};
 use rtdb_unit_store::cache::BufferPool;
 use crate::{allocation::FreshNames, key_tables::put_section};
 use rtdb_keys::lineage::{LineageKeys, LineageSecrets, ObjectNameKey};
-use rtdb_unit_store::reclaim_ledger::CollectionRecords;
+use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_keys::StorageDomain;
 use rtdb_unit_store::keyrings::PublicationKeys;
 use rtdb_unit_store::unit_store::UnitStore;
@@ -90,8 +90,8 @@ impl SectionPlan {
 /// `db_id` followed by its lineage chain through `ancestors`, nearest first, declared losses included, from the birth
 /// records `store` holds.
 pub async fn lineage_chain(store: &UnitStore, db_id: Uuid, ancestors: Vec<Uuid>) -> Result<Vec<Uuid>> {
-    let lost = rtdb_unit_store::crypt::lineage::loss_links(store, std::iter::once(db_id).chain(ancestors.iter().copied())).await?;
-    Ok(std::iter::once(db_id).chain(rtdb_unit_store::crypt::lineage::through_losses(db_id, ancestors, &lost)).collect())
+    let lost = rtdb_lineage::lineage::loss_links(store, std::iter::once(db_id).chain(ancestors.iter().copied())).await?;
+    Ok(std::iter::once(db_id).chain(rtdb_lineage::lineage::through_losses(db_id, ancestors, &lost)).collect())
 }
 
 /// Passive: one storage domain's job planning and building, over the domain's units read as stored.

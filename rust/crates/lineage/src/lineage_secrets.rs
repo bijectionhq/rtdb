@@ -2,14 +2,14 @@
 //!
 //! Each database's birth record contains the founder of its fork family.
 
-use crate::unit_store::UnitStore;
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::sync::{Arc, Mutex};
 
-use crate::passthrough::{framed, unframed};
+use rtdb_unit_store::passthrough::{framed, unframed};
 use rtdb_keys::{keyrings::LineageSecrets as KeyHomeSecrets, names::LineageId};
 use rtdb_blob::error::Error as StorageError;
-use crate::passthrough::Passthrough;
+use rtdb_unit_store::passthrough::Passthrough;
 use rtdb_blob::key::ObjectKey;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_keys::lineage::{LineageSecret, LineageSecrets}, rtdb_budget::lru::Lru};
 use uuid::Uuid;
@@ -48,7 +48,7 @@ pub async fn forget_birth(store: &UnitStore, database: Uuid) -> Result<()> {
     if let Some(founder) = birth_founder(store, database).await? && founder != database {
         super::lineage::hold_fence::delete_lease(store, founder, database).await?;
     }
-    crate::passthrough::delete_missing_ok(store, &record_key(database)?).await
+    rtdb_unit_store::passthrough::delete_missing_ok(store, &record_key(database)?).await
 }
 
 /// Whether `database`'s birth record identifies it as its family's founder.
@@ -202,7 +202,7 @@ mod tests {
 
     #[tokio::test]
     async fn every_descendant_of_a_founder_derives_its_secret_and_its_iids() {
-        let store: Arc<UnitStore> = Arc::new(crate::memory::units());
+        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
         write_birth(store.as_ref(), ROOT, ROOT).await.unwrap();
         write_birth(store.as_ref(), CHILD, ROOT).await.unwrap();
         write_birth(store.as_ref(), GRANDCHILD, CHILD).await.unwrap();
@@ -215,7 +215,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_descendant_resolves_its_founder_after_an_intermediate_birth_is_gone() {
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         write_birth(&store, ROOT, ROOT).await.unwrap();
         write_birth(&store, CHILD, ROOT).await.unwrap();
         write_birth(&store, GRANDCHILD, CHILD).await.unwrap();
@@ -225,14 +225,14 @@ mod tests {
 
     #[tokio::test]
     async fn an_unframed_birth_record_is_refused() {
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         record(CHILD).unwrap().write(&store, bytes::Bytes::copy_from_slice(ROOT.as_bytes())).await.unwrap();
         assert_eq!(lineage_of(&store, CHILD).await.unwrap_err().code, crate::errors::BIRTH_RECORD_FORMAT);
     }
 
     #[tokio::test]
     async fn an_evicted_founder_is_recovered_from_birth_records() {
-        let store: Arc<UnitStore> = Arc::new(crate::memory::units());
+        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
         write_birth(store.as_ref(), ROOT, ROOT).await.unwrap();
         write_birth(store.as_ref(), CHILD, ROOT).await.unwrap();
         let secrets = secrets(store).await;
@@ -245,7 +245,7 @@ mod tests {
 
     #[tokio::test]
     async fn two_founders_derive_different_secrets() {
-        let store: Arc<UnitStore> = Arc::new(crate::memory::units());
+        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
         write_birth(store.as_ref(), ROOT, ROOT).await.unwrap();
         write_birth(store.as_ref(), OTHER, OTHER).await.unwrap();
         let secrets = secrets(store).await;
@@ -255,7 +255,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_database_without_a_birth_record_refuses() {
-        let store: Arc<UnitStore> = Arc::new(crate::memory::units());
+        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
         assert_eq!(write_birth(store.as_ref(), CHILD, ROOT).await.unwrap_err().code.name, "rtdb/lineage-unresolved");
         let secrets = secrets(store).await;
         for database in [OTHER, CHILD] {
@@ -265,7 +265,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_founded_database_derives_its_own_secret_and_refuses_another_family() {
-        let store: Arc<UnitStore> = Arc::new(crate::memory::units());
+        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
         let secrets = secrets(Arc::clone(&store)).await;
         assert_eq!(secret(&secrets, OTHER).await.unwrap_err().code.name, "rtdb/lineage-unresolved");
         secrets.found(OTHER).await.unwrap();
@@ -278,7 +278,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_database_is_born_into_one_family() {
-        let store: Arc<UnitStore> = Arc::new(crate::memory::units());
+        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
         write_birth(store.as_ref(), ROOT, ROOT).await.unwrap();
         write_birth(store.as_ref(), CHILD, ROOT).await.unwrap();
         write_birth(store.as_ref(), CHILD, ROOT).await.unwrap();

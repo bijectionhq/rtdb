@@ -6,7 +6,7 @@ use rtdb_log::log_error;
 use rtdb_log::scoped_head::{HeadObservation, RecordedCut};
 use rtdb_value::coord::Version;
 use rtdb_store::register::Db;
-use rtdb_unit_store::crypt::lineage::ChildBirth;
+use rtdb_lineage::lineage::ChildBirth;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{Seats, head_moved};
@@ -76,7 +76,7 @@ impl Seats {
         if !evidence.is_split() {
             let successor = Db(evidence.successor);
             let buffers = self.databases.opener().buffers();
-            let birth = rtdb_unit_store::crypt::lineage::child_birth(
+            let birth = rtdb_lineage::lineage::child_birth(
                 buffers.object_store().as_ref(),
                 db.0,
                 successor.0,
@@ -120,7 +120,7 @@ impl Seats {
                 Err(error) => return Err(log_error(error)),
             };
             if !matches!(
-                rtdb_unit_store::crypt::lineage::child_birth(buffers.object_store().as_ref(), source_db.0, child.0).await?,
+                rtdb_lineage::lineage::child_birth(buffers.object_store().as_ref(), source_db.0, child.0).await?,
                 ChildBirth::Forked { .. }
             ) {
                 return Err(not_reserved());

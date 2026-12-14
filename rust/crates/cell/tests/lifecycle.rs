@@ -228,7 +228,7 @@ async fn a_drop_seals_end_and_reports_disposal() {
 #[tokio::test]
 async fn a_drop_waits_while_an_instance_its_database_issued_stands() {
     use rtdb_format::log_record::scope::{FreezeAttempt};
-    use rtdb_unit_store::crypt::lineage::hold_fence::{HoldFence, HoldOpen};
+    use rtdb_lineage::{lineage::hold_fence::HoldFence, lineage::hold_fence::HoldOpen};
 
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());

@@ -1,7 +1,7 @@
 //! Owns write admission and selects the decision at the writer predecessor.
 
 use super::*;
-use rtdb_unit_store::crypt::lineage::hold_fence::{FencePhase, HoldFence};
+use rtdb_lineage::{lineage::hold_fence::FencePhase, lineage::hold_fence::HoldFence};
 
 impl WriteView<'_> {
     /// Reserves unpublished room after receipt lookup and before assigning time.

@@ -263,7 +263,7 @@ impl<'a> ErasureAudit<'a> {
         let domain = self.storage.domain_name();
         let members = ErasePlan::over(&self.storage).members(issuer).await?;
         let Some(own) = members.iter().find(|member| member.database == issuer) else { return Ok(BTreeMap::new()) };
-        let lost = rtdb_unit_store::crypt::lineage::loss_links(self.storage.store().as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
+        let lost = rtdb_lineage::lineage::loss_links(self.storage.store().as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);
         let mut audits = BTreeMap::new();
         let (positions, _) = self.storage.purge_positions(issuer).await?;

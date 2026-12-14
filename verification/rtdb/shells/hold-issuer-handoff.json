@@ -26,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs"
+        "rust/crates/lineage/src/lineage/hold_fence/gate.rs"
       ],
       "require": {
         "G7 a member gates by its own birth ancestry, never by an instance's recorded member set (§2.10-H.19 G7, G2)": "applicable:\\s*slot\\.instances\\.iter\\(\\)\\.filter\\(\\|instance\\|\\s*self\\.ancestors\\.contains\\(\\&instance\\.identity\\.issuer\\)\\)",
@@ -36,7 +36,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/crypt/lineage.rs"
+        "rust/crates/lineage/src/lineage.rs"
       ],
       "forbid": {
         "G7 births are never refused by an instance: the edge a birth opens reads no fence slot (§2.10-H.19 G7)": "SlotRecord::|HoldFence::|FencePhase::"

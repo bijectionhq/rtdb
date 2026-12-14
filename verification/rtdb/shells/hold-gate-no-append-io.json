@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs"
+        "rust/crates/lineage/src/lineage/hold_fence/gate.rs"
       ],
       "require": {
         "HG4 a current lease returns an in-memory ticket before renewal (\u00a72.10-H.1.2, H.13.1)": "if self\\.current\\(&state\\) \\{(?:(?!\\.await)[\\s\\S])*?return Ok\\(GateCheck::Admitted\\(GateTicket[\\s\\S]*?drop\\(state\\);[\\s\\S]*?self\\.renew\\(\\)\\.await",

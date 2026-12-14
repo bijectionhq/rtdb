@@ -631,7 +631,7 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | A certified follower without a shard runtime redeems a placed set over the owner heads it follows. | GONE BY DESIGN | The S3-R5 extension in the S3E inventory §7 retires this redemption path and its two mutants. |
 | Placed records opened at rest are judged against every owner's head. | GONE BY DESIGN | `answer-guard` covers the surviving Home judgment under the recorded dependencies. |
 | A custody reader redeems an authenticated whole record and refuses a placed manifest. | REBOUND | `answer-guard` and `view-cache` bind `database/src/read_tokens/custody.rs` to the authenticated body, record discriminator, and typed refusal. The controls omit the discriminator or replace the returned body. |
-| The attachment uses the writer handle's buffer pool for held-answer storage. | MOVED | `view-cache` binds database assembly. `answer-guard` binds the writer's custody registration and the digest on a fresh get from `unit-store/src/held_answers.rs`. |
+| The attachment uses the writer handle's buffer pool for held-answer storage. | MOVED | `view-cache` binds database assembly. `answer-guard` binds the writer's custody registration and the digest on a fresh get from `reclaim-ledger/src/held_answers.rs`. |
 
 ## D21 L2 legacy redaction liveness
 
@@ -5476,7 +5476,7 @@ No shared descriptor source changed in S3E.
 | `frame-commitment` · puncture names the unit at the frame's address | MOVED CONTROL | `writer/src/record_protection.rs` also propagates an unsupported record-extension refusal. The mutants still trust the clear digest or bypass the decoded restore-kind check. |
 | `multi-replay` · open checks the published catalog and fold digests after installation | MOVED CONTROL | `fold-persisted/src/catalog/roots.rs` computes both digests at the published position. The mutants still remove each comparison separately. |
 | `reclaim-wiring` · a loss durable point comes only from the checked head RootBasis::Lost | MOVED CONTROL | `log/src/lost_end.rs` matches the checkpoint as a struct variant and uses its authenticated position. The mutant still substitutes zero. |
-| `disposal-tombstone` · only the observed immutable tombstone version is deleted | MOVED CONTROL | The control targets the standalone create in `unit-store/src/reclaim_ledger.rs::write_tombstone` after the segment-drop claim added a second create. The mutant substitutes a replace on the tombstone only. |
+| `disposal-tombstone` · only the observed immutable tombstone version is deleted | MOVED CONTROL | The control targets the standalone create in `reclaim-ledger/src/collection.rs::write_tombstone` after the segment-drop claim added a second create. The mutant substitutes a replace on the tombstone only. |
 
 ## Gate debt · read and custody evidence
 

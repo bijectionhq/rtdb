@@ -1,6 +1,6 @@
 //! The kept evidence for adapter cuts and restore retries under one disposal prefix.
 
-use crate::unit_store::UnitStore;
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
@@ -20,7 +20,7 @@ pub fn owns(domain: &str, database: Uuid, key: &ObjectKey) -> bool {
 }
 
 fn restore_key(domain: &str, database: Uuid, retry: &[u8; 32]) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("{}/restores/{}", prefix(domain, database), crate::reclaim_ledger::hex(retry)))?)
+    Ok(ObjectKey::new(format!("{}/restores/{}", prefix(domain, database), crate::collection::hex(retry)))?)
 }
 
 pub async fn restore(store: &UnitStore, domain: &str, database: Uuid, retry: &[u8; 32]) -> Result<Option<Bytes>> {
@@ -71,7 +71,7 @@ pub async fn record_restore_opening(
 }
 
 pub(super) async fn keep(sealing: &UnitStore, key: ObjectKey, bytes: Bytes) -> Result<()> {
-    let name = crate::unit_name::UnitName::new(key)?;
+    let name = rtdb_unit_store::unit_name::UnitName::new(key)?;
     sealing.put_unit(&name, &rtdb_seal::layout::FIXED, bytes).await?;
     Ok(())
 }

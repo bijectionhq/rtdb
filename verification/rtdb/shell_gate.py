@@ -12081,7 +12081,7 @@ class ShellTests(unittest.TestCase):
              "rtdb_maintenance::jobs::lineage_chain(self.options.domain_objects.as_ref(), self.options.database, ancestors).await",
              ("Ok(vec![self.options.database])", "rtdb_maintenance::jobs::lineage_chain(self.store.as_ref(), self.options.database, ancestors).await")),
             ("a lineage chain follows every declared loss link",
-             "rtdb_unit_store::crypt::lineage::through_losses(db_id, ancestors, &lost)",
+             "rtdb_lineage::lineage::through_losses(db_id, ancestors, &lost)",
              ("ancestors.into_iter()",)),
             ("a lineage chain follows every declared loss link",
              "loss_links(store, std::iter::once(db_id).chain(ancestors.iter().copied()))",
@@ -12311,7 +12311,7 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "collector",
             "an object deleted by collection belongs to the database being collected",
-            "if rtdb_unit_store::reclaim_ledger::exclusive_database(key).is_some_and(|owner| owner != db) {",
+            "if rtdb_unit_store::unit_name::exclusive_database(key).is_some_and(|owner| owner != db) {",
             ("if false {",),
         )
         self.check_rejected_replacements(
@@ -14053,8 +14053,8 @@ class ShellTests(unittest.TestCase):
             ("a split without an explicit source requires at least two children",
              "let min_children = if self.split_source.is_some() { 1 } else { 2 };", "let min_children = 1;"),
             ("each split binds every child's fork lineage and signed birth to the selected source and filter",
-             "rtdb_unit_store::crypt::lineage::child_birth(buffers.object_store().as_ref(), source_db.0, child.0).await?,",
-             "rtdb_unit_store::crypt::lineage::child_birth(buffers.object_store().as_ref(), db.0, child.0).await?,"),
+             "rtdb_lineage::lineage::child_birth(buffers.object_store().as_ref(), source_db.0, child.0).await?,",
+             "rtdb_lineage::lineage::child_birth(buffers.object_store().as_ref(), db.0, child.0).await?,"),
             ("each split binds every child's fork lineage and signed birth to the selected source and filter",
              "point.cut.basis.database.0 != source_db.0.into_bytes() || birth.child().0 != child.0.into_bytes()",
              "birth.child().0 != child.0.into_bytes()"),

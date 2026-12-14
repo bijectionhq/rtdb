@@ -1,5 +1,6 @@
-use rtdb_unit_store::reclaim_ledger::{CollectionRecords, DisposalEnd, FinalRetirement, Retirement};
-use {rtdb_keys::StorageDomain, rtdb_unit_store::crypt::{lineage, lineage_secrets}};
+use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::DisposalEnd, collection::FinalRetirement, collection::Retirement};
+use rtdb_keys::StorageDomain;
+use rtdb_lineage::{lineage, lineage_secrets};
 
 use bytes::Bytes;
 use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Tag, Versioning};
@@ -22,7 +23,7 @@ const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
 async fn history_collection_stops_at_unproved_gaps_and_overlapping_keys() {
     use logkeeper_contract::Lsn;
     use rtdb_log::WitnessedDeadline;
-    use rtdb_unit_store::reclaim_ledger::{CollectionKey, SegmentExtent, SegmentRetirementState, segment_collection_frontier};
+    use rtdb_reclaim_ledger::{collection::CollectionKey, collection::SegmentExtent, collection::SegmentRetirementState, collection::segment_collection_frontier};
 
     let (cell, store) = fixture();
     let records = CollectionRecords::new(store.as_ref());
@@ -169,7 +170,7 @@ fn fixture_with_keyrings(keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>) -> (F
     let (units, spaces) = UnitStore::open_provider(opened, Arc::clone(&keyrings), PlaintextTier::Off).unwrap();
     let store = Arc::new(units.clone());
     let unit_store: Arc<UnitStore> = Arc::new(units.clone());
-    let families = rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets::new(Arc::clone(&unit_store), Arc::clone(keyrings.lineages()));
+    let families = rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets::new(Arc::clone(&unit_store), Arc::clone(keyrings.lineages()));
     let options = crate::ErasureOptions {
         cache_bytes: 1 << 20,
         memory: rtdb_budget::memory::MemoryBudget::new(64 << 20),
@@ -593,7 +594,7 @@ async fn disposal_preserves_the_root_register_while_fork_staging_is_unsettled() 
 
 #[tokio::test]
 async fn a_fork_childs_objects_stay_claimed_until_it_publishes_its_own_roots() {
-    use rtdb_unit_store::reclaim_ledger::Claimant;
+    use rtdb_unit_store::publication::claims::Claimant;
 
     let (cell, store) = fixture();
     cell.create(CHILD).await;
@@ -653,7 +654,7 @@ async fn settle_retired_objects_refuses_foreign_database_records_and_objects() {
 
 #[tokio::test]
 async fn a_record_that_retires_an_object_it_also_adds_keeps_it_and_settles() {
-    use rtdb_unit_store::reclaim_ledger::RetiredObject;
+    use rtdb_reclaim_ledger::collection::RetiredObject;
 
     let (cell, store) = fixture();
     cell.create(CHILD).await;
@@ -740,7 +741,7 @@ fn the_archive_compacts_its_retired_prefix_and_preserves_a_gap_above_it() {
 async fn a_disposed_loss_yields_a_series_grant_only_after_its_claim_is_swept() {
     use super::disposal_evidence::{Ending, verdict};
     use rtdb_reclaim::DisposalVerdict;
-    use rtdb_unit_store::reclaim_ledger::Claimant;
+    use rtdb_unit_store::publication::claims::Claimant;
     use rtdb_value::coord::SpaceId;
 
     let (cell, store) = fixture();
@@ -801,7 +802,7 @@ async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_t
     use bytes::Bytes;
     use logkeeper_contract::{DurablePoint, LossEvidence, Lsn, PoolId, RootBasis};
     use rtdb_log::ended::{EndWitness, LogEnded};
-    use rtdb_unit_store::reclaim_ledger::Claimant;
+    use rtdb_unit_store::publication::claims::Claimant;
 
     const DROPPED: Uuid = Uuid::from_u128(0x423456789abcdef0123456789abcdef0);
     let (cell, store) = fixture();

@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use bytes::Bytes;
-use rtdb_unit_store::crypt::lineage::ChildBirth;
+use rtdb_lineage::lineage::ChildBirth;
 use rtdb_store::register::{Db, Pool};
 use crate::records::HistoryPolicy;
 use rtdb_value::coord::Version;

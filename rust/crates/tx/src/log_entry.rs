@@ -12,7 +12,7 @@ use crate::transact::{Effect, EntryBatch, TransactionRecord};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
-use rtdb_unit_store::crypt::lineage::hold_fence::{FrameClass, GatedFrame, HoldWrites};
+use rtdb_lineage::{lineage::hold_fence::FrameClass, lineage::hold_fence::GatedFrame, lineage::hold_fence::HoldWrites};
 
 pub struct HoldFrame<'a>(pub FrameStream, pub &'a Record, pub &'a HistoryEntry, pub &'a dyn RecordFacts);
 

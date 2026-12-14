@@ -47,7 +47,7 @@ use std::time::{Duration, SystemTime};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::durable_roots::ColdImage;
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, WriterHandle};
-use rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets;
+use rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_erasure::ByReachability;
 use rtdb_store::register::{Db, Pool};
 use rtdb_cell::registers::Registers;
@@ -773,7 +773,7 @@ impl Cell {
             adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             legal_erasure_bound: rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND,
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
-            hold_lease: rtdb_unit_store::crypt::lineage::hold_fence::HOLD_LEASE,
+            hold_lease: rtdb_lineage::lineage::hold_fence::HOLD_LEASE,
         };
         let (keys, retirement) = keys.with_retirement();
         let collection = Arc::new(rtdb_cell::erasure_bridge::DomainCollection::new(

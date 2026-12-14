@@ -353,7 +353,7 @@ impl Forks<'_> {
         Box::pin(async move {
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
-            let records = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(self.database.store.as_ref());
+            let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
             if records.disposal_admitted(child.uuid()).await? {
                 return Err(Anomaly::from_code(crate::errors::FORK_CHILD_DISPOSED, "The fork child has been disposed"));
             }
@@ -374,10 +374,10 @@ impl Forks<'_> {
             let section = rtdb_value::schema::Framed::encode(&pinned)?.into_untyped();
             let meta = &self.database.state().transactions.head().meta;
             meta.fold_control(&section, meta.head().basis.position())?;
-            rtdb_unit_store::crypt::lineage::open_edge(
+            rtdb_lineage::lineage::open_edge(
                 self.database.store.as_ref(), registered.database(), child.uuid(), self.database.options.wall.now().as_micros(), Some((through, root)),
             ).await?;
-            rtdb_unit_store::crypt::lineage::root_edge(self.database.store.as_ref(), registered.database(), child.uuid(), through, root).await?;
+            rtdb_lineage::lineage::root_edge(self.database.store.as_ref(), registered.database(), child.uuid(), through, root).await?;
             self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
             self.database.flush_read().register_roots(writer_epoch, None).await?;
             Ok((through, root))
@@ -392,9 +392,9 @@ impl Forks<'_> {
         let mut released = Vec::new();
         for child in children {
             let store = self.database.store.as_ref();
-            let records = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(store);
+            let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(store);
             if records.disposal_admitted(child).await? || records.has_registered_root(child).await? {
-                rtdb_unit_store::crypt::lineage::close_edge(store, self.database.options.database, child).await?;
+                rtdb_lineage::lineage::close_edge(store, self.database.options.database, child).await?;
                 let section = rtdb_value::schema::Framed::encode(&rtdb_history::lineage::ForkReleased {
                     child: child.into(),
                 })?.into_untyped();
@@ -404,7 +404,7 @@ impl Forks<'_> {
         }
         if !released.is_empty() {
             self.database.flush_read().register_roots(writer_epoch, None).await?;
-            let records = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(self.database.store.as_ref());
+            let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
             for child in released {
                 records.forget_left_child(self.database.options.database, child).await?;
             }
@@ -621,8 +621,8 @@ impl Forks<'_> {
         let store = self.database.store.as_ref();
         let parent = registered.database();
         let result = async {
-            if rtdb_unit_store::reclaim_ledger::CollectionRecords::new(store).is_disposed(parent).await?
-                || !rtdb_unit_store::crypt::lineage_secrets::has_birth(store, parent).await?
+            if rtdb_reclaim_ledger::collection::CollectionRecords::new(store).is_disposed(parent).await?
+                || !rtdb_lineage::lineage_secrets::has_birth(store, parent).await?
             {
                 return Err(Anomaly::gone("The fork parent has been disposed"));
             }
@@ -630,7 +630,7 @@ impl Forks<'_> {
             Ok((self.root_checkpoint(registered).await?, cap, exact, window))
         }.await;
         if result.is_err() {
-            rtdb_unit_store::crypt::lineage::close_edge(self.database.store.as_ref(), parent, child).await?;
+            rtdb_lineage::lineage::close_edge(self.database.store.as_ref(), parent, child).await?;
         }
         result
     }

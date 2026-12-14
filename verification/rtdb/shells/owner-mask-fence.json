@@ -43,7 +43,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/reclaim_ledger/staged_payload.rs"
+        "rust/crates/reclaim-ledger/src/collection/staged_payload.rs"
       ],
       "require": {
         "custody without units cannot be constructed: a custody record carries a non-optional ProtectedUnits, and the set is non-empty by construction (SHARD-v2 R53, R37)": "pub struct StagedPayloadKey \\{[^}]*?pub units: ProtectedUnits,\\s*\\}",

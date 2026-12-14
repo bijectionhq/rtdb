@@ -27,8 +27,6 @@ pub struct TokenKey {
 }
 
 impl TokenKey {
-    pub const MAX_ENCODED_BYTES: usize = KEY_FORMAT.len() + 32 + 8 + MAX_WRAPPED_KEY_BYTES;
-
     /// Creates `generation` in the key service, generates a token key locally
     /// and keeps it only wrapped under that generation.
     pub async fn create(keys: &dyn KeyService, generation: ServiceGeneration) -> Result<Self> {

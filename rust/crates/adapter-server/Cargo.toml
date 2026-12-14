@@ -46,6 +46,8 @@ tower = { version = "=0.5.3", features = ["util"] }
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-reclaim-ledger.workspace = true
+rtdb-lineage.workspace = true
 rtdb-pool-feed.workspace = true
 rtdb-adapter-cell = { workspace = true, features = ["test-fixtures"] }
 rtdb-adapter-protocol = { workspace = true, features = ["test-fixtures"] }

@@ -62,7 +62,7 @@ async fn a_childs_erase_of_a_row_only_an_inherited_file_holds_is_rewritten_in_th
 
 #[tokio::test]
 async fn physical_erasure_prunes_a_sibling_without_a_sharing_edge() {
-    use rtdb_unit_store::crypt::lineage;
+    use rtdb_lineage::lineage;
     use rtdb_value::coord::DatabaseId;
 
     let cell = Cell::new();
@@ -544,7 +544,7 @@ async fn a_lost_marker_places_no_database_in_a_lineage() {
     writer.transact(erase(2, 1)).await.unwrap();
     writer.retained_root(None).await.unwrap();
 
-    assert!(rtdb_unit_store::crypt::lineage::loss_links(cell.store.as_ref(), [DATABASE, SIBLING]).await.unwrap().is_empty(), "reads follow no lost/ marker");
+    assert!(rtdb_lineage::lineage::loss_links(cell.store.as_ref(), [DATABASE, SIBLING]).await.unwrap().is_empty(), "reads follow no lost/ marker");
     let outcome = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(!outcome.reached.contains(&SIBLING), "{outcome:?}");
     assert_eq!(visible_docs(&cell.reader(SIBLING).await).await, 1);
@@ -1529,7 +1529,8 @@ async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
     use rtdb_log::ended::LogEnded;
     use rtdb_store::register::Db;
     use rtdb_unit_store::publication::{UploadTag, WriterEpoch};
-    use rtdb_unit_store::reclaim_ledger::{Claimant, CollectionRecords};
+    use rtdb_unit_store::publication::claims::Claimant;
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
     use rtdb_unit_store::unit_name::UnitName;
 
     use rtdb_erasure::DisposalProgress;
@@ -2291,14 +2292,14 @@ async fn an_erase_punctures_a_file_only_an_unborn_forks_edge_still_pins() {
     let pinned = pinned.remove(0);
     let catalog = parent.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_catalog::NoSuccessors));
     let descriptor = source_file(&catalog, &pinned).await;
-    rtdb_unit_store::crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, Some((at, root))).await.unwrap();
+    rtdb_lineage::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, Some((at, root))).await.unwrap();
     drain(&cell, DATABASE, &mut parent, 10).await;
     assert!(published_data(&parent).await.iter().all(|data| data.key != pinned.key), "compaction left the edge's root the only one naming it");
 
     cell.at(2_000);
     parent.transact(erase(20, 1)).await.unwrap();
     parent.retained_root(None).await.unwrap();
-    rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
+    rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let (_, subjects) = rtdb_erase_ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
     let reached = ErasePlan::over(&cell.erasure()).erased_data_pages(&catalog, &table(), &descriptor, &subjects)
@@ -2422,7 +2423,7 @@ async fn a_childs_history_built_before_an_erase(barrier: Option<Arc<super::cell_
     child.transact(put(3, 1, "the child's own, before the erase")).await.unwrap();
     child.retained_root(None).await.unwrap();
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        use rtdb_unit_store::crypt::lineage::hold_fence::{HoldLease, HoldLeaseState};
+        use rtdb_lineage::{lineage::hold_fence::HoldLease, lineage::hold_fence::HoldLeaseState};
         loop {
             let held = HoldLease::read(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
             if held.is_none_or(|(lease, _)| matches!(lease.state, HoldLeaseState::Ended { .. })) {
@@ -2588,7 +2589,7 @@ async fn an_erase_pass_keeps_a_put_ordered_after_the_erase_at_its_time_and_patch
 #[tokio::test]
 async fn a_dropped_databases_uncertified_generation_gap_is_kept_until_it_is_certified() {
     use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
-    use rtdb_unit_store::reclaim_ledger::CollectionRecords;
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2617,7 +2618,7 @@ async fn a_dropped_databases_uncertified_generation_gap_is_kept_until_it_is_cert
     };
     assert!(rooted < end, "the newest root left folds generations only through {rooted}, short of the end {end}");
     let manifest = rtdb_blob::key::ObjectKey::new(format!(
-        "{}/manifest", rtdb_unit_store::receipt_seals::prefix(storage.domain_name(), DATABASE),
+        "{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix(storage.domain_name(), DATABASE),
     )).unwrap();
     let sealing = |packs: &[(u64, u64)]| {
         let mut bytes = b"RTDB-SEAL-INDEX\x01".to_vec();
@@ -2654,7 +2655,7 @@ async fn a_dropped_databases_uncertified_generation_gap_is_kept_until_it_is_cert
 #[tokio::test]
 async fn disposal_collects_retired_objects_for_a_dropped_database() {
     use rtdb_blob::key::ObjectKey;
-    use rtdb_unit_store::reclaim_ledger::{CollectionRecords, Retirement};
+    use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::Retirement};
 
     let cell = Cell::new();
     cell.set_keeper_interval(10, 10);

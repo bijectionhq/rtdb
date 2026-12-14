@@ -1,10 +1,10 @@
 //! Immutable evidence packs and their per-database manifest.
 
-use crate::unit_store::UnitStore;
+use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::BTreeSet;
 
 use bytes::Bytes;
-use crate::keyrings::{PublicationKeys, UnitKeyrings};
+use rtdb_unit_store::keyrings::{PublicationKeys, UnitKeyrings};
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_store::ObjectRead;
 use {
@@ -176,7 +176,7 @@ impl<'a> Archive<'a> {
     pub async fn keep(&self, sealing: &UnitStore, range: SegmentRange, bytes: Bytes) -> Result<Pack> {
         let header = seal_pack::Header::decode(bytes.get(..seal_pack::HEADER_BYTES as usize).ok_or_else(seal_pack::malformed)?)?;
         if (header.first, header.last) != (range.first, range.last) { return Err(seal_pack::malformed()); }
-        let name = crate::unit_name::UnitName::new(self.key(range)?)?;
+        let name = rtdb_unit_store::unit_name::UnitName::new(self.key(range)?)?;
         let stored = sealing.put_unit(&name, &rtdb_seal::layout::FIXED, bytes).await?;
         Ok(Pack { entry: Entry { range, birth: header.birth }, seal: stored.sealed.map(|stored| stored.seal) })
     }
@@ -365,7 +365,7 @@ mod tests {
 
     #[test]
     fn retiring_an_unindexed_pack_upload_uses_the_canonical_name_and_inclusive_floor() {
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         let archive = Archive::new(&store, "domain", Uuid::nil());
         let pack = archive.key(SegmentRange { first: Lsn(3), last: Lsn(5), segment: 1 }).unwrap();
         assert!(!archive.expired_upload(&pack, Lsn(5)));
@@ -376,7 +376,7 @@ mod tests {
 
     #[tokio::test]
     async fn concurrent_pack_publications_survive_retirement_and_retry() {
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         let archive = Archive::new(&store, "domain", Uuid::nil());
         let first = Entry { range: SegmentRange { first: Lsn(4), last: Lsn(7), segment: 1 }, birth: true };
         let second = Entry { range: SegmentRange { first: Lsn(8), last: Lsn(9), segment: 2 }, birth: false };

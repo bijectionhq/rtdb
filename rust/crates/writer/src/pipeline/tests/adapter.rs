@@ -4241,7 +4241,7 @@ async fn a_legal_hold_captures_an_awake_members_settled_prefix() {
 async fn a_legal_hold_waits_for_an_unresolved_descendant_lease_then_fails_closed() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     use rtdb_value::error::{BusyKind, Kind};
-    use rtdb_unit_store::crypt::lineage::hold_fence::{HoldLease, HoldLeaseState};
+    use rtdb_lineage::{lineage::hold_fence::HoldLease, lineage::hold_fence::HoldLeaseState};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -4271,7 +4271,7 @@ async fn a_legal_hold_waits_for_an_unresolved_descendant_lease_then_fails_closed
 async fn a_stalled_descendant_lease_asks_for_a_takeover_and_never_settles_by_age() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     use rtdb_value::error::{BusyKind, Kind};
-    use rtdb_unit_store::crypt::lineage::hold_fence::{HoldLease, HoldLeaseState};
+    use rtdb_lineage::{lineage::hold_fence::HoldLease, lineage::hold_fence::HoldLeaseState};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -4419,7 +4419,7 @@ async fn legal_hold_sources(root: &WriterCore) -> Vec<Value> {
 #[tokio::test(start_paused = true)]
 async fn an_n1_hold_erase_publishes_through_its_own_instance() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_unit_store::crypt::lineage::hold_fence::SlotRecord;
+    use rtdb_lineage::lineage::hold_fence::SlotRecord;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -4444,7 +4444,7 @@ async fn an_n1_hold_erase_publishes_through_its_own_instance() {
 async fn a_fork_issuers_own_instance_gates_only_its_descendants() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     use rtdb_format::log_record::scope::{FreezeAttempt};
-    use rtdb_unit_store::crypt::lineage::hold_fence::{HoldFence, HoldOpen};
+    use rtdb_lineage::{lineage::hold_fence::HoldFence, lineage::hold_fence::HoldOpen};
     use rtdb_value::{error::{BusyKind, Kind}, unit_digest::UnitDigest};
 
     let cell = Cell::new();
@@ -4479,7 +4479,7 @@ fn hold_unit_erase() -> adapter::Mutation {
 async fn an_open_legal_hold_instance_gates_descendant_writes_and_never_refuses_a_birth() {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, durable_roots::put_birth_root};
     use rtdb_format::log_record::scope::{FreezeAttempt};
-    use rtdb_unit_store::crypt::lineage::hold_fence::HoldFence;
+    use rtdb_lineage::lineage::hold_fence::HoldFence;
     use rtdb_value::{error::{BusyKind, Kind}, unit_digest::UnitDigest};
 
     let cell = Cell::new();

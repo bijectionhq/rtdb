@@ -267,7 +267,7 @@ impl Cell {
             adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             legal_erasure_bound: crate::DEFAULT_LEGAL_ERASURE_BOUND,
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
-            hold_lease: rtdb_unit_store::crypt::lineage::hold_fence::HOLD_LEASE,
+            hold_lease: rtdb_lineage::lineage::hold_fence::HOLD_LEASE,
         };
         let (marks, marks_space) = Marks::opened();
         let keys = Arc::new(LocalKeyService::default());
@@ -418,7 +418,7 @@ fn erasure_storage(opener: &DatabaseOpener, registers: rtdb_log::terminal_regist
             erase_ledger_bytes: settings.erase_ledger_bytes,
             erase_audit_pages: crate::DEFAULT_ERASE_AUDIT_PAGES,
         },
-        rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets::new(
+        rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets::new(
             Arc::clone(opener.store()), Arc::clone(opener.units().keys().lineages()),
         ),
         opener.units().clone(),

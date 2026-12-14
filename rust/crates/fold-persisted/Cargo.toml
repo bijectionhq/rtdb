@@ -10,6 +10,8 @@ publish.workspace = true
 test-support = []
 
 [dependencies]
+rtdb-reclaim-ledger.workspace = true
+rtdb-lineage.workspace = true
 rtdb-catalog.workspace = true
 rtdb-geometry.workspace = true
 rtdb-index.workspace = true

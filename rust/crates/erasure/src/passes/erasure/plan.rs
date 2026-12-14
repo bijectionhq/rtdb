@@ -1,11 +1,11 @@
 use super::super::{collection::Disposal, reach::BranchWalk};
 use rtdb_fold_persisted::durable_roots::{ColdRoot, newest_cold};
 use rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth;
-use rtdb_unit_store::reclaim_ledger::{CollectionRecords, RegisteredRoot};
+use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::RegisteredRoot};
 use rtdb_fold_persisted::catalog::root_ref;
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex}};
 
-use rtdb_unit_store::crypt::lineage::{self, lineage};
+use rtdb_lineage::{lineage, lineage::lineage};
 use rtdb_catalog::proto::publication;
 use rtdb_value::object::published_object_key;
 use rtdb_catalog::CatalogTrie;
@@ -91,7 +91,7 @@ impl SourceCuts {
             let mut through = u64::MAX;
             loop {
                 if path.insert(database, through).is_some() {
-                    return Err(Anomaly::from_code(rtdb_unit_store::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
+                    return Err(Anomaly::from_code(rtdb_lineage::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
                 }
                 let Some(Some(parent)) = parents.get(&database) else { break };
                 through = through.min(parent.source_through);
@@ -296,7 +296,7 @@ pub(super) fn held_subjects(
 
 /// The databases whose descendants `issuer`'s erase reaches: `issuer`, and every database id declared lost whose chain
 /// of successors leads to it, so that the forks taken of a lost database before its loss are its successor's family.
-pub(super) fn family(issuer: Uuid, lost: &rtdb_unit_store::crypt::lineage::LossLinks) -> BTreeSet<Uuid> {
+pub(super) fn family(issuer: Uuid, lost: &rtdb_lineage::lineage::LossLinks) -> BTreeSet<Uuid> {
     let mut family = BTreeSet::from([issuer]);
     while let Some(predecessor) = lost.iter()
         .find(|(predecessor, successor)| family.contains(successor) && !family.contains(predecessor))
@@ -330,7 +330,7 @@ impl<'a> ErasePlan<'a> {
             && parent.birth == lineage::Birth::DeclaredLoss
         {
             if pending.contains(&parent.database) {
-                return Err(Anomaly::from_code(rtdb_unit_store::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
+                return Err(Anomaly::from_code(rtdb_lineage::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
             }
             predecessor = parent.database;
             pending.push(predecessor);
@@ -468,7 +468,7 @@ impl<'a> ErasePlan<'a> {
             Disposal::Absent => return Ok(()),
             Disposal::Disposing => {}
         }
-        let lineage = rtdb_unit_store::crypt::lineage::lineage(store, issuer).await?;
+        let lineage = rtdb_lineage::lineage::lineage(store, issuer).await?;
         if !lineage.has_live_children() && lineage.edges.is_empty() {
             return Ok(());
         }

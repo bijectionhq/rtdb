@@ -6,7 +6,7 @@ use rtdb_format::log_record::RecordFacts;
 use logkeeper_contract::{BatchSeal, Lsn, SegmentRef};
 use rtdb_value::{schema::Schema};
 use rtdb_tx::log_entry::OpenedBody;
-use rtdb_unit_store::crypt::lineage_secrets;
+use rtdb_lineage::lineage_secrets;
 use rtdb_unit_store::record_payload::{RecordKeys, RecordPayload};
 use rtdb_log::segment_log::commitment::{OpeningPurpose, RecordProtection, SealHeader};
 use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_history::frame_header::{FrameAddress, FrameHeader, FrameOpening, RestoredRecordOpening}};

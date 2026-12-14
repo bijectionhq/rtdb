@@ -140,7 +140,7 @@
         "rust/crates/maintenance/src/jobs/domain.rs"
       ],
       "require": {
-        "a lineage chain follows every declared loss link": "let\\s+lost\\s+=\\s+rtdb_unit_store::crypt::lineage::loss_links\\(store,\\s+std::iter::once\\(db_id\\)\\.chain\\(ancestors\\.iter\\(\\)\\.copied\\(\\)\\)\\)\\.await\\?;\\s+Ok\\(std::iter::once\\(db_id\\)\\.chain\\(rtdb_unit_store::crypt::lineage::through_losses\\(db_id,\\s+ancestors,\\s+&lost\\)\\)\\.collect\\(\\)\\)"
+        "a lineage chain follows every declared loss link": "let\\s+lost\\s+=\\s+rtdb_lineage::lineage::loss_links\\(store,\\s+std::iter::once\\(db_id\\)\\.chain\\(ancestors\\.iter\\(\\)\\.copied\\(\\)\\)\\)\\.await\\?;\\s+Ok\\(std::iter::once\\(db_id\\)\\.chain\\(rtdb_lineage::lineage::through_losses\\(db_id,\\s+ancestors,\\s+&lost\\)\\)\\.collect\\(\\)\\)"
       }
     },
     {

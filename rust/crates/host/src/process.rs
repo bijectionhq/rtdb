@@ -22,7 +22,7 @@ use crate::logkeeper_logs::LogkeeperLogs;
 use crate::read_demand::{PoolReadDemand, ReadPlace, register_pool_read_demand};
 use crate::{HostedOptions, ServerDriver, config::{NodeConfiguration, PeerCacheSettings}};
 use rtdb_read_tiers::DiskCache;
-use rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets;
+use rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_unit_store::plaintext_cache::{PlaintextCacheConfig, PlaintextTier, SpillConfig};
 use rtdb_erasure::ByReachability;
 use rtdb_fold_core::erasure::{ERASE_REWRITE_BOUND, EraseInflight};
@@ -97,7 +97,7 @@ pub fn node_domain(
     let keys = Arc::clone(retirement.service());
     let mut opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects)?;
     if let Some(history) = recovery_history {
-        opened.units = opened.units.with_recovery_history(history);
+        opened.units = opened.units.with_recovery_history(rtdb_reclaim_ledger::recovery::RecoveryArchive(history));
     }
     let reach = ByReachability::new(retirement);
     let collection = Arc::new(DomainCollection::new(reach, CollectionParts {

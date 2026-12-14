@@ -1,0 +1,10 @@
+use rtdb_value::error::{Code, ConflictKind, FaultKind, Kind, UnsupportedKind};
+
+pub const COLLECTION_KEY: Code = Code::new("rtdb/collection-key", Kind::Fault(FaultKind::Internal));
+pub const DISPOSAL_TOMBSTONE: Code = Code::new("rtdb/disposal-tombstone", Kind::Fault(FaultKind::Internal));
+pub const RETIREMENT_FORMAT: Code = Code::new("rtdb/retirement-format", Kind::Unsupported(UnsupportedKind::Unsupported));
+pub const RETIREMENT_RECORD: Code = Code::new("rtdb/retirement-record", Kind::Fault(FaultKind::Internal));
+pub const ROOT_REGISTRY: Code = Code::new("rtdb/root-registry", Kind::Fault(FaultKind::Internal));
+pub const ROOT_REGISTRY_FORMAT: Code = Code::new("rtdb/root-registry-format", Kind::Unsupported(UnsupportedKind::Unsupported));
+/// A stale writer epoch tried to overwrite a `RootRegister`.
+pub const WRITER_FENCED: Code = Code::new("rtdb/writer-fenced", Kind::Conflict(ConflictKind::Fenced));

@@ -4,7 +4,9 @@ use std::sync::Arc;
 use rtdb_erase_ledger::retirement::{self, RetirementWindows};
 use rtdb_tx::transact::{GuardedWrite, Receipt};
 use rtdb_typed::{erase::binding::{AdoptionBirth, AdoptionEvidence, BindingRef, DescendantBindingProbe, DescendantBindingReader, ProbeBatchError, check_probe_batch}, submit::{Evidence, Mutation, Refusal}};
-use rtdb_unit_store::{crypt::lineage, reclaim_ledger::CollectionRecords, unit_store::UnitStore};
+use rtdb_lineage::lineage;
+use rtdb_reclaim_ledger::collection::CollectionRecords;
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, OutcomeEffect, Result}};
 
 use super::ErasureView;
@@ -137,7 +139,7 @@ async fn source_path(
     let mut linked = required.is_none();
     loop {
         if path.insert(database, through).is_some() {
-            return Err(Anomaly::from_code(rtdb_unit_store::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
+            return Err(Anomaly::from_code(rtdb_lineage::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
         }
         linked |= required == Some(database);
         let Some(parent) = lineage::lineage(store, database.uuid()).await?.born_of else {
@@ -157,7 +159,7 @@ mod tests {
 
     use rtdb_tx::transaction_api::settlement::Outcome;
     use rtdb_typed::{erase::binding::{BindingIntent, BoundUnit}, submit::Branch};
-    use rtdb_unit_store::reclaim_ledger::DisposalEnd;
+    use rtdb_reclaim_ledger::collection::DisposalEnd;
     use rtdb_value::{coord::Cut, error::{ForbiddenKind, Kind, UnavailableKind, UnsupportedKind}, timestamp::Timestamp};
     use uuid::Uuid;
 

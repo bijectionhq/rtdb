@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/unit-store/src/crypt/lineage/hold_fence.rs"
+        "rust/crates/lineage/src/lineage/hold_fence.rs"
       ],
       "require": {
         "HC2 Granted{v} is reached only from Captured, by the instance's own identity (\u00a72.10-H.2.3)": "pub\\s*async\\s*fn\\s*grant\\(\\&self,\\s*store:\\s*\\&UnitStore,\\s*v:\\s*Version\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s*self\\.advance\\(store,\\s*\\|phase\\|\\s*\\*phase\\s*==\\s*FencePhase::Captured,\\s*FencePhase::Granted\\s*\\{\\s*v\\s*\\}\\)\\.await\\?\\s*\\{",

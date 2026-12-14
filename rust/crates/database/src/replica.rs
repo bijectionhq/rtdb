@@ -420,7 +420,7 @@ impl FollowedRead {
 impl FloorFrameRead for FollowedRead {
     async fn floor_frame(
         &self, log: &rtdb_log::DatabaseLog, head: &rtdb_log::scoped_head::HeadObservation,
-        archive: Option<&rtdb_unit_store::seal_archive::Archive<'_>>, version: rtdb_value::coord::Version,
+        archive: Option<&rtdb_reclaim_ledger::seal_archive::Archive<'_>>, version: rtdb_value::coord::Version,
     ) -> Result<Option<rtdb_log::sealed_frame::SignedHomeBoundary>> {
         self.head()?;
         let frame = VerifiedFloorFrames.floor_frame(log, head, archive, version).await?;

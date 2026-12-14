@@ -4,7 +4,8 @@ use std::{num::NonZeroU64, sync::Arc};
 
 use rtdb_identity::{NodeIdentity, PoolRole, Trust, subject::logkeeper::LogkeeperSubjectCodec};
 use rtdb_tx::founder_authority::{FounderAuthority, FounderEdit, FounderEditOutcome, StaleWorkBound, signing_bytes};
-use rtdb_unit_store::{crypt::lineage_secrets, unit_store::UnitStore};
+use rtdb_lineage::lineage_secrets;
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{error::{ConflictKind, IncorrectKind, Kind, NotFoundKind}, names::CellName};
 use rustls::pki_types::CertificateDer;
 use serde::{Deserialize, Serialize};

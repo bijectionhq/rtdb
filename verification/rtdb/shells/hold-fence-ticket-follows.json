@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/unit-store/src/crypt/lineage/hold_fence.rs"
+        "rust/crates/lineage/src/lineage/hold_fence.rs"
       ],
       "require": {
         "H.15.4 the instance's ticket is updated by CAS, below Granted only (\u00a72.10-H.15.4)": "if\\s*!matches!\\(instance\\.phase,\\s*FencePhase::Arming\\s*\\|\\s*FencePhase::Capturing\\s*\\|\\s*FencePhase::Captured\\)\\s*\\{\\s*return\\s*Ok\\(SlotEdit::Keep\\(false\\)\\);\\s*\\}\\s*if\\s*instance\\.ticket\\s*==\\s*Some\\(ticket\\)\\s*\\{\\s*return\\s*Ok\\(SlotEdit::Keep\\(true\\)\\);\\s*\\}\\s*instance\\.ticket\\s*=\\s*Some\\(ticket\\);"

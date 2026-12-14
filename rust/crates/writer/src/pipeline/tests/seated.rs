@@ -482,7 +482,7 @@ async fn restorable_floor_survives_a_crash_before_gc_and_can_be_restored_after_g
 #[tokio::test]
 async fn park_archives_only_the_tail_of_a_partly_archived_segment() {
     use crate::pipeline::cut_evidence::PACK_RECORDS;
-    use rtdb_unit_store::seal_archive::{Archive, SegmentRange};
+    use rtdb_reclaim_ledger::{seal_archive::Archive, seal_archive::SegmentRange};
 
     let cell = Cell::new();
     let log = Mem::new();
@@ -855,7 +855,7 @@ async fn a_fork_of_a_parked_database_is_adopted_on_a_fork_root_basis_naming_the_
 
     let (forked, born) = fork_parked(&cell, &handle, DATABASE, CHILD).await;
     assert_eq!(forked.through, parked.root.through, "the child's log continues from the parent's root");
-    assert!(rtdb_unit_store::crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key(&rtdb_unit_store::crypt::lineage::edge_key(CHILD)),
+    assert!(rtdb_lineage::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key(&rtdb_lineage::lineage::edge_key(CHILD)),
         "the edge is in the parent's manifest");
     assert_eq!(forked.birth_window().unwrap(), Some(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW));
 
@@ -910,7 +910,7 @@ async fn a_restore_below_the_fork_childs_inherited_cut_is_retired() {
 #[tokio::test]
 async fn collector_resume_cannot_delete_a_key_while_writer_drop_is_refused_as_needed() {
     use rtdb_log::{recovery_history::{RecoveryHistory, SegmentShipper}, segment_log::DropDisposition};
-    use rtdb_unit_store::reclaim_ledger::{CollectionRecords, SegmentRetirementState};
+    use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::SegmentRetirementState};
 
     let cell = Cell::new();
     let world = Mem::new();
@@ -994,7 +994,7 @@ impl logkeeper_contract::Maintenance for NeededDrop {
 
 #[tokio::test]
 async fn collection_resumes_a_segment_drop_after_keeper_bytes_are_already_gone() {
-    use rtdb_unit_store::reclaim_ledger::{CollectionRecords, SegmentRetirementState};
+    use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::SegmentRetirementState};
 
     let cell = Cell::new();
     let world = Mem::new();
@@ -1029,7 +1029,7 @@ async fn collection_resumes_a_segment_drop_after_keeper_bytes_are_already_gone()
 
 #[tokio::test]
 async fn a_drop_refused_as_still_needed_withdraws_its_own_pending_record_and_keeps_the_key() {
-    use rtdb_unit_store::reclaim_ledger::{CollectionRecords, SegmentRetirementState};
+    use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::SegmentRetirementState};
 
     let cell = Cell::new();
     let world = Mem::new();
@@ -1064,7 +1064,7 @@ async fn a_drop_refused_as_still_needed_withdraws_its_own_pending_record_and_kee
 
 #[tokio::test]
 async fn a_resumed_segment_drop_asks_the_keepers_to_drop_the_bytes_under_its_coverage() {
-    use rtdb_unit_store::reclaim_ledger::{CollectionRecords, SegmentRetirementState};
+    use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::SegmentRetirementState};
 
     let cell = Cell::new();
     let world = Mem::new();
@@ -1095,7 +1095,7 @@ async fn a_resumed_segment_drop_asks_the_keepers_to_drop_the_bytes_under_its_cov
 #[tokio::test]
 async fn a_covered_resume_refused_as_not_found_keeps_a_live_segment_pending() {
     use rtdb_log::segment_log::DropDisposition;
-    use rtdb_unit_store::reclaim_ledger::{CollectionRecords, SegmentExtent, SegmentRetirementState};
+    use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::SegmentExtent, collection::SegmentRetirementState};
 
     let cell = Cell::new();
     let world = Mem::new();
@@ -1131,7 +1131,8 @@ async fn a_covered_resume_refused_as_not_found_keeps_a_live_segment_pending() {
 
 #[tokio::test]
 async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor_or_on_disposal() {
-    use rtdb_unit_store::{crypt::lineage, seal_archive::Archive};
+    use rtdb_lineage::lineage;
+    use rtdb_reclaim_ledger::seal_archive::Archive;
     use rtdb_log::restorable_floor::RestorableFloor;
 
     let cell = Cell::new();
@@ -1194,7 +1195,7 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
 #[tokio::test]
 async fn a_created_database_seals_and_archives_its_singleton_birth_with_epoch_and_scope() {
     use rtdb_log::sealed_frame::SealedBirth;
-    use rtdb_unit_store::seal_archive::Archive;
+    use rtdb_reclaim_ledger::seal_archive::Archive;
 
     let cell = Cell::new();
     let log = Mem::new();
@@ -1389,7 +1390,7 @@ async fn a_loss_successor_carries_its_marker_and_a_loss_link_that_outlives_its_b
 
 #[tokio::test]
 async fn a_loss_successor_keeps_its_inherited_floor_after_prefix_disposal_and_refuses_when_missing() {
-    use rtdb_unit_store::seal_archive::Archive;
+    use rtdb_reclaim_ledger::seal_archive::Archive;
 
     let cell = Cell::new();
     let log = Mem::new();
@@ -1427,7 +1428,7 @@ async fn a_loss_successor_keeps_its_inherited_floor_after_prefix_disposal_and_re
     assert_eq!(floor.position, newest.through.0);
     assert_eq!(proof, Some(rtdb_history::lineage::restore::RestoreCutProof::DeclaredLoss));
 
-    let manifest = rtdb_blob::key::ObjectKey::new(format!("{}/manifest", rtdb_unit_store::receipt_seals::prefix("test", successor))).unwrap();
+    let manifest = rtdb_blob::key::ObjectKey::new(format!("{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix("test", successor))).unwrap();
     cell.lose(&manifest).await;
     assert!(archive.birth().await.unwrap().is_none());
     let refused = second.fork_history().restore_floor(&successor_log, &observed).await.unwrap_err();
@@ -1450,7 +1451,7 @@ async fn prefix_disposal_refuses_a_forked_genesis_segment_without_a_durable_birt
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
 
-    let manifest = rtdb_blob::key::ObjectKey::new(format!("{}/manifest", rtdb_unit_store::receipt_seals::prefix("test", CHILD))).unwrap();
+    let manifest = rtdb_blob::key::ObjectKey::new(format!("{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix("test", CHILD))).unwrap();
     cell.lose(&manifest).await;
     let refused = writer.write_view()
         .puncture_parked_records(&child, &genesis, cold.value.checkpoint().unwrap())
@@ -1506,7 +1507,7 @@ async fn a_writer_whose_member_is_lost_rolls_in_place_and_keeps_its_seat_and_eve
 
     assert!(matches!(writer.seat_lifecycle().roll().await.unwrap(), crate::pipeline::Roll::InPlace(_)), "a lost member rolls in place");
     let units = cell.units();
-    let archive = rtdb_unit_store::seal_archive::Archive::new(units.as_ref(), "test", DATABASE);
+    let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(units.as_ref(), "test", DATABASE);
     let witness = archive.cut(degraded.genesis.base).await.unwrap().unwrap().witness;
     assert_eq!(witness.genesis, degraded.genesis);
     assert!(Arc::ptr_eq(&seat, &writer.db_log.seat().unwrap().writer), "the same seat writes on");
@@ -1579,7 +1580,7 @@ async fn awake_fork_and_restore_refuse_a_publication_missing_from_the_root_inven
     let first = writer.apply_transaction(&put(1, 1, "before the cut")).await.unwrap();
     writer.apply_transaction(&put(2, 2, "after the cut")).await.unwrap();
     let at = writer.forks().fork_point(first.system_time).await.unwrap().at;
-    rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
+    rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
 
     let retired = rtdb_fold_persisted::errors::BASIS_RETIRED.name;
     assert_eq!(writer.forks().retained_root(Some(at)).await.unwrap_err().code.name, retired);
@@ -1588,7 +1589,7 @@ async fn awake_fork_and_restore_refuse_a_publication_missing_from_the_root_inven
     assert_eq!(writer.forks().fork_point(first.system_time).await.unwrap_err().code.name, retired);
     assert_eq!(writer.forks().restore_to(first.system_time, None).await.unwrap_err().code.name, retired);
     assert_eq!(super::visible_docs(&writer).await, 2);
-    assert!(rtdb_unit_store::crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty());
+    assert!(rtdb_lineage::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -1602,7 +1603,7 @@ async fn parked_fork_restore_and_loss_refuse_a_checkpoint_missing_from_the_root_
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let head = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let durable = head.value.checkpoint().unwrap();
-    rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
+    rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
 
     let mut reader = cell.storage.reader_state(DATABASE).await.unwrap();
     let retired = rtdb_fold_persisted::errors::BASIS_RETIRED.name;
@@ -1611,7 +1612,7 @@ async fn parked_fork_restore_and_loss_refuse_a_checkpoint_missing_from_the_root_
     let refused = reader.forks().fork_lost(&handle, durable, CHILD, Timestamp(1_000), None).await;
     assert!(matches!(refused, Err(error) if error.code.name == retired));
     assert_eq!(handle.head().await.unwrap(), head);
-    assert!(rtdb_unit_store::crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty());
+    assert!(rtdb_lineage::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -1631,12 +1632,12 @@ async fn a_fork_as_of_a_time_records_the_parked_root_on_its_edge_and_its_settlem
     let point = parent.forks().cold_fork_point(COPY, ForkFrom::AsOf(cut)).await.unwrap().point;
     assert_eq!(point.cap, Some(cut));
     assert_eq!(Lsn(point.at), sealed.value.recorded(), "the fork inherits the parked root");
-    let edges = rtdb_unit_store::crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap();
-    assert_eq!(edges[&rtdb_unit_store::crypt::lineage::edge_key(COPY)].roots, [(point.at, point.root)], "the edge records the root its fork read");
+    let edges = rtdb_lineage::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap();
+    assert_eq!(edges[&rtdb_lineage::lineage::edge_key(COPY)].roots, [(point.at, point.root)], "the edge records the root its fork read");
     assert_eq!(parent.forks().cold_fork_point(COPY, ForkFrom::AsOf(cut)).await.unwrap().point.root, point.root, "a repeat keeps the edge");
 
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).close_fork_edge(&cell.logs.observer(DATABASE), COPY).await.unwrap();
-    assert!(rtdb_unit_store::crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty());
+    assert!(rtdb_lineage::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -1705,7 +1706,7 @@ async fn fork_birth_open_and_unflushed_loss_require_the_registered_birth() {
     let picked = writer.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
     let birth = writer.forks().shared_birth(CHILD, &picked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None).await.unwrap();
     let child = parent.sibling(CHILD);
-    rtdb_unit_store::crypt::lineage_secrets::write_birth(cell.store.as_ref(), CHILD, DATABASE).await.unwrap();
+    rtdb_lineage::lineage_secrets::write_birth(cell.store.as_ref(), CHILD, DATABASE).await.unwrap();
     let head = child.adopt_fork(birth.root.clone(), birth.basis.clone()).await.unwrap();
     let retired = rtdb_fold_persisted::errors::BASIS_RETIRED.name;
     let refused = cell.storage.recorded_reader_state_at_head(child.clone(), head.clone()).await;
@@ -1722,7 +1723,7 @@ async fn fork_birth_open_and_unflushed_loss_require_the_registered_birth() {
     assert_eq!(refused.code.name, retired);
     let reader = cell.storage.recorded_reader_state_at_head(child, head).await.unwrap();
     assert_eq!(super::visible_docs(&reader).await, 1);
-    rtdb_unit_store::crypt::lineage::release_birth_root(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
+    rtdb_lineage::lineage::release_birth_root(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
     let witnessed = rtdb_log::KeeperTime::new(&parent.sibling(CHILD)).witness().await.unwrap();
     let refused = put_unflushed_loss_successor(cell.store.as_ref(), CHILD, COPY, witnessed, None).await;
     assert!(matches!(refused, Err(error) if error.code.name == retired));
@@ -1739,8 +1740,8 @@ async fn a_fork_birth_cannot_register_a_source_root_removed_from_the_inventory()
     let picked = writer.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
     let window = rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
     let birth = writer.forks().shared_birth(CHILD, &picked, window, None).await.unwrap();
-    rtdb_unit_store::crypt::lineage::close_edge(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
-    rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
+    rtdb_lineage::lineage::close_edge(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
+    rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
 
     let retired = rtdb_fold_persisted::errors::BASIS_RETIRED.name;
     let refused = writer.forks().shared_birth(CHILD, &picked, window, None).await;
@@ -1771,8 +1772,8 @@ async fn a_capped_shared_fork_opens_its_recorded_census_with_row_reads_disabled(
     let child = parent.sibling(CHILD);
     let observed = child.adopt_fork(image.root, basis).await.unwrap();
     let lineage = cell.store.as_ref();
-    rtdb_unit_store::crypt::lineage::close_edge(lineage, DATABASE, CHILD).await.unwrap();
-    assert!(rtdb_unit_store::crypt::lineage::birth_root_reference(lineage, DATABASE, CHILD).await.unwrap().is_some());
+    rtdb_lineage::lineage::close_edge(lineage, DATABASE, CHILD).await.unwrap();
+    assert!(rtdb_lineage::lineage::birth_root_reference(lineage, DATABASE, CHILD).await.unwrap().is_some());
     let row_reads = cell.row_reads();
 
     let reader = cell.storage.recorded_reader_state_at_head(child, observed).await.unwrap();
@@ -2027,8 +2028,8 @@ async fn a_collection_pass_racing_a_fork_with_its_edge_but_no_root_yet_deletes_n
     let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, last_masking, .. }, root, basis }) = sealed.value.clone() else { panic!("parked") };
     let ColdRoot::Root(parked) = ColdImage::of_head(root, basis, through, last_masking).decode().unwrap() else { panic!("a parked root") };
     let newest = Some((parked.root_publish.through.0, parked.root_publish.root));
-    rtdb_unit_store::crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, newest).await.unwrap();
-    let pending = &rtdb_unit_store::crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap()[&rtdb_unit_store::crypt::lineage::edge_key(CHILD)];
+    rtdb_lineage::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, newest).await.unwrap();
+    let pending = &rtdb_lineage::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap()[&rtdb_lineage::lineage::edge_key(CHILD)];
     assert!(pending.roots.is_empty(), "the edge is pending");
     assert_eq!(pending.newest, newest, "and pins the parent's newest root by name");
 
@@ -2052,7 +2053,7 @@ async fn a_fork_childs_birth_root_keeps_the_parents_root_through_a_collection_be
     let mut writer = wake(&cell, &handle, sealed).await;
     writer.apply_transaction(&put(2, 2, "after the fork")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
-    rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
+    rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
     for db in [DATABASE, CHILD] {
         Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&handle.sibling(db)).await.unwrap();
     }
@@ -2259,7 +2260,7 @@ async fn a_fork_with_a_birth_window_out_of_bounds_is_refused_before_its_edge_ope
         let refused = parent.forks().fork_cold(OTHER, ForkFrom::Head, window).await.unwrap_err();
         assert_eq!(refused.code.name, "rtdb.multi/history-window");
     }
-    assert!(!rtdb_unit_store::crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key(&rtdb_unit_store::crypt::lineage::edge_key(OTHER)),
+    assert!(!rtdb_lineage::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key(&rtdb_lineage::lineage::edge_key(OTHER)),
         "nothing was written for the refused child");
 }
 
@@ -2478,9 +2479,9 @@ async fn a_never_flushed_fork_childs_loss_successor_adopts_its_fork_root_basis_a
         "it reads the fork parent's root, and serves once the lost child's End names it");
     handle.sibling(successor).adopt_fork(cold.root.clone(), basis).await.unwrap();
     assert_eq!(cell.storage.loss_links([CHILD]).await.unwrap(), [(CHILD, successor)].into(), "the successor is born of the loss");
-    let parent = rtdb_unit_store::crypt::lineage::lineage(cell.store.as_ref(), successor).await.unwrap().born_of.unwrap();
+    let parent = rtdb_lineage::lineage::lineage(cell.store.as_ref(), successor).await.unwrap().born_of.unwrap();
     assert_eq!(parent.t_birth_hi, Some(witnessed.upper()));
-    assert!(rtdb_unit_store::crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key(&rtdb_unit_store::crypt::lineage::edge_key(successor)),
+    assert!(rtdb_lineage::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key(&rtdb_lineage::lineage::edge_key(successor)),
         "the edge to the parent the basis names is in its manifest");
 }
 
@@ -2525,9 +2526,9 @@ async fn a_never_flushed_empty_databases_loss_successor_is_created_empty_and_bor
     let successor_log = handle.sibling(successor);
     successor_log.heads.birth(&successor_log.db, logkeeper_contract::Birth::empty(successor_log.db.db, cold.root.clone())).await.unwrap();
     assert_eq!(cell.storage.loss_links([DATABASE]).await.unwrap(), [(DATABASE, successor)].into(), "the successor is born of the loss");
-    let parent = rtdb_unit_store::crypt::lineage::lineage(cell.store.as_ref(), successor).await.unwrap().born_of.unwrap();
+    let parent = rtdb_lineage::lineage::lineage(cell.store.as_ref(), successor).await.unwrap().born_of.unwrap();
     assert_eq!(parent.t_birth_hi, Some(witnessed.upper()));
-    assert_eq!(rtdb_unit_store::crypt::lineage_secrets::lineage_of(cell.store.as_ref(), successor).await.unwrap(), DATABASE, "it joins the lost database's family");
+    assert_eq!(rtdb_lineage::lineage_secrets::lineage_of(cell.store.as_ref(), successor).await.unwrap(), DATABASE, "it joins the lost database's family");
 }
 
 /// Reseals `writer` onto fresh members, as a roll or a lost member does, and opens the next writer on the `Won`.

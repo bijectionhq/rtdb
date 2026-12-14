@@ -8,6 +8,8 @@ publish.workspace = true
 description = "RTDB serving handles, followed replicas and local database placements"
 
 [dependencies]
+rtdb-reclaim-ledger.workspace = true
+rtdb-lineage.workspace = true
 rtdb-delivery.workspace = true
 rtdb-index.workspace = true
 async-trait.workspace = true

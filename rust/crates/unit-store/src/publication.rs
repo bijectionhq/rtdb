@@ -8,7 +8,10 @@
 //! Settlement fences the token through the leaf (`abort`) before absence can be trusted, and verifies
 //! the stored bytes' SHA-256 digest against the intent.
 
+pub mod claims;
+
 use crate::unit_store::UnitStore;
+use claims::{ClaimName, Claimant};
 use std::{collections::BTreeSet, path::Path, sync::Arc};
 
 use bytes::Bytes;
@@ -118,37 +121,24 @@ impl UploadTag {
     }
 
     pub async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> Result<()> {
-        use crate::reclaim_ledger::{Claimant, CollectionRecords};
-        let records = CollectionRecords::new(self.store.as_ref());
-        match self.origin {
-            TagOrigin::Writer { epoch } => records
-                .claim(self.database, Claimant::WriterEpoch(epoch.as_u64()), Some(ring), key.clone())
-                .await
-                .map(|_| ())
-                .map_err(|error| Error::Task(error.to_string())),
-            TagOrigin::Job { issuer, attempt } => {
-                let claimed = records
-                    .claim(
-                        issuer,
-                        Claimant::EraseJob { issuer, position: attempt.position() },
-                        Some(ring),
-                        key.clone(),
-                    )
-                    .await
-                    .map_err(|error| Error::Task(error.to_string()))?;
-                self.claimed.lock().insert(claimed.claim_key().clone());
-                Ok(())
-            }
+        let (database, claimant) = match self.origin {
+            TagOrigin::Writer { epoch } => (self.database, Claimant::WriterEpoch(epoch.as_u64())),
+            TagOrigin::Job { issuer, attempt } => (issuer, Claimant::EraseJob { issuer, position: attempt.position() }),
+        };
+        let claim = ClaimName { database, claimant, ring: Some(ring), object: key.clone() };
+        let claimed = claim.publish(self.store.as_ref()).await?;
+        if matches!(self.origin, TagOrigin::Job { .. }) {
+            self.claimed.lock().insert(claimed.claim_key().clone());
         }
+        Ok(())
     }
 
     /// Releases every `Claimant::EraseJob` claim recorded by this pass once its keyring swap names
     /// the uploaded successors.
     pub async fn release_all(&self) -> rtdb_value::error::Result<()> {
         let claim_keys = self.claimed.lock().clone();
-        let records = crate::reclaim_ledger::CollectionRecords::new(self.store.as_ref());
         for key in claim_keys {
-            records.release_claim_key(&key).await?;
+            crate::passthrough::delete_missing_ok(self.store.as_ref(), &key).await?;
             self.claimed.lock().remove(&key);
         }
         Ok(())

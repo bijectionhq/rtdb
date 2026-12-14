@@ -5,7 +5,7 @@ use super::*;
 impl Seats {
     pub(super) async fn birth_origin(&self, db: Db) -> Result<Option<rtdb_log::scoped_head::BirthOrigin>> {
         use rtdb_log::scoped_head::BirthOrigin;
-        use rtdb_unit_store::crypt::lineage::{Birth, lineage};
+        use rtdb_lineage::{lineage::Birth, lineage::lineage};
 
         let buffers = self.databases.opener().buffers();
         let manifest = lineage(buffers.object_store().as_ref(), db.0).await?;

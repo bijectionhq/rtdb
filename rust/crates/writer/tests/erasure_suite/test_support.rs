@@ -69,7 +69,7 @@ pub(crate) struct TestCollection {
     objects: ObjectRetirement,
     /// The domain's reclaim registers and fork staging.
     registers: rtdb_log::terminal_register::Registers,
-    families: rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets,
+    families: rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets,
 }
 
 impl TestCollection {
@@ -78,7 +78,7 @@ impl TestCollection {
     pub(crate) fn new(
         reach: rtdb_erasure::ByReachability, objects: ObjectRetirement, units: &UnitStore, registers: rtdb_log::terminal_register::Registers,
     ) -> Self {
-        let families = rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets::new(
+        let families = rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets::new(
             Arc::new(units.clone()), Arc::clone(units.keys().lineages()),
         );
         Self { reach, objects, registers, families }
@@ -367,7 +367,7 @@ impl Cell {
             adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             legal_erasure_bound: rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND,
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
-            hold_lease: rtdb_unit_store::crypt::lineage::hold_fence::HOLD_LEASE,
+            hold_lease: rtdb_lineage::lineage::hold_fence::HOLD_LEASE,
         };
         let (marks, marks_space) = Marks::opened();
         let keys = Arc::new(LocalKeyService::default());

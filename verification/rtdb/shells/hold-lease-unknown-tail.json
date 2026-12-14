@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs"
+        "rust/crates/lineage/src/lineage/hold_fence/gate.rs"
       ],
       "require": {
         "H.15.1 publishing a lease never waits on the stream: it records the sent extent every released ticket raised (\u00a72.10-H.15.1)": "HoldLeaseState::Open \\{ fence_seen: view\\.gating_gen, sent_through: Lsn\\(self\\.sent_through\\(\\)\\.0\\) \\}",
@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs"
+        "rust/crates/lineage/src/lineage/hold_fence/gate.rs"
       ],
       "forbid": {
         "H.15.1 no renewal waits for settlement under the gate lock (\u00a72.10-H.15.1)": "wait_sent|\\.wait_for\\("

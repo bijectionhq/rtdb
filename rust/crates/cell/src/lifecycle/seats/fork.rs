@@ -320,8 +320,8 @@ impl Seats {
         }
         let buffers = self.databases.opener().buffers();
         Ok(matches!(
-            rtdb_unit_store::crypt::lineage::child_birth(buffers.object_store().as_ref(), parent.0, child.0).await?,
-            rtdb_unit_store::crypt::lineage::ChildBirth::Forked { at, as_of }
+            rtdb_lineage::lineage::child_birth(buffers.object_store().as_ref(), parent.0, child.0).await?,
+            rtdb_lineage::lineage::ChildBirth::Forked { at, as_of }
                 if at == cut.position && as_of.is_none_or(|time| Some(time) == cut.time_micros)
         ))
     }

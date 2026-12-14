@@ -17,7 +17,7 @@
 //! - [`Tombstone`] (`collection/tombstone/<db>/<version>`): create-only disposal admission naming the parent and log end.
 //! - [`DisposalSettled`] (`collection/disposal-settled/<db>`): permanent proof of a completed disposal.
 
-use crate::unit_store::UnitStore;
+use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
@@ -31,11 +31,9 @@ use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{
-    crypt::{lineage, lineage_secrets},
-    passthrough::{Passthrough, delete_missing_ok},
-    unit_name::KeyFamily,
-};
+use rtdb_lineage::{lineage, lineage_secrets};
+use rtdb_unit_store::publication::claims::{ClaimName, Claimant, Claimed};
+use rtdb_unit_store::{passthrough::{Passthrough, delete_missing_ok}, unit_name::KeyFamily};
 
 pub const COLLECTION_PREFIX: &str = "collection";
 pub const RETIRED_PREFIX: &str = "collection/retired";
@@ -78,136 +76,12 @@ fn parse_u64_dec20(text: &str) -> Option<u64> {
     text.parse().ok()
 }
 
-fn parse_u64_hex16(text: &str) -> Option<u64> {
-    if text.len() != 16 || !text.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
-        return None;
-    }
-    u64::from_str_radix(text, 16).ok()
-}
-
 fn bad_key(key: &ObjectKey, detail: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::COLLECTION_KEY, format!("Malformed collection key {}: {detail}", key.as_str()))
 }
 
 pub fn malformed_retirement() -> Anomaly {
     Anomaly::from_code(crate::errors::RETIREMENT_RECORD, "A retirement record is malformed")
-}
-
-/// Returns the owning database UUID when `key` belongs to a per-database family that is never shared across a
-/// lineage (`db/<db>/roots/...`, `data/<domain>/adapter-seals/<db>/...`, `data/<domain>/erase-ledger/[<kind>/]<db>/...`).
-pub fn exclusive_database(key: &ObjectKey) -> Option<Uuid> {
-    let raw = key.as_str();
-    if let Some(rest) = raw.strip_prefix("db/")
-        && let Some((db_seg, tail)) = rest.split_once('/')
-        && tail.starts_with("roots/")
-    {
-        return Uuid::try_parse(db_seg).ok();
-    }
-    if let Some(rest) = raw.strip_prefix("data/")
-        && let Some((_, tail)) = rest.split_once('/')
-    {
-        if let Some(after) = tail.strip_prefix("adapter-seals/")
-            && let Some((db_seg, _)) = after.split_once('/')
-        {
-            return parse_simple_uuid(db_seg);
-        }
-        if let Some(after) = tail.strip_prefix("erase-ledger/") {
-            let mut segments = after.split('/');
-            if let Some(first) = segments.next() {
-                if let Some(owner) = parse_simple_uuid(first) {
-                    return Some(owner);
-                }
-                if let Some(second) = segments.next() {
-                    return parse_simple_uuid(second);
-                }
-            }
-        }
-    }
-    None
-}
-
-/// Validates that `key` is a canonical storage-root-relative object key.
-pub fn validate_relative_key(key: &ObjectKey) -> Result<()> {
-    let raw = key.as_str();
-    if raw.is_empty()
-        || raw.starts_with('/')
-        || raw.ends_with('/')
-        || raw.contains("://")
-        || raw.split('/').any(|segment| segment.is_empty() || segment == "." || segment == "..")
-    {
-        return Err(Anomaly::from_code(
-            crate::errors::COLLECTION_KEY,
-            format!("Collection record object key {raw} is not storage-root-relative"),
-        ));
-    }
-    Ok(())
-}
-
-/// What holds an uploaded object against collection while no current root reaches it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Claimant {
-    /// A database writer epoch (or a worker acting under it).
-    WriterEpoch(u64),
-    /// A published object named by a log record beyond the newest root.
-    LogTail(u64),
-    /// A rewrite/compaction job upload before publication.
-    Rewrite(Uuid),
-    /// An erase job's successor/patch upload until its keyring swap names it.
-    EraseJob { issuer: Uuid, position: u64 },
-}
-
-impl Claimant {
-    fn encode_segment(self) -> String {
-        match self {
-            Self::WriterEpoch(epoch) => format!("epoch.{epoch:020}"),
-            Self::LogTail(position) => format!("log-tail.{position:020}"),
-            Self::Rewrite(job) => format!("rewrite.{}", job.simple()),
-            Self::EraseJob { issuer, position } => format!("erase-job.{}.{position:016x}", issuer.simple()),
-        }
-    }
-
-    fn parse_segment(text: &str) -> Option<Self> {
-        if let Some(rest) = text.strip_prefix("epoch.") {
-            return parse_u64_dec20(rest).map(Self::WriterEpoch);
-        }
-        if let Some(rest) = text.strip_prefix("log-tail.") {
-            return parse_u64_dec20(rest).map(Self::LogTail);
-        }
-        if let Some(rest) = text.strip_prefix("rewrite.") {
-            return parse_simple_uuid(rest).map(Self::Rewrite);
-        }
-        if let Some(rest) = text.strip_prefix("erase-job.") {
-            let (issuer, position) = rest.split_once('.')?;
-            return Some(Self::EraseJob {
-                issuer: parse_simple_uuid(issuer)?,
-                position: parse_u64_hex16(position)?,
-            });
-        }
-        None
-    }
-}
-
-const UNSEALED_RING: &str = "-";
-
-fn encode_ring(ring: Option<KeyringId>) -> String {
-    ring.map_or_else(
-        || UNSEALED_RING.to_owned(),
-        |ring| format!("{}.{}", hex(&ring.lineage.0), hex(&ring.keyring)),
-    )
-}
-
-fn parse_ring(text: &str) -> Option<Option<KeyringId>> {
-    if text == UNSEALED_RING {
-        return Some(None);
-    }
-    let (lineage, keyring) = text.split_once('.')?;
-    if lineage.bytes().any(|b| b.is_ascii_uppercase()) || keyring.bytes().any(|b| b.is_ascii_uppercase()) {
-        return None;
-    }
-    Some(Some(KeyringId {
-        lineage: LineageId(unhex(lineage)?),
-        keyring: unhex(keyring)?,
-    }))
 }
 
 /// Typed key codec for the unified plaintext `collection/` family.
@@ -259,17 +133,8 @@ impl CollectionKey {
             Self::FinalRetirement { database } => format!("final-retirement/{}", database.simple()),
             Self::HeldAnswerFloor { database } => format!("held-answer-floor/{}", database.simple()),
             Self::Claim { database, claimant, ring, object } => {
-                validate_relative_key(object)?;
-                if exclusive_database(object).is_some_and(|owner| owner != *database) {
-                    return Err(bad_key(object, "claim object belongs to another database"));
-                }
-                format!(
-                    "claims/{}/{}/{}/{}",
-                    database.simple(),
-                    claimant.encode_segment(),
-                    encode_ring(*ring),
-                    object.as_str(),
-                )
+                return ClaimName::encode(*database, *claimant, *ring, object)
+                    .map_err(|_| bad_key(object, "invalid or foreign upload claim"));
             }
             Self::DisposalReady { database } => format!("disposal-ready/{}", database.simple()),
             Self::StagedPayload { database, address } => format!("staged-payload/{}/{address}", database.simple()),
@@ -352,20 +217,8 @@ impl CollectionKey {
                 Self::DisposalSettled { database }
             }
             "claims" => {
-                let mut parts = tail.splitn(4, '/');
-                let (Some(db_seg), Some(claimant_seg), Some(ring_seg), Some(object_seg)) =
-                    (parts.next(), parts.next(), parts.next(), parts.next())
-                else {
-                    return Err(bad_key(key, "incomplete claim key"));
-                };
-                let database = parse_simple_uuid(db_seg).ok_or_else(|| bad_key(key, "invalid claim database"))?;
-                let claimant = Claimant::parse_segment(claimant_seg).ok_or_else(|| bad_key(key, "invalid claimant segment"))?;
-                let ring = parse_ring(ring_seg).ok_or_else(|| bad_key(key, "invalid claim keyring segment"))?;
-                let object = ObjectKey::new(object_seg.to_owned()).map_err(|_| bad_key(key, "invalid claim object key"))?;
-                validate_relative_key(&object)?;
-                if exclusive_database(&object).is_some_and(|owner| owner != database) {
-                    return Err(bad_key(key, "claim object belongs to another database"));
-                }
+                let ClaimName { database, claimant, ring, object } = ClaimName::parse(key)
+                    .map_err(|_| bad_key(key, "invalid or foreign upload claim"))?;
                 Self::Claim { database, claimant, ring, object }
             }
             "tombstone" => {
@@ -405,7 +258,6 @@ pub enum RetiredObject {
 impl RetiredObject {
     /// Classifies a storage-root-relative `key` into its typed [`RetiredObject`] variant.
     pub fn from_key(key: ObjectKey) -> Result<Self> {
-        validate_relative_key(&key)?;
         match KeyFamily::of(&key)? {
             KeyFamily::CatalogPage => Ok(Self::CatalogPage(key)),
             KeyFamily::Object => Ok(Self::PublishedObject(key)),
@@ -654,28 +506,6 @@ pub struct Claim {
     pub object: ObjectKey,
     pub ring: Option<KeyringId>,
     pub key: ObjectKey,
-}
-
-/// Proof ticket returned exclusively by [`CollectionRecords::claim`] (Pass D invariant 11).
-/// Pass L's sealed put takes this ticket by value so no upload can bypass claiming.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Claimed<O = ObjectKey> {
-    object: O,
-    claim_key: ObjectKey,
-}
-
-impl<O> Claimed<O> {
-    pub fn object(&self) -> &O {
-        &self.object
-    }
-
-    pub fn into_object(self) -> O {
-        self.object
-    }
-
-    pub fn claim_key(&self) -> &ObjectKey {
-        &self.claim_key
-    }
 }
 
 /// One create-only disposal tombstone naming the disposed database's optional parent.
@@ -1434,15 +1264,10 @@ impl<'a> CollectionRecords<'a> {
         ring: Option<KeyringId>,
         object: ObjectKey,
     ) -> Result<Claimed<ObjectKey>> {
-        let claim_key = CollectionKey::Claim {
-            database,
-            claimant,
-            ring,
-            object: object.clone(),
-        }
-        .encode()?;
-        match self.store.put(&claim_key, Bytes::from_static(&[1])).await {
-            Ok(()) | Err(StorageError::ConflictingObject(_)) => Ok(Claimed { object, claim_key }),
+        let claim = ClaimName { database, claimant, ring, object };
+        match claim.publish(self.store).await {
+            Ok(claimed) => Ok(claimed),
+            Err(StorageError::InvalidKey(key)) => Err(Anomaly::from_code(crate::errors::COLLECTION_KEY, format!("Invalid claim object {key}"))),
             Err(error) => Err(error.into()),
         }
     }
@@ -1709,7 +1534,7 @@ mod tests {
     async fn a_segment_drop_intent_survives_retry_and_never_resets_settlement() {
         use rtdb_log::time::WitnessedDeadline;
 
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         let db = Uuid::from_u128(1);
         let segment = Uuid::from_u128(2);
         let extent = SegmentExtent { base: 7, end: 15, begins_log: true };
@@ -1734,7 +1559,7 @@ mod tests {
     async fn disposal_receipt_requires_a_settled_tile_and_survives_tombstone_removal() {
         use rtdb_log::WitnessedDeadline;
 
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         let db = Uuid::from_u128(1);
         let beginnings = Uuid::from_u128(2);
         let middle = Uuid::from_u128(3);
@@ -1778,7 +1603,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_retry_sender_prevents_the_first_sender_from_withdrawing_the_extent() {
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(1);
         let segment = Uuid::from_u128(2);
@@ -1796,7 +1621,7 @@ mod tests {
 
     #[tokio::test]
     async fn root_register_refuses_stale_writer_epoch_and_unknown_format() {
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(1);
         records.write_root_register(db, 5, [(10, [1; 32])], Some((12, [2; 32]))).await.unwrap();
@@ -1817,7 +1642,7 @@ mod tests {
 
     #[tokio::test]
     async fn home_collection_keeps_the_scan_root_through_compaction_until_release_or_takeover() {
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         let records = CollectionRecords::new(&store);
         let database = Uuid::from_u128(1);
         let (snapshot, compacted) = ((10, [1; 32]), (20, [2; 32]));
@@ -1861,7 +1686,7 @@ mod tests {
         let mismatched = br#"{"format":1,"at":7,"root":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"retired":[{"kind":"catalog_page","key":"~objects/ab/1"}],"added":[]}"#;
         assert!(Retirement::decode(mismatched).is_err());
 
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(2);
         let final_record = FinalRetirement::from_keys(db, DisposalEnd::Unborn, [data]).unwrap();
@@ -1871,7 +1696,7 @@ mod tests {
 
     #[tokio::test]
     async fn claims_support_multiple_claimants_and_refuse_malformed_listed_keys() {
-        let store: Arc<UnitStore> = Arc::new(crate::memory::units());
+        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
         let records = CollectionRecords::new(store.as_ref());
         let db = Uuid::from_u128(3);
         let ring = KeyringId { lineage: LineageId([2; 16]), keyring: [3; 16] };
@@ -1886,7 +1711,7 @@ mod tests {
         records.settle_log_tail(db, 11).await.unwrap();
         assert_eq!(records.claims(db).await.unwrap()[&obj].len(), 1);
 
-        let erase = crate::publication::UploadTag::erase_job(Arc::clone(&store), db, 99);
+        let erase = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&store), db, 99);
         erase.tag(&obj, ring).await.unwrap();
         assert_eq!(records.claims(db).await.unwrap()[&obj].len(), 2);
         erase.release_all().await.unwrap();
@@ -1899,7 +1724,7 @@ mod tests {
 
     #[tokio::test]
     async fn tombstone_read_refuses_unversioned_key_and_stale_delete_keeps_replacement() {
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(4);
         let parent = Uuid::from_u128(5);

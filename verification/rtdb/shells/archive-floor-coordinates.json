@@ -34,7 +34,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/seal_archive.rs"
+        "rust/crates/reclaim-ledger/src/seal_archive.rs"
       ],
       "require": {
         "an archive upload at the floor is retained by its physical end": "pub async fn retired\\(&self, floor: Lsn\\)[\\s\\S]*?manifest\\.seek\\(floor\\)[\\s\\S]*?pub fn expired_upload\\(&self, key: &ObjectKey, floor: Lsn\\)[\\s\\S]*?range\\.last < floor"
@@ -42,7 +42,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/seal_archive.rs"
+        "rust/crates/reclaim-ledger/src/seal_archive.rs"
       ],
       "require": {
         "pack ranges carry physical coordinates through archive callers": "pub struct SegmentRange \\{\\s+pub first: Lsn,\\s+pub last: Lsn,[\\s\\S]*?pub async fn first_unarchived\\(&self, range: SegmentRange\\) -> Result<Option<Lsn>>",

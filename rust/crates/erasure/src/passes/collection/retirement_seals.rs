@@ -7,7 +7,7 @@ use rtdb_keys::names::LineageId;
 use serde::{Deserialize, Serialize};
 
 use super::*;
-use rtdb_unit_store::reclaim_ledger::{COLLECTION_FORMAT, PUNCTURES_PREFIX, RETIRED_PREFIX, malformed_retirement};
+use rtdb_reclaim_ledger::{collection::COLLECTION_FORMAT, collection::PUNCTURES_PREFIX, collection::RETIRED_PREFIX, collection::malformed_retirement};
 
 /// The prefix of `db`'s records' seals, which its disposal sweeps with its records.
 pub(crate) fn seals_prefix(db: Uuid) -> String {
@@ -31,7 +31,7 @@ struct Seals {
 fn decode_seals(bytes: &[u8]) -> Result<Vec<(ObjectKey, UnitSeal)>> {
     let seals: Seals = serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?;
     if seals.format != COLLECTION_FORMAT {
-        return Err(Anomaly::from_code(rtdb_unit_store::errors::RETIREMENT_FORMAT,
+        return Err(Anomaly::from_code(rtdb_reclaim_ledger::errors::RETIREMENT_FORMAT,
             format!("Retirement seals format {} is not known to this node", seals.format)));
     }
     seals.seals.into_iter().map(|(name, lineage, keyring, object)| {

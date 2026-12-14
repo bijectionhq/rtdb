@@ -7,12 +7,12 @@
 //! A sharing birth records the catalog it inherited as a reverse reference.
 //! A collection pass follows the reference when the birth catalog names an object it can retire.
 
-use crate::unit_store::UnitStore;
+use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 
-use crate::passthrough::{Passthrough, Register, framed, unframed};
+use rtdb_unit_store::passthrough::{Passthrough, Register, framed, unframed};
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_store::ObjectRead;
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
@@ -393,7 +393,7 @@ pub async fn family_edges(
     if limit == 0 { return Err(reach_limit()); }
     let directory = ObjectKey::new(format!("{}/{}/{index}", Register::Lineage.root(), parent.simple()))?;
     let after = after.map(rtdb_blob::ListContinuation::new);
-    let page = store.list_register_page(&directory, after.as_ref(), limit).await?;
+    let page = store.list_page(&directory, after.as_ref(), limit).await?;
     if page.entries.len() > limit || page.next.is_some() && page.next == after {
         return Err(incomplete());
     }
@@ -449,7 +449,7 @@ pub async fn hold_disposing_child(store: &UnitStore, parent: Uuid, child: Uuid) 
 
 /// Releases the retention membership after the settled disposal receipt is durable.
 pub async fn release_disposing_child(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<()> {
-    crate::passthrough::delete_missing_ok(store, child_entry(parent, DISPOSING_CHILDREN, child)?.key()).await
+    rtdb_unit_store::passthrough::delete_missing_ok(store, child_entry(parent, DISPOSING_CHILDREN, child)?.key()).await
 }
 
 const BIRTH_ROOTS: &str = "birth-roots";
@@ -466,7 +466,7 @@ pub async fn reference_birth_root(
 }
 
 pub async fn release_birth_root(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<()> {
-    crate::passthrough::delete_missing_ok(store, child_entry(parent, BIRTH_ROOTS, child)?.key()).await
+    rtdb_unit_store::passthrough::delete_missing_ok(store, child_entry(parent, BIRTH_ROOTS, child)?.key()).await
 }
 
 pub async fn birth_root_reference(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<Option<(u64, [u8; 32])>> {
@@ -496,7 +496,7 @@ pub async fn has_owner_references(store: &UnitStore, owner: Uuid) -> Result<bool
     let directory = ObjectKey::new(format!("{}/{}/references", Register::Lineage.root(), owner.simple()))?;
     let mut next = None;
     loop {
-        let page = store.list_register_page(&directory, next.as_ref(), 1).await?;
+        let page = store.list_page(&directory, next.as_ref(), 1).await?;
         if !page.entries.is_empty() { return Ok(true); }
         next = page.next;
         if next.is_none() { return Ok(false); }
@@ -670,8 +670,8 @@ async fn finish_child_edit(store: &UnitStore, parent: Uuid, pending: ChildEdit) 
 }
 
 async fn delete_child_entries(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<()> {
-    crate::passthrough::delete_missing_ok(store, child_entry(parent, LOSSES, child)?.key()).await?;
-    crate::passthrough::delete_missing_ok(store, child_entry(parent, CHILDREN, child)?.key()).await
+    rtdb_unit_store::passthrough::delete_missing_ok(store, child_entry(parent, LOSSES, child)?.key()).await?;
+    rtdb_unit_store::passthrough::delete_missing_ok(store, child_entry(parent, CHILDREN, child)?.key()).await
 }
 
 async fn edit(store: &UnitStore, database: Uuid, mut change: impl FnMut(&mut Lineage) -> Result<bool>) -> Result<()> {
@@ -769,7 +769,7 @@ pub async fn remove(store: &UnitStore, database: Uuid) -> Result<()> {
     manifest(database).remove(store).await?;
     for index in [CHILDREN, LOSSES, BIRTH_ROOTS] {
         for child in indexed(store, database, index).await? {
-            crate::passthrough::delete_missing_ok(store, child_entry(database, index, child)?.key()).await?;
+            rtdb_unit_store::passthrough::delete_missing_ok(store, child_entry(database, index, child)?.key()).await?;
         }
     }
     Ok(())
@@ -810,7 +810,7 @@ mod tests {
     #[tokio::test]
     async fn never_placed_n1_lineage_bytes_match_the_golden_manifest() {
         const GOLDEN: &[u8] = b"\x06{\"born_of\":null,\"edges\":{},\"live_children\":0,\"child_edit\":null,\"unlinked\":false}";
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         let [founder, child] = [1, 2].map(Uuid::from_u128);
         super::super::lineage_secrets::write_birth(&store, founder, founder).await.unwrap();
         assert!(!exists(&store, founder).await.unwrap());
@@ -823,7 +823,7 @@ mod tests {
 
     #[tokio::test]
     async fn placed_ever_is_written_once_at_the_founder_and_survives_disposal() {
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         let [founder, child, sibling, unrelated] = [1, 2, 3, 4].map(Uuid::from_u128);
         for (database, parent) in [(founder, founder), (child, founder), (sibling, founder), (unrelated, unrelated)] {
             super::super::lineage_secrets::write_birth(&store, database, parent).await.unwrap();
@@ -857,7 +857,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_birth_witness_survives_edge_closure_and_republication() {
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         let [parent, child, successor] = [1, 2, 3].map(Uuid::from_u128);
         open_edge(&store, parent, child, 9_000, None).await.unwrap();
         record_child(&store, parent, child, FORK, Some(Timestamp(200))).await.unwrap();
@@ -882,7 +882,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_lineage_manifest_of_an_unknown_format_is_refused() {
-        let store: Arc<UnitStore> = Arc::new(crate::memory::units());
+        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
         let (parent, child) = (Uuid::from_u128(1), Uuid::from_u128(2));
         record_child(store.as_ref(), parent, child, FORK, None).await.unwrap();
         assert_eq!(children(store.as_ref(), parent).await.unwrap(), BTreeSet::from([child]));
@@ -896,7 +896,7 @@ mod tests {
 
     #[tokio::test]
     async fn child_membership_counts_across_pages_and_disposal_deletes_the_index_entry() {
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         let parent = Uuid::from_u128(1);
         for id in 2..=302 {
             record_child(&store, parent, Uuid::from_u128(id), FORK, None).await.unwrap();
@@ -916,7 +916,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_interrupted_unlink_keeps_the_parent_until_the_count_is_settled() {
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         let [parent, child] = [1, 2].map(Uuid::from_u128);
         record_loss(&store, parent, child, 7, None).await.unwrap();
         edit(&store, parent, |manifest| {
@@ -935,7 +935,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_child_mutation_finishes_an_interrupted_birth_before_it_updates_the_count() {
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         let [parent, first, second] = [1, 2, 3].map(Uuid::from_u128);
         let born = Parent { database: parent, birth: FORK, source_through: 7, t_birth_hi: None };
         edit(&store, first, |manifest| {
@@ -956,7 +956,7 @@ mod tests {
 
     #[tokio::test]
     async fn of_writers_racing_different_manifests_from_one_read_exactly_one_wins_and_a_removed_manifest_reads_absent() {
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         let register = manifest(Uuid::from_u128(1));
         let observed = register.read(&store).await.unwrap();
         assert_eq!(observed.bytes, None);
@@ -977,7 +977,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_format_3_manifest_without_the_children_counter_is_refused() {
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         let parent = Uuid::from_u128(1);
         let register = manifest(parent);
         let observed = register.read(&store).await.unwrap();
@@ -988,7 +988,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_birth_root_reference_belongs_to_its_one_parent_edge() {
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         let [parent, child, sibling, other] = [1, 2, 3, 4].map(Uuid::from_u128);
         reference_birth_root(&store, parent, child, 7, [1; 32]).await.unwrap();
         reference_birth_root(&store, parent, sibling, 8, [2; 32]).await.unwrap();
@@ -1001,7 +1001,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_reverse_birth_reference_that_can_disappear_at_first_publish_is_refused() {
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         let [parent, child] = [1, 2].map(Uuid::from_u128);
         child_entry(parent, BIRTH_ROOTS, child).unwrap().write(&store, framed(1, &[0; 40])).await.unwrap();
         assert_eq!(birth_root_references(&store, parent).await.unwrap_err().code, crate::errors::FORK_ROOT_REFERENCE_FORMAT);
@@ -1009,7 +1009,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_format_2_manifest_with_embedded_children_is_refused() {
-        let store: Arc<UnitStore> = Arc::new(crate::memory::units());
+        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
         let child = Uuid::from_u128(2);
         let old = manifest(child);
         let observed = old.read(store.as_ref()).await.unwrap();
@@ -1021,7 +1021,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_childs_birth_is_its_fork_cut_only_when_both_manifests_record_the_fork() {
-        let store: Arc<UnitStore> = Arc::new(crate::memory::units());
+        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
         let [parent, forked, as_of, successor, stranger, unrecorded] = [1, 2, 3, 4, 5, 6].map(Uuid::from_u128);
         record_child(store.as_ref(), parent, forked, Birth::Fork { at: 7, as_of: None }, None).await.unwrap();
         record_child(store.as_ref(), parent, as_of, Birth::Fork { at: 7, as_of: Some(650) }, None).await.unwrap();
@@ -1041,7 +1041,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_loss_successor_retains_exactly_the_source_cut_it_inherited() {
-        let store = crate::memory::units();
+        let store = rtdb_unit_store::memory::units();
         let [lost, successor] = [1, 2].map(Uuid::from_u128);
         record_loss(&store, lost, successor, 7, None).await.unwrap();
         record_loss(&store, lost, successor, 7, None).await.unwrap();

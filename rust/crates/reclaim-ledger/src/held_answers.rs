@@ -14,7 +14,8 @@ use rtdb_store::ObjectRead;
 use rtdb_value::error::Result;
 use uuid::Uuid;
 
-use crate::{reclaim_ledger::CollectionRecords, retirement::ObjectRetirement, unit_store::UnitStore};
+use crate::collection::CollectionRecords;
+use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::UnitStore};
 
 const MAX_HELD_ANSWER_BYTES: usize = 256 * 1024 * 1024;
 
@@ -339,7 +340,7 @@ mod tests {
 
     fn answer_store() -> (Arc<UnitStore>, ObjectRetirement) {
         use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
-        use crate::unit_store::PlaintextTier;
+        use rtdb_unit_store::unit_store::PlaintextTier;
 
         let leaf = MemoryBlobStore::new("held-answer-test");
         let (opened, retirement) = leaf.open_with_retirement(&StorageRoot::root()).unwrap();

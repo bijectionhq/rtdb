@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/unit-store/src/crypt/lineage.rs"
+        "rust/crates/lineage/src/lineage.rs"
       ],
       "note": "R104 E-104, scale limits rev 3 \u00a711.",
       "require": {

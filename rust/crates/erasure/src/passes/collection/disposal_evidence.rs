@@ -7,7 +7,8 @@ use rtdb_reclaim::{
     CheckedEnding, DisposalAdmission, DisposalEvidence, DisposalInventory, DisposalObservation, DisposalRead,
     DisposalVerdict, LineageEvidence, RecordedEnding, Witness, disposal_verdict,
 };
-use rtdb_unit_store::{reclaim_ledger::{CollectionRecords, DisposalEnd}, unit_store::UnitStore};
+use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::DisposalEnd};
+use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -141,8 +142,8 @@ pub(super) async fn inventory(store: &UnitStore, domain: &str, database: Uuid) -
         format!("{}/{catalog}", super::PAGES),
         format!("~rtdb-v1/{}", database.simple()),
         format!("db/{database}"),
-        rtdb_unit_store::receipt_seals::prefix(domain, database),
-        rtdb_unit_store::held_answers::HeldAnswers::prefix(database),
+        rtdb_reclaim_ledger::receipt_seals::prefix(domain, database),
+        rtdb_reclaim_ledger::held_answers::HeldAnswers::prefix(database),
     ];
     objects.extend(CollectionRecords::sweep_prefixes(database));
     let progress = crate::progress::EraseProgressRecords::disposal_prefixes(domain, database);

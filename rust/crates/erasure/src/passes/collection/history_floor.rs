@@ -1,7 +1,7 @@
 use logkeeper_contract::{Head, Versioned};
 use rtdb_fold_persisted::durable_roots::{self, ColdRoot, RootRef};
 use rtdb_log::{DatabaseLog, restorable_floor::RetainedHistory};
-use rtdb_unit_store::reclaim_ledger::segment_collection_frontier;
+use rtdb_reclaim_ledger::collection::segment_collection_frontier;
 use rtdb_value::coord::Version;
 
 use super::*;
@@ -61,7 +61,7 @@ impl Reclamation<'_> {
         let Some(raised) = meta.raised_floor() else { return Ok(false) };
         let required = raised.position.min(history.in_force.position);
         if required <= history.collected_before { return Ok(false); }
-        let archive = rtdb_unit_store::seal_archive::Archive::new(store, self.storage.domain_name(), db);
+        let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(store, self.storage.domain_name(), db);
         let Some(archive_bound) = archive_floor_bound(&archive, Some(head), self.storage.frame_facts()).await? else { return Ok(true); };
         if retirements_pending != 0
             || meta.fork_edge().is_some()

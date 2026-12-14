@@ -137,7 +137,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/receipt_seals.rs"
+        "rust/crates/reclaim-ledger/src/receipt_seals.rs"
       ],
       "require": {
         "a restore version resolves through the retained index and authenticates the resulting LSN": "let Some\\(pointer\\) = read\\(store, &restore_version_key\\(domain, database, version\\)\\?\\)\\.await\\? else \\{ return Ok\\(None\\); \\};\\s+let at = Lsn\\(u64::from_be_bytes\\(pointer\\.as_ref\\(\\)\\.try_into\\(\\)\\.map_err\\(\\|_\\| rtdb_log::seal_pack::malformed\\(\\)\\)\\?\\)\\);\\s+let bytes = read\\(store, &restore_opening_key\\(domain, database, at\\)\\?\\)\\.await\\?\\s+\\.ok_or_else\\(rtdb_log::seal_pack::malformed\\)\\?;\\s+let restore = SealedRestore::decode\\(&bytes, facts\\)\\?;\\s+if !restore\\.sealed\\.genesis\\.db\\.same_database\\(db\\) \\|\\| restore\\.marker_version\\(\\) != version \\|\\| restore\\.marker_position\\(\\) != at \\{"
@@ -177,7 +177,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/seal_archive.rs"
+        "rust/crates/reclaim-ledger/src/seal_archive.rs"
       ],
       "require": {
         "archived Exact evidence requires an LSN for physical reads": "pub async fn cut\\(&self, at: Lsn\\) -> Result<Option<SealedFrame>>"
@@ -196,7 +196,7 @@
         "rust/crates/cell/src/seal_history.rs"
       ],
       "require": {
-        "a restore's predecessor is a Restored opening the index resolves, or the successor's birth whose F′ it is (SHARD-v2 R60 RV2, A9)": "if let Some\\(restore\\) = rtdb_unit_store::receipt_seals::restore_marker\\(self\\.store\\.as_ref\\(\\), &self\\.domain, &log\\.db, version, log\\.facts\\(\\)\\)\\.await\\? \\{\\s*return Ok\\(Predecessor::Restored\\(restore\\)\\);\\s*\\}\\s*if let Some\\(birth\\) = self\\.kept_any_birth\\(log\\)\\.await\\? \\{\\s*let opening = birth\\.frame\\.verify\\(&birth\\.witness, birth\\.witness\\.genesis\\.base\\)\\?;\\s*if log\\.facts\\(\\)\\.succession_first\\(&opening\\)\\? == Some\\(version\\) \\{\\s*return Ok\\(Predecessor::Succession\\(birth\\)\\);\\s*\\}\\s*\\}\\s*Err\\(HistoryError::Unsealable\\)"
+        "a restore's predecessor is a Restored opening the index resolves, or the successor's birth whose F′ it is (SHARD-v2 R60 RV2, A9)": "if let Some\\(restore\\) = rtdb_reclaim_ledger::receipt_seals::restore_marker\\(self\\.store\\.as_ref\\(\\), &self\\.domain, &log\\.db, version, log\\.facts\\(\\)\\)\\.await\\? \\{\\s*return Ok\\(Predecessor::Restored\\(restore\\)\\);\\s*\\}\\s*if let Some\\(birth\\) = self\\.kept_any_birth\\(log\\)\\.await\\? \\{\\s*let opening = birth\\.frame\\.verify\\(&birth\\.witness, birth\\.witness\\.genesis\\.base\\)\\?;\\s*if log\\.facts\\(\\)\\.succession_first\\(&opening\\)\\? == Some\\(version\\) \\{\\s*return Ok\\(Predecessor::Succession\\(birth\\)\\);\\s*\\}\\s*\\}\\s*Err\\(HistoryError::Unsealable\\)"
       }
     },
     {

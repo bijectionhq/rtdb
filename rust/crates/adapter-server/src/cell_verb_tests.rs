@@ -508,10 +508,10 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     let seals = fixture.log.seals_after(&segment, Lsn(0), 7).await.unwrap();
     let first_sealed = sealed_restore_from_singleton(&segment.genesis, seals[3], first_frame, first_opening);
     let second_sealed = sealed_restore_from_singleton(&segment.genesis, seals[6], second_frame, second_opening);
-    rtdb_unit_store::receipt_seals::record_restore_opening(
+    rtdb_reclaim_ledger::receipt_seals::record_restore_opening(
         store.as_ref(), "domain", db.0, &first_sealed, &rtdb_history::frame_facts::AlignedFacts,
     ).await.unwrap();
-    rtdb_unit_store::receipt_seals::record_restore_opening(
+    rtdb_reclaim_ledger::receipt_seals::record_restore_opening(
         store.as_ref(), "domain", db.0, &second_sealed, &rtdb_history::frame_facts::AlignedFacts,
     ).await.unwrap();
 
@@ -718,7 +718,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
         sealed_restore_from_singleton(&segment.genesis, seals[3], first_frame, first_opening),
         sealed_restore_from_singleton(&segment.genesis, seals[6], second_frame, second_opening),
     ] {
-        rtdb_unit_store::receipt_seals::record_restore_opening(
+        rtdb_reclaim_ledger::receipt_seals::record_restore_opening(
             store.as_ref(), "domain", db.0, &sealed, &rtdb_history::frame_facts::AlignedFacts,
         ).await.unwrap();
         log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &sealed).await.unwrap();
@@ -809,8 +809,8 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
 
     // A promotable fork born at 5 lowers every floor above its birth cut to it.
     let child = uuid::Uuid::from_u128(0xf0);
-    rtdb_unit_store::crypt::lineage::record_child(
-        store.as_ref(), db.0, child, rtdb_unit_store::crypt::lineage::Birth::Fork { at: 5, as_of: Some(5) }, None,
+    rtdb_lineage::lineage::record_child(
+        store.as_ref(), db.0, child, rtdb_lineage::lineage::Birth::Fork { at: 5, as_of: Some(5) }, None,
     ).await.unwrap();
     let floors = route.restorable_floors(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
     crate::verbs::directory::restorable_floors_reply(&id, &floors).unwrap();

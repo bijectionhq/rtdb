@@ -1914,7 +1914,7 @@ mod stream_index_tests {
             evidence: CheckpointEvidence::Committed { genesis: genesis.header(), batch_seal },
         };
         publication::put_root(store, parent, 1, &published, checkpoint.clone()).await.unwrap();
-        rtdb_unit_store::reclaim_ledger::CollectionRecords::new(store)
+        rtdb_reclaim_ledger::collection::CollectionRecords::new(store)
             .write_root_register(parent, 1, [(root_lsn.0, root.digest)], None).await.unwrap();
         let cold = ColdRoot::Fork(ForkRoot {
             parent, at: root_lsn.0, root: root.digest, cut: ForkCut::Head,

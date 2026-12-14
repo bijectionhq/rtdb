@@ -1,6 +1,6 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{BatchSeal, Head, Lsn, Refusal, SegmentRef, Versioned};
-use rtdb_unit_store::seal_archive::{Archive, SegmentRange};
+use rtdb_reclaim_ledger::{seal_archive::Archive, seal_archive::SegmentRange};
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
 use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor, segment_log::{commitment::StoredFrame, next}};
 use rtdb_log::sealed_frame::SealedFrame;
@@ -119,7 +119,7 @@ impl WriteView<'_> {
                 if let Some(state) = self.database.seat.health.prefix() {
                     return Ok(state.transactions.head().meta.succeeds_loss().is_some());
                 }
-                Ok(rtdb_unit_store::crypt::lineage::lineage(
+                Ok(rtdb_lineage::lineage::lineage(
                     self.database.store.as_ref(), self.database.options.database,
                 ).await?.born_of.is_some())
             }
@@ -305,7 +305,7 @@ where
     Prepare: std::future::Future<Output = Result<()>> + Send,
 {
     use rtdb_log::segment_log::{DropCoveredError, DropDisposition};
-    use rtdb_unit_store::reclaim_ledger::{CollectionRecords, SegmentExtent, SegmentRetirementState};
+    use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::SegmentExtent, collection::SegmentRetirementState};
 
     let segment_id = Uuid::from_u128(segment.id.0);
     let records = CollectionRecords::new(store);

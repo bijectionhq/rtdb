@@ -39,7 +39,7 @@ use rtdb_log::terminal_register::{ScopedTerminalRecord, TerminalRecord, Terminal
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool};
 use fixtures::{hosted_cell::HostedCell, sealed::{CellLogs, register_database, seal_with_hold}};
 use rtdb_typed::{submit as adapter, model::{ColumnDef, ColumnType, TableDef, TableName, Value}};
-use rtdb_unit_store::reclaim_ledger::CollectionRecords;
+use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_value::{
     error::{Anomaly, Result},
     timestamp::Timestamp,
@@ -505,7 +505,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
     // Disposed: even with keeper time inside the hold window (a keeper that lost its media witnesses 500_000_000, so
     // the witnessed lower bound falls back below retain_until), a disposal tombstone refuses BasisRetired{Disposed}.
     cell.logs().replace_keeper(logkeeper_contract::KeeperId(1), 500_000_000);
-    CollectionRecords::new(cell.store().as_ref()).write_tombstone(db.0, None, rtdb_unit_store::reclaim_ledger::DisposalEnd::Unborn).await.unwrap();
+    CollectionRecords::new(cell.store().as_ref()).write_tombstone(db.0, None, rtdb_reclaim_ledger::collection::DisposalEnd::Unborn).await.unwrap();
     assert_eq!(
         sealed_changes(&authorized, sealed_request(db, floor_pos, None, 1)).await.err(),
         Some(Reason::BasisRetired(BasisRetired {

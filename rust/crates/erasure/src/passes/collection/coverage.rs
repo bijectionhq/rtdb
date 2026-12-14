@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 
 use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
 use rtdb_reclaim::{CertifiedGenerations, Coverage};
-use rtdb_unit_store::seal_archive::Archive;
+use rtdb_reclaim_ledger::seal_archive::Archive;
 use rtdb_value::error::Result;
 use uuid::Uuid;
 

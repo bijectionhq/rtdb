@@ -1,6 +1,6 @@
 use rtdb_keys::KeyRetirement;
 use rtdb_log::{DatabaseLog, KeeperTime};
-use rtdb_unit_store::reclaim_ledger::{CollectionRecords, DisposalEnd};
+use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::DisposalEnd};
 use rtdb_reclaim::{AwaitReason, CheckedEnding, DisposalVerdict, Witness, retention_hold_active};
 use rtdb_log::ended::{EndKind, LogEnded};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};

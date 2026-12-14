@@ -111,7 +111,7 @@ impl HostedDatabase {
                     handle.confirm_linearizable().await?;
                 }
                 let site = handle.writes.erase_site().await?;
-                let birth = rtdb_unit_store::crypt::lineage::lineage(&site.store, site.database).await?
+                let birth = rtdb_lineage::lineage::lineage(&site.store, site.database).await?
                     .born_of.ok_or_else(incomplete)?;
                 let birth = Version(birth.source_through);
                 let admission = handle.admit_replica_read(None).await?;

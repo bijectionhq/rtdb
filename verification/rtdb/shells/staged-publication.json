@@ -303,7 +303,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/reclaim_ledger/staged_payload.rs"
+        "rust/crates/reclaim-ledger/src/collection/staged_payload.rs"
       ],
       "require": {
         "staged payload custody survives until the puncture has settled in both regions": "(?s)KeyringRegions::Live => \\{\\s*self\\.store\\.puncture_object\\(&object, payload\\.seal\\)\\.await\\?;\\s*if !matches!\\(self\\.store\\.keys\\(\\)\\.settle\\(ring\\)\\.await\\?, KeyringRegions::Live \\| KeyringRegions::Retired\\) \\{\\s*return Err\\(unavailable\\(\\)\\);\\s*\\}\\s*\\}\\s*KeyringRegions::Absent \\| KeyringRegions::Behind => return Err\\(unavailable\\(\\)\\),.*?delete_missing_ok"

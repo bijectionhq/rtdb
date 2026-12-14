@@ -181,7 +181,8 @@ mod tests {
     #[tokio::test]
     async fn offset_head_and_loss_births_record_the_checkpoint_version() {
         use crate::durable_roots::{ColdRoot, ForkCut, ForkRoot, RootBasis, RootRef, publication, put_birth_root};
-        use rtdb_unit_store::{crypt::lineage, reclaim_ledger::CollectionRecords};
+        use rtdb_lineage::lineage;
+        use rtdb_reclaim_ledger::collection::CollectionRecords;
         use rtdb_value::{coord::Version, timestamp::Timestamp};
 
         let [parent, child, successor] = [1, 2, 3].map(Uuid::from_u128);

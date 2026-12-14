@@ -9,7 +9,7 @@ use rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot;
 use rtdb_log::{checked_head, fenced_end, log_anomaly, restorable_floor::RestorableFloor, write_anomaly};
 use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_fold_persisted::history::Restore;
-use rtdb_unit_store::receipt_seals;
+use rtdb_reclaim_ledger::receipt_seals;
 use rtdb_history::frame_header::RestoredRecordOpening;
 use rtdb_history::lineage::{KeptFork, restore::{ExactRestoreCut, RestoreCutProof, RestoreScopeChange, RestoredCutSeal}};
 use rtdb_fold_persisted::persisted::{BasisHead, BasisRequest, open_basis, surviving_data_time};
@@ -104,8 +104,8 @@ impl Forks<'_> {
                 let store = self.database.store.as_ref();
                 let parent = point.registered.database();
                 let child = kept.child.uuid();
-                rtdb_unit_store::crypt::lineage::open_edge(store, parent, child, self.database.options.wall.now().as_micros(), Some((through.0, root))).await?;
-                rtdb_unit_store::crypt::lineage::root_edge(store, parent, child, through.0, root).await?;
+                rtdb_lineage::lineage::open_edge(store, parent, child, self.database.options.wall.now().as_micros(), Some((through.0, root))).await?;
+                rtdb_lineage::lineage::root_edge(store, parent, child, through.0, root).await?;
             }
             let previous_marker = point.head.meta.last_restore_marker();
             let at_lsn = self.database.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?.next;
@@ -163,7 +163,7 @@ impl Forks<'_> {
             }
             let seat_log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
             self.reconcile_awake_row_deadlines(&seat_log, restore.position, restore.cap, restore.at, time).await?;
-            rtdb_unit_store::held_answers::HeldAnswers::new(std::sync::Arc::clone(&self.database.store), self.database.options.database)
+            rtdb_reclaim_ledger::held_answers::HeldAnswers::new(std::sync::Arc::clone(&self.database.store), self.database.options.database)
                 .raise_floor(restore.at).await?;
             self.database.flush_read().register_roots(writer_epoch, None).await?;
             // Jobs planned at the root before the restore read its files uncapped, so the next root must name the caps.
@@ -500,7 +500,7 @@ impl Forks<'_> {
         let root = self.database.flush_writer().cut_root(epoch, at, chain, at, history_floor, lane).await?;
         let publication = self.database.flush_read().publications_under(epoch).publication();
         let options = &self.database.options;
-        let archive = rtdb_unit_store::seal_archive::Archive::new(self.database.store.as_ref(), &options.domain, options.database);
+        let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(self.database.store.as_ref(), &options.domain, options.database);
         let range = archive_range(&segment, at);
         let pack = if !archive.contains(range).await? {
             let pack = rtdb_log::seal_pack::encode(&segment.genesis, &[seal], &[frame_opening])?;
@@ -655,7 +655,7 @@ impl Forks<'_> {
         let root = self.database.flush_writer().cut_root(epoch, at, chain, cold_head.cut.last_masking, floor, lane).await?;
         let publication = self.database.flush_read().publications_under(epoch).publication();
         let options = &self.database.options;
-        let archive = rtdb_unit_store::seal_archive::Archive::new(self.database.store.as_ref(), &options.domain, options.database);
+        let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(self.database.store.as_ref(), &options.domain, options.database);
         let opening = rtdb_log::segment_log::commitment::StoredFrame::opening(&accepted)?;
         let range = archive_range(&segment, at);
         if !archive.contains(range).await? {
@@ -866,7 +866,7 @@ impl Forks<'_> {
     async fn commit_restore_frame(
         log: &DatabaseLog, (head, writer): (Versioned<Head>, Box<dyn logkeeper_contract::Writer>),
         at: Lsn, frame: logkeeper_contract::Record,
-        hold_gate: Option<&rtdb_unit_store::crypt::lineage::hold_fence::HoldGate>, retry: [u8; 32],
+        hold_gate: Option<&rtdb_lineage::lineage::hold_fence::HoldGate>, retry: [u8; 32],
     ) -> Result<(Versioned<Head>, SegmentRef, [u8; 32])> {
         let segment = writer.segment().clone();
         // A parked predecessor alone cannot settle a rewind that has already started: the gate is checked on the new
@@ -904,7 +904,7 @@ impl Forks<'_> {
         let scope = recorded.restore.scope_change.as_ref().ok_or_else(invalid_restore)?;
         let last_restore = SealedRestore::decode(&recorded.sealed_restore, log.facts()).map_err(restore_proof_error)?;
         let evidence = parked_restore_cut(head.value.recorded(), &last_restore.opening, recorded.marker.frame_digest)?;
-        rtdb_unit_store::held_answers::HeldAnswers::new(std::sync::Arc::clone(&self.database.store), self.database.options.database)
+        rtdb_reclaim_ledger::held_answers::HeldAnswers::new(std::sync::Arc::clone(&self.database.store), self.database.options.database)
             .raise_floor(recorded.restore.at).await?;
         let image = ColdImage::of_cold_head(&head.value).ok_or_else(invalid_restore)?;
         rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing(self.database.store.as_ref(), log.database(), scope.successor_epoch, &image).await?;
@@ -1212,7 +1212,7 @@ impl ForkHistory<'_> {
         if log.scoped_heads.is_some() {
             return Err(birth_evidence_missing());
         }
-        use rtdb_unit_store::seal_archive::Archive;
+        use rtdb_reclaim_ledger::seal_archive::Archive;
         let options = &self.database.options;
         let archive = Archive::new(self.database.store.as_ref(), &options.domain, options.database);
         if let Some(birth) = rtdb_fold_persisted::history::evidence::archived_birth(&archive, |_| true).await? {
@@ -1428,17 +1428,17 @@ mod tests {
 /// A rewind's frame, a G3 restore record: it touches every unit (§2.10-H.1.1).
 struct Rewind;
 
-impl rtdb_unit_store::crypt::lineage::hold_fence::FrameClass for Rewind {
-    fn gated(&self) -> Result<Option<rtdb_unit_store::crypt::lineage::hold_fence::GatedFrame>> {
-        Ok(Some(rtdb_unit_store::crypt::lineage::hold_fence::GatedFrame::Restore))
+impl rtdb_lineage::lineage::hold_fence::FrameClass for Rewind {
+    fn gated(&self) -> Result<Option<rtdb_lineage::lineage::hold_fence::GatedFrame>> {
+        Ok(Some(rtdb_lineage::lineage::hold_fence::GatedFrame::Restore))
     }
 }
 
 /// The gate ticket of a rewind sent at `at`: refused `ErasureFenced` while any instance applies to this member.
 async fn rewind_ticket(
-    gate: &rtdb_unit_store::crypt::lineage::hold_fence::HoldGate, at: Lsn,
-) -> Result<rtdb_unit_store::crypt::lineage::hold_fence::GateTicket> {
-    use rtdb_unit_store::crypt::lineage::hold_fence::{GateCheck, HoldGate};
+    gate: &rtdb_lineage::lineage::hold_fence::HoldGate, at: Lsn,
+) -> Result<rtdb_lineage::lineage::hold_fence::GateTicket> {
+    use rtdb_lineage::{lineage::hold_fence::GateCheck, lineage::hold_fence::HoldGate};
     match gate.check(&HoldGate::classify([Rewind])?, |_, _| None, at).await? {
         GateCheck::Admitted(ticket) => Ok(ticket),
         GateCheck::Exempt => unreachable!("a rewind is a gated restore record"),
