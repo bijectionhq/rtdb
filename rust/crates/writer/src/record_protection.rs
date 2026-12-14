@@ -354,7 +354,7 @@ mod tests {
         assert_eq!(recorded[0].code, rtdb_log::errors::WRITER_EQUIVOCATED.name);
 
         let address = opening.header.address(Lsn(1)).unwrap();
-        assert!(protection.keys.open(address, &opening.header, &commit, &sealed, OpeningPurpose::Read).await.unwrap().is_none());
+        assert!(protection.keys.open(address, &opening.header, &commit, &sealed).await.unwrap().is_none());
 
         let direct_claimed = RestoredControlFields {
             marker_position: Lsn(2),
