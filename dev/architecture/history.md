@@ -28,7 +28,8 @@ Every transaction entry frames its batch under that descriptor after its metadat
 `IndexHead` holds registers only.
 The installed `HeadState` holds the rows it reads (`IndexRows`: the live index over the resident files of the folded catalog, and that catalog) beside the head at the same cut; a holder whose metadata runs ahead of the installed rows (speculation, a candidate, a staged or pending cut, a flush command, a shard's home, an image reader) holds a rowless head at its own cut.
 `DbHead = Head<HostRegisters>` adds the host census, the base dedicated-turn journal and an optional opaque head arm to the index head.
-The fold driver recounts census rows and installs them through `DbHead::with_live`.
+The fold driver installs the census alongside the transition that names its persisted root.
+For an inherited mask, it reads the ordered issuer suffixes above the applied predecessor's represented prefixes and checks the replacement root against the canonically encoded derived fold before publishing.
 The installed shard runtime owns the placement and Mark folds and interprets their checkpoint descriptors and anchor page.
 Base code obtains ownership and scope decisions through head ports and validates carried row addresses with the arm's epoch token.
 An aligned checkpoint carries no head arm, and the dedicated-turn journal retains its own section and byte budget.

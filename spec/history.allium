@@ -634,13 +634,26 @@ rule TransactionEntryLeadsWithItsMetadata {
 
 rule CensusCountsTheIndexHeadsLiveRows {
     -- The index head owns the live rows its census counts; the host census register holds the declaration history, a filtered fork's birth census and the persisted census pages, and derives its tallies from the entry's index fold.
-    -- A declaration edit leaves the head awaiting its recount: the fold driver recounts the live rows from the persisted census pages the entry names and installs them, and a recount under another declaration than the one in force is refused.
+    -- A declaration edit installs the recount that its entry names, and a recount under another declaration than the one in force is refused.
     -- A head awaiting its recount takes no snapshot, and a census register restored over live rows counted under another declaration is refused.
     when: CensusRecounted(fold, declaration)
     requires: declaration = fold.census_declared
 
     ensures:
         fold.census_counted = declaration
+}
+
+rule InheritedCensusMaskBindsTheAppliedPredecessor {
+    -- Open each named committed issuer suffix strictly after the prefix already represented in the applied predecessor and through the entry's authenticated upper bound.
+    -- Refuse a missing or retired suffix, an uncommitted upper bound or a frame that does not advance each named issuer once.
+    -- Replay uses the persisted summary's census moment and the applied predecessor's rows to derive the canonical replacement root.
+    -- Refuse a digest mismatch before publishing the census or the mask, even when the substituted snapshot has equal data time, declaration and totals.
+    when: InheritedCensusMaskReplayed(fold, predecessor, entry, derived)
+    requires: fold.head = predecessor
+        and derived.root_digest = entry.census_root_digest
+
+    ensures:
+        fold.census_counted = fold.census_declared
 }
 
 rule AHoldSurvivesARangeSplitOnlyOnTheParent {

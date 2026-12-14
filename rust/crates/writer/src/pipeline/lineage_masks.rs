@@ -2,22 +2,17 @@
 //! inherited erase is recorded as an ordered `LineageMask` effect. The ledgers themselves are read through
 //! `ErasureReader` and written only through `rtdb_erase_ledger::erase_ledger::EraseLedger`.
 
-use rtdb_value::coord::HOME_OWNER;
 use std::sync::Arc;
 
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_erase_ledger::erase_ledger::ExactMasking;
-use rtdb_fold_persisted::history::{DbHead, MaskedTextSubjects, record_masked_text_subjects};
+use rtdb_fold_persisted::{head::HeadState, history::{MaskedTextSubjects, record_masked_text_subjects}};
 use rtdb_row_deadlines::{RowDeadlineIndex, RowRemovals};
 use rtdb_log::deadline::RowDeadlineHead;
 use rtdb_store::register::{Db, Pool};
 use rtdb_value::error::Result;
 
 use super::WriterCore;
-
-fn reflected_prefix(head: &DbHead, database: [u8; 16]) -> Option<u64> {
-    head.applied_erase_mask(database).max(head.shared_ancestor_through(database))
-}
 
 impl WriterCore {
     fn unapplied_lineage_masks(&self, ledgers: &LedgerMark) -> Vec<([u8; 16], u64)> {
@@ -32,7 +27,7 @@ impl WriterCore {
         }
         let mut erases = Vec::new();
         for database in databases {
-            let applied_erase = reflected_prefix(&head.meta, database);
+            let applied_erase = head.reflected_erase_prefix(database);
             if let Some(position) = ledgers.newest(database)
                 && Some(position) > applied_erase
             {
@@ -75,23 +70,23 @@ impl WriterCore {
         let Some(ledgers) = self.erasure_reader.read_mark() else { return Ok(false); };
         let erases = self.unapplied_lineage_masks(&ledgers);
         if !erases.is_empty() {
-            let masks = self.erasure_reader.current();
-            use rtdb_fold_persisted::sections::{CensusSnapshot, LineageMask, PersistedCensus, TextEraseCorrections};
+            use rtdb_fold_persisted::sections::{CensusSnapshot, LineageMask, TextEraseCorrections};
             use rtdb_value::schema::{Framed, Schema};
             use rtdb_value::coord::{Cut, DatabaseId, TimedCut, Version};
 
             let writer_epoch = self.authority()?;
-            let time = self.census_moment().await?;
-            let removals = self.masked_deadline_rows(&masks).await?;
+            let census_moment = self.census_moment().await?;
             let head = self.head();
-            let fold = head.census_for_lineage_masks(time, &masks)?;
+            let masks = head.open_lineage_masks(&self.erasure_reader, self.options.erase_ledger_bytes, &erases).await?;
+            let removals = self.masked_deadline_rows(&masks).await?;
+            let fold = head.census_for_lineage_masks(census_moment, &masks)?;
             let next = self.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?.next;
             let version = self.state().stream.version(next)?;
             let admitted = head.meta.admitted_schemas().schemas()
                 .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID);
             let mut sections = Vec::new();
             if admitted {
-                let subjects = self.lineage_text_subjects(&head.meta, &erases).await?;
+                let subjects = self.lineage_text_subjects(&head, &erases).await?;
                 let cut = TimedCut {
                     basis: Cut::new(head.cut().basis.database_id(), version.0),
                     system_time: head.cut().system_time,
@@ -106,9 +101,7 @@ impl WriterCore {
                 rows: Vec::new(),
                 subjects: Default::default(),
             })?.into_untyped();
-            let census_section = Framed::encode(&CensusSnapshot {
-                entries: vec![PersistedCensus { shard: HOME_OWNER, digest }],
-            })?.into_untyped();
+            let census_section = Framed::encode(&CensusSnapshot::base(digest))?.into_untyped();
             sections.extend([mask_section, census_section]);
             let sections = rtdb_history::Entry::new(sections)?;
             self.writes().append_lineage_mask(writer_epoch, sections, removals).await?;
@@ -117,13 +110,13 @@ impl WriterCore {
         Ok(false)
     }
 
-    async fn lineage_text_subjects(&self, head: &DbHead, erases: &[([u8; 16], u64)]) -> Result<MaskedTextSubjects> {
+    async fn lineage_text_subjects(&self, head: &HeadState, erases: &[([u8; 16], u64)]) -> Result<MaskedTextSubjects> {
         let mut subjects = MaskedTextSubjects::new();
         for (index, &(database, through)) in erases.iter().enumerate() {
             let issuer_slot = u32::try_from(index).map_err(|_| rtdb_value::error::Anomaly::from_code(
                 rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The lineage mask has too many issuer prefixes",
             ))?;
-            let after = reflected_prefix(head, database);
+            let after = head.reflected_erase_prefix(database);
             let suffix = self.erasure_reader.inherited_subjects(uuid::Uuid::from_bytes(database), after, through).await?;
             record_masked_text_subjects(&mut subjects, issuer_slot, &suffix);
         }

@@ -14,6 +14,10 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
   Run `cargo test --locked -p rtdb-writer --lib a_memory_reaction_restores_its_exact_checkpoint_once_per_marker` and `cargo test --locked -p rtdb-writer --lib a_matching_cursor_commit_rearms_through_its_own_write_in_the_deadline_append`.
   Qualify equality of the old and new single-parent Cold birth slot-root digest through final checkpoint framing, including an empty projection, an ordinary pending wake, and a keyed child across a count change.
   Recheck the focused static mutation controls in `ShellTests.test_fork_deadlines_project_one_inherited_checkpoint`.
+- pc-d36 inherited census replacement and Restore moment checks.
+  Run `cargo test --locked -p rtdb-erase-ledger an_ordered_inherited_mask_reopens_only_its_committed_suffix`, `cargo test --locked -p rtdb-tx a_lineage_mask_refuses_a_snapshot_from_the_previous_predecessor_at_equal_time`, and `cargo test --locked -p rtdb-fold-persisted census_moment_matches_the_brute_force_integral_across_restore_and_erase`.
+  Recheck the existing parked, fork and Restore census regressions against the same committed prefix.
+  Qualify stale-root substitution, a later issuer suffix, missing row pages, the prepared transition body substitution and restoring at a regressing marker, plus the Cargo-backed vocabulary check.
 
 - pc-d24 stored pager and native complete-stream baseline.
   Run `cargo test --locked -p rtdb-format --lib structural_paging_accepts_unchanged_extents_with_invalid_utf8`, `cargo test --locked -p rtdb-format --lib complete_stream_reports_late_framing_errors_when_its_frame_cache_cannot_be_funded`, and `cargo test --locked -p rtdb-format --lib batch_digest_matches_buffered_ipc_bytes_and_admission`.

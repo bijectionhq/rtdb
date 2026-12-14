@@ -1,4 +1,3 @@
-use rtdb_value::coord::HOME_OWNER;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_log::AppliedWatch;
 use rtdb_log::no_writer;
@@ -343,22 +342,24 @@ impl WriterCore {
         let tokens: Arc<dyn TokenKeyRing> = Arc::new(StoredTokenKeyRing::new(
             Arc::clone(options.token_key_service.service()), options.token_key_service.domain(), token_keys.clone(),
         ));
-        let catalogs = Catalogs {
-            head_extension: options.head_extension,
-            monotonic: Arc::clone(&options.monotonic),
-            store: Arc::clone(&store), cache: Arc::clone(&options.page_cache), memory: Arc::clone(&options.memory),
-            fold_meta_limits: options.fold_meta_limits, lineage_keys: options.lineage_keys.clone(),
-            successors: options.successors.followed_successors(Arc::clone(&store), options.units.units().clone(), options.database),
-        };
-        let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
-        let unpublished = UnpublishedBudget::behind(options.limits, options.reclaim.erasure_behind(options.database))?;
-        let seat = seat::WriterState::unseated(&options);
         let erasure_reader = Arc::new(rtdb_erase_ledger::erase_ledger::ErasureReader::new(
             Arc::clone(&store),
             options.domain.clone(),
             options.database,
             options.masking_marks.clone(),
         ));
+        let catalogs = Catalogs {
+            head_extension: options.head_extension,
+            monotonic: Arc::clone(&options.monotonic),
+            store: Arc::clone(&store), cache: Arc::clone(&options.page_cache), memory: Arc::clone(&options.memory),
+            erase_reader: Arc::clone(&erasure_reader),
+            erase_ledger_bytes: options.erase_ledger_bytes,
+            fold_meta_limits: options.fold_meta_limits, lineage_keys: options.lineage_keys.clone(),
+            successors: options.successors.followed_successors(Arc::clone(&store), options.units.units().clone(), options.database),
+        };
+        let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
+        let unpublished = UnpublishedBudget::behind(options.limits, options.reclaim.erasure_behind(options.database))?;
+        let seat = seat::WriterState::unseated(&options);
         let limits = match &options.reservation_policy {
             crate::ReservationPolicy::Fixed(limits) => limits.map(|limits| limits.turn_limits()),
             crate::ReservationPolicy::Controlled(_) => None,
@@ -435,17 +436,13 @@ impl WriterCore {
         if head.meta.census_register() == &declaration { return Ok(()); }
         let previous = head.meta.census_register().version();
         let time = self.census_moment().await?;
-        let census = head.rebuild_census_register(previous, declaration.clone(), time, &self.buffers, &self.options.memory, None).await?;
+        let census = head.rebuild_census_register(previous, declaration.clone(), time, &self.buffers, &self.options.memory).await?;
         let at = self.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?.next.0;
         let digest = self.persist_census_snapshot(epoch, at, &census).await?;
         let edit = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusRegisterEdit {
             previous, declaration,
         })?.into_untyped();
-        let snapshot = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot {
-            entries: vec![rtdb_fold_persisted::sections::PersistedCensus {
-                shard: HOME_OWNER, digest,
-            }],
-        })?.into_untyped();
+        let snapshot = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot::base(digest))?.into_untyped();
         self.writes().append_sections(epoch, rtdb_history::Entry::new(vec![edit, snapshot])?).await?;
         self.flush_writer().flush().await?;
         self.flush_writer().publish_catalog(epoch).await?;

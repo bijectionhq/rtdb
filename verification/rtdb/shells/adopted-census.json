@@ -1,0 +1,55 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/erase-ledger/src/erase_ledger.rs"
+      ],
+      "require": {
+        "the ordered suffix is between the represented prefix and the exact committed endpoint": "pub async fn open_inherited_masks[\\s\\S]*?marks\\.fresh\\(database\\)\\.await\\?\\.erase < Some\\(through\\)[\\s\\S]*?if retired > after[\\s\\S]*?committed_prefix\\(positions, database, through, retired\\)\\?[\\s\\S]*?partition_point\\(\\|position\\| Some\\(\\*position\\) <= after\\)[\\s\\S]*?for &position in &prefix\\[start\\.\\.\\]"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/head.rs"
+      ],
+      "require": {
+        "the opened suffix starts after the head reflection or shared ancestor prefix": "self\\.meta\\.applied_erase_mask\\(database\\)\\.max\\(self\\.meta\\.shared_ancestor_through\\(database\\)\\)[\\s\\S]*?reader\\.open_inherited_masks\\(&ranges, limit\\)\\.await",
+        "replay compares a derived root after opening the snapshot pages": "pub async fn load_lineage_mask_census[\\s\\S]*?let digest = snapshot\\.base_digest\\(\\)\\?;\\s*let census = self\\.read_census_snapshot\\(digest\\)\\.await\\?;[\\s\\S]*?let derived = self\\.census_for_lineage_masks\\(census\\.moment_time\\(\\), masks\\)\\?;\\s*BoundedCatalog::check_census_digest\\(&derived, digest\\)\\?;\\s*Ok\\(derived\\)",
+        "Restore binds the snapshot's two time coordinates to the cap and marker": "census\\.time\\(\\) != restore\\.cap\\s*\\|\\| restore\\.marker_commit != Some\\(census\\.moment_time\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/census_pages.rs"
+      ],
+      "require": {
+        "the writer persists the same canonical root encoding used to derive the digest": "fn encode_snapshot[\\s\\S]*?encode\\(&SnapshotPage::Root \\{ format: SNAPSHOT_FORMAT, summary: census\\.summary\\(\\), rows \\}\\)\\?;[\\s\\S]*?let digest = encode_snapshot\\(census,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/root.rs"
+      ],
+      "require": {
+        "the canonical root comparator refuses a different digest": "let derived = super::census_pages::encode_snapshot\\(census, \\|_, _\\| \\{\\}\\)\\?;\\s*if derived != expected \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SNAPSHOT_MISMATCH,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/lineage_masks.rs"
+      ],
+      "require": {
+        "the writer derives the fold using the same ordered suffix before persistence and append": "let masks = head\\.open_lineage_masks\\(&self\\.erasure_reader, self\\.options\\.erase_ledger_bytes, &erases\\)\\.await\\?;[\\s\\S]*?let fold = head\\.census_for_lineage_masks\\(census_moment, &masks\\)\\?;[\\s\\S]*?self\\.persist_census_snapshot\\(writer_epoch, next\\.0, &fold\\)\\.await\\?;[\\s\\S]*?self\\.writes\\(\\)\\.append_lineage_mask\\(writer_epoch, sections, removals\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "one prepared census is bound to the exact predecessor and entry before application": "PreparedCensus \\{ predecessor: self\\.head, version, sections: sections\\.clone\\(\\), fold: census \\}[\\s\\S]*?prepared\\.predecessor != self\\.head \\|\\| prepared\\.sections != entry\\.sections[\\s\\S]*?let frame_version = resolve_version",
+        "the Restore marker must cover the predecessor moment": "if Timestamp\\(marker_commit_micros\\) < head\\.meta\\.census_fold\\(\\)\\.moment_time\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::MOMENT_REGRESSED,"
+      }
+    }
+  ]
+}

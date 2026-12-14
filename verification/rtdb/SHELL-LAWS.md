@@ -1,5 +1,14 @@
 # Shell Law Audit (`ec352c5cfc` and `d3b8d044b9`)
 
+## Inherited census replacement
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| Replacement pages must match the folded declaration and recorded data time. | Preserved and strengthened for an inherited mask. | `adopted-census.json` binds both writer and replay to the same predecessor suffix and canonical encoder. The written replay regression swaps a stale root with equal declaration, data time, moment and totals. |
+| An inherited mask advances only its committed issuer prefixes. | Strengthened to open the unreflected suffix before replay publication. | `adopted-census.json` binds the predecessor coverage and committed upper bound. The written ledger regression checks an uncommitted upper bound, a missing endpoint and an issuer advancing beyond the original bound. |
+| A lineage mask signs its text correction against the same captured issuer suffix. | MOVED to the shared predecessor-prefix accessor. | `text-statistics-epoch.json` still binds the same lower and upper bounds, signed correction, and append. Its mutant still removes the lower bound. |
+| Restore keeps the governing declaration and the cap's data time with moments at the authenticated marker. | Preserved, with typed refusal of moment regression in preparation and replay. | `adopted-census.json` binds the marker and cap independently. The integral regression now checks unchanged state after a regressing Restore moment before accepting a later marker. |
+
 ## Recorded-answer address and cut
 
 | Prior law | Disposition | Binding and mutation controls |

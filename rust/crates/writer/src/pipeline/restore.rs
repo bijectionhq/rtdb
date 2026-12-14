@@ -4,7 +4,6 @@
 //! history after the restore's time reads as never written from the `Restored` record on.
 //! A restore cannot be undone; a fork of the head before it, which `keep_undone` takes, can be read afterwards.
 
-use rtdb_value::coord::HOME_OWNER;
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot};
 use rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot;
 use rtdb_log::{checked_head, fenced_end, log_anomaly, restorable_floor::RestorableFloor, write_anomaly};
@@ -127,11 +126,7 @@ impl Forks<'_> {
                 marker_commit_micros: time.0,
                 previous_marker,
             };
-            let census_section = rtdb_fold_persisted::sections::CensusSnapshot {
-                entries: vec![rtdb_fold_persisted::sections::PersistedCensus {
-                    shard: HOME_OWNER, digest,
-                }],
-            };
+            let census_section = rtdb_fold_persisted::sections::CensusSnapshot::base(digest);
             let mut sections = vec![
                 rtdb_value::schema::Framed::encode(&restored_section)?.into_untyped(),
                 rtdb_value::schema::Framed::encode(&census_section)?.into_untyped(),
@@ -416,11 +411,7 @@ impl Forks<'_> {
                     marker_commit_micros: time.0,
                     previous_marker,
                 };
-                let census_section = rtdb_fold_persisted::sections::CensusSnapshot {
-                    entries: vec![rtdb_fold_persisted::sections::PersistedCensus {
-                        shard: HOME_OWNER, digest,
-                    }],
-                };
+                let census_section = rtdb_fold_persisted::sections::CensusSnapshot::base(digest);
                 let mut sections = vec![
                     rtdb_value::schema::Framed::encode(&restored_section)?.into_untyped(),
                     rtdb_value::schema::Framed::encode(&census_section)?.into_untyped(),

@@ -1,6 +1,5 @@
 //! Apply a verified retained log prefix to transaction and catalog state.
 
-use rtdb_value::coord::HOME_OWNER;
 use std::{collections::{BTreeMap, VecDeque}, sync::Arc};
 
 use futures::StreamExt;
@@ -65,6 +64,12 @@ fn replay_scan_failure(error: ScanError, resume: Option<Committed>) -> ReplayErr
 /// The buffers those reads go through.
 const INDEX_READ_BUFFER_BYTES: usize = 4 << 20;
 
+struct PreparedCensus {
+    predecessor: Lsn,
+    version: Version,
+    sections: rtdb_history::Entry,
+    fold: rtdb_fold_persisted::census::CensusFold,
+}
 
 /// The folded writer state through `head`: the transaction state over the head (live index, bounded catalog, fold metadata) and the control state of the retained log.
 /// Its memory is bounded by the unpublished budget: the live index holds only rows above the newest absorb, and `records` only the log above the trim floor, which trails the newest `RootPublish` by at most one flush cut.
@@ -73,7 +78,9 @@ pub struct Committed {
     frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
     head_extension: &'static dyn rtdb_fold_persisted::HeadExtension,
     readable_schemas: SchemaInventory,
-    prepared_census: Option<(Version, rtdb_fold_persisted::census::CensusFold)>,
+    prepared_census: Option<PreparedCensus>,
+    erase_reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
+    erase_ledger_bytes: u64,
     /// The buffers the reads a record derives its index entries from are prefetched through
     /// ([`Committed::prepare_index_reads`]).
     buffers: Arc<rtdb_unit_store::cache::BufferPool>,
@@ -228,6 +235,8 @@ impl Committed {
             head_extension: catalogs.head_extension,
             readable_schemas: catalogs.schemas()?,
             prepared_census: None,
+            erase_reader: Arc::clone(&catalogs.erase_reader),
+            erase_ledger_bytes: catalogs.erase_ledger_bytes,
             buffers,
             floor,
             log_floor: floor,
@@ -687,51 +696,8 @@ impl Committed {
     /// names, since only the writer that stored it knows its digest.
     pub async fn make_resident(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<()> {
         require_base_entry(entry)?;
-        if let Some(section) = entry.sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME) {
-            let version = self.version_of(lsn)?;
-            if !self.rooted(version) {
-                let rtdb_history::lineage::Restored { cap, marker_commit_micros, position, at, root, kept, scope_change, previous_marker } = section.decode()?;
-                if marker_commit_micros <= self.transactions.head().cut().system_time.0 {
-                    return Err(invalid("A restore marker must advance the ordered Home time"));
-                }
-                let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = entry.sections
-                    .section(<rtdb_fold_persisted::sections::CensusSnapshot as rtdb_value::schema::Schema>::NAME)
-                    .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::MISSING_SNAPSHOT, "The restore entry carries no persisted census snapshot"))?
-                    .decode()?;
-                let restore = Restore {
-                    position: position.0, cap: Timestamp(cap), marker_commit: Some(Timestamp(marker_commit_micros)), at: version.0, through: at.0, root,
-                    kept: kept.map(|kept| KeptFork { child: kept.child.0, name: kept.name }),
-                    scope_change,
-                    previous_marker: previous_marker.map(|marker| marker.0),
-                };
-                let restored = self.transactions.head().restored(restore.clone())?;
-                let census = restored.load_restore_census(&restore, &snapshot.entries, None).await?;
-                self.prepared_census = Some((version, census));
-            }
-        }
-        if let Some(section) = entry.sections.section(<rtdb_fold_persisted::sections::CensusRegisterEdit as rtdb_value::schema::Schema>::NAME) {
-            let version = self.version_of(lsn)?;
-            if !self.rooted(version) {
-                let edit: rtdb_fold_persisted::sections::CensusRegisterEdit = section.decode()?;
-                let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = entry.sections
-                    .section(<rtdb_fold_persisted::sections::CensusSnapshot as rtdb_value::schema::Schema>::NAME)
-                    .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::MISSING_SNAPSHOT, "The census register edit carries no persisted census snapshot"))?
-                    .decode()?;
-                let census = self.transactions.head().load_edited_census(edit.previous, &edit.declaration, &snapshot.entries, None).await?;
-                self.prepared_census = Some((version, census));
-            }
-        }
-        if entry.sections.section(<rtdb_fold_persisted::sections::LineageMask as rtdb_value::schema::Schema>::NAME).is_some() {
-            let version = self.version_of(lsn)?;
-            if !self.rooted(version) {
-                let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = entry.sections
-                    .section(<rtdb_fold_persisted::sections::CensusSnapshot as rtdb_value::schema::Schema>::NAME)
-                    .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::MISSING_SNAPSHOT, "The lineage mask carries no persisted census snapshot"))?
-                    .decode()?;
-                let census = self.transactions.head().load_lineage_mask_census(&snapshot.entries, HOME_OWNER).await?;
-                self.prepared_census = Some((version, census));
-            }
-        }
+        self.prepared_census = None;
+        self.prepared_census = self.prepare_census(lsn, entry).await?;
         if let Some(event) = rtdb_fold_persisted::catalog::roots::catalog_event(&entry.sections)? {
             let head = self.transactions.head();
             let resident = head.make_event_resident(&event).await?;
@@ -767,6 +733,53 @@ impl Committed {
         Ok(())
     }
 
+    async fn prepare_census(
+        &self, lsn: Lsn, entry: &Entry<Record>,
+    ) -> Result<Option<PreparedCensus>> {
+        use rtdb_fold_persisted::sections::{CensusRegisterEdit, CensusSnapshot, LineageMask, TxBatch};
+        use rtdb_value::schema::Schema;
+
+        let version = self.version_of(lsn)?;
+        if self.rooted(version) { return Ok(None); }
+        let sections = &entry.sections;
+        let restore = sections.decode_section::<rtdb_history::lineage::Restored>()?;
+        let edit = sections.decode_section::<CensusRegisterEdit>()?;
+        let mask = sections.decode_section::<LineageMask>()?;
+        let snapshot = sections.decode_section::<CensusSnapshot>()?;
+        let missing = || Anomaly::from_code(rtdb_fold_persisted::errors::MISSING_SNAPSHOT, "The census transition carries no persisted census snapshot");
+        let head = self.transactions.head();
+        let census = match (restore, edit, mask) {
+            (None, None, None) if snapshot.is_none() => return Ok(None),
+            (Some(restore), None, None) => {
+                let rtdb_history::lineage::Restored { cap, marker_commit_micros, position, at, root, kept, scope_change, previous_marker } = restore;
+                if marker_commit_micros <= head.cut().system_time.0 {
+                    return Err(invalid("A restore marker must advance the ordered Home time"));
+                }
+                if Timestamp(marker_commit_micros) < head.meta.census_fold().moment_time() {
+                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::MOMENT_REGRESSED, "The restore marker lies below the predecessor's census moment"));
+                }
+                let restore = Restore {
+                    position: position.0, cap: Timestamp(cap), marker_commit: Some(Timestamp(marker_commit_micros)), at: version.0, through: at.0, root,
+                    kept: kept.map(|kept| KeptFork { child: kept.child.0, name: kept.name }),
+                    scope_change,
+                    previous_marker: previous_marker.map(|marker| marker.0),
+                };
+                head.restored(restore.clone())?.load_restore_census(&restore, snapshot.as_ref().ok_or_else(missing)?).await?
+            }
+            (None, Some(edit), None) => {
+                head.load_edited_census(edit.previous, &edit.declaration, snapshot.as_ref().ok_or_else(missing)?).await?
+            }
+            (None, None, Some(mask)) if sections.section(TxBatch::NAME).is_none() => {
+                let snapshot = snapshot.as_ref().ok_or_else(missing)?;
+                let erases: Vec<_> = mask.erases.iter().map(|(issuer, through)| (issuer.0, through.0)).collect();
+                let masks = head.open_lineage_masks(&self.erase_reader, self.erase_ledger_bytes, &erases).await?;
+                head.load_lineage_mask_census(snapshot, &masks).await?
+            }
+            _ => return Err(invalid("A census snapshot must accompany one control transition")),
+        };
+        Ok(Some(PreparedCensus { predecessor: self.head, version, sections: sections.clone(), fold: census }))
+    }
+
     /// Prefetches at the head the reads `record` derives its index entries from ([`TransactState::index_reads`]) and
     /// hands them to the synchronous apply: a replica derives the entries the leader derived from the same log, and
     /// nothing derived is logged.
@@ -775,15 +788,13 @@ impl Committed {
     }
 
     async fn install_restore_census(&mut self, version: Version, restored: HeadState) -> Result<()> {
-        let (_, census) = self.prepared_census.take().filter(|(prepared, _)| *prepared == version)
-            .ok_or_else(|| invalid("The census was not rebuilt at the record's cut"))?;
+        let census = self.take_prepared_census(version)?;
         let restored = restored.with_census(census);
         self.transactions.rebase(restored)
     }
 
     fn install_edited_census(&mut self, version: Version) -> Result<()> {
-        let (_, census) = self.prepared_census.take().filter(|(prepared, _)| *prepared == version)
-            .ok_or_else(|| invalid("The census was not rebuilt at the record's cut"))?;
+        let census = self.take_prepared_census(version)?;
         self.transactions.rebase(self.transactions.head().clone().with_edited_census(version.0, census))
     }
 
@@ -791,8 +802,7 @@ impl Committed {
         &mut self, version: Version, erases: &[([u8; 16], u64)],
         correction: Option<rtdb_fold_persisted::sections::TextEraseCorrections>,
     ) -> Result<()> {
-        let (_, census) = self.prepared_census.take().filter(|(prepared, _)| *prepared == version)
-            .ok_or_else(|| invalid("The census was not rebuilt at the record's cut"))?;
+        let census = self.take_prepared_census(version)?;
         let head = self.transactions.head().clone();
         let head = if let Some(evidence) = correction {
             let meta = head.meta.with_corrected_lineage_mask(version, erases, evidence)?.with_census_fold(census);
@@ -801,6 +811,11 @@ impl Committed {
             head.with_folded_lineage_mask(version, erases, census)
         };
         self.transactions.rebase(head)
+    }
+
+    fn take_prepared_census(&mut self, version: Version) -> Result<rtdb_fold_persisted::census::CensusFold> {
+        self.prepared_census.take().filter(|prepared| prepared.version == version).map(|prepared| prepared.fold)
+            .ok_or_else(|| invalid("The census was not rebuilt at the record's cut"))
     }
 
     /// Steps the catalog, whose touched tables `make_resident` already loaded.
@@ -855,6 +870,9 @@ impl Committed {
             self.readable_schemas.require_reads(admission)?;
         }
         require_base_entry(&entry)?;
+        if self.prepared_census.as_ref().is_some_and(|prepared| prepared.predecessor != self.head || prepared.sections != entry.sections) {
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::SNAPSHOT_MISMATCH, "The prepared census belongs to another transition"));
+        }
         let frame_version = resolve_version(self, lsn, &entry)?;
         for folded in &entry.witnessed {
             let witness = folded.interval();
@@ -1428,6 +1446,81 @@ mod stream_index_tests {
     use super::*;
 
     #[tokio::test]
+    async fn a_lineage_mask_refuses_a_snapshot_from_the_previous_predecessor_at_equal_time() -> Result<()> {
+        use rtdb_erase_ledger::erase_ledger::{EraseLedger, OwedEntry};
+        use rtdb_fold_persisted::{
+            catalog::{roots, write_census_snapshot},
+            census::RowSize,
+            sections::{CensusSnapshot, LineageMask},
+        };
+        use rtdb_value::{coord::Version, id::{Iid, TableRef}, schema::Framed, time::Interval};
+
+        let database = Uuid::from_u128(42);
+        let issuer = Uuid::from_u128(41);
+        let catalogs = crate::follower::tests::test_catalogs();
+        let head = roots::empty(database, &catalogs);
+        let table = TableRef::new("app", "rows");
+        let data_time = Timestamp(20);
+        let moment = Timestamp(31);
+        let lsn = Lsn(8);
+        let coordinates = FrameCoordinates::aligned_at(lsn, Version(48))?;
+        let ledger = EraseLedger::new(Arc::clone(&catalogs.store), catalogs.store.as_ref().clone(), "test".into(), issuer, None);
+        ledger.write(&catalogs.store, OwedEntry {
+            position: 2, t_e: Timestamp(25), erase_by: Timestamp(100),
+            erased: &[], versions: &[], units: &[[1; 32]], resolves: &[],
+            scope: vec![issuer, database], inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
+        }).await?;
+        let mask = LineageMask { erases: vec![(issuer.into(), Version(2))], rows: Vec::new(), subjects: Default::default() };
+        let erases = [(issuer.into_bytes(), 2)];
+        let masks = head.open_lineage_masks(&catalogs.erase_reader, catalogs.erase_ledger_bytes, &erases).await?;
+
+        let predecessor = |iid| {
+            let mut fold = head.meta.census_fold().clone();
+            fold.put((Iid::MIN, iid), &table, b"a", data_time, Interval::new(data_time, Timestamp::MAX)?,
+                RowSize { key_bytes: 1, value_bytes: 1, index_bytes: 0 })?;
+            Ok::<_, Anomaly>(head.clone().with_census(fold))
+        };
+        let older = predecessor(Iid([4; 16]))?.census_for_lineage_masks(moment, &masks)?;
+        let actual = predecessor(Iid([5; 16]))?;
+        let expected = actual.census_for_lineage_masks(moment, &masks)?;
+        assert_eq!(older.time(), expected.time());
+        assert_eq!(older.moment_time(), expected.moment_time());
+        assert_eq!(older.aggregate(), expected.aggregate());
+
+        let names = catalogs.lineage_keys.object_names();
+        let (stale, _) = write_census_snapshot(database, &older, names, &catalogs.store).await?;
+        let (current, _) = write_census_snapshot(database, &expected, names, &catalogs.store).await?;
+        assert_ne!(stale, current);
+        let entry = |digest| Ok::<_, Anomaly>(Entry {
+            epoch: WriterEpoch(2), record: Record::Beacon, fork: None, witnessed: Vec::new(), coordinates,
+            sections: rtdb_history::Entry::new(vec![
+                Framed::encode(&mask)?.into_untyped(),
+                Framed::encode(&CensusSnapshot::base(digest))?.into_untyped(),
+            ])?,
+        });
+        let mut state = Committed::over(actual, &catalogs, std::time::Duration::from_secs(60), lsn, None).await?;
+        state.stream = coordinates;
+        state.stream_fixed = true;
+
+        let refusal = state.make_resident(lsn, &entry(stale)?).await.unwrap_err();
+        assert_eq!(refusal.code, rtdb_fold_persisted::errors::SNAPSHOT_MISMATCH);
+        assert_eq!(state.head, Lsn(7));
+        assert_eq!(state.transactions.head().meta.applied_erase_mask(issuer.into_bytes()), None);
+        assert_eq!(state.transactions.head().meta.census_fold().moment_time(), data_time);
+
+        let accepted = entry(current)?;
+        state.make_resident(lsn, &accepted).await?;
+        let substituted = state.apply(lsn, entry(stale)?, 0).await.unwrap_err();
+        assert_eq!(substituted.code, rtdb_fold_persisted::errors::SNAPSHOT_MISMATCH);
+        assert_eq!(state.head, Lsn(7));
+        state.apply(lsn, accepted, 0).await?;
+        assert_eq!(state.head, lsn);
+        assert_eq!(state.transactions.head().meta.applied_erase_mask(issuer.into_bytes()), Some(2));
+        assert_eq!(state.transactions.head().meta.census_fold().moment_time(), moment);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn a_fork_genesis_binds_the_parent_version_and_child_lsn_independently() {
         use logkeeper_contract::{
             BatchSeal, CellId, Checkpoint, CheckpointEvidence, DbId, DbRef, DomainId, FeedKey,
@@ -1524,7 +1617,6 @@ mod stream_index_tests {
         let marker_version = Version(48);
         let coordinates = FrameCoordinates::aligned_at(marker_lsn, marker_version).unwrap();
         let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), marker_lsn, None).await.unwrap();
-        state.prepared_census = Some((marker_version, state.transactions.head().meta.census_fold().clone()));
         let marker = |root_lsn| Entry {
             epoch: WriterEpoch(2), witnessed: Vec::new(), fork: None, coordinates, record: Record::Beacon,
             sections: rtdb_history::Entry::single(&Restored {
@@ -1539,7 +1631,12 @@ mod stream_index_tests {
         let refused = state.apply(marker_lsn, marker(rtdb_value::coord::Lsn(47)), 0).await.err().unwrap();
         assert_eq!(refused.code, crate::errors::MULTI_REPLAY);
         assert_eq!(state.head, Lsn(7));
-        state.apply(marker_lsn, marker(rtdb_value::coord::Lsn(7)), 0).await.unwrap();
+        let accepted = marker(rtdb_value::coord::Lsn(7));
+        state.prepared_census = Some(PreparedCensus {
+            predecessor: state.head, version: marker_version, sections: accepted.sections.clone(),
+            fold: state.transactions.head().meta.census_fold().clone(),
+        });
+        state.apply(marker_lsn, accepted, 0).await.unwrap();
         assert_eq!(state.head, marker_lsn);
         assert_eq!(state.transactions.head().meta.last_restore_marker(), Some(marker_version));
     }

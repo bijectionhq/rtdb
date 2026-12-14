@@ -231,6 +231,17 @@ rule UpdateCensusAtCommitTime {
         state.census_as_of_micros = census_moment_micros
 }
 
+rule RestoreCensusUsesTheMarkerMoment {
+    -- The restored rows and quantities are evaluated at the admitted cap.
+    -- The restored first moments advance at the authenticated marker instant.
+    -- Refuse a marker moment below the predecessor's census moment before publishing the transition.
+    when: RestoreCensusInstalled(state, predecessor_moment, marker_commit)
+    requires: marker_commit >= predecessor_moment
+
+    ensures:
+        state.census_as_of_micros = marker_commit
+}
+
 rule EditCensusRegister {
     -- Amendment 2: editing the CensusRegister advances the register version, enforces <= 64 entries, and starts moments at S * census_moment.
     when: CensusRegisterEdited(state, next_register, census_moment_micros)

@@ -135,7 +135,13 @@ fn census_moment_matches_the_brute_force_integral_across_restore_and_erase() -> 
     let mut restored = census.clone();
     census.put(a, &table(), &stored(b"d/a"), Timestamp(7), Interval::ALL, second)?;
     census.put(b, &table(), &stored(b"other"), Timestamp(11), Interval::ALL, other)?;
+    let before_restore = restored.aggregate().clone();
+    assert_eq!(restored.restore_moments(&census, Timestamp(10)).unwrap_err().code, crate::errors::MOMENT_REGRESSED);
+    assert_eq!(restored.aggregate(), &before_restore);
+    assert_eq!(restored.moment_time(), Timestamp(3));
     restored.restore_moments(&census, Timestamp(15))?;
+    assert_eq!(restored.time(), Timestamp(3));
+    assert_eq!(restored.moment_time(), Timestamp(15));
     restored.advance(Timestamp(21))?;
     restored.erase(a)?;
 

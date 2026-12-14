@@ -296,7 +296,10 @@ impl CensusFold {
     }
 
     pub fn restore_moments(&mut self, before: &Self, at: Timestamp) -> Result<()> {
-        if self.aggregate.register() != before.aggregate.register() || at < before.moment_time {
+        if at < before.moment_time {
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::MOMENT_REGRESSED, "The restore marker lies below the predecessor's census moment"));
+        }
+        if self.aggregate.register() != before.aggregate.register() {
             return Err(register_mismatch());
         }
         self.moment_time = at;

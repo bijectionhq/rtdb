@@ -2498,6 +2498,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_inherited_census_requires_the_exact_predecessor_and_issuer_bounds(self):
+        for law, original, mutant in (
+            ("the ordered suffix is between the represented prefix and the exact committed endpoint",
+             "marks.fresh(database).await?.erase < Some(through)", "false"),
+            ("the ordered suffix is between the represented prefix and the exact committed endpoint",
+             "if retired > after", "if retired > Some(through)"),
+            ("the opened suffix starts after the head reflection or shared ancestor prefix",
+             "self.meta.applied_erase_mask(database).max(self.meta.shared_ancestor_through(database))",
+             "self.meta.shared_ancestor_through(database)"),
+            ("replay compares a derived root after opening the snapshot pages",
+             "BoundedCatalog::check_census_digest(&derived, digest)?;", "()"),
+            ("one prepared census is bound to the exact predecessor and entry before application",
+             "prepared.predecessor != self.head || prepared.sections != entry.sections",
+             "prepared.predecessor != self.head"),
+            ("the Restore marker must cover the predecessor moment",
+             "if Timestamp(marker_commit_micros) < head.meta.census_fold().moment_time()",
+             "if Timestamp(marker_commit_micros) <= head.meta.census_fold().moment_time()"),
+        ):
+            self.check_rejected_replacements("adopted-census", law, original, (mutant,))
+
     def test_numeric_sql_erase_needs_no_before_image_with_complete_checkpoints(self):
         shell = "text-statistics-epoch"
         self.check_rejected_replacements(

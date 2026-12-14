@@ -573,6 +573,14 @@ impl BoundedCatalog {
         super::census_pages::read_snapshot(&self.store, database, digest).await
     }
 
+    pub(crate) fn check_census_digest(census: &crate::census::CensusFold, expected: Digest) -> Result<()> {
+        let derived = super::census_pages::encode_snapshot(census, |_, _| {})?;
+        if derived != expected {
+            return Err(Anomaly::from_code(crate::errors::SNAPSHOT_MISMATCH, "The census root disagrees with the applied predecessor"));
+        }
+        Ok(())
+    }
+
     /// `σ_cat`: what an `RootPublish` names as `fold`, binding the top page with the intake high-water marks and the history
     /// floor, so replay to the same position reproduces it.
     /// Refuses as [`BoundedCatalog::top_digest`] does.

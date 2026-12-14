@@ -1,4 +1,3 @@
-use rtdb_value::coord::HOME_OWNER;
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -370,10 +369,6 @@ impl HeadState {
         Ok(self.clone().with_meta(Arc::new(meta)))
     }
 
-    pub fn census_for_shard(&self, shard: u32) -> Result<Self> {
-        self.census_for_places(|_| shard == HOME_OWNER)
-    }
-
     pub fn census_for_split_receiver(&self, keep: impl Fn(rtdb_value::cell::Cell) -> bool) -> Result<Self> {
         Ok(self.census_for_places(keep)?.with_zero_census_moments())
     }
@@ -407,13 +402,9 @@ impl HeadState {
     }
 
     pub async fn load_restore_census(
-        &self, restore: &RestoreRecord, persisted: &[crate::sections::PersistedCensus],
-        shard: Option<u32>,
+        &self, restore: &RestoreRecord, snapshot: &crate::sections::CensusSnapshot,
     ) -> Result<crate::census::CensusFold> {
-        let own = shard.unwrap_or(HOME_OWNER);
-        let entry = persisted.iter().find(|entry| entry.shard == own)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::MISSING_SNAPSHOT, "The restore record carries no persisted census for this shard"))?;
-        let census = self.read_census_snapshot(entry.digest).await?;
+        let census = self.read_census_snapshot(snapshot.base_digest()?).await?;
         if census.aggregate().register() != self.meta.census_register() || census.time() != restore.cap
             || restore.marker_commit != Some(census.moment_time())
         {
@@ -424,20 +415,30 @@ impl HeadState {
 
     pub async fn load_edited_census(
         &self, previous: u32, declaration: &rtdb_format::census::CensusRegister,
-        persisted: &[crate::sections::PersistedCensus],
-        shard: Option<u32>,
+        snapshot: &crate::sections::CensusSnapshot,
     ) -> Result<crate::census::CensusFold> {
         if self.meta.census_register().version() != previous || declaration.version() <= previous {
             return Err(Anomaly::from_code(crate::errors::REGISTER_VERSION, "A census edit must advance the active register version"));
         }
-        let own = shard.unwrap_or(HOME_OWNER);
-        let entry = persisted.iter().find(|entry| entry.shard == own)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::MISSING_SNAPSHOT, "The census register edit carries no persisted census for this shard"))?;
-        let census = self.read_census_snapshot(entry.digest).await?;
+        let census = self.read_census_snapshot(snapshot.base_digest()?).await?;
         if census.aggregate().register() != declaration || census.time() != self.meta.census_fold().time() {
             return Err(Anomaly::from_code(crate::errors::SNAPSHOT_MISMATCH, "The persisted register census disagrees with the cut or declaration"));
         }
         Ok(census)
+    }
+
+    pub fn reflected_erase_prefix(&self, database: [u8; 16]) -> Option<u64> {
+        self.meta.applied_erase_mask(database).max(self.meta.shared_ancestor_through(database))
+    }
+
+    pub async fn open_lineage_masks(
+        &self, reader: &rtdb_erase_ledger::erase_ledger::ErasureReader, limit: u64,
+        erases: &[([u8; 16], u64)],
+    ) -> Result<rtdb_fold_core::erasure::LineageErasures> {
+        let ranges = erases.iter().map(|&(issuer, through)| {
+            (issuer, self.reflected_erase_prefix(issuer), through)
+        }).collect::<Vec<_>>();
+        reader.open_inherited_masks(&ranges, limit).await
     }
 
     pub fn census_for_lineage_masks(
@@ -470,18 +471,19 @@ impl HeadState {
     }
 
     pub async fn load_lineage_mask_census(
-        &self, persisted: &[crate::sections::PersistedCensus], shard: u32,
+        &self, snapshot: &crate::sections::CensusSnapshot, masks: &rtdb_fold_core::erasure::LineageErasures,
     ) -> Result<crate::census::CensusFold> {
-        let entry = persisted.iter().find(|entry| entry.shard == shard)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::MISSING_SNAPSHOT, "The lineage mask carries no persisted census for this shard"))?;
-        let census = self.read_census_snapshot(entry.digest).await?;
+        let digest = snapshot.base_digest()?;
+        let census = self.read_census_snapshot(digest).await?;
         let before = self.meta.census_fold();
         if census.aggregate().register() != before.aggregate().register() || census.time() != before.time()
             || census.moment_time() < before.moment_time()
         {
             return Err(Anomaly::from_code(crate::errors::SNAPSHOT_MISMATCH, "The lineage mask census disagrees with the cut or register"));
         }
-        Ok(census)
+        let derived = self.census_for_lineage_masks(census.moment_time(), masks)?;
+        BoundedCatalog::check_census_digest(&derived, digest)?;
+        Ok(derived)
     }
 
     pub fn with_folded_lineage_mask(
@@ -499,24 +501,19 @@ impl HeadState {
         let cut = Cut { basis: Basis::new(self.cut().basis.database_id(), restore.position), system_time: restore.cap };
         let mut census = crate::persisted::rebuild_census(&restored, buffers, memory, cut, self.meta.census_register().clone()).await?;
         let before = self.meta.census_fold();
-        census.restore_moments(before, at.max(before.moment_time()))?;
+        census.restore_moments(before, at)?;
         Ok(census)
     }
 
     pub async fn rebuild_census_register(
         &self, previous: u32, declaration: rtdb_format::census::CensusRegister, at: Timestamp,
         buffers: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
-        shard: Option<u32>,
     ) -> Result<crate::census::CensusFold> {
         if self.meta.census_register().version() != previous || declaration.version() <= previous {
             return Err(Anomaly::from_code(crate::errors::REGISTER_VERSION, "A census edit must advance the active register version"));
         }
         let cut = Cut { system_time: self.meta.census_fold().time(), ..self.cut() };
-        let census = crate::persisted::rebuild_census(self, buffers, memory, cut, declaration).await?;
-        let mut census = match shard {
-            None => census,
-            Some(shard) => self.clone().with_census(census).census_for_shard(shard)?.meta.census_fold().clone(),
-        };
+        let mut census = crate::persisted::rebuild_census(self, buffers, memory, cut, declaration).await?;
         census.start_moments(at.max(self.meta.census_fold().moment_time()));
         Ok(census)
     }

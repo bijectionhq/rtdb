@@ -468,6 +468,19 @@ pub struct CensusSnapshot {
     pub entries: Vec<PersistedCensus>,
 }
 
+impl CensusSnapshot {
+    pub fn base(digest: [u8; 32]) -> Self {
+        Self { entries: vec![PersistedCensus { shard: rtdb_value::coord::HOME_OWNER, digest }] }
+    }
+
+    pub(crate) fn base_digest(&self) -> Result<[u8; 32]> {
+        match self.entries.as_slice() {
+            [PersistedCensus { shard: rtdb_value::coord::HOME_OWNER, digest }] => Ok(*digest),
+            _ => Err(Anomaly::from_code(crate::errors::SNAPSHOT_MISMATCH, "A Home transition requires exactly its census root")),
+        }
+    }
+}
+
 impl Schema for CensusSnapshot {
     const NAME: &'static str = CENSUS_SNAPSHOT_NAME;
     const ID: SchemaId = CENSUS_SNAPSHOT_ID;

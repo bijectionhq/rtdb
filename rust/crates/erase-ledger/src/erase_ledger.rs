@@ -887,6 +887,41 @@ impl ErasureReader {
         Ok(suffix)
     }
 
+    /// Opens the committed portions newly reflected by one member record.
+    /// Every upper bound comes from that record and every lower bound from its applied predecessor.
+    pub async fn open_inherited_masks(
+        &self, ranges: &[([u8; 16], Option<u64>, u64)], limit: u64,
+    ) -> Result<LineageErasures> {
+        let mut masks = LineageErasures::default();
+        let mut seen = BTreeSet::new();
+        for &(issuer, after, through) in ranges {
+            let database = Uuid::from_bytes(issuer);
+            if database == self.own || !seen.insert(issuer) || Some(through) <= after {
+                return Err(corrupt("An inherited mask must advance each named foreign issuer once"));
+            }
+            if let Some(marks) = &self.marks
+                && marks.fresh(database).await?.erase < Some(through)
+            {
+                return Err(corrupt("An inherited mask extends beyond the committed issuer prefix"));
+            }
+            let (retired, positions) = retained_positions(&self.store, &self.domain, database).await?;
+            if retired > after {
+                return Err(retirement::erase_retired());
+            }
+            let prefix = committed_prefix(positions, database, through, retired)?;
+            let start = prefix.partition_point(|position| Some(*position) <= after);
+            for &position in &prefix[start..] {
+                let (entry, subjects) = subjects(&self.store, &self.domain, database, position).await?;
+                let mut read = LineageErasures::default();
+                entry.read_into(&self.store, &self.domain, &mut read, database, position, &subjects, limit).await?;
+                masks.extend_inherited(&read);
+                within(masks.subjects(), limit)?;
+            }
+            masks.read_through(issuer, Some(through));
+        }
+        Ok(masks)
+    }
+
     /// Checks known attachment digests at a fresh ledger boundary without reading subject pages or unrelated bulk pages.
     pub async fn closes_any(&self, issuer: Uuid, units: &BTreeSet<[u8; 32]>, limit: u64) -> Result<bool> {
         if units.is_empty() {
@@ -1586,6 +1621,33 @@ mod tests {
         assert_eq!(suffix[0].t_e, Timestamp(30));
         assert!(suffix[0].of(&table).is_none());
         assert_eq!(suffix[0].versions_of(&table), Some(&BTreeMap::from([(iid, BTreeSet::from([exact]))])));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_ordered_inherited_mask_reopens_only_its_committed_suffix() -> Result<()> {
+        let store = rtdb_unit_store::memory::writer();
+        let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
+        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), clock);
+        let (issuer, member) = (Uuid::from_u128(83), Uuid::from_u128(84));
+        let reader = ErasureReader::new(Arc::clone(&store), "test".into(), member, Some(marks.clone()));
+        for position in [4, 6, 8] {
+            write(&store, "test", issuer, position, Timestamp(20), Timestamp(90), &[], &[],
+                &[[position as u8; 32]], &[], &[issuer, member], Some(position), EraseInflight::DEFAULT).await?;
+        }
+        marks.advance(issuer, MaskingMark { erase: Some(6) }).await?;
+        let limit = 1024 * SUBJECT_BYTES;
+        let issuer_id = issuer.into_bytes();
+        assert!(reader.open_inherited_masks(&[(issuer_id, Some(4), 8)], limit).await.is_err());
+        assert!(reader.open_inherited_masks(&[(issuer_id, Some(4), 5)], limit).await.is_err());
+
+        marks.advance(issuer, MaskingMark { erase: Some(8) }).await?;
+        let reopened = reader.open_inherited_masks(&[(issuer_id, Some(4), 6)], limit).await?;
+        assert_eq!(reopened.ancestor_read_through_entry(issuer_id), Some(6));
+        assert!(!reopened.closes(&[4; 32]));
+        assert!(reopened.closes(&[6; 32]));
+        assert!(!reopened.closes(&[8; 32]));
+        assert_eq!(reopened.admitted_custody_edeps().collect::<Vec<_>>(), vec![6]);
         Ok(())
     }
 

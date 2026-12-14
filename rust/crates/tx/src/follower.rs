@@ -191,10 +191,13 @@ pub(crate) mod tests {
 
     pub(crate) fn test_catalogs() -> Catalogs {
         let memory = MemoryBudget::new(1 << 24);
+        let store = rtdb_unit_store::memory::writer();
         Catalogs {
             head_extension: &rtdb_fold_persisted::BaseHead,
             monotonic: rtdb_effects::system::monotonic(),
-            store: rtdb_unit_store::memory::writer(),
+            erase_reader: Arc::new(rtdb_erase_ledger::erase_ledger::ErasureReader::new(Arc::clone(&store), "test".into(), Uuid::nil(), None)),
+            erase_ledger_bytes: 1 << 24,
+            store,
             cache: PageCache::new(memory.scope_with_limit(1 << 20)),
             memory,
             fold_meta_limits: HeadLimits::default(),
