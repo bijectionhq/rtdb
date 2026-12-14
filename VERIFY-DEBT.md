@@ -7695,6 +7695,9 @@ Rust regressions and the new static mutation control are written and remain unru
   Run the written static mutation controls in `ShellTests.test_family_erase_seal_mutants`.
 - Written and unrun: `cargo test --locked -p rtdb-keys --lib erase_seal_rejects_expiry_at_the_committed_retirement_floor`.
   Qualify exact cutoff expiry at the keeper after a previously admitted seal and before admission of any late group.
+- Written and unrun: `cargo test --locked -p rtdb-keys --lib family_head::erase_retirement::tests`.
+  The checked time predicate covers strict equality at each horizon, missing declaration and witness, overflow, and a higher prior retirement floor.
+  The joint CAS must compare the exact live founder-policy revision, pin and guarded reachability evidence, the terminal purge and the values-free disposition when it drops the selector and writes the resulting floor.
 - Run `dev/lint-vocabulary.sh` in the final phase because it invokes Cargo metadata.
 
 ## Erase B Wave 3 · pending Replica transport

@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/keys/src/family_head/erase_retirement.rs"],
+      "require": {
+        "every retirement horizon is strictly behind the keeper witness and the committed floor never regresses": "(?s)pub fn check\\(self, _active: &EraseActivation\\).*?self\\.declared_bound_micros\\.ok_or\\(UndeclaredBound\\).*?self\\.witnessed_lower\\.filter\\(\\|time\\| finite\\(\\*time\\)\\)\\.ok_or\\(MissingWitness\\).*?horizon\\(self\\.closed_at, bound, self\\.clock_allowance_micros\\).*?horizon\\(latest_mint, bound, 0\\).*?WorkExpiry::Latest\\(expiry\\) if finite\\(expiry\\) => expiry.*?if lower <= closure_horizon\\.max\\(selector_horizon\\)\\.max\\(work_horizon\\).*?self\\.previous_floor\\.map_or\\(lower, \\|floor\\| floor\\.max\\(lower\\)\\)",
+        "time arithmetic cannot wrap a horizon into the past": "let micros = i128::from\\(origin\\.0\\) \\+ i128::from\\(bound\\) \\+ i128::from\\(allowance\\);\\s*let time = Timestamp\\(i64::try_from\\(micros\\)\\.ok\\(\\)\\?\\);\\s*finite\\(time\\)\\.then_some\\(time\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/keys/src/family_head/erase_seal.rs"],
       "require": {
         "the joint gate blocks production seal construction": "pub struct EraseActivation\\(\\(\\)\\);\\s*impl EraseActivation \\{\\s*pub fn require\\(\\) -> Result<Self> \\{\\s*Err\\(Anomaly::from_code\\(KEY_HOME,[^\\n]+\\n\\s*\\}\\s*\\}[\\s\\S]+pub async fn prepare_erase_seal\\(\\s*&self, _active: &EraseActivation[\\s\\S]+pub async fn commit_source_seal\\(\\s*&self, _active: &EraseActivation",

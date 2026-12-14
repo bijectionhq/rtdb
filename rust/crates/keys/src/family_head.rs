@@ -13,6 +13,7 @@ use crate::{
     errors::{KEY_HOME, KEY_HOME_FAULT},
 };
 
+pub mod erase_retirement;
 pub mod erase_seal;
 pub mod recovery;
 

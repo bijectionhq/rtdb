@@ -58,6 +58,10 @@
 -- Retrying a prepared source registration consults the original witness revision before any new admission, even after a later closure advances the head.
 -- A different winner requires fresh admission, while unavailable quorum leaves the original attempt unresolved.
 -- Fresh source use requires both fixed expiries above the fresh keeper lower bound and the committed retired-through floor.
+-- Time-only retirement requires the original closure time plus the declared bound and clock allowance to precede a fresh keeper lower bound strictly.
+-- The latest proved unit mint plus the declared bound and the latest fixed work expiry must also precede that keeper bound strictly where applicable.
+-- A missing declaration, missing keeper witness or invalid time supplies no retirement evidence.
+-- The retirement transition advances the floor to the maximum of the original floor and the witnessed lower bound alongside the exact closure removal.
 -- A recorded binding opens from its carried issuance proof after loss of the original source suffix.
 -- A segment's unit filter can exclude it from a unit search only when every probed digest is absent from the filter.
 -- A candidate's filter supplies no exact version or purge receipt evidence.
