@@ -2463,7 +2463,7 @@ verification/tla/XactTakeTerminalBounds.cfg	-	tla	retire	s3e	S3E GONE-WITH-MECHA
 verification/tla/XactTakeTerminalBounds.tla	-	tla	retire	s3e	S3E GONE-WITH-MECHANISM: Take prepares only if the final terminal slot fits the lease and the issued range	design	retired
 verification/tla/XactTakeTerminalBoundsCoordinatorIssued.cfg	-	tla	retire	s3e	S3E GONE-WITH-MECHANISM: Take prepares only if the final terminal slot fits the lease and the issued range — CoordinatorIssued (TerminalFitsIssued)	design	retired
 verification/tla/XactTakeTerminalBoundsCoordinatorLease.cfg	-	tla	retire	s3e	S3E GONE-WITH-MECHANISM: Take prepares only if the final terminal slot fits the lease and the issued range — CoordinatorLease (TerminalFitsLease)	design	retired
-verification/rtdb/RTDB/Cell/PoolFeed.lean	-	lean	keep	pass-C	RTDB.Cell.PoolFeed (has_of_mem, has_mono) [spec/control-plane.allium; rtdb-cell]	design	active
+verification/rtdb/RTDB/Cell/PoolFeed.lean	-	lean	keep	pass-C	RTDB.Cell.PoolFeed (a_page_delivers_its_entries_before_its_end_moves_the_position, an_unavailable_repair_fails_the_page) [spec/control-plane.allium; rtdb-pool-feed]	design	active
 verification/rtdb/RTDB/Cell/ReceiptRace.lean	-	lean	keep	pass-C	RTDB.Cell.ReceiptRace (World.set_same, World.set_other) [spec/control-plane.allium; rtdb-cell]	design	active
 verification/rtdb/RTDB/Cell/Receipts.lean	-	lean	keep	pass-C	RTDB.Cell.Receipts (update_same, update_other) [spec/control-plane.allium; rtdb-cell]	design	active
 verification/rtdb/RTDB/Cell/Standing.lean	-	lean	keep	pass-C	RTDB.Cell.Standing (an_ended_standing_refuses_every_event, a_live_standing_answers_every_event_by_its_live_step) [spec/control-plane.allium; rtdb-cell]	design	active
@@ -3171,7 +3171,7 @@ verification/rtdb/shells/placed-stage-binding.json	-	shell	keep	r-shard-xact	Pla
 verification/rtdb/shells/placed-typed-reads.json	-	shell	keep	r-shard-xact	unlimited typed seeks resolve a bounded live prefix at a time (R75) [rtdb-typed, rtdb-fold-persisted, rtdb-database, rtdb-embedded, rtdb-adapter-server]	design	active
 verification/rtdb/shells/placement-drain.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/pool-due-move.json	-	shell	keep	eg-multi-route	a parked move independently authenticates an Anchor at its floor [rtdb-cell, rtdb-writer, rtdb-log, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/pool-feed.json	-	shell	keep	r-w11-adapter	only committed data frames contribute a placed batch time [rtdb-adapter-protocol, rtdb-adapter-cell, rtdb-cell, rtdb-host]	design	active
+verification/rtdb/shells/pool-feed.json	-	shell	keep	r-w11-adapter	Cancellation leaves the keeper position unchanged and a hole in retention refuses replay [rtdb-pool-feed, rtdb-adapter-protocol, rtdb-adapter-cell, rtdb-host]	design	active
 verification/rtdb/shells/predicate-erasure.json	-	shell	keep	r-w2-fold	root resolution visits the newest and every registered root [rtdb-fold-persisted, rtdb-fold-core, rtdb-erasure, rtdb-value, rtdb-database, rtdb-writer, rtdb-history, rtdb-host, rtdb-log]	design	active
 verification/rtdb/shells/prepared-execution.json	-	shell	keep	r-shard-xact	prepared rows bind and resolve settings before the execution context starts [rtdb-session]	design	active
 verification/rtdb/shells/primary-row-page.json	-	shell	keep	r-shard-xact	a Rows window cannot materialize beyond the limit plus one block [rtdb-typed, rtdb-database, rtdb-fold-persisted, rtdb-embedded]	design	active
