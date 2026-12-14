@@ -1594,13 +1594,13 @@ impl BoundedSeats {
 
     /// A put of seat `id`, debiting `amount` against the bound where it is present and refusing a crossing.
     fn put(id: u8, amount: Option<i64>, note: i64) -> rtdb_typed::submit::Mutation {
-        use rtdb_typed::submit::{BoundDebit, BoundDebits, BoundDisposition, BoundGroup, Mutation, PutRow, Term};
+        use rtdb_typed::{model::Value, submit::{BoundDebit, BoundDebits, BoundDisposition, BoundGroup, Mutation, PutRow, Term}};
 
         let debits = amount.map(|_| BoundDebit {
             group: BoundGroup { table: Self::table(), index: "charges".into(), scope: Vec::new() },
             disposition: BoundDisposition::Refuse,
         });
-        let cell = |value: Option<i64>| Term::Value(value.map_or(Value::Null, Value::I64));
+        let cell = |value: Option<i64>| Term::Value(value.map_or(Value::Null, Value::Int64));
         Mutation::Put {
             table: Self::table(),
             row: PutRow {
@@ -1634,9 +1634,8 @@ impl BoundedSeats {
 
 #[tokio::test]
 async fn refusal_time_exact_transition_is_adopted_and_replayed() -> Result<()> {
-    use rtdb_budget::escrow::bound::Mode;
     use rtdb_format::event::EventAdmission;
-    use rtdb_typed::{bound, submit::Write};
+    use rtdb_typed::{bound::{self, ledger::Mode}, submit::Write};
     use rtdb_value::{
         admission::{AuthorityPosition, ClientAdmissionTag, PermitOrigin, PermitProvenance, WriteAdmission},
         names::CellName, schema::Schema, tenant::TenantSelector,
