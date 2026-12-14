@@ -960,16 +960,20 @@ mod tests {
         let register = manifest(Uuid::from_u128(1));
         let observed = register.read(&store).await.unwrap();
         assert_eq!(observed.bytes, None);
+        let [first, second, third] = [2, 3, 4].map(|database| encode(&Lineage {
+            born_of: Some(Parent { database: Uuid::from_u128(database), birth: FORK, source_through: 7, t_birth_hi: None }),
+            ..Lineage::default()
+        }).unwrap());
         let mut won = Vec::new();
-        for body in [&b"one"[..], b"two", b"three"] {
-            won.push(register.swap(&store, &observed, framed(FORMAT, body)).await.unwrap());
+        for bytes in [&first, &second, &third] {
+            won.push(register.swap(&store, &observed, bytes.clone()).await.unwrap());
         }
         assert_eq!(won, [true, false, false], "a register is created once from an absent read");
         let current = register.read(&store).await.unwrap();
-        assert_eq!(current.bytes, Some(framed(FORMAT, b"one")));
+        assert_eq!(current.bytes, Some(first));
         assert!(!register.is_current(&store, &observed).await.unwrap());
-        assert!(register.swap(&store, &current, framed(FORMAT, b"two")).await.unwrap());
-        assert!(!register.swap(&store, &current, framed(FORMAT, b"three")).await.unwrap(), "a stale witness loses");
+        assert!(register.swap(&store, &current, second).await.unwrap());
+        assert!(!register.swap(&store, &current, third).await.unwrap(), "a stale witness loses");
         register.remove(&store).await.unwrap();
         register.remove(&store).await.unwrap();
         assert_eq!(register.read(&store).await.unwrap().bytes, None);
