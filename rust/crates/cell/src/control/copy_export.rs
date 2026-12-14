@@ -83,7 +83,7 @@ impl ControlPlane {
         let observed_at = monotonic.now();
         let roots = self.grant_roots.for_pool(pool.clone());
         let observed = roots.current().await.map_err(|_| not_admitted())?;
-        let current = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+        let current = Arc::new(TrustRootFreshness::with_proof_clock(Arc::clone(&self.proof_clock)));
         current.install(observed, observed_at);
         let root_snapshot = current.observed().map_err(|_| not_admitted())?;
         let chain = Chain::decode_cbor(&proof.signed_chain).map_err(|_| not_admitted())?;

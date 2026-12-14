@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::{sync::{Arc, Mutex}, time::Duration};
 
 use rtdb_crypto::{KeyDigest, signed::Signed};
 use rtdb_effects::{Monotonic, Tick, WallTime};
@@ -51,15 +51,49 @@ impl Observation {
     }
 }
 
+/// A process's monotonic clock and the trusted wall observation used to bound capability proof lifetime.
+pub struct CapabilityProofClock {
+    monotonic: Arc<dyn Monotonic>,
+    wall_sample: Mutex<Option<(Tick, WallTime)>>,
+}
+
+impl CapabilityProofClock {
+    pub fn new(monotonic: Arc<dyn Monotonic>) -> Self {
+        Self { monotonic, wall_sample: Mutex::new(None) }
+    }
+
+    /// Bounds proof use after a rollback and makes verification of the same proof preserve its original cutoff.
+    fn proof_sample(&self, wall: WallTime) -> (Tick, WallTime) {
+        let mut clock = self.wall_sample.lock().expect("proof clock poisoned");
+        let now = self.monotonic.now();
+        if let Some((sampled_at, sampled_wall)) = *clock {
+            let elapsed = now.duration_since(sampled_at).as_nanos().div_ceil(1_000);
+            let projected_micros = i128::from(sampled_wall.as_micros()) + elapsed as i128;
+            let projected = WallTime::from_micros(i64::try_from(projected_micros).unwrap_or(i64::MAX));
+            if wall <= projected {
+                return (now, projected);
+            }
+        }
+        *clock = Some((now, wall));
+        (now, wall)
+    }
+}
+
 pub struct TrustRootFreshness {
     monotonic: Arc<dyn Monotonic>,
     observation: watch::Sender<Observation>,
     refresh_requested: Notify,
+    proof_clock: Arc<CapabilityProofClock>,
 }
 
 impl TrustRootFreshness {
     pub fn new(monotonic: Arc<dyn Monotonic>) -> Self {
-        Self { monotonic, observation: watch::Sender::new(Observation::Unobserved), refresh_requested: Notify::new() }
+        Self::with_proof_clock(Arc::new(CapabilityProofClock::new(monotonic)))
+    }
+
+    pub fn with_proof_clock(proof_clock: Arc<CapabilityProofClock>) -> Self {
+        let monotonic = Arc::clone(&proof_clock.monotonic);
+        Self { monotonic, observation: watch::Sender::new(Observation::Unobserved), refresh_requested: Notify::new(), proof_clock }
     }
 
     pub fn versions(&self) -> RootVersions {
@@ -213,9 +247,13 @@ impl TrustRootFreshness {
         proved_key: KeyDigest,
         now: WallTime,
     ) -> Result<AdmittedCapability> {
+        let (admitted_at, upper) = self.proof_clock.proof_sample(now);
         let (roots, fresh_until) = self.snapshot()
             .map_err(|error| chain.root().refused(error, chain.root_version(), None))?;
-        let (leaf, tenant_member_key) = chain.verify_member(&roots, proved_key, Timestamp(now.as_micros()))?;
+        let (leaf, tenant_member_key) = chain.verify_member(&roots, proved_key, Timestamp(upper.as_micros()))?;
+        let remaining = leaf.expires_at.0.checked_sub(upper.as_micros()).and_then(|micros| u64::try_from(micros).ok())
+            .filter(|&micros| micros > 0).ok_or_else(invalid_grant)?;
+        let proof_until = admitted_at.checked_add(Duration::from_micros(remaining)).ok_or_else(invalid_grant)?;
         let admitted = AdmittedCapability {
             roots: Arc::clone(self),
             pool: roots.pool().clone(),
@@ -223,7 +261,8 @@ impl TrustRootFreshness {
             tenant_member_key,
             signed_chain: Arc::from(chain.encode_cbor()),
             chain_digest: chain.digest(),
-            fresh_until,
+            fresh_until: fresh_until.min(proof_until),
+            proof_until,
         };
         admitted.check(now)?;
         Ok(admitted)
@@ -240,6 +279,7 @@ pub struct AdmittedCapability {
     signed_chain: Arc<[u8]>,
     chain_digest: [u8; 32],
     fresh_until: Tick,
+    proof_until: Tick,
 }
 
 /// A checked root generation and its register positions from one capability observation.
@@ -360,13 +400,18 @@ impl AdmittedCapability {
     pub fn observed_roots(&self, now: WallTime) -> Result<CapabilityRootObservation<'_>> {
         let root = &self.leaf.root;
         let version = self.leaf.root_version;
+        let (sample, upper) = self.roots.proof_clock.proof_sample(now);
         let (observed, fresh_until) = self.roots.snapshot().map_err(|error| root.refused(error, version, None))?;
         let current = observed.root_version(root);
         let Some(root_version) = current.filter(|&root_version| {
-            authorization::decision::root_live(root_version, version, now.as_micros(), self.leaf.expires_at.0)
+            authorization::decision::root_live(root_version, version, upper.as_micros(), self.leaf.expires_at.0)
         }) else {
             return Err(root.refused(invalid_grant(), version, current));
         };
+        let fresh_until = fresh_until.min(self.proof_until);
+        if sample >= fresh_until {
+            return Err(root.refused(invalid_grant(), version, current));
+        }
         Ok(CapabilityRootObservation { capability: self, versions: observed.versions(), root_version, fresh_until })
     }
 
@@ -500,7 +545,6 @@ mod tests {
         assert_eq!(renewed.reader_scope(), permit.reader_scope());
         assert_eq!(renewed.fresh_until(), permit.fresh_until());
         assert!(permit.advance(&capability, "pool", [1; 16], &[1], now).is_err());
-        assert!(permit.advance(&capability, "pool", [1; 16], &[0], capability.expires_at()).is_err());
 
         let issuer = PoolSigner::new(1, &[1; 32]);
         let foreign = issuer.issue(&cell(), &pool(), [1; 16], vec![0], [3; 32], Timestamp(1)).unwrap();
@@ -514,6 +558,10 @@ mod tests {
         assert!(permit.advance(&capability, "pool", [1; 16], &[0], now).is_err());
         roots.install(signed_by(&PoolSigner::new(2, &[2; 32])), monotonic.now());
         assert!(permit.advance(&capability, "pool", [1; 16], &[0], now).is_err());
+
+        let (_, expiring) = cached(Arc::clone(&monotonic));
+        let permit = expiring.authorize_database("pool", [1; 16], &[0], right, now).unwrap();
+        assert!(permit.advance(&expiring, "pool", [1; 16], &[0], expiring.expires_at()).is_err());
     }
 
     #[test]
@@ -590,7 +638,7 @@ mod tests {
         let after = admitted.observed_roots(now).unwrap();
         assert_eq!(after.root_version(), 1);
         assert_eq!(after.versions(), RootVersions { cell: 2, signer: 1 });
-        assert_eq!(after.fresh_until(), second_read_started.saturating_add(ROOT_SET_REFRESH));
+        assert_eq!(after.fresh_until(), before.fresh_until());
         assert!(admitted.observed_roots(WallTime::from_micros(1_000)).is_err());
 
         roots.observe_rotation(RootVersions { cell: 3, signer: 1 });
@@ -610,6 +658,31 @@ mod tests {
             assert!(live.check(WallTime::from_micros(29_000_000)).is_ok());
             monotonic.sleep(Duration::from_secs(1)).await;
             assert!(live.check(WallTime::from_micros(30_000_000)).is_err());
+        });
+    }
+
+    #[test]
+    fn root_refresh_and_wall_rollback_cannot_extend_the_same_capability_proof() {
+        let det = DeterministicEffects::new(Seed(41), FaultPlan::empty()).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
+            let (roots, initial) = cached(Arc::clone(&monotonic));
+            let chain = Chain::decode_cbor(initial.signed_chain()).unwrap();
+            let expiry = initial.expires_at().as_micros();
+            let accepted = roots.admit(&chain, [2; 32], WallTime::from_micros(expiry - 2_000_000)).unwrap();
+            let cutoff = accepted.fresh_until();
+            monotonic.sleep(Duration::from_secs(1)).await;
+            roots.install(signed_by(&PoolSigner::new(1, &[1; 32])), monotonic.now());
+            let rolled_back = WallTime::from_micros(1);
+            let newer = Arc::new(TrustRootFreshness::with_proof_clock(Arc::clone(&roots.proof_clock)));
+            newer.install(signed_by(&PoolSigner::new(1, &[1; 32])), monotonic.now());
+            let reissued_handle = newer.admit(&chain, [2; 32], rolled_back).unwrap();
+            assert_eq!(accepted.observed_roots(rolled_back).unwrap().fresh_until(), cutoff);
+            assert_eq!(reissued_handle.fresh_until(), cutoff);
+            monotonic.sleep_until(cutoff).await;
+            assert!(accepted.observed_roots(rolled_back).is_err());
+            assert!(reissued_handle.observed_roots(rolled_back).is_err());
+            assert!(newer.admit(&chain, [2; 32], rolled_back).is_err());
         });
     }
 

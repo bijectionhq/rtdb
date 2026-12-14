@@ -22,6 +22,7 @@
       ],
       "require": {
         "Control verifies the source route and signed chain before admitting Export": "(?s)let binding = records\\.binding\\(cell, source\\.parent\\).*?binding\\.access\\.admits\\(Some\\(member\\)\\).*?records\\.read_route\\(cell, source\\.parent\\).*?current\\.admit\\(&chain, proof\\.subject_key, now\\).*?capability\\.authorize_copy_export\\(pool\\.as_str\\(\\), source\\.parent\\.0\\.into_bytes\\(\\), &binding\\.birth\\.feed_key, now\\)",
+        "Control uses its retained proof clock for a newly opened Copy source": "let current = Arc::new\\(TrustRootFreshness::with_proof_clock\\(Arc::clone\\(&self\\.proof_clock\\)\\)\\);\\s*current\\.install\\(observed, observed_at\\);",
         "copy claims check the exact root observation and current terminal facts": "(?s)pub\\(crate\\) async fn claim\\(.*?self\\.roots\\.current\\(\\).*?\\? != \\*self\\.root_snapshot.*?records\\.claim_with_terminal_revocations\\(cell, \\|snapshot\\| \\{\\s*if self\\.wall\\.now\\(\\) >= self\\.expires_at \\|\\| self\\.monotonic\\.now\\(\\) >= self\\.fresh_until\\s*\\|\\| self\\.revocations\\.iter\\(\\)\\.any\\(\\|digest\\| snapshot\\.get\\(digest\\)\\.is_some\\(\\)\\)"
       }
     },

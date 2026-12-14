@@ -30,6 +30,8 @@ Every proof boundary trusts only the pinned issuer HTTPS path and the issuer's a
 The deployment supplies a trusted wall-time interval and proves continuity across restart and takeover before reusing prior evidence.
 The interval's lower bound governs issuance and its upper bound governs expiry.
 Process-local monotonic proof and freshness cutoffs never extend for the same evidence.
+The serving process measures elapsed proof lifetime from its trusted monotonic clock and rounds elapsed time up to the credential's microsecond resolution.
+Reusing a signed proof after a process restart requires the owner to establish cutoff continuity or receive fresh verified evidence.
 
 KMS protects each deployment assignment signing key.
 Authenticated root streams preserve their succession and versions, and complete authenticated Control snapshots preserve every tombstone in the same authority lineage.

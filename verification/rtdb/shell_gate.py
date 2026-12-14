@@ -1909,8 +1909,10 @@ class ShellTests(unittest.TestCase):
             ("hosted retirement requires its own live grant and forwards the proved key",
              ".filter(|capability| capability.leaf().admits_pool_retirement(&target))", ".filter(|_| true)"),
             ("control verifies the live forwarding node and current client grant before pool retirement",
-             "let leaf = chain.verify(&roots, proved_key, Timestamp(now.as_micros()))?;",
-             "let leaf = trust_forwarded_chain(chain)?;"),
+             "let permit = current.admit(&chain, proved_key, now)?;",
+             "let permit = trust_forwarded_chain(chain)?;"),
+            ("control verifies the live forwarding node and current client grant before pool retirement",
+             "permit.check(self.wall.now())?;\n        self.desk.retire_pool", "self.desk.retire_pool"),
             ("a retirement leaf needs cell coverage and the retirement right plus recover for assigned access",
              "&& self.rights.contains(Right::RetirePool)", ""),
             ("a retirement leaf needs cell coverage and the retirement right plus recover for assigned access",
@@ -17191,10 +17193,29 @@ class ShellTests(unittest.TestCase):
         for original, replacement in (
             ("versions: observed.versions(), root_version, fresh_until", "versions: self.roots.versions(), root_version, fresh_until"),
             ("let current = observed.root_version(root);", "let current = Some(version);"),
-            ("authorization::decision::root_live(root_version, version, now.as_micros(), self.leaf.expires_at.0)",
-             "authorization::decision::root_live(root_version, version, now.as_micros(), i64::MAX)"),
+            ("authorization::decision::root_live(root_version, version, upper.as_micros(), self.leaf.expires_at.0)",
+             "authorization::decision::root_live(root_version, version, upper.as_micros(), i64::MAX)"),
         ):
             self.check_rejected_replacements("scoped-delivery", law, original, (replacement,))
+
+    def test_capability_proof_cutoff_mutants(self):
+        for law, original, replacement in (
+            ("capability proof lifetime advances from the retained monotonic wall sample",
+             "return (now, projected);", "return (now, wall);"),
+            ("capability proof lifetime advances from the retained monotonic wall sample",
+             "chain.verify_member(&roots, proved_key, Timestamp(upper.as_micros()))?;",
+             "chain.verify_member(&roots, proved_key, Timestamp(now.as_micros()))?;"),
+            ("one fresh snapshot supplies both root register positions and validates the leaf root",
+             "let fresh_until = fresh_until.min(self.proof_until);", "let fresh_until = fresh_until;"),
+            ("one fresh snapshot supplies both root register positions and validates the leaf root",
+             "if sample >= fresh_until {", "if sample > fresh_until {"),
+        ):
+            self.check_rejected_replacements("scoped-delivery", law, original, (replacement,))
+        self.check_rejected_replacements(
+            "authz-copy-publication", "Control uses its retained proof clock for a newly opened Copy source",
+            "let current = Arc::new(TrustRootFreshness::with_proof_clock(Arc::clone(&self.proof_clock)));",
+            ("let current = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));",),
+        )
 
     def test_scoped_delivery_checks_the_captured_page_with_the_conservative_lease(self):
         for shell, law, original, replacement in (

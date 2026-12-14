@@ -512,6 +512,7 @@ pub struct ControlPlane {
     control: RouteControl,
     heads: Arc<rtdb_log::scoped_head::HeadCensus>,
     grant_roots: crate::grant_roots::GrantRoots,
+    proof_clock: Arc<rtdb_trust::trust_roots::CapabilityProofClock>,
     wall: Arc<dyn WallClock>,
     edge: Arc<CellRouter>,
     dialer: Dialer,
@@ -659,6 +660,7 @@ impl ControlPlane {
         legal_erasure_bound: Duration,
     ) -> (Arc<Self>, RouteAppender) {
         let grant_roots = crate::grant_roots::GrantRoots::new(registers.clone(), cell.clone());
+        let proof_clock = Arc::new(rtdb_trust::trust_roots::CapabilityProofClock::new(Arc::clone(dialer.monotonic())));
         let registers = Registers::new(registers);
         let (route_appender, appender_driver) = RouteAppends::new(
             registers.control_records(), cell.clone(), dialer.clone(), instance, Arc::clone(&wall),
@@ -681,6 +683,7 @@ impl ControlPlane {
         );
         (Arc::new(Self {
             grant_roots,
+            proof_clock,
             edge,
             wall,
             control: RouteControl { registers, cell },
@@ -810,16 +813,20 @@ impl ControlPlane {
     async fn admit_pool_retirement(
         &self, source_pool: &rtdb_value::names::PoolName, chain: &rtdb_trust::capability::Chain, proved_key: rtdb_crypto::KeyDigest,
     ) -> Result<rtdb_effects::WallTime> {
-        use rtdb_trust::capability::PoolRoots;
-        use rtdb_value::{names::CellName, timestamp::Timestamp};
+        use rtdb_trust::{capability::PoolRoots, trust_roots::TrustRootFreshness};
+        use rtdb_value::names::CellName;
 
         let cell = CellName::try_from(self.control.cell.as_str().to_owned())?;
+        let observed_at = self.dialer.monotonic().now();
         let roots = PoolRoots::new(cell, source_pool.clone(), self.grant_root_set().await?, None);
+        let current = Arc::new(TrustRootFreshness::with_proof_clock(Arc::clone(&self.proof_clock)));
+        current.install(roots, observed_at);
         let now = self.wall.now();
-        let leaf = chain.verify(&roots, proved_key, Timestamp(now.as_micros()))?;
-        if !leaf.admits_pool_retirement(target_pool) {
+        let permit = current.admit(chain, proved_key, now)?;
+        if !permit.leaf().admits_pool_retirement(target_pool) {
             return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "A pool retirement needs its own cell grant"));
         }
+        permit.check(self.wall.now())?;
         Ok(now)
     }
 
