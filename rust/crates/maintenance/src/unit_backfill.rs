@@ -114,9 +114,21 @@ async fn scan_whole_file(
     selected: &(dyn Fn(Cell) -> bool + Sync), memory: &Arc<MemoryBudget>,
 ) -> Result<FileAttachments> {
     let read = expected.map_or(ObjectRead::Whole, ObjectRead::Sealed);
-    let bytes = store.read_object(key, read).await?;
-    let _held = memory.reserve(bytes.len())?;
-    let (mut reader, _opening) = open_input(std::io::Cursor::new(bytes.to_vec()), memory)?;
+    let size = match expected.and_then(|object| object.length) {
+        Some(size) => size,
+        None => store.head(key).await?.size,
+    };
+    let size = usize::try_from(size).map_err(crate::invalid)?;
+    let allocation = store.whole_object_allocation(key, size)?;
+    let _held = memory.reserve(allocation.retained_bytes)?;
+    let bytes = {
+        let _scratch = memory.reserve(allocation.scratch_bytes)?;
+        store.read_object(key, read).await?
+    };
+    if bytes.len() != size {
+        return Err(crate::invalid("Unit backfill read returned a different length"));
+    }
+    let (mut reader, _opening) = open_input(std::io::Cursor::new(bytes), memory)?;
     let mut found = FileAttachments::default();
     for page in 0..reader.page_count() {
         let batch = read_page(&mut reader, page, memory)?;

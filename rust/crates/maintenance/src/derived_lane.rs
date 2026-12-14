@@ -6,25 +6,24 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs::File,
-    io::Write as _,
+    io::{Seek as _, Write as _},
     sync::Arc,
 };
 
 use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::table_keys::{ArtefactOwner, BUILT_IN_ARTEFACT_ORDINAL, TrieKey};
+use rtdb_format::table_keys::{BUILT_IN_ARTEFACT_ORDINAL, TrieKey};
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_catalog::{
     Decision, Retirement, TrieState,
     derived::{
-        DerivedBuilder, DerivedPublisher, DerivedStager, OwnerEvents, StagedDerived, StagedObject,
+        DerivedPublisher, StagedDerived,
         entity_history::{DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR, EntityHistoryBuilder},
     },
     io::{TriePublication, publish_derived_file, read_page, retire_derived},
 };
 use rtdb_format::{
-    derived::{BuildId, DerivedOrigin, KindId, OwnerView, ReadPattern},
+    derived::{BuildId, DerivedOrigin, KindId, OwnerView},
     entity_history as history_format,
 };
 use rtdb_format::trie::proto::ArtefactRecord;
@@ -311,35 +310,13 @@ pub fn uncovered_records(snapshot: &PartitionValue) -> BTreeMap<TableRef, Vec<Re
     retirements.into_iter().map(|(table, set)| (table, set.into_iter().collect())).collect()
 }
 
-struct TempDirStager {
-    dir: tempfile::TempDir,
-}
-
-impl TempDirStager {
-    fn new() -> Result<Self> {
-        Ok(Self { dir: tempfile::tempdir().map_err(crate::invalid)? })
-    }
-}
-
-impl DerivedStager for TempDirStager {
-    fn stage_bytes(&self, bytes: &[u8]) -> Result<StagedObject> {
-        let path = self.dir.path().join(format!("{}.bin", BuildId::fresh()));
-        let mut file = File::create(&path).map_err(crate::invalid)?;
-        file.write_all(bytes).map_err(crate::invalid)?;
-        file.flush().map_err(crate::invalid)?;
-        let sha256: [u8; 32] = Sha256::digest(bytes).into();
-        let length = u64::try_from(bytes.len()).map_err(crate::invalid)?;
-        Ok(StagedObject { path, sha256, length })
-    }
-}
-
-async fn read_owner_events(
+async fn stage_owner_history(
     job: &DerivedJob,
     snapshot: &PartitionValue,
     store: &Arc<UnitStore>,
     memory: &Arc<MemoryBudget>,
     cancellation: &CancellationToken,
-) -> Result<OwnerEvents> {
+) -> Result<(tempfile::NamedTempFile, [u8; 32], u64, Vec<u8>)> {
     let entry = snapshot.table_catalog().require_entry(&job.table)?;
     let trie_key = &job.trie;
     let owner_digest = history_format::owner(&entry.slug, trie_key);
@@ -354,34 +331,31 @@ async fn read_owner_events(
         Some(length) => length,
         None => store.head(&key).await?.size,
     };
-    let temp = tempfile::tempdir().map_err(crate::invalid)?;
-    let spill = ScratchRegion::in_directory(temp.path(), u64::MAX).map_err(crate::invalid)?;
-    let input = PrimaryData::stored(
-        store.as_ref(), &key, expected.as_ref(), &spill, size,
+    // There is at most one plaintext input copy. Leave room for scratch sealing and its block framing.
+    let scratch_limit = size.saturating_mul(2).saturating_add(1 << 20);
+    let spill = ScratchRegion::in_directory(&std::env::temp_dir(), scratch_limit).map_err(crate::invalid)?;
+    let input = PrimaryData::cached(
+        store, &key, expected.as_ref(), &spill, size,
         memory, &primary_data_budget(memory), cancellation,
     ).await?;
     let mem = Arc::clone(memory);
     let token = cancellation.clone();
-    let pages = tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         input.read(&mem, &token, |mut input| {
-            let mut batches = Vec::with_capacity(input.reader.page_count());
-            for page in 0..input.reader.page_count() {
-                if token.is_cancelled() {
-                    return Err(crate::closed());
-                }
-                let batch = read_page(&mut input.reader, page, &mem)?;
-                batches.push((u32::try_from(page).map_err(crate::invalid)?, batch));
-            }
-            Ok(batches)
+            let pages = (0..input.reader.page_count()).map(|page| {
+                if token.is_cancelled() { return Err(crate::closed()); }
+                Ok((u32::try_from(page).map_err(crate::invalid)?, read_page(&mut input.reader, page, &mem)?))
+            });
+            let file = tempfile::NamedTempFile::new().map_err(crate::invalid)?;
+            let (mut file, receipt) = EntityHistoryBuilder.build(file, owner_digest, pages, &mem)?;
+            file.flush().map_err(crate::invalid)?;
+            file.rewind().map_err(crate::invalid)?;
+            let mut digest = Sha256::new();
+            let length = std::io::copy(&mut file, &mut digest).map_err(crate::invalid)?;
+            if token.is_cancelled() { return Err(crate::closed()); }
+            Ok((file, digest.finalize().into(), length, receipt.encode()))
         })
-    }).await.map_err(crate::invalid)??;
-    Ok(OwnerEvents {
-        table: job.table.clone(),
-        owner: ArtefactOwner::Trie(job.trie.clone()),
-        owner_digest,
-        pages,
-        memory: Arc::clone(memory),
-    })
+    }).await.map_err(crate::invalid)?
 }
 
 /// Builds intrinsic history and publishes through the same pinned owner view.
@@ -403,9 +377,7 @@ pub async fn build_derived_job(
     let view = HeldView::new(snapshot.clone());
     let read_ctx = ReadContext::foreground().with_held_view(view);
     let store = Arc::new(store.with_read_context(&read_ctx));
-    let owner_events = read_owner_events(job, &snapshot, &store, &memory, cancellation).await?;
-    let stager = TempDirStager::new()?;
-    let built = DerivedBuilder::build(&EntityHistoryBuilder, None, &owner_events, &stager, cancellation).await?;
+    let (file, sha256, length, receipt) = stage_owner_history(job, &snapshot, &store, &memory, cancellation).await?;
 
     // Publish only while `over` still matches this database's resolved view of the owner (X8''', X8'''').
     let current = snapshots.snapshot();
@@ -417,21 +389,17 @@ pub async fn build_derived_job(
 
     let descriptor = ENTITY_HISTORY_DESCRIPTOR;
     let build_id = BuildId::fresh();
-    let read_pattern = match built.read {
-        ReadPattern::Whole => 0u32,
-        ReadPattern::Ranged => 1u32,
-    };
     let record = ArtefactRecord {
         kind: Some(descriptor.id.to_string()),
         definition_ordinal: Some(BUILT_IN_ARTEFACT_ORDINAL),
         encoding: Some(descriptor.format.to_string()),
         definition_version: Some(i64::from(descriptor.format.get())),
-        stats: Some(built.receipt),
-        file_size: Some(i64::try_from(built.object.length).map_err(crate::invalid)?),
+        stats: Some(receipt),
+        file_size: Some(i64::try_from(length).map_err(crate::invalid)?),
         build_id: Some(build_id.as_bytes().to_vec()),
         owner_view: job.owner_view.as_wire().map(str::to_owned),
         format_generation: Some(descriptor.format.get()),
-        read_pattern: Some(read_pattern),
+        read_pattern: Some(1),
         ..Default::default()
     };
     publish_derived_file(
@@ -442,9 +410,9 @@ pub async fn build_derived_job(
         base,
         std::slice::from_ref(&job.trie),
         StagedDerived {
-            file: &built.object.path,
-            sha256: built.object.sha256,
-            length: built.object.length,
+            file: file.path(),
+            sha256,
+            length,
             record,
         },
     ).await.map(Some)

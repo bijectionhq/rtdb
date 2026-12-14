@@ -121,3 +121,4 @@ invariant TaintedInputRequiresErasureRewrite {
 -- Only enabled cycle drivers accept automatic signals, including follow-up signals.
 -- A worker installs the requested catalog once and builds against the lineage erasure view at the request's ledger mark.
 -- The writer scans the catalog for units due in its deadline window, and a worker replans only the requested table against all closed units at the mark.
+-- Intrinsic entity-history builds read the owner in bounded pages and keep their staging files through publication.
