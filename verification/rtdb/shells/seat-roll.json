@@ -73,7 +73,7 @@
         "rust/crates/writer/src/pipeline/park.rs"
       ],
       "require": {
-        "park seals the fresh matching seat version": "let version = super::seat::seat_version\\(&seat\\)\\.await\\?;\\s*let writer_epoch = AppendAuthority \\{ epoch: rtdb_value::coord::WriterEpoch\\(version\\.0\\) \\};\\s*let\\s+next\\s*=\\s*parked\\.root\\.park\\(parked\\.chain\\)\\?;\\s*let sealed = match standing \\{\\s*Some\\(\\(expected, standing\\)\\) => seat\\.log\\.seal_parked_with_standing\\(expected, next, parked\\.recorded, standing\\)\\.await,\\s*None => seat\\.log\\.seal_parked\\(version, next, parked\\.recorded\\)\\.await,"
+        "park seals the fresh matching seat version": "let version = super::seat::seat_version\\(&seat\\)\\.await\\?;\\s*let writer_epoch = AppendAuthority \\{ epoch: rtdb_value::coord::WriterEpoch\\(version\\.0\\) \\};\\s*let\\s+next\\s*=\\s*parked\\.root\\.park\\(parked\\.chain\\)\\?;\\s*let sealed = match prepared \\{\\s*Some\\(ParkControl::Suspension \\{ expected, standing \\}\\) => \\{\\s*seat\\.log\\.seal_parked_with_standing\\(expected, next, parked\\.recorded, standing\\)\\.await\\s*\\}\\s*Some\\(ParkControl::Move \\{ expected, id, envelope \\}\\) => \\{\\s*seat\\.log\\.seal_parked_for_move\\(expected, next, parked\\.recorded, id, envelope\\)\\.await\\s*\\}\\s*None => seat\\.log\\.seal_parked\\(version, next, parked\\.recorded\\)\\.await,"
       }
     },
     {

@@ -55,7 +55,7 @@
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "the admitted route and the head's placement hold due fire outside the current pool": "if\\ self\\.registers\\.control_records\\(\\)\\.holds_incoming_dues\\(\\&self\\.cell,\\ \\&self\\.pool,\\ db\\)\\.await\\?\\ \\{[\\s\\S]*?return\\ Ok\\(true\\);[\\s\\S]*?match\\ self\\.log\\.database\\(db\\.0\\)\\.head\\(\\)\\.await\\ \\{[\\s\\S]*?Ok\\(head\\)\\ =>\\ Ok\\(head\\.pool\\ !=\\ self\\.log\\.scope\\.pool\\),"
+        "the admitted route and the head's placement hold due fire outside the current pool": "if\\ self\\.registers\\.control_records\\(\\)\\.holds_incoming_dues\\(\\&self\\.cell,\\ \\&self\\.pool,\\ db\\)\\.await\\?\\ \\{[\\s\\S]*?return\\ Ok\\(true\\);[\\s\\S]*?let log = self\\.log\\.database\\(db\\.0\\);\\s*match log\\.head\\(\\)\\.await \\{\\s*Ok\\(head\\) => Ok\\(head\\.pool != self\\.log\\.scope\\.pool \\|\\| log\\.move_control\\(&head\\)\\.await\\.map_err\\(log_error\\)\\?\\.is_some\\(\\)\\),"
       }
     },
     {
@@ -63,7 +63,7 @@
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "the destination pulls only the checked parked version from its admitted source": "if\\ old\\.head\\.pool\\ !=\\ from_log\\.db\\.pool\\ \\|\\|\\ old\\.head\\.version\\.0\\ !=\\ expected_version\\ \\{[\\s\\S]*?if\\ !matches!\\(old\\.head\\.value,\\ Head::Cold\\(_\\)\\)\\ \\{[\\s\\S]*?log\\.seal\\(old\\.head\\.version,\\ Next::Move\\ \\{\\ to:\\ log\\.db\\.pool\\.clone\\(\\)\\ \\}\\)\\.await"
+        "the destination pulls only the checked parked version from its admitted source": "MoveFence::open\\(&from_log, &old\\)\\.await\\?[\\s\\S]*?fence\\.require_order\\(from, &self\\.pool, authority\\)\\?;\\s*if fence\\.cut\\.head_version != expected_version \\{[\\s\\S]*?log\\.adopt_move_at\\(&old, fence\\.id\\(\\)\\?\\)\\.await"
       }
     },
     {
@@ -71,7 +71,7 @@
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "a move stages source timers and row deadlines before adopting": "(?s)for member in &members \\{\\s*timers\\.stage_database_move\\(&guard, \\*member\\)\\.await\\?;\\s*\\}\\s*crate::due_runner::row_deadlines::stage_move\\(&self\\.registers, &guard, roots, self\\.node\\.as_str\\(\\)\\)\\.await\\?;\\s*for member in members \\{\\s*self\\.registers\\.fired_dues\\(\\)\\.stage_database_move\\(&guard, member\\)\\.await\\?;\\s*\\}\\s*guard\\.check\\(\\)\\.await\\?;\\s*if let Err\\(error\\) = log\\.seal\\(old\\.head\\.version, Next::Move"
+        "a move stages source timers and row deadlines before adopting": "timers\\.stage_database_move\\(&guard, db\\)\\.await\\?;\\s*crate::due_runner::row_deadlines::stage_move\\(&self\\.registers, &guard, roots, self\\.node\\.as_str\\(\\)\\)\\.await\\?;\\s*self\\.registers\\.fired_dues\\(\\)\\.stage_database_move\\(&guard, db\\)\\.await\\?;\\s*guard\\.check\\(\\)\\.await\\?;\\s*if let Err\\(error\\) = log\\.adopt_move_at\\(&old, fence\\.id\\(\\)\\?\\)\\.await"
       }
     }
   ]

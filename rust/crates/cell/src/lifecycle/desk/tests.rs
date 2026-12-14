@@ -59,7 +59,7 @@ async fn a_prepared_fork_is_adopted_before_its_first_route_is_published() {
                     assert_eq!(to_pool, self.destination);
                     assert_eq!(self.records.read_route(&self.cell, db).await?.unwrap().value.pool, self.destination);
                     self.calls.lock().push("retire source dues");
-                    Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: 8 })
+                    Ok(LifecycleOutcome::MoveMarked { database: db, to_pool })
                 }
                 other => panic!("unexpected act {other:?}"),
             }
@@ -605,7 +605,7 @@ async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
                         };
                         self.records.mark_name_moved(name.as_str(), &guard).await?;
                     }
-                    Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: 10 })
+                    Ok(LifecycleOutcome::MoveMarked { database: db, to_pool })
                 }
                 other => panic!("unexpected act {other:?}"),
             }

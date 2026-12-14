@@ -81,6 +81,7 @@ impl HeadAuthority for NodeHeads {
 
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {
         match op {
+            SealOp::RecordQuarantine { mark } => self.heads.record_quarantine(db, mark).await,
             SealOp::CommitStanding { expected_version, next_standing } => {
                 self.heads.commit_standing(db, expected_version, &next_standing).await
             }
@@ -128,14 +129,11 @@ impl HeadAuthority for NodeHeads {
                 let restored = self.seats.restore(db, version, target_position, retry_digest, kept, custody_edep).await?;
                 self.with_standing(db, restored, &next_standing).await
             }
-            SealOp::PrepareMove { expected_version, to_pool } => {
-                self.seats.require_hold_drained(db).await?;
-                let version = self.parked_version(db, expected_version).await?;
-                self.seats.prepare_pool_move(db, version, &to_pool, Arc::clone(&self.pools)).await
+            SealOp::PrepareMove { to_pool, authority } => {
+                self.seats.prepare_pool_move(db, &to_pool, authority, Arc::clone(&self.pools)).await
             }
-            SealOp::Adopt { expected_version, from_pool, next_standing, authority } => {
-                let adopted = self.seats.adopt(db, expected_version, &from_pool, &authority, Arc::clone(&self.pools)).await?;
-                self.with_standing(db, adopted, &next_standing).await
+            SealOp::Adopt { expected_version, from_pool, authority } => {
+                self.seats.adopt(db, expected_version, &from_pool, &authority, Arc::clone(&self.pools)).await
             }
             SealOp::DeclareLost { expected_version, order, .. } => {
                 self.seats.declare_lost(db, expected_version, order).await
@@ -186,6 +184,16 @@ impl HeadAuthority for NodeHeads {
 
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>> {
         Ok(self.heads.read(db).await?.map(|committed| HeadView {
+            version: committed.version(),
+            position: committed.position(),
+            time_micros: committed.time_micros,
+            writer_epoch: committed.writer_epoch,
+            standing: committed.standing,
+        }))
+    }
+
+    async fn head_for_attach(&self, db: Db) -> Result<Option<HeadView>> {
+        Ok(self.heads.read_for_attach(db).await?.map(|committed| HeadView {
             version: committed.version(),
             position: committed.position(),
             time_micros: committed.time_micros,
@@ -254,8 +262,8 @@ impl HeadAuthority for NodeHeads {
         Ok(())
     }
 
-    async fn moved_standing(&self, db: Db, from_pool: &Pool) -> Result<(u64, u64, Standing)> {
-        self.heads.moved_standing(db, from_pool).await
+    async fn prepared_move_version(&self, db: Db, from_pool: &Pool, authority: &crate::records::MoveAuthority) -> Result<u64> {
+        self.heads.prepared_move_version(db, from_pool, authority).await
     }
 
     async fn retire_moved_dues(&self, guard: &MoveGuard<'_>) -> Result<()> {

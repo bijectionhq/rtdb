@@ -31,6 +31,12 @@ pub struct ColdParked {
     pub(super) recorded: RecordedCut,
 }
 
+/// The control data selected by an exact writer Park.
+pub enum ParkControl {
+    Suspension { expected: logkeeper_contract::HeadVersion, standing: bytes::Bytes },
+    Move { expected: logkeeper_contract::HeadVersion, id: uuid::Uuid, envelope: bytes::Bytes },
+}
+
 impl ColdParked {
     pub fn recorded_cut(&self) -> RecordedCut { self.recorded }
 }
@@ -145,7 +151,7 @@ impl SeatLifecycle<'_> {
     }
 
     pub(super) async fn seal_parked_under(
-        &mut self, parked: ColdParked, standing: Option<(logkeeper_contract::HeadVersion, bytes::Bytes)>,
+        &mut self, parked: ColdParked, prepared: Option<ParkControl>,
     ) -> Result<Versioned<Head>> {
         let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
         self.database.seat.seat_opened.ok_or_else(no_writer)?;
@@ -153,8 +159,13 @@ impl SeatLifecycle<'_> {
         let version = super::seat::seat_version(&seat).await?;
         let writer_epoch = AppendAuthority { epoch: rtdb_value::coord::WriterEpoch(version.0) };
         let next = parked.root.park(parked.chain)?;
-        let sealed = match standing {
-            Some((expected, standing)) => seat.log.seal_parked_with_standing(expected, next, parked.recorded, standing).await,
+        let sealed = match prepared {
+            Some(ParkControl::Suspension { expected, standing }) => {
+                seat.log.seal_parked_with_standing(expected, next, parked.recorded, standing).await
+            }
+            Some(ParkControl::Move { expected, id, envelope }) => {
+                seat.log.seal_parked_for_move(expected, next, parked.recorded, id, envelope).await
+            }
             None => seat.log.seal_parked(version, next, parked.recorded).await,
         };
         match sealed {

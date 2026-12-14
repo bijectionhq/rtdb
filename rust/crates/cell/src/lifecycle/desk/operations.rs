@@ -161,7 +161,7 @@ impl LifecycleDesk {
         &self, source: &Pool, name: Option<DatabaseName>, database: Db, destination: Pool, authority: MoveAuthority,
     ) -> Result<LifecycleOutcome> {
         match self.execute_admitted_pool_move(source, name, database, destination, authority).await {
-            Err(error) if (error.code == crate::errors::STANDING_STATE || error.is_gone())
+            Err(error) if (error.code == crate::errors::STANDING_STATE || error.code == rtdb_writer::errors::WRITER_QUARANTINED || error.is_gone())
                 && self.move_source_ended_without_moving(source, database).await? =>
             {
                 Ok(LifecycleOutcome::Refused {
@@ -204,7 +204,7 @@ impl LifecycleDesk {
         if let Some(source) = self.records.publish_route_move(&self.cell, pool, db, relocation).await? {
             let authority = MoveAuthority::Route(source);
             match self.dispatcher.dispatch(pool, LifecycleAct::MarkMoved { name, db, to_pool: to_pool.clone(), authority }).await {
-                Ok(LifecycleOutcome::Moved { database, to_pool: marked, .. }) if database == db && marked == to_pool => {}
+                Ok(LifecycleOutcome::MoveMarked { database, to_pool: marked }) if database == db && marked == to_pool => {}
                 Ok(_) => return Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "The source marker confirmed a different move")),
                 Err(_) if !self.records.holds_move_reservation(&self.cell, db, relocation).await?
                     => return Ok(()),

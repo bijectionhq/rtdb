@@ -185,14 +185,17 @@ impl HeadAuthority for FakeHeads {
                 };
                 self.restores.lock().insert((db, retry_digest), (kept, receipt));
             }
-            SealOp::PrepareMove { expected_version, .. } => {
+            SealOp::RecordQuarantine { mark } => {
+                entry.0 += 1;
+                entry.3 = entry.3.step(rtdb_cell::standing::StandingEvent::RecordQuarantine(mark))
+                    .map_err(rtdb_cell::standing::StandingRefusal::into_anomaly)?;
+            }
+            SealOp::PrepareMove { .. } => {
                 let (version, lsn, writer_epoch, _) = entry;
-                assert_eq!(*version, expected_version);
                 return Ok(SealOutcome::Sealed { version: *version, lsn: *lsn, writer_epoch: *writer_epoch });
             }
-            SealOp::Adopt { next_standing, .. } => {
+            SealOp::Adopt { .. } => {
                 entry.0 += 1;
-                entry.3 = next_standing;
             }
             SealOp::DeclareLost { order, end_position, .. } => {
                 entry.0 += 1;
@@ -300,7 +303,8 @@ impl HeadAuthority for FakeHeads {
         Ok(RetireOutcome::Unborn(b"fence".to_vec()))
     }
     async fn await_quiet(&self, _db: Db) -> Result<()> { Ok(()) }
-    async fn moved_standing(&self, _db: Db, _from_pool: &Pool) -> Result<(u64, u64, Standing)> { Ok((0, 0, Standing::default())) }
+    async fn prepared_move_version(&self, _: Db, _: &Pool, _: &rtdb_cell::records::MoveAuthority) -> Result<u64> { Ok(0) }
+    async fn head_for_attach(&self, db: Db) -> Result<Option<HeadView>> { self.head_view(db).await }
     async fn retire_moved_dues(&self, _: &rtdb_cell::records::MoveGuard<'_>) -> Result<()> { Ok(()) }
     async fn run_hygiene(&self, _db: Db) -> Result<()> { Ok(()) }
     async fn roll(&self, _db: Db, _reopening: rtdb_cell::lifecycle::seats::Reopening) -> Result<Rolled> { Ok(Rolled::Kept) }

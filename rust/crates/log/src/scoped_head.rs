@@ -142,6 +142,10 @@ impl<'a> PendingRestore<'a> {
     }
 }
 
+pub(crate) fn move_refusal(id: Uuid) -> Refusal {
+    Refusal::JudgeRefused { code: crate::errors::MOVING.name.to_owned(), detail: id.to_string() }
+}
+
 pub(crate) fn read_error(error: RegisterError) -> Refusal {
     match error {
         RegisterError::Busy | RegisterError::Lost => Refusal::Busy,
@@ -438,6 +442,9 @@ impl ScopedHeadRegisters {
         if observed.head.version != predecessor || observed.head.pool != db.pool {
             return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
         }
+        if let Some((id, _)) = self.move_control(db, &observed.head).await? {
+            return Err(move_refusal(id).into());
+        }
         let Next::End(ending) = &next else { return Err(Refusal::InvalidBasis.into()); };
         match &observed.head.value {
             Head::Hot { .. } => {
@@ -608,7 +615,91 @@ impl ScopedHeadRegisters {
         self.feed_keys.as_ref()
     }
 
+    pub async fn move_control(&self, db: &DbRef, head: &Versioned<Head>) -> ReadResult<Option<(Uuid, Bytes)>> {
+        let annex = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?;
+        let Some(control) = annex.control_digest.filter(|control| control.kind == crate::head_annex::ControlKind::Move)
+            else { return Ok(None); };
+        self.open_move_control(db, control).await.map(Some).map_err(read_error)
+    }
+
+    async fn open_move_control(&self, db: &DbRef, control: ControlDigest) -> Result<(Uuid, Bytes), RegisterError> {
+        let bytes = self.open_control(db, control).await?;
+        let (id, _) = bytes.as_ref().split_first_chunk::<16>().ok_or_else(malformed)?;
+        Ok((Uuid::from_bytes(*id), bytes.slice(16..)))
+    }
+
+    pub(crate) async fn prepare_move_control(&self, db: &DbRef, id: Uuid, body: Bytes) -> ReadResult<ControlDigest> {
+        let mut bytes = Vec::with_capacity(16 + body.len());
+        bytes.extend_from_slice(id.as_bytes());
+        bytes.extend_from_slice(&body);
+        self.prepare_control(db, crate::head_annex::ControlKind::Move, bytes.into()).await.map_err(read_error)
+    }
+
+    pub(crate) async fn compare_move_control(
+        &self, db: &DbRef, observed: &HeadObservation, expected_move: Option<Uuid>, next: ControlDigest,
+    ) -> WriteResult<Versioned<Head>> {
+        let register = observed.register.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let mut record = HeadRecord::decode(&register.raw).ok_or(Refusal::Corrupted)?;
+        if record.db != *db || !matches!(&record.head, Head::Cold(_)) || record.version != observed.head.version {
+            return Err(Refusal::InvalidBasis.into());
+        }
+        let prior = self.move_control(db, &observed.head).await?;
+        if prior.as_ref().map(|(id, _)| *id) != expected_move {
+            return Err(match prior {
+                Some((id, _)) => move_refusal(id),
+                None => Refusal::HeadMoved { current: Box::new(observed.head.clone()) },
+            }.into());
+        }
+        let mut annex = self.open_annex(db, &record.annex).await.map_err(read_error)?;
+        if annex.row_deadline_append.is_some() {
+            return Err(Refusal::Busy.into());
+        }
+        annex.control = Bytes::new();
+        annex.control_digest = Some(next);
+        record.version = HeadVersion(record.version.0.checked_add(1).ok_or(Refusal::Exhausted)?);
+        record.annex = self.encode_annex(db, &mut annex).await.map_err(read_error)?;
+        let birth = BirthEvidence {
+            birth: &register.birth,
+            restores: &register.restores,
+            epoch_predecessor: register.epoch_predecessor,
+        };
+        let bytes = encode_with_birth(observed.writer_epoch, observed.cut, &record.bytes(), birth, observed.last_seal);
+        match self.commit_head(&register.key, bytes, Condition::Matches(register.tag.clone())).await {
+            Ok(_) => Ok(record.into()),
+            Err(RegisterError::Lost) => {
+                let current = self.read(db, None).await?.head;
+                Err(Refusal::HeadMoved { current: Box::new(current) }.into())
+            }
+            Err(RegisterError::Ambiguous) => Err(WriteError::unknown(UnknownCause::Register)),
+            Err(error) => Err(read_error(error).into()),
+        }
+    }
+
+    /// The common register gate also covers direct annex writers and restore staging.
+    async fn require_unfenced_write(&self, key: &str, condition: &Condition) -> Result<(), RegisterError> {
+        let Condition::Matches(expected) = condition else { return Ok(()); };
+        let Some((bytes, tag)) = self.store.get(key).await? else { return Err(RegisterError::Lost); };
+        if &tag != expected { return Err(RegisterError::Lost); }
+        let base = PendingRestore::decode(&bytes).map_or(bytes.as_ref(), |pending| pending.base);
+        let (head, ..) = decode(base).ok_or_else(malformed)?;
+        let db = head.db.clone();
+        if let Some((id, _)) = self.move_control(&db, &head.into()).await.map_err(|error| {
+            match error {
+                Refusal::Unreachable | Refusal::Busy => RegisterError::Busy,
+                _ => malformed(),
+            }
+        })? {
+            return Err(RegisterError::Refused { code: crate::errors::MOVING.name.to_owned(), detail: id.to_string() });
+        }
+        Ok(())
+    }
+
     async fn write_head(&self, key: &str, bytes: Bytes, condition: Condition) -> Result<Tag, RegisterError> {
+        self.require_unfenced_write(key, &condition).await?;
+        self.commit_head(key, bytes, condition).await
+    }
+
+    async fn commit_head(&self, key: &str, bytes: Bytes, condition: Condition) -> Result<Tag, RegisterError> {
         let outcome = CasOutcome::of_put(self.store.put_if(key, bytes.clone(), condition).await)?;
         match outcome {
             CasOutcome::Won(tag) => Ok(tag),
@@ -1358,13 +1449,17 @@ impl ScopedHeadRegisters {
                 let (head, epoch, cut, _, last_seal) = visible(bytes, turn.as_ref())?;
                 if !head.db.same_database(&next.db) { return Err(malformed()); }
                 if head.db.pool != next.db.pool {
-                    if !self.move_admitted(&next.db, head.version) { return Err(RegisterError::Lost); }
+                    let annex = HeadAnnex::decode(&head.annex).ok_or_else(malformed)?;
+                    if !self.move_admitted(&next.db, head.version)
+                        || !annex.control_digest.is_some_and(|control| control.kind == crate::head_annex::ControlKind::Move)
+                    {
+                        return Err(RegisterError::Lost);
+                    }
                     let destination = self.source.get().ok_or_else(malformed)?;
                     if destination.scope.pool != next.db.pool || destination.scope.cell != next.db.cell
                         || head.feed_key != next.feed_key || head.annex != next.annex
                         || !matches!((&head.head, &next.head),
                             (Head::Cold(before), Head::Cold(after)) if before == after)
-                            && !matches!((&head.head, &next.head), (Head::Hot { .. }, Head::Hot { .. }))
                     {
                         return Err(malformed());
                     }
@@ -1492,7 +1587,13 @@ impl ScopedHeadRegisters {
                 (None, _, _) => next.version.0,
             };
             let birth = if roll.is_none() { birth.after_seal(&next.head, epoch) } else { birth };
-            self.write_head(key, encode_with_birth(epoch, cut, &bytes, birth, next.version), condition).await
+            let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version);
+            if before.as_ref().is_some_and(|(current, ..)| current.db.pool != next.db.pool)
+                && self.move_admitted(&next.db, HeadVersion(next.version.0.checked_sub(1).ok_or_else(malformed)?))
+            {
+                return self.commit_head(key, encoded, condition).await;
+            }
+            self.write_head(key, encoded, condition).await
         })
     }
 }

@@ -40,15 +40,23 @@ fn evidence_mismatch() -> Anomaly {
     Anomaly::from_code(crate::errors::FORK_EVIDENCE, "The evidence does not anchor the parent's exact cut")
 }
 
-pub(super) async fn require_fork_parent_unsuspended(log: &DatabaseLog, head: &Versioned<Head>) -> Result<()> {
-    if matches!(&head.value, Head::End { .. }) {
-        return Ok(());
-    }
-    Standing::read_live(log, head).await?.writer_admission().require_unsuspended(&log.db)
-}
-
-
 impl Seats {
+    pub(super) async fn require_fork_parent(
+        &self, log: &DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation, version: Version,
+    ) -> Result<bool> {
+        if matches!(&observed.head.value, Head::End { .. }) { return Ok(false); }
+        if let Some((fence, _)) = crate::lifecycle::move_fence::MoveFence::open(log, observed).await? {
+            let runtime = self.open_fork_runtime(log, observed).await?;
+            let applied = runtime.read.applied_head().await?;
+            let frontier = applied.applied_version().max(applied.meta.inherited_birth_version().unwrap_or(Version(0)));
+            if version > frontier { return Err(rtdb_log::moving(fence.id()?)); }
+            fence.standing.require_unquarantined(fence.database)?;
+            fence.standing.writer_admission().require_unsuspended(&log.db)?;
+            return Ok(true);
+        }
+        Standing::read_live(log, &observed.head).await?.writer_admission().require_unsuspended(&log.db)?;
+        Ok(false)
+    }
 
     /// Prepares a two-phase fork (`PrepareFork` / `PrepareFilteredFork`): checks an existing child birth
     /// idempotently, verifies signed parent cut evidence and exact cut time (including a retained terminal
@@ -88,10 +96,12 @@ impl Seats {
         let observed = self.observe(parent).await?.ok_or_else(|| {
             Anomaly::from_code(crate::errors::UNKNOWN_DATABASE, format!("{parent} does not exist"))
         })?;
-        require_fork_parent_unsuspended(&parent_log, &observed.head).await?;
+        let moving = self.require_fork_parent(&parent_log, &observed, version).await?;
+        let move_parent = moving.then_some(&observed);
         let current = observed.head.clone();
         let place = decide::place(&current, self.me, &self.pool);
         match &place {
+            Place::Ended { .. } if moving => {}
             Place::Ended { .. } => {
                 if !self.retained_terminal_cut(parent, &current, version).await? {
                     return Err(Anomaly::gone(format!("{parent} has ended")));
@@ -109,7 +119,8 @@ impl Seats {
 
         self.verify_fork_log_cut_at(parent, &observed, fork.cut, seal).await?;
 
-        if let Some((filter, position, time_micros)) = &selection
+        if !moving
+            && let Some((filter, position, time_micros)) = &selection
             && let Some((root, basis)) = self.prepared_filtered_fork(parent, child, filter, *position, *time_micros).await?
         {
             self.adopt_fork_head(child, root, basis).await?;
@@ -145,7 +156,7 @@ impl Seats {
         });
         let (root, basis) = self
             .write_fork_staging(child, |staging| async move {
-                let cold = self.ordinary_fork_image(parent, child, from, fork.window, filter_arg, staging.clone()).await?;
+                let cold = self.ordinary_fork_image(parent, child, from, fork.window, filter_arg, staging.clone(), move_parent).await?;
                 self.publish_staged_fork_birth(parent, child, cold.with_birth_custody_edep(fork.custody_edep)?, selection.as_ref(), Some(staging)).await
             })
             .await?;
@@ -163,8 +174,14 @@ impl Seats {
 
     pub(super) async fn ordinary_fork_image(
         &self, parent: Db, child: Db, from: ForkFrom, window: Duration, selection: Option<(ForkFilter, TimedCut)>,
-        staging: WritingForkStaging,
+        staging: WritingForkStaging, move_parent: Option<&rtdb_log::scoped_head::HeadObservation>,
     ) -> Result<RootImage> {
+        if let Some(observed) = move_parent {
+            let log = self.log(parent);
+            let runtime = self.open_fork_runtime(&log, observed).await?;
+            let birth_time = rtdb_log::KeeperTime::new(&log).witness().await?.upper();
+            return runtime.lifecycle.fork_image(ForkImageRequest::Cold { child: child.0, from, window, selection, staging, birth_time }).await;
+        }
         let opener = self.databases.opener();
         match self.held(parent) {
             Some(serving) => {
@@ -393,7 +410,7 @@ impl Seats {
                 None => return Err(evidence_mismatch()),
             }
         } else {
-            match self.cut_seal_for(parent, at).await? {
+            match self.cut_seal_at_observation(parent, &log, observed, at).await? {
                 Some(exact) => exact,
                 None => self.kept_fork_seal(parent, at).await?.ok_or_else(evidence_mismatch)?,
             }
@@ -408,7 +425,7 @@ impl Seats {
         {
             return Err(evidence_mismatch());
         }
-        let time = self.cut_time(parent, Version(cut.position)).await?;
+        let time = self.cut_time_at(parent, observed, Version(cut.position)).await?;
         if time != cut.time_micros {
             return Err(evidence_mismatch());
         }
@@ -459,14 +476,31 @@ impl Seats {
     /// The exact seal of the batch holding `db`'s record `at`: from the keepers first, then from the parked
     /// seal kept for `db`'s committed checkpoint, then from archived fork seals.
     pub async fn cut_seal_for(&self, db: Db, at: Lsn) -> Result<Option<WriterSeal>> {
-        if let Some((genesis, seal)) = self.log(db).seal_holding(at).await.map_err(log_error)? {
+        let Some(observed) = self.observe(db).await? else { return Ok(None); };
+        self.cut_seal_at_observation(db, &self.log(db), &observed, at).await
+    }
+
+    async fn cut_seal_at_observation(
+        &self, db: Db, log: &DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation, at: Lsn,
+    ) -> Result<Option<WriterSeal>> {
+        if let Some((genesis, seal)) = log.seal_holding_from(observed, at).await.map_err(log_error)? {
             return Ok(Some(WriterSeal { genesis, seal: Some(seal) }));
         }
-        let Some(observed) = self.observe(db).await? else { return Ok(None) };
         if let Some(seal) = self.parked_seal_at(db, &observed.head.value, at).await? {
             return Ok(Some(seal));
         }
         self.kept_fork_seal(db, at).await
+    }
+
+    pub(super) async fn cut_time_at(
+        &self, db: Db, observed: &rtdb_log::scoped_head::HeadObservation, version: Version,
+    ) -> Result<Option<i64>> {
+        if version == Version(0) { return Ok(None); }
+        let log = self.log(db);
+        let storage = self.databases.opener();
+        let buffers = storage.buffers();
+        let reader = storage.reader_at_head(log, observed.head.clone(), buffers.object_store().as_ref(), None).await?;
+        Ok(reader.restore_cap_time(version).await?.map(|time| time.0))
     }
 
     async fn kept_fork_seal(&self, db: Db, at: Lsn) -> Result<Option<WriterSeal>> {

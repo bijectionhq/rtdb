@@ -127,7 +127,8 @@ impl HeadAuthority for QuietHeads {
         self.monotonic.sleep(Duration::from_millis(QUIET_MS)).await;
         Ok(())
     }
-    async fn moved_standing(&self, _: Db, _: &Pool) -> Result<(u64, u64, Standing)> { Ok((0, 0, Standing::default())) }
+    async fn prepared_move_version(&self, _: Db, _: &Pool, _: &rtdb_cell::records::MoveAuthority) -> Result<u64> { Ok(0) }
+    async fn head_for_attach(&self, db: Db) -> Result<Option<HeadView>> { self.head_view(db).await }
     async fn retire_moved_dues(&self, _: &rtdb_cell::records::MoveGuard<'_>) -> Result<()> { Ok(()) }
     async fn run_hygiene(&self, _: Db) -> Result<()> { Ok(()) }
     async fn roll(&self, _: Db, _: Reopening) -> Result<Rolled> { Ok(Rolled::Kept) }

@@ -29,6 +29,7 @@ use rtdb_value::coord::TerminalCut;
 use rtdb_value::error::{Anomaly, HEAD_MOVED, Result};
 
 use super::acts::SealOutcome;
+use super::move_fence::{MoveFence, MoveStep};
 use crate::PoolLogs;
 use crate::decide::{AfterUnknown, QuietWindow, after_unknown_seal};
 use crate::records::{ControlRecords, ForkDiscard};
@@ -192,12 +193,11 @@ impl PoolHeads {
             Err(error) => return Err(log_error(error)),
         };
         rtdb_log::checked_head(&log, &observed.head.value)?;
-        let standing = if observed.head.pool != log.db.pool {
-            Standing::Ended(TerminalDecision::Moved {
-                to_pool: observed.head.pool.name.as_str().to_owned(),
-                end_position: observed.head.value.recorded().0,
-            })
-        } else if matches!(&observed.head.value, Head::End { .. }) {
+        log.require_not_moving(&observed.head).await.map_err(log_error)?;
+        if observed.head.pool != log.db.pool {
+            return Err(Anomaly::gone("The observed pool no longer owns this database"));
+        }
+        let standing = if matches!(&observed.head.value, Head::End { .. }) {
             if matches!(&observed.head.value, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty()) {
                 self.open_drop(db, &observed.head).await?;
             }
@@ -465,26 +465,75 @@ impl PoolHeads {
             format!("{db}: the log could not settle a seal's outcome; retry")))
     }
 
-    /// Reads the single slot for an admitted move, including a retry after the CAS installed this pool.
-    pub async fn moved_standing(&self, db: Db, from_pool: &Pool) -> Result<(u64, u64, Standing)> {
-        let from = self.pools.of(from_pool).await?.scope.pool;
+    pub(super) async fn record_quarantine(&self, db: Db, mark: crate::standing::Quarantine) -> Result<SealOutcome> {
+        use crate::standing::StandingEvent;
+
+        let local = self.log(db);
+        let observed = local.observe_head().await.map_err(log_error)?;
+        rtdb_log::checked_head(&local, &observed.head.value)?;
+        if let Some((mut fence, phase)) = MoveFence::open(&local, &observed).await? {
+            let at = Pool::new(observed.head.pool.name.as_str());
+            let owner = self.pools.of(&at).await?.database(db.0);
+            let id = fence.id()?;
+            fence.standing = fence.standing.step(StandingEvent::RecordQuarantine(mark))
+                .map_err(crate::standing::StandingRefusal::into_anomaly)?;
+            let changed = match phase {
+                MoveStep::Fenced => owner.finish_move(&observed, id, fence.standing.encode()?).await,
+                MoveStep::Adopted => owner.revise_move(&observed, id, fence.encode()?).await,
+            }.map_err(rtdb_log::write_error)?;
+            return Ok(SealOutcome::Sealed {
+                version: changed.version.0, lsn: changed.value.recorded().0, writer_epoch: observed.writer_epoch,
+            });
+        }
+        let current = Standing::read_live(&local, &observed.head).await?;
+        let next = current.step(StandingEvent::RecordQuarantine(mark))
+            .map_err(crate::standing::StandingRefusal::into_anomaly)?;
+        self.commit_standing(db, observed.head.version.0, &next).await
+    }
+
+    pub(super) async fn prepared_move_version(
+        &self, db: Db, from: &Pool, authority: &crate::records::MoveAuthority,
+    ) -> Result<u64> {
         let log = self.log(db);
         let observed = log.observe_head().await.map_err(log_error)?;
-        let head = observed.head;
-        if head.pool != from && head.pool != log.db.pool {
-            return Err(head_moved(db, format!("the head is in {}", head.pool.name)));
-        }
-        if head.pool == from && !matches!(head.value, Head::Cold(_)) {
-            return Err(not_parked(db));
-        }
-        rtdb_log::checked_head(&log, &head.value)?;
-        let source_version = if head.pool == from {
-            head.version.0
-        } else {
-            // A retry after the move uses the version of that CAS for the carried suspension cut.
-            observed.last_seal.0.checked_sub(1).ok_or_else(|| log_error(Refusal::Corrupted))?
+        rtdb_log::checked_head(&log, &observed.head.value)?;
+        let (fence, _) = MoveFence::open(&log, &observed).await?
+            .ok_or_else(|| head_moved(db, "the admitted Move does not have a keeper fence"))?;
+        fence.require_order(from, &self.pool, authority)?;
+        Ok(fence.cut.head_version)
+    }
+
+    pub(super) async fn read_for_attach(&self, db: Db) -> Result<Option<Committed>> {
+        use crate::records::{MoveAuthority, MoveGuard, MovePhase};
+        let log = self.log(db);
+        let observed = match log.observe_head().await {
+            Ok(observed) => observed,
+            Err(Refusal::NotFound) => return Ok(None),
+            Err(error) => return Err(log_error(error)),
         };
-        Ok((source_version, head.value.recorded().0, Standing::read_live(&log, &head).await?))
+        rtdb_log::checked_head(&log, &observed.head.value)?;
+        let Some((fence, phase)) = MoveFence::open(&log, &observed).await? else {
+            return self.read(db).await;
+        };
+        if !matches!(&fence.authority, MoveAuthority::PreparedFork(_)) || phase != MoveStep::Adopted
+            || fence.destination != self.pool
+        {
+            return Err(rtdb_log::moving(fence.id()?));
+        }
+        let phase = if self.records.read_route(&self.cell, db).await?.is_some() {
+            MovePhase::MarkSource
+        } else {
+            MovePhase::Adopt
+        };
+        MoveGuard {
+            records: &self.records, cell: &self.cell, database: db, from: &fence.source, to: &self.pool,
+            authority: &fence.authority, phase,
+        }.check().await?;
+        fence.standing.require_unquarantined(db)?;
+        Ok(Some(Committed {
+            head: observed.head, writer_epoch: observed.writer_epoch, time_micros: observed.cut.time_micros,
+            standing: fence.standing,
+        }))
     }
 
     /// Retires `child`, a reserved fork never born, by the keepers' create-only fence keyed by its

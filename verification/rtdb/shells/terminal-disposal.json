@@ -62,7 +62,7 @@
         "rust/crates/log/src/restorable_floor.rs"
       ],
       "require": {
-        "each floor CAS attempt refuses a raise against an ended head": "for\\s+_\\s+in\\s+0\\.\\.8\\s+\\{\\s+let\\s+head\\s+=\\s+observed\\.head;\\s+let\\s+current\\s+=\\s+RestorableFloor::from_head\\(\\&head\\)\\?;\\s+if\\s+current\\.position\\s+>=\\s+floor\\.position\\s+\\{\\s+return\\s+Ok\\(head\\);\\s+\\}\\s+if\\s+matches!\\(head\\.value,\\s+Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s+return\\s+Err\\(Refusal::Ended\\s+\\{\\s+current:\\s+Box::new\\(head\\)\\s+\\}\\.into\\(\\)\\);\\s+\\}"
+        "each floor CAS attempt refuses a raise against an ended head": "for\\s+_\\s+in\\s+0\\.\\.8\\s+\\{\\s+let\\s+head\\s+=\\s+observed\\.head;\\s+self\\.require_not_moving\\(&head\\)\\.await\\?;\\s+let\\s+current\\s+=\\s+RestorableFloor::from_head\\(\\&head\\)\\?;\\s+if\\s+current\\.position\\s+>=\\s+floor\\.position\\s+\\{\\s+return\\s+Ok\\(head\\);\\s+\\}\\s+if\\s+matches!\\(head\\.value,\\s+Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s+return\\s+Err\\(Refusal::Ended\\s+\\{\\s+current:\\s+Box::new\\(head\\)\\s+\\}\\.into\\(\\)\\);\\s+\\}"
       }
     },
     {

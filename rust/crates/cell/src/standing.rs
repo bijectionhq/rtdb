@@ -257,6 +257,7 @@ impl StandingRefusal {
 impl Standing {
     pub(crate) async fn read_live(log: &rtdb_log::DatabaseLog, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>) -> Result<Self> {
         if matches!(&head.value, logkeeper_contract::Head::End { .. }) { return Err(Anomaly::ended()); }
+        log.require_not_moving(head).await.map_err(rtdb_log::log_error)?;
         let control = log.control_annex(head).await.map_err(rtdb_log::log_error)?;
         let standing = Self::decode(&control)?;
         match &standing {

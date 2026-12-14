@@ -116,8 +116,9 @@ pub async fn observe(pool: &PoolLog, db: Db) -> Result<HeadObservation> {
 }
 
 pub async fn require_scope(pool: &PoolLog, db: Db, observed: &HeadObservation, asked_epoch: u64) -> Result<()> {
-    if observed.head.pool != pool.scope.pool { return Err(log_error(logkeeper_contract::Refusal::NotInScope)); }
     let log = pool.database(db.0);
+    log.require_not_moving(&observed.head).await.map_err(log_error)?;
+    if observed.head.pool != pool.scope.pool { return Err(log_error(logkeeper_contract::Refusal::NotInScope)); }
     crate::standing::Standing::read_live(&log, &observed.head).await?
         .require_reader_scope(&log.db, observed.writer_epoch, asked_epoch)
 }

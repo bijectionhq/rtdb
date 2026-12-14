@@ -5,7 +5,7 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "the terminal End CAS refuses a keeper retry at a later predecessor": "(?s)fn put_head<'a>.*?if predecessor\\.0\\.checked_add\\(1\\) != Some\\(next\\.version\\.0\\) \\{\\s*return Err\\(RegisterError::Lost\\);.*?current\\.db == next\\.db && current\\.version == predecessor\\s*&& match &next\\.head.*?self\\.write_head\\(key, encode_with_birth\\(epoch, cut, &bytes, birth, next\\.version\\), condition\\)\\.await",
+        "the terminal End CAS refuses a keeper retry at a later predecessor": "(?s)fn put_head<'a>.*?if predecessor\\.0\\.checked_add\\(1\\) != Some\\(next\\.version\\.0\\) \\{\\s*return Err\\(RegisterError::Lost\\);.*?current\\.db == next\\.db && current\\.version == predecessor\\s*&& match &next\\.head.*?let encoded = encode_with_birth\\(epoch, cut, &bytes, birth, next\\.version\\);[\\s\\S]*?self\\.write_head\\(key, encoded, condition\\)\\.await",
         "a successor or split End without a predecessor is indeterminate": "(?s)fn put_if<\\'a>[^\\n]*\\{\\s*self\\.put_head\\(key, bytes, condition, None\\).*?let prepared_end = matches!\\(&next\\.head, Head::End \\{ \\.\\. \\}\\);\\s*if prepared_end \\{\\s*let PreparedTerminal \\{ predecessor, \\.\\. \\} = terminal\\.ok_or\\(RegisterError::Ambiguous\\)\\?;",
         "the checked terminal plan passes its predecessor to one tagged CAS": "(?s)async fn seal_terminal_at\\(.*?if observed\\.head\\.version != predecessor \\|\\| observed\\.head\\.pool != db\\.pool.*?check_seal_inputs\\(db, &observed\\.head, &next, verifier, bound\\.roots\\.as_ref\\(\\)\\)\\?;.*?check_planned\\(db, &ended, verifier\\)\\?;.*?let control = self\\.prepare_control\\(db, crate::head_annex::ControlKind::Terminal, envelope\\)\\.await\\.map_err\\(read_error\\)\\?;\\s*let prepared = PreparedTerminal \\{ predecessor, control \\};\\s*match self\\.put_head\\(\\s*&register\\.key, record\\.bytes\\(\\)\\.into\\(\\), Condition::Matches\\(register\\.tag\\.clone\\(\\)\\), Some\\(prepared\\),\\s*\\)\\.await"
       }
@@ -32,7 +32,7 @@
         "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
-        "a successor or split End never rebases the exact evidence predecessor": "(?s)pub async fn seal\\(.*?if self\\.scoped_heads\\.is_some\\(\\) && crate::scoped_head::requires_terminal_predecessor\\(&next\\) \\{\\s*return Err\\(WriteError::unknown\\(logkeeper_contract::UnknownCause::Register\\)\\);.*?pub async fn seal_terminal_at\\(.*?let registers = self\\.scoped_heads\\.as_ref\\(\\)\\s*\\.ok_or_else\\(\\|\\| WriteError::unknown\\(logkeeper_contract::UnknownCause::Register\\)\\)\\?;\\s*let sealed = registers\\.seal_terminal_at\\(&self\\.db, version, next, envelope, self\\.verifier\\.as_ref\\(\\)\\)\\.await\\?;\\s*self\\.confirm_terminal_head\\(sealed\\)\\.await"
+        "a successor or split End never rebases the exact evidence predecessor": "(?s)pub async fn seal\\(.*?if self\\.scoped_heads\\.is_some\\(\\) \\{\\s*if crate::scoped_head::requires_terminal_predecessor\\(&next\\) \\{\\s*return Err\\(WriteError::unknown\\(logkeeper_contract::UnknownCause::Register\\)\\);.*?pub async fn seal_terminal_at\\(.*?let registers = self\\.scoped_heads\\.as_ref\\(\\)\\s*\\.ok_or_else\\(\\|\\| WriteError::unknown\\(logkeeper_contract::UnknownCause::Register\\)\\)\\?;\\s*let sealed = registers\\.seal_terminal_at\\(&self\\.db, version, next, envelope, self\\.verifier\\.as_ref\\(\\)\\)\\.await\\?;\\s*self\\.confirm_terminal_head\\(sealed\\)\\.await"
       }
     },
     {
@@ -226,7 +226,7 @@
       ],
       "require": {
         "a parked seal must match the committed checkpoint and hold the cut": "let\\s+CheckpointEvidence::Committed\\s+\\{\\s+genesis:\\s+header,\\s+batch_seal\\s+\\}\\s+=\\s+\\&checkpoint\\.evidence\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};[\\s\\S]*?kept\\.seal\\.is_some_and\\(\\|seal\\|\\s+seal\\.holds\\(at\\)\\s+\\&\\&\\s+seal\\.last\\s+==\\s+checkpoint\\.through\\s+\\&\\&\\s+seal\\.chain\\s+==\\s+checkpoint\\.chain\\)[\\s\\S]*?if\\s+!batch_seal\\.holds\\(at\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}",
-        "a fork uses the parent parked seal if the keepers no longer hold it": "if\\s+let\\s+Some\\(\\(genesis,\\s+seal\\)\\)\\s+=\\s+self\\.log\\(db\\)\\.seal_holding\\(at\\)\\.await\\.map_err\\(log_error\\)\\?[\\s\\S]*?self\\.parked_seal_at\\(db,\\s+\\&observed\\.head\\.value,\\s+at\\)\\.await"
+        "a fork uses the parent parked seal if the keepers no longer hold it": "if\\s+let\\s+Some\\(\\(genesis,\\s+seal\\)\\)\\s+=\\s+log\\.seal_holding_from\\(observed, at\\)\\.await\\.map_err\\(log_error\\)\\?[\\s\\S]*?self\\.parked_seal_at\\(db,\\s+\\&observed\\.head\\.value,\\s+at\\)\\.await"
       }
     },
     {

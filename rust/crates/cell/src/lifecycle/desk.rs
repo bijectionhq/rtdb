@@ -764,7 +764,7 @@ impl LifecycleDesk {
         use crate::standing::{Standing, TerminalDecision};
         match self.dispatcher.read(pool, LifecycleRead::Head { db }).await? {
             LifecycleReadAnswer::Head(head) => Ok(head.is_some_and(|head| {
-                matches!(head.standing, Standing::Ended(decision) if !matches!(decision, TerminalDecision::Moved { .. }))
+                head.standing.is_quarantined() || matches!(head.standing, Standing::Ended(decision) if !matches!(decision, TerminalDecision::Moved { .. }))
             })),
             _ => Err(Anomaly::from_code(crate::errors::READ_ANSWER, "A pool balance probe did not answer with a head")),
         }

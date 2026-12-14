@@ -43,6 +43,7 @@ impl DatabaseLog {
     /// Records a clean collection pass against the same observed head.
     /// A later pass can certify its prefix once the stored lease deadline is definitely past.
     pub async fn record_collection(&self, head: &Versioned<Head>, candidate: u64) -> WriteResult<RetainedHistory> {
+        self.require_not_moving(head).await?;
         if let Head::End { .. } = &head.value {
             return Err(Refusal::Ended { current: Box::new(head.clone()) }.into());
         }
@@ -76,6 +77,7 @@ impl DatabaseLog {
         let original = observed.head.clone();
         for _ in 0..8 {
             let head = observed.head;
+            self.require_not_moving(&head).await?;
             let current = RestorableFloor::from_head(&head)?;
             if current.position >= floor.position { return Ok(head); }
             if matches!(head.value, Head::End { .. }) {

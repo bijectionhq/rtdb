@@ -933,10 +933,17 @@ rule RestoreDatabaseAdvancesWriterEpoch {
 
 rule PoolMoveWithinSameDomain {
     -- The route journal durably admits the destination before the source parks at a full checkpoint.
+    -- A Hot source selects the exact Move envelope in the same keeper CAS that parks and fences its writer.
+    -- A Cold source compares its checked parked predecessor and selects the same envelope by annex CAS.
+    -- From the keeper fence until matching route publication and source cleanup, the selected Move blocks fresh serving, erasure, due fire, Resume, Restore, Drop, terminal and loss seals, floor publication, other head maintenance, suspension, and unrelated Moves.
+    -- An authorized retry opens its original receipt first, and a competing keyed act with an unresolved prior effect remains indeterminate.
+    -- Historical forks use an authenticated parent observation and refuse cuts above the Move fence.
+    -- An authenticated quarantine can cancel a source fence and an incident after adoption preserves the selected adoption.
     -- The admitted move holds source due claims while copying and holds destination claims until publication.
     -- The destination checks the parked version, birth, inherited logical version and exact floor evidence.
     -- It stages owner locations, pending invitations and fire-once evidence before pulling the parked head by one versioned CAS.
-    -- The CAS changes the recorded pool and carries the checked cut time, frame digest, Standing and SuspensionId.
+    -- The CAS changes the recorded pool and carries the Move envelope, checked cut time, frame digest, Standing and SuspensionId.
+    -- A destination head proves adoption only for that selected Move and its exact source predecessor.
     -- The desk publishes the route, marks the source name moved and retires its invitations before releasing the reservation.
     -- The route slot keeps the departed pools after journal trimming, so a subscription checks its admitted birth key and reports the current destination.
     -- The move's receipt (`LifecycleOutcome::PoolMoved`, admin reply `Routed`) stamps the route generation that names dest_pool.

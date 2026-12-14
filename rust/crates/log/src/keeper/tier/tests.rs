@@ -145,7 +145,7 @@ async fn fresh_positions_seed_a_grant_and_a_cutoff_refuses_before_install() {
 #[tokio::test(start_paused = true)]
 async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
     use crate::{scoped_head::RecordedCut, segment_log::commitment::StoredFrame};
-    use logkeeper_contract::{Birth, Ending, Lsn, Record};
+    use logkeeper_contract::{Birth, Lsn, Record};
     use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening};
     use rtdb_value::timestamp::Timestamp;
 
@@ -184,25 +184,28 @@ async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
     assert_eq!(head.value.recorded(), Lsn(1));
 
     let cut = append(writer.as_ref(), 2, 31).await;
-    log.fence(&head.value.segment().unwrap()).await.unwrap();
-    let to = logkeeper_testkit::test_pool("destination");
-    let destination = open(2, &to);
-    let target = DbRef { pool: to.clone(), ..db.clone() };
-    let _move = destination.scoped_heads().scope_move(target, head.version).unwrap();
-    let ended = destination.log().unwrap().seal(&db, head.version, Next::Move { to }).await.unwrap().into_head();
-    assert_eq!(ended.value.recorded(), Lsn(2));
-    assert_eq!(tier.scoped_heads().read(&db, None).await.unwrap().cut, cut);
+    let segment = head.value.segment().unwrap();
+    let fenced = log.fence(&segment).await.unwrap();
+    let (end, chain) = crate::fenced_end(keepers.identities().as_ref(), &segment, fenced).unwrap();
+    let source = crate::PoolLog::new(log, keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope {
+        cell: cell.clone(), pool: db.pool.clone(),
+    }).with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(db.db.0));
+    let move_id = uuid::Uuid::from_u128(88);
+    let next = Next::Park { root: Bytes::from_static(b"source checkpoint"), through: end, chain, last_masking: Lsn(0) };
+    let parked = source.seal_parked_for_move(head.version, next, cut, move_id, Bytes::from_static(b"order")).await.unwrap();
+    assert_eq!(parked.value.recorded(), Lsn(2));
+    assert_eq!(source.observe_head().await.unwrap().cut, cut);
 }
 
 #[tokio::test(start_paused = true)]
-async fn hot_move_carries_admission_evidence_and_fences_the_source_in_one_cas() {
-    use crate::{CellLimits, PoolLog, head_annex::HeadAnnex, scoped_head::RecordedCut};
-    use logkeeper_contract::{Birth, Ending, FeedKey, Head, Lsn, Record};
+async fn keeper_move_freezes_head_writes_at_both_pools_and_preserves_the_cut() {
+    use crate::{CellLimits, PoolLog, deadline::RowDeadlineRoots, restorable_floor::RestorableFloor};
+    use logkeeper_contract::{Birth, FeedKey, Head, Lsn};
 
     let cell = CellId::new("cell").unwrap();
-    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
     let source_pool = logkeeper_testkit::test_pool("source");
     let target_pool = logkeeper_testkit::test_pool("target");
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
     let registers = Arc::new(MemoryRegisters::new());
     let keys = Arc::new(MemorySegmentKeys::new());
     let open = |node: u8, pool: &PoolId| LogTier::new(
@@ -215,50 +218,46 @@ async fn hot_move_carries_admission_evidence_and_fences_the_source_in_one_cas() 
         tier.log().unwrap(), keepers.identities(), CellLimits::TEST_DEFAULT, Scope { cell: cell.clone(), pool: pool.clone() },
     ).with_scoped_heads(tier.scoped_heads()).database(database);
 
-    let source_tier = open(1, &source_pool);
-    let source = at(&source_tier, &source_pool);
+    let source = at(&open(1, &source_pool), &source_pool);
+    let target = at(&open(2, &target_pool), &target_pool);
     let feed_key = FeedKey::new(b"orders-cut".to_vec()).unwrap();
     let birth = Birth { feed_key: feed_key.clone(), ..Birth::empty(source.db.db, Bytes::new()) };
-    let created = source.heads.birth(&source.db, birth).await.unwrap();
-    let Sealed::Hot { head, writer } = source.seal(created.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap()
-        else { panic!("the source has a writer"); };
-    keepers.drop_beacons(3);
-    writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"source"), [1; 32])]).unwrap().await.unwrap();
-    let annex = HeadAnnex { control: Bytes::from_static(b"standing"), ..HeadAnnex::default() }.encode();
-    let version = source.heads.set_annex(&source.db, head.version, annex.clone()).await.unwrap().version;
-    let cut = RecordedCut::parked(Some(29), [4; 32]);
-    let reached = source_tier.scoped_heads();
-    let old_segment = head.value.segment().unwrap();
-    source.maintenance.fence(&old_segment).await.unwrap();
+    source.heads.birth(&source.db, birth).await.unwrap();
+    let initial = source.observe_head().await.unwrap();
+    let id = uuid::Uuid::from_u128(88);
+    let order = Bytes::from_static(b"selected move");
+    source.fence_parked_for_move(&initial, id, order.clone()).await.unwrap();
+    let fenced = source.observe_head().await.unwrap();
+    assert!(matches!(fenced.head.value, Head::Cold(_)));
+    assert_eq!(fenced.head.version.0, initial.head.version.0 + 1);
+    assert_eq!(fenced.head.value, initial.head.value);
+    assert_eq!(fenced.cut, initial.cut);
+    assert_eq!(fenced.feed_key().unwrap(), Some(feed_key.clone()));
 
-    let adopter = open(2, &target_pool);
-    let target = at(&adopter, &target_pool);
-    let guard = adopter.scoped_heads().scope_park_cut(target.db.clone(), version, Lsn(1), cut, None);
-    let Sealed::Hot { head, writer } = target.seal(version, Next::Move { to: target_pool.clone() }).await.unwrap()
-        else { panic!("the target has a writer"); };
-    drop(guard);
-    assert_eq!(head.version.0, version.0 + 1);
-    assert_eq!(head.pool, target_pool);
-    assert_eq!(source.head().await.unwrap(), head);
-    assert_eq!(reached.read(&source.db, None).await.unwrap().cut, cut);
-    let observed = target.observe_head().await.unwrap();
-    assert_eq!(observed.writer_epoch, head.version.0);
-    assert_eq!(observed.cut, cut);
-    assert_eq!(observed.head.annex, annex);
-    assert_eq!(observed.feed_key().unwrap(), Some(feed_key));
-    assert_eq!(head.value.segment().unwrap().genesis.base, Lsn(2));
-    let page = target.segments.read(&old_segment, Lsn(1), 1).await.unwrap();
-    assert_eq!(page.records[0].1.bytes, Bytes::from_static(b"source"));
-    let result = writer.send(Lsn(2), vec![Record::plain(Bytes::from_static(b"target"), [2; 32])]).unwrap().await.unwrap();
-    assert_eq!(result.end, Lsn(2));
-    assert!(matches!(
-        source.seal(head.version, Next::Hot { checkpoint: None, last_allowed: None }).await,
-        Err(WriteError::Definite(Refusal::NotInScope))
-    ));
-    assert!(matches!(
-        target.seal(head.version, Next::Move { to: source_pool }).await,
-        Err(WriteError::Definite(Refusal::InvalidBasis))
-    ));
+    let refusal = |error| matches!(error, WriteError::Definite(Refusal::JudgeRefused { code, detail })
+        if code == crate::errors::MOVING.name && detail == id.to_string());
+    let wake = Next::Hot { checkpoint: None, last_allowed: None };
+    assert!(refusal(source.seal(fenced.head.version, wake.clone()).await.err().unwrap()));
+    assert!(refusal(source.raise_restorable_floor(source.observe_head().await.unwrap(), RestorableFloor::default(), Lsn(0)).await.unwrap_err()));
+    assert!(refusal(source.record_collection(&fenced.head, 0).await.unwrap_err()));
+    assert!(refusal(source.compare_row_deadline_roots(fenced.head.clone(), RowDeadlineRoots::default()).await.unwrap_err()));
+    assert!(refusal(source.seal_terminal_at(fenced.head.version, crate::terminal::drop_seal(Lsn(0)), order.clone()).await.err().unwrap()));
+    assert!(refusal(source.compare_control_annex(fenced.head.clone(), Bytes::new()).await.unwrap_err()));
+    assert_eq!(source.head().await.unwrap(), fenced.head);
+    assert!(target.adopt_move_at(&fenced, uuid::Uuid::from_u128(89)).await.is_err());
+    target.adopt_move_at(&fenced, id).await.unwrap();
+
+    let adopted = target.observe_head().await.unwrap();
+    assert_eq!(adopted.head.pool, target_pool);
+    assert_eq!(adopted.last_seal.0, fenced.head.version.0 + 1);
+    assert_eq!(adopted.cut, fenced.cut);
+    assert_eq!(adopted.head.value, fenced.head.value);
+    assert_eq!(adopted.head.annex, fenced.head.annex);
+    assert_eq!(adopted.feed_key().unwrap(), Some(feed_key));
+    assert_eq!(target.move_control(&adopted.head).await.unwrap(), Some((id, order)));
+    assert!(refusal(target.seal(adopted.head.version, wake.clone()).await.err().unwrap()));
+    let published = target.finish_move(&adopted, id, Bytes::new()).await.unwrap();
+    assert!(matches!(target.seal(published.version, wake).await.unwrap(), Sealed::Hot { .. }));
 }
 
 fn deterministic<T>(future: impl std::future::Future<Output = T>) -> T {

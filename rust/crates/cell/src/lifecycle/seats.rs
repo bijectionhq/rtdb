@@ -15,7 +15,6 @@
 //! committed. A quarantined or ended database has no writer, and a suspended one holds only a transient
 //! erase-only seat (Amendment 8).
 
-use std::collections::BTreeSet;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
@@ -47,6 +46,7 @@ use rtdb_format::census::CensusRegister;
 
 mod fence_recovery;
 use super::acts::{SealOutcome, VerifiedDiscardBirth, WriterSeat};
+use super::move_fence::{MoveFence, MoveStep};
 use super::restore_points::{ReadableFloor, RestorableRange, RestorePoints};
 use crate::seat::Seat;
 use crate::databases::WriterDatabases;
@@ -70,7 +70,12 @@ const STAGING_BOUND: Duration = Duration::from_secs(300);
 struct MoveMembership {
     read: Arc<dyn ReadPipeline>,
     inherited_version: Option<Version>,
-    members: BTreeSet<Db>,
+}
+
+enum ParkPurpose {
+    Idle,
+    Suspend { identity: SuspensionId, standing: Standing },
+    Move { destination: Pool, authority: MoveAuthority, writer_epoch: u64, standing: Standing },
 }
 
 /// What a seat is for.
@@ -246,7 +251,9 @@ impl Seats {
 
     /// `db`'s head version and where it leaves an act of this node.
     pub async fn locate(&self, db: Db) -> Result<Option<(u64, Place)>> {
-        Ok(self.observe(db).await?.map(|observed| (observed.head.version.0, decide::place(&observed.head, self.me, &self.pool))))
+        let Some(observed) = self.observe(db).await? else { return Ok(None); };
+        self.log(db).require_not_moving(&observed.head).await.map_err(log_error)?;
+        Ok(Some((observed.head.version.0, decide::place(&observed.head, self.me, &self.pool))))
     }
 
     /// The writer this node holds for `db`, if it is seated here.
@@ -295,6 +302,7 @@ impl Seats {
             self.release(db).await;
         }
         let current = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        self.log(db).require_not_moving(&current.head).await.map_err(log_error)?;
         if current.head.version.0 != expected_version {
             return Err(head_moved(db, format!("expected version {expected_version}, found {}", current.head.version.0)));
         }
@@ -550,7 +558,7 @@ impl Seats {
     /// parker keeps the exact seal of its cut and drops the segment the `Hot` head named. The writer is released
     /// whatever the outcome; a failed park leaves the head `Hot{me}` for the next wake to seal onward.
     pub async fn park(&self, db: Db) -> Result<Versioned<Head>> {
-        self.park_for(db, None).await
+        self.park_for(db, ParkPurpose::Idle).await
     }
 
     pub(super) async fn park_suspended(&self, db: Db, expected_version: u64, identity: SuspensionId) -> Result<Versioned<Head>> {
@@ -567,30 +575,35 @@ impl Seats {
         if !matches!(&standing, Standing::Live { service: Service::Serving { .. }, .. }) {
             return Err(Anomaly::from_code(crate::errors::STANDING_STATE, "The selected writer is not serving"));
         }
-        self.park_for(db, Some((identity, standing))).await
+        self.park_for(db, ParkPurpose::Suspend { identity, standing }).await
     }
 
-    async fn park_for(&self, db: Db, suspend: Option<(SuspensionId, Standing)>) -> Result<Versioned<Head>> {
+    async fn park_for(&self, db: Db, purpose: ParkPurpose) -> Result<Versioned<Head>> {
         if self.held(db).is_none() { return Err(not_held(db)) }
         if let Rolled::Released = self.roll(db, no_reopening()).await? { return Err(not_held(db)) }
         let serving = self.held(db).ok_or_else(|| not_held(db))?;
         let before = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
-        if let Some((identity, allowed)) = &suspend
-            && (before.writer_epoch != identity.writer_epoch || Standing::read_live(&self.log(db), &before.head).await? != *allowed)
+        let authority = match &purpose {
+            ParkPurpose::Idle => None,
+            ParkPurpose::Suspend { identity, standing } => Some((identity.writer_epoch, standing)),
+            ParkPurpose::Move { writer_epoch, standing, .. } => Some((*writer_epoch, standing)),
+        };
+        if let Some((epoch, allowed)) = authority
+            && (before.writer_epoch != epoch || Standing::read_live(&self.log(db), &before.head).await? != *allowed)
         {
-            return Err(head_moved(db, "the writer changed before the suspension fence"));
+            return Err(head_moved(db, "the writer changed before the controlled Park"));
         }
         let segment = decide::parked_segment(&before.head.value, self.me);
         let parked = match serving.park_cold().await {
             Ok(parked) => parked,
             Err(error) => match decide::park_refused(&error.kind) {
-                decide::ParkRefused::Again if suspend.is_none() => {
+                decide::ParkRefused::Again if matches!(&purpose, ParkPurpose::Idle) => {
                     // The segment expired under the park: roll onto a fresh segment of this node and park once more.
                     if !matches!(self.roll(db, no_reopening()).await?, Rolled::Reseated | Rolled::InPlace) {
                         return Err(error);
                     }
                     let serving = self.held(db).ok_or_else(|| not_held(db))?;
-                    return self.seal_park(db, &serving, serving.park_cold().await?, segment, None).await;
+                    return self.seal_park(db, &serving, serving.park_cold().await?, segment, ParkPurpose::Idle).await;
                 }
                 decide::ParkRefused::Again | decide::ParkRefused::SealOnward | decide::ParkRefused::Fail => {
                     self.release(db).await;
@@ -598,12 +611,12 @@ impl Seats {
                 }
             },
         };
-        self.seal_park(db, &serving, parked, segment, suspend).await
+        self.seal_park(db, &serving, parked, segment, purpose).await
     }
 
     async fn seal_park(
         &self, db: Db, serving: &Seat, parked: rtdb_writer::ColdParked, segment: Option<SegmentRef>,
-        suspend: Option<(SuspensionId, Standing)>,
+        purpose: ParkPurpose,
     ) -> Result<Versioned<Head>> {
         // The cover can predate an admitted write. Report from the fenced root before making it Cold.
         let reported = async {
@@ -614,19 +627,42 @@ impl Seats {
             let current = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
             let successor = current.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
             self.report_due(db, ReportPosition::cover(successor), &parked.due).await?;
-            let Some((identity, allowed)) = suspend else { return Ok(None); };
-            if current.writer_epoch != identity.writer_epoch || !matches!(&current.head.value, Head::Hot { .. })
-                || Standing::read_live(&self.log(db), &current.head).await? != allowed
-            {
-                return Err(head_moved(db, "the writer changed while preparing suspension"));
-            }
-            let recorded = parked.recorded_cut();
+            let recorded = if parked.root.through.0 == 0 { Default::default() } else { parked.recorded_cut() };
             let cut = SuspensionCut {
                 head_position: parked.root.through.0, head_version: successor,
                 time_micros: recorded.time_micros, frame_digest: recorded.frame_digest,
             };
-            let standing = allowed.suspend_at(identity, cut)?;
-            Ok(Some((current.head.version, standing.encode()?)))
+            let log = self.log(db);
+            match purpose {
+                ParkPurpose::Idle => Ok(None),
+                ParkPurpose::Suspend { identity, standing } => {
+                    if current.writer_epoch != identity.writer_epoch || !matches!(&current.head.value, Head::Hot { .. })
+                        || Standing::read_live(&log, &current.head).await? != standing
+                    {
+                        return Err(head_moved(db, "the writer changed while preparing suspension"));
+                    }
+                    let standing = standing.suspend_at(identity, cut)?;
+                    Ok(Some(rtdb_writer::ParkControl::Suspension { expected: current.head.version, standing: standing.encode()? }))
+                }
+                ParkPurpose::Move { destination, authority, writer_epoch, standing } => {
+                    if current.writer_epoch != writer_epoch || !matches!(&current.head.value, Head::Hot { .. })
+                        || Standing::read_live(&log, &current.head).await? != standing
+                    {
+                        return Err(head_moved(db, "the writer changed while preparing Move"));
+                    }
+                    MoveGuard {
+                        records: &self.records, cell: &self.cell, database: db, from: &self.pool,
+                        to: &destination, authority: &authority, phase: MovePhase::Adopt,
+                    }.check().await?;
+                    let fence = MoveFence {
+                        database: db, source: self.pool.clone(), destination, authority,
+                        predecessor: current.head.version.0, cut, standing,
+                    };
+                    Ok(Some(rtdb_writer::ParkControl::Move {
+                        expected: current.head.version, id: fence.id()?, envelope: fence.encode()?,
+                    }))
+                }
+            }
         }.await;
         let standing = match reported {
             Ok(standing) => standing,
@@ -955,29 +991,26 @@ impl Seats {
             authority, phase: MovePhase::Adopt,
         };
         guard.check().await?;
-        let adopted_version = expected_version.checked_add(1).ok_or_else(|| log_error(Refusal::Corrupted))?;
-        if old.head.pool == log.db.pool {
-            if old.last_seal.0 != adopted_version {
-                return Err(head_moved(db, "the destination does not hold this move's seal"));
-            }
-            return Ok(SealOutcome::Sealed {
-                version: old.head.version.0,
-                lsn: old.head.value.recorded().0,
-                writer_epoch: old.writer_epoch,
-            });
-        }
-        if old.head.pool != from_log.db.pool || old.head.version.0 != expected_version {
+        let (fence, step) = MoveFence::open(&from_log, &old).await?
+            .ok_or_else(|| head_moved(db, "the prepared Move is unavailable"))?;
+        fence.require_order(from, &self.pool, authority)?;
+        if fence.cut.head_version != expected_version {
             return Err(head_moved(db, "the move's source head changed"));
         }
-        if !matches!(old.head.value, Head::Cold(_)) {
-            return Err(log_error(Refusal::InvalidBasis));
+        let adopted_version = expected_version.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
+        if step == MoveStep::Adopted {
+            return Ok(SealOutcome::Sealed {
+                version: old.head.version.0,
+                lsn: fence.cut.head_position,
+                writer_epoch: old.writer_epoch,
+            });
         }
         let rtdb_log::deadline::RowDeadlineHead::Open(roots) =
             rtdb_log::deadline::RowDeadlineHead::from_head(&old.head).map_err(log_error)?
         else {
             return Err(log_error(Refusal::InvalidBasis));
         };
-        let MoveMembership { members, inherited_version, read } = self.move_membership(&from_log, &old.head).await?;
+        let MoveMembership { inherited_version, read } = self.move_membership(&from_log, &old.head).await?;
         if log.scoped_heads.is_some() {
             let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&old.head).map_err(log_error)?;
             let floor_frame = if floor.position > 0 {
@@ -994,22 +1027,21 @@ impl Seats {
             old.verify_move_evidence(&from_log.db, inherited_version, self.birth_origin(db).await?, floor_frame.as_ref())?;
         }
         let timers = self.registers.timers();
-        for member in &members {
-            timers.stage_database_move(&guard, *member).await?;
-        }
+        timers.stage_database_move(&guard, db).await?;
         crate::due_runner::row_deadlines::stage_move(&self.registers, &guard, roots, self.node.as_str()).await?;
-        for member in members {
-            self.registers.fired_dues().stage_database_move(&guard, member).await?;
-        }
+        self.registers.fired_dues().stage_database_move(&guard, db).await?;
         guard.check().await?;
-        if let Err(error) = log.seal(old.head.version, Next::Move { to: log.db.pool.clone() }).await
+        if let Err(error) = log.adopt_move_at(&old, fence.id()?).await
             && !matches!(&error, WriteError::Unknown(_) | WriteError::Definite(Refusal::HeadMoved { .. }))
         {
             return Err(write_error(error));
         }
         let adopted = log.observe_head().await.map_err(log_error)?;
         guard.check().await?;
-        if adopted.head.pool != log.db.pool || adopted.last_seal.0 != adopted_version {
+        let selected = MoveFence::open(&log, &adopted).await?;
+        if !matches!(selected, Some((ref opened, MoveStep::Adopted)) if opened == &fence)
+            || adopted.last_seal.0 != adopted_version
+        {
             return Err(head_moved(db, "this move's destination seal could not be opened"));
         }
         Ok(SealOutcome::Sealed {
@@ -1017,9 +1049,7 @@ impl Seats {
         })
     }
 
-    /// Reads move membership from the checkpoint that fences source writes.
-    /// Membership includes home and the independent shard streams a `Place` named (SHARD-v2 §2).
-    /// A parked database has merged them all, and ended owners never move.
+    /// Opens the verified source checkpoint and its inherited version for adoption.
     async fn move_membership(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<MoveMembership> {
         let opener = self.databases.opener();
         let reader = match &head.value {
@@ -1031,18 +1061,10 @@ impl Seats {
         crate::fences::require_move_cell(
             log.scope().cell.as_str(), self.own.scope.cell.as_str(), folded.meta.fence_floors(),
         )?;
-        let home = Db(log.database());
-        let members = BTreeSet::from([home]);
         Ok(MoveMembership {
             read,
             inherited_version: folded.meta.inherited_birth_version(),
-            members,
         })
-    }
-
-    /// The databases whose dues and fired evidence the move carries.
-    async fn move_due_members(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<BTreeSet<Db>> {
-        Ok(self.move_membership(log, head).await?.members)
     }
 
     /// §2.10-H.19 U7 (HC7): no fence instance outlives its issuer's End. An End of `db` is refused, retryable `hold-draining`, while
@@ -1064,36 +1086,88 @@ impl Seats {
         Ok(())
     }
 
-    /// Confirms the parked source cut before the destination adopts it.
+    /// Selects the source cut in the keeper register before the destination can adopt it.
     pub(super) async fn prepare_pool_move(
-        &self, db: Db, version: u64, to: &Pool, pools: Arc<dyn crate::PoolLogs>,
+        &self, db: Db, to: &Pool, authority: MoveAuthority, pools: Arc<dyn crate::PoolLogs>,
     ) -> Result<SealOutcome> {
         let log = self.log(db);
         pools.of(to).await?;
-        let observed = log.observe_head().await.map_err(log_error)?;
-        let head = observed.head;
-        if head.pool != log.db.pool || head.version.0 != version || !matches!(head.value, Head::Cold(_)) {
-            return Err(head_moved(db, "the move's parked cut changed"));
+        let guard = MoveGuard {
+            records: &self.records, cell: &self.cell, database: db, from: &self.pool,
+            to, authority: &authority, phase: MovePhase::Adopt,
+        };
+        guard.check().await?;
+        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        if let Some((fence, _)) = MoveFence::open(&log, &observed).await? {
+            fence.require_order(&self.pool, to, &authority)?;
+            return Ok(SealOutcome::Sealed {
+                version: fence.cut.head_version, lsn: fence.cut.head_position, writer_epoch: observed.writer_epoch,
+            });
         }
-        self.move_membership(&log, &head).await?;
-        Ok(SealOutcome::Sealed { version, lsn: head.value.recorded().0, writer_epoch: observed.writer_epoch })
-    }
-
-
-
-    /// Called in the source pool after the route has published the destination.
-    pub(super) async fn retire_moved_dues(&self, guard: &MoveGuard<'_>, destination: &PoolLog) -> Result<()> {
-        let db = guard.database;
-        let log = self.log(db);
-        let destination = destination.database(db.0);
-        let adopted = destination.head().await.map_err(log_error)?;
-        if adopted.pool != destination.db.pool || adopted.pool == log.db.pool {
+        if matches!(&observed.head.value, Head::End { .. }) { return Err(Anomaly::ended()); }
+        if observed.head.pool != log.db.pool { return Err(head_moved(db, "the source does not own the keeper head")); }
+        self.require_hold_drained(db).await?;
+        let standing = Standing::read_live(&log, &observed.head).await?;
+        standing.require_unquarantined(db)?;
+        if matches!(standing, Standing::Live { service: Service::Resuming { .. }, .. }) {
             return Err(log_error(Refusal::Busy));
         }
-        for member in self.move_due_members(&destination, &adopted).await? {
-            self.registers.timers().retire_database_move(guard, member).await?;
-            self.registers.fired_dues().retire_database_move(guard, member).await?;
-        }
+        let writer_epoch = observed.writer_epoch;
+        let cut = match &observed.head.value {
+            Head::Hot { .. } => {
+                let purpose = ParkPurpose::Move {
+                    destination: to.clone(), authority, writer_epoch: observed.writer_epoch, standing,
+                };
+                self.park_for(db, purpose).await?
+            }
+            Head::Cold(_) => {
+                let observed = if log.read_annex(&observed.head).await.map_err(log_error)?.row_deadline_append.is_some() {
+                    let head = log.settle_row_deadline_append(observed.head).await.map_err(write_error)?;
+                    let settled = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+                    if settled.head != head { return Err(head_moved(db, "the settled Move cut changed")); }
+                    settled
+                } else {
+                    observed
+                };
+                guard.check().await?;
+                let version = observed.head.version.0;
+                let fence = MoveFence {
+                    database: db, source: self.pool.clone(), destination: to.clone(), authority,
+                    predecessor: version,
+                    cut: SuspensionCut {
+                        head_version: version.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?,
+                        head_position: observed.head.value.recorded().0, time_micros: observed.cut.time_micros,
+                        frame_digest: observed.cut.frame_digest,
+                    },
+                    standing,
+                };
+                log.fence_parked_for_move(&observed, fence.id()?, fence.encode()?).await.map_err(write_error)?
+            }
+            Head::End { .. } => return Err(Anomaly::ended()),
+        };
+        Ok(SealOutcome::Sealed { version: cut.version.0, lsn: cut.value.recorded().0, writer_epoch })
+    }
+
+    /// Retires source dues and releases the freeze only after the selected route is published.
+    pub(super) async fn retire_moved_dues(&self, guard: &MoveGuard<'_>, destination: &PoolLog) -> Result<()> {
+        let db = guard.database;
+        let destination = destination.database(db.0);
+        guard.check().await?;
+        let adopted = destination.observe_head().await.map_err(log_error)?;
+        if adopted.head.pool != destination.db.pool { return Err(log_error(Refusal::Busy)); }
+        let Some((fence, phase)) = MoveFence::open(&destination, &adopted).await? else {
+            // Only matching publication can clear a selected adoption. A retry already passed cleanup.
+            return Ok(());
+        };
+        fence.require_order(guard.from, guard.to, guard.authority)?;
+        if phase != MoveStep::Adopted { return Err(log_error(Refusal::Busy)); }
+        self.registers.timers().retire_database_move(guard, db).await?;
+        self.registers.fired_dues().retire_database_move(guard, db).await?;
+        let version = adopted.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
+        let standing = fence.standing.step(crate::standing::StandingEvent::PoolMove { next_head_version: version })
+            .map_err(crate::standing::StandingRefusal::into_anomaly)?;
+        guard.check().await?;
+        destination.finish_move(&adopted, fence.id()?, standing.encode()?).await.map_err(write_error)?;
         Ok(())
     }
 
@@ -1305,14 +1379,16 @@ impl Seats {
         &self, parent: Db, child: Db, cut_position: u64, filter: Option<&ForkFilter>, window: Duration,
         custody_edep: Option<u64>,
     ) -> Result<(Bytes, RootBasis)> {
-        if let Some(observed) = self.observe(parent).await? {
-            fork::require_fork_parent_unsuspended(&self.log(parent), &observed.head).await?;
-        }
+        let observed = self.observe(parent).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let moving = self.require_fork_parent(&self.log(parent), &observed, Version(cut_position)).await?;
+        let move_parent = moving.then_some(&observed);
         let selection = match filter {
             Some(filter) => {
                 rtdb_history::fork_filter::admit_fork_filter(filter)?;
-                let time_micros = self.cut_time(parent, Version(cut_position)).await?
-                    .ok_or_else(|| Anomaly::from_code(crate::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"))?;
+                let time_micros = match move_parent {
+                    Some(observed) => self.cut_time_at(parent, observed, Version(cut_position)).await?,
+                    None => self.cut_time(parent, Version(cut_position)).await?,
+                }.ok_or_else(|| Anomaly::from_code(crate::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"))?;
                 let cut = rtdb_value::coord::TimedCut {
                     basis: rtdb_value::coord::Cut::new(*parent.0.as_bytes(), cut_position),
                     system_time: Timestamp(time_micros),
@@ -1323,7 +1399,7 @@ impl Seats {
         };
         let from = ForkFrom::Position(cut_position);
         let cold = self.write_fork_staging(child, |staging| {
-            self.ordinary_fork_image(parent, child, from, window, selection, staging)
+            self.ordinary_fork_image(parent, child, from, window, selection, staging, move_parent)
         }).await?;
         self.publish_birth_root(parent, child, cold.with_birth_custody_edep(custody_edep)?).await
     }

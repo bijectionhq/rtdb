@@ -6927,3 +6927,8 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-fold-persisted --lib replay_refuses_a_renewal_omitting_its_recorded_cutoff` and `cargo test --locked -p rtdb-writer --lib staging_release_retirement_is_bounded_and_stops_before_the_history_floor`.
 - At qualification run the unexecuted `test_staged_renewal_refuses_an_omitted_cutoff` and `test_staging_release_retirement_preserves_the_floor_and_retry_window` source mutants.
 - Qualify the staging-root schema cut on replay, recovery and hosted golden recapture.
+## PC-D18 Wave 3 · keeper Move fence
+
+- Written and unrun: `cargo test --locked -p rtdb-log --lib keeper_move_freezes_head_writes_at_both_pools_and_preserves_the_cut` and `cargo test --locked -p rtdb-log --lib head_publication_keeps_the_fenced_predecessors_exact_cut`.
+- Updated and unrun: `cargo test --locked -p rtdb-cell --lib logical_census_preserves_suspension_identity_totals_and_census_register_across_a_pool_move`.
+- Recheck source Park with a final admitted append, stale exact-head attempts, loss of the adoption and publication replies, same-destination ABA, quarantine before and after adoption, fired and unclaimed row deadlines, historical Fork and PrepareFork at the boundary, and prepared Attach at its selected child.

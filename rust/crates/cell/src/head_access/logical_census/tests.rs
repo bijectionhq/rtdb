@@ -513,10 +513,14 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let authority = MoveAuthority::Route(stamp);
     assert!(matches!(source.move_out(db, to.clone(), &authority).await.unwrap(), LifecycleOutcome::Moved { to_pool, .. } if to_pool == to));
     let in_flight = access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap_err();
-    assert_eq!(in_flight.code, crate::errors::MOVE_IN_FLIGHT, "the route does not name the destination yet");
+    assert_eq!(in_flight.code, rtdb_log::errors::MOVING);
+    assert_eq!(in_flight.context.get("move-id").and_then(|value| value.as_str()), Some(stamp.destination.to_string().as_str()));
+    assert_eq!(source.wake(db, false, SeatKind::Erasure).await.unwrap_err().code, rtdb_log::errors::MOVING);
 
     assert!(matches!(destination.adopt(db, Some(&DatabaseName::parse("orders").unwrap()), from.clone(), &authority).await.unwrap(), LifecycleOutcome::Moved { .. }));
+    assert_eq!(destination.wake(db, false, SeatKind::Serving).await.unwrap_err().code, rtdb_log::errors::MOVING);
     assert_eq!(records.publish_route_move(&cell_name, &from, db, &order).await.unwrap(), Some(stamp));
+    source.mark_moved(db, Some(&DatabaseName::parse("orders").unwrap()), to.clone(), &authority).await.unwrap();
     let route = records.read_route(&cell_name, db).await.unwrap().unwrap().value;
     let moved = access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap_err();
     assert_eq!(moved.code.name, rtdb_value::error::MOVED);

@@ -96,6 +96,7 @@ impl<S> SealPlan<S> {
 /// Abstract seal action carried inside [`SealPlan`] and executed by [`HeadAuthority`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SealOp {
+    RecordQuarantine { mark: Quarantine },
     /// Update `Standing` in the head annex (with or without a head transition).
     CommitStanding { expected_version: u64, next_standing: Standing },
     /// Seat a successor writer at `writer_epoch` under `next_standing` (e.g. `Resuming` during
@@ -120,9 +121,9 @@ pub enum SealOp {
         custody_edep: Option<u64>,
     },
     /// Park the source and verify the owner streams are ready for a destination pull.
-    PrepareMove { expected_version: u64, to_pool: Pool },
+    PrepareMove { to_pool: Pool, authority: MoveAuthority },
     /// Pull the parked head from the expected source placement and version.
-    Adopt { expected_version: u64, from_pool: Pool, next_standing: Standing, authority: MoveAuthority },
+    Adopt { expected_version: u64, from_pool: Pool, authority: MoveAuthority },
     /// Declare the `Hot` database lost at `end_position` over the operator's `evidence`, with no
     /// quorum fence, naming `successor` (already born from its newest durable root).
     DeclareLost { expected_version: u64, end_position: u64, order: Box<LossOrder> },
@@ -284,6 +285,8 @@ pub trait HeadAuthority: Send + Sync {
     async fn restore_points(&self, db: Db) -> Result<RestorePoints>;
     /// The committed head of `db` and the `Standing` it carries; `None` before its birth.
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>>;
+    /// Reopens an already admitted prepared-fork attachment during its own adoption.
+    async fn head_for_attach(&self, db: Db) -> Result<Option<HeadView>>;
     /// The signed birth `child`'s head carries, once it has one.
     /// Checks the original Exact batch at the physical position obtained from the parent's version map.
     async fn verify_fork_log_cut(&self, parent: Db, cut: TerminalCut, seal: &[u8]) -> Result<()>;
@@ -322,7 +325,7 @@ pub trait HeadAuthority: Send + Sync {
     /// required limits (never 0 ms).
     async fn await_quiet(&self, db: Db) -> Result<()>;
     /// The fenced source's head version, position and carried `Live` standing.
-    async fn moved_standing(&self, db: Db, from_pool: &Pool) -> Result<(u64, u64, Standing)>;
+    async fn prepared_move_version(&self, db: Db, from_pool: &Pool, authority: &MoveAuthority) -> Result<u64>;
     /// Retires the source copies of a move whose destination has been published.
     async fn retire_moved_dues(&self, guard: &MoveGuard<'_>) -> Result<()>;
     async fn run_hygiene(&self, db: Db) -> Result<()>;
@@ -391,16 +394,9 @@ impl LifecycleActs {
         let digest = evidence.digest();
         let key = ControlFamily::QuarantineEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
         let _ = self.records.quarantine_evidence().create(&key, &evidence).await?;
-        let (cur_ver, _, cur_standing) = self.heads.read_standing(db).await?;
-        if let Ok(next_standing) = cur_standing.step(StandingEvent::RecordQuarantine(Quarantine {
-            evidence_digest: digest,
-            verified_through: None,
-        })) {
-            let _ = self
-                .heads
-                .apply_seal(db, SealOp::CommitStanding { expected_version: cur_ver, next_standing })
-                .await?;
-        }
+        self.heads.apply_seal(db, SealOp::RecordQuarantine {
+            mark: Quarantine { evidence_digest: digest, verified_through: None },
+        }).await?;
         tenancy.swap_state(TenancyState::Released);
         self.residency.prune_if_released(db);
         Ok(())
@@ -756,6 +752,11 @@ mod tests {
             }
             let mut state = self.standing.lock();
             match op {
+                SealOp::RecordQuarantine { mark } => {
+                    state.0 += 1;
+                    state.2 = state.2.step(StandingEvent::RecordQuarantine(mark)).map_err(|error| error.into_anomaly())?;
+                    self.events.lock().push(format!("seal:v{}", state.0));
+                }
                 SealOp::CommitStanding { expected_version, next_standing }
                 | SealOp::Park { expected_version, next_standing } => {
                     assert_eq!(state.0, expected_version, "seal expected_version mismatch");
@@ -804,13 +805,12 @@ mod tests {
                     state.2 = next_standing;
                     self.events.lock().push(format!("restore:v{}:@{target_position}", state.0));
                 }
-                SealOp::PrepareMove { expected_version, .. } => {
-                    assert_eq!(state.0, expected_version);
+                SealOp::PrepareMove { .. } => {
                     self.events.lock().push(format!("prepare-move:v{}", state.0));
                 }
-                SealOp::Adopt { from_pool, next_standing, .. } => {
+                SealOp::Adopt { from_pool, .. } => {
                     state.0 += 1;
-                    state.2 = next_standing;
+                    state.2 = self.carried.lock().clone();
                     self.events.lock().push(format!("adopt:v{}:{from_pool}", state.0));
                 }
                 SealOp::DeclareLost { expected_version, end_position, order } => {
@@ -950,9 +950,9 @@ mod tests {
             Ok(())
         }
 
-        async fn moved_standing(&self, _db: Db, _from_pool: &Pool) -> Result<(u64, u64, Standing)> {
-            Ok((6, 10, self.carried.lock().clone()))
-        }
+        async fn prepared_move_version(&self, _db: Db, _from_pool: &Pool, _: &MoveAuthority) -> Result<u64> { Ok(6) }
+
+        async fn head_for_attach(&self, db: Db) -> Result<Option<HeadView>> { self.head_view(db).await }
 
         async fn retire_moved_dues(&self, _guard: &MoveGuard<'_>) -> Result<()> { Ok(()) }
 
@@ -1678,7 +1678,7 @@ mod tests {
         assert_eq!(source_records.publish_route_move(&cell, &from, db, &relocation).await.unwrap(), Some(stamp));
         source_trace.standing.lock().2 = Standing::Ended(TerminalDecision::Moved { to_pool: "p2".into(), end_position: 10 });
         let marked = source.act(LifecycleAct::MarkMoved { name: Some(name("orders")), db, to_pool: to.clone(), authority: authority.clone() }).await.unwrap();
-        assert_eq!(marked, moved);
+        assert_eq!(marked, LifecycleOutcome::MoveMarked { database: db, to_pool: to.clone() });
         assert_eq!(
             source_records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value,
             crate::records::NameRecord::Moved { db, pool: Pool::new("p2") }

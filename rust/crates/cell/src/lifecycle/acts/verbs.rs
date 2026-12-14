@@ -390,7 +390,7 @@ impl LifecycleActs {
                 return Err(Anomaly::from_code(crate::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
             }
         }
-        let Some(before) = self.heads.head_view(db).await? else {
+        let Some(before) = self.heads.head_for_attach(db).await? else {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_DATABASE, format!("{db} does not exist")));
         };
         if before.standing.is_ended() {
@@ -401,7 +401,7 @@ impl LifecycleActs {
         } else {
             self.records.publish_unnamed_route(&self.cell, &self.pool, db).await?;
         }
-        let after = self.heads.head_view(db).await?;
+        let after = self.heads.head_for_attach(db).await?;
         if after.as_ref().is_none_or(|head| head.standing.is_ended()) {
             if let Some(name) = name {
                 self.records.drop_name(&self.pool, name.as_str(), db).await?;
@@ -880,19 +880,11 @@ impl LifecycleActs {
     pub async fn move_out(&self, db: Db, to_pool: Pool, authority: &MoveAuthority) -> Result<LifecycleOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
-        let (version, _, standing) = self.heads.read_standing(db).await?;
         MoveGuard {
             records: &self.records, cell: &self.cell, database: db, from: &self.pool, to: &to_pool,
             authority, phase: MovePhase::Adopt,
         }.check().await?;
-        match standing {
-            Standing::Ended(TerminalDecision::Moved { to_pool: current, end_position }) if current == to_pool.as_str() => {
-                return Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position });
-            }
-            Standing::Ended(_) => return Err(ended(db)),
-            Standing::Live { .. } => {}
-        }
-        match self.heads.apply_seal(db, SealOp::PrepareMove { expected_version: version, to_pool: to_pool.clone() }).await? {
+        match self.heads.apply_seal(db, SealOp::PrepareMove { to_pool: to_pool.clone(), authority: authority.clone() }).await? {
             SealOutcome::Sealed { lsn, .. } => Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: lsn }),
             SealOutcome::Equivocated(_) => Err(quarantined_during("pool move")),
         }
@@ -902,21 +894,18 @@ impl LifecycleActs {
     pub async fn adopt(
         &self, db: Db, name: Option<&DatabaseName>, from_pool: Pool, authority: &MoveAuthority,
     ) -> Result<LifecycleOutcome> {
-        let (source_version, _, carried) = self.heads.moved_standing(db, &from_pool).await?;
+        let source_version = self.heads.prepared_move_version(db, &from_pool, authority).await?;
         let guard = MoveGuard {
             records: &self.records, cell: &self.cell, database: db, from: &from_pool, to: &self.pool,
             authority, phase: MovePhase::Adopt,
         };
         guard.check().await?;
         let version = source_version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Corrupted))?;
-        let next_standing = carried
-            .step(StandingEvent::PoolMove { next_head_version: version })
-            .map_err(|refusal| refusal.into_anomaly())?;
         let after = self.heads.derive(db, Disposition::Parked).await?;
         let plan = SealPlan::bracketed(
             &DueSet::empty(),
             after,
-            SealOp::Adopt { expected_version: source_version, from_pool: from_pool.clone(), next_standing, authority: authority.clone() },
+            SealOp::Adopt { expected_version: source_version, from_pool: from_pool.clone(), authority: authority.clone() },
             version,
         );
         let records = name.map(|name| PostSealRecord::Name(NameWrite::Adopt {
@@ -936,23 +925,16 @@ impl LifecycleActs {
     pub async fn mark_moved(
         &self, db: Db, name: Option<&DatabaseName>, to_pool: Pool, authority: &MoveAuthority,
     ) -> Result<LifecycleOutcome> {
-        let (_, _, current) = self.heads.read_standing(db).await?;
         let guard = MoveGuard {
             records: &self.records, cell: &self.cell, database: db, from: &self.pool, to: &to_pool,
             authority, phase: MovePhase::MarkSource,
         };
         guard.check().await?;
-        let Standing::Ended(TerminalDecision::Moved { to_pool: moved, end_position }) = current else {
-            return Err(Anomaly::from_code(crate::errors::MOVE_CONFLICT, format!("{db} has not been moved out of {}", self.pool)));
-        };
-        if moved != to_pool.as_str() {
-            return Err(ended(db));
-        }
-        self.heads.retire_moved_dues(&guard).await?;
         if let Some(name) = name {
             self.records.mark_name_moved(name.as_str(), &guard).await?;
         }
-        Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position })
+        self.heads.retire_moved_dues(&guard).await?;
+        Ok(LifecycleOutcome::MoveMarked { database: db, to_pool })
     }
 
     /// Idle park of a held database: the plan writes both cover and exact (its cover equals its
@@ -1073,7 +1055,9 @@ impl LifecycleActs {
                 let evidence = self.heads.selected_drop(db, view.version).await?;
                 if matches!(evidence, DropEvidence::Unbound { .. }) {
                     let dropped = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
-                    self.finish_standing_seal(db, view.version, view.position, &dropped, super::drop_projections(db, evidence)).await?;
+                    self.write_post_seal_records(db, super::drop_projections(db, evidence)).await?;
+                    self.due_reporter.report(db.0, crate::due::ReportPosition::sealed(view.version, Lsn(view.position)), &dropped).await?;
+                    self.heads.run_hygiene(db).await?;
                 }
             }
             return Ok(false);

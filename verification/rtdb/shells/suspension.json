@@ -5,7 +5,7 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "prepared fork replay reopens the existing child before checking parent suspension": "pub async fn prepare_fork\\([^}]*?\\{(?:(?!require_fork_parent_unsuspended)[\\s\\S])*?if let Some\\(existing\\) = self\\.observe\\(child\\)\\.await\\? \\{(?:(?!require_fork_parent_unsuspended)[\\s\\S])*?if self\\.matches_existing_fork\\([\\s\\S]*?return self\\.born\\(child, existing\\)\\.await;\\s*\\}[\\s\\S]*?let observed = self\\.observe\\(parent\\)\\.await\\?[\\s\\S]*?require_fork_parent_unsuspended\\(&parent_log, &observed\\.head\\)\\.await\\?;"
+        "prepared fork replay reopens the existing child before checking parent suspension": "pub async fn prepare_fork\\([^}]*?\\{(?:(?!require_fork_parent)[\\s\\S])*?if let Some\\(existing\\) = self\\.observe\\(child\\)\\.await\\? \\{(?:(?!require_fork_parent)[\\s\\S])*?if self\\.matches_existing_fork\\([\\s\\S]*?return self\\.born\\(child, existing\\)\\.await;\\s*\\}[\\s\\S]*?let observed = self\\.observe\\(parent\\)\\.await\\?[\\s\\S]*?require_fork_parent\\(&parent_log, &observed, version\\)\\.await\\?;"
       }
     },
     {
@@ -364,7 +364,7 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "the Park CAS rejects a retry over a later revision and includes the suspension digest": "if current\\.version != park\\.version \\|\\| next\\.head\\.recorded\\(\\) != park\\.position \\|\\| turn\\.is_some\\(\\) \\{\\s*return Err\\(RegisterError::Ambiguous\\);\\s*\\}[\\s\\S]*?annex\\.control_digest = park\\.control;[\\s\\S]*?self\\.write_head\\(key, encode_with_birth\\(epoch, cut, &bytes, birth, next\\.version\\), condition\\)\\.await"
+        "the Park CAS rejects a retry over a later revision and includes the suspension digest": "if current\\.version != park\\.version \\|\\| next\\.head\\.recorded\\(\\) != park\\.position \\|\\| turn\\.is_some\\(\\) \\{\\s*return Err\\(RegisterError::Ambiguous\\);\\s*\\}[\\s\\S]*?annex\\.control_digest = park\\.control;[\\s\\S]*?let encoded = encode_with_birth\\(epoch, cut, &bytes, birth, next\\.version\\);[\\s\\S]*?self\\.write_head\\(key, encoded, condition\\)\\.await"
       }
     }
   ]

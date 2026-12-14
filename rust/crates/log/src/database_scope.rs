@@ -325,11 +325,27 @@ impl DatabaseLog {
     pub async fn seal_parked_with_standing(
         &self, version: HeadVersion, next: Next, cut: RecordedCut, standing: Bytes,
     ) -> WriteResult<Versioned<Head>> {
-        use crate::head_annex::{ControlKind, HeadAnnex};
+        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let control = registers.prepare_control(&self.db, crate::head_annex::ControlKind::Standing, standing)
+            .await.map_err(crate::scoped_head::read_error)?;
+        self.seal_parked_with_control(version, next, cut, control).await
+    }
+
+    /// Ends the source writer and selects the Move envelope in the same keeper CAS.
+    pub async fn seal_parked_for_move(
+        &self, version: HeadVersion, next: Next, cut: RecordedCut, id: Uuid, body: Bytes,
+    ) -> WriteResult<Versioned<Head>> {
+        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let control = registers.prepare_move_control(&self.db, id, body).await?;
+        self.seal_parked_with_control(version, next, cut, control).await
+    }
+
+    async fn seal_parked_with_control(
+        &self, version: HeadVersion, next: Next, cut: RecordedCut, control: crate::head_annex::ControlDigest,
+    ) -> WriteResult<Versioned<Head>> {
+        use crate::head_annex::HeadAnnex;
         let Next::Park { through, .. } = &next else { return Err(Refusal::InvalidBasis.into()); };
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
-        let control = registers.prepare_control(&self.db, ControlKind::Standing, standing)
-            .await.map_err(crate::scoped_head::read_error)?;
         let _park = registers.scope_park_cut(self.db.clone(), version, *through, cut, Some(control));
         let sealed = self.heads.seal(&self.db, version, next).await?.into_head();
         let unknown = || WriteError::unknown(logkeeper_contract::UnknownCause::Register);
@@ -350,14 +366,63 @@ impl DatabaseLog {
         self.seal_with_cut(version, next, Some(cut), row_deadlines).await.map(Sealed::into_head)
     }
 
-    pub async fn seal(&self, version: HeadVersion, next: Next) -> WriteResult<Sealed> {
-        if self.scoped_heads.is_some() && crate::scoped_head::requires_terminal_predecessor(&next) {
-            return Err(WriteError::unknown(logkeeper_contract::UnknownCause::Register));
+    pub async fn move_control(&self, head: &Versioned<Head>) -> ReadResult<Option<(Uuid, Bytes)>> {
+        match &self.scoped_heads {
+            Some(registers) => registers.move_control(&self.db, head).await,
+            None => Ok(None),
         }
-        if let Next::Move { to } = &next {
-            if to != &self.db.pool { return Err(Refusal::InvalidBasis.into()); }
-            let _move = self.scoped_heads.as_ref().map(|registers| registers.scope_move(self.db.clone(), version)).transpose()?;
-            return self.heads.seal(&self.db, version, next).await;
+    }
+
+    pub async fn require_not_moving(&self, head: &Versioned<Head>) -> ReadResult<()> {
+        match self.move_control(head).await? {
+            Some((id, _)) => Err(crate::scoped_head::move_refusal(id)),
+            None => Ok(()),
+        }
+    }
+
+    pub async fn fence_parked_for_move(
+        &self, observed: &HeadObservation, id: Uuid, body: Bytes,
+    ) -> WriteResult<Versioned<Head>> {
+        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let control = registers.prepare_move_control(&self.db, id, body).await?;
+        registers.compare_move_control(&self.db, observed, None, control).await
+    }
+
+    pub async fn finish_move(
+        &self, observed: &HeadObservation, id: Uuid, standing: Bytes,
+    ) -> WriteResult<Versioned<Head>> {
+        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let control = registers.prepare_control(&self.db, crate::head_annex::ControlKind::Standing, standing)
+            .await.map_err(crate::scoped_head::read_error)?;
+        registers.compare_move_control(&self.db, observed, Some(id), control).await
+    }
+
+    pub async fn revise_move(
+        &self, observed: &HeadObservation, id: Uuid, body: Bytes,
+    ) -> WriteResult<Versioned<Head>> {
+        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let control = registers.prepare_move_control(&self.db, id, body).await?;
+        registers.compare_move_control(&self.db, observed, Some(id), control).await
+    }
+
+    pub async fn adopt_move_at(&self, observed: &HeadObservation, id: Uuid) -> WriteResult<Sealed> {
+        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        if observed.head.pool == self.db.pool || !matches!(&observed.head.value, Head::Cold(_))
+            || self.move_control(&observed.head).await?.map(|(selected, _)| selected) != Some(id)
+        {
+            return Err(Refusal::InvalidBasis.into());
+        }
+        let version = observed.head.version;
+        let _move = registers.scope_move(self.db.clone(), version)?;
+        self.heads.seal(&self.db, version, Next::Move { to: self.db.pool.clone() }).await
+    }
+
+    pub async fn seal(&self, version: HeadVersion, next: Next) -> WriteResult<Sealed> {
+        if self.scoped_heads.is_some() {
+            if crate::scoped_head::requires_terminal_predecessor(&next) {
+                return Err(WriteError::unknown(logkeeper_contract::UnknownCause::Register));
+            }
+            if matches!(&next, Next::Move { .. }) { return Err(Refusal::InvalidBasis.into()); }
         }
         self.seal_with_cut(version, next, None, None).await
     }
@@ -378,6 +443,7 @@ impl DatabaseLog {
         let mut observed = self.observe_head().await?;
         const MAX_ANNEX_RETRY: usize = 16;
         for _ in 0..MAX_ANNEX_RETRY {
+            self.require_not_moving(&observed.head).await?;
             if matches!(&next, Next::End(Ending::Lost { .. })) {
                 crate::head_annex::HeadAnnex::decode(&observed.head.annex).ok_or(Refusal::Corrupted)?;
             }
@@ -459,6 +525,7 @@ impl DatabaseLog {
     pub async fn mark_lineage_stamp(&self, writer_epoch: u64, namespace: Digest32) -> WriteResult<()> {
         for _ in 0..8 {
             let observed = self.observe_head().await?;
+            self.require_not_moving(&observed.head).await?;
             if observed.writer_epoch != writer_epoch || !matches!(&observed.head.value, Head::Hot { .. }) {
                 return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
             }

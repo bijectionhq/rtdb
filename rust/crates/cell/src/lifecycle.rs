@@ -12,6 +12,7 @@ use super::PoolLogs;
 pub mod acts;
 pub mod desk;
 pub mod extension;
+pub(crate) mod move_fence;
 pub mod node_heads;
 pub mod pool_heads;
 pub mod receipt_step;

@@ -295,6 +295,18 @@ rule EquivocationQuarantinesDatabase {
         seat.fenced = true
 }
 
+rule KeepPreparedMoveHeadFrozen {
+    -- The keeper CAS selects the exact Move identity at Park or installs it on an already Cold predecessor.
+    -- The same checked register tag excludes unrelated annex edits, restores, new seats, terminal transitions and checkpoint publication.
+    -- Adoption carries the entire source checkpoint and selected digest to the admitted destination.
+    -- Publication releases the selected envelope after the source due and name projections are settled.
+    when: MoveFenced(log)
+    requires: not log.terminal_sealed
+
+    ensures:
+        log.terminal_sealed = false
+}
+
 rule RaiseRestorableFloor {
     -- Restorable floor advances monotonically via head-annex CAS before retention may retire history below it.
     when: FloorRaiseAdmitted(log, new_floor)

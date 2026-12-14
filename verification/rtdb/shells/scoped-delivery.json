@@ -95,7 +95,7 @@
         "rust/crates/cell/src/head_evidence.rs"
       ],
       "require": {
-        "head scope validates pool, standing and epoch from the same head": "if observed\\.head\\.pool != pool\\.scope\\.pool \\{ return Err\\(log_error\\(logkeeper_contract::Refusal::NotInScope\\)\\); \\}\\s*let log = pool\\.database\\(db\\.0\\);\\s*crate::standing::Standing::read_live\\(&log, &observed\\.head\\)\\.await\\?\\s*\\.require_reader_scope\\(&log\\.db, observed\\.writer_epoch, asked_epoch\\)"
+        "head scope validates pool, standing and epoch from the same head": "let log = pool\\.database\\(db\\.0\\);\\s*log\\.require_not_moving\\(&observed\\.head\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*if observed\\.head\\.pool != pool\\.scope\\.pool \\{ return Err\\(log_error\\(logkeeper_contract::Refusal::NotInScope\\)\\); \\}\\s*crate::standing::Standing::read_live\\(&log, &observed\\.head\\)\\.await\\?\\s*\\.require_reader_scope\\(&log\\.db, observed\\.writer_epoch, asked_epoch\\)"
       }
     },
     {

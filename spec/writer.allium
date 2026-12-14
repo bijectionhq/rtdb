@@ -560,3 +560,8 @@ entity CensusFencedAppend {
 -- Suspension parks after the writer settles admitted work and fences its segment.
 -- The Park seal publishes the checked root and the prepared standing together.
 -- The suspension fence's physical position, optional time and frame digest come from the parked cut.
+
+
+-- The Park for an admitted pool Move drains ordered writes and selects the keeper Move envelope in its epoch-ending CAS.
+-- Previously admitted writer operations are ordered before that fence or are refused by the keeper.
+-- A pending row deadline keeps its stable identity while an adopted head waits for its published route.

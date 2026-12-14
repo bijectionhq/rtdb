@@ -74,7 +74,7 @@
       ],
       "require": {
         "source sealing requires completed destination admission": "(?s)match self\\.records\\.reserve_route_move\\(\\s*&self\\.cell, pool, to, database, generation, order,\\s*MoveAdmission::Order.*?\\)\\.await\\? \\{\\s*MoveReservation::Selected\\(selected\\) => \\{\\s*let authority = MoveAuthority::Route\\(selected\\);\\s*match self\\.execute_selected_route_move\\(pool, name_ref\\.clone\\(\\), database, to\\.clone\\(\\), authority\\)\\.await.*?pub\\(crate\\) async fn execute_admitted_pool_move\\(.*?let moved = self\\.dispatcher\\.dispatch\\(\\s*pool, LifecycleAct::MovePool",
-        "a published route is marked at its source before its reservation is released": "(?s)pub\\(crate\\) async fn finish_pool_move.*?if let Some\\(source\\) = self\\.records\\.publish_route_move\\(&self\\.cell, pool, db, relocation\\)\\.await\\? \\{\\s*let authority = MoveAuthority::Route\\(source\\);\\s*match self\\.dispatcher\\.dispatch\\(pool, LifecycleAct::MarkMoved \\{ name, db, to_pool: to_pool\\.clone\\(\\), authority \\}\\)\\.await \\{\\s*Ok\\(LifecycleOutcome::Moved \\{ database, to_pool: marked, \\.\\. \\}\\) if database == db && marked == to_pool => \\{\\}.*?self\\.records\\.release_route_move\\(&self\\.cell, pool, db, relocation\\)\\.await\\?;",
+        "a published route is marked at its source before its reservation is released": "(?s)pub\\(crate\\) async fn finish_pool_move.*?if let Some\\(source\\) = self\\.records\\.publish_route_move\\(&self\\.cell, pool, db, relocation\\)\\.await\\? \\{\\s*let authority = MoveAuthority::Route\\(source\\);\\s*match self\\.dispatcher\\.dispatch\\(pool, LifecycleAct::MarkMoved \\{ name, db, to_pool: to_pool\\.clone\\(\\), authority \\}\\)\\.await \\{\\s*Ok\\(LifecycleOutcome::MoveMarked \\{ database, to_pool: marked \\}\\) if database == db && marked == to_pool => \\{\\}.*?self\\.records\\.release_route_move\\(&self\\.cell, pool, db, relocation\\)\\.await\\?;",
         "fork attachment is owned by the original reservation": "if reservation_receipt\\.principal != caller\\.principal\\(\\) \\{\\s+return Err\\(Anomaly::from_code\\(crate::errors::ACCESS_DENIED, \"Caller does not own this fork reservation\"\\)\\);\\s+\\}[\\s\\S]*?let binding = ForkPublication \\{[\\s\\S]*?owner: reservation_receipt\\.clone\\(\\),[\\s\\S]*?if prior\\.owner == \\*reservation_receipt && prior\\.name\\.as_deref\\(\\) == name && prior\\.audience == \\*audience =>",
         "a fork reserves and adopts its destination before publication": "let destination = self\\.records\\.reserve_birth_pool\\(&self\\.cell, placement, child\\)\\.await\\?;[\\s\\S]*?if destination != \\*pool && self\\.records\\.read_route\\(&self\\.cell, child\\)\\.await\\?\\.is_none\\(\\) \\{\\s*let moved = self\\.execute_admitted_pool_move\\(pool, None, child, destination\\.clone\\(\\), authority\\.clone\\(\\)\\)\\.await\\?;\\s*if !matches!\\(moved, LifecycleOutcome::PoolMoved \\{ \\.\\. \\}\\) \\{\\s*return Err\\([^;\\n]+\\);\\s*\\}\\s*\\}\\s*let outcome = self\\.dispatcher\\.dispatch\\(&destination, LifecycleAct::Attach \\{ name, db: child \\}\\)\\.await\\?;"
       }
@@ -225,10 +225,10 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
+        "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "Source preparation checks the selected route after capturing the keeper version": "(?s)async fn move_out.*?let \\(version, _, standing\\) = self\\.heads\\.read_standing\\(db\\)\\.await\\?;\\s*MoveGuard \\{.*?phase: MovePhase::Adopt,\\s*\\}\\.check\\(\\)\\.await\\?;.*?apply_seal\\(db, SealOp::PrepareMove \\{ expected_version: version,"
+        "Source preparation checks the selected route after capturing the keeper version": "let observed = self\\.observe\\(db\\)\\.await\\?\\.ok_or_else\\(\\|\\| log_error\\(Refusal::NotFound\\)\\)\\?;[\\s\\S]*?guard\\.check\\(\\)\\.await\\?;\\s*let version = observed\\.head\\.version\\.0;[\\s\\S]*?log\\.fence_parked_for_move\\(&observed, fence\\.id\\(\\)\\?, fence\\.encode\\(\\)\\?\\)"
       }
     },
     {
@@ -245,7 +245,7 @@
       ],
       "require": {
         "the route reservation releases a terminal loser after receipt settlement": "(?s)let settlement = self\\.with_receipt\\(.*?let outcome = match settlement.*?else if matches!\\(outcome, LifecycleOutcome::Refused \\{ \\.\\. \\}\\) \\{\\s*self\\.records\\.abort_admitted_move\\(&self\\.cell, database, pool, order\\)\\.await\\?;",
-        "a move dispatch failure becomes a loser only on witnessed terminal source": "(?s)async fn execute_selected_route_move.*?Err\\(error\\) if \\(error\\.code == crate::errors::STANDING_STATE \\|\\| error\\.is_gone\\(\\)\\)\\s*&& self\\.move_source_ended_without_moving\\(source, database\\)\\.await\\? =>\\s*\\{\\s*Ok\\(LifecycleOutcome::Refused"
+        "a move dispatch failure becomes a loser only on witnessed terminal source": "(?s)async fn execute_selected_route_move.*?Err\\(error\\) if \\(error\\.code == crate::errors::STANDING_STATE \\|\\| error\\.code == rtdb_writer::errors::WRITER_QUARANTINED \\|\\| error\\.is_gone\\(\\)\\)\\s*&& self\\.move_source_ended_without_moving\\(source, database\\)\\.await\\? =>\\s*\\{\\s*Ok\\(LifecycleOutcome::Refused"
       }
     }
   ]

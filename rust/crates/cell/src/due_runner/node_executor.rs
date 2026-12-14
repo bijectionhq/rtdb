@@ -498,6 +498,15 @@ impl NodeDueExecutor {
     }
 
     async fn classify_head(&self, db: Db) -> Result<HeadFireState> {
+        let log = self.log.database(db.0);
+        match log.head().await {
+            Ok(head) => {
+                log.require_not_moving(&head).await.map_err(log_error)?;
+                if head.pool != self.log.scope.pool { return Ok(HeadFireState::EndMoved); }
+            }
+            Err(Refusal::NotFound) => return Ok(HeadFireState::OtherEnd),
+            Err(error) => return Err(log_error(error)),
+        }
         let Some(view) = self.acts.heads().head_view(db).await? else {
             return Ok(HeadFireState::OtherEnd);
         };
@@ -647,8 +656,9 @@ impl DueExecutor for NodeDueExecutor {
         if self.registers.control_records().holds_incoming_dues(&self.cell, &self.pool, db).await? {
             return Ok(true);
         }
-        match self.log.database(db.0).head().await {
-            Ok(head) => Ok(head.pool != self.log.scope.pool),
+        let log = self.log.database(db.0);
+        match log.head().await {
+            Ok(head) => Ok(head.pool != self.log.scope.pool || log.move_control(&head).await.map_err(log_error)?.is_some()),
             Err(Refusal::NotFound) => Ok(false),
             Err(error) => Err(log_error(error)),
         }

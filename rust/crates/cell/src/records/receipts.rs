@@ -67,6 +67,7 @@ pub enum LifecycleOutcome {
         to_pool: Pool,
         end_position: u64,
     },
+    MoveMarked { database: Db, to_pool: Pool },
     /// A pool move's receipt, once the route names `to_pool`: RTDB's route generation for that placement, which a
     /// client's pool hint takes (round 28 G3).
     PoolMoved {

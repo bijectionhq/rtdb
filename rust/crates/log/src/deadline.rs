@@ -69,6 +69,7 @@ impl DatabaseLog {
         &self, observed: Versioned<Head>, next: RowDeadlineRoots,
     ) -> WriteResult<Versioned<Head>> {
         self.check_head(&observed.value)?;
+        self.require_not_moving(&observed).await?;
         if matches!(observed.value, Head::End { .. }) {
             return Err(Refusal::Ended { current: Box::new(observed) }.into());
         }
@@ -82,6 +83,7 @@ impl DatabaseLog {
     pub async fn publish_row_deadline_fire(
         &self, observed: Versioned<Head>, next: RowDeadlineRoots,
     ) -> WriteResult<Versioned<Head>> {
+        self.require_not_moving(&observed).await?;
         if matches!(observed.value, Head::End { .. }) {
             return Err(Refusal::Ended { current: Box::new(observed) }.into());
         }
@@ -139,6 +141,7 @@ impl DatabaseLog {
 
     pub async fn settle_row_deadline_append(&self, observed: Versioned<Head>) -> WriteResult<Versioned<Head>> {
         self.check_head(&observed.value)?;
+        self.require_not_moving(&observed).await?;
         if matches!(observed.value, Head::End { .. }) {
             return Err(Refusal::Ended { current: Box::new(observed) }.into());
         }

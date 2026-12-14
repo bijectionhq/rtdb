@@ -29,7 +29,18 @@ pub(crate) fn judge_code(code: &Code) -> &'static str {
     }
 }
 
+pub fn moving(id: uuid::Uuid) -> Anomaly {
+    Anomaly::from_code(crate::errors::MOVING, "The database is moving")
+        .with_context("move-id", id.to_string().into())
+}
+
 pub(crate) fn judge_anomaly(code: &str, detail: String) -> Anomaly {
+    if code == crate::errors::MOVING.name {
+        return match uuid::Uuid::parse_str(&detail) {
+            Ok(id) => moving(id),
+            Err(_) => Anomaly::from_code(REFUSED_FAULT, "The Move refusal has an invalid identity"),
+        };
+    }
     let known = CUT_JUDGE_CODES.into_iter()
         .chain([
             LOG_MALFORMED_REQUEST, LOG_SCOPE, REFUSED_BUSY, REFUSED_CONFLICT, REFUSED_FORBIDDEN, REFUSED_INCORRECT,
