@@ -515,6 +515,8 @@ async fn a_fork_child_derives_the_same_iids_as_its_parent() {
 
 #[tokio::test]
 async fn a_lost_marker_places_no_database_in_a_lineage() {
+    use rtdb_blob::BlobStore;
+
     let cell = Cell::new();
     cell.at(1_000);
     cell.create(SIBLING).await;
@@ -526,7 +528,11 @@ async fn a_lost_marker_places_no_database_in_a_lineage() {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(put(1, 1, "erased")).await.unwrap();
     let marker = rtdb_blob::key::ObjectKey::new(format!("lost/{}", DATABASE.simple())).unwrap();
-    cell.store.put(&marker, bytes::Bytes::copy_from_slice(SIBLING.as_bytes())).await.unwrap();
+    let bytes = bytes::Bytes::copy_from_slice(SIBLING.as_bytes());
+    assert!(matches!(cell.store.put(&marker, bytes.clone()).await,
+        Err(rtdb_blob::error::Error::UnsealedKeyFamily { .. })));
+    let stored = rtdb_blob::key::ObjectKey::new(rtdb_blob::REGISTER_SPACE_PREFIX).unwrap().join(&marker).unwrap();
+    assert!(matches!(cell.leaf.create(&stored, bytes).await.unwrap(), rtdb_blob::CreateOutcome::Created(_)));
     cell.at(2_000);
     writer.transact(erase(2, 1)).await.unwrap();
     writer.retained_root(None).await.unwrap();
@@ -1481,7 +1487,9 @@ async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
     use logkeeper_contract::{CellId, FeedKey, RetireUnborn, Scope};
     use rtdb_log::ended::LogEnded;
     use rtdb_store::register::Db;
+    use rtdb_unit_store::publication::{UploadTag, WriterEpoch};
     use rtdb_unit_store::reclaim_ledger::{Claimant, CollectionRecords};
+    use rtdb_unit_store::unit_name::UnitName;
 
     use rtdb_erasure::DisposalProgress;
 
@@ -1508,7 +1516,12 @@ async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
     assert!(matches!(reclamation.collect_disposed(&cell.logs.observer(CHILD)).await.unwrap(), DisposalProgress::Remaining { .. }));
     assert!(collection.claims(CHILD).await.unwrap().contains_key(&object));
 
-    cell.plant(&object, bytes::Bytes::from_static(b"delayed staging object")).await;
+    let units = store.with_fork_staging(writer.clone());
+    let uploads = UploadTag::writer(Arc::new(units.clone()), CHILD, WriterEpoch::GENESIS);
+    let (keys, sealing) = units.confined_to(rtdb_keys::names::LineageId(CHILD.into_bytes())).publication(uploads);
+    sealing.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_seal::layout::FIXED,
+        bytes::Bytes::from_static(b"delayed staging object")).await.unwrap();
+    keys.publish().await.unwrap();
     assert!(matches!(reclamation.collect_disposed(&cell.logs.observer(CHILD)).await.unwrap(), DisposalProgress::Remaining { .. }));
     assert!(cell.stored(&object).await);
     assert!(collection.claims(CHILD).await.unwrap().contains_key(&object));
