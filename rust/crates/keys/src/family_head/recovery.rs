@@ -5,7 +5,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc};
 use async_trait::async_trait;
 use rtdb_blob::ObjectKey;
 use rtdb_crypto::{PublicKey, Signer};
-use rtdb_value::{coord::{Cut, Lsn, TimedCut}, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
+use rtdb_value::{coord::{DatabaseId, Lsn, TimedCut}, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -407,13 +407,21 @@ pub struct BucketSettlement {
     pub other_issued_material_settled: bool,
 }
 
+/// The database, logical batch position and operation ordinal of one committed erasure.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct ErasureAddress {
+    pub database: DatabaseId,
+    pub position: NonZeroU64,
+    pub ordinal: u32,
+}
+
 #[async_trait]
 pub trait ReplicaJournal: Send + Sync {
     /// Open the complete shipment set for this erase from the witnessed state
     /// root after the forced append or tenure boundary and shipment freeze.
     /// Return None while coverage is open or unknown. An empty set attests the
     /// freeze accounted for every possible destination and none was selected.
-    async fn frozen_shipments(&self, head: &FamilyHeader, erase: Cut) -> Result<Option<Vec<Bucket>>>;
+    async fn frozen_shipments(&self, head: &FamilyHeader, erase: ErasureAddress) -> Result<Option<Vec<Bucket>>>;
 
     /// Read each exact regional generation, escrow and all recorded issued
     /// material for the named bucket from their durable authorities.
@@ -422,10 +430,10 @@ pub trait ReplicaJournal: Send + Sync {
 
 impl ReplicaSettlement {
     pub async fn for_erase(
-        _active: &RecoveryActivation, family: &FamilyHead, journal: &dyn ReplicaJournal, erase: Cut,
+        _active: &RecoveryActivation, family: &FamilyHead, journal: &dyn ReplicaJournal, erase: ErasureAddress,
     ) -> Result<Self> {
-        if erase.database_id() == [0; 16] || erase.position() == 0 {
-            return Err(fault("Replica settlement needs the exact erase cut"));
+        if erase.database == DatabaseId::default() {
+            return Err(fault("Replica settlement needs the exact erasure address"));
         }
         let head = family.read().await?;
         let Some(buckets) = journal.frozen_shipments(&head, erase).await? else {

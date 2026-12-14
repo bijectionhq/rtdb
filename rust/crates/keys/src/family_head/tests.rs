@@ -306,24 +306,22 @@ async fn earlier_source_disposal_supersedes_a_preparation_and_blocks_a_fresh_sea
 async fn replica_settlement_requires_the_committed_frozen_inventory_and_its_exact_buckets() {
     use std::num::NonZeroU64;
     use crate::Generation;
-    use rtdb_value::coord::Cut;
     use super::recovery::{
-        Bucket, BucketSettlement, RegionalKey, RegionalSettlement, ReplicaJournal, ReplicaSettlement,
+        Bucket, BucketSettlement, ErasureAddress, RegionalKey, RegionalSettlement, ReplicaJournal, ReplicaSettlement,
     };
 
     struct Shipments {
         head: HeadIdentity,
-        erase: Cut,
+        erase: ErasureAddress,
         frozen: Option<Vec<Bucket>>,
         settled: BucketSettlement,
     }
 
     #[async_trait]
     impl ReplicaJournal for Shipments {
-        async fn frozen_shipments(&self, head: &FamilyHeader, erase: Cut) -> Result<Option<Vec<Bucket>>> {
+        async fn frozen_shipments(&self, head: &FamilyHeader, erase: ErasureAddress) -> Result<Option<Vec<Bucket>>> {
             assert_eq!(head.identity(), self.head);
-            assert_eq!(erase, self.erase);
-            Ok(self.frozen.clone())
+            Ok(if erase == self.erase { self.frozen.clone() } else { None })
         }
 
         async fn bucket_settlement(&self, _: &Bucket) -> Result<BucketSettlement> {
@@ -335,8 +333,8 @@ async fn replica_settlement_requires_the_committed_frozen_inventory_and_its_exac
     let (home, journal, _, _) = family_head();
     let start = successor(&home, None, 1);
     home.commit(&start).await.unwrap();
-    let erase = Cut::new([2; 16], 9);
-    let database = DatabaseId(erase.database_id()).uuid();
+    let erase = ErasureAddress { database: DatabaseId([2; 16]), position: NonZeroU64::new(9).unwrap(), ordinal: 7 };
+    let database = erase.database.uuid();
     let bucket = Bucket {
         domain: home.family.domain.as_str().to_owned(), database, founder: home.family.founder,
         class: "example".into(), epoch: NonZeroU64::MIN, start: Timestamp(10), expires_at: Timestamp(40),
@@ -355,6 +353,8 @@ async fn replica_settlement_requires_the_committed_frozen_inventory_and_its_exac
     assert_eq!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.unwrap(), ReplicaSettlement::Pending);
     shipments.frozen = Some(Vec::new());
     assert_eq!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.unwrap(), ReplicaSettlement::Settled);
+    let sibling = ErasureAddress { ordinal: 8, ..erase };
+    assert_eq!(ReplicaSettlement::for_erase(&active, &home, &shipments, sibling).await.unwrap(), ReplicaSettlement::Pending);
     shipments.frozen = Some(vec![bucket.clone()]);
     shipments.settled.bucket.escrow.number += 1;
     assert!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.is_err());

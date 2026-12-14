@@ -11,6 +11,7 @@
 -- An authorized original committed retry opens that outcome before fresh-work admission.
 -- In the bucketed recovery epoch, the frozen shipment inventory supplies the complete Replica settlement scope.
 -- The Replica owner opens that exact erase's frozen inventory from a quorum-selected committed family head.
+-- The inventory key includes the erasure's operation ordinal, so a sibling erase at the same batch position supplies no settlement evidence.
 -- An unavailable or still-open inventory supplies no terminal evidence, while a certified empty inventory supplies an empty scope.
 -- Journal evidence must name each exact bucket and its generations from that inventory.
 -- Replica stays pending until both regions report durable bucket tombstones, escrow has irreversibly expired and all issued material has settled.
