@@ -63,7 +63,7 @@ impl<'q> VectorCandidates<'q> {
         inspected: &'read mut VectorStatistics,
     ) -> impl Iterator<Item = Result<VectorCandidate>> + 'read {
         let range = prefix_range(vector_cell_prefix(source.place(), generation, path));
-        source.sections().scan_valid(&range, self.window, self.now).filter_map(move |entry| {
+        source.sections().scan_valid_slices(&range, self.window, self.now).filter_map(move |entry| {
             let candidate = self.candidate(entry).and_then(|candidate| {
                 *inspected = inspected.combine(VectorStatistics { inspected: 1, covered_candidates: candidate.is_some() as usize })?;
                 Ok(candidate)
@@ -88,11 +88,12 @@ impl<'q> VectorCandidates<'q> {
         self.inspect(source).filter_map(|candidate| candidate.transpose())
     }
 
+    /// A source version can contribute more than one surviving slice to the ranking.
     fn inspect<'read>(
         &'read self, source: &'read impl RankedSectionSource,
     ) -> impl Iterator<Item = Result<Option<VectorCandidate>>> + 'read {
         let range = vector_flat_range(source.place());
-        source.sections().scan_valid(&range, self.window, self.now).into_iter().map(|entry| self.candidate(entry))
+        source.sections().scan_valid_slices(&range, self.window, self.now).into_iter().map(|entry| self.candidate(entry))
     }
 
     fn candidate(&self, entry: &SignedEntry) -> Result<Option<VectorCandidate>> {
