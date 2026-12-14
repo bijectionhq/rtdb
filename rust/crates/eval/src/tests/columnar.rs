@@ -1040,3 +1040,39 @@ fn arrow_kernels_keep_null_only_result_types_without_hiding_nonfinite_round_resu
     assert_eq!(result.value(0).unwrap(), Value::F64(f64::INFINITY));
     assert_eq!(result.value(1).unwrap(), Value::Null);
 }
+
+#[test]
+fn deferred_concatenation_dispatches_on_runtime_binary_types() {
+    let effects = DeterministicEffects::new(Seed(22), FaultPlan::empty())
+        .unwrap()
+        .effects();
+    let budget = MemoryBudget::new(1 << 20);
+    let scope = AllocationScope::new(&budget).unwrap();
+    let ctx = test_ctx(&effects, &budget, &scope, &[]);
+    let parameter = |index| Expr::Parameter {
+        index,
+        data_type: LogicalType::Nothing,
+    };
+    let schema = Schema::new(vec![int_field(0, "x")]).unwrap();
+    let condition = Expr::binary(
+        BinaryOp::Gt,
+        Expr::column(ColumnId(0), LogicalType::Scalar(ScalarType::I64)),
+        Expr::Literal(Value::I64(0)),
+    );
+    let left = Expr::Case {
+        branches: vec![(condition, parameter(0))],
+        otherwise: Box::new(parameter(1)),
+    };
+    let expr = Expr::binary(BinaryOp::Concat, left, parameter(2));
+    let program = Program::bind_builtin(&expr, &schema).unwrap();
+    let params = &[
+        Value::Binary(vec![1]),
+        Value::Binary(vec![2]),
+        Value::Binary(vec![3]),
+    ][..];
+    let mut run = ProgramRun::with_builtins(&program, &params);
+    let batch = batch_with_i64(vec![Value::I64(1), Value::I64(0)], &budget);
+    let (column, _charge) = run.eval_column(&batch, &ctx).unwrap();
+    assert_eq!(column.value(0).unwrap(), Value::Binary(vec![1, 3]));
+    assert_eq!(column.value(1).unwrap(), Value::Binary(vec![2, 3]));
+}

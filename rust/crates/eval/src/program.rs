@@ -41,7 +41,8 @@ impl<const N: usize> BoundOperator<N> {
         let selected = catalog.select_scalar(scalar, &declared);
         let column = match &selected {
             Ok(Selected::Compute { dispatch: ComputeDispatch::Single(handle), .. })
-                if catalog.compute_overload(*handle).is_ok_and(|overload| {
+                if !declared.contains(&LogicalType::Nothing)
+                    && catalog.compute_overload(*handle).is_ok_and(|overload| {
                     matches!(overload.kernel, rtdb_lang::Kernel::Column { .. })
                 }) => Some(*handle),
             _ => None,

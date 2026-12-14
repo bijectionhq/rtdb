@@ -28,7 +28,10 @@ impl<'a, A: Array + 'static, V> ArrowInput<'a, A, V> {
             Operand::Column { array, .. } if array.data_type() == &DataType::Null => {
                 Some(Self::Constant(None))
             }
-            Operand::Column { array, .. } => array.as_any().downcast_ref().map(Self::Array),
+            Operand::Column { array, field, .. } if field.metadata().is_empty() => {
+                array.as_any().downcast_ref().map(Self::Array)
+            }
+            Operand::Column { .. } => None,
         }
     }
 
