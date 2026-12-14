@@ -8,7 +8,6 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cg
-import graphlib
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
@@ -395,25 +394,6 @@ def check_main(meta):
     for problem in problems:
         print('crate-graph:', problem)
     return int(bool(problems))
-
-
-def report(out):
-    crates, edges = graphlib.load(out)
-    rows = []
-    for edge in edges.values():
-        src, dst, kind = (edge[k] for k in ('src', 'dst', 'kind'))
-        if src not in MAP or dst not in MAP or permits(src, dst, kind):
-            continue
-        category = 'band' if kind == 'normal' and points_upward(src, dst) else 'boundary'
-        rows.append(dict(src=src, dst=dst, kind=category, dependency_kind=kind, src_band=MAP[src], dst_band=MAP[dst],
-                         prod=edge['prod'], feature=edge['feature'], test=edge['test'], optional=edge['optional']))
-    with open(Path(out) / 'ideal.json', 'w') as stream:
-        json.dump(dict(map=MAP, inversions=rows), stream, indent=1)
-    for band in BANDS:
-        print(f'{band}: ' + ', '.join(n for n, b in MAP.items() if b == band and n in crates))
-    print('\nFORBIDDEN DEPENDENCIES')
-    for row in sorted(rows, key=lambda row: (row['dependency_kind'], row['src'], row['dst'])):
-        print(describe((row['dependency_kind'], row['src'], row['dst'])))
 
 
 if __name__ == '__main__':

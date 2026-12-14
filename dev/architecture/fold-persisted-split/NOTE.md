@@ -7,7 +7,7 @@ Every move below is an equivalence change: no behaviour, wire format, schema ide
 ## Evidence
 
 The crate holds 54,287 lines of Rust in `src/` and 711 in `tests/`; 17 workspace crates depend on it.
-The module graph comes from `tools/crate-graph/modgraph.py`'s `Model`: production references, `pub use` re-exports resolved to the declaring module, `history` and `catalog` taken two levels deep.
+The [historical module graph tool](https://github.com/bijectionhq/rtdb/blob/1ad00e2e943afa3f40ff27293a3e827a3022daac/tools/crate-graph/modgraph.py) used production references, resolved `pub use` re-exports to the declaring module, and took `history` and `catalog` two levels deep.
 One strongly connected component holds 50 of the 77 units and 42,723 lines, and needs 70 backward edges cut.
 
 Three findings decide the shape.

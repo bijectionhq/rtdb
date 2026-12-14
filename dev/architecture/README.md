@@ -424,6 +424,4 @@ The layer permissions alone would admit some of them, so each is its own rule in
 
 ## Known violations
 
-The declared dependency edges below come from `tools/crate-graph/run.sh` (`edges.json` and `graph.txt`).
-
 The dependency allowlist is empty.
