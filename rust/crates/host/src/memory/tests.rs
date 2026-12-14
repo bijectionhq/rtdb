@@ -265,6 +265,8 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
     let (node, node_driver) = assemble(spec, media.providers("pool-a").await.unwrap()).await.unwrap();
     let node_run = tokio::spawn(node_driver.run());
     let serving = tokio::time::timeout(Duration::from_secs(45), node.lifecycle().serving()).await.unwrap().unwrap();
+    assert!(serving.grpc.is_some());
+    assert_eq!(serving.flight, serving.grpc);
     tokio::time::timeout(Duration::from_secs(45), control.lifecycle().serving()).await.unwrap().unwrap();
     let (mut client, holder, _) = hosted_cell_client(&media, serving.client.as_ref().unwrap(), "pool-a").await;
 
@@ -586,6 +588,8 @@ async fn a_node_assembled_over_memory_media_serves_and_drains_on_shutdown() {
     let peer = addresses.peer.as_ref().unwrap();
     assert!(peer.as_memory().is_some());
     assert!(addresses.client.as_ref().unwrap().as_memory().is_some());
+    assert_eq!(addresses.pgwire, addresses.client);
+    assert_eq!(addresses.flight, None);
     let server = handle.server().unwrap();
     let pgwire = server.addresses().pgwire.as_ref().unwrap();
     assert!(pgwire.as_memory().is_some());

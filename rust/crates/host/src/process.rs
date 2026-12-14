@@ -808,8 +808,12 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     heads.access().install_owner_time_seats(agent.seats());
     {
         let (registers, pool, node) = (registers.clone(), agent.pool().clone(), rtdb_store::register::NodeId::new(agent.node_id()));
+        let pgwire_address = pgwire.as_ref().map(|_| client_address.clone());
+        let grpc_address = server.addresses().grpc.as_ref();
+        let flight_address = server.flight().and(grpc_address).cloned();
         let addresses = Addresses {
-            peer: Some(peer_address), client: Some(client_address), grpc: server.addresses().grpc.clone(),
+            peer: Some(peer_address), client: Some(client_address), pgwire: pgwire_address,
+            grpc: grpc_address.cloned(), flight: flight_address,
             listen: Vec::new(), node: Some(agent.node_id().to_owned()),
         };
         let monotonic = Arc::clone(effects.monotonic());

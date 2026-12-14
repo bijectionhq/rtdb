@@ -22,8 +22,12 @@ pub struct Addresses {
     pub peer: Option<rtdb_net::NetAddress>,
     /// Where the edge splices clients to a node.
     pub client: Option<rtdb_net::NetAddress>,
-    /// The node's own gRPC listener, which serves Flight SQL and RTDB's gRPC services.
+    /// Where the node's client front accepts pgwire, when served there.
+    pub pgwire: Option<rtdb_net::NetAddress>,
+    /// The node's own gRPC listener, which serves RTDB's gRPC services.
     pub grpc: Option<rtdb_net::NetAddress>,
+    /// The node's gRPC listener when it serves Flight SQL.
+    pub flight: Option<rtdb_net::NetAddress>,
     /// The listeners of a worker or the edge.
     pub listen: Vec<rtdb_net::NetAddress>,
     /// The node's member id, once it has published its member record.
