@@ -2058,10 +2058,15 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
     let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None }))
         .await.unwrap().into_parts();
     let segment = hot.value.segment().unwrap();
-    let writer = writer.unwrap();
-    for at in 1_u64..=4 {
-        writer.send(Lsn(at), vec![evidence_record(writer.segment().id, &at.to_be_bytes())]).unwrap().await.unwrap();
+    let writer = Seat::new(writer.unwrap(), Vec::new(), std::time::Instant::now);
+    for at in 1_u64..=3 {
+        writer.append(Lsn(at), vec![evidence_record(segment.id, &at.to_be_bytes())], AppendKind::Other).await.unwrap();
     }
+    let seals = fixture.log.seals_after(&segment, Lsn(0), 3).await.unwrap();
+    writer.roll(segment.id, None).await.unwrap();
+    let successor = writer.segment();
+    assert_eq!(successor.genesis.base, Lsn(4));
+    writer.append(Lsn(4), vec![evidence_record(successor.id, &4_u64.to_be_bytes())], AppendKind::Other).await.unwrap();
     let fields = RestoredControlFields {
         marker_position: Lsn(5),
         marker_version: rtdb_value::coord::Version(5),
@@ -2075,13 +2080,13 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
         [0xb1; 32],
         b"restore payload",
     );
-    writer.send(Lsn(5), vec![restore_record]).unwrap().await.unwrap();
-    let seals = fixture.log.seals_after(&segment, Lsn(0), 5).await.unwrap();
+    writer.append(Lsn(5), vec![restore_record], AppendKind::Other).await.unwrap();
+    let restore_seals = fixture.log.seals_after(&successor, Lsn(3), 2).await.unwrap();
     let log = fixture.logs.of(&pool).await.unwrap().database(db.0);
     let route = fixture.heads.clone().bind(reader(&["orders"]).await, None);
     let id = query(db).database_id;
 
-    let restore = sealed_restore_from_singleton(&segment.genesis, seals[4], restore_frame, restore_opening);
+    let restore = sealed_restore_from_singleton(&successor.genesis, restore_seals[1], restore_frame, restore_opening);
     log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &restore).await.unwrap();
 
     let expected_undone = Reason::Undone(proto::refusal::Undone {
@@ -2098,8 +2103,8 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
     let undone_genesis = proto::SealsAfterRequest {
         database_id: id.clone(),
         start: Some(Start::Genesis(proto::GenesisStart {
-            segment_id: Bytes::copy_from_slice(&segment.genesis.id().0.to_be_bytes()),
-            chain_base: Bytes::copy_from_slice(&chain_base(segment.genesis.id())),
+            segment_id: Bytes::copy_from_slice(&successor.id.0.to_be_bytes()),
+            chain_base: Bytes::copy_from_slice(&chain_base(successor.id)),
             position: 3,
         })),
         through: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),

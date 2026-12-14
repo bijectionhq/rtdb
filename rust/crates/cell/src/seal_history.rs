@@ -85,13 +85,13 @@ impl SealHistory {
     ) -> Result<Vec<SealedFrames>, HistoryError> {
         let database = rtdb_log::log_address::database(&log.db);
         let archive = Archive::new(self.store.as_ref(), &self.domain, database);
-        let (at, begins_at_genesis) = match &start {
-            HistoryStart::After(after) => (batch(after)?.last, false),
-            HistoryStart::Genesis { position, .. } => (*position, true),
+        let at = match &start {
+            HistoryStart::After(after) => batch(after)?.last,
+            HistoryStart::Genesis { position, .. } => *position,
         };
-        self.check_head(log, at, through, begins_at_genesis).await?;
-        let page = Self::read_page(&archive, log, start, at, through, max).await;
-        self.check_head(log, at, through, begins_at_genesis).await?;
+        self.check_head(log, &start, at, through).await?;
+        let page = Self::read_page(&archive, log, &start, at, through, max).await;
+        self.check_head(log, &start, at, through).await?;
         page
     }
 
@@ -181,16 +181,16 @@ impl SealHistory {
     }
 
     async fn read_page(
-        archive: &Archive<'_>, log: &DatabaseLog, start: HistoryStart, mut at: Lsn, through: Lsn, max: usize,
+        archive: &Archive<'_>, log: &DatabaseLog, start: &HistoryStart, mut at: Lsn, through: Lsn, max: usize,
     ) -> Result<Vec<SealedFrames>, HistoryError> {
         if at > through { return Err(HistoryError::Discontinuous); }
         let (mut after, genesis) = match start {
             HistoryStart::After(after) => {
-                Self::check_anchor(archive, log, &after).await?;
-                (Some(after), None)
+                Self::check_anchor(archive, log, after).await?;
+                (Some(after.clone()), None)
             }
             HistoryStart::Genesis { segment, chain, position } => {
-                (None, Some(Self::check_genesis(archive, log, segment, chain, position).await?))
+                (None, Some(Self::check_genesis(archive, log, *segment, *chain, *position).await?))
             }
         };
         let mut result = Vec::new();
@@ -288,7 +288,7 @@ impl SealHistory {
         Ok(result)
     }
 
-    async fn check_head(&self, log: &DatabaseLog, at: Lsn, through: Lsn, begins_at_genesis: bool) -> Result<(), HistoryError> {
+    async fn check_head(&self, log: &DatabaseLog, start: &HistoryStart, at: Lsn, through: Lsn) -> Result<(), HistoryError> {
         let observed = log.observe_head().await.map_err(log_error)?;
         let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(log_error)?;
         if floor.position > 0 {
@@ -301,14 +301,26 @@ impl SealHistory {
         if observed.last_restore(&log.db)?.is_none() {
             return Ok(());
         }
-        let start = (!begins_at_genesis && at != through).then_some(at);
-        for boundary in start.into_iter().chain(std::iter::once(through)).filter(|&boundary| boundary != Lsn(0)) {
+        let (first, genesis) = match *start {
+            HistoryStart::Genesis { segment, chain, .. } if at < through => {
+                (Some(Lsn(at.0 + 1)), Some((segment, chain)))
+            }
+            HistoryStart::Genesis { .. } => (None, None),
+            HistoryStart::After(_) => ((at < through).then_some(at), None),
+        };
+        for boundary in first.into_iter().chain((first != Some(through)).then_some(through)).filter(|&boundary| boundary != Lsn(0)) {
             let frame = match live_frame(log, &observed, boundary).await? {
                 Some(frame) => frame,
                 None => self.kept_frame(log, boundary).await?.ok_or(HistoryError::Unsealable)?,
             };
             if frame.position()? != boundary || !frame.witness.genesis.db.same_database(&log.db) {
                 return Err(HistoryError::Discontinuous);
+            }
+            if first == Some(boundary) && let Some((segment, chain)) = genesis {
+                let opened = &frame.witness.genesis;
+                if opened.base != boundary || opened.id() != segment || chain_base(segment) != chain {
+                    return Err(HistoryError::Discontinuous);
+                }
             }
             let version = frame.checked_home_version(log.database().into(), boundary, log.facts())?;
             if let Some(mark) = observed.undone_restore(&log.db, version)? {

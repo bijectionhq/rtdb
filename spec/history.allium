@@ -71,6 +71,7 @@
 -- Root collection and pool adoption resolve archived floor evidence by the signed version.
 -- For adoption the physical floor frame must lie at or below the moved log cut.
 -- SealsAfter accepts physical endpoints and authenticates their versions before judging an undone interval.
+-- For a genesis start, the first signed frame must open the named segment and its chain base, and its own version is judged for undo.
 -- R84 fence floors are persisted with the head's registers only after a fence scope exists.
 -- Restore keeps entries and seals from the head and clears all confirmations.
 -- Birth joins the latest source listings independently of the data cut and clears confirmations and enrollment bits.
