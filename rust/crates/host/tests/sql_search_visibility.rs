@@ -163,16 +163,20 @@ async fn label_visibility_precedes_expression_errors_and_scopes_the_exact_corpus
     assert_eq!(query(&mixed, [1], rank).await?, expected_rank);
     assert_eq!(expected_rank.len(), 1);
     assert_eq!(expected_rank[0][0], Value::I64(1));
-    assert_ne!(query(&mixed, [1, 2], rank).await?, expected_rank);
+    let both_labels_rank = query(&mixed, [1, 2], rank).await?;
+    assert_ne!(both_labels_rank, expected_rank);
+    let exact = Some(rtdb_query::TextStatisticsFootprint {
+        exact_statistics: true, text_statistics_partition_limit: false,
+    });
     let (ranked, footprint) = open(&mixed, [1], rank, true).await?;
-    assert_eq!(footprint, Some(rtdb_query::TextStatisticsFootprint::default()));
+    assert_eq!(footprint, exact);
     let mut ranked = ranked;
     let batch = ranked.next_batch().await?.unwrap();
     assert_eq!(rtdb_columnar::read_value(batch.as_record_batch().schema_ref().field(1), batch.as_record_batch().column(1).as_ref(), 0)?, expected_rank[0][1]);
-    let (_, footprint) = open(&mixed, 1..=65, rank, true).await?;
-    assert_eq!(footprint, Some(rtdb_query::TextStatisticsFootprint {
-        exact_statistics: true, text_statistics_partition_limit: true,
-    }));
+    let (mut ranked, footprint) = open(&mixed, 1..=65, rank, true).await?;
+    assert_eq!(footprint, exact);
+    let batch = ranked.next_batch().await?.unwrap();
+    assert_eq!(rtdb_columnar::read_value(batch.as_record_batch().schema_ref().field(1), batch.as_record_batch().column(1).as_ref(), 0)?, both_labels_rank[0][1]);
 
     let divide = "SELECT _id, 100 / divisor FROM docs ORDER BY _id";
     let public = query(&visible, [1], divide).await?;
