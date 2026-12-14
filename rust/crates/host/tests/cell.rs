@@ -925,12 +925,13 @@ async fn after_search_a_fork_and_an_erase_a_refused_loss_reclaims_its_successors
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
     let cell = Cell::new();
-    let node = cell.start_node_with(NodeOptions { segment_lifetime: Some(Duration::from_secs(2)), ..NodeOptions::default() }).await.unwrap();
+    let node = cell.start_node_with(NodeOptions { max_segment_records: Some(16), ..NodeOptions::default() }).await.unwrap();
     let db = cell.create("orders", &node).await.unwrap();
     node.put(db, &[(1, "plaintext-one")]).await.unwrap();
     let (Head::Hot { segment: s1, genesis: g1, .. }, version) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
     assert_eq!(version, HeadVersion(2));
     assert!(matches!(cell.segment_key(POOL, db, s1).await.unwrap(), SegmentKey::Present(_)), "S1 has its K_S");
+    let _session = node.session(db).await.unwrap();
     for member in &g1.members {
         if let Ok(records) = cell.stored(POOL, member.keeper, s1).await.unwrap() {
             assert!(records.iter().all(|(_, record)| !contains(&record.bytes, b"plaintext-one")), "keepers hold ciphertext only");
@@ -943,32 +944,16 @@ async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
     let s2 = rolled_past(&node, db, s1).await;
     assert!(matches!(cell.segment_key(POOL, db, s2).await.unwrap(), SegmentKey::Present(_)), "S2 has its K_S");
     put_after_roll(&node, db, &[(2, "plaintext-two")]).await;
-    let before = head_cases(&cell, &node, db).await.last().unwrap().version;
-    // The served writer exposes no flush to the harness: the covering checkpoint is the park's root's.
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            let _session = session_after_handoff(&node, db).await;
-            match node.checkpoint(db).await {
-                Ok(_) => break,
-                Err(error) if error.is_not_here()
-                    || [rtdb_log::errors::NO_WRITER, rtdb_writer::errors::PARK_TAIL_RETAINED].contains(&error.code) =>
-                {
-                    tokio::time::sleep(Duration::from_millis(50)).await;
-                }
-                Err(error) => panic!("the park that roots D: {error:?}"),
-            }
-        }
-    }).await.expect("the roll leaves a serving writer that can park");
-    assert!(retired(&cell, db, s1).await, "the drop under a covering checkpoint deletes S1's K_S");
-    // A park of a segment within its roll lead rolls first. Recorded-cut edits can advance Hot or Cold revisions.
     let cases = head_cases(&cell, &node, db).await;
-    let since: Vec<&HeadRecord> = cases.iter().filter(|case| case.version > before).collect();
-    let parked = since.iter().position(|case| matches!(case.head, Register::Cold(..))).expect("the park seals Cold");
-    assert!(since[..parked].iter().all(|case| matches!(case.head, Register::Hot { .. })), "{since:?}");
-    let seal = since[parked];
-    assert!(since[parked..].iter().all(|case| case.head == seal.head && case.nonce == seal.nonce),
-        "only annex edits follow the park: {since:?}");
-    assert_eq!(since.last().unwrap().version.0, before.0 + since.len() as u64, "every revision is accounted for");
+    let base = cases.iter().find_map(|case| match &case.head {
+        Register::Hot { segment, genesis, .. } if *segment == s2 => Some(genesis.base.0),
+        _ => None,
+    }).expect("S2 has a recorded genesis");
+    let seat = node.seats().held(db).expect("the session has a serving writer");
+    let (through, _) = seat.maintenance().retained_root(None).await.unwrap();
+    assert!(through >= base.saturating_sub(1), "the checkpoint covers S1's end");
+    assert!(retired(&cell, db, s1).await, "the drop under a covering checkpoint deletes S1's K_S");
+    assert_hot_after_install(&head_cases(&cell, &node, db).await, s1);
 
     let reading = node.log().segments.read(&SegmentRef::new(g1.clone()), Lsn(1), 16).await;
     assert!(reading.is_err(), "a reader of S1's records is refused once its key is gone: {reading:?}");
@@ -1310,6 +1295,7 @@ async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_
     let (Head::Hot { segment: s1, .. }, version) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
     assert_eq!(version, HeadVersion(2));
     assert!(matches!(cell.segment_key(POOL, db, s1).await.unwrap(), SegmentKey::Present(_)), "S1 has its K_S");
+    let _session = node.session(db).await.unwrap();
 
     // A loaded run may reseal a segment onto fresh members as soon as it is installed: the poll may see a later
     // segment than the roll's, so S2 is the segment the CAS after S1's installed.
@@ -2221,8 +2207,12 @@ async fn a_dropped_parent_is_reclaimed_around_what_its_live_fork_child_still_rea
     let session = node.session(parent).await.unwrap();
     node.put(parent, &[(1, "inherited")]).await.unwrap();
     let (child, _) = node.fork(parent, "child", None, None).await.unwrap();
-    drop(session);
+    let before_parent_write = uploads(&cell).await;
     node.put(parent, &[(2, "parent only")]).await.unwrap();
+    node.seats().held(parent).expect("the parent's session holds it").maintenance().retained_root(None).await.unwrap();
+    let parent_only = uploads(&cell).await.difference(&before_parent_write).cloned().collect::<std::collections::BTreeSet<_>>();
+    assert!(!parent_only.is_empty(), "the parent published objects after the child's fork");
+    drop(session);
     let (Head::Hot { segment, .. }, _) = node.head_version(parent).await.unwrap() else { panic!("the write woke the parent") };
 
     assert!(matches!(node.drop_db(parent, "parent").await.unwrap(), LifecycleOutcome::Dropped { .. }));
@@ -2238,8 +2228,9 @@ async fn a_dropped_parent_is_reclaimed_around_what_its_live_fork_child_still_rea
     let disposal = CollectionRecords::new(&objects);
     assert!(disposal.disposal_settled(parent.0).await.unwrap().is_none(), "the live child still pins the parent");
     let left = uploads(&cell).await;
-    assert!(left.is_subset(&dropped) && left.len() < dropped.len(),
-        "the pass collects what the child does not read ({} before, {} after)", dropped.len(), left.len());
+    assert!(left.is_subset(&dropped) && left.is_disjoint(&parent_only),
+        "the pass collects the parent's new uploads: {:?}. {}", left.intersection(&parent_only).collect::<Vec<_>>(),
+        storage_disposal_state(&cell, &node, parent).await);
     assert!(under(&cell, &format!("collection/roots/{}", parent.0.simple())).await.is_empty(), "the parent's roots are deregistered");
     assert_eq!(written(&node, child).await, docs(&[(1, "inherited")]), "the child keeps what it inherited");
     node.put(child, &[(3, "child")]).await.unwrap();
@@ -2275,7 +2266,24 @@ async fn wait_for_storage_disposal(cell: &Cell, node: &Node, databases: &[Db]) {
         pending = still_pending;
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    panic!("storage disposal still pending for {pending:?}");
+    let mut states = Vec::new();
+    for db in pending {
+        states.push(storage_disposal_state(cell, node, db).await);
+    }
+    panic!("storage disposal still pending: {states:?}");
+}
+
+async fn storage_disposal_state(cell: &Cell, node: &Node, db: Db) -> String {
+    let objects = cell.objects();
+    let disposal = CollectionRecords::new(&objects);
+    let end = head(node, db).await;
+    let root = node.storage().newest_root(db.0).await.unwrap().map(|root| root.through);
+    let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(node.storage().store().as_ref(), node.storage().domain_name(), db.0);
+    let certified = archive.certified_ranges().await.unwrap();
+    let roots = disposal.has_registered_root(db.0).await.unwrap();
+    let final_retirement = disposal.has_final_retirement(db.0).await.unwrap();
+    let tombstones = disposal.tombstones(db.0).await.unwrap().len();
+    format!("{db}: end {:?}, newest root {root:?}, archive {certified:?}, registered roots {roots}, final retirement {final_retirement}, {tombstones} tombstones", end.recorded())
 }
 
 async fn under(cell: &Cell, prefix: &str) -> Vec<String> {
