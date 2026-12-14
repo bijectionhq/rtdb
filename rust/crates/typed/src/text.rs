@@ -307,7 +307,7 @@ impl<'a> TextRead<'a> {
             if mode.needs_postings() {
                 let range = prefix_range([place.as_slice(), term.prefix.as_slice()].concat());
                 match mode {
-                    epochs::RareTerm::Exact => df += i128::from(index.summary_valid(&range, self.window, self.now).rows),
+                    epochs::RareTerm::Exact => df += index.summary_valid(&range, self.window, self.now).rows,
                     epochs::RareTerm::Except(_) => {
                         for entry in index.scan_valid(&range, self.window, self.now) {
                             let label = labels.get(&entry.version).copied().ok_or_else(corrupt_posting)?;
@@ -325,8 +325,8 @@ impl<'a> TextRead<'a> {
     /// The exact signed corpus for one admitted place, after retractions and before the row filter.
     pub fn statistics(&self, source: &impl RankedSectionSource, staged: &Staged) -> TextStatistics {
         let documents = self.summary(source, staged, &[TEXT_DOCUMENT]);
-        let frequencies = self.terms.iter().map(|term| i128::from(self.summary(source, staged, &term.prefix).rows)).collect();
-        TextStatistics { documents: i128::from(documents.rows), length: i128::from(documents.length), frequencies }
+        let frequencies = self.terms.iter().map(|term| self.summary(source, staged, &term.prefix).rows).collect();
+        TextStatistics { documents: documents.rows, length: documents.length, frequencies }
     }
 
     /// Combine disjoint selected places, then add all admitted staged additions, including at staged-only places.

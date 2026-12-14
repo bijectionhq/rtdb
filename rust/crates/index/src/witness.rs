@@ -247,7 +247,7 @@ impl MembershipRange {
                     Some(window) => entry.temporal_bounds().map_or(0, |(slice, _)| slice.within(window)),
                     None => 1,
                 };
-                *delta.entry(member).or_default() += width * i128::from(entry.signed_summary().rows);
+                *delta.entry(member).or_default() += width * entry.signed_summary().rows;
             }
         }
         if delta.values().any(|rows| *rows != 0) { Effect::Recheck } else { Effect::Stable }
@@ -529,6 +529,8 @@ impl<A: Clone> DerivedFootprint<A> {
     pub fn with_text_epochs(mut self, epochs: TextEpochs) -> Self {
         if let Some(projection) = self.projections.first_mut() {
             projection.epochs = Arc::new(epochs);
+        } else {
+            debug_assert!(epochs.is_empty(), "text epochs require a projection footprint");
         }
         self
     }

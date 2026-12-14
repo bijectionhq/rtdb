@@ -64,8 +64,8 @@ impl<T: AxisValue> Node<T> {
     fn less(node: &Arc<Self>, amount: i128) -> Result<Arc<Self>> {
         let Some(minimum) = node.minimum.filter(|_| amount != 0) else { return Ok(Arc::clone(node)); };
         if amount > minimum { return Err(invalid()); }
-        let value = T::from_count(minimum - amount);
-        let removed = node.removed + amount;
+        let value = T::from_count(minimum.checked_sub(amount).ok_or_else(invalid)?);
+        let removed = node.removed.checked_add(amount).ok_or_else(invalid)?;
         if let Some(minimum) = value.count() {
             return Ok(Arc::new(Self { minimum: Some(minimum), removed, ..node.as_ref().clone() }));
         }

@@ -158,10 +158,7 @@ impl ContributorDigest {
             &entry.key[..entry.key.len() - rest.len()]
         });
         let mut digest = Sha256::new_with_prefix(b"rtdb.index/count-contributor/v1\0");
-        digest.update(entry.version.iid);
-        digest.update(entry.version.system_from.to_be_bytes());
-        digest.update(entry.version.version.to_be_bytes());
-        digest.update(entry.version.ordinal.to_be_bytes());
+        digest.update(entry.version.to_bytes());
         if let Some((slice, _)) = entry.temporal_bounds() {
             digest.update([1]);
             digest.update(slice.from.to_be_bytes());

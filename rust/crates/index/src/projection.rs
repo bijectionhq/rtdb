@@ -502,6 +502,9 @@ impl Projection {
         }
         let mut sums = BTreeSet::new();
         for sum in &self.sums {
+            if sum.name().is_empty() {
+                return Err(invalid("An index projection has an empty sum column declaration"));
+            }
             if let SumColumn::Decimal { precision, scale, .. } = sum
                 && (!(1..=38).contains(precision) || scale > precision)
             {
@@ -510,6 +513,9 @@ impl Projection {
             if !sums.insert(sum.name()) {
                 return Err(invalid("An index projection sums a column twice"));
             }
+        }
+        if [&self.filters, &self.partitions].into_iter().any(|fields| fields.iter().any(String::is_empty)) {
+            return Err(invalid("An index projection has an empty filter or partition column declaration"));
         }
         if [&self.filters, &self.partitions].into_iter().any(|fields| {
             fields.iter().collect::<BTreeSet<_>>().len() != fields.len()
@@ -690,6 +696,14 @@ mod tests {
         let repeated_partition = Projection { partitions: duplicated, ..base };
         for projection in [repeated_filter, repeated_partition] {
             assert_eq!(projection.validate().unwrap_err().code, crate::errors::INVALID_PROJECTION);
+        }
+        let base = projection(Kind::Spatial { column: "point".into(), encoding: SpatialEncoding::TypedPoint });
+        for empty in [
+            Projection { filters: vec!["".into()], ..base.clone() },
+            Projection { partitions: vec!["".into()], ..base.clone() },
+            Projection { sums: vec![SumColumn::Int64("".into())], ..base },
+        ] {
+            assert_eq!(empty.validate().unwrap_err().code, crate::errors::INVALID_PROJECTION);
         }
     }
 

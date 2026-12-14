@@ -59,7 +59,7 @@ fn first_occupied(
     }
     let mut commits = BTreeMap::<u64, i128>::new();
     for entry in read.signed_writes(range, first) {
-        let rows = i128::from(entry.signed_summary().rows);
+        let rows = entry.signed_summary().rows;
         match commits.entry(entry.at) {
             Entry::Occupied(mut held) => *held.get_mut() += rows,
             Entry::Vacant(slot) => {
