@@ -417,12 +417,13 @@ impl Seats {
                 None => self.kept_fork_seal(parent, at).await?.ok_or_else(evidence_mismatch)?,
             }
         };
+        // The keeper-selected history or its retained archive establishes commitment. Its
+        // original signed batch can carry the commit frontier from before that batch landed.
         let header = exact.genesis.header();
         if exact.genesis != asked.genesis
             || !matches!((exact.seal, asked.seal), (Some(exact), Some(asked))
                 if exact.holds(at)
                     && asked.verifies_batch(&header)
-                    && asked.commit >= asked.last
                     && exact.reseals(&asked))
         {
             return Err(evidence_mismatch());
