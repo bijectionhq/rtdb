@@ -354,6 +354,10 @@ The Terraform cell root keeps one UUID per declared role and pool class in its s
 Each name pins its exact deployment-supplied UUID, initial data pool and creator access in a permanent cell-admin declaration.
 The pool's Admin installation Create uses the same Control dispatcher as genesis and tenant Create.
 The peer certificate selects the pool and the original Admin admission supplies the creator and receipt key.
+The birth writer opens the exact founder entry for that pool before writing its first root or keeper head, including on resumed birth claims.
+The founder entry and the linked anchor history use Control-only conditional writes, with read access for pool members.
+An anchor rotation commits the new anchor set under the previous recorded set, preserving historical verification for each signed body and original accepted raise.
+An existing keeper head with an absent founder entry is a pre-rule birth and receives the typed undeclared refusal.
 Pool nodes receive the control-only create through the lifecycle peer protocol, write an empty data database at that UUID with the default history window, and bind it through the ordinary route journal.
 An ordinary create and genesis both record the creator access in the immutable birth binding before the pool name and route publish.
 For delegated key-only Create, this is the stable key named by the first verified delegation.

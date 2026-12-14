@@ -1390,6 +1390,9 @@ impl Seats {
     /// retry answers it.
     pub async fn birth(&self, db: Db, plan: &super::acts::BirthPlan) -> Result<super::acts::Born> {
         use super::acts::BirthPlan;
+        if let BirthPlan::Created { founder, .. } = plan {
+            founder.require_birth(&self.cell, db, &self.pool)?;
+        }
         if let Some(existing) = self.observe(db).await? {
             if matches!(existing.head.value, Head::End { .. }) {
                 return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{db} ended; no database is born under it again")));
@@ -1400,7 +1403,7 @@ impl Seats {
             return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{db} is disposed")));
         }
         let (root, basis) = match plan {
-            BirthPlan::Created { window, census, custody_edep } => {
+            BirthPlan::Created { window, census, custody_edep, .. } => {
                 let cold = RootImage::empty_birth(*window, census.clone())?.with_birth_custody_edep(*custody_edep)?;
                 // Before the head: a failover finds the birth window only in this object.
                 let buffers = self.databases.opener().buffers();

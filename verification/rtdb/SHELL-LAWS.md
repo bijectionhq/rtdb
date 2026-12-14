@@ -5697,3 +5697,11 @@ No shared descriptor source changed in S3E.
 | `frame-commitment`, `frame-extension`, `fork-filter-opening`, `record-extension` · verified frame opening and refusal | MOVED | The log still verifies signed custody before releasing bytes to its caller. The ordered replay opening defers only the trust body to its predecessor-bound owner. Ordinary reads, fork opening and puncture retain full agreement and typed refusal. |
 | `multi-replay` · bounded retained scan and newest nomination | MOVED | Root discovery follows the bounded keeper scan. The latest exact publication and any physical predecessor basis are checked before exposing a replayed prefix. |
 | `suspension` · segment retirement respects the suspension limit | KEPT | The writer applies the same suspension read limit together with the protected replay basis bound. |
+
+## Erase B E1 · checked founder opening and trust history
+
+| Binding | Disposition | Check |
+| --- | --- | --- |
+| `founder-authority` · exact authenticated Create opening | ADDED BINDING | A Create opens its database's founder under the commissioning pool before the birth writer runs. A matching keeper head cannot backfill a missing declaration. |
+| `founder-authority` · recorded anchor history | STRENGTHENED | A committed entry selects its recorded signing revision. A new anchor set extends the prior set's digest under Control's authority and commits by CAS. Old entries and exact decisions remain readable through the recorded history. |
+| `founder-authority` · original decision predecessor | STRENGTHENED | Control records the actual predecessor revision on every keyed decision under the same CAS that commits the outcome. An accepted decision reopens only the signed bound and permitted revision. |

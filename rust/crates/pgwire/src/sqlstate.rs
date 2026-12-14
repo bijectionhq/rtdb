@@ -21,6 +21,7 @@ impl SqlState {
 pub const fn sqlstate(kind: &Kind) -> SqlState {
     match kind {
         Kind::Incorrect(leaf) => match leaf {
+            IncorrectKind::FounderAuthorityIntegrity => SqlState("XX001"),
             IncorrectKind::Invalid
             | IncorrectKind::ProtocolViolation
             | IncorrectKind::InputOutOfOrder
@@ -62,6 +63,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             NotFoundKind::Database => SqlState("3D000"),
             NotFoundKind::Table => SqlState("42P01"),
             NotFoundKind::NotFound
+            | NotFoundKind::FounderUndeclared
             | NotFoundKind::MissingObject
             | NotFoundKind::KeyExpired
             | NotFoundKind::CutRetired

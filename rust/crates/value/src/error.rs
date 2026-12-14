@@ -161,6 +161,8 @@ pub enum IncorrectKind {
     PublicationWrongDatabase,
     /// A founder's stale-work bound is declared and the requested replacement is smaller.
     StaleWorkBoundLowered,
+    /// A committed founder or its signing authority cannot be authenticated.
+    FounderAuthorityIntegrity,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -176,6 +178,8 @@ pub enum UnsupportedKind {
 #[serde(rename_all = "kebab-case")]
 pub enum NotFoundKind {
     NotFound,
+    /// The named founder has no committed declaration entry.
+    FounderUndeclared,
     Database,
     Table,
     MissingObject,
@@ -660,6 +664,7 @@ impl Kind {
             Self::Unsupported(UnsupportedKind::ReservationDisabled) => "rtdb.error/reservation-disabled",
             Self::Unsupported(UnsupportedKind::BehindSchema) => "rtdb.error/unsupported-behind-schema",
             Self::NotFound(NotFoundKind::NotFound) => "rtdb.error/not-found",
+            Self::NotFound(NotFoundKind::FounderUndeclared) => "rtdb.error/not-found-founder-undeclared",
             Self::NotFound(NotFoundKind::Database) => "rtdb.error/not-found-database",
             Self::NotFound(NotFoundKind::Table) => "rtdb.error/not-found-table",
             Self::NotFound(NotFoundKind::MissingObject) => "rtdb.error/not-found-missing-object",
@@ -686,6 +691,7 @@ impl Kind {
             Self::Incorrect(IncorrectKind::ReservedColumn) => "rtdb.error/reserved-column",
             Self::Incorrect(IncorrectKind::PublicationWrongDatabase) => "rtdb.error/incorrect-publication-wrong-database",
             Self::Incorrect(IncorrectKind::StaleWorkBoundLowered) => "rtdb.error/incorrect-stale-work-bound-lowered",
+            Self::Incorrect(IncorrectKind::FounderAuthorityIntegrity) => "rtdb.error/incorrect-founder-authority-integrity",
             Self::Incorrect(IncorrectKind::MemberIpv4) => "rtdb.net/member-ipv4",
             Self::Conflict(ConflictKind::RankedContinuationStale) => "rtdb.error/conflict-ranked-continuation-stale",
             Self::Conflict(ConflictKind::FusionImageConflict) => "rtdb.error/conflict-fusion-image",

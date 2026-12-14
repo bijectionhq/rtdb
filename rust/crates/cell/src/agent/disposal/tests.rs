@@ -270,6 +270,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             | crate::records::ControlFamily::CensusFence
             | crate::records::ControlFamily::GrantRoots
             | crate::records::ControlFamily::FounderAuthority
+            | crate::records::ControlFamily::FounderTrust
             | crate::records::ControlFamily::TerminalPrincipalRevocation
             | crate::records::ControlFamily::FenceEnrollment
             | crate::records::ControlFamily::FenceLineage

@@ -263,8 +263,9 @@ impl LifecycleActs {
     /// Create: births `db` `Cold(Empty)` under its window and census register, and binds `name` to it with its class, fixed for the database's life.
     pub async fn create(&self, db: Db, name: &DatabaseName, created: Created) -> Result<LifecycleOutcome> {
         let Created { window, class, census, access, claim, custody_edep } = created;
+        let founder = self.records.open_founder_birth(&self.cell, db, &self.pool).await?;
         let named = NamedRecord { class, birth_access: Some(access), ..NamedRecord::new(name.as_str()) };
-        let born = self.execute_birth(db, BirthPlan::Created { window, census, custody_edep }, named, claim).await?;
+        let born = self.execute_birth(db, BirthPlan::Created { founder, window, census, custody_edep }, named, claim).await?;
         Ok(LifecycleOutcome::Created {
             database: db,
             writer_epoch: born.writer_epoch,

@@ -144,10 +144,16 @@ impl ActDispatcher for Direct {
     async fn read(&self, _: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> { self.0.read(read).await }
 }
 
-fn setup() -> (ControlRecords, LifecycleDesk) {
+async fn setup(db: Db) -> (ControlRecords, LifecycleDesk) {
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let cell = Cell::new("c");
     let pool = Pool::new("p");
+    use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
+    let wall = rtdb_effects::system::wall();
+    let authority = LocalAuthority::new(wall.clone(), Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
+    let subject = NodeSubject::member(rtdb_value::names::NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::control(cell.as_str()).unwrap());
+    let control = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap();
+    records.create_founder_authority(&cell, db, &pool, rtdb_tx::founder_authority::StaleWorkBound::Undeclared, &control).await.unwrap();
     let acts = Arc::new(LifecycleActs::new(
         cell.clone(),
         pool,
@@ -171,9 +177,9 @@ fn setup() -> (ControlRecords, LifecycleDesk) {
 
 #[tokio::test]
 async fn terminal_retention_cannot_exceed_the_policy_cap() {
-    let (records, desk) = setup();
-    let caller = CallerScope::Pool { principal: "op".into(), pool: Pool::new("p") };
     let db = Db(Uuid::from_u128(1));
+    let (records, desk) = setup(db).await;
+    let caller = CallerScope::Pool { principal: "op".into(), pool: Pool::new("p") };
     let name = DatabaseName::parse("orders").unwrap();
     let key1 = ReceiptKey { issued_at_millis: 10, principal: "op".into(), key: "k1".into() };
     desk.admit(
@@ -218,9 +224,9 @@ async fn terminal_retention_cannot_exceed_the_policy_cap() {
 
 #[tokio::test]
 async fn a_plain_drop_refuses_a_terminal_seal_without_creating_evidence() {
-    let (records, desk) = setup();
-    let caller = CallerScope::Pool { principal: "op".into(), pool: Pool::new("p") };
     let db = Db(Uuid::from_u128(3));
+    let (records, desk) = setup(db).await;
+    let caller = CallerScope::Pool { principal: "op".into(), pool: Pool::new("p") };
     let name = DatabaseName::parse("orders").unwrap();
     let key1 = ReceiptKey { issued_at_millis: 10, principal: "op".into(), key: "k1".into() };
     desk.admit(

@@ -22,6 +22,7 @@ pub enum Usage {
 pub struct Trust {
     verifier: Arc<PeerChainVerifier>,
     codec: Arc<dyn SubjectCodec>,
+    roots: Arc<[CertificateDer<'static>]>,
 }
 
 impl Trust {
@@ -30,7 +31,8 @@ impl Trust {
             return Err(invalid("No trust anchors"));
         }
         let verifier = PeerChainVerifier::new(roots).map_err(|_| invalid("Invalid trust anchor"))?;
-        Ok(Self { verifier: Arc::new(verifier), codec })
+        let roots = roots.iter().map(|root| CertificateDer::from(root.as_ref().to_vec())).collect();
+        Ok(Self { verifier: Arc::new(verifier), codec, roots })
     }
 
     pub fn from_pem(pem: &[u8], codec: Arc<dyn SubjectCodec>) -> Result<Self> {
@@ -42,6 +44,10 @@ impl Trust {
 
     pub fn root_store(&self) -> rustls::RootCertStore {
         self.verifier.root_store()
+    }
+
+    pub fn anchors(&self) -> &[CertificateDer<'static>] {
+        &self.roots
     }
 
     pub fn provider(&self) -> &Arc<CryptoProvider> {

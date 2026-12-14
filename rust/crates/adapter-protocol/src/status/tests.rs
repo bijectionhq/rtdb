@@ -221,6 +221,8 @@ fn all_reasons() -> Vec<Reason> {
         Reason::VectorWork(refusal::VectorWork { expected_calibration_bound: Some(0.25) }),
         Reason::Internal(Empty {}),
         Reason::Cancelled(Empty {}),
+        Reason::FounderUndeclared(Empty {}),
+        Reason::FounderAuthorityIntegrity(Empty {}),
     ]
 }
 
@@ -250,6 +252,28 @@ fn rejected_grant_root_survives_ingress_and_typed_status_rendering() {
     assert_eq!(decode_status_refusal(&status).unwrap().reason, Some(Reason::Unauthorized(refusal::Unauthorized {
         root_id: Some("operator".into()), root_version: Some(3), current_root_version: Some(5), root_pool: None,
     })));
+}
+
+#[test]
+fn founder_opening_status_round_trips_keep_the_definite_refusal() {
+    use rtdb_value::error::{IncorrectKind, Kind, NotFoundKind};
+    use rtdb_wire::{error::v1::ErrorKind, error_codec::encode_anomaly, grpc};
+
+    for (kind, error_kind, reason, code) in [
+        (Kind::NotFound(NotFoundKind::FounderUndeclared), ErrorKind::NotFoundFounderUndeclared,
+            Reason::FounderUndeclared(Empty {}), Code::NotFound),
+        (Kind::Incorrect(IncorrectKind::FounderAuthorityIntegrity), ErrorKind::IncorrectFounderAuthorityIntegrity,
+            Reason::FounderAuthorityIntegrity(Empty {}), Code::InvalidArgument),
+    ] {
+        let error = Anomaly::from_code(kind.code(), "founder opening refused");
+        assert_eq!(encode_anomaly(&error).kind, error_kind as i32);
+        assert_eq!(reason_for_anomaly(&error), reason);
+        let relayed = status_from_external(grpc::anomaly(error), RefusalEffect::NotApplied);
+        assert_eq!(relayed.code(), code);
+        let refused = decode_status_refusal(&relayed).unwrap();
+        assert_eq!(refused.effect(), Effect::NotApplied);
+        assert_eq!(refused.reason, Some(reason));
+    }
 }
 
 #[test]

@@ -79,6 +79,7 @@ pub enum Request {
         bound_micros: u64,
         retry_key: [u8; 32],
     },
+    RotateFounderTrust { expected_revision: NonZeroU64, roots_der: Vec<Vec<u8>> },
     /// Read the equivocation that quarantined the database without waking it.
     ReadQuarantine { name: String },
     /// Accept the verified held seal for a particular database.
@@ -120,6 +121,7 @@ pub enum Reply {
         #[serde(skip_serializing_if = "Option::is_none")]
         bound_micros: Option<u64>,
     },
+    FounderTrustRotated { revision: NonZeroU64 },
     Quarantine {
         db: Db,
         incident: Option<crate::records::QuarantineRecord>,
@@ -219,6 +221,16 @@ mod tests {
         wire["expected_revision"] = 1.into();
         wire["retry_key"].as_array_mut().unwrap().pop();
         assert!(serde_json::from_value::<Request>(wire).is_err());
+    }
+
+    #[test]
+    fn founder_trust_rotation_names_the_predecessor_and_the_exact_anchors() {
+        let wire = r#"{"operation":"rotate_founder_trust","expected_revision":1,"roots_der":[[1,2,3]]}"#;
+        let request = Request::RotateFounderTrust { expected_revision: NonZeroU64::MIN, roots_der: vec![vec![1, 2, 3]] };
+        assert_eq!(serde_json::from_str::<Request>(wire).unwrap(), request);
+        assert_eq!(serde_json::to_string(&request).unwrap(), wire);
+        let absent = r#"{"operation":"rotate_founder_trust","expected_revision":0,"roots_der":[[1,2,3]]}"#;
+        assert!(serde_json::from_str::<Request>(absent).is_err());
     }
 
     #[test]

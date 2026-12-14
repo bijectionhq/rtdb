@@ -174,7 +174,7 @@ pub struct PreparedFork {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BirthPlan {
     /// A new empty database, born with its census register.
-    Created { window: Duration, census: CensusRegister, custody_edep: Option<u64> },
+    Created { founder: crate::records::OpenedFounder, window: Duration, census: CensusRegister, custody_edep: Option<u64> },
     /// A child of `parent` at its `cut_position`, optionally filtered to admitted key ranges.
     Forked { parent: Db, cut_position: u64, filter: Option<ForkFilter>, window: Duration, custody_edep: Option<u64> },
     /// The successor of a database declared lost, inheriting its newest durable root.
@@ -1299,11 +1299,39 @@ mod tests {
 
     fn name(text: &str) -> crate::name::DatabaseName { crate::name::DatabaseName::parse(text).unwrap() }
 
+    async fn founder_control() -> rtdb_identity::NodeIdentity {
+        use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
+        let wall = rtdb_effects::system::wall();
+        let ca = LocalAuthority::new(wall.clone(), Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
+        let subject = NodeSubject::member(rtdb_value::names::NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::control("c1").unwrap());
+        NodeIdentity::obtain(&ca.caller(subject), ca.trust(), wall.now().to_system_time().unwrap()).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_hosted_create_with_no_committed_founder_cannot_birth_a_database() {
+        let (trace, acts, records, _) = harness((0, 0, Standing::default()));
+        let db = Db(Uuid::from_u128(20));
+        for claim in [IdClaim::First, IdClaim::Again, IdClaim::Genesis] {
+            let error = acts.act(LifecycleAct::Create {
+                name: name("orders"), db, window: Duration::from_secs(60), class: DatabaseClass::Data,
+                census: CensusRegister::ungrouped(), custody_edep: None, access: test_birth_access(&acts.cell, "alice"), claim,
+            }).await.unwrap_err();
+            assert!(error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::FounderUndeclared)));
+            assert_eq!(error.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
+        }
+        assert!(trace.events.lock().is_empty());
+        assert!(records.named(&acts.cell, db).await.unwrap().is_none());
+    }
+
     #[tokio::test]
     async fn create_births_cold_binds_the_name_and_reports_exact_before_answering_and_replays_on_retry() {
         let (trace, acts, records, residency) = harness((0, 0, Standing::default()));
         let db = Db(Uuid::from_u128(21));
         let window = Duration::from_secs(3600);
+        let control = founder_control().await;
+        for founder in [db, Db(Uuid::from_u128(23))] {
+            records.create_founder_authority(&acts.cell, founder, &acts.pool, rtdb_tx::founder_authority::StaleWorkBound::Undeclared, &control).await.unwrap();
+        }
 
         let created = acts.act(LifecycleAct::Create { access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("orders"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap();
         assert_eq!(
@@ -1359,7 +1387,10 @@ mod tests {
             census: CensusRegister::ungrouped(),
             claim,
         };
-        acts.heads.birth(db, BirthPlan::Created { custody_edep: None, window, census: CensusRegister::ungrouped() }).await.unwrap();
+        let control = founder_control().await;
+        records.create_founder_authority(&acts.cell, db, &acts.pool, rtdb_tx::founder_authority::StaleWorkBound::Undeclared, &control).await.unwrap();
+        let founder = records.open_founder_birth(&acts.cell, db, &acts.pool).await.unwrap();
+        acts.heads.birth(db, BirthPlan::Created { founder, custody_edep: None, window, census: CensusRegister::ungrouped() }).await.unwrap();
 
         let refused = acts.act(create(IdClaim::First)).await.unwrap_err();
         assert_eq!(refused.code, crate::errors::CLAIMED_ID_TAKEN);
@@ -1375,6 +1406,8 @@ mod tests {
         let (trace, acts, records, _) = harness((4, 10, Standing::default()));
         let ledger = Db(Uuid::from_u128(25));
         let window = Duration::from_secs(60);
+        let control = founder_control().await;
+        records.create_founder_authority(&acts.cell, ledger, &acts.pool, rtdb_tx::founder_authority::StaleWorkBound::Undeclared, &control).await.unwrap();
         acts.act(LifecycleAct::Create { access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("journal"), db: ledger, window, class: DatabaseClass::Ledger, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap();
         assert_eq!(records.class(&Cell::new("c1"), ledger).await.unwrap(), DatabaseClass::Ledger);
         let reclassed = acts

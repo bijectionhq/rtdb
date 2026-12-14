@@ -87,6 +87,8 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::KeyConflict(_)
         | Reason::PublicationMoved(_)
         | Reason::PublicationWrongDatabase(_)
+        | Reason::FounderUndeclared(_)
+        | Reason::FounderAuthorityIntegrity(_)
         | Reason::PublicationAbandoned(_)
         | Reason::StagedErased(_)
         | Reason::StagedRestored(_)
@@ -180,6 +182,7 @@ pub fn status_code(reason: &Reason) -> Code {
         Reason::Forbidden(_) | Reason::LedgerClass(_) | Reason::GrantRootRotationNotAuthorized(_)
         | Reason::ProtectedRowUnreadable(_) | Reason::ConstraintAboveWriter(_) | Reason::FenceEnrolledCellMove(_) => Code::PermissionDenied,
         Reason::InvalidRequest(_)
+        | Reason::FounderAuthorityIntegrity(_)
         | Reason::InvalidPredicate(_)
         | Reason::KeyColumnChanged(_)
         | Reason::MemberIpv4(_)
@@ -195,6 +198,7 @@ pub fn status_code(reason: &Reason) -> Code {
         | Reason::ReservationStockExhausted(_) | Reason::SpanBusy(_) => Code::ResourceExhausted,
         Reason::UnitErasedSinceDecision(_) | Reason::EraseRetired(_) => Code::Aborted,
         Reason::Gone(_)
+        | Reason::FounderUndeclared(_)
         | Reason::Moved(_)
         | Reason::UnknownTable(_)
         | Reason::CutRetired(_)

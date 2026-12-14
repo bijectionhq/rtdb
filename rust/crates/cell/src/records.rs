@@ -36,6 +36,7 @@ mod drop;
 mod fork;
 mod founder_authority;
 pub(crate) use founder_authority::FounderRaise;
+pub use founder_authority::OpenedFounder;
 mod loss;
 mod names;
 mod quarantine;
@@ -156,6 +157,7 @@ pub enum ControlFamily {
     TerminalPrincipalRevocation,
     /// Control-signed authority for a founder family.
     FounderAuthority,
+    FounderTrust,
     /// A pool's activated signer slot, which only that pool trusts.
     PoolSigner,
     /// Pool-scoped lifecycle request retry receipt.
@@ -171,7 +173,7 @@ pub enum ControlFamily {
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 43] = [
+    pub const ALL: [Self; 44] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,
@@ -209,6 +211,7 @@ impl ControlFamily {
         Self::GrantRoots,
         Self::TerminalPrincipalRevocation,
         Self::FounderAuthority,
+        Self::FounderTrust,
         Self::PoolSigner,
         Self::LifecycleRetry,
         Self::FenceEnrollment,
@@ -275,7 +278,8 @@ impl ControlFamily {
             Self::TerminalPrincipalRevocation => RegisterFamily::new(
                 ScopeKind::Cell, GrantClass::CellTrustCreateOnly, WriteDiscipline::CreateOnly, OWNER, "terminal-principal-revocation", 1,
             ),
-            Self::FounderAuthority => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "founder-authority", 2),
+            Self::FounderAuthority => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "founder-authority", 3),
+            Self::FounderTrust => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "founder-trust", 1),
             Self::PoolSigner => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "pool-signer", 1),
             Self::LifecycleRetry => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "lifecycle-retry", 5),
             Self::FenceEnrollment => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "fence-enrollment", 1),
@@ -474,6 +478,10 @@ impl NamedRecord {
             fork_reservation_pool: None,
             succeeds: None,
         }
+    }
+
+    pub(crate) fn inherits_founder(&self) -> bool {
+        self.fork_source.is_some() || self.fork_reservation_pool.is_some() || self.succeeds.is_some()
     }
 }
 

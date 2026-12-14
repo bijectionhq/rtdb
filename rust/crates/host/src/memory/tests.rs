@@ -291,8 +291,6 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
         }),
     };
     let control_providers = media.control_providers().await.unwrap();
-    let Providers::Control(control_media) = &control_providers else { unreachable!() };
-    let trust = control_media.identity.trust().clone();
     let (control, control_driver) = assemble(control, control_providers).await.unwrap();
     let control_run = tokio::spawn(control_driver.run());
     tokio::time::timeout(Duration::from_secs(10), control.lifecycle().serving()).await.unwrap().unwrap();
@@ -375,7 +373,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     }
     let records = ControlRecords::new(media.registers.clone());
     assert!(records.named(&cell, database).await.unwrap().is_none());
-    assert!(records.founder_authority(&cell, database, &trust).await.is_err());
+    assert!(records.founder_authority(&cell, database).await.is_err());
     let mut wrong_key = with_chain(create.clone(), &assignment_chain(&signer, [91; 32], Coverage::Cell, rights, Access::RECOVER, now));
     wrong_key.metadata_mut().insert("authorization", "Basic cnRkYjpzZWNyZXQ=".parse().unwrap());
     assert_eq!(client.create(wrong_key).await.unwrap_err().code(), tonic::Code::Unauthenticated);
@@ -424,7 +422,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     assert_eq!(created.database_id, create.database_id);
     assert_eq!(created.scope.as_ref().unwrap().pool, "pool-b");
     assert!(created.birth.is_some());
-    let declaration = records.founder_authority(&cell, database, &trust).await.unwrap();
+    let declaration = records.founder_authority(&cell, database).await.unwrap();
     assert_eq!(declaration.stale_work_bound(), StaleWorkBound::Declared(initial_bound));
     assert_eq!(declaration.entry_revision(), std::num::NonZeroU64::MIN);
     let mut conflicting = create.clone();
@@ -432,7 +430,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     let conflict = client.create(with_chain(conflicting, &recover)).await.unwrap().into_inner();
     assert!(matches!(conflict.outcome, Some(proto::create_reply::Outcome::Refusal(refusal))
         if matches!(refusal.reason, Some(Reason::Forbidden(_))) && refusal.effect == Effect::NotApplied as i32));
-    assert_eq!(records.founder_authority(&cell, database, &trust).await.unwrap(), declaration);
+    assert_eq!(records.founder_authority(&cell, database).await.unwrap(), declaration);
     let published = records.read_named_route(&cell, &create.name).await.unwrap().unwrap().value;
     assert_eq!(published.database, database);
     assert_eq!(published.pool.as_str(), "pool-b");
@@ -734,6 +732,10 @@ async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_th
     assert_eq!(client.pool_envelope(with_chain(PoolEnvelopeRequest {}, &chain)).await.unwrap_err().code(), tonic::Code::InvalidArgument);
     let root = nodes[0].1.attach("family-root").await.unwrap();
     let root_id = root.serving_scope().r#ref.database_id;
+    let founder = rtdb_cell::records::ControlRecords::new(media.registers.clone())
+        .founder_authority(&Cell::new(MEMORY_CELL), root_id).await.unwrap();
+    assert_eq!(founder.founder(), *root_id.0.as_bytes());
+    assert_eq!(founder.stale_work_bound(), rtdb_tx::founder_authority::StaleWorkBound::Undeclared);
     let child_id = rtdb_store::register::Db(uuid::Uuid::new_v4());
     let child_name = rtdb_cell::name::DatabaseName::parse("family-child").unwrap();
     let fork = nodes[1].1.node_agent().acts().fork(
@@ -741,6 +743,9 @@ async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_th
     ).await.unwrap();
     assert!(matches!(fork, rtdb_cell::records::LifecycleOutcome::Forked { child, pool, .. }
         if child == child_id && pool.as_str() == "pool-b"));
+    let child_entry = rtdb_cell::records::ControlRecords::new(media.registers.clone())
+        .founder_authority(&Cell::new(MEMORY_CELL), child_id).await.unwrap_err();
+    assert!(child_entry.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::FounderUndeclared)));
 
     let mut data_client = rtdb_adapter_api::DataClient::new(channel);
     let pool_a = PoolName::try_from("pool-a".to_owned()).unwrap();
@@ -1056,8 +1061,6 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     };
 
     let control_providers = media.control_providers().await.unwrap();
-    let Providers::Control(control_media) = &control_providers else { unreachable!() };
-    let trust = control_media.identity.trust().clone();
     let (control_handle, control_driver) = assemble(control(id), control_providers).await.unwrap();
     let control_run = tokio::spawn(control_driver.run());
     let cache = tempfile::tempdir().unwrap();
@@ -1073,7 +1076,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     tokio::time::timeout(Duration::from_secs(45), lifecycle.serving()).await.unwrap().unwrap();
     let route = records.read_named_route(&cell, name).await.unwrap().unwrap().value;
     assert_eq!((route.database, &route.pool), (id, &pool));
-    let declaration = records.founder_authority(&cell, id, &trust).await.unwrap();
+    let declaration = records.founder_authority(&cell, id).await.unwrap();
     assert_eq!(declaration.founder(), *id.0.as_bytes());
     assert_eq!(declaration.stale_work_bound(), rtdb_tx::founder_authority::StaleWorkBound::Undeclared);
     assert_eq!(records.name(&pool, name).await.unwrap().unwrap().value.serving(), Some(id));
@@ -1098,7 +1101,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     let run = tokio::spawn(driver.run());
     tokio::time::timeout(Duration::from_secs(10), handle.lifecycle().serving()).await.unwrap().unwrap();
     assert_eq!(records.read_named_route(&cell, name).await.unwrap().unwrap().value, route);
-    assert_eq!(records.founder_authority(&cell, id, &trust).await.unwrap(), declaration);
+    assert_eq!(records.founder_authority(&cell, id).await.unwrap(), declaration);
     handle.shutdown();
     run.await.unwrap().unwrap();
 
@@ -1109,7 +1112,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     assert_eq!(error.code, rtdb_cell::errors::GENESIS_DATABASE_CONFLICT);
     assert_eq!(run.await.unwrap().unwrap_err().code, error.code);
     assert!(records.named(&cell, other).await.unwrap().is_none());
-    assert!(records.founder_authority(&cell, other, &trust).await.is_err());
+    assert!(records.founder_authority(&cell, other).await.is_err());
     node_handle.shutdown();
     node_run.await.unwrap().unwrap();
 }
@@ -1166,6 +1169,10 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
     };
     let first = Reply::StaleWorkBound { founder: ledger, revision: revision.checked_add(1).unwrap(), bound_micros: Some(40) };
     assert_eq!(operator.request_admin(&address, raise.clone()).await.unwrap(), first);
+    let (other_identity, _) = media.issue_identity(CONTROL_POOL, PoolRole::Member).await.unwrap();
+    let other_operator = Dialer::new(media.network(), other_identity, Duration::from_secs(5), Arc::clone(media.effects.wall())).unwrap();
+    let foreign = other_operator.request_admin(&address, raise.clone()).await.unwrap_err();
+    assert!(foreign.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::OptimisticConflict)));
     assert_eq!(operator.request_admin(&address, raise).await.unwrap(), first);
     assert_eq!(operator.request_admin(&address, read).await.unwrap(), first);
 

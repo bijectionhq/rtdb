@@ -21,21 +21,35 @@
 -- Omission commissions an undeclared founder at the same revision.
 -- A repeated Create verifies the same founder entry and commission pool.
 -- A repeated Create preserves later raises, and a request that changes the reserved birth bound cannot reuse the reservation.
+-- The birth writer requires an authenticated committed founder entry for the database and commissioning pool before executing any Create claim.
+-- A keeper head that already exists cannot cause Control to commission a missing founder entry.
+-- Pre-rule births without a committed entry are refused after the cut without backfill.
 -- The signed founder body includes the stale-work bound and uses one whole-entry compare-and-swap revision.
+-- The CellAdmin store grant makes Control the only writer of the nondeletable founder authority and trust history registers.
+-- The current strongly observed register tag orders decisions and prevents a data pool from replacing an entry with an older authentic body.
 -- Opening a committed founder entry or original accepted raise verifies its signature with the key in a same-cell Control member's certificate chain.
--- Verify that chain against the configured regional trust at a time in its certified lifetime.
+-- The signature binds the recorded trust revision, and the certified signing key is checked at a time in the certificate's lifetime.
+-- Control records anchor rotation by CAS on its current trust revision, with the preceding revision's digest.
+-- Committed founder bodies and exact accepted outcomes use the recorded anchors for their own revisions.
+-- Signing fresh founder bodies requires the current recorded anchor set and a Control member identity certified by that set.
 -- A historical signer check applies only to a committed record and supplies no authority for a fresh caller.
 -- A family member names its founder in its immutable UnitStore birth record.
 -- The family authority read uses that founder's current signed entry for ordinary forks and declared-loss successors, including after an intermediate parent is disposed.
--- A missing birth or founder entry refuses the opening.
+-- A missing birth refuses lineage discovery.
+-- A missing founder entry returns FounderUndeclared, distinct from a signed revision with an undeclared bound.
+-- A known fork or loss successor cannot be opened as an independent founder.
+-- Unauthenticated founder material and inconsistent register framing return FounderAuthorityIntegrity.
+-- Both founder refusals are definite, and register I/O and unknown writes keep their own outcomes.
 -- The authenticated Control operator owns the retry key for the named cell founder.
 -- The same-cell Control peer admits an operator read of the current bound and revision by founder identity.
 -- An operator raise uses the authenticated Control principal and an exact 32-byte retry key with a nonnegative Unix millisecond issuance stamp.
+-- The authenticated Control node identity owns the operator's key within its cell.
 -- The founder's immutable commissioning pool supplies the receipt watermark throughout its life.
 -- Control verifies the entire CAS predecessor and checks the admitted key against the pool watermark.
 -- A matching retained key returns the original disposition before comparing the current revision or bound.
 -- A retained key used with a different raise returns a retry conflict.
 -- A fresh decision compares the caller's expected revision against the verified CAS predecessor.
+-- Each committed decision records the exact founder revision read, including decisions that made no bound change.
 -- Control commits the decision and the signed founder authority in one tagged CAS.
 -- CAS contention repeats classification from the new predecessor.
 -- Only decisions at or below the confirmed receipt watermark can be removed.

@@ -8,7 +8,7 @@ use rtdb_value::names::CellName;
 
 use crate::family::{array, decode, invalid, proto};
 
-const SIGNATURE_DOMAIN: &[u8] = b"rtdb.control/founder-authority/v1\0";
+const SIGNATURE_DOMAIN: &[u8] = b"rtdb.control/founder-authority/v2\0";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FounderAuthority {
@@ -96,8 +96,8 @@ impl FounderAuthority {
     }
 }
 
-pub fn signing_bytes(canonical_body: &[u8]) -> Vec<u8> {
-    [SIGNATURE_DOMAIN, canonical_body].concat()
+pub fn signing_bytes(canonical_body: &[u8], trust_revision: NonZeroU64) -> Vec<u8> {
+    [SIGNATURE_DOMAIN, &trust_revision.get().to_be_bytes(), canonical_body].concat()
 }
 
 fn positive(value: u64, field: &'static str) -> Result<NonZeroU64> {

@@ -45,6 +45,8 @@ resolve, restore_points or pool_signer (pool); see `admin::Request`.\n\
 read_stale_work_bound names a founder database UUID and reads its declaration and revision.\n\
 raise_stale_work_bound names founder, expected_revision, bound_micros and retry_key. The key is a JSON array of 32\n\
 byte values. The first eight encode the big-endian Unix millisecond issue time. The rest are the fixed caller nonce.\n\
+rotate_founder_trust names expected_revision and roots_der (an array of regional X.509 DER byte arrays).\n\
+Commit the successor set before configuring Control to issue fresh founder entries under it.\n\
 grant-root administers the cell's roots, whose capability chains every pool of the cell admits; a node's authn names no\n\
 account, so a client's authority is a chain from one of them. `show` prints the cell's root set; each edit names VERSION, the set's\n\
 next version (shown version + 1), and is refused if another edit landed first. RULE is the JSON signature rule\n\

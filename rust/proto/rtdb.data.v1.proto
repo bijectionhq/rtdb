@@ -4695,6 +4695,8 @@ message Refusal {
     StagingRelease publication_abandoned = 145;
     StagingRelease staged_erased = 146;
     StagingRelease staged_restored = 147;
+    Empty founder_undeclared = 152;
+    Empty founder_authority_integrity = 153;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

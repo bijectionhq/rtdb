@@ -18,7 +18,7 @@ use rtdb_format::census::CensusRegister;
 use rtdb_identity::Certified;
 use rtdb_store::register::{Cell, Db, Domain, NodeId, Pool};
 use rtdb_tx::founder_authority::{FounderAuthority, StaleWorkBound};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Kind, NotFoundKind, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -130,17 +130,32 @@ struct ControlDispatcher {
     dialer: Dialer,
     registers: Registers,
     wall: Arc<dyn WallClock>,
+    heads: Arc<rtdb_log::scoped_head::HeadCensus>,
 }
 
 #[async_trait]
 impl ActDispatcher for ControlDispatcher {
     async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
         let db = act.db().ok_or_else(|| Anomaly::from_code(crate::errors::CONTROL_POOL, "This act stays on the control desk"))?;
+        let key = db.to_string();
+        let no_node = || Anomaly::from_code(crate::errors::NO_NODE, format!("No node of {pool} took the act on {key}"));
+        let mut targets: Vec<_> = self.edge.ranked_members(pool.as_str(), &key).collect();
+        if targets.is_empty() {
+            self.edge.membership().await_initial_view(&self.registers, pool, &self.wall).await;
+            targets = self.edge.ranked_members(pool.as_str(), &key).collect();
+        }
+        if targets.is_empty() {
+            return Err(no_node());
+        }
         if matches!(&act, LifecycleAct::Create { .. }) {
             let control = self.dialer.identity();
             let cell = Cell::new(control.scope().cell.as_str());
             let records = self.registers.control_records();
-            let initial_bound = match records.named(&cell, db).await?.and_then(|record| record.value.provisioned) {
+            let named = records.named(&cell, db).await?.map(|record| record.value);
+            if named.as_ref().is_some_and(NamedRecord::inherits_founder) {
+                return Err(Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, "A family member cannot be commissioned as a founder"));
+            }
+            let initial_bound = match named.and_then(|birth| birth.provisioned) {
                 Some(birth) if &birth.pool == pool => match birth.stale_work_bound_micros {
                     Some(micros) => StaleWorkBound::Declared(micros),
                     None => StaleWorkBound::Undeclared,
@@ -149,13 +164,31 @@ impl ActDispatcher for ControlDispatcher {
                     "The founder birth belongs to a different commissioning pool")),
                 None => StaleWorkBound::Undeclared,
             };
-            records.create_founder_authority(&cell, db, pool, initial_bound, control).await?;
-        }
-        let key = db.to_string();
-        let mut targets: Vec<_> = self.edge.ranked_members(pool.as_str(), &key).collect();
-        if targets.is_empty() {
-            self.edge.membership().await_initial_view(&self.registers, pool, &self.wall).await;
-            targets = self.edge.ranked_members(pool.as_str(), &key).collect();
+            match records.open_founder_birth(&cell, db, pool).await {
+                Ok(_) => {}
+                Err(error) if error.is(&Kind::NotFound(NotFoundKind::FounderUndeclared)) => {
+                    if records.read_route(&cell, db).await?.is_some() {
+                        records.open_founder_birth(&cell, db, pool).await?;
+                    } else {
+                        let reference = logkeeper_contract::DbRef {
+                            cell: logkeeper_contract::CellId::new(cell.as_str())
+                                .ok_or_else(|| Anomaly::from_code(crate::errors::CONFIGURATION, "Invalid keeper cell"))?,
+                            pool: records.log_pool(pool).await?,
+                            db: logkeeper_contract::DbId(db.0.as_u128()),
+                        };
+                        match self.heads.read(&reference).await {
+                            Err(logkeeper_contract::Refusal::NotFound) => {
+                                records.create_founder_authority(&cell, db, pool, initial_bound, control).await?;
+                            }
+                            Ok(_) => {
+                                records.open_founder_birth(&cell, db, pool).await?;
+                            }
+                            Err(error) => return Err(rtdb_log::log_error(error)),
+                        }
+                    }
+                }
+                Err(error) => return Err(error),
+            }
         }
         targets.truncate(CANDIDATES);
         targets.reverse();
@@ -191,9 +224,7 @@ impl ActDispatcher for ControlDispatcher {
                 }
             }
         }
-        Err(failure.unwrap_or_else(|| {
-            Anomaly::from_code(crate::errors::NO_NODE, format!("No node of {pool} took the act on {key}"))
-        }))
+        Err(failure.unwrap_or_else(no_node))
     }
 
     async fn read(&self, pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
@@ -331,7 +362,7 @@ fn unexpected_control_answer(answer: &Answer) -> Anomaly {
 /// Control process hosting [`LifecycleDesk`] and routing admin acts to pool nodes.
 pub struct ControlPlane {
     control: RouteControl,
-    heads: rtdb_log::scoped_head::HeadCensus,
+    heads: Arc<rtdb_log::scoped_head::HeadCensus>,
     grant_roots: crate::grant_roots::GrantRoots,
     wall: Arc<dyn WallClock>,
     edge: Arc<CellRouter>,
@@ -478,8 +509,10 @@ impl ControlPlane {
         );
         let registers = registers.with_route_appender(Arc::clone(&route_appender));
         let edge = Arc::new(CellRouter::new(registers.clone(), cell.clone(), EDGE_TTL, None, Arc::clone(&wall)));
+        let heads = Arc::new(heads);
         let dispatcher = Arc::new(ControlDispatcher {
             edge: Arc::clone(&edge), dialer: dialer.clone(), registers: registers.clone(), wall: Arc::clone(&wall),
+            heads: Arc::clone(&heads),
         });
         let desk = LifecycleDesk::new(
             cell.clone(),
@@ -511,7 +544,7 @@ impl ControlPlane {
     pub async fn founder_authority(
         &self, domain: &rtdb_unit_store::unit_store::UnitStore, member: Db,
     ) -> Result<FounderAuthority> {
-        self.desk.records().member_founder_authority(self.desk.cell(), domain, member, self.dialer.identity().trust()).await
+        self.desk.records().member_founder_authority(self.desk.cell(), domain, member).await
     }
 
     /// Raises the bound for a founder after in-process operator admission.
@@ -629,18 +662,30 @@ impl ControlPlane {
         self.desk.retire_pool(pool, mode, &key, now.as_millis()).await
     }
 
-    /// Answers one admin request through [`LifecycleDesk`].
-    pub async fn handle(&self, request: Request) -> Result<Reply> {
+    /// Answers one request from a certified same-cell Control operator.
+    async fn handle(&self, peer: &Certified, request: Request) -> Result<Reply> {
+        if !peer.scope.is_control() || peer.scope.cell.as_str() != self.desk.cell().as_str()
+            || peer.role != rtdb_identity::PoolRole::Member
+        {
+            return Err(Anomaly::from_code(crate::errors::CONTROL_CERTIFICATE, "This operator is outside the cell's Control scope"));
+        }
         let caller = self.admin_caller();
         match request {
+            Request::RotateFounderTrust { expected_revision, roots_der } => {
+                let revision = self.desk.records().rotate_founder_trust(
+                    self.desk.cell(), expected_revision, roots_der, self.dialer.identity(),
+                ).await?;
+                Ok(Reply::FounderTrustRotated { revision })
+            }
             Request::ReadStaleWorkBound { founder } => {
                 require_founder_id(founder)?;
                 let authority = self.desk.records()
-                    .founder_authority(self.desk.cell(), founder, self.dialer.identity().trust()).await?;
+                    .founder_authority(self.desk.cell(), founder).await?;
                 Ok(authority.into())
             }
             Request::RaiseStaleWorkBound { founder, expected_revision, bound_micros, retry_key } => {
                 require_founder_id(founder)?;
+                let caller = CallerScope::Control { principal: format!("control/{}", peer.node) };
                 let (issued, _) = retry_key.split_first_chunk::<8>().expect("a 32-byte key has an 8-byte prefix");
                 let issued_at_millis = i64::from_be_bytes(*issued);
                 if issued_at_millis < 0 {
@@ -1266,7 +1311,7 @@ impl Handler for ControlHandler {
             },
             peer::Request::Admin(request) => {
                 tracing::info!(target: "rtdb_multi::control", operator = %peer.node, ?request, "Admin request");
-                match boxed_send(self.plane.handle(request)).await {
+                match boxed_send(self.plane.handle(&peer, request)).await {
                     Ok(reply) => Answer::Admin(reply),
                     Err(error) => Answer::refused(&error),
                 }
