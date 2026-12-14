@@ -14058,8 +14058,8 @@ class ShellTests(unittest.TestCase):
              "log.adopt_move_at(&old, fence.id()?).await",
              "from_log.adopt_move_at(&old, fence.id()?).await"),
             ("a moved cut retains its time and digest from the checked source observation",
-             "let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version);",
-             "let encoded = encode_with_birth(epoch, RecordedCut::default(), &bytes, birth, next.version);"),
+             "let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version)?;",
+             "let encoded = encode_with_birth(epoch, RecordedCut::default(), &bytes, birth, next.version)?;"),
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
 
@@ -14244,8 +14244,8 @@ class ShellTests(unittest.TestCase):
             ("a pool move carries the source's birth slot to the destination head",
              "split_birth(working).ok_or_else(malformed)?.0", "BirthEvidence::default()"),
             ("a pool move carries the source's birth slot to the destination head",
-             "let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version);",
-             "let encoded = encode_with_birth(epoch, cut, &bytes, BirthEvidence::default(), next.version);"),
+             "let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version)?;",
+             "let encoded = encode_with_birth(epoch, cut, &bytes, BirthEvidence::default(), next.version)?;"),
         ):
             self.check_rejected_replacements("inherited-restore", law, original, (replacement,))
         for original, replacement in (
@@ -14346,8 +14346,8 @@ class ShellTests(unittest.TestCase):
             ("a retry reads the original receipt position", "self.cut_lsn(receipt.basis.version())?",
              "self.cut_lsn(receipt.basis.position() + 1)?"),
             ("an annex only cas reuses the cut epoch and last seal without an event",
-             "let annex = encode_with_birth(*epoch, *cut, &bytes, birth, *last_seal);",
-             "let annex = encode_with_birth(next.version.0, *cut, &bytes, birth, *last_seal);"),
+             "let annex = encode_with_birth(*epoch, *cut, &bytes, birth, *last_seal)?;",
+             "let annex = encode_with_birth(next.version.0, *cut, &bytes, birth, *last_seal)?;"),
             ("writes without events go directly to the per-database register",
              "CasOutcome::of_put(self.store.put_if(key, bytes.clone(), condition).await)?",
              "CasOutcome::of_put(self.store.put_if(key, bytes.clone(), Condition::Absent).await)?"),
@@ -16878,8 +16878,8 @@ class ShellTests(unittest.TestCase):
         for original, mutant in (
             ("observed.writer_epoch != writer_epoch", "false"),
             (".lineage_stamps.insert(namespace)", ".lineage_stamps.contains(&namespace)"),
-            ("write_annex(observed.head.version, annex)",
-             "write_annex(a_previous_version, annex)"),
+            ("update_annex(&observed.head, annex)",
+             "update_annex(&a_previous_head, annex)"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
@@ -18122,8 +18122,8 @@ class ShellTests(unittest.TestCase):
         law = "a fork birth installs its prospective slots against the exact child root before the create-only put (R73)"
         self.check_rejected_replacements(
             "row-deadline-head", law,
-            "self.fork_head_evidence(&next.db, logkeeper_contract::root_digest(&image.root))",
-            ("self.fork_head_evidence(&next.db, [0; 32])", "None"),
+            "self.fork_birth_roots(&next.db, logkeeper_contract::root_digest(&image.root))",
+            ("self.fork_birth_roots(&next.db, [0; 32])", "None"),
         )
 
     def test_a_reaction_has_one_public_submit_path(self):

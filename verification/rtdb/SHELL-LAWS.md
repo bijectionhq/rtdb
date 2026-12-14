@@ -5941,3 +5941,13 @@ The selftest controls follow `88f89b8483` (stage and project typed rows directly
 | `derived-read-footprint`: membership nets signed coverage inside its fixed valid window. | MOVED to the signed summary's native width product. | The mutant nets the unsigned summary. |
 | `shard-due-route`: the runner fires against the database's own slots. | MOVED to `fire_due`'s memory-budget argument. | The mutant fires another database's due. |
 | `s3e-typed-refusals`: a top page refuses the retired anchor-table reference. | MOVED to `super::extension::retired_layout`. | The mutant decodes the reference without refusing. |
+
+## Gate debt 2: log head writes
+
+The selftest controls follow `9e723ac61e` (gate conditional head writes on the bytes they swap) and `8ad3020982` (route annex changes through one update and refuse unencodable heads).
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| `row-deadline-head` R73: a fork birth installs its prospective slots against the exact child root. | MOVED to `fork_birth_roots`. | Mutants pass a zero root or no roots. |
+| `restorable-floor`, `inherited-restore`, `terminal-successor`: annex-only and moved-head encodings keep the cut epoch, birth slot, cut and last seal. | MOVED to the fallible `encode_with_birth(…)?`. | Existing mutants re-pointed. |
+| `tenure-fences` R84 G3: marking a ledger stamp compares the observed head version. | MOVED to `update_annex(&observed.head, annex)`. | The mutant updates against another head. |
