@@ -166,7 +166,7 @@ When the result grows beyond the row threshold or its memory allowance (`materia
 
 == Logging
 
-`logging` holds the process's `tracing` subscriber, root configuration (pass G); the `rtdb` binary installs it through `host_effects::install_logging` once its command is parsed, and embedded or FFI nodes leave the host's subscriber alone.
+`logging` holds the process's `tracing` subscriber, root configuration (pass G); the `rtdb` binary installs it through `host_effects::install_logging` for every `rtdb run` role (stderr for a local cell, stdout for a cloud process), and embedded or FFI nodes leave the host's subscriber alone.
 It reads `RTDB_LOGGING_LEVEL[_<NS>]`, `RTDB_LOG_FORMAT` and `RTDB_LOG_JSON_TEMPLATE` from the environment the root hands it.
 `RTDB_LOG_FORMAT` is `text` (the default) or `json`; any other value refuses startup.
 Text lines follow the `HH:mm:ss | LEVEL logger | message` pattern in local time, with event fields appended as `name=value`.

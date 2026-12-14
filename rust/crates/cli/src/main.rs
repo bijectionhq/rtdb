@@ -112,16 +112,12 @@ async fn run(arguments: Vec<String>) -> Result<()> {
 }
 
 /// `run`: the process the document names, on the deployment it names. Every role (`node`, `worker`, `follower`,
-/// `ingress`, `control`) dispatches through `rtdb_deploy::providers::providers` and `rtdb_host::assemble::assemble`. Only a local
-/// cell's processes take the ready-file handshake.
+/// `ingress`, `control`) installs process logging and dispatches through `rtdb_deploy::providers::providers` and
+/// `rtdb_host::assemble::assemble`. Only a local cell's processes take the ready-file handshake.
 async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> Result<()> {
     let config = arguments.config()?;
     let ready = local_ready_file(arguments, &config)?;
-    if config.is_local() && matches!(config.process, Process::Node(_) | Process::Follower(_) | Process::Control(_)) {
-        use rtdb_host::host_effects::{install_logging, process_environment};
-        use rtdb_host::logging::{LogConfig, LogOutput};
-        install_logging(LogConfig::from_environment(process_environment())?, LogOutput::Stderr)?;
-    }
+    install_process_logging(&config)?;
     let cancellation = process_cancellation(arguments)?;
     let spec = config.spec(now(&effects))?;
     let providers = providers::providers(&config.deployment, &config.process, effects).await?;
@@ -145,6 +141,15 @@ async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> R
         finished = &mut running => return finished.map_err(|error| Anomaly::from_code(crate::errors::DRIVER, error.to_string()))?,
     }
     running.await.map_err(|error| Anomaly::from_code(crate::errors::DRIVER, error.to_string()))?
+}
+
+/// Every role logs through one `tracing` subscriber: a local cell's processes write to stderr, beside the
+/// supervisor's ready-file handshake, and a cloud process writes to stdout for its log collector.
+fn install_process_logging(config: &Config) -> Result<()> {
+    use rtdb_host::host_effects::{install_logging, process_environment};
+    use rtdb_host::logging::{LogConfig, LogOutput};
+    let output = if config.is_local() { LogOutput::Stderr } else { LogOutput::Stdout };
+    install_logging(LogConfig::from_environment(process_environment())?, output)
 }
 
 fn ready_payload(process: &Process, addresses: &Addresses) -> serde_json::Value {

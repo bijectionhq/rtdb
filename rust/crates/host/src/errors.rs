@@ -20,6 +20,7 @@ pub(crate) const FOLLOWER_READS_ONLY: Code = Code::new("rtdb.host/follower-reads
 pub(crate) const FORMAT: Code = Code::new("rtdb.logging/format", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const HEALTH_INVALID_CONFIG: Code = Code::new("rtdb.health/invalid-config", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const HOST: Code = Code::new("rtdb.server/host", Kind::Incorrect(IncorrectKind::Invalid));
+#[allow(dead_code)]
 pub(crate) const HOST_INVALID_CONFIG: Code = Code::new("rtdb.host/invalid-config", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const HTTP: Code = Code::new("rtdb.health/http", Kind::Fault(FaultKind::Internal));
 pub(crate) const ILLEGAL_ARG: Code = Code::new("rtdb.host/illegal-arg", Kind::Incorrect(IncorrectKind::Invalid));
