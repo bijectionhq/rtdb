@@ -660,8 +660,21 @@ impl<'a> RowDeadlineIndex<'a> {
         }
         for (deadline, armed) in entries {
             let encoded = armed.then(|| encode_envelope(EXPIRY_DEADLINE_FORMAT, &deadline)).transpose()?;
-            edits.insert(deadline.row_key(), encoded.clone());
-            edits.insert(deadline.time_key(), encoded);
+            for key in [deadline.row_key(), deadline.time_key()] {
+                let mut unchanged = encoded.is_none();
+                if let Some(root) = &base {
+                    let range = key.clone()..strictly_after(key.clone());
+                    cow_tree::visit(&self.pages, root, range, &|_| true, self.memory, |row| {
+                        unchanged = encoded.as_deref() == Some(row.value.as_slice());
+                        Ok(false)
+                    }).await?;
+                }
+                if unchanged {
+                    edits.remove(&key);
+                } else {
+                    edits.insert(key, encoded.clone());
+                }
+            }
         }
         let slots = self.apply(roots.slots, base.as_ref(), edits).await?;
         Ok(RowDeadlineRoots { slots, ..roots })
@@ -916,7 +929,10 @@ mod tests {
         assert_eq!(receiver.next_automatic_expiry(adopted).await.unwrap(), Some(5));
 
         let released = giver.stage_automatic_expiry(roots, &RowRemovals::default(),
+            carried.iter().cloned().map(|deadline| (deadline, false)).collect()).await.unwrap();
+        let repeated_release = giver.stage_automatic_expiry(released, &RowRemovals::default(),
             carried.into_iter().map(|deadline| (deadline, false)).collect()).await.unwrap();
+        assert_eq!(repeated_release, released);
         assert!(giver.moved_automatic_expiries(released, &moved).await.unwrap().is_empty());
         assert_eq!(giver.fired_automatic_expiries(released, i64::MAX, NonZeroUsize::new(10).unwrap()).await.unwrap(), vec![kept]);
     }

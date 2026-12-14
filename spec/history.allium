@@ -70,6 +70,7 @@
 -- The durable row-deadline slot root can hold an owner's automatic row expiries in time and row order (R69).
 -- Its time range nominates only deadlines at or below the witnessed cutoff.
 -- The row order locates the same deadlines when their rows or table are removed.
+-- Reapplying automatic expiry edits that leave both orders identical preserves the slot root.
 
 -- The coordinate flag 0x04 is reserved, and a frame with that flag is refused before its coordinate payload is decoded.
 -- The restore or control commitment or canonical birth follows the coordinates.
