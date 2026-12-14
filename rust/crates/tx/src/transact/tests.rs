@@ -498,7 +498,10 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
     }
     let iids = [&keep, &erase].map(|id| head.snapshot().lineage_keys().table(&table).of(id));
     let keys: BTreeSet<_> = iids.into_iter().map(|iid| ReadKey::Point { table: table.clone(), iid })
-        .chain([ReadKey::BatchTime { pos: 1 }]).collect();
+        .chain([
+            ReadKey::BatchTime { pos: 1 },
+            ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() },
+        ]).collect();
     let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
     let mut admission = rtdb_catalog::Admission::read(&budget)?;
     let prefetched = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, cut(2), &mut admission).await?;
@@ -513,6 +516,14 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
         assert!(!decide::claim_unchanged(&view, &claim(1), Timestamp(10), &visibility)?);
         assert!(decide::claim_unchanged(&view, &claim(2), Timestamp(10), &visibility)?);
     }
+    assert!(head.meta.table(&table).is_none());
+    assert!(head.snapshot().contains_table(&table));
+    let database_claim = |version| ClaimEvidence {
+        basis: cut(version).basis, footprint: ClaimFootprint::default(), binding: Default::default(),
+    };
+    let visibility = DecisionVisibility::unrestricted();
+    assert!(!decide::claim_unchanged(&view, &database_claim(1), Timestamp(10), &visibility)?);
+    assert!(decide::claim_unchanged(&view, &database_claim(2), Timestamp(10), &visibility)?);
     Ok(())
 }
 

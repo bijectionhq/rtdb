@@ -274,7 +274,9 @@ pub(super) fn claim_unchanged(rows: &dyn Rows, claim: &ClaimEvidence, now: Times
     let redeclared = |table: &TableRef| meta.defined_at(table).is_some_and(|at| at > basis);
     let Some(regions) = claim.footprint.regions() else {
         if meta.changed_catalog().is_some_and(|at| at > basis) { return Ok(false); }
-        for (table, _) in meta.tables(meta.head().basis) {
+        let tables: BTreeSet<_> = meta.tables(meta.head().basis).map(|(table, _)| table)
+            .chain(rows.reads().head().snapshot().table_names()).collect();
+        for table in tables {
             if rows.reads().table_erased_after(table, cut)? { return Ok(false); }
             for (_, history) in rows.entities(table)? {
                 if changed(table, &history)? { return Ok(false); }
