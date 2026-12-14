@@ -534,6 +534,11 @@ impl KeeperAdvanceSource for LogkeeperLogs {
         let scope = Scope { cell: self.cell_id.clone(), pool: self.own.clone() };
         let (after_cursor, after_vec, replay) = decode_cursor_token(&scope, &cursor.range_id, &cursor.at)?;
         let to_bytes = span.to.as_deref().unwrap_or(&[]);
+        if replay.as_ref().is_some_and(|resume| resume.through.as_slice() != to_bytes) {
+            return Err(ReadRangeError::MalformedFrame {
+                detail: "Keeper replay continuation has a different ceiling".into(),
+            });
+        }
         if to_bytes.is_empty() {
             return Ok(ReplayOutcome::ReplayRefused {
                 gap: ReplayGap {
@@ -543,7 +548,17 @@ impl KeeperAdvanceSource for LogkeeperLogs {
                 },
             });
         }
-        let (through_cursor, through_vec, _) = decode_cursor_token(&scope, &cursor.range_id, to_bytes)?;
+        let (through_cursor, through_vec, nested_replay) = decode_cursor_token(&scope, &cursor.range_id, to_bytes)?;
+        if nested_replay.is_some() {
+            return Err(ReadRangeError::MalformedFrame {
+                detail: "Keeper replay ceiling contains a continuation".into(),
+            });
+        }
+        if after_vec.iter().any(|(source, &after)| through_vec.get(source).copied().unwrap_or(0) < after) {
+            return Err(ReadRangeError::MalformedFrame {
+                detail: "Keeper replay ceiling precedes its start".into(),
+            });
+        }
         let point = replay.map(|replay| {
             let (keeper, generation, seq) = replay.point;
             AdvanceReplayPoint::new(KeeperId(keeper), generation, seq)

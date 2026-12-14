@@ -491,6 +491,8 @@ Unary PoolWatch and streaming Watch use the same decoded pool, selected interval
 A keeper `NotInScope` from routes, tail discovery, a feed read, replay, a replay cursor lookup or a held wait is a final permission denial.
 The subscriber ends immediately and the adapter uses the existing `rtdb.data.v1.Refusal.forbidden` response.
 Expiry repair requires the replay vector for a nonzero floor and propagates a refusal of that lookup.
+A keeper replay continuation resumes against its original encoded ceiling, checked before keeper routing.
+The ceiling must be an ordinary keeper position whose source vector covers the replay start.
 An integrity failure ends the feed as `rtdb.data.v1.Refusal.incomplete_history`.
 An owner-feed `Malformed` ends a poll or subscription immediately as `rtdb.data.v1.Refusal.internal`.
 `Unreachable` consumes the subscription's bounded retry budget for either the page or held wait.

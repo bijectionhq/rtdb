@@ -7081,3 +7081,8 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib founder_authority` covers trust-root substitution, signing-key substitution, key scope, and the existing exact raise outcome regressions.
 - Rerun the focused founder-authority source mutants in the final phase.
+
+## PC-D17 Wave 4 · keeper replay ceiling
+
+- Written and unrun: `cargo test --locked -p rtdb-host --features hosted --lib keeper_owner_feed_replay_refuses_substituted_nested_and_inverted_ceilings_before_io`.
+- Qualify resumed keeper repair with the original ceiling during owner and range changes, and use the nested ceiling and vector-order comparisons as negative controls.

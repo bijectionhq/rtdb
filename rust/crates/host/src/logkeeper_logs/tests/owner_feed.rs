@@ -92,6 +92,7 @@ impl KeeperPort for OwnerFeedPort {
 }
 
 struct OwnerFeed {
+    logs: Arc<LogkeeperLogs>,
     feed: Arc<CellPoolFeed>,
     selection: Vec<FeedInterval>,
     position: FeedPosition,
@@ -133,7 +134,7 @@ impl OwnerFeed {
                 Arc::new(OwnerFeedPort { outside, cursor, target, reply, calls: calls.clone() })
             },
         ).await;
-        Self { feed: logs.pool_feed(), selection: vec![interval], position, calls }
+        Self { feed: logs.pool_feed(), logs, selection: vec![interval], position, calls }
     }
 
     async fn read_error(&self) -> FeedPollError {
@@ -174,6 +175,35 @@ async fn keeper_owner_feed_held_tail_denial_is_forbidden() {
 async fn keeper_owner_feed_replay_denial_is_forbidden() {
     let owner = OwnerFeed::new(OwnerFeedCall::Replay).await;
     owner.assert_forbidden(owner.read_error().await);
+}
+
+#[tokio::test]
+async fn keeper_owner_feed_replay_refuses_substituted_nested_and_inverted_ceilings_before_io() {
+    let owner = OwnerFeed::new(OwnerFeedCall::Routes).await;
+    let start = &owner.position.cursors[0];
+    let scope = Scope { cell: owner.logs.cell_id.clone(), pool: owner.logs.own.clone() };
+    let (cursor, after, _) = decode_cursor_token(&scope, &start.range_id, &start.at).unwrap();
+    let point = AdvanceReplayPoint::new(cursor.owner, cursor.generation, 1);
+    let first = AdvanceVector::from([(point.source, 1)]);
+    let second = AdvanceVector::from([(point.source, 2)]);
+    let original = encode_cursor_token(&cursor, &first);
+    let later = encode_cursor_token(&cursor, &second);
+    let resume = encode_keeper_cursor(&cursor, &after, Some(KeeperReplayContinuation {
+        through: original.clone(),
+        point: (cursor.owner.0, cursor.generation, point.sequence),
+    }));
+
+    for (at, through, expected) in [
+        (resume.clone(), later.clone(), "Keeper replay continuation has a different ceiling"),
+        (start.at.clone(), resume, "Keeper replay ceiling contains a continuation"),
+        (later, original, "Keeper replay ceiling precedes its start"),
+    ] {
+        let after = RangeCursor { range_id: start.range_id.clone(), at };
+        let span = ReplaySpan { to: Some(through), limit: 1 };
+        assert_eq!(owner.logs.replay(&after, &span).await,
+            Err(ReadRangeError::MalformedFrame { detail: expected.into() }));
+    }
+    assert_eq!(owner.calls.load(Ordering::Relaxed), 0);
 }
 
 #[tokio::test]

@@ -2042,6 +2042,8 @@ rule PoolFeedLosslessRepairOrReset {
     -- The adapter checks feed authority over those intervals and returns them in the position it opens.
     -- PoolHeadReplay admits an exact pool, cell and interval across its starting and sampled horizon positions.
     -- An explicit continuation takes precedence over the starting position and is decoded before replay.
+    -- Keeper repair keeps the exact original ceiling across continuation pages and checks that ceiling before source work.
+    -- A continuation cannot serve as a ceiling, and the ceiling's source vector must cover the starting vector.
     -- Amendment 11 (LKVIEW-v1): when a cursor falls behind keeper_floor, repair replays from exact cursor position or signals explicit Reset on gap.
     when: PoolFeedRepaired(feed, gap_encountered)
     requires: feed.keeper_floor >= 0
