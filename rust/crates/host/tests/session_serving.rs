@@ -2068,8 +2068,8 @@ async fn a_lost_total_section_rederives_the_retraction_from_retained_rows() {
     let (through, _) = writer.retained_root(None).await.unwrap();
     assert!(through >= second.basis.position());
 
-    let head = writer.applied_head().await.unwrap();
     let table = notes().table_ref();
+    let head = writer.applied_head().await.unwrap().make_resident(std::slice::from_ref(&table)).await.unwrap();
     let sections = head.snapshot().trie_entries(&table).into_iter().map(|trie| trie.index_sections())
         .max_by_key(|sections| sections.last_written).unwrap();
     let [(_, lost)] = sections.sections.as_slice() else { panic!("expected the updated row's total section") };
@@ -2126,8 +2126,8 @@ async fn a_pruned_total_rebuilds_surviving_slices_before_one_section_is_lost() {
     let seat = Seat::new(writer);
     let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
     rewrite_erasures(&cell, id, &seat).await;
-    let head = seat.maintenance().applied_head().await.unwrap();
     let table = notes().table_ref();
+    let head = seat.maintenance().applied_head().await.unwrap().make_resident(std::slice::from_ref(&table)).await.unwrap();
     assert_eq!(head.catalog().pruned_through(&table), Some(floor.system_time));
     let sections = head.snapshot().trie_entries(&table).into_iter().flat_map(|trie| {
         trie.index_sections().sections.iter().map(|(_, object)| object.key.clone())
