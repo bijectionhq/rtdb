@@ -136,14 +136,15 @@ impl Seats {
                 TimedCut { basis: Cut::new(*parent.0.as_bytes(), *position), system_time: Timestamp(*time_micros) },
             )
         });
+        let selection = selection.as_ref();
         let (root, basis) = self
             .write_fork_staging(child, |staging| async move {
                 let cold = self.ordinary_fork_image(parent, child, from, fork.window, filter_arg, staging.clone(), fixed_parent).await?;
-                self.publish_staged_fork_birth(parent, child, cold.with_birth_custody_edep(fork.custody_edep)?, selection.as_ref(), Some(staging)).await
+                self.publish_staged_fork_birth(parent, child, cold.with_birth_custody_edep(fork.custody_edep)?, selection, Some(staging)).await
             })
             .await?;
 
-        let adopted = self.adopt_fork_head(child, fork, selection.as_ref(), root, basis, feed_key).await?;
+        let adopted = self.adopt_fork_head(child, fork, selection, root, basis, feed_key).await?;
         if self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await.is_ok() {
             let _ = self.registers.timers().clear(&edge).await;
         }
