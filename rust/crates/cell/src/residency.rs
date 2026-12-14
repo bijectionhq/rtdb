@@ -1,10 +1,7 @@
 //! Node residency monitor for lifecycle turns and serving attachments.
 
 use std::{collections::BTreeMap, ops::Bound::{Excluded, Unbounded}, time::Duration};
-use std::sync::{
-    Arc, Weak,
-    atomic::{AtomicUsize, Ordering},
-};
+use std::sync::{Arc, Weak};
 
 use parking_lot::Mutex;
 use rtdb_database::attached::LocalAttachments;
@@ -154,11 +151,18 @@ struct Entry {
     state: TenancyState,
     turn: Arc<tokio::sync::Mutex<()>>,
     attachment: Option<ServingAttachment>,
+    wakes: usize,
+}
+
+impl Entry {
+    fn occupies_slot(&self) -> bool {
+        self.wakes != 0 || !matches!(self.state, TenancyState::Released)
+    }
 }
 
 impl Default for Entry {
     fn default() -> Self {
-        Self { state: TenancyState::Released, turn: Arc::default(), attachment: None }
+        Self { state: TenancyState::Released, turn: Arc::default(), attachment: None, wakes: 0 }
     }
 }
 
@@ -215,15 +219,17 @@ pub(crate) struct Holdings {
     pub(crate) requests: usize,
     attached: usize,
     occupied: usize,
+    wakes_in_flight: usize,
 }
 
 impl Holdings {
     fn swap_state(&mut self, db: Db, next: TenancyState) -> TenancyState {
         self.remove_attachment(DatabaseId::from(db.0));
-        let occupied = !matches!(next, TenancyState::Released);
-        let previous = std::mem::replace(&mut self.entries.get_mut(&db).expect("tenancy handle owns the entry").state, next);
-        self.occupied += usize::from(occupied);
-        self.occupied -= usize::from(!matches!(previous, TenancyState::Released));
+        let entry = self.entries.get_mut(&db).expect("tenancy handle owns the entry");
+        let occupied = entry.occupies_slot();
+        let previous = std::mem::replace(&mut entry.state, next);
+        self.occupied += usize::from(entry.occupies_slot());
+        self.occupied -= usize::from(occupied);
         previous
     }
 
@@ -321,12 +327,17 @@ impl Holdings {
 
 /// RAII permit accounting for one concurrent wake in flight.
 pub struct WakePermit {
-    in_flight: Arc<AtomicUsize>,
+    tenancy: Tenancy,
 }
 
 impl Drop for WakePermit {
     fn drop(&mut self) {
-        self.in_flight.fetch_sub(1, Ordering::AcqRel);
+        let mut holdings = self.tenancy.holdings.lock();
+        let entry = holdings.entries.get_mut(&self.tenancy.db).expect("wake permit owns the entry");
+        entry.wakes -= 1;
+        let released = !entry.occupies_slot();
+        holdings.occupied -= usize::from(released);
+        holdings.wakes_in_flight -= 1;
     }
 }
 
@@ -337,7 +348,6 @@ pub struct Residency {
     attachments: Option<Arc<dyn LocalAttachments>>,
     max_held: usize,
     max_wakes_in_flight: usize,
-    wakes_in_flight: Arc<AtomicUsize>,
 }
 
 impl Residency {
@@ -349,7 +359,6 @@ impl Residency {
             attachments: None,
             max_held: max_held.max(1),
             max_wakes_in_flight: max_wakes_in_flight.max(1),
-            wakes_in_flight: Arc::new(AtomicUsize::new(0)),
         }
     }
 
@@ -381,15 +390,19 @@ impl Residency {
     }
 
     pub fn admit_wake(&self, db: Db) -> Result<WakePermit> {
-        let holdings = self.holdings.lock();
-        let occupied = holdings.entries.get(&db).is_some_and(|entry| !matches!(entry.state, TenancyState::Released));
+        let tenancy = self.tenancy(db);
+        let mut holdings = self.holdings.lock();
+        let occupied = holdings.entries[&db].occupies_slot();
         if !occupied && holdings.occupied >= self.max_held {
             return Err(ResidencyOverload::AwakeState.into_anomaly());
         }
-        self.wakes_in_flight.fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
-            (current < self.max_wakes_in_flight).then(|| current + 1)
-        }).map_err(|_| ResidencyOverload::WakesInFlight.into_anomaly())?;
-        Ok(WakePermit { in_flight: Arc::clone(&self.wakes_in_flight) })
+        if holdings.wakes_in_flight >= self.max_wakes_in_flight {
+            return Err(ResidencyOverload::WakesInFlight.into_anomaly());
+        }
+        holdings.entries.get_mut(&db).expect("wake permit owns the entry").wakes += 1;
+        holdings.occupied += usize::from(!occupied);
+        holdings.wakes_in_flight += 1;
+        Ok(WakePermit { tenancy })
     }
 
     pub fn held_databases(&self) -> Vec<Db> {
@@ -398,13 +411,31 @@ impl Residency {
             .collect()
     }
 
-    pub fn held_count(&self) -> usize { self.holdings.lock().occupied }
+    pub fn held_count(&self) -> usize {
+        self.holdings.lock().entries.values().filter(|entry| !matches!(entry.state, TenancyState::Released)).count()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use uuid::Uuid;
+
+    #[test]
+    fn wake_permits_reserve_a_slot_until_the_last_attempt_finishes() {
+        let residency = Residency::new(1, 2);
+        let db = Db(Uuid::from_u128(1));
+        let other = Db(Uuid::from_u128(2));
+        let first = residency.admit_wake(db).unwrap();
+        let second = residency.admit_wake(db).unwrap();
+        assert_eq!(residency.admit_wake(db).err().unwrap().code.name, "rtdb/overloaded-wakes-in-flight");
+        assert_eq!(residency.admit_wake(other).err().unwrap().code.name, "rtdb/overloaded-awake-state");
+        drop(first);
+        assert!(residency.admit_wake(other).is_err());
+        drop(second);
+        assert!(residency.get(db).is_none());
+        assert!(residency.admit_wake(other).is_ok());
+    }
 
     #[tokio::test]
     async fn releasing_a_tenancy_preserves_its_turn_for_waiting_callers() {
