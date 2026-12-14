@@ -521,9 +521,9 @@ fn adbc_system_table_endpoints_keep_declared_schema_and_conformed_null_buffers()
 
 #[test]
 fn c_cursor_export_failure_retires_the_advanced_result() {
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     let operation = native.operation();
-    let statement = handles::statement(native.statement("SELECT 1 AS v UNION ALL SELECT 2 AS v")).unwrap();
+    let statement = handles::statement(native.statement("SELECT series.v FROM GENERATE_SERIES(1, 2049) AS series(v)")).unwrap();
     let token = handles::cancellation(operation, &statement.session).unwrap();
     let control = statement.query(&token).unwrap();
     assert!(control.deliver(Ok, std::convert::identity).unwrap().is_some());
