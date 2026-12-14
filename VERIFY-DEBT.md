@@ -7623,6 +7623,12 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-tx --lib a_dated_unit_cannot_be_sealed_in_an_untimed_restore_frame` checks rejection before the writer can seal a transaction batch under a restore marker's untimed header.
 - At the format cut, recapture the authenticated TxBatch schema pin and affected record and receipt goldens. Run the pre-cut format refusal, exact committed retry and embedded/hosted carrier parity tests after the verified first-mint and class-policy ports mount.
 - Verify that both Submit arms and condition-created work, staged custody and Publish, native writes, imports and inherited fresh uses share the admitted expiry. Verify that raising the founder bound or policy does not move an expiry, and that replay of a committed decision does not re-admit it.
+- Written and unrun in `rtdb-typed`: `cargo test --locked -p rtdb-typed --lib erase::dated_work::tests`.
+  The shared judgment checks the exact request and issuance window, exact first-mint predecessor, missing mint and time evidence, and equality at the original unit or request expiry.
+  Run the written static mutation controls in `ShellTests.test_dated_work_admission_mutants`.
+- Live mounting still needs the durable class policy at mint and issuance, the positive first-mint or exact committed lineage opening, and the separately authenticated fixed-expiry request.
+  Both assemblies must open that evidence before the shared judgment, preserve exact outcome replay, and enforce the returned exclusive cutoff at keeper submission or embedded publication.
+  Coordinate the Bijection producer repin and PC-D25 authenticated format refusal before changing public request admission.
 
 ## Erase B Wave 3 · E2 bucket recovery and E4 activation gate
 

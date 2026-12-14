@@ -1,0 +1,245 @@
+//! Ordered judgment of dated work from authenticated owner evidence.
+
+use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64};
+
+use rtdb_value::{
+    coord::{Cut, DatabaseId, TimedCut},
+    timestamp::Timestamp,
+    unit_digest::UnitDigest,
+};
+
+/// A unit's original committed admission. Exact lineage openings carry this
+/// value forward across forks, restores, and admitted loss successors.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DatedUnitAdmission {
+    unit: UnitDigest,
+    founder: DatabaseId,
+    origin: TimedCut,
+    expires_at: Timestamp,
+}
+
+impl DatedUnitAdmission {
+    /// Reconstructs evidence from its authenticated ordered frame.
+    pub fn from_committed(unit: UnitDigest, founder: DatabaseId, origin: TimedCut, expires_at: Timestamp) -> Self {
+        Self { unit, founder, origin, expires_at }
+    }
+
+    pub fn unit(&self) -> UnitDigest { self.unit }
+    pub fn founder(&self) -> DatabaseId { self.founder }
+    pub fn origin(&self) -> TimedCut { self.origin }
+    pub fn expires_at(&self) -> Timestamp { self.expires_at }
+}
+
+/// Identity covered by separately authenticated request expiry evidence.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RequestIdentity<'a> {
+    pub database: DatabaseId,
+    pub namespace: Option<[u8; 32]>,
+    pub key: &'a [u8],
+    pub fingerprint: [u8; 32],
+}
+
+/// The request verifier supplies the lifetime at its signed issuance, from
+/// immutable policy evidence at that issuance.
+pub struct RequestExpiry<'a> {
+    pub identity: RequestIdentity<'a>,
+    pub founder: DatabaseId,
+    pub issued_at: Timestamp,
+    pub expires_at: Timestamp,
+    pub lifetime_at_issuance_micros: NonZeroU64,
+}
+
+#[derive(Clone, Copy)]
+pub enum UnitEvidence {
+    /// A positive, request-bound first-mint proof on the deciding member's
+    /// ordered predecessor. Point vacancy alone cannot establish this.
+    FirstMint { predecessor: Cut },
+    Committed(DatedUnitAdmission),
+}
+
+/// Inputs obtained by the ordered owner from the authenticated request, the
+/// current tenure witness and the exact UnitStore lineage and History opening.
+/// The unit window is immutable class policy at this ordered mint.
+pub struct OpenedDatedWork<'a> {
+    pub request: RequestExpiry<'a>,
+    pub witnessed_lower: Option<Timestamp>,
+    pub mint_window_micros: Option<NonZeroU64>,
+    pub units: BTreeMap<UnitDigest, UnitEvidence>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Refusal {
+    Malformed,
+    Expired,
+    AuthorityUnavailable,
+}
+
+#[derive(Debug)]
+pub struct AdmittedWork {
+    new_units: Vec<DatedUnitAdmission>,
+    admit_before: Timestamp,
+}
+
+impl AdmittedWork {
+    pub fn into_parts(self) -> (Vec<DatedUnitAdmission>, Timestamp) {
+        (self.new_units, self.admit_before)
+    }
+}
+
+/// The shared hosted and embedded decision, after exact committed retry and
+/// authorization. The owner supplies the exact selected effect's written units.
+pub fn admit(
+    request: RequestIdentity<'_>, founder: DatabaseId, decision: TimedCut, written: &BTreeSet<UnitDigest>,
+    evidence: OpenedDatedWork<'_>,
+) -> Result<AdmittedWork, Refusal> {
+    let OpenedDatedWork { request: expiry, witnessed_lower, mint_window_micros, units } = evidence;
+    if expiry.identity != request || expiry.founder != founder || founder.0 == [0; 16]
+        || request.database.0 == [0; 16] || request.database.0 != decision.basis.database_id()
+        || decision.basis.position() == 0 || !finite(decision.system_time)
+        || !finite(expiry.issued_at) || !finite(expiry.expires_at)
+        || expiry.issued_at > decision.system_time || expiry.expires_at <= expiry.issued_at
+        || i128::from(expiry.expires_at.0) - i128::from(expiry.issued_at.0) > i128::from(expiry.lifetime_at_issuance_micros.get())
+        || units.keys().any(|unit| !written.contains(unit))
+    {
+        return Err(Refusal::Malformed);
+    }
+    let predecessor = Cut::new(request.database.0, decision.basis.position() - 1);
+    for (unit, proof) in &units {
+        let valid = match proof {
+            UnitEvidence::FirstMint { predecessor: witnessed } => *witnessed == predecessor,
+            UnitEvidence::Committed(admission) => {
+                admission.unit == *unit && admission.founder == founder
+                    && admission.origin.basis.database_id() != [0; 16] && admission.origin.basis.position() != 0
+                    && finite(admission.origin.system_time) && admission.origin.system_time <= decision.system_time
+                    && finite(admission.expires_at) && admission.expires_at > admission.origin.system_time
+            }
+        };
+        if !valid {
+            return Err(Refusal::Malformed);
+        }
+    }
+    let lower = witnessed_lower.filter(|time| finite(*time)).ok_or(Refusal::AuthorityUnavailable)?;
+    let mut admit_before = expiry.expires_at;
+    for proof in units.values() {
+        if let UnitEvidence::Committed(admission) = proof {
+            admit_before = admit_before.min(admission.expires_at);
+        }
+    }
+    if lower >= admit_before {
+        return Err(Refusal::Expired);
+    }
+    if units.len() != written.len() {
+        return Err(Refusal::AuthorityUnavailable);
+    }
+
+    let mut new_units = Vec::new();
+    for (unit, proof) in units {
+        if let UnitEvidence::FirstMint { .. } = proof {
+            let window = mint_window_micros.ok_or(Refusal::AuthorityUnavailable)?;
+            let expires_at = fixed_expiry(decision.system_time, window).ok_or(Refusal::Malformed)?;
+            if lower >= expires_at {
+                return Err(Refusal::Expired);
+            }
+            admit_before = admit_before.min(expires_at);
+            new_units.push(DatedUnitAdmission { unit, founder, origin: decision, expires_at });
+        }
+    }
+    Ok(AdmittedWork { new_units, admit_before })
+}
+
+fn finite(value: Timestamp) -> bool {
+    value != Timestamp::MIN && value != Timestamp::MAX
+}
+
+fn fixed_expiry(mint: Timestamp, window: NonZeroU64) -> Option<Timestamp> {
+    let expiry = i128::from(mint.0) + i128::from(window.get());
+    let expiry = Timestamp(i64::try_from(expiry).ok()?);
+    finite(expiry).then_some(expiry)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DATABASE: DatabaseId = DatabaseId([6; 16]);
+    const FOUNDER: DatabaseId = DatabaseId([1; 16]);
+    const UNIT: UnitDigest = UnitDigest([7; 32]);
+    const REQUEST: RequestIdentity<'static> =
+        RequestIdentity { database: DATABASE, namespace: Some([9; 32]), key: b"original", fingerprint: [2; 32] };
+
+    fn decision() -> TimedCut {
+        TimedCut { basis: Cut::new(DATABASE.0, 3), system_time: Timestamp(30) }
+    }
+
+    fn evidence(proof: UnitEvidence) -> OpenedDatedWork<'static> {
+        OpenedDatedWork {
+            request: RequestExpiry {
+                identity: REQUEST, founder: FOUNDER, issued_at: Timestamp(10), expires_at: Timestamp(48),
+                lifetime_at_issuance_micros: NonZeroU64::new(40).unwrap(),
+            },
+            witnessed_lower: Some(Timestamp(29)),
+            mint_window_micros: NonZeroU64::new(20),
+            units: BTreeMap::from([(UNIT, proof)]),
+        }
+    }
+
+    #[test]
+    fn first_mint_requires_the_exact_ordered_predecessor_and_class_lifetime() {
+        let written = BTreeSet::from([UNIT]);
+        let first = UnitEvidence::FirstMint { predecessor: Cut::new(DATABASE.0, 2) };
+        let admitted = admit(REQUEST, FOUNDER, decision(), &written, evidence(first)).unwrap();
+        let (mints, cutoff) = admitted.into_parts();
+        assert_eq!(mints, [DatedUnitAdmission {
+            unit: UNIT, founder: FOUNDER, origin: decision(), expires_at: Timestamp(50),
+        }]);
+        assert_eq!(cutoff, Timestamp(48));
+
+        let stale = evidence(UnitEvidence::FirstMint { predecessor: Cut::new(DATABASE.0, 1) });
+        assert_eq!(admit(REQUEST, FOUNDER, decision(), &written, stale).unwrap_err(), Refusal::Malformed);
+        let mut missing = evidence(first);
+        missing.mint_window_micros = None;
+        assert_eq!(admit(REQUEST, FOUNDER, decision(), &written, missing).unwrap_err(), Refusal::AuthorityUnavailable);
+        let mut missing = evidence(first);
+        missing.units.clear();
+        assert_eq!(admit(REQUEST, FOUNDER, decision(), &written, missing).unwrap_err(), Refusal::AuthorityUnavailable);
+    }
+
+    #[test]
+    fn inherited_work_keeps_its_original_expiry_and_the_request_has_its_own_cutoff() {
+        let proof = UnitEvidence::Committed(DatedUnitAdmission {
+            unit: UNIT, founder: FOUNDER,
+            origin: TimedCut { basis: Cut::new(FOUNDER.0, 19), system_time: Timestamp(15) },
+            expires_at: Timestamp(45),
+        });
+        let written = BTreeSet::from([UNIT]);
+        let mut raised = evidence(proof);
+        raised.mint_window_micros = NonZeroU64::new(200);
+        assert_eq!(
+            admit(REQUEST, FOUNDER, decision(), &written, raised).unwrap().into_parts(),
+            (Vec::new(), Timestamp(45)),
+        );
+        let mut reached = evidence(proof);
+        reached.witnessed_lower = Some(Timestamp(45));
+        assert_eq!(admit(REQUEST, FOUNDER, decision(), &written, reached).unwrap_err(), Refusal::Expired);
+        let mut reached = evidence(proof);
+        reached.request.expires_at = Timestamp(25);
+        reached.witnessed_lower = Some(Timestamp(25));
+        assert_eq!(admit(REQUEST, FOUNDER, decision(), &written, reached).unwrap_err(), Refusal::Expired);
+    }
+
+    #[test]
+    fn dated_request_evidence_cannot_move_to_another_request_or_extend_its_issuance_window() {
+        let written = BTreeSet::from([UNIT]);
+        let first = UnitEvidence::FirstMint { predecessor: Cut::new(DATABASE.0, 2) };
+        let changed = RequestIdentity { fingerprint: [3; 32], ..REQUEST };
+        assert_eq!(admit(changed, FOUNDER, decision(), &written, evidence(first)).unwrap_err(), Refusal::Malformed);
+        let changed = RequestIdentity { namespace: Some([10; 32]), ..REQUEST };
+        assert_eq!(admit(changed, FOUNDER, decision(), &written, evidence(first)).unwrap_err(), Refusal::Malformed);
+        let mut extended = evidence(first);
+        extended.request.expires_at = Timestamp(51);
+        assert_eq!(admit(REQUEST, FOUNDER, decision(), &written, extended).unwrap_err(), Refusal::Malformed);
+        let mut missing = evidence(first);
+        missing.witnessed_lower = Some(Timestamp::MIN);
+        assert_eq!(admit(REQUEST, FOUNDER, decision(), &written, missing).unwrap_err(), Refusal::AuthorityUnavailable);
+    }
+}

@@ -5756,6 +5756,14 @@ No shared descriptor source changed in S3E.
 | `family-erase-seal` · one source registration and seal decision | ADDED BINDING | The family witness decides the exact successor. A superseded preparation yields its original winner and grants no seal. |
 | `family-erase-seal` · exact source group | ADDED BINDING | The operation commits the exact log, tenure, position range, effect, units and each issuance proof. Existing D1 and R97 laws remain bound in the current epoch. |
 
+## Erase B E1 · fixed expiry judgment
+
+| Binding | Disposition | Check |
+| --- | --- | --- |
+| `dated-work-admission` · exact request | ADDED BINDING | The fresh judgment matches the authenticated expiry to the selected request identity and caps it at the immutable issuance window. |
+| `dated-work-admission` · positive unit evidence | ADDED BINDING | Every selected unit opens a committed admission or a first mint at the exact own predecessor. A policy change can affect only first mints. |
+| `dated-work-admission` · exclusive cutoff | ADDED BINDING | A fresh witnessed lower bound must precede the request and all applicable unit expiries. The batch records the original writer stamp and the first mint's fixed expiry. |
+
 ## Cell membership dispatch and caller deadline
 
 | Prior law | Disposition | Binding and mutation controls |

@@ -20479,6 +20479,22 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("family-erase-seal", law, original, (mutant,))
 
+    def test_dated_work_admission_mutants(self):
+        for law, original, mutant in (
+            ("the separate fixed expiry is bound to the exact authenticated request and issuance policy",
+             "expiry.identity != request || ", ""),
+            ("every selected unit needs affirmative evidence for its exact predecessor or original mint",
+             "*witnessed == predecessor", "true"),
+            ("fresh work closes at the earlier fixed expiry and requires witnessed time",
+             "if lower >= admit_before", "if lower > admit_before"),
+            ("only first mints get a new expiry at the ordered stamp and class window",
+             "fixed_expiry(decision.system_time, window)", "fixed_expiry(lower, window)"),
+            ("the transaction derives request and written units from the selected ordered effect",
+             "crate::log_entry::written_units(&self.effects).map(UnitDigest).collect();\n        let (admissions, admit_before)",
+             "crate::log_entry::written_units(&[]).map(UnitDigest).collect();\n        let (admissions, admit_before)"),
+        ):
+            self.check_rejected_replacements("dated-work-admission", law, original, (mutant,))
+
     def test_n1_idle_floor_mutants(self):
         shell = "n1-idle-floor"
         for law, original, mutant in (

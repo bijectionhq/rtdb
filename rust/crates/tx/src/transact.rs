@@ -43,7 +43,7 @@ pub use unique_claims::{UniqueClaim, UniqueClaims};
 pub(crate) mod decide;
 mod entry;
 mod dated_work;
-pub use dated_work::{DatedUnitAdmission, DatedWorkEligibility};
+use rtdb_typed::erase::dated_work::DatedUnitAdmission;
 pub(crate) use entry::has_trust_batch;
 pub use entry::{EntryBatch, Metadata, MetadataSections, is_trust_only_entry, trust_only_entry};
 pub mod db_writer;

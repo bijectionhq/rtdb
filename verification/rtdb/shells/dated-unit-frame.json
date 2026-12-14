@@ -17,7 +17,7 @@
     {
       "paths": ["rust/crates/tx/src/transact/dated_work.rs"],
       "require": {
-        "the encoded mint time agrees with the receipt's ordered system time": "admission\\.origin\\.system_time != self\\.receipt\\.system_time"
+        "the encoded mint time agrees with the receipt's ordered system time": "admission\\.origin\\(\\)\\.system_time != self\\.receipt\\.system_time"
       }
     }
   ]

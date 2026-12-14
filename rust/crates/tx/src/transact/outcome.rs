@@ -40,7 +40,7 @@ impl TransactionRecord {
             text_erase: None,
             row_addresses: None,
             authority: None,
-            dated_units: tx.dated_units().iter().map(DatedUnitAdmission::message).collect(),
+            dated_units: tx.dated_units().iter().map(dated_work::unit_message).collect(),
         };
         Ok(Bytes::from(with_extension(&tx.receipt, message.encode_to_vec())))
     }
@@ -72,7 +72,7 @@ impl TransactionRecord {
             receipt.adapter = Some(evidence);
         }
         let dated_units = message.dated_units.into_iter()
-            .map(|unit| DatedUnitAdmission::from_message(unit, &receipt)).collect::<Result<_>>()?;
+            .map(|unit| dated_work::unit_from_message(unit, &receipt)).collect::<Result<_>>()?;
         let tx = ResolvedTransact {
             fingerprint: array(required(message.fingerprint, "a record's fingerprint")?, "fingerprint")?,
             receipt,
@@ -788,7 +788,7 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::id::PlacementClass;
+    use rtdb_value::{id::PlacementClass, unit_digest::UnitDigest};
 
     use super::*;
     use rtdb_typed::submit::{AddResult, Branch, Key, RowDeadlineAddress, RowDeadlineEdited};
@@ -826,14 +826,35 @@ mod tests {
         }
     }
 
+    fn first_mint(
+        unit: UnitDigest, founder: DatabaseId, window: std::num::NonZeroU64,
+    ) -> rtdb_typed::erase::dated_work::OpenedDatedWork<'static> {
+        use rtdb_typed::erase::dated_work::{OpenedDatedWork, RequestExpiry, RequestIdentity, UnitEvidence};
+
+        OpenedDatedWork {
+            request: RequestExpiry {
+                identity: RequestIdentity {
+                    database: DatabaseId([7; 16]), namespace: Some([1; 32]), key: b"key", fingerprint: [9; 32],
+                },
+                founder, issued_at: Timestamp(19), expires_at: Timestamp(42),
+                lifetime_at_issuance_micros: std::num::NonZeroU64::new(23).unwrap(),
+            },
+            witnessed_lower: Some(Timestamp(29)),
+            mint_window_micros: Some(window),
+            units: std::collections::BTreeMap::from([(unit, UnitEvidence::FirstMint {
+                predecessor: Basis::new([7; 16], 2),
+            })]),
+        }
+    }
+
     #[test]
     fn a_dated_unit_keeps_its_ordered_stamp_and_fixed_expiry_in_the_transaction_batch() {
-        use std::{collections::BTreeSet, num::NonZeroU64};
+        use std::num::NonZeroU64;
         use rtdb_format::log_record::AlignedRecordFacts;
         use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader};
         use rtdb_log::segment_log::commitment::OpeningPurpose;
         use rtdb_value::coord::WriterEpoch;
-        use rtdb_value::{list_value::ListValue, unit_digest::UnitDigest};
+        use rtdb_value::list_value::ListValue;
         use crate::log_entry::{OpenedBody, agrees_with_header};
 
         let unit_bytes = b"unit-incarnation".to_vec();
@@ -848,8 +869,11 @@ mod tests {
         let founder = DatabaseId([6; 16]);
         tx.admitted_at = Timestamp(17);
         tx.census_moment = Timestamp(99);
-        tx.record_unit_mints(founder, BTreeSet::from([unit]), NonZeroU64::new(25).unwrap()).unwrap();
-        assert!(tx.record_unit_mints(founder, BTreeSet::from([unit]), NonZeroU64::new(100).unwrap()).is_err());
+        assert_eq!(
+            tx.admit_dated_work(founder, first_mint(unit, founder, NonZeroU64::new(25).unwrap())).unwrap(),
+            Timestamp(42),
+        );
+        assert!(tx.admit_dated_work(founder, first_mint(unit, founder, NonZeroU64::new(100).unwrap())).is_err());
         let record = TransactionRecord::Tx(tx);
         let entry = record.entry(&MetadataSections::default()).unwrap();
         let Some(EntryBatch::Application(opened)) = EntryBatch::read(&entry, &AlignedRecordFacts).unwrap() else {
@@ -861,10 +885,6 @@ mod tests {
         assert_eq!(admission.origin().basis, Basis::new([7; 16], 3));
         assert_eq!(admission.origin().system_time, Timestamp(30));
         assert_eq!(admission.expires_at(), Timestamp(55));
-        assert_eq!(admission.eligibility(Timestamp(42), Some(Timestamp(41))), DatedWorkEligibility::Eligible);
-        assert_eq!(admission.eligibility(Timestamp(42), Some(Timestamp(42))), DatedWorkEligibility::Expired);
-        assert_eq!(admission.eligibility(Timestamp(90), Some(Timestamp(55))), DatedWorkEligibility::Expired);
-        assert_eq!(admission.eligibility(Timestamp(90), None), DatedWorkEligibility::WitnessUnavailable);
 
         let body = OpenedBody::Sections(entry);
         let header = ContinuingHeader {
@@ -900,13 +920,13 @@ mod tests {
 
     #[tokio::test]
     async fn a_dated_unit_cannot_be_sealed_in_an_untimed_restore_frame() {
-        use std::{collections::BTreeSet, num::NonZeroU64};
+        use std::num::NonZeroU64;
         use crate::log_entry::RecordLog;
         use logkeeper_contract::Lsn;
         use rtdb_format::log_record::ContinuingRecord;
         use rtdb_history::{frame_header::FrameCoordinates, lineage::Restored};
         use rtdb_log::segment_log::{Entry, SegmentLog};
-        use rtdb_value::{coord::WriterEpoch, list_value::ListValue, schema::Framed, unit_digest::UnitDigest};
+        use rtdb_value::{coord::WriterEpoch, list_value::ListValue, schema::Framed};
 
         let unit = b"unit-incarnation".to_vec();
         let units = ListValue::try_from_cells([Ok(Value::Binary(unit.clone()))].into_iter()).unwrap();
@@ -914,7 +934,8 @@ mod tests {
             table: TableRef::new("public", "docs"), valid: Interval::ALL,
             cells: StructFields::from([(rtdb_typed::model::UNITS.to_owned(), Value::List(units))]),
         }], Metadata::default());
-        tx.record_unit_mints(DatabaseId([6; 16]), BTreeSet::from([UnitDigest::of(&unit)]), NonZeroU64::MIN).unwrap();
+        let founder = DatabaseId([6; 16]);
+        tx.admit_dated_work(founder, first_mint(UnitDigest::of(&unit), founder, NonZeroU64::MIN)).unwrap();
         let batch = TransactionRecord::Tx(tx).entry(&MetadataSections::default()).unwrap();
         let restore = Framed::encode(&Restored {
             cap: 10, marker_commit_micros: 30, position: LogVersion(1), at: rtdb_value::coord::Lsn(2),

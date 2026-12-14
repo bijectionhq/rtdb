@@ -1,0 +1,19 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/typed/src/erase/dated_work.rs"],
+      "require": {
+        "the separate fixed expiry is bound to the exact authenticated request and issuance policy": "if expiry\\.identity != request \\|\\| expiry\\.founder != founder[\\s\\S]*expiry\\.expires_at\\.0\\) - i128::from\\(expiry\\.issued_at\\.0\\) > i128::from\\(expiry\\.lifetime_at_issuance_micros\\.get\\(\\)\\)",
+        "every selected unit needs affirmative evidence for its exact predecessor or original mint": "units\\.keys\\(\\)\\.any\\(\\|unit\\| !written\\.contains\\(unit\\)\\)[\\s\\S]*UnitEvidence::FirstMint \\{ predecessor: witnessed \\} => \\*witnessed == predecessor[\\s\\S]*admission\\.unit == \\*unit && admission\\.founder == founder[\\s\\S]*if units\\.len\\(\\) != written\\.len\\(\\)",
+        "fresh work closes at the earlier fixed expiry and requires witnessed time": "let lower = witnessed_lower\\.filter\\(\\|time\\| finite\\(\\*time\\)\\)\\.ok_or\\(Refusal::AuthorityUnavailable\\)\\?;\\s*let mut admit_before = expiry\\.expires_at;[\\s\\S]*admit_before = admit_before\\.min\\(admission\\.expires_at\\);[\\s\\S]*if lower >= admit_before \\{\\s*return Err\\(Refusal::Expired\\);",
+        "only first mints get a new expiry at the ordered stamp and class window": "if let UnitEvidence::FirstMint \\{ \\.\\. \\} = proof \\{\\s*let window = mint_window_micros\\.ok_or\\(Refusal::AuthorityUnavailable\\)\\?;\\s*let expires_at = fixed_expiry\\(decision\\.system_time, window\\)\\.ok_or\\(Refusal::Malformed\\)\\?;[\\s\\S]*new_units\\.push\\(DatedUnitAdmission \\{ unit, founder, origin: decision, expires_at \\}\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/dated_work.rs"],
+      "require": {
+        "the transaction derives request and written units from the selected ordered effect": "if self\\.receipt\\.replayed[\\s\\S]*namespace: self\\.receipt_namespace,\\s*key: &self\\.receipt\\.key,\\s*fingerprint: self\\.fingerprint,[\\s\\S]*let decision = TimedCut \\{ basis: self\\.receipt\\.basis, system_time: self\\.receipt\\.system_time \\};\\s*let written: BTreeSet<_> = crate::log_entry::written_units\\(&self\\.effects\\).map\\(UnitDigest\\)\\.collect\\(\\);[\\s\\S]*admit\\(request, founder, decision, &written, evidence\\)\\?\\.into_parts\\(\\);"
+      }
+    }
+  ]
+}

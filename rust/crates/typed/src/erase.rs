@@ -8,6 +8,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::TableRef, unit_digest::Generation
 use crate::model::{MAX_KEY_BYTES, Row, TableName, ValidTime, Value, admitted_row_units};
 
 pub mod binding;
+pub mod dated_work;
 
 const IMAGE_ENCODING: &[u8] = b"rtdb.legal-hold.row\x01";
 
