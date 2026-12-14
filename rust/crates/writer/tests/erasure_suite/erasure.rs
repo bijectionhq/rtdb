@@ -2313,7 +2313,7 @@ async fn an_erase_punctures_a_file_only_an_unborn_forks_edge_still_pins() {
 }
 
 /// A parent with row 1 under a root a fork child was born on, which erased that row and was then disposed.
-async fn a_disposed_issuer_with_a_fork_child() -> Cell {
+async fn a_disposed_issuer_with_a_fork_child() -> (Cell, u64, [u8; 32]) {
     let cell = Cell::new();
     cell.at(1_000);
     cell.create(DATABASE).await;
@@ -2324,15 +2324,20 @@ async fn a_disposed_issuer_with_a_fork_child() -> Cell {
     cell.child(DATABASE, at, root).await;
     cell.at(2_000);
     parent.transact(erase(2, 1)).await.unwrap();
-    parent.retained_root(None).await.unwrap();
+    let (private_at, private_digest) = parent.retained_root(None).await.unwrap();
+    assert!(at < private_at);
     drop(parent);
     Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
-    cell
+    (cell, private_at, private_digest)
 }
 
 #[tokio::test]
 async fn a_disposed_issuers_erase_reaches_the_fork_child_that_still_reads_its_files() {
-    let cell = a_disposed_issuer_with_a_fork_child().await;
+    let (cell, at, digest) = a_disposed_issuer_with_a_fork_child().await;
+    let catalog = rtdb_fold_persisted::catalog::root_ref(DATABASE, rtdb_value::coord::Lsn(at), digest);
+    let private_top = rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(catalog.name).unwrap()).unwrap();
+    cell.lose(&private_top).await;
+    assert!(rtdb_fold_persisted::durable_roots::object_at(cell.store.as_ref(), DATABASE, logkeeper_contract::Lsn(at)).await.is_ok());
     let outcome = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
@@ -2341,7 +2346,7 @@ async fn a_disposed_issuers_erase_reaches_the_fork_child_that_still_reads_its_fi
 
 #[tokio::test]
 async fn an_erase_of_a_disposed_issuer_with_no_root_left_that_a_fork_child_still_reads_is_refused_as_an_incident() {
-    let cell = a_disposed_issuer_with_a_fork_child().await;
+    let (cell, _, _) = a_disposed_issuer_with_a_fork_child().await;
     let prefix = rtdb_fold_persisted::durable_roots::roots_prefix_key(DATABASE).unwrap();
     for object in cell.store.list(Some(&prefix)).await.unwrap() {
         cell.lose(&object.key).await;

@@ -651,6 +651,9 @@ rule FamilyEraseCompletesInTwoPhases {
     -- From then on no admitted read returns a version carrying the unit.
     -- It answers purged with its receipt only when durable records establish that its family window is purged.
     -- Before rewriting, a family pass claims its window from the current member roots and previously claimed members.
+    -- After disposal, an old Cold receipt can outlive the private catalog pages it names.
+    -- An erase under a disposed issuer opens the exact published image still protected by its root register or fork edge.
+    -- An issuer with live readers and no resolvable protected image raises the unresolved-issuer incident and leaves the erase pending.
     -- An issuer-only pass needs no claim unless an earlier pass named other members.
     -- A member named by an earlier claim still requires its own disposal evidence after its roots disappear, including when the issuer is the only rooted member.
     -- Disposal must settle and its regional key leases must have elapsed on witnessed keeper time.

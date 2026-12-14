@@ -1,6 +1,6 @@
 use super::super::{collection::Disposal, reach::BranchWalk};
 use rtdb_fold_persisted::durable_roots::{ColdRoot, newest_cold};
-use rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth;
+use rtdb_fold_persisted::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::RegisteredRoot};
 use rtdb_fold_persisted::catalog::root_ref;
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex}};
@@ -29,7 +29,7 @@ use super::{ErasureIncident, LineageSuccessors, content::FileContent, data_key};
 use crate::ErasureStorage;
 use super::super::collection;
 
-/// One database of the domain the erase job may reach: its newest root, and its lineage chain nearest first.
+/// One database the erase job may reach, with the newest root it can still read and its lineage chain nearest first.
 #[derive(Clone)]
 pub(super) struct Member {
     pub(super) database: Uuid,
@@ -363,8 +363,12 @@ impl<'a> ErasePlan<'a> {
         while let Some(database) = pending.pop() {
             if !seen.insert(database) { continue; }
             pending.extend(lineage::children(store, database).await?);
-            let Some(member) = self.member(database).await? else { continue };
-            members.push(member);
+            let member = match self.member(database).await {
+                Err(error) if database == issuer && error.code == rtdb_blob::error::MISSING_OBJECT
+                    && self.storage.disposed(database).await? => None,
+                opened => opened?,
+            };
+            members.extend(member);
         }
         Ok(members)
     }
@@ -372,7 +376,12 @@ impl<'a> ErasePlan<'a> {
     pub(super) async fn member(&self, database: Uuid) -> Result<Option<Member>> {
         let store = self.storage.store();
         let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
-        let (root, through, born_of) = match newest_cold(store.as_ref(), database).await? {
+        let image = if self.storage.disposed(database).await? {
+            self.newest_protected_image(database).await?
+        } else {
+            newest_cold(store.as_ref(), database).await?
+        };
+        let (root, through, born_of) = match image {
             Some(ColdRoot::Root(root)) => (root_ref(database, root.root_publish.through, root.root_publish.root), root.root_publish.through, None),
             Some(ColdRoot::Fork(fork)) => (fork.catalog_root(), Lsn(fork.at), (fork.catalog_owner() == fork.parent).then_some(fork.parent)),
             Some(ColdRoot::Empty { .. }) | None => return Ok(None),
@@ -386,6 +395,20 @@ impl<'a> ErasePlan<'a> {
         let successors = LineageSuccessors::resolved(Arc::clone(store), self.storage.units().clone(), database, &chain);
         let catalog = catalog.with_successors(Arc::new(successors));
         Ok(Some(Member { database, root, catalog: Arc::new(catalog), through, chain }))
+    }
+
+    /// Disposal releases the issuer's private catalog even while its Cold receipt remains.
+    /// Erasure can still open the exact published root a register or fork edge protects.
+    async fn newest_protected_image(&self, database: Uuid) -> Result<Option<ColdRoot>> {
+        let store = self.storage.store().as_ref();
+        let manifest = lineage(store, database).await?;
+        let pinned = manifest.edges.values().flat_map(|edge| edge.pinned().copied()).max();
+        let published = RegisteredRetainedRoot::newest_published(store, database).await?
+            .map(|root| { let (at, digest) = root.identity(); (at.0, digest) });
+        let Some((at, digest)) = pinned.max(published) else { return Ok(None); };
+        let registered = RegisteredRetainedRoot::require(store, database, logkeeper_contract::Lsn(at), digest).await?;
+        let (_, image) = registered.image(store).await?;
+        Ok(Some(ColdRoot::Root(image)))
     }
 
     pub(super) async fn reads_condemned(&self, member: &Member, issuer: Uuid, position: u64) -> Result<bool> {
@@ -426,7 +449,11 @@ impl<'a> ErasePlan<'a> {
     pub(super) async fn retained_catalogs(&self, member: &Member) -> Result<Vec<Arc<BoundedCatalog>>> {
         let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
         let mut catalogs = vec![Arc::clone(&member.catalog)];
-        let birth = RegisteredForkBirth::current(self.storage.store().as_ref(), member.database).await?;
+        let birth = if self.storage.disposed(member.database).await? {
+            None
+        } else {
+            RegisteredForkBirth::current(self.storage.store().as_ref(), member.database).await?
+        };
         let published = self.retained_roots(member.database).await?;
         for root in birth.iter().map(|birth| birth.fork().catalog_root()).chain(published) {
             if root == member.root { continue; }
