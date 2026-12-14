@@ -53,6 +53,10 @@
 -- read basis, typed RowEffect and CatalogEffect write resolution, HistoryWindow checks,
 -- generic Guard::{Unchanged, Absent}, keyed retry receipts, and definite apply-status outcomes
 -- (NOT_APPLIED | MAY_HAVE_APPLIED).
+-- SQL PATCH accumulates admitted documents in the input's order and omits absent fields while retaining explicit nulls.
+-- The builder funds each selected cell before decoding, and funds retained row and field storage before allocation.
+-- The row and Arrow representations both remain funded while the normalized argument is built.
+-- A failed input pull or fund acquisition settles before the patch is applied.
 -- An ordered adapter submission binds to the log identity derived from its database.
 -- Transaction claims carry the bounded union of reads from the base and its staged overlays.
 -- System relations describe SQL metadata, storage inventory, authorization, and metrics.

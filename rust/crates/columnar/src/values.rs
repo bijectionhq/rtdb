@@ -658,6 +658,9 @@ pub struct ColumnReader<'a> { field: &'a Field, logical: LogicalType }
 impl<'a> ColumnReader<'a> {
     pub fn new(field: &'a Field) -> Result<Self> { Ok(Self { logical: from_field(field)?, field }) }
     pub fn read(&self, array: &dyn Array, row: usize) -> Result<Value> { read_typed(&self.logical, self.field, array, row) }
+    pub(crate) fn read_allocation_bound(&self, array: &dyn Array, row: usize) -> Result<usize> {
+        crate::estimate_read_cell_bytes(self.field, array, row)
+    }
     pub fn logical(&self) -> &LogicalType { &self.logical }
 
     pub fn read_owned_entity_id<'b>(&self, array: &'b dyn Array, row: usize) -> Result<Option<EntityIdRef<'b>>> {

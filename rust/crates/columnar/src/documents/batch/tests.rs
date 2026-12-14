@@ -12,7 +12,7 @@ use crate::{ArrowCell, FundedBatch, build_array, copy_array, from_field, read_va
 use rtdb_value::logical::{ListKind, LogicalType, ScalarType};
 use rtdb_value::{ordered::StructFields, value::Value};
 
-use super::{ArrowDocuments, DecodedDocumentLayout, Documents, document_id};
+use super::{ArrowDocuments, DecodedDocumentLayout, DocumentBuilder, Documents, document_id};
 
 fn budget() -> Arc<MemoryBudget> { MemoryBudget::new(128 * 1024 * 1024) }
 
@@ -24,6 +24,47 @@ fn ipc_bytes(batch: &RecordBatch) -> Vec<u8> {
     writer.finish().unwrap();
     drop(writer);
     bytes
+}
+
+#[test]
+fn document_builder_funds_selected_rows_through_arrow_conversion() {
+    let memory = budget();
+    let page = |text, column, value| {
+        let fields: Fields = vec![Field::new("z", DataType::Utf8, false), Field::new(column, DataType::Int64, true)].into();
+        let array = StructArray::try_new(fields.clone(), vec![
+            Arc::new(arrow_array::StringArray::from(vec![text])),
+            Arc::new(arrow_array::Int64Array::from(vec![value])),
+        ], None).unwrap();
+        (array, Field::new("doc", DataType::Struct(fields), false))
+    };
+    let (first, first_field) = page("first", "a", Some(1));
+    let (second, second_field) = page("second", "b", None);
+    let first_reader = crate::ColumnReader::new(&first_field).unwrap();
+    let second_reader = crate::ColumnReader::new(&second_field).unwrap();
+    let mut builder = DocumentBuilder::new(&memory).unwrap();
+    assert!(builder.push_cell(&first_reader, &first, 0).unwrap());
+    let retained = memory.used_bytes();
+    assert!(retained > 0);
+    let remaining = memory.reserve(memory.available_bytes()).unwrap();
+    assert!(builder.push_cell(&second_reader, &second, 0).is_err());
+    drop(remaining);
+    assert_eq!(memory.used_bytes(), retained);
+
+    assert!(builder.push_cell(&second_reader, &second, 0).unwrap());
+    let documents = builder.finish().unwrap();
+    assert_eq!(documents.columns(), ["z", "a", "b"]);
+    assert_eq!(documents.rows()[0].get("z"), Some(&Value::Utf8("first".into())));
+    assert_eq!(documents.rows()[1].get("z"), Some(&Value::Utf8("second".into())));
+    assert_eq!(documents.rows()[1].get("a"), None);
+    assert_eq!(documents.rows()[1].get("b"), Some(&Value::Null));
+    let row_bytes = memory.used_bytes();
+    let arrow = ArrowDocuments::from_rows(&documents, &memory).unwrap();
+    assert_eq!(arrow.row_count(), 2);
+    assert!(memory.used_bytes() > row_bytes);
+    drop(documents);
+    assert!(memory.used_bytes() > 0);
+    drop(arrow);
+    assert_eq!(memory.used_bytes(), 0);
 }
 
 #[test]

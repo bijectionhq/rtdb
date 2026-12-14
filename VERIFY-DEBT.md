@@ -9,6 +9,10 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Standing items
 
+- pc-d12 SQL PATCH document custody.
+  Run `cargo test --locked -p rtdb-columnar --lib document_builder_funds_selected_rows_through_arrow_conversion` and `cargo test --locked -p rtdb-resolve --lib sql_inserts_patches_and_updates_store_the_iid_their_transaction_derives_from_each_id`.
+  Qualify retained row order and presence, failed acquisition before cell decoding, and simultaneous row/Arrow funding at conversion.
+
 - pc-d12 checked query spill frame manifests.
   Run `cargo test --locked -p rtdb-query-operators --lib spill::`, `cargo test --locked -p rtdb-query --lib spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota`, and `cargo test --locked -p rtdb-query --lib incomplete_framed_spill_is_rejected_without_retaining_output_rows`.
   Qualify exact final extent, wrong-run seeks, post-prefix body checks and failed composite append.

@@ -4,7 +4,7 @@ use arrow_array::Array;
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
-use rtdb_columnar::documents::ArrowDocuments;
+use rtdb_columnar::{ColumnReader, documents::{ArrowDocuments, DocumentBuilder}};
 use rtdb_tx::{SqlArguments, resolution::ReturnedRows, values::BoundArgumentRow};
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, time::Interval, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value};
 
@@ -321,26 +321,30 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
 
     /// Patches the documents a SQL PATCH's input yields over the valid time it evaluated, as a document patch does.
     async fn patch_sql_documents(&mut self, table: &TableRef, mut cursor: QueryCursor) -> Result<()> {
-        let mut rows: Vec<StructFields<Value>> = Vec::new();
+        let memory = &self.reads.context.memory;
+        let mut rows = DocumentBuilder::new(memory)?;
         let mut valid = None;
         while let Some(page) = cursor.next_batch().await? {
             let batch = page.as_record_batch();
-            let documents = mutation_column(batch, "doc")?;
+            let schema = batch.schema_ref();
+            let doc = schema.index_of("doc").map_err(|error| Anomaly::from_code(rtdb_columnar::errors::MUTATION_SCHEMA, error.to_string()))?;
+            let _bindings = memory.reserve(rtdb_columnar::ipc::schema_translation_bound(schema)?)?;
+            let documents = ColumnReader::new(schema.field(doc))?;
             let from = mutation_column(batch, "_valid_from")?;
             let to = mutation_column(batch, "_valid_to")?;
             for row in 0..batch.num_rows() {
                 if valid.is_none() { valid = Some((from.time(row, Timestamp::MIN)?, to.time(row, Timestamp::MAX)?)); }
-                let Value::Struct(document) = documents.read(row)? else {
+                if !rows.push_cell(&documents, batch.column(doc).as_ref(), row)? {
                     return Err(Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Patch mutation has no document"));
-                };
-                rows.push(document.iter().filter(|(_, value)| !matches!(value, Value::Undefined))
-                    .map(|(name, value)| (name.clone(), value.clone())).collect());
+                }
             }
         }
         drop(cursor);
         let Some((from, to)) = valid else { return Ok(()); };
-        let documents = rtdb_columnar::documents::Documents::new(rows, &self.reads.context.memory)?;
-        self.patch_documents(table, &documents, Some(from), Some(to)).await
+        let documents = rows.finish()?;
+        let arrow = ArrowDocuments::from_rows(&documents, memory)?;
+        drop(documents);
+        self.patch_arrow_documents(table, &arrow, Some(from), Some(to)).await
     }
 
     pub(super) async fn patch_documents(&mut self, table: &TableRef, documents: &rtdb_columnar::documents::Documents, from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {

@@ -26,6 +26,66 @@ struct DocumentBatch {
 #[derive(Debug)]
 enum DocumentLayout { Submitted(Vec<String>), Decoded(Arc<DecodedDocumentLayout>) }
 
+/// Collects document cells in order while their decoded payloads and row storage are funded.
+pub struct DocumentBuilder {
+    rows: Vec<StructFields<Value>>,
+    reservation: Arc<MemoryReservation>,
+}
+
+impl DocumentBuilder {
+    pub fn new(memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Ok(Self { rows: Vec::new(), reservation: memory.reserve(0)? })
+    }
+
+    /// Appends a document with its absent fields omitted, returning false for a non-document cell.
+    pub fn push_cell(&mut self, reader: &ColumnReader<'_>, array: &dyn Array, row: usize) -> Result<bool> {
+        if array.data_type() == &DataType::Null { return Ok(false); }
+        let mut cell = self.reservation.budget().reserve(reader.read_allocation_bound(array, row)?)?;
+        let Value::Struct(mut document) = reader.read(array, row)? else { return Ok(false); };
+        document.retain(|_, value| !matches!(value, Value::Undefined));
+        let cell = Arc::get_mut(&mut cell).expect("The decoded document owns its charge");
+        cell.shrink_to(Value::document_retained_bytes(&document)?)?;
+
+        let lease = Arc::get_mut(&mut self.reservation).expect("The builder owns its rows");
+        if self.rows.len() == self.rows.capacity() {
+            let old = self.rows.capacity();
+            let capacity = old.checked_mul(2).ok_or_else(overflow)?.max(4);
+            let entry = std::mem::size_of::<StructFields<Value>>();
+            let peak = capacity.checked_mul(entry).and_then(|bytes| lease.bytes().checked_add(bytes)).ok_or_else(overflow)?;
+            lease.grow_to(peak)?;
+            self.rows.reserve_exact(capacity - old);
+            lease.shrink_to(peak - old * entry)?;
+        }
+        lease.absorb(cell)?;
+        self.rows.push(document);
+        Ok(true)
+    }
+
+    pub fn finish(self) -> Result<Documents> {
+        let Self { mut rows, mut reservation } = self;
+        let mut names = BTreeSet::new();
+        let mut columns = Vec::new();
+        let mut layout = reservation.budget().reserve(128)?;
+        let layout_charge = Arc::get_mut(&mut layout).expect("The builder owns its layout");
+        for name in rows.iter().flat_map(|row| row.keys()) {
+            if names.contains(name) { continue; }
+            let bytes = name.len().checked_add(256).and_then(|bytes| layout_charge.bytes().checked_add(bytes)).ok_or_else(overflow)?;
+            layout_charge.grow_to(bytes)?;
+            names.insert(name);
+            columns.push(name.clone());
+        }
+        drop(names);
+        let bytes = columns.iter().try_fold(
+            columns.capacity().checked_mul(std::mem::size_of::<String>()).and_then(|bytes| bytes.checked_add(128)).ok_or_else(overflow)?,
+            |bytes, name| bytes.checked_add(name.capacity()).ok_or_else(overflow),
+        )?;
+        layout_charge.shrink_to(bytes)?;
+        Arc::get_mut(&mut reservation).expect("The builder owns its rows").absorb(layout_charge)?;
+        for row in &mut rows { row.values_mut().try_for_each(Value::admit_object_dates)?; }
+        Ok(Documents(Arc::new(DocumentBatch { rows, layout: DocumentLayout::Submitted(columns), exact_presence: true, _reservation: reservation })))
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct DecodedDocumentLayout {
     physical: Fields,
