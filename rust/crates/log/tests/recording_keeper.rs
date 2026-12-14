@@ -110,7 +110,7 @@ fn witnessing_sends_no_append_and_appends_are_sealed_ciphertext() {
             .await
             .unwrap();
         let Sealed::Hot { writer, .. } = log
-            .seal(&db, head.version, Next::Hot { checkpoint: None, last_allowed: None })
+            .seal(logkeeper_contract::SealEnvelope::new(&db, head.version, Next::Hot { checkpoint: None, last_allowed: None }))
             .await
             .unwrap()
         else {

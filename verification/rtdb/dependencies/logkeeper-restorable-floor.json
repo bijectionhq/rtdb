@@ -13,8 +13,18 @@
         "src/log/heads/seal.rs"
       ],
       "require": {
-        "a seal CAS keeps the annex it read": "let\\s+record\\s+=\\s+HeadRecord\\s+\\{\\s+db:\\s+target\\.clone\\(\\),\\s+feed_key:\\s+current\\.feed_key\\.clone\\(\\),\\s+version:\\s+HeadVersion\\(current\\.version\\.0\\.checked_add\\(1\\)\\.ok_or\\(Refusal::Exhausted\\)\\?\\),\\s+nonce:\\s+random_nonce\\(\\),\\s+head:\\s+value,\\s+annex:\\s+current\\.annex\\.clone\\(\\),\\s+\\};\\s+let\\s+\\(outcome,\\s+cas_error\\)\\s+=\\s+self\\.heads\\.cas_head\\(\\&record,\\s+Condition::Matches\\(tag\\)\\)\\.await;",
-        "the move target uses the record identity and only Move changes its pool": "let db = &current\\.db;\\s*let target = match &next \\{\\s*Next::Move \\{ to \\} => DbRef \\{ cell: db\\.cell\\.clone\\(\\), pool: to\\.clone\\(\\), db: db\\.db \\},\\s*_ => db\\.clone\\(\\),\\s*\\};"
+        "the move target uses the record identity and only Move changes its pool": "let db = &current\\.db;\\s*let next = envelope\\.next\\(\\)\\.clone\\(\\);\\s*let target = match &next \\{\\s*Next::Move \\{ to \\} => DbRef \\{ cell: db\\.cell\\.clone\\(\\), pool: to\\.clone\\(\\), db: db\\.db \\},\\s*_ => db\\.clone\\(\\),\\s*\\};",
+        "a seal CAS carries the annex chosen by the envelope": "(?s)let record = HeadRecord \\{\\s*db: target\\.clone\\(\\),\\s*feed_key: current\\.feed_key\\.clone\\(\\),\\s*version,\\s*nonce: random_nonce\\(\\),\\s*head: value,\\s*annex: envelope\\.annex_over\\(&current\\.annex\\),\\s*\\};\\s*let \\(outcome, cas_error\\) = self\\.heads\\.cas_head\\(&record, Condition::Matches\\(tag\\)\\)\\.await;",
+        "a seal runs once at its expected revision and reads back a lost CAS": "(?s)envelope\\.check_annex\\(\\)\\?;\\s*let \\(current, tag\\) = self\\.heads\\.read_head\\(db\\)\\.await\\?\\.ok_or\\(Refusal::NotFound\\)\\?;.*?let version = over\\(envelope\\.expected\\(\\), &current\\)\\?;\\s*if let Some\\(sealed\\) = self\\.seal_attempt\\(&current, tag, version, envelope, sent\\)\\.await\\?\\s*\\{\\s*return Ok\\(sealed\\);\\s*\\}.*?match self\\.heads\\.read_head\\(db\\)\\.await \\{\\s*Ok\\(Some\\(\\(now, _\\)\\)\\) => Err\\(lost_to\\(envelope\\.expected\\(\\), now\\)\\.into\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/envelope.rs"
+      ],
+      "require": {
+        "Keep copies the predecessor annex and Set writes the digest-bound bytes": "(?s)pub fn annex_over\\(&self, current: &Bytes\\) -> Bytes \\{\\s*match &self\\.annex \\{\\s*SealAnnex::Keep => current\\.clone\\(\\),\\s*SealAnnex::Set\\(annex\\) => annex\\.clone\\(\\),",
+        "the canonical envelope refuses changed parts under a pinned digest": "(?s)pub fn bound\\(.*?let envelope = Self::bind\\(db, expected, next, annex\\);\\s*if envelope\\.digest == digest \\{\\s*Ok\\(envelope\\)\\s*\\} else \\{\\s*Err\\(Refusal::EnvelopeMismatch.*?fn envelope_digest\\(.*?let mut out = SEAL_ENVELOPE_TAG\\.to_vec\\(\\);\\s*put_db\\(&mut out, db\\);\\s*out\\.extend_from_slice\\(&expected\\.0\\.to_be_bytes\\(\\)\\);\\s*put_next\\(&mut out, next\\);\\s*match annex \\{.*?SealAnnex::Set\\(annex\\) => \\{\\s*out\\.push\\(1\\);\\s*put_bytes\\(&mut out, annex\\);.*?Sha256::digest\\(&out\\)\\.into\\(\\)"
       }
     }
   ]

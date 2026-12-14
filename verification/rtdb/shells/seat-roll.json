@@ -81,7 +81,7 @@
         "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
-        "the park seals the same database and version with its recorded cut": "let expected = observed\\.head\\.version;[\\s\\S]*?let _park_cut = match \\(&next, cut, &self\\.scoped_heads\\) \\{\\s*\\(Next::Park \\{ through, \\.\\. \\}, Some\\(cut\\), Some\\(registers\\)\\) => \\{\\s*Some\\(registers\\.scope_park_cut\\(self\\.db\\.clone\\(\\), expected, \\*through, cut, None\\)\\)\\s*\\}\\s*_ => None,\\s*\\};\\s*let result = self\\.heads\\.seal\\(&self\\.db, expected, next\\.clone\\(\\)\\)\\.await;"
+        "the park seals the same database and version with its recorded cut": "(?s)async fn seal_park\\(.*?let Next::Park \\{ through, \\.\\. \\} = &next else \\{ return Err\\(Refusal::InvalidBasis\\.into\\(\\)\\); \\};.*?if control\\.is_some\\(\\) \\{\\s*check_seal_predecessor\\(&observed\\.head, version\\)\\?;.*?let expected = observed\\.head\\.version;\\s*let mut envelope = SealEnvelope::new\\(&self\\.db, expected, next\\.clone\\(\\)\\);.*?envelope = envelope\\.with_annex\\(prepared\\);\\s*envelope\\.check_annex\\(\\)\\?;\\s*registers\\.prepare_park_cut\\(&envelope, cut\\)\\.await\\?;.*?match self\\.send_seal\\(envelope\\)\\.await \\{\\s*Err\\(WriteError::Definite\\(Refusal::HeadMoved \\{ current \\}\\)\\) if control\\.is_none\\(\\) => \\{\\s*observed = self\\.refresh_seal_predecessor\\(observed, current\\)\\.await\\?;"
       }
     },
     {

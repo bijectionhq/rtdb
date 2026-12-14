@@ -5502,3 +5502,15 @@ No shared descriptor source changed in S3E.
 | Shell and law | Classification | Live binding and reason |
 | --- | --- | --- |
 | `logkeeper-seat-roll` · a keeper counts only if its signed append position matches the writer chain | MOVED | Logkeeper pin `568b6d4c` passes the zero nonce to the shared verifier together with the segment bounds and membership. Bind the caller's exact inputs, chain match, and rejection before acknowledgement, and bind the verifier's nonce and certified-zone comparisons. |
+
+## pc-d18 explicit keeper seals
+
+| Law | Disposition | Binding |
+| --- | --- | --- |
+| Park publishes the original cut and selected standing at one exact predecessor. | MOVED | The immutable cut is addressed by the Park coordinates and prepared annex. Only the matching Cold CAS opens it. The cut time, frame digest, and Restore exposure checks still bind the same evidence. |
+| Resume grants only the selected Cold revision and matching annex. | MOVED | The scoped Heads boundary requires explicit Set and admits the selected Resume kind and bytes. The register checks the preparation under the envelope digest and verifies the successor genesis before installing the Hot epoch. |
+| Terminal and split End use the exact predecessor and selected evidence. | MOVED | The RTDB wrapper builds the annex and the pinned keeper seals it by one tagged CAS. The register checks the terminal record and tag before accepting the End. |
+| Frozen terminal deadline roots are selected by the terminal CAS. | MOVED | Deadline settlement prepares the frozen slots and fired root in the same annex carried by the terminal envelope. |
+| Ordinary reprepare carries the latest annex at the same logical seal. | KEPT | Logkeeper returns the refused CAS observation. RTDB checks the new revision and logical seal before constructing another envelope. |
+| Cross-pool Move retains immutable cut, image, feed key and annex. | KEPT | The separate adoption preserves its exact Move evidence and tagged predecessor. |
+| Legacy scope-based Park, Resume and terminal bindings. | GONE BY DESIGN | The corresponding safety laws bind the explicit envelope and conditional register write. |

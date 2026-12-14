@@ -6,16 +6,19 @@ use bytes::Bytes;
 use logkeeper_contract::{
     BatchSeal, Birth, Checkpoint, CheckpointEvidence, Clock, ColdImage, Cut, DbRef, Digest32, EndCause, Ending, FeedKey,
     FenceCertificate, Head, HeadReads, HeadVersion, Heads, IdentityVerifier, Lsn, Maintenance, Next, ReadResult, Refusal,
-    RootBasis, Scope, Sealed, SegmentGenesis, SegmentId, SegmentKeys, SegmentReads, SegmentRef, Versioned, WriteError, WriteResult, fork_chain,
+    RootBasis, Scope, SealEnvelope, Sealed, SegmentGenesis, SegmentId, SegmentKeys, SegmentReads, SegmentRef, Versioned, WriteError, WriteResult, fork_chain,
 };
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::coord::Version;
 use uuid::Uuid;
 
-use crate::{CellLimits, deadline::RowDeadlineRoots, restorable_floor::RestorableFloor, scoped_head::{HeadObservation, RecordedCut, RestoreTurn, ScopedHeadGuard, ScopedHeadRegisters}};
+use crate::{CellLimits, deadline::RowDeadlineRoots, restorable_floor::RestorableFloor, scoped_head::{HeadObservation, RecordedCut, RestoreTurn, ScopedHeadGuard, ScopedHeadRegisters, ScopedHeads, check_seal_predecessor}};
+use crate::head_annex::{ControlDigest, ControlKind, HeadAnnex};
 use crate::log_address;
 use crate::append_capacity::AppendCapacity;
 use crate::recovery_history::SegmentShipper;
+
+const MAX_ANNEX_RETRY: usize = 16;
 
 mod terminal_segments;
 pub use terminal_segments::{TerminalSegment, TerminalSegments};
@@ -89,6 +92,7 @@ impl PoolLog {
     }
 
     pub fn with_scoped_heads(mut self, scoped_heads: Arc<ScopedHeadRegisters>) -> Self {
+        self.heads = Arc::new(ScopedHeads { inner: self.heads, registers: Arc::clone(&scoped_heads) });
         self.scoped_heads = Some(scoped_heads);
         self
     }
@@ -319,8 +323,7 @@ impl DatabaseLog {
     }
 
     pub async fn seal_parked(&self, version: HeadVersion, next: Next, cut: RecordedCut) -> WriteResult<Versioned<Head>> {
-        if !matches!(next, Next::Park { .. }) { return Err(Refusal::InvalidBasis.into()); }
-        self.seal_with_cut(version, next, Some(cut), None).await.map(Sealed::into_head)
+        self.seal_park(version, next, cut, None, None).await
     }
 
     /// Parks at an exact predecessor and publishes the prepared standing in that same keeper CAS.
@@ -328,9 +331,9 @@ impl DatabaseLog {
         &self, version: HeadVersion, next: Next, cut: RecordedCut, standing: Bytes,
     ) -> WriteResult<Versioned<Head>> {
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
-        let control = registers.prepare_control(&self.db, crate::head_annex::ControlKind::Standing, standing)
+        let control = registers.prepare_control(&self.db, ControlKind::Standing, standing)
             .await.map_err(crate::scoped_head::read_error)?;
-        self.seal_parked_with_control(version, next, cut, control).await
+        self.seal_park(version, next, cut, Some(control), None).await
     }
 
     /// Ends the source writer and selects the Move envelope in the same keeper CAS.
@@ -339,37 +342,60 @@ impl DatabaseLog {
     ) -> WriteResult<Versioned<Head>> {
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
         let control = registers.prepare_move_control(&self.db, id, body).await?;
-        self.seal_parked_with_control(version, next, cut, control).await
-    }
-
-    async fn seal_parked_with_control(
-        &self, version: HeadVersion, next: Next, cut: RecordedCut, control: crate::head_annex::ControlDigest,
-    ) -> WriteResult<Versioned<Head>> {
-        use crate::head_annex::HeadAnnex;
-        let Next::Park { through, .. } = &next else { return Err(Refusal::InvalidBasis.into()); };
-        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
-        let _park = registers.scope_park_cut(self.db.clone(), version, *through, cut, Some(control));
-        let sealed = self.heads.seal(&self.db, version, next).await?.into_head();
-        let unknown = || WriteError::unknown(logkeeper_contract::UnknownCause::Register);
-        let kept = self.observe_head().await.map_err(|_| unknown())?;
-        if kept.head.version != sealed.version || kept.head.value != sealed.value
-            || kept.last_seal != sealed.version
-            || !HeadAnnex::decode(&kept.head.annex).is_some_and(|annex| annex.control_digest == Some(control))
-        {
-            return Err(unknown());
-        }
-        Ok(kept.head)
+        self.seal_park(version, next, cut, Some(control), None).await
     }
 
     pub async fn seal_parked_with_row_deadlines(
         &self, version: HeadVersion, next: Next, cut: RecordedCut, row_deadlines: Option<RowDeadlineRoots>,
     ) -> WriteResult<Versioned<Head>> {
-        if !matches!(next, Next::Park { .. }) { return Err(Refusal::InvalidBasis.into()); }
-        self.seal_with_cut(version, next, Some(cut), row_deadlines).await.map(Sealed::into_head)
+        self.seal_park(version, next, cut, None, row_deadlines).await
+    }
+
+    async fn seal_park(
+        &self, version: HeadVersion, next: Next, cut: RecordedCut, control: Option<ControlDigest>, row_deadlines: Option<RowDeadlineRoots>,
+    ) -> WriteResult<Versioned<Head>> {
+        let Next::Park { through, .. } = &next else { return Err(Refusal::InvalidBasis.into()); };
+        if control.is_some() && self.restore.is_some() { return Err(Refusal::InvalidBasis.into()); }
+        let mut observed = self.observe_head().await?;
+        for _ in 0..MAX_ANNEX_RETRY {
+            if control.is_some() {
+                check_seal_predecessor(&observed.head, version)?;
+            } else {
+                Self::require_same_seal(&observed, version)?;
+            }
+            self.require_open_seal(&observed.head).await?;
+            let expected = observed.head.version;
+            let mut envelope = SealEnvelope::new(&self.db, expected, next.clone());
+            if let Some(registers) = &self.scoped_heads {
+                let mut annex = self.read_annex(&observed.head).await?;
+                if let Some(roots) = row_deadlines {
+                    annex.row_deadlines = roots;
+                    annex.row_deadline_append = None;
+                } else if annex.row_deadline_append.is_some() {
+                    let _restore = self.scope_restore_register();
+                    annex.row_deadlines = crate::deadline::decided_row_deadline_roots(
+                        self.segments.as_ref(), &observed.head.value, Some(*through), &annex,
+                    ).await?;
+                    annex.row_deadline_append = None;
+                }
+                let prepared = self.prepare_seal_annex(annex, control).await?;
+                envelope = envelope.with_annex(prepared);
+                envelope.check_annex()?;
+                registers.prepare_park_cut(&envelope, cut).await?;
+            } else {
+                envelope = envelope.with_annex(observed.head.annex.clone());
+            }
+            match self.send_seal(envelope).await {
+                Err(WriteError::Definite(Refusal::HeadMoved { current })) if control.is_none() => {
+                    observed = self.refresh_seal_predecessor(observed, current).await?;
+                }
+                result => return result.map(Sealed::into_head),
+            }
+        }
+        Err(Refusal::Busy.into())
     }
 
     pub async fn begin_resume(&self, observed: &HeadObservation, standing: Bytes) -> WriteResult<Versioned<Head>> {
-        use crate::head_annex::ControlKind;
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
         let next = registers.prepare_control(&self.db, ControlKind::Resume, standing)
             .await.map_err(crate::scoped_head::read_error)?;
@@ -377,7 +403,6 @@ impl DatabaseLog {
     }
 
     pub async fn complete_resume(&self, observed: &HeadObservation, standing: Bytes) -> WriteResult<Versioned<Head>> {
-        use crate::head_annex::ControlKind;
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
         if !matches!(&observed.head.value, Head::Hot { .. }) { return Err(Refusal::InvalidBasis.into()); }
         let next = registers.prepare_control(&self.db, ControlKind::Standing, standing)
@@ -387,7 +412,6 @@ impl DatabaseLog {
 
     /// Records a verified incident against the pending Resume without granting a writer.
     pub async fn quarantine_resume(&self, observed: &HeadObservation, standing: Bytes) -> WriteResult<Versioned<Head>> {
-        use crate::head_annex::ControlKind;
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
         let kind = if matches!(&observed.head.value, Head::Cold(_)) { ControlKind::Standing } else { ControlKind::Resume };
         let next = registers.prepare_control(&self.db, kind, standing).await.map_err(crate::scoped_head::read_error)?;
@@ -395,17 +419,18 @@ impl DatabaseLog {
     }
 
     pub async fn resume_seat_at(&self, observed: &HeadObservation) -> WriteResult<Sealed> {
-        use crate::head_annex::{ControlKind, HeadAnnex};
-        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
-        let annex = HeadAnnex::decode(&observed.head.annex).ok_or(Refusal::Corrupted)?;
-        if !annex.control_digest.is_some_and(|control| control.kind == ControlKind::Resume)
-            || !matches!(&observed.head.value, Head::Cold(_)) || observed.head.pool != self.db.pool
+        self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let current = &observed.head;
+        let annex = HeadAnnex::decode(&current.annex).ok_or(Refusal::Corrupted)?;
+        if annex.selected_control(ControlKind::Resume).is_none()
+            || !matches!(&current.value, Head::Cold(_)) || current.pool != self.db.pool
         {
             return Err(Refusal::InvalidBasis.into());
         }
-        let expected = observed.head.version;
-        let _resume = registers.scope_resume(self.db.clone(), expected)?;
-        self.heads.seal(&self.db, expected, Next::Hot { checkpoint: None, last_allowed: None }).await
+        let next = Next::Hot { checkpoint: None, last_allowed: None };
+        let prepared = current.annex.clone();
+        let envelope = SealEnvelope::new(&self.db, current.version, next).with_annex(prepared);
+        self.send_seal(envelope).await
     }
 
     pub async fn move_control(&self, head: &Versioned<Head>) -> ReadResult<Option<(Uuid, Bytes)>> {
@@ -454,84 +479,98 @@ impl DatabaseLog {
 
     pub async fn seal(&self, version: HeadVersion, next: Next) -> WriteResult<Sealed> {
         if self.scoped_heads.is_some() {
-            if crate::scoped_head::requires_terminal_predecessor(&next) {
+            if matches!(&next, Next::End(_)) {
                 return Err(WriteError::unknown(logkeeper_contract::UnknownCause::Register));
             }
-            if matches!(&next, Next::Move { .. }) { return Err(Refusal::InvalidBasis.into()); }
+            if matches!(&next, Next::Move { .. } | Next::Park { .. }) { return Err(Refusal::InvalidBasis.into()); }
         }
-        self.seal_with_cut(version, next, None, None).await
-    }
-
-    /// Calls the sole terminal-End writer in the head register with the exact prepared predecessor.
-    pub async fn seal_terminal_at(&self, version: HeadVersion, next: Next, envelope: Bytes) -> WriteResult<Sealed> {
-        let registers = self.scoped_heads.as_ref()
-            .ok_or_else(|| WriteError::unknown(logkeeper_contract::UnknownCause::Register))?;
-        let sealed = registers.seal_terminal_at(&self.db, version, next, envelope, self.verifier.as_ref()).await?;
-        self.confirm_terminal_head(sealed).await
-    }
-
-    /// Retry a seal across floor raises. Each attempt uses the current
-    /// register version so the seal's CAS carries the latest annex forward.
-    async fn seal_with_cut(
-        &self, version: HeadVersion, next: Next, cut: Option<RecordedCut>, row_deadlines: Option<RowDeadlineRoots>,
-    ) -> WriteResult<Sealed> {
         let mut observed = self.observe_head().await?;
-        const MAX_ANNEX_RETRY: usize = 16;
         for _ in 0..MAX_ANNEX_RETRY {
-            self.require_not_moving(&observed.head).await?;
-            if crate::head_annex::HeadAnnex::decode(&observed.head.annex)
-                .and_then(|annex| annex.control_digest)
-                .is_some_and(|control| control.kind == crate::head_annex::ControlKind::Resume)
-            {
-                return Err(Refusal::JudgeRefused {
-                    code: crate::errors::RESUMING.name.to_owned(), detail: "The keeper has selected a Resume".into(),
-                }.into());
-            }
-            if matches!(&next, Next::End(Ending::Lost { .. })) {
-                crate::head_annex::HeadAnnex::decode(&observed.head.annex).ok_or(Refusal::Corrupted)?;
-            }
-            if version < observed.last_seal || version > observed.head.version {
-                return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
-            }
-            let expected = observed.head.version;
-            let _restore = self.scope_restore_register();
-            let _row_deadlines = row_deadlines.zip(self.scoped_heads.as_ref())
-                .map(|(roots, registers)| registers.scope_restore_row_deadlines(self.db.clone(), roots));
-            let _park_cut = match (&next, cut, &self.scoped_heads) {
-                (Next::Park { through, .. }, Some(cut), Some(registers)) => {
-                    Some(registers.scope_park_cut(self.db.clone(), expected, *through, cut, None))
+            Self::require_same_seal(&observed, version)?;
+            self.require_open_seal(&observed.head).await?;
+            let envelope = SealEnvelope::new(&self.db, observed.head.version, next.clone());
+            match self.send_seal(envelope).await {
+                Err(WriteError::Definite(Refusal::HeadMoved { current })) => {
+                    observed = self.refresh_seal_predecessor(observed, current).await?;
                 }
-                _ => None,
-            };
-            let result = self.heads.seal(&self.db, expected, next.clone()).await;
-            drop(_park_cut);
-            drop(_row_deadlines);
-            drop(_restore);
-            match result {
-                Err(WriteError::Definite(Refusal::HeadMoved { current })) if current.differs_only_by_annex(&observed.head) => {
-                    let moved = self.observe_head().await?;
-                    if moved.last_seal != observed.last_seal {
-                        return Err(Refusal::HeadMoved { current: Box::new(moved.head) }.into());
-                    }
-                    observed = moved;
-                }
-                Ok(sealed) => return self.confirm_terminal_head(sealed).await,
                 result => return result,
             }
         }
         Err(Refusal::Busy.into())
     }
 
-    async fn confirm_terminal_head(&self, sealed: Sealed) -> WriteResult<Sealed> {
-        let Sealed::Settled(head) = &sealed else { return Ok(sealed) };
-        if !matches!(&head.value, Head::End { .. }) || self.scoped_heads.is_none() {
-            return Ok(sealed);
+    /// Selects terminal evidence at the exact predecessor through Logkeeper's sole seal entry.
+    pub async fn seal_terminal_at(&self, version: HeadVersion, next: Next, evidence: Bytes) -> WriteResult<Sealed> {
+        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let Next::End(ending) = &next else { return Err(Refusal::InvalidBasis.into()); };
+        let observed = registers.read(&self.db, None).await?;
+        check_seal_predecessor(&observed.head, version)?;
+        self.require_open_seal(&observed.head).await?;
+        let mut annex = self.read_annex(&observed.head).await?;
+        if let Ending::Terminal { expected_end, .. } | Ending::Split { expected_end, .. } = ending {
+            let roots = crate::deadline::decided_row_deadline_roots(
+                self.segments.as_ref(), &observed.head.value, Some(*expected_end), &annex,
+            ).await?;
+            annex.retained_deadline_slots = roots.slots;
+            annex.row_deadlines = RowDeadlineRoots { slots: None, fired: roots.fired };
+            annex.row_deadline_append = None;
         }
-        let stored = self.head().await.map_err(|_| WriteError::unknown(logkeeper_contract::UnknownCause::Register))?;
-        if stored.version != head.version || stored.value != head.value {
-            return Err(WriteError::unknown(logkeeper_contract::UnknownCause::Register));
+        let control = registers.prepare_control(&self.db, ControlKind::Terminal, evidence)
+            .await.map_err(crate::scoped_head::read_error)?;
+        let prepared = self.prepare_seal_annex(annex, Some(control)).await?;
+        self.heads.seal(SealEnvelope::new(&self.db, version, next).with_annex(prepared)).await
+    }
+
+    async fn prepare_seal_annex(&self, mut annex: HeadAnnex, control: Option<ControlDigest>) -> ReadResult<Bytes> {
+        if let Some(control) = control {
+            annex.control = Bytes::new();
+            annex.control_digest = Some(control);
         }
-        Ok(Sealed::Settled(stored))
+        match &self.scoped_heads {
+            Some(registers) => registers.encode_annex(&self.db, &mut annex).await.map_err(crate::scoped_head::read_error),
+            None => Ok(annex.encode()),
+        }
+    }
+
+    async fn send_seal(&self, envelope: SealEnvelope) -> WriteResult<Sealed> {
+        let _restore = self.scope_restore_register();
+        self.heads.seal(envelope).await
+    }
+
+    fn require_same_seal(observed: &HeadObservation, expected: HeadVersion) -> ReadResult<()> {
+        if expected >= observed.last_seal && expected <= observed.head.version {
+            return check_seal_predecessor(&observed.head, observed.head.version);
+        }
+        check_seal_predecessor(&observed.head, expected)
+    }
+
+    async fn require_open_seal(&self, current: &Versioned<Head>) -> ReadResult<()> {
+        if current.pool != self.db.pool && self.scoped_heads.is_some() {
+            return Err(Refusal::HeadMoved { current: Box::new(current.clone()) });
+        }
+        self.require_not_moving(current).await?;
+        if HeadAnnex::decode(&current.annex).and_then(|annex| annex.selected_control(ControlKind::Resume)).is_some() {
+            return Err(crate::scoped_head::resume_refusal());
+        }
+        Ok(())
+    }
+
+    /// Ordinary seals may reprepare over an annex-only change on the same logical head.
+    async fn refresh_seal_predecessor(
+        &self, previous: HeadObservation, current: Box<Versioned<Head>>,
+    ) -> ReadResult<HeadObservation> {
+        if current.version <= previous.head.version || current.pool != previous.head.pool
+            || !current.differs_only_by_annex(&previous.head)
+        {
+            return Err(Refusal::HeadMoved { current });
+        }
+        let observed = self.observe_head().await?;
+        if observed.last_seal != previous.last_seal || observed.head.version < current.version
+            || observed.head.pool != current.pool || !observed.head.differs_only_by_annex(&previous.head)
+        {
+            return Err(Refusal::HeadMoved { current: Box::new(observed.head) });
+        }
+        Ok(observed)
     }
 
     /// Reopens selected custody evidence before a checked End releases keys or serves its successor.
@@ -561,7 +600,6 @@ impl DatabaseLog {
 
     /// Opens the Cell standing named by the observed head's annex.
     pub async fn control_annex(&self, observed: &Versioned<Head>) -> ReadResult<Bytes> {
-        use crate::head_annex::{ControlKind, HeadAnnex};
         match &self.scoped_heads {
             Some(registers) => {
                 let annex = HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?;

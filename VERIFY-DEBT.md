@@ -7045,3 +7045,9 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib a_recorded_quarantine_cancels_only_the_unadopted_move` and `cargo test --locked -p rtdb-cell --lib quarantine_winning_the_adoption_race_settles_the_move_receipt`.
 - Written and unrun: the `test_quarantine_cancels_only_the_unadopted_move` source mutants.
 - Qualify authenticated keeper equivocation racing the adoption CAS, including ambiguous quarantine and adoption replies.
+
+- pc-d18 explicit seals at Logkeeper contract 0.15.0 (`b8e3de174d85e9fec783cf6e76b539ff9c6e236c`).
+  Run `cargo test --locked -p rtdb-log --lib prepared_park`, `cargo test --locked -p rtdb-log --lib keeper_resume_seats_only_its_selected_predecessor_and_keeps_standing_through_the_hot_seal`, `cargo test --locked -p rtdb-log --lib a_terminal_end_`, and `cargo test --locked -p rtdb-log --lib a_rebound_seal_envelope_refuses_changed_annex_bytes`.
+  Qualify the pc-d18 suspension, Move, Restore, Drop, terminal and declared-loss regressions through their hosted and writer entry points.
+  Replay the pinned Logkeeper envelope conformance and the `seal-evidence`, `terminal-successor`, `seat-roll`, `row-deadline-head` and pinned `logkeeper-restorable-floor` mutation controls.
+  Run the build, static vocabulary and dependency/proof qualification at the final paired pins.

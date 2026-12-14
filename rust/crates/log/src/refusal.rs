@@ -82,7 +82,7 @@ pub fn log_error(error: Refusal) -> Anomaly {
             crate::errors::REFUSED_FORBIDDEN
         }
         Refusal::UnprovenLoss | Refusal::TooLarge { .. } | Refusal::MemoTooLarge { .. } | Refusal::InvalidSegmentKey => crate::errors::REFUSED_INCORRECT,
-        Refusal::Malformed => crate::errors::LOG_MALFORMED_REQUEST,
+        Refusal::Malformed | Refusal::EnvelopeMismatch { .. } => crate::errors::LOG_MALFORMED_REQUEST,
         Refusal::FormatUnsupported | Refusal::Corrupted | Refusal::ChainMismatch { .. } | Refusal::InvalidFence
         | Refusal::InvalidBasis | Refusal::ForkParent | Refusal::Exhausted | Refusal::Equivocated { .. } => crate::errors::REFUSED_FAULT,
         Refusal::Unreachable | Refusal::Uncommitted { .. } | Refusal::RootUnavailable => crate::errors::REFUSED_UNAVAILABLE,
@@ -136,7 +136,7 @@ pub fn log_anomaly(error: Refusal) -> Anomaly {
         Refusal::NotLost => Anomaly::from_code(crate::errors::NOT_LOST, "A quorum of the segment answered its fence: nothing is lost, so seal or fail over instead"),
         Refusal::Fenced | Refusal::Expired | Refusal::NotWriter | Refusal::NotSilent { .. } => no_writer(),
         Refusal::NotInScope => crate::log_error(error),
-        Refusal::Malformed => crate::log_error(error),
+        Refusal::Malformed | Refusal::EnvelopeMismatch { .. } => crate::log_error(error),
         Refusal::UnprovenLoss => Anomaly::from_code(crate::errors::UNPROVEN_LOSS, "A declared loss needs evidence naming a lost quorum"),
         Refusal::Ended { current } if matches!(current.value, Head::End { cause: EndCause::Split { .. }, .. }) => Anomaly::ended(),
         Refusal::Ended { .. } => Anomaly::gone("The database has ended"),
@@ -179,6 +179,27 @@ mod tests {
 
     use super::*;
     use crate::segment_log::SegmentLogError;
+
+    #[test]
+    fn a_rebound_seal_envelope_refuses_changed_annex_bytes() {
+        use logkeeper_contract::{CellId, DbId, DbRef, HeadVersion, Next, SealAnnex, SealEnvelope};
+
+        let db = DbRef {
+            cell: CellId::new("cell").unwrap(),
+            pool: logkeeper_testkit::test_pool("pool"),
+            db: DbId(1),
+        };
+        let version = HeadVersion(4);
+        let next = Next::Hot { checkpoint: None, last_allowed: None };
+        let prepared = SealEnvelope::new(&db, version, next.clone()).with_annex(bytes::Bytes::from_static(b"selected"));
+        let changed = prepared.clone().with_annex(bytes::Bytes::from_static(b"substituted"));
+        let refusal = SealEnvelope::bound(db, version, next, SealAnnex::Set(bytes::Bytes::from_static(b"substituted")), prepared.digest())
+            .unwrap_err();
+        assert_eq!(refusal, Refusal::EnvelopeMismatch { digest: changed.digest() });
+        let anomaly = write_anomaly(refusal.into());
+        assert_eq!(anomaly.code, LOG_MALFORMED_REQUEST);
+        assert!(anomaly.message.unwrap().contains("EnvelopeMismatch"));
+    }
 
     #[test]
     fn log_refusal_codes_round_trip_with_distinct_names_and_original_details() {

@@ -4370,7 +4370,7 @@ async fn writer_handle_exposes_metadata_progress_callback_and_lifecycle_controls
     let log = cell.logs.database_log(Arc::new(cell.logs.handle(1)), DATABASE);
     let current = log.head().await.unwrap();
     let Head::Cold(..) = current.value else { panic!("expected cold head"); };
-    let Sealed::Hot { head, writer } = log.heads.seal(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() else {
+    let Sealed::Hot { head, writer } = log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap() else {
         panic!("expected hot seal");
     };
     let root = ColdImage::of_cold_head(&current.value).unwrap();

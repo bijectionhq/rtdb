@@ -161,13 +161,6 @@ impl DatabaseLog {
     }
 }
 
-pub(crate) fn terminal_end(head: &Head) -> Option<Lsn> {
-    match head {
-        Head::End { end, cause: EndCause::Terminal { .. } | EndCause::Split { .. }, .. } => Some(*end),
-        _ => None,
-    }
-}
-
 pub(crate) async fn decided_row_deadline_roots(
     segments: &dyn SegmentReads, head: &Head, through: Option<Lsn>, annex: &HeadAnnex,
 ) -> ReadResult<RowDeadlineRoots> {

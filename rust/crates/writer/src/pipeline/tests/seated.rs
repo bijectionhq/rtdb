@@ -137,7 +137,7 @@ async fn born(cell: &Cell, log: &Mem) -> (DatabaseLog, Versioned<Head>) {
 
 /// Seals `log`'s head `Hot` from `version`, returning the head it installed and the capability to write its segment.
 async fn seal_hot(log: &DatabaseLog, version: HeadVersion) -> (Versioned<Head>, Box<dyn Writer>) {
-    match log.heads.seal(&log.db, version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() {
+    match log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap() {
         Sealed::Hot { head, writer } => (head, writer),
         Sealed::Settled(head) => panic!("a seal to Hot installs a writer, not {head:?}"),
     }
@@ -1179,7 +1179,7 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     lineage::record_child(store, CHILD, Uuid::from_u128(71), lineage::Birth::Fork { at: later, as_of: None }, None).await.unwrap();
     let current = child.head().await.unwrap();
     let end = Next::End(logkeeper_contract::Ending::Terminal { expected_end: Lsn(later), memo: bytes::Bytes::new() });
-    let ended = child.heads.seal(&child.db, current.version, end).await.unwrap().into_head();
+    let ended = child.heads.seal(logkeeper_contract::SealEnvelope::new(&child.db, current.version, end)).await.unwrap().into_head();
     let ended = rtdb_log::ended::LogEnded::checked(
         CHILD, rtdb_log::ended::EndWitness::Drop(&ended.value),
     ).unwrap();

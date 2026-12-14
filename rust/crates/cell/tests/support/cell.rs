@@ -441,7 +441,7 @@ impl Heads for Hooked {
         self.inner.retire_unborn(order)
     }
 
-    fn seal<'a>(&'a self, db: &'a DbRef, expected: HeadVersion, next: Next) -> BoxFuture<'a, WriteResult<Sealed>> {
+    fn seal(&self, envelope: logkeeper_contract::SealEnvelope) -> BoxFuture<'_, WriteResult<Sealed>> {
         let hook = self.hooks.before_seal.lock().take();
         Box::pin(async move {
             if let Some(hook) = hook {
@@ -781,7 +781,7 @@ pub fn evidence() -> LossEvidence {
 
 /// `log`'s seal of `db` to `Hot` from `expected`: the installed head and the capability to write its segment.
 pub async fn wake_as(log: &DatabaseLog, expected: HeadVersion) -> (Versioned<Head>, Box<dyn LogWriter>) {
-    match log.heads.seal(&log.db, expected, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() {
+    match log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, expected, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap() {
         Sealed::Hot { head, writer } => (head, writer),
         Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
     }

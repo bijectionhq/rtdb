@@ -7,7 +7,7 @@
 -- In-process memory media pin keeper signing keys generated for that cell and reuse them across keeper restarts within the cell.
 -- In-process memory media supply regional AWS Availability Zone IDs for keeper placement and segment genesis members.
 -- A keeper scope refusal maps to permission denied, and a writer that observes it withdraws its seat.
--- Logkeeper admits contract 0.14.0 with log format 24, head tag v23, retired-unborn tag v2, keeper segment wire 0xD8, keeper store version 5 and directory delta LKVIEW05.
+-- Logkeeper admits contract 0.15.0 with log format 24, head tag v23, retired-unborn tag v2, keeper segment wire 0xD8, keeper store version 5 and directory delta LKVIEW05.
 -- Each data pool carries the storage domain assigned by the cell's create-only PoolDomain registry.
 -- Data pool names are cell-unique and exclude control, ingress and keepers.
 -- Keepers and control have distinct certificate roles.
@@ -400,8 +400,16 @@ invariant DeclaredLossCoversSuffix {
 -- The aligned line has owner ordinal zero and keeps the original frame and segment encodings.
 -- The ordinary head annex writes no placed version ceiling.
 
--- A lifecycle Park carrying prepared standing compares the exact predecessor and publishes its control digest in the Cold seal.
+-- A seal commits a digest-bound SealEnvelope for one database, exact head revision, transition and annex choice.
+-- A lost CAS returns the observed HeadMoved or Ended verdict after readback and does not try a newer predecessor.
+-- An ordinary operation may reprepare over a checked annex-only move on the same logical seal.
+-- A prepared lifecycle Park compares its exact predecessor and publishes its control digest in the Cold seal.
+-- Its recorded time and frame digest are staged create-only at the address bound to the predecessor, root, position, chain and prepared annex.
+-- The Cold CAS opens only that cut and publishes it with the original optional time and the exact annex.
 -- An annex conflict invalidates the prepared Park.
+-- Resume explicitly sets the selected annex on a Cold-to-Hot seal.
+-- The register opens the preparation at the envelope digest and checks the successor plan before installing it.
+-- An envelope rebuilt with changed parts returns a definite EnvelopeMismatch.
 -- An observation opens any named standing or neutral record by digest and verifies its kind before using it.
 -- The digest-bearing annex preserves the floor, deadline roots and collection coordinates in at most 238 bytes.
 -- Its prefix is 19 bytes, leaving 219 bytes for flags and the simultaneous maximum of all sections.
@@ -410,6 +418,6 @@ invariant DeclaredLossCoversSuffix {
 -- A write without the explicit Move selection cannot change a Cold head's pool.
 
 -- A successor or split End selects its prepared immutable envelope in the same exact-predecessor CAS as the terminal head.
--- ScopedHeadRegisters::seal_terminal_at is the sole terminal-End writer and preserves Logkeeper's quorum judgment for Hot loss.
+-- Heads::seal commits every terminal End through a SealEnvelope and applies Logkeeper's quorum judgment for Hot loss.
 -- An unpublished envelope supplies no End verdict.
 -- An ambiguous result is reopened only from the expected successor revision and the matching envelope bytes.

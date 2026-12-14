@@ -11,6 +11,14 @@ pub fn control_record_key(db: &DbRef, digest: Digest32) -> String {
     format!("{}/annex/{}", head_key(db), rtdb_value::ordered_hex::hex_bytes(&digest))
 }
 
+/// The cut's address binds the exact head revision, root, position, chain and committed annex.
+fn parked_cut_key(db: &DbRef, expected: HeadVersion, root: Bytes, through: Lsn, chain: Digest32, annex: &Bytes) -> String {
+    // The keeper may raise the masking mark when it certifies the cut. The cut is independent of that mark.
+    let cut = Next::Park { root, through, chain, last_masking: Lsn(0) };
+    let digest = SealEnvelope::new(db, expected, cut).with_annex(annex.clone()).digest();
+    control_record_key(db, digest)
+}
+
 /// Opens the exact content-addressed body selected by a head.
 pub fn checked_control_body(bytes: Bytes, control: ControlDigest) -> ReadResult<Bytes> {
     let found: Digest32 = Sha256::digest(&bytes).into();
@@ -21,20 +29,64 @@ pub fn checked_control_body(bytes: Bytes, control: ControlDigest) -> ReadResult<
 }
 
 impl ScopedHeadRegisters {
-    async fn create_annex_record(&self, db: &DbRef, bytes: Bytes) -> Result<Digest32, RegisterError> {
-        let digest = Sha256::digest(&bytes).into();
-        let key = control_record_key(db, digest);
-        match self.store.put_if(&key, bytes.clone(), Condition::Absent).await {
-            Ok(_) => Ok(digest),
+    async fn put_immutable(&self, key: &str, bytes: Bytes) -> Result<(), RegisterError> {
+        match self.store.put_if(key, bytes.clone(), Condition::Absent).await {
+            Ok(_) => Ok(()),
             Err(RegisterError::Lost | RegisterError::Ambiguous) => {
-                match self.store.get(&key).await? {
-                    Some((existing, _)) if existing == bytes => Ok(digest),
+                match self.store.get(key).await? {
+                    Some((existing, _)) if existing == bytes => Ok(()),
                     Some(_) => Err(malformed()),
                     None => Err(RegisterError::Ambiguous),
                 }
             }
             Err(error) => Err(error),
         }
+    }
+
+    async fn create_annex_record(&self, db: &DbRef, bytes: Bytes) -> Result<Digest32, RegisterError> {
+        let digest = Sha256::digest(&bytes).into();
+        self.put_immutable(&control_record_key(db, digest), bytes).await?;
+        Ok(digest)
+    }
+
+    pub(crate) async fn prepare_park_cut(&self, envelope: &SealEnvelope, cut: RecordedCut) -> ReadResult<()> {
+        let (Next::Park { root, through, chain, .. }, SealAnnex::Set(annex)) = (envelope.next(), envelope.annex()) else {
+            return Err(Refusal::InvalidBasis);
+        };
+        let cut = if *through == Lsn(0) { RecordedCut::default() } else { cut };
+        if cut.pending.is_some() { return Err(Refusal::InvalidBasis); }
+        let key = parked_cut_key(envelope.db(), envelope.expected(), root.clone(), *through, *chain, annex);
+        let mut bytes = Vec::new();
+        encode_cut(&mut bytes, cut);
+        self.put_immutable(&key, bytes.into()).await.map_err(read_error)
+    }
+
+    pub(super) async fn open_park_cut(
+        &self, db: &DbRef, expected: HeadVersion, image: &logkeeper_contract::ColdImage, annex: &Bytes,
+    ) -> Result<RecordedCut, RegisterError> {
+        let key = parked_cut_key(db, expected, image.root.clone(), image.cut.through, image.cut.chain, annex);
+        let (bytes, _) = self.store.get(&key).await?.ok_or(RegisterError::Ambiguous)?;
+        let mut body = bytes.as_ref();
+        let cut = decode_cut(&mut body).ok_or_else(malformed)?;
+        if !body.is_empty() || cut.pending.is_some() || (image.cut.through == Lsn(0) && cut != RecordedCut::default()) {
+            return Err(malformed());
+        }
+        Ok(cut)
+    }
+
+    pub(super) async fn prepare_resume_seal(&self, envelope: &SealEnvelope, control: ControlDigest) -> Result<(), RegisterError> {
+        self.open_control(envelope.db(), control).await?;
+        let key = control_record_key(envelope.db(), envelope.digest());
+        self.put_immutable(&key, Bytes::copy_from_slice(&control.digest)).await
+    }
+
+    pub(super) async fn require_prepared_resume(
+        &self, envelope: &SealEnvelope, control: ControlDigest,
+    ) -> Result<(), RegisterError> {
+        let key = control_record_key(envelope.db(), envelope.digest());
+        let (bytes, _) = self.store.get(&key).await?.ok_or_else(resume_register_refusal)?;
+        if bytes.as_ref() != control.digest.as_slice() { return Err(malformed()); }
+        Ok(())
     }
 
     async fn open_annex_record(&self, db: &DbRef, digest: Digest32) -> Result<Bytes, RegisterError> {
@@ -97,6 +149,36 @@ impl ScopedHeadRegisters {
 mod tests {
     use super::*;
     use crate::deadline::RowDeadlineAppend;
+
+    #[tokio::test]
+    async fn prepared_park_cut_is_immutable_and_bound_to_its_transition_and_annex() {
+        let registers = ScopedHeadRegisters::new(Arc::new(logkeeper::MemoryRegisters::new()));
+        let db = DbRef {
+            cell: logkeeper_contract::CellId::new("cell").unwrap(),
+            pool: logkeeper_testkit::test_pool("pool"),
+            db: logkeeper_contract::DbId(1),
+        };
+        let expected = HeadVersion(7);
+        let root = Bytes::from_static(b"park root");
+        let through = Lsn(4);
+        let chain = [3; 32];
+        let annex = Bytes::from_static(b"prepared standing");
+        let envelope = SealEnvelope::new(&db, expected, Next::Park { root: root.clone(), through, chain, last_masking: Lsn(0) })
+            .with_annex(annex.clone());
+        let cut = RecordedCut::parked(Some(10), [9; 32]);
+
+        registers.prepare_park_cut(&envelope, cut).await.unwrap();
+        registers.prepare_park_cut(&envelope, cut).await.unwrap();
+        assert!(registers.prepare_park_cut(&envelope, RecordedCut::parked(None, [8; 32])).await.is_err());
+
+        let mut image = logkeeper_contract::ColdImage::empty(root);
+        image.cut = logkeeper_contract::Cut { through, chain, last_masking: Lsn(2) };
+        assert_eq!(registers.open_park_cut(&db, expected, &image, &annex).await, Ok(cut));
+        assert_eq!(registers.open_park_cut(&db, HeadVersion(8), &image, &annex).await, Err(RegisterError::Ambiguous));
+        assert_eq!(registers.open_park_cut(&db, expected, &image, &Bytes::new()).await, Err(RegisterError::Ambiguous));
+        image.cut.chain = [4; 32];
+        assert_eq!(registers.open_park_cut(&db, expected, &image, &annex).await, Err(RegisterError::Ambiguous));
+    }
 
     #[tokio::test]
     async fn bounded_annex_opens_large_neutral_state_and_rejects_a_swapped_control_kind() {

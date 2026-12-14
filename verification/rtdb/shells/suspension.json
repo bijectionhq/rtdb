@@ -364,10 +364,10 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/scoped_head.rs"
+        "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
-        "the Park CAS rejects a retry over a later revision and includes the suspension digest": "if current\\.version != park\\.version \\|\\| next\\.head\\.recorded\\(\\) != park\\.position \\|\\| turn\\.is_some\\(\\) \\{\\s*return Err\\(RegisterError::Ambiguous\\);\\s*\\}[\\s\\S]*?annex\\.control_digest = park\\.control;[\\s\\S]*?let encoded = encode_with_birth\\(epoch, cut, &bytes, birth, next\\.version\\);[\\s\\S]*?self\\.write_head\\(key, encoded, condition\\)\\.await"
+        "the Park CAS rejects a retry over a later revision and includes the suspension digest": "(?s)pub async fn seal_parked_with_standing\\(.*?prepare_control\\(&self\\.db, ControlKind::Standing, standing\\).*?self\\.seal_park\\(version, next, cut, Some\\(control\\), None\\).*?async fn seal_park\\(.*?if control\\.is_some\\(\\) && self\\.restore\\.is_some\\(\\) \\{ return Err\\(Refusal::InvalidBasis\\.into\\(\\)\\); \\}.*?if control\\.is_some\\(\\) \\{\\s*check_seal_predecessor\\(&observed\\.head, version\\)\\?;.*?let expected = observed\\.head\\.version;\\s*let mut envelope = SealEnvelope::new\\(&self\\.db, expected, next\\.clone\\(\\)\\);.*?let prepared = self\\.prepare_seal_annex\\(annex, control\\)\\.await\\?;\\s*envelope = envelope\\.with_annex\\(prepared\\);.*?Err\\(WriteError::Definite\\(Refusal::HeadMoved \\{ current \\}\\)\\) if control\\.is_none\\(\\).*?async fn prepare_seal_annex\\(.*?annex\\.control_digest = Some\\(control\\);"
       }
     }
   ]

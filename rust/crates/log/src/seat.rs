@@ -774,7 +774,7 @@ mod tests {
         let log = MemoryLog::handle(&world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots));
         let db = logkeeper_contract::DbRef { cell, pool, db: DbId(7) };
         let born = log.birth(&db, logkeeper_contract::Birth::empty(db.db, bytes::Bytes::from_static(b"root"))).await.unwrap();
-        match log.seal(&db, born.version, logkeeper_contract::Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() {
+        match log.seal(logkeeper_contract::SealEnvelope::new(&db, born.version, logkeeper_contract::Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap() {
             Sealed::Hot { writer, .. } => (world, log, writer),
             Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
         }
@@ -1059,7 +1059,7 @@ mod tests {
             Box::pin(async move {
                 let db = self.inner.segment().db().clone();
                 let head = logkeeper_contract::HeadReads::head(&self.fencer, &db).await.unwrap().expect("a head");
-                match self.fencer.seal(&db, head.version, Next::Hot { checkpoint: None, last_allowed: None }).await.expect("the fencer's seal wins") {
+                match self.fencer.seal(logkeeper_contract::SealEnvelope::new(&db, head.version, Next::Hot { checkpoint: None, last_allowed: None })).await.expect("the fencer's seal wins") {
                     Sealed::Hot { .. } => {}
                     Sealed::Settled(head) => panic!("a failover installs a segment, not {head:?}"),
                 }
@@ -1113,7 +1113,7 @@ mod tests {
         let faults = Arc::new(logkeeper_testkit::FaultLog::new(log));
         let db = logkeeper_contract::DbRef { cell, pool, db: DbId(7) };
         let born = faults.birth(&db, logkeeper_contract::Birth::empty(db.db, bytes::Bytes::from_static(b"root"))).await.unwrap();
-        match faults.seal(&db, born.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() {
+        match faults.seal(logkeeper_contract::SealEnvelope::new(&db, born.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap() {
             Sealed::Hot { writer, .. } => (faults, writer),
             Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
         }

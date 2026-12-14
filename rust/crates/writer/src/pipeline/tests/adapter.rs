@@ -2260,7 +2260,7 @@ async fn a_handoff_fences_the_old_writer_so_the_successors_seal_lands_at_once() 
     assert!(writer.apply_transaction(&put(2, 2, "after the handoff")).await.is_err(), "the old writer appends nothing more");
 
     let claimed = cell.logs.handle(2)
-        .seal(&segment.genesis.db, HeadVersion(handed.version), Next::Hot { checkpoint: None, last_allowed: None }).await
+        .seal(logkeeper_contract::SealEnvelope::new(&segment.genesis.db, HeadVersion(handed.version), Next::Hot { checkpoint: None, last_allowed: None })).await
         .expect("the successor's seal does not wait for the keepers to find the old writer silent");
     assert_eq!(claimed.head().version, HeadVersion(handed.version + 1));
     assert!(writer.seat_status().handed_off(), "a successor's seal elsewhere leaves this database handed off");
@@ -2274,7 +2274,7 @@ async fn a_writer_woken_again_on_a_handed_off_database_is_no_longer_handed_off()
     let handed = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap();
 
     let log = cell.logs.database_log(Arc::new(cell.logs.handle(1)), DATABASE);
-    let Sealed::Hot { head: sealed, writer: keeper_writer } = log.heads.seal(&log.db, HeadVersion(handed.version), Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap()
+    let Sealed::Hot { head: sealed, writer: keeper_writer } = log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, HeadVersion(handed.version), Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap()
     else { panic!("a seal to Hot returns the writer") };
     let won = Won::failover(log, keeper_writer, cell.store.as_ref(), sealed).await.unwrap();
     writer.seat_lifecycle().open_writer(won).await.unwrap();

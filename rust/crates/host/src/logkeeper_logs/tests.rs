@@ -12,7 +12,7 @@ async fn wake_as(
     log: &rtdb_log::DatabaseLog,
     expected: logkeeper_contract::HeadVersion,
 ) -> (logkeeper_contract::Versioned<Head>, Box<dyn logkeeper_contract::Writer>) {
-    match log.heads.seal(&log.db, expected, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() {
+    match log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, expected, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap() {
         logkeeper_contract::Sealed::Hot { head, writer } => (head, writer),
         logkeeper_contract::Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
     }
@@ -346,8 +346,8 @@ async fn the_pool_log_uses_the_shared_parent_root_cache_for_fork_adoption() {
     writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"a"), [0; 32])]).unwrap().await.unwrap();
     let (end, chain, _) = parent.maintenance.fence(&segment).await.unwrap().check(&segment, parent.verifier.as_ref()).unwrap();
     let root = Bytes::from_static(b"parent root");
-    let parked = parent.heads.seal(&parent.db, woken.version, Next::Park { root, through: end, chain, last_masking: Lsn(0) })
-        .await.unwrap().into_head();
+    let parked = parent.seal_parked(woken.version, Next::Park { root, through: end, chain, last_masking: Lsn(0) }, Default::default())
+        .await.unwrap();
     let checkpoint = parked.value.checkpoint().cloned().expect("a park from Hot carries a checkpoint");
     let basis = RootBasis::Fork { parent: Box::new(checkpoint.clone()), cap: checkpoint.through };
     let deadlines = rtdb_log::deadline::RowDeadlineRoots { slots: Some([73; 32]), fired: None };

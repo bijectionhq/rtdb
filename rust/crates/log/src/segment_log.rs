@@ -1124,7 +1124,7 @@ pub fn log_error(error: Refusal) -> SegmentLogError {
         Refusal::MemoTooLarge { .. } => SegmentLogError::TooLarge { max: logkeeper_contract::MAX_TERMINAL_MEMO },
         Refusal::Full => SegmentLogError::Full,
         Refusal::PastEnd { last_allowed, end } => SegmentLogError::PastEnd { last_allowed, end },
-        Refusal::Malformed => SegmentLogError::Malformed,
+        Refusal::Malformed | Refusal::EnvelopeMismatch { .. } => SegmentLogError::Malformed,
         Refusal::JudgeRefused { code, detail } => SegmentLogError::JudgeRefused { code, detail },
         Refusal::Corrupted | Refusal::InvalidSegmentKey => SegmentLogError::Corrupted,
         Refusal::Equivocated { held, sent } => SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent },

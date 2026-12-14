@@ -72,7 +72,7 @@ Replay reads the retained decision through the lifecycle desk, and replies are c
 
 Terminal evidence is create-only at the database and Cold predecessor version.
 The terminal CAS uses that exact predecessor, and the committed End selects the evidence used for replay.
-The head register's `ScopedHeadRegisters::seal_terminal_at` is the sole terminal-End writer and applies Logkeeper's seal law there.
+Logkeeper's `Heads::seal` commits the terminal transition and selected annex together through one exact-predecessor `SealEnvelope`.
 Declared Hot loss uses Logkeeper's quorum judgment at the exact predecessor.
 Disposal collects other staged evidence for the database and preserves the selected record.
 The historical terminal register port opens records for retained reads and forgets them during proven disposal.

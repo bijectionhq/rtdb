@@ -13,7 +13,7 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "the moved head preserves both committed deadline roots": "let Some\\(PreparedSeal::Move \\{ predecessor, control \\}\\) = prepared else \\{ return Err\\(RegisterError::Lost\\); \\};\\s*if head\\.version != predecessor \\|\\| predecessor\\.0\\.checked_add\\(1\\) != Some\\(next\\.version\\.0\\)\\s*\\|\\| annex\\.selected_control\\(crate::head_annex::ControlKind::Move\\) != Some\\(control\\)\\s*\\{\\s*return Err\\(RegisterError::Lost\\);\\s*\\}[\\s\\S]*?\\|\\|\\ head\\.feed_key\\ !=\\ next\\.feed_key\\ \\|\\|\\ head\\.annex\\ !=\\ next\\.annex[\\s\\S]*?\\(Head::Cold\\(before\\),\\ Head::Cold\\(after\\)\\)\\ if\\ before\\ ==\\ after"
+        "the moved head preserves both committed deadline roots": "let Some\\(PreparedMove \\{ predecessor, control \\}\\) = prepared else \\{ return Err\\(RegisterError::Lost\\); \\};\\s*if head\\.version != predecessor \\|\\| predecessor\\.0\\.checked_add\\(1\\) != Some\\(next\\.version\\.0\\)\\s*\\|\\| annex\\.selected_control\\(crate::head_annex::ControlKind::Move\\) != Some\\(control\\)\\s*\\{\\s*return Err\\(RegisterError::Lost\\);\\s*\\}[\\s\\S]*?\\|\\|\\ head\\.feed_key\\ !=\\ next\\.feed_key\\ \\|\\|\\ head\\.annex\\ !=\\ next\\.annex[\\s\\S]*?\\(Head::Cold\\(before\\),\\ Head::Cold\\(after\\)\\)\\ if\\ before\\ ==\\ after"
       }
     },
     {

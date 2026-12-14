@@ -9,7 +9,7 @@ Spec: [log.allium](../../spec/log.allium) · Lean namespace: `RTDB.Log` · Crate
 The history checkpoint binder checks the database, epoch, cut and chain, while native fence evidence verifies the bound checkpoint against trusted keeper identities.
 Seal pack headers, archive ranges and page cursors carry `Lsn` across the log, unit store, writer and lifecycle ports.
 The pack decoder derives object byte ranges from those LSNs and the encoded opening index.
-The Logkeeper pin admits contract 0.14.0, log format 24, segment wire version `0xD8` and keeper store version 5.
+The Logkeeper pin admits contract 0.15.0, log format 24, segment wire version `0xD8` and keeper store version 5.
 Every genesis and segment header commits to its storage domain.
 Each node holds one Logkeeper client whose pool identity carries the domain from its `PoolDomain` record.
 The domain is also the key home's scope and is immutable for a database.
@@ -24,6 +24,12 @@ Hosted discovery is initialized with regional Availability Zone IDs, so it reads
 The fence verifier counts only replies whose certified zone matches the corresponding genesis member.
 Legacy AZ-name rosters cannot be opened as hosted segments or validated from archived fence replies.
 An ambiguous scoped head write is accepted on exact readback of its stored bytes, including RTDB's annex and operation metadata.
+Logkeeper's sole seal entry takes a digest-bound `SealEnvelope` whose CAS selects the transition and exact annex at one predecessor version.
+A lost CAS reads back the head and returns its refusal, allowing an ordinary caller to reprepare only after checking an annex-only move on the same logical seal.
+RTDB stages the Park cut create-only in the database's keeper annex namespace, with an address bound to the predecessor, root, position, chain and annex.
+The register opens that exact cut and publishes it with the Cold head in the existing scoped-head encoding.
+Resume retains the selected standing through an explicit annex on the Cold-to-Hot seal.
+The register checks its immutable preparation at the envelope digest and confirms the Hot genesis against the selected Cold head.
 The fenced-cut judge reports a definite validation failure as `RegisterError::Refused` before publishing the replacement.
 Logkeeper returns `WriteError::Definite(Refusal::JudgeRefused)` with its code and detail after the first refused put.
 An authenticated frame with a retired critical opening returns `FRAME_EXTENSION_UNSUPPORTED`, mapped to the existing `rtdb/frame-extension-unsupported` anomaly.

@@ -967,7 +967,7 @@ mod handoff_tests {
         let db = Db(uuid::Uuid::new_v4());
         let (old_db, successor_db) = (old.database(db.0), successor.database(db.0));
         let created = old_db.create(Bytes::from_static(b"empty")).await.expect("create");
-        let woken = old.heads.seal(&old_db.db, created.version, Next::Hot { checkpoint: None, last_allowed: None }).await.expect("wake");
+        let woken = old.heads.seal(logkeeper_contract::SealEnvelope::new(&old_db.db, created.version, Next::Hot { checkpoint: None, last_allowed: None })).await.expect("wake");
         let segment = woken.head().value.segment().expect("hot");
         // The old node keeps its capability until its handoff withdrew it; dropping it here fences nothing.
         let (woken, _old_writer) = woken.into_parts();
@@ -975,7 +975,7 @@ mod handoff_tests {
         old.maintenance.fence(&segment).await.expect("fence");
         assert_eq!(handed_off_writer(&old, db, old_key).await.expect("head"), None, "not held: retry");
         // The successor seals over the handed-off version.
-        successor.heads.seal(&successor_db.db, woken.version, Next::Hot { checkpoint: None, last_allowed: None }).await.expect("seal");
+        successor.heads.seal(logkeeper_contract::SealEnvelope::new(&successor_db.db, woken.version, Next::Hot { checkpoint: None, last_allowed: None })).await.expect("seal");
         assert_eq!(handed_off_writer(&old, db, old_key).await.expect("head"), Some(new_key), "redirected to the successor");
     }
 }

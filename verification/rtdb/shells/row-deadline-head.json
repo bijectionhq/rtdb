@@ -65,9 +65,7 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "a fork birth installs its prospective slots against the exact child root before the create-only put (R73)": "Head::Cold\\(image\\) if condition == Condition::Absent\\s*&& matches!\\(image\\.basis, logkeeper_contract::RootBasis::Fork \\{ \\.\\. \\}\\) =>\\s*self\\.fork_head_evidence\\(&next\\.db, logkeeper_contract::root_digest\\(&image\\.root\\)\\)[\\s\\S]*?annex\\.row_deadlines = \\*roots;\\s*next\\.annex = self\\.encode_annex\\(&next\\.db, &mut annex\\)\\.await\\?;\\s*Bytes::from\\(next\\.bytes\\(\\)\\)[\\s\\S]*?let encoded = encode_with_birth\\(epoch, cut, &bytes, birth, next\\.version\\);[\\s\\S]*?self\\.write_head\\(key, encoded, condition\\)\\.await",
-        "the seal clears active slots, freezes pending slots and removes the append reservation": "annex\\.row_deadlines = RowDeadlineRoots \\{ slots: None, fired: roots\\.fired \\};\\s+annex\\.row_deadline_append = None;\\s+next\\.annex = self\\.encode_annex\\(&next\\.db, &mut annex\\)\\.await\\?;",
-        "the frozen row deadline root is written by the terminal head CAS": "let bytes = if let Some\\(through\\) = terminal_end\\(\\&next\\.head\\) \\{\\s+let \\(current, \\.\\.\\) = before\\.as_ref\\(\\)\\.ok_or_else\\(malformed\\)\\?;\\s+self\\.retire_row_deadlines\\(\\&mut next, current, through\\)\\.await\\?;\\s+Bytes::from\\(next\\.bytes\\(\\)\\)\\s+\\}[\\s\\S]*?let encoded = encode_with_birth\\(epoch, cut, &bytes, birth, next\\.version\\);[\\s\\S]*?self\\.write_head\\(key, encoded, condition\\)\\.await"
+        "a fork birth installs its prospective slots against the exact child root before the create-only put (R73)": "Head::Cold\\(image\\) if condition == Condition::Absent\\s*&& matches!\\(image\\.basis, logkeeper_contract::RootBasis::Fork \\{ \\.\\. \\}\\) =>\\s*self\\.fork_head_evidence\\(&next\\.db, logkeeper_contract::root_digest\\(&image\\.root\\)\\)[\\s\\S]*?annex\\.row_deadlines = \\*roots;\\s*next\\.annex = self\\.encode_annex\\(&next\\.db, &mut annex\\)\\.await\\?;\\s*Bytes::from\\(next\\.bytes\\(\\)\\)[\\s\\S]*?let encoded = encode_with_birth\\(epoch, cut, &bytes, birth, next\\.version\\);[\\s\\S]*?self\\.write_head\\(key, encoded, condition\\)\\.await"
       }
     },
     {
@@ -119,6 +117,15 @@
       ],
       "require": {
         "the embedded owner selects and applies through the shared reaction decision (R73)": "let decision = self\\.reactions\\.decide\\(at, selected, \\|interests, decision\\| \\{[\\s\\S]*?interests\\.observe\\(decision, rows\\.iter\\(\\)\\.map\\(\\|\\(table, key\\)\\| \\(table, key\\.as_slice\\(\\)\\)\\),\\s*\\|table, key\\| keys\\.row_coordinate\\(table, key\\)\\)\\s*\\}\\)\\?;[\\s\\S]*?for observed in \\[&decision, &keyed\\] \\{\\s*for \\(address, edit\\) in observed\\.slots\\(\\) \\{[\\s\\S]*?edit\\.apply\\(observed\\.version\\(\\), &mut slots\\)\\?;\\s*self\\.deadlines\\.replace\\(row\\.clone\\(\\), slots\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/database_scope.rs"
+      ],
+      "require": {
+        "the seal clears active slots, freezes pending slots and removes the append reservation": "annex\\.retained_deadline_slots = roots\\.slots;\\s+annex\\.row_deadlines = RowDeadlineRoots \\{ slots: None, fired: roots\\.fired \\};\\s+annex\\.row_deadline_append = None;",
+        "the frozen row deadline root is written by the terminal head CAS": "(?s)async fn seal_terminal_at\\(.*?Ending::Terminal \\{ expected_end, \\.\\. \\} \\| Ending::Split \\{ expected_end, \\.\\. \\} = ending.*?decided_row_deadline_roots\\(\\s*self\\.segments\\.as_ref\\(\\), &observed\\.head\\.value, Some\\(\\*expected_end\\), &annex,\\s*\\)\\.await\\?;\\s*annex\\.retained_deadline_slots = roots\\.slots;.*?let prepared = self\\.prepare_seal_annex\\(annex, Some\\(control\\)\\)\\.await\\?;\\s*self\\.heads\\.seal\\(SealEnvelope::new\\(&self\\.db, version, next\\)\\.with_annex\\(prepared\\)\\)\\.await"
       }
     }
   ]

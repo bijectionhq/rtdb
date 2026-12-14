@@ -60,7 +60,7 @@ pub async fn seal_with_hold(
         expected_end: through,
         memo: decision.memo().unwrap().encode().into_bytes(),
     });
-    log.heads.seal(&log.db, parked.version, end).await.unwrap();
+    log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, parked.version, end)).await.unwrap();
     let scoped = ScopedTerminalRecord {
         pool: Pool::new("pool"),
         name: name.into(),

@@ -21,7 +21,7 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "declare loss validates the exact head annex replaced by its CAS": "if matches!\\(&next.head, Head::End \\{ cause: EndCause::Lost \\{ \\.\\. \\}, \\.\\. \\}\\) \\{\\s*let \\(current, \\.\\.\\) = before.as_ref\\(\\).ok_or_else\\(malformed\\)\\?;\\s*//[^\\n]*\\n\\s*HeadAnnex::decode\\(&current.annex\\).ok_or_else\\(malformed\\)\\?;",
+        "declare loss validates the exact head annex replaced by its CAS": "(?s)if matches!\\(&next.head, Head::End \\{ \\.\\. \\}\\) \\{\\s*let \\(current, \\.\\.\\) = before.as_ref\\(\\).ok_or_else\\(malformed\\)\\?;.*?current\\.version\\.0\\.checked_add\\(1\\) != Some\\(next\\.version\\.0\\).*?Head::End \\{ cause: EndCause::Lost \\{ \\.\\. \\}, \\.\\. \\}.*?return Err\\(RegisterError::Lost\\);\\s*\\}\\s*HeadAnnex::decode\\(&current.annex\\).ok_or_else\\(malformed\\)\\?;",
         "cold restore validates the exact base annex before the register claim": "HeadAnnex::decode\\(&base.annex\\).ok_or\\(Refusal::Corrupted\\)\\?;\\s*let staged = PendingRestore \\{ retry, predecessor_epoch, base: &bytes, working: &bytes \\}.encode\\(\\).map_err\\(read_error\\)\\?;\\s*match self.write_head\\(&key, staged, Condition::Matches\\(tag\\)\\).await"
       }
     },

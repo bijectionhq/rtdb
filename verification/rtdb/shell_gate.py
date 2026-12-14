@@ -883,9 +883,16 @@ class ShellTests(unittest.TestCase):
             ("the annex CAS returns the written version or a matching readback",
              "if now.version >= current.version && now.annex == current.annex {",
              "if now.version >= current.version {"),
-            ("a seal CAS keeps the annex it read",
-             "head: value,\n            annex: current.annex.clone(),",
-             "head: value,\n            annex: Bytes::new(),"),
+            ("a seal CAS carries the annex chosen by the envelope",
+             "annex: envelope.annex_over(&current.annex),",
+             "annex: current.annex.clone(),"),
+            ("Keep copies the predecessor annex and Set writes the digest-bound bytes",
+             "SealAnnex::Set(annex) => annex.clone(),", "SealAnnex::Set(_) => current.clone(),"),
+            ("the canonical envelope refuses changed parts under a pinned digest",
+             "if envelope.digest == digest {", "if true {"),
+            ("a seal runs once at its expected revision and reads back a lost CAS",
+             "let version = over(envelope.expected(), &current)?;",
+             "let version = over(current.version, &current)?;"),
             ("the move target uses the record identity and only Move changes its pool",
              "let db = &current.db;", "let db = requested;"),
         ):
@@ -11990,13 +11997,30 @@ class ShellTests(unittest.TestCase):
              "return Err(crate::head_evidence::checked_departure(&self.records, &self.cell, &self.pool, db, &observed.head).await?.refusal());",
              "return Err(Anomaly::ended());"),
             ("the terminal End CAS refuses a keeper retry at a later predecessor",
-             "if predecessor.0.checked_add(1) != Some(next.version.0) {", "if next.version.0 < predecessor.0 {"),
-            ("a successor or split End without a predecessor is indeterminate",
-             "if prepared_end {\n                let PreparedTerminal { predecessor, .. } = terminal.ok_or(RegisterError::Ambiguous)?;",
-             "if let Some(PreparedTerminal { predecessor, .. }) = terminal {"),
-            ("the checked terminal plan passes its predecessor to one tagged CAS",
-             "Condition::Matches(register.tag.clone()), Some(PreparedSeal::Terminal(prepared)),",
-             "Condition::Matches(register.tag.clone()), None,"),
+             "|| current.version.0.checked_add(1) != Some(next.version.0)\n                    || matches!(&current.head, Head::End { .. })",
+             "|| current.version.0 > next.version.0\n                    || matches!(&current.head, Head::End { .. })"),
+            ("a successor or split End without prepared evidence is indeterminate",
+             ".selected_control(crate::head_annex::ControlKind::Terminal)\n                    .ok_or(RegisterError::Ambiguous)?;",
+             ".control_digest.unwrap();"),
+            ("a successor or split End never rebases the exact evidence predecessor",
+             "SealEnvelope::new(&self.db, version, next).with_annex(prepared)",
+             "SealEnvelope::new(&self.db, observed.head.version, next).with_annex(prepared)"),
+            ("Resume explicitly seals the exact selected Cold predecessor and annex",
+             "SealEnvelope::new(&self.db, current.version, next).with_annex(prepared)",
+             "SealEnvelope::new(&self.db, current.version, next)"),
+            ("an ordinary wake cannot consume the prepared Resume",
+             "|| !matches!(envelope.annex(), SealAnnex::Set(prepared) if *prepared == current.annex)",
+             "|| envelope.annex_over(&current.annex) != current.annex"),
+            ("the Resume CAS opens the exact prepared seal and checks its installed successor",
+             "self.require_prepared_resume(&envelope, control).await?;", ""),
+            ("the Resume CAS opens the exact prepared seal and checks its installed successor",
+             "|| genesis.last_allowed != last_allowed", ""),
+            ("only the exact Resume envelope opens its prepared control digest",
+             "let key = control_record_key(envelope.db(), envelope.digest());\n        let (bytes, _) = self.store.get(&key)",
+             "let key = control_record_key(envelope.db(), control.digest);\n        let (bytes, _) = self.store.get(&key)"),
+            ("a lost seal CAS only reprepares over a checked annex move on the same logical seal",
+             "if observed.last_seal != previous.last_seal || observed.head.version < current.version",
+             "if observed.head.version < current.version"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (mutant,))
 
@@ -12633,11 +12657,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
 
+    def test_the_explicit_park_keeps_the_prepared_cut(self):
+        for law, original, mutant in (
+            ("park installs its cut under the same database version and through",
+             "registers.prepare_park_cut(&envelope, cut).await?;", ""),
+            ("publication only takes the parked time at the matching cut",
+             "self.open_park_cut(&next.db, current.version, image, &next.annex).await?",
+             "self.open_park_cut(&next.db, next.version, image, &next.annex).await?"),
+            ("the staged Park cut binds the database revision root position chain and annex",
+             "SealEnvelope::new(db, expected, cut).with_annex(annex.clone()).digest()",
+             "SealEnvelope::new(db, expected, cut).digest()"),
+            ("a contender cannot overwrite or borrow a different prepared Park cut",
+             "Some((existing, _)) if existing == bytes => Ok(()),", "Some(_) => Ok(()),"),
+        ):
+            self.check_rejected_replacements("terminal-successor", law, original, (mutant,))
+
     def test_terminal_adoption_uses_the_moved_cut_time_and_digest(self):
         matching = "cold rehome changes placement by CAS and keeps the image, feed key and annex"
         for law, original, replacement in (
             (matching, "if !head.db.same_database(&next.db) { return Err(malformed()); }", ""),
-            (matching, "let Some(PreparedSeal::Move { predecessor, control }) = prepared else { return Err(RegisterError::Lost); };", ""),
+            (matching, "let Some(PreparedMove { predecessor, control }) = prepared else { return Err(RegisterError::Lost); };", ""),
             (matching, "if head.version != predecessor || predecessor.0.checked_add(1) != Some(next.version.0)",
              "if head.version < predecessor || predecessor.0.checked_add(1) != Some(next.version.0)"),
             (matching, "|| head.feed_key != next.feed_key || head.annex != next.annex", "|| head.feed_key != next.feed_key"),
@@ -14839,6 +14878,22 @@ class ShellTests(unittest.TestCase):
             "seat-roll", "a head fork that rolls uses the rolled end in application coordinates",
             at_end, ("(ForkFrom::Head, Some(_)) => ForkFrom::Head,",),
         )
+
+    def test_logkeeper_reseals_only_its_own_segment_and_reprepares_annex_moves(self):
+        if self.logkeeper_root is None:
+            self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
+        for law, original, changed in (
+            ("reseal returns a fresh writer only from the seal of its own head version",
+             "if *current == segment.id => {}", "if true => {}"),
+            ("reseal returns a fresh writer only from the seal of its own head version",
+             "if current.differs_only_by_annex(&head) =>", "if current.version > head.version =>"),
+            ("seal checks scope before reading and validates the recorded pool again on retry",
+             "self.heads.scoped_record(&current, next)?;", ""),
+        ):
+            self.check_rejected_replacements(
+                "logkeeper-seat-roll", law, original, (changed,),
+                source_root=self.logkeeper_root, manifest=LOGKEEPER_ROLL,
+            )
 
     def test_logkeeper_cannot_prepare_the_key_after_the_cas(self):
         if self.logkeeper_root is None:
