@@ -66,15 +66,15 @@ impl Sources {
     pub(super) fn erase(
         &self, at: Version, edit: &SourceErase,
     ) -> Result<(Self, BTreeMap<TextLabel, ErasePartition>)> {
-        self.erase_with(at, edit, false)
+        self.erase_with(at, edit, SourceScope::Whole)
     }
 
     fn erase_with(
-        &self, at: Version, edit: &SourceErase, signed: bool,
+        &self, at: Version, edit: &SourceErase, scope: SourceScope,
     ) -> Result<(Self, BTreeMap<TextLabel, ErasePartition>)> {
         let last = Version(at.0.checked_sub(1).ok_or_else(invalid)?);
         let mut next = self.clone();
-        if signed { next.apply_signed(at, &edit.changes)?; } else { next.apply(at, &edit.changes)?; }
+        next.apply_with(at, &edit.changes, scope)?;
         let mut corrections = by_label(&edit.changes).into_iter().map(|(label, live)| {
             (label, ErasePartition { live, published: Vec::new() })
         }).collect::<BTreeMap<_, _>>();
@@ -85,8 +85,7 @@ impl Sources {
                 while let Some((&from, image)) = images.next() {
                     if from > last { return Err(invalid()); }
                     let through = images.peek().map_or(last, |(next, _)| Version(next.0 - 1));
-                    if signed { image.signed_subtractions(from, through, corrections)?; }
-                    else { image.subtractions(from, through, corrections)?; }
+                    image.subtractions(from, through, scope, corrections)?;
                 }
             }
             if let Some(erased) = next.0.remove(version)
@@ -99,13 +98,13 @@ impl Sources {
     }
 
     pub(super) fn apply(&mut self, at: Version, changes: &SourceDeltas) -> Result<()> {
-        self.apply_with(at, changes, valid_image)
+        self.apply_with(at, changes, SourceScope::Whole)
     }
 
     /// [`Self::apply`] for one owner's partial of a shared place (SHARD-v2 R57 §3.1): a row moved to this owner may retract
     /// here what another owner asserted, so a record's image may be the negative of a document.
     pub(super) fn apply_signed(&mut self, at: Version, changes: &SourceDeltas) -> Result<()> {
-        self.apply_with(at, changes, valid_signed_image)
+        self.apply_with(at, changes, SourceScope::Owner)
     }
 
     /// [`Self::erase`] over signed records: each retired record's whole signed contribution over its own sample intervals,
@@ -113,10 +112,10 @@ impl Sources {
     pub(super) fn erase_signed(
         &self, at: Version, edit: &SourceErase,
     ) -> Result<(Self, BTreeMap<TextLabel, ErasePartition>)> {
-        self.erase_with(at, edit, true)
+        self.erase_with(at, edit, SourceScope::Owner)
     }
 
-    fn apply_with(&mut self, at: Version, changes: &SourceDeltas, valid: fn(&PartitionDelta) -> bool) -> Result<()> {
+    fn apply_with(&mut self, at: Version, changes: &SourceDeltas, scope: SourceScope) -> Result<()> {
         for (&version, (label, delta)) in changes {
             let mut source = self.0.get(&version).map_or_else(
                 || Source { label: *label, images: OrdMap::new() },
@@ -130,7 +129,7 @@ impl Sources {
             image.accumulate(delta.clone());
             image.corpus.frequencies.retain(|_, count| *count != 0);
             image.expiries.retain(|_, count| *count != 0);
-            if !valid(&image) { return Err(invalid()); }
+            if !scope.valid_image(&image) { return Err(invalid()); }
             if previous.map_or_else(|| image != PartitionDelta::default(), |previous| *previous != image) {
                 source.images.insert(at, image);
                 self.0.insert(version, Arc::new(source));
@@ -177,7 +176,7 @@ impl Sources {
         self.0.values().all(|source| {
             (labelled || source.label.is_none())
                 && !source.images.is_empty()
-                && source.images.iter().all(|(at, image)| (since..=through).contains(at) && valid_image(image))
+                && source.images.iter().all(|(at, image)| (since..=through).contains(at) && SourceScope::Whole.valid_image(image))
         })
     }
 }
@@ -196,9 +195,9 @@ impl PartitionDelta {
         self.expiries.retain(|_, count| *count != 0);
     }
 
-    fn subtractions(&self, from: Version, through: Version, out: &mut Vec<SampleSubtraction>) -> Result<()> {
+    fn subtractions(&self, from: Version, through: Version, scope: SourceScope, out: &mut Vec<SampleSubtraction>) -> Result<()> {
         let mut add = |axis, count| {
-            if count > 0 { out.push(SampleSubtraction { axis, from, through, count }); }
+            if scope.admits_count(count) { out.push(SampleSubtraction { axis, from, through, count }); }
         };
         add(StatisticsAxis::Documents, self.corpus.documents);
         add(StatisticsAxis::Length, self.corpus.length);
@@ -208,18 +207,6 @@ impl PartitionDelta {
         Ok(())
     }
 
-    /// [`Self::subtractions`] of a signed record: a negative count is a give-back, applied by the anchor with its sign.
-    fn signed_subtractions(&self, from: Version, through: Version, out: &mut Vec<SampleSubtraction>) -> Result<()> {
-        let mut add = |axis, count| {
-            if count != 0 { out.push(SampleSubtraction { axis, from, through, count }); }
-        };
-        add(StatisticsAxis::Documents, self.corpus.documents);
-        add(StatisticsAxis::Length, self.corpus.length);
-        for (term, &count) in &self.corpus.frequencies {
-            add(StatisticsAxis::Frequency(term.as_slice().try_into().map_err(|_| invalid())?), count);
-        }
-        Ok(())
-    }
 }
 
 impl Source {
@@ -241,28 +228,53 @@ pub fn by_label(sources: &SourceDeltas) -> BTreeMap<TextLabel, PartitionDelta> {
     changes
 }
 
-/// A signed record is a document or its negative, never a mix: every count carries the sign of its document count.
-fn valid_signed_image(image: &PartitionDelta) -> bool {
-    let CorpusDelta { documents, length, frequencies } = &image.corpus;
-    let sign = documents.signum();
-    (-1..=1).contains(documents)
-        && length.signum() * sign >= 0 && (sign != 0 || *length == 0)
-        && frequencies.iter().all(|(term, count)| term.len() == 32 && *count == sign && sign != 0)
-        && image.expiries.values().all(|count| *count == sign && sign != 0)
-}
+#[derive(Clone, Copy)]
+enum SourceScope { Whole, Owner }
 
-fn valid_image(image: &PartitionDelta) -> bool {
-    let CorpusDelta { documents, length, frequencies } = &image.corpus;
-    (0..=1).contains(documents)
-        && *length >= 0
-        && (*documents != 0 || *length == 0)
-        && frequencies.iter().all(|(term, count)| term.len() == 32 && *count == 1 && *documents == 1)
-        && image.expiries.values().all(|count| *count > 0)
+impl SourceScope {
+    fn admits_count(self, count: i128) -> bool {
+        match self {
+            Self::Whole => count > 0,
+            Self::Owner => count != 0,
+        }
+    }
+
+    fn valid_image(self, image: &PartitionDelta) -> bool {
+        let CorpusDelta { documents, length, frequencies } = &image.corpus;
+        let sign = documents.signum();
+        (-1..=1).contains(documents)
+            && (sign == 0 || self.admits_count(sign))
+            && (*length == 0 || length.signum() == sign)
+            && frequencies.iter().all(|(term, count)| term.len() == 32 && *count == sign && sign != 0)
+            // Future valid-time boundaries are separate from the source's live document at this clock.
+            && image.expiries.values().all(|&count| self.admits_count(count))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_owner_records_signed_boundaries_without_a_live_document() -> Result<()> {
+        let version = VersionId { iid: [1; 16], system_from: 100, version: 0, ordinal: 2 };
+        let boundaries = PartitionDelta {
+            corpus: CorpusDelta::default(),
+            expiries: BTreeMap::from([(250, -1), (300, 2)]),
+        };
+        let changes = BTreeMap::from([(version, (None, boundaries.clone()))]);
+        let mut sources = Sources::default();
+        assert!(sources.clone().apply(Version(10), &changes).is_err());
+        sources.apply_signed(Version(10), &changes)?;
+        assert_eq!(sources.totals()[&None], boundaries);
+
+        let erase = SourceErase { retired: BTreeSet::from([version]), changes: SourceDeltas::new() };
+        let (remaining, correction) = sources.erase_signed(Version(20), &erase)?;
+        assert!(remaining.totals().is_empty());
+        assert!(correction[&None].published.is_empty());
+        assert_eq!(correction[&None].live.expiries, BTreeMap::from([(250, 1), (300, -2)]));
+        Ok(())
+    }
 
     #[test]
     fn a_retracted_source_retains_its_prior_numeric_contribution_at_the_restore_cap() -> Result<()> {
