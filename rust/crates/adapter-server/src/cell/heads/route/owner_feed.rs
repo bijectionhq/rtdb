@@ -504,7 +504,7 @@ mod tests {
             Err(Reason::Unsupported(unsupported)) if unsupported.feature == rtdb_auth::ROW_VISIBILITY));
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_routed_owner_feed_requires_the_route_register_pool_and_an_owner_seated_here() {
         let authority = home();
         let mut moved_home = authority.clone();
@@ -537,7 +537,7 @@ mod tests {
         assert!(authority.admit_reader(&admit(wrong_birth), "owner", now).is_err());
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn an_owner_seat_derives_the_same_principal_and_pin_name_as_home() {
         let auth = authenticator().await;
         let authority = home();
@@ -557,7 +557,7 @@ mod tests {
         assert!(auth.admit_capability_chain(&local, proof, ChainBearer::KeyOnly, &owner_roots, now).is_err());
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn an_owner_scoped_interest_is_admitted_against_the_routed_key_only() {
         use proto::interest::Target;
         use crate::protocol::interests::owner_row_interest;
