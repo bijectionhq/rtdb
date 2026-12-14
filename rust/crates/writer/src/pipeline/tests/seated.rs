@@ -2966,18 +2966,21 @@ async fn n1_idle_floor_waits_for_the_keepers_to_pass_the_line_time() {
     let cell = Cell::new();
     let world = Mem::new();
     let (handle, cold) = born(&cell, &world).await;
-    let writer = crate::WriterHandle::new(wake(&cell, &handle, cold).await);
+    let mut writer = wake(&cell, &handle, cold).await;
     world.set_time(2_000_000);
-    let commit = writer.transact(put(1, 1, "initial")).await.unwrap();
+    let initial = writer.apply_transaction(&put(1, 1, "initial")).await.unwrap();
+    let commit = writer.apply_transaction(&put(2, 2, "the keeper clock still ties")).await.unwrap();
     let position = Version(commit.basis.position());
-    assert_eq!(commit.system_time, Timestamp(2_000_000));
+    assert_eq!(initial.system_time, Timestamp(2_000_000));
+    assert_eq!(commit.system_time, Timestamp(2_000_001));
+    let writer = crate::WriterHandle::new(writer);
     assert!(writer.applied_head().await.unwrap().meta.witnessed_lo().unwrap_or(Timestamp::MIN) < commit.system_time);
 
     tokio::time::advance(Duration::from_secs(1)).await;
     assert_eq!(writer.advance_idle_owner_time(position, Version(u64::MAX)).await.unwrap(), None);
     assert_eq!(writer.replayed_head().await.unwrap().0, position);
 
-    world.set_time(2_000_001);
+    world.set_time(commit.system_time.0 + 1);
     let (_, witness) = n1_idle_floor_read(&writer, &handle, position.0).await;
     assert!(witness > commit.system_time);
 }

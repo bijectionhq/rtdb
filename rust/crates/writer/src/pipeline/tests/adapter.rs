@@ -1284,9 +1284,10 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
     let later = submission(&cell, &parent, 2, vec![], vec![put_in_family(b"left/a", b"later", &[]), put_in_family(b"left/b", b"after cut", &[])]);
     submit(&mut parent, epoch, later).await;
-    parent.flush_writer().park().await.unwrap();
+    let parked = parent.seat_lifecycle().park_cold().await.unwrap();
+    let head = parent.seat_lifecycle().seal_parked(parked).await.unwrap();
 
-    let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
+    let mut parked = cell.storage.recorded_reader_state_at_head(cell.logs.observer(DATABASE), head).await.unwrap();
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
     let range = ForkFilter::new(vec![adapter_entry(family(b"left"), None)]).unwrap();
     let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &range, cut, None).await.unwrap();
