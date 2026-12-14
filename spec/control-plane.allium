@@ -86,27 +86,34 @@
 -- A changed name cannot replace that binding, and unreadable or conflicting evidence leaves prior use unknown.
 -- Nodes, followers, workers and ingress cannot read or enumerate the directory through the backing store.
 -- The directory is independent of database disposal.
--- Fence enrollment conditionally creates the database-keyed disposal entry before creating the namespace directory entry for the authenticated namespace, ledger and data database.
+-- A fence lineage is identified by the Cell, the authenticated actor and a stable lineage name the caller chooses.
+-- A lineage name is 1 to 64 bytes of ASCII letters, digits, dot, underscore and hyphen, compared as its exact bytes, and any other name is refused before register access.
+-- The lineage namespace is the domain-separated SHA-256 of the actor's principal digest and the length-prefixed lineage name.
+-- A request supplies only the lineage name, so the actor half of every lineage namespace comes from authentication and no caller can address another actor's lineage.
+-- One actor holds any number of independent lineages, and every lineage register, installation record, rebuild admission, enrollment directory entry, drain counter and stamp mark is keyed by one lineage namespace.
+-- Fence enrollment conditionally creates the database-keyed disposal entry before creating the namespace directory entry for the lineage namespace, ledger and data database.
 -- Both entries are created before a first fence append.
 -- The disposal index uses the same register family and write authority as the namespace directory.
 -- After writers switch to the indexed enrollment protocol, disposal completes a backfill of earlier namespace entries before deleting them.
 -- Control checkpoints the provider cursor after publishing each backfill page and resumes an interrupted backfill at that cursor.
 -- An older lexical checkpoint restarts the backfill with provider cursors.
--- Listing enrollments uses the authenticated principal's fence namespace, in ledger and database order after the last returned pair.
+-- Listing enrollments names one lineage and uses the authenticated actor's namespace for that lineage, in ledger and database order after the last returned pair.
 -- A dropped database is identified by its terminal evidence until disposal removes its directory entries.
 -- Terminal disposal lists only the indexed database's enrollment attempts.
 -- It deletes each namespace entry before deleting its disposal entry so a failed disposal can retry.
 -- A namespace rebuild can remove a namespace entry while retaining its disposal entry until terminal disposal.
 -- The cell lineage register changes by tagged CAS on a dominant lineage or an authorized operator switch.
--- An ordinary lineage swap is bound to the authenticated installation namespace and the proposed ledger's in-cell write authority.
--- An operator names the namespace and forces a non-dominant swap only on the control listener for that cell.
+-- An ordinary lineage swap is bound to the authenticated actor's named lineage and the proposed ledger's in-cell write authority.
+-- An operator names the actor and the lineage name and forces a non-dominant swap only on the control listener for that cell.
+-- A swap, forced or not, reads and changes only the lineage it names, and the lineages of the same actor under other names are unchanged.
+-- A swap reply carries the lineage namespace for fence ids and fence reads.
 -- The first lineage becomes visible only after a separate installation record is settled, and loss of its lineage object never authorizes fresh installation.
 -- A successful swap returns the entire register content for the winning ledger to stamp before it acts.
 -- Every successful non-idempotent swap advances generation once and retains the sealed ledger identities and any applicable sealed-prefix floor.
 -- No swap, including an operator switch, can reintroduce a sealed ledger identity.
 -- Fork and loss births enroll the inherited ledger scopes before adopting the cold head.
 -- A move with a fence enrollment is admissible only within the source cell.
--- A declared namespace-store loss fences lineage reads behind a separate admission record before the recovery scan.
+-- A declared loss names the actor and one lineage name and fences only that lineage's reads behind a separate admission record before the recovery scan.
 -- Recovery has a thirty-minute deadline and reads up to thirty-two heads concurrently during its cell census.
 -- The census verifies each observed home against its registered pool binding.
 -- The rebuild drains each live writer through its pool and waits for positively absent evidence before sealing any unresponsive writer.

@@ -823,19 +823,25 @@ Clearing the policy disables new grants and leaves already admitted leases and t
 
 ## Tenure fences
 
-The cell keeps a conditional enrollment directory keyed by installation namespace, ledger identity and database identity.
-`Data.ListFenceEnrollments` uses the same authenticated namespace as native Submit.
+A fence lineage is identified by the cell, the authenticated actor and a stable lineage name the caller chooses (1 to 64 bytes of `[0-9A-Za-z._-]`, compared as exact bytes).
+`rtdb_typed::fence::FenceNamespace::of_lineage` derives the lineage namespace as a domain-separated SHA-256 of the actor's principal digest and the length-prefixed name.
+Requests carry only the name, so the actor half always comes from authentication.
+One actor therefore holds many independent lineages, and every register, installation record, rebuild admission, directory entry, Home drain counter, ledger stamp mark and folded fence authority below is keyed by one lineage namespace.
+Native Submit names the lineage in `SubmitRequest.fence_lineage` exactly when a branch carries a fence write.
+The cell keeps a conditional enrollment directory keyed by lineage namespace, ledger identity and database identity.
+`Data.ListFenceEnrollments` names one lineage and lists the authenticated actor's enrollments for it.
 The cursor resumes after the last returned ledger and database pair, with the current name and drop evidence obtained from cell registers.
 Home enrolls before admitting a first fence mutation, and a fork or loss birth enrolls the ledger scopes it inherits before adopting its cold head.
 Terminal disposal removes the database's entries after checking that no other pool still owns it.
 An enrolled database stays in its cell when moved.
 The cell lineage register admits swaps by compare-and-set over the observed edition and keeps superseded ledger identities sealed.
-`Data.SwapFenceLineage` binds ordinary requests to the authenticated namespace and the proposed ledger's write authority.
-The cell-control mTLS listener admits a forced sibling switch for an explicit namespace.
+`Data.SwapFenceLineage` binds ordinary requests to the authenticated actor's named lineage and the proposed ledger's write authority.
+The cell-control mTLS listener admits a forced sibling switch for an explicit actor and lineage name, and the switch touches only that lineage.
+The reply carries the lineage namespace that fence ids and `Data.ReadFences` use.
 The installation record outside the lineage key distinguishes a new namespace from one whose lineage register has disappeared.
 The reply gives the winning store edition and sealed sets to stamp before a sweep continues.
 The writer records a ledger stamp in its own history and marks its head annex so cell recovery can find ledger databases.
-An authenticated control peer declares register loss with `rebuild_fence_registers`, the affected namespace and a stable rebuild UUID.
+An authenticated control peer declares register loss with `rebuild_fence_registers`, the affected actor and lineage name, and a stable rebuild UUID.
 Control enumerates physical heads and relays drains to the writer key named by each routed hot home.
 Only a same-pool member with a fresh positive Absent observation can seal that writer's epoch.
 The pool reads marked ledger folds at or beyond the drained physical positions and pages each complete stamp at one edition.

@@ -763,9 +763,21 @@ pub struct Submit {
     pub ops: Vec<Mutation>,
     pub alternative: Option<Alternative>,
     pub within: Option<HistoryWindow>,
+    /// The caller's lineage for every fence write, present exactly when the submit carries one.
+    pub fence_lineage: Option<crate::fence::FenceLineageName>,
 }
 
 impl Submit {
+    /// A fence write needs a lineage name, and a lineage name needs a fence write.
+    pub fn fence_lineage_matches_writes(&self) -> bool {
+        self.fence_lineage.is_some() == self.has_fence_writes()
+    }
+
+    /// The lineage every fence write acts in, scoped to the authenticated `principal`.
+    pub fn fence_namespace(&self, principal: Digest) -> Option<crate::fence::FenceNamespace> {
+        self.fence_lineage.as_ref().map(|name| crate::fence::FenceNamespace::of_lineage(principal, name))
+    }
+
     pub fn resolve_literal_unions(&mut self) {
         for guard in &mut self.guards { guard.resolve_literal_union(); }
         for op in &mut self.ops { op.resolve_observation(); }
@@ -1724,6 +1736,7 @@ mod tests {
         let previous = GenerationUnit { protection: [8; 32], generation: 1 };
         let next = GenerationUnit { generation: 2, ..previous };
         let submit = Submit {
+            fence_lineage: None,
             database_id: [0; 32], retry_key: vec![1; 16], guards: vec![], alternative: None, within: None,
             ops: vec![Mutation::Erase(EraseUnits {
                 units: [previous.to_unit(), next.to_unit()].into(), permit: [7; 32], hold: None,

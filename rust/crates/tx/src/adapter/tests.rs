@@ -171,7 +171,7 @@ fn binding_view() -> View {
 }
 
 fn submit(ops: Vec<Mutation>) -> Submit {
-    Submit { database_id: DATABASE_ID.bytes(), retry_key: vec![9; 16], guards: Vec::new(), ops, alternative: None, within: None }
+    Submit { fence_lineage: None, database_id: DATABASE_ID.bytes(), retry_key: vec![9; 16], guards: Vec::new(), ops, alternative: None, within: None }
 }
 
 fn put(id: &[u8], owner: &str) -> Mutation {

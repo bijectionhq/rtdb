@@ -479,6 +479,7 @@ fn a_guard_reads_only_its_places_and_never_a_whole_table() {
         valid: rtdb_typed::filter::ValidSelect::All, filter: None,
     };
     let submit = adapter::Submit {
+        fence_lineage: None,
         database_id: [0; 32], retry_key: vec![1; 16], ops: Vec::new(), alternative: None, within: None,
         guards: vec![adapter::Guard::Absent { predicate: predicate.clone() }, adapter::Guard::Unchanged { predicate, since: 3 }],
     };
@@ -503,7 +504,7 @@ fn every_place(filter: Option<rtdb_typed::filter::Filter>) -> Predicate {
 }
 
 fn guarded(guards: Vec<adapter::Guard>) -> BTreeSet<ReadKey> {
-    let submit = adapter::Submit { database_id: [0; 32], retry_key: vec![1; 16], ops: Vec::new(), alternative: None, within: None, guards };
+    let submit = adapter::Submit { fence_lineage: None, database_id: [0; 32], retry_key: vec![1; 16], ops: Vec::new(), alternative: None, within: None, guards };
     let mut keys = BTreeSet::new();
     let request = GuardedWrite::adapter([1; 32], submit);
     read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home,
@@ -523,6 +524,7 @@ fn arm_observations_are_absent_from_the_initial_read_set() {
     let primary = unchanged(b"primary", 2);
     let fallback = unchanged(b"fallback", 3);
     let submit = adapter::Submit {
+        fence_lineage: None,
         database_id: [0; 32], retry_key: vec![1; 16], guards: vec![], within: None,
         ops: vec![Mutation::Observe(primary.clone())],
         alternative: Some(Alternative {

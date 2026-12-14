@@ -1333,6 +1333,7 @@ impl Node {
             },
         });
         let receipt = handle.adapter_submit(handle.adapter_writer().await?.epoch, [7; 32], Submit {
+            fence_lineage: None,
             database_id: rtdb_value::coord::LogId::of(db_id).bytes(),
             retry_key: uuid::Uuid::new_v4().as_bytes().to_vec(), guards: vec![],
             ops: declaration.into_iter().chain(writes).collect(), alternative: None, within: None,
@@ -1367,6 +1368,7 @@ impl Node {
         let writer = database.serving().placed();
         let bound = writer.adapter_submit_writer().await?;
         let (receipt, _) = writer.adapter_submit(bound.epoch, [7; 32], Submit {
+            fence_lineage: None,
             database_id: rtdb_value::coord::LogId::of(db_id).bytes(),
             retry_key: uuid::Uuid::new_v4().as_bytes().to_vec(),
             guards: vec![],

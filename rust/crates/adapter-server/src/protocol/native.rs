@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_typed::{generation_floor::GenerationLease, model::TableName, reservation::{Ticket, Turn}, submit::{self as tx, HistoryWindow}};
+use rtdb_typed::{fence::FenceLineageName, generation_floor::GenerationLease, model::TableName, reservation::{Ticket, Turn}, submit::{self as tx, HistoryWindow}};
 use rtdb_value::{admission::ClientAdmissionTag, id::TableRef, timestamp::Timestamp};
 use tonic::Status;
 
@@ -241,6 +241,9 @@ pub fn lower_publication_part(request: &proto::SubmitRequest, wire_bytes: usize)
             Part::new(transaction.guards, transaction.ops, transaction.alternative)
         }
     };
+    if request.fence_lineage.is_some() {
+        return Err(invalid_request_status("A publication part carries no fence write and names no fence lineage").into());
+    }
     let fence_claims = typed_wire::fences::claims(&request.fence_claims)?;
     let incarnation = request.expected_incarnation.as_deref().map(typed_wire::fences::incarnation).transpose()?;
     part.and_then(|part| part.with_fence_claims(fence_claims).with_expected_incarnation(incarnation))
@@ -304,6 +307,7 @@ pub struct SubmitTransaction {
     pub(crate) ops: Vec<tx::Mutation>,
     pub(crate) alternative: Option<tx::Alternative>,
     within: Option<tx::HistoryWindow>,
+    fence_lineage: Option<FenceLineageName>,
     pub fences: FencePremises,
 }
 
@@ -327,6 +331,7 @@ impl SubmitTransaction {
 
     pub fn bind(self, db_log: LogId) -> tx::Submit {
         tx::Submit {
+            fence_lineage: self.fence_lineage,
             database_id: db_log.bytes(),
             retry_key: self.retry_key,
             guards: self.guards,
@@ -350,6 +355,7 @@ fn decode_transaction(
     Ok(SubmitTransaction {
         retry_key: request.retry_key.to_vec(),
         guards: lower_common_guards(request)?,
+        fence_lineage: fence_lineage(request, &ops, alternative.as_ref())?,
         ops,
         alternative,
         within,
@@ -358,6 +364,20 @@ fn decode_transaction(
             expected_incarnation: request.expected_incarnation.as_deref().map(typed_wire::fences::incarnation).transpose()?,
         },
     })
+}
+
+/// The submit's lineage name, present exactly when either branch writes a fence.
+fn fence_lineage(
+    request: &proto::SubmitRequest, ops: &[tx::Mutation], alternative: Option<&tx::Alternative>,
+) -> Result<Option<FenceLineageName>, Status> {
+    let fence_lineage = request.fence_lineage.as_deref().map(|name| FenceLineageName::new(name)
+        .ok_or_else(|| invalid_request_status("A fence lineage name is 1 to 64 bytes of [0-9A-Za-z._-]"))).transpose()?;
+    let fence_writes = ops.iter().chain(alternative.into_iter().flat_map(|arm| &arm.on_false))
+        .any(|op| matches!(op, tx::Mutation::Fence(_)));
+    if fence_lineage.is_some() != fence_writes {
+        return Err(invalid_request_status("A submit names a fence lineage exactly when it carries a fence write"));
+    }
+    Ok(fence_lineage)
 }
 
 pub fn dedicated_turn(ticket: Option<&proto::DedicatedTurnTicket>) -> Outcome<Turn> {
@@ -699,6 +719,7 @@ mod tests {
         let erase = tx::Mutation::Erase(tx::EraseUnits { units: [vec![0; 7]].into(), permit: [9; 32], hold: None });
         let table = TableName::new("app", "jobs").unwrap();
         let submit = tx::Submit {
+            fence_lineage: None,
             database_id: LogId::of(database).bytes(),
             retry_key: vec![3; 16],
             guards: vec![],
@@ -725,7 +746,7 @@ mod tests {
         let ops = vec![
             tx::Mutation::Erase(tx::EraseUnits { units: [old.to_unit()].into(), permit: [9; 32], hold: None }),
         ];
-        let submit = tx::Submit { database_id: LogId::of(database).bytes(), retry_key: vec![3; 16], guards: vec![],
+        let submit = tx::Submit { fence_lineage: None, database_id: LogId::of(database).bytes(), retry_key: vec![3; 16], guards: vec![],
             ops: ops.clone(), alternative: None, within: None };
         let wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), proto::SealKind::Covering, None).unwrap();
         assert_eq!(lower_submit_branches(&wire).unwrap().0, ops);
@@ -749,6 +770,7 @@ mod tests {
             tx::Mutation::Reaction(ReactionMutation::Withdraw(id)),
         ];
         let submit = tx::Submit {
+            fence_lineage: None,
             database_id: LogId::of(database).bytes(), retry_key: vec![3; 16], guards: vec![],
             ops: ops.clone(), alternative: None, within: None,
         };
@@ -894,6 +916,7 @@ mod tests {
             ]).unwrap());
         for condition in [guard_condition, add_condition, unique_condition, unique_group, fit_condition] {
             let submit = tx::Submit {
+                fence_lineage: None,
                 database_id: db_log.bytes(), retry_key: vec![3; 16], guards: vec![guard.clone()],
                 ops: vec![
                     make_put(&table, b"primary", Value::List(vec![]), None, Some(tx::Instant::At(30))),
@@ -960,6 +983,7 @@ mod tests {
             address: address.clone(), edit,
         })).collect();
         let submit = tx::Submit {
+            fence_lineage: None,
             database_id: db_log.bytes(), retry_key: vec![3; 16], guards: vec![], ops, alternative: None, within: None,
         };
         let wire = typed_wire::submit_to_wire(&submit, database, "named", Some(4), proto::SealKind::Exact, None).unwrap();
@@ -1082,6 +1106,34 @@ mod tests {
             tx::Guard::Global { record: tx::GlobalRef::Definition(table), generation: Version(7) },
             tx::Guard::Global { record: tx::GlobalRef::Named(b"installed-program".to_vec()), generation: Version(7) },
         ]);
+    }
+
+    #[test]
+    fn a_submit_names_a_valid_fence_lineage_exactly_when_it_writes_a_fence() {
+        use rtdb_typed::fence::{FenceKey, FenceLineage, FenceValue, FenceWrite};
+
+        let database = DatabaseId([7; 16]);
+        let raise = tx::Mutation::Fence(FenceWrite::Raise {
+            key: FenceKey { lineage: FenceLineage::first(DatabaseId([8; 16])), slot: 1 },
+            value: FenceValue::at(2).unwrap(),
+            issued_under: None,
+        });
+        let submit = tx::Submit {
+            fence_lineage: FenceLineageName::new("installation-a"), database_id: LogId::of(database).bytes(),
+            retry_key: vec![3; 16], guards: vec![], ops: vec![raise], alternative: None, within: None,
+        };
+        let mut wire = typed_wire::submit_to_wire(&submit, database, "ledger", Some(1), proto::SealKind::Exact, None).unwrap();
+        assert_eq!(wire.fence_lineage.as_deref(), Some("installation-a"));
+        assert_eq!(decode_transaction(&wire, None, 1 << 20).unwrap().bind(LogId::of(database)), submit);
+
+        for refused in [None, Some("not a name".to_owned()), Some("x".repeat(65))] {
+            wire.fence_lineage = refused;
+            assert!(decode_transaction(&wire, None, 1 << 20).is_err());
+        }
+        wire.fence_lineage = Some("installation-a".into());
+        wire.mutations.clear();
+        assert!(decode_transaction(&wire, None, 1 << 20).is_err(), "a lineage name without a fence write is refused");
+        assert!(lower_publication_part(&wire, wire.encoded_len()).is_err());
     }
 
 }

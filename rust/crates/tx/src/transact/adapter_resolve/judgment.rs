@@ -194,10 +194,12 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     let fence_edits = if let BatchOutcome::Writes { branch, .. } = batch.outcome() {
         let selected = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
         let operations = super::super::fences::selected_fence_operations(selected);
-        let namespace = rtdb_typed::fence::FenceNamespace::of_principal(*principal);
-        let incarnation = view.meta().fence_incarnation();
-        super::super::fences::prepare_fence_edits(view.meta(), namespace, incarnation, operations,
-            adapter.fence_admission.as_ref(), Version(position))?
+        match submit.fence_namespace(*principal) {
+            Some(namespace) => super::super::fences::prepare_fence_edits(view.meta(), namespace, view.meta().fence_incarnation(),
+                operations, adapter.fence_admission.as_ref(), Version(position))?,
+            None if operations.is_empty() => None,
+            None => return Err(invalid_record()),
+        }
     } else {
         None
     };

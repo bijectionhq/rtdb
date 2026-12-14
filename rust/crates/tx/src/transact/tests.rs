@@ -385,6 +385,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
             staged_unchanged: Default::default(),
             staged_absent: Default::default(),
             witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None, turn: Default::default(), unique_claims: None, closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None, submit: Submit {
+            fence_lineage: None,
             database_id: [3; 32], retry_key: vec![5; 16], guards: Vec::new(),
             ops: vec![Mutation::Delete { table: TableName::new("app", "notes").unwrap(), place: b"p".to_vec(), id: b"a".to_vec() }],
             alternative: None, within: None,
@@ -422,6 +423,40 @@ fn client_admission_bytes_bind_native_and_adapter_retry_fingerprints() -> Result
         let submission = reopened.adapter.as_ref().unwrap();
         assert!(adapter.insert(crate::adapter::ordered_fingerprint(submission, &submission.submit, reopened.client_admission_digest()).unwrap()));
     }
+    Ok(())
+}
+
+#[test]
+fn a_fence_lineage_travels_in_the_canonical_request_and_scopes_the_fingerprint() -> Result<()> {
+    use rtdb_typed::fence::{FenceKey, FenceLineage, FenceLineageName, FenceNamespace, FenceValue, FenceWrite};
+    use rtdb_value::coord::{DatabaseId, LogId};
+
+    let principal = [8; 32];
+    let raise = rtdb_typed::submit::Mutation::Fence(FenceWrite::Raise {
+        key: FenceKey { lineage: FenceLineage::first(DatabaseId([2; 16])), slot: 1 },
+        value: FenceValue::at(3).unwrap(),
+        issued_under: None,
+    });
+    let named = |name| rtdb_typed::submit::Submit {
+        fence_lineage: Some(FenceLineageName::new(name).unwrap()),
+        database_id: LogId::of(DatabaseId([7; 16])).bytes(), retry_key: vec![9; 16], guards: Vec::new(),
+        ops: vec![raise.clone()], alternative: None, within: None,
+    };
+    let request = GuardedWrite::adapter(principal, named("installation-a"));
+    let encoded = request.canonical_request()?;
+    let decoded = GuardedWrite::decode_canonical_request(encoded.as_bytes())?;
+    let (_, submit) = decoded.adapter_submit().unwrap();
+    assert_eq!(submit, &named("installation-a"));
+    assert_eq!(submit.fence_namespace(principal), Some(FenceNamespace::of_lineage(principal, &FenceLineageName::new("installation-a").unwrap())));
+    let unnamed = rtdb_typed::submit::Submit { fence_lineage: None, ..named("installation-a") };
+    let payload = crate::family::request::guarded_write(&GuardedWrite::adapter(principal, unnamed), request.window).encode_to_vec();
+    assert_eq!(encoded.as_bytes(), [FENCE_LINEAGE_CANONICAL, &[14], b"installation-a", &payload].concat());
+    assert!(GuardedWrite::decode_canonical_request(&payload).is_err(), "a fence write without its lineage is refused");
+
+    let ordinary = request_value(vec![4; 16]).canonical_request()?;
+    assert!(ordinary.as_bytes().windows(FENCE_LINEAGE_CANONICAL.len()).all(|window| window != FENCE_LINEAGE_CANONICAL),
+            "an unfenced request keeps its bytes");
+    assert_ne!(crate::adapter::fingerprint(&named("installation-a")).unwrap(), crate::adapter::fingerprint(&named("installation-b")).unwrap());
     Ok(())
 }
 
@@ -627,6 +662,7 @@ fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_
     let notes = TableName { schema: "public".into(), name: "notes".into() };
     let held = legal_hold_definition();
     let typed = |ops: Vec<AdapterMutation>| GuardedWrite::adapter([4; 32], Submit {
+        fence_lineage: None,
         database_id: [1; 32], retry_key: vec![9; 16], guards: Vec::new(), ops, alternative: None, within: None,
     });
     let erase = |hold: bool| AdapterMutation::Erase(EraseUnits {
@@ -1379,6 +1415,7 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
     let principal = [6; 32];
     let retry_key = vec![5; 16];
     let request = GuardedWrite::adapter(principal, Submit {
+        fence_lineage: None,
         database_id: log.bytes(), retry_key: retry_key.clone(), guards: Vec::new(),
         ops: vec![Mutation::Delete { table: table.clone(), place: b"home".to_vec(), id: b"a".to_vec() }],
         alternative: None, within: None,
@@ -1428,12 +1465,13 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
 async fn an_ordered_fence_end_has_no_row_writes_and_replays_its_receipt() -> Result<()> {
     use std::num::NonZeroU64;
     use rtdb_fold_persisted::{head::HeadState, history::DbHead, persisted::{ReadSet, prefetch, read_admission}};
-    use rtdb_typed::fence::{FenceId, FenceIssuer, FenceKey, FenceLineage, FenceNamespace, FenceRegister, FenceValue, FenceWrite};
+    use rtdb_typed::fence::{FenceId, FenceIssuer, FenceKey, FenceLineage, FenceLineageName, FenceNamespace, FenceRegister, FenceValue, FenceWrite};
     use rtdb_value::coord::{DatabaseId, LogId, TimedCut};
 
     let database = DatabaseId([7; 16]);
     let principal = [8; 32];
-    let namespace = FenceNamespace::of_principal(principal);
+    let lineage_name = FenceLineageName::new("installation-a").unwrap();
+    let namespace = FenceNamespace::of_lineage(principal, &lineage_name);
     let lineage = FenceLineage::first(database);
     let key = FenceKey { lineage, slot: 1 };
     let fence = FenceId { namespace, key };
@@ -1451,6 +1489,7 @@ async fn an_ordered_fence_end_has_no_row_writes_and_replays_its_receipt() -> Res
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
     let mut state = TransactState::new(head, memory);
     let submit = rtdb_typed::submit::Submit {
+        fence_lineage: Some(lineage_name),
         database_id: LogId::of(database).bytes(), retry_key: vec![9; 16], guards: Vec::new(),
         ops: vec![rtdb_typed::submit::Mutation::Fence(FenceWrite::Raise { key, value: FenceValue::Sealed, issued_under: None })],
         alternative: None, within: None,
@@ -1569,6 +1608,7 @@ impl BoundedSeats {
 
     fn request(key: u8, ops: Vec<rtdb_typed::submit::Mutation>, visibility: DecisionVisibility) -> GuardedWrite {
         GuardedWrite::adapter_admitted([8; 32], rtdb_typed::submit::Submit {
+            fence_lineage: None,
             database_id: rtdb_value::coord::LogId::of(Self::DATABASE).bytes(), retry_key: vec![key; 16], guards: Vec::new(),
             ops, alternative: None, within: None,
         }, visibility)

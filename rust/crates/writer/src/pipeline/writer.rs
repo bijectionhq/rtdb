@@ -2307,6 +2307,7 @@ mod transact_kind_tests {
 
     fn submit(ops: Vec<adapter::Mutation>, alternative: Option<Alternative>) -> GuardedWrite {
         GuardedWrite::adapter([4; 32], adapter::Submit {
+            fence_lineage: None,
             database_id: [1; 32], retry_key: vec![9; 16], guards: Vec::new(), ops, alternative, within: None,
         })
     }
@@ -2596,6 +2597,7 @@ mod waiting_tests {
         let id = PublicationId { database: binding.db_log, principal: [3; 32], key: vec![4; 16] };
         let register = b"selector";
         writer.apply_transaction(&GuardedWrite::adapter(id.principal, Submit {
+            fence_lineage: None,
             database_id: binding.db_log.bytes(), retry_key: vec![2; 16], guards: vec![],
             ops: vec![Mutation::Define(TableDef {
                 table: table(), columns: vec![ColumnDef {
@@ -2655,6 +2657,7 @@ mod waiting_tests {
         let key = PartKey { cell: PartCell::HOME, name: b"selector".to_vec() };
         let set = |byte| Mutation::SetGlobal { key: key.name.clone(), value_digest: [byte; 32] };
         let change = |byte| GuardedWrite::adapter(id.principal, Submit {
+            fence_lineage: None,
             database_id: binding.db_log.bytes(), retry_key: vec![byte; 16], guards: vec![],
             ops: vec![set(byte)], alternative: None, within: None,
         });
@@ -2987,6 +2990,7 @@ mod waiting_tests {
         assert!(store.read_object(&erased_object, rtdb_store::ObjectRead::Fresh).await.is_ok());
 
         let request = GuardedWrite::adapter([1; 32], Submit {
+            fence_lineage: None,
             database_id: bind.db_log.bytes(), retry_key: vec![6; 16], guards: vec![], ops: vec![erase()],
             alternative: None, within: None,
         });
@@ -3025,6 +3029,7 @@ mod waiting_tests {
         let key = PartKey { cell: PartCell::HOME, name: vec![1] };
         let body = Part::new(Vec::new(), Vec::new(), None).unwrap();
         let write = |tag| GuardedWrite::adapter([1; 32], Submit {
+            fence_lineage: None,
             database_id: bind.db_log.bytes(),
             retry_key: vec![tag; 16],
             guards: vec![],
@@ -3152,6 +3157,7 @@ mod waiting_tests {
         let old = BoundUnit::new_dated(37, 0, [5; 10]).unwrap();
         let fresh = BoundUnit::new_dated(37, 0, [6; 10]).unwrap();
         let erase = GuardedWrite::adapter(id.principal, Submit {
+            fence_lineage: None,
             database_id: id.database.bytes(), retry_key: vec![3; 16], guards: vec![], alternative: None, within: None,
             ops: vec![adapter::Mutation::Erase(EraseUnits { units: [old.bytes()].into(), permit: [1; 32], hold: None })],
         });
@@ -3193,6 +3199,7 @@ mod waiting_tests {
         let admission = PublicationAdmission { writer: writer_binding, grant: None };
         let id = PublicationId { database: writer_binding.db_log, principal: [1; 32], key: vec![2; 16] };
         let write = |retry, ops| GuardedWrite::adapter(id.principal, adapter::Submit {
+            fence_lineage: None,
             database_id: id.database.bytes(), retry_key: vec![retry; 16], guards: vec![], alternative: None, within: None, ops,
         });
         let defined = writer.apply_transaction(&write(3, vec![
@@ -3267,6 +3274,7 @@ mod waiting_tests {
         let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, part_key, None, part, 4096).await.unwrap();
         pages.finish().await.unwrap();
         let erase = GuardedWrite::adapter(id.principal, Submit {
+            fence_lineage: None,
             database_id: id.database.bytes(), retry_key: vec![6; 16], guards: vec![], ops: vec![erase()],
             alternative: None, within: None,
         });
@@ -3292,6 +3300,7 @@ mod waiting_tests {
         let admission = PublicationAdmission { writer: binding, grant: None };
         let publication = |key| PublicationId { database: binding.db_log, principal: [1; 32], key: vec![key; 16] };
         let write = |key, ops| GuardedWrite::adapter([1; 32], Submit {
+            fence_lineage: None,
             database_id: binding.db_log.bytes(), retry_key: vec![key; 16],
             guards: vec![], ops, alternative: None, within: None,
         });
@@ -3411,6 +3420,7 @@ mod waiting_tests {
         let mut writer = cell.writer(DATABASE, 1).await;
         let principal = [1; 32];
         let submission = |key, ops| GuardedWrite::adapter(principal, Submit {
+            fence_lineage: None,
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*DATABASE.as_bytes())).bytes(),
             retry_key: vec![key; 16], guards: Vec::new(), ops, alternative: None, within: None,
         });

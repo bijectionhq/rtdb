@@ -14,6 +14,7 @@ fn embedded_replays_a_typed_submit_receipt_at_its_original_cut() {
     let id = DatabaseId([1; 16]);
     let mut database = MemoryDatabase::create(id.0, [7; 32]);
     let request = Submit {
+        fence_lineage: None,
         database_id: LogId::of(id).bytes(),
         retry_key: vec![3; 16],
         guards: Vec::new(),

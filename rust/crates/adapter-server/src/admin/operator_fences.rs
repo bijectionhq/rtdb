@@ -25,7 +25,7 @@ impl OperatorFences {
         let proposal = fences::proposal(&request)?;
         let swap = plane.force_swap_fence_lineage(namespace, &proposal).await
             .map_err(|error| status_from_verb_anomaly(Verb::SwapFenceLineage, error, true))?;
-        Ok(Response::new(fences::reply(swap)))
+        Ok(Response::new(fences::reply(namespace, swap)))
     }
 
     fn dispatch(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {

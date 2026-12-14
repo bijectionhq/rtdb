@@ -75,6 +75,7 @@ impl Adapter {
         retry.push(batch.retry);
         let database = DatabaseId(self.target.id);
         let submit = Submit {
+            fence_lineage: batch.fence_lineage(),
             database_id: LogId::of(database).bytes(),
             retry_key: retry,
             guards: batch.guards.clone(),

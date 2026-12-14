@@ -40,13 +40,50 @@ impl FenceIncarnation {
     }
 }
 
+/// One fence lineage: the canonical digest of an authenticated actor and the lineage name it chose.
+/// Every Cell register, enrollment, drain, stamp mark and folded authority is keyed by this value.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub struct FenceNamespace(pub Digest);
 
 impl FenceNamespace {
     /// `principal` is the authenticated, stable identity digest shared by the submission and its receipt.
-    pub const fn of_principal(principal: Digest) -> Self {
-        Self(principal)
+    /// A request supplies only the name, so no caller can address another actor's lineage.
+    pub fn of_lineage(principal: Digest, name: &FenceLineageName) -> Self {
+        use sha2::{Digest as _, Sha256};
+
+        let mut hash = Sha256::new();
+        hash.update(b"rtdb/fence-lineage/v1\0");
+        hash.update(principal);
+        hash.update([name.0.len() as u8]);
+        hash.update(name.0.as_bytes());
+        Self(hash.finalize().into())
+    }
+}
+
+/// A caller-chosen stable lineage name: 1 to 64 bytes of `[0-9A-Za-z._-]`, compared as its exact bytes.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[serde(try_from = "String")]
+pub struct FenceLineageName(String);
+
+impl TryFrom<String> for FenceLineageName {
+    type Error = &'static str;
+
+    fn try_from(name: String) -> Result<Self, Self::Error> {
+        Self::new(&name).ok_or("a fence lineage name is 1 to 64 bytes of [0-9A-Za-z._-]")
+    }
+}
+
+impl FenceLineageName {
+    pub const MAX_BYTES: usize = 64;
+
+    pub fn new(name: &str) -> Option<Self> {
+        (!name.is_empty() && name.len() <= Self::MAX_BYTES
+            && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')))
+            .then(|| Self(name.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
     }
 }
 

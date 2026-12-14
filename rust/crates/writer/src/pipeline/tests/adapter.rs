@@ -136,10 +136,76 @@ impl crate::FenceRegisters for FencePort {
     }
 }
 
+/// A Cell register with one independent lineage per namespace, recording the namespace of every read.
+struct LineagesByNamespace {
+    lineages: std::collections::BTreeMap<rtdb_typed::fence::FenceNamespace, rtdb_typed::fence::LineageStamp>,
+    reads: std::sync::Mutex<Vec<rtdb_typed::fence::FenceNamespace>>,
+}
+
+#[async_trait::async_trait]
+impl crate::FenceRegisters for LineagesByNamespace {
+    async fn enroll(
+        &self, _: &rtdb_store::register::Cell, _: rtdb_typed::fence::FenceNamespace, _: rtdb_value::coord::DatabaseId, _: rtdb_value::coord::DatabaseId,
+    ) -> rtdb_value::error::Result<()> {
+        Ok(())
+    }
+
+    async fn current_lineage(&self, _: &rtdb_store::register::Cell, namespace: rtdb_typed::fence::FenceNamespace) -> rtdb_value::error::Result<rtdb_typed::fence::LineageStamp> {
+        self.reads.lock().unwrap().push(namespace);
+        self.lineages.get(&namespace).cloned().ok_or_else(|| rtdb_value::error::Anomaly::from_code(
+            rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE, "The fixture holds no such lineage"))
+    }
+}
+
+#[tokio::test]
+async fn one_principal_fences_under_independent_named_lineages() {
+    use std::{collections::BTreeSet, num::NonZeroU64};
+    use rtdb_typed::fence::{FenceId, FenceIssuer, FenceKey, FenceLineage, FenceLineageName, FenceNamespace, FenceValue, FenceWrite, LineageStamp};
+    use rtdb_value::coord::DatabaseId;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let installation_b = FenceLineageName::new("installation-b").unwrap();
+    let (namespace_a, namespace_b) = (fence_namespace(), FenceNamespace::of_lineage(PRINCIPAL, &installation_b));
+    let (lineage_a, lineage_b) = (FenceLineage::first(DatabaseId::from_uuid(OTHER)), FenceLineage::first(DatabaseId([9; 16])));
+    let issuer = |lineage| FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage };
+    let port = Arc::new(LineagesByNamespace {
+        lineages: [
+            (namespace_a, LineageStamp::new(issuer(lineage_a), BTreeSet::new(), lineage_a).unwrap()),
+            (namespace_b, LineageStamp::new(issuer(lineage_b), BTreeSet::new(), lineage_b).unwrap()),
+        ].into(),
+        reads: Default::default(),
+    });
+    writer.options.fence_registers = Some(port.clone());
+    let raise = |lineage, value| adapter::Mutation::Fence(FenceWrite::Raise {
+        key: FenceKey { lineage, slot: 1 }, value: FenceValue::at(value).unwrap(), issued_under: Some(issuer(lineage)),
+    });
+
+    let under_a = submission(&cell, &writer, 1, vec![], vec![raise(lineage_a, 41)]);
+    assert!(matches!(submit(&mut writer, epoch, under_a).await.adapter, Some(Evidence::Applied { .. })));
+    let under_b = adapter::Submit {
+        fence_lineage: Some(installation_b.clone()), ..submission(&cell, &writer, 2, vec![], vec![raise(lineage_b, 7)])
+    };
+    assert!(matches!(submit(&mut writer, epoch, under_b).await.adapter, Some(Evidence::Applied { .. })));
+    let a_issuer_under_b = adapter::Submit {
+        fence_lineage: Some(installation_b), ..submission(&cell, &writer, 3, vec![], vec![raise(lineage_a, 42)])
+    };
+    assert!(!matches!(submit(&mut writer, epoch, a_issuer_under_b).await.adapter, Some(Evidence::Applied { .. })));
+
+    assert_eq!(*port.reads.lock().unwrap(), [namespace_a, namespace_b, namespace_b]);
+    let floors = writer.head().meta.fence_floors().clone();
+    let at = |namespace, lineage| floors.get(FenceId { namespace, key: FenceKey { lineage, slot: 1 } }).map(|state| state.value);
+    assert_eq!(at(namespace_a, lineage_a), FenceValue::at(41));
+    assert_eq!(at(namespace_b, lineage_b), FenceValue::at(7));
+    assert_eq!(at(namespace_b, lineage_a), None);
+}
+
 #[tokio::test]
 async fn a_follower_replays_home_transaction_metadata_with_its_batch() {
     use std::{collections::BTreeSet, num::NonZeroU64, sync::Mutex};
-    use rtdb_typed::fence::{FenceId, FenceIssuer, FenceKey, FenceLineage, FenceNamespace, FenceValue, FenceWrite, LineageStamp};
+    use rtdb_typed::fence::{FenceId, FenceIssuer, FenceKey, FenceLineage, FenceValue, FenceWrite, LineageStamp};
     use rtdb_typed::generation_floor::GenerationFloor;
     use rtdb_value::{coord::DatabaseId, unit_digest::GenerationUnit};
 
@@ -160,7 +226,7 @@ async fn a_follower_replays_home_transaction_metadata_with_its_batch() {
         calls: Mutex::new(Vec::new()),
         unavailable: Default::default(),
     }));
-    let fence = FenceId { namespace: FenceNamespace::of_principal(PRINCIPAL), key: FenceKey { lineage, slot: 1 } };
+    let fence = FenceId { namespace: fence_namespace(), key: FenceKey { lineage, slot: 1 } };
     let value = FenceValue::at(41).unwrap();
     let raise = submission(&cell, &writer, 2, vec![], vec![
         adapter::Mutation::Fence(FenceWrite::Raise { key: fence.key, value, issued_under: Some(issuer) }),
@@ -181,7 +247,7 @@ async fn a_follower_replays_home_transaction_metadata_with_its_batch() {
 #[tokio::test]
 async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_no_cell_store() {
     use std::{collections::BTreeSet, num::NonZeroU64, sync::Mutex};
-    use rtdb_typed::fence::{FenceClaim, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceNamespace, FenceRefusal, FenceValue, FenceWrite, LineageStamp};
+    use rtdb_typed::fence::{FenceClaim, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceRefusal, FenceValue, FenceWrite, LineageStamp};
     use rtdb_value::coord::DatabaseId;
 
     let cell = Cell::new();
@@ -216,7 +282,7 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
         adapter::Mutation::Fence(FenceWrite::Confirm { lineage, issued_under: issuer }),
     ]);
     assert!(matches!(submit(&mut writer, epoch, confirm).await.adapter, Some(Evidence::Applied { .. })));
-    let fence = FenceId { namespace: FenceNamespace::of_principal(PRINCIPAL), key };
+    let fence = FenceId { namespace: fence_namespace(), key };
     let claim = FenceClaim { fence, value: NonZeroU64::new(42).unwrap() };
     let stale_claim = FenceClaim { value: NonZeroU64::new(41).unwrap(), ..claim };
     let premises = rtdb_tx::transact::FencePremises {
@@ -329,7 +395,7 @@ async fn a_recorded_fence_publish_keeps_its_original_refusal_after_abandon() {
     use std::{num::NonZeroU64, sync::Mutex};
     use crate::publication::PublicationAdmission;
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed::fence::{FenceClaim, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceNamespace, FenceRefusal, FenceValue, FenceWrite, LineageStamp};
+    use rtdb_typed::fence::{FenceClaim, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceRefusal, FenceValue, FenceWrite, LineageStamp};
     use rtdb_typed::submit::SubmitSeal;
     use rtdb_value::coord::DatabaseId;
 
@@ -345,7 +411,7 @@ async fn a_recorded_fence_publish_keeps_its_original_refusal_after_abandon() {
     }));
     let binding = writer.writes().adapter_writer().await.unwrap();
     let fence = FenceId {
-        namespace: FenceNamespace::of_principal(PRINCIPAL),
+        namespace: fence_namespace(),
         key: FenceKey { lineage, slot: 1 },
     };
     let raised = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Fence(FenceWrite::Raise {

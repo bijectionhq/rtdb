@@ -101,11 +101,11 @@ pub(in crate::transact) fn check_record(
             check_binding_writes(ops, writes, &tx.effects, receipt.basis.version(), view, runtime, partial,
                 tx.kept_owner.filter(|_| partial))?;
             let operations = super::super::fences::selected_fence_operations(ops);
-            let namespace = rtdb_typed::fence::FenceNamespace::of_principal(*principal);
+            let namespace = submit.fence_namespace(*principal);
             match (tx.metadata.fence_edits(), frame.fences()) {
                 (Some(edits), Some(states)) if !operations.is_empty()
                     && edits.operations() == operations.as_slice()
-                    && edits.namespace() == namespace
+                    && Some(edits.namespace()) == namespace
                     && edits.incarnation() == meta.fence_incarnation() =>
                 {
                     let folded = edits.fold(meta.fence_floors(), receipt.basis.version())?;
@@ -485,6 +485,7 @@ mod tests {
             bound_debits: BoundDebits::new(vec![BoundDebit { group, disposition }]).unwrap(),
         };
         let submit = adapter::Submit {
+            fence_lineage: None,
             database_id: [1; 32], retry_key: vec![2; 16], guards: Vec::new(),
             ops: vec![Mutation::Add(add(group.clone(), BoundDisposition::OweDebt))],
             alternative: Some(Alternative {

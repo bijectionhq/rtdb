@@ -199,18 +199,22 @@ impl BoundHeads {
             })?.name.ok_or(Reason::Forbidden(Empty {}))
     }
 
+    /// The bound actor's lineage of `lineage`. The actor half is never taken from a request.
+    pub fn fence_namespace(&self, lineage: &rtdb_typed::fence::FenceLineageName) -> rtdb_typed::fence::FenceNamespace {
+        rtdb_typed::fence::FenceNamespace::of_lineage(crate::protocol::principal::submit_principal(&self.principal), lineage)
+    }
+
     pub async fn swap_fence_lineage(
-        &self, proposal: &rtdb_cell::fences::FenceLineageProposal, database: &rtdb_database::serving::HostedDatabase,
+        &self, lineage: &rtdb_typed::fence::FenceLineageName, proposal: &rtdb_cell::fences::FenceLineageProposal,
+        database: &rtdb_database::serving::HostedDatabase,
     ) -> Result<rtdb_cell::fences::FenceLineageSwap> {
-        let namespace = rtdb_typed::fence::FenceNamespace(crate::protocol::principal::submit_principal(&self.principal));
-        self.heads.access.swap_fence_lineage(namespace, proposal, database).await
+        self.heads.access.swap_fence_lineage(self.fence_namespace(lineage), proposal, database).await
     }
 
     pub async fn fence_enrollments(
-        &self, after: Option<rtdb_cell::fences::FenceEnrollment>, limit: usize,
+        &self, lineage: &rtdb_typed::fence::FenceLineageName, after: Option<rtdb_cell::fences::FenceEnrollment>, limit: usize,
     ) -> Result<Vec<rtdb_cell::fences::FenceEnrollmentStatus>> {
-        let namespace = rtdb_typed::fence::FenceNamespace(crate::protocol::principal::submit_principal(&self.principal));
-        self.heads.access.fence_enrollments(namespace, after, limit).await
+        self.heads.access.fence_enrollments(self.fence_namespace(lineage), after, limit).await
     }
 
     async fn fork_filter_pool(&self, id: uuid::Uuid) -> Reply<String> {

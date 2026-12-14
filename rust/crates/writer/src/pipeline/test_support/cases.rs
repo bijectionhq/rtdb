@@ -205,6 +205,7 @@ macro_rules! writer_case_helpers {
             use rtdb_typed::submit as adapter;
             let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
             let submit = adapter::Submit {
+                fence_lineage: None,
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
                 retry_key: vec![retry; 16],
                 guards: vec![],
@@ -259,8 +260,19 @@ macro_rules! typed_submission_fixture {
             submission_with_current_clocks(writer, retry, guards, ops)
         }
 
+        /// The one lineage the fixture's principal fences under.
+        #[allow(dead_code)]
+        fn fence_namespace() -> rtdb_typed::fence::FenceNamespace {
+            rtdb_typed::fence::FenceNamespace::of_lineage(PRINCIPAL, &fence_lineage())
+        }
+
+        fn fence_lineage() -> rtdb_typed::fence::FenceLineageName {
+            rtdb_typed::fence::FenceLineageName::new("installation-a").unwrap()
+        }
+
         fn submission_with_current_clocks(writer: &WriterCore, retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Mutation>) -> adapter::Submit {
             adapter::Submit {
+                fence_lineage: ops.iter().any(|op| matches!(op, adapter::Mutation::Fence(_))).then(fence_lineage),
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
                 retry_key: vec![retry; 16],
                 guards,

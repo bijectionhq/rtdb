@@ -491,7 +491,7 @@ impl GuardedWrite {
 
     pub fn fence_read_count(&self) -> Option<(rtdb_typed::fence::FenceNamespace, u64)> {
         let adapter = self.adapter.as_ref()?;
-        Some((rtdb_typed::fence::FenceNamespace::of_principal(adapter.principal), adapter.fence_read_count?))
+        Some((adapter.submit.fence_namespace(adapter.principal)?, adapter.fence_read_count?))
     }
 
     pub fn fence_premises(&self) -> Option<&FencePremises> {
@@ -883,6 +883,7 @@ impl GuardedWrite {
 
     fn canonical_request_with_window(&self, timing: Window) -> Result<CanonicalRequest> {
         let payload = crate::family::request::guarded_write(self, timing).encode_to_vec();
+        let payload = bind_fence_lineage(payload, self.adapter.as_ref().and_then(|submission| submission.submit.fence_lineage.as_ref()));
         let payload = match self.client_admission_digest() {
             Some(tag) => [CLIENT_ADMISSION_CANONICAL, &tag, &payload].concat(),
             None => payload,
@@ -900,6 +901,7 @@ impl GuardedWrite {
         let (anchor, payload) = split_anchor(bytes);
         let (cover, payload) = split_custody_edep(payload)?;
         let (tag, payload) = split_client_admission_tag(payload)?;
+        let (fence_lineage, payload) = split_fence_lineage(payload)?;
         if matches!(payload.first(), Some(0 | 0xff)) { return Err(invalid_record()); }
         let mut request = crate::family::proto::GuardedWrite::decode(payload)
             .map_err(|error| Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, error.to_string()))
@@ -907,6 +909,14 @@ impl GuardedWrite {
                 Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, error.message.unwrap_or_default())
             }))?;
         request.anchor = anchor;
+        if let Some(submission) = &mut request.adapter {
+            submission.submit.fence_lineage = fence_lineage;
+            if !submission.submit.fence_lineage_matches_writes() {
+                return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A fence write and its lineage name travel together"));
+            }
+        } else if fence_lineage.is_some() {
+            return Err(invalid_record());
+        }
         request.client_admission_tag = tag.map(|tag| ClientAdmission::Commitment(*tag));
         if cover.is_some() {
             request = request.with_custody_edep(cover)?;
@@ -986,6 +996,30 @@ fn split_client_admission_tag(bytes: &[u8]) -> Result<(Option<&[u8; 32]>, &[u8])
     Ok((Some(tag), payload))
 }
 
+// The optional v1 prefix names a fence-writing submit's lineage. It immediately precedes the protobuf body, so a
+// request without a fence write keeps its exact bytes.
+const FENCE_LINEAGE_CANONICAL: &[u8] = b"\xffrtdb.fence-lineage.v1\0";
+
+fn bind_fence_lineage(payload: Vec<u8>, lineage: Option<&rtdb_typed::fence::FenceLineageName>) -> Vec<u8> {
+    match lineage {
+        Some(lineage) => {
+            let name = lineage.as_str().as_bytes();
+            [FENCE_LINEAGE_CANONICAL, &[name.len() as u8], name, &payload].concat()
+        }
+        None => payload,
+    }
+}
+
+fn split_fence_lineage(bytes: &[u8]) -> Result<(Option<rtdb_typed::fence::FenceLineageName>, &[u8])> {
+    let Some(named) = bytes.strip_prefix(FENCE_LINEAGE_CANONICAL) else {
+        return Ok((None, bytes));
+    };
+    let (&len, rest) = named.split_first().ok_or_else(invalid_record)?;
+    let (name, payload) = rest.split_at_checked(usize::from(len)).ok_or_else(invalid_record)?;
+    let name = std::str::from_utf8(name).ok().and_then(rtdb_typed::fence::FenceLineageName::new).ok_or_else(invalid_record)?;
+    Ok((Some(name), payload))
+}
+
 /// A [`GuardedWrite`]'s canonical encoding, as its logs record it, digests cover it
 /// and peers forward it inside [`peer`]'s encoding. [`GuardedWrite::decode_canonical_request`] decodes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -998,6 +1032,7 @@ impl CanonicalRequest {
     fn payload(&self) -> Result<&[u8]> {
         let payload = split_custody_edep(split_anchor(&self.0).1)?.1;
         let payload = split_client_admission_tag(payload)?.1;
+        let payload = split_fence_lineage(payload)?.1;
         if payload.first() == Some(&0) { return Err(invalid_record()); }
         Ok(payload)
     }

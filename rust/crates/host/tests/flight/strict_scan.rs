@@ -107,7 +107,7 @@ impl ScanFixture {
             valid_time: false, expires: false, place_by: (shards > 1).then(PlaceBy::place),
         };
         let send = |retry: u8, ops| writer.adapter_submit(
-            epoch, [7; 32], Submit { database_id: LogId::of(TENANT).bytes(), retry_key: vec![retry; 16],
+            epoch, [7; 32], Submit { fence_lineage: None, database_id: LogId::of(TENANT).bytes(), retry_key: vec![retry; 16],
                 ops, guards: vec![], alternative: None, within: None }, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
         );
         send(1, vec![Mutation::Define(definition.clone())]).await.unwrap();

@@ -262,6 +262,7 @@ mod tests {
         let table = TableName::new("app", "records").unwrap();
         let submit = |db: &mut MemoryDatabase, time, ops| {
             let request = Submit {
+                fence_lineage: None,
                 database_id: LogId::of(root).bytes(), retry_key: vec![time; 16],
                 guards: Vec::new(), alternative: None, within: None, ops,
             };

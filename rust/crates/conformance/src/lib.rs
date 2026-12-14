@@ -64,6 +64,14 @@ pub struct Batch {
     pub within: Option<HistoryWindow>,
 }
 
+impl Batch {
+    /// The conformance actor's single lineage, named exactly when the batch carries a fence write.
+    pub fn fence_lineage(&self) -> Option<rtdb_typed::fence::FenceLineageName> {
+        self.ops.iter().any(|op| matches!(op, Mutation::Fence(_)))
+            .then(|| rtdb_typed::fence::FenceLineageName::new("conformance").expect("a canonical lineage name"))
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Check {
     pub operation: Operation,

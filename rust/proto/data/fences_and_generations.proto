@@ -95,6 +95,8 @@ message FencePage {
 message ListFenceEnrollmentsRequest {
   optional bytes after = 1;
   uint32 limit = 2;
+  // The authenticated actor's lineage to enumerate, named as in SwapFenceLineageRequest.lineage.
+  string lineage = 3;
 }
 
 message Enrollment {
@@ -114,8 +116,11 @@ message SwapFenceLineageRequest {
   repeated bytes sealed_ids = 2;
   bytes sealed_below = 3;
   bool force = 4;
-  // Required only on the control listener for an operator's forced swap.
+  // Required only on the control listener for an operator's forced swap: the 32-byte actor whose lineage it names.
   optional bytes namespace = 5;
+  // The caller's stable lineage name, 1 to 64 bytes of [0-9A-Za-z._-], compared as exact bytes.
+  // One actor holds one independent lineage per name; a swap, forced or not, touches only the named lineage.
+  string lineage = 6;
 }
 
 message SwapFenceLineageReply {
@@ -125,6 +130,9 @@ message SwapFenceLineageReply {
   }
   // The full content the winner must stamp in its ledger before acting.
   LineageStamp stamp = 3;
+  // The lineage's fence namespace, derived from the actor and the lineage name.
+  // Use it as FenceId.namespace and ReadFencesRequest.namespace.
+  bytes namespace = 4;
 }
 
 // The selected mutation arm adds to the deciding owner's counter range.

@@ -4015,6 +4015,7 @@ fn arm_observations_round_trip_on_both_wire_arms() {
     let log = LogId::of(database);
     let observed = |byte| tx::Guard::Witnessed { sealed: vec![byte; 32] };
     let request = tx::Submit {
+        fence_lineage: None,
         database_id: log.bytes(), retry_key: vec![7; 16], guards: vec![observed(1)], within: None,
         ops: vec![tx::Mutation::Observe(observed(2))],
         alternative: Some(tx::Alternative {
@@ -4042,6 +4043,7 @@ fn tenure_fence_submit_carries_claims_and_returns_committed_noop_values() {
     let id = FenceId { namespace: FenceNamespace([5; 32]), key };
     let operation = FenceWrite::Raise { key, value: FenceValue::at(9).unwrap(), issued_under: None };
     let submit = tx::Submit {
+        fence_lineage: rtdb_typed::fence::FenceLineageName::new("installation-a"),
         database_id: log.bytes(), retry_key: vec![7; 16], guards: vec![],
         ops: vec![tx::Mutation::Fence(operation)], alternative: None, within: None,
     };

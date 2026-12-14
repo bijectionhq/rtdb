@@ -15,8 +15,9 @@ use crate::lifecycle::extension::ExtensionPayload;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
-    /// Declare loss of one installation's lineage and enrollment objects and recover them from settled heads.
-    RebuildFenceRegisters { namespace: rtdb_typed::fence::FenceNamespace, rebuild: uuid::Uuid },
+    /// Declare loss of one lineage's register and enrollment objects and recover them from settled heads.
+    /// `actor` is the installation's 32-byte principal digest; only its lineage named `lineage` is rebuilt.
+    RebuildFenceRegisters { actor: rtdb_value::hash::Digest, lineage: rtdb_typed::fence::FenceLineageName, rebuild: uuid::Uuid },
     /// A new, empty database named `name` in `pool`, keeping `window_secs` of history
     /// (default and cap governed by the pool's `HistoryPolicy`).
     Create {
@@ -190,6 +191,26 @@ mod tests {
     fn refuses_the_retired_bulk_root_operation() {
         let request = serde_json::json!({ "operation": "set_grant_roots", "pool": "pool", "version": 1, "roots": {} });
         assert!(serde_json::from_value::<Request>(request).is_err());
+    }
+
+    #[test]
+    fn a_fence_register_rebuild_names_one_actor_and_one_lineage() {
+        let rebuild = uuid::Uuid::from_u128(7);
+        let request = serde_json::json!({
+            "operation": "rebuild_fence_registers", "actor": vec![5u8; 32], "lineage": "installation-a", "rebuild": rebuild,
+        });
+        assert_eq!(serde_json::from_value::<Request>(request).unwrap(), Request::RebuildFenceRegisters {
+            actor: [5; 32], lineage: rtdb_typed::fence::FenceLineageName::new("installation-a").unwrap(), rebuild,
+        });
+        for (key, value) in [("lineage", serde_json::json!("not a name")), ("lineage", serde_json::json!(""))] {
+            let mut request = serde_json::json!({
+                "operation": "rebuild_fence_registers", "actor": vec![5u8; 32], "lineage": "installation-a", "rebuild": rebuild,
+            });
+            request[key] = value;
+            assert!(serde_json::from_value::<Request>(request).is_err());
+        }
+        let retired = serde_json::json!({ "operation": "rebuild_fence_registers", "namespace": vec![5u8; 32], "rebuild": rebuild });
+        assert!(serde_json::from_value::<Request>(retired).is_err(), "a rebuild never names a bare namespace");
     }
 
     use crate::lifecycle::restore_points::{ReadableFloor, RestorableRange};

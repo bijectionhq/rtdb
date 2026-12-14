@@ -1302,7 +1302,9 @@ pub(crate) fn submit(submit: &Submit) -> proto::Submit {
 
 pub(crate) fn submit_of(submit: Option<proto::Submit>) -> Result<Submit> {
     let submit = required(submit, "an adapter submission")?;
+    // The lineage name travels in the canonical request's prefix, outside this frozen message.
     Ok(Submit {
+        fence_lineage: None,
         database_id: array(required(submit.database_id, "a submission's database")?, "submission database")?,
         retry_key: required(submit.retry_key, "a submission's retry key")?,
         guards: submit.guards.into_iter().map(guard_of).collect::<Result<_>>()?,
@@ -1842,6 +1844,7 @@ mod tests {
             units_on_create: [b"subject".to_vec()].into(),
         };
         Submit {
+            fence_lineage: None,
             database_id: [3; 32],
             retry_key: vec![5; 16],
             guards: vec![

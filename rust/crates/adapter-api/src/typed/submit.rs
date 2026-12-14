@@ -204,6 +204,7 @@ pub fn submit_to_wire(
     });
 
     Ok(proto::SubmitRequest {
+        fence_lineage: submit.fence_lineage.as_ref().map(|name| name.as_str().to_owned()),
         custody_edep: None,
         client_admission_tag: None,
         generation_lease: Bytes::new(),

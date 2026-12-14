@@ -1479,6 +1479,7 @@ fn note_write(id: &[u8], text: Option<&str>) -> rtdb_typed::submit::Mutation {
 
 fn typed_submit(database_id: [u8; 16], retry: u8, ops: Vec<rtdb_typed::submit::Mutation>) -> rtdb_typed::submit::Submit {
     rtdb_typed::submit::Submit {
+        fence_lineage: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(database_id)).bytes(),
         retry_key: vec![retry; 16],
         guards: vec![],

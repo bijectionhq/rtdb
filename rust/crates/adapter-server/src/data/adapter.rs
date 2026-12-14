@@ -1702,6 +1702,7 @@ mod tests {
                 valid_time: false, expires: false, place_by: None,
             });
             let submit = typed::Submit {
+                fence_lineage: None,
                 database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: vec![1; 16],
                 guards: Vec::new(), alternative: None, within: None, ops: vec![definition("docs"), definition("notes")],
             };
@@ -1768,7 +1769,7 @@ mod tests {
             let epoch = raw.adapter_writer().await.unwrap().epoch;
             let send = |retry, ops, guards| raw.adapter_submit(
                 epoch, [7; 32],
-                typed::Submit { database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: vec![retry; 16],
+                typed::Submit { fence_lineage: None, database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: vec![retry; 16],
                     guards, ops, alternative: None, within: None },
                 typed::SubmitSeal::ReceiptOnly, None, ReaderScope::Unrestricted.for_decision(),
             );
@@ -1989,6 +1990,7 @@ mod tests {
                 let writer = Arc::clone(&writer);
                 async move {
                     let request = typed::Submit {
+                        fence_lineage: None,
                         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
                         retry_key: vec![retry; 16], guards: guard.into_iter().collect(), ops: op.into_iter().collect(),
                         alternative: None, within: None,
@@ -2245,6 +2247,7 @@ mod tests {
 
             let after = writer.handle().current_head().await.unwrap().cut().basis.position();
             let change = typed::Submit {
+                fence_lineage: None,
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
                 retry_key: vec![8; 16],
                 guards: vec![],
@@ -2299,6 +2302,7 @@ mod tests {
                 let writer = Arc::clone(&writer);
                 async move {
                     let change = typed::Submit {
+                        fence_lineage: None,
                         database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: vec![key; 16],
                         ops, guards: vec![], alternative: None, within: None,
                     };
@@ -2421,6 +2425,7 @@ mod tests {
             let cancellation = CancellationToken::new();
             let table = TableName::new("app", "governed").unwrap();
             let submit = |retry: u8, op| typed::Submit {
+                fence_lineage: None,
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
                 retry_key: vec![retry; 16], guards: vec![], ops: vec![op], alternative: None, within: None,
             };
@@ -2455,6 +2460,7 @@ mod tests {
             let receipt = writer.adapter_submit(epoch, [7; 32], put, typed::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted(), &cancellation).await.unwrap().0;
             let at = receipt.basis.position();
             let guarded = typed::Submit {
+                fence_lineage: None,
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
                 retry_key: vec![24; 16],
                 guards: vec![typed::Guard::Absent { predicate: rtdb_typed::filter::Predicate {
@@ -2590,6 +2596,7 @@ mod tests {
             let scope = rtdb_typed::read::ReadIndexScope { epoch: WriterEpoch(epoch), pool: None };
             let basis = writer.handle().certify_read_index(Some(scope)).await.unwrap();
             let (newer, _) = writer.adapter_submit(epoch, [0; 32], typed::Submit {
+                fence_lineage: None,
                 database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: vec![4; 16],
                 guards: Vec::new(), alternative: None, within: None,
                 ops: vec![typed::Mutation::Put {

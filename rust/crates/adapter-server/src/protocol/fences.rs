@@ -1,6 +1,6 @@
 use rtdb_adapter_api::{status::invalid_request_status, typed::fences};
 use rtdb_cell::fences::{FenceLineageProposal, FenceLineageSwap};
-use rtdb_typed::fence::FenceNamespace;
+use rtdb_typed::fence::{FenceLineageName, FenceNamespace};
 use tonic::Status;
 
 use super::proto;
@@ -13,26 +13,36 @@ pub fn proposal(request: &proto::SwapFenceLineageRequest) -> Result<FenceLineage
     })
 }
 
+/// The request's lineage name. A missing or malformed name refuses before any register I/O.
+pub fn lineage_name(wire: &str) -> Result<FenceLineageName, Status> {
+    FenceLineageName::new(wire)
+        .ok_or_else(|| invalid_request_status("A fence lineage name is 1 to 64 bytes of [0-9A-Za-z._-]"))
+}
+
+/// The one lineage a forced swap touches: the named actor's lineage of the requested name.
 pub fn operator_namespace(request: &proto::SwapFenceLineageRequest) -> Result<FenceNamespace, Status> {
     if !request.force {
         return Err(invalid_request_status("The control listener only serves forced lineage swaps"));
     }
-    let namespace = request.namespace.as_deref().and_then(|bytes| bytes.try_into().ok())
-        .ok_or_else(|| invalid_request_status("A forced lineage swap requires a 32-byte namespace"))?;
-    Ok(FenceNamespace(namespace))
+    let actor = request.namespace.as_deref().and_then(|bytes| bytes.try_into().ok())
+        .ok_or_else(|| invalid_request_status("A forced lineage swap requires the 32-byte actor namespace"))?;
+    Ok(FenceNamespace::of_lineage(actor, &lineage_name(&request.lineage)?))
 }
 
-pub fn reply(swap: FenceLineageSwap) -> proto::SwapFenceLineageReply {
+pub fn reply(namespace: FenceNamespace, swap: FenceLineageSwap) -> proto::SwapFenceLineageReply {
     use proto::swap_fence_lineage_reply::Outcome;
 
+    let namespace = bytes::Bytes::copy_from_slice(&namespace.0);
     match swap {
         FenceLineageSwap::Swapped(stamp) => proto::SwapFenceLineageReply {
             outcome: Some(Outcome::Swapped(stamp.issuer().generation.get())),
             stamp: Some(fences::stamp_to_wire(&stamp, true)),
+            namespace,
         },
         FenceLineageSwap::Current(issuer) => proto::SwapFenceLineageReply {
             outcome: Some(Outcome::Current(fences::issuer_to_wire(issuer))),
             stamp: None,
+            namespace,
         },
     }
 }
@@ -42,12 +52,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_force_swap_requires_an_explicit_operator_namespace() {
+    fn a_force_swap_requires_an_explicit_operator_actor_and_lineage_name() {
         let mut request = proto::SwapFenceLineageRequest::default();
         assert!(operator_namespace(&request).is_err());
         request.force = true;
         assert!(operator_namespace(&request).is_err());
         request.namespace = Some(vec![9; 32].into());
-        assert_eq!(operator_namespace(&request).unwrap(), FenceNamespace([9; 32]));
+        assert!(operator_namespace(&request).is_err(), "a forced swap names its lineage");
+        request.lineage = "installation-a".into();
+        let installation_a = FenceNamespace::of_lineage([9; 32], &FenceLineageName::new("installation-a").unwrap());
+        assert_eq!(operator_namespace(&request).unwrap(), installation_a);
+        request.lineage = "installation-b".into();
+        assert_ne!(operator_namespace(&request).unwrap(), installation_a, "an override names only its own lineage");
+        assert_ne!(operator_namespace(&request).unwrap(), FenceNamespace([9; 32]));
+        request.lineage = "not a name".into();
+        assert!(operator_namespace(&request).is_err());
+    }
+
+    #[test]
+    fn a_swap_reply_carries_the_lineage_namespace_for_claims_and_reads() {
+        let namespace = FenceNamespace([4; 32]);
+        let issuer = rtdb_typed::fence::FenceIssuer {
+            store_epoch: 0, generation: std::num::NonZeroU64::MIN,
+            lineage: rtdb_typed::fence::FenceLineage::first(rtdb_value::coord::DatabaseId([1; 16])),
+        };
+        assert_eq!(reply(namespace, FenceLineageSwap::Current(issuer)).namespace.as_ref(), &[4; 32]);
     }
 }

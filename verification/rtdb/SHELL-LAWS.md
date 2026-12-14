@@ -5864,3 +5864,11 @@ No shared descriptor source changed in S3E.
 | Prior law | Disposition | Binding and mutation controls |
 | --- | --- | --- |
 | The caller's deadline governs planned membership selection and the successor exchange. | Extended to admission at the source's database turn. | `membership.json` checks the same budget at selection, turn admission and frame dispatch. The written mutant bypasses the cutoff while waiting for the turn. |
+
+## Fence lineage per actor and name
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| The enrollment directory lists only the authenticated namespace. | Strengthened: the listed namespace is the authenticated actor's lineage of the requested name, derived in one `BoundHeads::fence_namespace`. | `tenure-fences.json` binds the derivation from `submit_principal` and the listing through it. Mutants replace the actor with a constant or bypass the derivation. |
+| The admitted operator passes the same deadline into the rebuild. | Preserved; the rebuild now names an actor and a lineage name and derives the one lineage it rebuilds. | `tenure-fences.json` keeps the operator check and deadline mutants and adds a mutant that rebuilds the bare actor namespace. |
+| (new) An ordinary swap, Home fence admission, an operator override and both submit decoders act only in the authenticated actor's named lineage. | Added. | `tenure-fences.json` binds the swap route, `submit.fence_namespace(*principal)` before the register read, the operator derivation, the lineage hash inputs and name bounds, and the native and canonical lineage-with-write checks. Each has a written mutant. |

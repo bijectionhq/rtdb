@@ -912,8 +912,9 @@ impl ControlPlane {
                 let authority = self.raise_stale_work_bound(caller, founder, expected_revision, bound_micros, &receipt).await?;
                 Ok(authority.into())
             }
-            Request::RebuildFenceRegisters { namespace, rebuild } => {
+            Request::RebuildFenceRegisters { actor, lineage, rebuild } => {
                 self.require_framed_operator(operator).await?;
+                let namespace = rtdb_typed::fence::FenceNamespace::of_lineage(actor, &lineage);
                 let stamp = self.rebuild_fence_registers(namespace, rebuild, budget).await?;
                 let issuer = stamp.issuer();
                 Ok(Reply::FenceRegistersRebuilt { issuer })

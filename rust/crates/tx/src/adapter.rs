@@ -45,13 +45,19 @@ impl From<TimeRefusal> for Refusal {
     }
 }
 
-/// SHA-256 of the submission's `rtdb.tx.Submit` message, which has one encoding, under its domain tag.
+/// SHA-256 of the submission's `rtdb.tx.Submit` message, which has one encoding, under its domain tag, followed by
+/// its length-prefixed fence lineage name when it names one. A submit without a fence write keeps its digest.
 pub(crate) fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {
     use prost::Message as _;
     let mut digest = Sha256::new();
     digest.update(b"rtdb.data.v1/submit\0");
     let payload = crate::family::typed::submit(submit).encode_to_vec();
     digest.update(payload);
+    if let Some(lineage) = &submit.fence_lineage {
+        digest.update(b"\0rtdb.data.v1/fence-lineage\0");
+        digest.update([lineage.as_str().len() as u8]);
+        digest.update(lineage.as_str().as_bytes());
+    }
     Ok(digest.finalize().into())
 }
 

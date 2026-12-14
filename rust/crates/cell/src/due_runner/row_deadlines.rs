@@ -708,6 +708,7 @@ mod tests {
         let row_key = rtdb_value::place::row_key(b"home", b"seat");
         let row = RowAddress { table: table.table_ref(), row_key };
         writer.adapter_submit(epoch, [4; 32], Submit {
+            fence_lineage: None,
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.0.as_bytes())).bytes(),
             within: None, retry_key: vec![9; 16], guards: vec![], alternative: None,
             ops: vec![
@@ -960,6 +961,7 @@ mod tests {
         let row_key = rtdb_value::place::row_key(b"home", b"seat");
         let row = RowAddress { table: table.table_ref(), row_key };
         writer.adapter_submit(epoch, [4; 32], Submit {
+            fence_lineage: None,
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.0.as_bytes())).bytes(),
             within: None, retry_key: vec![9; 16], guards: vec![], alternative: None,
             ops: vec![
@@ -1186,6 +1188,7 @@ mod tests {
         // Batch 1 at cap (10 ms): arm keep (900 ms) and fire_above (20 ms).
         monotonic.sleep(Duration::from_millis(10)).await;
         let (r1, _) = writer.adapter_submit(epoch, [4; 32], Submit {
+            fence_lineage: None,
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.0.as_bytes())).bytes(),
             within: None, retry_key: vec![1; 16], guards: vec![], alternative: None,
             ops: vec![
@@ -1222,6 +1225,7 @@ mod tests {
         now.store(50_000, Ordering::SeqCst);
         monotonic.sleep(Duration::from_millis(40)).await;
         let (r2, _) = writer.adapter_submit(epoch, [4; 32], Submit {
+            fence_lineage: None,
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.0.as_bytes())).bytes(),
             within: None, retry_key: vec![2; 16], guards: vec![], alternative: None,
             ops: vec![

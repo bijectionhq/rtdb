@@ -20,6 +20,7 @@ impl DataService {
             return Err(forbidden_status("A forced lineage swap requires the cell operator listener"));
         }
         let _charged = charge(admitted.memory(), body.encoded_len(), 2)?;
+        let lineage = crate::protocol::fences::lineage_name(&body.lineage)?;
         let proposal = crate::protocol::fences::proposal(&body)?;
         let heads = self.heads(&admitted, None)?;
         let refused = |why| refusal(Verb::SwapFenceLineage, why, "Fence lineage swap refused");
@@ -37,22 +38,23 @@ impl DataService {
         self.check(&admitted, call.database(), RefusalEffect::NotApplied)?;
         run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
         let effect = relay_effect(Verb::SwapFenceLineage);
-        let swap = run(&admitted, heads.swap_fence_lineage(&proposal, call.database().placed()), effect)
+        let swap = run(&admitted, heads.swap_fence_lineage(&lineage, &proposal, call.database().placed()), effect)
             .await?.map_err(|error| crate::protocol::status::status_from_verb_anomaly(Verb::SwapFenceLineage, error, true))?;
-        Ok(Response::new(crate::protocol::fences::reply(swap)))
+        Ok(Response::new(crate::protocol::fences::reply(heads.fence_namespace(&lineage), swap)))
     }
 
     pub(super) async fn list_fence_enrollments(
         &self, request: Request<proto::ListFenceEnrollmentsRequest>,
     ) -> Result<Response<proto::ListFenceEnrollmentsReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Message(2))?;
+        let lineage = crate::protocol::fences::lineage_name(&request.body.lineage)?;
         let after = request.body.after.as_deref().map(enrollment_cursor).transpose()?;
         let limit = request.body.limit as usize;
         if !(1..=MAX_ENROLLMENT_PAGE).contains(&limit) {
             return Err(invalid_request_status("An enrollment page limit must be from 1 to 256"));
         }
         self.unary_directory(Verb::ListFenceEnrollments, request, None, move |heads, _, admitted| async move {
-            let entries = heads.fence_enrollments(after, limit + 1).await.map_err(pre)?;
+            let entries = heads.fence_enrollments(&lineage, after, limit + 1).await.map_err(pre)?;
             let now = rtdb_value::timestamp::Timestamp(self.0.wall.now().as_micros());
             admitted.principal().revalidate(now).await.map_err(pre)?;
             Ok(enrollment_page(entries, limit))

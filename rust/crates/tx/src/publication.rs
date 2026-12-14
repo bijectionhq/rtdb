@@ -478,6 +478,7 @@ pub fn join<'a>(
         on_false.extend_from_slice(&part.on_false);
     }
     Ok(Submit {
+        fence_lineage: None,
         database_id: database.bytes(), retry_key, guards, ops, alternative: condition.finish(on_false)?, within,
     })
 }

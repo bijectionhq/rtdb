@@ -5,7 +5,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "the admitted operator passes the same deadline into the rebuild": "Request::RebuildFenceRegisters \\{ namespace, rebuild \\} => \\{\\s*self\\.require_framed_operator\\(operator\\)\\.await\\?;\\s*let stamp = self\\.rebuild_fence_registers\\(namespace, rebuild, budget\\)\\.await\\?;"
+        "the admitted operator passes the same deadline into the rebuild": "Request::RebuildFenceRegisters \\{ actor, lineage, rebuild \\} => \\{\\s*self\\.require_framed_operator\\(operator\\)\\.await\\?;\\s*let namespace = rtdb_typed::fence::FenceNamespace::of_lineage\\(actor, &lineage\\);\\s*let stamp = self\\.rebuild_fence_registers\\(namespace, rebuild, budget\\)\\.await\\?;"
       }
     },
     {
@@ -73,7 +73,8 @@
         "rust/crates/adapter-server/src/cell/heads/route.rs"
       ],
       "require": {
-        "the enrollment directory lists only the authenticated namespace (R84 Section 3.1)": "let namespace = rtdb_typed::fence::FenceNamespace\\(crate::protocol::principal::submit_principal\\(&self\\.principal\\)\\);\\s*self\\.heads\\.access\\.fence_enrollments\\(namespace, after, limit\\)\\.await"
+        "the enrollment directory lists only the authenticated namespace (R84 Section 3.1)": "pub fn fence_namespace\\(&self, lineage: &rtdb_typed::fence::FenceLineageName\\) -> rtdb_typed::fence::FenceNamespace \\{\\s*rtdb_typed::fence::FenceNamespace::of_lineage\\(crate::protocol::principal::submit_principal\\(&self\\.principal\\), lineage\\)\\s*\\}[\\s\\S]*?self\\.heads\\.access\\.fence_enrollments\\(self\\.fence_namespace\\(lineage\\), after, limit\\)\\.await",
+        "an ordinary lineage swap acts only in the authenticated actor's named lineage (R84 Section 3.1)": "pub fn fence_namespace\\(&self, lineage: &rtdb_typed::fence::FenceLineageName\\) -> rtdb_typed::fence::FenceNamespace \\{\\s*rtdb_typed::fence::FenceNamespace::of_lineage\\(crate::protocol::principal::submit_principal\\(&self\\.principal\\), lineage\\)\\s*\\}[\\s\\S]*?self\\.heads\\.access\\.swap_fence_lineage\\(self\\.fence_namespace\\(lineage\\), proposal, database\\)\\.await"
       }
     },
     {
@@ -169,7 +170,8 @@
       ],
       "require": {
         "home enrolls before it reads the lineage and marks the ledger before returning append admission (R84 F5, F7, G3)": "for &ledger in &enrolled \\{\\s*registers\\.enroll\\(&cell, namespace, ledger, database\\)\\.await\\?;\\s*\\}\\s*let drain_count = self\\.begin_fence_read\\(namespace\\)\\?;\\s*let current_lineage = registers\\.current_lineage\\(&cell, namespace\\)\\.await\\?;[\\s\\S]*?mark_lineage_stamp\\(seat\\.epoch\\.0, namespace\\.0\\)\\.await\\.map_err\\(rtdb_log::write_error\\)\\?;[\\s\\S]*?request\\.with_fence_admission\\(",
-        "a fence approval records the drain counter before its register read and checks it after (R84 S1)": "let drain_count = self\\.begin_fence_read\\(namespace\\)\\?;\\s*let current_lineage = registers\\.current_lineage\\(&cell, namespace\\)\\.await\\?;\\s*self\\.require_fence_drain_count\\(namespace, drain_count\\)\\?;"
+        "a fence approval records the drain counter before its register read and checks it after (R84 S1)": "let drain_count = self\\.begin_fence_read\\(namespace\\)\\?;\\s*let current_lineage = registers\\.current_lineage\\(&cell, namespace\\)\\.await\\?;\\s*self\\.require_fence_drain_count\\(namespace, drain_count\\)\\?;",
+        "home admits fence writes only in the authenticated principal's named lineage (R84 Section 3.1)": "let namespace = submit\\.fence_namespace\\(\\*principal\\)\\.ok_or_else\\(unnamed_lineage\\)\\?;[\\s\\S]*?registers\\.current_lineage\\(&cell, namespace\\)\\.await\\?"
       }
     },
     {
@@ -280,6 +282,39 @@
       ],
       "require": {
         "the awake timer fences another node's writer only on its settled exact absence and retries an unresolved one (PC-D37 slice 3)": "NamedWriter::Absent\\(absence\\) => \\{\\s*absence\\.trace_nomination\\(\\);\\s*Some\\(WakeBasis::Absent\\(absence\\)\\)\\s*\\}\\s*NamedWriter::Live => Some\\(WakeBasis::Reevaluate\\),\\s*NamedWriter::Unknown => None,[\\s\\S]*?let Some\\(basis\\) = self\\.awake_basis\\(db\\)\\.await\\? else \\{ return Ok\\(FireOutcome::NotYet\\) \\};\\s*match self\\.acts\\.wake\\(db, basis, SeatKind::Serving\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/fence.rs"
+      ],
+      "require": {
+        "a lineage namespace binds both the actor and the lineage name": "pub fn of_lineage\\(principal: Digest, name: &FenceLineageName\\) -> Self \\{[\\s\\S]*?hash\\.update\\(b\\\"rtdb/fence-lineage/v1\\\\0\\\"\\);\\s*hash\\.update\\(principal\\);\\s*hash\\.update\\(\\[name\\.0\\.len\\(\\) as u8\\]\\);\\s*hash\\.update\\(name\\.0\\.as_bytes\\(\\)\\);",
+        "a lineage name is bounded canonical bytes": "\\(!name\\.is_empty\\(\\) && name\\.len\\(\\) <= Self::MAX_BYTES\\s*&& name\\.bytes\\(\\)\\.all\\(\\|byte\\| byte\\.is_ascii_alphanumeric\\(\\) \\|\\| matches!\\(byte, b'\\.' \\| b'_' \\| b'-'\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/native.rs"
+      ],
+      "require": {
+        "a native submit names a fence lineage exactly when it carries a fence write": "if fence_lineage\\.is_some\\(\\) != fence_writes \\{\\s*return Err\\(invalid_request_status\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/fences.rs"
+      ],
+      "require": {
+        "an operator override names one actor's one lineage (R84 Section 3.1)": "Ok\\(FenceNamespace::of_lineage\\(actor, &lineage_name\\(&request\\.lineage\\)\\?\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact.rs"
+      ],
+      "require": {
+        "a canonical request carries a fence submit's lineage name with its fence writes": "submission\\.submit\\.fence_lineage = fence_lineage;\\s*if !submission\\.submit\\.fence_lineage_matches_writes\\(\\) \\{\\s*return Err\\("
       }
     }
   ]

@@ -44,6 +44,7 @@ impl Runner for Memory {
         self.now = self.now.max(batch.at);
         let id = DatabaseId(self.parent.cut().basis.database_id());
         let request = Submit {
+            fence_lineage: batch.fence_lineage(),
             database_id: LogId::of(id).bytes(),
             retry_key: vec![batch.retry; 16],
             guards: batch.guards.clone(),

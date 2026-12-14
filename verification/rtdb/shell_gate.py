@@ -16648,11 +16648,42 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
     def test_fence_enrollment_listing_is_bound_to_the_authenticated_namespace(self):
-        self.check_rejected_replacements(
-            "tenure-fences", "the enrollment directory lists only the authenticated namespace (R84 Section 3.1)",
-            "let namespace = rtdb_typed::fence::FenceNamespace(crate::protocol::principal::submit_principal(&self.principal));\n        self.heads.access.fence_enrollments",
-            ("let namespace = rtdb_typed::fence::FenceNamespace([0; 32]);\n        self.heads.access.fence_enrollments",),
-        )
+        derive = "FenceNamespace::of_lineage(crate::protocol::principal::submit_principal(&self.principal), lineage)"
+        for law, original, mutant in (
+            ("the enrollment directory lists only the authenticated namespace (R84 Section 3.1)", derive,
+             "FenceNamespace::of_lineage([0; 32], lineage)"),
+            ("the enrollment directory lists only the authenticated namespace (R84 Section 3.1)",
+             "self.heads.access.fence_enrollments(self.fence_namespace(lineage), after, limit)",
+             "self.heads.access.fence_enrollments(rtdb_typed::fence::FenceNamespace([0; 32]), after, limit)"),
+            ("an ordinary lineage swap acts only in the authenticated actor's named lineage (R84 Section 3.1)", derive,
+             "FenceNamespace(crate::protocol::principal::submit_principal(&self.principal))"),
+            ("an ordinary lineage swap acts only in the authenticated actor's named lineage (R84 Section 3.1)",
+             "self.heads.access.swap_fence_lineage(self.fence_namespace(lineage), proposal, database)",
+             "self.heads.access.swap_fence_lineage(rtdb_typed::fence::FenceNamespace([0; 32]), proposal, database)"),
+        ):
+            self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
+
+    def test_fence_lineages_are_independent_per_authenticated_actor_and_name(self):
+        for law, original, mutant in (
+            ("home admits fence writes only in the authenticated principal's named lineage (R84 Section 3.1)",
+             "let namespace = submit.fence_namespace(*principal).ok_or_else(unnamed_lineage)?;",
+             "let namespace = FenceNamespace(*principal);"),
+            ("a lineage namespace binds both the actor and the lineage name",
+             "        hash.update(principal);\n", ""),
+            ("a lineage namespace binds both the actor and the lineage name",
+             "        hash.update(name.0.as_bytes());\n", ""),
+            ("a lineage name is bounded canonical bytes",
+             "name.len() <= Self::MAX_BYTES", "name.len() <= usize::MAX"),
+            ("a lineage name is bounded canonical bytes",
+             "byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')", "byte != 0"),
+            ("a native submit names a fence lineage exactly when it carries a fence write",
+             "if fence_lineage.is_some() != fence_writes {", "if false {"),
+            ("a canonical request carries a fence submit's lineage name with its fence writes",
+             "if !submission.submit.fence_lineage_matches_writes() {", "if false {"),
+            ("an operator override names one actor's one lineage (R84 Section 3.1)",
+             "Ok(FenceNamespace::of_lineage(actor, &lineage_name(&request.lineage)?))", "Ok(FenceNamespace(actor))"),
+        ):
+            self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
     def test_a_fence_read_captures_the_committed_head_and_current_incarnation(self):
         for law, original, mutant in (
@@ -16818,14 +16849,16 @@ class ShellTests(unittest.TestCase):
 
     def test_tenure_fence_rebuild_waits_for_drain_and_uses_the_stamped_floor(self):
         branch = (
-            "Request::RebuildFenceRegisters { namespace, rebuild } => {\n"
+            "Request::RebuildFenceRegisters { actor, lineage, rebuild } => {\n"
             "                self.require_framed_operator(operator).await?;\n"
+            "                let namespace = rtdb_typed::fence::FenceNamespace::of_lineage(actor, &lineage);\n"
             "                let stamp = self.rebuild_fence_registers(namespace, rebuild, budget).await?;"
         )
         self.check_rejected_replacements(
             "tenure-fences", "the admitted operator passes the same deadline into the rebuild", branch, (
                 branch.replace("                self.require_framed_operator(operator).await?;\n", ""),
                 branch.replace("namespace, rebuild, budget", "namespace, rebuild, DispatchBudget::standard()"),
+                branch.replace("FenceNamespace::of_lineage(actor, &lineage)", "FenceNamespace(actor)"),
             ),
         )
         for law, original, mutant in (

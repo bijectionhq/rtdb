@@ -595,6 +595,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn one_actor_holds_independent_named_lineages_and_an_override_touches_only_its_own() {
+        use rtdb_typed::fence::FenceLineageName;
+
+        let registers = Registers::in_memory();
+        let cell = Cell::new("cell");
+        let lineages = FenceLineages::new(registers.objects().clone(), cell.clone());
+        let enrollments = FenceEnrollments::new(registers.objects().clone(), cell);
+        let actor = [5; 32];
+        let named = |name| FenceNamespace::of_lineage(actor, &FenceLineageName::new(name).unwrap());
+        let (installation_a, installation_b) = (named("installation-a"), named("installation-b"));
+        let units = rtdb_unit_store::memory::units();
+        let first = |ledger| {
+            let next = FenceLineage::first(DatabaseId([ledger; 16]));
+            FenceLineageProposal { next, sealed_ids: BTreeSet::new(), sealed_below: next }
+        };
+        let FenceLineageSwap::Swapped(a) = lineages.swap(installation_a, &first(1), FenceSwapAuthority::Installation(&units))
+            .await.unwrap() else { panic!("installation a refused") };
+        let FenceLineageSwap::Swapped(b) = lineages.swap(installation_b, &first(2), FenceSwapAuthority::Installation(&units))
+            .await.unwrap() else { panic!("an unrelated ledger under a second name must install its own lineage") };
+        assert_eq!(b.issuer().lineage, first(2).next);
+
+        let FenceLineageSwap::Swapped(overridden) = lineages.swap(installation_a, &first(3), FenceSwapAuthority::Operator)
+            .await.unwrap() else { panic!("operator override refused") };
+        assert!(overridden.sealed_ids().contains(&a.issuer().lineage.ledger));
+        assert_eq!(lineages.current(installation_b).await.unwrap(), b, "the override left the other lineage intact");
+        let resurrection = first(1);
+        assert_eq!(lineages.swap(installation_b, &resurrection, FenceSwapAuthority::Operator).await.unwrap(),
+                   FenceLineageSwap::Swapped(lineages.current(installation_b).await.unwrap()),
+                   "a ledger sealed in one lineage is not sealed in another");
+        assert_eq!(lineages.current(installation_a).await.unwrap(), overridden);
+
+        let enrollment = |ledger| FenceEnrollment { ledger: DatabaseId([ledger; 16]), database: DatabaseId([9; 16]) };
+        enrollments.enroll(installation_a, enrollment(1)).await.unwrap();
+        enrollments.enroll(installation_b, enrollment(2)).await.unwrap();
+        assert_eq!(enrollments.list(installation_a, None, 10).await.unwrap(), vec![enrollment(1)]);
+        assert_eq!(enrollments.list(installation_b, None, 10).await.unwrap(), vec![enrollment(2)]);
+        assert!(enrollments.list(FenceNamespace(actor), None, 10).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
     async fn a_first_swap_refuses_to_recreate_a_lost_lineage_register() {
         let registers = Registers::in_memory();
         let cell = Cell::new("cell");

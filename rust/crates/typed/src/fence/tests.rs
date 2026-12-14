@@ -343,3 +343,25 @@ fn fence_issuer_uses_the_store_epoch_before_generation() {
     assert_eq!(new.admit_floor(FenceIssuer { lineage: lineage(2), ..before }),
                Err(FenceAuthorityRefusal::Superseded));
 }
+
+#[test]
+fn lineage_names_accept_only_bounded_canonical_bytes() {
+    assert!(FenceLineageName::new("installation-7.a_b").is_some());
+    assert!(FenceLineageName::new(&"x".repeat(FenceLineageName::MAX_BYTES)).is_some());
+    let long = "x".repeat(FenceLineageName::MAX_BYTES + 1);
+    for refused in ["", "has space", "slash/name", "caf\u{e9}", "nul\0", long.as_str()] {
+        assert_eq!(FenceLineageName::new(refused), None, "{refused:?}");
+    }
+}
+
+#[test]
+fn one_actor_derives_one_independent_namespace_per_lineage_name() {
+    let name = |text| FenceLineageName::new(text).unwrap();
+    let actor = [1; 32];
+    let first = FenceNamespace::of_lineage(actor, &name("installation-a"));
+    assert_eq!(first, FenceNamespace::of_lineage(actor, &name("installation-a")));
+    assert_ne!(first, FenceNamespace::of_lineage(actor, &name("installation-b")));
+    assert_ne!(first, FenceNamespace::of_lineage(actor, &name("Installation-a")));
+    assert_ne!(first, FenceNamespace::of_lineage([2; 32], &name("installation-a")));
+    assert_ne!(first, FenceNamespace(actor));
+}
