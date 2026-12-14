@@ -948,6 +948,9 @@ rule PoolMoveWithinSameDomain {
     -- A destination head proves adoption only for that selected Move and its exact source predecessor.
     -- The desk publishes the route, marks the source name moved and retires its invitations before releasing the reservation.
     -- The route slot keeps the departed pools after journal trimming, so a subscription checks its admitted birth key and reports the current destination.
+    -- A scoped route, Heads, census, footprint or ServingScope answer compares the published route with the live keeper observation before disclosing the destination.
+    -- A Move refusal returns the existing retryable Busy producer code at public reply boundaries, under the caller's existing disclosure scope.
+    -- A Move or Resume refusal in a due runner defers the exact invitation without consuming its failure budget.
     -- The move's receipt (`LifecycleOutcome::PoolMoved`, admin reply `Routed`) stamps the route generation that names dest_pool.
     when: PoolMoved(db, dest_pool, dest_domain)
     requires: db.standing != ended and db.storage_domain == dest_domain and db.pool != dest_pool

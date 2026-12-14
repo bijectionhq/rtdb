@@ -6939,3 +6939,8 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib resume_keeps_its_order_across_a_seat_failure_and_a_lost_completion`, `cargo test --locked -p rtdb-cell --lib resume_reopens_the_keeper_seat_after_losing_its_installation_reply`, and `cargo test --locked -p rtdb-cell --lib resume_refuses_a_seat_other_than_its_selected_epoch`.
 - Written and unrun: `cargo test --locked -p rtdb-log --lib keeper_resume_seats_only_its_selected_predecessor_and_keeps_standing_through_the_hot_seal`.
 - Recheck the keeper-backed census, hosted Resume protocol validation, transient erase coverage and epoch retirement, and crash recovery at the Begin, Hot-seat and Complete CAS boundaries. Qualify the bounded annex control tag and private receipt bytes.
+
+### PC-D18 Wave 3 · Move directory admission
+
+- Recheck `cargo test --locked -p rtdb-cell --lib logical_census_preserves_suspension_identity_totals_and_census_register_across_a_pool_move`. The updated regression also asserts typed refusal for scoped Heads and serving-epoch inspection at the source fence.
+- Qualification owes source-departure disclosure after route trimming, late covered answers through the shared release permit, and due claim handoff while the route publishes.

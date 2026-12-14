@@ -195,7 +195,7 @@ impl PoolHeads {
         rtdb_log::checked_head(&log, &observed.head.value)?;
         log.require_not_moving(&observed.head).await.map_err(log_error)?;
         if observed.head.pool != log.db.pool {
-            return Err(Anomaly::gone("The observed pool no longer owns this database"));
+            return Err(crate::head_evidence::checked_departure(&self.records, &self.cell, &self.pool, db, &observed.head).await?.refusal());
         }
         let standing = if matches!(&observed.head.value, Head::End { .. }) {
             if matches!(&observed.head.value, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty()) {

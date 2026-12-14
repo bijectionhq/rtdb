@@ -366,6 +366,7 @@ impl BoundHeads {
                 Err(BindingRefusal::Unauthorized) => return Err(Reason::Unauthorized(Default::default())),
             }
         };
+        self.heads.access.confirm_database_route(db, &route).await.map_err(|error| refusal(&error))?;
         Ok(proto::DatabaseRoute { pool: route.pool.to_string(), route_generation: route.generation.0 })
     }
 
@@ -382,6 +383,9 @@ impl BoundHeads {
             } else if let Some((birth_key, route)) = self.heads.access.moved_from(capability.pool().as_str(), db).await.map_err(|error| refusal(&error))? {
                 let target = AccessTarget::Database { id: *db.as_bytes(), birth_key: &birth_key, labels: &LabelCoverage::All };
                 if capability.rights_on(target, watch.wall.now()).map_err(|error| refusal(&error))?.contains(Right::Read) {
+                    self.heads.access.confirm_database_route(db, &rtdb_cell::head_access::DatabaseRoute {
+                        pool: route.pool.clone(), generation: route.generation,
+                    }).await.map_err(|error| refusal(&error))?;
                     return Err(super::moved(route.pool, route.generation));
                 }
                 return Err(Reason::Unauthorized(Default::default()));

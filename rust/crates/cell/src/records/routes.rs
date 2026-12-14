@@ -358,8 +358,7 @@ fn unavailable(detail: impl Into<String>) -> Anomaly {
 impl ControlRecords {
     pub(crate) async fn has_move_from(&self, cell: &Cell, pool: &Pool, database: Db) -> Result<bool> {
         let slot = self.routes().read(&self.route_key(cell, database)?).await?;
-        Ok(slot.is_some_and(|slot| slot.value.departed.contains(pool)
-            || matches!(slot.value.state, RouteState::Moving { source, .. } if source.route.pool == *pool)))
+        Ok(slot.is_some_and(|slot| slot.value.departed.contains(pool)))
     }
 
     /// An admitted move holds source claims while the destination stages them, and holds destination claims until publication.

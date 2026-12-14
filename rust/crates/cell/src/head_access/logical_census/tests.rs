@@ -525,6 +525,8 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     assert_eq!(in_flight.code, rtdb_log::errors::MOVING);
     assert_eq!(in_flight.context.get("move-id").and_then(|value| value.as_str()), Some(stamp.destination.to_string().as_str()));
     assert_eq!(source.wake(db, false, SeatKind::Erasure).await.unwrap_err().code, rtdb_log::errors::MOVING);
+    assert_eq!(access.serving_epoch(from.as_str(), db.0).await.err().unwrap().code, rtdb_log::errors::MOVING);
+    assert_eq!(access.read(from.as_str(), db.0, None, None).await.err().unwrap().code, rtdb_log::errors::MOVING);
 
     assert!(matches!(destination.adopt(db, Some(&DatabaseName::parse("orders").unwrap()), from.clone(), &authority).await.unwrap(), LifecycleOutcome::Moved { .. }));
     assert_eq!(destination.wake(db, false, SeatKind::Serving).await.unwrap_err().code, rtdb_log::errors::MOVING);

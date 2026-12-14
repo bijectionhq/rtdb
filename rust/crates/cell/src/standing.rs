@@ -39,6 +39,10 @@ impl rtdb_database::ReaderScope for StandingScope {
             Err(error) => return Err(rtdb_log::log_error(error)),
         };
         rtdb_log::checked_head(&self.log, &observed.head.value)?;
+        self.log.require_not_moving(&observed.head).await.map_err(rtdb_log::log_error)?;
+        if observed.head.pool != self.log.db.pool {
+            return Err(rtdb_log::log_error(logkeeper_contract::Refusal::NotInScope));
+        }
         if matches!(observed.head.value, logkeeper_contract::Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. }) {
             return Err(Anomaly::ended());
         }

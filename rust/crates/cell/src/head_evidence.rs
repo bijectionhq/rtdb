@@ -303,14 +303,31 @@ async fn birth_evidence(
     log.birth_evidence(&observed.head.value).await
 }
 
+pub(crate) async fn checked_departure(
+    records: &ControlRecords, cell: &Cell, source: &rtdb_store::register::Pool, db: Db,
+    head: &logkeeper_contract::Versioned<Head>,
+) -> Result<crate::records::Departure> {
+    use crate::records::Departure;
+    if matches!(&head.value, Head::End { .. }) { return Ok(Departure::Gone); }
+    let Some(route) = records.read_route(cell, db).await? else { return Ok(Departure::Gone); };
+    if route.value.pool.as_str() != head.pool.name.as_str() || &route.value.pool == source
+        || !records.has_move_from(cell, source, db).await?
+    {
+        return Ok(Departure::Gone);
+    }
+    Ok(Departure::Moved(route.value))
+}
+
 pub async fn read(
     logs: &dyn crate::PoolLogs, registers: &Registers, cell: &Cell, pool: &rtdb_store::register::Pool, db: Db,
     writer_epoch: Option<u64>, history: Option<&SealHistory>,
 ) -> Result<ConfirmedHead> {
     let log = logs.of(pool).await?;
     let observed = observe(&log, db).await?;
+    let database_log = log.database(db.0);
+    database_log.require_not_moving(&observed.head).await.map_err(log_error)?;
     if observed.head.pool != log.scope.pool {
-        let kind = match registers.control_records().departure(cell, pool, db).await? {
+        let kind = match checked_departure(&registers.control_records(), cell, pool, db, &observed.head).await? {
             crate::records::Departure::Moved(route) => ConfirmedKind::Moved { pool: route.pool, route_generation: route.generation },
             crate::records::Departure::Gone => ConfirmedKind::Retired,
         };
@@ -324,7 +341,6 @@ pub async fn read(
         require_scope(&log, db, &observed, epoch).await?;
     }
     let position = observed.head.value.recorded().0;
-    let database_log = log.database(db.0);
     let floor = || restorable_floor(&database_log, &observed, history);
     let birth = if matches!(observed.head.value, Head::End { .. }) {
         None

@@ -6,7 +6,6 @@ use logkeeper_contract::{DbRef, EndCause, Head, Lsn, Refusal, Versioned};
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
 use rtdb_store::register::Cell;
 use rtdb_database::serving::AttachmentAccess;
-use crate::records::NameRecord;
 use crate::registers::Registers;
 use rtdb_log::terminal_register::TerminalEvidence;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
@@ -553,9 +552,11 @@ impl HeadAccess {
             Err(Refusal::NotFound) => return Ok(ServingEpoch::Absent),
             Err(error) => return Err(keeper_refusal(error)),
         };
+        log.check_head(&head.value).map_err(keeper_refusal)?;
+        log.require_not_moving(&head).await.map_err(keeper_refusal)?;
         if head.pool != log.db.pool {
             return Ok(
-                match self.registers.control_records().departure(&self.cell, &Pool::new(pool), Db(database)).await? {
+                match head_evidence::checked_departure(&self.registers.control_records(), &self.cell, &Pool::new(pool), Db(database), &head).await? {
                     crate::records::Departure::Moved(route) => {
                         ServingEpoch::Moved { pool: route.pool, route_generation: route.generation }
                     }
@@ -566,7 +567,10 @@ impl HeadAccess {
         Ok(match head.value {
             Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. } => ServingEpoch::Ended,
             Head::End { .. } => ServingEpoch::Retired,
-            _ => ServingEpoch::Current(epoch),
+            _ => {
+                crate::standing::Standing::read_live(&log, &head).await?.require_reader_scope(&log.db, epoch, epoch)?;
+                ServingEpoch::Current(epoch)
+            }
         })
     }
 
@@ -593,42 +597,42 @@ impl HeadAccess {
             .map(|binding| rtdb_log::feed_key::at_birth(&binding.birth.feed_key, database)))
     }
 
-    /// Confirms whether `database` previously stood in `source_pool` and moved to another pool.
-    /// Returns its birth feed key and destination pool only when `database` is visible and either
-    /// `source_pool`'s name register or head register records a move of `database` out of `source_pool`.
-    /// The birth feed key and current route of `database` when it left `source_pool` for a pool its route names now
-    /// (round 28 G3: the route, never the source's head or name, says where it lives).
+    /// Reopens the current live keeper head after directory coverage has been checked.
+    pub async fn confirm_database_route(&self, database: Uuid, route: &DatabaseRoute) -> Result<()> {
+        let log = self.logs.of(&route.pool).await?.database(database);
+        let head = log.head().await.map_err(keeper_refusal)?;
+        log.check_head(&head.value).map_err(keeper_refusal)?;
+        log.require_not_moving(&head).await.map_err(keeper_refusal)?;
+        if matches!(&head.value, Head::End { .. }) { return Err(Anomaly::ended()); }
+        let current = self.registers.control_records().read_route(&self.cell, Db(database)).await?;
+        if head.pool != log.db.pool || current.is_none_or(|current| {
+            current.value.pool != route.pool || current.value.generation != route.generation
+        }) {
+            return Err(Anomaly::from_code(crate::errors::MOVE_IN_FLIGHT, "The database route changed during confirmation"));
+        }
+        Ok(())
+    }
+
+    /// Reopens the source departure and current verified destination for a covered read.
     pub async fn moved_from(&self, source_pool: &str, database: Uuid) -> Result<Option<(Vec<u8>, crate::records::RouteRecord)>> {
         let db = Db(database);
-        let Some(named) = self.registers.control_records().binding(&self.cell, db).await? else {
-            return Ok(None);
-        };
-        if named.access.is_hidden() {
-            return Ok(None);
-        }
-        let birth_key = rtdb_log::feed_key::at_birth(&named.birth.feed_key, database);
+        let records = self.registers.control_records();
         let source = Pool::new(source_pool);
-        let source_name = match named.birth.name.as_deref() {
-            Some(name) => self.registers.control_records().name(&source, name).await?,
-            None => None,
-        };
-        let left = match source_name {
-            Some(observed) if matches!(observed.value, NameRecord::Moved { db: moved, .. } if moved == db) => true,
-            _ if self.registers.control_records().has_move_from(&self.cell, &source, db).await? => match self.logs.of(&source).await {
-                Ok(pool_log) => match pool_log.database(database).head().await {
-                    Ok(head) => head.pool != pool_log.scope.pool,
-                    Err(Refusal::NotFound) => false,
-                    Err(error) => return Err(keeper_refusal(error)),
-                },
-                Err(_) => false,
-            },
-            _ => false,
-        };
-        if !left {
+        if !records.has_move_from(&self.cell, &source, db).await? {
             return Ok(None);
         }
-        Ok(match self.registers.control_records().departure(&self.cell, &source, db).await? {
-            crate::records::Departure::Moved(route) => Some((birth_key, route)),
+        let Some(named) = records.binding(&self.cell, db).await? else { return Ok(None); };
+        if named.access.is_hidden() { return Ok(None); }
+        let Some(route) = records.read_route(&self.cell, db).await? else { return Ok(None); };
+        let log = self.logs.of(&route.value.pool).await?.database(database);
+        let head = match log.head().await {
+            Ok(head) => head,
+            Err(Refusal::NotFound) => return Ok(None),
+            Err(error) => return Err(keeper_refusal(error)),
+        };
+        log.check_head(&head.value).map_err(keeper_refusal)?;
+        Ok(match head_evidence::checked_departure(&records, &self.cell, &source, db, &head).await? {
+            crate::records::Departure::Moved(route) => Some((rtdb_log::feed_key::at_birth(&named.birth.feed_key, database), route)),
             crate::records::Departure::Gone => None,
         })
     }

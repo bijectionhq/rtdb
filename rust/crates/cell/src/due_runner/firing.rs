@@ -91,9 +91,13 @@ impl DueRunner {
             tokio::select! {
                 biased;
                 result = &mut act => {
-                    let outcome = result.unwrap_or_else(|error| FireOutcome::Failed {
-                        error: format!("{}: {}", error.code, error.message.as_deref().unwrap_or_default()),
-                    });
+                    let outcome = match result {
+                        Ok(outcome) => outcome,
+                        Err(error) if [rtdb_log::errors::MOVING, rtdb_log::errors::RESUMING].contains(&error.code) => FireOutcome::Deferred,
+                        Err(error) => FireOutcome::Failed {
+                            error: format!("{}: {}", error.code, error.message.as_deref().unwrap_or_default()),
+                        },
+                    };
                     return Some((outcome, held));
                 }
                 () = self.monotonic.sleep(ceiling / 4) => {

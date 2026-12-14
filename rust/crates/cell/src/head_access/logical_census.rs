@@ -109,7 +109,7 @@ impl HeadAccess {
         let log = self.logs.of(here).await?.database(db.0);
         log.require_not_moving(head).await.map_err(rtdb_log::log_error)?;
         if head.pool.name.as_str() != here.as_str() {
-            return Err(self.registers.control_records().departure(&self.cell, here, db).await?.refusal());
+            return Err(head_evidence::checked_departure(&self.registers.control_records(), &self.cell, here, db, head).await?.refusal());
         }
         match &head.value {
             Head::End { .. } => Err(Anomaly::ended()),

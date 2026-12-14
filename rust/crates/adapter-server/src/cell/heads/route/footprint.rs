@@ -104,6 +104,9 @@ impl BoundHeads {
                 Ok(binding) => {
                     let key = rtdb_log::feed_key::at_birth(&binding.feed_key, database);
                     admit(&key)?;
+                    node.access.confirm_database_route(database, &rtdb_cell::head_access::DatabaseRoute {
+                        pool: binding.pool.clone(), generation: binding.route_generation,
+                    }).await.map_err(|error| refusal(&error))?;
                     return Err(crate::cell::heads::moved(binding.pool, binding.route_generation));
                 }
                 Err(_) => {
@@ -111,6 +114,9 @@ impl BoundHeads {
                         return Err(unauthorized());
                     };
                     admit(&key)?;
+                    node.access.confirm_database_route(database, &rtdb_cell::head_access::DatabaseRoute {
+                        pool: route.pool.clone(), generation: route.generation,
+                    }).await.map_err(|error| refusal(&error))?;
                     return Err(crate::cell::heads::moved(route.pool, route.generation));
                 }
             }
