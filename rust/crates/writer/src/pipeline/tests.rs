@@ -2445,10 +2445,13 @@ async fn a_compaction_submitted_while_a_cut_uploads_under_a_continuous_writer_wa
     let gate = Arc::new(tokio::sync::Semaphore::new(0));
     writer.flush_cut.upload_gate = Some(Arc::clone(&gate));
     let pipeline = Arc::new(crate::WriterHandle::new(writer));
+    let stop = tokio_util::sync::CancellationToken::new();
     let writes = {
         let pipeline = Arc::clone(&pipeline);
+        let stop = stop.clone();
         tokio::spawn(async move {
             for key in 2..=200u8 {
+                if stop.is_cancelled() { break; }
                 pipeline.transact(put(key, i64::from(key), "continuous")).await.unwrap();
             }
         })
@@ -2496,6 +2499,7 @@ async fn a_compaction_submitted_while_a_cut_uploads_under_a_continuous_writer_wa
     let root_published = pipeline.job_root().await.unwrap().unwrap().through;
     assert!(root_published >= cut.through(), "the cut the compaction waited for is published, with at most one more let through");
 
+    stop.cancel();
     gate.add_permits(1 << 16);
     tokio::time::timeout(Duration::from_secs(30), writes).await.expect("the writer finishes").unwrap();
 }
