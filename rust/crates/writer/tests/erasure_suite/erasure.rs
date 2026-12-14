@@ -2100,14 +2100,16 @@ async fn a_starved_erase() -> (Cell, Timestamp) {
     });
     let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, Arc::new(keyhome::MemoryKeyBucket::new("secondary"))).await.unwrap();
     let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
-    let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms)))));
+    let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms));
+    let competing_node = Arc::new(UnitKeyrings::new(Arc::clone(&lineages)));
+    let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(lineages)));
     let (writer, data) = erased_from_a_small_file(&cell).await;
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let rtdb_value::coord::EraseBy::Due(deadline) = writer.applied_head().await.unwrap().meta.erase_by(position) else {
         panic!("the issuer records its erase's deadline")
     };
     *rival.lock().unwrap() = Some(Arc::new(Rival {
-        keyrings: Arc::clone(&cell.keyrings), ring: ring_name(&data), object: data.key, seal: data.seal, pages: data.pages, position,
+        keyrings: competing_node, ring: ring_name(&data), object: data.key, seal: data.seal, pages: data.pages, position,
     }));
     (cell, deadline)
 }
