@@ -1083,14 +1083,25 @@ async fn commented_controls_set_and_report_the_flight_session_timezone() {
 }
 
 #[tokio::test]
-async fn write_transaction_rejects_queries_and_sql_transaction_control_names_the_api() {
-    let running = Running::start(None, FlightTransport::default()).await; let mut client = Client::connect(&running.server, None).await;
-    let tx = client.begin().await; client.update("INSERT INTO docs (_id) VALUES (1)", Some(tx.clone())).await;
-    let request = client.request(FlightDescriptor::new_cmd(CommandStatementQuery { query: "SELECT 1".into(), transaction_id: Some(tx.clone()) }.as_any().encode_to_vec()));
-    let error = client.client.get_flight_info(request).await.unwrap_err(); assert_eq!(error.code(), tonic::Code::InvalidArgument); assert!(rtdb_wire::grpc::decode_status_anomaly(&error).is_some());
+async fn write_transaction_reads_its_writes_and_sql_transaction_control_names_the_api() {
+    let running = Running::start(None, FlightTransport::default()).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let tx = client.begin().await;
+    client.update("INSERT INTO docs (_id, n) VALUES (1, 42)", Some(tx.clone())).await;
+    let query = "SELECT n::BIGINT FROM docs WHERE _id = 1";
+    let info = client.info(query, Some(tx.clone())).await;
+    assert_eq!(integer(&client.redeem(&info).await[0], 0, 0), 42);
     client.end(tx, false).await.unwrap();
-    let request = client.request(FlightDescriptor::new_cmd(CommandStatementQuery { query: "BEGIN".into(), transaction_id: None }.as_any().encode_to_vec()));
-    let error = client.client.get_flight_info(request).await.unwrap_err(); assert!(error.message().contains("transaction API")); running.stop().await;
+    assert_eq!(client.query(query).await.iter().map(RecordBatch::num_rows).sum::<usize>(), 0);
+
+    let descriptor = FlightDescriptor::new_cmd(CommandStatementQuery {
+        query: "BEGIN".into(), transaction_id: None,
+    }.as_any().encode_to_vec());
+    let error = client.client.get_flight_info(client.request(descriptor)).await.unwrap_err();
+    assert_eq!(error.code(), tonic::Code::InvalidArgument);
+    assert!(error.message().contains("BeginTransaction"));
+    assert!(rtdb_wire::grpc::decode_status_anomaly(&error).is_some());
+    running.stop().await;
 }
 
 #[tokio::test]
@@ -1112,14 +1123,25 @@ async fn malformed_end_transaction_leaves_the_handle_available_to_commit() {
 
 #[tokio::test]
 async fn end_transaction_returns_a_typed_error_for_a_refused_commit() {
+    use rtdb_value::error::{ConflictKind, Kind};
+
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
+    let mut other = Client::connect(&running.server, None).await;
+    client.update("INSERT INTO docs (_id, n) VALUES (1, 10), (2, 20)", None).await;
     let tx = client.begin().await;
-    client.update("ASSERT FALSE", Some(tx.clone())).await;
+    let snapshot = client.info("SELECT n::BIGINT FROM docs WHERE _id = 2", Some(tx.clone())).await;
+    assert_eq!(integer(&client.redeem(&snapshot).await[0], 0, 0), 20);
+    other.update("UPDATE docs SET n = 100 WHERE _id = 1", None).await;
+    client.update("UPDATE docs SET n = 11 WHERE _id = 1", Some(tx.clone())).await;
+
     let error = client.end(tx.clone(), true).await.unwrap_err();
     assert_eq!(error.code(), tonic::Code::Aborted);
-    assert!(rtdb_wire::grpc::decode_status_anomaly(&error).is_some());
+    let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error).unwrap();
+    assert_eq!(anomaly.kind, Kind::Conflict(ConflictKind::SerializationFailure));
     assert_eq!(client.end(tx, false).await.unwrap_err().code(), tonic::Code::NotFound);
+    let rows = client.query("SELECT n::BIGINT FROM docs WHERE _id = 1").await;
+    assert_eq!(integer(&rows[0], 0, 0), 100);
     running.stop().await;
 }
 
