@@ -141,7 +141,7 @@ mod platform {
             prefix: &ObjectKey,
             caller: &Weak<()>,
         ) -> bool {
-            same_directory(root, prefix.as_str(), self.identity, caller)
+            same_directory(root, prefix.as_str(), self.identity, caller).unwrap_or(false)
         }
     }
 
@@ -169,19 +169,17 @@ mod platform {
         let result = open_at(&directory, name, &path, libc::O_NONBLOCK, caller)?;
         require_read_caller(caller)?;
         let held = identity(&directory).map_err(|error| Error::io(&path, error))?;
-        if !same_directory(root, prefix, held, caller) {
+        if !same_directory(root, prefix, held, caller)? {
             return Err(Error::InvalidKey(key.to_string()));
         }
         Ok(result)
     }
 
-    fn same_directory(root: &Path, prefix: &str, expected: (u64, u64), caller: &Weak<()>) -> bool {
-        open_directory(root, prefix, caller).is_ok_and(|current| {
-            current.is_some_and(|file| {
-                require_read_caller(caller).is_ok()
-                    && identity(&file).is_ok_and(|id| id == expected)
-            })
-        })
+    fn same_directory(root: &Path, prefix: &str, expected: (u64, u64), caller: &Weak<()>) -> Result<bool> {
+        let Some(current) = open_directory(root, prefix, caller)? else { return Ok(false); };
+        require_read_caller(caller)?;
+        let observed = identity(&current).map_err(|error| Error::io(root.join(prefix), error))?;
+        Ok(observed == expected)
     }
 
     fn open_directory(root: &Path, prefix: &str, caller: &Weak<()>) -> Result<Option<File>> {

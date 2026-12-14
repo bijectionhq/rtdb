@@ -2,6 +2,8 @@
 
 pub mod blob_store;
 mod directory_io;
+mod object_metadata;
+
 pub mod durability;
 pub mod errors;
 mod member_directory;

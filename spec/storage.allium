@@ -154,6 +154,10 @@ entity PublicationReceipt {
 -- An erase publication retains each unreleased claim until its deletion succeeds.
 -- Activation of staging register format 5 requires stopping the old workers and accounting for their attempts under format 4 before enabling the new workers.
 -- Provider metadata and inventory carry exact nonnegative byte sizes for objects.
+-- Every filesystem publication has a distinct durable generation, including a replacement with identical bytes.
+-- The filesystem resolves a completed upload only from the generation written by its exact staging token.
+-- Filesystem data and retirement mounts share one namespace mutation lock, and retirement open leaves staged uploads intact.
+-- The filesystem reports ordinary Apple fsync separately from power-loss durable full sync.
 -- An inventory page fails if an in-scope entry lacks a valid name, size, or required tag or version identity.
 -- Dot-prefixed path components are reserved for provider control files and never form object keys.
 -- A direct-child key listing reads names without requiring object inventory metadata.

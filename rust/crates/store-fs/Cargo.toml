@@ -13,7 +13,6 @@ async-trait.workspace = true
 bytes.workspace = true
 parking_lot.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 tempfile.workspace = true
 uuid.workspace = true
 

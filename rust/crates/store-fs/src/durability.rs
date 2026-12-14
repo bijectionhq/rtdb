@@ -48,7 +48,7 @@ pub fn probe_full_sync(root: &Path, demanded: AppleSync) -> Result<Durability> {
             return Ok(Durability::FullSync { observed: "apple:F_FULLFSYNC".into() });
         }
         sync_file(probe.as_file(), AppleSync::Fsync).map_err(|error| Error::io(root, error))?;
-        Ok(Durability::FullSync { observed: "apple:fsync".into() })
+        Ok(Durability::Fsync { observed: "apple:fsync".into() })
     }
     #[cfg(not(target_vendor = "apple"))]
     {
@@ -128,23 +128,30 @@ fn synchronize_directory(path: &Path, apple_sync: AppleSync) -> Result<()> {
     sync_directory(path, apple_sync).map_err(|error| Error::io(path, error))
 }
 
-pub fn sync_parents(path: &Path, root: &Path, apple_sync: AppleSync) -> Result<()> {
-    let mut current = path.parent().ok_or_else(|| Error::InvalidKey(path.display().to_string()))?;
+fn sync_parents(mut current: &Path, root: &Path, apple_sync: AppleSync) -> Result<()> {
     loop {
         synchronize_directory(current, apple_sync)?;
         if current == root {
             return Ok(());
         }
-        current = current.parent().ok_or_else(|| Error::InvalidKey(path.display().to_string()))?;
+        current = current.parent().expect("validated publication parent is under root");
     }
 }
 
 pub fn sync_publication_parents(path: &Path, root: &Path, apple_sync: AppleSync) -> Result<()> {
+    use std::path::Component;
+
+    let invalid = || Error::InvalidKey(path.display().to_string());
+    let relative = path.strip_prefix(root).map_err(|_| invalid())?;
+    if relative.as_os_str().is_empty() || relative.components().any(|part| !matches!(part, Component::Normal(_))) {
+        return Err(invalid());
+    }
+    let parent = path.parent().ok_or_else(invalid)?;
     #[cfg(target_vendor = "apple")]
     if apple_sync == AppleSync::Full && try_sync_publication_volume(path, root)? {
         return Ok(());
     }
-    sync_parents(path, root, apple_sync)
+    sync_parents(parent, root, apple_sync)
 }
 
 #[cfg(target_vendor = "apple")]
@@ -186,7 +193,25 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         for policy in [AppleSync::Full, AppleSync::Fsync] {
             let durability = super::probe_full_sync(directory.path(), policy).unwrap();
-            assert!(matches!(durability, rtdb_blob::Durability::FullSync { .. }));
+            if cfg!(target_vendor = "apple") && policy == AppleSync::Fsync {
+                assert!(matches!(durability, rtdb_blob::Durability::Fsync { .. }));
+            } else {
+                assert!(matches!(durability, rtdb_blob::Durability::FullSync { .. }));
+            }
+        }
+    }
+
+    #[test]
+    fn publication_sync_refuses_paths_outside_the_root() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("root");
+        let unrelated = directory.path().join("other/file");
+        let escaped = root.join("../other/file");
+        for path in [unrelated, escaped, root.clone()] {
+            assert!(matches!(
+                super::sync_publication_parents(&path, &root, AppleSync::Full),
+                Err(rtdb_blob::Error::InvalidKey(_))
+            ));
         }
     }
 

@@ -5354,7 +5354,6 @@ dependencies = [
  "rtdb-effects",
  "rtdb-value",
  "serde",
- "serde_json",
  "tempfile",
  "tokio",
  "uuid",

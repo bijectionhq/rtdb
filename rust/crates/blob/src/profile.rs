@@ -175,6 +175,8 @@ impl std::fmt::Debug for Locality {
 pub enum Durability {
     /// Local filesystem probed for full barrier sync (`F_FULLFSYNC` on Apple, `fsync` + parent dir sync elsewhere).
     FullSync { observed: String },
+    /// A local sync policy that can leave acknowledged writes in a volatile drive cache.
+    Fsync { observed: String },
     /// Remote object store confirming durability before acknowledgement.
     ProviderDurable { observed: String },
 }
