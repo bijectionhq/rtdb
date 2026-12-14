@@ -798,6 +798,7 @@ pub(super) fn resolve(
             && tx.effects.iter().any(|effect| db_writer::application_event_table(effect).is_some())
         {
             tx.write_admission = input.authority.and_then(|authority| authority.admission).cloned();
+            tx.check_write_admission()?;
         }
         Ok(decision)
     })

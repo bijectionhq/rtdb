@@ -35,6 +35,10 @@ fn a_stored_receipt_survives_its_row_encoding() {
 async fn ordered_admission_bytes_stay_with_application_events_after_replay() -> Result<()> {
     use rtdb_fold_persisted::persisted::{ReadSet, prefetch, read_admission};
     use rtdb_format::event::EventAdmission;
+    use rtdb_value::{
+        admission::{AuthorityPosition, ClientAdmissionTag, PermitOrigin, PermitProvenance, WriteAdmission},
+        names::CellName, schema::{Framed, Schema}, tenant::TenantSelector,
+    };
 
     let store = rtdb_unit_store::memory::writer();
     let memory = rtdb_budget::memory::MemoryBudget::new(4 << 20);
@@ -48,7 +52,17 @@ async fn ordered_admission_bytes_stay_with_application_events_after_replay() -> 
         id: EntityId::String("a".into()), valid: None,
         cells: StructFields::from([("body".to_owned(), Cell::Value(Value::Utf8("value".into())))]),
     }], if_absent: false }];
-    let admission = EventAdmission::from_encoded(&[0x0a, 0x03, 0xff, 0x00, 0xfe])?;
+    let tag = ClientAdmissionTag::from_versioned(1, &[0xff, 0, 0xfe])?;
+    request = request.with_client_admission_tag(Some(tag.clone()));
+    let realm = CellName::try_from("cell".to_owned())?;
+    let provenance = PermitProvenance::recorded(&realm, PermitProvenance::VERSION,
+        AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 12)?,
+        PermitOrigin::Configured { actor: TenantSelector::Local { realm: realm.clone(), subject: "writer".into() }, grant: [3; 32] },
+    )?;
+    let encoded = |client_tag| EventAdmission::from_encoded(&rtdb_wire::admission::encode_write_admission(&WriteAdmission {
+        provenance: provenance.clone(), client_tag,
+    }));
+    let admission = encoded(Some(tag))?;
     let unattached = rtdb_history::Entry::single(&admission)?;
     assert!(EntryBatch::read(&unattached, &rtdb_format::log_record::AlignedRecordFacts).is_err());
     let authority = WriteAuthority { receipt_namespace: [9; 32], labels: None, admission: Some(&admission) };
@@ -68,6 +82,15 @@ async fn ordered_admission_bytes_stay_with_application_events_after_replay() -> 
         }
     };
     let entry = append.entry()?;
+    let stripped = entry.sections().iter().filter(|section| section.family() != EventAdmission::NAME);
+    let missing = rtdb_history::Entry::new(stripped.clone().cloned().collect())?;
+    let facts = &rtdb_format::log_record::AlignedRecordFacts;
+    assert!(EntryBatch::read(&missing, facts).is_err());
+    for substituted in [encoded(None)?, encoded(Some(ClientAdmissionTag::from_versioned(1, &[])?))?] {
+        let changed = rtdb_history::Entry::new(stripped.clone().cloned()
+            .chain(std::iter::once(Framed::encode(&substituted)?.into_untyped())).collect())?;
+        assert!(EntryBatch::read(&changed, facts).is_err());
+    }
     let Some(EntryBatch::Application(record)) = EntryBatch::read(&entry, &rtdb_format::log_record::AlignedRecordFacts)? else {
         panic!("expected the committed application record");
     };

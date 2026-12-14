@@ -208,6 +208,7 @@ The writer takes a resolved transaction through the resolution port.
 **Allowed dependencies.** Foundation, the non-leaf crates of Storage and log, and Index, plus these Write path edges.
 
 - `rtdb-writer -> rtdb-tx` to admit and apply resolved records, and `rtdb-writer -> rtdb-maintenance` to run maintenance against captured state.
+- `rtdb-tx -> rtdb-wire` validates the shared admission evidence bytes against the original request commitment when appending or replaying an application record.
 - `rtdb-writer -> rtdb-reclaim` for ledger recording and retirement decisions.
   `rtdb-adapter-server` and `rtdb-conformance` install it directly only in tests.
 - `rtdb-erasure -> rtdb-reclaim` for reclaim decisions and evidence, and `rtdb-erasure -> rtdb-maintenance` for rewrites.

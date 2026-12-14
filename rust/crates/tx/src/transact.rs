@@ -991,6 +991,13 @@ impl CanonicalRequest {
     fn custody_edep(&self) -> Result<Option<u64>> {
         Ok(split_custody_edep(split_anchor(&self.0).1)?.0)
     }
+
+    fn client_admission_digest(&self) -> Result<Option<[u8; 32]>> {
+        let (_, payload) = split_anchor(&self.0);
+        let (_, payload) = split_custody_edep(payload)?;
+        Ok(split_client_admission_tag(payload)?.0.copied())
+    }
+
     pub fn as_bytes(&self) -> &[u8] { &self.0 }
 
     pub fn decode(&self) -> Result<GuardedWrite> { GuardedWrite::decode_canonical_request(&self.0) }

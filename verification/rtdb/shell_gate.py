@@ -2538,6 +2538,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("authz-ordered-admission", law, original, (mutant,))
 
+    def test_ordered_admission_custody_mutants(self):
+        for law, original, mutant in (
+            ("fresh resolution verifies recorded tag custody before staging a new application event",
+             "tx.write_admission = input.authority.and_then(|authority| authority.admission).cloned();\n            tx.check_write_admission()?;",
+             "tx.write_admission = input.authority.and_then(|authority| authority.admission).cloned();"),
+            ("ordered and replayed records match presence and bytes to the canonical request commitment",
+             "actual.as_ref().map(rtdb_value::admission::ClientAdmissionTag::commitment) != expected",
+             "actual.is_some() != expected.is_some()"),
+            ("ordered and replayed records match presence and bytes to the canonical request commitment",
+             "admission.client_tag.as_ref().map(rtdb_value::admission::ClientAdmissionTag::try_from).transpose()", "Ok(None)"),
+        ):
+            self.check_rejected_replacements("authz-ordered-admission", law, original, (mutant,))
+
     def test_change_feed_admission_mutants(self):
         for law, original, mutant in (
             ("only actual readable nonredacted events project stored admission",
