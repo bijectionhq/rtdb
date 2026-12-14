@@ -11,7 +11,7 @@
     {
       "paths": ["rust/crates/adapter-server/src/protocol/status.rs"],
       "require": {
-        "adapter local anomaly status uses the shared typed renderer": "(?s)pub use rtdb_adapter_api::status::reason_for_anomaly;.*?pub fn status_from_anomaly\\(error: Anomaly, effect: RefusalEffect\\) -> Status \\{\\s*let reason = reason_for_anomaly\\(&error\\);",
+        "adapter local anomaly status uses the shared typed renderer": "(?s)pub use rtdb_adapter_api::status::reason_for_anomaly;.*?pub fn status_from_anomaly\\(error: Anomaly, effect: RefusalEffect\\) -> Status \\{\\s*let reason = reason_for_anomaly\\(&error\\);[\\s\\S]*?pub fn status_from_verb_anomaly\\(verb: Verb, error: Anomaly, after_handoff: bool\\) -> Status \\{\\s*let reason = reason_for_anomaly\\(&error\\);",
         "adapter relay anomaly status uses the shared typed renderer": "let anomaly = rtdb_wire::grpc::decode_status_anomaly\\(&error\\);\\s*let reason = anomaly\\.as_ref\\(\\)\\.map\\(reason_for_anomaly\\)\\.unwrap_or_else\\(\\|\\| reason_for_code\\(error\\.code\\(\\)\\)\\);",
         "a bare resource exhaustion status does not invent an overload dimension": "Code::ResourceExhausted => busy_refusal\\(BusyKind::ResourceExhausted, Kind::Busy\\(BusyKind::ResourceExhausted\\)\\.name\\(\\)\\),"
       }

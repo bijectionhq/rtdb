@@ -4232,7 +4232,7 @@ class ShellTests(unittest.TestCase):
             (count, "(i128::from(*count) + delta, after) != (i128::from(*count), *contributors)", ("delta != 0", "after != *contributors")),
             (groups, "answer(inputs) != before", ("true",)),
             (groups, "Self::Total(total) => return total.commit(entries, kept_rows)", ("Self::Total(_) => return Effect::Stable",)),
-            (totals, "crate::total::observed_sum(before, *overflow) != crate::total::observed_sum(after, *overflow)", ("before != after",)),
+            (totals, "rtdb_index::total::observed_sum(before, *overflow) != rtdb_index::total::observed_sum(after, *overflow)", ("before != after",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
 
@@ -4300,7 +4300,7 @@ class ShellTests(unittest.TestCase):
             (interval, "key >= self.range.1.as_slice()", ("false",)),
             (interval, "0..column", ("0..0",)),
             (interval, "ordered_member(key, self.member_column, &self.family)", ("ordered_member(key, 0, &self.family)",)),
-            (interval, "crate::derive::entry_row(key, self.arity)", ("self.member(key)",)),
+            (interval, "rtdb_index::derive::entry_row(key, self.arity)", ("self.member(key)",)),
             (read, "dependency.registry_keys_at(&read, cut.system_time)", ("dependency.members_at(&read, cut.system_time)",)),
             (interval, "Some(window) => entry.temporal_bounds().map_or(0, |(slice, _)| slice.within(window)),",
              ("Some(window) => entry.temporal_bounds().map_or(0, |(slice, _)| slice.width()),",)),
@@ -9145,9 +9145,9 @@ class ShellTests(unittest.TestCase):
              "owners.timeline(section, &place, through)?.into_iter(), valid_until)?",
              ("owners.timeline(section, &place, through)?.into_iter().take(1), valid_until)?",)),
             (f"a head's text share is the exact sum of its own and absorbed partials, the only form outside the fold and handoff code ({law_ref})",
-             "        rtdb_index::text::epochs::sum_partials(partials.iter().map(|(_, partial)| partial.as_ref()))",
-             ("        rtdb_index::text::epochs::sum_partials(partials.iter().take(1).map(|(_, partial)| partial.as_ref()))",
-              "        rtdb_index::text::epochs::sum_partials(partials.iter().skip(1).map(|(_, partial)| partial.as_ref()))")),
+             "        rtdb_text_epochs::epochs::sum_partials(partials.iter().map(|(_, partial)| partial.as_ref()))",
+             ("        rtdb_text_epochs::epochs::sum_partials(partials.iter().take(1).map(|(_, partial)| partial.as_ref()))",
+              "        rtdb_text_epochs::epochs::sum_partials(partials.iter().skip(1).map(|(_, partial)| partial.as_ref()))")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -21957,8 +21957,11 @@ class ShellTests(unittest.TestCase):
              "Kind::Busy(kind) => return busy_refusal(kind, error.diagnostic_code()),",
              (f"Kind::Busy(_) => return {connection_overload},",)),
             ("adapter local anomaly status uses the shared typed renderer",
-             "let reason = reason_for_anomaly(&error);",
-             (f"let reason = {connection_overload};",)),
+             "effect: RefusalEffect) -> Status {\n    let reason = reason_for_anomaly(&error);",
+             (f"effect: RefusalEffect) -> Status {{\n    let reason = {connection_overload};",)),
+            ("adapter local anomaly status uses the shared typed renderer",
+             "after_handoff: bool) -> Status {\n    let reason = reason_for_anomaly(&error);",
+             (f"after_handoff: bool) -> Status {{\n    let reason = {connection_overload};",)),
             ("adapter relay anomaly status uses the shared typed renderer",
              "let reason = anomaly.as_ref().map(reason_for_anomaly).unwrap_or_else(|| reason_for_code(error.code()));",
              ("let reason = reason_for_code(error.code());",)),

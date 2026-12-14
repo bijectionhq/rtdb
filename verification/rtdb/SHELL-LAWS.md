@@ -5961,3 +5961,13 @@ The selftest controls follow `ab850df181` (bound key custody leases across nodes
 | `keyring-lease`: a fresh lease starts before the key home read and rejects expiry. | Split. The start-before-read order stays in `UnitKeyrings::lease`, and the expiry refusal MOVED into the lease slot's `store`. | The new law "a lease slot refuses to store a lease that has already expired" binds `leases.rs`. Mutants reorder the deadline after the read, relax `>=` or disable the refusal. |
 | `keyring-lease`: a fresh assignment starts its lease before reading the same ring. | MOVED into the two-attempt loop. | Mutants serve a cached lease, reorder the deadline after the read or drop the post-read deadline check. |
 | `frame-commitment`: record puncture updates the home before evicting its lease. | MOVED. Puncture now clears the held slot under its lock before updating the home. | The mutant skips the slot clear. |
+
+## Gate debt 2: index crate split and verb refusal status
+
+The selftest controls follow `19f593963f`, which split out `rtdb-index-witness` and `rtdb-text-epochs`, and `8fce8f38ca`, which added verb-derived refusal effects.
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| `derived-read-footprint`: membership interval and whole-commit total comparisons. | MOVED to `rtdb-index-witness`, which now reaches `rtdb_index::{derive,total}` across the crate boundary. | Existing mutants re-pointed. |
+| `partials-sum` R57: a head's text share is the exact sum of its partials. | MOVED to `rtdb_text_epochs::epochs::sum_partials`. | Existing mutants re-pointed. |
+| `typed-busy`: adapter local anomaly status uses the shared typed renderer. | Strengthened. The law now also binds `status_from_verb_anomaly`, which `8fce8f38ca` added beside `status_from_anomaly`. | One mutant per function substitutes a connection overload. |
