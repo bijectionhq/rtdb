@@ -128,6 +128,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             Err(Refusal::BoundUnread { keys }) => {
                 predecessor.read_bound_rows(view, keys)?;
             }
+            Err(Refusal::HoldDestinationsUnread(keys)) => predecessor.read_hold_destinations(keys)?,
             Err(Refusal::UniqueUnread(reads)) => {
                 let counts = all_read(reads.into_iter().map(|read| {
                     let table = read.table.table_ref();

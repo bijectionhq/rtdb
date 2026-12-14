@@ -349,6 +349,7 @@ rule EraseByUnit {
     -- The erase ledger entry it owes hides the declared ordered index entries of every version it erases, assertions and
     -- retractions alike, from its cut on (index EraseLogically); no other version loses its entry.
     -- With a hold, the erase materializes each selected non-held version in sys.held before recording its source mask, and commits both in the same decision.
+    -- The selected erase reads the existing valid-time slices at each generated sys.held destination at its deciding predecessor before replacing that slice.
     -- The hold also captures every non-held version newly hidden in an admitted retained cut of the issuer or a descendant.
     -- An erase with a hold requires a complete family cut protected through the mask decision; the judge refuses when that evidence is unavailable.
     -- The embedded decision holds the family lock from reading those cuts through publishing the held rows and closing the units.

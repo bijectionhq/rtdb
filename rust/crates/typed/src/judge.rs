@@ -1216,6 +1216,7 @@ fn materialize<'v, V: Predecessor>(
                 let precopied: BTreeSet<(TableName, Vec<u8>, VersionAt)> = family.iter().flatten()
                     .filter(|version| version.presence == crate::submit::CopyPresence::PresentLocal)
                     .map(|version| (version.source.table.clone(), version.source.row.key(), version.source.version)).collect();
+                let mut copies = Vec::new();
                 // Exactly the versions that carry an erased unit are erased, each as a tombstone over its own valid-time
                 // slice; every other version of their rows stays as it was, history included.
                 let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();
@@ -1223,8 +1224,7 @@ fn materialize<'v, V: Predecessor>(
                     if let Some(hold) = &erase.hold && !source.table.is_legal_hold() && !crate::erase::binding::is_system_table(&source.table) {
                         judged.require_visible(&source.table, &source.row)?;
                         if !precopied.contains(&(source.table.clone(), source.row.key(), source.version)) {
-                            let copy = held_copy(hold, source, &closing, None);
-                            emitted.push(Write::Put { table: legal_hold_definition().table, row: copy });
+                            copies.push(held_copy(hold, source, &closing, None));
                         }
                     }
                     let (versions, units) = rows.entry((source.table.clone(), source.row.key())).or_default();
@@ -1237,9 +1237,13 @@ fn materialize<'v, V: Predecessor>(
                         if crate::erase::binding::is_system_table(&source.table) { continue; }
                         judged.require_label(version.label_column.as_deref(), &source.row)?;
                         if version.presence != crate::submit::CopyPresence::Absent { continue; }
-                        let copy = held_copy(hold, source, &closing, Some(version.database));
-                        emitted.push(Write::Put { table: legal_hold_definition().table, row: copy });
+                        copies.push(held_copy(hold, source, &closing, Some(version.database)));
                     }
+                }
+                if !copies.is_empty() {
+                    view.require_hold_destinations(copies.iter().map(Row::key).collect())?;
+                    let table = legal_hold_definition().table;
+                    emitted.extend(copies.into_iter().map(|row| Write::Put { table: table.clone(), row }));
                 }
                 for ((table, key), (versions, units)) in rows {
                     let current = overlay.stored(&table, &key)?;

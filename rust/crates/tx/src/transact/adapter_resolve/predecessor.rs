@@ -450,6 +450,17 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         self.rows.extend(read);
         Ok(())
     }
+
+    pub(super) fn read_hold_destinations(&mut self, keys: BTreeSet<Vec<u8>>) -> Result<()> {
+        let table = typed::legal_hold_definition().table;
+        let defined = self.definitions.get(&table).ok_or_else(invalid_record)?;
+        let rows = all_read(keys.into_iter().map(|key| {
+            let rows = entity_rows(self.view, defined, &key)?;
+            Ok(((table.clone(), key), rows))
+        }))?;
+        self.rows.extend(rows);
+        Ok(())
+    }
 }
 
 impl rtdb_typed::erase::ErasedUnits for ViewPredecessor<'_, '_> {
@@ -614,6 +625,12 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     }
 
     fn has_open_ancestor(&self) -> bool { self.has_open_ancestor }
+
+    fn require_hold_destinations(&self, mut keys: BTreeSet<Vec<u8>>) -> std::result::Result<(), Refusal> {
+        let table = typed::legal_hold_definition().table;
+        keys.retain(|key| !self.rows.contains_key(&(table.clone(), key.clone())));
+        if keys.is_empty() { Ok(()) } else { Err(Refusal::HoldDestinationsUnread(keys)) }
+    }
 
     fn coverage(&self, table: &TableName, identity: &[u8; 32]) -> std::result::Result<SectionCoverage, Refusal> {
         self.coverage.get(&(table.clone(), *identity)).copied().ok_or(Refusal::EvidenceUnavailable)

@@ -4208,11 +4208,12 @@ async fn a_legal_hold_captures_a_parked_forks_own_version_before_masking_it() {
     let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
     let applied = submit(&mut root, epoch, erase.clone()).await;
     assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "{applied:?}");
-    let child = cell.writer(CHILD, 2).await;
+    let child = cell.writer_with_grant(CHILD, 2, crate::SeatGrant::default()).await;
     assert!(!adapter_rows(&child).await.iter().any(|(id, _)| id == b"child-only"));
     let replayed = submit(&mut root, epoch, erase).await;
     assert!(replayed.replayed);
     assert_eq!(applied.basis, replayed.basis);
+    assert_eq!(applied.adapter, replayed.adapter);
 
     assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
 }

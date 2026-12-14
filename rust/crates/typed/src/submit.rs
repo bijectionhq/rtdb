@@ -1186,6 +1186,9 @@ pub enum Refusal {
     /// them and judges again at the same cut, so the outcome is the serial one (SHARD-v2 R59).
     #[serde(skip)]
     BoundUnread { keys: Vec<(TableName, Vec<u8>)> },
+    /// The selected erase needs the predecessor slices at these exact generated `sys.held` keys.
+    #[serde(skip)]
+    HoldDestinationsUnread(BTreeSet<Vec<u8>>),
     /// More than one holder of the submitted unique index tuple would survive ordering.
     Duplicate { table: TableName, index: String },
     /// The writer cannot observe the domain of an ordered constraint or condition.
@@ -1209,7 +1212,7 @@ pub enum Refusal {
 
 impl Refusal {
     pub fn at(self, site: SubmitSite) -> Self {
-        if matches!(self, Self::UniqueUnread(_) | Self::ArmObservationsUnread(_)) { return self; }
+        if matches!(self, Self::UniqueUnread(_) | Self::ArmObservationsUnread(_) | Self::HoldDestinationsUnread(_)) { return self; }
         match self {
             Self::At { .. } | Self::ProtectedRowUnreadable | Self::BoundUnread { .. } => self,
             cause => Self::At { site, cause: Box::new(cause) },
@@ -1463,6 +1466,8 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal>;
     /// Additional versions the selected erase must capture under a hold, from a complete family cut held through the decision.
     fn family_hold_versions(&self, units: &BTreeSet<Vec<u8>>) -> Result<Vec<FamilyHoldVersion>, Refusal>;
+    /// A prefetched predecessor loads generated hold destinations before the judge reads their versions.
+    fn require_hold_destinations(&self, _keys: BTreeSet<Vec<u8>>) -> Result<(), Refusal> { Ok(()) }
     /// Whether any ancestor can still accept writes, which prevents this database from issuing an erase.
     fn has_open_ancestor(&self) -> bool;
     /// Section coverage for a projection of the table's generation at the decision cut.
