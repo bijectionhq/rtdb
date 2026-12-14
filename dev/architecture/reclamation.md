@@ -177,7 +177,7 @@ Recognized evidence that fails decoding or violates its declared current premise
 
 ## Ordered reachability proof preparation
 
-The PC-D15 scenario of `FamilyHead.tla` uses the K11 witness journal for verified catalog preparation, atomic root publication, and authorization.
+The PC-D15 scenario of the retired `FamilyHead` TLA+ model used the K11 witness journal for verified catalog preparation, atomic root publication, and authorization.
 Staging under existing custody does not advance that journal.
 One witness advance publishes the new root and its verified inventory references together.
 An exact reach addition invalidates an older negative proof even if the added reference has since been released.

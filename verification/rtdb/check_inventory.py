@@ -1,5 +1,7 @@
 """Check inventory coverage for designated models, Verus inputs and shell registrations."""
 
+from __future__ import annotations
+
 import argparse
 import csv
 from pathlib import Path
@@ -10,11 +12,7 @@ from gate import ERRORS, HERE, ROOT
 from run_area import area_inputs, manifests
 
 MODEL_ROOTS = (
-    *(f"verification/{tool}" for tool in (
-        "lean", "multi", "ordered-index", "tla", "alloy", "maude", "mcrl2", "hyperltl",
-        "smt", "verus", "future",
-    )),
-    *(f"dev/{tool}" for tool in ("lean", "tla")),
+    *(f"verification/{tool}" for tool in ("lean", "multi", "ordered-index", "verus")),
     "verification/rtdb/shells/",
     "verification/rtdb/dependencies/",
     "verification/rtdb/selftest-stale.allow",

@@ -1,6 +1,6 @@
 //! BM25 term weights, stored document lengths and the window bound, over the query's terms in query-term order.
 //! The window bound uses each term's maximum frequency and the minimum stored document length.
-//! See verification/smt/rank-bound.smt2 and spec/search.allium.
+//! See spec/search.allium; this module's window-bound tests are the executable contract.
 
 const K1: f64 = 1.2;
 const B: f64 = 0.75;

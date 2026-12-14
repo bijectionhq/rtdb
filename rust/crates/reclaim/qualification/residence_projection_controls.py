@@ -14,13 +14,12 @@ def main(lean):
     fixture = root / "verification/traces/residence-authorities.json"
     expected = json.loads((qualification / "residence_authorities_rows.json").read_text())
     observed = json.loads(fixture.read_text())
-    cases = json.loads((root / "verification/cases/tla-ResidenceCompositionReplay.json").read_text())["cases"]
+    controls = json.loads((qualification / "residence_projection_controls.json").read_text())
     command = [*lean, "--run", str(qualification / "ResidenceProjectionMain.lean")]
     actual = subprocess.run([*command, str(fixture)], capture_output=True, text=True, timeout=30)
     if actual.returncode or json.loads(actual.stdout) != expected:
         raise ValueError(f"authority projection changed: {actual.stdout}{actual.stderr}")
 
-    controls = [control for case in cases for control in case.get("projection_controls", [])]
     if not controls:
         raise ValueError("missing authority projection controls")
     with tempfile.TemporaryDirectory(prefix="rtdb-residence-projection-") as temporary:

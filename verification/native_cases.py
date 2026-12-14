@@ -1,5 +1,7 @@
 """Named Rust witnesses and the source controls their artifacts must bind."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from hashlib import sha256
 import json

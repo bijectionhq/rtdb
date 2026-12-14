@@ -8,6 +8,8 @@ Named Rust cases consume artifacts produced by verification/build_native.py.
 Use --native-cargo-case to replay a selected case without starting provers.
 """
 
+from __future__ import annotations
+
 import argparse
 import hashlib
 import json
@@ -18,17 +20,16 @@ import re
 import shutil
 import signal
 import subprocess
-import tarfile
+import sys
 import tempfile
 
+if sys.version_info < (3, 11):
+    raise SystemExit("verification/run.py requires Python 3.11 or newer")
+
 from native_cases import CASES as NATIVE_CASES
-from rtdb.gate import gate_result
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PARITY_TOOLS = {"lean", "tlc", "residence"}
-PERIPHERAL_TOOLS = {"smt"}
-RETIRED_TOOLS = {"apalache", "mcrl2", "autohyper"}
 VERUS_TIMEOUT_SECONDS = 120
 VERUS_TIMEOUT_STATUS = 124
 WORKER_STACK_CASE = "a_thousand_unpushable_conjuncts_plan_and_run_on_a_worker_stack"
@@ -291,59 +292,6 @@ def verus_coverage_selftest():
     raise SystemExit(not unittest.TextTestRunner().run(suite).wasSuccessful())
 
 
-def verify_rank_bound(args, scratch):
-    path = Path("verification/smt/rank-bound.smt2")
-    baseline = {
-        "term-roundoff": "unsat",
-        "padding": "unsat",
-        "frequency-and-length": "unsat",
-        "rounding-monotone": "unsat",
-        "sum-step": "unsat",
-    }
-    controls = {
-        "baseline": None,
-        "no-padding": ("(+ 1 (* 32 epsilon))", "1", "padding"),
-        "bad-minimum-length": (
-            "(<= minimum-penalty penalty)", "(> minimum-penalty penalty)", "frequency-and-length",
-        ),
-    }
-    for name, control in controls.items():
-        case = f"rank-arithmetic-{name}"
-        directory = scratch / case
-        source = clone_file(path, directory)
-        expected = baseline.copy()
-        if control:
-            replace_once(source, control[0], control[1])
-            expected[control[2]] = "sat"
-        checked = run_case([args.z3, "-T:20", str(source)], directory, args.evidence, case)
-        if checked.returncode or checked.stderr or checked.stdout.splitlines() != [
-            line for item in expected.items() for line in item
-        ]:
-            raise ValueError(f"{case}: expected {expected}, observed {checked.stdout.strip()}")
-        print(f"{case}: {'negative control has a counterexample' if control else 'five obligations checked'}")
-    witness = clone_file(Path("verification/smt/rank-witness.smt2"), scratch)
-    checked = run_case([args.z3, "-T:20", str(witness)], scratch, args.evidence, "rank-ieee-witness")
-    if checked.returncode or checked.stderr or checked.stdout.splitlines() != [
-        "exact-unpadded-reversal", "unsat", "exact-padded-bound", "unsat"
-    ]:
-        raise ValueError("binary64 witness did not match")
-    print("rank-ieee-witness: checked exact reversal and padded bound")
-
-
-def verify_rank_cutoff_order(args, scratch):
-    path = Path("verification/smt/rank-cutoff-order.smt2")
-    for name, expected in (("baseline", "unsat"), ("distinct-zeroes", "sat")):
-        case = f"rank-cutoff-order-{name}"
-        directory = scratch / case
-        source = clone_file(path, directory)
-        if name == "distinct-zeroes":
-            replace_once(source, "(ite (= bits #x8000000000000000) #x0000000000000000 bits)", "bits")
-        checked = run_case([args.z3, "-T:20", str(source)], directory, args.evidence, case)
-        if checked.returncode or checked.stderr or checked.stdout.splitlines() != [expected]:
-            raise ValueError(f"{case}: expected {expected}, observed {checked.stdout.strip()}")
-        print(f"{case}: {expected}")
-
-
 def lean_error_theorems(source, relative, output):
     source_lines = source.read_text().splitlines()
     errors = re.findall(rf"^{re.escape(str(relative))}:(\d+):\d+: error", output, re.M)
@@ -364,49 +312,34 @@ def registered_cases():
             raise ValueError(f"{path.name}: empty case manifest")
         for entry in manifest["cases"]:
             case = {**manifest.get("defaults", {}), **entry}
-            if case["tool"] in RETIRED_TOOLS:
-                continue
             name = case["name"]
             if not re.fullmatch(r"[a-zA-Z0-9_.-]+", name) or name in names:
                 raise ValueError(f"{path.name}: invalid or duplicate case name {name}")
-            if case["tool"] not in PARITY_TOOLS | PERIPHERAL_TOOLS:
+            if case["tool"] != "lean":
                 raise ValueError(f"{path.name}: unknown tool {case['tool']}")
             names.add(name)
             cases.append(case)
     return sorted(cases, key=lambda case: (case.get("order", float("inf")), case["name"]))
 
 
-def case_inputs(case):
-    if case["tool"] == "lean":
-        return case["files"]
-    if case["tool"] == "residence":
-        return [case["source"], case["trace_file"], *case["files"]]
-    if case["tool"] in PERIPHERAL_TOOLS:
-        return [case["source"]]
-    return [case["source"], case["config"], *case.get("files", [])]
-
-
 def check_case_list(cases):
     original = ROOT / "verification/cases/original-list.txt"
-    expected = {line for line in original.read_text().splitlines() if not line.startswith(("#", "apalache-"))}
-    observed = {case["name"] for case in cases if case["tool"] in PARITY_TOOLS}
+    expected = {line for line in original.read_text().splitlines() if not line.startswith("#")}
+    observed = {case["name"] for case in cases}
     if missing := expected - observed:
         raise ValueError(f"case list changed: missing {sorted(missing)}")
     for case in cases:
-        for relative in case_inputs(case):
+        for relative in case["files"]:
             file = (ROOT / relative).resolve()
             if not file.is_relative_to(ROOT) or not file.is_file():
                 raise ValueError(f"{case['name']}: missing input {relative}")
-        mutations = list(case.get("mutations", []))
-        if mutation := case.get("mutation"):
-            mutations.append({"file": case["config"], **mutation})
-        for mutation in mutations:
-            if mutation["file"] not in case_inputs(case):
+        for mutation in case.get("mutations", []):
+            if mutation["file"] not in case["files"]:
                 raise ValueError(f"{case['name']}: mutation targets an undeclared file")
             source = (ROOT / mutation["file"]).read_text()
             if source.count(mutation["find"]) != 1:
                 raise ValueError(f"{case['name']}: mutation must identify exactly one occurrence")
-    print(f"{len(observed)} registered parity cases include the {len(expected)} retained original cases")
+    print(f"{len(observed)} registered Lean cases include the {len(expected)} retained original cases")
 
 
 def verify_lean_case(args, scratch, case):
@@ -446,52 +379,6 @@ def verify_lean_case(args, scratch, case):
     print(f"{name}: {result.stdout.strip() if stdout_contains else 'proved'}")
 
 
-def prepare_tla_case(scratch, case):
-    directory = scratch / case["name"]
-    for file in case.get("files", []):
-        clone_file(Path(file), directory)
-    source = clone_file(Path(case["source"]), directory)
-    config = clone_file(Path(case["config"]), directory)
-    if mutation := case.get("mutation"):
-        replace_once(config, mutation["find"], mutation["replace"])
-    if invariant := case.get("check_only"):
-        baseline = next(line for line in config.read_text().splitlines() if re.match(r"^INVARIANTS? ", line))
-        replace_once(config, baseline, f"INVARIANT {invariant}")
-    return source, config
-
-
-def verify_tlc_case(args, scratch, case):
-    name = case["name"]
-    source, config = prepare_tla_case(scratch, case)
-    with tempfile.TemporaryDirectory(prefix="states-", dir=scratch / name) as metadir:
-        log = run_case(
-            [args.java, "-XX:+UseParallelGC", "-Xmx1g", "-cp", args.tlc, "tlc2.TLC",
-             "-workers", "2", "-metadir", metadir,
-             "-config", config.name, source.name],
-            source.parent, args.evidence, name,
-        )
-    if invariant := case.get("violation"):
-        code, _ = gate_result([], log.returncode, log.stdout, tlc=True, violation=invariant, config=config)
-        if code:
-            raise ValueError(f"{name}: expected a counterexample to {invariant}")
-        print(f"{name}: {invariant} rejected the negative control")
-    else:
-        states = re.search(r"([\d,]+) distinct states found, 0 states left on queue", log.stdout)
-        if log.returncode or not states or "No error has been found." not in log.stdout:
-            raise ValueError(f"{name}: incomplete model check")
-        print(f"{name}: {states[1]} distinct states, no violation")
-
-
-def verify_registered(args, scratch, cases, *tools):
-    runners = {
-        "lean": verify_lean_case, "tlc": verify_tlc_case, "residence": verify_residence_case,
-        "smt": verify_smt_case,
-    }
-    for case in cases:
-        if case["tool"] in tools:
-            runners[case["tool"]](args, scratch, case)
-
-
 def replay_bounded_worker_stack(args, scratch):
     case = "rust-residence-worker-stack"
     manifest_path = args.worker_stack_artifact.resolve(strict=True)
@@ -526,151 +413,6 @@ def replay_bounded_worker_stack(args, scratch):
     if (result.returncode or f"{WORKER_STACK_CASE} ... ok" not in result.stdout
         or "1 passed; 0 failed" not in result.stdout):
         raise ValueError("the deep statement did not execute through cursor disposal on the worker stack")
-
-
-def check_residence_trace(args, scratch, case, trace, refusal, *, extended):
-    name = case["name"]
-    directory = scratch / name
-    for file in case["files"]:
-        clone_file(Path(file), directory)
-    source = directory / case["source"]
-    profile = "residence-authority-replay" if extended else "residence-replay"
-    encoded = ", ".join("<<" + ", ".join(json.dumps(field) for field in event) + ">>" for event in trace)
-    source.with_name("RTDBReclaimReplayEvents.tla").write_text(
-        "---- MODULE RTDBReclaimReplayEvents ----\nEXTENDS Integers\n"
-        f"Events == <<{encoded}>>\n====\n"
-    )
-    config = source.with_suffix(".cfg")
-    config.write_text('SPECIFICATION TraceSpec\nCONSTANT Mutation = "none"\n'
-                      f'CONSTANT Profile = "{profile}"\nINVARIANT ReplaySafety\nPROPERTY ReplayTerminates\n')
-    with tempfile.TemporaryDirectory(prefix="states-", dir=directory) as metadir:
-        checked = run_case(
-            [args.java, "-XX:+UseParallelGC", "-Xmx1g", "-cp", args.tlc, "tlc2.TLC",
-             "-workers", "1", "-metadir", metadir,
-             "-config", config.name, source.name],
-            source.parent, args.evidence, name,
-        )
-    if refusal is None:
-        if checked.returncode or "No error has been found." not in checked.stdout:
-            raise ValueError(f"{name}: accepted trace did not reach its terminal state")
-        print(f"{name}: actions match the composed transition system")
-    else:
-        cursors = re.findall(r"^/\\ cursor = (\d+)$", checked.stdout, re.M)
-        if not checked.returncode or "Deadlock reached" not in checked.stdout or not cursors or int(cursors[-1]) != refusal:
-            raise ValueError(f"{name}: expected first refusal at cursor {refusal}")
-        print(f"{name}: trace refused at cursor {refusal}")
-
-
-def project_residence_trace(args, scratch, label, observed):
-    path = scratch / f"{label}.json"
-    path.write_text(json.dumps(observed) + "\n")
-    source = scratch / "residence-projector"
-    env = os.environ | {"LEAN_PATH": str(source / "compiled")}
-    return run_case([*args.residence_projector, str(path)], source / "verification/rtdb", args.evidence, label, env)
-
-
-def verify_residence_case(args, scratch, case):
-    from copy import deepcopy
-
-    observed = json.loads((ROOT / case["trace_file"]).read_text())
-    extended = case.get("project_trace", False)
-    events = observed
-    if extended:
-        checked = project_residence_trace(args, scratch, f"{case['name']}-projection", observed)
-        if checked.returncode:
-            raise ValueError(f"{case['name']}: projection refused: {checked.stderr}")
-        events = json.loads(checked.stdout)
-    positions = {}
-    for index, event in enumerate(events):
-        positions.setdefault(event[0], index)
-    changes = []
-    replay = deepcopy(events)
-    for operation in case.get("operations", []):
-        if swap := operation.get("swap"):
-            left, right = (positions[kind] for kind in swap)
-            replay[left], replay[right] = replay[right], replay[left]
-            changes.extend((left, right))
-        elif "drop_last" in operation:
-            replay.pop()
-            changes.append(len(replay))
-        elif splice := operation.get("splice"):
-            first, last = (positions[kind] for kind in splice["range"])
-            replay[first:last + 1] = [events[positions[kind]].copy() for kind in splice["events"]]
-            changes.append(first)
-        elif copy_row := operation.get("copy_row"):
-            destination, source = (positions[kind] for kind in copy_row)
-            replay[destination] = events[source].copy()
-            changes.append(destination)
-        else:
-            index = positions[operation["event"]]
-            if "source_event" in operation:
-                value = events[positions[operation["source_event"]]][operation["field"]]
-            else:
-                value = operation["value"]
-            replay[index][operation["field"]] = value
-            changes.append(index)
-    refusal = min(changes) + case["refusal_offset"] if "refusal_offset" in case else None
-    check_residence_trace(args, scratch, case, replay, refusal, extended=extended)
-    for control_number, control in enumerate(case.get("projection_controls", []), 1):
-        index = positions[control["event"]]
-        altered = deepcopy(observed)
-        altered["events"][index][control["field"]] = control["value"]
-        label = f"{case['name']}-projection-control-{control_number}"
-        checked = project_residence_trace(args, scratch, label, altered)
-        if checked.returncode != 1 or f"composed observation {index + 1}:" not in checked.stderr:
-            raise ValueError(f"{label}: expected refusal for {control['field']} at observation {index + 1}: {checked.stderr}")
-
-
-def model_copy(scratch, case):
-    directory = scratch / case["name"]
-    source = clone_file(Path(case["source"]), directory)
-    for mutation in case.get("mutations", []):
-        replace_once(directory / mutation["file"], mutation["find"], mutation["replace"])
-    return source, directory
-
-
-def verify_smt_case(args, scratch, case):
-    source, directory = model_copy(scratch, case)
-    name = case["name"]
-    checked = run_case([args.z3, str(source.relative_to(directory))], directory, args.evidence, name)
-    if checked.returncode or checked.stdout.split() != case["outcomes"]:
-        raise ValueError(f"{name}: expected SMT results {case['outcomes']}")
-    print(f"{name}: expected SMT results observed")
-
-
-def archive_sources(source, paths):
-    with subprocess.Popen(["git", "archive", "--format=tar", "HEAD", *paths], cwd=ROOT, stdout=subprocess.PIPE) as git:
-        with tarfile.open(fileobj=git.stdout, mode="r|") as archive:
-            archive.extractall(source, filter="data")
-        if git.wait():
-            raise ValueError("Could not capture the production source at HEAD")
-
-
-RESIDENCE_PROJECTOR_INPUTS = (
-    Path("verification/rtdb/RTDB/Reclaim/ResidenceProjection.lean"),
-    Path("rust/crates/reclaim/qualification/ResidenceProjectionMain.lean"),
-)
-
-
-def prepare_residence_projector(args, scratch):
-    source = scratch / "residence-projector"
-    source.mkdir()
-    module_source, launcher = RESIDENCE_PROJECTOR_INPUTS
-    package = Path("verification/rtdb")
-    module = module_source.relative_to(package)
-    archive_sources(source, map(str, RESIDENCE_PROJECTOR_INPUTS))
-    compiled = (source / "compiled" / module).with_suffix(".olean")
-    compiled.parent.mkdir(parents=True)
-    checked = run_case([args.lean, f"--root={source / package}", "-o", str(compiled), str(source / package / module)],
-                       source / package, args.evidence, "lean-residence-projector-build")
-    if checked.returncode:
-        raise ValueError(f"residence projector build failed: {checked.stdout}{checked.stderr}")
-    (args.evidence / "lean-residence-projector-inputs.json").write_text(json.dumps({
-        "lean": args.lean,
-        "inputs": {str(path): hashlib.sha256((source / path).read_bytes()).hexdigest()
-                   for path in RESIDENCE_PROJECTOR_INPUTS},
-    }, indent=2) + "\n")
-    return [args.lean, "--run", str(source / launcher)]
 
 
 def replay_native_cases(args, scratch, names):
@@ -709,16 +451,10 @@ def replay_native_cases(args, scratch, names):
 
 def main():
     cases = registered_cases()
-    tools = {case["tool"] for case in cases}
     parser = argparse.ArgumentParser(description=__doc__)
-    for tool in ("lean", "tlc"):
-        if tool in tools or (tool == "tlc" and "residence" in tools):
-            parser.add_argument(f"--{tool}")
-        else:
-            parser.set_defaults(**{tool: None})
+    parser.add_argument("--lean")
     parser.add_argument("--verus")
-    parser.add_argument("--z3", default=os.environ.get("VERUS_Z3_PATH"))
-    parser.add_argument("--java")
+    parser.add_argument("--z3", default=os.environ.get("VERUS_Z3_PATH"), help="the solver Verus runs on")
     native = parser.add_mutually_exclusive_group()
     native.add_argument("--native-replay", action="store_true")
     native.add_argument("--native-cargo-case", choices=NATIVE_CASES, action="append")
@@ -726,14 +462,14 @@ def main():
     parser.add_argument("--worker-stack-artifact", type=Path, help="pinned prebuilt statement test artifact manifest")
     parser.add_argument("--evidence", type=Path)
     listing = parser.add_mutually_exclusive_group()
-    listing.add_argument("--list", action="store_true", help="list registered Lean, TLC and residence cases")
+    listing.add_argument("--list", action="store_true", help="list registered Lean cases")
     listing.add_argument("--check-case-list", action="store_true", help="validate registered case inputs and retained original cases")
     listing.add_argument("--selftest-verus-coverage", action="store_true", help="test required function evidence")
     args = parser.parse_args()
     if args.selftest_verus_coverage:
         verus_coverage_selftest()
     if args.list:
-        print("\n".join(sorted(case["name"] for case in cases if case["tool"] in PARITY_TOOLS)))
+        print("\n".join(sorted(case["name"] for case in cases)))
         return
     if args.check_case_list:
         check_case_list(cases)
@@ -755,30 +491,22 @@ def main():
         with tempfile.TemporaryDirectory(prefix="rtdb-native-evidence-") as scratch:
             replay_native_cases(args, Path(scratch), dict.fromkeys(args.native_cargo_case))
         return
-    required = {"verus", "z3", "evidence"} | tools & {"lean", "tlc"}
-    if "residence" in tools:
-        required.add("tlc")
-    if "tlc" in required:
-        required.add("java")
-    if missing := [f"--{name}" for name in sorted(required) if getattr(args, name) is None]:
+    required = ("evidence", "lean", "verus", "z3")
+    if missing := [f"--{name}" for name in required if getattr(args, name) is None]:
         parser.error(f"the following arguments are required: {', '.join(missing)}")
-    if args.java:
-        java_check = subprocess.run([args.java, "-version"], capture_output=True, text=True)
-        major = re.search(r'version "(\d+)', java_check.stderr + java_check.stdout)
-        if java_check.returncode or not major or int(major.group(1)) < 21:
-            parser.error(f"--java must be Java 21 or newer (got: {(java_check.stderr or java_check.stdout).strip().splitlines()[:1]})")
     if os.environ.get("BIJECTION_LOCAL_EXECUTION") != "owner-authorized":
         parser.error("local proof execution requires BIJECTION_LOCAL_EXECUTION=owner-authorized")
     args.evidence = args.evidence.resolve()
     args.evidence.mkdir(parents=True, exist_ok=False)
     supplied_tools = {name: getattr(args, name) for name in
-                      ("lean", "verus", "z3", "java", "tlc") if getattr(args, name)}
+                      ("lean", "verus", "z3") if getattr(args, name)}
     tools = {}
     for name, supplied in supplied_tools.items():
         executable = Path(shutil.which(supplied) or supplied).resolve()
         setattr(args, name, str(executable))
         with executable.open("rb") as handle:
             tools[name] = {"path": str(executable), "sha256": hashlib.file_digest(handle, "sha256").hexdigest()}
+    args.verus_env = os.environ | {"VERUS_Z3_PATH": args.z3}
     (args.evidence / "run.json").write_text(json.dumps({
         "revision": args.revision,
         "native_replay": args.native_replay,
@@ -787,21 +515,15 @@ def main():
     source_paths = {
         Path(__file__).resolve(),
         ROOT / "verification/native_cases.py",
-        ROOT / "verification/rtdb/gate.py",
         ROOT / "verification/cases/original-list.txt",
-        ROOT / "verification/smt/rank-bound.smt2",
-        ROOT / "verification/smt/rank-witness.smt2",
-        ROOT / "verification/smt/rank-cutoff-order.smt2",
     }
     source_paths.update((ROOT / "verification/cases").glob("*.json"))
-    source_paths.update(ROOT / relative for case in cases for relative in case_inputs(case))
+    source_paths.update(ROOT / relative for case in cases for relative in case["files"])
     for manifest in (ROOT / "verification/verus").glob("*/area.json"):
         source_paths.add(manifest)
         source_paths.update(ROOT / relative for relative in verus_paths(manifest))
         if json.loads(manifest.read_text()).get("foreign_contracts"):
             source_paths.add(ROOT / "verification/verus/foreign_contracts/leaves.json")
-    if any(case.get("project_trace") for case in cases if case["tool"] == "residence"):
-        source_paths.update(ROOT / path for path in RESIDENCE_PROJECTOR_INPUTS)
     source_paths.update(ROOT / path for path in (
         "rust/crates/text/src/score/weights.rs",
         "rust/crates/text/src/score/mod.rs",
@@ -884,13 +606,9 @@ def main():
         directory = Path(scratch)
         if args.native_replay:
             replay_bounded_worker_stack(args, directory)
-        if any(case.get("project_trace") for case in cases if case["tool"] == "residence"):
-            args.residence_projector = prepare_residence_projector(args, directory)
-        verify_registered(args, directory, cases, "lean", "tlc", "residence")
+        for case in cases:
+            verify_lean_case(args, directory, case)
         verify_verus(args, directory)
-        verify_rank_bound(args, directory)
-        verify_registered(args, directory, cases, "smt")
-        verify_rank_cutoff_order(args, directory)
         if args.native_replay:
             replay_native_cases(args, directory, NATIVE_CASES)
 

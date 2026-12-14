@@ -1,11 +1,16 @@
-"""Shared tool admission and outcome handling for the RTDB verification runners."""
+"""Shared tool admission for the RTDB verification runners."""
 
-import hashlib
+from __future__ import annotations
+
+import argparse
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
+
+if sys.version_info < (3, 11):
+    raise SystemExit("the RTDB verification runners require Python 3.11 or newer")
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
@@ -19,12 +24,6 @@ def tool_environment():
         ["/bin/sh", "-c", '. "$1" && env -0', "tools.env", str(HERE / "tools.env")],
     )
     env = dict(item.decode().split("=", 1) for item in result.split(b"\0") if item)
-    if not env["RTDB_JAVA"]:
-        candidates = [
-            Path("/opt/homebrew/opt/openjdk@21/bin/java"),
-            Path.home() / ".local/share/mise/installs/java/temurin-21/bin/java",
-        ]
-        env["RTDB_JAVA"] = str(next((path for path in candidates if path.is_file()), "java"))
     env["VERUS_Z3_PATH"] = env["RTDB_Z3"]
     return env
 
@@ -45,45 +44,6 @@ def changed_paths(revision_range):
 def guarded(command, env, *, heavy=False):
     wrapper = [env["RTDB_HEAVY"]] if heavy else []
     return ["env", GUARD, *wrapper, *map(str, command)]
-
-
-def test_count(output):
-    return sum(map(int, re.findall(r"^test result: ok\. (\d+) passed;", output, re.M)))
-
-
-def sole_trailing_property(config, name):
-    source = config.read_text()
-    if len(re.findall(r"\bPROPERT(?:Y|IES)\b", source)) != 1:
-        return False
-    lines = [line for raw in source.splitlines() if (line := raw.split(r"\*", 1)[0].strip())]
-    return bool(lines) and lines[-1].split() in (["PROPERTY", name], ["PROPERTIES", name])
-
-
-def gate_result(command, returncode, output, *, tlc=False, violation=None, config=None):
-    if tlc:
-        if violation:
-            kind, _, name = violation.partition(":")
-            if kind == "temporal":
-                expected = f"Temporal property {name} was violated"
-            elif kind == "action":
-                expected = f"Action property {name} is violated"
-            else:
-                expected = f"Invariant {violation} is violated"
-            ending = r"(?:\.| by the initial state:)?" if kind not in {"temporal", "action"} else r"\.?"
-            if returncode and re.search(rf"^(?:Error: )?{re.escape(expected)}{ending}$", output, re.M):
-                return 0, f"observed {expected}"
-            if (kind == "temporal" and returncode == 13 and config is not None
-                    and "Error: Temporal properties were violated." in output.splitlines()
-                    and sole_trailing_property(config, name)):
-                return 0, f"observed {expected} (sole configured property)"
-            return 1, f"expected {expected}"
-        if returncode or "No error has been found." not in output or not re.search(
-            r"[1-9][0-9,]* distinct states found, 0 states left on queue", output,
-        ):
-            return 1, "TLC did not complete exploration"
-    if returncode == 0 and command[:2] == ["cargo", "test"] and test_count(output) == 0:
-        return 1, "cargo test reported no passing tests"
-    return returncode, ""
 
 
 def probe(env, names):
@@ -108,16 +68,6 @@ def probe(env, names):
                 rf"(?s)Version: {re.escape(env['RTDB_VERUS_VERSION'])}\b.*"
                 rf"Toolchain: {re.escape(env['RTDB_VERUS_RUST_VERSION'])}\b")
         version("z3", [env["RTDB_Z3"], "--version"], rf"version {re.escape(env['RTDB_Z3_VERSION'])}\b")
-    if "tlc" in names:
-        version("java", [env["RTDB_JAVA"], "-version"], rf'version "{env["RTDB_JAVA_MAJOR"]}(?:[."]|-)')
-        try:
-            with Path(env["RTDB_TLC"]).open("rb") as jar:
-                digest = hashlib.file_digest(jar, "sha256").hexdigest()
-            versions["tlc"] = f"release {env['RTDB_TLC_RELEASE']} (sha256 {digest})"
-            if digest != env["RTDB_TLC_SHA256"]:
-                errors.append(f"TLC: {env['RTDB_TLC']} does not match the pinned release checksum")
-        except OSError as error:
-            errors.append(f"TLC: {error}")
     if "cargo" in names:
         version("cargo", ["cargo", "--version"], r"^cargo \d+")
         version("rustc", ["rustc", "--version"], r"^rustc \d+")
@@ -137,3 +87,40 @@ def wait_for_disk():
     while shutil.disk_usage(Path.home()).free < MIN_FREE:
         print("Waiting for 30 GiB of free disk before starting the next build", flush=True)
         time.sleep(60)
+
+
+def selftest():
+    import unittest
+
+    class GateTests(unittest.TestCase):
+        def test_tool_environment_exports_every_pinned_tool(self):
+            env = tool_environment()
+            for name in ("RTDB_VERUS", "RTDB_Z3", "RTDB_HEAVY", "RTDB_LEAN", "RTDB_LAKE",
+                         "RTDB_VERUS_VERSION", "RTDB_VERUS_RUST_VERSION", "RTDB_Z3_VERSION", "RTDB_LEAN_TOOLCHAIN"):
+                self.assertTrue(env[name], name)
+            self.assertEqual(env["VERUS_Z3_PATH"], env["RTDB_Z3"])
+            self.assertFalse({name for name in env if "TLC" in name or "JAVA" in name})
+
+        def test_guarded_commands_carry_the_owner_authorization(self):
+            env = {"RTDB_HEAVY": "/heavy"}
+            self.assertEqual(guarded(["verus", Path("proof.rs")], env), ["env", GUARD, "verus", "proof.rs"])
+            self.assertEqual(guarded(["verus"], env, heavy=True), ["env", GUARD, "/heavy", "verus"])
+
+        def test_probe_reports_free_disk_without_running_unrequested_tools(self):
+            versions, errors = probe({}, set())
+            self.assertEqual(versions.keys(), {"free_disk_gib"})
+            self.assertEqual(errors, [])
+
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(GateTests)
+    return 0 if unittest.TextTestRunner().run(suite).wasSuccessful() else 1
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--selftest", action="store_true", required=True, help="test the shared tool admission")
+    parser.parse_args()
+    return selftest()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

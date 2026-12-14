@@ -470,7 +470,7 @@ The SWB1–SWB2 rows retire the staged helper and its checks.
 
 | Law | Binding and rejected mutation |
 | --- | --- |
-| Family visibility and original outcome | `FamilyHead.tla` requires both create-only preparations and one quorum-selected journal. A lease-only read can expose the mask at a former leader's saved prefix after the majority commits a closure. An erased voter reusing its identity can provide the second vote for a leader missing the committed entry. |
+| Family visibility and original outcome | The retired `FamilyHead` TLA+ model required both create-only preparations and one quorum-selected journal. A lease-only read can expose the mask at a former leader's saved prefix after the majority commits a closure. An erased voter reusing its identity can provide the second vote for a leader missing the committed entry. |
 | Closed-set purge and held custody | The same journal orders the pin, exact authorization, freeze and terminal certificate. The attachment control authorizes a version shared by A and B using only closed B, allowing destruction while A holds the version. Cases also exercise the forced boundary, exact proof pages, rewrite reopening and dirty restore invalidation. |
 | Recovery shipping | The proof covers each admitted destination through its terminal outcome and four destruction facts. The controls exercise an unregistered shipment and a late rollover from an admitted first destination into an unregistered second bucket. |
 | Replica inventory identity | `recovery-certificate` requires the exact database, position and operation ordinal at the witnessed freeze. A frozen sibling erasure at the same batch position supplies no evidence. |

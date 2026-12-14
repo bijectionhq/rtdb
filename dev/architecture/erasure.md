@@ -150,7 +150,7 @@ The finite model has independent regional preparations and reads based on the wi
 It exercises exact retry after competition, post-expiry tenure fencing, restore invalidation and terminal recovery evidence.
 It also models a version shared between a pinned unit and a closed unit, a read at a partitioned former leader, a stale election after voter disk loss, and shipment rollover between two recovery buckets.
 E2 uses verified Raft or an existing proven consensus implementation, quorum-confirmed ReadIndex and a fresh membership identity after disk loss.
-E2 and E4 activation require final-phase TLC results and concrete E2 fault evidence as recorded in `VERIFY-DEBT.md`.
+E2 and E4 activation require final-phase Lean results in `RTDB.Erase` and concrete E2 fault evidence as recorded in `VERIFY-DEBT.md`.
 
 `Data.ReadRecoveryCertificate` uses the database's writer route and verifies the exact database and writer generation for a caller with unrestricted Read.
 The serving writer revalidates the bound scope before answering.

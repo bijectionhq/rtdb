@@ -43,7 +43,7 @@
 -- EraseStatus uses Erase, and RaiseFloor requires a proved configured control grant and a serving writer seat.
 -- Native Transact admits erasure independently in both branches, and a session checks SQL and document erasure before staging and commitment.
 -- Public staging and publication APIs refuse an erase in a part or terminal mutation.
--- Future family-head activation requires the shared FamilyHead model in verification/tla.
+-- Future family-head activation requires a shared FamilyHead model in the Lean `RTDB.Erase` namespace.
 -- It specifies the witness-selected preparation, original outcomes, late accepted prefixes, holds and recovery shipping before the active rules below may change.
 -- Each regional preparation registers custody before acquiring its digest objects.
 -- Only a quorum-confirmed committed entry at the preparation's successor revision resolves its outcome and permits regional settlement to fence that preparation.

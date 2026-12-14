@@ -62,15 +62,7 @@
           "pattern": "^[a-zA-Z0-9_.-]+$"
         },
         "tool": {
-          "enum": [
-            "lean",
-            "tlc",
-            "apalache",
-            "residence",
-            "mcrl2",
-            "autohyper",
-            "smt"
-          ]
+          "const": "lean"
         },
         "order": {
           "type": "integer"
@@ -121,76 +113,6 @@
           "items": {
             "$ref": "#/$defs/mutation"
           }
-        },
-        "source": {
-          "type": "string"
-        },
-        "config": {
-          "type": "string"
-        },
-        "mutation": {
-          "$ref": "#/$defs/mutation"
-        },
-        "violation": {
-          "type": "string"
-        },
-        "check_only": {
-          "type": "string"
-        },
-        "invariant": {
-          "type": "string"
-        },
-        "length": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "counterexample": {
-          "type": "string"
-        },
-        "trace_file": {
-          "type": "string"
-        },
-        "project_trace": {
-          "type": "boolean"
-        },
-        "refusal_offset": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "operations": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "projection_controls": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": [
-              "event",
-              "field",
-              "value"
-            ]
-          }
-        },
-        "outcomes": {
-          "$ref": "#/$defs/strings"
-        },
-        "formula": {
-          "type": "string"
-        },
-        "verdict": {
-          "type": "string"
-        },
-        "witness": {
-          "type": "boolean"
-        },
-        "contract": {
-          "type": "string"
-        },
-        "equivalent": {
-          "type": "boolean"
         }
       }
     }

@@ -47,6 +47,22 @@
           "replace": "(manifest table).isSome"
         }
       ]
+    },
+    {
+      "order": 504,
+      "name": "lean-checkpoint-table-manifest-trust-path",
+      "expect": {
+        "failed_theorems": [
+          "acceptance_preserves_each_bound_table"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Repr/Catalog/CheckpointManifest.lean",
+          "find": "manifest table = some (digest (observed table))",
+          "replace": "(manifest table).isSome"
+        }
+      ]
     }
   ]
 }

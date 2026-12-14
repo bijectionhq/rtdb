@@ -1,0 +1,41 @@
+[
+  {
+    "event": "capture-fresh",
+    "field": "loglet",
+    "value": "unknown-ensemble"
+  },
+  {
+    "event": "capture-fresh",
+    "field": "decision",
+    "value": "other-prefix"
+  },
+  {
+    "event": "authorize-version",
+    "field": "recovery_root",
+    "value": "other-closure"
+  },
+  {
+    "event": "revoke-key",
+    "field": "key_slot",
+    "value": "different-key"
+  },
+  {
+    "event": "remove-version",
+    "field": "publication",
+    "value": {
+      "key": "outside",
+      "version": "replacement",
+      "epoch": 0
+    }
+  },
+  {
+    "event": "copy-fork",
+    "field": "destination",
+    "value": "another-fork"
+  },
+  {
+    "event": "collect-receipt",
+    "field": "attempt",
+    "value": "other-attempt"
+  }
+]
