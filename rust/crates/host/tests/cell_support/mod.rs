@@ -1326,10 +1326,11 @@ impl Node {
     }
 
     /// One erase-only submit as pool ingress sends it (data-api's adapter exchange, 8638548935): a serving writer is
-    /// asked first, and asked again for erasure when the database answers `rtdb/suspended`; the erase of the `docs`
-    /// entities `ids` then runs on the writer reached, held in use for it.
-    pub async fn erase_through_ingress(&self, db: Db, ids: &[i64]) -> Result<()> {
+    /// asked first, and asked again for erasure when the database answers `rtdb/suspended`; the unit erasure runs
+    /// on the writer reached, held in use for it.
+    pub async fn erase_through_ingress(&self, db: Db, unit: Vec<u8>) -> Result<()> {
         use rtdb_cell::agent::mover::{AdapterOrigin, AdapterWriter};
+        use rtdb_typed::submit::{EraseUnits, Evidence, Mutation, Submit, SubmitSeal};
         let db_id = DatabaseId::from(db.0);
         let client = || AdapterOrigin::Client { proof: rtdb_crypto::ConnectionProof::Anonymous, remote: None };
         let mover = self.agent.mover();
@@ -1340,10 +1341,21 @@ impl Node {
         let AdapterWriter::Local { catalog, hold } = target else {
             return Err(Anomaly::from_code(NOT_LOCAL, "The erase's writer is on another node"));
         };
-        let op = RowEffect::Erase { table: docs(), ids: ids.iter().copied().map(EntityId::Integer).collect(), permit_digest: None };
-        let erased = self.transact_on(&catalog, op, uuid::Uuid::new_v4().into_bytes(), Vec::new()).await.map(drop);
+        let database = self.server.node().catalog().database(&catalog)?;
+        let writer = database.serving().placed();
+        let bound = writer.adapter_submit_writer().await?;
+        let (receipt, _) = writer.adapter_submit(bound.epoch, [7; 32], Submit {
+            database_id: rtdb_value::coord::LogId::of(db_id).bytes(),
+            retry_key: uuid::Uuid::new_v4().as_bytes().to_vec(),
+            guards: vec![],
+            ops: vec![Mutation::Erase(EraseUnits { units: [unit].into(), permit: [8; 32], hold: None })],
+            alternative: None,
+            within: None,
+        }, SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted(),
+        &CancellationToken::new()).await?;
         drop(hold);
-        erased
+        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "the typed erasure applies");
+        Ok(())
     }
 
     async fn transact(&self, db: Db, op: impl Into<Effects>, key: [u8; 16]) -> Result<Receipt> {

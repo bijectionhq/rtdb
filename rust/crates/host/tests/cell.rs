@@ -2683,20 +2683,48 @@ async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
 #[tokio::test(flavor = "multi_thread")]
 async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both_record() {
     use rtdb_cell::agent::{mover::AdapterOrigin, residency::WakeKind};
-    use rtdb_value::{coord::DatabaseId, error::{ConflictKind, Kind}};
+    use rtdb_typed::{
+        model::{ColumnDef, ColumnType, TableDef, TableName, Value},
+        submit::{Evidence, Mutation, PutRow, Submit, SubmitSeal, Term},
+    };
+    use rtdb_value::{coord::{DatabaseId, LogId}, error::{ConflictKind, Kind}};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
     let db = cell.create("orders", &node).await.unwrap();
-    node.put(db, &[(1, "erased"), (2, "erased too"), (3, "kept")]).await.unwrap();
-    let writer_epoch = node.serving_scope(db).await.unwrap().r#ref.writer_epoch;
+    let db_id = DatabaseId::from(db.0);
+    let (_, hold) = node.agent().residency().wake(db_id, WakeKind::Demand).await.unwrap();
+    let hold = hold.expect("the seed submit holds the serving seat");
+    let seat = node.agent().seats().held(db).unwrap();
+    let writer = seat.handle();
+    let writer_epoch = writer.adapter_writer().await.unwrap().epoch;
+    let table = TableName::new("app", "rows").unwrap();
+    let unit = |id| vec![b'u', id];
+    let define = Mutation::Define(TableDef {
+        table: table.clone(),
+        columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
+        indexes: vec![], valid_time: false, expires: false, place_by: None,
+    });
+    let rows = [(1, "erased"), (2, "erased too"), (3, "kept")].into_iter().map(|(id, value)| Mutation::Put {
+        table: table.clone(),
+        row: PutRow {
+            bound_debits: Default::default(), id: vec![id], place: b"home".to_vec(),
+            units: [unit(id)].into(), valid_from: None, valid_to: None, expires: None,
+            columns: [("value".into(), Term::Value(Value::Utf8(value.into())))].into(),
+        },
+    });
+    let (seeded, _) = writer.adapter_submit(writer_epoch, [7; 32], Submit {
+        database_id: LogId::of(db_id).bytes(), retry_key: vec![1; 16], guards: vec![],
+        ops: std::iter::once(define).chain(rows).collect(), alternative: None, within: None,
+    }, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(matches!(seeded.adapter, Some(Evidence::Applied { .. })), "the three seeded rows apply");
+    drop(hold);
     let identity = SuspensionId { database_id: db.0, writer_epoch, retry_key: vec![9; 16] };
     let suspended = node.suspend(db, identity).await.unwrap();
     assert!(matches!(suspended, LifecycleOutcome::Suspended { .. }));
     assert!(matches!(head(&node, db).await, Head::Cold(..)), "the suspension parked the database");
     let parked = node.head_version(db).await.unwrap().1;
 
-    let db_id = DatabaseId::from(db.0);
     let (_, hold) = node.agent().residency().wake(db_id, WakeKind::Erasure).await.unwrap();
     let hold = hold.expect("the first erase holds the transient seat");
     for (origin, wake) in [
@@ -2708,11 +2736,11 @@ async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both
         };
         assert!(refusal.is(&Kind::Conflict(ConflictKind::Suspended)));
     }
-    node.erase_through_ingress(db, &[1]).await.expect("the first erase-only submit records");
+    node.erase_through_ingress(db, unit(1)).await.expect("the first erase-only submit records");
     drop(hold);
     let first = node.head_version(db).await.unwrap().1;
     assert!(first > parked, "the first erase advanced the head");
-    node.erase_through_ingress(db, &[2]).await.expect("the second erase-only submit records behind it");
+    node.erase_through_ingress(db, unit(2)).await.expect("the second erase-only submit records behind it");
     let second = node.head_version(db).await.unwrap().1;
     assert!(second >= first, "the second erase ran on the held erase-only seat or a fresh one");
     node.kill().await;
