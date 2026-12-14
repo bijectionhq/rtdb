@@ -3253,6 +3253,10 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - Per commit: `docs(proof-tasks): add holistic-RTDB design paths, resolve Pass P target format, and queue Pass P1-P6 proof tasks` (px-specs, Pass P §1-§4, X2', X3, X4', X11). Built: no. From repository root, run `dev/lint-vocabulary.sh` (docs-only commit; Codex proof lanes execute `lake build` and `cargo verus` when implementing Pass P1-P6).
 - Per commit: `feat(net): create rtdb-net crate with Network port, TcpNetwork, MemoryNetwork, stream fault decorator, and contract suite` (ox-assembly, Pass O §2, §3.2, N5, N10(b), N23). Built: no. From repository root, run `cargo test --locked -p rtdb-net`.
+  The shared suite passes on `TcpNetwork` on `127.0.0.1`, using an ephemeral listener and a reserved port without a listener for the refusal step.
+  The IPv4-only run (`cargo test --locked -p rtdb-net --lib contract::tests:: -- --skip contract::tests::an_ipv6_wildcard_accepts_only_ipv6_connections`) passed 13 tests, including the memory contract and the `MemberNetwork` IPv4 refusal.
+  The existing `observing_wall_expiry_permanently_closes_peer_io_before_monotonic_expiry` test failed during the in-memory TLS handshake with `broken pipe`, also reproduced in isolation on `origin/main` at `97d4b83043`.
+  `MemberNetwork` requires native IPv6 for the shared echo contract.
 
 - Per commit: `docs(spec): create flat spec/ directory with 17 subsystem Allium specs and update AGENTS.md` (px-specs, Pass P §1-§3, X2'(d'), X3, X13, SHARD-v1, DEVIATIONS 1-11). Built: no. From repository root, run `dev/lint-vocabulary.sh` (specs-only; `spec-lean` elaboration runs under Pass P1).
 - Per commit: `refactor(blob,store,keys,identity): add always-compiled memory ports, passive fault decorators, and contract suites, delete store::directory::test_store` (ox-assembly, Pass O §3.2, I14-01, I14-10, N10(b), N23). Built: no. From repository root, run `cargo test --locked -p rtdb-blob --lib contract`, `cargo test --locked -p rtdb-store`, `cargo test --locked -p rtdb-keys`, and `cargo test --locked -p rtdb-identity --lib contract`.

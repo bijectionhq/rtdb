@@ -453,12 +453,17 @@ mod tests {
 
     #[tokio::test]
     async fn tcp_network_passes_the_byte_transport_contract() {
+        let loopback = std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, 0));
+        let reservation = tokio::net::TcpSocket::new_v4().unwrap();
+        reservation.bind(loopback).unwrap();
+        let missing_addr = reservation.local_addr().unwrap();
         let clock = rtdb_effects::system::monotonic();
         exercise(
             Arc::new(crate::TcpNetwork::new(clock)),
-            "127.0.0.1:0".parse().unwrap(),
-            "127.0.0.1:0".parse().unwrap(),
-        ).await;
+            loopback.into(),
+            missing_addr.into(),
+        )
+        .await;
     }
 
     #[tokio::test]
