@@ -13,7 +13,8 @@ Crates split for sharp, composable concepts, one concept per crate with dependen
 | `catalog`, `functions`, `aggregate`, `kernel`, `lift`, `cast`, `interval_cast`, `value_ops`, `types`, `series`, `context`, `env`, `pg_catalog`, `volatility`, `errors` | The single definition of the query language | each other | 13 crates |
 
 `java_unicode_data.rs` is 85,294 of the crate's 98,265 lines.
-Its header names `tools/generate_java_unicode.py` as its generator, but no such file exists in RTDB, so there is no output path to update; the file moves byte for byte.
+Its header names a generator that is absent from RTDB.
+The file moved byte for byte.
 
 ## Cycles
 
