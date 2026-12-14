@@ -1,0 +1,211 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/rtdb/RTDB/Erase/FamilyHead.lean"
+    ],
+    "files": [
+      "verification/rtdb/RTDB/Erase/FamilyHead.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 505,
+      "name": "lean-family-head",
+      "expect": {}
+    },
+    {
+      "order": 506,
+      "name": "lean-family-head-store-cas",
+      "expect": {
+        "failed_theorems": [
+          "advance_is_exact"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Erase/FamilyHead.lean",
+          "find": "if attempt.revision = journal.length + 1 ∧ preparedEverywhere = true then",
+          "replace": "if preparedEverywhere = true then"
+        }
+      ]
+    },
+    {
+      "order": 507,
+      "name": "lean-family-head-omit-attachment",
+      "expect": {
+        "failed_theorems": [
+          "pin_on_any_attachment_survives"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Erase/FamilyHead.lean",
+          "find": "versionAffected s && sharedAttachments.contains unit",
+          "replace": "s.closed unit"
+        }
+      ]
+    },
+    {
+      "order": 508,
+      "name": "lean-family-head-lease-read",
+      "expect": {
+        "failed_theorems": [
+          "read_basis_keeps_every_committed_close"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Erase/FamilyHead.lean",
+          "find": "| .formerLeader => if s.formerIsolated then none else some s.committed",
+          "replace": "| .formerLeader => if s.formerIsolated then some s.saved else some s.committed"
+        }
+      ]
+    },
+    {
+      "order": 509,
+      "name": "lean-family-head-reuse-voter",
+      "expect": {
+        "failed_theorems": [
+          "elected_leader_holds_every_commit",
+          "fresh_identity_is_not_reused"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Erase/FamilyHead.lean",
+          "find": "⟨freshIdentity lost.id, committed⟩",
+          "replace": "lost"
+        }
+      ]
+    },
+    {
+      "order": 510,
+      "name": "lean-family-head-split-root-publication",
+      "expect": {
+        "failed_theorems": [
+          "published_catalog_root_is_inventoried"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Erase/FamilyHead.lean",
+          "find": "[{ catalog := some root, inventory := root :: head.inventory }]",
+          "replace": "[{ head with catalog := some root }, { catalog := some root, inventory := root :: head.inventory }]"
+        }
+      ]
+    },
+    {
+      "order": 511,
+      "name": "lean-family-head-reclaim-open-epoch",
+      "expect": {
+        "failed_theorems": [
+          "reclaimed_material_never_wins"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Erase/FamilyHead.lean",
+          "find": "(∀ attempt ∈ prepared, digest ∈ attempt.digests → Decided journal attempt) ∧ ¬ Committed journal digest",
+          "replace": "True ∧ ¬ Committed journal digest"
+        }
+      ]
+    },
+    {
+      "order": 512,
+      "name": "lean-family-head-reclaim-committed-material",
+      "expect": {
+        "failed_theorems": [
+          "reclaimed_material_never_wins"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Erase/FamilyHead.lean",
+          "find": "(∀ attempt ∈ prepared, digest ∈ attempt.digests → Decided journal attempt) ∧ ¬ Committed journal digest",
+          "replace": "(∀ attempt ∈ prepared, digest ∈ attempt.digests → Decided journal attempt) ∧ True"
+        }
+      ]
+    },
+    {
+      "order": 513,
+      "name": "lean-family-head-ignore-retired-through",
+      "expect": {
+        "failed_theorems": [
+          "admitted_binding_outlives_retired_floor"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Erase/FamilyHead.lean",
+          "find": "expiry ≤ clock.keeperLower ∨ expiry ≤ clock.retiredThrough",
+          "replace": "expiry ≤ clock.keeperLower"
+        }
+      ]
+    },
+    {
+      "order": 514,
+      "name": "lean-family-head-expiry-equality",
+      "expect": {
+        "failed_theorems": [
+          "admitted_binding_outlives_keeper_bound"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Erase/FamilyHead.lean",
+          "find": "expiry ≤ clock.keeperLower ∨ expiry ≤ clock.retiredThrough",
+          "replace": "expiry < clock.keeperLower ∨ expiry ≤ clock.retiredThrough"
+        }
+      ]
+    },
+    {
+      "order": 515,
+      "name": "lean-family-head-regress-retired-through",
+      "expect": {
+        "failed_theorems": [
+          "retired_through_never_regresses"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Erase/FamilyHead.lean",
+          "find": "if clock.retiredThrough < clock.keeperLower then clock.keeperLower else clock.retiredThrough",
+          "replace": "clock.keeperLower"
+        }
+      ]
+    },
+    {
+      "order": 516,
+      "name": "lean-family-head-target-scope-only",
+      "expect": {
+        "failed_theorems": [
+          "closed_source_refuses_registration"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Erase/FamilyHead.lean",
+          "find": "!(s.targetClosed || s.sourceClosed)",
+          "replace": "!s.targetClosed"
+        }
+      ]
+    },
+    {
+      "order": 517,
+      "name": "lean-family-head-destroy-with-reach",
+      "expect": {
+        "failed_theorems": [
+          "destroyed_source_has_no_reach"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Erase/FamilyHead.lean",
+          "find": "s.sourceClosed && !(reaches s)",
+          "replace": "s.sourceClosed"
+        }
+      ]
+    }
+  ]
+}

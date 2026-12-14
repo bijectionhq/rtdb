@@ -903,5 +903,6 @@ rule FamilyEraseCompletesInTwoPhases {
 -- E4 enables time-only retirement after E1 and E2 admission, consensus and recovery prerequisites are qualified.
 -- Future family-head activation requires a shared FamilyHead model in the Lean `RTDB.Erase` namespace.
 -- E2 requires verified Raft or an existing proven consensus implementation, quorum-confirmed ReadIndex without leader leases and a newly committed voter identity after disk loss.
--- Witness and recovery activation require the final owner-phase TLC results and concrete faults for a partitioned former leader and disk-loss rejoin.
+-- That model is `RTDB.Erase.FamilyHead`: one witness journal, the shared two-unit version, quorum-confirmed reads, fresh voter identity, one-head publication with inventory, decided-epoch reclamation, the retired-through floor and source closure.
+-- Witness and recovery activation require the final owner-phase Lean results for that model and concrete faults for a partitioned former leader and disk-loss rejoin.
 -- VERIFY-DEBT.md records the E2 and E4 activation criteria and the implementation evidence still owed.

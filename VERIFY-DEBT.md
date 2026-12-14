@@ -737,6 +737,220 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 - `feat(keys): project each certified database with its live bucket end and witness time`: written and unrun `cargo test --locked -p rtdb-adapter-api --lib evidence::recovery_certificate::tests::wire_recovery_rejects_an_omitted_database_stale_chain_and_destroyed_or_expired_generation` and `cargo check --locked -p rtdb-keys -p rtdb-adapter-api -p rtdb-adapter-server -p rtdb-cell --tests`.
   The test checks that `VerifiedCellCut::certified` returns the manifest entry with the live window's bucket end and the verifying view's witness time, and refuses a database outside the cut.
   Before Control consumes it, map each certified database to Bijection's `VerifiedRecoveryCertificate` and check the bucket end against a changed class window and the witness time against an older view.
+- Recheck the hosted and embedded parity fixtures with `cargo test --locked -p rtdb-host --test session_serving primary_rows`, `cargo test --locked -p rtdb-host --test session_serving fuse` and `cargo test --locked -p rtdb-embedded --lib primary_rows`.
+- Exercise the written cutoff, bounded-window, rank comparator, complete-groups and cut-intent source mutants at qualification.
+- The observation cut still owes both calibrated omission witnesses through serve and replay and the authenticated legacy held-body and whole-query recipe byte and logical-frontier parity matrix.
+- The ranked wire cut still owes authorized local and follower admission and release races, fixed-key reply goldens, the full selector/carrier matrix, and the coordinated old-issuer fence and Bijection repin.
+
+## PC-D29 Google storage credential cut
+
+- Run `cargo test --locked -p rtdb-cloud-identity --lib managed_google_refresh_uses_only_the_bound_metadata_target` and `cargo test --locked -p rtdb-cloud-identity --lib developer_token_file_sources_load_and_refuse_empty_files`.
+  Run `cargo test --locked -p rtdb-deploy --lib gcs_credential_sources` and `cargo test --locked -p rtdb-gcs --lib`.
+  Qualify the managed account's initial exchange and renewal, failed metadata with no fallback, object TLS trust, and configured token-file replacement.
+  Verify dependency resolution with both lockfiles after removal of the implicit Google credential SDK.
+
+## PC-D29 Azure storage credential cut
+
+- Run `cargo test --locked -p rtdb-cloud-identity --lib azure_sdk_transport_keeps_the_exact_managed_token_endpoint`, `cargo test --locked -p rtdb-cloud-identity --lib developer_token_file_sources_load_and_refuse_empty_files`, and `cargo test --locked -p rtdb-azure --lib`.
+  Qualify the SDK constructors, VM and App Service managed refresh, trusted workload exchange, wrong tenant or endpoint, plaintext App Service literal address and file-backed rotation.
+  Verify dependency resolution with both lockfiles after disabling the SDK's default transport.
+
+## PC-D29 terminal peer I/O
+
+- Run `cargo test --locked -p rtdb-net --lib observing_wall_expiry_permanently_closes_peer_io_before_monotonic_expiry` and `cargo test --locked -p rtdb-net --lib a_verified_channel_wakes_a_blocked_read_at_peer_expiry`.
+  Qualify the paired deadline under monotonic regression, wall rollback, a blocked read or flush, and a fresh handshake after renewal.
+  Run the source mutation cases in `ShellTests.test_peer_io_lifetime_is_terminal` and the existing IPv6 and certificate admission controls.
+  The composed peer-channel and final relay handoff controls are still owed.
+
+## PC-D31 Wave 4 · SQL grammar, grouping and window characterization
+
+- Run `cargo test --locked -p rtdb-sql --test grammar_rejections --test group_by --test inline_xtql --test row_limits --test windows` for the written characterization fixtures.
+  Run `cargo test --locked -p rtdb-sql --test control --test identifiers --test binding --test strings --test periods --test returning --test window_order_projection --test explain` for the companion baseline rows.
+- Run `cargo test --locked -p rtdb-query-operators --lib window::page_tests` for the physical-admission fallback fixtures.
+  The written `late_window_inventory_refusal_reaches_replay_reservation_before_the_tail` baseline checks the typed 256-byte refusal, exactly two cursor pulls, zero spill and release of the retained budget.
+  Separately capture resident and spilled results and errors over identical input when inventory growth is refused and ordinary sorting can proceed, with an independent trace of reached key evaluation.
+- Run `cargo test --locked -p rtdb-host --features hosted --test wire window_callable_refusal_reaches_simple_batch_and_extended_prepare_at_their_existing_phases`, `cargo test --locked -p rtdb-host --features hosted --test flight flight_reports_reached_window_binding_and_exposes_only_public_window_fields`, and `cargo test --locked -p rtdb-ffi --lib embedded_c_abi_preserves_window_binding_and_public_result_fields`.
+  Also qualify `cargo test --locked -p rtdb-resolve --test returning`, `cargo test --locked -p rtdb-pgwire --lib scalar_membership_handoff_preserves_null_oid_and_saved_signature`, and `cargo test --locked -p rtdb-session --lib connection::write_retry`.
+- Run the N = 1 entry matrix in `dev/architecture/sql-parity.md` at the pre-cutover revision and retain observed lexical and bind phases, catalog and evaluation traces, logical and EXPLAIN outputs, old idle-image and first-Describe bytes, resolved retry, and governed hosted/embedded row and schema parity.
+  The SQL grammar, Session protocol and Query execution owners must sign the observed baseline and any permitted deltas.
+  The implementation lane ran no Rust tests, builds, proofs, byte captures or acceptance runs.
+
+## PC-D29 server-authenticated membership gossip
+
+- Run `cargo test --locked -p rtdb-cell --lib membership_gossips_log_entries_not_the_membership_to_a_keyless_client` and `cargo test --locked -p rtdb-cell --lib only_gossip_negotiates_without_a_client_certificate`.
+  Qualify exact server identity mismatch before frame release, a presented intermediate that expires first, buffered expiry followed by a wall rollback, and a fresh handshake after renewal.
+  Check existing gossip reply bytes and keyless client compatibility against the source controls in `membership-gossip-network`.
+
+## Erase B Wave 3 · non-founder targets
+
+- Updated and unrun: `cargo test --locked -p rtdb-cell --lib a_loss_successor_reads_the_live_founder_bound_after_its_parent_is_disposed` verifies that founder reads, raises and commissioning return NotAFounder for the loss successor while inherited reads still resolve the founder.
+- Updated and unrun: `cargo test --locked -p rtdb-host --features hosted --lib one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_the_sni_pool` and `cargo test --locked -p rtdb-adapter-protocol --lib founder_opening_status_round_trips_keep_the_definite_refusal`.
+## Erase B Wave 3 · original dated-work carrier
+
+- Written and unrun: `cargo test --locked -p rtdb-tx --lib a_dated_unit_keeps_its_ordered_stamp_and_fixed_expiry_in_the_transaction_batch`. It also refuses a dated batch copied across databases or positioned under a different aligned version or signed frame time.
+- Written and unrun: `cargo test --locked -p rtdb-tx --lib a_dated_unit_cannot_be_sealed_in_an_untimed_restore_frame` checks rejection before the writer can seal a transaction batch under a restore marker's untimed header.
+- At the format cut, recapture the authenticated TxBatch schema pin and affected record and receipt goldens. Run the pre-cut format refusal, exact committed retry and embedded/hosted carrier parity tests after the verified first-mint and class-policy ports mount.
+- Verify that both Submit arms and condition-created work, staged custody and Publish, native writes, imports and inherited fresh uses share the admitted expiry. Verify that raising the founder bound or policy does not move an expiry, and that replay of a committed decision does not re-admit it.
+- Written and unrun in `rtdb-typed`: `cargo test --locked -p rtdb-typed --lib erase::dated_work::tests`.
+  The shared judgment checks the exact request and issuance window, exact first-mint predecessor, missing mint and time evidence, and equality at the original unit or request expiry.
+  Run the written static mutation controls in `ShellTests.test_dated_work_admission_mutants`.
+  The local-origin control also rejects committed evidence from the deciding or a later position when its claimed time is older.
+- Live mounting still needs the durable class policy at mint and issuance, the positive first-mint or exact committed lineage opening, and the separately authenticated fixed-expiry request.
+  Both assemblies must open that evidence before the shared judgment, preserve exact outcome replay, and enforce the returned exclusive cutoff at keeper submission or embedded publication.
+  Coordinate the Bijection producer repin and PC-D25 authenticated format refusal before changing public request admission.
+
+## Erase B Wave 3 · E2 bucket recovery and E4 activation gate
+
+- Written and unrun: `cargo test --locked -p rtdb-host --test flight recovery_certificate_read_requires_exact_current_unrestricted_authority` and `cargo test --locked -p rtdb-adapter-api --lib every_data_rpc_travels_on_its_own_path`.
+  The disabled read must report typed unavailability after live scope admission, including on peer relay.
+  Before enabling success, mount the authoritative publication lookup and checked regional opening, verify freshness across the live destruction and issuance state and the current writer and pool signing slot, and check read authority again before releasing the answer.
+  Qualify malformed and replayed challenges, stale routes, revoked Read, a missing committed object, and an ambiguous newer publication which must hold the client's effect.
+- Written and unrun: `cargo test --locked -p rtdb-adapter-api --lib evidence::recovery_certificate_read::tests`.
+  The controls pin the canonical CBOR payload and exercise pool slot, activation, challenge, exact database and writer generation, both history coordinates, head identity, sealed bytes, generations and exclusive expiry.
+  Before live dispatch, exercise the same canonical bytes and the negative cases with Bijection's verifier and independently live bucket generations.
+- Updated and unrun: `cargo test --locked -p rtdb-keys --lib certificate_retry_uses_the_first_regions_exact_envelope` now checks a signed read with a distinct physical and logical coordinate, missing committed regional bytes, and quorum loss at the final family check.
+  The read reuses signed regional opening and checked restore material without exposing the image or registering recovery.
+  The published-read protocol reopens the selection after checking the regional copy and starts over on a different commit.
+  The test also covers a changed selection, a newer indeterminate outcome and affirmative absence.
+  Mount publication selection over the current witness before connecting the successful outcome to the authenticated Data route.
+  A definitive missing committed object maps to certificate integrity, and ambiguous lookup holds dispatch with typed unavailability.
+- E2 stays disabled until the final owner phase checks the Lean `RTDB.Erase.FamilyHead` model (`verification/rtdb/RTDB/Erase/FamilyHead.lean`) with its baseline, negative controls and reachability witnesses in `verification/cases/lean-FamilyHead.json`, qualifies the durable two-of-three witness in three independent regions with quorum-confirmed ReadIndex and no leader leases, and passes concrete runtime fault tests for a partitioned former leader and disk-loss rejoin under a newly committed voter identity.
+- E2 runtime wiring still needs that witness provider, create-only regional family-material and bucket adapters, durable shipping registrations and destruction and issuance journals, keeper-derived tenure and time, and the PC-D1 checked image installer with exact registration CAS and original outcome lookup. Qualify per-class independent current-image restart, the recovery window, restore through later closures, and worst-case physical key and issuance destruction in both regions. An unavailable region has no finite Replica settlement bound.
+- Written and unrun: `cargo test --locked -p rtdb-keys --lib family_head::recovery` and `cargo test --locked -p rtdb-keys --lib recovery_chain_opens_the_exact_committed_revision_and_requires_fresh_quorum`.
+- Written and unrun: `cargo test --locked -p rtdb-keys --lib regional_header_bytes_must_match_the_exact_witness_commitment`.
+  Run the rebound static controls in `ShellTests.test_family_head_mutants`.
+  Qualify both concrete regional media at the canonical header bytes boundary, including create-only exact readback, altered bytes, wrong digest and recovery from the surviving region.
+- Written and unrun: `cargo test --locked -p rtdb-keys --lib the_live_opening_checks_bucket_identity_policy_and_witnessed_expiry` covers a different key generation, a changed class window and witnessed expiry equality.
+- Written and unrun: `cargo test --locked -p rtdb-keys --lib a_live_recovery_bucket_cannot_offer_a_cut_below_the_signed_floor`.
+  Qualify a signed floor advancement during regional reads and a certificate retry while its stale create-only winner exists.
+  Run the written static mutation controls in `ShellTests.test_bucket_signed_floor_mutants`.
+- Written and unrun: `cargo test --locked -p rtdb-keys --lib certificate_retry_uses_the_first_regions_exact_envelope` covers a restart after only the first region holds the certificate, a different valid cut at the same locator, and byte-identical partner settlement. Qualify backend create-only conflicts and ambiguous writes at both regional copies.
+  The same written test now checks that certificate publication withholds coverage when expiry or a signed floor advancement occurs during the partner readback, even if both copies have settled.
+- Written and unrun: `cargo test --locked -p rtdb-keys --lib the_checked_base_must_reproduce_every_certified_issuer_mark` checks omitted, substituted and advanced issuer marks. The production PC-D1 builder must prove the original base position and derive the applied marks from that exact base before suffix replay. Qualify refusal before exposure with swapped base images and replays whose later suffix masks an invalid base mark.
+- Written and unrun: `cargo test --locked -p rtdb-keys --lib recovery_image_requires_the_exact_log_cut_and_retirement_coverage_at_the_certified_head` exercises a valid offset between the physical and logical cuts, substitutions of the database, keeper position and cut time, and an uncovered retirement at the certified revision itself.
+  Run the written static mutation controls in `ShellTests.test_checked_recovery_image_mutants`.
+  Qualify the PC-D1 builder's exact coordinate opening on an offset fork and a declared-loss successor, and verify that an incomplete issuer interval or ineligible bucket prevents signing even if regional readbacks succeed.
+- E4 stays disabled until the final owner phase checks the Lean `RTDB.Erase.FamilyHead` model (`verification/rtdb/RTDB/Erase/FamilyHead.lean`) with its baseline, negative controls and reachability witnesses in `verification/cases/lean-FamilyHead.json`.
+  It also waits for E1/E2, the checked PC-D11 manifest and original Publish custody, PC-D13 exact append results and tenure fences, PC-D14 checked floor and Logkeeper effect-only repin, and the joint Bijection repin and old-worker fence.
+  The coordinator ruled that the family head is the sole seal and source registration authority at E4.
+  The current strict D1 and R97 checks remain in force through the joint cut.
+- Written and unrun in `rtdb-keys`: `cargo test --locked -p rtdb-keys --lib erase_seal_admission_uses_the_quorum_selected_closure`, `cargo test --locked -p rtdb-keys --lib source_seal_recovers_the_exact_registration_after_a_lost_reply_and_later_close` and `cargo test --locked -p rtdb-keys --lib earlier_source_disposal_supersedes_a_preparation_and_blocks_a_fresh_seal`.
+  Mount the checked closed pages, guarded-source state and registered tenure custody on the family head.
+  Exercise recovery of the original prepared successor after process loss, expiry while waiting for the keeper, local closure order, late accepted prefixes, and exact fenced append outcomes before release of source custody.
+  Run the written static mutation controls in `ShellTests.test_family_erase_seal_mutants`.
+- Written and unrun: `cargo test --locked -p rtdb-keys --lib erase_seal_rejects_expiry_at_the_committed_retirement_floor`.
+  Qualify exact cutoff expiry at the keeper after a previously admitted seal and before admission of any late group.
+- Written and unrun: `cargo test --locked -p rtdb-keys --lib family_head::erase_retirement::tests`.
+  The checked time predicate covers strict equality at each horizon, missing declaration and witness, overflow, and a higher prior retirement floor.
+  The joint CAS must compare the exact live founder-policy revision, pin and guarded reachability evidence, the terminal purge and the values-free disposition when it drops the selector and writes the resulting floor.
+- Run `dev/lint-vocabulary.sh` in the final phase because it invokes Cargo metadata.
+
+## Erase B Wave 3 · pending Replica transport
+
+- Updated and unrun: `cargo test --locked -p rtdb-adapter-server --lib adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_its_receipt` checks the outage names and timestamps stay on the Pending arm.
+- Written and unrun: `cargo test --locked -p rtdb-keys --lib replica_settlement_requires_the_committed_frozen_inventory_and_its_exact_buckets` and `cargo test --locked -p rtdb-keys --lib replica_reports_unavailable_regions_and_waits_for_escrow_and_material`.
+  The new entry distinguishes an authenticated empty inventory from unknown or still-open coverage and refuses evidence for a substituted bucket generation.
+  The frozen journal lookup also distinguishes sibling erasures sharing one database and batch position.
+  Run the written static mutation controls in `ShellTests.test_replica_frozen_inventory_mutants`.
+- Run the hosted regional purge outage and restoration cases after the qualified shipment and destruction journals are mounted. Verify that every physical Replica copy stays owed and that no Purged receipt can be archived during the typed outage.
+
+## Erase B Wave 3 · lost witness identity
+
+- Written and unrun: `cargo test --locked -p rtdb-keys --lib disk_loss_rejects_reused_voter_ids_and_recovers_the_original_membership_change`.
+- Mount membership through the qualified consensus journal and verify old-ID fencing, durable retention of the retired identities, ambiguity after membership change, replacement under quorum loss, and independence of the three regions in final-phase fault tests.
+
+## PC-D30 Wave 4 · mounted IAM baseline
+
+- Written and unrun. Run `cargo test --locked -p rtdb-deploy --lib mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces`, `cargo test --locked -p rtdb-deploy --lib effective_register_bucket_policy`, `cargo test --locked -p rtdb-deploy --lib effective_control_list`, and `cargo test --locked -p rtdb-deploy --lib each_roots_terraform_template_is_its_rendered_policy`.
+- Initialize both AWS roots and run `terraform -chdir=aws/terraform/rtdb-cell test` and `terraform -chdir=aws/terraform/rtdb-pool test` with their mock providers.
+- Run `python3 -m unittest discover -s rust/release -p test_manifest.py` and qualify the module trees, node image, pinned fleet image and proof inputs against the same release manifest.
+- Live qualification still owes signed S3 requests from the actual ECS principal, both installed policies and all applicable boundaries and denies, the pinned fleet's hint and advance-directory operations, and a one-database activation checkpoint.
+- The current `ControlPoolSelfRead` policy allows bucket `ListBucket` without a prefix condition, so Control can list `head/d1/`, `head-annex/` and an empty prefix independently of `ControlFenceRecoveryList`.
+  Record the same inherited bucket listing for node, worker, follower and ingress roles where their other effective policy permits it.
+  Preserve baseline policy bytes pending owner disposition of this reach.
+
+## PC-D30 Wave 4 · shared typed register locators
+
+- Written and unrun. Run `cargo test --locked -p rtdb-deploy --lib iam::tests`, including the existing byte comparison for both checked-in generated policy templates and the typed scope and owner key parity.
+- Run `cargo test --locked -p rtdb-store --lib register::tests`, `cargo test --locked -p rtdb-cell --lib records::tests`, `cargo test --locked -p rtdb-cell --lib terminal_activation_refuses_legacy_evidence_and_unexpired_receipts`, and `cargo test --locked -p rtdb-identity-aws --lib`.
+- Re-run the mounted S3 capture and the AWS root mock suites from the baseline debt. Exercise the exact home issuer record reads and the account and PoolDomain absence-confirmation requests with the materialized policy.
+- Run the updated control-route and issuer mutation controls in `ShellTests.test_route_journal_intents_cannot_be_forged_by_a_node`, `ShellTests.test_issuer_follows_the_home_membership_authority` and `ShellTests.test_typed_register_iam_uses_the_mounted_namespace`.
+
+## PC-D30 Wave 4 · pinned keeper fleet fixture
+
+- Run `terraform -chdir=aws/terraform/rtdb-cell/keeper-fleet test` after init and re-run `cargo test --locked -p rtdb-deploy --lib mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces` for the added hint write and advance-directory head read capture.
+- The signed capture now exercises the pinned directory's first two proposals, including each immutable delta put, the directory head's create and tagged swap, and the preceding conditional read.
+  Qualify those operations and hint publication under the fleet's actual principal and pinned image.
+  Probe foreign bucket, cell, domain and pool and missing directory grants in an isolated managed deployment.
+- The signed capture separately returns `403 AccessDenied` on a fresh directory head and requires the pinned follower to refuse without advancing.
+  Qualify first-view creation and hint-root provisioning under the actual fleet role.
+  Verify that listing hints or directory prefixes is denied and a client GET on an unprovisioned zone returns typed storage denial.
+- Written and unrun. Run `cargo test --locked -p rtdb-log --lib both_annex_objects_share_the_head_identity_and_stay_outside_its_census`.
+  The fixture exercises the annex owner for control records and seal preparations, including same-domain lookup from another pool and separation from a sibling domain.
+- Written and unrun. Run `cargo test --locked -p rtdb-deploy --lib the_register_and_logkeeper_mounts_can_sign_for_different_regions_of_the_same_bucket`.
+  The fixture returns an effective bucket region different from the ambient SDK region and checks signing on the register probes and both mounted namespaces.
+  At managed activation, qualify refusal of this mixed locator even when policy read-backs and bucket names agree.
+
+## RG-833 whole-Cell recovery contract
+
+- Dormant E2 now has the whole-Cell manifest and wire verifier, partner-only scoped opening, Control fence and import routes, writer acknowledgement checks, and serving coverage projection.
+- Production still requires the qualified independent witness, a barrier producer and shipping journal with concrete regional custody, live generation and exposure adapters, and the checked image installer that durably registers replacement custody and its signed birth.
+- Qualify with the source Store directory and keepers unreachable, a partitioned or revived source writer, destruction during both inventory opening and import, a dropped fence or import reply, and commits above the coverage position while outbound effects wait.
+- Rust regressions written and unrun in the implementation-only phase are `cargo test --locked -p rtdb-adapter-api wire_recovery`, `cargo test --locked -p rtdb-keys recovery`, `cargo test --locked -p rtdb-cell a_regional_reader_refuses_neighbouring_prefixes_and_discards_a_reply_at_expiry` and `cargo test --locked -p rtdb-log a_cell_writer_fence_refuses_revived_sends_and_withholds_in_flight_acknowledgements`.
+- Regenerate and exercise the Bijection adapter against the three Cell recovery RPCs and the typed DeclaredLossBirth wire arm once the deployment is qualified.
+
+## PC-D29 exact worker and cache channels
+
+- Run `cargo test --locked -p rtdb-identity cache_dial_refuses_a_replaced_process_and_a_mismatched_writer_key` and `cargo test --locked -p rtdb-host --features hosted --lib a_writer_reaches_a_worker_over_mutual_tls_and_a_peer_of_another_cell_is_refused`.
+- Run `cargo test --locked -p rtdb-cell a_job_frame_requires_the_selected_worker_and_fresh_membership`, `cargo test --locked -p rtdb-cell membership_cache_peers_filter_by_zone_drain_and_expiry` and `cargo test --locked -p rtdb-cell a_reused_cache_lifetime_keeps_its_rank_and_changes_its_exact_process_route`.
+- Run `cargo test --locked -p rtdb-maintenance a_buffered_job_checks_the_channel_before_dispatch_and_again_before_reply`, `cargo test --locked -p rtdb-read-tiers read_tiers_fills_verified_peer_copy_and_rejects_corrupt_peer_copy` and `cargo test --locked -p rtdb-unit-store --test read_tiers`.
+- Qualify worker and cache mutual TLS in the one-cell run, including a follower certificate, a shorter presented intermediate, certificate renewal across an idle cache connection, a worker address change while TLS waits, and a cache process change with the same cache lifetime and address before checkout and during a request.
+- Run `ShellTests.test_member_services_require_exact_live_channels` for the written wrong scope, wrong process or key, cutoff equality, cache checkout and buffered dispatch or release mutations.
+
+## PC-D37 Wave 4 · private handoff hard cut
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib a_retired_takeover_frame_is_malformed`, `cargo test --locked -p rtdb-cell --lib a_handoff_requires_the_source_key_in_the_same_pool` and `cargo test --locked -p rtdb-cell --lib handoff_and_maintenance_frames_require_the_selected_live_writer`.
+- Run `cargo test --locked -p rtdb-writer --lib the_actor_fences_a_move_at_its_settled_end`, `cargo test --locked -p rtdb-host --features hosted --test cell a_planned_handoff_fences_first` and `cargo test --locked -p rtdb-host --features hosted --test cell a_delayed_handoff_cannot_seat_over_an_annex_revision`.
+- Qualify a lost source fence reply, a lost successor reply, a head change between the successor's read and keeper compare, and the written exact-handoff source mutations.
+
+## PC-D37 Wave 4 · exact segment due seating
+
+- Written and unrun: `cargo test --locked -p rtdb-host --features hosted --test cell a_fence_due_can_seat_its_confirmed_segment_only_once` and `cargo test --locked -p rtdb-cell --test lifecycle_cutover node_due_executor_runs_pool_purposes_pin_expiry_fork_expiry_and_unbound_cleanup`.
+- Qualify a definite missing current segment, an ambiguous keeper reply, and an annex or Home transition between the due's observation and the keeper compare. Run the written segment-due source mutations.
+
+## PC-D37 Wave 4 · planned handoff source cutoff
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib a_move_that_reaches_its_cutoff_waiting_for_the_turn_does_not_fence`.
+- Qualify a fence that settles after the caller cutoff. A source turn obtained within budget retains custody through fence settlement, and an expired dispatch releases no successor frame.
+- Run `cargo test --locked -p rtdb-host --features hosted --test cell an_explicit_handoff_to_the_source_node_reseats_through_the_pinned_frame`. The existing planned handoff regression now invokes Mover over the real peer listener.
+
+## Erase B Wave 3 · founder bounds on operator and genesis births
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib operator_create_accepts_an_initial_stale_work_bound`, `cargo test --locked -p rtdb-cell --lib a_create_claims_its_id_on_its_receipts_first_dispatch_only` and `cargo test --locked -p rtdb-cell --lib genesis_finishes_a_lost_reply_and_never_recreates_a_disposed_name`.
+- Updated and unrun: `cargo test --locked -p rtdb-host --features hosted --lib admin_create_provisions_the_kernel_only_on_the_commissioned_database`, `cargo test --locked -p rtdb-host --features hosted --lib control_genesis_commissions_the_configured_id_and_refuses_a_replacement` and `cargo test --locked -p rtdb-deploy --lib a_control_config_carries_the_exact_genesis_database_id_name_and_pool`.
+- Run the Terraform cell fixture `commissioned_databases_publish_the_ids_and_routes_passed_to_control` and the founder-authority and route-journal mutation controls in the final phase.
+
+## Erase B Wave 3 · surviving-witness recovery authority
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib a_changed_manifest_or_fence_withholds_surviving_evidence` and `cargo test --locked -p rtdb-adapter-server --lib whole_cell_recovery_refuses_while_the_activation_gate_is_closed`.
+- Qualify the same opened database certificate before and after the writer is fenced, rejection of a lost writer route as evidence, live Cell and family view movement, loss-fence or manifest mismatch, scoped reader expiry, bucket destruction and signed floor movement during the open.
+- Exercise the active Control assembly against real partner-region material, the qualified witness and the settled loss journal, including definitive missing committed objects and ambiguous reads.
+- The explicit deploy state is Disabled until the final-phase Lean `RTDB.Erase.FamilyHead` model and its controls, qualified durable two-of-three consensus with lease-free ReadIndex and fresh voter identity after disk loss, and former-leader and disk-loss runtime fault tests pass.
+- The qualified state also requires real regional material and key custody, the durable shipment and live destruction and issuance journals, keeper-derived tenure, the checked PC-D1 image builder and exposure and replacement installation, and per-class restart, restore and destruction qualification.
+- Run the surviving-witness source mutation controls during final-phase verification.
+## Coordinated Logkeeper 0.22.0 repin (`ad94dcf1`)
+
+- Build and tests are owed to qualification. Verify both the root and bench lockfiles with Cargo under the pinned revision and verify that an RTDB release links injected-only `logkeeper-net/s3`.
+- Run `cargo test --locked -p rtdb-log --lib birth_and_unborn_retirement_share_one_domain_slot_across_pools`, `a_never_run_zone_denies_the_client_hint_read`, `both_annex_objects_share_the_head_identity_and_stay_outside_its_census`, and `prepared_park_cut_is_immutable_and_bound_to_its_transition_and_annex`.
+- Run the Cell lifecycle birth and discard regressions, the key-home primary-denial regression in `rtdb-keys`, and the deploy keeper renewal and signed S3 parity fixtures.
+- Run the IAM rendering parity tests and first-time control-register reads under the actual node and follower roles.
+- Run the keeper-fleet Terraform policy fixture `keeper_hints_and_directories_stay_in_the_cell_and_storage_domain` and `cargo test --locked -p rtdb-deploy --lib logkeeper_heads_are_read_created_and_swapped_only_within_the_nodes_domain`: no keeper, node or follower list grant on hint or directory prefixes (revert of `13ee874c14`).
+- Qualify initial pool-directory creation and first signed view under the fleet role. The pin includes Logkeeper `6145d033`, whose decoder accepts exactly the all-zero provisioned epoch-zero head; run the signed S3 parity regression that reads back `ViewFollower::provision`'s bytes through epochs one and two.
+- Recapture the four never-placed writer fixtures in `rust/crates/writer/tests/fixtures/shard-n1` from the qualified format-25 build with `RTDB_N1_CURRENT=<output> cargo test --locked -p rtdb-writer --lib a_capture_is_deterministic`. The frame captures carry segment IDs and depend on signed genesis bytes. Run `n1_frames_keyring_names_and_units_equal_the_qualified_golden` on those captures.
+- Hint trie v2 (contract 0.22.0): run `cargo test --locked -p rtdb-log --lib keeper::tier::tests` (provisioned zones, member lookup by leaf walk only, cached named splits) and `cargo test --locked -p rtdb-host --features hosted --lib logkeeper_logs::tests` (a deleted zone root fails the refresh).
+  Qualify against a live fleet that a node's refresh fails until each zone's keeper rewrites its v1 root as v2, then succeeds.
+- Hint trie failure semantics: run `cargo test --locked -p rtdb-host --features hosted --lib a_configured_zone_no_keeper_provisioned_fails_the_refresh_instead_of_reading_empty`, `cargo test --locked -p rtdb-deploy --lib mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces` and `cargo test --locked -p rtdb-deploy --lib effective_register_bucket_policy_preserves_conditional_heads_and_annexes` (node reads of the zone trie root).
+- Qualify the keeper's format-25 segment genesis and header vectors, segment wire D6, owner WAL `LKAOW2:` with store version 6, and the deliberate rejection of older head, segment and keeper store formats.
 
 - Written and unrun: `cargo test --locked -p rtdb-adapter-api --lib fenced_database_evidence_requires_the_exact_settled_loss_and_live_reader`.
   It covers the settled writer generation and the reader's exclusive expiry on the checked cut passed to the image verifier.
@@ -750,3 +964,6 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   Run `cargo test --locked -p rtdb-fold-persisted --lib never_placed_open_admits_the_pinned_schema_identities`: those base descriptor changes alter the schema IDs of the families whose closures import them (TxBatch, CatalogPublish and kin), so `open_schema_ids` in the same manifest is expected to need recapture from that test's output.
 - Issuer never infers absence (lk-followup): run `cargo test --locked -p rtdb-identity-aws --lib registers` (`a_denied_point_read_is_the_definite_storage_denial_and_never_absence`, `only_the_providers_own_no_such_key_answer_reads_as_absence`), `cargo test --locked -p rtdb-identity-aws --lib a_denied_account_read_answers_the_caller_a_definite_storage_denial_before_signing`, `cargo test --locked -p rtdb-deploy --lib the_issuer` (`the_issuer_can_read_cell_accounts_and_control_cannot_delete_them`, `the_issuer_can_only_point_read_pool_domain_records`, `the_issuer_holds_no_list_grant_to_infer_a_records_absence`) and `cargo test --locked -p rtdb-deploy --lib each_roots_terraform_template_is_its_rendered_policy` (`aws/terraform/rtdb-cell/registers-policy.generated.json.tftpl` was (hand-edited to drop `FindMemberAccount` and `FindIssuerPoolDomain`); run `terraform test` in `aws/terraform/rtdb-cell` for `the_issuer_reads_home_membership_and_pool_domain_without_write_access`.
   Qualify on a hosted deployment that an issuance for an account or pool with no provisioned record answers 403 `rtdb.storage/permission-denied` and is not retried, and that the issuer role has no `s3:ListBucket`.
+- Written and unrun: the Lean family-head activation model, which replaces the retired `FamilyHead.tla` gate for E2 and E4.
+  Run `lake build RTDB.Erase` in `verification/rtdb` and the thirteen `lean-family-head*` cases in `verification/cases/lean-FamilyHead.json` through `python3 verification/run.py`.
+  The baseline must prove every theorem, and each negative control must fail exactly its listed theorems while the reachability witnesses still hold.

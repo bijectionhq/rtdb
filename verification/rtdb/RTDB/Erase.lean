@@ -3,6 +3,7 @@ import RTDB.Erase.Controls
 import RTDB.Erase.DerivedCoverage
 import RTDB.Erase.DisposalTombstone
 import RTDB.Erase.Exec
+import RTDB.Erase.FamilyHead
 import RTDB.Erase.Forks
 import RTDB.Erase.Inflight
 import RTDB.Erase.KeyringLease

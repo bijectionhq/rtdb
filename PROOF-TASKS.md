@@ -2503,14 +2503,16 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## K11 family-head witness model
 
-- status: written (this commit), execution owed to the owner phase
-- `verification/tla/FamilyHead.tla` models independent regional preparations and one witness-selected journal.
-  Recover the exact candidate from its original revision after later commits, and require quorum-backed selection for reads.
-- The purge and shipping scenarios keep a pre-close seal, forced tenure fence, attached-version hold, exact output reopen, catalogue coverage, dirty restore, and exact bucket settlement on that same journal.
-  Each case abstracts page and bucket evidence to finite facts.
-- The #15 publication scenario adds the catalog diff, root and inventory visibility, intervening reach additions, allocation closure and exact segment/seal effect controls to the same journal.
-  The #10 binding scenario adds source-proof scope, keeper witness freshness, the retired-through floor and carried historical issuance proof.
-- Use the baseline, mutation and progress witness cases in `verification/cases/tla-FamilyHead.json`.
+- status: written, execution owed to the owner phase
+- `verification/rtdb/RTDB/Erase/FamilyHead.lean` (`RTDB.Erase.FamilyHead`) replaces the retired `FamilyHead` TLA+ model as the E2 and E4 activation gate.
+  One witness advance admits the exact next revision after every regional preparation, one attempt wins each revision, and a decided revision stays final under later commits.
+- The shared version carries attachments from two units, and a pin on either attachment blocks destruction after the other unit closes.
+- Reads are quorum-confirmed, so an isolated former leader serves no basis after the majority commits a closure.
+  A voter that lost its disk rejoins only under a fresh identity holding the committed log.
+- A catalog root and its inventory become visible in one head.
+  Prepared material is reclaimed only after its epoch is decided and when no winner committed it.
+- The retired-through floor bounds binding admission strictly and never regresses, and a closed source refuses registration and is destroyed only without remaining reach.
+- Use the baseline, negative controls and reachability witnesses in `verification/cases/lean-FamilyHead.json`.
 
 ## Head register H10 shard-owned fold
 
