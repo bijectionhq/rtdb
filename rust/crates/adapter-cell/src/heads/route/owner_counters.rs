@@ -12,7 +12,7 @@ const FEED_DATABASES: usize = 8;
 
 impl NodeHeads {
     pub fn supports_owner_counters(&self) -> bool {
-        self.pool_watch.get().is_some() && self.sealed_changes_reader.get().is_some()
+        self.pool_watch.as_ref().is_some() && self.sealed_changes_reader.as_ref().is_some()
     }
 
     async fn counter_archive(&self, pool: &str, database: uuid::Uuid) -> Reply<OwnerArchive> {

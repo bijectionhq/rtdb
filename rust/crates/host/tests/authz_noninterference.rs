@@ -367,8 +367,9 @@ impl World {
         let at = seal_with_hold(&logs, &registers, MAIN, database, Db(uuid::Uuid::from_u128(123)), None,
             Some(Timestamp(1_000_000_000))).await;
         let heads = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")),
-            &rtdb_history::frame_facts::AlignedFacts);
-        heads.attach_sealed_changes_reader(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone()));
+            &rtdb_history::frame_facts::AlignedFacts, rtdb_adapter_cell::heads::collaborators::CellHeadsCollaborators {
+        sealed_changes_reader: Some(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone())), ..Default::default()
+    });
         let auth = Authenticator::open(auth_config(), self.running.node.memory().clone(), self.running.node.monotonic(), None)
             .await.unwrap();
         let bound = heads.bind(auth.verify_password(READER, PASSWORD).await.unwrap(), None);

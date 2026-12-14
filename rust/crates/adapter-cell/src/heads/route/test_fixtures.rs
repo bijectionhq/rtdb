@@ -15,7 +15,7 @@ use rtdb_value::{coord::DatabaseId, error::Result};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::NodeHeads;
+use super::{CellHeadsCollaborators, NodeHeads, PoolWatch};
 
 pub fn footprint_query(database: Db) -> FootprintQuery {
     FootprintQuery::Database(DatabaseId(database.0.into_bytes()))
@@ -265,7 +265,7 @@ impl RootFetch for WatchRoots {
 
 impl Fixture {
     pub fn watch_authority(&self) -> (&Arc<rtdb_trust::trust_roots::TrustRootFreshness>, &dyn rtdb_effects::WallClock) {
-        let watch = self.heads.pool_watch.get().unwrap();
+        let watch = self.heads.pool_watch.as_ref().unwrap();
         (&watch.roots, watch.wall.as_ref())
     }
 
@@ -274,17 +274,32 @@ impl Fixture {
     }
 
     pub fn with_registers(registers: Registers) -> Self {
-        Self::with_root_fetch(registers, None)
+        Self::with_root_fetch(registers, None, CellHeadsCollaborators::default())
     }
 
-    pub(super) fn with_root_fetch(registers: Registers, root_fetch: Option<Arc<dyn RootFetch>>) -> Self {
-        Self::with_advance_source(registers, root_fetch, Arc::new(EmptyAdvanceSource::default()))
+    pub fn with_collaborators(collaborators: CellHeadsCollaborators) -> Self {
+        Self::with_root_fetch(Registers::in_memory(), None, collaborators)
+    }
+
+    pub(super) fn with_root_fetch(
+        registers: Registers, root_fetch: Option<Arc<dyn RootFetch>>, collaborators: CellHeadsCollaborators,
+    ) -> Self {
+        Self::with_source(registers, root_fetch, Arc::new(EmptyAdvanceSource::default()), collaborators)
     }
 
     pub(super) fn with_advance_source(
         registers: Registers,
         root_fetch: Option<Arc<dyn RootFetch>>,
         source: Arc<dyn rtdb_pool_feed::KeeperAdvanceSource>,
+    ) -> Self {
+        Self::with_source(registers, root_fetch, source, CellHeadsCollaborators::default())
+    }
+
+    fn with_source(
+        registers: Registers,
+        root_fetch: Option<Arc<dyn RootFetch>>,
+        source: Arc<dyn rtdb_pool_feed::KeeperAdvanceSource>,
+        collaborators: CellHeadsCollaborators,
     ) -> Self {
         let memory = MemoryKeepers::new(3, 3, u64::try_from(Q.as_millis()).unwrap()).in_cell(cell_id()).unwrap();
         let keepers = CountingPort::new(memory.port([1; 32], NodeId(1), cell_id(), pool_id()));
@@ -305,13 +320,15 @@ impl Fixture {
             log: Arc::clone(&log), scoped_heads: Arc::clone(&scoped_heads), verifier: memory.identities(),
             destination: Arc::clone(&destination),
         });
-        let heads = NodeHeads::new(HeadAccess::new(
-            registers.clone(), Arc::clone(&logs), Some((Pool::new("pool"), Arc::clone(&feed))), Cell::new("cell"),
-        ), &rtdb_history::frame_facts::AlignedFacts);
         let source = rtdb_cell::grant_roots::GrantSource::new(registers.shared().clone(), Cell::new("cell"), Pool::new("pool"));
         let effects = rtdb_effects::system::effects();
         let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), source, SeedCustody(1));
-        heads.attach_pool_watch("pool".into(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), follower.freshness());
+        let watch = PoolWatch::new("pool".into(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), follower.freshness());
+        let heads = NodeHeads::new(HeadAccess::new(
+            registers.clone(), Arc::clone(&logs), Some((Pool::new("pool"), Arc::clone(&feed))), Cell::new("cell"),
+        ), &rtdb_history::frame_facts::AlignedFacts, CellHeadsCollaborators {
+            pool_watch: Some(watch), ..collaborators
+        });
         let rotations = rtdb_cell::grant_roots::GrantRotations::new(registers.shared().clone(), Cell::new("cell"), Pool::new("pool"));
         drop(tokio::spawn(follower.follow(rotations, CancellationToken::new())));
         Self { memory, keepers, head_registers, logs, destination, log, scoped_heads, changing, feed, registers, heads, roots }
@@ -393,7 +410,7 @@ pub async fn route_feed_chains(fixture: &Fixture, store: rtdb_blob::RegisterSpac
         ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::only(Right::Read).with(Right::ReadFootprint).with(Right::ReadProtected) },
         rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap() },
     }).await.unwrap();
-    let watch = fixture.heads.pool_watch.get().unwrap();
+    let watch = fixture.heads.pool_watch.as_ref().unwrap();
     watch.roots.for_version(rtdb_trust::capability::RootVersions { cell: 1, signer: 0 }).await.unwrap();
     let wall_now = watch.wall.now();
     let now = rtdb_value::timestamp::Timestamp(wall_now.as_micros());

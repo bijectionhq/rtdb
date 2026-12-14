@@ -20,7 +20,7 @@ impl BoundHeads {
         if scope != ReaderScope::Unrestricted && queries.iter().flat_map(|query| query.query.predicates()).any(|predicate| predicate.every_place()) {
             return Err(Reason::Unauthorized(Default::default()));
         }
-        let reader = self.heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let reader = self.heads.sealed_changes_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let sealed = self.heads.access.open_sealed_changes(reader, &pool, id).await.map_err(sealed_error())?;
         let tokens = sealed.read_tokens();
         let queries = rtdb_adapter_protocol::read_cursors::open_section_cursors(queries, &tokens).await?;

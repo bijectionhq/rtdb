@@ -16,7 +16,7 @@ use super::*;
 
 impl NodeHeads {
     pub(super) async fn fired_due_lineage(&self, database: Db) -> Reply<[u8; 16]> {
-        let reader = self.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let reader = self.sealed_changes_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         reader.due_lineage(database.0).await.map_err(|error| refusal(&error))
     }
 }
@@ -57,7 +57,7 @@ impl BoundHeads {
         let database = request.database.uuid();
         let (pool, scope) = self.sealed_read_scope(database).await?;
         rtdb_typed::submit::reaction::require_read_scope(Some(&scope)).map_err(|_| Reason::Forbidden(Empty {}))?;
-        let reader = self.heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let reader = self.heads.sealed_changes_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let read = self.heads.access.reaction_debt(reader, &pool, database, &request.place).await
             .map_err(sealed_changes::sealed_error())?;
         if self.sealed_read_scope(database).await? != (pool, scope) { return Err(Reason::Unavailable(Empty {})); }
@@ -78,9 +78,9 @@ impl BoundHeads {
         let database = Uuid::from_bytes(request.database.0);
         let (pool, reader_scope) = self.sealed_read_scope(database).await?;
         let raw_progress = reader_scope == ReaderScope::Unrestricted;
-        let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         if watch.serving_pool() != pool { return Err(Reason::Unavailable(Empty {})); }
-        let reader = self.heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let reader = self.heads.sealed_changes_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let selection = RowRange {
             table: request.range.as_ref().and_then(|range| range.table.as_ref()),
             start: request.range.as_ref().map_or(&[], |range| range.start.as_ref()),
@@ -201,7 +201,7 @@ pub(super) fn admit_deadline_disclosure(capability: &AdmittedCapability) -> Repl
 impl BoundHeads {
     fn admit_deadline_discovery(&self, pool: &Pool) -> Reply<(&pool_watch::PoolWatch, &AdmittedCapability)> {
         if self.writer_epoch.is_some() { return Err(Reason::Forbidden(Empty {})); }
-        let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         if pool.as_str() != watch.serving_pool() { return Err(Reason::InvalidRequest(Empty {})); }
         let capability = self.principal.capability().ok_or(Reason::Forbidden(Empty {}))?;
         if capability.cell().as_str() != self.heads.access.cell() || capability.pool().as_str() != pool.as_str()

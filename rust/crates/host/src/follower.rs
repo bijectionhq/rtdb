@@ -14,6 +14,7 @@
 //! its pool class's floor, zero, and ceiling (`rtdb-pool`); a follower counts nothing. Scaled in, a follower drains
 //! ([`drain`]): it takes no new relayed read, advertises itself draining, and finishes the reads in flight.
 
+use rtdb_adapter_cell::heads::{collaborators::CellHeadsCollaborators, route::{NodeHeads, PoolWatch}};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -139,9 +140,17 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     if let Err(error) = logs.refresh_keepers().await {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the follower retries");
     }
-    let heads = rtdb_adapter_cell::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
+    let grants = rtdb_cell::grant_roots::GrantSource::new(registers.shared().clone(), cell.clone(), pool.clone());
+    let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
+    let rotations = rtdb_cell::grant_roots::GrantRotations::new(registers.shared().clone(), cell.clone(), pool.clone());
+    let heads = NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
         registers.clone(), logs.clone(), Some((pool.clone(), logs.pool_feed())), cell.clone(),
-    ), runtime.frame_facts());
+    ), runtime.frame_facts(), CellHeadsCollaborators {
+        pool_watch: Some(PoolWatch::new(
+            pool.to_string(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), roots.freshness(),
+        )),
+        ..Default::default()
+    });
     configuration = configuration.with_adapter_heads(Arc::clone(&heads));
     configuration.trust_roots = Some(heads.clone());
     // The storage domain is opened from the configuration as given, before the follower's own adjustments below.
@@ -174,13 +183,9 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
             crate::resources::reclaim_incidents(server.metrics())?,
             &runtime,
         )?;
-        let grants = rtdb_cell::grant_roots::GrantSource::new(registers.shared().clone(), cell.clone(), pool.clone());
-        let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
-        let rotations = rtdb_cell::grant_roots::GrantRotations::new(registers.shared().clone(), cell.clone(), pool.clone());
-        heads.attach_pool_watch(pool.to_string(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), roots.freshness());
-        Ok::<_, Anomaly>((own_log, opener, roots, rotations))
+        Ok::<_, Anomaly>((own_log, opener))
     }.await;
-    let (own_log, opener, roots, rotations) = match opened {
+    let (own_log, opener) = match opened {
         Ok(opened) => opened,
         Err(error) => {
             server.shutdown();

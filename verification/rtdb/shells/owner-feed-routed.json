@@ -77,7 +77,7 @@
         "rust/crates/adapter-cell/src/heads/route/owner_feed.rs"
       ],
       "require": {
-        "RX1 a target has the watch and archive reader for both owner feeds": "fn supports_owner_feeds\\(&self\\) -> bool \\{\\s*self\\.pool_watch\\.get\\(\\)\\.is_some\\(\\) && self\\.sealed_changes_reader\\.get\\(\\)\\.is_some\\(\\)"
+        "RX1 a target has the watch and archive reader for both owner feeds": "fn supports_owner_feeds\\(&self\\) -> bool \\{\\s*self\\.pool_watch\\.as_ref\\(\\)\\.is_some\\(\\) && self\\.sealed_changes_reader\\.as_ref\\(\\)\\.is_some\\(\\)"
       }
     },
     {

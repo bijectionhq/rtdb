@@ -1,6 +1,6 @@
 use rtdb_adapter_api::evidence::edep;
 use rtdb_value::labels::ReaderScope;
-use rtdb_cell::head_access::{ArchiveOwnerCertificate, ArchiveOwnerCut, OwnerArchive, SealedChangesError, SealedChangesReader, SealedDatabase};
+use rtdb_cell::head_access::{ArchiveOwnerCertificate, ArchiveOwnerCut, OwnerArchive, SealedChangesError, SealedDatabase};
 use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, LineClock, read_adapter_changes_from_floor, read_adapter_owner_changes,
     read_definition, read_sealed_registry_window};
 use rtdb_database::read_capture::CapturedHead;
@@ -19,19 +19,13 @@ use rtdb_adapter_protocol::{RowChangeResponse, SealedChangeResponse, interests::
 
 use super::*;
 
-impl NodeHeads {
-    pub fn attach_sealed_changes_reader(&self, reader: SealedChangesReader) {
-        let _ = self.sealed_changes_reader.set(reader);
-    }
-}
-
 impl BoundHeads {
     pub(super) async fn sealed_read_scope(&self, id: uuid::Uuid) -> Reply<(String, ReaderScope)> {
         if self.writer_epoch.is_some() {
             return Err(Reason::Forbidden(Empty {}));
         }
         if let Some(capability) = self.principal.capability() {
-            let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+            let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
             watch.confirm_database(&self.heads, &self.principal, id, capability.label_coverage()).await.map_err(|error| refusal(&error))?;
             // The interval check binds the capability to this database; configured name rules never apply to a chain.
             Ok((watch.serving_pool().to_owned(), capability.reader_scope()))
@@ -64,7 +58,7 @@ impl BoundHeads {
         let (pool, scope) = self.sealed_read_scope(id).await?;
         rtdb_adapter_protocol::change_feed::require_feed_visibility(&scope)?;
         let (mut interests, indexed) = decoded.interests.admit(scope.clone());
-        let reader = self.heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let reader = self.heads.sealed_changes_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         if let Some(owner) = decoded.owner_scope {
             let page = self.sealed_owner_changes(reader, request, &pool, &scope, &interests, owner).await?;
             return Ok((SealedChangeResponse::Rows(page), interests));

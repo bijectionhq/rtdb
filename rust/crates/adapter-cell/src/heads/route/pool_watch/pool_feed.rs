@@ -68,7 +68,7 @@ impl PoolWatch {
                     async move {
                         let mut state = state.lock().await;
                         let FeedState { cursors, position_memory, delivered } = &mut *state;
-                        let Some(watch) = node.pool_watch.get() else {
+                        let Some(watch) = node.pool_watch.as_ref() else {
                             let _ = tx.send(Err(Reason::Unavailable(Empty {}))).await;
                             return false;
                         };

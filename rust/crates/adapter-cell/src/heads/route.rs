@@ -3,7 +3,7 @@
 //! Each authorized database is answered from one head register observation. Parked evidence
 //! matches the cut of that observation.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use bytes::Bytes;
 use futures::{StreamExt, stream};
@@ -24,6 +24,8 @@ use super::basis_bytes;
 
 mod pool_envelope;
 mod pool_watch;
+pub use pool_watch::PoolWatch;
+use super::collaborators::CellHeadsCollaborators;
 mod footprint;
 pub use footprint::FloorsSealer;
 mod route_feed;
@@ -44,12 +46,12 @@ const IN_FLIGHT: usize = 32;
 /// The node's route for the heads read.
 pub struct NodeHeads {
     access: HeadAccess,
-    pool_watch: OnceLock<pool_watch::PoolWatch>,
-    seal_history: OnceLock<rtdb_cell::seal_history::SealHistory>,
-    fork_filter_reader: OnceLock<ForkFilterReader>,
-    sealed_changes_reader: OnceLock<SealedChangesReader>,
-    footprint_inventory: OnceLock<rtdb_cell::head_access::FootprintInventory>,
-    pool_envelope: OnceLock<rtdb_cell::pool_envelope::PoolEnvelopeSource>,
+    pool_watch: Option<pool_watch::PoolWatch>,
+    seal_history: Option<rtdb_cell::seal_history::SealHistory>,
+    fork_filter_reader: Option<ForkFilterReader>,
+    sealed_changes_reader: Option<SealedChangesReader>,
+    footprint_inventory: Option<rtdb_cell::head_access::FootprintInventory>,
+    pool_envelope: Option<rtdb_cell::pool_envelope::PoolEnvelopeSource>,
 
     frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
 }
@@ -66,28 +68,26 @@ impl NodeHeads {
     pub fn new(
         access: HeadAccess,
         frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
+        collaborators: CellHeadsCollaborators,
     ) -> Arc<Self> {
         Arc::new(Self {
             access,
-            pool_watch: OnceLock::new(),
-            seal_history: OnceLock::new(),
-            fork_filter_reader: OnceLock::new(),
-            sealed_changes_reader: OnceLock::new(),
-            footprint_inventory: OnceLock::new(),
-            pool_envelope: OnceLock::new(),
+            pool_watch: collaborators.pool_watch,
+            seal_history: collaborators.seal_history,
+            fork_filter_reader: collaborators.fork_filter_reader,
+            sealed_changes_reader: collaborators.sealed_changes_reader,
+            footprint_inventory: collaborators.footprint_inventory,
+            pool_envelope: collaborators.pool_envelope,
             frame_facts,
         })
     }
 
-    pub fn attach_fork_filter_reader(&self, reader: ForkFilterReader) {
-        let _ = self.fork_filter_reader.set(reader);
-    }
 
     /// The root set this node admits chains under, answered to any caller: the cell's grant roots and this pool's
     /// signer, as public keys, signature rules and maximum scopes, with the versions a chain names. It carries no
     /// private key, seed or token, and only a fresh observation answers it, so a superseded set is never served.
     pub fn grant_roots(&self, pool: &Pool) -> Reply<proto::GrantRootSet> {
-        let watch = self.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let watch = self.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         if pool.as_str() != watch.pool.as_str() {
             return Err(Reason::Forbidden(Empty {}));
         }
@@ -146,7 +146,7 @@ impl NodeHeads {
                 .map_err(|error| refusal(&error))?.ok_or_else(dropped)?),
             None => None,
         };
-        let confirmed = self.access.read(&pool, db, writer_epoch, self.seal_history.get())
+        let confirmed = self.access.read(&pool, db, writer_epoch, self.seal_history.as_ref())
             .await.map_err(|error| refusal(&error))?;
         let mut reply = super::confirmed(database_id, &pool, self.access.cell(), confirmed)?;
         if let Some((name, birth)) = name.zip(birth) {
@@ -214,7 +214,7 @@ impl BoundHeads {
 
     async fn fork_filter_pool(&self, id: uuid::Uuid) -> Reply<String> {
         if self.principal.is_capability() {
-            let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+            let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
             watch.confirm_fork_opening(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?;
             Ok(watch.serving_pool().to_owned())
         } else {
@@ -279,7 +279,7 @@ impl BoundHeads {
     pub async fn fork_filter_opening(&self, database_id: DatabaseId) -> Reply<proto::ForkFilterOpening> {
         let id = uuid::Uuid::from_bytes(database_id.0);
         let pool = self.fork_filter_pool(id).await?;
-        let reader = self.heads.fork_filter_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let reader = self.heads.fork_filter_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let opening = self.heads.access.open_fork_filter(reader, &pool, id, self.writer_epoch).await;
         if self.fork_filter_pool(id).await? != pool {
             return Err(Reason::Unavailable(Empty {}));
@@ -296,7 +296,7 @@ impl BoundHeads {
         if self.writer_epoch.is_some() {
             return Err(Reason::Forbidden(Empty {}));
         }
-        let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         watch.position(&self.heads, &self.principal, request).await
     }
 
@@ -304,7 +304,7 @@ impl BoundHeads {
         if self.writer_epoch.is_some() {
             return Err(Reason::Forbidden(Empty {}));
         }
-        let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         watch.poll(&self.heads, &self.principal, request).await
     }
 
@@ -312,7 +312,7 @@ impl BoundHeads {
         if self.writer_epoch.is_some() {
             return Err(Reason::Forbidden(Empty {}));
         }
-        let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         watch.replay_heads(&self.heads, &self.principal, request).await
     }
 
@@ -322,7 +322,7 @@ impl BoundHeads {
         if self.writer_epoch.is_some() {
             return Err(Reason::Forbidden(Empty {}));
         }
-        let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         watch.subscribe_feed(Arc::clone(&self.heads), Arc::clone(&self.principal), selection, memory).await
     }
 
@@ -330,7 +330,7 @@ impl BoundHeads {
         if self.writer_epoch.is_some() {
             return Err(Anomaly::from_code(rtdb_adapter_protocol::errors::SUBSCRIPTION_EPOCH, "Subscriptions bind a feed grant"));
         }
-        let watch = self.heads.pool_watch.get().ok_or_else(|| Anomaly::from_code(rtdb_adapter_protocol::errors::SUBSCRIPTION_FEED, "The pool change feed is unavailable"))?;
+        let watch = self.heads.pool_watch.as_ref().ok_or_else(|| Anomaly::from_code(rtdb_adapter_protocol::errors::SUBSCRIPTION_FEED, "The pool change feed is unavailable"))?;
         watch.subscribe(Arc::clone(&self.heads), Arc::clone(&self.principal), request, memory).await
     }
 
@@ -340,7 +340,7 @@ impl BoundHeads {
     pub async fn database_route(&self, database: DatabaseId) -> Reply<proto::DatabaseRoute> {
         let db = uuid::Uuid::from_bytes(database.0);
         let route = if let Some(capability) = self.principal.capability() {
-            let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+            let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
             if capability.cell().as_str() != self.heads.access.cell() {
                 return Err(Reason::Unauthorized(Default::default()));
             }
@@ -382,7 +382,7 @@ impl BoundHeads {
     pub async fn serving_scope(&self, database: DatabaseId) -> Reply<proto::ServingScope> {
         let db = uuid::Uuid::from_bytes(database.0);
         let (db, pool) = if let Some(capability) = self.principal.capability() {
-            let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+            let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
             if capability.cell().as_str() != self.heads.access.cell() {
                 return Err(Reason::Unauthorized(Default::default()));
             }
@@ -434,7 +434,7 @@ impl TrustRootLookup for NodeHeads {
         if cell != self.access.cell() {
             return Err(rtdb_trust::trust_roots::unavailable());
         }
-        let watch = self.pool_watch.get().ok_or_else(rtdb_trust::trust_roots::unavailable)?;
+        let watch = self.pool_watch.as_ref().ok_or_else(rtdb_trust::trust_roots::unavailable)?;
         watch.roots.for_version(versions).await
     }
 }
@@ -461,7 +461,7 @@ mod tests;
 impl NodeHeads {
     /// The control process published the cell's grant root set `version`.
     pub fn roots_rotated(&self, version: u64) {
-        if let Some(watch) = self.pool_watch.get() {
+        if let Some(watch) = self.pool_watch.as_ref() {
             watch.roots.roots_rotated(rtdb_trust::capability::RootVersions { cell: version, signer: 0 });
         }
     }

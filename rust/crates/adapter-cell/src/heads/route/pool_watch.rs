@@ -163,27 +163,23 @@ struct FeedRead<'a> {
     cursors: &'a DatabaseCursors,
 }
 
-pub(super) struct PoolWatch {
+pub struct PoolWatch {
     pub(super) pool: String,
     pub(super) monotonic: Arc<dyn Monotonic>,
     pub(super) wall: Arc<dyn WallClock>,
     pub(super) roots: Arc<TrustRootFreshness>,
-
 }
 
-impl NodeHeads {
-    pub fn attach_pool_watch(
-        &self,
+impl PoolWatch {
+    pub fn new(
         pool: String,
         monotonic: Arc<dyn Monotonic>,
         wall: Arc<dyn WallClock>,
         roots: Arc<TrustRootFreshness>,
-    ) {
-        let _ = self.pool_watch.set(PoolWatch { pool, monotonic, wall, roots });
+    ) -> Self {
+        Self { pool, monotonic, wall, roots }
     }
-}
 
-impl PoolWatch {
     pub(super) fn sign_row_due(&self, statement: RowDueStatement) -> Reply<Bytes> {
         let ticket = self.roots.attest(statement, self.wall.now()).map_err(|error| refusal(&error))?;
         Ok(Bytes::from(ticket.into_bytes()))

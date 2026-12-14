@@ -1,5 +1,5 @@
 use logkeeper_contract::Lsn;
-use rtdb_cell::seal_history::{HistoryError, HistoryStart, SealHistory};
+use rtdb_cell::seal_history::{HistoryError, HistoryStart};
 use rtdb_log::{feed_key, writer_seal::WriterSeal};
 
 use super::*;
@@ -7,17 +7,11 @@ use super::*;
 const PAGE_SEALS: usize = 32;
 const PAGE_RESTORES: usize = 32;
 
-impl NodeHeads {
-    pub fn attach_seal_history(&self, history: SealHistory) {
-        let _ = self.seal_history.set(history);
-    }
-}
-
 impl BoundHeads {
     pub(super) async fn seal_history(&self, request: DecodedSealsAfter) -> Reply<proto::SealsAfterPage> {
         let id = uuid::Uuid::from_bytes(request.database.0);
         let (pool, key) = if self.principal.is_capability() {
-            let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+            let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
             let interval = watch.confirm_interval(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?;
             (watch.serving_pool().to_owned(), interval.start)
         } else {
@@ -25,7 +19,7 @@ impl BoundHeads {
                 .await.map_err(|error| refusal(&error))??;
             (pool, feed_key::at_birth(&key, db))
         };
-        let history = self.heads.seal_history.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let history = self.heads.seal_history.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let log = self.heads.access.seal_history_read(&pool, id).await.map_err(|error| refusal(&error))?;
 
         let through = request.through;
@@ -40,7 +34,7 @@ impl BoundHeads {
         let result = log.page(history, start, Lsn(through.position), PAGE_SEALS).await;
 
         if self.principal.is_capability() {
-            let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+            let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
             watch.confirm_interval(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?;
         }
         let database_id = Bytes::copy_from_slice(&request.database.0);
@@ -77,7 +71,7 @@ impl BoundHeads {
             .await.map_err(|error| refusal(&error))??;
         let from_marker = request.from_marker.map(std::num::NonZeroU64::get);
         let database_id = Bytes::copy_from_slice(&request.database.0);
-        let history = self.heads.seal_history.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let history = self.heads.seal_history.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let page = self.heads.access
             .restore_chain(&pool, db, self.writer_epoch, history, from_marker, PAGE_RESTORES)
             .await

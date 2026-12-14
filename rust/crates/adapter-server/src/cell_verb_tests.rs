@@ -1,3 +1,4 @@
+use rtdb_adapter_cell::heads::collaborators::CellHeadsCollaborators;
 use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
@@ -311,12 +312,13 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     use rtdb_history::frame_header::RestoredControlFields;
     use proto::seals_after_request::Start;
 
-    let fixture = Fixture::new();
+    let store = rtdb_unit_store::memory::writer_for(Uuid::from_u128(41));
+    let fixture = Fixture::with_collaborators(CellHeadsCollaborators {
+        seal_history: Some(SealHistory::new(store, "domain".into())), ..Default::default()
+    });
     let db = fixture.create("orders", 41).await;
     let db_address = address(db);
     let pool = Pool::new("pool");
-    let store = rtdb_unit_store::memory::writer_for(db.0);
-    fixture.heads.attach_seal_history(SealHistory::new(store, "domain".into()));
 
     let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None }))
         .await.unwrap().into_parts();
@@ -456,12 +458,13 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     use rtdb_history::frame_header::RestoredControlFields;
     use rtdb_log::{restorable_floor::RestorableFloor};
 
-    let fixture = Fixture::new();
+    let store = rtdb_unit_store::memory::writer_for(Uuid::from_u128(43));
+    let fixture = Fixture::with_collaborators(CellHeadsCollaborators {
+        seal_history: Some(SealHistory::new(store.clone(), "domain".into())), ..Default::default()
+    });
     let db = fixture.create("orders", 43).await;
     let db_address = address(db);
     let pool = Pool::new("pool");
-    let store = rtdb_unit_store::memory::writer_for(db.0);
-    fixture.heads.attach_seal_history(SealHistory::new(store.clone(), "domain".into()));
 
     let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None }))
         .await.unwrap().into_parts();
@@ -674,12 +677,13 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     use rtdb_history::frame_header::{FrameCoordinates, RestoredControlFields};
     use rtdb_log::{restorable_floor::RestorableFloor};
 
-    let fixture = Fixture::new();
+    let store = rtdb_unit_store::memory::writer_for(Uuid::from_u128(43));
+    let fixture = Fixture::with_collaborators(CellHeadsCollaborators {
+        seal_history: Some(SealHistory::new(store.clone(), "domain".into())), ..Default::default()
+    });
     let db = fixture.create("orders", 43).await;
     let db_address = address(db);
     let pool = Pool::new("pool");
-    let store = rtdb_unit_store::memory::writer_for(db.0);
-    fixture.heads.attach_seal_history(SealHistory::new(store.clone(), "domain".into()));
 
     let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None }))
         .await.unwrap().into_parts();

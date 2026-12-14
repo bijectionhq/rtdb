@@ -114,6 +114,21 @@ impl ServerDriver {
         config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: HostedOptions,
         session_state: rtdb_session::portable::SessionStateKeyring, effects: rtdb_effects::Effects, network: Arc<dyn Network>,
     ) -> Result<(ServerHandle, Self)> {
+        let ((handle, driver), ()) = Self::open_hosted_application_with(
+            config, allocation_limit_bytes, memory, session_state, effects, network,
+            |_, _, _| Ok((placed, ())),
+        ).await?;
+        Ok((handle, driver))
+    }
+
+    /// Construct the placed ports with the application's cache and metrics before binding listeners.
+    pub(crate) async fn open_hosted_application_with<T>(
+        mut config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>,
+        session_state: rtdb_session::portable::SessionStateKeyring, effects: rtdb_effects::Effects, network: Arc<dyn Network>,
+        place: impl FnOnce(
+            &mut NodeConfiguration, Option<&Arc<rtdb_read_tiers::DiskCache>>, &Registry,
+        ) -> Result<(HostedOptions, T)>,
+    ) -> Result<((ServerHandle, Self), T)> {
         config.validate_client_auth()?;
         if matches!(config.auth, rtdb_auth::AuthConfig::InsecureLocalRoot) {
             ::tracing::warn!("INSECURE LOCAL AUTHENTICATION ENABLED: loopback clients can log in as rtdb without a password");
@@ -165,6 +180,13 @@ impl ServerDriver {
         };
         let auth = Authenticator::open(config.auth.clone(), Arc::clone(&memory), Arc::clone(effects.monotonic()), oidc).await?;
         let (disk_cache, mut registrations) = crate::resources::open_disk_cache(&config, &memory, &metrics, Arc::clone(effects.monotonic()))?;
+        let (placed, placement) = match place(&mut config, disk_cache.as_ref(), &metrics) {
+            Ok(placement) => placement,
+            Err(error) => {
+                if let Some(cache) = &disk_cache { cache.close_and_wait().await; }
+                return Err(error);
+            }
+        };
         let HostedOptions {
             flight_peer,
             #[cfg(feature = "multi")]
@@ -340,7 +362,7 @@ impl ServerDriver {
         let handle = ServerHandle { flight: flight.first().map(|(handle, _, _)| handle.clone()),
             node, auth, metrics, addresses, primary_pgwire, cancellation, disk_cache,
         };
-        Ok((handle.clone(), Self { handle, node: driver, accept_loops, pgwire, flight, health, registrations, tracing, metric_export }))
+        Ok(((handle.clone(), Self { handle, node: driver, accept_loops, pgwire, flight, health, registrations, tracing, metric_export }), placement))
     }
 
     /// Releases bound listeners and drains an unstarted node's resources without starting its workers.

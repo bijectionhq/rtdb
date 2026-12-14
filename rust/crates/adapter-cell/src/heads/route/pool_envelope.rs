@@ -1,12 +1,5 @@
-use rtdb_cell::pool_envelope::{PoolEnvelope, PoolEnvelopeSource};
 
 use super::*;
-
-impl NodeHeads {
-    pub fn attach_pool_envelope(&self, source: PoolEnvelopeSource) {
-        let _ = self.pool_envelope.set(source);
-    }
-}
 
 impl BoundHeads {
     /// The serving pool's limits and headroom (round 28 converged item 3), from memory. A capability reads it only in
@@ -17,7 +10,7 @@ impl BoundHeads {
         {
             return Err(Reason::Unauthorized(Default::default()));
         }
-        let source = self.heads.pool_envelope.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let source = self.heads.pool_envelope.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         source.read().map(envelope).ok_or(Reason::Unavailable(Empty {}))
     }
 }

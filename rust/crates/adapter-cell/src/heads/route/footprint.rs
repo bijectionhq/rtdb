@@ -1,18 +1,12 @@
 use rtdb_effects::WallClock;
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_cell::{head_access::{
-    Census, CensusAt, CensusContents, FootprintBound, FootprintInventory, FootprintUnknown, Incarnation, IncarnationFloors,
+    Census, CensusAt, CensusContents, FootprintBound, FootprintUnknown, Incarnation, IncarnationFloors,
 }};
 use rtdb_trust::{capability::{AccessTarget, LabelCoverage}, rights::Right};
 
 use super::*;
 use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, work_bound::Bound};
-
-impl NodeHeads {
-    pub fn attach_footprint_inventory(&self, inventory: FootprintInventory) {
-        let _ = self.footprint_inventory.set(inventory);
-    }
-}
 
 struct FootprintGrant<'a> {
     capability: &'a AdmittedCapability,
@@ -67,7 +61,7 @@ impl BoundHeads {
         {
             return Err(Reason::Unauthorized(Default::default()));
         }
-        let watch = node.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let watch = node.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         Ok(Some(FootprintGrant {
             capability,
             pool: capability.pool().as_str(),
@@ -137,7 +131,7 @@ impl BoundHeads {
         let access = self.footprint_access(uuid::Uuid::from_bytes(database.0), grant).await?;
         let Binding { pool, database, .. } = &access.binding;
         let node = &self.heads;
-        let footprint = node.access.retained_footprint(pool, *database, node.footprint_inventory.get()).await;
+        let footprint = node.access.retained_footprint(pool, *database, node.footprint_inventory.as_ref()).await;
         access.check()?;
         let footprint = footprint.map_err(|error| refusal(&error))?;
         let (bound, reason) = match footprint.bytes {
@@ -218,7 +212,7 @@ impl BoundHeads {
         let access = self.footprint_access(uuid::Uuid::from_bytes(query.database.0), grant.as_ref().map_err(Clone::clone)?.as_ref()).await?;
         let Binding { pool, database, .. } = &access.binding;
         let node = &self.heads;
-        let result = node.access.logical_census(pool, *database, query.expected_head_version.get(), node.footprint_inventory.get()).await;
+        let result = node.access.logical_census(pool, *database, query.expected_head_version.get(), node.footprint_inventory.as_ref()).await;
         access.check()?;
         let cut_message = |cut: rtdb_value::coord::TerminalCut| proto::Cut {
             database_id: database_id.clone(), position: cut.position, time_micros: cut.time_micros,
@@ -314,7 +308,7 @@ impl NodeHeads {
     }
 
     async fn floors_at(&self, pool: &str, database: uuid::Uuid, database_id: &Bytes) -> Reply<proto::RestorableFloors> {
-        let history = self.seal_history.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let history = self.seal_history.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let read = self.access.incarnation_floors(pool, database, history).await
             .map_err(|error| super::seal_history::chain_refusal(database_id, None, error))?;
         Ok(restorable_floors(database_id, &read))

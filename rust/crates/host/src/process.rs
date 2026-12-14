@@ -37,7 +37,10 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, mover::{AdapterOrigin, AdapterWriter}, pool_acts::PoolActs, residency::WakeKind};
 use rtdb_cell::lifecycle::desk::{AllowAuthorized, LifecycleDesk};
-use rtdb_adapter_cell::lifecycle::PoolLifecycle;
+use rtdb_adapter_cell::{
+    heads::{collaborators::CellHeadsCollaborators, route::{NodeHeads, PoolWatch}},
+    lifecycle::PoolLifecycle,
+};
 use rtdb_cell::routing::CellRouter;
 use rtdb_cell::membership::{Membership, MembershipClient};
 use rtdb_edge::front::{FlightIngress, Front, PgwireIngress};
@@ -285,7 +288,7 @@ struct NodeSettings {
     registers: rtdb_cell::registers::Registers,
     /// The head registers of the cell's pools (SPEC r4 §5.2), through Logkeeper.
     logs: rtdb_cell::lifecycle::LifecycleLogs,
-    heads: Arc<rtdb_adapter_cell::heads::route::NodeHeads>,
+    access: rtdb_cell::head_access::HeadAccess,
     own_log: rtdb_log::PoolLog,
     recovery_coverage: Option<Arc<dyn rtdb_keys::family_head::recovery::cell::CellCoverageRead>>,
     runtime: Installation,
@@ -552,7 +555,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     let client_tls = Arc::new(identity.client_listener_config()?);
     let standing = certification.standing();
     let NodeSections {
-        mut configuration, allocation_limit_bytes, memory, limits, scale, peer, client, advertise_host, peer_cache, cache_dir,
+        configuration, allocation_limit_bytes, memory, limits, scale, peer, client, advertise_host, peer_cache, cache_dir,
         local_compaction, agent, history_policy, pool_class, max_nodes, follower_read_target,
     } = sections;
     let registers = Registers::new(store.clone());
@@ -575,9 +578,6 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
         registers.clone(), logs.clone(), Some((pool, logs.pool_feed())),
         cell,
     );
-    let heads = rtdb_adapter_cell::heads::route::NodeHeads::new(access, runtime.frame_facts());
-    configuration = configuration.with_adapter_heads(Arc::clone(&heads));
-    configuration.trust_roots = Some(heads.clone());
     let pool_limits = rtdb_cell::pool_envelope::PoolLimits {
         max_nodes,
         max_open_per_node: u32::try_from(agent.admission.max_open).unwrap_or(u32::MAX),
@@ -586,7 +586,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     };
     let follower_read_target = follower_read_target.unwrap_or(std::num::NonZeroU32::new(200).unwrap());
     let settings = NodeSettings {
-        effects, network, identity, registers, logs: lifecycle_logs, heads, own_log, runtime, standing, configuration, allocation_limit_bytes, memory,
+        effects, network, identity, registers, logs: lifecycle_logs, access, own_log, runtime, standing, configuration, allocation_limit_bytes, memory,
         recovery_coverage: region_recovery.map(|recovery| recovery.coverage),
         peer, client, client_tls, advertise_host, peer_cache, cache_dir, local_compaction, agent, history_policy,
         pool_limits, pool_class, follower_read_target,
@@ -645,9 +645,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     }
     let membership = Arc::new(rtdb_cell::membership::Membership::default());
     let effects = settings.effects;
-    settings.heads.attach_pool_envelope(rtdb_cell::pool_envelope::PoolEnvelopeSource::new(
+    let pool_envelope = rtdb_cell::pool_envelope::PoolEnvelopeSource::new(
         pool.clone(), settings.pool_limits, Arc::clone(&membership), Arc::clone(effects.wall()),
-    ));
+    );
     let lifecycle_acts = Arc::new(PoolActs::new(settings.network.clone(), &settings.identity, Arc::clone(effects.wall()))?);
     let desk = Arc::new(LifecycleDesk::new(
         rtdb_store::register::Cell::new(settings.identity.scope().cell.to_string()),
@@ -663,13 +663,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         pool: pool.as_str().to_owned(), memory: Arc::clone(&settings.memory), agent: Default::default(), demand: Arc::clone(&demand),
         monotonic: Arc::clone(effects.monotonic()), wall: Arc::clone(effects.wall()),
     });
-    let pool_data = rtdb_adapter_server::data::service::PoolData {
-        ingress: adapter.clone(),
-        heads: Arc::clone(&settings.heads),
-        successor: Some(Arc::new(rtdb_cell::handoff::HandToSuccessor::new(
-            settings.network.clone(), &settings.identity, Arc::clone(&membership), Arc::clone(effects.wall()),
-        )?)),
-    };
+    let successor = Arc::new(rtdb_cell::handoff::HandToSuccessor::new(
+        settings.network.clone(), &settings.identity, Arc::clone(&membership), Arc::clone(effects.wall()),
+    )?);
     let control_lifecycle = Arc::new(rtdb_cell::control::ControlLifecycleClient::new(
         settings.registers.control_records(),
         rtdb_cell::peer::Dialer::new(settings.network.clone(), settings.identity.clone(), rtdb_cell::control::ACT_TIMEOUT, Arc::clone(effects.wall()))?,
@@ -679,58 +675,69 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         desk, pool.clone(), Arc::clone(effects.wall()), control_lifecycle.clone(), settings.runtime.frame_facts(),
     ));
     settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
-    let placed = HostedOptions {
-        pool_data: Some(pool_data), control_lifecycle: Some(control_lifecycle), key_home: Some(Arc::clone(&domain.storage.key_home)),
-        recovery_coverage: settings.recovery_coverage, ..Default::default()
-    };
     let session_state = session_state_keyring(&domain.session_state).await?;
-    let (server, server_driver) = Box::pin(ServerDriver::open_hosted_application(
-        settings.configuration, settings.allocation_limit_bytes, memory, placed, session_state, effects.clone(), settings.network.clone(),
-    )).await?;
-    let opened = async {
-        let own_log = &settings.own_log;
-        let DomainMedia { storage, due_keys, session_state: _ } = domain;
-        let node_id = rtdb_store::register::NodeId::new(settings.identity.node().to_string());
-        let parent_roots = settings.logs.parent_roots.clone()
-            .unwrap_or_else(|| Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()));
-        let NodeDomain { opener, collection, jobs } = node_domain(
-            &storage_configuration, storage, &settings.memory, server.disk_cache(), &effects,
-            PoolSeat {
-                registers: &settings.registers, pool: &pool, node: &node_id,
-                cell: rtdb_store::register::Cell::new(own_log.scope.cell.as_str()),
+    let key_home = Arc::clone(&domain.storage.key_home);
+    let ((server, server_driver), (heads, databases, roots, rotations, demand_registration)) =
+        Box::pin(ServerDriver::open_hosted_application_with(
+            settings.configuration, settings.allocation_limit_bytes, memory, session_state,
+            effects.clone(), settings.network.clone(),
+            |configuration, cache, metrics| {
+                let own_log = &settings.own_log;
+                let DomainMedia { storage, due_keys, session_state: _ } = domain;
+                let node_id = rtdb_store::register::NodeId::new(settings.identity.node().to_string());
+                let parent_roots = settings.logs.parent_roots.clone()
+                    .unwrap_or_else(|| Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()));
+                let NodeDomain { opener, collection, jobs } = node_domain(
+                    &storage_configuration, storage, &settings.memory, cache, &effects,
+                    PoolSeat {
+                        registers: &settings.registers, pool: &pool, node: &node_id,
+                        cell: rtdb_store::register::Cell::new(own_log.scope.cell.as_str()),
+                    },
+                    parent_roots,
+                    crate::resources::reclaim_incidents(metrics)?,
+                    Arc::new(KeeperErasureTime::over(own_log.clone())),
+                    &settings.runtime,
+                )?;
+                // SHARD-v2 R59: the cell's per-database quota, as the node is configured, backstops the U its databases open under;
+                // a node configured otherwise starts nothing. Each database's writer open checks it again (`open_writer`).
+                rtdb_log::backstop(own_log.limits.quota_bytes, opener.settings().limits.unpublished_bytes)?;
+                let cell = rtdb_store::register::Cell::new(own_log.scope.cell.as_str());
+                let demand_registration = register_pool_read_demand(metrics, &cell, &pool, Arc::clone(&demand))?;
+                let grants = rtdb_cell::grant_roots::GrantSource::new(settings.registers.shared().clone(), cell.clone(), pool.clone());
+                let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
+                let rotations = rtdb_cell::grant_roots::GrantRotations::new(settings.registers.shared().clone(), cell, pool.clone());
+                let seal_history = rtdb_cell::seal_history::SealHistory::new(
+                    opener.buffers().object_store().clone(), opener.domain_name().into(),
+                );
+                let footprint_inventory = rtdb_cell::head_access::FootprintInventory::new(opener.clone());
+                let fork_filter_reader = rtdb_cell::head_access::ForkFilterReader::new(pool.clone(), opener.clone());
+                let databases = rtdb_cell::databases::writer_databases(opener, collection, jobs, Arc::clone(&membership));
+                let route = Arc::new(HomeRoute::new(pool.clone(), own_log.clone(), settings.registers.control_records(), Arc::clone(effects.wall())));
+                let dial = Dialer::new(settings.network.clone(), settings.identity.clone(), Duration::from_secs(10), Arc::clone(effects.wall()))?;
+                let beacon = Arc::new(RemoteIdleBeacon::new(route, dial));
+                let reader = SealedChangesReader::new(pool.clone(), databases.opener().clone()).with_idle_beacon(beacon);
+                let heads = NodeHeads::new(settings.access, settings.runtime.frame_facts(), CellHeadsCollaborators {
+                    pool_watch: Some(PoolWatch::new(
+                        pool.to_string(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), roots.freshness(),
+                    )),
+                    seal_history: Some(seal_history),
+                    fork_filter_reader: Some(fork_filter_reader),
+                    sealed_changes_reader: Some(reader),
+                    footprint_inventory: Some(footprint_inventory),
+                    pool_envelope: Some(pool_envelope),
+                });
+                configuration.adapter_heads = Some(Arc::clone(&heads));
+                configuration.trust_roots = Some(heads.clone());
+                let placed = HostedOptions {
+                    pool_data: Some(rtdb_adapter_server::data::service::PoolData {
+                        ingress: adapter.clone(), heads: Arc::clone(&heads), successor: Some(successor),
+                    }),
+                    control_lifecycle: Some(control_lifecycle), key_home: Some(key_home),
+                    recovery_coverage: settings.recovery_coverage, ..Default::default()
+                };
+                Ok((placed, (heads, databases, roots, rotations, demand_registration)))
             },
-            parent_roots,
-            crate::resources::reclaim_incidents(server.metrics())?,
-            Arc::new(KeeperErasureTime::over(own_log.clone())),
-            &settings.runtime,
-        )?;
-        // SHARD-v2 R59: the cell's per-database quota, as the node is configured, backstops the U its databases open under;
-        // a node configured otherwise starts nothing. Each database's writer open checks it again (`open_writer`).
-        rtdb_log::backstop(own_log.limits.quota_bytes, opener.settings().limits.unpublished_bytes)?;
-        let cell = rtdb_store::register::Cell::new(own_log.scope.cell.as_str());
-        let demand_registration = register_pool_read_demand(server.metrics(), &cell, &pool, Arc::clone(&demand))?;
-        let grants = rtdb_cell::grant_roots::GrantSource::new(settings.registers.shared().clone(), cell.clone(), pool.clone());
-        let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
-        let rotations = rtdb_cell::grant_roots::GrantRotations::new(settings.registers.shared().clone(), cell, pool.clone());
-        settings.heads.attach_pool_watch(pool.to_string(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), roots.freshness());
-        settings.heads.attach_seal_history(rtdb_cell::seal_history::SealHistory::new(opener.buffers().object_store().clone(), opener.domain_name().into()));
-        settings.heads.attach_footprint_inventory(rtdb_cell::head_access::FootprintInventory::new(opener.clone()));
-        settings.heads.attach_fork_filter_reader(rtdb_cell::head_access::ForkFilterReader::new(pool.clone(), opener.clone()));
-        let databases = rtdb_cell::databases::writer_databases(opener, collection, jobs, Arc::clone(&membership));
-        let route = Arc::new(HomeRoute::new(pool.clone(), own_log.clone(), settings.registers.control_records(), Arc::clone(effects.wall())));
-        let dial = Dialer::new(settings.network.clone(), settings.identity.clone(), Duration::from_secs(10), Arc::clone(effects.wall()))?;
-        let beacon = Arc::new(RemoteIdleBeacon::new(route, dial));
-        let reader = SealedChangesReader::new(pool.clone(), databases.opener().clone()).with_idle_beacon(beacon);
-        settings.heads.attach_sealed_changes_reader(reader);
-        Ok::<_, Anomaly>((databases, roots, rotations, demand_registration))
-    }.await;
-    let (databases, roots, rotations, demand_registration) = match opened {
-        Ok(opened) => opened,
-        Err(error) => {
-            server.shutdown();
-            return Err(error);
-        }
-    };
+        )).await?;
     let pgwire = server.primary_pgwire().map(|handle| Arc::new(PoolPgwire(handle.clone())) as Arc<dyn PgwireIngress>);
     let flight = server.flight().map(|handle| Arc::new(PoolFlight(handle.clone())));
     let peer = settings.network.bind(settings.peer.into()).await?;
@@ -756,7 +763,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         driver.spawn(async move { roots.follow(rotations, cancellation).await; Ok(()) });
     }
     {
-        let routes = settings.heads.route_view_follower();
+        let routes = heads.route_view_follower();
         let clock = Arc::clone(effects.monotonic());
         let cancellation = cancellation.clone();
         driver.spawn(async move { routes.run(clock, cancellation).await; Ok(()) });
@@ -794,7 +801,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     }).await?;
     let _ = adapter.agent.set(Arc::downgrade(&agent));
     agent.bind_pool_acts(&lifecycle_acts);
-    settings.heads.access().install_owner_time_seats(agent.seats());
+    heads.access().install_owner_time_seats(agent.seats());
     {
         let (registers, pool, node) = (registers.clone(), agent.pool().clone(), rtdb_store::register::NodeId::new(agent.node_id()));
         let addresses = Addresses {
@@ -819,7 +826,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); driver.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
     let front = Arc::new(Front { pool: pool.as_str().to_owned(), tls: settings.client_tls, pgwire, flight: flight.clone().map(|flight| flight as Arc<dyn FlightIngress>) });
     driver.spawn(rtdb_edge::front::serve(client, front, effects.monotonic().clone(), cancellation.clone()));
-    let heads = Arc::clone(&settings.heads);
+    let heads = Arc::clone(&heads);
     let roots_rotated = Arc::new(move |version| heads.roots_rotated(version));
     let handler = Arc::new(NodeHandler {
         node: agent.clone(), records: registers.control_records(), wall: Arc::clone(effects.wall()),

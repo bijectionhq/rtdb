@@ -1,3 +1,4 @@
+use rtdb_adapter_cell::heads::{collaborators::CellHeadsCollaborators, route::PoolWatch};
 use rtdb_cell::seat::Seat;
 use rtdb_value::labels::DecisionVisibility;
 use std::sync::Arc;
@@ -589,7 +590,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolRoute {
 }
 
 /// A pool member's heads over no pool log: the calls this file makes never read a directory.
-fn unread_heads() -> Arc<rtdb_adapter_cell::heads::route::NodeHeads> {
+fn unread_heads(pool_watch: Option<PoolWatch>) -> Arc<rtdb_adapter_cell::heads::route::NodeHeads> {
     struct NoPoolLogs;
 
     #[async_trait::async_trait]
@@ -601,7 +602,7 @@ fn unread_heads() -> Arc<rtdb_adapter_cell::heads::route::NodeHeads> {
 
     rtdb_adapter_cell::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
         rtdb_cell::registers::Registers::in_memory(), Arc::new(NoPoolLogs), None, rtdb_store::register::Cell::new("cell"),
-    ), &AlignedFacts)
+    ), &AlignedFacts, CellHeadsCollaborators { pool_watch, ..Default::default() })
 }
 
 #[tokio::test]
@@ -643,11 +644,16 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     records.create_named(&cell, db, &birth).await.unwrap();
     records.claim_route(&cell, "tenant", &pool, db, true).await.unwrap();
     records.put_name(&pool, "tenant", None, &NameRecord::bound(db)).await.unwrap();
-    let heads = NodeHeads::new(HeadAccess::new(registers, Arc::new(OwnerLogs(writer.cell.logs().clone())), None, cell), &AlignedFacts);
     let monotonic = rtdb_effects::system::monotonic();
     let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-    heads.attach_pool_watch("pool".into(), monotonic, rtdb_effects::system::wall(), roots);
-    heads.attach_sealed_changes_reader(SealedChangesReader::new(pool, writer.cell.storage().clone()));
+    let heads = NodeHeads::new(
+        HeadAccess::new(registers, Arc::new(OwnerLogs(writer.cell.logs().clone())), None, cell), &AlignedFacts,
+        CellHeadsCollaborators {
+            pool_watch: Some(PoolWatch::new("pool".into(), monotonic, rtdb_effects::system::wall(), roots)),
+            sealed_changes_reader: Some(SealedChangesReader::new(pool, writer.cell.storage().clone())),
+            ..Default::default()
+        },
+    );
 
     let seat = writer.seat("tenant");
     let handle = seat.handle().as_ref();
@@ -750,7 +756,7 @@ async fn pool_data_calls_route_many_databases_locally_and_relay_the_write() {
     }
     let receiver = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_server::data::service::PoolData {
         ingress: Arc::new(PoolRoute { writer: writer.server.clone(), readers: Arc::clone(&writer.cell) }),
-        heads: unread_heads(),
+        heads: unread_heads(None),
         successor: None,
     }), &[]).await;
     let client = Data::connect(&receiver.server, Some("rtdb:secret")).await;
@@ -860,12 +866,12 @@ async fn a_pool_read_is_relayed_to_its_follower_which_refuses_a_min_cut_it_has_n
     writer.cell.create(uuid::Uuid::from_bytes([4; 16])).await;
     let follower = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_server::data::service::PoolData {
         ingress: Arc::new(FollowerRoute { readers: Arc::clone(&writer.cell) }),
-        heads: unread_heads(),
+        heads: unread_heads(None),
         successor: None,
     }), &[]).await;
     let node = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_server::data::service::PoolData {
         ingress: Arc::new(RelayToFollower { follower: follower.server.clone() }),
-        heads: unread_heads(),
+        heads: unread_heads(None),
         successor: None,
     }), &[]).await;
     let mut client = Data::connect(&node.server, Some("rtdb:secret")).await;
@@ -969,7 +975,7 @@ async fn a_pool_head_read_obtains_a_remote_read_index_and_the_follower_answers_t
 
     let certifier = Arc::new(CertifiedRoute::default());
     let writer = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(PoolData {
-        ingress: certifier.clone(), heads: unread_heads(), successor: None,
+        ingress: certifier.clone(), heads: unread_heads(None), successor: None,
     }), &["tenant"]).await;
     let seat = writer.seat("tenant");
     seat.maintenance().set_history_window(Duration::from_secs(90)).await.unwrap();
@@ -977,11 +983,11 @@ async fn a_pool_head_read_obtains_a_remote_read_index_and_the_follower_answers_t
     sql.update("INSERT INTO docs (_id) VALUES (1)", None).await;
     let committed = seat.maintenance().applied_head().await.unwrap().cut().basis.position();
     let follower = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(PoolData {
-        ingress: Arc::new(FollowerRoute { readers: Arc::clone(&writer.cell) }), heads: unread_heads(), successor: None,
+        ingress: Arc::new(FollowerRoute { readers: Arc::clone(&writer.cell) }), heads: unread_heads(None), successor: None,
     }), &[]).await;
     let ingress = Arc::new(CertifiedRoute { writer: Some(writer.server.clone()), follower: Some(follower.server.clone()), advance: Some(seat.clone()), ..Default::default() });
     let node = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(PoolData {
-        ingress: ingress.clone(), heads: unread_heads(), successor: None,
+        ingress: ingress.clone(), heads: unread_heads(None), successor: None,
     }), &[]).await;
     let mut client = Data::connect(&node.server, Some("rtdb:secret")).await;
     let request = proto::ReadRequest { wait_millis: 1000, require_cut_evidence: true, ..tenant_read() };
@@ -1035,7 +1041,7 @@ async fn writer_and_counting_node() -> (Running, Running, Arc<CountingNode>) {
     });
     let node = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_server::data::service::PoolData {
         ingress: ingress.clone(),
-        heads: unread_heads(),
+        heads: unread_heads(None),
         successor: None,
     }), &[]).await;
     (writer, node, ingress)
@@ -1544,8 +1550,7 @@ async fn grant_roots_answers_without_credentials_and_serves_only_verification_ma
     let source = GrantSource::new(rtdb_log::terminal_register::Registers::new(store.space().clone()), cell, pool);
     let freshness = Arc::new(TrustRootFreshness::new(Arc::clone(effects.monotonic())));
     freshness.install(source.current().await.unwrap(), effects.monotonic().now());
-    let heads = unread_heads();
-    heads.attach_pool_watch("pool".into(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), freshness);
+    let heads = unread_heads(Some(PoolWatch::new("pool".into(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), freshness)));
     let running = Running::start_with_grpc(
         Some("secret"), FlightTransport::default(), FlightPorts::default(),
         Grpc { cell: Some(CellRoutes { heads: Some(heads), ..CellRoutes::default() }), ..Grpc::default() }, &[],
@@ -1670,8 +1675,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
         observation.for_version(RootVersions { cell: 1, signer: 0 }).await.unwrap();
         serving_pools.push((pool, observation, task));
     }
-    let heads = unread_heads();
-    heads.attach_pool_watch(own.pool().into(), Arc::clone(effects.monotonic()), Arc::clone(wall), Arc::clone(&serving_pools[0].1));
+    let heads = unread_heads(Some(PoolWatch::new(own.pool().into(), Arc::clone(effects.monotonic()), Arc::clone(wall), Arc::clone(&serving_pools[0].1))));
     let node_dialer = Dialer::new(network.clone(), node.clone(), Duration::from_secs(2), Arc::clone(wall)).unwrap();
     let front = Arc::new(ControlLifecycleClient::new(records, node_dialer, Arc::clone(wall)));
     let (server, driver, listener) = super::support::bind_flight(

@@ -11,7 +11,7 @@ impl BoundHeads {
     /// include Read. The journal names every database of the cell, so nothing narrower reads it.
     fn reads_the_cell(&self) -> Reply<()> {
         let capability = self.principal.capability().ok_or(Reason::Unauthorized(Default::default()))?;
-        let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         if capability.cell().as_str() != self.heads.access.cell()
             || !matches!(capability.leaf().pool_ceiling, rtdb_trust::capability::PoolCeiling::CellWide)
         {
@@ -28,7 +28,7 @@ impl BoundHeads {
         use proto::route_changes_reply::Outcome;
         self.reads_the_cell()?;
         let pool = request.pool;
-        let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let changes = self.heads.access.route_changes(&pool, request.after, request.limit, watch.monotonic.as_ref(), request.wait)
             .await.map_err(|error| refusal(&error))?;
         self.reads_the_cell()?;

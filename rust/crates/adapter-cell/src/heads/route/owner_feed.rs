@@ -111,7 +111,7 @@ struct OwnerSnapshot {
 
 impl NodeHeads {
     pub fn supports_owner_feeds(&self) -> bool {
-        self.pool_watch.get().is_some() && self.sealed_changes_reader.get().is_some()
+        self.pool_watch.as_ref().is_some() && self.sealed_changes_reader.as_ref().is_some()
     }
 
     async fn owner_authority(&self, principal: &Principal, database: DatabaseId, name: Option<&str>) -> Reply<OwnerAuthority> {
@@ -129,7 +129,7 @@ impl OwnerSnapshot {
     async fn capture(
         heads: &NodeHeads, authority: &OwnerAuthority, local_pool: &str, scope: &DecodedOwnerScope, after: u64,
     ) -> Reply<Self> {
-        let reader = heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let reader = heads.sealed_changes_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let archive = heads.access.open_owner_feed_archive(reader, &authority.binding.pool, authority.binding.database)
             .await.map_err(sealed_error())?;
         let floor = archive.floor();
@@ -172,7 +172,7 @@ impl OwnerFeedPort {
         heads: Arc<NodeHeads>, open: OwnerFeedOpen<'_>, authorized_pool: &str,
         opener: Arc<Principal>, origin: RequestOrigin, chains: Option<ChainAdmission>,
     ) -> Reply<(Self, OwnerSnapshot)> {
-        let watch = heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let watch = heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let local_pool = watch.pool.clone();
         let monotonic = Arc::clone(&watch.monotonic);
         let wall = Arc::clone(&watch.wall);

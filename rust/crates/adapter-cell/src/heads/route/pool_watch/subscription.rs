@@ -138,7 +138,7 @@ pub(super) fn store_interval(interval: FeedInterval) -> proto::FeedKeyInterval {
 impl Subscriber {
     async fn next(&mut self) -> Outcome<Option<proto::SubscriptionEvent>> {
         let node = Arc::clone(&self.node);
-        let watch = node.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let watch = node.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         loop {
             let capability = self.principal.capability().ok_or(Reason::Forbidden(Empty {}))?;
             let target = AccessTarget::Database {
@@ -395,7 +395,7 @@ mod tests {
             pool.as_str(), host.acts.cell().as_str(),
         );
         let mut subscriber = Subscriber {
-            node: NodeHeads::new(HeadAccess::new(registers, Arc::new(TestLogs(host.log.clone())), None, host.acts.cell().clone()), &rtdb_history::frame_facts::AlignedFacts),
+            node: NodeHeads::new(HeadAccess::new(registers, Arc::new(TestLogs(host.log.clone())), None, host.acts.cell().clone()), &rtdb_history::frame_facts::AlignedFacts, Default::default()),
             principal: crate::heads::route::test_fixtures::reader(&["orders"]).await,
             database: db.0, database_id: database_id.clone(), interval: database_interval(database_id.to_vec()),
             from: 0, resume: Resume::default(), prior: None, scope: Some(wire_scope.clone()), pending: VecDeque::new(), ended: false,
