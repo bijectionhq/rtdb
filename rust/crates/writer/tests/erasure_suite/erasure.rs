@@ -22,8 +22,7 @@ async fn a_childs_erase_of_a_row_only_an_inherited_file_holds_is_rewritten_in_th
     cell.at(1_000);
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
-    parent.transact(put(1, 1, "inherited")).await.unwrap();
-    parent.transact(put(2, 2, "kept")).await.unwrap();
+    parent.transact(put_many(1, 1..=2)).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
     parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
@@ -1679,8 +1678,7 @@ async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issue
     cell.at(1_000);
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    writer.transact(put(1, 1, "erased")).await.unwrap();
-    writer.transact(put(2, 2, "kept")).await.unwrap();
+    writer.transact(put_many(1, 1..=2)).await.unwrap();
     writer.retained_root(None).await.unwrap();
     let catalog = writer.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors));
     let descriptors = catalog.tries(&table()).await.unwrap().files().iter().map(|file| Arc::clone(&file.descriptor)).collect::<Vec<_>>();
