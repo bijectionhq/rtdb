@@ -683,7 +683,7 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | MOVED | The idle requester uses the authenticated Home route and Mark-only request. The principal and destination mutations travel with it. | `n1-idle-floor.json` on `cell/src/head_access/remote_idle_beacon.rs`, `test_n1_idle_floor_mutants` |
 | REBOUND | The common TLS listener verifies certificate and expiry, dispatches the negotiated protocol, and sends the typed opening result. A member must have live membership before opening a held Home. | `n1-idle-floor.json` on `cell/src/peer.rs` and `cell/src/peer/idle_owner.rs`, `test_n1_idle_floor_mutants` |
 | REBOUND | The host mounts the base Mark service on the common listener. | `n1-idle-floor.json` on `host/src/process.rs`, plus `remote-port.json` for ALPN registration and the listener boundary. |
-| GONE BY DESIGN | The placed Grant, scope-mail, and remote write descriptor. | The base Mark wire contract is bound to `rust/proto/rtdb.shard.v1.proto`. |
+| GONE BY DESIGN | The placed Grant, scope-mail, and remote write descriptor. | The base Mark wire contract is bound to `rust/proto/rtdb.peer.v1.proto`. |
 | MOVED | The production sealed-changes reader uses the configured writer storage. The wrong-opener mutant stays on the base reader construction. | `sealed-changes.json` on `host/src/process.rs` |
 
 `n1-idle-floor.json` also binds the byte-exact opening and Mark descriptor, the typed retry limit and reply, and the unconditional node registration to omission or replacement controls.

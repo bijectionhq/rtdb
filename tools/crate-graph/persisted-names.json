@@ -5513,6 +5513,10 @@
    "rtdb.history.SucceedsLoss.at=3",
    "rtdb.history.SucceedsLoss.empty=2",
    "rtdb.history.SucceedsLoss.lost=1",
+   "rtdb.peer.v1.MarkReply.error=15",
+   "rtdb.peer.v1.MarkReply.w=1",
+   "rtdb.peer.v1.MarkRequest.principal=2",
+   "rtdb.peer.v1.MarkRequest.through=1",
    "rtdb.session.v1.ArrowFrame.arrow_ipc=1",
    "rtdb.session.v1.Capabilities.features=1",
    "rtdb.session.v1.Capabilities.limits=2",
@@ -5535,10 +5539,6 @@
    "rtdb.session.v1.Settings.user_gucs=8",
    "rtdb.session.v1.TxnCharacteristics.read_only=1",
    "rtdb.session.v1.TxnCharacteristics.read_write=2",
-   "rtdb.shard.v1.MarkReply.error=15",
-   "rtdb.shard.v1.MarkReply.w=1",
-   "rtdb.shard.v1.MarkRequest.principal=2",
-   "rtdb.shard.v1.MarkRequest.through=1",
    "rtdb.tx.AdapterEvidence.Applied.adds=3",
    "rtdb.tx.AdapterEvidence.Applied.batch_digest=2",
    "rtdb.tx.AdapterEvidence.Applied.branch=1",
@@ -7513,6 +7513,8 @@
    "rtdb.history.SchemaAdmitted",
    "rtdb.history.Section",
    "rtdb.history.SucceedsLoss",
+   "rtdb.peer.v1.MarkReply",
+   "rtdb.peer.v1.MarkRequest",
    "rtdb.session.v1.ArrowFrame",
    "rtdb.session.v1.Capabilities",
    "rtdb.session.v1.ClientKey",
@@ -7521,8 +7523,6 @@
    "rtdb.session.v1.ServiceLimits",
    "rtdb.session.v1.Settings",
    "rtdb.session.v1.TxnCharacteristics",
-   "rtdb.shard.v1.MarkReply",
-   "rtdb.shard.v1.MarkRequest",
    "rtdb.tx.AdapterEvidence",
    "rtdb.tx.AdapterEvidence.Applied",
    "rtdb.tx.AdapterRefusal",
@@ -7889,7 +7889,7 @@
    "rtdb.data.v1.Data.SubscribeGlobalChanges",
    "rtdb.data.v1.Data.SwapFenceLineage",
    "rtdb.data.v1.Data.WatchIndexCoverage",
-   "rtdb.shard.v1.ShardPort.Mark",
+   "rtdb.peer.v1.PeerPort.Mark",
    "rtdb.v1.Rtdb.Capabilities",
    "rtdb.v1.Rtdb.Changes",
    "rtdb.v1.Rtdb.Query",
@@ -7900,7 +7900,7 @@
    "rtdb.admin.v1.Admin",
    "rtdb.cell.v1.Cell",
    "rtdb.data.v1.Data",
-   "rtdb.shard.v1.ShardPort",
+   "rtdb.peer.v1.PeerPort",
    "rtdb.v1.Rtdb"
   ],
   "proto.value": [
@@ -10398,13 +10398,7 @@
    "WriterCommitEnd::Receipt"
   ],
   "wire.literal": [
-   "/rtdb.shard.v1.ShardPort/Mark",
-   "logkeeper LOG_FORMAT=25",
-   "logkeeper STORE_VERSION=6",
-   "logkeeper segment wire=0xD6",
-   "logkeeper/hint-bucket/v2",
-   "logkeeper/segment/v25",
-   "logkeeper/writer-binding/v1",
+   "/rtdb.peer.v1.PeerPort/Mark",
    "rtdb-shard/1"
   ]
  },
@@ -16302,6 +16296,20 @@
     "serde.variant TemporalFilter::In"
    ],
    "reason": "Retire the XTQL frontend, XTDB import, Transit wire types, and XTQL-only cast forms."
+  },
+  {
+   "names": [
+    "proto.field rtdb.shard.v1.MarkReply.error=15",
+    "proto.field rtdb.shard.v1.MarkReply.w=1",
+    "proto.field rtdb.shard.v1.MarkRequest.principal=2",
+    "proto.field rtdb.shard.v1.MarkRequest.through=1",
+    "proto.message rtdb.shard.v1.MarkReply",
+    "proto.message rtdb.shard.v1.MarkRequest",
+    "proto.rpc rtdb.shard.v1.ShardPort.Mark",
+    "proto.service rtdb.shard.v1.ShardPort",
+    "wire.literal /rtdb.shard.v1.ShardPort/Mark"
+   ],
+   "reason": "Rename the private idle-owner Mark protocol from rtdb.shard.v1.ShardPort to rtdb.peer.v1.PeerPort."
   }
  ]
 }

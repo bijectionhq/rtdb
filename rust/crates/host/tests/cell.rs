@@ -146,16 +146,18 @@ async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
             let stream = stream.lock().unwrap().take().ok_or_else(|| std::io::Error::other("The connection was already opened"));
             std::future::ready(stream.map(hyper_util::rt::TokioIo::new))
         })).await.unwrap();
-    let non_mark = tower::ServiceBuilder::new().map_request(|mut request: http::Request<tonic::body::Body>| {
-        *request.uri_mut() = http::Uri::from_static("/rtdb.shard.v1.ShardPort/Read");
-        request
-    }).service(channel);
-    let mut client = rtdb_adapter_api::DataClient::new(non_mark);
-    let status = client.place_census(rtdb_adapter_api::data::v1::PlaceCensusRequest::default()).await.unwrap_err();
-    assert_eq!(status.code(), tonic::Code::PermissionDenied);
-    assert_eq!(status.message(), "This Home serves owner time");
+    for path in ["/rtdb.peer.v1.PeerPort/Read", "/rtdb.shard.v1.ShardPort/Mark"] {
+        let non_mark = tower::ServiceBuilder::new().map_request(move |mut request: http::Request<tonic::body::Body>| {
+            *request.uri_mut() = http::Uri::from_static(path);
+            request
+        }).service(channel.clone());
+        let mut client = rtdb_adapter_api::DataClient::new(non_mark);
+        let status = client.place_census(rtdb_adapter_api::data::v1::PlaceCensusRequest::default()).await.unwrap_err();
+        assert_eq!(status.code(), tonic::Code::PermissionDenied, "{path}");
+        assert_eq!(status.message(), "This Home serves owner time", "{path}");
+    }
 
-    drop(client);
+    drop(channel);
     foreign.kill().await;
     reader.kill().await;
     owner.kill().await;

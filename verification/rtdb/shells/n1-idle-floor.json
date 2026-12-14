@@ -116,10 +116,10 @@
     },
     {
       "paths": [
-        "rust/proto/rtdb.shard.v1.proto"
+        "rust/proto/rtdb.peer.v1.proto"
       ],
       "require": {
-        "The base descriptor keeps exactly the Mark service and its existing request and reply fields": "package rtdb\\.shard\\.v1;\\s*import \"rtdb\\.error\\.v1\\.proto\";\\s*(?://[^\\n]*\\n\\s*)*message MarkRequest \\{\\s*uint64 through = 1;\\s*(?://[^\\n]*\\n\\s*)*optional bytes principal = 2;\\s*\\}\\s*message MarkReply \\{\\s*uint64 w = 1;\\s*rtdb\\.error\\.v1\\.Error error = 15;\\s*\\}\\s*service ShardPort \\{\\s*rpc Mark\\(MarkRequest\\) returns \\(MarkReply\\);\\s*\\}\\s*\\Z"
+        "The base descriptor keeps exactly the Mark service and its existing request and reply fields": "package rtdb\\.peer\\.v1;\\s*import \"rtdb\\.error\\.v1\\.proto\";\\s*(?://[^\\n]*\\n\\s*)*message MarkRequest \\{\\s*uint64 through = 1;\\s*(?://[^\\n]*\\n\\s*)*optional bytes principal = 2;\\s*\\}\\s*message MarkReply \\{\\s*uint64 w = 1;\\s*rtdb\\.error\\.v1\\.Error error = 15;\\s*\\}\\s*service PeerPort \\{\\s*rpc Mark\\(MarkRequest\\) returns \\(MarkReply\\);\\s*\\}\\s*\\Z"
       }
     },
     {
@@ -127,7 +127,7 @@
         "rust/crates/wire/src/lib.rs"
       ],
       "require": {
-        "The idle-owner service and method keep their original gRPC names": "pub const SERVICE: &str = \"rtdb\\.shard\\.v1\\.ShardPort\";\\s*pub const IDLE_OWNER_TIME_PATH: &str = \"/rtdb\\.shard\\.v1\\.ShardPort/Mark\";"
+        "The idle-owner service exposes PeerPort.Mark": "pub const SERVICE: &str = \"rtdb\\.peer\\.v1\\.PeerPort\";\\s*pub const IDLE_OWNER_TIME_PATH: &str = \"/rtdb\\.peer\\.v1\\.PeerPort/Mark\";"
       }
     },
     {

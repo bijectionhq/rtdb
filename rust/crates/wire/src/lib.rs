@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 //! Compiled protobuf wire messages for every RTDB protocol (`rtdb.error.v1`, `rtdb.session.v1`,
-//! `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.shard.v1` and `rtdb.history` birth)
+//! `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.peer.v1` and `rtdb.history` birth)
 //! and the single canonical `rtdb.error.v1.Error` <-> `Anomaly` codec.
 
 pub mod error {
@@ -35,10 +35,10 @@ pub mod v1 {
 }
 
 pub mod idle_owner {
-    pub const SERVICE: &str = "rtdb.shard.v1.ShardPort";
-    pub const IDLE_OWNER_TIME_PATH: &str = "/rtdb.shard.v1.ShardPort/Mark";
+    pub const SERVICE: &str = "rtdb.peer.v1.PeerPort";
+    pub const IDLE_OWNER_TIME_PATH: &str = "/rtdb.peer.v1.PeerPort/Mark";
     pub mod v1 {
-        include!(concat!(env!("OUT_DIR"), "/rtdb.shard.v1.rs"));
+        include!(concat!(env!("OUT_DIR"), "/rtdb.peer.v1.rs"));
     }
 }
 

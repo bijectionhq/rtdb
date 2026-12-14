@@ -71,7 +71,7 @@ It also owns funded batch IPC framing, Arrow IPC page layout, funded diagnostics
 `rtdb-seal` owns pure cryptographic sealing constructions (`Frames` and `Record`), key-source typing (`KeySource`, `KeyMaterial<S>`, `Sealed<S>`) and consumer-built AAD `Binding` with no I/O or key storage.
 It also owns the page and chunk descriptors consumed by the unit sealer.
 `rtdb-text` owns text analysis, the text query grammar and BM25 scoring primitives shared by indexing and querying.
-`rtdb-wire` generates message bindings for `rtdb.error.v1`, `rtdb.session.v1`, `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.shard.v1` and the signed-birth messages in `rtdb.history`.
+`rtdb-wire` generates message bindings for `rtdb.error.v1`, `rtdb.session.v1`, `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.peer.v1` and the signed-birth messages in `rtdb.history`.
 It owns the canonical `rtdb.error.v1.Error` codec, which carries an anomaly by its kind alone (field 2 `code` is reserved) and decodes it holding its kind's own code.
 
 `rtdb-index` owns projections, signed version-exact entries, exact additive summaries, index generations, text statistics epochs, derived-read witnesses and the passive AES-SIV read-token envelope.

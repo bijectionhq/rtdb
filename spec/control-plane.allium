@@ -826,7 +826,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The requester checks the same roster route before sending and before releasing a decoded reply.
 
 -- The peer listener offers adapter relay and owner time through distinct ALPN protocols, each with a separate opening frame.
--- Every writer node offers the idle-owner Mark on rtdb-shard/1, including a one-log installation.
+-- Every writer node offers /rtdb.peer.v1.PeerPort/Mark on rtdb-shard/1, including a one-log installation.
 -- An unseated caller in the same pool can request owner time from a held seat over a Mark-only session.
 -- A member caller must still hold a current pool membership before it reaches that seat.
 -- The checked owner reader requests an idle Beacon from a held same-pool seat or through the authenticated Home route's Mark-only request after observing a hot log.

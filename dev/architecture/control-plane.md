@@ -835,7 +835,7 @@ Directory recovery projects readable folds and does not require the availability
 
 The ordinary hosted build keeps the common peer services and due operations, including the fork-family hold-fence firing.
 
-The writer peer advertises the idle-owner Mark service on the existing `rtdb-shard/1` ALPN.
+The writer peer serves `/rtdb.peer.v1.PeerPort/Mark` on the `rtdb-shard/1` ALPN.
 The Cell listener authenticates the peer and verifies its cell and pool before admitting Mark against the named Home database.
 The service is available without a follower attachment.
 Its request reserves a Beacon through the seated writer only when an idle page needs a witnessed time bound.

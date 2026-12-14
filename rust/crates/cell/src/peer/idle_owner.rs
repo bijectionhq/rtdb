@@ -17,6 +17,7 @@ use tower::Service;
 use super::{Dialer, ExtensionProtocol};
 use crate::{agent::Agent, membership::WriterPeer, seat::Seat};
 
+// The transport negotiates idle-owner sessions before dispatching PeerPort.Mark.
 pub(super) const IDLE_OWNER_ALPN: &str = "rtdb-shard/1";
 pub(crate) const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
 

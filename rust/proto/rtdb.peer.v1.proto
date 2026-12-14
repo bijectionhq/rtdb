@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-package rtdb.shard.v1;
+package rtdb.peer.v1;
 
 import "rtdb.error.v1.proto";
 
@@ -16,6 +16,6 @@ message MarkReply {
   rtdb.error.v1.Error error = 15;
 }
 
-service ShardPort {
+service PeerPort {
   rpc Mark(MarkRequest) returns (MarkReply);
 }
