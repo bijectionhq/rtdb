@@ -61,6 +61,19 @@ impl Definitions {
         })
     }
 
+    /// The catalog entries of the ordered and active side indexes at this basis.
+    pub(crate) fn index_declarations(&self, basis: Basis) -> Vec<rtdb_format::derived::IndexDeclaration> {
+        let mut declarations = Vec::new();
+        for (table, definition) in self.tables(basis) {
+            declarations.extend(definition.indexes.values().filter_map(|index| {
+                let generation = self.index_version(table, index, basis)?.position();
+                Some(index.declaration(table, generation))
+            }));
+            declarations.extend(definition.side_indexes.values().cloned());
+        }
+        declarations
+    }
+
     pub fn count_constraints(&self, basis: Basis) -> impl Iterator<Item = (&TableRef, &str, &CountRange)> {
         self.tables(basis).flat_map(|(table, definition)| {
             definition.constraints.iter().map(move |(name, range)| (table, name.as_str(), range))

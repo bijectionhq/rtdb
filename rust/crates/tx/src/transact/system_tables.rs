@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_format::derived::{IndexDeclaration, KindId};
+use rtdb_format::derived::IndexDeclaration;
 use rtdb_value::{
     coord::TimedCut as Cut,
     error::Result,
@@ -19,9 +19,7 @@ use rtdb_value::{
 };
 
 use super::db_writer::DbHead;
-use super::{BranchTable, CountRange, GroupedCount, IndexDefinition};
-
-const ORDERED_KIND: KindId = KindId::literal("ordered-index");
+use super::{BranchTable, CountRange, GroupedCount};
 
 pub fn count_constraints() -> TableRef { TableRef::new("xt", "count_constraints") }
 
@@ -63,7 +61,7 @@ pub(super) fn index_declaration_changes(
         }
         changes.insert(
             (table.clone(), name.clone()),
-            Some(ordered_index_declaration(table, index, position)),
+            Some(index.declaration(table, position)),
         );
     }
     for name in previous.indexes.keys().filter(|name| !definition.indexes.contains_key(*name)) {
@@ -79,18 +77,6 @@ pub(super) fn index_declaration_changes(
         changes.insert((table.clone(), name.clone()), None);
     }
     changes
-}
-
-fn ordered_index_declaration(table: &TableRef, index: &IndexDefinition, generation: u64) -> IndexDeclaration {
-    IndexDeclaration {
-        table: table.clone(),
-        name: index.name.clone(),
-        kind: ORDERED_KIND,
-        columns: index.columns().map(str::to_owned).collect(),
-        partition_columns: Vec::new(),
-        generation,
-        spec: vec![1],
-    }
 }
 
 fn text() -> LogicalType { LogicalType::Scalar(ScalarType::Utf8) }

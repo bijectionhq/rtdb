@@ -11,7 +11,7 @@
         "an owner part never reads above the cut its pin holds (SHARD-v2 ix-cut)": "if\\s+self\\.read\\.cut\\(\\)\\.basis\\.position\\(\\)\\s+>\\s+owner\\.cut\\.basis\\.position\\(\\)\\s+\\{",
         "a SQL system-time cap keeps the partition's owner pin (SHARD-v2 ix-cut)": "pub fn with_system_time_cap\\(self, cap: Option<Timestamp>\\) -> Result<Self> \\{\\s*Ok\\(Self \\{\\s*read: self\\.read\\.with_system_time_cap\\(cap\\)\\?,\\s*share: self\\.share,\\s*pin: self\\.pin,",
         "an owner partition is judged at the pinned cut and its one time, never its head's (SHARD-v2 ix-cut)": "PartitionPin::Owner\\(owner\\)\\s*=>\\s*ReadCut \\{ basis: owner\\.cut\\.basis, recorded_time: Some\\(owner\\.cut\\.system_time\\) \\},",
-        "an owner's declarations are those of its pinned head at the cut's version (SHARD-v2 ix-cut)": "declarations_at\\(\\&self\\.read\\.head\\(\\)\\.meta,\\s+self\\.cut\\(\\)\\.basis\\.version\\(\\)\\)",
+        "an owner's declarations are those of its pinned head at the cut's version (SHARD-v2 ix-cut)": "let meta = self\\.read\\.meta\\(\\);[\\s\\S]*?PartitionPin::Owner\\(_\\) => rtdb_value::coord::Cut::new\\(meta\\.head\\(\\)\\.basis\\.database_id\\(\\), self\\.cut\\(\\)\\.basis\\.position\\(\\)\\)[\\s\\S]*?meta\\.definitions\\(\\)\\.index_declarations\\(basis\\)",
         "an owner validates the table incarnation at the pin before resolving its declaration": "PartitionPin::Owner\\(_\\) => self\\.read\\.head\\(\\)\\.meta\\.definition_at_version\\(table, self\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\s*\\.filter\\(\\|definition\\| !definition\\.dropped\\)[\\s\\S]*?self\\.definition\\(table\\)\\?\\.side_indexes\\.get\\(name\\)\\.cloned\\(\\)"
       }
     },

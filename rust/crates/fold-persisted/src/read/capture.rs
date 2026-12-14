@@ -210,13 +210,14 @@ impl Partition {
         self.definition(table).map(|definition| definition.side_indexes.values().cloned().collect()).unwrap_or_default()
     }
 
-    /// Active SQL declarations in this partition's catalog at its cut.
+    /// Ordered and active side-index declarations in this partition's catalog at its cut.
     pub fn index_declarations(&self) -> Vec<rtdb_format::derived::IndexDeclaration> {
-        match &self.pin {
-            PartitionPin::Owner(_) => crate::index::declarations_at(&self.read.head().meta, self.cut().basis.version()),
-            PartitionPin::Whole | PartitionPin::Missing(_) => self.read.definitions()
-                .flat_map(|(_, definition)| definition.side_indexes.values().cloned()).collect(),
-        }
+        let meta = self.read.meta();
+        let basis = match &self.pin {
+            PartitionPin::Owner(_) => rtdb_value::coord::Cut::new(meta.head().basis.database_id(), self.cut().basis.position()),
+            PartitionPin::Whole | PartitionPin::Missing(_) => meta.lookup_basis(self.read.cut().basis),
+        };
+        meta.definitions().index_declarations(basis)
     }
 
     /// The declaration `name` of `table` in force at the cut ([`Self::declarations`]).

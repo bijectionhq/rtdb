@@ -40,6 +40,18 @@ impl IndexDefinition {
     }
 
     pub fn is_compound(&self) -> bool { !self.additional_columns.is_empty() }
+
+    pub fn declaration(&self, table: &TableRef, generation: u64) -> rtdb_format::derived::IndexDeclaration {
+        rtdb_format::derived::IndexDeclaration {
+            table: table.clone(),
+            name: self.name.clone(),
+            kind: rtdb_format::ordered_index_key::ORDERED_KIND,
+            columns: self.columns().map(str::to_owned).collect(),
+            partition_columns: Vec::new(),
+            generation,
+            spec: vec![1],
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
