@@ -414,17 +414,24 @@ async fn order_local_candidate(
     let at = candidate.cut().basis.position();
     let write = candidate.write();
     let changes = rtdb_tx::typed::derive::candidate_changes(write, at, reads, base)?;
+    let probes = check.occupancy_probes(write.index());
     let mut occupied = BTreeSet::new();
-    for probe in check.occupancy_probes(write.index()) {
-        let mut retained = false;
-        rtdb_fold_persisted::index::visit_occupancy_runs(
-            base.snapshot(), buffers, probe.table, &probe.range(), base.cut().basis.position(), buffers.read_memory(),
-            |entries| {
-                retained |= rtdb_index::occupancy::has_retained(entries, probe.generation)?;
-                Ok(())
-            },
-        ).await?;
-        if retained { occupied.insert(probe); }
+    if !probes.is_empty() {
+        let tables = probes.iter().map(|probe| probe.table).collect::<BTreeSet<_>>();
+        let tables = tables.into_iter().cloned().collect::<Vec<_>>();
+        let cut = base.cut();
+        let open = rtdb_fold_persisted::read::open(base, cut, &tables).await?;
+        for probe in probes {
+            let mut retained = false;
+            rtdb_fold_persisted::index::visit_occupancy_runs(
+                open.snapshot(), buffers, probe.table, &probe.range(), cut.basis.position(), buffers.read_memory(),
+                |entries| {
+                    retained |= rtdb_index::occupancy::has_retained(entries, probe.generation)?;
+                    Ok(())
+                },
+            ).await?;
+            if retained { occupied.insert(probe); }
+        }
     }
     if let Some(until) = check.defer_with_occupancy(&changes, write.index(), &occupied) {
         return Err(rtdb_tx::transact::reservation_deferred(until));

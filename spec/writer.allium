@@ -217,6 +217,7 @@ use "./read.allium" as read
 -- A dedicated submission that would invalidate an earlier live intersecting turn defers, including a submission without a ticket.
 -- A submission without a ticket can share an append group and applies the same reservation check at its speculative predecessor.
 -- An R81 range witness reserves the authenticated table and passed interval after a caller guard conflict.
+-- Hosted order opens the probed table catalog leaves at the candidate's predecessor before judging retained occupancy.
 -- For a candidate put, the turn intersects exactly when its place is in that interval in that table and no retained unerased put of the table generation occupies that place at the candidate's ordered predecessor.
 -- For a split place, any admitted owner can supply the predecessor occupancy, and absence requires complete coverage of all its cells.
 -- A write outside the interval or to another table, a put at an already occupied place, and an ordinary deletion do not intersect this occupancy premise.
