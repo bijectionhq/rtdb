@@ -166,7 +166,7 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "every row a decision puts is checked against the units closed at its head before it is written": "self\\.key_placed\\(table,\\s*&row\\.id,\\s*Some\\(&cells\\)\\)\\?;(?:\\s*//[^\\n]*)*\\s*let units = erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\);\\s*rtdb_typed::erase::check_units\\(&\\*self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;",
+        "every row a decision puts is checked against the units closed at its head before it is written": "self\\.key_placed\\(&table,\\s*&id,\\s*Some\\(&cells\\)\\)\\?;\\s*let units = erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\);\\s*rtdb_typed::erase::check_units\\(&\\*self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;[\\s\\S]*?self\\.key_placed\\(table,\\s*&row\\.id,\\s*Some\\(&cells\\)\\)\\?;(?:\\s*//[^\\n]*)*\\s*let units = erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\);\\s*rtdb_typed::erase::check_units\\(&\\*self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;",
         "a fork-family member closes a unit its chain's erase ledgers name, whenever it was forked or restored (R5b)": "let\\s+digest\\s*=\\s*rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;(?:\\s*//[^\\n]*)*\\s*if\\s+self\\.view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}",
         "an erase by unit closes each of its units in its own decision": "LoweredOp::CloseUnits\\(units\\) => \\{\\s*for unit in units \\{\\s*self\\.close_unit\\(&unit\\)\\?;\\s*\\}\\s*\\}"
       }

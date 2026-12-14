@@ -5922,3 +5922,13 @@ The selftest controls follow `8e2a8127ad` (typed published unit sets and index b
 | `page-successors`: missing marks count as old. | MOVED to `planned_before`, where a missing mark leaves no newest entry. | The mutant counts a missing mark as new. |
 | `segment-unit-filter`: a merge re-admits the giver's live file with its whole descriptor. | Strengthened. The law had matched any of three `admit` calls; it now binds the giver's re-admission and the whole-file insert inside `Leaves::admit`. | Mutants replace or drop the inserted file, or re-admit a default file. |
 | `terminal-disposal`: erasure rewrites against the ledger deadline; fork admission leaves the hold's deadline untouched. | MOVED to the checkpointing `match` on `swap.rebuild` and to the `rtdb_fold_persisted` cut-retired refusal. | Existing mutants re-pointed. |
+
+## Gate debt 2: typed Arrow put path
+
+The selftest controls follow `88f89b8483` (stage and project typed rows directly through Arrow), which added a second put path to `tx/src/transact/candidate.rs` and a `typed_puts` field to the record body.
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| `erased-units`: every row a decision puts is checked against the units closed at its head before it is written. | Strengthened. The law bound only the judged put path; it now also binds the staged Arrow put path. | Mutants drop or discard the check on either path. |
+| `held-copy-subject-erase`: an ordinary write checks every unit it lands, including the units of a held row. | Strengthened to require the check on both put paths. | Mutants filter or empty the units on the judged path and empty them on the staged path. The no-exemption forbid is planted on the judged path. |
+| `authz-ordered-admission`: the ordered stage and replay stage each use the record admission. | MOVED to record bodies that carry `typed_puts`. | One mutant per stage drops the admission. |

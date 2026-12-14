@@ -2682,8 +2682,11 @@ class ShellTests(unittest.TestCase):
              "tx.write_admission = input.authority.and_then(|authority| authority.admission).cloned();",
              "tx.write_admission = input.request.admission.clone();"),
             ("the ordered stage and replay stage each use the record admission",
-             "metadata: &tx.metadata, effects: &effects, text_erase: tx.text_erase(),\n            write_admission: tx.write_admission.as_ref(),",
-             "metadata: &tx.metadata, effects: &effects, text_erase: tx.text_erase(),\n            write_admission: None,"),
+             "metadata: &tx.metadata, effects: &effects, typed_puts: None, text_erase: tx.text_erase(),\n            write_admission: tx.write_admission.as_ref(),",
+             "metadata: &tx.metadata, effects: &effects, typed_puts: None, text_erase: tx.text_erase(),\n            write_admission: None,"),
+            ("the ordered stage and replay stage each use the record admission",
+             "typed_puts: Some(&typed_puts), text_erase: None,\n                write_admission: tx.write_admission.as_ref(),",
+             "typed_puts: Some(&typed_puts), text_erase: None,\n                write_admission: None,"),
             ("admission is authenticated by the application entry without changing its transaction batch",
              "entry.push(Framed::encode(admission)?.into_untyped());", ""),
             ("only an authenticated entry or owner share opens recorded admission",
@@ -8735,10 +8738,12 @@ class ShellTests(unittest.TestCase):
             ("no transaction writes the xt schema, so only an erase by unit closes a unit",
              'matches!(schema, "xt" | ', 'matches!(schema, '),
             ("every row a decision puts is checked against the units closed at its head before it is written",
-             "                    rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;\n", ""),
+             "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));\n                    rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;\n", "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));\n"),
             ("every row a decision puts is checked against the units closed at its head before it is written",
-             "rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;",
-             "let _ = rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice));"),
+             "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));\n                    rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;\n",
+             "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));\n                    let _ = rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice));\n"),
+            ("every row a decision puts is checked against the units closed at its head before it is written",
+             "self.key_placed(&table, &id, Some(&cells))?;\n                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));\n                    rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;\n", "self.key_placed(&table, &id, Some(&cells))?;\n                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));\n"),
             ("a fork-family member closes a unit its chain's erase ledgers name, whenever it was forked or restored (R5b)",
              "if self.view.head.snapshot().lineage_erasures().closes(&digest) {", "if self.view.head.snapshot().lineage_erasures().closes(&[0; 32]) {"),
             ("an erase ledger entry names each unit its erase closed by digest alone (R5b)",
@@ -18042,8 +18047,9 @@ class ShellTests(unittest.TestCase):
 
     def test_no_subject_erase_masks_purges_or_refuses_a_held_copy(self):
         shell, law = "held-copy-subject-erase", "no subject erase masks, purges or refuses a held copy"
-        put = "let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));"
-        filtered_put = (
+        judged = "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    "
+        put = judged + "let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));"
+        filtered_put = judged + (
             "let units: Vec<Vec<u8>> = erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()"
             ".filter(|unit| !self.closing.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0)).collect();"
         )
@@ -18058,7 +18064,12 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law + suffix, original, mutants)
         self.check_rejected_replacements(
             shell, "an ordinary write checks every unit it lands, including the units of a held row",
-            put, (filtered_put, "let units = Vec::new();"))
+            put, (filtered_put, judged + "let units = Vec::new();"))
+        staged = "self.key_placed(&table, &id, Some(&cells))?;\n                    "
+        self.check_rejected_replacements(
+            shell, "an ordinary write checks every unit it lands, including the units of a held row",
+            staged + "let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));",
+            (staged + "let units = Vec::new();",))
         self.check_forbidden_replacements(
             shell, law + ": no decision exempts a held copy's units by its own erase (R75)", put, (filtered_put,))
         self.check_rejected_replacements(
