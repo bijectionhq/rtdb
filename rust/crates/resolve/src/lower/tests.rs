@@ -7,7 +7,7 @@ use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_format::trie::TrieConfig;
 use rtdb_plan::{Binder,Catalog,Expr,NamedExpr,QualifiedTable,Relation,RelationNode,Schema,TableBinding,TemporalFilter};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_resolve::lower::dml::{self, Lowered, RowKind, RowWrite};
+use super::dml::{self, Lowered, RowKind, RowWrite};
 use rtdb_sql::PrepareOptions;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::Result, id::TableRef, logical::{LogicalType, ScalarType}, ordered::StructFields, position::{TransactionKey, TxId}, time::Interval, timestamp::Timestamp, value::Value};

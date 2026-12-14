@@ -20,7 +20,7 @@ Area owners can register additional links as the source definitions and projecti
 | `reclaim_kernel_step` | `Reclaim.Kernel.project`, `compactThrough`, `retentionHoldActive`, `decideRemoval`, `endingSkipsCoverage` and `Ending.lost` over `reclaim/src/kernel_step.rs` (b3217c23bf) | `link_projects_known`, `link_compacts_through` and `link_hold_until` link the production contracts over Int, with the range count as `countIn`, the pin and the witness's lower bound; `link_removal_code`, `link_skips_code` and `link_lost_code` link coded projections of `removal_step`, `skips_coverage_step` and `lost_step`. | `reach(..)?` answers `reached` (and aborts on missing evidence) before `removal_step`; the deadline passed to `retention_hold_step` is `disposeDue`'s, bound by `shells/reclaim-kernel-step.json`. `disposal_step` is not linked: `verdictWith` decides over the whole `Evidence`, so its contract `disposal_of` restates it clause for clause in Verus. |
 | `system_time` | `Core.History.Time.assign` | Ready over Int for recorded time and request enum. | Check signed wire bounds explicitly, including the reserved ceiling. |
 | `temporal` | `Core.Temporal` window, basis admission, step and answer | Ready for windows and admission with basis, selectors and outcome carrier. Project step to the affected entity and answer to point selection. | Resolver indexes and row construction by differential. |
-| `sql_resolution_candidate` | `Core.Resolve` resolution basis and eligible guards | Ready for comparisons over the candidate's applied and observed cuts. | SQL plan execution and proof of predicate evaluation are outside the first-order emitter. |
+| `sql_resolution_candidate` | `Core.Resolve` bounded add | The typed counter admission agrees with the inclusive bounds. | SQL plan execution and predicate evaluation are outside the first-order emitter. |
 | `apply_before_observe` | `Core.Fold` and `Read.Ack` application before publication | Ready for an explicit applied/observed pair and transition guards. | Host-level ordering needs the I/O trace check. |
 | `label_projection` | `Read.Visibility.project` | Ready over finite label sets, projected rows and outcomes. | Project labels from canonical sets and finite maps before comparison. |
 | `compaction_step` | `Repr.Merge` visibility and merge step | Project one winner or emission decision to ordered cursor heads and precedence. Full heap mutation is differential. | Heap contract needs stable ordering, multiset preservation and correct peek/pop. |
@@ -85,7 +85,7 @@ These names come from the current area manifests and their matching equivalence 
 | `search_member` | `link_begins_by` |
 | `search_visibility` | `link_merge_rule`, `link_can_shadow_rule` |
 | `search_windows` | `link_scans_document` |
-| `sql_resolution_candidate` | `link_counter_sum_is_bounded`, `link_release_candidate` |
+| `sql_resolution_candidate` | `link_counter_sum_is_bounded` |
 | `receipt_step` | `link_admission_code`, `link_finish_code` |
 | `membership_step` | `link_renew_code` |
 | `reclaim_kernel_step` | `link_projects_known`, `link_compacts_through`, `link_hold_until`, `link_removal_code`, `link_skips_code`, `link_lost_code` |

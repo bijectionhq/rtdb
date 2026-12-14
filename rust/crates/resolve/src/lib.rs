@@ -1,7 +1,13 @@
+//! Resolves submitted SQL, document operations and prepared writes within a transaction.
+//!
+//! Each operation sees the transaction's admitted read view and its earlier writes.
+//! The resolver implements the writer's resolution port and hands back effects and read evidence for ordered admission.
+//! SQL syntax and name binding belong to rtdb-sql and rtdb-plan.
+
 #![recursion_limit = "256"]
 
-pub mod lower;
-mod resolver;
+mod lower;
 pub mod errors;
+mod resolver;
 
 pub use resolver::{ResolveContext, SqlResolve};

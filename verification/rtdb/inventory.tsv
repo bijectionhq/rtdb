@@ -226,7 +226,6 @@ rust/crates/replication/src/replay_progress.rs	fold	verus	retire	r-w2-replicatio
 rust/crates/replication/src/replay_progress.rs	replay_progress	verus	merge	r-w2-fold	fold	design	retired
 rust/crates/replication/src/retirement_receipt.rs	reclaim_kernel	verus	retire	r-w2-replication	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 rust/crates/replication/src/retirement_receipt.rs	trie_removal_receipt	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
-rust/crates/resolve/src/resolver/resolution_candidate.rs	sql_resolution_candidate	verus	keep	r-w4-temporal	RTDB.Core.Resolve	design	active
 rust/crates/s3/src/version_step.rs	reclaim_kernel	verus	keep	r-w3-storage	P25 retained source binding after classic replication removal	design	active
 verification/verus/search_member/model.rs	search_member	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/search_windows/model.rs	search_windows	verus	keep	r-w4-query	RTDB.Query	design	active

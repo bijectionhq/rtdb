@@ -73,9 +73,6 @@
   "sql_resolution_candidate": {
     "rust/crates/typed/src/judge/bounded_add.rs": {
       "counter_sum_is_bounded": "RTDB.Core.Resolve.BoundedAdd.apply"
-    },
-    "verification/verus/sql_resolution_candidate/proof.rs": {
-      "release_candidate": "RTDB.Core.Resolve.resolve"
     }
   },
   "apply_before_observe": {

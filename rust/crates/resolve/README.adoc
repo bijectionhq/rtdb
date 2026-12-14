@@ -1,3 +1,8 @@
 = rtdb-resolve
 
-Resolves submitted SQL and prepared writes at an admitted cut.
+Resolves submitted SQL, document operations and prepared writes at an admitted transaction cut.
+Each operation sees the writes staged by earlier operations in the same transaction.
+The writer receives the resolved effects and the read evidence it must check before publication.
+
+Hosts construct a `SqlResolve` with a `ResolveContext` and use it through the `rtdb_tx::resolution::Resolver` port.
+SQL syntax and name binding are owned by `rtdb-sql` and `rtdb-plan`.

@@ -1,7 +1,10 @@
 //! The operations a session transaction's resolved writes stand for, decided by the database's writer as one
 //! [`GuardedWrite`](rtdb_tx::transact::GuardedWrite) like any other.
 
-pub mod dml;
+pub(crate) mod dml;
+
+#[cfg(test)]
+mod tests;
 
 use rtdb_fold_persisted::snapshot::Snapshot;
 use std::collections::{BTreeMap, BTreeSet};

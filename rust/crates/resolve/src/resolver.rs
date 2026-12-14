@@ -25,8 +25,6 @@ use rtdb_tx::{ArrowDocumentWrite, TxOp, overflow};
 mod mutation_encoding;
 mod mutation_plans;
 use mutation_plans::MutationPlans;
-#[allow(dead_code)]
-mod resolution_candidate;
 mod transaction_documents;
 use transaction_documents::{DocumentWrite, TransactionDocuments, validate_document_operation};
 mod transaction_sql;
@@ -38,6 +36,7 @@ mod transaction_writes;
 use transaction_writes::TransactionWrites;
 mod writer_batch;
 
+/// The admitted execution services and authorization used to resolve writes.
 #[derive(Clone)]
 pub struct ResolveContext {
     pub database: String,
@@ -91,7 +90,7 @@ async fn open_read_query(
     query.execute_with_text(context, arguments, Some(sql)).await
 }
 
-/// The SQL resolver implementing [`rtdb_tx::resolution::Resolver`].
+/// The transaction write resolver implementing [`rtdb_tx::resolution::Resolver`].
 pub struct SqlResolve {
     context: ResolveContext,
     plans: Arc<MutationPlans>,

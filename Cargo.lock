@@ -4926,7 +4926,6 @@ dependencies = [
  "arrow-buffer",
  "arrow-schema",
  "async-trait",
- "prost",
  "rtdb-budget",
  "rtdb-catalog",
  "rtdb-columnar",
@@ -4935,7 +4934,6 @@ dependencies = [
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-keys",
- "rtdb-lang",
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query",
@@ -4945,7 +4943,6 @@ dependencies = [
  "rtdb-value",
  "serde_json",
  "sha2 0.10.9",
- "tempfile",
  "tokio",
  "tokio-util",
 ]
