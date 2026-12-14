@@ -48,14 +48,6 @@ async fn collect(mut cursor: BoxBatchCursor) -> Vec<Vec<Vec<Value>>> {
     let mut pages = Vec::new();while let Some(page) = cursor.next_batch().await.unwrap() { pages.push(rows(page)); }pages
 }
 fn inverse(column: Expr) -> Expr { Expr::binary(BinaryOp::Divide,Expr::Literal(Value::I64(1)),column) }
-fn invalid_pattern() -> Expr {
-    Expr::call(ScalarId::RegexpReplace, vec![
-        Expr::Literal(Value::Utf8("a".into())),
-        Expr::Literal(Value::Utf8("[".into())),
-        Expr::Literal(Value::Utf8("b".into())),
-    ]).unwrap()
-}
-
 #[tokio::test]
 async fn memory_hash_join_finishes_each_probe_page_before_client_batching() {
     for batch_rows in [1,1024] {
@@ -201,9 +193,21 @@ async fn complete_probe_page_errors_before_limit_can_publish_its_first_match() {
 async fn computed_join_keys_finish_first_column_before_preparing_second_column() {
     let execution = execution(1,0);let baseline = execution.context.memory.used_bytes();
     let left = numbers(0,&[1,0]);let right = numbers(1,&[]);
-    let first = Expr::binary(BinaryOp::Eq,inverse(left.schema().fields()[0].expression()),right.schema().fields()[0].expression());
-    let second_key = Expr::Coalesce(vec![invalid_pattern(),Expr::call(ScalarId::Str, vec![left.schema().fields()[0].expression()]).unwrap()]);
-    let second = Expr::binary(BinaryOp::Eq,second_key,right.schema().fields()[0].expression());
+    let left_key = left.schema().fields()[0].expression();
+    let right_key = right.schema().fields()[0].expression();
+    let first = Expr::binary(BinaryOp::Eq, inverse(left_key.clone()), right_key.clone());
+    let reached_pattern = Expr::Case {
+        branches: vec![(Expr::binary(BinaryOp::Eq, left_key, Expr::Literal(Value::I64(1))),
+            Expr::Literal(Value::Utf8("[".into())))],
+        otherwise: Box::new(Expr::Literal(Value::Utf8("a".into()))),
+    };
+    let second_key = Expr::call(ScalarId::RegexpReplace, vec![
+        Expr::Literal(Value::Utf8("a".into())), reached_pattern, Expr::Literal(Value::Utf8("b".into())),
+    ]).unwrap();
+    let second = Expr::binary(BinaryOp::Eq, second_key, right_key);
+    let mut cursor = open(join(Arc::clone(&left), Arc::clone(&right), JoinKind::Inner, Some(second.clone())), &execution).await;
+    assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "rtdb.lang/illegal-argument-exception");
+    drop(cursor);
     let mut cursor = open(join(left,right,JoinKind::Inner,Some(Expr::binary(BinaryOp::And,first,second))),&execution).await;
     assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.lang/division-by-zero");
     drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
