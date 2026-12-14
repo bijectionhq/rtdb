@@ -429,15 +429,16 @@ impl<'a> Reachability<'a> {
         let storage = self.reclamation.storage;
         let store = storage.store().as_ref();
         self.disposed = CollectionRecords::new(store).is_disposed(db).await?;
-        self.roots = current_roots(store, db, self.disposed).await?;
+        let roots = current_roots(store, db, self.disposed).await?;
+        self.roots = roots.all.clone();
         self.coverage = coverage::StoredGenerations::read(store, storage.domain_name(), db).await?.stored();
         self.root_set.live = self.roots.clone();
         self.graph_entries = 0;
         self.evidence.disposed.clear();
         self.evidence.member_roots.clear();
+        self.evidence.fork_pins.clear();
         self.evidence.incoming_birth.clear();
         self.evidence.outgoing_births.clear();
-        let roots = self.roots.clone();
         self.project_member(db, self.disposed, roots).await
     }
 
@@ -449,13 +450,13 @@ impl<'a> Reachability<'a> {
 
     /// Projects a member's birth references, disposal state and current roots.
     /// The member's roots mark it projected for the kernel.
-    async fn project_member(&mut self, member: Uuid, disposed: bool, roots: BTreeSet<CatalogRoot>) -> Result<()> {
+    async fn project_member(&mut self, member: Uuid, disposed: bool, roots: MemberRoots) -> Result<()> {
         let store = self.reclamation.storage.store().as_ref();
         refuse_owner_references(store, member).await?;
         let incoming = lineage::incoming_birth_catalog(store, member).await?;
         let outgoing = lineage::live_birth_catalogs(store, member).await?;
         // Each inspected root or birth may add one membership to each of the candidate's three probes.
-        let entries = 1 + 4 * (roots.len() + usize::from(incoming.is_some()) + outgoing.len());
+        let entries = 1 + 4 * (roots.all.len() + usize::from(incoming.is_some()) + outgoing.len());
         self.graph_entries = admit_reach_entries(self.graph_entries, entries)?;
         if let Some((owner, (at, digest))) = incoming {
             self.evidence.incoming_birth.insert(member, BirthReference { database: owner, root: (owner, at, digest) });
@@ -465,7 +466,8 @@ impl<'a> Reachability<'a> {
         if disposed {
             self.evidence.disposed.insert(member);
         }
-        self.evidence.member_roots.insert(member, roots);
+        self.evidence.member_roots.insert(member, roots.all);
+        self.evidence.fork_pins.insert(member, roots.fork_pins);
         Ok(())
     }
 
@@ -601,14 +603,20 @@ async fn refuse_owner_references(store: &UnitStore, owner: Uuid) -> Result<()> {
     Ok(())
 }
 
-async fn current_roots(store: &UnitStore, member: Uuid, disposed: bool) -> Result<BTreeSet<CatalogRoot>> {
+struct MemberRoots {
+    all: BTreeSet<CatalogRoot>,
+    fork_pins: BTreeSet<CatalogRoot>,
+}
+
+async fn current_roots(store: &UnitStore, member: Uuid, disposed: bool) -> Result<MemberRoots> {
     let records = CollectionRecords::new(store);
     let manifest = lineage::lineage(store, member).await?;
     let register = records.read_root_register(member).await?;
     let pinned = manifest.edges.values().flat_map(|edge| edge.pinned());
     let registered = register.iter().flat_map(|register| register.walked());
-    let mut roots = BTreeSet::new();
-    for &(at, digest) in pinned.chain(registered) {
+    let fork_pins: BTreeSet<_> = pinned.map(|&(at, digest)| (member, at, digest)).collect();
+    let mut roots = fork_pins.clone();
+    for &(at, digest) in registered {
         roots.insert((member, at, digest));
         admit_reach_entries(0, roots.len())?;
     }
@@ -624,7 +632,7 @@ async fn current_roots(store: &UnitStore, member: Uuid, disposed: bool) -> Resul
         }
     }
     admit_reach_entries(0, roots.len())?;
-    Ok(roots)
+    Ok(MemberRoots { all: roots, fork_pins })
 }
 
 impl Reclamation<'_> {
@@ -1577,6 +1585,7 @@ impl Reclamation<'_> {
         if let Some(parent) = parent {
             lineage::hold_disposing_child(store, parent, db_id).await?;
             lineage::forget_child(store, parent, db_id).await?;
+            lineage::close_edge(store, parent, db_id).await?;
         }
         if !last_member {
             lineage_secrets::forget_birth(store, db_id).await?;
@@ -1593,7 +1602,10 @@ impl Reclamation<'_> {
             db_keys.destroy_series(retirement, &condemned).await?;
         }
         let mut deleted = 0;
-        if let Some(parent) = parent && (collection.has_final_retirement(parent).await? || collection.is_disposed(parent).await?) {
+        let lost_predecessor = self.lost_predecessor(db_id).await?;
+        if let Some(parent) = lost_predecessor
+            && (collection.has_final_retirement(parent).await? || collection.is_disposed(parent).await?)
+        {
             let parent_log = log.map(|log| log.sibling(parent));
             deleted += Box::pin(self.collect_after_head(parent, true, None, parent_log.as_ref())).await?.deleted;
             if !lineage::lineage(store, parent).await?.has_live_children()
@@ -1628,6 +1640,12 @@ impl Reclamation<'_> {
         let progress = self.disposal_progress(db_id).await?;
         if let Some(parent) = parent && collection.disposal_settled(db_id).await?.is_some() {
             lineage::release_disposing_child(store, parent, db_id).await?;
+            if lost_predecessor != Some(parent)
+                && (collection.has_final_retirement(parent).await? || collection.is_disposed(parent).await?)
+            {
+                let parent_log = log.map(|log| log.sibling(parent));
+                deleted += Box::pin(self.collect_after_head(parent, true, None, parent_log.as_ref())).await?.deleted;
+            }
         }
         Ok((deleted, progress))
     }
@@ -1727,7 +1745,7 @@ impl Reclamation<'_> {
                 if let Some(final_record) = collection.final_retirement(db).await? {
                     accounted.extend(final_record.retired_keys());
                 }
-                roots.extend(current_roots(store, db, collection.is_disposed(db).await?).await?);
+                roots.extend(current_roots(store, db, collection.is_disposed(db).await?).await?.all);
                 let probes = BranchProbes::new(self.storage);
                 for (_, root) in probes.outgoing(db).await? {
                     let pages = probes.pages(root).await?;

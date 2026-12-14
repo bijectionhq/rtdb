@@ -570,30 +570,36 @@ async fn a_grandchild_keeps_its_disposed_ancestors_keyrings_while_its_root_reach
 
 #[tokio::test]
 async fn a_disposed_parent_keeps_what_a_live_child_pins_until_the_child_goes_and_collection_runs() {
+    use futures::TryStreamExt as _;
+
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.apply_transaction(&put(1, 1, "shared")).await.unwrap();
-    let (at, _) = parent.forks().retained_root(None).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
     parent.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
-    let pages = |cell: &Cell| {
-        let store = cell.store.clone();
-        async move { store.list(Some(&rtdb_blob::key::ObjectKey::new("catalog").unwrap())).await.unwrap().len() }
-    };
-    let before = pages(&cell).await;
-    assert!(before > 0);
+    let pinned: Vec<_> = rtdb_fold_persisted::catalog::reachable_index_pages(
+        rtdb_fold_persisted::catalog::root_ref(DATABASE, rtdb_value::coord::Lsn(at), root),
+        cell.units(), cell.storage.object_names(DATABASE).await.unwrap(),
+        rtdb_fold_persisted::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
+        &rtdb_fold_persisted::BaseHead,
+    ).try_collect().await.unwrap();
+    assert!(!pinned.is_empty());
 
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
-    assert_eq!(pages(&cell).await, before, "the child's pinned root keeps the parent's pages");
+    for key in pinned {
+        cell.store.head_fresh(&key).await.unwrap();
+    }
 
+    cell.child(DATABASE, at, root).await;
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
     collect_all(&cell).await;
     cell.at(10 + 60_000_005);
     collect_all(&cell).await;
     cell.at(10 + 120_000_010);
     collect_all(&cell).await;
-    assert_eq!(pages(&cell).await, 0, "once the child goes, collection reclaims the parent's pages");
+    assert!(listed(&cell, "catalog").await.is_empty());
 }
 
 #[tokio::test]

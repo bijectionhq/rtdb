@@ -811,6 +811,10 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The collector computes one minimum restorable floor over checkpoint-verified published roots of the whole lineage, including recursive forks and loss successors.
 -- An unavailable member floor prevents advancement, as does a placed member.
 -- Disposal publishes its retention edge before unlinking the live fork and releases it after the disposal receipt lands.
+-- A parent's open fork pins protect their objects during its final retirement.
+-- A swept child closes its own fork pin after publishing its disposing edge.
+-- A terminal fork member settles its own disposal before retrying its disposed parent's collection.
+-- A declared-loss successor retries its released predecessor before unlinking its own recorded parent.
 -- Former members in the erase scope or archived receipt require settled disposal when outside the current lineage roster.
 -- The collector checks the family roster again before publishing a retirement.
 -- It processes the committed prefix in issuer order, stopping at an erase at or above the family minimum, a bulk closure, a missing or mismatched archive, or a resolution whose source erase has yet to retire.

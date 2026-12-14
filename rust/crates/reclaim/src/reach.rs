@@ -38,6 +38,7 @@ pub enum ReachReaders {
 pub struct ReachEvidence {
     pub disposed: BTreeSet<Uuid>,
     pub member_roots: BTreeMap<Uuid, BTreeSet<CatalogRoot>>,
+    pub fork_pins: BTreeMap<Uuid, BTreeSet<CatalogRoot>>,
     pub root_objects: BTreeMap<CatalogRoot, BTreeSet<ObjectKey>>,
     pub birth_index_pages: BTreeMap<CatalogRoot, BTreeSet<ObjectKey>>,
     pub birth_historical_objects: BTreeMap<CatalogRoot, BTreeSet<ObjectKey>>,
@@ -46,8 +47,7 @@ pub struct ReachEvidence {
 }
 
 impl ReachEvidence {
-    fn member_reaches(&self, member: Uuid, key: &ObjectKey) -> Result<bool, MissingEvidence> {
-        let roots = self.member_roots.get(&member).ok_or(MissingEvidence::MemberRoots(member))?;
+    fn roots_reach(&self, roots: &BTreeSet<CatalogRoot>, key: &ObjectKey) -> Result<bool, MissingEvidence> {
         for root in roots {
             let objs = self.root_objects.get(root).ok_or(MissingEvidence::RootObjects(*root))?;
             if objs.contains(key) {
@@ -95,15 +95,13 @@ pub fn reach(
         };
         // A member's birth edges are projected together with its roots, so a member with no projected roots is
         // missing evidence even when the readers exclude its own roots.
-        if !evidence.member_roots.contains_key(&member) {
-            return Err(MissingEvidence::MemberRoots(member));
-        }
-        let included = match readers {
-            ReachReaders::Any => true,
-            ReachReaders::OtherThan(excluded) => member != excluded,
-            ReachReaders::Live => !evidence.disposed.contains(&member),
+        let all_roots = evidence.member_roots.get(&member).ok_or(MissingEvidence::MemberRoots(member))?;
+        let roots = match readers {
+            ReachReaders::OtherThan(excluded) if member == excluded => evidence.fork_pins.get(&member),
+            ReachReaders::Live if evidence.disposed.contains(&member) => None,
+            _ => Some(all_roots),
         };
-        if included && evidence.member_reaches(member, key)? {
+        if let Some(roots) = roots && evidence.roots_reach(roots, key)? {
             return Ok(Some(member));
         }
         if let Some(incoming) = evidence.incoming_birth.get(&member) {
@@ -241,5 +239,19 @@ mod tests {
             reach(&missing_birth_pages, CHILD, &key("x"), ReachReaders::Any),
             Err(MissingEvidence::BirthHistoricalObjects(BIRTH)),
         );
+    }
+
+    #[test]
+    fn excluding_a_disposed_parent_still_protects_its_open_fork_pin() {
+        let mut evidence = ReachEvidence::default();
+        evidence.disposed.insert(PARENT);
+        evidence.member_roots.insert(PARENT, BTreeSet::from([BIRTH, PARENT_ROOT]));
+        evidence.fork_pins.insert(PARENT, BTreeSet::from([BIRTH]));
+        evidence.root_objects.insert(BIRTH, BTreeSet::from([key("pinned-page"), key("pinned-data")]));
+
+        assert_eq!(reach(&evidence, PARENT, &key("pinned-page"), ReachReaders::OtherThan(PARENT)), Ok(Some(PARENT)));
+        assert_eq!(reach(&evidence, PARENT, &key("pinned-data"), ReachReaders::OtherThan(PARENT)), Ok(Some(PARENT)));
+        assert_eq!(reach(&evidence, PARENT, &key("private"), ReachReaders::OtherThan(PARENT)), Ok(None));
+        assert_eq!(reach(&evidence, PARENT, &key("pinned-page"), ReachReaders::Live), Ok(None));
     }
 }
