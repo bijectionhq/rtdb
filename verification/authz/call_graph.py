@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Check resolved, feature-specific call graphs for protected effects and release."""
+
+import argparse
+from collections import defaultdict, deque
+from dataclasses import dataclass
+import json
+from pathlib import Path
+import sys
+
+
+EFFECTS = frozenset({"read", "stage", "order", "release"})
+ORIGINS = frozenset({"client", "host"})
+PREMISES = {"client": "permit", "host": "internal"}
+
+
+@dataclass(frozen=True)
+class State:
+    function: str
+    origin: str
+    admitted: frozenset
+
+
+def fail(message):
+    raise ValueError(message)
+
+
+def effects(values, path):
+    selected = frozenset(values)
+    if not selected <= EFFECTS or len(selected) != len(values):
+        fail(f"{path} has invalid effect names")
+    return selected
+
+
+def chain(last, reached):
+    result = []
+    while last is not None:
+        result.append(last.function)
+        last = reached[last]
+    return tuple(reversed(result))
+
+
+def validate(graph, policy):
+    profile = graph["profile"]
+    expected = policy["profiles"][profile]
+    features = graph["features"]
+    if sorted(features) != sorted(expected["features"]):
+        fail(f"{profile} has different enabled features than the policy")
+    if graph["artifact"] != expected["artifact"]:
+        fail(f"{profile} identifies a different artifact than the policy")
+
+    nodes = graph["functions"]
+    roots = expected["entrypoints"]
+    if not roots or set(graph["entrypoints"]) != set(roots):
+        fail(f"{profile} is missing declared entrypoints or has an unclassified entrypoint")
+    if not set(roots.values()) <= ORIGINS or not set(roots) <= nodes.keys():
+        fail(f"{profile} has an unresolved or invalid entrypoint")
+
+    boundaries = expected["boundaries"]
+    if not set(boundaries) <= nodes.keys():
+        fail(f"{profile} is missing a required authorization or effect boundary")
+
+    for symbol, node in nodes.items():
+        for target in node["calls"] + node.get("dispatches", []):
+            if target not in nodes:
+                fail(f"{symbol} calls missing function {target}")
+        if node.get("effect") and boundaries.get(symbol, {}).get("effect") != node["effect"]:
+            fail(f"{symbol} has an undeclared compiler-discovered effect")
+
+    for symbol, boundary in boundaries.items():
+        if "effect" in boundary:
+            if boundary["effect"] not in EFFECTS:
+                fail(f"{symbol} has an invalid effect kind")
+            if nodes[symbol].get("effect") != boundary["effect"]:
+                fail(f"{symbol} is missing the reviewed terminal effect")
+        if "authority" in boundary:
+            gate = boundary["authority"]
+            if gate not in PREMISES.values():
+                fail(f"{symbol} has an unknown authority")
+            effects(boundary["allows"], symbol)
+            if nodes[symbol].get("consumes") != boundary["consumes"]:
+                fail(f"{symbol} does not consume the reviewed authority type")
+
+    return nodes, roots, boundaries, expected.get("open", {})
+
+
+def check(graph, policy):
+    """Return hard failures and exact reachable paths still listed OPEN.
+
+    A verifier call is not a gate. Only a callee that consumes the reviewed
+    authority can cover effects in its own call subtree. That authority never
+    propagates back to its caller or over to a sibling call.
+    """
+    nodes, roots, boundaries, known_open = validate(graph, policy)
+    reached = {State(symbol, origin, frozenset()): None for symbol, origin in sorted(roots.items())}
+    pending = deque(reached)
+    problems = {}
+    open_paths = {}
+
+    while pending:
+        state = pending.popleft()
+        symbol = state.function
+        node = nodes[symbol]
+        boundary = boundaries.get(symbol, {})
+        admitted = state.admitted
+
+        def problem(kind):
+            key = (symbol, kind)
+            found = open_paths if (symbol in known_open and kind in known_open[symbol]) else problems
+            found.setdefault(key, chain(state, reached))
+
+        if node.get("effect") and node["effect"] not in admitted:
+            problem(f"unmediated-{node['effect']}")
+        for site in node.get("unresolved", ()):
+            problem(f"unresolved:{site}")
+        if "authority" in boundary:
+            if boundary["authority"] != PREMISES[state.origin]:
+                problem(f"{state.origin}-entered-{boundary['authority']}")
+            else:
+                admitted = admitted | effects(boundary["allows"], symbol)
+
+        for targets, authority in ((node["calls"], admitted), (node.get("dispatches", []), frozenset())):
+            for target in sorted(targets):
+                next_state = State(target, state.origin, authority)
+                if next_state not in reached:
+                    reached[next_state] = state
+                    pending.append(next_state)
+
+    expired = {(symbol, problem) for symbol, reasons in known_open.items() for problem in reasons} - open_paths.keys()
+    if expired:
+        fail("remove stale OPEN paths: " + ", ".join(f"{symbol} {problem}" for symbol, problem in sorted(expired)))
+    return problems, open_paths
+
+
+def compiled_graph(directory, profile, policy):
+    expected = policy["profiles"][profile]
+    crates = expected["crate_features"]
+    nodes = {}
+    seen = set()
+    for path in sorted(directory.glob("*.json")):
+        crate = json.loads(path.read_text())
+        name = crate["crate"]
+        if name not in crates:
+            continue
+        if name in seen or sorted(crate["features"]) != sorted(crates[name]):
+            fail(f"{profile} has an ambiguous or differently configured compilation of {name}")
+        seen.add(name)
+        if nodes.keys() & crate["functions"].keys():
+            fail(f"{profile} has ambiguous compiler definition paths in {name}")
+        nodes.update(crate["functions"])
+    missing = crates.keys() - seen
+    if missing:
+        fail(f"{profile} is missing compiler output for " + ", ".join(sorted(missing)))
+
+    roots = set(expected["entrypoints"])
+    roots.update(symbol for symbol, node in nodes.items() if node["exported"])
+    boundaries = expected["boundaries"]
+    external = set(expected.get("external_leaves", ()))
+    unknown = set(boundaries) - (nodes.keys() | external)
+    if unknown:
+        fail(f"{profile} has absent effect or authority boundaries: " + ", ".join(sorted(unknown)))
+
+    for symbol in external & nodes.keys():
+        fail(f"{symbol} has MIR and cannot be treated as an external leaf")
+    for symbol in external:
+        nodes[symbol] = {"calls": [], "owned_args": [], "unresolved": []}
+
+    implementations = defaultdict(set)
+    for symbol, node in nodes.items():
+        if node.get("implements"):
+            implementations[node["implements"]].add(symbol)
+    closed_dispatch = expected.get("closed_dispatch", [])
+    for method in closed_dispatch:
+        if method in nodes:
+            implementations[method].add(method)
+        if not implementations[method]:
+            fail(f"{method} has no compiled implementation in this closed dispatch profile")
+
+    for symbol, node in nodes.items():
+        boundary = boundaries.get(symbol, {})
+        if boundary.get("effect"):
+            node["effect"] = boundary["effect"]
+        if boundary.get("consumes") in node["owned_args"]:
+            node["consumes"] = boundary["consumes"]
+        unknown = set(node["calls"]) - nodes.keys()
+        node["unresolved"].extend(f"external:{target}" for target in sorted(unknown))
+        node["calls"] = [target for target in node["calls"] if target in nodes]
+        unresolved = []
+        for site in node["unresolved"]:
+            _, marker, method = site.partition(":dispatch:")
+            if marker and method in closed_dispatch:
+                node["calls"].extend(implementations[method])
+            else:
+                unresolved.append(site)
+        node["unresolved"] = unresolved
+        deferred = expected.get("dispatches", {}).get(symbol, [])
+        if not set(deferred) <= set(node["calls"]):
+            fail(f"{symbol} has a deferred edge absent from compiler output")
+        node["calls"] = [target for target in node["calls"] if target not in deferred]
+        node["dispatches"] = deferred
+
+    return {"profile": profile, "artifact": expected["artifact"], "features": crates[expected["artifact"]],
+            "entrypoints": sorted(roots), "functions": nodes}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("policy", type=Path)
+    parser.add_argument("graphs", nargs="*", type=Path)
+    parser.add_argument("--mir", nargs=2, action="append", default=[], metavar=("PROFILE", "DIRECTORY"))
+    parser.add_argument("--allow-open", action="store_true", help="report known OPEN paths without claiming qualification")
+    args = parser.parse_args(argv)
+
+    try:
+        policy = json.loads(args.policy.read_text())
+        profiles = set(policy["profiles"])
+        unverified = set(profiles)
+        failed = False
+        graphs = (json.loads(file.read_text()) for file in args.graphs)
+        compiled = (compiled_graph(Path(directory), profile, policy) for profile, directory in args.mir)
+        for graph in (*graphs, *compiled):
+            profile = graph["profile"]
+            if profile not in unverified:
+                fail(f"duplicate or unknown profile {profile}")
+            unverified.remove(profile)
+            failures, open_paths = check(graph, policy)
+            for name, items in (("FAIL", failures), ("OPEN", open_paths)):
+                for (_, kind), trace in sorted(items.items()):
+                    print(f"{profile}: {name} {kind}: {' -> '.join(trace)}")
+            failed |= bool(failures or (open_paths and not args.allow_open))
+        if unverified or not profiles:
+            fail("missing verified deployment profiles: " + ", ".join(sorted(unverified)))
+        return int(failed)
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        print(f"call graph refused: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

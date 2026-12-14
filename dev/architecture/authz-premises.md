@@ -41,6 +41,17 @@ The host assembly protects its internal authority and verifies mTLS role and nod
 Loopback development authority depends on the OS reporting the actual listener binding and transport peer.
 The cryptographic premises are signature unforgeability over canonical domain-bound messages, collision and second-preimage resistance for authenticated digests, and authenticated encryption integrity and confidentiality with sound key custody, nonce uniqueness and sufficient entropy.
 
+## Compiler call-graph coverage
+
+Each qualification profile identifies the actual linked service target and the enabled features of each contributing workspace crate.
+The MIR export preserves resolved calls, typed owned arguments, callbacks constructed in the function and compiler-reported external symbols.
+The authorization walk starts each listener and separately callable egress entry without inherited authority.
+A call to the decision function does not admit a sibling effect.
+A protected consumer must take the exact reviewed authority type by value, and that type's target remains subject to its authorization and replay laws.
+A queued handoff clears the caller phase so the receiving continuation must establish authority for its own effects.
+This check assumes the policy covers all configured listener installations and all terminal effects of the audited ports for that profile.
+Unresolved dynamic calls, escapes to external code and unknown destructor effects require a resolved edge or a named OPEN path and block qualification by default.
+
 ## Noninterference qualification
 
 The host integration tests compare client-visible outcomes with the same caller and request in two worlds that differ only in hidden rows or an invisible tenant attachment.

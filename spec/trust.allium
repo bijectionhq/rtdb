@@ -616,3 +616,7 @@ invariant ScopedCredentialEnforcesScope {
 
 -- A configured name admitted by plaintext Trust can exercise its configured read grant on an open attachment.
 -- The same name cannot use the restricted tenant selector without proof of that account.
+
+-- Protected effects reached from any client entry require a phase-current consumer of the exact Permit.
+-- A host-only consumer cannot be entered from a client path, and a delayed continuation must obtain authority for its own effects.
+-- Feature-specific qualification fails on an unclassified listener, effect, egress, or unresolved dispatch path.
