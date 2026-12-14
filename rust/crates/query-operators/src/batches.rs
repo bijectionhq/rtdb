@@ -114,11 +114,11 @@ impl BatchDistinct {
         let (pages, inventory) = seen.into_pages();
         for (page, _) in pages { seeds.append(page, work).await?; }
         drop(inventory);
-        let seeds = seeds.finish().await?;
+        let seeds = seeds.finish(work).await?;
         let mut unseen = HashWriter::new(self.layout.clone(), 0, &self.spill, memory).await?;
         unseen.append(batch, work).await?;
         unseen.extend(input, work).await?;
-        let unseen = unseen.finish().await?;
+        let unseen = unseen.finish(work).await?;
         let partitions = HashPartitions::new([seeds, unseen], [self.layout.clone(), self.layout.clone()],
             self.spill.clone(), self.memory_limit, memory)?;
         Ok(DistinctState::Partitioned { partitions, current: None })
@@ -259,7 +259,7 @@ impl BatchSet {
                 BufferedInput::Memory(buffer) => {
                     let mut writer = HashWriter::new(layout, 0, spill, work.memory()).await?;
                     writer.extend(buffer.open(), work).await?;
-                    writer.finish().await
+                    writer.finish(work).await
                 }
             }
         };
