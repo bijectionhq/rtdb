@@ -57,7 +57,10 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.named_global_changes());
     vectors.push(f.place_census());
     vectors.push(f.complete_summary_witnesses());
+    vectors.push(f.summary_contributor_witnesses());
+    vectors.push(f.count_contributor_redemption());
     vectors.push(f.empty_range_witness());
+    vectors.push(f.live_minimum_witness());
     vectors.extend(f.total_frames());
     vectors.extend(f.refusals());
     vectors.push(f.retention());
@@ -1264,6 +1267,46 @@ impl Fixture {
         }
     }
 
+    fn live_minimum_witness(&self) -> Vector {
+        let mut def = self.def("live_minimum_witness");
+        def.columns.push(column("score", ColumnType::Int64, true, None));
+        def.indexes.push(IndexDef { name: "ordered_score".into(),
+            kind: IndexKind::Ordered { columns: vec!["body".into(), "score".into()] } });
+        let put_score = |id, body, score: Option<i64>| {
+            let mut row = row(HERE, id, body);
+            row.columns.insert("score".into(), Term::Value(score.map_or(Value::Null, Value::Int64)));
+            put(&def, row)
+        };
+        let mut query = shape(&def, Shape::LiveMin { index: "ordered_score".into(), column: "score".into() });
+        query.predicate.filter = Some(Filter::Compare {
+            column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("selected".into()),
+        });
+        let minimum = |score| Expected::Read(ReadAnswer::Groups(vec![Group { key: vec![], measures: vec![Value::Int64(score)] }]));
+        let witness = |save, score| Check {
+            operation: Operation::WitnessedRead { query: query.clone(), save }, expected: minimum(score),
+        };
+        let guard = |retry, witness, expected| Check {
+            operation: Operation::WitnessGuard { check: self.batch(retry, vec![]), witness }, expected,
+        };
+        let conflict = || Expected::Refused(Refusal::AssertFailed { guard: 0 });
+        Vector {
+            name: "a live minimum witness checks tied contributors within the ordered prefix",
+            features: &["typed.live-min-witness"],
+            setup: vec![self.batch(1, vec![define(&def), put_score(1, "selected", Some(4)), put_score(2, "selected", None)])],
+            operation: vec![
+                witness("original", 4),
+                applied(self.batch(2, vec![put_score(4, "outside", Some(0))]), "outside"),
+                guard(3, "original", Expected::Validated),
+                applied(self.batch(4, vec![put_score(5, "selected", Some(4))]), "tie"),
+                guard(5, "original", conflict()),
+                witness("tied", 4),
+                applied(self.batch(6, vec![put_score(6, "selected", Some(2))]), "lower"),
+                guard(7, "tied", conflict()),
+                read(Some("lower"), query, minimum(2)),
+            ],
+        }
+    }
+
     fn empty_range_witness(&self) -> Vector {
         let mut def = self.def("empty_range_witness");
         def.columns.push(column("hash", ColumnType::Binary, false, None));
@@ -1339,6 +1382,77 @@ impl Fixture {
                         check: self.batch(5, vec![]),
                     },
                     expected: Expected::Refused(Refusal::AssertFailed { guard: 0 }),
+                },
+            ],
+        }
+    }
+
+    fn summary_contributor_witnesses(&self) -> Vector {
+        let mut def = self.def("summary_contributor_witnesses");
+        def.indexes.push(IndexDef {
+            name: "ordered_body".into(),
+            kind: IndexKind::Ordered { columns: vec!["body".into()] },
+        });
+        let count = shape(&def, Shape::CompleteCount);
+        let groups = shape(&def, Shape::CompleteGroups {
+            group_by: vec!["body".into()], measures: vec![Measure::Count],
+        });
+        let expected_count = || Expected::Read(ReadAnswer::Count(1));
+        let expected_groups = || Expected::Read(ReadAnswer::Groups(vec![Group {
+            key: vec![Value::Utf8("same".into())], measures: vec![Value::Int64(1)],
+        }]));
+        let guard = |retry, witness, expected| Check {
+            operation: Operation::WitnessGuard { check: self.batch(retry, vec![]), witness }, expected,
+        };
+        let conflict = || Expected::Refused(Refusal::AssertFailed { guard: 0 });
+        Vector {
+            name: "count and group witnesses detect a contributor replaced with the same values",
+            features: &["typed.count-contributor-witness", "typed.aggregate-contributor-witness"],
+            setup: vec![self.batch(1, vec![define(&def), put(&def, row(HERE, 1, "same"))])],
+            operation: vec![
+                Check { operation: Operation::WitnessedRead { query: count.clone(), save: "count" }, expected: expected_count() },
+                Check { operation: Operation::WitnessedRead { query: groups.clone(), save: "groups" }, expected: expected_groups() },
+                applied(self.batch(2, vec![put(&def, row(THERE, 2, "same"))]), "outside"),
+                guard(3, "count", Expected::Validated),
+                guard(4, "groups", Expected::Validated),
+                applied(self.batch(5, vec![
+                    Mutation::Delete { table: def.table.clone(), place: HERE.to_vec(), id: vec![1] },
+                    put(&def, row(HERE, 3, "same")),
+                ]), "replaced"),
+                read(Some("replaced"), count, expected_count()),
+                read(Some("replaced"), groups, expected_groups()),
+                guard(6, "count", conflict()),
+                guard(7, "groups", conflict()),
+            ],
+        }
+    }
+
+    fn count_contributor_redemption(&self) -> Vector {
+        let mut def = self.def("count_contributor_redemption");
+        def.columns.push(column("unprojected", ColumnType::Utf8, true, None));
+        def.indexes.push(IndexDef {
+            name: "ordered_body".into(),
+            kind: IndexKind::Ordered { columns: vec!["body".into()] },
+        });
+        let query = shape(&def, Shape::CompleteCount);
+        let mut second = row(HERE, 2, "second");
+        second.columns.insert("unprojected".into(), Term::Value(Value::Utf8("omit".into())));
+        Vector {
+            name: "a count at a retained cut redeems its contributor with the requested projection",
+            features: &["typed.count-contributor-redemption"],
+            setup: vec![],
+            operation: vec![
+                applied(self.batch(1, vec![define(&def), put(&def, row(HERE, 1, "first")), put(&def, second)]), "observed"),
+                applied(self.batch(2, vec![put(&def, row(HERE, 2, "new value"))]), "newer"),
+                Check {
+                    operation: Operation::CountContributors {
+                        query, at: "observed", columns: BTreeSet::from(["body".into()]), offset: 1,
+                    },
+                    expected: Expected::CountContributors { count: 2, rows: vec![Row {
+                        id: vec![2], place: HERE.to_vec(), valid: ValidTime::ALWAYS, expires: None,
+                        units: BTreeSet::from([table_unit(&def.table.name)]),
+                        columns: BTreeMap::from([("body".into(), Value::Utf8("second".into()))]),
+                    }] },
                 },
             ],
         }

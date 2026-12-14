@@ -126,6 +126,7 @@ impl Runner for Memory {
                     answer,
                     witness: None,
                     recorded_answer: None,
+                    count_contributors: None,
                 });
             }
         };
@@ -134,6 +135,7 @@ impl Runner for Memory {
             .answers
             .try_into()
             .map_err(|_| "expected one answer")?;
+        let count_contributors = answer.count_contributors;
         let answer = match answer.answer {
             Answer::Rows { rows, resume: None } => {
                 ReadAnswer::Rows(rows.into_iter().map(|(row, _)| row).collect())
@@ -159,6 +161,7 @@ impl Runner for Memory {
             answer,
             witness: read.witnesses.into_iter().next().flatten(),
             recorded_answer: read.recorded_answers.into_iter().next().flatten(),
+            count_contributors,
         })
     }
 

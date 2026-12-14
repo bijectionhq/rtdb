@@ -261,6 +261,7 @@ impl Runner for Adapter {
             recorded_answer: decoded.recorded_answer.map(|seal| rtdb_typed::recorded_answer::AnswerObservation {
                 sealed: seal.to_vec(), recipe: decoded.answer_recipe.to_vec(),
             }),
+            count_contributors: decoded.count_contributors,
         })
     }
 
@@ -573,6 +574,7 @@ fn refused_read(reason: Reason, query: &Query, at: Option<u64>) -> Result<Read> 
         answer,
         witness: None,
         recorded_answer: None,
+        count_contributors: None,
     })
 }
 

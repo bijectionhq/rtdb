@@ -151,10 +151,12 @@ pub enum Operation {
         after: Mark,
         witness: Option<Mark>,
     },
+    WitnessedRead { query: Query, save: Mark },
     WitnessGuard {
         check: Batch,
         witness: Mark,
     },
+    CountContributors { query: Query, at: Mark, columns: BTreeSet<String>, offset: u64 },
     Changes {
         after: Mark,
         through: Mark,
@@ -222,6 +224,7 @@ pub struct Read {
     pub answer: ReadAnswer,
     pub witness: Option<Vec<u8>>,
     pub recorded_answer: Option<rtdb_typed::recorded_answer::AnswerObservation>,
+    pub count_contributors: Option<rtdb_typed::count_contributors::Page>,
 }
 
 pub struct CensusPage {
@@ -270,6 +273,7 @@ pub enum Expected {
         at_least: Mark,
     },
     Read(ReadAnswer),
+    CountContributors { count: u64, rows: Vec<rtdb_typed::model::Row> },
     Rows {
         cells: Vec<(Vec<u8>, Vec<u8>, BTreeMap<String, Value>)>,
     },
@@ -631,10 +635,43 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                     _ => panic!("only an empty range must issue a witness"),
                 }
             }
+            Operation::WitnessedRead { query, save } => {
+                let read = runner.read(Database::Parent, None, query).await?;
+                observed.answer(read.answer, expected);
+                let witness = read.witness.filter(|bytes| !bytes.is_empty()).expect("the answer has a sealed witness");
+                assert!(observed.witnesses.insert(*save, witness).is_none());
+            }
             Operation::WitnessGuard { check, witness } => {
                 let mut check = check.clone();
                 check.guards.push(Guard::Witnessed { sealed: observed.witnesses[witness].clone() });
                 observed.decision(runner.submit(&check).await?, expected);
+            }
+            Operation::CountContributors { query, at, columns, offset } => {
+                use rtdb_typed::{count_contributors::Request, query::Shape};
+
+                let Expected::CountContributors { count, rows } = expected else { panic!("expected a count contributor page") };
+                let at = observed.position(at);
+                let original = runner.read(Database::Parent, Some(at), query).await?;
+                assert_eq!(original.position, at);
+                assert_eq!(original.answer, ReadAnswer::Count(*count));
+                assert!(original.count_contributors.is_none());
+                let held = original.recorded_answer.expect("the count has a recorded answer");
+                let mut query = query.clone();
+                query.shape = Shape::CountContributors(Request {
+                    handle: held.sealed, answer_recipe: held.recipe, columns: columns.clone(), offset: *offset,
+                });
+                let read = runner.read(Database::Parent, Some(at), &query).await?;
+                assert_eq!(read.position, at);
+                let page = read.count_contributors.expect("the answer has a count contributor page");
+                assert_eq!(page.next_offset, None);
+                assert_eq!(page.contributors.len(), rows.len());
+                for (contributor, row) in page.contributors.iter().zip(rows) {
+                    assert_eq!((&contributor.place, &contributor.id), (&row.place, &row.id));
+                    assert_eq!(contributor.units, row.units);
+                    assert_eq!(contributor.valid, row.valid);
+                    assert_eq!(contributor.columns, row.columns);
+                    assert_eq!(contributor.occurrence.as_ref().map(|occurrence| occurrence.position), Some(at));
+                }
             }
             Operation::Changes {
                 after,
