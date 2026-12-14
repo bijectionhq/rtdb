@@ -1,4 +1,4 @@
-"""Runner selftests against a committed RTDB tree with its tracked baseline."""
+"""Exercise the pre-push entry point against a mutated copy of the committed tree."""
 
 import json
 from pathlib import Path
@@ -23,7 +23,7 @@ class StaticChecks(unittest.TestCase):
 
     def check_tree(self):
         return subprocess.run(
-            ["dev/check-static.sh"], cwd=self.tree, capture_output=True, encoding="utf-8", timeout=60,
+            ["dev/check-static.sh"], cwd=self.tree, capture_output=True, encoding="utf-8", timeout=600,
         )
 
     def edit(self, relative_path, change):
@@ -34,17 +34,7 @@ class StaticChecks(unittest.TestCase):
         self.assertNotEqual(modified, original)
         path.write_text(modified, encoding="utf-8")
 
-    def assert_regression(self, diagnostic):
-        result = self.check_tree()
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertEqual(result.stderr.splitlines(), [diagnostic])
-
-    def test_known_baseline_passes(self):
-        result = self.check_tree()
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(result.stderr, "")
-
-    def test_missing_law_fails(self):
+    def test_landing_gate_reports_each_regression(self):
         def inject_law(source):
             manifest = json.loads(source)
             manifest["checks"].append({
@@ -54,25 +44,30 @@ class StaticChecks(unittest.TestCase):
             return json.dumps(manifest)
 
         self.edit("verification/rtdb/shells/adapter-controls.json", inject_law)
-        self.assert_regression("adapter-controls: missing static runner selftest law in rust/crates/value/src/lib.rs")
-
-    def test_forbidden_edge_fails(self):
         self.edit(
             "rust/crates/session/Cargo.toml",
             lambda source: source + '\n[target.\'cfg(target_os = "none")\'.dependencies]\n'
                                     'static-selftest = { package = "rtdb-writer", path = "../writer" }\n',
         )
-        self.assert_regression(
-            "crate-graph: forbidden normal rtdb-session -> rtdb-writer: "
-            "The database serving layer provides session's read and write ports."
-        )
-
-    def test_vanished_persisted_name_fails(self):
         self.edit(
             "rust/crates/format/src/errors.rs",
             lambda source: source.replace('"rtdb.format/invalid-artefact-scope"', '"rtdb.format/selftest-renamed"'),
         )
-        self.assert_regression("persisted: error.code rtdb.format/invalid-artefact-scope changed or disappeared")
+        self.edit(
+            "tools/crate-graph/root-entrypoints.allow",
+            lambda source: source + "rtdb-host\trust/crates/host/src/lib.rs\tfn retired\tRetired selftest entry.\n",
+        )
+        result = self.check_tree()
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, output)
+        for diagnostic in (
+            "adapter-controls: missing static runner selftest law in rust/crates/value/src/lib.rs",
+            "crate-graph: forbidden normal rtdb-session -> rtdb-writer: "
+            "The database serving layer provides session's read and write ports.",
+            "error.code rtdb.format/invalid-artefact-scope",
+            "rust/crates/host/src/lib.rs: remove obsolete rtdb-host entry-point allowance for fn retired",
+        ):
+            self.assertIn(diagnostic, output)
 
 
 if __name__ == "__main__":

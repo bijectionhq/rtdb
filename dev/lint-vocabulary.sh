@@ -57,7 +57,6 @@ self_describing_skips=(
   # A row-deadline timer is JSON alone: an invitation's payload and the fired index's register envelope.
   'rust/crates/row-deadlines/src/lib.rs:(target|escrow)'
   'rust/crates/plan/src/relation.rs:(ascending_id|corpus|nullness|offset|ordered_top_k|score)'
-  'rust/crates/storage/src/reclaim/image.rs:key_settlements'
   # The root register is a JSON collection envelope.
   'rust/crates/unit-store/src/reclaim_ledger.rs:first_split_scan'
   # The lineage manifest is encoded as its own JSON object.
@@ -100,14 +99,12 @@ if [[ -n $markers ]]; then
   failed=1
 fi
 
-# The crate-graph checks enforce the layer and module-path policy in dev/doc/crate-graph-target.md.
-# Stale references in verification/, bindings/, allium/, dev/doc/ and docs/ stay at or below their baseline, and the
-# §7 dissolution of rtdb-writer into new band crates closes no crate cycle.
-python3 -I -B tools/crate-graph/check.py || failed=1
+# The crate-graph checks enforce the layer and module-path policy in dev/architecture/README.md.
+dev/check-static.sh --full || failed=1
 python3 -I -B tools/crate-graph/tools/test_persisted.py || failed=1
 python3 -I -B tools/crate-graph/purity.py --selftest || failed=1
 python3 -I -B tools/crate-graph/sealed.py --selftest || failed=1
-python3 -I -B tools/crate-graph/root_entrypoints.py || failed=1
+python3 -I -B tools/crate-graph/root_entrypoints.py --self-test || failed=1
 
 # Protobuf numbering, reservations, and owner-crate compilation across rust/proto/ and rust/crates/*/proto/.
 python3 -I -B dev/lint-proto-schemas.py || failed=1
@@ -119,7 +116,6 @@ python3 -I -B dev/lint-schema-families.py --selftest || failed=1
 # A Verus area whose required function, mutation `find` or `#[path]` source no longer resolves (static; no Verus run).
 python3 -I -B verification/rtdb/check_verus_bindings.py || failed=1
 
-python3 -B verification/rtdb/shell_gate.py || failed=1
-python3 -B verification/rtdb/shell_gate.py --selftest || failed=1
+python3 -E -B verification/rtdb/shell_gate.py --selftest || failed=1
 
 exit $failed

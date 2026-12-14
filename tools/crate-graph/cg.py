@@ -240,7 +240,9 @@ class Crate:
 
 
 def load(meta_path):
-    if meta_path == '-':
+    if isinstance(meta_path, dict):
+        meta = meta_path
+    elif meta_path == '-':
         meta = json.load(sys.stdin)
     else:
         with open(meta_path) as stream:

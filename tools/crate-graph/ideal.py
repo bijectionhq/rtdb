@@ -381,7 +381,7 @@ def check_doc(target, allowed):
 
 def resolved_metadata():
     return json.loads(subprocess.check_output(
-        ['cargo', 'metadata', '--offline', '--format-version', '1'],
+        ['cargo', 'metadata', '--locked', '--format-version', '1'],
         cwd=REPO, text=True,
     ))
 

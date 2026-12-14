@@ -2,13 +2,13 @@
 
 import argparse
 import collections
-import json
 from pathlib import Path
 import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cg
+from meta_from_manifests import metadata
 
 PROCESS_ROOTS = {
     "rtdb-host", "rtdb-cli", "rtdb-ffi",
@@ -175,16 +175,8 @@ pub mod endpoint {
     })) == ["rust/crates/host/src/lib.rs: remove obsolete rtdb-host entry-point allowance for fn retired"]
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--self-test", action="store_true")
-    args = parser.parse_args()
-    if args.self_test:
-        self_test()
-        return 0
-    repo = Path(__file__).resolve().parents[2]
+def check(meta, repo):
     try:
-        meta = json.loads(Path(cg.workspace_meta(repo)).read_text())
         actual = (
             ((crate, relative, item), line, glob)
             for crate, relative, path in source_files(meta, repo)
@@ -197,7 +189,18 @@ def main():
         return 1
     for error in errors:
         print(f"root-entrypoints: {error}", file=sys.stderr)
-    return bool(errors)
+    return int(bool(errors))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--self-test", action="store_true")
+    args = parser.parse_args()
+    if args.self_test:
+        self_test()
+        return 0
+    repo = Path(__file__).resolve().parents[2]
+    return check(metadata(repo), repo)
 
 
 if __name__ == "__main__":

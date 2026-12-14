@@ -1,19 +1,39 @@
-"""check.py: the crate-graph checks the pre-push lint runs, over one load of the workspace source.
+"""Run the crate-graph checks over one load of the manifests and workspace source."""
 
-usage: check.py   (exit 1 when any check fails; each check prints its own findings)
-"""
-import os, sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import cg, cyclegate, ideal, persisted, purity, sealed, stalerefs
+import argparse
+from pathlib import Path
+import sys
 
-REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-meta = cg.workspace_meta(REPO)
-_, root, crates = cg.load(meta)
-failed = 0
-failed |= stalerefs.main(['--repo', REPO, '--check'], loaded=(root, crates))
-failed |= persisted.main(['--check'], loaded=(root, crates))
-failed |= purity.main(['--check'], loaded=(root, crates))
-failed |= sealed.main(['--check'], loaded=(root, crates))
-failed |= cyclegate.main([], loaded=(root, crates))
-failed |= ideal.check_main(ideal.resolved_metadata())
-sys.exit(failed)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cg
+import cyclegate
+import ideal
+import meta_from_manifests
+import persisted
+import purity
+import root_entrypoints
+import sealed
+import stalerefs
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--landing", action="store_true", help="run the pre-push checks")
+    args = parser.parse_args()
+    meta = meta_from_manifests.metadata(REPO)
+    loaded = cg.load(meta)[1:]
+    failed = persisted.main(["--check"], loaded=loaded)
+    failed |= cyclegate.main([], loaded=loaded)
+    failed |= ideal.check_main(meta)
+    failed |= root_entrypoints.check(meta, REPO)
+    if not args.landing:
+        failed |= stalerefs.main(["--repo", str(REPO), "--check"], loaded=loaded)
+        failed |= purity.main(["--check"], loaded=loaded)
+        failed |= sealed.main(["--check"], loaded=loaded)
+    return failed
+
+
+if __name__ == "__main__":
+    sys.exit(main())
