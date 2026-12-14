@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use rtdb_history::basis::{BasisSelector, History, OpenedBasis, RestoreLink};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{coord::{Cut, Version}, error::Result, timestamp::Timestamp};
+use rtdb_value::{coord::{Cut, TimedCut, Version}, error::Result, timestamp::Timestamp};
 
 use crate::HeadState;
 
@@ -107,7 +107,7 @@ pub async fn surviving_data_time(
 }
 
 /// Data time at an applied record at or above the batch cut, after its newest applicable restore.
-pub fn trailing_data_time(current: Cut, restore: Option<RestoreLink>) -> Option<Timestamp> {
+pub fn trailing_data_time(current: TimedCut, restore: Option<RestoreLink>) -> Option<Timestamp> {
     if let Some(restore) = restore
         && (restore.marker >= current.basis.version()
             || restore.marker_commit.is_some_and(|commit| current.system_time < commit))
@@ -123,7 +123,7 @@ async fn data_time(
     let current = head.cut();
     let restore = restores.iter().find(|link| link.marker <= version);
     if version >= current.basis.version() {
-        return Ok(trailing_data_time(current, restore));
+        return Ok(trailing_data_time(current, restore.copied()));
     }
     let batch = super::recorded_batch(head, buffers, version).await?;
     if let Some(restore) = restore
