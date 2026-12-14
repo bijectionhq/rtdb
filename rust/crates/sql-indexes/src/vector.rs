@@ -9,6 +9,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_format::{
+    SystemColumn,
     derived::{IndexDeclaration, IndexSpec, KindId},
     vector_index_spec::{Method, VECTOR_KIND, VectorSpec},
 };
@@ -26,13 +27,14 @@ impl IndexSpec for VectorSpecCodec {
         _table: &TableRef,
         name: &str,
         columns: &[String],
-        _partition_columns: &[String],
+        partition_columns: &[String],
         options: &BTreeMap<String, Value>,
     ) -> Result<Vec<u8>> {
         IndexDeclaration::validate_name(name)?;
-        if columns.len() != 1 {
-            return Err(Anomaly::from_code(crate::errors::vector::INVALID_COLUMNS, "A vector index requires exactly one vector column"));
+        if !matches!(columns, [column] if !column.is_empty() && !SystemColumn::is_reserved_name(column)) {
+            return Err(Anomaly::from_code(crate::errors::vector::INVALID_COLUMNS, "A vector index requires exactly one stored vector column"));
         }
+        VectorSpec::validate_partition_columns(partition_columns)?;
         let mut dimensions: Option<u32> = None;
         let mut method = Method::Ivf;
         let mut recall: f64 = 1.0;
@@ -150,5 +152,22 @@ mod tests {
         assert_eq!(rendered.get("dimensions").map(String::as_str), Some("128"));
         assert_eq!(rendered.get("method").map(String::as_str), Some("ivf"));
         assert_eq!(rendered.get("recall").map(String::as_str), Some("0.95"));
+    }
+
+    #[test]
+    fn vector_ddl_refuses_reserved_columns_and_partition_columns() {
+        let table = TableRef::new("public", "docs");
+        let options = BTreeMap::from([("dimensions".into(), Value::I64(3))]);
+        let validate = |column: &str, partitions: &[String]| {
+            VectorSpecCodec.validate(&table, "embedding_idx", &[column.into()], partitions, &options)
+        };
+
+        assert!(validate("embedding", &[]).is_ok());
+        assert_eq!(validate("_id", &[]).unwrap_err().code, crate::errors::vector::INVALID_COLUMNS);
+        assert_eq!(validate("_valid_from", &[]).unwrap_err().code, crate::errors::vector::INVALID_COLUMNS);
+        assert_eq!(
+            validate("embedding", &["region".into()]).unwrap_err().code,
+            rtdb_format::errors::INVALID_VECTOR_PARTITION,
+        );
     }
 }

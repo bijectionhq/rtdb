@@ -211,3 +211,12 @@ pub const ORDERED_INDEX_KEY: Code = Code::new(
 );
 pub const ENCODE_ANOMALY: Code = Code::new("rtdb.format/encode-anomaly", Kind::Fault(FaultKind::Internal));
 pub const INVALID_ANOMALY: Code = Code::new("rtdb.format/invalid-anomaly", Kind::Incorrect(IncorrectKind::Invalid));
+
+pub const INVALID_VECTOR_PARTITION: Code = Code::new(
+    "rtdb.vector/invalid-partition",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_SPATIAL_PARTITION: Code = Code::new(
+    "rtdb.spatial/invalid-partition",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);

@@ -5,11 +5,12 @@
 use "./catalog.allium" as catalog
 use "./read.allium" as read
 
+-- A SQL vector declaration indexes one stored vector column and refuses PARTITION BY.
+
 value VectorDefinition {
     name: String
     table: catalog/TableRef
     column: String
-    partition_columns: List<String>
     dimensions: Integer
     recall: Decimal
     generation: Integer

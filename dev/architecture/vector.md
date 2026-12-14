@@ -2,6 +2,8 @@
 
 Spec: [vector.allium](../../spec/vector.allium) · Lean namespace: `RTDB.Vector` · Crates: `rtdb-sql-indexes`.
 
+SQL vector DDL requires one stored vector column and refuses `PARTITION BY`.
+
 ## Scope and invariants
 
 `rtdb-sql-indexes` claims ascending `ORDER BY cosine_distance(column, probe)` with a literal or parameter probe.

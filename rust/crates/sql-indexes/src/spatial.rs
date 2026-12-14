@@ -2,6 +2,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_format::{
+    SystemColumn,
     derived::{IndexDeclaration, IndexSpec, KindId},
     ordered_index_key::KeyCodec,
     spatial_index_spec::{SPATIAL_KIND, SpatialSpec, TAGGED_WKB_V1},
@@ -67,13 +68,14 @@ impl IndexSpec for SpatialSpecCodec {
         _table: &TableRef,
         name: &str,
         columns: &[String],
-        _partition_columns: &[String],
+        partition_columns: &[String],
         options: &BTreeMap<String, Value>,
     ) -> Result<Vec<u8>> {
         IndexDeclaration::validate_name(name)?;
-        if columns.len() != 1 {
-            return Err(Anomaly::from_code(crate::errors::spatial::INVALID_COLUMNS, "A spatial index requires one geometry column"));
+        if !matches!(columns, [column] if !column.is_empty() && !SystemColumn::is_reserved_name(column)) {
+            return Err(Anomaly::from_code(crate::errors::spatial::INVALID_COLUMNS, "A spatial index requires one stored geometry column"));
         }
+        SpatialSpec::validate_partition_columns(partition_columns)?;
         let mut encoding = TAGGED_WKB_V1.to_owned();
         for (key, value) in options {
             match key.as_str() {
@@ -285,7 +287,9 @@ fn cover(
 }
 
 /// A contiguous key range per covered cell interval, followed by the residual prefix.
-fn spatial_ranges(place: &[u8], cover: Option<&[rtdb_geometry::KeyRange]>) -> impl Iterator<Item = KeyRange> {
+fn spatial_ranges<'cover>(
+    place: &[u8], cover: Option<&'cover [rtdb_geometry::KeyRange]>,
+) -> impl Iterator<Item = KeyRange> + use<'cover> {
     let prefix = ordered_place(place);
     let whole = cover.is_none().then(|| prefix_range(prefix.clone()));
     let residual = cover.is_some().then(|| prefix_range([prefix.as_slice(), &[GEOMETRY_RESIDUAL]].concat()));
@@ -454,7 +458,7 @@ mod tests {
             rtdb_geometry::KeyRange { start: -2, end: 2 },
             rtdb_geometry::KeyRange { start: i64::MAX, end: i64::MAX },
         ];
-        let visited = |cover| spatial_entries(&read, &places, TemporalBounds::default(), 10, cover)
+        let visited = |cover: Option<&[rtdb_geometry::KeyRange]>| spatial_entries(&read, &places, TemporalBounds::default(), 10, cover)
             .map(|entry| entry.version.iid[0]).collect::<Vec<_>>();
         assert_eq!(visited(Some(&cover)), [2, 3, 5, 6, 7, 8]);
         assert_eq!(visited(Some(&[])), [6, 8]);
@@ -469,6 +473,32 @@ mod tests {
         assert_eq!(codec.render(&bytes).unwrap().get("encoding").map(String::as_str), Some(TAGGED_WKB_V1));
         let bad = BTreeMap::from([("encoding".into(), Value::Utf8("unknown-encoding".into()))]);
         assert!(codec.validate(&table, "places_geo", &["geom".into()], &[], &bad).is_err());
+    }
+
+    #[test]
+    fn spatial_ddl_refuses_reserved_geometry_and_invalid_partitions() {
+        let codec = SpatialSpecCodec::default();
+        let table = TableRef::new("public", "places");
+        let options = BTreeMap::new();
+        let validate = |column: &str, partitions: &[String]| {
+            codec.validate(&table, "places_geo", &[column.into()], partitions, &options)
+        };
+
+        assert_eq!(validate("_id", &[]).unwrap_err().code, crate::errors::spatial::INVALID_COLUMNS);
+        assert_eq!(validate("_system_time", &[]).unwrap_err().code, crate::errors::spatial::INVALID_COLUMNS);
+        let max: Vec<_> = (0..16).map(|i| format!("label{i}")).collect();
+        assert!(validate("geom", &max).is_ok());
+        for partitions in [
+            vec!["region".into(), "region".into()],
+            vec!["_id".into()],
+            vec!["_valid_from".into()],
+            (0..17).map(|i| format!("label{i}")).collect(),
+        ] {
+            assert_eq!(
+                validate("geom", &partitions).unwrap_err().code,
+                rtdb_format::errors::INVALID_SPATIAL_PARTITION,
+            );
+        }
     }
 
     #[test]

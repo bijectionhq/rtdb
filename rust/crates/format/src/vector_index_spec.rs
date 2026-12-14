@@ -39,6 +39,13 @@ pub struct VectorSpec {
 }
 
 impl VectorSpec {
+    pub fn validate_partition_columns(columns: &[String]) -> Result<()> {
+        if !columns.is_empty() {
+            return Err(Anomaly::from_code(crate::errors::INVALID_VECTOR_PARTITION, "A vector index does not support partition columns"));
+        }
+        Ok(())
+    }
+
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(14);
         out.push(1);

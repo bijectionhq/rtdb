@@ -12,6 +12,9 @@ use "./read.allium" as read
 -- Band identifiers are at most 64 bytes and optional measurement labels are at most 128 bytes.
 -- The cube-face cover used by geometry generators and by the spatial index uses the same cell IDs and bounded refinement.
 
+-- A SQL spatial declaration indexes one stored geometry column and admits up to sixteen distinct stored partition columns.
+-- Reserved system columns are refused in both roles.
+
 value SpatialDefinition {
     name: String
     table: catalog/TableRef

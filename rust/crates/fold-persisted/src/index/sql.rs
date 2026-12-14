@@ -42,6 +42,7 @@ pub fn targets(declaration: &IndexDeclaration, generation: u64) -> Result<Vec<In
         let analyzer = SearchSpec::decode(&declaration.spec)?.analyzer;
         declaration.columns.iter().map(|column| Kind::SqlText { column: column.clone(), analyzer }).collect()
     } else if declaration.kind == VECTOR_KIND {
+        VectorSpec::validate_partition_columns(&declaration.partition_columns)?;
         let spec = VectorSpec::decode(&declaration.spec)?;
         let [column] = declaration.columns.as_slice() else { return Err(invalid_record()); };
         let dimensions = u16::try_from(spec.dimensions).map_err(|_| invalid_record())?;
@@ -386,6 +387,26 @@ mod tests {
         assert_eq!(target.key.identity, target.projection.identity());
         let hex: String = target.key.identity.iter().map(|byte| format!("{byte:02x}")).collect();
         assert_eq!(hex, expected);
+    }
+
+    #[test]
+    fn sql_vector_targets_refuse_partition_columns() {
+        use rtdb_format::vector_index_spec::Method;
+
+        let mut declaration = IndexDeclaration {
+            table: TableRef::new("public", "docs"),
+            name: "embedding_idx".into(),
+            kind: VECTOR_KIND,
+            columns: vec!["embedding".into()],
+            partition_columns: vec!["region".into()],
+            generation: 1,
+            spec: VectorSpec { dimensions: 3, method: Method::Ivf, recall: 1.0 }.encode(),
+        };
+        let Err(error) = targets(&declaration, 0) else { panic!("expected invalid partition columns") };
+        assert_eq!(error.code, rtdb_format::errors::INVALID_VECTOR_PARTITION);
+
+        declaration.partition_columns.clear();
+        assert_eq!(targets(&declaration, 0).unwrap().len(), 1);
     }
 
     #[tokio::test]

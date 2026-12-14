@@ -1,5 +1,7 @@
 //! The persisted SQL spatial declaration.
 
+use std::collections::BTreeSet;
+
 use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result};
 
 use crate::derived::KindId;
@@ -15,6 +17,16 @@ pub struct SpatialSpec {
 }
 
 impl SpatialSpec {
+    pub fn validate_partition_columns(columns: &[String]) -> Result<()> {
+        if columns.len() > 16
+            || columns.iter().any(|column| column.is_empty() || crate::SystemColumn::is_reserved_name(column))
+            || columns.iter().collect::<BTreeSet<_>>().len() != columns.len()
+        {
+            return Err(Anomaly::from_code(crate::errors::INVALID_SPATIAL_PARTITION, "A spatial index supports up to 16 distinct stored partition columns"));
+        }
+        Ok(())
+    }
+
     pub fn encode(&self) -> Vec<u8> {
         let bytes = self.encoding.as_bytes();
         let mut out = Vec::with_capacity(2 + bytes.len());

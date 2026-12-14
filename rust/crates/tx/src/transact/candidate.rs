@@ -795,6 +795,12 @@ impl<'a> Candidate<'a> {
                 {
                     return Err(Anomaly::from_code(crate::errors::INVALID_INDEX, "A side index requires 1 to 16 distinct stored columns"));
                 }
+                use rtdb_format::{spatial_index_spec::{SPATIAL_KIND, SpatialSpec}, vector_index_spec::{VECTOR_KIND, VectorSpec}};
+                if side.kind == VECTOR_KIND {
+                    VectorSpec::validate_partition_columns(&side.partition_columns)?;
+                } else if side.kind == SPATIAL_KIND {
+                    SpatialSpec::validate_partition_columns(&side.partition_columns)?;
+                }
                 for column in side.columns.iter().chain(&side.partition_columns) {
                     validate_column(column)?;
                 }

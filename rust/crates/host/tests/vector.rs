@@ -89,13 +89,15 @@ async fn vector_index_definitions_require_their_options_and_show_in_the_catalog(
     commit(&mut session, "INSERT INTO vecs RECORDS {_id: 1, label: 'a', embedding: [1.0, 0.0]}").await;
     for statement in [
         "CREATE VECTOR INDEX vecs_embedding ON vecs (embedding)",
+        "CREATE VECTOR INDEX vecs_embedding ON vecs (embedding) PARTITION BY (label) WITH (dimensions = 2)",
+        "CREATE VECTOR INDEX vecs_embedding ON vecs (_id) WITH (dimensions = 2)",
         "CREATE VECTOR INDEX vecs_embedding ON vecs (embedding) WITH (dimensions = 2, method = 'hnsw', recall = 0.9)",
         "CREATE VECTOR INDEX vecs_embedding ON vecs (embedding) WITH (dimensions = 2, method = 'ivf', recall = 1.5)",
     ] {
         let result = session.state_mut().execute_tx(vec![sql(statement).into()], AutonomousTxOptions::default()).await;
         assert!(result.map_or(true, |result| !result.committed()), "{statement}");
     }
-    let declaration = "CREATE VECTOR INDEX vecs_embedding ON vecs (embedding) PARTITION BY (label) WITH (dimensions = 2, method = 'ivf', recall = 0.95)";
+    let declaration = "CREATE VECTOR INDEX vecs_embedding ON vecs (embedding) WITH (dimensions = 2, method = 'ivf', recall = 0.95)";
     let prepare = format!("{declaration} PREPARE OWNER 'fixture' UNTIL {}", i64::MAX);
     commit(&mut session, &prepare).await;
     placed.flush("rtdb").await;
@@ -108,7 +110,7 @@ async fn vector_index_definitions_require_their_options_and_show_in_the_catalog(
     assert_eq!(definition[0][1], Value::Utf8("vecs_embedding".into()));
     assert_eq!(definition[0][2], Value::Utf8("vector".into()));
     assert_eq!(definition[0][3], Value::list(vec![Value::Utf8("embedding".into())]));
-    assert_eq!(definition[0][4], Value::list(vec![Value::Utf8("label".into())]));
+    assert_eq!(definition[0][4], Value::list(vec![]));
     assert_eq!(definition[0][5], Value::Map {
         entries: vec![
             (Value::Utf8("dimensions".into()), Value::Utf8("2".into())),

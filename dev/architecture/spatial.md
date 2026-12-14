@@ -2,6 +2,9 @@
 
 Spec: [spatial.allium](../../spec/spatial.allium) · Lean namespace: `RTDB.Spatial` · Crates: `rtdb-geometry`, `rtdb-sql-indexes`.
 
+SQL spatial declarations require one stored geometry column and accept up to sixteen distinct stored partition columns.
+Reserved system columns are refused in both roles.
+
 ## Scope and invariants
 
 `rtdb-geometry` owns the pure geometry kernel, coordinate spaces, tagged-WKB codec (tag 0 geometry, tag 1 observed point, tag 2 observed point with accuracy in metres), exact and prepared predicates, WGS84 measures, and bounded spatial covering keys.
