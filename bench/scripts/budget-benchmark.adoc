@@ -1,6 +1,6 @@
 = Paired RTDB Budget Benchmarks
 
-`rust/bench` runs paired, same-host comparisons between a baseline RTDB binary (typically the previous release, fetched by version) and a candidate RTDB binary under test.
+`bench/scripts` runs paired, same-host comparisons between a baseline RTDB binary (typically the previous release, fetched by version) and a candidate RTDB binary under test.
 Both binaries run interleaved on the same host inside the same session under an identical 512 MiB engine budget (`query` + `memory-cache`).
 Budgets are ratio thresholds (`candidate / baseline`); no historical performance numbers are stored in the repository or read by a later run.
 
@@ -8,13 +8,13 @@ Budgets are ratio thresholds (`candidate / baseline`); no historical performance
 
 [source,shell]
 ----
-python3 rust/bench/budget_benchmark.py \
+python3 bench/scripts/budget_benchmark.py \
   --baseline /path/to/released-rtdb \
   --candidate /path/to/candidate-rtdb \
   --max-latency-ratio 1.05 \
   --output /tmp/rtdb-bench-budget
 
-python3 rust/bench/query_matrix_benchmark.py \
+python3 bench/scripts/query_matrix_benchmark.py \
   --baseline /path/to/released-rtdb \
   --candidate /path/to/candidate-rtdb \
   --max-latency-ratio 1.05 \
