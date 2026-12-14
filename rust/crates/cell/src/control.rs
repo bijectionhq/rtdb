@@ -1560,7 +1560,7 @@ mod tests {
 
     fn certified_operator(node: u128, cell: &str) -> Certified {
         Certified {
-            node: NodeId::new(Uuid::from_u128(node)),
+            node: rtdb_value::names::NodeId::new(Uuid::from_u128(node)).unwrap(),
             scope: rtdb_identity::PoolAddress::control(cell).unwrap(),
             role: PoolRole::Member,
             not_after: std::time::UNIX_EPOCH + Duration::from_secs(2),
