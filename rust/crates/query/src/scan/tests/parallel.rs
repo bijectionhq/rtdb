@@ -8,12 +8,15 @@ struct Source {
     pages: BTreeMap<TrieKey, (Arc<MetadataFile>, Arc<IndexBatch>)>,
     gate: Arc<Notify>,
     decodes: Arc<AtomicUsize>,
+    refuse_parallel_once: bool,
 }
 
 struct File {
     key: ObjectKey,
     rows: Arc<IndexBatch>,
     bucket: u8,
+    first_read: bool,
+    refuse_parallel_once: bool,
     gate: Arc<Notify>,
     decodes: Arc<AtomicUsize>,
 }
@@ -36,7 +39,8 @@ impl ScanSource for Source {
         let (metadata, rows) = &self.pages[&trie.key];
         let bucket = trie.key.part()[0];
         let file = File { key: ObjectKey::new(format!("pages/{bucket}")).unwrap(), bucket,
-            rows: Arc::clone(rows), gate: Arc::clone(&self.gate), decodes: Arc::clone(&self.decodes) };
+            rows: Arc::clone(rows), gate: Arc::clone(&self.gate), decodes: Arc::clone(&self.decodes),
+            first_read: true, refuse_parallel_once: self.refuse_parallel_once };
         let metadata = RangeMetadata::new(Arc::clone(metadata), None, memory.reserve(512)?);
         Ok(OpenedRange { metadata, file: Box::new(file) })
     }
@@ -53,14 +57,28 @@ impl RangeFile for File {
     async fn decode(&mut self, read: RangePageRead<'_>) -> Result<Arc<IndexBatch>> {
         assert_eq!(read.page, 0);
         self.decodes.fetch_add(1, Ordering::SeqCst);
-        if self.bucket == 0 { self.gate.notified().await; }
-        else { self.gate.notify_one(); }
+        if std::mem::take(&mut self.first_read) {
+            if self.bucket == 0 { self.gate.notified().await; }
+            else {
+                self.gate.notify_one();
+                if self.refuse_parallel_once { read.memory.reserve(read.memory.limit_bytes())?; }
+            }
+        }
         Ok(Arc::clone(&self.rows))
     }
 }
 
 #[tokio::test]
-async fn disjoint_iid_partitions_read_concurrently_and_deliver_in_range_order() {
+async fn disjoint_iid_partitions_with_pushdowns_read_concurrently_and_deliver_in_range_order() {
+    check_parallel_scan(false).await;
+}
+
+#[tokio::test]
+async fn disjoint_iid_partitions_with_pushdowns_retry_sequentially_on_memory_pressure() {
+    check_parallel_scan(true).await;
+}
+
+async fn check_parallel_scan(refuse_parallel_once: bool) {
     use rtdb_value::coord::Version;
     let (state, table, events) = live_table();
     let captured = state.value();
@@ -84,16 +102,30 @@ async fn disjoint_iid_partitions_read_concurrently_and_deliver_in_range_order() 
     let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
     let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, Arc::clone(&storage));
     let before = memory.used_bytes();
+    let probe = rtdb_plan::Relation::scan(scan.clone()).unwrap();
+    let mut field = scan.columns[0].clone();
+    field.id = ColumnId(1);
+    let equality = rtdb_plan::Expr::binary(rtdb_plan::BinaryOp::Eq, field.expression(), scan.columns[0].expression());
+    let build = Schema::new(vec![field]).unwrap();
+    let mut filters = rtdb_query_operators::join_filters::PushdownBuilder::new(
+        Some(&equality), &build, probe.schema(), &probe, 2, true, execution.context.as_ref(),
+    ).unwrap();
+    let keys = rtdb_columnar::ColumnBatch::from_rows(&[vec![Value::I64(1)], vec![Value::I64(2)]], &memory).unwrap();
+    for row in 0..keys.len { filters.insert_arrow(&build, &keys, row, &memory).unwrap(); }
+    drop(keys);
+    let pushdowns = filters.finish(&memory).unwrap().unwrap();
     let mut read = bind_partition(snapshot, storage, scan, execution, TemporalBounds { valid_time: Interval::ALL, system_time: Interval::ALL }).unwrap();
+    read.pushdowns = Some(crate::scan::PushdownFilters(pushdowns));
     let decodes = Arc::new(AtomicUsize::new(0));
-    read.source = Arc::new(Source { pages, gate: Arc::new(Notify::new()), decodes: Arc::clone(&decodes) });
+    read.source = Arc::new(Source { pages, gate: Arc::new(Notify::new()), decodes: Arc::clone(&decodes), refuse_parallel_once });
     let mut scan = PartitionScan::new(read, rtdb_query_scan::discarding_scan_observation());
     let first = tokio::time::timeout(std::time::Duration::from_secs(2), scan.next_batch()).await.unwrap().unwrap().unwrap();
-    assert_eq!(decodes.load(Ordering::SeqCst), 2);
+    assert_eq!(decodes.load(Ordering::SeqCst), if refuse_parallel_once { 3 } else { 2 });
     assert_eq!(first.columns[0].value(0).unwrap(), Value::I64(1));
     let second = scan.next_batch().await.unwrap().unwrap();
     assert_eq!(second.columns[0].value(0).unwrap(), Value::I64(2));
     assert!(scan.next_batch().await.unwrap().is_none());
+    assert_eq!(decodes.load(Ordering::SeqCst), if refuse_parallel_once { 4 } else { 2 });
     drop((first, second, scan));
     assert!(memory.used_bytes() <= before);
     assert_eq!(source_memory.used_bytes(), 0);

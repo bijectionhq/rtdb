@@ -548,6 +548,8 @@ entity SealedSnapshotRead {
 -- A distinct selection that already returned rows retains their keys through partition replay, so it emits each key at most once.
 -- Every partitioned run uses the statement spill region and its temporary-file limit.
 -- Independent IID ranges from different files may resolve concurrently under a bounded scan window.
+-- Scan pushdowns apply to every candidate range before it is assigned to a worker.
+-- If concurrent range resolution exhausts memory, the admitted ranges are retried sequentially before any result from that window is delivered.
 -- A scan delivers resolved ranges in its plan's IID order and drops outstanding range work when either cancellation scope closes.
 -- A zero-copy parameter view keeps its original buffer owners only for covered ranges of their backing, including validity and child buffers.
 -- Query execution can retain a funded first-row view or copy the first row when that view would hold disproportionately large backing from later rows.

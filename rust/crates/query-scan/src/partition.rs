@@ -789,7 +789,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             let Some(reservation) = self.parallel_reservation() else {
                 return self.resolve_task(&task).await.map(Some);
             };
-            let mut tasks = self.independent_tasks(task);
+            let mut tasks = self.independent_tasks(task)?;
             if tasks.len() == 1 { return self.resolve_task(&tasks.pop_front().unwrap()).await.map(Some); }
             let workers = tasks.iter().map(|task| {
                 let mut worker = self.task_worker();
@@ -824,7 +824,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let memory = self.read.evaluator.memory();
         if self.read_ahead.is_some() || !self.loaded.is_empty()
             || self.read.confined.is_some() || self.read.scan.access.points().is_some()
-            || self.candidate_iids.is_some() || self.read.pushdowns.is_some()
+            || self.candidate_iids.is_some()
             || memory.limit_bytes().saturating_sub(memory.used_bytes()) < MIN_HEADROOM
         {
             return None;
@@ -832,7 +832,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         memory.try_reserve(SCAN_WORKERS * (size_of::<Self>() + 4096))
     }
 
-    fn independent_tasks(&mut self, first: ScanTask) -> VecDeque<ScanTask> {
+    fn independent_tasks(&mut self, first: ScanTask) -> Result<VecDeque<ScanTask>> {
         let single_file = |task: &ScanTask| {
             let [index] = task.pages.as_slice() else { return None; };
             match self.pages.entries[*index].source {
@@ -843,14 +843,24 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let mut files = [None; SCAN_WORKERS];
         files[0] = single_file(&first);
         let mut tasks = VecDeque::from([first]);
-        let Some(plan) = self.tasks.as_mut().filter(|_| files[0].is_some()) else { return tasks; };
+        let Some(plan) = self.tasks.as_mut().filter(|_| files[0].is_some()) else { return Ok(tasks); };
+        let read = &self.read;
         for index in 1..SCAN_WORKERS {
+            // Apply the same range admission before assigning a lookahead task to a worker.
+            while plan.look_ahead(0).is_some_and(|task| {
+                read.pushdowns.as_ref().is_some_and(|filters| !filters.path_matches(
+                    &read.scan.columns, task.range.lower, task.range.upper, read.canonical_entity_iids,
+                ))
+            }) {
+                read.evaluator.check_cancelled()?;
+                plan.next()?;
+            }
             let Some(file) = plan.look_ahead(0).and_then(single_file) else { break; };
             if files[..index].contains(&Some(file)) { break; }
             files[index] = Some(file);
             tasks.push_back(plan.next().expect("Lookahead retains a task").expect("The task was just inspected"));
         }
-        tasks
+        Ok(tasks)
     }
 
     fn task_worker(&self) -> Self {
