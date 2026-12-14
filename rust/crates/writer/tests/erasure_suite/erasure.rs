@@ -1075,7 +1075,7 @@ async fn the_patched_metadata_recomputes_the_leaf_statistics_and_drops_the_colum
 #[tokio::test]
 async fn the_issuers_view_follows_the_patch_and_the_completeness_gate_records_coverage() {
     let (cell, writer, data) = one_row_of_many_erased().await;
-    let through = writer.applied_head().await.unwrap().catalog().at().0;
+    let (through, _) = writer.retained_root(None).await.unwrap();
     Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     let (followed, view) = followed_file(&cell.reader(DATABASE).await, &data).await;
     let overlay = followed.data.as_ref().and_then(|data| data.sealed.as_ref()).and_then(|sealed| sealed.overlay.as_ref())
