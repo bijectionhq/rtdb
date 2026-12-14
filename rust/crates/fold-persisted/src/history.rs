@@ -348,12 +348,12 @@ impl IndexHead {
         self.row_addresses.keyed(table, place, key, range, first, through)
     }
 
-    /// Ordered point routes after each constituent frontier of a keyed lane.
+    /// Ordered point routes after each constituent frontier, through the exact final receipt or complete cut.
     pub fn keyed_lane_row_addresses(
         &self, table: &TableRef, place: rtdb_value::id::Iid,
         key: &rtdb_typed::changes::KeySelector,
         windows: impl IntoIterator<Item = (rtdb_value::cell::KeyHashRange, std::ops::Bound<(Version, [u8; 32])>)>,
-        through: Version,
+        through: rtdb_typed::changes::WriterChangeCursor,
     ) -> impl Iterator<Item = (Version, &KeyedRowAddress)> {
         self.row_addresses.keyed_windows(table, place, key, windows, through)
     }

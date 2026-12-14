@@ -129,14 +129,12 @@ pub async fn read_keyed_lane_owner_page<Fut: Future<Output = Result<Timestamp>> 
     );
     let index = head.fold().meta.index();
     let windows = lane.windows().map(|(range, after)| (range, request.scan_after(after)));
-    let candidates = index.keyed_lane_row_addresses(&request.table, place, key, windows, certified.version());
+    let candidates = index.keyed_lane_row_addresses(&request.table, place, key, windows, certified);
     let maximum = rtdb_typed::changes::ChangeLimits::default().event_limit();
     let limit = request.scan_events.unwrap_or(maximum).clamp(1, maximum);
     let mut receipts = Vec::new();
     let mut through = certified;
     for (at, row) in candidates {
-        let candidate = WriterChangeCursor::event(at, row.writer_receipt);
-        if candidate > certified { break; }
         if !request.retains_event(at.0, row.writer_receipt) { continue; }
         let Some(access) = route(at, row)? else { continue; };
         if receipts.len() == limit {

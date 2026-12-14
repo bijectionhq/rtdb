@@ -2,7 +2,7 @@ use std::{ops::{Bound, RangeInclusive}, sync::Arc};
 
 use prost::Message;
 use rtdb_history::change_positions::HashRangeIndex;
-use rtdb_typed::changes::KeySelector;
+use rtdb_typed::changes::{KeySelector, WriterChangeCursor};
 use rtdb_value::{
     cell::{CellMask, KeyHashRange}, coord::{Cut, Version}, error::Result, id::{Iid, TableRef}, schema::{Schema, SchemaId},
 };
@@ -65,15 +65,16 @@ impl RowAddressHistory {
     pub(crate) fn keyed(
         &self, table: &TableRef, place: Iid, key: &KeySelector, range: KeyHashRange, first: Bound<Position>, through: Version,
     ) -> impl Iterator<Item = (Version, &KeyedRowAddress)> {
-        self.keyed_windows(table, place, key, [(range, first)], through)
+        self.keyed_windows(table, place, key, [(range, first)], WriterChangeCursor::commit(through))
     }
 
     pub(crate) fn keyed_windows(
         &self, table: &TableRef, place: Iid, key: &KeySelector,
-        windows: impl IntoIterator<Item = (KeyHashRange, Bound<Position>)>, through: Version,
+        windows: impl IntoIterator<Item = (KeyHashRange, Bound<Position>)>, through: WriterChangeCursor,
     ) -> impl Iterator<Item = (Version, &KeyedRowAddress)> {
+        let last = (through.version(), through.receipt().unwrap_or([u8::MAX; 32]));
         self.keyed.get(table).and_then(|keys| keys.get(key)).and_then(|places| places.get(&place))
-            .map(|postings| postings.read_windows(windows, (through, [u8::MAX; 32]))).into_iter().flatten()
+            .map(|postings| postings.read_windows(windows, last)).into_iter().flatten()
             .map(move |(version, receipt)| {
                 let addresses = &self.commits[&version];
                 (version, addresses.keyed_row(receipt).expect("a keyed posting keeps its signed address"))
@@ -209,7 +210,7 @@ mod tests {
         let merged = history.keyed_windows(&table, place, &KeySelector::RowId, [
             (KeyHashRange::new(1, 2).unwrap(), Bound::Excluded((Version(3), [9; 32]))),
             (KeyHashRange::new(16, 17).unwrap(), Bound::Unbounded),
-        ], Version(8)).map(|(at, row)| (at, row.writer_receipt[0])).collect::<Vec<_>>();
+        ], WriterChangeCursor::commit(Version(8))).map(|(at, row)| (at, row.writer_receipt[0])).collect::<Vec<_>>();
         assert_eq!(merged, [(Version(4), 3), (Version(5), 1)]);
         let (_, newest) = history.newest_keyed(&table, place, &KeySelector::RowId, [
             (KeyHashRange::new(1, 2).unwrap(), Bound::Excluded((Version(5), [1; 32]))),
@@ -227,5 +228,31 @@ mod tests {
         assert_eq!(ids(&history, Bound::Unbounded), [(Version(5), 1)]);
         history.rewind(Version(4));
         assert!(ids(&history, Bound::Unbounded).is_empty());
+    }
+
+    #[test]
+    fn a_keyed_prefix_stops_at_its_exact_receipt_inside_the_commit() -> Result<()> {
+        let table = TableRef::new("app", "jobs");
+        let place = Iid([8; 16]);
+        let at = Version(4);
+        let receipts = [(3, 1), (4, 17), (5, 1)];
+        let slots = receipts.into_iter().map(|(receipt, _)| RowSlot {
+            table: table.clone(), writer_receipt: [receipt; 32],
+        }).collect();
+        let rows = receipts.into_iter().map(|(receipt, hash)| KeyedRowAddress {
+            writer_receipt: [receipt; 32], iid: Iid([receipt; 16]), place_digest: place,
+            row_hash: hash, column_coordinates: Default::default(),
+        }).collect();
+        let mut history = RowAddressHistory::default();
+        history.record(RowAddresses::from_local_slots([7; 16], at, slots)?.with_keyed_rows(rows)?);
+        let windows = [
+            (KeyHashRange::new(1, 2).unwrap(), Bound::Excluded((at, [3; 32]))),
+            (KeyHashRange::new(17, 18).unwrap(), Bound::Unbounded),
+        ];
+        let read = |through| history.keyed_windows(&table, place, &KeySelector::RowId, windows, through)
+            .map(|(version, row)| (version, row.writer_receipt)).collect::<Vec<_>>();
+        assert_eq!(read(WriterChangeCursor::event(at, [4; 32])), [(at, [4; 32])]);
+        assert_eq!(read(WriterChangeCursor::commit(at)), [(at, [4; 32]), (at, [5; 32])]);
+        Ok(())
     }
 }

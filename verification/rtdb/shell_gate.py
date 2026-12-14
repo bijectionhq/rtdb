@@ -20000,9 +20000,12 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, seek, "transport.max(after).unconsumed()", ("after.unconsumed()",))
         self.check_rejected_replacements(shell, seek, "transport > after && let Some(receipt)",
             ("transport >= after && let Some(receipt)",))
-        self.check_rejected_replacements(shell, owner_page, "if candidate > certified { break; }", ("",))
-        self.check_rejected_replacements(shell, owner_page, "place, key, windows, certified.version()",
-            ("place, &KeySelector::RowId, windows, certified.version()",))
+        self.check_rejected_replacements(shell, owner_page, "place, key, windows, certified)",
+            ("place, key, windows, WriterChangeCursor::commit(certified.version()))",
+             "place, &KeySelector::RowId, windows, certified)"))
+        self.check_rejected_replacements(shell, "the owner posting seek stops at the exact inclusive receipt or complete cut",
+            "let last = (through.version(), through.receipt().unwrap_or([u8::MAX; 32]));",
+            ("let last = (through.version(), [u8::MAX; 32]);",))
         self.check_rejected_replacements(shell, owner_page,
             "through = WriterChangeCursor::event(last.position.at, last.position.key);",
             ("through = candidate;",))
