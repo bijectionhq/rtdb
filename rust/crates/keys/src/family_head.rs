@@ -77,12 +77,15 @@ impl FamilyHeader {
 /// The quorum journal lives outside key-home media and escrow.
 /// A fresh tip read confirms current leadership by quorum.
 #[async_trait]
-pub trait FamilyWitness: Send + Sync {
+pub trait FamilyWitnessRead: Send + Sync {
     async fn read_index(&self, family: &FamilyAddress) -> Result<Option<HeadIdentity>>;
 
     /// Read the immutable committed entry at this revision from the witness.
     async fn committed_at(&self, family: &FamilyAddress, revision: u64) -> Result<HeadIdentity>;
+}
 
+#[async_trait]
+pub trait FamilyWitness: FamilyWitnessRead {
     /// Conditionally append the exact successor. The caller recovers the
     /// authoritative outcome from the journal even if this reply is lost.
     async fn compare_and_advance(
@@ -90,11 +93,17 @@ pub trait FamilyWitness: Send + Sync {
     ) -> Result<()>;
 }
 
-/// One region's immutable family material. There is no store-local head.
+/// Read-only access to one region's material. There is no store-local head.
 #[async_trait]
-pub trait FamilyMaterial: Send + Sync {
+pub trait FamilyMaterialRead: Send + Sync {
     fn region(&self) -> &str;
 
+    /// Fetch by exact digest and verify all material required to open the selected state.
+    async fn open(&self, family: &FamilyAddress, head: HeadIdentity) -> Result<FamilyHeader>;
+}
+
+#[async_trait]
+pub trait FamilyMaterial: FamilyMaterialRead {
     /// Create by digest and verify the header and its complete referenced state,
     /// including reused material. Durably register custody before writing or
     /// acquiring material. The registration retains the exact header so the
@@ -107,10 +116,6 @@ pub trait FamilyMaterial: Send + Sync {
     /// epoch and the committed chain and all other protected custody exclude it.
     /// Guard the exact physical deletion against new admissions of that material.
     async fn settle(&self, preparation: &ResolvedPreparation<'_>) -> Result<()>;
-
-    /// Fetch by the exact digest and verify all material required to open the
-    /// selected state. A missing object, corrupt material or outage is an error.
-    async fn open(&self, family: &FamilyAddress, head: HeadIdentity) -> Result<FamilyHeader>;
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -157,19 +162,11 @@ impl FamilyHead {
     }
 
     async fn open_witnessed(&self, head: HeadIdentity) -> Result<FamilyHeader> {
-        let serving = self.open(self.serving.as_ref(), head).await;
+        let serving = open_checked(self.serving.as_ref(), &self.family, head).await;
         match serving {
             Ok(header) => Ok(header),
-            Err(_) => self.open(self.recovery.as_ref(), head).await,
+            Err(_) => open_checked(self.recovery.as_ref(), &self.family, head).await,
         }
-    }
-
-    async fn open(&self, region: &dyn FamilyMaterial, head: HeadIdentity) -> Result<FamilyHeader> {
-        let header = region.open(&self.family, head).await?;
-        if header.family() != &self.family || header.identity() != head {
-            return Err(Anomaly::from_code(KEY_HOME_FAULT, "Regional material disagrees with the witnessed family head"));
-        }
-        Ok(header)
     }
 
     pub async fn commit(&self, header: &FamilyHeader) -> Result<AdvanceOutcome> {
@@ -230,6 +227,14 @@ impl FamilyHead {
             AdvanceOutcome::Superseded { winner }
         }))
     }
+}
+
+async fn open_checked(region: &dyn FamilyMaterialRead, family: &FamilyAddress, head: HeadIdentity) -> Result<FamilyHeader> {
+    let header = region.open(family, head).await?;
+    if header.family() != family || header.identity() != head {
+        return Err(Anomaly::from_code(KEY_HOME_FAULT, "Regional material disagrees with the witnessed family head"));
+    }
+    Ok(header)
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 //! Evidence and passive admission for the bucketed family-recovery cut.
 
-use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64};
+use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_blob::ObjectKey;
@@ -12,7 +12,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::{DataKey, Generation, StorageDomain, aead, errors::{KEY_HOME, KEY_HOME_FAULT}};
-use super::{FamilyHead, FamilyHeader, HeadIdentity};
+use super::{FamilyAddress, FamilyHead, FamilyHeader, FamilyMaterialRead, FamilyWitnessRead, HeadIdentity, open_checked};
 
 pub mod membership;
 pub mod cell;
@@ -254,12 +254,13 @@ pub async fn prepare_shipment(
     writer: &dyn Signer, custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority, locator: &str,
     sealed_objects: &BTreeMap<String, Vec<u8>>,
 ) -> Result<CertifiedShipment> {
-    family.require_bucket_family(&body.bucket)?;
+    require_bucket_family(&family.family, &body.bucket)?;
     let live = authority.eligible_bucket(&body.bucket).await?;
     live.check(&body.bucket)?;
     body.check(live.window, locator)?;
     let tenure = authority.tenure(&body.bucket, body.writer_epoch).await?;
-    family.recovery_chain(body.certified, family.serving.region()).await?;
+    RegionalFamilyRead::new(family.family.clone(), family.witness.clone(), family.serving.clone())
+        .recovery_chain(body.certified).await?;
     if !tenure.covers(&body) || tenure.signer.digest() != writer.key_digest() {
         return Err(fault("The recovery signing key is outside its keeper tenure"));
     }
@@ -382,21 +383,30 @@ impl Window {
     }
 }
 
-impl FamilyHead {
-    fn require_bucket_family(&self, bucket: &Bucket) -> Result<()> {
-        if self.family.domain.as_str() != bucket.domain.as_str() || self.family.founder != bucket.founder {
-            return Err(fault("Recovery bucket belongs to another family or storage domain"));
-        }
-        Ok(())
+fn require_bucket_family(family: &FamilyAddress, bucket: &Bucket) -> Result<()> {
+    if family.domain.as_str() != bucket.domain.as_str() || family.founder != bucket.founder {
+        return Err(fault("Recovery bucket belongs to another family or storage domain"));
+    }
+    Ok(())
+}
+
+/// Opens a committed family chain using only a surviving region and the independent witness.
+pub struct RegionalFamilyRead {
+    family: FamilyAddress,
+    witness: Arc<dyn FamilyWitnessRead>,
+    material: Arc<dyn FamilyMaterialRead>,
+}
+
+impl RegionalFamilyRead {
+    pub fn new(family: FamilyAddress, witness: Arc<dyn FamilyWitnessRead>, material: Arc<dyn FamilyMaterialRead>) -> Self {
+        Self { family, witness, material }
     }
 
     /// Open the exact certified revision and the subsequent quorum-selected chain.
-    pub async fn recovery_chain(&self, certified: HeadIdentity, region: &str) -> Result<Vec<FamilyHeader>> {
-        let material = [&self.serving, &self.recovery].into_iter().find(|medium| medium.region() == region)
-            .ok_or_else(|| fault("The family head has no material port in the admitted recovery region"))?;
+    pub async fn recovery_chain(&self, certified: HeadIdentity) -> Result<Vec<FamilyHeader>> {
         let head = self.witness.read_index(&self.family).await?
             .ok_or_else(|| fault("Recovery needs a fresh committed family head"))?;
-        let tip = self.open(material.as_ref(), head).await?;
+        let tip = open_checked(self.material.as_ref(), &self.family, head).await?;
         if certified.revision == 0 || certified.revision > tip.identity().revision {
             return Err(fault("Recovery certificate names an uncommitted family revision"));
         }
@@ -409,7 +419,7 @@ impl FamilyHead {
                 return Err(fault("Recovery family chain disagrees with the committed journal"));
             }
             chain.push(current);
-            current = self.open(material.as_ref(), committed).await?;
+            current = open_checked(self.material.as_ref(), &self.family, committed).await?;
         }
         if current.identity() != certified
             || self.witness.committed_at(&self.family, certified.revision).await? != certified
@@ -517,14 +527,17 @@ pub struct RestoreRequest<'a> {
 }
 
 pub async fn admit_restore<B: RecoveryImageBuilder>(
-    active: &RecoveryActivation, family: &FamilyHead, request: RestoreRequest<'_>,
+    active: &RecoveryActivation, family: &RegionalFamilyRead, request: RestoreRequest<'_>,
     reader: &dyn RecoveryRead, authority: &dyn RecoveryAuthority, builder: &B,
 ) -> Result<B::Image> {
     request.fence.loss.check(request.verified)?;
     let cut = request.verified.database(request.source)?;
     let bucket = &cut.bucket;
     let through = cut.covered_position;
-    family.require_bucket_family(bucket)?;
+    require_bucket_family(&family.family, bucket)?;
+    if family.material.region() != request.fence.loss.partner_region {
+        return Err(fault("Family material is outside the admitted recovery region"));
+    }
     let regional = bucket.regional_keys.iter().find(|key| key.region == request.fence.loss.partner_region).ok_or_else(invalid_bucket)?;
     if request.member.is_nil() || request.verified.database(request.member).is_ok() { return Err(invalid_bucket()); }
     for _ in 0..16 {
@@ -548,7 +561,7 @@ pub async fn admit_restore<B: RecoveryImageBuilder>(
         if body.writer_epoch != cut.writer_epoch || through != body.through || cut.covered_time != body.through_time {
             return Err(fault("Database cut disagrees with the Cell recovery manifest"));
         }
-        let chain = family.recovery_chain(body.certified, &regional.region).await?;
+        let chain = family.recovery_chain(body.certified).await?;
         let mut objects = Vec::new();
         for object in std::iter::once(&body.base).chain(&body.suffix) {
             let live = authority.open_regional_bucket(bucket, regional).await?;

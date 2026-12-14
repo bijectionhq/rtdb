@@ -12,7 +12,7 @@ struct Journal {
 }
 
 #[async_trait]
-impl FamilyWitness for Journal {
+impl FamilyWitnessRead for Journal {
     async fn read_index(&self, family: &FamilyAddress) -> Result<Option<HeadIdentity>> {
         assert_eq!(family, &self.family);
         if self.unavailable.load(SeqCst) {
@@ -25,7 +25,10 @@ impl FamilyWitness for Journal {
         assert_eq!(family, &self.family);
         Ok(self.entries.lock()[(revision - 1) as usize])
     }
+}
 
+#[async_trait]
+impl FamilyWitness for Journal {
     async fn compare_and_advance(
         &self, family: &FamilyAddress, expected: Option<HeadIdentity>, successor: HeadIdentity,
     ) -> Result<()> {
@@ -60,8 +63,6 @@ struct RegionalMaterial {
 
 #[async_trait]
 impl FamilyMaterial for Region {
-    fn region(&self) -> &str { self.name }
-
     async fn prepare(&self, header: &FamilyHeader) -> Result<()> {
         if self.unavailable.load(SeqCst) {
             return Err(Anomaly::from_code(KEY_HOME, "Unavailable region"));
@@ -94,6 +95,11 @@ impl FamilyMaterial for Region {
         }
         Ok(())
     }
+}
+
+#[async_trait]
+impl FamilyMaterialRead for Region {
+    fn region(&self) -> &str { self.name }
 
     async fn open(&self, family: &FamilyAddress, head: HeadIdentity) -> Result<FamilyHeader> {
         self.opened.fetch_add(1, SeqCst);
@@ -264,17 +270,18 @@ fn family_header_binds_scope_predecessor_operation_and_root() {
 
 #[tokio::test]
 async fn recovery_chain_opens_the_exact_committed_revision_and_requires_fresh_quorum() {
-    let (home, journal, serving, _) = family_head();
+    let (home, journal, serving, recovery) = family_head();
     let base = successor(&home, None, 1);
     home.commit(&base).await.unwrap();
     let live = successor(&home, Some(base.identity()), 2);
     home.commit(&live).await.unwrap();
     serving.unavailable.store(true, SeqCst);
-    let chain = home.recovery_chain(base.identity(), "recovery").await.unwrap();
+    let uncommitted = successor(&home, None, 9);
+    let regional = recovery::RegionalFamilyRead::new(home.family.clone(), journal.clone(), recovery);
+    let chain = regional.recovery_chain(base.identity()).await.unwrap();
     assert_eq!(chain, [base.clone(), live]);
     assert_eq!(serving.opened.load(SeqCst), 0);
-    let uncommitted = successor(&home, None, 9);
-    assert!(home.recovery_chain(uncommitted.identity(), "recovery").await.is_err());
+    assert!(regional.recovery_chain(uncommitted.identity()).await.is_err());
     journal.unavailable.store(true, SeqCst);
-    assert!(home.recovery_chain(base.identity(), "recovery").await.is_err());
+    assert!(regional.recovery_chain(base.identity()).await.is_err());
 }

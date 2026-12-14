@@ -160,7 +160,7 @@ A keeper acknowledgement received across a failed authority check has an indeter
 `ImportRegionLoss` takes the fence, certificate and exact source-to-replacement database mapping.
 The reader grants only exact object reads under the manifest prefix in the partner bucket.
 The family witness and committed tenure evidence come from independent key-home ports.
-Opening the family chain reads only the partner material.
+The family chain opener holds read ports for the independent witness and the partner material.
 Before decrypting an object, the import checks the exact surviving bucket generation again.
 Exposure registers the replacement's custody against the fresh family head, live bucket and settled loss.
 The installation port seals the checked image under the replacement's own keys and durably binds its receipt to the replacement birth.

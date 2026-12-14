@@ -59,14 +59,9 @@ pub struct NodeProviders {
     pub segment_keys: Arc<dyn SegmentKeys>,
     /// The pool's storage domain media.
     pub domain: DomainMedia,
-    pub region_recovery: Option<NodeRegionRecovery>,
+    pub region_recovery: Option<rtdb_cell::lifecycle::region_recovery::NodeRecoveryPorts>,
     /// The network transport port (`TcpNetwork` in production, `MemoryNetwork` in memory media).
     pub network: Arc<dyn Network>,
-}
-
-pub struct NodeRegionRecovery {
-    pub writer: Arc<rtdb_cell::lifecycle::region_recovery::CellWriterEnrollment>,
-    pub coverage: Arc<dyn rtdb_keys::family_head::recovery::cell::CellCoverageRead>,
 }
 
 /// A compaction worker's port handles: it holds a shared key service (never a retirement) and no keeper boundary or

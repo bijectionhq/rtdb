@@ -7,14 +7,12 @@ use logkeeper_contract::{BoxFuture, CellId, ReadResult, Refusal};
 use rtdb_blob::ObjectKey;
 use rtdb_crypto::PublicKey;
 use rtdb_effects::WallClock;
-use rtdb_keys::family_head::{
-    FamilyHead,
-    recovery::{
-        RecoveryActivation, RecoveryAuthority, RecoveryImageBuilder, RecoveryRead, RestoreRequest, admit_restore,
-        cell::{
-            BirthBinding, CellCertificate, CellRecoveryRead, DeclaredLossBirth, RegionLoss, VerifiedCellCut,
-            WriterAuthority, WriterFence, WriterJournal, verify_cell_cut,
-        },
+use rtdb_keys::family_head::recovery::{
+    RecoveryActivation, RecoveryAuthority, RecoveryImageBuilder, RecoveryRead, RegionalFamilyRead, RestoreRequest,
+    admit_restore,
+    cell::{
+        BirthBinding, CellCertificate, CellCoverageRead, CellRecoveryRead, DeclaredLossBirth, RegionLoss,
+        VerifiedCellCut, WriterAuthority, WriterFence, WriterJournal, verify_cell_cut,
     },
 };
 use rtdb_value::{
@@ -55,9 +53,14 @@ pub struct RegionalSourceCut<'a> {
 }
 
 pub struct RegionalOpening {
-    pub family: FamilyHead,
+    pub family: RegionalFamilyRead,
     pub authority: Arc<dyn RecoveryAuthority>,
     pub read: Box<dyn RecoveryRead>,
+}
+
+pub struct NodeRecoveryPorts {
+    pub writer: Arc<CellWriterEnrollment>,
+    pub coverage: Arc<dyn CellCoverageRead>,
 }
 
 /// The installer owns durable replacement birth and exact retry. Each intent permanently binds the

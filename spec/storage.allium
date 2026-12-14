@@ -163,7 +163,8 @@ entity PublicationReceipt {
 -- Destroyed generations, cuts below the restorable floor and observations at or past bucket expiry refuse the certificate.
 -- A declared regional loss may bind one dedicated, expiring reader to this exact prefix in the partner region.
 -- The reader can open only object names under that prefix and holds no list, write, or key-home authority.
--- The partner opens the certified family chain exclusively from partner-region material and reopens the exact live regional generation before decrypting each object.
+-- The partner holds a read-only witness port and a read-only partner material port for opening the certified family chain.
+-- It reopens the exact live regional generation before decrypting each object.
 -- The checked image verifies the certified base and contiguous suffix, applies later closure effects and compares the family revision again at exposure.
 -- Exposure checks the reader and settled loss fence and records the replacement's exact custody before the image can be installed.
 -- The replacement accepts the checked history under its fresh authority and seals it under its own keys.
