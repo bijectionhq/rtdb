@@ -89,7 +89,7 @@ impl LifecycleActs {
     ) -> Result<()> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
-        tenancy.swap_state(TenancyState::Released);
+        self.release_sealed_tenancy(&tenancy).await;
 
         self.write_post_seal_records(db, records).await?;
         self.due_reporter.report(db.0, crate::due::ReportPosition::sealed(version, Lsn(lsn)), exact).await?;

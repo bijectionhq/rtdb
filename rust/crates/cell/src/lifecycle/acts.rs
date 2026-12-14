@@ -407,9 +407,16 @@ impl LifecycleActs {
         self.heads.apply_seal(db, SealOp::RecordQuarantine {
             mark: Quarantine { evidence_digest: digest, verified_through: None },
         }).await?;
-        tenancy.swap_state(TenancyState::Released);
-
+        self.release_sealed_tenancy(tenancy).await;
         Ok(())
+    }
+
+    /// Closes a local writer before forgetting the sealed tenancy.
+    async fn release_sealed_tenancy(&self, tenancy: &Tenancy) {
+        if tenancy.held().is_some() {
+            self.heads.release(tenancy.db()).await;
+        }
+        tenancy.swap_state(TenancyState::Released);
     }
 
     /// Executes one [`SealPlan`] in strict Pass C order under `db`'s single [`Tenancy`] turn:
@@ -454,8 +461,7 @@ impl LifecycleActs {
         // Once a Park or End seal has landed, tenancy release is obligatory; exact report and
         // hygiene failures are retried separately without leaving a seat held on Suspended/Ended.
         if releases_tenancy {
-            tenancy.swap_state(TenancyState::Released);
-
+            self.release_sealed_tenancy(tenancy).await;
         }
 
         // 3. Create-only post-seal record writes.
