@@ -160,7 +160,7 @@ impl Handler for NodeHandler {
             Request::Act(_) | Request::Read(_) => Answer::refused(&Anomaly::from_code(crate::errors::CONTROL_ONLY, "Only the control process dispatches lifecycle acts and reads")),
             Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)
             | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
-            | Request::CreatePlaced { .. } | Request::AttachPlaced(_) => {
+            | Request::CreateInstallation { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_) => {
                 Answer::refused(&Anomaly::from_code(crate::errors::NOT_CONTROL, "This request goes to a control process"))
             }
         };
@@ -282,7 +282,7 @@ impl Handler for FollowerHandler {
             }
             Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)
             | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
-            | Request::CreatePlaced { .. } | Request::AttachPlaced(_) => {
+            | Request::CreateInstallation { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_) => {
                 Answer::refused(&Anomaly::from_code(crate::errors::NOT_CONTROL, "This request goes to a control process"))
             }
         };
