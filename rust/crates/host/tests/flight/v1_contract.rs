@@ -2617,6 +2617,8 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
     }
 
     let running = Running::start(None, FlightTransport::default()).await;
+    let mut writer = Client::connect(&running.server, None).await;
+    writer.update("INSERT INTO items (_id) VALUES (0)", None).await;
     let database = running.node.catalog().database("rtdb").unwrap();
     let memory = MemoryBudget::new(8 << 20);
     let revoked = Arc::new(AtomicBool::new(false));
@@ -2677,8 +2679,7 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
                 .expect("the feed must refresh authority before reading");
             clock.elapsed_seconds.store(2, Ordering::Release);
             revoked.store(true, Ordering::Release);
-            let mut client = Client::connect(&running.server, None).await;
-            client.update("INSERT INTO items (_id) VALUES (1)", None).await;
+            writer.update("INSERT INTO items (_id) VALUES (1)", None).await;
         },
     );
     let error = delivered.err().expect("configured authority revoked before delivery must deliver nothing");
