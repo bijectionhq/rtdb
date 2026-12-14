@@ -621,8 +621,8 @@ impl PoolFeed {
         let mut remaining = limit.max(1);
         let mut advanced = false;
         if start != through {
-            // Until the retained port proves rollover, differing topology has no known common
-            // prefix across that boundary. In particular a newer successor cannot close the span.
+            // These are keeper control ranges. A changed vector can only close the span with
+            // retained rollover evidence from the keeper.
             let uncovered = start.pending_merges.first()
                 .or_else(|| start.cursors.iter().find(|cursor| {
                     !through.cursors.iter().any(|end| end.range_id == cursor.range_id)
@@ -1811,6 +1811,35 @@ mod tests {
         assert_eq!(replays[0].0, pred);
         assert_eq!(replays[0].1, 2, "replay must start from exact cursor 2, never skipping to live_floor 6");
         assert!(replays.iter().any(|(r, from, _)| r == &s1 && *from == 1));
+    }
+
+    #[tokio::test]
+    async fn sampled_keeper_split_or_merge_without_rollover_evidence_keeps_the_gap() {
+        let selection = [interval(b"a", Some(b"z"))];
+        let predecessor = range_id(b"a", Some(b"z"), 1);
+        let left = range_id(b"a", Some(b"m"), 2);
+        let right = range_id(b"m", Some(b"z"), 2);
+        let merged = range_id(b"a", Some(b"z"), 3);
+        let split = vec![cursor(&left, 1), cursor(&right, 1)];
+        let source = Arc::new(MockSource::new(Vec::new(), BTreeMap::new()));
+        let feed = PoolFeed::new(source.clone());
+        for (start, end, lost) in [
+            (vec![cursor(&predecessor, 9)], split.clone(), predecessor),
+            (split, vec![cursor(&merged, 1)], left),
+        ] {
+            let after = FeedPosition::new(start);
+            let through = FeedPosition::new(end);
+            let replay = FeedReplay { after: Some(&after), through: &through, continuation: None };
+            let page = feed.read_replay_page(&selection, &replay, 16).await.unwrap();
+            assert_eq!(page.continuity, Continuity::Reset {
+                reason: ResetReason::Gap { range: lost, from: after.cursors[0].at.clone(), to: Vec::new() },
+            });
+            assert_eq!(page.position, after);
+            assert_eq!(page.end, FeedPageEnd::More);
+            assert!(page.changes.is_empty());
+        }
+        assert!(source.read_log.lock().is_empty());
+        assert!(source.replay_log.lock().is_empty());
     }
 
     #[tokio::test]

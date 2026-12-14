@@ -561,6 +561,8 @@ An omitted start establishes that ceiling as the initial baseline, and equal end
 An inverted comparable span or a nested continuation used as the ceiling is refused before a keeper read.
 The retained path uses the bounded coordinate read and returns no acceptance-time watermark from the live tail.
 It completes only when each range reaches the sampled cursor, and reports a scoped gap where it cannot prove the selected historical transition or a range rollover.
+The sampled topology is Logkeeper's control-stream topology.
+Keyed row feeds open the database's reaction layout independently and a replaced layout generation gives `LayoutGenerationStale` so the consumer can re-sample.
 R48 gives pool watch and head replay pages a horizon vector keyed by keeper range interval and birth view.
 The feed samples only ranges intersecting the union of the requested intervals and uses a keeper's inclusive acceptance-time watermark once the delivered cursor has drained that range.
 A selection is complete through the minimum of the certified timestamps across its intersecting ranges.

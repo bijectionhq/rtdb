@@ -2214,6 +2214,7 @@ rule PoolFeedLosslessRepairOrReset {
     -- Each retained range read uses the admitted sampled ceiling, and no live read may extend that span.
     -- Complete requires proved positions at the sampled ceiling for every selected range.
     -- A range transition without an exact retained opening leaves a gap over its intersection with the replay selection.
+    -- The compared range identities and birth views belong to the Logkeeper control stream.
     -- Keeper repair keeps the exact original ceiling across continuation pages and checks that ceiling before source work.
     -- A continuation cannot serve as a ceiling, and the ceiling's source vector must cover the starting vector.
     -- A selected replay coordinate without the historical transition and seal is a gap at the last proved position.

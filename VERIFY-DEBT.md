@@ -7204,6 +7204,9 @@ Rust regressions and the new static mutation control are written and remain unru
 
 ## PC-D17 Wave 4 · stationary keeper page
 
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib sampled_keeper_split_or_merge_without_rollover_evidence_keeps_the_gap` and `cargo test --locked -p rtdb-row-deadlines --lib a_keyed_feed_guard_requires_resampling_after_a_repartition_split_or_merge`.
+- Qualify the adapter projection to `PoolHeadReplayHistoryLoss` over the authorized intersection, and the keyed Data interest refusal before releasing an old-layout page.
+
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib examined_keeper_page_with_an_unchanged_cursor_refuses_once`.
 - Qualify the source control that rejects publishing examined-but-stationary work as More.
 ## PC-D17 Wave 4 · ordered cursor pin

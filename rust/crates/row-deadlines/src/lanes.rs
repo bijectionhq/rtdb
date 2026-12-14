@@ -422,6 +422,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_keyed_feed_guard_requires_resampling_after_a_repartition_split_or_merge() {
+        let f = Fixture::new();
+        let index = f.index(1);
+        let mut roots = f.enroll(&index).await;
+        for (before, after, count) in [
+            (Version(2), Version(3), LaneCount::try_from(4).unwrap()),
+            (Version(3), Version(4), LaneCount::ONE),
+        ] {
+            let guard = LaneGuard { start: 0, revised_at: before, layout_generation: before };
+            let (_, old_lane) = index.open_reaction_lane(roots, &f.address, OWNER, before, guard).await.unwrap();
+            roots = index.stage_repartition(roots, OWNER, f.interest.id, before, count, after).await.unwrap();
+            let stale = index.open_reaction_lane(roots, &f.address, OWNER, after, guard).await.unwrap_err();
+            assert!(stale.is(&Kind::Conflict(ConflictKind::LayoutGenerationStale)));
+
+            let fresh = LaneGuard { start: 0, revised_at: after, layout_generation: after };
+            let (_, new_lane) = index.open_reaction_lane(roots, &f.address, OWNER, after, fresh).await.unwrap();
+            assert_eq!(new_lane.retained_after(), old_lane.retained_after());
+            assert_eq!(new_lane.guard(), fresh);
+        }
+    }
+
+    #[tokio::test]
     async fn repartitioned_forks_and_restores_use_the_selected_count_and_fresh_generation() {
         let f = Fixture::new();
         let index = f.index(1);
