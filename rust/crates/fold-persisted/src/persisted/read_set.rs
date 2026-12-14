@@ -9,8 +9,7 @@ use super::visible;
 use rtdb_catalog::Admission;
 use rtdb_row_deadlines::{RowDeadlineIndex, decode_folded_row_deadline, row_deadlines_table, ROW_DEADLINE_VALUE_COLUMN};
 use rtdb_history::row_deadline::{RowAddress, armings::{Armings, FoldedRowDeadline, SlotWrite, live_folded_slots}};
-use {rtdb_log::{DatabaseLog, deadline::RowDeadlineHead}, rtdb_history::row_deadline::Armed};
-use rtdb_store::register::{Db, Pool, RegisterStore};
+use {rtdb_log::deadline::RowDeadlineRoots, rtdb_history::row_deadline::Armed};
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_fold_core::temporal::time_map::{self, TimeLookup, anchored_receipt_id, batch_iid, batch_pos, batches_table, receipts_table};
@@ -142,6 +141,15 @@ impl ReceiptRead {
     fn visible(&self) -> Option<&StructFields<Value>> { visible_at(&self.events, self.at) }
 }
 
+/// The durable armings a read set's deadline seeks name that it has not yet settled ([`ReadSet::unsettled_armings`]),
+/// by row and then by role and arming event.
+#[derive(Clone, Debug, Default)]
+pub struct UnsettledArmings(BTreeMap<RowAddress, BTreeMap<(String, uuid::Uuid), Armed>>);
+
+impl UnsettledArmings {
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+}
+
 /// What a resolve reads, fetched at one cut and charged to the batch's admission until it is applied.
 #[derive(Clone, Debug)]
 pub struct ReadSet {
@@ -182,17 +190,17 @@ impl ReadSet {
 
     pub fn cut(&self) -> Cut { self.cut }
 
-    /// Reads the single owner's protected columns from its committed deadline root.
+    /// Whether the set still lacks the reaction keys its decision checks: [`ReadSet::settle_reaction_keys`] reads them.
+    pub fn needs_reaction_keys(&self) -> bool { self.reaction_keys.is_none() }
+
+    /// Reads the single owner's protected columns from its committed deadline root, `roots`, which the caller read from
+    /// the database log's head.
     /// An enrollment edit is a writer barrier, so ordinary speculative writes share that committed registry.
-    pub async fn settle_reaction_keys(&mut self, log: &DatabaseLog, objects: &RegisterStore, admission: &mut Admission) -> Result<()> {
+    pub async fn settle_reaction_keys(
+        &mut self, deadlines: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, admission: &mut Admission,
+    ) -> Result<()> {
         if self.reaction_keys.is_some() { return Ok(()); }
-        let observed = log.head().await.map_err(rtdb_log::log_error)?;
-        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
-            else { return Err(rtdb_log::no_writer()); };
-        let memory = Arc::clone(admission.reservation_mut().budget());
-        let pool = Pool::new(log.db.pool.name.as_str());
-        let index = RowDeadlineIndex::new(objects, &memory, &pool, Db(log.database()));
-        let enrollments = index.reaction_enrollments(roots).await?;
+        let enrollments = deadlines.reaction_enrollments(roots).await?;
         let keys = DeclaredReactionKeys::from_interests(enrollments.iter().map(|entry| &entry.interest));
         let layouts: BTreeMap<_, _> = enrollments.iter().filter_map(|entry| {
             entry.layout().map(|layout| (entry.interest.id, (entry.principal, layout)))
@@ -212,12 +220,9 @@ impl ReadSet {
 
     pub fn reaction_keys(&self) -> Option<&DeclaredReactionKeys> { self.reaction_keys.as_ref() }
 
-    /// Gets the head's settlement of each durable arming named by the decision's deadline seeks.
-    /// A restore may rekey it, and an inherited mask may already have ended it.
+    /// The durable armings the decision's deadline seeks name and the set has not settled: those `durable` covers.
     /// Speculative armings still take their identity from the write that staged them.
-    pub async fn settle_deadline_reads(
-        &mut self, log: &DatabaseLog, objects: &RegisterStore, durable: Cut, admission: &mut Admission,
-    ) -> Result<()> {
+    pub fn unsettled_armings(&self, durable: Cut) -> Result<UnsettledArmings> {
         let folded = row_deadlines_table();
         let mut armings = BTreeMap::new();
         for ((table, ..), entries) in &self.seeks {
@@ -236,15 +241,16 @@ impl ReadSet {
                 }
             }
         }
-        if armings.is_empty() { return Ok(()); }
-        let observed = log.head().await.map_err(rtdb_log::log_error)?;
-        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
-            else { return Err(rtdb_log::no_writer()); };
-        let memory = Arc::clone(admission.reservation_mut().budget());
-        let pool = Pool::new(log.db.pool.name.as_str());
-        let index = RowDeadlineIndex::new(objects, &memory, &pool, Db(log.database()));
-        for (row, roles) in armings {
-            let slots = index.slots(roots, &row).await?;
+        Ok(UnsettledArmings(armings))
+    }
+
+    /// Settles each of `armings` against the head's slots under `roots`, which the caller read from the database log's
+    /// head: a restore may rekey an arming, and an inherited mask may already have ended it.
+    pub async fn settle_deadline_reads(
+        &mut self, armings: UnsettledArmings, deadlines: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, admission: &mut Admission,
+    ) -> Result<()> {
+        for (row, roles) in armings.0 {
+            let slots = deadlines.slots(roots, &row).await?;
             for ((role, id), armed) in roles {
                 let effective = slots.rekeyed_event(&role, armed).or_else(|| {
                     slots.get(&role).map(|slot| slot.schedule()).filter(|effective| *effective == armed)

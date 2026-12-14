@@ -11,7 +11,10 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Weak};
 
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_fold_persisted::{live::StagedWrite, history::DbHead, persisted::{ReadFootprint, ReadKey, ReadSet, prefetch}};
+use rtdb_fold_persisted::{live::StagedWrite, history::DbHead, persisted::{ReadFootprint, ReadKey, ReadSet, UnsettledArmings, prefetch}};
+use rtdb_log::deadline::RowDeadlineHead;
+use rtdb_row_deadlines::RowDeadlineIndex;
+use rtdb_store::register::{Db, Pool};
 use rtdb_catalog::Admission;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_budget::memory::MemoryBudget;
@@ -188,13 +191,25 @@ impl SpeculativeHead {
     pub async fn settle_deadline_reads(
         &self, head: &HeadState, reads: &mut ReadSet, admission: &mut Admission,
     ) -> Result<()> {
-        if !head.meta.placed() && let Some((log, objects)) = &self.deadline_index {
-            reads.settle_reaction_keys(log, objects, admission).await?;
+        let Some((log, objects)) = &self.deadline_index else { return Ok(()) };
+        let reactions = !head.meta.placed() && reads.needs_reaction_keys();
+        let armings = if head.meta.last_restore_marker().is_some() || !head.meta.ancestors().is_empty() {
+            reads.unsettled_armings(self.durable.cut())?
+        } else {
+            UnsettledArmings::default()
+        };
+        if !reactions && armings.is_empty() { return Ok(()) }
+        let observed = log.head().await.map_err(rtdb_log::log_error)?;
+        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
+            else { return Err(rtdb_log::no_writer()) };
+        let memory = Arc::clone(admission.reservation_mut().budget());
+        let pool = Pool::new(log.db.pool.name.as_str());
+        let deadlines = RowDeadlineIndex::new(objects, &memory, &pool, Db(log.database()));
+        if reactions {
+            reads.settle_reaction_keys(&deadlines, roots, admission).await?;
         }
-        if (head.meta.last_restore_marker().is_some() || !head.meta.ancestors().is_empty())
-            && let Some((log, objects)) = &self.deadline_index
-        {
-            reads.settle_deadline_reads(log, objects, self.durable.cut(), admission).await?;
+        if !armings.is_empty() {
+            reads.settle_deadline_reads(armings, &deadlines, roots, admission).await?;
         }
         Ok(())
     }
