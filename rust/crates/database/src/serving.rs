@@ -695,7 +695,8 @@ impl HostedDatabase {
                 let capture = std::future::ready(Ok(CapturedHead::from(head)));
                 let (rows, view) = self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, Some(release), None, |head, read_ctx| async move {
                     let storage = self.storage.with_read_context(&read_ctx);
-                    let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, None).await?;
+                    // The writer's row cut includes the speculative suffix and excludes control-only log positions.
+                    let cut = head.cut();
                     let register = head.census_register().clone();
                     let rows = crate::feeds::read_typed_at(&head, &storage, &queries, cut, register, scope, false, None, work).await;
                     if rows.is_err() && work.enabled()
