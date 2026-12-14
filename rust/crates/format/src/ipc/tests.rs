@@ -14,6 +14,7 @@ use rtdb_columnar::{FundedAllocation, FundedBatch, ipc::schema_translation_bound
 use super::{
     *,
     admission::{StreamFrame, stream_message, visit_stream_frames},
+    decoded_schema::normalize_stream_slices,
     read::{ProjectionAttempt, ProjectionFallback, block_message, revalidate_normalized_message},
 };
 

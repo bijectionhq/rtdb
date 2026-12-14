@@ -1,13 +1,11 @@
 use std::fs::File;
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
-use std::mem::size_of;
 use std::sync::Arc;
 use arrow_array::RecordBatch;
-use arrow_ipc::writer::{CompressionContext, DictionaryTracker, EncodedData, IpcDataGenerator, IpcWriteOptions};
-use arrow_ipc::MetadataVersion;
 use bytes::Bytes;
 use rtdb_columnar::{DeclaredSchema, FundedBatch};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_format::ipc::copy_stream::{COPY_STREAM_END, CopyStreamEncoder, CopyStreamMessage};
 use rtdb_session::session::Session;
 use rtdb_session::host::SessionHost;
 use rtdb_session::session::{AccessSettings, CommitResult, TransactionSettings, TransactionStatus};
@@ -28,47 +26,13 @@ mod transit;
 use stream_headers::StreamHeaders;
 
 const COPY_CHUNK_BYTES: usize = 64 * 1024;
-const COPY_IPC_ALIGNMENT: usize = 64;
-const COPY_ARROW_END: [u8; 8] = [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0];
 const COPY_INPUT_SCRATCH_BYTES: usize = 8192;
 const COPY_RETAINED_STREAM_BYTES: usize = 256 * 1024;
 
-struct CopyArrowMessage {
-    data: EncodedData,
-    prefix: [u8; 8],
-    padding: usize,
-}
-
-impl CopyArrowMessage {
-    fn new(data: EncodedData) -> Result<Self> {
-        if !data.arrow_data.len().is_multiple_of(COPY_IPC_ALIGNMENT) {
-            return Err(arrow_output_error(arrow_schema::ArrowError::MemoryError("Arrow data not aligned".into())));
-        }
-
-        // Arrow's V5 padding includes the continuation marker and length field.
-        let mut prefix = COPY_ARROW_END;
-        let unpadded = data.ipc_message.len().checked_add(prefix.len()).ok_or_else(copy_output_size)?;
-        let aligned = unpadded.checked_next_multiple_of(COPY_IPC_ALIGNMENT).ok_or_else(copy_output_size)?;
-        let metadata_len = i32::try_from(aligned - prefix.len()).map_err(|_| copy_output_size())?;
-        prefix[4..].copy_from_slice(&metadata_len.to_le_bytes());
-        Ok(Self { data, prefix, padding: aligned - unpadded })
-    }
-
-    fn parts(&self) -> [&[u8]; 4] {
-        const PADDING: [u8; COPY_IPC_ALIGNMENT] = [0; COPY_IPC_ALIGNMENT];
-        [&self.prefix, &self.data.ipc_message, &PADDING[..self.padding], &self.data.arrow_data]
-    }
-}
-
-struct CopyArrowPage {
-    messages: Vec<CopyArrowMessage>,
-    _reservation: Arc<MemoryReservation>,
-}
-
 async fn send_copy_arrow<W: tokio::io::AsyncWrite + Unpin>(
-    wire: &mut Writer<W>, messages: &[CopyArrowMessage], chunk_bytes: usize,
+    wire: &mut Writer<W>, messages: &[CopyStreamMessage], chunk_bytes: usize,
 ) -> Step<()> {
-    let parts = || messages.iter().flat_map(CopyArrowMessage::parts);
+    let parts = || messages.iter().flat_map(CopyStreamMessage::parts);
     let mut remaining = parts().try_fold(0usize, |total, part| {
         total.checked_add(part.len()).ok_or_else(copy_output_size)
     })?;
@@ -93,44 +57,6 @@ async fn send_copy_arrow<W: tokio::io::AsyncWrite + Unpin>(
     Ok(())
 }
 
-struct CopyArrowEncoder {
-    options: IpcWriteOptions,
-    tracker: DictionaryTracker,
-}
-
-impl CopyArrowEncoder {
-    fn new(schema: &arrow_schema::Schema) -> Result<(Self, CopyArrowMessage)> {
-        let options = IpcWriteOptions::try_new(COPY_IPC_ALIGNMENT, false, MetadataVersion::V5)
-            .map_err(arrow_output_error)?;
-        let mut tracker = DictionaryTracker::new(false);
-        let message = rtdb_format::ipc::encode_schema_message(schema, &mut tracker, &options)?;
-        Ok((Self { options, tracker }, CopyArrowMessage::new(message)?))
-    }
-
-    fn write(
-        &mut self, batch: &RecordBatch, mut reservation: Arc<MemoryReservation>,
-    ) -> Result<CopyArrowPage> {
-        let normalized = rtdb_format::ipc::normalize_stream_slices(batch)?;
-        let (dictionaries, record) = IpcDataGenerator::default()
-            .encode(&normalized, &mut self.tracker, &self.options, &mut CompressionContext::default())
-            .map_err(arrow_output_error)?;
-        drop(normalized);
-        let mut messages = Vec::with_capacity(dictionaries.len() + 1);
-        for data in dictionaries.into_iter().chain([record]) {
-            messages.push(CopyArrowMessage::new(data)?);
-        }
-        let descriptor_bytes = messages.capacity() * size_of::<CopyArrowMessage>()
-            + size_of::<MemoryReservation>() + 2 * size_of::<usize>();
-        let retained = messages.iter().try_fold(descriptor_bytes, |bytes, message| {
-            bytes.checked_add(message.data.ipc_message.capacity())
-                .and_then(|bytes| bytes.checked_add(message.data.arrow_data.capacity()))
-                .ok_or_else(copy_output_size)
-        })?;
-        Arc::get_mut(&mut reservation).expect("COPY page encoding owns its reservation").shrink_to(retained)?;
-        Ok(CopyArrowPage { messages, _reservation: reservation })
-    }
-}
-
 /// Encodes each batch while its source buffers are in scope and releases
 /// them before waiting on the connection. `first` is the batch the portal pulled before it ran; `None` once the cursor
 /// had nothing to answer.
@@ -148,7 +74,7 @@ pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
     let fields = schema.fields().iter().map(|field| rtdb_columnar::to_field(&field.name, &field.data_type))
         .collect::<Result<Vec<_>>>()?;
     let schema = DeclaredSchema::with_reservation(arrow_schema::Schema::new(fields), schema_charge);
-    let (mut encoder, header) = CopyArrowEncoder::new(schema.schema())?;
+    let (mut encoder, header) = CopyStreamEncoder::new(schema.schema(), copy_output_size, arrow_output_error)?;
     let grant = cursor.delivery_grant().await?;
     let handoff = wire.handoff().clone();
     crate::wire::deliver(&grant, &handoff, token, async {
@@ -184,7 +110,7 @@ pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
         let grant = cursor.delivery_grant().await?;
         let handoff = wire.handoff().clone();
         crate::wire::deliver(&grant, &handoff, token, async {
-            send_copy_arrow(wire, &page.messages, COPY_CHUNK_BYTES).await?;
+            send_copy_arrow(wire, page.messages(), COPY_CHUNK_BYTES).await?;
             drop(page);
             wire.flush().await
         }).await?;
@@ -192,7 +118,7 @@ pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
     let grant = cursor.delivery_grant().await?;
     let handoff = wire.handoff().clone();
     crate::wire::deliver(&grant, &handoff, token, async {
-        wire.send(b'd', &COPY_ARROW_END).await?;
+        wire.send(b'd', &COPY_STREAM_END).await?;
         wire.empty(b'c').await?;
         wire.string(b'C', &format!("COPY {count}")).await?;
         if grant.is_bounded() { wire.flush().await?; }
@@ -559,10 +485,10 @@ fn io_error(error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate
 #[cfg(test)]
 mod tests {
     use super::{
-        COPY_ARROW_END, COPY_CHUNK_BYTES, COPY_INPUT_SCRATCH_BYTES, COPY_RETAINED_STREAM_BYTES,
-        CopyArrowEncoder, CopyFormat, CopyInput, CopyStorage, Cursor, Frame, MemoryBudget,
+        COPY_STREAM_END, COPY_CHUNK_BYTES, COPY_INPUT_SCRATCH_BYTES, COPY_RETAINED_STREAM_BYTES,
+        CopyStreamEncoder, CopyFormat, CopyInput, CopyStorage, Cursor, Frame, MemoryBudget,
         Read, RecordBatch, Seek, SeekFrom, StreamHeaders, Write, Writer,
-        arrow_file_allocation, arrow_stream_allocation, send_copy_arrow,
+        arrow_file_allocation, arrow_output_error, arrow_stream_allocation, copy_output_size, send_copy_arrow,
     };
     use rtdb_value::value::Value;
     use std::sync::Arc;
@@ -862,12 +788,12 @@ mod tests {
         let values = [Value::Decimal(DecimalValue::new((-123i128).to_be_bytes().to_vec(), 256, -130, 128).unwrap()), Value::Null];
         let schema = Arc::new(arrow_schema::Schema::new(vec![rtdb_columnar::to_field("amount", &ty).unwrap()]));
         let batch = RecordBatch::try_new(schema.clone(), vec![rtdb_columnar::copy_array(&ty, &values).unwrap()]).unwrap();
-        let (mut encoder, header) = CopyArrowEncoder::new(&schema).unwrap();
+        let (mut encoder, header) = CopyStreamEncoder::new(&schema, copy_output_size, arrow_output_error).unwrap();
         let page = encoder.write(&batch, memory.reserve(1 << 20).unwrap()).unwrap();
         let mut wire = Writer::new(Vec::new(), Arc::clone(&memory));
         send_copy_arrow(&mut wire, &[header], usize::MAX).await.unwrap();
-        send_copy_arrow(&mut wire, &page.messages, 113).await.unwrap();
-        wire.send(b'd', &COPY_ARROW_END).await.unwrap();
+        send_copy_arrow(&mut wire, page.messages(), 113).await.unwrap();
+        wire.send(b'd', &COPY_STREAM_END).await.unwrap();
         let frames = wire.into_inner();
         drop(page);
 
@@ -902,12 +828,12 @@ mod tests {
             lists.append(true);
 
             let batch = RecordBatch::try_from_iter([("items", Arc::new(lists.finish()) as ArrayRef)]).unwrap().slice(1, 1);
-            let (mut encoder, header) = CopyArrowEncoder::new(batch.schema_ref()).unwrap();
+            let (mut encoder, header) = CopyStreamEncoder::new(batch.schema_ref(), copy_output_size, arrow_output_error).unwrap();
             let page = encoder.write(&batch, memory.reserve(1 << 20).unwrap()).unwrap();
             let mut wire = Writer::new(Vec::new(), Arc::clone(&memory));
             send_copy_arrow(&mut wire, &[header], usize::MAX).await.unwrap();
-            send_copy_arrow(&mut wire, &page.messages, 47).await.unwrap();
-            wire.send(b'd', &COPY_ARROW_END).await.unwrap();
+            send_copy_arrow(&mut wire, page.messages(), 47).await.unwrap();
+            wire.send(b'd', &COPY_STREAM_END).await.unwrap();
             let frames = wire.into_inner();
             drop(page);
 
@@ -942,6 +868,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn copy_to_preserves_stream_dictionary_replacement_and_suppression_bytes() {
+        use arrow_array::{ArrayRef, builder::StringDictionaryBuilder, types::Int8Type};
+        use arrow_ipc::{
+            MessageHeader, MetadataVersion,
+            writer::{IpcWriteOptions, StreamWriter},
+        };
+
+        let batch = |values: [&str; 2]| {
+            let mut column = StringDictionaryBuilder::<Int8Type>::new();
+            for value in values { column.append(value).unwrap(); }
+            RecordBatch::try_from_iter([("word", Arc::new(column.finish()) as ArrayRef)]).unwrap()
+        };
+        let first = batch(["alpha", "beta"]);
+        let schema = first.schema_ref();
+        let options = IpcWriteOptions::try_new(64, false, MetadataVersion::V5).unwrap();
+        let mut reference = StreamWriter::try_new_with_options(Vec::new(), schema, options).unwrap();
+        let (mut encoder, header) = CopyStreamEncoder::new(schema, copy_output_size, arrow_output_error).unwrap();
+        let memory = MemoryBudget::new(1 << 20);
+        let mut wire = Writer::new(Vec::new(), Arc::clone(&memory));
+        send_copy_arrow(&mut wire, &[header], usize::MAX).await.unwrap();
+        let expected = std::mem::take(reference.get_mut());
+        assert_copy_data_frames(&wire.into_inner(), [expected.as_slice()]);
+
+        let with_dictionary = [MessageHeader::DictionaryBatch, MessageHeader::RecordBatch];
+        let unchanged = [MessageHeader::RecordBatch];
+        for (page, message_types) in [
+            (first, with_dictionary.as_slice()),
+            (batch(["alpha", "beta"]), unchanged.as_slice()),
+            (batch(["beta", "gamma"]), with_dictionary.as_slice()),
+        ] {
+            reference.write(&page).unwrap();
+            let page = encoder.write(&page, memory.reserve(1 << 18).unwrap()).unwrap();
+            let actual: Vec<_> = page.messages().iter().map(|message| {
+                arrow_ipc::root_as_message(message.parts()[1]).unwrap().header_type()
+            }).collect();
+            assert_eq!(actual.as_slice(), message_types);
+            let mut wire = Writer::new(Vec::new(), Arc::clone(&memory));
+            send_copy_arrow(&mut wire, page.messages(), COPY_CHUNK_BYTES).await.unwrap();
+            let expected = std::mem::take(reference.get_mut());
+            assert_copy_data_frames(&wire.into_inner(), expected.chunks(COPY_CHUNK_BYTES));
+        }
+
+        reference.finish().unwrap();
+        let mut wire = Writer::new(Vec::new(), Arc::clone(&memory));
+        wire.send(b'd', &COPY_STREAM_END).await.unwrap();
+        assert_copy_data_frames(&wire.into_inner(), [reference.get_ref().as_slice()]);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
     async fn copy_to_chunks_match_contiguous_arrow_ipc_frames() {
         use arrow_array::BinaryArray;
         use arrow_ipc::writer::StreamWriter;
@@ -956,7 +932,7 @@ mod tests {
         ).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let mut reference = StreamWriter::try_new(Vec::new(), &schema).unwrap();
-        let (mut encoder, header) = CopyArrowEncoder::new(&schema).unwrap();
+        let (mut encoder, header) = CopyStreamEncoder::new(&schema, copy_output_size, arrow_output_error).unwrap();
         let mut wire = Writer::new(Vec::new(), Arc::clone(&memory));
         send_copy_arrow(&mut wire, std::slice::from_ref(&header), usize::MAX).await.unwrap();
         let expected = std::mem::take(reference.get_mut());
@@ -969,11 +945,10 @@ mod tests {
             let bound = 1 << 22;
             let page = encoder.write(source.as_record_batch(), memory.reserve(bound).unwrap()).unwrap();
             drop(source);
-            assert_eq!(memory.used_bytes(), page._reservation.bytes());
-            assert!(memory.used_bytes() < bound);
+            assert!((1..bound).contains(&memory.used_bytes()));
 
             let mut wire = Writer::new(Vec::new(), Arc::clone(&memory));
-            send_copy_arrow(&mut wire, &page.messages, COPY_CHUNK_BYTES).await.unwrap();
+            send_copy_arrow(&mut wire, page.messages(), COPY_CHUNK_BYTES).await.unwrap();
             let expected = std::mem::take(reference.get_mut());
             assert!(expected.chunks(COPY_CHUNK_BYTES).len() > 2);
             assert_copy_data_frames(&wire.into_inner(), expected.chunks(COPY_CHUNK_BYTES));
@@ -982,7 +957,7 @@ mod tests {
         }
         reference.finish().unwrap();
         let mut wire = Writer::new(Vec::new(), memory);
-        wire.send(b'd', &COPY_ARROW_END).await.unwrap();
+        wire.send(b'd', &COPY_STREAM_END).await.unwrap();
         assert_copy_data_frames(&wire.into_inner(), [reference.get_ref().as_slice()]);
     }
 }

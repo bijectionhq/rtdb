@@ -1,6 +1,5 @@
 //! Arrow IPC file, stream, and schema message writers.
 
-use std::borrow::Cow;
 use std::io::{BufWriter, Cursor, Seek, SeekFrom, Write};
 use std::ops::Range;
 use std::sync::Arc;
@@ -25,7 +24,7 @@ use super::{
         allocation_add, allocation_mul, dictionary_count, inspection_i32,
         retained_stream_schema_bound,
     },
-    canonical, decoded_schema, invalid,
+    canonical, decoded_schema::normalize_stream_slices, invalid,
     read::{ArrowFile, PageProjection, block_bound},
 };
 
@@ -606,10 +605,20 @@ pub(super) fn encode_stream_batch(
     for _ in 0..dictionary_count {
         tracker.next_dict_id();
     }
+    encode_tracked_stream_batch(batch, &mut tracker, options, compression, invalid)
+}
+
+pub(super) fn encode_tracked_stream_batch(
+    batch: &RecordBatch,
+    tracker: &mut DictionaryTracker,
+    options: &IpcWriteOptions,
+    compression: &mut CompressionContext,
+    map_arrow_error: impl FnOnce(ArrowError) -> Anomaly,
+) -> Result<(Vec<EncodedData>, EncodedData)> {
     let normalized = normalize_stream_slices(batch)?;
     IpcDataGenerator::default()
-        .encode(&normalized, &mut tracker, options, compression)
-        .map_err(invalid)
+        .encode(&normalized, tracker, options, compression)
+        .map_err(map_arrow_error)
 }
 
 fn encapsulated_len(metadata: &[u8], body: &[u8]) -> Result<usize> {
@@ -634,12 +643,6 @@ pub fn encapsulate(metadata: &[u8], body: &[u8], memory: &Arc<MemoryBudget>) -> 
     let mut output = Vec::with_capacity(length);
     append_encapsulated(&mut output, metadata, body);
     Ok(super::funded::RetainedBytes::with_reservation(output, reservation)?.into_bytes())
-}
-
-/// Prepares sliced unions and empty run-end children for standard Arrow IPC encoding.
-/// The caller reserves encoding scratch while the replacement batch is live.
-pub fn normalize_stream_slices(batch: &RecordBatch) -> Result<Cow<'_, RecordBatch>> {
-    decoded_schema::normalize_stream_slices(batch)
 }
 
 /// Encodes a standard Arrow stream, retaining the caller's alignment and end-marker convention.
