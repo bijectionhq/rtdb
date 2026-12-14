@@ -1600,12 +1600,21 @@ pub async fn filtered_fork_rows(
     let mut iids = BTreeSet::new();
     let batch_times = *table == batches_table();
     if !batch_times {
-        reader.visit_selected(table, span, Some(&["_id".to_owned()]), &mut |event| {
-            if at_cut(&event)
-                && let StoredOperation::Put(cells) = &event.operation
-                && binary_cell(cells.get("_id")).is_some_and(|key| filter.contains(table, key))
-                && !iids.contains(&event.iid)
-            {
+        use crate::typed_definition::{DEFINITION_CELL, decode_definition, definitions};
+
+        let registry = *table == definitions();
+        let columns = [if registry { DEFINITION_CELL } else { "_id" }.to_owned()];
+        reader.visit_selected(table, span, Some(&columns), &mut |event| {
+            if !at_cut(&event) || iids.contains(&event.iid) { return Ok(()); }
+            let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
+            let selected = if registry {
+                // A selected typed table needs its own definition to serve and accept rows.
+                let defined = decode_definition(cells)?.def.table.table_ref();
+                filter.entries().iter().any(|entry| entry.table == defined)
+            } else {
+                binary_cell(cells.get("_id")).is_some_and(|key| filter.contains(table, key))
+            };
+            if selected {
                 held = held.saturating_add(64);
                 grow(&mut scratch, held)?;
                 iids.insert(event.iid);

@@ -83,10 +83,13 @@ async fn ordered_binding_survives_retry_and_refuses_the_erased_incarnation() {
 
 /// Every adapter row `database` reads at `cut` with its newest version a put, as (storage key, stored cells).
 async fn stored_rows_at(database: &WriterCore, cut: rtdb_value::coord::TimedCut) -> Vec<(Vec<u8>, StructFields<Value>)> {
+    stored_table_rows_at(database, adapter_table().table_ref(), cut).await
+}
+
+async fn stored_table_rows_at(database: &WriterCore, table: TableRef, cut: rtdb_value::coord::TimedCut) -> Vec<(Vec<u8>, StructFields<Value>)> {
     use rtdb_catalog::{Limits, UnpublishedBudget};
     use rtdb_fold_persisted::persisted::ReadKey;
     use rtdb_format::event::StoredOperation;
-    let table = adapter_table().table_ref();
     let head = database.head();
     let range = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
     let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap().admit(0, 0).unwrap();
@@ -1337,7 +1340,12 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     assert_eq!(census.aggregate.groups().collect::<Vec<_>>(), vec![
         ("left", recount_group(&rows, &left)), ("right", recount_group(&rows, &right)),
     ]);
-    assert_eq!(census.aggregate.ungrouped(), recount_group(&rows, &free), "the filter holds no definition or index entry");
+    let registry = stored_table_rows_at(&cold_child, rtdb_tx::typed::cells::definitions(), cold_head.cut()).await;
+    let [(_, definition)] = registry.as_slice() else { panic!("the selected table has one definition") };
+    assert_eq!(rtdb_tx::typed::cells::decode_definition(definition).unwrap().def.table, adapter_table());
+    assert_eq!(census.aggregate.ungrouped(), recount(
+        rows.iter().filter(|(key, _)| free.admits(&adapter_table().table_ref(), key)).chain(registry.iter()),
+    ), "the filtered image counts its ungrouped rows and selected definition");
     assert_eq!(cold_head.meta.census_aggregate(), &census.aggregate);
     let child_files = table_files(cold_child.head().catalog(), &adapter_table().table_ref()).await;
     assert!(!child_files.is_empty());
@@ -1436,7 +1444,8 @@ async fn a_multi_entry_filtered_fork_holds_exactly_the_union_of_its_entries() {
     let child_head = child.head();
     let aggregate = &child_head.meta.filtered_birth_census().unwrap().aggregate;
     assert_eq!(aggregate.groups().len(), 0);
-    assert_eq!(aggregate.ungrouped(), recount(rows.iter()));
+    let registry = stored_table_rows_at(&child, rtdb_tx::typed::cells::definitions(), child_head.cut()).await;
+    assert_eq!(aggregate.ungrouped(), recount(rows.iter().chain(&registry)));
 
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
     collect_all(&cell).await;
