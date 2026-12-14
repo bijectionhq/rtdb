@@ -20018,7 +20018,8 @@ class ShellTests(unittest.TestCase):
             "Err(reason) => WatchReply::Refusal(proto::Refusal::for_verb(Verb::WatchSession, reason, true)),",
             ("Err(reason) => {\n"
              "    let reason = match reason {\n"
-             "        Reason::Busy(ref busy) if busy.code == BusyKind::ResourceExhausted.name() => watch_bytes_refusal(),\n"
+             "        proto::refusal::Reason::Busy(ref busy) if busy.code == "
+             "rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted).name() => watch_bytes_refusal(),\n"
              "        reason => reason,\n"
              "    };\n"
              "    WatchReply::Refusal(proto::Refusal::for_verb(Verb::WatchSession, reason, true))\n"
