@@ -1,8 +1,8 @@
 = Monitoring RTDB
 
-The loopback health listener exposes `/metrics` to callers authenticated by the node's client authentication policy.
-The health listener also serves public probes at `/healthz/started`, `/healthz/alive`, and `/healthz/ready`.
-Configure the listener on the same host as the scraper.
+The health listener serves public probes at `/healthz/started`, `/healthz/alive`, and `/healthz/ready` on any bind address.
+It serves the operator routes `/metrics` and `/system/*` only when it is bound to a loopback address, and only to loopback peers.
+On any other bind, or to any other peer, those routes answer HTTP 404, so run the scraper on the same host as the node.
 
 [source,yaml]
 ----
@@ -17,14 +17,68 @@ tracer:
   transactionTracing: true
 ----
 
+== Scrape authentication
+
+Every `/metrics` request carries fresh credentials: HTTP Basic for an account whose authentication rule is Password, or `Authorization: Client <base64(client-id:client-secret)>` for client credentials.
+A request with a capability chain, or without credentials the node's `authn` policy admits, receives HTTP 401 with `WWW-Authenticate: Basic realm="RTDB"`.
+What an admitted scrape returns depends on the account's grants.
+
+* Node-wide series carry no `database` label: memory, CPU, query and transaction errors and latencies, connections, listener accept totals, trace export totals and key-home repairs.
+  They require Control on the system database `rtdb`: set `control: true` with `labels: {all: true}` on the account's `rtdb` grant.
+* A series labelled with a database requires a Read grant with `labels: {all: true}` on that database, and tenant access that the database's current attachment admits.
+
+An account without either grant is still admitted, and its scrape returns no series.
+
+== Exported series
+
+Series carry a `node_id` label; listener series also carry `listener` (`pgwire`, `pgwire_ro`, `grpc` or `health`).
+
+[cols="1,2"]
+|===
+|Series |Meaning
+
+|`rtdb_allocator_root_memory_allocated_bytes`, `_peak_bytes`, `_limit_bytes`
+|Bytes the node's execution memory budget holds, the most it has held, and its limit.
+
+|`rtdb_allocator_root_memory_refused_total`
+|Reservations the budget refused at its limit.
+
+|`process_cpu_usage`, `system_cpu_usage`
+|The process's and the host's CPU use, from 0 to 1.
+
+|`query_error_total`, `tx_error_total`
+|Failed queries and transactions.
+
+|`query_timer_seconds`, `node_tx_execute_seconds`
+|Query and transaction execution time summaries, with `quantile` labels from 0.75 to 0.999.
+
+|`pgwire_connections_refused_total`
+|PostgreSQL wire connections refused because the server's sessions and pending queue were full.
+
+|`rtdb_net_accept_accepted_total`, `_refused_permits_total`, `_errors_total`, `_handshake_failures_total`, `_alpn_mismatches_total`
+|Each listener's accept loop: connections accepted, refused at its connection limit, accept errors, failed handshakes and protocol mismatches.
+
+|`rtdb_trace_dropped_total`, `rtdb_trace_exported_total`, `rtdb_trace_failed_total`
+|Spans dropped before export, accepted by the OTLP endpoint, and failed or rejected, while tracing is enabled.
+
+|`keyhome_secondary_repair_stuck_total`
+|Repairs of a corrupt secondary key-home copy that were refused and await an operator, on a hosted node.
+|===
+
+Compaction workers serve no `/metrics`.
+A worker with metric `modules` configured publishes its memory, CPU and disk-cache series through them.
+
+== Tracing
+
 Tracing is opt-in and exports OTLP protobuf over HTTP.
 Set the trace endpoint to the collector reachable from the RTDB host.
 The configuration defaults the service name to `rtdb`.
+The exporter sends up to 64 spans per request, gathered for at most 250 ms after the first span of a request.
 
 == Local dashboard
 
-Add a password-verified `rtdb_monitor` account to `authn` with a Read grant using `labels: {all: true}` for each database Prometheus should monitor.
-Grant the account tenant access to those databases.
+Add a password-verified `rtdb_monitor` account to `authn`, with a Control grant on `rtdb` for node-wide series.
+For each database Prometheus should monitor, also give it a Read grant with `labels: {all: true}` and tenant access to that database.
 Set `RTDB_PROMETHEUS_PASSWORD_FILE` to the path of a file containing the account password, readable by the Prometheus container.
 From this directory, start the monitoring services with `docker compose up -d` on a Docker host with host networking enabled.
 Prometheus uses host networking to scrape `127.0.0.1:8081/metrics` with HTTP Basic authentication.
@@ -32,5 +86,6 @@ Adjust link:prometheus.yml[the scrape configuration] if the loopback port or scr
 Open Grafana at http://localhost:3300 to view the provisioned link:dashboards/rtdb-host.json[RTDB Host dashboard].
 Select Tempo in Grafana Explore to inspect traces by the configured service name.
 
-The dashboard shows Prometheus scrape availability, memory allocation against the RTDB process budget, and query and transaction error rates.
+The dashboard shows scrape availability, the memory budget's allocation, peak and limit, refused reservations, process and host CPU use, query and transaction error rates and p99 latencies, connection refusals per listener, and key-home repairs awaiting an operator.
+Prometheus loads link:rtdb-alerts.yml[the alert rules] for an unreachable scrape, a memory budget above 90% of its limit or refusing reservations, p99 query or transaction latency above its threshold, sustained transaction errors, refused connections, and stuck key-home repairs.
 For an existing Grafana deployment, import the same dashboard and select the Prometheus source that scrapes RTDB.

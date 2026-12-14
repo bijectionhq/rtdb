@@ -1,12 +1,22 @@
 {
   "uid": "rtdb-host",
   "title": "RTDB Host",
-  "tags": ["rtdb"],
+  "tags": [
+    "rtdb"
+  ],
   "schemaVersion": 39,
-  "time": {"from": "now-6h", "to": "now"},
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
   "templating": {
     "list": [
-      {"name": "prometheus", "label": "Prometheus", "type": "datasource", "query": "prometheus"}
+      {
+        "name": "prometheus",
+        "label": "Prometheus",
+        "type": "datasource",
+        "query": "prometheus"
+      }
     ]
   },
   "panels": [
@@ -14,53 +24,221 @@
       "id": 1,
       "type": "timeseries",
       "title": "Scrape availability",
-      "datasource": {"type": "prometheus", "uid": "${prometheus}"},
-      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
       "targets": [
-        {"refId": "A", "expr": "up{job=\"rtdb\"}", "legendFormat": "{{instance}}"}
+        {
+          "refId": "A",
+          "expr": "up{job=\"rtdb\"}",
+          "legendFormat": "{{instance}}"
+        }
       ]
     },
     {
       "id": 2,
       "type": "timeseries",
       "title": "Process memory budget",
-      "datasource": {"type": "prometheus", "uid": "${prometheus}"},
-      "fieldConfig": {"defaults": {"unit": "bytes"}},
-      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        }
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
       "targets": [
-        {"refId": "A", "expr": "rtdb_allocator_root_memory_allocated_bytes", "legendFormat": "{{node_id}} allocated"},
-        {"refId": "B", "expr": "rtdb_allocator_root_memory_limit_bytes", "legendFormat": "{{node_id}} limit"}
+        {
+          "refId": "A",
+          "expr": "rtdb_allocator_root_memory_allocated_bytes{job=\"rtdb\"}",
+          "legendFormat": "{{node_id}} allocated"
+        },
+        {
+          "refId": "B",
+          "expr": "rtdb_allocator_root_memory_peak_bytes{job=\"rtdb\"}",
+          "legendFormat": "{{node_id}} peak"
+        },
+        {
+          "refId": "C",
+          "expr": "rtdb_allocator_root_memory_limit_bytes{job=\"rtdb\"}",
+          "legendFormat": "{{node_id}} limit"
+        }
       ]
     },
     {
       "id": 3,
       "type": "timeseries",
-      "title": "Query and transaction errors per second",
-      "datasource": {"type": "prometheus", "uid": "${prometheus}"},
-      "gridPos": {"x": 0, "y": 8, "w": 24, "h": 8},
+      "title": "Memory reservations refused per second",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
       "targets": [
-        {"refId": "A", "expr": "rate(query_error_total{job=\"rtdb\"}[5m])", "legendFormat": "{{node_id}} query"},
-        {"refId": "B", "expr": "rate(tx_error_total{job=\"rtdb\"}[5m])", "legendFormat": "{{node_id}} transaction"}
+        {
+          "refId": "A",
+          "expr": "rate(rtdb_allocator_root_memory_refused_total{job=\"rtdb\"}[5m])",
+          "legendFormat": "{{node_id}}"
+        }
       ]
     },
     {
       "id": 4,
       "type": "timeseries",
-      "title": "Logkeeper directory failures per second",
-      "datasource": {"type": "prometheus", "uid": "${prometheus}"},
-      "gridPos": {"x": 0, "y": 16, "w": 12, "h": 8},
+      "title": "CPU usage",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        }
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
       "targets": [
-        {"refId": "A", "expr": "rate(logkeeper_keeper_directory_failures_total[5m])", "legendFormat": "{{instance}}"}
+        {
+          "refId": "A",
+          "expr": "process_cpu_usage{job=\"rtdb\"}",
+          "legendFormat": "{{node_id}} process"
+        },
+        {
+          "refId": "B",
+          "expr": "system_cpu_usage{job=\"rtdb\"}",
+          "legendFormat": "{{node_id}} system"
+        }
       ]
     },
     {
       "id": 5,
       "type": "timeseries",
-      "title": "Logkeeper pending owner handoffs",
-      "datasource": {"type": "prometheus", "uid": "${prometheus}"},
-      "gridPos": {"x": 12, "y": 16, "w": 12, "h": 8},
+      "title": "Query and transaction errors per second",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
       "targets": [
-        {"refId": "A", "expr": "logkeeper_owner_pending_handoffs", "legendFormat": "{{instance}}"}
+        {
+          "refId": "A",
+          "expr": "rate(query_error_total{job=\"rtdb\"}[5m])",
+          "legendFormat": "{{node_id}} query"
+        },
+        {
+          "refId": "B",
+          "expr": "rate(tx_error_total{job=\"rtdb\"}[5m])",
+          "legendFormat": "{{node_id}} transaction"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Query and transaction p99 latency",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        }
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "query_timer_seconds{job=\"rtdb\", quantile=\"0.99\"}",
+          "legendFormat": "{{node_id}} query"
+        },
+        {
+          "refId": "B",
+          "expr": "node_tx_execute_seconds{job=\"rtdb\", quantile=\"0.99\"}",
+          "legendFormat": "{{node_id}} transaction execute"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Connections refused per second",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(pgwire_connections_refused_total{job=\"rtdb\"}[5m])",
+          "legendFormat": "{{node_id}} pgwire sessions full"
+        },
+        {
+          "refId": "B",
+          "expr": "rate(rtdb_net_accept_refused_permits_total{job=\"rtdb\"}[5m])",
+          "legendFormat": "{{node_id}} {{listener}} accept limit"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Key-home secondary repairs awaiting an operator",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "keyhome_secondary_repair_stuck_total{job=\"rtdb\"}",
+          "legendFormat": "{{node_id}}"
+        }
       ]
     }
   ]

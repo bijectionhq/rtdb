@@ -1,0 +1,40 @@
+groups:
+  - name: rtdb-node
+    rules:
+      - alert: RtdbScrapeDown
+        expr: up{job="rtdb"} == 0
+        for: 2m
+        annotations:
+          summary: Prometheus cannot scrape the RTDB health listener's /metrics
+      - alert: RtdbMemoryBudgetNearLimit
+        expr: rtdb_allocator_root_memory_allocated_bytes{job="rtdb"} / rtdb_allocator_root_memory_limit_bytes{job="rtdb"} > 0.9
+        for: 10m
+        annotations:
+          summary: The node has held more than 90% of its execution memory budget for 10 minutes
+      - alert: RtdbMemoryReservationsRefused
+        expr: increase(rtdb_allocator_root_memory_refused_total{job="rtdb"}[10m]) > 0
+        annotations:
+          summary: The node's execution memory budget refused reservations
+      - alert: RtdbQueryLatencyHigh
+        expr: query_timer_seconds{job="rtdb", quantile="0.99"} > 10
+        for: 15m
+        annotations:
+          summary: The 99th percentile query time has exceeded 10 seconds for 15 minutes
+      - alert: RtdbTransactionLatencyHigh
+        expr: node_tx_execute_seconds{job="rtdb", quantile="0.99"} > 5
+        for: 15m
+        annotations:
+          summary: The 99th percentile transaction execution time has exceeded 5 seconds for 15 minutes
+      - alert: RtdbTransactionErrors
+        expr: rate(tx_error_total{job="rtdb"}[5m]) > 1
+        for: 10m
+        annotations:
+          summary: Transactions have failed at more than one per second for 10 minutes
+      - alert: RtdbConnectionsRefused
+        expr: increase(pgwire_connections_refused_total{job="rtdb"}[10m]) > 0 or increase(rtdb_net_accept_refused_permits_total{job="rtdb"}[10m]) > 0
+        annotations:
+          summary: A listener refused connections at its connection limit
+      - alert: RtdbKeyHomeSecondaryRepairStuck
+        expr: increase(keyhome_secondary_repair_stuck_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: A corrupt secondary key-home copy could not be repaired and awaits an operator
