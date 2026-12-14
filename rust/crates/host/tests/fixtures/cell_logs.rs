@@ -36,6 +36,7 @@ pub struct CellLogs {
     storage: DatabaseOpener,
     jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
     store: Arc<UnitStore>,
+    scoped_heads: bool,
 }
 
 impl CellLogs {
@@ -44,7 +45,7 @@ impl CellLogs {
     /// objects, as a node's log does.
     pub fn new(storage: DatabaseOpener, jobs: Arc<rtdb_maintenance::jobs::DomainJobs>, store: Arc<UnitStore>) -> Self {
         let keepers = KeeperCell::new(QUIET, Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).expect("in-process keepers start");
-        Self { keepers, limits: CellLimits::TEST_DEFAULT, storage, jobs, store }
+        Self { keepers, limits: CellLimits::TEST_DEFAULT, storage, jobs, store, scoped_heads: false }
     }
 
     /// The same log, whose databases open from here on under `storage`, a reconfiguration of this cell's own.
@@ -108,8 +109,24 @@ impl CellLogs {
         DatabaseLog::over(log, self.keepers.segment_keys(), self.verifier(), self.limits, &Self::scope(), db_id)
     }
 
+    /// Uses the keeper-selected writer epoch when a head update changes only its annex.
+    pub fn with_scoped_heads(mut self) -> Self {
+        self.scoped_heads = true;
+        self
+    }
+
+    fn default_log(&self, node: u8, db_id: Uuid) -> DatabaseLog {
+        if self.scoped_heads {
+            let (log, registers) = self.keepers.scoped_handle(
+                node, self.storage.parent_roots(), rtdb_fold_persisted::durable_roots::cold_root_time,
+            );
+            return self.database_log(log, db_id).pool().with_scoped_heads(registers).database(db_id);
+        }
+        self.database_log(Arc::new(self.handle(node)), db_id)
+    }
+
     pub fn observer(&self, db_id: Uuid) -> DatabaseLog {
-        self.database_log(Arc::new(self.handle(OBSERVER)), db_id)
+        self.default_log(OBSERVER, db_id)
     }
 
     pub fn keeper_time(&self, db_id: Uuid) -> rtdb_log::KeeperTime {
@@ -226,11 +243,11 @@ impl CellLogs {
     /// stop hearing from the writer its head names and, `q` later, node `node` seals over that writer's segment and
     /// opens from what the genesis walk finds. Node `node` sealing over its own segment is a restart on the same node.
     pub async fn writer(&self, db_id: Uuid, node: u8) -> Result<WriterHandle> {
-        self.writer_on(db_id, node, Arc::new(self.handle(node))).await
+        self.open_writer(node, self.default_log(node, db_id), None).await
     }
 
     pub async fn writer_with_grant(&self, db_id: Uuid, node: u8, grant: rtdb_writer::SeatGrant) -> Result<WriterHandle> {
-        self.writer_on_with_grant(db_id, node, Arc::new(self.handle(node)), Some(grant)).await
+        self.open_writer(node, self.default_log(node, db_id), Some(grant)).await
     }
 
     /// [`Self::writer`], with node `node` calling the register through `log`: its own handle, or one that wraps it.
@@ -238,16 +255,11 @@ impl CellLogs {
     where
         L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
-        self.writer_on_with_grant(db_id, node, log, None).await
+        self.open_writer(node, self.database_log(log, db_id), None).await
     }
 
-    async fn writer_on_with_grant<L>(
-        &self, db_id: Uuid, node: u8, log: Arc<L>, grant: Option<rtdb_writer::SeatGrant>,
-    ) -> Result<WriterHandle>
-    where
-        L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
-    {
-        let log = self.database_log(log, db_id);
+    async fn open_writer(&self, node: u8, log: DatabaseLog, grant: Option<rtdb_writer::SeatGrant>) -> Result<WriterHandle> {
+        let db_id = log.database();
         let current = log.head().await.map_err(log_anomaly)?;
         checked_head(&log, &current.value)?;
         let won = match current.value.clone() {

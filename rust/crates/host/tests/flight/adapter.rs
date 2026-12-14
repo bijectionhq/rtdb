@@ -2473,12 +2473,12 @@ use rtdb_adapter_server::data::service::DataRoutes;
             let time = Arc::clone(&time);
             move || Timestamp(time.fetch_add(20, Ordering::SeqCst))
         }));
-        cell.create(DATABASE).await;
         let registers = crate::fixtures::cell::registers();
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
             ports.row_deadline_store = Some(registers.shared().objects().clone());
             ports.due_reporter = Some(CellDueReporter::new(registers.clone(), Pool::new("pool"), "reaction-test"));
-        }));
+        })).with_scoped_heads();
+        logs.create(DATABASE).await.unwrap();
         let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
         let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let epoch = serving.placed().adapter_writer(&tokio_util::sync::CancellationToken::new()).await.unwrap().epoch;
