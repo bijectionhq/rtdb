@@ -1629,7 +1629,8 @@ async fn a_parked_fork_census_recounts_an_inherited_erase_with_row_reads_disable
     parent.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
-    child.flush_writer().park().await.unwrap();
+    let parked = child.seat_lifecycle().park_cold().await.unwrap();
+    child.seat_lifecycle().seal_parked(parked).await.unwrap();
     let before = cell.logs.observer(CHILD).observe_head().await.unwrap();
 
     parent.apply_transaction(&erase(3, 2)).await.unwrap();
@@ -1640,7 +1641,8 @@ async fn a_parked_fork_census_recounts_an_inherited_erase_with_row_reads_disable
 
     let mut child = cell.writer(CHILD, 1).await;
     assert!(child.apply_lineage_masks().await.unwrap());
-    child.flush_writer().park().await.unwrap();
+    let parked = child.seat_lifecycle().park_cold().await.unwrap();
+    child.seat_lifecycle().seal_parked(parked).await.unwrap();
     let after = cell.logs.observer(CHILD).observe_head().await.unwrap();
     assert!(after.head.version > before.head.version, "applying the inherited erase mask advances the child head version");
 
