@@ -1770,6 +1770,9 @@ async fn a_write_fenced_after_send_is_unknown_and_its_keyed_retry_applies_it_exa
     let (_, hold) = residency.wake(db_id, WakeKind::Demand).await.unwrap();
     let hold = hold.expect("a second operation keeps the seat in use");
     node.put(db, &[(1, "one")]).await.unwrap();
+    // Complete the initial publication before the fixture starts watching for the write's append.
+    let seat = node.seats().held(db).expect("the preceding write holds the local seat");
+    seat.maintenance().retained_root(None).await.unwrap();
     let (Head::Hot { segment: s1, genesis, .. }, before) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
 
     let own = cell.certificate(POOL, node.identity().key()).await.unwrap();
@@ -1806,8 +1809,8 @@ async fn a_write_fenced_after_send_is_unknown_and_its_keyed_retry_applies_it_exa
     };
     let (first, ()) = tokio::join!(write, fence);
     let error = first.expect_err("the two fenced keepers cannot acknowledge the write");
-    assert_eq!((error.category(), error.code.name),
-        (rtdb_value::error::AnomalyCategory::Unavailable, "rtdb/log-unavailable"), "sent and refused Fenced is unknown: {error:?}");
+    assert_eq!(error.code, rtdb_writer::errors::WRITE_OUTCOME_UNKNOWN, "sent and refused Fenced is unknown: {error:?}");
+    assert_eq!(error.effect(), rtdb_value::error::OutcomeEffect::MayHaveApplied);
 
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
