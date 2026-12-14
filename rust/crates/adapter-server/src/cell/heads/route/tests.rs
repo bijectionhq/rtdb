@@ -1503,7 +1503,6 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
     use proto::restorable_floor::Evidence;
     use rtdb_history::lineage::{Birth, ForkOrigin, ForkPoint, ForkedBirth, LossStart};
     use rtdb_log::{sealed_frame::SealedBirth, seat::Seat};
-    use rtdb_cell::records::{LossRecord, LossStage, SurvivingCut};
     use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
 
     let fixture = Fixture::new();
@@ -1526,11 +1525,8 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
         RootBasis::Fork { parent: Box::new(checkpoint.clone()), cap: Lsn(1) }).await.unwrap();
 
     let names = fixture.registers.control_records();
-    let observed = names.named(&cell, lost).await.unwrap().unwrap();
-    let birth_access = observed.value.birth_access.clone();
-    let surviving = SurvivingCut { position: 1, time_micros: Some(5) };
-    let record = NamedRecord { loss: Some(LossRecord { successor, surviving, stage: LossStage::Pending }), ..observed.value };
-    names.replace_named(&cell, lost, &observed.tag, &record).await.unwrap().applied().unwrap();
+    let predecessor = names.named(&cell, lost).await.unwrap().unwrap();
+    let birth_access = predecessor.value.birth_access.clone();
     names.create_named(&cell, successor, &NamedRecord { succeeds: Some(lost), birth_access, ..NamedRecord::new("orders") })
         .await.unwrap().applied().unwrap();
     let keepers: Vec<_> = writer.segment().genesis.members[..2].iter().map(|member| member.keeper).collect();
@@ -1543,6 +1539,7 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
     for keeper in keepers { fixture.memory.restart_without_wal(keeper); }
     names.succeed_name(&cell, &pool, "orders", lost, successor).await.unwrap();
     assert_eq!(names.read_named_route(&cell, "orders").await.unwrap().unwrap().value.database, successor);
+    assert_eq!(names.named(&cell, lost).await.unwrap().unwrap().value, predecessor.value);
 
     let loss_birth = ForkedBirth::new(successor.0.into(), ForkOrigin::SucceedsLoss {
         lost: lost.0.into(),
