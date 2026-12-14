@@ -769,11 +769,10 @@ mod tests {
         assert!(roots.admit(&renewed, subject_key, now).is_ok());
     }
 
-    #[test]
-    fn export_admission_needs_the_whole_exact_source_and_explicit_assignment() {
+    #[tokio::test(start_paused = true)]
+    async fn export_admission_needs_the_whole_exact_source_and_explicit_assignment() {
         use crate::access::ASSIGNMENT_ROOT;
-        let effects = DeterministicEffects::new(Seed(73), FaultPlan::empty()).unwrap();
-        let monotonic = Arc::clone(effects.effects().monotonic());
+        let monotonic = rtdb_effects::system::monotonic();
         let signer = PoolSigner::new(1, &[19; 32]);
         let root = RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap();
         let rights: RightSet = [Right::Read, Right::ReadProtected, Right::Export].into_iter().collect();
