@@ -904,7 +904,6 @@
    "rtdb.lang/effect-in-scalar-call",
    "rtdb.lang/empty-dispatch",
    "rtdb.lang/function-type-mismatch",
-   "rtdb.lang/illegal-argument-exception",
    "rtdb.lang/invalid-argument",
    "rtdb.lang/invalid-cast",
    "rtdb.lang/invalid-escape-sequence",
@@ -16287,6 +16286,12 @@
     "proto.value rtdb.fold.catalog.TrieState.NASCENT=0"
    ],
    "reason": "Retire unused rtdb.fold.catalog.TrieDetails and TrieState protobufs"
+  },
+  {
+   "names": [
+    "error.code rtdb.lang/illegal-argument-exception"
+   ],
+   "reason": "The Rust regex migration retires the Java pattern exception code. Malformed patterns now raise rtdb.regex/invalid-pattern."
   }
  ]
 }

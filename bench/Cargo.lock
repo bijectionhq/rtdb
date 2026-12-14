@@ -1074,21 +1074,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bit-set"
-version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "08807e080ed7f9d5433fa9b275196cfc35414f66a0c79d864dc51a0d825231a3"
-dependencies = [
- "bit-vec 0.8.0",
-]
-
-[[package]]
-name = "bit-vec"
-version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e764a1d40d510daf35e07be9eb06e75770908c27d411ee6c92109c9840eaaf7"
-
-[[package]]
 name = "bit-vec"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1686,17 +1671,6 @@ checksum = "8be9f3dfaaffdae2972880079a491a1a8bb7cbed0b8dd7a347f668b4150a3b93"
 dependencies = [
  "event-listener",
  "pin-project-lite",
-]
-
-[[package]]
-name = "fancy-regex"
-version = "0.16.2"
-dependencies = [
- "bit-set",
- "regex-automata",
- "regex-syntax",
- "stacker",
- "unicode-normalization",
 ]
 
 [[package]]
@@ -3281,6 +3255,7 @@ dependencies = [
  "rtdb-crypto",
  "rtdb-history",
  "rtdb-index",
+ "rtdb-keys",
  "rtdb-trust",
  "rtdb-typed",
  "rtdb-value",
@@ -3813,7 +3788,6 @@ dependencies = [
  "regex",
  "rtdb-budget",
  "rtdb-columnar",
- "rtdb-java-regex",
  "rtdb-lang",
  "rtdb-plan",
  "rtdb-value",
@@ -4201,16 +4175,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-java-regex"
-version = "0.1.0"
-dependencies = [
- "fancy-regex",
- "regex-syntax",
- "rtdb-budget",
- "rtdb-value",
-]
-
-[[package]]
 name = "rtdb-keys"
 version = "0.1.0"
 dependencies = [
@@ -4245,11 +4209,11 @@ dependencies = [
  "num-bigint",
  "num-traits",
  "regex",
+ "regex-syntax",
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-effects",
  "rtdb-geometry",
- "rtdb-java-regex",
  "rtdb-pg-codec",
  "rtdb-sql-syntax",
  "rtdb-value",
@@ -6317,7 +6281,7 @@ version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b5f6765e852b9b4dc8e2a76843e4d64d1cea8e79bcde0b6901aea8e7c7f08282"
 dependencies = [
- "bit-vec 0.9.1",
+ "bit-vec",
  "time",
 ]
 

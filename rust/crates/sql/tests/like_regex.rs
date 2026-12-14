@@ -46,7 +46,7 @@ async fn regex_predicates_lower_flags_negation_and_common_value_operands() {
 
 #[tokio::test]
 async fn regex_sql_demand_preserves_control_selection_and_literal_flags() {
-    assert_eq!(query("SELECT CAST(1 / 0 AS TEXT) LIKE_REGEX '['",vec![]).await.unwrap_err().code.name,"rtdb.lang/illegal-argument-exception");
+    assert_eq!(query("SELECT CAST(1 / 0 AS TEXT) LIKE_REGEX '['",vec![]).await.unwrap_err().code.name,"rtdb.regex/invalid-pattern");
     for expression in ["NULL LIKE_REGEX '['","CAST(1 / 0 AS TEXT) LIKE_REGEX '[' FLAG NULL"] {
         assert_eq!(query(&format!("SELECT {expression}"),vec![]).await.unwrap(),[vec![V::Null]]);
     }
@@ -67,4 +67,26 @@ fn regex_settings_preserve_flags_parameters_without_materializing_the_private_pa
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
     rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
+}
+
+#[tokio::test]
+async fn regex_matches_unicode_scalars_and_rejects_java_pattern_syntax() {
+    let source = "SELECT REGEXP_REPLACE('😀','','x'), '😀' LIKE_REGEX '^.$' AS is_one, 'é' ~ '^\\w$' AS unicode_word";
+    assert_eq!(
+        query(source, vec![]).await.unwrap(),
+        [vec![V::Utf8("x😀x".into()), V::Bool(true), V::Bool(true)]]
+    );
+
+    for (pattern, code) in [
+        (r"(?<=.)b", "rtdb.regex/unsupported-construct"),
+        (r"(a)\1", "rtdb.regex/unsupported-construct"),
+        (r"\p{javaLowerCase}", "rtdb.regex/invalid-pattern"),
+        (r"\uDE00", "rtdb.regex/invalid-pattern"),
+        (r"\G", "rtdb.regex/invalid-pattern"),
+    ] {
+        let source = format!("SELECT '😀b' LIKE_REGEX '{pattern}'");
+        assert_eq!(query(&source, vec![]).await.unwrap_err().code.name, code, "{pattern}");
+        let source = format!("SELECT REGEXP_REPLACE('😀b','{pattern}','x')");
+        assert_eq!(query(&source, vec![]).await.unwrap_err().code.name, code, "{pattern}");
+    }
 }

@@ -1,5 +1,4 @@
-//! Per-`Program` compiled regex cache for `LIKE`, `ILIKE`, `LIKE_REGEX`, and `REGEXP_REPLACE`
-//! (Pass I §3.3).
+//! SQL `LIKE` and `ILIKE` wildcard pattern compilation.
 
 use regex::{Regex, RegexBuilder};
 use rtdb_value::error::{Anomaly, Result};
@@ -22,16 +21,5 @@ pub fn compile_like_pattern(
         .build()
         .map_err(|err| {
             Anomaly::from_code(crate::errors::INVALID_REGEX, format!("Invalid LIKE pattern: {err}"))
-        })
-}
-
-/// Compiles an ordinary regex pattern with `REGEX_SIZE_LIMIT`.
-pub fn compile_regex(pattern: &str, case_insensitive: bool) -> Result<Regex> {
-    RegexBuilder::new(pattern)
-        .case_insensitive(case_insensitive)
-        .size_limit(REGEX_SIZE_LIMIT)
-        .build()
-        .map_err(|err| {
-            Anomaly::from_code(crate::errors::INVALID_REGEX, format!("Invalid regular expression: {err}"))
         })
 }

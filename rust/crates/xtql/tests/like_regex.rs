@@ -32,7 +32,7 @@ async fn regex_search_uses_three_arguments_and_literal_flag_metadata() {
         (r#"(like-regex nil "[")"#,Value::Null),
         (r#"(like-regex (cast (/ 1 0) #xt/type :utf8) "[" nil)"#,Value::Null),
     ] { assert_eq!(project(source).await.unwrap().1,expected,"{source}"); }
-    assert_eq!(project(r#"(like-regex (cast (/ 1 0) #xt/type :utf8) "[" "")"#).await.unwrap_err().code.name,"rtdb.lang/illegal-argument-exception");
+    assert_eq!(project(r#"(like-regex (cast (/ 1 0) #xt/type :utf8) "[" "")"#).await.unwrap_err().code.name,"rtdb.regex/invalid-pattern");
     assert_eq!(project(r#"(like-regex "A" "[" (if (= (/ 1 0) 0) "i" ""))"#).await.unwrap_err().code.name,"rtdb.lang/division-by-zero");
     assert!(project(r#"(like-regex "a" "a")"#).await.is_err());
     assert!(project(r#"(like-regex "a" "a" 1)"#).await.is_err());

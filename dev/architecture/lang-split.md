@@ -1,5 +1,8 @@
 # Splitting `rtdb-lang`
 
+This is a historical record of the language split.
+The current query engine compiles directly with Rust `regex` as described in [the crate taxonomy](README.md#5-query-engine).
+
 This note records the crate split of `rtdb-lang` (`rust/crates/lang`) made on 2026-12-13.
 Crates split for sharp, composable concepts, one concept per crate with dependencies pointing one way; every move is a pure equivalence change with a hard cutover.
 

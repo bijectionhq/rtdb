@@ -485,8 +485,8 @@ fn eval_like_regex(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
         None => "",
         _ => return Err(str_err("LIKE_REGEX flags must be text")),
     };
-    let program = crate::regex::query_pattern(pat, flags, ctx.allocation)?;
-    program.search(text, Some(ctx.allocation)).map(Value::Bool)
+    let program = crate::regex::RegexProgram::compile(pat, flags, ctx.allocation)?;
+    Ok(Value::Bool(program.is_match(text)))
 }
 
 fn eval_regexp_replace(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
@@ -500,7 +500,7 @@ fn eval_regexp_replace(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     };
     let tail: Vec<_> = args[3..].iter().collect();
     let compiled = crate::regex::CompiledReplacement::for_call(pat, rep, &tail, ctx.allocation)?;
-    compiled.replace(text, Some(ctx.allocation)).map(Value::Utf8)
+    compiled.replace(text, ctx.allocation).map(Value::Utf8)
 }
 
 fn utf8_nullable() -> ResultRule {

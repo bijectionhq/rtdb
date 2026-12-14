@@ -664,8 +664,13 @@ A null subject yields null before evaluating either bound.
 Symmetric BETWEEN tries the reversed bounds only after the forward comparison fails to return true; reached bound expressions may be evaluated again.
 Period predicates follow their individual grammar precedence levels, from OVERLAPS through IMMEDIATELY LEADS, between ordinary predicates and comparisons.
 
-Ordinary Java regex patterns use UTF16 matching for LIKE_REGEX and REGEXP_REPLACE, including lookbehind captures and empty-match replacement inside supplementary input.
-`tests/java_utf16.rs` records those code-unit cases without requiring a grapheme-boundary or line-ending marker.
+`LIKE_REGEX` and `REGEXP_REPLACE` use Rust regex syntax over UTF-8 with the `i` (case-insensitive), `s` (dot matches newline), `m` (multiline anchors) and `x` (ignore pattern whitespace and comments) flags.
+Empty matches occur at Unicode scalar boundaries.
+Numeric pattern backreferences and lookaround raise `rtdb.regex/unsupported-construct`.
+Other unsupported pattern syntax, including Java-specific character properties and surrogate escapes, raises `rtdb.regex/invalid-pattern`.
+Pattern size and replacement search work are bounded, with `rtdb.regex/pattern-limit` on overflow.
+`REGEXP_REPLACE` replaces every nonoverlapping match and supports `$1`, `\1`, `${name}` and `$0` for the whole match.
+A malformed or undefined capture reference raises `rtdb.regex/invalid-replacement` when the pattern matches.
 
 Window ORDER BY inputs are private upstream projections evaluated on semantic input pages before partition mapping.
 Their errors and effects precede partition comparison admission, and their temporary columns are excluded from names and wildcard output.

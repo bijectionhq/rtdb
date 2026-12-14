@@ -1,23 +1,31 @@
-//! RTDB's linear-time regular expression dialect over the `regex` crate (Pass H D23, D26, D26r).
-//!
-//! Supported flags are `i`, `s`, `m`, and `x`; any other flag refuses at bind.
-//! Non-linear constructs (backreferences, lookaround, atomic groups, possessive quantifiers) refuse at bind.
-//! `ReplacementTemplate` parses PostgreSQL replacement syntax (`\1`..`\9`, `\&`, `\\`; `$` is literal)
-//! against the compiled pattern's capture-group count so undefined group references are unrepresentable.
+//! RTDB regular expressions over UTF-8 text.
 
-use ::regex::{Captures, Regex, RegexBuilder};
-use rtdb_budget::allocation::AllocationScope;
-use rtdb_java_regex::{
-    Pattern, compile, compile_replacement,
-    errors::{INVALID_REPLACEMENT, PATTERN_LIMIT, UNSUPPORTED_CONSTRUCT},
+use std::sync::Arc;
+
+use ::regex::{Regex, RegexBuilder};
+use regex_syntax::ast::{ErrorKind, parse::ParserBuilder};
+use rtdb_budget::{
+    allocation::{AllocationScope, checked_add, checked_mul},
+    credit::{FundedVec, try_push},
+    memory::MemoryReservation,
 };
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{
+    error::{Anomaly, Result},
+    value::Value,
+};
+
+use crate::errors::{INVALID_PATTERN, INVALID_REPLACEMENT, PATTERN_LIMIT, UNSUPPORTED_CONSTRUCT};
 
 /// Maximum pattern byte length admitted by RTDB.
 pub const PATTERN_BYTES: usize = 64 * 1024;
 
-/// Maximum compiled NFA/DFA size budget passed to `regex::RegexBuilder`.
 const REGEX_SIZE_LIMIT: usize = 10 * 1024 * 1024;
+const QUERY_NFA_LIMIT: usize = 256 * 1024;
+const QUERY_DFA_LIMIT: usize = 64 * 1024;
+const QUERY_NEST_LIMIT: u32 = 128;
+const QUERY_PROGRAM_BYTES: usize = 2 * (QUERY_NFA_LIMIT + QUERY_DFA_LIMIT);
+const REPLACEMENT_BASE_WORK_BYTES: usize = 64 * 1024 * 1024;
+const REPLACEMENT_WORK_PER_INPUT_BYTE: usize = 128;
 
 /// Lower a LIKE pattern with the reference's case-insensitive I class.
 pub fn like_pattern(pattern: &str, escape: Option<char>, case_insensitive: bool) -> Option<String> {
@@ -28,8 +36,14 @@ pub fn like_pattern(pattern: &str, escape: Option<char>, case_insensitive: bool)
             chars.next()?
         } else {
             match ch {
-                '%' => { regex.push_str(".*"); continue; }
-                '_' => { regex.push('.'); continue; }
+                '%' => {
+                    regex.push_str(".*");
+                    continue;
+                }
+                '_' => {
+                    regex.push('.');
+                    continue;
+                }
                 literal => literal,
             }
         };
@@ -47,10 +61,17 @@ pub fn like_pattern(pattern: &str, escape: Option<char>, case_insensitive: bool)
 pub fn binary_like(input: &[u8], pattern: &[u8], allocation: &AllocationScope) -> Result<bool> {
     use rtdb_value::ordered_hex::hex_bytes;
 
-    allocation.reserve(input.len().saturating_mul(2).saturating_add(pattern.len().saturating_mul(8)))?;
+    allocation.reserve(
+        input
+            .len()
+            .saturating_mul(2)
+            .saturating_add(pattern.len().saturating_mul(8)),
+    )?;
     let pattern = hex_bytes(pattern).replace("25", "%").replace("5f", "_");
     let regex = like_pattern(&pattern, None, false).expect("There is no escape character");
-    let compiled = RegexBuilder::new(&regex).size_limit(REGEX_SIZE_LIMIT).build()
+    let compiled = RegexBuilder::new(&regex)
+        .size_limit(REGEX_SIZE_LIMIT)
+        .build()
         .map_err(|error| Anomaly::from_code(crate::errors::REGEX_LIMIT, error.to_string()))?;
     Ok(compiled.is_match(&hex_bytes(input)))
 }
@@ -75,7 +96,10 @@ impl RegexFlags {
                 'm' => parsed.multi_line = true,
                 'x' => parsed.ignore_whitespace = true,
                 other => {
-                    return Err(Anomaly::from_code(crate::errors::INVALID_FLAG, format!("Unsupported regular expression flag '{other}'")));
+                    return Err(Anomaly::from_code(
+                        crate::errors::INVALID_FLAG,
+                        format!("Unsupported regular expression flag '{other}'"),
+                    ));
                 }
             }
         }
@@ -83,333 +107,313 @@ impl RegexFlags {
     }
 }
 
-/// Compiles a Java-compatible query pattern under the query's allocation budget.
-pub fn query_pattern(pattern: &str, flags: &str, allocation: &AllocationScope) -> Result<Pattern> {
-    RegexFlags::parse(flags)?;
-    compile(pattern, flags, Some(allocation))
-}
-
-/// A compiled regular expression in RTDB's linear-time dialect.
-#[derive(Clone, Debug)]
+/// A compiled Rust regular expression with a lease for its program and cache.
+#[derive(Debug)]
 pub struct RegexProgram {
     regex: Regex,
-    captures_len: usize,
+    _reservation: Arc<MemoryReservation>,
 }
 
 impl RegexProgram {
-    /// Compiles `pattern` under `flags`, charging estimated scratch to `allocation`.
-    pub fn compile(
-        pattern: &str,
-        flags: &str,
-        allocation: Option<&AllocationScope>,
-    ) -> Result<Self> {
+    pub fn compile(pattern: &str, flags: &str, allocation: &AllocationScope) -> Result<Self> {
+        let flags = RegexFlags::parse(flags)?;
         if pattern.len() > PATTERN_BYTES {
             return Err(pattern_limit("Pattern exceeds 64 KiB"));
         }
-        let parsed_flags = RegexFlags::parse(flags)?;
-        if let Some(scope) = allocation {
-            let estimate = pattern.len().saturating_mul(64).max(1024);
-            scope.reserve(estimate)?;
-        }
-        if let Some(reason) = detect_unsupported_construct(pattern) {
-            return Err(Anomaly::from_code(UNSUPPORTED_CONSTRUCT, format!("Unsupported non-linear regular expression construct: {reason}")));
-        }
-        let mut builder = RegexBuilder::new(pattern);
-        builder
-            .case_insensitive(parsed_flags.case_insensitive)
-            .dot_matches_new_line(parsed_flags.dot_matches_new_line)
-            .multi_line(parsed_flags.multi_line)
-            .ignore_whitespace(parsed_flags.ignore_whitespace)
-            .size_limit(REGEX_SIZE_LIMIT);
-        let regex = builder.build().map_err(|err| match err {
-            ::regex::Error::CompiledTooBig(_) => {
-                pattern_limit("Compiled regular expression exceeds size limit")
-            }
-            other => Anomaly::from_code(crate::errors::INVALID_PATTERN, other.to_string()),
-        })?;
-        let captures_len = regex.captures_len();
-        Ok(Self { regex, captures_len })
+
+        let mut reservation = allocation.memory_budget().reserve(QUERY_PROGRAM_BYTES)?;
+        let scratch = allocation.scratch();
+        scratch.reserve(pattern.len() * 64)?;
+        let regex = RegexBuilder::new(pattern)
+            .case_insensitive(flags.case_insensitive)
+            .dot_matches_new_line(flags.dot_matches_new_line)
+            .multi_line(flags.multi_line)
+            .ignore_whitespace(flags.ignore_whitespace)
+            .nest_limit(QUERY_NEST_LIMIT)
+            .size_limit(QUERY_NFA_LIMIT)
+            .dfa_size_limit(QUERY_DFA_LIMIT)
+            .build()
+            .map_err(|error| compile_error(pattern, flags, error))?;
+
+        // The PikeVM fallback lazily allocates two tables of capture offsets per NFA state.
+        let capture_cache = checked_mul(2 * QUERY_NFA_LIMIT, regex.captures_len())?;
+        Arc::get_mut(&mut reservation)
+            .expect("regex reservation is still uniquely owned")
+            .grow_to(checked_add(QUERY_PROGRAM_BYTES, capture_cache)?)?;
+        Ok(Self {
+            regex,
+            _reservation: reservation,
+        })
     }
 
-    /// Number of capture slots including group 0 (the whole match).
-    pub fn captures_len(&self) -> usize {
-        self.captures_len
-    }
-
-    /// Returns `true` if `pattern` matches anywhere in `text`.
     pub fn is_match(&self, text: &str) -> bool {
         self.regex.is_match(text)
     }
+}
 
-    /// Searches `text`, reserving bounded work against `allocation`.
-    pub fn search(&self, text: &str, allocation: Option<&AllocationScope>) -> Result<bool> {
-        if let Some(scope) = allocation {
-            scope.reserve(text.len().min(4096))?;
+fn compile_error(pattern: &str, flags: RegexFlags, error: ::regex::Error) -> Anomaly {
+    if matches!(error, ::regex::Error::CompiledTooBig(_)) {
+        return pattern_limit("Compiled regular expression exceeds size limit");
+    }
+    // RegexBuilder exposes syntax diagnostics as strings. Inspect the typed syntax error
+    // to select RTDB's refusal code without coupling it to the diagnostic wording.
+    let parsed = ParserBuilder::new()
+        .ignore_whitespace(flags.ignore_whitespace)
+        .nest_limit(QUERY_NEST_LIMIT)
+        .build()
+        .parse(pattern);
+    let code = match parsed.as_ref().err().map(|error| error.kind()) {
+        Some(ErrorKind::UnsupportedBackreference | ErrorKind::UnsupportedLookAround) => {
+            UNSUPPORTED_CONSTRUCT
         }
-        Ok(self.regex.is_match(text))
+        Some(ErrorKind::NestLimitExceeded(_)) => PATTERN_LIMIT,
+        _ => INVALID_PATTERN,
+    };
+    Anomaly::from_code(code, error.to_string())
+}
+
+/// A compiled pattern and the replacement metadata supplied by the call.
+#[derive(Debug)]
+pub struct CompiledReplacement<'a> {
+    program: RegexProgram,
+    replacement: &'a str,
+}
+
+impl<'a> CompiledReplacement<'a> {
+    pub fn for_call(
+        pattern: &str,
+        replacement: &'a str,
+        tail: &[&Value],
+        allocation: &AllocationScope,
+    ) -> Result<Self> {
+        let flags = match tail {
+            [] => "",
+            [Value::Utf8(flags)] => flags,
+            _ => {
+                return Err(Anomaly::from_code(
+                    crate::errors::UNSUPPORTED_CALL_OPTION,
+                    "REGEXP_REPLACE does not support a start position or occurrence",
+                ));
+            }
+        };
+        let program = RegexProgram::compile(pattern, flags, allocation)?;
+        Ok(Self {
+            program,
+            replacement,
+        })
     }
 
-    /// Applies `template` to every non-overlapping match in `text` without invoking `$` expansion.
-    pub fn replace_all(
-        &self,
-        text: &str,
-        template: &ReplacementTemplate,
-        allocation: Option<&AllocationScope>,
-    ) -> Result<String> {
-        let mut output = String::with_capacity(text.len());
-        let mut last = 0usize;
-        for captures in self.regex.captures_iter(text) {
-            let whole = captures.get(0).expect("capture group 0 is always present");
-            output.push_str(&text[last..whole.start()]);
-            template.expand(&captures, &mut output);
-            last = whole.end();
-            if let Some(scope) = allocation {
-                scope.reserve(output.len().saturating_sub(text.len()))?;
+    pub fn replace(&self, text: &str, allocation: &AllocationScope) -> Result<String> {
+        let regex = &self.program.regex;
+        let scratch = allocation.scratch();
+        scratch.reserve(checked_mul(
+            regex.captures_len(),
+            2 * size_of::<Option<usize>>(),
+        )?)?;
+        let mut captures = regex.capture_locations();
+        let mut output = String::new();
+        let mut parts = None;
+        let mut last = None;
+        let mut start = 0;
+        // A single search is linear, but repeated searches can rescan the remaining suffix.
+        // Bound cumulative search length by a linear function of the input length.
+        let mut remaining_work = REPLACEMENT_BASE_WORK_BYTES
+            .saturating_add(text.len().saturating_mul(REPLACEMENT_WORK_PER_INPUT_BYTE));
+        while start <= text.len() {
+            remaining_work = remaining_work
+                .checked_sub(text.len() - start + 1)
+                .ok_or_else(|| pattern_limit("REGEXP_REPLACE exceeds its search work limit"))?;
+            let Some(found) = regex.captures_read_at(&mut captures, text, start) else {
+                break;
+            };
+            start = found.end();
+            if found.is_empty() {
+                start += text[start..].chars().next().map_or(1, char::len_utf8);
+                if last == Some(found.end()) {
+                    // Rust's UTF-8 iterator skips empty matches adjacent to the previous match.
+                    continue;
+                }
             }
+
+            // Template errors are observable only when the pattern matches.
+            let parts = match &parts {
+                Some(parts) => parts,
+                None => parts.insert(replacement_parts(self.replacement, regex, &scratch)?),
+            };
+            append(
+                &mut output,
+                &text[last.unwrap_or(0)..found.start()],
+                allocation,
+            )?;
+            for part in parts {
+                let piece = match part {
+                    ReplacementPart::Literal(literal) => literal,
+                    ReplacementPart::Group(group) => {
+                        captures.get(*group).map_or("", |(a, b)| &text[a..b])
+                    }
+                };
+                append(&mut output, piece, allocation)?;
+            }
+            last = Some(found.end());
         }
-        output.push_str(&text[last..]);
-        if let Some(scope) = allocation {
-            scope.reserve(output.len())?;
-        }
+        append(&mut output, &text[last.unwrap_or(0)..], allocation)?;
         Ok(output)
     }
 }
 
-/// One piece of a parsed `REGEXP_REPLACE` replacement template (Pass H D26r).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ReplacementPart {
-    Literal(String),
-    WholeMatch,
-    /// Capturing group index in `1..=9`, validated against the pattern's group count at bind.
-    Group(u8),
+enum ReplacementPart<'a> {
+    Literal(&'a str),
+    Group(usize),
 }
 
-/// A parsed `REGEXP_REPLACE` replacement template.
-///
-/// Uses PostgreSQL replacement references (`\1`..`\9`, `\&`, `\\`); `$` is an ordinary literal.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReplacementTemplate {
-    parts: Vec<ReplacementPart>,
-}
-
-impl ReplacementTemplate {
-    /// Parses `template` against `captures_len` (which includes group 0).
-    /// Any reference `\1`..`\9` whose index is `>= captures_len` refuses at bind.
-    pub fn parse(template: &str, captures_len: usize) -> Result<Self> {
-        let mut parts = Vec::new();
-        let mut literal = String::new();
-        let mut chars = template.chars();
-        while let Some(ch) = chars.next() {
-            if ch != '\\' {
-                literal.push(ch);
-                continue;
+fn replacement_parts<'a>(
+    mut template: &'a str,
+    regex: &Regex,
+    scratch: &AllocationScope,
+) -> Result<FundedVec<ReplacementPart<'a>>> {
+    let mut parts = FundedVec::new_in(scratch.allocator());
+    while !template.is_empty() {
+        let boundary = template.find(['$', '\\']).unwrap_or(template.len());
+        if boundary != 0 {
+            try_push(&mut parts, ReplacementPart::Literal(&template[..boundary]))?;
+            template = &template[boundary..];
+            continue;
+        }
+        let (prefix, rest) = template.split_at(1);
+        let numeric = rest.starts_with(|ch: char| ch.is_ascii_digit());
+        if numeric {
+            let count = regex.captures_len();
+            let digits = rest.bytes().take_while(u8::is_ascii_digit);
+            let mut group = 0;
+            let mut consumed = 0;
+            for digit in digits {
+                let next = group * 10 + usize::from(digit - b'0');
+                if next >= count {
+                    if consumed == 0 {
+                        return Err(invalid_replacement(format!(
+                            "Replacement references undefined capture group {next}"
+                        )));
+                    }
+                    break;
+                }
+                group = next;
+                consumed += 1;
             }
-            let Some(next) = chars.next() else {
-                return Err(Anomaly::from_code(INVALID_REPLACEMENT, "Replacement template ends with a trailing backslash"));
+            try_push(&mut parts, ReplacementPart::Group(group))?;
+            template = &rest[consumed..];
+        } else if prefix == "\\" {
+            let Some(ch) = rest.chars().next() else {
+                return Err(invalid_replacement(
+                    "Replacement template ends with a trailing backslash",
+                ));
             };
-            match next {
-                '\\' => literal.push('\\'),
-                '&' => {
-                    if !literal.is_empty() {
-                        parts.push(ReplacementPart::Literal(std::mem::take(&mut literal)));
-                    }
-                    parts.push(ReplacementPart::WholeMatch);
-                }
-                '1'..='9' => {
-                    let group = (next as u8) - b'0';
-                    if usize::from(group) >= captures_len {
-                        return Err(Anomaly::from_code(INVALID_REPLACEMENT, format!("Replacement references undefined capture group \\{group}")));
-                    }
-                    if !literal.is_empty() {
-                        parts.push(ReplacementPart::Literal(std::mem::take(&mut literal)));
-                    }
-                    parts.push(ReplacementPart::Group(group));
-                }
-                other => {
-                    return Err(Anomaly::from_code(INVALID_REPLACEMENT, format!("Unsupported escape sequence '\\{other}' in replacement template")));
-                }
-            }
-        }
-        if !literal.is_empty() {
-            parts.push(ReplacementPart::Literal(literal));
-        }
-        Ok(Self { parts })
-    }
-
-    /// Returns the parsed replacement pieces.
-    pub fn parts(&self) -> &[ReplacementPart] {
-        &self.parts
-    }
-
-    /// Expands this template directly against `captures`, never invoking `regex`'s `$` expander.
-    pub fn expand(&self, captures: &Captures<'_>, output: &mut String) {
-        for part in &self.parts {
-            match part {
-                ReplacementPart::Literal(text) => output.push_str(text),
-                ReplacementPart::WholeMatch => {
-                    if let Some(m) = captures.get(0) {
-                        output.push_str(m.as_str());
-                    }
-                }
-                ReplacementPart::Group(index) => {
-                    if let Some(m) = captures.get(usize::from(*index)) {
-                        output.push_str(m.as_str());
-                    }
-                }
-            }
+            try_push(&mut parts, ReplacementPart::Literal(&rest[..ch.len_utf8()]))?;
+            template = &rest[ch.len_utf8()..];
+        } else if let Some((name, tail)) =
+            rest.strip_prefix('{').and_then(|rest| rest.split_once('}'))
+        {
+            let group = regex
+                .capture_names()
+                .position(|candidate| candidate == Some(name))
+                .ok_or_else(|| {
+                    invalid_replacement(format!(
+                        "Replacement references undefined capture group {name:?}"
+                    ))
+                })?;
+            try_push(&mut parts, ReplacementPart::Group(group))?;
+            template = tail;
+        } else {
+            return Err(invalid_replacement(
+                "Expected a capture reference after '$' in replacement template",
+            ));
         }
     }
+    Ok(parts)
 }
 
-/// A compiled `(RegexProgram, ReplacementTemplate)` pair validated together at bind.
-#[derive(Clone, Debug)]
-pub struct CompiledReplacement {
-    program: RegexProgram,
-    template: ReplacementTemplate,
+fn append(output: &mut String, text: &str, allocation: &AllocationScope) -> Result<()> {
+    let len = checked_add(output.len(), text.len())?;
+    if len > output.capacity() {
+        let capacity = len.max(output.capacity().saturating_mul(2));
+        allocation.reserve(capacity - output.capacity())?;
+        output.reserve_exact(capacity - output.len());
+    }
+    output.push_str(text);
+    Ok(())
 }
 
-impl CompiledReplacement {
-    pub fn compile(
-        pattern: &str,
-        replacement: &str,
-        flags: &str,
-        allocation: Option<&AllocationScope>,
-    ) -> Result<Self> {
-        let program = RegexProgram::compile(pattern, flags, allocation)?;
-        let template = ReplacementTemplate::parse(replacement, program.captures_len())?;
-        Ok(Self { program, template })
-    }
-
-    /// Compiles a replacement after admitting the optional call arguments.
-    pub fn for_call(
-        pattern: &str, replacement: &str, tail: &[&rtdb_value::value::Value], allocation: &AllocationScope,
-    ) -> Result<rtdb_java_regex::CompiledReplacement> {
-        let flags = match tail {
-            [] => "",
-            [rtdb_value::value::Value::Utf8(flags)] => flags,
-            _ => return Err(Anomaly::from_code(crate::errors::UNSUPPORTED_CALL_OPTION,
-                "REGEXP_REPLACE does not support a start position or occurrence")),
-        };
-        RegexFlags::parse(flags)?;
-        compile_replacement(pattern, replacement, flags, Some(allocation))
-    }
-
-    pub fn replace(&self, text: &str, allocation: Option<&AllocationScope>) -> Result<String> {
-        self.program.replace_all(text, &self.template, allocation)
-    }
+fn invalid_replacement(message: impl Into<String>) -> Anomaly {
+    Anomaly::from_code(INVALID_REPLACEMENT, message)
 }
 
-pub fn pattern_limit(message: impl Into<String>) -> Anomaly {
+fn pattern_limit(message: impl Into<String>) -> Anomaly {
     Anomaly::from_code(PATTERN_LIMIT, message)
-}
-
-fn detect_unsupported_construct(pattern: &str) -> Option<&'static str> {
-    let bytes = pattern.as_bytes();
-    let mut i = 0usize;
-    let mut in_class = false;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if b == b'\\' {
-            if let Some(&next) = bytes.get(i + 1) {
-                if !in_class && (b'1'..=b'9').contains(&next) {
-                    return Some("backreference");
-                }
-                if !in_class && next == b'k' && bytes.get(i + 2) == Some(&b'<') {
-                    return Some("named backreference");
-                }
-                i += 2;
-                continue;
-            }
-            break;
-        }
-        if b == b'[' && !in_class {
-            in_class = true;
-            i += 1;
-            continue;
-        }
-        if b == b']' && in_class {
-            in_class = false;
-            i += 1;
-            continue;
-        }
-        if !in_class {
-            if b == b'(' && bytes.get(i + 1) == Some(&b'?') {
-                match (bytes.get(i + 2), bytes.get(i + 3)) {
-                    (Some(b'=' | b'!'), _) => return Some("lookahead"),
-                    (Some(b'<'), Some(b'=' | b'!')) => return Some("lookbehind"),
-                    (Some(b'>'), _) => return Some("atomic group"),
-                    _ => {}
-                }
-            }
-            if matches!(b, b'*' | b'+' | b'?' | b'}') && bytes.get(i + 1) == Some(&b'+') {
-                return Some("possessive quantifier");
-            }
-        }
-        i += 1;
-    }
-    None
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_value::error::{BusyKind, Kind};
 
     #[test]
-    fn flags_accept_ismx_and_refuse_unknown_flags() {
-        let flags = RegexFlags::parse("ismx").unwrap();
-        assert!(flags.case_insensitive);
-        assert!(flags.dot_matches_new_line);
-        assert!(flags.multi_line);
-        assert!(flags.ignore_whitespace);
+    fn query_patterns_apply_flags_and_admit_compilation() {
+        let scope = AllocationScope::new(&MemoryBudget::new(1 << 22)).unwrap();
+        let program = RegexProgram::compile("^ a . b $", "ismx", &scope).unwrap();
+        assert!(program.is_match("ignored\nA\nb\nignored"));
+        assert!(!program.is_match("a\\nb"));
+        assert_eq!(
+            RegexProgram::compile("a", "g", &scope).unwrap_err().code,
+            crate::errors::INVALID_FLAG
+        );
+        assert_eq!(
+            RegexProgram::compile(&"a".repeat(PATTERN_BYTES + 1), "", &scope)
+                .unwrap_err()
+                .code,
+            PATTERN_LIMIT
+        );
+        assert_eq!(
+            RegexProgram::compile(r"\w{100000}", "", &scope)
+                .unwrap_err()
+                .code,
+            PATTERN_LIMIT
+        );
 
-        for bad in ["g", "u", "d", "U", "ig"] {
-            let err = RegexFlags::parse(bad).unwrap_err();
-            assert_eq!(err.code.name, "rtdb.regex/invalid-flag", "{bad}");
-        }
+        let memory = MemoryBudget::new(1 << 20);
+        let tight = AllocationScope::new(&memory).unwrap();
+        let error = RegexProgram::compile("(a)", "", &tight).unwrap_err();
+        assert!(error.is(&Kind::Busy(BusyKind::ResourceExhausted)));
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[test]
-    fn non_linear_constructs_refuse_at_bind() {
-        for pattern in [
-            r"(a)\1",
-            r"(?=a)",
-            r"(?!a)",
-            r"(?<=a)",
-            r"(?<!a)",
-            r"(?>a+)",
-            r"a++",
-            r"a*+",
-            r"a?+",
-            r"a{1,2}+",
-        ] {
-            let err = RegexProgram::compile(pattern, "", None).unwrap_err();
-            assert_eq!(err.code.name, "rtdb.regex/unsupported-construct", "{pattern}");
-        }
+    fn replacement_keeps_rust_match_priority_and_accounts_for_output() {
+        let scope = AllocationScope::new(&MemoryBudget::new(1 << 22)).unwrap();
+        let replacement = CompiledReplacement::for_call("a.*z|a+", "[$0]", &[], &scope).unwrap();
+        assert_eq!(
+            replacement.replace("aa azaa", &scope).unwrap(),
+            "[aa az][aa]"
+        );
+
+        let expansion = "x".repeat(8192);
+        let replacement = CompiledReplacement::for_call(".", &expansion, &[], &scope).unwrap();
+        let memory = MemoryBudget::new(1 << 20);
+        let allocation = AllocationScope::new(&memory).unwrap();
+        let error = replacement
+            .replace(&"a".repeat(256), &allocation)
+            .unwrap_err();
+        assert!(error.is(&Kind::Busy(BusyKind::ResourceExhausted)));
+        drop(allocation);
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[test]
-    fn replacement_template_uses_postgres_references_and_treats_dollar_literally() {
-        let compiled =
-            CompiledReplacement::compile(r"([a-z]+)-([0-9]+)", r"$\1/$1/\&/\\\2", "", None)
-                .unwrap();
-        assert_eq!(
-            compiled.replace("foo-42 bar-7", None).unwrap(),
-            r"$foo/$1/foo-42/\42 $bar/$1/bar-7/\7"
-        );
-
-        let err = CompiledReplacement::compile(r"(a)", r"\2", "", None).unwrap_err();
-        assert_eq!(err.code.name, "rtdb.regex/undefined-group");
-
-        assert_eq!(
-            CompiledReplacement::compile(r"a", r"\", "", None).unwrap_err().code.name,
-            "rtdb.regex/invalid-replacement"
-        );
-        assert_eq!(
-            CompiledReplacement::compile(r"a", r"\x", "", None).unwrap_err().code.name,
-            "rtdb.regex/invalid-replacement"
-        );
-
-        let named = CompiledReplacement::compile(r"(?P<word>[a-z]+)", r"[\1]", "", None).unwrap();
-        assert_eq!(named.replace("hi", None).unwrap(), "[hi]");
+    fn replacement_bounds_cumulative_search_work() {
+        let scope = AllocationScope::new(&MemoryBudget::new(1 << 22)).unwrap();
+        let replacement = CompiledReplacement::for_call("a.*z|a", "x", &[], &scope).unwrap();
+        let error = replacement
+            .replace(&"a".repeat(12_000), &scope)
+            .unwrap_err();
+        assert_eq!(error.code, PATTERN_LIMIT);
     }
 }

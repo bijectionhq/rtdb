@@ -184,6 +184,18 @@ pub const INVALID_PATTERN: Code = Code::new(
     "rtdb.regex/invalid-pattern",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+pub const INVALID_REPLACEMENT: Code = Code::new(
+    "rtdb.regex/invalid-replacement",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const PATTERN_LIMIT: Code = Code::new(
+    "rtdb.regex/pattern-limit",
+    Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)),
+);
+pub const UNSUPPORTED_CONSTRUCT: Code = Code::new(
+    "rtdb.regex/unsupported-construct",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
 pub const REQUIRES_INDEX: Code = Code::new(
     "rtdb.search/requires-index",
     Kind::Incorrect(IncorrectKind::Invalid),

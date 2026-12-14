@@ -206,7 +206,7 @@ async fn computed_join_keys_finish_first_column_before_preparing_second_column()
     ]).unwrap();
     let second = Expr::binary(BinaryOp::Eq, second_key, right_key);
     let mut cursor = open(join(Arc::clone(&left), Arc::clone(&right), JoinKind::Inner, Some(second.clone())), &execution).await;
-    assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "rtdb.lang/illegal-argument-exception");
+    assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "rtdb.regex/invalid-pattern");
     drop(cursor);
     let mut cursor = open(join(left,right,JoinKind::Inner,Some(Expr::binary(BinaryOp::And,first,second))),&execution).await;
     assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.lang/division-by-zero");

@@ -672,8 +672,7 @@ impl<'a> ProgramRun<'a> {
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<Vec<Value>> {
-        use rtdb_java_regex::Pattern;
-        use rtdb_lang::{errors, regex::query_pattern};
+        use rtdb_lang::{errors, regex::RegexProgram};
 
         let [text, pattern, flag] = args else {
             return Err(Anomaly::from_code(errors::FUNCTION_TYPE_MISMATCH, "LIKE_REGEX requires text, pattern and flags"));
@@ -693,26 +692,22 @@ impl<'a> ProgramRun<'a> {
             .collect();
         let wanted = RowMask::Indices(rows.iter().map(|&(_, row)| row).collect());
         let patterns = self.eval_node_masked(pattern, batch, &wanted, ctx)?;
-        let mut compiled = std::collections::HashMap::<&str, std::sync::Arc<Pattern>>::new();
+        let mut compiled = std::collections::HashMap::<&str, RegexProgram>::new();
         let mut matched = Vec::new();
         for ((position, row), pattern) in rows.into_iter().zip(&patterns) {
             let Value::Utf8(pattern) = pattern else {
                 if is_null(pattern) { continue; }
                 return Err(Anomaly::from_code(errors::FUNCTION_TYPE_MISMATCH, "LIKE_REGEX requires a text pattern"));
             };
-            let program = match compiled.entry(pattern.as_str()) {
-                std::collections::hash_map::Entry::Occupied(entry) => entry.get().clone(),
-                std::collections::hash_map::Entry::Vacant(entry) => {
-                    let program = std::sync::Arc::new(query_pattern(pattern, flags, ctx.allocation)?);
-                    entry.insert(program).clone()
-                },
-            };
-            matched.push((position, row, program));
+            if let std::collections::hash_map::Entry::Vacant(entry) = compiled.entry(pattern.as_str()) {
+                entry.insert(RegexProgram::compile(pattern, flags, ctx.allocation)?);
+            }
+            matched.push((position, row, pattern.as_str()));
         }
         let wanted = RowMask::Indices(matched.iter().map(|&(_, row, _)| row).collect());
-        for ((position, _, program), text) in matched.into_iter().zip(self.eval_node_masked(text, batch, &wanted, ctx)?) {
+        for ((position, _, pattern), text) in matched.into_iter().zip(self.eval_node_masked(text, batch, &wanted, ctx)?) {
             result[position] = match text {
-                Value::Utf8(text) => Value::Bool(program.search(&text, Some(ctx.allocation))?),
+                Value::Utf8(text) => Value::Bool(compiled[pattern].is_match(&text)),
                 Value::Null | Value::Undefined => Value::Null,
                 _ => return Err(Anomaly::from_code(errors::FUNCTION_TYPE_MISMATCH, "LIKE_REGEX requires text input")),
             };

@@ -285,11 +285,16 @@ async fn string_null_policy_is_preserved_when_system_table_columns_narrow_at_exe
 }
 
 #[tokio::test]
-async fn regexp_replace_uses_java_replacement_template_syntax() {
+async fn regexp_replace_expands_capture_references() {
     assert_eq!(query("SELECT REGEXP_REPLACE('a b a','a','x')").await.unwrap(), [vec![text("x b x")]]);
     assert_eq!(query(r"SELECT REGEXP_REPLACE('ab','(a)(b)','$2$1')").await.unwrap(), [vec![text("ba")]]);
     assert_eq!(query(r"SELECT REGEXP_REPLACE('xx','x','\$1')").await.unwrap(), [vec![text("$1$1")]]);
     assert_eq!(query(r"SELECT REGEXP_REPLACE(NULL,'x','$1')").await.unwrap(), [vec![V::Null]]);
+    assert_eq!(
+        query(r"SELECT REGEXP_REPLACE('ab','(?<first>a)(b)','\2${first}')").await.unwrap(),
+        [vec![text("ba")]]
+    );
+    assert_eq!(query(r"SELECT REGEXP_REPLACE('yy','x','$2')").await.unwrap(), [vec![text("yy")]]);
     let error = query(r"SELECT REGEXP_REPLACE('xx','x','$2')").await.unwrap_err();
     assert_eq!(error.code.name, "rtdb.regex/invalid-replacement");
 }
