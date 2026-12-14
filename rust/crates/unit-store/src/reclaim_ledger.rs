@@ -1062,10 +1062,8 @@ impl<'a> CollectionRecords<'a> {
         let root_prefix: [u8; 8] = retirement.root[..8].try_into().expect("32-byte digest has 8-byte prefix");
         let key = CollectionKey::Retirement { database, at: retirement.at, root_prefix }.encode()?;
         let bytes = retirement.encode()?;
-        match self.store.put(&key, bytes).await {
-            Ok(()) | Err(StorageError::ConflictingObject(_)) => Ok(()),
-            Err(error) => Err(error.into()),
-        }
+        self.store.put(&key, bytes).await?;
+        Ok(())
     }
 
     /// Lists and decodes `database`'s pending retirements, oldest root first. Refuses any unknown or malformed key.

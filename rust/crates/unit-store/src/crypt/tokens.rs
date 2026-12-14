@@ -51,14 +51,6 @@ impl TokenKey {
         self.generation
     }
 
-    /// Verifies the wrapped key under its generation without delivering key material.
-    pub(crate) async fn verify_wrapping(&self, keys: &dyn KeyService) -> Result<()> {
-        keys.unwrap(self.generation, &self.wrapped, &wrapping_context(self.generation))
-            .await
-            .map(drop)
-            .map_err(record_key_failure)
-    }
-
     pub fn encode(&self) -> Vec<u8> {
         let mut bytes = KEY_FORMAT.to_vec();
         bytes.extend_from_slice(&self.generation.space.0);

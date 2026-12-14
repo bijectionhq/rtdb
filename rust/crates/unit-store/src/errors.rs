@@ -5,7 +5,6 @@ use rtdb_value::error::{Code, ConflictKind, FaultKind, IncorrectKind, Interrupte
 pub const ALLOCATION_EXHAUSTED: Code = Code::new("rtdb.storage/allocation-exhausted", Kind::Fault(FaultKind::Internal));
 pub const ALLOCATION_FILE_LENGTH: Code =
     Code::new("rtdb.storage/allocation-file-length", Kind::Fault(FaultKind::Internal));
-pub const BACKUP_OBJECT_VERSION: Code = Code::new("rtdb.store/backup-object-version", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const BIRTH_RECORD: Code = Code::new("rtdb/birth-record", Kind::Fault(FaultKind::Internal));
 pub const BIRTH_RECORD_FORMAT: Code = Code::new("rtdb/birth-record-format", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const CLAIM_RANDOMNESS: Code = Code::new("rtdb/claim-randomness", Kind::Fault(FaultKind::Internal));
@@ -16,7 +15,6 @@ pub const COLLECTION_KEY: Code = Code::new("rtdb/collection-key", Kind::Fault(Fa
 pub const CURSOR_EXPIRED: Code = Code::new("rtdb/cursor-expired", Kind::NotFound(NotFoundKind::NotFound));
 pub const DISPOSAL_TOMBSTONE: Code = Code::new("rtdb/disposal-tombstone", Kind::Fault(FaultKind::Internal));
 pub const EMPTY_RECORD: Code = Code::new("rtdb.unit-store/empty-record", Kind::Fault(FaultKind::Internal));
-pub const FILE_SIZE: Code = Code::new("rtdb.store/file-size", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const FORMAT_UNSUPPORTED: Code = Code::new("rtdb/format-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const FORK_EDGE_MISSING: Code = Code::new("rtdb/fork-edge-missing", Kind::Fault(FaultKind::Internal));
 pub const FORK_PARENT_CONFLICT: Code = Code::new("rtdb/fork-parent-conflict", Kind::Fault(FaultKind::Internal));

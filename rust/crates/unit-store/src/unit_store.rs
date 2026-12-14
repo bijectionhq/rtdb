@@ -24,7 +24,7 @@ pub use super::plaintext_cache::PlaintextTier;
 use super::plaintext_cache::{CacheInsertion, EntryTag, ExpectedDigest, PlaintextCache};
 use crate::{keyrings::ObjectErasure, keyrings::PublicationKeys, keyrings::UnitKeyrings, unit, unit::FIXED_BYTES, unit::UnitHeader};
 use rtdb_store::{
-    ExpectedObject, ObjectObservation, ObjectRead, ObservedRead, StoredObject, UploadStaging, digest_mismatch, sha256,
+    ExpectedObject, ObjectRead, StoredObject, UploadStaging, digest_mismatch, sha256,
     wrong_size,
     fork_upload::{ForkUpload, ForkUploadSettler, UploadOutcome, staging::WritingForkStaging},
 };
@@ -722,7 +722,10 @@ impl UnitStore {
             let ctx = self.read_ctx.current();
             return self.inner.read_object(key, ObjectRead::Expecting(expected), &ctx).await;
         }
-        if let Some(view) = PageView::parse(key)? { return self.read_view(&view).await }
+        if let Some(view) = PageView::parse(key)? {
+            let bytes = self.read_view(&view).await?;
+            return if sha256(&bytes) == *expected { Ok(bytes) } else { Err(digest_mismatch(key)) };
+        }
         if let Some(plaintext) = self.cached(key, Some(ExpectedDigest::Plaintext(expected))) {
             return Ok(plaintext);
         }
@@ -743,7 +746,9 @@ impl UnitStore {
             let ctx = self.read_ctx.current();
             return self.inner.read_object(key, ObjectRead::Sealed(expected), &ctx).await;
         }
-        if let Some(view) = PageView::parse(key)? { return self.read_view(&view).await }
+        if PageView::parse(key)?.is_some() {
+            return Err(Error::Unsupported("A page view has no sealed representation".into()));
+        }
         if let Some(plaintext) = self.cached(key, Some(ExpectedDigest::Sealed(&expected.sha256))) {
             return Ok(plaintext);
         }
@@ -794,18 +799,17 @@ impl UnitStore {
         Ok(StoredObject { key: key.clone(), size: length })
     }
 
-    /// Current metadata for `key` from the provider; a missing key is `Error::MissingObject`.
+    /// Current logical size from the provider. A view has the length of its base unit.
     pub async fn head_fresh(&self, key: &ObjectKey) -> Result<StoredObject> {
+        let ctx = self.read_ctx.current();
         if !sealed_family(key)? {
-            let ctx = self.read_ctx.current();
             return self.inner.head_fresh(key, &ctx).await;
         }
-        self.head(key).await
-    }
-
-    /// A fresh metadata read; a unit store observes no provider version for it.
-    pub async fn observe_head(&self, key: &ObjectKey) -> Result<ObjectObservation<StoredObject>> {
-        Ok(ObjectObservation { value: self.head_fresh(key).await?, version: None })
+        let view = PageView::parse(key)?;
+        let base = view.as_ref().map_or(key, PageView::base);
+        self.inner.head_fresh(base, &ctx).await?;
+        let fixed = self.inner.units.read(base, Some(0..FIXED_BYTES as u64), &ctx).await?;
+        Ok(StoredObject { key: key.clone(), size: unit::plaintext_length(base, &fixed)? })
     }
 
     /// Reads an object's bytes as `read` asks; see [`ObjectRead`] for what each variant may be served from.
@@ -830,15 +834,6 @@ impl UnitStore {
         let bytes = self.read_fresh(key).await?;
         if bytes.len() != length { return Err(wrong_size(key, length)); }
         Ok(bytes)
-    }
-
-    /// Reads bytes with the physical version of the response that supplied them: a unit store identifies none.
-    pub async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> Result<ObjectObservation<Bytes>> {
-        let value = match read {
-            ObservedRead::Exact(length) => self.read_fresh_exact(key, length).await?,
-            ObservedRead::Range(range) => self.read_range(key, range).await?,
-        };
-        Ok(ObjectObservation { value, version: None })
     }
 
     /// Fresh bytes of a plaintext-family object and the tag a [`Self::replace`] or [`Self::delete_tagged`] of them
@@ -896,11 +891,7 @@ impl UnitStore {
     pub async fn delete(&self, key: &ObjectKey) -> Result<()> {
         KeyFamily::of(key)?;
         if PageView::parse(key)?.is_some() { return Err(Error::InvalidKey(key.to_string())) }
-        let tiers = self.tiers(key);
-        if let Some(tiers) = tiers { tiers.forget(key); }
-        self.inner.delete(key).await?;
-        if let Some(tiers) = tiers { tiers.forget(key); }
-        Ok(())
+        self.inner.delete(key).await
     }
 
     /// Publishes the unit `name`: a data file, catalog page or derived artefact, laid out in pages as `pager` declares,
@@ -1346,7 +1337,9 @@ impl ProviderBackend {
             FamilySpace::Register => {
                 let ctx = ReadContext::foreground();
                 if let Some((_, tag)) = self.registers.get_tagged(key, &ctx).await? {
-                    let _ = self.registers.delete_tagged(key, &tag).await?;
+                    if !self.registers.delete_tagged(key, &tag).await? {
+                        return Err(Error::Remote { key: key.to_string(), message: "The register changed during deletion".into() });
+                    }
                 }
                 Ok(())
             }
@@ -1905,6 +1898,12 @@ mod tests {
         assert_eq!(&store.read_source(UnitSource::View(&page_view), Some((page as u64 - 4)..(page as u64 + 4))).await.unwrap()[..], &[1, 1, 1, 1, 0xee, 0xee, 0xee, 0xee]);
         assert_eq!(store.header_of_source(UnitSource::View(&page_view)).await.unwrap().seal, seal);
         assert_eq!(&store.read_object(&view, ObjectRead::Whole).await.unwrap()[..], &expected[..]);
+        let digest = sha256(&expected);
+        assert_eq!(store.read_object(&view, ObjectRead::Expecting(&digest)).await.unwrap(), expected);
+        assert!(store.read_object(&view, ObjectRead::Expecting(&sha256(&original))).await.is_err());
+        let sealed = ExpectedObject { sha256: digest, length: Some(original.len() as u64) };
+        assert!(matches!(store.read_object(&view, ObjectRead::Sealed(&sealed)).await, Err(Error::Unsupported(_))));
+        assert_eq!(store.head_fresh(&view).await.unwrap().size, original.len() as u64);
         assert_eq!(store.head(&view).await.unwrap().size, original.len() as u64);
         assert_eq!(&store.read_object(&view, ObjectRead::Range((page as u64 - 4)..(page as u64 + 4))).await.unwrap()[..], &[1, 1, 1, 1, 0xee, 0xee, 0xee, 0xee]);
         assert_eq!(&store.read_object(&base, ObjectRead::Range(0..4)).await.unwrap()[..], &[1; 4], "the base's other pages open for everyone");

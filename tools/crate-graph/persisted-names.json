@@ -1630,8 +1630,6 @@
    "rtdb.storage/successor-moved",
    "rtdb.storage/task",
    "rtdb.storage/unsupported",
-   "rtdb.store/backup-object-version",
-   "rtdb.store/file-size",
    "rtdb.store/key-grant",
    "rtdb.store/purge-retention",
    "rtdb.temporal/ceiling-size",
@@ -16045,6 +16043,13 @@
     "error.code rtdb/database-reference-format"
    ],
    "reason": "S3-R11 retires the placed owner-reference mechanism and refuses a stored entry with rtdb.erasure/owner-reference."
+  },
+  {
+   "names": [
+    "error.code rtdb.store/backup-object-version",
+    "error.code rtdb.store/file-size"
+   ],
+   "reason": "The uncalled token-key version-observation path could never return a physical version and has been removed."
   }
  ]
 }

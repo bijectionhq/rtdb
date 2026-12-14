@@ -5893,7 +5893,16 @@ class ShellTests(unittest.TestCase):
         )
         admission = "fork.admit(&upload).await.map_err(staging_error)?;"
         allocation = "let token = units.allocate_fork(key, upload.id, size).await?;"
-        attach = "let attached = fork.attach(&upload, token.clone()).await.map_err(staging_error)?;"
+        attach = """let attached = match fork.attach(&upload, token.clone()).await {
+        Ok(attached) => attached,
+        Err(error) => {
+            match units.cancel_fork(key, upload.id, &token).await {
+                Ok(rtdb_blob::ForkCancellation::Fenced) => {}
+                outcome => tracing::warn!(%key, ?outcome, "Could not confirm cancellation of the unattached fork upload"),
+            }
+            return Err(staging_error(error));
+        }
+    };"""
         transfer = "let published = units.transfer_fork(key, upload.id, &token, payload, digest, size).await?;"
         self.check_rejected_replacements(
             shell, "the upload is recorded before the provider may receive its bytes",

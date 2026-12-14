@@ -1,15 +1,12 @@
 use crate::unit_store::UnitStore;
-use rtdb_store::ObservedRead;
 use rtdb_store::ObjectRead;
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use async_trait::async_trait;
 use {rtdb_keys::database_keys::DatabaseKeys, crate::crypt::tokens::{TokenKey, WrappedTokenKeys}};
-use bytes::Bytes;
-use rtdb_store::{ObjectObservation, ObjectVersionHold};
 use rtdb_blob::{error::Error, key::ObjectKey};
 use crate::passthrough::Passthrough;
-use {rtdb_value::{error::{Anomaly, Result}, position::PhysicalObjectVersion}, rtdb_value::coord::SpaceId, rtdb_keys::names::KeyName};
+use {rtdb_value::{error::{Anomaly, Result}}, rtdb_value::coord::SpaceId, rtdb_keys::names::KeyName};
 
 pub struct StoredTokenKeys {
     store: Arc<UnitStore>,
@@ -31,16 +28,6 @@ impl StoredTokenKeys {
 
     fn path(&self, number: u64) -> Result<ObjectKey> {
         Ok(self.write(number)?.key().clone())
-    }
-
-    /// Authenticates the token key envelope version returned by the key store.
-    /// When `hold` is supplied, verifies the hold on that version.
-    pub(crate) async fn read_object_version(
-        &self, number: u64, keys: &DatabaseKeys, hold: Option<&dyn ObjectVersionHold>,
-    ) -> Result<PhysicalObjectVersion> {
-        let (bytes, version) = read_versioned_bytes(self.store.as_ref(), &self.path(number)?, TokenKey::MAX_ENCODED_BYTES, hold).await?;
-        self.decode(number, &bytes)?.verify_wrapping(keys.service().as_ref()).await?;
-        Ok(version)
     }
 
     fn decode(&self, number: u64, bytes: &[u8]) -> Result<TokenKey> {
@@ -91,21 +78,6 @@ impl WrappedTokenKeys for StoredTokenKeys {
             Err(error) => Err(error.into()),
         }
     }
-}
-
-async fn read_versioned_bytes(
-    store: &UnitStore, key: &ObjectKey, limit: usize, hold: Option<&dyn ObjectVersionHold>,
-) -> Result<(Bytes, PhysicalObjectVersion)> {
-    let size = usize::try_from(store.head_fresh(key).await?.size).ok().filter(|size| *size <= limit)
-        .ok_or_else(|| Anomaly::from_code(crate::errors::FILE_SIZE, "The encrypted object exceeds the read budget"))?;
-    let ObjectObservation { value, version } = store.observe_object(key, ObservedRead::Exact(size)).await?;
-    let version = version.ok_or_else(|| Anomaly::from_code(
-        crate::errors::BACKUP_OBJECT_VERSION, "The provider did not identify an immutable version of the backup object",
-    ))?;
-    if let Some(hold) = hold {
-        hold.require_held(key, &version).await?;
-    }
-    Ok((value, version))
 }
 
 fn unavailable() -> Anomaly {

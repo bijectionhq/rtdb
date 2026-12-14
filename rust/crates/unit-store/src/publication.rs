@@ -9,7 +9,7 @@
 //! the stored bytes' SHA-256 digest against the intent.
 
 use crate::unit_store::UnitStore;
-use std::{path::Path, sync::Arc};
+use std::{collections::BTreeSet, path::Path, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_blob::{
@@ -84,7 +84,7 @@ pub struct UploadTag {
     store: Arc<UnitStore>,
     database: Uuid,
     origin: TagOrigin,
-    claimed: Arc<std::sync::Mutex<Vec<ObjectKey>>>,
+    claimed: Arc<parking_lot::Mutex<BTreeSet<ObjectKey>>>,
 }
 
 impl UploadTag {
@@ -93,7 +93,7 @@ impl UploadTag {
             store,
             database,
             origin,
-            claimed: Arc::new(std::sync::Mutex::new(Vec::new())),
+            claimed: Arc::new(parking_lot::Mutex::new(BTreeSet::new())),
         }
     }
 
@@ -136,10 +136,7 @@ impl UploadTag {
                     )
                     .await
                     .map_err(|error| Error::Task(error.to_string()))?;
-                self.claimed
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .push(claimed.claim_key().clone());
+                self.claimed.lock().insert(claimed.claim_key().clone());
                 Ok(())
             }
         }
@@ -148,12 +145,11 @@ impl UploadTag {
     /// Releases every `Claimant::EraseJob` claim recorded by this pass once its keyring swap names
     /// the uploaded successors.
     pub async fn release_all(&self) -> rtdb_value::error::Result<()> {
-        let claim_keys = std::mem::take(
-            &mut *self.claimed.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
-        );
+        let claim_keys = self.claimed.lock().clone();
         let records = crate::reclaim_ledger::CollectionRecords::new(self.store.as_ref());
         for key in claim_keys {
             records.release_claim_key(&key).await?;
+            self.claimed.lock().remove(&key);
         }
         Ok(())
     }
@@ -336,7 +332,16 @@ async fn publish_fork_staged(
     };
     fork.admit(&upload).await.map_err(staging_error)?;
     let token = units.allocate_fork(key, upload.id, size).await?;
-    let attached = fork.attach(&upload, token.clone()).await.map_err(staging_error)?;
+    let attached = match fork.attach(&upload, token.clone()).await {
+        Ok(attached) => attached,
+        Err(error) => {
+            match units.cancel_fork(key, upload.id, &token).await {
+                Ok(rtdb_blob::ForkCancellation::Fenced) => {}
+                outcome => tracing::warn!(%key, ?outcome, "Could not confirm cancellation of the unattached fork upload"),
+            }
+            return Err(staging_error(error));
+        }
+    };
     let published = units.transfer_fork(key, upload.id, &token, payload, digest, size).await?;
     fork.resolved(&attached).await.map_err(staging_error)?;
     Ok(published)
@@ -366,7 +371,9 @@ async fn publish_staged_with_token(
     let intent_object = match write_intent(immutable, &intent).await {
         Ok(recorded) => recorded,
         Err(error) => {
-            units.abort(&token).await?;
+            if let Err(abort) = units.abort(&token).await {
+                tracing::warn!(%key, %abort, "Could not abort the staged upload after recording its intent failed");
+            }
             return Err(error);
         }
     };

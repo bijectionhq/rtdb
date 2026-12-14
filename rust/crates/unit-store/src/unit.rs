@@ -48,7 +48,7 @@ struct Entry {
     /// The chunk's plaintext offset.
     start: u64,
     length: u32,
-    of: ChunkOf,
+    code: u16,
     page: u32,
 }
 
@@ -67,10 +67,12 @@ fn corrupt(object: &ObjectKey, reason: &str) -> Error {
     Error::CorruptUnit { key: object.to_string(), reason: reason.into() }
 }
 
-fn of_code(of: ChunkOf) -> u16 {
+fn of_code(object: &ObjectKey, of: ChunkOf) -> rtdb_blob::error::Result<u16> {
     match of {
-        ChunkOf::Page => 0,
-        ChunkOf::Column(column) => column.saturating_add(1),
+        ChunkOf::Page => Ok(0),
+        ChunkOf::Column(column) => column.checked_add(1).ok_or_else(|| Error::MalformedUnit {
+            key: object.to_string(), reason: "Column 65535 cannot be represented in the unit format".into(),
+        }),
     }
 }
 
@@ -105,6 +107,11 @@ pub fn header_bytes(object: &ObjectKey, prefix: &[u8]) -> rtdb_blob::error::Resu
     Ok(FIXED_BYTES + chunks as usize * ENTRY_BYTES)
 }
 
+/// The plaintext length declared by a unit's fixed header.
+pub(crate) fn plaintext_length(object: &ObjectKey, fixed: &[u8]) -> rtdb_blob::error::Result<u64> {
+    counts(object, fixed).map(|(length, _, _)| length)
+}
+
 /// The stored length of the unit whose fixed header `prefix` holds.
 pub fn stored_length(object: &ObjectKey, prefix: &[u8]) -> rtdb_blob::error::Result<u64> {
     let (length, _, chunks) = counts(object, prefix)?;
@@ -122,7 +129,7 @@ impl UnitHeader {
         let mut start = 0;
         for (page, chunks) in layout.pages().iter().enumerate() {
             for Chunk { length, of } in chunks {
-                entries.push(Entry { start, length: *length, of: *of, page: page as u32 });
+                entries.push(Entry { start, length: *length, code: of_code(object, *of)?, page: page as u32 });
                 start += u64::from(*length);
             }
         }
@@ -141,7 +148,7 @@ impl UnitHeader {
         let salt = match plaintext_digest {
             Some(plaintext_digest) => {
                 let salt_key = unit_salt_key(keyring, seal, object)?;
-                let layout_digest = layout_digest(layout);
+                let layout_digest = layout_digest(object, layout)?;
                 rtdb_seal::derive_unit_salt(&salt_key, object.as_str().as_bytes(), plaintext_digest, &layout_digest)
             }
             None => {
@@ -174,7 +181,7 @@ impl UnitHeader {
         let (mut start, mut page) = (0u64, None::<u32>);
         for entry in encoded[FIXED_BYTES..].chunks_exact(ENTRY_BYTES) {
             let length = u32::from_be_bytes(entry[..4].try_into().map_err(|_| malformed())?);
-            let of = code_of(u16::from_be_bytes(entry[4..6].try_into().map_err(|_| malformed())?));
+            let code = u16::from_be_bytes(entry[4..6].try_into().map_err(|_| malformed())?);
             let current = match (entry[6], page) {
                 (1, None) => 0,
                 (1, Some(previous)) => previous + 1,
@@ -182,7 +189,7 @@ impl UnitHeader {
                 _ => return Err(malformed()),
             };
             page = Some(current);
-            entries.push(Entry { start, length, of, page: current });
+            entries.push(Entry { start, length, code, page: current });
             start += u64::from(length);
         }
         if start != length || entries.last().map(|entry| entry.page + 1) != Some(pages) {
@@ -212,7 +219,7 @@ impl UnitHeader {
         let mut previous = None;
         for entry in &self.entries {
             bytes.extend_from_slice(&entry.length.to_be_bytes());
-            bytes.extend_from_slice(&of_code(entry.of).to_be_bytes());
+            bytes.extend_from_slice(&entry.code.to_be_bytes());
             bytes.push(u8::from(previous != Some(entry.page)));
             previous = Some(entry.page);
         }
@@ -281,18 +288,18 @@ fn unit_salt_key(keyring: &Keyring, seal: UnitSeal, object: &ObjectKey) -> rtdb_
 }
 
 /// Canonical SHA-256 commitment to a unit's page and chunk layout.
-fn layout_digest(layout: &PageLayout) -> [u8; 32] {
+fn layout_digest(object: &ObjectKey, layout: &PageLayout) -> rtdb_blob::error::Result<[u8; 32]> {
     let mut ctx = Sha256::new();
     ctx.update(&(layout.page_count() as u32).to_be_bytes());
     ctx.update(&(layout.chunk_count() as u32).to_be_bytes());
-    for (page_idx, chunks) in layout.pages().iter().enumerate() {
+    for chunks in layout.pages() {
         for (chunk_idx, Chunk { length, of }) in chunks.iter().enumerate() {
             ctx.update(&length.to_be_bytes());
-            ctx.update(&of_code(*of).to_be_bytes());
-            ctx.update(&[u8::from(chunk_idx == 0 || page_idx == 0 && chunk_idx == 0)]);
+            ctx.update(&of_code(object, *of)?.to_be_bytes());
+            ctx.update(&[u8::from(chunk_idx == 0)]);
         }
     }
-    ctx.finalize().into()
+    Ok(ctx.finalize().into())
 }
 
 fn hash_seekable<R: Read + Seek>(reader: &mut R) -> std::io::Result<[u8; 32]> {
@@ -360,7 +367,7 @@ impl<'a> Frames<'a> {
         let entry = &self.header.entries[chunk];
         let page_key = self.keyring.page_key(Leaf { object: u32::from(self.header.seal.object), page: entry.page })
             .map_err(|error| key_error(self.object, error))?;
-        let key = match entry.of {
+        let key = match code_of(entry.code) {
             ChunkOf::Page => *page_key.seal_key(&self.header.salt).as_bytes(),
             ChunkOf::Column(column) => {
                 *hkdf_sha256(
@@ -580,7 +587,7 @@ mod tests {
         let sealed = seal(&BareKeyring(&keys), SEAL, &name, &layout, &plaintext(layout.length() as usize)).unwrap().unwrap();
         let header = UnitHeader::parse(&name, &sealed).unwrap();
         let frames = Frames::new(&keys, &header, &name);
-        let columns: Vec<usize> = (0..header.entries.len()).filter(|chunk| header.entries[*chunk].of != ChunkOf::Page).collect();
+        let columns: Vec<usize> = (0..header.entries.len()).filter(|chunk| header.entries[*chunk].code != 0).collect();
         assert_eq!(columns.len(), 2, "both columns of the batch are chunks: {:?}", header.entries);
         let page = |chunk: usize| keys.page_key(Leaf { object: u32::from(SEAL.object), page: header.entries[chunk].page }).unwrap();
         let unkeyed = Aes256Gcm::new(page(columns[0]).seal_key(&header.salt).as_bytes());
@@ -638,6 +645,13 @@ mod tests {
         let first = read(&keys, &name, &sealed, 0..FIXED_PAGE_BYTES).unwrap();
         assert_eq!(&first[..], &body[..FIXED_PAGE_BYTES as usize]);
         assert!(matches!(read(&keys, &name, &sealed, FIXED_PAGE_BYTES..FIXED_PAGE_BYTES + 1), Err(Error::KeyPunctured { .. })));
+    }
+
+    #[test]
+    fn the_maximum_column_number_cannot_alias_the_previous_column() {
+        let name = object("~objects/a/column");
+        assert_eq!(of_code(&name, ChunkOf::Column(u16::MAX - 1)).unwrap(), u16::MAX);
+        assert!(matches!(of_code(&name, ChunkOf::Column(u16::MAX)), Err(Error::MalformedUnit { .. })));
     }
 
     #[test]
