@@ -112,7 +112,7 @@ A crate whose suite fails reopens the archived entries that cite it, which `git 
 | `rtdb-typed` | default | — | 70 | 109 |
 | `rtdb-session` | default, `--all-features` | — | 64 | 313 |
 | `rtdb-erasure` | default | — | 63 | 210 |
-| `rtdb-embedded` | default | — | 61 | 79 |
+| `rtdb-typed-memory` | default | — | 61 | 79 |
 | `rtdb-database` | default, `--all-features` | — | 60 | 161 |
 | `rtdb-unit-store` | default, `--all-features` | `fork_staging`, `read_tiers`, `retirement` | 60 | 233 |
 | `rtdb-adapter-api` | default | — | 55 | 120 |
