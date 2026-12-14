@@ -18,17 +18,17 @@ It is a judgment on the design, with runtime behavior and cost still unverified.
 
 | REVIEW-1 finding | Status | Evidence in NOTE-rev2 and the code |
 | --- | --- | --- |
-| 1 HIGH · synchronous family settlement | Fixed | Lines 115–143 restore the raw issuer barrier, linked-member pumps, Store's family-wide success barrier, sealed-member custody, and exact retry after parent or child acknowledgement. Those are the distinct completion points in `rust/crates/embedded/src/memory/purge.rs:263–318,339–343` and Bijection `crates/store/src/port/embedded/lifecycle.rs:287–339`. See new findings A and B for the dependencies of the promised barrier. |
+| 1 HIGH · synchronous family settlement | Fixed | Lines 115–143 restore the raw issuer barrier, linked-member pumps, Store's family-wide success barrier, sealed-member custody, and exact retry after parent or child acknowledgement. Those are the distinct completion points in `rust/crates/embedded/src/memory/purge.rs:263–318,339–343` and Bijection `bijection/crates/store_embedded/src/lifecycle.rs:287–339`. See new findings A and B for the dependencies of the promised barrier. |
 | 2 HIGH · FINAL RULE physical selection | Partly fixed | Lines 97–113 select outer attachments on rows, feeds, answers, frames, parts and keys, matching `rust/crates/typed/src/judge.rs:600–620,959–978` and `spec/erasure.allium:292–311`. Lines 109 and 180 leave the retirement of an already accepted small mixed frame unresolved. See A. |
 | 3 HIGH · retained-family prerequisites | Partly fixed | Lines 77–95 and 285 put retained reads, floor/pins, lifecycle and the family fence before capture, with failure distinct from empty. This covers the lock and retained member walk at `rust/crates/embedded/src/memory.rs:549–562` and `rust/crates/embedded/src/memory/purge.rs:151–187`. Phase 3's recovery and enablement still depend on Phase 4. See B. |
-| 4 HIGH · first-poll reads | Fixed | Lines 46–63 and 284 put passive capture and delivery below the serving handle and make first-poll completion an end-to-end Store condition, including token and held-answer paths. This removes the dependency on the mask mailbox at `rust/crates/database/src/read.rs:133–174` and `rust/crates/writer/src/multi/writer/ports.rs:862–865` from the local path. |
+| 4 HIGH · first-poll reads | Fixed | Lines 46–63 and 284 put passive capture and delivery below the serving handle and make first-poll completion an end-to-end Store condition, including token and held-answer paths. This removes the dependency on the mask mailbox at `rust/crates/database/src/read.rs:133–174` and `rust/crates/writer/src/pipeline/writer/ports.rs:862–865` from the local path. |
 | 5 HIGH · exact lifecycle coordinates and time | Partly fixed | Lines 67–73 and 210–229 specify signed birth, exact restore and undo, version versus LSN, R55 time versus explicit raw time, and token scope. They also distinguish Store's unchanged head restore from the raw marker. The signed floor implementation itself can advance the public head, unlike embedded reclaim at `rust/crates/embedded/src/memory/retention.rs:307–325`. Birth needs current admission metadata even when the data root is older. See C and D. |
 | 6 HIGH · graph and N = 1 order | Partly fixed | Lines 24–44 and 283–284 name the `embedded -> database, shard, writer` amendment, legal fixtures, B6/B1b/C9, and the hosted oracle, matching the band constraints and N = 1 lines 169–196. The proposed edge list still has no owner for the inline reclaim adapter now assembled in Cell. See E. |
 | 7 HIGH · retry lifetime | Fixed | Lines 149–171 and 223–231 commit to a generation ledger, pre-funded receipt-only replay and exact post-restore classification. That preserves the lifetime requirement of `rust/crates/embedded/src/memory.rs:502–515` and `rust/crates/embedded/src/memory/predecessor.rs:126–132`. The finite admission limit remains an explicit decision. See B for its placement in the sequence. |
 | 8 HIGH · atomic wide batches | Fixed | Lines 173–197 choose staged, subject-protected parts and one terminal append, cut, receipt and ordinal stream. Parts stay invisible before acknowledgement and unaccounted loss is corruption. This answers the single-record limit at `rust/crates/log/src/segment_log.rs:849–869,1004–1017`. The supported maximum still needs owner approval. |
 | 9 MEDIUM · salted commitments | Fixed | Lines 233–244 require seeded salts at record and staged-filter producers and equality of the promised public commitments across new-engine runs. These are the direct entropy paths at `rust/crates/unit-store/src/record_payload.rs:19–72,403–405`. Public fields that depend on ciphertext require an explicit oracle decision. |
-| 10 MEDIUM · fixed-cut expiry continuation | Fixed | Line 205 pins version, witnessed cutoff and the exclusive `(expiry, table, key)` continuation, with a separate ordered version check. This preserves the local behavior at `rust/crates/embedded/src/memory.rs:766–777` and Bijection `crates/store/src/port/embedded/append.rs:774–825`. The shared C7 ownership rule is an additional obligation. See G. |
-| 11 MEDIUM · moved and unbounded cost | Fixed | Lines 246–270 add separate numeric cold, dirty lifecycle and sustained costs, require a completed archive/trim cycle, and cap retained working custody and the generation ledger. This catches the work that follows head installation at `rust/crates/writer/src/multi/writer.rs:3081–3094`. Two new workloads still lack limits. See H. |
+| 10 MEDIUM · fixed-cut expiry continuation | Fixed | Line 205 pins version, witnessed cutoff and the exclusive `(expiry, table, key)` continuation, with a separate ordered version check. This preserves the local behavior at `rust/crates/embedded/src/memory.rs:766–777` and Bijection `bijection/crates/store_embedded/src/append.rs:774–825`. The shared C7 ownership rule is an additional obligation. See G. |
+| 11 MEDIUM · moved and unbounded cost | Fixed | Lines 246–270 add separate numeric cold, dirty lifecycle and sustained costs, require a completed archive/trim cycle, and cap retained working custody and the generation ledger. This catches the work that follows head installation at `rust/crates/writer/src/pipeline/writer.rs:3081–3094`. Two new workloads still lack limits. See H. |
 | 12 MEDIUM · local R79 verdict | Fixed | Lines 73 and 314 preserve the verified local verdict and unchanged verifier state through typed local provenance, with a remote downgrade mutant. This answers the distinction in `rust/crates/history/src/certificate.rs:310–357`. The structural log-absence rule remains subject to the required law table. |
 
 The earlier conformance-order objection is fixed by lines 287–292, which require redirecting all concrete consumers before removing old calls.
@@ -58,7 +58,7 @@ For a roll/checkpoint replacement, specify how the caller forces coverage and ke
 Include previously leased key/plaintext holders in the completion condition.
 Keep the hosted `Registration::Never` plaintext and store-unit golden, or obtain the separate behavior approval and re-capture required by the adopted N = 1 note before changing those artifacts.
 
-Evidence in `rust/crates/log/src/segment_log.rs:520–544,551–574,595–610,619–626`, `rust/crates/writer/src/record_protection.rs:113–125`, `rust/crates/unit-store/src/record_payload.rs:396–400,445–465`, `rust/crates/writer/src/multi/flush.rs:739–766`, `rust/crates/writer/src/multi/cut_evidence.rs:282–304`, `rust/crates/keys/src/keyrings.rs:108–167`, and `rust/crates/embedded/src/memory/purge.rs:339–343,369–408`.
+Evidence in `rust/crates/log/src/segment_log.rs:520–544,551–574,595–610,619–626`, `rust/crates/writer/src/record_protection.rs:113–125`, `rust/crates/unit-store/src/record_payload.rs:396–400,445–465`, `rust/crates/writer/src/pipeline/flush.rs:739–766`, `rust/crates/writer/src/pipeline/cut_evidence.rs:282–304`, `rust/crates/keys/src/keyrings.rs:108–167`, and `rust/crates/embedded/src/memory/purge.rs:339–343,369–408`.
 N = 1 lines 127–132 and 245–258 define the byte rule and drift procedure.
 
 ### B. HIGH — Phase 3 enables settlement before Phase 4 supplies its acknowledgement contract
@@ -80,7 +80,7 @@ Land the lifetime receipt/envelope/debt contract and its funding before enabling
 Make protected small-frame retirement and any wide representation needed for accepted hold expansion prerequisites of the same activation.
 The lifecycle and capture-only pieces of Phase 3 can land independently while the legacy public engine serves.
 
-Evidence in Bijection `crates/store/src/port/embedded/append.rs:439–448,485–495` and `crates/store/src/port/embedded/lifecycle.rs:287–339`, plus `rust/crates/writer/src/multi/writer.rs:3031–3082,3095–3123` and `rust/crates/typed/src/judge.rs:959–978`.
+Evidence in Bijection `bijection/crates/store_embedded/src/append.rs:439–448,485–495` and `bijection/crates/store_embedded/src/lifecycle.rs:287–339`, plus `rust/crates/writer/src/pipeline/writer.rs:3031–3082,3095–3123` and `rust/crates/typed/src/judge.rs:959–978`.
 
 ### C. HIGH — The shared signed floor raise changes the Store's current-head observation
 
@@ -101,8 +101,8 @@ Define which signed controls advance the public Store cut and how native cuts ar
 If floor controls become publicly visible, record the owner decision explicitly and test it through the real Store using a write that actually advances the floor.
 If they are hidden, specify the common authenticated projection and its exact-cut and restore behavior before deleting the old boundary.
 
-Evidence in `rust/crates/embedded/src/memory/retention.rs:307–325`, `rust/crates/writer/src/multi/floor_raise.rs:14–19,39–64` and `rust/crates/writer/src/multi/writer.rs:3512–3517,3589–3604`.
-Store evidence is in Bijection `crates/store/src/port/embedded.rs:245–257,372–395`, `crates/store/src/port/embedded/append.rs:485–495` and `crates/store/src/port/embedded/lifecycle.rs:752–770`.
+Evidence in `rust/crates/embedded/src/memory/retention.rs:307–325`, `rust/crates/writer/src/pipeline/floor_raise.rs:14–19,39–64` and `rust/crates/writer/src/pipeline/writer.rs:3512–3517,3589–3604`.
+Store evidence is in Bijection `bijection/crates/store_embedded/src/lib.rs:245–257,372–395`, `bijection/crates/store_embedded/src/append.rs:485–495` and `bijection/crates/store_embedded/src/lifecycle.rs:752–770`.
 
 ### D. HIGH — An exact fork needs the live generation floor in addition to the retained data cut
 
@@ -123,7 +123,7 @@ Join the current parent admission floor under the same family/owner fence used t
 Commit and reopen that birth state, with a case where an older existing root still covers the cap and the newer floor exists only in the live suffix.
 Keep this rule on the C10 birth path.
 
-Evidence in `rust/crates/embedded/src/memory.rs:274–304,1877–1890,1908–1914`, `rust/crates/writer/src/multi/fork.rs:314–320,684–706`, `rust/crates/fold-persisted/src/catalog/roots.rs:184–215`, `rust/crates/fold-persisted/src/history/fork_child.rs:104–119,186–194` and `rust/crates/typed/src/judge.rs:1006–1011`.
+Evidence in `rust/crates/embedded/src/memory.rs:274–304,1877–1890,1908–1914`, `rust/crates/writer/src/pipeline/fork.rs:314–320,684–706`, `rust/crates/fold-persisted/src/catalog/roots.rs:184–215`, `rust/crates/fold-persisted/src/history/fork_child.rs:104–119,186–194` and `rust/crates/typed/src/judge.rs:1006–1011`.
 
 ### E. MEDIUM — The proposed graph leaves inline reclaim without a composition owner
 
@@ -181,7 +181,7 @@ Bind the captured placement and cell ownership to nomination, and require a curr
 Keep the receiver's obligation through handoff.
 Use the C7 port for both assemblies and exercise a cell handoff between pages and between nomination and ordered recheck.
 
-Evidence in `rust/crates/shard/src/owner/writer/row_expiry.rs:213–247,253–271` and `rust/crates/writer/src/multi/expiry/owner.rs:135–159,185–195`.
+Evidence in `rust/crates/shard/src/owner/writer/row_expiry.rs:213–247,253–271` and `rust/crates/writer/src/pipeline/expiry/owner.rs:135–159,185–195`.
 The N = 1 note at lines 185–196 names ownership at the cut.
 
 ### H. MEDIUM — Wide and family-erase costs have measurements without acceptance limits
@@ -199,7 +199,7 @@ Freeze cases with sparse and dense selection, a sealed/pinned descendant, and ju
 Give each a numerical completion-work and peak-owned-byte budget, including linked settlement, exact retry, and post-reclaim residue.
 Within the no-runtime contract, measure the largest single caller-driven operation separately from amortized totals.
 
-Evidence in `rust/crates/embedded/src/memory/purge.rs:151–187,295–325,339–343`, `rust/crates/writer/src/multi/writer/publication.rs:69–88,115–161` and `rust/crates/log/src/segment_log.rs:1004–1017`.
+Evidence in `rust/crates/embedded/src/memory/purge.rs:151–187,295–325,339–343`, `rust/crates/writer/src/pipeline/writer/publication.rs:69–88,115–161` and `rust/crates/log/src/segment_log.rs:1004–1017`.
 
 ## Cutover conditions
 
