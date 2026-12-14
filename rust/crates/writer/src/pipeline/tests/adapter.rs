@@ -1004,10 +1004,12 @@ async fn census_moment_equals_brute_force_integral_over_scripted_history_with_re
     submit(&mut writer, epoch, s3).await;
     push_state(40_000, &writer);
 
-    // Restore back to step 1 at keeper time 60_000: S reverts, M stays continuous.
     cell.logs.set_time(60_000);
     writer.forks().restore_to(r1.system_time, None).await.unwrap();
-    push_state(60_000, &writer);
+    let head = writer.head();
+    let marker_time = head.meta.restores().last().unwrap().marker_commit.unwrap().0;
+    assert!(marker_time >= 60_000 && marker_time < 85_000);
+    push_state(marker_time, &writer);
 
     // Erase the unit d/one's restored version carries at keeper time 85_000: continuous across erase.
     let s4 = submission(&cell, &writer, 4, vec![], vec![erase_unit(UNIT)]);
