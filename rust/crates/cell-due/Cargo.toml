@@ -21,6 +21,7 @@ rtdb-database.workspace = true
 rtdb-effects.workspace = true
 rtdb-history.workspace = true
 rtdb-log.workspace = true
+rtdb-reclaim.workspace = true
 rtdb-row-deadlines.workspace = true
 rtdb-store.workspace = true
 rtdb-typed.workspace = true
@@ -35,7 +36,6 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-rtdb-reclaim.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

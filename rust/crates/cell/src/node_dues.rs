@@ -25,7 +25,7 @@ use rtdb_writer::reclaim::DomainReclaim as _;
 use rtdb_cell_membership::outcome::Outcome;
 use crate::decide::Place;
 use rtdb_cell_due::due::{AfterErase, AppDue, DuePurpose, HoldFenceClose, RowDeadlineDue, ScopeJobDue};
-use rtdb_cell_due::due_queue::SegmentSubject;
+use rtdb_cell_due::due_queue::{SegmentDuePayload, SegmentSubject};
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use crate::lifecycle::acts::{Handed, LifecycleActs, WakeBasis};
 use rtdb_cell_membership::membership::{HotWriter, Membership, NamedWriter};
@@ -190,14 +190,6 @@ impl TryFrom<ScopeJobLeft> for HoldCloseOutcome {
             ScopeJobLeft::Until(_) | ScopeJobLeft::Waiting => Err("The peer replied with a retired hold-close result"),
         }
     }
-}
-
-/// Encoded subject payload carried by [`DuePurpose::Fence`] and [`DuePurpose::Orphan`].
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SegmentDuePayload {
-    pub segment_id: u128,
-    pub subject: SegmentSubject,
 }
 
 /// Production [`PoolDueWork`] wired over node storage, [`DisposalRunner`], [`PoolLog`], and [`LifecycleActs`].

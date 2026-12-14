@@ -1,6 +1,7 @@
 //! Orders each fired invitation under its renewing claim through settlement.
 
 use super::*;
+use crate::due_queue::SegmentDuePayload;
 
 impl DueRunner {
     /// Fires one due purpose, implementing:

@@ -1182,7 +1182,7 @@ async fn a_delayed_handoff_cannot_seat_over_an_annex_revision() {
 async fn a_fence_due_can_seat_its_confirmed_segment_only_once() {
     use rtdb_cell_due::due_queue::{SegmentSubject, SubjectMember};
     use rtdb_cell_due::due_runner::FireOutcome;
-    use rtdb_cell::node_dues::SegmentDuePayload;
+    use rtdb_cell_due::due_queue::SegmentDuePayload;
 
     let cell = Cell::new();
     let first = cell.start_node().await.unwrap();

@@ -369,6 +369,14 @@ pub struct SegmentSubject {
     pub members: Vec<SubjectMember>,
 }
 
+/// Encoded subject payload carried by fence and orphan due purposes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SegmentDuePayload {
+    pub segment_id: u128,
+    pub subject: SegmentSubject,
+}
+
 /// One member of a [`SegmentSubject`]'s segment: the keeper's id (its certificate's UUID, in hex) and its zone, as the
 /// genesis names them. It names no key: a keeper's fence replies verify under its cell-CA identity.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
