@@ -1354,11 +1354,12 @@ class ShellTests(unittest.TestCase):
              '                HoldFence::release_restore_party(store.as_ref(), family, issuer).await?;\n                return Err(hold_fence::restore_hold_busy());',
              ('                return Err(hold_fence::restore_hold_busy());',)),
             ('hold-issuer-handoff', 'U7 End refused while an instance its database issued stands; a loss alone is exempt (§2.10-H.19 U7, HC7)',
-             '                    self.seats.require_hold_drained(db).await?;\n',
-             ('',)),
+             'SealOp::End { expected_version, decision } => {\n                self.seats.require_hold_drained(db).await?;',
+             ('SealOp::End { expected_version, decision } => {',)),
             ('hold-issuer-handoff', 'U7 End refused while an instance its database issued stands; a loss alone is exempt (§2.10-H.19 U7, HC7)',
-             'if !matches!(decision, TerminalDecision::Lost { .. }) {',
-             ('if matches!(decision, TerminalDecision::Dropped { .. }) {',)),
+             'SealOp::DeclareLost { expected_version, order, .. } => {\n                self.seats.declare_lost',
+             ('SealOp::DeclareLost { expected_version, order, .. } => {\n'
+              '                self.seats.require_hold_drained(db).await?;\n                self.seats.declare_lost',)),
             ('hold-issuer-handoff', 'U7 hold-draining judges every instance its database issued, hold or publication (§2.10-H.19 U7)',
              '        if slot.instances.iter().any(|instance| instance.identity.issuer == db.0) {',
              ('        if slot.instances.iter().any(|instance| instance.identity.issuer == db.0 && instance.is_hold()) {', '        if false {')),
@@ -3820,8 +3821,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "row-deadline-move", "the destination stages the moved head's roots and invitations before adopting it",
-            "self.registers.fired_dues().stage_database_move(&guard, member).await?;",
-            ("let _ = member;",),
+            "self.registers.fired_dues().stage_database_move(&guard, db).await?;",
+            ("",),
         )
 
     def test_a_pool_move_never_completes_with_a_source_only_due(self):
@@ -3833,8 +3834,8 @@ class ShellTests(unittest.TestCase):
              "let writer_epoch = self.database.prepare_park().await?;",
              ("let writer_epoch = self.database.authority()?;",)),
             ("the destination pulls only the checked parked version from its admitted source",
-             "log.seal(old.head.version, Next::Move { to: log.db.pool.clone() }).await",
-             ("log.seal(HeadVersion(1), Next::Move { to: log.db.pool.clone() }).await",)),
+             "log.adopt_move_at(&old, fence.id()?).await",
+             ("from_log.adopt_move_at(&old, fence.id()?).await",)),
             ("publication and cleanup follow successful adoption",
              '_ => return Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "Pool adopt did not confirm the prepared source")),\n        };\n        Ok(LifecycleOutcome::PoolMoved',
              ("_ => 0,\n        };\n        Ok(LifecycleOutcome::PoolMoved",)),
@@ -3865,7 +3866,7 @@ class ShellTests(unittest.TestCase):
              "if self.holds_due_for_move(marker).await? {\n            return Ok(FireOutcome::NotYet);",
              ("if false {\n            return Ok(FireOutcome::NotYet);",)),
             ("the admitted route and the head's placement hold due fire outside the current pool",
-             "Ok(head) => Ok(head.pool != self.log.scope.pool),",
+             "Ok(head) => Ok(head.pool != self.log.scope.pool || log.move_control(&head).await.map_err(log_error)?.is_some()),",
              ("Ok(_) => Ok(false),",)),
         ):
             self.check_rejected_replacements("pool-due-move", law, original, mutants)
@@ -3885,7 +3886,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "source cleanup waits for the destination pool in the shared head",
-            "if adopted.pool != destination.db.pool || adopted.pool == log.db.pool {",
+            "if adopted.head.pool != destination.db.pool {",
             ("if false {",),
         )
         self.check_rejected_replacements(
@@ -3981,8 +3982,8 @@ class ShellTests(unittest.TestCase):
              "if self.append_route_page(cell, pool, observed, page, tenure).await? {\n            return Ok(Some(appender::JournalReply::Draining(position)));",
              ("if self.append_route_page(cell, pool, None, page, tenure).await? {\n            return Ok(Some(appender::JournalReply::Draining(position)));",)),
             ("a source marker matches the moved database's id",
-             "&& observed.value.serving() == Some(db)\n        {\n            self.put_name(pool, name, Some(&observed), &NameRecord::Moved",
-             ("&& observed.value.serving().is_some()\n        {\n            self.put_name(pool, name, Some(&observed), &NameRecord::Moved",)),
+             "&& observed.value.serving() == Some(db)\n        {\n            guard.check().await?;\n            if self.put_name(guard.from, name, Some(&observed), &NameRecord::Moved",
+             ("&& observed.value.serving().is_some()\n        {\n            guard.check().await?;\n            if self.put_name(guard.from, name, Some(&observed), &NameRecord::Moved",)),
         ):
             self.check_rejected_replacements("route-journal", law, original, mutants)
 
@@ -4067,10 +4068,12 @@ class ShellTests(unittest.TestCase):
              "if let Some(source) = self.records.publish_route_move(&self.cell, pool, db, relocation).await? {",
              ("if true {",)),
             ("A peer can act only for its selected source stamp, pools and phase",
-             "source.route.stamp() == *stamp && &source.route.pool == self.from && to == self.to",
-             ("&source.route.pool == self.from && to == self.to",)),
+             "source.route.stamp() == proof.source && selected == Some(proof.destination)\n                    && &source.route.pool == self.from && to == self.to",
+             ("selected == Some(proof.destination) && &source.route.pool == self.from && to == self.to",
+              "source.route.stamp() == proof.source && &source.route.pool == self.from && to == self.to"),),
             ("Source preparation checks the selected route after capturing the keeper version",
-             "}.check().await?;\n        match standing", ("};\n        match standing",)),
+             "guard.check().await?;\n                let version = observed.head.version.0;",
+             ("let version = observed.head.version.0;",)),
         ):
             self.check_rejected_replacements("route-journal", law, original, mutants)
 
@@ -4130,7 +4133,7 @@ class ShellTests(unittest.TestCase):
              "head.standing.is_quarantined() || head.standing.is_ended()",
              ("true",)),
             ("only the exact admitted class order releases its destination",
-             "if *held == order && source.route.pool == *from => RouteStep::AbortAdmitted",
+             "if held == order && source.route.pool == *from => RouteStep::AbortAdmitted",
              ("if source.route.pool == *from => RouteStep::AbortAdmitted",)),
         ):
             self.check_rejected_replacements("route-journal", law, original, mutants)
@@ -6547,8 +6550,8 @@ class ShellTests(unittest.TestCase):
              "if existing.request_fingerprint != fingerprint || existing.outcome.is_some() {",
              "if existing.request_fingerprint != fingerprint {"),
             ("a receipt the refused admission created is cleaned up after the confirming read",
-             "ReceiptAdmissionStep::Expired => {\n                if created_fresh && matches!(claim, ReceiptClaim::Ordinary(_)) {\n                    let _ = self.records.delete_unfinished_receipt(pool, receipt_key, fingerprint).await;\n                }",
-             "ReceiptAdmissionStep::Expired => {\n                if created_fresh && matches!(claim, ReceiptClaim::Ordinary(_)) {\n                }"),
+             "ReceiptAdmissionStep::Expired => {\n                if created_fresh && !matches!(claim, ReceiptClaim::Move(_)) {\n                    let _ = self.records.delete_unfinished_receipt(pool, receipt_key, fingerprint).await;\n                }",
+             "ReceiptAdmissionStep::Expired => {\n                if created_fresh && !matches!(claim, ReceiptClaim::Move(_)) {\n                }"),
             ("a lost finish answers from the recorded winner and conflicts on a mismatched fingerprint (pure step)",
              "Some(existing) if !existing.fingerprint_matches => FinishReceiptStep::Conflict,",
              "Some(existing) if false => FinishReceiptStep::Conflict,"),
@@ -6562,11 +6565,11 @@ class ShellTests(unittest.TestCase):
              "receipt_key.check_admission(now_millis, self.max_future_skew_millis, latest_watermark)?;",
              "let _ = latest_watermark;"),
             ("the lifecycle request and pool retirement dispatch only through the receipt wrapper",
-             "self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(None), move |_, _| async move {",
-             "work_without_receipt(move |_, _| async move {"),
+             "self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(None), move |_, _, _| async move {",
+             "work_without_receipt(move |_, _, _| async move {"),
             ("the lifecycle request and pool retirement dispatch only through the receipt wrapper",
-             "self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(planned), move |created_fresh, watermark| async move {",
-             "work_without_receipt(move |created_fresh, watermark| async move {"),
+             "self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(planned), move |created_fresh, watermark, _| async move {",
+             "work_without_receipt(move |created_fresh, watermark, _| async move {"),
             ("the cleanup deletes only an unfinished receipt of the same request",
              "&& existing.value.outcome.is_none()", ""),
             ("the cleanup deletes only an unfinished receipt of the same request",
@@ -6601,8 +6604,8 @@ class ShellTests(unittest.TestCase):
              "!self.authorizer.admits(caller.principal(), LifecycleTarget::Name(&name), LifecycleVerb::MovePool).await?",
              "false"),
             ("the losing route reservation records a typed conflict through its receipt",
-             "code: crate::errors::MOVE_CONFLICT.name.to_owned(),",
-             "code: crate::errors::ACT_ANSWER.name.to_owned(),"),
+             "MoveReservation::Lost => Ok(LifecycleOutcome::Refused {\n                        code: crate::errors::MOVE_CONFLICT.name.to_owned(),",
+             "MoveReservation::Lost => Ok(LifecycleOutcome::Refused {\n                        code: crate::errors::ACT_ANSWER.name.to_owned(),"),
             ("an expired pending move can only resume its exact selected route",
              "database, generation, relocation, MoveAdmission::Resume,",
              "database, generation, relocation, MoveAdmission::Order { name: None },"),
@@ -11968,10 +11971,10 @@ class ShellTests(unittest.TestCase):
              "return Err(crate::head_evidence::checked_departure(&self.records, &self.cell, &self.pool, db, &observed.head).await?.refusal());",
              "return Err(Anomaly::ended());"),
             ("the terminal End CAS refuses a keeper retry at a later predecessor",
-             "predecessor.0.checked_add(1) != Some(next.version.0)", "next.version.0 < predecessor.0"),
+             "if predecessor.0.checked_add(1) != Some(next.version.0) {", "if next.version.0 < predecessor.0 {"),
             ("a successor or split End without a predecessor is indeterminate",
-             "terminal_predecessor.ok_or(RegisterError::Ambiguous)?",
-             "terminal_predecessor.unwrap_or(HeadVersion(next.version.0 - 1))"),
+             "if prepared_end {\n                let PreparedTerminal { predecessor, .. } = terminal.ok_or(RegisterError::Ambiguous)?;",
+             "if let Some(PreparedTerminal { predecessor, .. }) = terminal {"),
             ("the checked terminal plan passes its predecessor to one tagged CAS",
              "Condition::Matches(register.tag.clone()), Some(PreparedSeal::Terminal(prepared)),",
              "Condition::Matches(register.tag.clone()), None,"),
@@ -12621,12 +12624,12 @@ class ShellTests(unittest.TestCase):
             ("cold move rechecks the raised floor seal before the destination CAS",
              "&from_log, &old, Some(&history), Version(floor.position),", "&from_log, &old, Some(&history), Version(1),"),
             ("cold move rechecks the raised floor seal before the destination CAS",
-             "timers.stage_database_move(&guard, *member).await?;", ""),
+             "timers.stage_database_move(&guard, db).await?;", ""),
             ("the shared head keeps the cut when its recorded position holds",
              "if current.head.recorded() == at { return Ok(*cut); }", ""),
             ("pool adoption passes its checked source head for cut evidence",
-             "log.seal(old.head.version, Next::Move { to: log.db.pool.clone() }).await",
-             "log.seal(HeadVersion(1), Next::Move { to: log.db.pool.clone() }).await"),
+             "log.adopt_move_at(&old, fence.id()?).await",
+             "from_log.adopt_move_at(&old, fence.id()?).await"),
             ("a moved cut retains its time and digest from the checked source observation",
              "let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version);",
              "let encoded = encode_with_birth(epoch, RecordedCut::default(), &bytes, birth, next.version);"),

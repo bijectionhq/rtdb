@@ -63,7 +63,7 @@
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "the destination pulls only the checked parked version from its admitted source": "MoveFence::open\\(&from_log, &old\\)\\.await\\?[\\s\\S]*?fence\\.require_order\\(from, &self\\.pool, authority\\)\\?;\\s*if fence\\.cut\\.head_version != expected_version \\{[\\s\\S]*?log\\.adopt_move_at\\(&old, fence\\.id\\(\\)\\?\\)\\.await"
+        "the destination pulls only the checked parked version from its admitted source": "MoveFence::open\\(&from_log, &old\\)\\.await\\?[\\s\\S]*?fence\\.require_order\\(from, &self\\.pool, authority\\)\\?;\\s*if fence\\.cut\\.head_version != expected_version \\{[\\s\\S]*?\\blog\\.adopt_move_at\\(&old, fence\\.id\\(\\)\\?\\)\\.await"
       }
     },
     {

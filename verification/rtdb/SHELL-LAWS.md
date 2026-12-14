@@ -5460,3 +5460,10 @@ No shared descriptor source changed in S3E.
 | `witnessed-assignment` · witnessed time steps past the pipeline predecessor | STRENGTHENED | Derive the predecessor from the speculative pipeline before combining its time with the durable witness and restore times. The control substitutes the durable cut for the speculative one. |
 | `restorable-floor`, `floor-evidence`, `hold-undone-everywhere` · signed boundary version is checked for undo | STRENGTHENED | Require the undo check to act on a matched restoration by refusing it. The control that filters away every matched restoration now fails each law. |
 | `captured-erasure` · exact tombstones retain their original slice and discard the payload | STRENGTHENED | Bind redaction both in a masked batch write and at the ordinary decoded-event reader. A sibling branch can no longer satisfy the reader's control. |
+
+## Gate debt · Move and lifecycle receipts
+
+| Shell and law | Classification | Live binding and control |
+| --- | --- | --- |
+| `pool-due-move`, `row-deadline-move`, `terminal-successor` · destination adopts the exact checked source head | STRENGTHENED | Require the destination log as the receiver of the adoption call. The control changes it to the source log, which previously matched the destination identifier as a suffix. |
+| `hold-issuer-handoff` · End drains issuer holds and declared loss remains exempt | MOVED CONTROL | Drop and End have distinct seal arms. The controls bypass the End drain and add a drain to DeclareLost. |

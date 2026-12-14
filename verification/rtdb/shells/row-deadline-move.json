@@ -21,7 +21,7 @@
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "the destination stages the moved head's roots and invitations before adopting it": "let\\ rtdb_log::deadline::RowDeadlineHead::Open\\(roots\\)\\ =[\\s\\S]*?rtdb_log::deadline::RowDeadlineHead::from_head\\(\\&old\\.head\\)[\\s\\S]*?crate::due_runner::row_deadlines::stage_move\\(\\&self\\.registers,\\ \\&guard,\\ roots,\\ self\\.node\\.as_str\\(\\)\\)\\.await\\?;[\\s\\S]*?self\\.registers\\.fired_dues\\(\\)\\.stage_database_move\\(\\&guard,\\ db\\)\\.await\\?;[\\s\\S]*?log\\.adopt_move_at\\(&old, fence\\.id\\(\\)\\?\\)\\.await"
+        "the destination stages the moved head's roots and invitations before adopting it": "let\\ rtdb_log::deadline::RowDeadlineHead::Open\\(roots\\)\\ =[\\s\\S]*?rtdb_log::deadline::RowDeadlineHead::from_head\\(\\&old\\.head\\)[\\s\\S]*?crate::due_runner::row_deadlines::stage_move\\(\\&self\\.registers,\\ \\&guard,\\ roots,\\ self\\.node\\.as_str\\(\\)\\)\\.await\\?;[\\s\\S]*?self\\.registers\\.fired_dues\\(\\)\\.stage_database_move\\(\\&guard,\\ db\\)\\.await\\?;[\\s\\S]*?\\blog\\.adopt_move_at\\(&old, fence\\.id\\(\\)\\?\\)\\.await"
       }
     },
     {
