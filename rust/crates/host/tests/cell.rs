@@ -1435,7 +1435,11 @@ async fn rolled_past(node: &Node, db: Db, from: SegmentId) -> SegmentId {
         // its outcome unknown, one the pipeline speculated on is withdrawn when the segment seals, and one sent while
         // the node reopens the database on the new segment finds no writer: a client recovers or retries each.
         if let Err(error) = node.put(db, &[(100, value.as_str())]).await {
-            assert!(["rtdb/writer-fenced", "rtdb/segment-expired", "rtdb/log-unavailable", "rtdb/no-writer", "rtdb/speculative-write-withdrawn"].contains(&error.code.name), "{error:?}");
+            assert!(
+                [rtdb_writer::errors::WRITE_OUTCOME_UNKNOWN, rtdb_database::errors::DATABASE_NOT_HELD].contains(&error.code)
+                    || ["rtdb/writer-fenced", "rtdb/segment-expired", "rtdb/log-unavailable", "rtdb/no-writer", "rtdb/speculative-write-withdrawn"].contains(&error.code.name),
+                "{error:?}"
+            );
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
@@ -1991,6 +1995,7 @@ async fn fresh_reads_never_go_backwards_across_a_failover() {
     let second = cell.start_node().await.unwrap();
     let db = cell.create("orders", &first).await.unwrap();
     first.put(db, &[(1, "one"), (2, "two")]).await.unwrap();
+    let first_session = first.session(db).await.unwrap();
     let (k1, rows, total) = first.fresh_read(db, &IDS).await.unwrap();
     assert_eq!((rows, total), (docs(&[(1, "one"), (2, "two")]), 2));
 
@@ -1998,17 +2003,19 @@ async fn fresh_reads_never_go_backwards_across_a_failover() {
     let (k2, _, total) = first.fresh_read(db, &IDS).await.unwrap();
     assert!(k2 > k1 && total == 3, "the acknowledged write commits past the first read: {k2:?} > {k1:?}");
     first.kill().await;
+    drop(first_session);
 
     match second.fresh_read(db, &IDS).await {
         Ok((during, ..)) => assert!(during >= k2, "a fresh read during the failover never answers stale: {during:?} >= {k2:?}"),
         Err(refused) => assert!(
-            [rtdb_value::error::NOT_HELD, "rtdb.cell/unknown-db"].contains(&refused.code.name),
+            refused.code == rtdb_database::errors::DATABASE_NOT_HELD
+                || [rtdb_value::error::NOT_HELD, "rtdb.cell/unknown-db"].contains(&refused.code.name),
             "a node that does not serve D, or cannot confirm its head, refuses: {refused:?}",
         ),
     }
     tokio::time::sleep(MEMBER_TTL + Q * 2).await;
 
-    second.session(db).await.unwrap();
+    let _second_session = second.session(db).await.unwrap();
     let (mut last, rows, total) = second.fresh_read(db, &IDS).await.unwrap();
     assert!(last >= k2, "the first fresh read after the failover is no lower than one already returned: {last:?} >= {k2:?}");
     assert_eq!((rows, total), (docs(&[(1, "one"), (2, "two"), (3, "unread")]), 3));
