@@ -102,6 +102,15 @@ pub enum JobKind {
     Sections { key: SectionKey, trie: String },
 }
 
+impl JobKind {
+    fn table(&self) -> &TableRef {
+        match self {
+            Self::Compaction { table, .. } | Self::Artefact { table, .. } => table,
+            Self::Sections { key, .. } => &key.table,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JobRequest {
     pub database_id: [u8; 16],

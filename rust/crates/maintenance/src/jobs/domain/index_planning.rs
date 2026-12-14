@@ -15,7 +15,7 @@ use rtdb_value::{error::Result, id::TableRef};
 use uuid::Uuid;
 
 use super::{DomainJobs, JobRequest, JobRoot, JobWriter, Removal, SectionPlan, SuccessorSource};
-use crate::unit_purge::UnitPurge;
+use crate::{MergeConfig, unit_purge::UnitPurge};
 
 impl DomainJobs {
     /// The jobs of `domain`, over `units` as stored (the read cache applied, unconfined, so every fork family's files
@@ -32,7 +32,7 @@ impl DomainJobs {
         let removal = Removal { purge: UnitPurge::new(ErasurePolicy::default()), standing: None };
         Self {
             domain, head_codec: &rtdb_fold_persisted::BaseHead, units, store, page_cache, lineage_secrets, successors, derived_kinds, memory,
-            erase_ledger_bytes, monotonic, removal,
+            merge_config: MergeConfig::default(), erase_ledger_bytes, monotonic, removal,
         }
     }
 

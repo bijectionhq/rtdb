@@ -119,3 +119,5 @@ invariant TaintedInputRequiresErasureRewrite {
 -- Cancelled, interrupted, unavailable, and busy section builds return their error and leave the section eligible for retry.
 -- Cycle awaiters receive the result of the cycle that served them before a follow-up starts.
 -- Only enabled cycle drivers accept automatic signals, including follow-up signals.
+-- A worker installs the requested catalog once and builds against the lineage erasure view at the request's ledger mark.
+-- The writer scans the catalog for units due in its deadline window, and a worker replans only the requested table against all closed units at the mark.

@@ -13,14 +13,14 @@
 //!
 //! A file's verdict is kept for the window it was reached in, so each window reads a file's exact set at most once.
 
-use std::{collections::BTreeMap, sync::{Arc, Mutex, MutexGuard}};
+use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, MutexGuard}};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::{ErasurePolicy, LineageErasures};
 use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_catalog::{CatalogTrie, UnitSet, read_unit_set, unit_fingerprint};
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{coord::SpaceId, error::Result, object::ObjectName, timestamp::Timestamp, unit_digest::UnitDigest};
+use rtdb_value::{coord::SpaceId, error::Result, id::TableRef, object::ObjectName, timestamp::Timestamp, unit_digest::UnitDigest};
 
 /// One live file that holds a closed unit, as the removal pass found it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,27 +107,46 @@ impl UnitPurge {
     pub async fn scan(
         &self, catalog: &BoundedCatalog, closed: &LineageErasures, store: &UnitStore, memory: &Arc<MemoryBudget>, now: Option<Timestamp>,
     ) -> Result<UnitHits> {
-        let due: Vec<([u8; 32], Timestamp)> = closed.closed_due()
+        let due: Vec<Due> = closed.closed_due()
             .filter(|(_, erase_by)| now.is_none_or(|now| self.policy.collected_in_window(*erase_by, now))).collect();
         if due.is_empty() {
             if now.is_some() { self.verdicts().remove(&catalog.database_id()); }
             return Ok(UnitHits::none());
         }
-        let (window, key) = (now.map_or(i64::MIN, |now| self.window_of(now)), due_key(&due));
+        self.scan_tables(catalog, catalog.tables(), &due, store, memory, now).await
+    }
+
+    /// Replans one table over every closed unit, without a clock or a window verdict.
+    pub(crate) async fn scan_table(
+        &self, catalog: &BoundedCatalog, table: &TableRef, closed: &LineageErasures, store: &UnitStore, memory: &Arc<MemoryBudget>,
+    ) -> Result<UnitHits> {
+        let due = closed.closed_due().collect::<Vec<_>>();
+        if due.is_empty() { return Ok(UnitHits::none()); }
+        self.scan_tables(catalog, std::iter::once(table), &due, store, memory, None).await
+    }
+
+    async fn scan_tables<'a>(
+        &self, catalog: &BoundedCatalog, tables: impl Iterator<Item = &'a TableRef>, due: &[Due],
+        store: &UnitStore, memory: &Arc<MemoryBudget>, now: Option<Timestamp>,
+    ) -> Result<UnitHits> {
+        let (window, key) = (now.map_or(i64::MIN, |now| self.window_of(now)), due_key(due));
         let mut hits = BTreeMap::new();
-        let mut live = Vec::new();
-        for table in catalog.tables() {
+        let mut live = BTreeSet::new();
+        for table in tables {
             let tries = catalog.tries(table).await?;
             for file in tries.files() {
                 let name = file.meta.object.name;
                 let descriptor = &file.descriptor;
-                live.push(name);
-                let held = self.verdicts().get(&catalog.database_id()).and_then(|verdicts| verdicts.get(&name)).filter(|held| now.is_some() && held.window == window && held.due == key).cloned();
+                let held = now.and_then(|_| {
+                    live.insert(name);
+                    self.verdicts().get(&catalog.database_id()).and_then(|verdicts| verdicts.get(&name))
+                        .filter(|held| held.window == window && held.due == key).cloned()
+                });
                 let hit = match held {
                     Some(held) => held.hit,
                     None => {
                         descriptor.require_held_unit_evidence(table)?;
-                        let hit = file_hit(descriptor, &due, store, memory).await?;
+                        let hit = file_hit(descriptor, due, store, memory).await?;
                         if now.is_some() {
                             self.verdicts().entry(catalog.database_id()).or_default().insert(name, Verdict { window, due: key, hit });
                         }

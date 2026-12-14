@@ -175,7 +175,7 @@
       ],
       "require": {
         "the throttle is judged by the earliest-deadline-first projection of the rewrites owed (K11)": "witnessed\\.map\\(\\|now\\| behind\\.evaluate\\(hits\\.finish_within\\(now, policy\\)\\)\\)",
-        "only a reprioritized removal withholds the database's other jobs (K11)": "Ok\\(\\(hits, behind\\.reprioritized\\(\\)\\)\\)[\\s\\S]*?let \\(hits, exclusive\\) = self\\.removal_standing\\(db_id, root, &catalog, &erased, evaluate\\)\\.await\\?;\\s*Ok\\(available_jobs_purging\\(&catalog, self\\.head_codec, Some\\(erased\\), root\\.compaction_horizon\\(\\), &hits, exclusive\\)\\.await\\?",
+        "only a reprioritized removal withholds the database's other jobs (K11)": "Ok\\(\\(hits, behind\\.reprioritized\\(\\)\\)\\)[\\s\\S]*?let \\(hits, exclusive\\) = self\\.removal_standing\\(db_id, &catalog, &erased, evaluate\\)\\.await\\?;\\s*Ok\\(available_jobs_purging\\(&catalog, self\\.head_codec, Some\\(erased\\), root\\.compaction_horizon\\(\\), &hits, exclusive\\)\\.await\\?",
         "a planning round evaluates the removal once, and a pruning round never does (K11)": "self\\.plan_compactions\\(db_id,\\ root,\\ \\|job\\|\\ job\\.certifies_pruning,\\ false\\)\\.await"
       }
     },

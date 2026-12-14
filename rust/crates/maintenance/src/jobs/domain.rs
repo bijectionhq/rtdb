@@ -105,6 +105,7 @@ pub struct DomainJobs {
     successors: Arc<dyn SuccessorSource>,
     derived_kinds: DerivedKinds,
     memory: Arc<MemoryBudget>,
+    merge_config: MergeConfig,
     erase_ledger_bytes: u64,
     monotonic: Arc<dyn Monotonic>,
     removal: Removal,
@@ -136,6 +137,10 @@ struct Removal {
     /// Where a node that plans jobs for its databases' writers keeps each database's standing against its deadlines, and the
     /// keeper-witnessed time it judges the windows and its projection by; `None` for a node that only builds.
     standing: Option<(Arc<ErasureBehindRegistry>, Arc<dyn ErasureTime>)>,
+}
+
+fn section_failure_is_retryable(cancelled: bool, category: AnomalyCategory) -> bool {
+    cancelled || matches!(category, AnomalyCategory::Interrupted | AnomalyCategory::Unavailable | AnomalyCategory::Busy)
 }
 
 /// One job output's publication: its keyring, and the store that seals the output under it, tagged with the writer epoch the
@@ -202,6 +207,11 @@ impl DomainJobs {
         self
     }
 
+    pub fn with_merge_config(mut self, config: MergeConfig) -> Self {
+        self.merge_config = config;
+        self
+    }
+
     fn open_head(&self, catalog: &BoundedCatalog) -> Result<Option<rtdb_fold_persisted::history::DbHead>> {
         catalog.head_image_with(self.head_codec, &self.head_codec.inventory()?)
     }
@@ -262,7 +272,7 @@ impl DomainJobs {
 
     /// Evaluates the catalog owner's physical removal standing against the keeper witness.
     async fn removal_standing(
-        &self, db_id: Uuid, root: JobRoot, catalog: &BoundedCatalog, erased: &LineageErasures, evaluate: bool,
+        &self, db_id: Uuid, catalog: &BoundedCatalog, erased: &LineageErasures, evaluate: bool,
     ) -> Result<(UnitHits, bool)> {
         let Some((registry, time)) = &self.removal.standing else { return Ok((UnitHits::none(), false)) };
         let database = db_id;
@@ -291,7 +301,7 @@ impl DomainJobs {
         let erased = Arc::new(erase_ledger::chain_erasures(
             self.store.as_ref(), self.domain.as_str(), &chain, &ledger, self.erase_ledger_bytes,
         ).await?);
-        let (hits, exclusive) = self.removal_standing(db_id, root, &catalog, &erased, evaluate).await?;
+        let (hits, exclusive) = self.removal_standing(db_id, &catalog, &erased, evaluate).await?;
         Ok(available_jobs_purging(&catalog, self.head_codec, Some(erased), root.compaction_horizon(), &hits, exclusive).await?
             .iter()
             .filter(|job| includes(job))
@@ -304,14 +314,6 @@ impl DomainJobs {
         let ancestors = self.open_head(catalog)?.map(|meta| meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
         lineage_chain(self.store.as_ref(), db_id, ancestors).await
-    }
-
-    /// The fork family `root` of `db_id` belongs to, or `None` once collection has removed the root.
-    async fn root_lineage(&self, db_id: Uuid, root: JobRoot) -> Result<Option<LineageId>> {
-        let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
-        let meta = self.open_head(&catalog)?
-            .ok_or_else(|| Anomaly::from_code(crate::errors::ROOT_META, "The job's root records no fold metadata"))?;
-        Ok(Some(meta.lineage_id()))
     }
 
     /// The partition `root` of `db_id` names, with `tables` resident, or `None` once collection has removed the root.
@@ -331,22 +333,18 @@ impl DomainJobs {
 
     #[expect(clippy::too_many_arguments, reason = "the job's coordinates, each from a different source at the one caller")]
     async fn build_compaction(
-        &self, db_id: Uuid, root: JobRoot, ledger: &LedgerMark, table: &TableRef, output: &str,
+        &self, root: JobRoot, head: &HeadState, erased: Arc<LineageErasures>, table: &TableRef, output: &str,
         store: &Arc<UnitStore>, cancellation: &CancellationToken,
     ) -> Result<Option<PublishRecord>> {
-        let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
-        let chain = self.catalog_chain(db_id, &catalog).await?;
-        let erased = Arc::new(erase_ledger::chain_erasures(
-            self.store.as_ref(), self.domain.as_str(), &chain, ledger, self.erase_ledger_bytes,
-        ).await?);
-        let hits = self.removal.purge.scan(&catalog, &erased, &self.store, &self.memory, None).await?;
-        let Some(job) = offered_compaction(&catalog, self.head_codec, Some(erased), table, output, root.compaction_horizon(), &hits).await? else { return Ok(None); };
-        let Some(value) = self.root_partition(db_id, root, Some(std::slice::from_ref(table))).await? else { return Ok(None); };
-        let head = self.root_head(db_id, &catalog).await?.make_resident(std::slice::from_ref(table)).await?;
+        let catalog = head.catalog();
+        let hits = self.removal.purge.scan_table(catalog, table, &erased, &self.store, &self.memory).await?;
+        let Some(job) = offered_compaction(catalog, self.head_codec, Some(erased), table, output, root.compaction_horizon(), &hits).await?
+            else { return Ok(None); };
+        let value = partition_at(head, root.frontier())?;
         let storage = self.section_storage();
-        let projections = self.maintained(&head, &storage, table).await?;
+        let projections = self.maintained(head, &storage, table).await?;
         let compactor = SegmentCompactor::new(Arc::clone(store), Arc::new(AtRoot(value)),
-            Arc::clone(&self.memory), MergeConfig::default())?
+            Arc::clone(&self.memory), self.merge_config.clone())?
             .with_projections(projections, storage);
         compactor.execute(&job, cancellation).await.map(Some)
     }
@@ -371,12 +369,11 @@ impl DomainJobs {
 
     /// Builds all runs of one file's section. The writer attaches them to its descriptor in one publication.
     async fn build_sections(
-        &self, db_id: Uuid, root: JobRoot, key: &SectionKey, trie: &str, store: &Arc<UnitStore>, cancellation: &CancellationToken,
+        &self, head: &HeadState, key: &SectionKey, trie: &str, store: &Arc<UnitStore>, cancellation: &CancellationToken,
     ) -> Result<Option<PublishRecord>> {
-        let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
-        let head = self.root_head(db_id, &catalog).await?.make_resident(std::slice::from_ref(&key.table)).await?;
+        let catalog = head.catalog();
         let storage = self.section_storage();
-        let maintained = self.maintained(&head, &storage, &key.table).await?;
+        let maintained = self.maintained(head, &storage, &key.table).await?;
         if !maintained.keys.contains(key) { return Ok(None); }
         let snapshot = head.snapshot();
         let Some(input) = unsectioned(snapshot, key).into_iter().find(|input| input.key.to_string() == trie)
@@ -404,8 +401,7 @@ impl DomainJobs {
         }.await;
         let added = match built {
             Ok(added) => added,
-            Err(error) if cancellation.is_cancelled() || matches!(error.category(),
-                AnomalyCategory::Interrupted | AnomalyCategory::Unavailable | AnomalyCategory::Busy) => return Err(error),
+            Err(error) if section_failure_is_retryable(cancellation.is_cancelled(), error.category()) => return Err(error),
             Err(error) => {
                 tracing::warn!(table = %key.table, %trie, projection = ?key.identity, code = %error.code.name,
                     "Building an index section failed");
@@ -451,9 +447,8 @@ impl DomainJobs {
     }
 
     async fn build_artefact(
-        &self, db_id: Uuid, root: JobRoot, job: &JobKind, store: &Arc<UnitStore>, cancellation: &CancellationToken,
+        &self, value: Arc<PartitionValue>, job: &JobKind, store: &Arc<UnitStore>, cancellation: &CancellationToken,
     ) -> Result<Option<PublishRecord>> {
-        let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(None); };
         let Some(derived) = plan_derived_jobs(&value)
             .into_iter().find(|offered| job.names_derived(offered)) else {
             return Ok(None);
@@ -466,17 +461,29 @@ impl DomainJobs {
 
     /// Builds `job` as one publication of its own, and records its objects' names in the publication's keyring before
     /// returning the `Publish` the writer appends.
-    async fn build_job(&self, db_id: Uuid, root: JobRoot, ledger: &LedgerMark, job: &JobKind, cancellation: &CancellationToken)
-        -> Result<Option<PublishRecord>>
-    {
-        let Some(lineage) = self.root_lineage(db_id, root).await? else { return Ok(None) };
-        let publication = self.publication(db_id, root, lineage);
+    async fn build_job(&self, db_id: Uuid, request: &JobRequest, cancellation: &CancellationToken) -> Result<Option<PublishRecord>> {
+        let root = request.root;
+        let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
+        let job = &request.job;
+        if catalog.table_catalog().entry(job.table()).is_none() { return Ok(None); }
+        let meta = self.open_head(&catalog)?
+            .ok_or_else(|| Anomaly::from_code(crate::errors::ROOT_META, "The job's root records no fold metadata"))?;
+        let ancestors = meta.ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
+        let chain = lineage_chain(self.store.as_ref(), db_id, ancestors).await?;
+        let erased = Arc::new(erase_ledger::chain_erasures(
+            self.store.as_ref(), self.domain.as_str(), &chain, &request.ledger, self.erase_ledger_bytes,
+        ).await?);
+        let publication = self.publication(db_id, root, meta.lineage_id());
+        let head = HeadState::from_parts((*catalog).clone(), Arc::new(meta), LiveIndex::new(None, TrieConfig::default()), self.lineage_keys(db_id).await?)?
+            .make_resident(std::slice::from_ref(job.table())).await?
+            .with_lineage_erasures(Arc::clone(&erased));
         let store = &publication.store;
         let built = match job {
-            JobKind::Compaction { table, output } => self.build_compaction(db_id, root, ledger, table, output, store, cancellation).await?,
-            JobKind::Artefact { .. } => self.build_artefact(db_id, root, job, store, cancellation).await?,
-            JobKind::Sections { key, trie } => self.build_sections(db_id, root, key, trie, store, cancellation).await?,
+            JobKind::Compaction { table, output } => self.build_compaction(root, &head, erased, table, output, store, cancellation).await?,
+            JobKind::Artefact { .. } => self.build_artefact(partition_at(&head, root.frontier())?, job, store, cancellation).await?,
+            JobKind::Sections { key, trie } => self.build_sections(&head, key, trie, store, cancellation).await?,
         };
+        if cancellation.is_cancelled() { return Err(crate::closed()); }
         if built.is_some() {
             publication.keys.publish().await?;
         }
@@ -492,11 +499,15 @@ async fn partition_of(
     erased: Arc<LineageErasures>,
 ) -> Result<Arc<PartitionValue>> {
     let head = head_of(catalog, codec, tables, lineage_keys, erased).await?;
+    partition_at(&head, frontier)
+}
+
+fn partition_at(head: &HeadState, frontier: u64) -> Result<Arc<PartitionValue>> {
     let flushed = TransactionKey {
         tx_id: TxId(i64::try_from(frontier).map_err(|_| Anomaly::from_code(crate::errors::ROOT, "The root's frontier overflows"))?),
         system_time: head.cut().system_time,
     };
-    Ok(Arc::new(PartitionValue::at_head(&head, Some(flushed), TrieConfig::default())))
+    Ok(Arc::new(PartitionValue::at_head(head, Some(flushed), TrieConfig::default())))
 }
 
 /// The head `catalog`'s root holds, with `tables` resident, or every table where `None`, under the lineage's erasures.
@@ -528,11 +539,12 @@ impl JobBuilder for DomainJobs {
     async fn build(&self, request: &JobRequest, cancellation: &CancellationToken) -> Result<Option<PublishRecord>> {
         let db_id = Uuid::from_bytes(request.database_id);
         let root = request.root;
+        if cancellation.is_cancelled() { return Err(crate::closed()); }
         if !CollectionRecords::new(self.store.as_ref()).registered_root(db_id, root.through, root.digest).await? {
             return Ok(None);
         }
         // A job whose root is collected under it fails on the missing file, and the planner offers it again at a newer root.
-        self.build_job(db_id, root, &request.ledger, &request.job, cancellation).await
+        self.build_job(db_id, request, cancellation).await
     }
 }
 
@@ -548,6 +560,15 @@ mod tests {
     use crate::unit_purge::Hit;
 
     const DAY: i64 = 86_400_000_000;
+
+    #[test]
+    fn only_durable_section_build_errors_can_install_a_failure_marker() {
+        for category in [AnomalyCategory::Interrupted, AnomalyCategory::Unavailable, AnomalyCategory::Busy] {
+            assert!(section_failure_is_retryable(false, category));
+        }
+        assert!(section_failure_is_retryable(true, AnomalyCategory::Incorrect));
+        assert!(!section_failure_is_retryable(false, AnomalyCategory::Incorrect));
+    }
 
     /// A fixed answer for the keepers' witness, as the effects port gives it, and a count of the questions asked.
     struct Witness(Option<Timestamp>, std::sync::atomic::AtomicUsize);
@@ -605,7 +626,8 @@ mod tests {
         let seed = rtdb_keys::memory::stats_seed();
         let database = Uuid::nil();
         let table = TableRef::new("public", "docs");
-        let tables = TableCatalog::default().with_entries_for([table.clone()])?;
+        let unrelated = TableRef::new("public", "unrelated");
+        let tables = TableCatalog::default().with_entries_for([table.clone(), unrelated.clone()])?;
         let entry = tables.entry(&table).unwrap().clone();
         let state = Arc::new(PartitionState::new(PartitionValue::loaded(Default::default(), tables.clone(), None,
             TrieConfig::default(), rtdb_keys::memory::lineage_keys())));
@@ -674,6 +696,8 @@ mod tests {
         let erased = Arc::new(erased);
         let hits = purge.scan(&catalog, &erased, &store, &memory, witnessed).await?;
         assert_eq!(hits.len(), inputs.len());
+        assert_eq!(purge.scan_table(&catalog, &table, &erased, &store, &memory).await?, hits);
+        assert!(purge.scan_table(&catalog, &unrelated, &erased, &store, &memory).await?.is_empty());
         let behind = ErasureBehindRegistry::default().of(database);
         for _ in 0..2 {
             assert_eq!(judge_standing(&behind, &hits, witnessed, purge.policy()), Some(ErasureStep::Held(ErasureStage::OnTrack)));
