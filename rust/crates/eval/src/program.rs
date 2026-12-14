@@ -4,7 +4,7 @@
 //! - `Program::bind(expr, schema, catalog)` is total for every valid compute `Expr` (effects are
 //!   hoisted to plan `Effect` nodes before binding a `Program`).
 //! - Lowering to `ProgramNode::Lowered` vs `ProgramNode::RowOnly` is decided once at bind time
-//!   from the selected overload's [`Kernel::is_lowered()`]; there is no runtime probing or decline.
+//!   from the recorded dispatch and whether the selected kernel needs polymorphic row values.
 //! - Every constant subtree whose volatility is at most `Volatility::Stable` (including inside
 //!   conditional selection branches) receives a [`RunConstSlot`] for lazy memoisation on first reach.
 
@@ -164,7 +164,7 @@ impl LoweredNode {
     }
 }
 
-/// Row-only node for `Kernel::Row` overloads, lowered explicitly at bind without probing.
+/// Row-only dispatch for polymorphic or nested value kernels.
 #[derive(Clone, Debug)]
 pub enum RowOnlyNode {
     Call {
@@ -661,7 +661,7 @@ impl<'a> ProgramBinder<'a> {
                     (dispatch.clone(), return_type.clone())
                 };
                 facts.volatility = facts.volatility.combine(dispatch.volatility());
-                let is_lowered = dispatch_is_lowered(&dispatch, self.catalog)?;
+                let is_lowered = dispatch_is_lowered(&dispatch, &arg_types, self.catalog)?;
                 let node = if is_lowered {
                     ProgramNode::Lowered(LoweredNode::Call {
                         dispatch,
@@ -914,18 +914,11 @@ impl<'a> ProgramBinder<'a> {
     }
 }
 
-fn dispatch_is_lowered(dispatch: &ComputeDispatch, catalog: &FunctionCatalog) -> Result<bool> {
-    match dispatch {
-        ComputeDispatch::Single(handle) => Ok(catalog.compute_overload(*handle)?.kernel.is_lowered()),
-        ComputeDispatch::PerLeg(legs) => {
-            for (_, handle) in legs {
-                if !catalog.compute_overload(*handle)?.kernel.is_lowered() {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
-        }
-    }
+fn dispatch_is_lowered(dispatch: &ComputeDispatch, args: &[LogicalType], catalog: &FunctionCatalog) -> Result<bool> {
+    let ComputeDispatch::Single(handle) = dispatch else { return Ok(false); };
+    let kernel = catalog.compute_overload(*handle)?.kernel;
+    Ok(kernel.is_lowered() || args.iter().all(|arg| matches!(arg.unencoded(), LogicalType::Null | LogicalType::Scalar(_))
+        || matches!(arg.unencoded(), LogicalType::Maybe(inner) if matches!(*inner, LogicalType::Scalar(_)))))
 }
 
 /// Maps binary operators with scalar equivalents to [`ScalarId`].

@@ -3942,8 +3942,11 @@ dependencies = [
 name = "rtdb-eval"
 version = "0.1.0"
 dependencies = [
+ "arrow-arith",
  "arrow-array",
  "arrow-buffer",
+ "arrow-cast",
+ "arrow-ord",
  "arrow-schema",
  "parking_lot",
  "regex",

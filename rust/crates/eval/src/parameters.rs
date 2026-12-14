@@ -199,7 +199,6 @@ impl ParameterTypes {
 struct ChargedValues {
     values: Vec<Value>,
     _reservation: Arc<MemoryReservation>,
-    bytes: usize,
 }
 
 impl ChargedValues {
@@ -219,13 +218,12 @@ impl ChargedValues {
         Ok(Self {
             values,
             _reservation: reservation,
-            bytes,
         })
     }
 
     #[cfg(test)]
     fn bytes(&self) -> usize {
-        self.bytes
+        self._reservation.bytes()
     }
 }
 

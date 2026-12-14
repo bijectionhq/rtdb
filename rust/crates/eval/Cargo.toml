@@ -7,6 +7,9 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+arrow-arith = "=58.4.1"
+arrow-cast = "=58.4.1"
+arrow-ord = "=58.4.1"
 arrow-array.workspace = true
 arrow-buffer.workspace = true
 arrow-schema.workspace = true

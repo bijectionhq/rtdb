@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use rtdb_lang::functions::collection::{array_bound_value, trim_array_length};
 use rtdb_lang::{CastPlan, CastTarget, kernel::{ArrayAccess, OperandAccess}};
 use rtdb_value::errors::OVERFLOW_ERROR;
@@ -31,7 +33,8 @@ fn list_cast(input: &ProgramNode, plan: &CastPlan) -> bool {
 fn deferred_array(node: &ProgramNode) -> bool {
     match unwrap_run_const(node) {
         ProgramNode::Lowered(LoweredNode::List { .. }) => true,
-        ProgramNode::Lowered(LoweredNode::Call { dispatch, .. }) => {
+        ProgramNode::Lowered(LoweredNode::Call { dispatch, .. })
+        | ProgramNode::RowOnly(RowOnlyNode::Call { dispatch, .. }) => {
             dispatch.evaluation_policy().access == OperandAccess::Array(ArrayAccess::Trim)
         }
         ProgramNode::Lowered(LoweredNode::Cast { input, plan }) => list_cast(input, plan),
@@ -68,7 +71,7 @@ impl ProgramRun<'_> {
             mask.iter()
                 .map(|row| {
                     ctx.check_cancelled()?;
-                    let row = RowMask::Indices(vec![row]);
+                    let row = RowMask::One(row);
                     match (access, rest) {
                         (A::Trim, [count]) => {
                             match self.prepare_trim(array, count, input, &row, ctx, true)? {
@@ -164,6 +167,7 @@ impl ProgramRun<'_> {
                     }));
             }
             ProgramNode::Lowered(LoweredNode::Call { dispatch, args, .. })
+            | ProgramNode::RowOnly(RowOnlyNode::Call { dispatch, args, .. })
                 if dispatch.evaluation_policy().access == OperandAccess::Array(ArrayAccess::Trim) =>
             {
                 let [array, count] = args.as_slice() else {

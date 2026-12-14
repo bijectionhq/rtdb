@@ -13,6 +13,8 @@ use crate::program::ProgramNode;
 pub enum RowMask {
     /// All `0..len` rows are active.
     All(usize),
+    /// One active row.
+    One(usize),
     /// Only the listed sorted row indices are active.
     Indices(Vec<usize>),
 }
@@ -21,6 +23,7 @@ impl RowMask {
     pub fn len(&self) -> usize {
         match self {
             Self::All(n) => *n,
+            Self::One(_) => 1,
             Self::Indices(v) => v.len(),
         }
     }
@@ -32,6 +35,7 @@ impl RowMask {
     pub fn iter(&self) -> RowMaskIter<'_> {
         match self {
             Self::All(n) => RowMaskIter::Range(0..*n),
+            Self::One(row) => RowMaskIter::Range(*row..*row + 1),
             Self::Indices(v) => RowMaskIter::Slice(v.iter()),
         }
     }

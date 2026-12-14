@@ -302,4 +302,6 @@ mod tests {
         let vals = run.eval_values(&batch, &ctx).unwrap();
         assert_eq!(vals, vec![Value::I64(31), Value::I64(32)]);
     }
+    mod columnar;
+
 }

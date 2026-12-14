@@ -5,15 +5,15 @@
 //!   immediately and never cached.
 //! - Short-circuiting selection nodes pass active [`RowMask`]s so untaken branches (and any
 //!   `RunConstSlot` inside them) are never evaluated.
-//! - Always returns `Result<ChargedColumn>` — zero probing, zero decline, zero row interpreter.
+//! - Batch evaluation carries Arrow columns through lowered expressions and materializes scalar operands on demand.
 
-use std::{borrow::Cow, cmp::Ordering, sync::Arc};
+use std::{cmp::Ordering, sync::Arc};
 
 use arrow_array::BooleanArray;
 use arrow_buffer::BooleanBufferBuilder;
 use rtdb_budget::{allocation::AllocationScope, memory::MemoryReservation};
 use rtdb_columnar::{ArrowCell, ChargedColumn};
-use rtdb_lang::{ComputeDispatch, ComputeHandle, EvalContext, FunctionCatalog, Operand, Selected};
+use rtdb_lang::{ComputeDispatch, ComputeHandle, EvalContext, FunctionCatalog, Selected};
 use rtdb_lang::kernel::{ArgumentOrder, LiteralNull, OperandAccess};
 use rtdb_plan::{BinaryOp, SubscriptBase, UnaryOp};
 use rtdb_columnar::{Column, ColumnBatch, PredicateSelection};
@@ -33,6 +33,7 @@ use crate::regex_cache::compile_like_pattern;
 use crate::selection::{RowMask, SelectionNode};
 
 mod arrays;
+mod column;
 
 /// Borrowed row input for single-row evaluation (joins, mark probes, control statements).
 pub trait RowInput: Sync {
@@ -122,7 +123,7 @@ impl<'a> ProgramRun<'a> {
         batch: &ColumnBatch,
         ctx: &EvalContext<'_>,
     ) -> Result<ChargedColumn> {
-        let (charged, _) = self.eval_typed_batch(batch, ctx)?;
+        let (charged, _) = self.evaluate_page(batch, ctx)?;
         Ok(charged)
     }
 
@@ -132,7 +133,7 @@ impl<'a> ProgramRun<'a> {
         batch: &ColumnBatch,
         ctx: &EvalContext<'_>,
     ) -> Result<(Column, Arc<MemoryReservation>)> {
-        let (charged, ty) = self.eval_typed_batch(batch, ctx)?;
+        let (charged, ty) = self.evaluate_page(batch, ctx)?;
         let field = Arc::new(rtdb_columnar::to_field("value", &ty)?);
         let owner = match charged.charge() {
             Some(charge) => Arc::clone(charge),
@@ -152,18 +153,8 @@ impl<'a> ProgramRun<'a> {
         batch: &ColumnBatch,
         ctx: &EvalContext<'_>,
     ) -> Result<Vec<Option<bool>>> {
-        let values = self.eval_values(batch, ctx)?;
-        let mut out = Vec::with_capacity(values.len());
-        for value in values {
-            match value {
-                Value::Bool(b) => out.push(Some(b)),
-                Value::Null | Value::Undefined => out.push(None),
-                _ => {
-                    return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "Predicate must evaluate to a boolean"));
-                }
-            }
-        }
-        Ok(out)
+        let _scratch = ctx.budget.reserve(PredicateSelection::bitmap_bound(batch.len))?;
+        Ok(self.evaluate_truth_page(batch, ctx)?.iter().collect())
     }
 
     /// Evaluates a boolean predicate program over `batch`, returning a funded [`PredicateSelection`].
@@ -172,46 +163,17 @@ impl<'a> ProgramRun<'a> {
         batch: &ColumnBatch,
         ctx: &EvalContext<'_>,
     ) -> Result<PredicateSelection> {
-        let truths = self.eval_truth(batch, ctx)?;
-        let reservation = ctx
-            .budget
-            .reserve(PredicateSelection::bitmap_bound(batch.len))?;
+        let reservation = ctx.budget.reserve(PredicateSelection::bitmap_bound(batch.len))?;
+        let _scratch = ctx.budget.reserve(PredicateSelection::bitmap_bound(batch.len) * 2)?;
+        let truths = self.evaluate_truth_page(batch, ctx)?;
         let mut mask = BooleanBufferBuilder::new(batch.len);
         let mut count = 0usize;
-        for truth in truths {
+        for truth in truths.iter() {
             let keep = truth == Some(true);
             mask.append(keep);
             count += usize::from(keep);
         }
         PredicateSelection::settled(BooleanArray::new(mask.finish(), None), count, reservation)
-    }
-
-    fn eval_typed_batch(
-        &mut self,
-        batch: &ColumnBatch,
-        ctx: &EvalContext<'_>,
-    ) -> Result<(ChargedColumn, LogicalType)> {
-        ctx.check_cancelled()?;
-        let len = batch.len;
-        let program = self.program;
-        let declared = match &program.root {
-            ProgramNode::Lowered(LoweredNode::Cast { plan, .. })
-                if matches!(plan.target, rtdb_lang::CastTarget::Timestamp { timezone: rtdb_lang::CastTimezone::Session, .. }) =>
-            {
-                Cow::Owned(plan.target.bind_timezone(&ctx.timezone.to_string()).result_type(&plan.source))
-            }
-            _ => Cow::Borrowed(&program.result_type),
-        };
-        if len == 0 {
-            let ty = normalize_output_type(&declared, &[]);
-            let array = rtdb_columnar::build_array(&ty, &[])?;
-            return Ok((ChargedColumn::built(array, ctx.budget)?, ty));
-        }
-        let mask = RowMask::All(len);
-        let values = self.eval_node_masked(&self.program.root, EvalInput::Batch(batch), &mask, ctx)?;
-        let ty = normalize_output_type(&declared, &values);
-        let array = rtdb_columnar::build_array(&ty, &values)?;
-        Ok((ChargedColumn::built(array, ctx.budget)?, ty))
     }
 
     /// Evaluates the bound program over `batch` and returns the row values directly.
@@ -270,8 +232,8 @@ impl<'a> ProgramRun<'a> {
                 return self.eval_captured_node(inner, input, mask, ctx);
             }
             ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::Case { branches, otherwise, .. })) => {
-                let rows = mask.iter().collect::<Vec<_>>();
-                return self.eval_case(branches, otherwise, input, &rows, ctx, Self::eval_captured_node);
+                let branch = self.selected_case_branch(branches, otherwise, input, mask, ctx)?;
+                return self.eval_captured_node(branch, input, mask, ctx);
             }
             _ => {}
         }
@@ -298,7 +260,7 @@ impl<'a> ProgramRun<'a> {
         if let Slot::Ready(value) = &self.slots[slot.0] {
             return Ok(vec![value.clone(); mask.len()]);
         }
-        let single_mask = RowMask::Indices(vec![mask.iter().next().unwrap_or(0)]);
+        let single_mask = RowMask::One(mask.iter().next().expect("nonempty selection"));
         let mut evaluated = self.eval_node_masked(inner, input, &single_mask, ctx)?;
         let value = evaluated.pop().unwrap_or(Value::Null);
         self.slots[slot.0] = Slot::Ready(value.clone());
@@ -316,6 +278,9 @@ impl<'a> ProgramRun<'a> {
             return Ok(Vec::new());
         }
         ctx.check_cancelled()?;
+        if let EvalInput::Batch(batch) = input {
+            return self.read_vector_values(node, batch, mask, ctx);
+        }
         match node {
             ProgramNode::Lowered(lowered) => self.eval_lowered(lowered, input, mask, ctx),
             ProgramNode::RowOnly(row_only) => self.eval_row_only(row_only, input, mask, ctx),
@@ -358,6 +323,16 @@ impl<'a> ProgramRun<'a> {
     }
 
     /// Evaluate an operand only on rows whose already evaluated selector demands it.
+    fn binary_is_literal_null(&self, op: BinaryOp, left: &ProgramNode, right: &ProgramNode) -> bool {
+        (matches!(op, BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo)
+            && ((is_null_literal(left) && self.scalar_operand_type(right).is_some())
+                || (is_null_literal(right) && self.scalar_operand_type(left).is_some())))
+            || (column::is_comparison(op) || op == BinaryOp::Concat)
+                && (is_null_literal(left) || (is_null_literal(right) && !selects_payload(left)))
+            || crate::program::binary_op_to_scalar(op).is_some_and(rtdb_lang::ScalarId::is_bitwise)
+                && (is_null_literal(left) || is_null_literal(right))
+    }
+
     fn eval_selected(
         &mut self,
         node: &ProgramNode,
@@ -451,14 +426,7 @@ impl<'a> ProgramRun<'a> {
             }
 
             LoweredNode::Unary { op, input, .. } => {
-                let ty = input.data_type();
-                let predicate = match op {
-                    UnaryOp::IsNull | UnaryOp::IsUnknown if *ty != LogicalType::Nothing && !ty.nullable() && !selects_payload(input) => Some(false),
-                    UnaryOp::IsNotNull if *ty != LogicalType::Nothing && !ty.nullable() && !selects_payload(input) => Some(true),
-                    UnaryOp::IsTrue | UnaryOp::IsFalse if !ty.legs().contains(&LogicalType::Scalar(ScalarType::Bool))
-                        && *ty != LogicalType::Nothing && !selects_payload(input) => Some(false),
-                    _ => None,
-                };
+                let predicate = unary_static_predicate(*op, input);
                 if let Some(value) = predicate { return Ok(vec![Value::Bool(value); mask.len()]); }
                 let vals = self.eval_node_masked(input, batch, mask, ctx)?;
                 let mut out = Vec::with_capacity(vals.len());
@@ -487,22 +455,10 @@ impl<'a> ProgramRun<'a> {
             }
 
             LoweredNode::Binary { op, left, right, .. } => {
-                if matches!(op, BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo)
-                    && ((is_null_literal(left) && self.scalar_operand_type(right).is_some())
-                        || (is_null_literal(right) && self.scalar_operand_type(left).is_some()))
-                {
+                if self.binary_is_literal_null(*op, left, right) {
                     return Ok(vec![Value::Null; mask.len()]);
                 }
-                let predicate = matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq);
-                if predicate && (is_null_literal(left) || (is_null_literal(right) && !selects_payload(left)))
-                {
-                    return Ok(vec![Value::Null; mask.len()]);
-                }
-                if crate::program::binary_op_to_scalar(*op).is_some_and(rtdb_lang::ScalarId::is_bitwise)
-                    && (is_null_literal(left) || is_null_literal(right))
-                {
-                    return Ok(vec![Value::Null; mask.len()]);
-                }
+                let predicate = column::is_comparison(*op);
                 let (lvals, rvals) = if predicate && selects_payload(right) && !selects_payload(left) {
                     let right = self.eval_node_masked(right, batch, mask, ctx)?;
                     let left = self.eval_selected(left, batch, mask, &right, |value| !is_null(value), ctx)?;
@@ -525,43 +481,13 @@ impl<'a> ProgramRun<'a> {
             LoweredNode::Field { input, name, .. } => self.eval_field(input, name, batch, mask, ctx),
 
             LoweredNode::Subscript { input, index, base, .. } => {
-                let offset = match base { SubscriptBase::Zero => 0, SubscriptBase::One => 1 };
-                let out_of_bounds = matches!(index.as_ref(), ProgramNode::Lowered(LoweredNode::Literal { value, .. })
-                    if integer(value).is_some_and(|index| usize::try_from(index - offset).is_err()));
-                if (out_of_bounds || matches!(input.data_type(), LogicalType::Scalar(_))) && !selects_payload(input) {
+                let offset = subscript_offset(*base);
+                if subscript_is_null(input, index, offset) {
                     return Ok(vec![Value::Null; mask.len()]);
                 }
                 let containers = self.eval_node_masked(input, batch, mask, ctx)?;
                 let indices = self.eval_node_masked(index, batch, mask, ctx)?;
-                let mut out = Vec::with_capacity(containers.len());
-                for (container, idx_val) in containers.iter().zip(indices.iter()) {
-                    if is_null(container) || is_null(idx_val) {
-                        out.push(Value::Null);
-                        continue;
-                    }
-                    let Some(idx) = integer(idx_val) else {
-                        return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "Subscript index must be an integer"));
-                    };
-                    let Ok(zero_based) = usize::try_from(idx - offset) else {
-                        out.push(Value::Null);
-                        continue;
-                    };
-                    match container {
-                        Value::List(list) | Value::FixedSizeList(list) => {
-                            out.push(
-                                list.view()
-                                    .get(zero_based)
-                                    .map(|cow| cow.into_owned())
-                                    .unwrap_or(Value::Null),
-                            );
-                        }
-                        Value::Set(items) => {
-                            out.push(items.get(zero_based).cloned().unwrap_or(Value::Null));
-                        }
-                        _ => out.push(Value::Null),
-                    }
-                }
-                Ok(out)
+                containers.iter().zip(&indices).map(|(container, index)| subscript_value(container, index, offset)).collect()
             }
 
             LoweredNode::List { items, .. } => {
@@ -722,6 +648,7 @@ impl<'a> ProgramRun<'a> {
         }
         match unwrap_run_const(node) {
             ProgramNode::Lowered(LoweredNode::Call { dispatch, args, .. })
+            | ProgramNode::RowOnly(RowOnlyNode::Call { dispatch, args, .. })
                 if dispatch.evaluation_policy().access == OperandAccess::PatchFields
                     && args.iter().all(|arg| arg.data_type() != &LogicalType::Nothing
                         && arg.data_type().legs().iter().all(|ty| matches!(ty, LogicalType::Struct(_) | LogicalType::Null))) =>
@@ -783,13 +710,8 @@ impl<'a> ProgramRun<'a> {
         if policy.access == OperandAccess::RegexPatternFirst {
             return self.eval_regex_predicate(args, batch, mask, ctx);
         }
-        if policy.access == OperandAccess::NumericType && let [arg] = args {
-            let ty = arg.data_type();
-            if *ty != LogicalType::Nothing && !selects_payload(arg)
-                && !ty.legs().iter().any(|ty| matches!(ty, LogicalType::Scalar(scalar) if rtdb_lang::types::is_numeric_scalar(scalar)))
-            {
-                return Ok(vec![Value::Null; mask.len()]);
-            }
+        if policy.access == OperandAccess::NumericType && matches!(args, [arg] if !requires_numeric_payload(arg)) {
+            return Ok(vec![Value::Null; mask.len()]);
         }
         if policy.access == OperandAccess::NullEquality && let [left, right] = args {
             for (nil, other) in [(left, right), (right, left)] {
@@ -921,39 +843,6 @@ impl<'a> ProgramRun<'a> {
         match dispatch {
             ComputeDispatch::Single(handle) => {
                 let ov = self.catalog.compute_overload(*handle)?;
-                // Structural column kernels run via eval_column when operating over full columns.
-                if let rtdb_lang::Kernel::Column(_) = ov.kernel {
-                    let mut arrays = Vec::with_capacity(args.len());
-                    let mut fields = Vec::with_capacity(args.len());
-                    let mut logicals = Vec::with_capacity(args.len());
-                    for (idx, col_vals) in eval_args.iter().enumerate() {
-                        let ty = normalize_output_type(args[idx].data_type(), col_vals);
-                        let arr = rtdb_columnar::build_array(&ty, col_vals)?;
-                        let field = rtdb_columnar::to_field("arg", &ty)?;
-                        arrays.push(arr);
-                        fields.push(field);
-                        logicals.push(ty);
-                    }
-                    let operands: Vec<Operand<'_>> = (0..args.len())
-                        .map(|i| Operand::Column {
-                            array: arrays[i].as_ref(),
-                            field: &fields[i],
-                            logical: Some(&logicals[i]),
-                        })
-                        .collect();
-                    let charged = ov.kernel.eval_column(&operands, n, result_type, ctx)?;
-                    let out_field = rtdb_columnar::to_field("result", result_type)?;
-                    for row in 0..n {
-                        out.push(rtdb_columnar::read_execution_value_as(
-                            result_type,
-                            &out_field,
-                            charged.array().as_ref(),
-                            row,
-                        )?);
-                    }
-                    return Ok(out);
-                }
-
                 for row_pos in 0..n {
                     if row_pos & 0x3ff == 0 {
                         ctx.check_cancelled()?;
@@ -998,239 +887,105 @@ impl<'a> ProgramRun<'a> {
         Ok(otherwise)
     }
 
-    fn eval_case<T>(
-        &mut self,
-        branches: &[(ProgramNode, ProgramNode)],
-        otherwise: &ProgramNode,
-        input: EvalInput<'_>,
-        rows: &[usize],
-        ctx: &EvalContext<'_>,
-        mut evaluate: impl FnMut(&mut Self, &ProgramNode, EvalInput<'_>, &RowMask, &EvalContext<'_>) -> Result<Vec<T>>,
-    ) -> Result<Vec<T>> {
-        // Evaluate each selected payload before a later row reaches a competing branch.
-        let mut results = Vec::with_capacity(rows.len());
-        let mut row = RowMask::Indices(vec![0]);
-        for &index in rows {
-            let RowMask::Indices(indices) = &mut row else { unreachable!() };
-            indices[0] = index;
-            let branch = self.selected_case_branch(branches, otherwise, input, &row, ctx)?;
-            let mut answer = evaluate(self, branch, input, &row, ctx)?;
-            results.push(answer.pop().expect("CASE decides each reached row"));
-        }
-        Ok(results)
-    }
-
     fn eval_selection(
         &mut self,
-        sel: &SelectionNode,
-        batch: EvalInput<'_>,
+        selection: &SelectionNode,
+        input: EvalInput<'_>,
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<Vec<Value>> {
-        let row_indices: Vec<usize> = mask.iter().collect();
-        let n = row_indices.len();
-        match sel {
+        debug_assert_eq!(mask.len(), 1);
+        let mut value = |node: &ProgramNode| -> Result<Value> {
+            let mut rows = self.eval_node_masked(node, input, mask, ctx)?;
+            Ok(rows.pop().expect("one active row"))
+        };
+        let result = match selection {
             SelectionNode::Case { branches, otherwise, .. } => {
-                self.eval_case(branches, otherwise, batch, &row_indices, ctx, Self::eval_node_masked)
+                let branch = self.selected_case_branch(branches, otherwise, input, mask, ctx)?;
+                return self.eval_node_masked(branch, input, mask, ctx);
             }
-
             SelectionNode::SimpleCase { operand, branches, otherwise, .. } => {
-                let op_vals = self.eval_node_masked(operand, batch, mask, ctx)?;
-                let mut results = vec![Value::Null; n];
-                let (mut remaining, mut use_otherwise): (Vec<_>, Vec<_>) =
-                    (0..n).partition(|&pos| !is_null(&op_vals[pos]));
-                for (cand, val) in branches {
-                    if remaining.is_empty() {
-                        break;
-                    }
-                    let sub_mask = RowMask::Indices(remaining.iter().map(|&p| row_indices[p]).collect());
-                    let cand_vals = self.eval_node_masked(cand, batch, &sub_mask, ctx)?;
-                    let mut matched_pos = Vec::new();
-                    let mut next_remaining = Vec::new();
-                    for (&pos, c) in remaining.iter().zip(cand_vals.iter()) {
-                        if sql_eq_true(&op_vals[pos], c, ctx)? {
-                            matched_pos.push(pos);
-                        } else {
-                            next_remaining.push(pos);
+                let operand = value(operand)?;
+                let mut selected = otherwise.as_ref();
+                if !is_null(&operand) {
+                    for (candidate, payload) in branches {
+                        if sql_eq_true(&operand, &value(candidate)?, ctx)? {
+                            selected = payload;
+                            break;
                         }
                     }
-                    if !matched_pos.is_empty() {
-                        let val_mask = RowMask::Indices(matched_pos.iter().map(|&p| row_indices[p]).collect());
-                        let branch_vals = self.eval_node_masked(val, batch, &val_mask, ctx)?;
-                        for (pos, v) in matched_pos.into_iter().zip(branch_vals) {
-                            results[pos] = v;
-                        }
-                    }
-                    remaining = next_remaining;
                 }
-                use_otherwise.extend(remaining);
-                if !use_otherwise.is_empty() {
-                    use_otherwise.sort_unstable();
-                    let ow_mask = RowMask::Indices(use_otherwise.iter().map(|&p| row_indices[p]).collect());
-                    let ow_vals = self.eval_node_masked(otherwise, batch, &ow_mask, ctx)?;
-                    for (pos, v) in use_otherwise.into_iter().zip(ow_vals) {
-                        results[pos] = v;
-                    }
-                }
-                Ok(results)
+                value(selected)?
             }
-
             SelectionNode::Coalesce { items, .. } => {
-                let mut results = vec![Value::Null; n];
-                let mut remaining: Vec<usize> = (0..n).collect();
+                let mut result = Value::Null;
                 for item in items {
-                    if remaining.is_empty() {
+                    let evaluated = value(item)?;
+                    if !is_null(&evaluated) {
+                        result = evaluated;
                         break;
                     }
-                    let sub_mask = RowMask::Indices(remaining.iter().map(|&p| row_indices[p]).collect());
-                    let vals = self.eval_node_masked(item, batch, &sub_mask, ctx)?;
-                    let mut next_remaining = Vec::new();
-                    for (pos, v) in remaining.into_iter().zip(vals) {
-                        if is_null(&v) {
-                            next_remaining.push(pos);
-                        } else {
-                            results[pos] = v;
-                        }
-                    }
-                    remaining = next_remaining;
                 }
-                Ok(results)
+                result
             }
-
-            SelectionNode::And { left, right, .. } => {
-                let lvals = self.eval_node_masked(left, batch, mask, ctx)?;
-                let mut results = vec![Value::Null; n];
-                let mut need_right = Vec::new();
-                for (pos, lv) in lvals.iter().enumerate() {
-                    match lv {
-                        Value::Bool(false) => results[pos] = Value::Bool(false),
-                        Value::Bool(true) | Value::Null | Value::Undefined => need_right.push(pos),
-                        _ => {
-                            return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "AND requires boolean operands"));
-                        }
-                    }
+            SelectionNode::And { left, right, .. } | SelectionNode::Or { left, right, .. } => {
+                let and = matches!(selection, SelectionNode::And { .. });
+                let message = if and { "AND requires boolean operands" } else { "OR requires boolean operands" };
+                let boolean = |value: &Value| match value {
+                    Value::Bool(value) => Ok(Some(*value)),
+                    Value::Null | Value::Undefined => Ok(None),
+                    _ => Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, message)),
+                };
+                let lhs = value(left)?;
+                if boolean(&lhs)? == Some(!and) {
+                    lhs
+                } else {
+                    let rhs = value(right)?;
+                    boolean(&rhs)?;
+                    if and { sql_and(lhs, rhs) } else { sql_or(lhs, rhs) }
                 }
-                if !need_right.is_empty() {
-                    let r_mask = RowMask::Indices(need_right.iter().map(|&p| row_indices[p]).collect());
-                    let rvals = self.eval_node_masked(right, batch, &r_mask, ctx)?;
-                    for (pos, rv) in need_right.into_iter().zip(rvals) {
-                        results[pos] = match (&lvals[pos], rv) {
-                            (_, Value::Bool(false)) => Value::Bool(false),
-                            (Value::Bool(true), Value::Bool(true)) => Value::Bool(true),
-                            (_, Value::Bool(true) | Value::Null | Value::Undefined) => Value::Null,
-                            _ => {
-                                return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "AND requires boolean operands"));
-                            }
-                        };
-                    }
-                }
-                Ok(results)
             }
-
-            SelectionNode::Or { left, right, .. } => {
-                let lvals = self.eval_node_masked(left, batch, mask, ctx)?;
-                let mut results = vec![Value::Null; n];
-                let mut need_right = Vec::new();
-                for (pos, lv) in lvals.iter().enumerate() {
-                    match lv {
-                        Value::Bool(true) => results[pos] = Value::Bool(true),
-                        Value::Bool(false) | Value::Null | Value::Undefined => need_right.push(pos),
-                        _ => {
-                            return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "OR requires boolean operands"));
-                        }
-                    }
-                }
-                if !need_right.is_empty() {
-                    let r_mask = RowMask::Indices(need_right.iter().map(|&p| row_indices[p]).collect());
-                    let rvals = self.eval_node_masked(right, batch, &r_mask, ctx)?;
-                    for (pos, rv) in need_right.into_iter().zip(rvals) {
-                        results[pos] = match (&lvals[pos], rv) {
-                            (_, Value::Bool(true)) => Value::Bool(true),
-                            (Value::Bool(false), Value::Bool(false)) => Value::Bool(false),
-                            (_, Value::Bool(false) | Value::Null | Value::Undefined) => Value::Null,
-                            _ => {
-                                return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "OR requires boolean operands"));
-                            }
-                        };
-                    }
-                }
-                Ok(results)
-            }
-
             SelectionNode::Between { operand, low, high, symmetric, .. } => {
-                let operands = self.eval_node_masked(operand, batch, mask, ctx)?;
-                let active: Vec<usize> = (0..n).filter(|&row| !is_null(&operands[row])).collect();
-                let mut compare_bound = |bound: &ProgramNode, rows: &[usize], ordered: fn(Ordering) -> bool| -> Result<Vec<Value>> {
-                    if rows.is_empty() {
-                        return Ok(Vec::new());
+                let operand = value(operand)?;
+                let mut compare = |lower, upper| -> Result<Value> {
+                    let lower = sql_cmp(&operand, &value(lower)?, |order| order != Ordering::Less, ctx)?;
+                    if lower == Value::Bool(false) {
+                        return Ok(lower);
                     }
-                    let mask = RowMask::Indices(rows.iter().map(|&row| row_indices[row]).collect());
-                    let values = self.eval_node_masked(bound, batch, &mask, ctx)?;
-                    rows.iter().zip(values).map(|(&row, bound)| sql_cmp(&operands[row], &bound, ordered, ctx)).collect()
+                    let upper = sql_cmp(&operand, &value(upper)?, |order| order != Ordering::Greater, ctx)?;
+                    Ok(sql_and(lower, upper))
                 };
-                let mut compare_bounds = |low: &ProgramNode, high: &ProgramNode, rows: &[usize], out: &mut [Value]| -> Result<()> {
-                    for (&row, comparison) in rows.iter().zip(compare_bound(low, rows, |order| order != Ordering::Less)?) {
-                        out[row] = comparison;
-                    }
-                    let upper: Vec<usize> = rows.iter().copied().filter(|&row| out[row] != Value::Bool(false)).collect();
-                    for (&row, comparison) in upper.iter().zip(compare_bound(high, &upper, |order| order != Ordering::Greater)?) {
-                        out[row] = sql_and(std::mem::replace(&mut out[row], Value::Null), comparison);
-                    }
-                    Ok(())
-                };
-                let mut out = vec![Value::Null; n];
-                compare_bounds(low, high, &active, &mut out)?;
-                if *symmetric {
-                    let reverse: Vec<usize> = active.into_iter().filter(|&row| out[row] != Value::Bool(true)).collect();
-                    let mut backward = vec![Value::Null; n];
-                    compare_bounds(high, low, &reverse, &mut backward)?;
-                    for row in reverse {
-                        out[row] = sql_or(std::mem::replace(&mut out[row], Value::Null), std::mem::replace(&mut backward[row], Value::Null));
+                if is_null(&operand) {
+                    Value::Null
+                } else {
+                    let forward = compare(low, high)?;
+                    if *symmetric && forward != Value::Bool(true) {
+                        sql_or(forward, compare(high, low)?)
+                    } else {
+                        forward
                     }
                 }
-                Ok(out)
             }
-
             SelectionNode::In { input, values, negated, .. } => {
-                let lhs = self.eval_node_masked(input, batch, mask, ctx)?;
-                let mut state: Vec<Option<bool>> = vec![Some(false); n];
-                let mut active: Vec<usize> = (0..n).collect();
-                for cand in values {
-                    if active.is_empty() {
-                        break;
-                    }
-                    let sub_mask = RowMask::Indices(active.iter().map(|&p| row_indices[p]).collect());
-                    let rhs = self.eval_node_masked(cand, batch, &sub_mask, ctx)?;
-                    let mut next_active = Vec::new();
-                    for (pos, rv) in active.into_iter().zip(rhs) {
-                        if is_null(&lhs[pos]) || is_null(&rv) {
-                            state[pos] = None;
-                            next_active.push(pos);
-                        } else {
-                            let ka = OrderKey::from_value(&lhs[pos], ctx.timezone)?;
-                            let kb = OrderKey::from_value(&rv, ctx.timezone)?;
-                            match ka.sql_eq(&kb) {
-                                Some(true) => state[pos] = Some(true),
-                                Some(false) => next_active.push(pos),
-                                None => {
-                                    state[pos] = None;
-                                    next_active.push(pos);
-                                }
-                            }
+                let lhs = value(input)?;
+                let mut result = Some(false);
+                for candidate in values {
+                    let rhs = value(candidate)?;
+                    match membership_comparison(&lhs, &rhs, ctx)? {
+                        Some(true) => {
+                            result = Some(true);
+                            break;
                         }
+                        Some(false) => {}
+                        None => result = None,
                     }
-                    active = next_active;
                 }
-                Ok(state
-                    .into_iter()
-                    .map(|s| match s {
-                        Some(b) => Value::Bool(if *negated { !b } else { b }),
-                        None => Value::Null,
-                    })
-                    .collect())
+                result.map_or(Value::Null, |value| Value::Bool(value != *negated))
             }
-        }
+        };
+        Ok(vec![result])
     }
+
 }
 
 fn unwrap_run_const(mut node: &ProgramNode) -> &ProgramNode {
@@ -1312,6 +1067,65 @@ fn select_leg_handle(
     })
 }
 
+fn subscript_offset(base: SubscriptBase) -> i128 {
+    match base {
+        SubscriptBase::Zero => 0,
+        SubscriptBase::One => 1,
+    }
+}
+
+fn subscript_is_null(input: &ProgramNode, index: &ProgramNode, offset: i128) -> bool {
+    let out_of_bounds = matches!(index, ProgramNode::Lowered(LoweredNode::Literal { value, .. })
+        if integer(value).is_some_and(|index| usize::try_from(index - offset).is_err()));
+    (out_of_bounds || matches!(input.data_type(), LogicalType::Scalar(_))) && !selects_payload(input)
+}
+
+fn subscript_index(index: &Value, offset: i128) -> Result<Option<usize>> {
+    if is_null(index) {
+        return Ok(None);
+    }
+    let index = integer(index).ok_or_else(|| {
+        Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "Subscript index must be an integer")
+    })?;
+    Ok(usize::try_from(index - offset).ok())
+}
+
+fn subscript_value(container: &Value, index: &Value, offset: i128) -> Result<Value> {
+    if is_null(container) {
+        return Ok(Value::Null);
+    }
+    let Some(index) = subscript_index(index, offset)? else {
+        return Ok(Value::Null);
+    };
+    Ok(match container {
+        Value::List(list) | Value::FixedSizeList(list) => list.view().get(index)
+            .map(|value| value.into_owned()).unwrap_or(Value::Null),
+        Value::Set(items) => items.get(index).cloned().unwrap_or(Value::Null),
+        _ => Value::Null,
+    })
+}
+
+fn statically_present(node: &ProgramNode) -> bool {
+    *node.data_type() != LogicalType::Nothing && !node.data_type().nullable() && !selects_payload(node)
+}
+
+fn requires_numeric_payload(node: &ProgramNode) -> bool {
+    let ty = node.data_type();
+    *ty == LogicalType::Nothing || selects_payload(node)
+        || ty.legs().iter().any(|ty| matches!(ty, LogicalType::Scalar(scalar) if rtdb_lang::types::is_numeric_scalar(scalar)))
+}
+
+fn unary_static_predicate(op: UnaryOp, input: &ProgramNode) -> Option<bool> {
+    let ty = input.data_type();
+    match op {
+        UnaryOp::IsNull | UnaryOp::IsUnknown if statically_present(input) => Some(false),
+        UnaryOp::IsNotNull if statically_present(input) => Some(true),
+        UnaryOp::IsTrue | UnaryOp::IsFalse if !ty.legs().contains(&LogicalType::Scalar(ScalarType::Bool))
+            && *ty != LogicalType::Nothing && !selects_payload(input) => Some(false),
+        _ => None,
+    }
+}
+
 fn eval_unary(
     op: UnaryOp,
     val: &Value,
@@ -1376,13 +1190,17 @@ fn eval_binary(
     ov.kernel.eval_row(&[left.clone(), right.clone()], &result_type, ctx)
 }
 
-fn sql_eq_true(a: &Value, b: &Value, ctx: &EvalContext<'_>) -> Result<bool> {
+fn membership_comparison(a: &Value, b: &Value, ctx: &EvalContext<'_>) -> Result<Option<bool>> {
     if is_null(a) || is_null(b) {
-        return Ok(false);
+        return Ok(None);
     }
-    let ka = OrderKey::from_value(a, ctx.timezone)?;
-    let kb = OrderKey::from_value(b, ctx.timezone)?;
-    Ok(ka.sql_eq(&kb) == Some(true))
+    let left = OrderKey::from_value(a, ctx.timezone)?;
+    let right = OrderKey::from_value(b, ctx.timezone)?;
+    Ok(left.sql_eq(&right))
+}
+
+fn sql_eq_true(a: &Value, b: &Value, ctx: &EvalContext<'_>) -> Result<bool> {
+    Ok(membership_comparison(a, b, ctx)? == Some(true))
 }
 
 fn sql_cmp(
