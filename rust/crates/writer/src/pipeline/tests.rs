@@ -2972,11 +2972,14 @@ async fn a_disposed_database_ids_files_go_in_the_next_pass() {
 async fn a_disposed_database_ids_kept_adapter_seals_go_with_it() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let (_writer, _, _) = flushed(&cell).await;
+    let (writer, _, _) = flushed(&cell).await;
     let retry = [7; 32];
-    rtdb_unit_store::receipt_seals::record_restore(cell.units().as_ref(), "test", DATABASE, &retry, bytes::Bytes::from_static(b"seal"))
+    let publication = writer.flush_read().publications().unwrap().publication();
+    rtdb_unit_store::receipt_seals::record_restore(publication.store.as_ref(), "test", DATABASE, &retry, bytes::Bytes::from_static(b"seal"))
         .await.unwrap();
+    publication.keys.publish().await.unwrap();
     collect_all(&cell).await;
+    assert!(rtdb_unit_store::receipt_seals::restore(cell.store.as_ref(), "test", DATABASE, &retry).await.unwrap().is_some());
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
     collect_all(&cell).await;
     assert!(rtdb_unit_store::receipt_seals::restore(cell.store.as_ref(), "test", DATABASE, &retry).await.unwrap().is_none(),
