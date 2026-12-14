@@ -33,10 +33,12 @@ LANES = {
     "r-w7-erase", "r-w9-retire-docs", "r-w10-system", "r-w10-trace", "r-w11-adapter", "lk-w9",
     "eg-multi-agent", "eg-multi-route", "eg-multi-holder", "eg-multi-serve", "eg-w2-sim", "eg-w8-access",
     "r-shard-placement", "r-shard-xact",
+    "s3e", "s3e-d11",
     # Holistic redesign passes own the crates they create (stable tags; lanes come and go).
     *(f"pass-{p}" for p in "ABCDEFGHIJKLMNOP"),
 }
 VERDICTS = {"keep", "port", "merge", "rewrite", "retire", "move", "park"}
+BASES = {"design", "inferred", "S3-R9", "S3-R11"}
 
 
 def tracked_paths(*roots):
@@ -65,7 +67,7 @@ def inventory():
             path = Path(row["path"])
             if (None in row or not all(row.values()) or path.is_absolute() or ".." in path.parts
                     or row["owner"] not in LANES or row["verdict"] not in VERDICTS
-                    or row["basis"] not in {"design", "inferred"}
+                    or row["basis"] not in BASES
                     or row["state"] not in {"active", "retired"}):
                 raise ValueError(f"inventory.tsv:{line}: invalid row")
             if key in rows:
