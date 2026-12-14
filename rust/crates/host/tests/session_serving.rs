@@ -1981,13 +1981,13 @@ async fn weighted_fuse_reads_filtered_tables_at_one_cut_across_compaction() {
         row.columns.insert("v".into(), Term::Value(embedding));
         Mutation::Put { table: right_table.clone(), row }
     };
-    clock.advance_by(61_000_000);
     submit_typed!(&writer, epoch, 1, vec![note_write(b"excluded", Some("fox")), note_write(b"same", Some("fox"))]);
-    writer.flush().await.unwrap().unwrap();
     clock.advance_by(61_000_000);
+    writer.flush().await.unwrap().unwrap();
     let cut = submit_typed!(&writer, epoch, 2, vec![
         vector(b"same", Value::Vector(vec![F32(1.0), F32(0.0)])), vector(b"null", Value::Null),
     ]).basis.position();
+    clock.advance_by(61_000_000);
     writer.flush().await.unwrap().unwrap();
     submit_typed!(&writer, epoch, 3, vec![Mutation::Delete {
         table: right_table.clone(), place: b"public".to_vec(), id: b"same".to_vec(),
