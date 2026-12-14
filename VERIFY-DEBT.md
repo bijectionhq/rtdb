@@ -6528,7 +6528,8 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun in the base and shard builds: `cargo test --locked -p rtdb-host --features hosted --test cell a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner` and the same command with `--features shard` at the pre-land.
   The two-node regression exercises the authenticated route, refusal of a seated claim, zero for an ineligible request, and the advanced checked archive after a remote Beacon.
-- Updated and unrun in both builds: `cargo test --locked -p rtdb-host --features hosted --test sealed_changes remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced_reply` and the same command with `--features shard` at the pre-land.
+- `remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced_reply` passed in the hosted `sealed_changes` run at `35225d4ff3`.
+  The pre-land run with `--features shard` remains owed.
 - Shared peer opening and placed compatibility at the pre-land: `cargo test --locked -p rtdb-cell adapter_and_shard_alpn_apply_certificate_admission_on_one_listener` and `cargo test --locked -p rtdb-shard-api a_follower_marks_and_registers_over_the_wire`.
 
 ### Authz deny by default
@@ -6610,13 +6611,19 @@ Rust regressions and the new static mutation control are written and remain unru
 - C3 Lean qualification passed with the pinned Lean 4.35.0: `cd verification/rtdb && lake build RTDB.Repr.HomeFlush RTDB.Multi.IdleCover RTDB.Multi.MarkerBasis RTDB.Writer.Window RTDB.Repr.All RTDB` (323 jobs).
   IdleCover and MarkerBasis used deprecated rewrite theorem names at `237c2b8129`.
   The build completed after updating those references to `ite_eq_left` and `ite_eq_right`.
-- Never-placed Writer byte comparison remains open.
+- The never-placed Writer runtime comparison completed for `c5a9606b11` and `e8181989b8`.
   At `7962a7747b`, the four committed fixture blobs match `c5a9606b11` and the Fold Persisted tests `a_never_placed_catalog_writes_the_unmasked_format`, `a_schema_page_that_places_no_table_keeps_its_bytes` and `catalog_page_and_root_keys_preserve_persisted_bytes` passed.
   The independent format-27 immediate-input comparison passed as recorded under Revision R A1 above.
-  The post-cutover Writer capture at `e8181989b8` was deterministic across the four workloads, including 21 encoded native transaction replies, 37 normalized frame records and 25 Store units.
-  The pre-cutover Writer capture remains owed.
+  Both Writer captures were deterministic across the four workloads.
+  The requests, all 21 encoded native transaction replies, all frame metadata and keyring unit names, and all 25 Store unit names were byte-identical.
+  Of 37 normalized frame payloads, 24 differ only at schema IDs.
+  Four of 25 stored catalog objects differ at the same schema IDs and the SHA-256 reference to the affected register page.
+  Recompiling the five descriptor closures at `c5a9606b11`, S3E output `5dc3964398`, and `e8181989b8` attributes every observed change to the independently landed History marker format `414dcd99ee` and ordered staging lease `39918c1c8a`.
+  Substituting exactly the five source-derived IDs and the recomputed register-page digest left zero byte differences.
+  The qualification status records the archive-local build ports and digests.
   Set `s3e_before_tree` to an absolute path for a checkout at `c5a9606b11` and `s3e_after_tree` to an absolute path for the qualification checkout.
-  The deterministic writer capture compares requests, frames, keyring unit names and store units.
+  The deterministic Writer harness compares requests, frames, keyring unit names and Store units.
+  The archive instrumentation captures the native receipt through the production protobuf mapping and encoder as well.
 
   ```sh
   s3e_byte_captures=$(mktemp -d)
