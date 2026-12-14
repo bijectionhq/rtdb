@@ -53,6 +53,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.global_guard_ordinal());
     vectors.push(f.place_census());
     vectors.push(f.complete_summary_witnesses());
+    vectors.push(f.empty_range_witness());
     vectors.extend(f.total_frames());
     vectors.extend(f.refusals());
     vectors.push(f.retention());
@@ -128,7 +129,7 @@ impl Fixture {
             }),
         };
         let guard = |retry, expected| Check {
-            operation: Operation::CensusGuard { check: self.batch(retry, vec![]), witness: "before" }, expected,
+            operation: Operation::WitnessGuard { check: self.batch(retry, vec![]), witness: "before" }, expected,
         };
         Vector {
             name: "retained place census and ordered witness redemption",
@@ -1135,6 +1136,45 @@ impl Fixture {
                 generations("advanced", "advanced"),
                 update(3, "initial", Expected::Refused(Refusal::GlobalChangedAt { guard: 1 })),
                 update(4, "advanced", Expected::Applied { mark: "updated", adds: vec![] }),
+            ],
+        }
+    }
+
+    fn empty_range_witness(&self) -> Vector {
+        let mut def = self.def("empty_range_witness");
+        def.columns.push(column("hash", ColumnType::Binary, false, None));
+        def.indexes.push(IndexDef { name: "by_hash".into(), kind: IndexKind::Ordered { columns: vec!["hash".into()] } });
+        let insert = |id, hash| {
+            let mut row = row(HERE, id, "item");
+            row.columns.insert("hash".into(), Term::Value(Value::Binary(vec![hash])));
+            put(&def, row)
+        };
+        let empty_range = |after, witness, first_occupied| Check {
+            operation: Operation::EmptyRange {
+                table: def.table.clone(), place: HERE.to_vec(), index: "by_hash", lower: vec![100], upper: vec![200], after, witness,
+            },
+            expected: Expected::FirstOccupied(first_occupied),
+        };
+        let guard = |retry, witness, expected| Check {
+            operation: Operation::WitnessGuard { check: self.batch(retry, vec![]), witness }, expected,
+        };
+        Vector {
+            name: "empty range witnesses keep transient occupancy at the inclusive lower edge",
+            features: &["typed.empty-range-witness"],
+            setup: vec![],
+            operation: vec![
+                applied(self.batch(1, vec![define(&def)]), "defined"),
+                applied(self.batch(2, vec![insert(1, 200)]), "upper-edge"),
+                empty_range("defined", Some("before"), None),
+                guard(3, "before", Expected::Validated),
+                applied(self.batch(4, vec![insert(2, 100)]), "occupied"),
+                applied(self.batch(5, vec![Mutation::Delete {
+                    table: def.table.clone(), place: HERE.to_vec(), id: vec![2],
+                }]), "deleted"),
+                empty_range("defined", None, Some("occupied")),
+                guard(6, "before", Expected::Refused(Refusal::AssertFailed { guard: 0 })),
+                empty_range("occupied", Some("after"), None),
+                guard(7, "after", Expected::Validated),
             ],
         }
     }

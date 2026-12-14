@@ -114,6 +114,7 @@ impl Runner for Memory {
                 return Ok(Read {
                     position: at.unwrap_or_else(|| db.cut().basis.position()),
                     answer,
+                    witness: None,
                     recorded_answer: None,
                 });
             }
@@ -140,11 +141,13 @@ impl Runner for Memory {
             Answer::Groups(groups) => ReadAnswer::Groups(groups),
             Answer::Total { count, sums } => ReadAnswer::Total { count, sums },
             Answer::Described(description) => ReadAnswer::Described(description),
+            Answer::EmptyRange { first_occupied } => ReadAnswer::EmptyRange { first_occupied },
             other => return Err(format!("unexpected typed answer {other:?}").into()),
         };
         Ok(Read {
             position: read.cut.basis.position(),
             answer,
+            witness: read.witnesses.into_iter().next().flatten(),
             recorded_answer: read.recorded_answers.into_iter().next().flatten(),
         })
     }

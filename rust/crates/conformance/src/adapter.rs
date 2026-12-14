@@ -251,11 +251,13 @@ impl Runner for Adapter {
             Answer::Groups(groups) => ReadAnswer::Groups(groups),
             Answer::Total { count, sums } => ReadAnswer::Total { count, sums },
             Answer::Described(description) => ReadAnswer::Described(description),
+            Answer::EmptyRange { first_occupied } => ReadAnswer::EmptyRange { first_occupied },
             other => return Err(format!("unexpected adapter read answer {other:?}").into()),
         };
         Ok(Read {
             position: cut.position,
             answer,
+            witness: decoded.section_footprint.and_then(|footprint| footprint.derived).map(|seal| seal.to_vec()),
             recorded_answer: decoded.recorded_answer.map(|seal| rtdb_typed::recorded_answer::AnswerObservation {
                 sealed: seal.to_vec(), recipe: decoded.answer_recipe.to_vec(),
             }),
@@ -541,6 +543,7 @@ fn refused_read(reason: Reason, query: &Query, at: Option<u64>) -> Result<Read> 
     Ok(Read {
         position: at.unwrap_or(0),
         answer,
+        witness: None,
         recorded_answer: None,
     })
 }

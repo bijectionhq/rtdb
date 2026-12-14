@@ -114,7 +114,16 @@ pub enum Operation {
         table: TableName,
         witness: Mark,
     },
-    CensusGuard {
+    EmptyRange {
+        table: TableName,
+        place: Vec<u8>,
+        index: &'static str,
+        lower: Vec<u8>,
+        upper: Vec<u8>,
+        after: Mark,
+        witness: Option<Mark>,
+    },
+    WitnessGuard {
         check: Batch,
         witness: Mark,
     },
@@ -167,11 +176,13 @@ pub enum ReadAnswer {
     Described(Described),
     InvalidQuery,
     UnknownTable,
+    EmptyRange { first_occupied: Option<Version> },
 }
 
 pub struct Read {
     pub position: u64,
     pub answer: ReadAnswer,
+    pub witness: Option<Vec<u8>>,
     pub recorded_answer: Option<rtdb_typed::recorded_answer::AnswerObservation>,
 }
 
@@ -232,6 +243,7 @@ pub enum Expected {
     ChangeImages(Vec<Change>),
     GlobalGenerations(Vec<Option<Mark>>),
     CensusPages(Vec<Vec<Vec<u8>>>),
+    FirstOccupied(Option<Mark>),
     Dues(Vec<Due>),
     FloorPinnedAt(Mark),
     Done,
@@ -292,7 +304,7 @@ pub trait Runner {
 struct Observations {
     receipts: BTreeMap<Mark, Receipt>,
     stages: BTreeMap<Mark, ([u8; 32], SectionCoverage)>,
-    census_witnesses: BTreeMap<Mark, Vec<u8>>,
+    witnesses: BTreeMap<Mark, Vec<u8>>,
 }
 
 impl Observations {
@@ -502,16 +514,43 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                             start = Start::Resume(cursor);
                         }
                         Next::Witness(seal) if pages.peek().is_none() && !seal.is_empty() => {
-                            assert!(observed.census_witnesses.insert(*witness, seal).is_none());
+                            assert!(observed.witnesses.insert(*witness, seal).is_none());
                             break;
                         }
                         _ => panic!("expected a continuation before the final census page and a witness on it"),
                     }
                 }
             }
-            Operation::CensusGuard { check, witness } => {
+            Operation::EmptyRange { table, place, index, lower, upper, after, witness } => {
+                use rtdb_typed::{filter::{Predicate, ValidSelect}, query::Shape};
+
+                let Expected::FirstOccupied(expected) = expected else { panic!("expected empty range") };
+                let query = Query {
+                    predicate: Predicate {
+                        table: table.clone(), places: [place.clone()].into(), families: Default::default(),
+                        valid: ValidSelect::All, filter: None,
+                    },
+                    shape: Shape::EmptyRange {
+                        index: (*index).into(), after: Version(observed.position(after)),
+                        lower: lower.clone(), upper: upper.clone(),
+                    },
+                    staged: Default::default(), section_after: None,
+                };
+                let read = runner.read(Database::Parent, None, &query).await?;
+                assert_eq!(read.answer, ReadAnswer::EmptyRange {
+                    first_occupied: expected.map(|mark| Version(observed.position(mark))),
+                });
+                match (witness, read.witness) {
+                    (Some(mark), Some(sealed)) if !sealed.is_empty() => {
+                        assert!(observed.witnesses.insert(*mark, sealed).is_none());
+                    }
+                    (None, None) => {}
+                    _ => panic!("only an empty range must issue a witness"),
+                }
+            }
+            Operation::WitnessGuard { check, witness } => {
                 let mut check = check.clone();
-                check.guards.push(Guard::Witnessed { sealed: observed.census_witnesses[witness].clone() });
+                check.guards.push(Guard::Witnessed { sealed: observed.witnesses[witness].clone() });
                 observed.decision(runner.submit(&check).await?, expected);
             }
             Operation::Changes {
