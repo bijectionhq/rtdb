@@ -256,11 +256,13 @@ impl<'a> TextRead<'a> {
     fn summary(&self, source: &impl RankedSectionSource, staged: &Staged, suffix: &[u8]) -> WideSummary {
         let prefix = [ordered_place(source.place()).as_slice(), suffix].concat();
         let read = source.sections();
-        let all = read.summary_valid(&prefix_range(prefix.clone()), self.window, self.now);
+        // The ranked postings enumerate valid slices. The corpus counts the
+        // same slices, including those that share a source version.
+        let all = read.summary_slices(&prefix_range(prefix.clone()), self.window, self.now, 0);
         let removed = staged.keys().filter(|(place, _)| *place == source.place()).fold(WideSummary::default(), |sum, (_, id)| {
             let mut key = prefix.clone();
             ordered_bytes(id, &mut key);
-            sum.add(&read.summary_valid(&prefix_range(key), self.window, self.now))
+            sum.add(&read.summary_slices(&prefix_range(key), self.window, self.now, 0))
         });
         all.add(&removed.negate())
     }
