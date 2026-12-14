@@ -115,8 +115,14 @@ struct World {
 
 impl World {
     async fn start(difference: Difference, varied: bool) -> Self {
+        Self::start_in_cell(difference, varied, std::convert::identity).await
+    }
+
+    async fn start_in_cell(
+        difference: Difference, varied: bool, configure_cell: fn(fixtures::hosted_cell::HostedCell) -> fixtures::hosted_cell::HostedCell,
+    ) -> Self {
         let auth = auth_config();
-        let running = Running::start_with_grpc(
+        let running = Running::start_with_grpc_in_cell(
             None,
             Default::default(),
             Default::default(),
@@ -127,6 +133,7 @@ impl World {
                 ..Default::default()
             },
             &[],
+            configure_cell,
         )
         .await;
         let auth = Authenticator::open(auth, running.node.memory().clone(), running.node.monotonic(), None)
@@ -341,7 +348,8 @@ impl World {
         use rtdb_value::timestamp::Timestamp;
 
         let database = Db(self.running.uuid(MAIN));
-        self.running.seat(MAIN).maintenance().park_cold().await.unwrap();
+        let parked = self.running.seat(MAIN).maintenance().park_cold().await.unwrap();
+        assert!(matches!(parked.value, logkeeper_contract::Head::Cold(_)));
         self.running.detach(MAIN).await;
         let cell = &self.running.cell;
         cell.logs().set_time(500_000_000);
@@ -779,8 +787,9 @@ fn assert_typed_score_bytes(page: &data::ReadPage, expected: [u8; 8]) -> Vec<[u8
 
 #[tokio::test]
 async fn hidden_only_inserts_leave_scoped_ranked_score_bytes_identical() {
-    let left = World::start(Difference::HiddenLabels, false).await;
-    let right = World::start(Difference::HiddenLabels, false).await;
+    let scoped_heads = fixtures::hosted_cell::HostedCell::with_scoped_heads;
+    let left = World::start_in_cell(Difference::HiddenLabels, false, scoped_heads).await;
+    let right = World::start_in_cell(Difference::HiddenLabels, false, scoped_heads).await;
     for world in [&left, &right] {
         world.append_ranked_row(3, b"private-a", b"one", "extra").await;
     }

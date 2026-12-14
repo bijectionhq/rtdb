@@ -124,7 +124,7 @@ impl Running {
     /// `options` is the node's.
     pub fn start_with_ports_and_options<'a>(password: Option<&'a str>, transport: FlightTransport, ports: FlightPorts, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_observe::Tracer>>, options: NodeOptions) -> StartFuture<'a> {
         let grpc = Some(Grpc { native: Some(Native::default()), ..Grpc::default() });
-        Self::start_setup(Setup { password: password.map(str::to_owned), transport, ports, options, tracer, grpc }, placements)
+        Self::start_setup(Setup { password: password.map(str::to_owned), transport, ports, options, tracer, grpc }, placements, std::convert::identity)
     }
     /// Also serves `rtdb.data.v1.Data` over `data` on the listener, behind its gRPC admission, as the host runtime does.
     pub fn start_with_data<'a>(password: Option<&'a str>, transport: FlightTransport, ports: FlightPorts, data: DataRoutes, placements: &'a [&'a str]) -> StartFuture<'a> {
@@ -136,16 +136,23 @@ impl Running {
     }
     /// Also serves the gRPC services `grpc` names on the listener, behind their admission, as the host runtime does.
     pub fn start_with_grpc<'a>(password: Option<&'a str>, transport: FlightTransport, ports: FlightPorts, grpc: Grpc, placements: &'a [&'a str]) -> StartFuture<'a> {
-        let setup = Setup { password: password.map(str::to_owned), transport, ports, options: NodeOptions::default(), tracer: None, grpc: Some(grpc) };
-        Self::start_setup(setup, placements)
+        Self::start_with_grpc_in_cell(password, transport, ports, grpc, placements, std::convert::identity)
     }
-    fn start_setup<'a>(setup: Setup, placements: &'a [&'a str]) -> StartFuture<'a> {
+    pub fn start_with_grpc_in_cell<'a>(
+        password: Option<&'a str>, transport: FlightTransport, ports: FlightPorts, grpc: Grpc, placements: &'a [&'a str],
+        configure_cell: fn(HostedCell) -> HostedCell,
+    ) -> StartFuture<'a> {
+        let setup = Setup { password: password.map(str::to_owned), transport, ports, options: NodeOptions::default(), tracer: None, grpc: Some(grpc) };
+        Self::start_setup(setup, placements, configure_cell)
+    }
+    fn start_setup<'a>(setup: Setup, placements: &'a [&'a str], configure_cell: fn(HostedCell) -> HostedCell) -> StartFuture<'a> {
         Box::pin(async move {
             let node_clock = Arc::new(TickClock(AtomicI64::new(1_000_000)));
-            let cell = Arc::new(HostedCell::new(Arc::new({
+            let cell = HostedCell::new(Arc::new({
                 let clock = Arc::clone(&node_clock);
                 move || Timestamp(clock.now().as_micros())
-            })));
+            }));
+            let cell = Arc::new(configure_cell(cell));
             let running = Self::open(setup, cell, node_clock, Names::default()).await;
             for name in std::iter::once(DEFAULT_DATABASE).chain(placements.iter().copied().filter(|name| *name != DEFAULT_DATABASE)) {
                 running.attach(name).await;

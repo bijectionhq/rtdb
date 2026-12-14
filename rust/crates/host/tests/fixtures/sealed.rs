@@ -2,8 +2,13 @@
 
 use std::sync::Arc;
 
-use logkeeper_contract::{Ending, Head, Next};
-use rtdb_cell::{PoolLogs, records::{NameRecord, NamedRecord}, registers::Registers};
+use logkeeper_contract::Head;
+use rtdb_cell::{
+    PoolLogs,
+    lifecycle::{acts::SealOutcome, pool_heads::PoolHeads},
+    records::{NameRecord, NamedRecord, TerminalSealEvidenceRecord},
+    registers::Registers,
+};
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor, terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, cas_at}};
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool};
 use rtdb_value::{coord::TerminalCut, error::{Anomaly, Result}, timestamp::Timestamp};
@@ -18,7 +23,7 @@ impl PoolLogs for CellLogs {
         if pool.as_str() != "pool" {
             return Err(Anomaly::from_code(POOL, "Unknown pool"));
         }
-        Ok(PoolLog::new(Arc::new(self.0.handle(0)), self.0.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, super::cell_logs::CellLogs::scope()))
+        Ok(self.0.observer(uuid::Uuid::nil()).pool())
     }
 }
 
@@ -41,7 +46,10 @@ pub async fn seal_with_hold(
     floor: Option<(u64, i64)>,
     retain_until: Option<Timestamp>,
 ) -> u64 {
-    let log = logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
+    let cell = Cell::new("cell");
+    let pool = Pool::new("pool");
+    let own = logs.of(&pool).await.unwrap();
+    let log = own.database(db.0);
     let parked = match floor {
         Some((position, time_micros)) => {
             let observed = log.observe_head().await.unwrap();
@@ -52,22 +60,43 @@ pub async fn seal_with_hold(
     let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) = parked.value else {
         panic!("expected a parked head before terminal seal");
     };
-    let decision = TerminalDecision {
-        retain_for: if retain_until.is_some() { 3_600 } else { 0 },
-        ..TerminalDecision::successor(successor, TerminalCut { position: through.0, time_micros: None }, [9; 32])
+    let retain_for = if retain_until.is_some() { 3_600 } else { 0 };
+    let capture_digest = [9; 32];
+    let recorded = log.observe_head().await.unwrap();
+    assert_eq!(recorded.head.version, parked.version);
+    let cut = TerminalCut { position: through.0, time_micros: recorded.cut.time_micros };
+    let evidence = TerminalSealEvidenceRecord {
+        database: db,
+        successor: successor.0,
+        cut_position: cut.position,
+        cut_time_micros: cut.time_micros,
+        capture_digest,
+        sealed_batch: None,
+        split_children: Vec::new(),
+        split_source: None,
+        retain_for,
+        retain_until_micros: retain_until.map(|time| time.0),
     };
-    let end = Next::End(Ending::Terminal {
-        expected_end: through,
-        memo: decision.memo().unwrap().encode().into_bytes(),
-    });
-    log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, parked.version, end)).await.unwrap();
+    let records = registers.control_records();
+    let evidence_key = records.terminal_evidence_key(&cell, db, parked.version.0).unwrap();
+    assert!(matches!(records.terminal_evidence().create(&evidence_key, &evidence).await.unwrap(), CasOutcome::Applied(_)));
+    let standing = rtdb_standing::TerminalDecision::Sealed {
+        successor: successor.0,
+        capture_digest,
+        end_position: cut.position,
+        evidence_digest: evidence.digest(),
+    };
+    let heads = PoolHeads::new(cell.clone(), pool.clone(), own, Arc::new(CellLogs(logs.0.clone())), records);
+    assert!(matches!(heads.end_parked(db, parked.version.0, &standing).await.unwrap(),
+        SealOutcome::Sealed { lsn, .. } if lsn == cut.position));
+    let decision = TerminalDecision { retain_for, ..TerminalDecision::successor(successor, cut, capture_digest) };
     let scoped = ScopedTerminalRecord {
-        pool: Pool::new("pool"),
+        pool,
         name: name.into(),
         record: TerminalRecord::Sealed(decision),
         retain_until,
     };
-    let key = TerminalRegisters::terminal_key(&Cell::new("cell"), db).unwrap();
+    let key = TerminalRegisters::terminal_key(&cell, db).unwrap();
     assert!(matches!(cas_at(registers.shared().objects(), &key, None, &scoped, 6).await.unwrap(), CasOutcome::Applied(_)));
     through.0
 }

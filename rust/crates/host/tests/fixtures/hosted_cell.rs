@@ -145,6 +145,12 @@ impl HostedCell {
         Self { memory, buffers: logs.storage().buffers(), logs, collection, leaf, lease }
     }
 
+    /// Creates and opens databases through the keeper's scoped head register.
+    pub fn with_scoped_heads(mut self) -> Self {
+        self.logs = self.logs.with_scoped_heads();
+        self
+    }
+
     /// The same cell, whose writers opened from here on run under the cell bound `erase_inflight`.
     pub fn with_erase_inflight(&self, erase_inflight: rtdb_fold_core::erasure::EraseInflight) -> Self {
         let logs = self.logs.with_storage(self.logs.storage().reconfigured(|settings| settings.erase_inflight = erase_inflight));

@@ -296,7 +296,7 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
     let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
+    }).with_scoped_heads();
     let registers = Registers::in_memory();
     let db = Db(Uuid::from_u128(0x4e31));
     register_database(&registers, "orders", db).await;
@@ -352,7 +352,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
     let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
+    }).with_scoped_heads();
     let registers = Registers::in_memory();
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     let heads = NodeHeads::new(HeadAccess::new(
@@ -587,7 +587,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
+    }).with_scoped_heads();
     let registers = Registers::in_memory();
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     let heads = NodeHeads::new(HeadAccess::new(
@@ -1008,7 +1008,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
+    }).with_scoped_heads();
     let registers = Registers::in_memory();
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     let heads = NodeHeads::new(HeadAccess::new(
@@ -1191,7 +1191,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     let cell = HostedCell::new({
         let clock = Arc::clone(&clock);
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
+    }).with_scoped_heads();
     let registers = Registers::in_memory();
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     let route = NodeHeads::new(HeadAccess::new(registers.clone(), logs.clone(), None, Cell::new("cell")), rtdb_host::database_runtime::install().frame_facts());
