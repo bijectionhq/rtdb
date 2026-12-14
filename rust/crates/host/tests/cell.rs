@@ -285,7 +285,9 @@ async fn a_parked_database_wakes_on_another_node_with_every_write() {
     assert!(matches!(head(&first, db).await, Head::Cold(..)), "the park sealed a Cold head");
     assert!(first.agent().residency().held_databases().is_empty(), "the parking node no longer writes it");
 
-    let Verdict::Accept { scope } = second.wake(db).await.unwrap() else { panic!("expected a wake") };
+    let (Verdict::Accept { scope }, Some(_wake_use)) = second.agent().residency().wake(
+        rtdb_value::coord::DatabaseId::from(db.0), rtdb_cell::agent::residency::WakeKind::Demand,
+    ).await.unwrap() else { panic!("expected a wake") };
     assert_eq!(scope.r#ref.database_id, db);
     assert_eq!(scope.r#ref.writer_epoch, second.head_version(db).await.unwrap().1.0);
     assert_eq!((scope.pool.as_str(), scope.cell.as_str()), (POOL, support::CELL));
@@ -2107,6 +2109,7 @@ async fn a_writer_key_under_another_pools_certificate_is_refused_not_in_scope() 
     let cell = Cell::new();
     let writer = cell.start_node().await.unwrap();
     let db = cell.create("orders", &writer).await.unwrap();
+    let session = writer.session(db).await.unwrap();
     writer.put(db, &[(1, "own")]).await.unwrap();
     let (Head::Hot { segment, genesis, .. }, version) = writer.head_version(db).await.unwrap() else { panic!("the write woke it") };
     assert_eq!(version, HeadVersion(2));
@@ -2152,7 +2155,7 @@ async fn a_writer_key_under_another_pools_certificate_is_refused_not_in_scope() 
             assert!(records.iter().all(|(_, record)| record.bytes.as_ref() != b"foreign"), "no keeper took the foreign record");
         }
     }
-    assert_eq!(writer.session(db).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "own")]));
+    assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "own")]));
     writer.kill().await;
 }
 
