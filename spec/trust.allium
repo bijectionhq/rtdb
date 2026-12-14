@@ -206,6 +206,8 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- The current root version must equal the signed root version and the wall time must strictly precede the leaf expiry.
 -- An account's database grant can assert reader scope when it explicitly grants that right, write access and all labels.
 -- OIDC grants match the subject only under the configured issuer.
+-- Every OIDC request takes its destination and TLS settings only from the issuer-bound exchange fixed when the provider opens.
+-- A discovered OIDC endpoint is admitted by that same exchange under the issuer and configured endpoint hosts before any login secret is sent.
 -- OIDC proof construction and renewal require active issuer status for the exact exchanged access token.
 -- The status supplies the configured issuer, allowed client, resource audience and exact account subject.
 -- UserInfo, when configured by the issuer, agrees with the active token's subject and resource audience.

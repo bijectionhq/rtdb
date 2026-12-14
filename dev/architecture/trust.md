@@ -26,6 +26,7 @@ The signed function URL has a separate HTTPS origin and trust bundle, and the ce
 EC2 and ECS metadata use a typed Infrastructure target outside URL admission.
 OIDC discovery and issuer-advertised endpoints use an HTTPS External grant scoped to the issuer host and configured endpoint hosts.
 The configured issuer supplies the anchors for every exchange.
+`rtdb_auth`'s private `IssuerExchange` binds that egress scope and anchor set once when the provider opens; discovery and every discovered token, introspection, UserInfo, JWKS and device endpoint become admitted `IssuerEndpoint`s, and no request site chooses a destination or TLS settings (pc-d29 slice 3).
 The outbound transport admits the entire resolution before dialing, bounds response bytes and leaves redirects to the caller.
 The pool reuses a connection within its admitted grant, origin and TLS settings once its response body is consumed.
 Server composition passes the configured OTLP endpoint to `rtdb_outbound::binding::bind`.

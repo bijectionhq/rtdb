@@ -785,3 +785,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - Firing re-evaluate refusal, written and unrun. Run `cargo test --locked -p rtdb-adapter-server retired_reaction_sources_require_reevaluation_after_a_definite_refusal`, `cargo test --locked -p rtdb-tx every_declared_receipted_refusal_preserves_its_code_and_context`, and the wire error codec and keyed firing refusal mutation controls.
 - C cursor retained delivery, written and unrun. Run `cargo test --locked -p rtdb-ffi c_cursor_`, `cargo test --locked -p rtdb-ffi ffi_batch_survives_statement_cursor_and_database_close`, and `ShellTests.test_ffi_retained_release_mutants`.
+
+## PC-D29 OIDC issuer-bound exchange (slice 3)
+
+- Built: no. Run `cargo test --locked -p rtdb-auth --lib issuer_exchange_tests` (pinned discovery; a discovered endpoint outside the issuer scope refused at open before any secret; admitted endpoints keep the issuer TLS).
+- Rerun the existing OIDC regressions unchanged in behaviour: `cargo test --locked -p rtdb-flight-sql --lib auth::tests`, `cargo test --locked -p rtdb-host --features hosted --test native` (OIDC refresh) and the Authz OIDC active-proof and validity suites.
+- Qualify against a real issuer the exact discovery, token, introspection, UserInfo, JWKS and device exchanges over the composed `External` grant.

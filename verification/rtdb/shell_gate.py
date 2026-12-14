@@ -527,6 +527,36 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("oidc-validity", law, original, mutants)
 
+    def test_oidc_requests_take_destination_and_tls_only_from_the_issuer_exchange(self):
+        for law, original, mutants in (
+            ("the issuer exchange fixes the configured anchors for every OIDC request",
+             "anchors: config.issuer_anchors.clone(), server_name: None, client_identity: None,",
+             ("anchors: config.issuer_anchors.clone(), server_name: Some(\"other\".into()), client_identity: None,",)),
+            ("only an admitted issuer endpoint can be requested",
+             "destination: endpoint.0.clone(), security: self.security.clone(),",
+             ("destination: endpoint.0.clone(), security: TransportSecurity::Plaintext,",)),
+            ("discovered endpoints are admitted by the same exchange",
+             "            exchange.admit(url)\n",
+             ("            Destination::parse_http(url).map(IssuerEndpoint)\n",)),
+        ):
+            self.check_rejected_replacements("oidc-issuer-exchange", law, original, mutants)
+        source = (ROOT / "rust/crates/auth/src/oidc.rs").read_text()
+        manifest = RULES / "oidc-issuer-exchange.json"
+        for law, inserted in (
+            ("an OIDC request built outside the issuer exchange",
+             "fn raw(destination: Destination) -> HttpRequest {\n    HttpRequest { destination, security: TransportSecurity::Plaintext, ..todo!() }\n}\n"),
+            ("an OIDC exchange that bypasses the issuer exchange",
+             "async fn raw(http: &dyn HttpExchange, memory: &Arc<MemoryBudget>, request: HttpRequest) {\n    let _ = JsonResponse::exchange(http, memory, request).await;\n}\n"),
+        ):
+            with self.subTest(law=law), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                target = root / "rust/crates/auth/src/oidc.rs"
+                target.parent.mkdir(parents=True)
+                target.write_text(source)
+                self.assertEqual(check_shell(SourceTree(root), manifest), [])
+                target.write_text(source + inserted)
+                self.assertTrue(any(f"forbidden {law}" in failure for failure in check_shell(SourceTree(root), manifest)))
+
     def test_oidc_active_proof_mutants(self):
         for law, original, mutant in (
             ("discovery binds the configured issuer and supplies the introspection endpoint",

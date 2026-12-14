@@ -76,22 +76,59 @@ impl JsonResponse {
     }
 }
 
-fn request(destination: Destination, security: TransportSecurity, method: HttpMethod) -> HttpRequest {
-    HttpRequest {
-        destination, security, method, headers: Vec::new(), body: Vec::new().into(), auth: HttpAuth::None,
-        timeout: NonZeroTimeout::from_secs(30).expect("positive OIDC deadline"),
-        maximum_response_bytes: MAXIMUM_RESPONSE_BYTES,
+/// The configured issuer's HTTPS exchange (pc-d29 slice 3): one egress scope and one anchor set, fixed when the provider
+/// opens over the network its composition supplied. Every OIDC request, discovery and every discovered endpoint
+/// included, is admitted and secured here; no request site chooses a destination or TLS settings.
+struct IssuerExchange {
+    http: Arc<dyn HttpExchange>,
+    policy: EgressPolicy,
+    security: TransportSecurity,
+    memory: Arc<MemoryBudget>,
+}
+
+/// An endpoint the issuer exchange admitted under its configured hosts and port rules.
+#[derive(Clone)]
+struct IssuerEndpoint(Destination);
+
+impl IssuerExchange {
+    fn bind(config: &OidcConfig, http: Arc<dyn HttpExchange>, memory: Arc<MemoryBudget>) -> Self {
+        Self {
+            http,
+            policy: config.egress(),
+            security: TransportSecurity::VerifiedTls {
+                anchors: config.issuer_anchors.clone(), server_name: None, client_identity: None,
+            },
+            memory,
+        }
+    }
+
+    fn admit(&self, url: &str) -> Result<IssuerEndpoint> {
+        self.policy.admit_url(url).map(IssuerEndpoint)
+            .map_err(|_| discovery_failed("OIDC endpoint is outside its HTTPS egress grant"))
+    }
+
+    fn request(&self, endpoint: &IssuerEndpoint, method: HttpMethod) -> HttpRequest {
+        HttpRequest {
+            destination: endpoint.0.clone(), security: self.security.clone(), method, headers: Vec::new(),
+            body: Vec::new().into(), auth: HttpAuth::None,
+            timeout: NonZeroTimeout::from_secs(30).expect("positive OIDC deadline"),
+            maximum_response_bytes: MAXIMUM_RESPONSE_BYTES,
+        }
+    }
+
+    async fn exchange(&self, request: HttpRequest) -> Result<JsonResponse> {
+        JsonResponse::exchange(self.http.as_ref(), &self.memory, request).await
     }
 }
 
 pub(crate) struct Provider {
     issuer: String,
     audience: String,
-    token_endpoint: Destination,
-    introspection_endpoint: Destination,
-    userinfo_endpoint: Option<Destination>,
-    jwks_endpoint: Option<Destination>,
-    device_endpoint: Option<Destination>,
+    token_endpoint: IssuerEndpoint,
+    introspection_endpoint: IssuerEndpoint,
+    userinfo_endpoint: Option<IssuerEndpoint>,
+    jwks_endpoint: Option<IssuerEndpoint>,
+    device_endpoint: Option<IssuerEndpoint>,
     client_id: String,
     client_secret: Secret,
     max_proof_age: Duration,
@@ -100,8 +137,7 @@ pub(crate) struct Provider {
     grants: Grants,
     monotonic: Arc<dyn Monotonic>,
     wall: Arc<dyn WallClock>,
-    http: Arc<dyn HttpExchange>,
-    security: TransportSecurity,
+    issuer_exchange: IssuerExchange,
     memory: Arc<MemoryBudget>,
 }
 
@@ -196,7 +232,6 @@ impl Provider {
         monotonic: Arc<dyn Monotonic>,
         transport: Option<OidcTransport>,
     ) -> Result<Arc<Self>> {
-        let policy = config.egress();
         let audience = config.audience.filter(|audience| !audience.trim().is_empty())
             .ok_or_else(|| Anomaly::from_code(crate::errors::OIDC_CONFIGURATION, "OIDC requires an audience"))?;
         let OidcTransport { http, wall } =
@@ -207,20 +242,15 @@ impl Provider {
         {
             return Err(Anomaly::from_code(crate::errors::OIDC_CONFIGURATION, "OIDC requires a client and a bounded proof lifetime"));
         }
-        let admit = |url: &str| -> Result<Destination> {
-            policy.admit_url(url).map_err(|_| discovery_failed("OIDC endpoint is outside its HTTPS egress grant"))
-        };
-        admit(config.issuer_url.as_str())?;
+        let exchange = IssuerExchange::bind(&config, http, Arc::clone(&memory));
+        exchange.admit(config.issuer_url.as_str())?;
         let issuer_url = Url::parse(&config.issuer_url).map_err(|_| discovery_failed("Invalid OIDC issuer URL"))?;
         if issuer_url.query().is_some() || issuer_url.fragment().is_some() {
             return Err(discovery_failed("OIDC issuer must be an HTTPS URL without a query or fragment"));
         }
         let discovery_url = format!("{}/.well-known/openid-configuration", config.issuer_url.as_str().trim_end_matches('/'));
-        let security = TransportSecurity::VerifiedTls {
-            anchors: config.issuer_anchors, server_name: None, client_identity: None,
-        };
-        let discovery = request(admit(&discovery_url)?, security.clone(), HttpMethod::Get);
-        let response = JsonResponse::exchange(http.as_ref(), &memory, discovery).await
+        let discovery = exchange.request(&exchange.admit(&discovery_url)?, HttpMethod::Get);
+        let response = exchange.exchange(discovery).await
             .map_err(|_| discovery_failed("Error fetching OIDC configuration"))?;
         if response.status != 200 {
             return Err(discovery_failed("Failed to discover OIDC configuration")
@@ -229,11 +259,11 @@ impl Provider {
         if string(&response.body, "issuer").ok() != Some(config.issuer_url.as_str()) {
             return Err(discovery_failed("OIDC discovery returned a different issuer"));
         }
-        let endpoint = |name: &str| -> Result<Destination> {
+        let endpoint = |name: &str| -> Result<IssuerEndpoint> {
             let url = response.body.get(name).and_then(Value::as_str).ok_or_else(|| {
                 discovery_failed(format!("OIDC configuration missing required {name}"))
             })?;
-            admit(url)
+            exchange.admit(url)
         };
         let device_endpoint = response.body.get("device_authorization_endpoint")
             .map(|_| endpoint("device_authorization_endpoint"))
@@ -263,8 +293,7 @@ impl Provider {
             grants: config.grants,
             monotonic,
             wall,
-            http,
-            security,
+            issuer_exchange: exchange,
             memory,
         }))
     }
@@ -291,11 +320,11 @@ impl Provider {
         Ok((started_at, response))
     }
 
-    async fn userinfo(&self, endpoint: &Destination, token: &Token) -> Result<JsonResponse> {
+    async fn userinfo(&self, endpoint: &IssuerEndpoint, token: &Token) -> Result<JsonResponse> {
         self.require_live(token)?;
-        let mut request = request(endpoint.clone(), self.security.clone(), HttpMethod::Get);
+        let mut request = self.issuer_exchange.request(endpoint, HttpMethod::Get);
         request.auth = HttpAuth::Bearer(zeroize::Zeroizing::new(token.access.expose().to_owned()));
-        let response = JsonResponse::exchange(self.http.as_ref(), &self.memory, request).await?;
+        let response = self.issuer_exchange.exchange(request).await?;
         self.require_live(token)?;
         Ok(response)
     }
@@ -308,7 +337,7 @@ impl Provider {
     }
 
     async fn post_form(
-        &self, destination: &Destination, fields: BTreeMap<String, Secret>, auth: HttpAuth,
+        &self, endpoint: &IssuerEndpoint, fields: BTreeMap<String, Secret>, auth: HttpAuth,
     ) -> Result<JsonResponse> {
         let capacity = fields.iter().try_fold(0usize, |size, (key, value)| {
             size.checked_add(key.len())?.checked_add(value.expose().len())?.checked_add(2)
@@ -319,13 +348,13 @@ impl Provider {
             for (key, value) in &fields { encoder.append_pair(key, value.expose()); }
             zeroize::Zeroizing::new(encoder.finish().into_bytes())
         };
-        let mut request = request(destination.clone(), self.security.clone(), HttpMethod::Post);
+        let mut request = self.issuer_exchange.request(endpoint, HttpMethod::Post);
         request.auth = auth;
         request.headers.push(("content-type".into(), "application/x-www-form-urlencoded".into()));
         request.body = bytes::Bytes::from_owner(FormBody {
             bytes, _reservation: reservation,
         });
-        JsonResponse::exchange(self.http.as_ref(), &self.memory, request).await
+        self.issuer_exchange.exchange(request).await
     }
 
     fn client_for<'a>(&'a self, grant: &'a RefreshGrant) -> &'a str {
@@ -402,8 +431,7 @@ impl Provider {
     async fn jwt_claims(&self, token: &Secret) -> Result<Option<Value>> {
         let Some(header) = jwt::read_header(token.expose())? else { return Ok(None); };
         let endpoint = self.jwks_endpoint.as_ref().ok_or_else(proof_refused)?;
-        let response = JsonResponse::exchange(self.http.as_ref(), &self.memory,
-            request(endpoint.clone(), self.security.clone(), HttpMethod::Get)).await?;
+        let response = self.issuer_exchange.exchange(self.issuer_exchange.request(endpoint, HttpMethod::Get)).await?;
         if response.status != 200 {
             return Err(proof_refused());
         }
@@ -654,4 +682,70 @@ fn json_bytes(value: &Value) -> Result<usize> {
         _ => 0,
     };
     std::mem::size_of::<Value>().checked_add(extra).ok_or_else(body_limit)
+}
+
+#[cfg(test)]
+mod issuer_exchange_tests {
+    use std::sync::Mutex;
+
+    use rtdb_outbound::HttpResponse;
+    use serde_json::json;
+
+    use super::*;
+
+    struct Recording {
+        token_endpoint: &'static str,
+        seen: Mutex<Vec<(String, bool)>>,
+    }
+
+    #[async_trait::async_trait]
+    impl HttpExchange for Recording {
+        async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+            let pinned = matches!(&request.security, TransportSecurity::VerifiedTls { server_name: None, client_identity: None, .. });
+            self.seen.lock().unwrap().push((request.destination.host().to_owned(), pinned));
+            HttpResponse::json(200, &json!({
+                "issuer": "https://issuer.example",
+                "introspection_endpoint": "https://issuer.example/introspect",
+                "token_endpoint": self.token_endpoint,
+            }))
+        }
+    }
+
+    fn config() -> OidcConfig {
+        OidcConfig {
+            issuer_url: "https://issuer.example".into(),
+            issuer_anchors: TrustAnchors::new(vec![vec![1]]).unwrap(),
+            endpoint_hosts: vec!["tokens.example".into()],
+            allow_private: false,
+            audience: Some("rtdb".into()),
+            client_id: "client".into(),
+            client_secret: Secret::new("configured"),
+            max_proof_age: Duration::from_secs(300),
+            accepted_client_credentials: Default::default(),
+            rules: Vec::new(),
+            grants: Default::default(),
+        }
+    }
+
+    async fn open(token_endpoint: &'static str) -> (Result<Arc<Provider>>, Vec<(String, bool)>) {
+        let http = Arc::new(Recording { token_endpoint, seen: Mutex::new(Vec::new()) });
+        let transport = OidcTransport { http: http.clone(), wall: rtdb_effects::system::wall() };
+        let provider = Provider::open(config(), MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), Some(transport)).await;
+        let seen = http.seen.lock().unwrap().clone();
+        (provider, seen)
+    }
+
+    #[tokio::test]
+    async fn discovery_is_pinned_and_a_discovered_endpoint_outside_the_issuer_scope_is_refused_before_any_secret() {
+        let (provider, seen) = open("https://elsewhere.example/token").await;
+        assert_eq!(provider.err().unwrap().code, crate::errors::OIDC_DISCOVERY);
+        assert_eq!(seen, [("issuer.example".to_owned(), true)]);
+
+        let (provider, seen) = open("https://tokens.example/token").await;
+        let provider = provider.unwrap();
+        assert_eq!(seen, [("issuer.example".to_owned(), true)]);
+        assert_eq!(provider.token_endpoint.0.host(), "tokens.example");
+        let request = provider.issuer_exchange.request(&provider.token_endpoint, HttpMethod::Post);
+        assert!(matches!(request.security, TransportSecurity::VerifiedTls { server_name: None, client_identity: None, .. }));
+    }
 }

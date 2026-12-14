@@ -1,0 +1,19 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/auth/src/oidc.rs"
+      ],
+      "require": {
+        "the issuer exchange fixes the configured anchors for every OIDC request": "fn bind\\(config: &OidcConfig, http: Arc<dyn HttpExchange>, memory: Arc<MemoryBudget>\\) -> Self \\{\\s*Self \\{\\s*http,\\s*policy: config\\.egress\\(\\),\\s*security: TransportSecurity::VerifiedTls \\{\\s*anchors: config\\.issuer_anchors\\.clone\\(\\), server_name: None, client_identity: None,",
+        "only an admitted issuer endpoint can be requested": "fn request\\(&self, endpoint: &IssuerEndpoint, method: HttpMethod\\) -> HttpRequest \\{\\s*HttpRequest \\{\\s*destination: endpoint\\.0\\.clone\\(\\), security: self\\.security\\.clone\\(\\),",
+        "discovered endpoints are admitted by the same exchange": "let endpoint = \\|name: &str\\| -> Result<IssuerEndpoint> \\{[\\s\\S]*?exchange\\.admit\\(url\\)"
+      },
+      "forbid": {
+        "an OIDC request built outside the issuer exchange": "(?<!-> )HttpRequest \\{(?!\\s*destination: endpoint\\.0\\.clone\\(\\), security: self\\.security\\.clone\\(\\))",
+        "an OIDC exchange that bypasses the issuer exchange": "JsonResponse::exchange\\((?!self\\.http\\.as_ref\\(\\), &self\\.memory, request\\)\\.await\\n    \\}\\n\\})"
+      },
+      "note": "pc-d29 slice 3: OIDC requests take their destination and TLS only from the issuer-bound exchange fixed when the provider opens."
+    }
+  ]
+}
