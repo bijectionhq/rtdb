@@ -24,6 +24,7 @@
 -- Timestamp arithmetic applies duration offsets to elapsed time.
 -- Interval months and days shift a timestamp in its recorded timezone before applying the subday offset.
 -- Timestamp differences use the finer operand unit and require both timestamps to agree on whether a timezone is present.
+-- Timestamp and interval arithmetic with a null operand yields null, including when a prepared Arrow parameter folds to null.
 -- A one-dimensional PostgreSQL text array cast decodes its elements and nulls before applying the concrete element cast.
 -- A non-null decimal cast requires positive precision and a rounded coefficient that fits that precision.
 -- SQL FORMAT_TYPE uses the PostgreSQL catalog type descriptor for each known OID, including array names and the descriptor’s type modifier.

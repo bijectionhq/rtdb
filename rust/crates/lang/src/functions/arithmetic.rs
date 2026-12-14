@@ -79,12 +79,17 @@ fn eval_add(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
 }
 
 fn interval_add_type(args: &[LogicalType]) -> Result<LogicalType> {
-    let [LogicalType::Scalar(left), LogicalType::Scalar(right)] = args else {
+    let [left, right] = args else {
         return Err(type_mismatch("Interval addition requires interval operands"));
     };
-    temporal_arithmetic_type(TemporalArithOp::Add, left, right)
-        .map(LogicalType::Scalar)
-        .ok_or_else(|| type_mismatch("Interval addition requires interval operands"))
+    if args.contains(&LogicalType::Nothing) { return Ok(LogicalType::Nothing); }
+    if args.contains(&LogicalType::Null) { return Ok(LogicalType::Null); }
+    let (Some(left), Some(right)) = (scalar_operand(left), scalar_operand(right)) else {
+        return Err(type_mismatch("Interval addition requires interval operands"));
+    };
+    let result = temporal_arithmetic_type(TemporalArithOp::Add, &left, &right)
+        .ok_or_else(|| type_mismatch("Interval addition requires interval operands"))?;
+    ResultRule::FixedNullable(LogicalType::Scalar(result)).derive(args)
 }
 
 fn eval_interval_add(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -115,17 +120,24 @@ fn eval_sub(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     )
 }
 
+fn scalar_operand(ty: &LogicalType) -> Option<ScalarType> {
+    match ty.unencoded() {
+        LogicalType::Scalar(scalar) => Some(scalar),
+        LogicalType::Maybe(inner) => match *inner {
+            LogicalType::Scalar(scalar) => Some(scalar),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 fn timestamp_arithmetic_type(op: TemporalArithOp, args: &[LogicalType]) -> Result<LogicalType> {
     let [left, right] = args else {
         return Err(type_mismatch("Timestamp arithmetic requires two temporal operands"));
     };
     if args.contains(&LogicalType::Nothing) { return Ok(LogicalType::Nothing); }
     if args.contains(&LogicalType::Null) { return Ok(LogicalType::Null); }
-    let value_type = |ty: &LogicalType| match ty.unencoded() {
-        LogicalType::Maybe(inner) => *inner,
-        other => other,
-    };
-    let (LogicalType::Scalar(left), LogicalType::Scalar(right)) = (value_type(left), value_type(right)) else {
+    let (Some(left), Some(right)) = (scalar_operand(left), scalar_operand(right)) else {
         return Err(type_mismatch("Timestamp arithmetic requires two temporal operands"));
     };
     let result = temporal_arithmetic_type(op, &left, &right)
