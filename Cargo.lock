@@ -4912,7 +4912,7 @@ dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
  "bytes",
- "http",
+ "http 1.5.0",
  "parking_lot",
  "rcgen",
  "rtdb-budget",
