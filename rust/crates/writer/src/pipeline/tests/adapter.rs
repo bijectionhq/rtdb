@@ -19,16 +19,6 @@ crate::pipeline::test_support::cases::typed_submission_fixture!();
 /// The erasure unit the versions an erase reaches carry.
 const UNIT: &[u8] = b"unit/subject";
 
-/// Run the idle lease tick for a settled WriterCore without a writer actor.
-async fn end_idle_hold(writer: &WriterCore) {
-    let gate = writer.write_state.writer.as_ref().unwrap().hold_gate.as_ref().unwrap();
-    assert!(!gate.has_unsettled_tail());
-    if let Some(deadline) = gate.idle_deadline().await {
-        tokio::time::sleep_until(deadline).await;
-        gate.end_idle().await.unwrap();
-    }
-}
-
 #[tokio::test]
 async fn ordered_binding_survives_retry_and_refuses_the_erased_incarnation() {
     use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};

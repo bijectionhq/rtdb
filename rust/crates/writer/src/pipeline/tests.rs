@@ -23,6 +23,16 @@ fn base_checkpoint(head: &rtdb_fold_persisted::head::HeadState) -> rtdb_fold_per
         &rtdb_fold_persisted::catalog::roots::base_inventory()).unwrap()
 }
 
+/// Run the idle lease tick for a settled WriterCore without a writer actor.
+async fn end_idle_hold(writer: &WriterCore) {
+    let gate = writer.write_state.writer.as_ref().unwrap().hold_gate.as_ref().unwrap();
+    assert!(!gate.has_unsettled_tail());
+    if let Some(deadline) = gate.idle_deadline().await {
+        tokio::time::sleep_until(deadline).await;
+        gate.end_idle().await.unwrap();
+    }
+}
+
 #[tokio::test]
 async fn a_batch_over_the_unpublished_budget_is_refused_with_no_log_record() {
     let cell = Cell::with_limits(Limits { unpublished_bytes: 1, l0_files_per_table: 64 });

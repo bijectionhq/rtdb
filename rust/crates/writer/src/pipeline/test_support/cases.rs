@@ -236,6 +236,7 @@ macro_rules! erased_family_fixture {
             cell.at(2_000);
             child.apply_transaction(&put(3, 1, "the child's own, before the erase")).await.unwrap();
             child.forks().retained_root(None).await.unwrap();
+            end_idle_hold(&child).await;
             cell.at(3_000);
             parent.apply_transaction(&erase(4, 1)).await.unwrap();
             parent.forks().retained_root(None).await.unwrap();

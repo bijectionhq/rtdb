@@ -20,7 +20,7 @@ async fn a_chain_whose_ledgers_hold_more_than_the_erase_ledger_bytes_is_overload
     writer.erasure_work().refresh_ledgers().await.unwrap();
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_resolvers_head_reads_under_the_lineage_erasures() {
     use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
     use rtdb_fold_persisted::persisted::{CountRange, ReadKey};
@@ -35,7 +35,7 @@ async fn the_resolvers_head_reads_under_the_lineage_erasures() {
     assert_eq!(reads.count(&key), Some(1), "a constraint resolved at the writer's head never counts the erased row");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_descendants_root_whose_ancestors_erase_job_fails_rearms_that_job_as_a_due_item() {
     let (cell, _parent, mut child) = erased_in_a_family().await;
     let due = Arc::new(DueItems::default());
@@ -51,7 +51,7 @@ async fn a_descendants_root_whose_ancestors_erase_job_fails_rearms_that_job_as_a
     assert!(child.flush_cut.unrooted.is_none(), "the due item, not this writer's next root, carries the retry");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_puncture_reaches_the_log_of_the_issuer_and_of_a_descendant_as_a_masking_record() {
     use rtdb_value::schema::Schema;
     let (cell, mut parent, mut child) = erased_in_a_family().await;
