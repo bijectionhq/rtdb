@@ -9,6 +9,15 @@
 | A lineage mask signs its text correction against the same captured issuer suffix. | MOVED to the shared predecessor-prefix accessor. | `text-statistics-epoch.json` still binds the same lower and upper bounds, signed correction, and append. Its mutant still removes the lower bound. |
 | Restore keeps the governing declaration and the cap's data time with moments at the authenticated marker. | Preserved, with typed refusal of moment regression in preparation and replay. | `adopted-census.json` binds the marker and cap independently. The integral regression now checks unchanged state after a regressing Restore moment before accepting a later marker. |
 
+## Sampled PoolHeadReplay ceiling
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| A replay starts at the decode-checked continuation when present and returns the position actually consumed. | MOVED to `PoolFeed::read_replay_page` for selection of the starting position, with the adapter retaining position encoding. | `pool-feed.json` follows both decoded endpoints and the continuation to the bounded owner. Mutants omit the continuation or return the wrong position. |
+| Replay returns `Complete` only when there are no undelivered transitions. | Strengthened to require exact settlement at the sampled ceiling, including pages that use the entire examination budget. | The Cell law binds every retained read to its sampled endpoint and forbids a live read. The adapter law retains both the output framing and retry checks. Mutants remove the bound or claim completion early. |
+| Keeper expiry repair rejects a substituted, nested or inverted ceiling before keeper routing. | MOVED to `checked_replay_bounds` and shared with public replay admission, including same-owner sequence order. | The existing host controls follow the shared validation. Mutants remove source order or the nested ceiling comparison. |
+| Keeper replay settles proved progress before loss and consumes the examination budget even where nothing is disclosed. | Preserved on live repair and added to the sampled path. | The sampled owner checks the returned range and progress before projecting and charges all examined coordinates. Mutants omit the bound check, the examination charge or the prefix settlement. |
+
 ## Recorded-answer address and cut
 
 | Prior law | Disposition | Binding and mutation controls |

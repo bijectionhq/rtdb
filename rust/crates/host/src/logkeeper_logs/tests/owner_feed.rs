@@ -199,6 +199,7 @@ async fn keeper_owner_feed_replay_refuses_substituted_nested_and_inverted_ceilin
     let second = AdvanceVector::from([(point.source, 2)]);
     let original = encode_cursor_token(&cursor, &first);
     let later = encode_cursor_token(&cursor, &second);
+    let later_owner_position = encode_cursor_token(&OwnerCursor { seq: cursor.seq + 1, ..cursor.clone() }, &first);
     let resume = encode_keeper_cursor(&cursor, &after, Some(KeeperReplayContinuation {
         through: original.clone(),
         point: (cursor.owner.0, cursor.generation, point.sequence),
@@ -207,10 +208,13 @@ async fn keeper_owner_feed_replay_refuses_substituted_nested_and_inverted_ceilin
     for (at, through, expected) in [
         (resume.clone(), later.clone(), "Keeper replay continuation has a different ceiling"),
         (start.at.clone(), resume, "Keeper replay ceiling contains a continuation"),
-        (later, original, "Keeper replay ceiling precedes its start"),
+        (later, original.clone(), "Keeper replay ceiling precedes its start"),
+        (later_owner_position, original, "Keeper replay ceiling precedes its start"),
     ] {
         let after = RangeCursor { range_id: start.range_id.clone(), at };
-        let span = ReplaySpan { to: Some(through), limit: 1, selection: &owner.selection };
+        let ceiling = RangeCursor { range_id: start.range_id.clone(), at: through };
+        assert!(!owner.logs.admits_replay_bounds(&after, &ceiling));
+        let span = ReplaySpan { to: Some(ceiling.at), limit: 1, selection: &owner.selection };
         assert_eq!(owner.logs.replay(&after, &span).await,
             Err(ReadRangeError::MalformedFrame { detail: expected.into() }));
     }

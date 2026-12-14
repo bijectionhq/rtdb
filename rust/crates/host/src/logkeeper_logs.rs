@@ -355,6 +355,46 @@ fn decode_cursor_token(
     Ok((cursor, delivered, token.replay))
 }
 
+struct KeeperReplayBounds {
+    after: OwnerCursor,
+    after_vec: AdvanceVector,
+    through: OwnerCursor,
+    through_vec: AdvanceVector,
+    point: Option<AdvanceReplayPoint>,
+}
+
+fn checked_replay_bounds(
+    scope: &Scope,
+    range: &RangeId,
+    after_bytes: &[u8],
+    to_bytes: &[u8],
+) -> std::result::Result<KeeperReplayBounds, ReadRangeError> {
+    let (after, after_vec, replay) = decode_cursor_token(scope, range, after_bytes)?;
+    if replay.as_ref().is_some_and(|resume| resume.through.as_slice() != to_bytes) {
+        return Err(ReadRangeError::MalformedFrame {
+            detail: "Keeper replay continuation has a different ceiling".into(),
+        });
+    }
+    let (through, through_vec, nested_replay) = decode_cursor_token(scope, range, to_bytes)?;
+    if nested_replay.is_some() {
+        return Err(ReadRangeError::MalformedFrame {
+            detail: "Keeper replay ceiling contains a continuation".into(),
+        });
+    }
+    if after_vec.iter().any(|(source, &after)| through_vec.get(source).copied().unwrap_or(0) < after)
+        || after.owner == through.owner && after.generation == through.generation && after.seq > through.seq
+    {
+        return Err(ReadRangeError::MalformedFrame {
+            detail: "Keeper replay ceiling precedes its start".into(),
+        });
+    }
+    let point = replay.map(|replay| {
+        let (keeper, generation, seq) = replay.point;
+        AdvanceReplayPoint::new(KeeperId(keeper), generation, seq)
+    });
+    Ok(KeeperReplayBounds { after, after_vec, through, through_vec, point })
+}
+
 #[async_trait::async_trait]
 impl KeeperAdvanceSource for LogkeeperLogs {
     async fn lookup(&self, selection: &[rtdb_log::feed_key::FeedInterval]) -> std::result::Result<Vec<RangeRef>, Refusal> {
@@ -526,20 +566,26 @@ impl KeeperAdvanceSource for LogkeeperLogs {
         Ok(RangePage { entries, end, complete_through_us: page.complete_through })
     }
 
+    fn admits_replay_bounds(&self, after: &RangeCursor, through: &RangeCursor) -> bool {
+        let scope = Scope { cell: self.cell_id.clone(), pool: self.own.clone() };
+        after.range_id == through.range_id
+            && checked_replay_bounds(&scope, &after.range_id, &after.at, &through.at).is_ok()
+    }
+
     async fn replay(
         &self,
         cursor: &RangeCursor,
         span: &ReplaySpan<'_>,
     ) -> std::result::Result<ReplayOutcome, ReadRangeError> {
         let scope = Scope { cell: self.cell_id.clone(), pool: self.own.clone() };
-        let (after_cursor, after_vec, replay) = decode_cursor_token(&scope, &cursor.range_id, &cursor.at)?;
         let to_bytes = span.to.as_deref().unwrap_or(&[]);
-        if replay.as_ref().is_some_and(|resume| resume.through.as_slice() != to_bytes) {
-            return Err(ReadRangeError::MalformedFrame {
-                detail: "Keeper replay continuation has a different ceiling".into(),
-            });
-        }
         if to_bytes.is_empty() {
+            let (_, _, replay) = decode_cursor_token(&scope, &cursor.range_id, &cursor.at)?;
+            if replay.is_some() {
+                return Err(ReadRangeError::MalformedFrame {
+                    detail: "Keeper replay continuation has no ceiling".into(),
+                });
+            }
             return Ok(ReplayOutcome::ReplayRefused {
                 gap: ReplayGap {
                     range: cursor.range_id.clone(),
@@ -548,21 +594,8 @@ impl KeeperAdvanceSource for LogkeeperLogs {
                 },
             });
         }
-        let (through_cursor, through_vec, nested_replay) = decode_cursor_token(&scope, &cursor.range_id, to_bytes)?;
-        if nested_replay.is_some() {
-            return Err(ReadRangeError::MalformedFrame {
-                detail: "Keeper replay ceiling contains a continuation".into(),
-            });
-        }
-        if after_vec.iter().any(|(source, &after)| through_vec.get(source).copied().unwrap_or(0) < after) {
-            return Err(ReadRangeError::MalformedFrame {
-                detail: "Keeper replay ceiling precedes its start".into(),
-            });
-        }
-        let point = replay.map(|replay| {
-            let (keeper, generation, seq) = replay.point;
-            AdvanceReplayPoint::new(KeeperId(keeper), generation, seq)
-        });
+        let KeeperReplayBounds { after: after_cursor, after_vec, through: through_cursor, through_vec, point } =
+            checked_replay_bounds(&scope, &cursor.range_id, &cursor.at, to_bytes)?;
         let log = self.tier.log().map_err(|_| ReadRangeError::KeeperRefused(Refusal::Unreachable))?;
         let range = keeper_range(&cursor.range_id.interval).map_err(|_| ReadRangeError::MalformedFrame {
             detail: "Invalid feed key interval".into(),

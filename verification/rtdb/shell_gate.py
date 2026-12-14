@@ -4980,6 +4980,37 @@ class ShellTests(unittest.TestCase):
             ("\n                            break;",),
         )
 
+    def test_pool_head_replay_uses_the_admitted_sample(self):
+        stays_at_ceiling = "bounded replay uses only the sampled retained span and completes only at its ceiling"
+        self.check_rejected_replacements(
+            "pool-feed", stays_at_ceiling, "to: Some(end.at.clone()), limit: remaining, selection",
+            ("to: None, limit: remaining, selection", "to: Some(cursor.at.clone()), limit: remaining, selection"),
+        )
+        self.check_rejected_replacements(
+            "pool-feed", stays_at_ceiling, "&& position.cursors.iter().all(|cursor| through.cursors.contains(cursor));",
+            (";",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed", "replay passes the admitted original start and sampled ceiling to Cell",
+            "through: &request.through_position,", ("through: request.after_position.as_ref().unwrap(),",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed", "bounded replay checks each comparable endpoint against the ceiling before any retained read",
+            "&& !self.source.admits_replay_bounds(cursor, end)", ("&& false",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed", "bounded replay validates returned progress before decoding and settlement",
+            "remaining -= scanned;", ("remaining -= changes.len();",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed", "bounded replay settles a proved prefix before a later gap",
+            "if !advanced {", ("if true {",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed", "keeper replay validates the exact nested ceiling and source order before routing",
+            "after.owner == through.owner && after.generation == through.generation && after.seq > through.seq", ("false",),
+        )
+
     def test_pool_feed_replays_losses_as_explicit_reset_and_never_skips_entries(self):
         self.check_rejected_replacements(
             "pool-feed",
@@ -5088,9 +5119,9 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "pool-feed",
-            "expired-range replay returns a resumable repaired position",
-            "let start_pos = request.resume;",
-            ("let start_pos = None;",),
+            "replay passes the admitted original start and sampled ceiling to Cell",
+            "continuation: request.resume.as_ref(),",
+            ("continuation: None,",),
         )
         full_law = "a full subscription page is delivered at the position it was read from, never past its undelivered changes"
         self.check_rejected_replacements(

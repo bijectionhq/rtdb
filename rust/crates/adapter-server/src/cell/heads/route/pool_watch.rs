@@ -127,6 +127,11 @@ struct AppliedPage {
     horizons: FeedHorizons,
 }
 
+enum FeedWindow<'a> {
+    Live(Option<&'a FeedPosition>),
+    Replay(rtdb_cell::pool_feed::FeedReplay<'a>),
+}
+
 /// What one feed read is applied for.
 struct FeedRead<'a> {
     feed: &'a PoolFeed,
@@ -246,7 +251,11 @@ impl PoolWatch {
             .feed_verifier(&self.pool).await
             .map_err(|error| refusal(&error))?
             .ok_or(Reason::Unavailable(Empty {}))?;
-        let start_pos = request.resume;
+        let replay = rtdb_cell::pool_feed::FeedReplay {
+            after: request.after_position.as_ref(),
+            continuation: request.resume.as_ref(),
+            through: &request.through_position,
+        };
         let cursors = DatabaseCursors::new();
         let read = FeedRead {
             feed,
@@ -256,7 +265,7 @@ impl PoolWatch {
             database: None,
             cursors: &cursors,
         };
-        let page = self.read_applied(&read, start_pos.as_ref()).await?;
+        let page = self.read_applied(&read, FeedWindow::Replay(replay)).await?;
         if let Continuity::Reset { reason: ResetReason::Gap { range: lost, .. } } = &page.continuity {
             let lost = lost.interval.intersect(&range).ok_or_else(incomplete)?;
             return Err(Reason::PoolHeadReplayHistoryLoss(
@@ -298,14 +307,13 @@ impl PoolWatch {
     /// Reads one feed page from `start` and applies its changes. A page that fills before its
     /// last change is read again with a smaller limit, so the returned position never passes a
     /// change the page does not carry.
-    async fn read_applied(&self, read: &FeedRead<'_>, start: Option<&FeedPosition>) -> Reply<AppliedPage> {
+    async fn read_applied(&self, read: &FeedRead<'_>, window: FeedWindow<'_>) -> Reply<AppliedPage> {
         let mut limit = PER_SOURCE;
         loop {
-            let page = read
-                .feed
-                .read_page(read.ranges, start, limit)
-                .await
-                .map_err(feed_poll_refusal)?;
+            let page = match &window {
+                FeedWindow::Live(start) => read.feed.read_page(read.ranges, *start, limit).await,
+                FeedWindow::Replay(replay) => read.feed.read_replay_page(read.ranges, replay, limit).await,
+            }.map_err(feed_poll_refusal)?;
             let mut changes = PageChanges::default();
             let mut full_at = None;
             for (index, change) in page.changes.iter().enumerate() {
@@ -380,7 +388,7 @@ impl PoolWatch {
                 database,
                 cursors,
             };
-            let applied = self.read_applied(&read, prior_pos).await?;
+            let applied = self.read_applied(&read, FeedWindow::Live(prior_pos)).await?;
             if let Continuity::Reset { .. } = applied.continuity {
                 return Err(expired());
             }
@@ -909,6 +917,7 @@ fn expired() -> Reason {
 
 fn feed_poll_refusal(error: FeedPollError) -> Reason {
     match error {
+        FeedPollError::InvalidReplaySpan => Reason::InvalidRequest(Empty {}),
         FeedPollError::KeeperRefused(logkeeper_contract::Refusal::Corrupted)
         | FeedPollError::MalformedFrame { .. } => incomplete(),
         FeedPollError::KeeperRefused(logkeeper_contract::Refusal::Malformed) => Reason::Internal(Empty {}),

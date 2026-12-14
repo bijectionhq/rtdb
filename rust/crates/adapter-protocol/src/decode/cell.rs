@@ -296,6 +296,8 @@ pub struct DecodedPoolHeadReplay {
     pub cell: Cell,
     pub interval: FeedInterval,
     pub resume: Option<FeedPosition>,
+    pub after_position: Option<FeedPosition>,
+    pub through_position: FeedPosition,
     pub after: Option<proto::PoolWatchPosition>,
     pub through: proto::PoolWatchPosition,
 }
@@ -380,16 +382,19 @@ impl TryFrom<proto::PoolHeadReplayRequest> for DecodedPoolHeadReplay {
             Some(after) => decode(after)?,
             None => None,
         };
-        require(decode(&through)?.is_some(), "head replay through must be a sampled horizon")?;
+        let through_position = decode(&through)?
+            .ok_or_else(|| invalid_request_status("head replay through must be a sampled horizon"))?;
         let resume = match request.continuation {
             Some(bytes) => Some(FeedPosition::decode(&bytes).map_err(|_| invalid_request_status("invalid head replay continuation"))?),
-            None => after_cursor,
+            None => None,
         };
         Ok(Self {
             pool: Pool::new(request.pool),
             cell: Cell::new(through.cell.clone()),
             interval: feed_interval(&selection),
             resume,
+            after_position: after_cursor,
+            through_position,
             after: request.after,
             through,
         })

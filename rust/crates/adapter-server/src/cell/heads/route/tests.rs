@@ -2,6 +2,7 @@ use rtdb_value::labels::DecisionVisibility;
 use rtdb_trust::capability::{PoolSigner as TestPoolSigner, SignerCustody};
 use rtdb_trust::rights::{Right, RightSet};
 use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use logkeeper::{Condition, KeeperSet, Log, LogConfig, MemoryRegisters, RegisterError, Objects, Tag, head_key};
@@ -100,6 +101,10 @@ struct EmptyAdvanceSource {
 
 #[async_trait::async_trait]
 impl rtdb_cell::pool_feed::KeeperAdvanceSource for EmptyAdvanceSource {
+    fn admits_replay_bounds(&self, after: &rtdb_cell::pool_feed::RangeCursor, through: &rtdb_cell::pool_feed::RangeCursor) -> bool {
+        after == through && after.at.as_slice() == 0u64.to_be_bytes().as_slice()
+    }
+
     async fn lookup(
         &self,
         selection: &[rtdb_log::feed_key::FeedInterval],
@@ -1295,6 +1300,10 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
 
     #[async_trait::async_trait]
     impl KeeperAdvanceSource for RepairSource {
+        fn admits_replay_bounds(&self, after: &RangeCursor, through: &RangeCursor) -> bool {
+            after.range_id == through.range_id && after.at <= through.at
+        }
+
         async fn lookup(&self, _selection: &[rtdb_log::feed_key::FeedInterval]) -> std::result::Result<Vec<RangeRef>, Refusal> {
             Ok(vec![RangeRef {
                 range_id: self.range_id.clone(),
@@ -3315,6 +3324,7 @@ struct ScriptedRanges {
     expiring: rtdb_cell::pool_feed::RangeId,
     steady: rtdb_cell::pool_feed::RangeId,
     floor: u64,
+    sampled_tail: std::sync::atomic::AtomicU64,
     live: std::sync::Mutex<BTreeMap<u64, rtdb_cell::pool_feed::KeeperAdvance>>,
     replayed: std::sync::Mutex<Option<Vec<rtdb_cell::pool_feed::KeeperAdvance>>>,
     replays: std::sync::Mutex<Vec<rtdb_cell::pool_feed::RangeCursor>>,
@@ -3330,6 +3340,7 @@ impl ScriptedRanges {
             expiring: range(b"a", b"a\x80"),
             steady: range(b"a\x80", b"b"),
             floor,
+            sampled_tail: std::sync::atomic::AtomicU64::new(1),
             live: Default::default(),
             replayed: Default::default(),
             replays: Default::default(),
@@ -3343,13 +3354,20 @@ impl ScriptedRanges {
 
 #[async_trait::async_trait]
 impl rtdb_cell::pool_feed::KeeperAdvanceSource for ScriptedRanges {
+    fn admits_replay_bounds(&self, after: &rtdb_cell::pool_feed::RangeCursor, through: &rtdb_cell::pool_feed::RangeCursor) -> bool {
+        after.range_id == through.range_id && after.at <= through.at
+    }
+
     async fn lookup(
         &self,
         _selection: &[rtdb_log::feed_key::FeedInterval],
     ) -> std::result::Result<Vec<rtdb_cell::pool_feed::RangeRef>, Refusal> {
         Ok([&self.expiring, &self.steady]
             .into_iter()
-            .map(|range_id| rtdb_cell::pool_feed::RangeRef { range_id: range_id.clone(), start_cursor: Self::at(range_id, 1) })
+            .map(|range_id| {
+                let seq = if *range_id == self.expiring { self.sampled_tail.load(Ordering::Relaxed) } else { 1 };
+                rtdb_cell::pool_feed::RangeRef { range_id: range_id.clone(), start_cursor: Self::at(range_id, seq) }
+            })
             .collect())
     }
 
@@ -3381,22 +3399,34 @@ impl rtdb_cell::pool_feed::KeeperAdvanceSource for ScriptedRanges {
     async fn replay(
         &self,
         cursor: &rtdb_cell::pool_feed::RangeCursor,
-        _span: &rtdb_cell::pool_feed::ReplaySpan<'_>,
+        span: &rtdb_cell::pool_feed::ReplaySpan<'_>,
     ) -> std::result::Result<rtdb_cell::pool_feed::ReplayOutcome, rtdb_cell::pool_feed::ReadRangeError> {
         use rtdb_cell::pool_feed::{RangePage, RangePageEnd, ReplayGap, ReplayOutcome};
         assert_eq!(cursor.range_id, self.expiring, "only the expired range is replayed");
         self.replays.lock().unwrap().push(cursor.clone());
+        let seq = u64::from_be_bytes(cursor.at.as_slice().try_into().unwrap());
+        let ceiling = u64::from_be_bytes(span.to.as_deref().unwrap().try_into().unwrap());
+        assert!(seq < ceiling);
+        if let Some(advance) = self.live.lock().unwrap().get(&seq).cloned() {
+            return Ok(ReplayOutcome::Page {
+                examined: 1,
+                page: RangePage {
+                    entries: vec![advance], complete_through_us: None,
+                    end: RangePageEnd::More { next_cursor: Self::at(&self.expiring, seq + 1) },
+                },
+            });
+        }
         Ok(match self.replayed.lock().unwrap().clone() {
             Some(entries) => ReplayOutcome::Page {
                 examined: entries.len(),
                 page: RangePage {
                     complete_through_us: None,
                     entries,
-                    end: RangePageEnd::More { next_cursor: Self::at(&self.expiring, self.floor) },
+                    end: RangePageEnd::More { next_cursor: Self::at(&self.expiring, ceiling) },
                 },
             },
             None => ReplayOutcome::ReplayRefused {
-                gap: ReplayGap { range: cursor.range_id.clone(), from: cursor.at.clone(), to: self.floor.to_be_bytes().to_vec() },
+                gap: ReplayGap { range: cursor.range_id.clone(), from: cursor.at.clone(), to: ceiling.to_be_bytes().to_vec() },
             },
         })
     }
@@ -3569,7 +3599,7 @@ async fn hot_advance(
 }
 
 #[tokio::test]
-async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_resumes() {
+async fn pool_head_replay_repairs_only_through_the_sample_then_the_watch_resumes() {
     use proto::pool_head_replay_page::Remainder;
     use rtdb_cell::pool_feed::{FeedPosition, PoolFeedVerifier, SealStep};
 
@@ -3582,7 +3612,7 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
         .await.unwrap().into_parts();
     let segment = hot.value.segment().unwrap();
     let writer = writer.unwrap();
-    for at in 1_u64..=5 {
+    for at in 1_u64..=4 {
         writer.send(Lsn(at), vec![evidence_record(writer.segment().id, &at.to_be_bytes())]).unwrap().await.unwrap();
     }
     let (repaired, repaired_seal) = hot_advance(&fixture, &db_address, writer.as_ref(), 4).await;
@@ -3612,11 +3642,29 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
     let after = backend.feed_position(proto::FeedPositionRequest {
         pool: "pool".into(), intervals: vec![interval.clone()], ..Default::default()
     }.try_into().unwrap()).await.unwrap();
+    source.sampled_tail.store(5, Ordering::Relaxed);
+    let through = backend.feed_position(proto::FeedPositionRequest {
+        pool: "pool".into(), intervals: vec![interval.clone()], ..Default::default()
+    }.try_into().unwrap()).await.unwrap();
+    writer.send(Lsn(5), vec![evidence_record(writer.segment().id, &5u64.to_be_bytes())]).unwrap().await.unwrap();
+    let (next, next_seal) = hot_advance(&fixture, &db_address, writer.as_ref(), 5).await;
+    source.live.lock().unwrap().insert(5, next);
     let request = proto::PoolHeadReplayRequest {
-        pool: "pool".into(), interval: Some(interval.clone()), after: Some(after.clone()), through: Some(after.clone()),
+        pool: "pool".into(), interval: Some(interval.clone()), after: Some(after.clone()), through: Some(through.clone()),
         continuation: None,
         writer_epoch: None,
     };
+
+    let equal = backend.pool_head_replay(proto::PoolHeadReplayRequest {
+        after: Some(through.clone()), ..request.clone()
+    }.try_into().unwrap()).await.unwrap();
+    assert!(equal.changes.is_empty());
+    assert_eq!(equal.remainder, Some(Remainder::Complete(Empty {})));
+    let inverted = backend.pool_head_replay(proto::PoolHeadReplayRequest {
+        after: Some(through), through: Some(after.clone()), ..request.clone()
+    }.try_into().unwrap()).await;
+    assert_eq!(inverted, Err(Reason::InvalidRequest(Empty {})));
+    assert!(source.replays.lock().unwrap().is_empty());
 
     let page = backend.pool_head_replay(request.clone().try_into().unwrap()).await.unwrap();
     assert_eq!(page.from, request.after);
@@ -3638,8 +3686,6 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
         "only the expired range moves; the steady range keeps its cursor",
     );
 
-    let (next, next_seal) = hot_advance(&fixture, &db_address, writer.as_ref(), 5).await;
-    source.live.lock().unwrap().insert(5, next);
     let resumed = backend.pool_watch(proto::PoolWatchRequest {
         owner_counters: false,
         pool: "pool".into(), intervals: vec![interval.clone()], position: Some(position),
@@ -3678,8 +3724,12 @@ async fn pool_head_replay_delivers_the_changes_before_a_gap_as_more_then_refuses
     let after = backend.feed_position(proto::FeedPositionRequest {
         pool: "pool".into(), intervals: vec![interval.clone()], ..Default::default()
     }.try_into().unwrap()).await.unwrap();
+    source.sampled_tail.store(5, Ordering::Relaxed);
+    let through = backend.feed_position(proto::FeedPositionRequest {
+        pool: "pool".into(), intervals: vec![interval.clone()], ..Default::default()
+    }.try_into().unwrap()).await.unwrap();
     let request = proto::PoolHeadReplayRequest {
-        pool: "pool".into(), interval: Some(interval.clone()), after: Some(after.clone()), through: Some(after),
+        pool: "pool".into(), interval: Some(interval.clone()), after: Some(after), through: Some(through),
         continuation: None,
         writer_epoch: None,
     };
@@ -3700,7 +3750,7 @@ async fn pool_head_replay_delivers_the_changes_before_a_gap_as_more_then_refuses
     let lost = backend.pool_head_replay(proto::PoolHeadReplayRequest { continuation: Some(continuation), ..request }.try_into().unwrap()).await;
     assert_eq!(
         *source.replays.lock().unwrap(),
-        vec![ScriptedRanges::at(&source.expiring, 2), ScriptedRanges::at(&source.expiring, 2)],
+        vec![ScriptedRanges::at(&source.expiring, 1), ScriptedRanges::at(&source.expiring, 2), ScriptedRanges::at(&source.expiring, 2)],
         "each replay starts at the exact held cursor and never past the gap",
     );
     assert_eq!(lost, Err(Reason::PoolHeadReplayHistoryLoss(proto::refusal::PoolHeadReplayHistoryLoss {

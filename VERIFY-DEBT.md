@@ -18,6 +18,10 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
   Run `cargo test --locked -p rtdb-erase-ledger an_ordered_inherited_mask_reopens_only_its_committed_suffix`, `cargo test --locked -p rtdb-tx a_lineage_mask_refuses_a_snapshot_from_the_previous_predecessor_at_equal_time`, and `cargo test --locked -p rtdb-fold-persisted census_moment_matches_the_brute_force_integral_across_restore_and_erase`.
   Recheck the existing parked, fork and Restore census regressions against the same committed prefix.
   Qualify stale-root substitution, a later issuer suffix, missing row pages, the prepared transition body substitution and restoring at a regressing marker, plus the Cargo-backed vocabulary check.
+- pc-d17 sampled PoolHeadReplay ceiling.
+  Run `cargo test --locked -p rtdb-cell --lib replay_pages_stop_at_the_sampled_cursor_after_an_append`, `cargo test --locked -p rtdb-adapter-server --lib pool_head_replay`, and `cargo test --locked -p rtdb-host --features hosted --lib keeper_owner_feed_replay`.
+  Run `ShellTests.test_pool_head_replay_uses_the_admitted_sample` and the existing keeper replay source controls, and qualify retained rollover and original transition evidence at the PC-D13 repin.
+  The pinned keeper exposes bounded coordinates but lacks the exact historical opening for selected transitions.
 
 - pc-d24 stored pager and native complete-stream baseline.
   Run `cargo test --locked -p rtdb-format --lib structural_paging_accepts_unchanged_extents_with_invalid_utf8`, `cargo test --locked -p rtdb-format --lib complete_stream_reports_late_framing_errors_when_its_frame_cache_cannot_be_funded`, and `cargo test --locked -p rtdb-format --lib batch_digest_matches_buffered_ipc_bytes_and_admission`.
