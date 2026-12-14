@@ -16,7 +16,7 @@ use rtdb_value::{coord::{TimedCut, Version}, error::Result};
 use serde::{Deserialize, Serialize};
 
 use super::{CorpusDelta, ErasePartition, PartitionDelta, PlaceEpochs, SourceDeltas, SourceErase, TextLabel, invalid, sources::{self, Sources}};
-use crate::{section::WideSummary, total::{self, Overflow}};
+use crate::total::{self, Overflow};
 
 /// One label's exact signed share of a place at one owner.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,14 +46,7 @@ impl LabelPartial {
         Ok(())
     }
 
-    /// The wide summary of this share over `terms`: rows are documents, length is length, and each sum one term's df.
-    fn summary(&self, terms: &[&Vec<u8>]) -> WideSummary {
-        WideSummary {
-            rows: self.documents,
-            length: self.length,
-            sums: terms.iter().map(|term| i256::from_i128(self.terms.get(*term).copied().unwrap_or_default().into())).collect(),
-        }
-    }
+
 }
 
 /// One owner's exact signed partial of one place: its share by label and the per-row source records it holds, signed.
@@ -148,40 +141,52 @@ impl OwnerPartial {
     }
 }
 
-/// The exact sum of every owner's partial of one place at one pinned cut, by label (SHARD-v2 R57 §3.1, R35): combined through
-/// [`total::combine`] over i256 [`WideSummary`] and finished once with the overflow policy, never by a native-integer add of
-/// i128 values. A label whose sum is zero everywhere is absent. A negative document count, length, df or expiry count in the
-/// sum is refused: a partial may be negative, the place may not.
+/// The exact sum of every owner's partial at one pinned cut, by label (SHARD-v2 R57 §3.1, R35).
+/// The complete sum must fit the nonnegative signed-128-bit corpus domain. A zero label is absent.
 pub fn sum_partials<'a>(owners: impl IntoIterator<Item = &'a OwnerPartial>) -> Result<BTreeMap<TextLabel, PartitionDelta>> {
-    let owners: Vec<_> = owners.into_iter().collect();
-    let mut labels: BTreeMap<TextLabel, Vec<&LabelPartial>> = BTreeMap::new();
-    for owner in &owners {
-        for (label, share) in &owner.labels { labels.entry(*label).or_default().push(share); }
+    #[derive(Default)]
+    struct Totals {
+        documents: i256,
+        length: i256,
+        frequencies: BTreeMap<Vec<u8>, i256>,
+        expiries: BTreeMap<i64, i256>,
     }
-    let mut sum = BTreeMap::new();
-    for (label, shares) in labels {
-        let terms: Vec<&Vec<u8>> = shares.iter().flat_map(|share| share.terms.keys())
-            .collect::<std::collections::BTreeSet<_>>().into_iter().collect();
-        let parts: Vec<WideSummary> = shares.iter().map(|share| share.summary(&terms)).collect();
-        let combined = total::combine(&parts, terms.len());
-        if combined.length < 0 { return Err(invalid()); }
-        let length = combined.length;
-        let finished = total::finish(combined, Overflow::Refuse)?;
-        let mut corpus = CorpusDelta { documents: i128::from(finished.count), length: i128::from(length), frequencies: BTreeMap::new() };
-        for (term, df) in terms.into_iter().zip(finished.sums) {
-            if df < 0 { return Err(invalid()); }
-            if df != 0 { corpus.frequencies.insert(term.clone(), df); }
+
+    let mut labels = BTreeMap::<TextLabel, Totals>::new();
+    for owner in owners {
+        for (label, share) in &owner.labels {
+            let sum = labels.entry(*label).or_default();
+            sum.documents += i256::from_i128(i128::from(share.documents));
+            sum.length += i256::from_i128(i128::from(share.length));
+            for (term, &count) in &share.terms {
+                *sum.frequencies.entry(term.clone()).or_default() += i256::from_i128(i128::from(count));
+            }
+            for (&deadline, &count) in &share.expiries {
+                *sum.expiries.entry(deadline).or_default() += i256::from_i128(i128::from(count));
+            }
         }
-        let mut expiries = BTreeMap::<i64, i128>::new();
-        for share in &shares {
-            for (&deadline, &count) in &share.expiries { *expiries.entry(deadline).or_default() += i128::from(count); }
-        }
-        if expiries.values().any(|count| *count < 0) { return Err(invalid()); }
-        expiries.retain(|_, count| *count != 0);
-        let delta = PartitionDelta { corpus, expiries };
-        if delta != PartitionDelta::default() { sum.insert(label, delta); }
     }
-    Ok(sum)
+    let mut result = BTreeMap::new();
+    for (label, sum) in labels {
+        let delta = PartitionDelta {
+            corpus: CorpusDelta {
+                documents: finish_count(sum.documents)?, length: finish_count(sum.length)?,
+                frequencies: finish_counts(sum.frequencies)?,
+            },
+            expiries: finish_counts(sum.expiries)?,
+        };
+        if delta != PartitionDelta::default() { result.insert(label, delta); }
+    }
+    Ok(result)
+}
+
+fn finish_count(count: i256) -> Result<i128> {
+    total::observed_sum(count, Overflow::Refuse).filter(|count| *count >= 0).ok_or_else(invalid)
+}
+
+fn finish_counts<K: Ord>(counts: BTreeMap<K, i256>) -> Result<BTreeMap<K, i128>> {
+    counts.into_iter().filter(|(_, count)| *count != i256::ZERO)
+        .map(|(key, count)| Ok((key, finish_count(count)?))).collect()
 }
 
 impl PlaceEpochs {
@@ -216,6 +221,24 @@ impl PlaceEpochs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn owner_partials_sum_length_and_expiries_past_i64() -> Result<()> {
+        let owner = OwnerPartial {
+            labels: BTreeMap::from([(None, LabelPartial {
+                documents: 1,
+                length: i64::MAX,
+                terms: BTreeMap::new(),
+                expiries: BTreeMap::from([(300, i64::MAX)]),
+            })]),
+            ..OwnerPartial::default()
+        };
+
+        let sum = sum_partials([&owner, &owner])?;
+        assert_eq!(sum[&None].corpus.length, 2 * i128::from(i64::MAX));
+        assert_eq!(sum[&None].expiries[&300], 2 * i128::from(i64::MAX));
+        Ok(())
+    }
     use crate::{projection::VersionId, text::epochs::{MAX_STATISTICS_PARTITIONS, PartitionLimit}};
     use rtdb_value::{coord::Cut, timestamp::Timestamp};
 

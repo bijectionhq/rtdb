@@ -229,6 +229,7 @@ rule ReadTotal {
 -- The numeric fold shares the other partitions, folds the signed live transition at the erase cut, and persists the corrected sample values and original clocks.
 -- Owner correction evidence binds the database, ordered version, and clock of the erase and names the corrected projection and place.
 -- The owner applies that transition to its own partial and owes the signed correction to the anchor for publication.
+-- The anchor combines signed owner document counts, lengths, term frequencies and expiry counts exactly before admitting the complete nonnegative totals in the signed 128-bit corpus domain.
 -- Apply attaches the authenticated owner's section once and validates it against that share's erase subjects at the same timed cut.
 -- Source-backed evidence resolves exact retired versions against the predecessor and carries the ordinary source changes at each corrected place in the same cut.
 -- Replay checks those source changes and the numeric evidence against the same predecessor, corrects the samples, and removes the retired versions from the source history.
