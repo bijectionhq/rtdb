@@ -1477,7 +1477,15 @@ impl ScopedHeadRegisters {
                 let annex = HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;
                 let control = annex.selected_control(crate::head_annex::ControlKind::Terminal)
                     .ok_or(RegisterError::Ambiguous)?;
-                self.open_control(&next.db, control).await?;
+                #[derive(serde::Deserialize)]
+                struct TerminalPredecessor {
+                    predecessor: u64,
+                }
+                let evidence = self.open_control(&next.db, control).await?;
+                let selected: TerminalPredecessor = serde_json::from_slice(&evidence).map_err(|_| malformed())?;
+                if selected.predecessor != current.version.0 {
+                    return Err(RegisterError::Lost);
+                }
             }
             let birth = if let Some(prior) = prior.as_deref() {
                 let working = PendingRestore::decode(prior).map_or(prior, |pending| pending.working);
@@ -1639,7 +1647,7 @@ mod tests {
         current.annex = HeadAnnex { control: Bytes::from_static(b"control"), ..HeadAnnex::default() }.encode();
         let tag = registers.put_if(&key, current.bytes().into(), Condition::Matches(original.clone())).await.unwrap();
 
-        let envelope = Bytes::from_static(b"the selected ending");
+        let envelope = Bytes::from_static(br#"{"predecessor":2,"evidence":"selected ending"}"#);
         let control = registers.prepare_control(&db, crate::head_annex::ControlKind::Terminal, envelope.clone()).await.unwrap();
         let annex = HeadAnnex { control_digest: Some(control), ..HeadAnnex::default() }.encode();
         let end = HeadRecord {
@@ -1654,6 +1662,14 @@ mod tests {
             ..current.clone()
         };
         assert_eq!(registers.put_if(&key, end.bytes().into(), Condition::Matches(original)).await, Err(RegisterError::Lost));
+        let stale = registers.prepare_control(&db, ControlKind::Terminal, Bytes::from_static(br#"{"predecessor":1}"#))
+            .await.unwrap();
+        let mismatched = HeadRecord {
+            annex: HeadAnnex { control_digest: Some(stale), ..HeadAnnex::default() }.encode(),
+            ..end.clone()
+        };
+        assert_eq!(registers.put_if(&key, mismatched.bytes().into(), Condition::Matches(tag.clone())).await,
+            Err(RegisterError::Lost));
         assert_eq!(registers.read(&db, None).await.unwrap().head, current.into());
         registers.put_if(&key, end.bytes().into(), Condition::Matches(tag)).await.unwrap();
         let ended = registers.read(&db, None).await.unwrap();

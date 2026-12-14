@@ -452,7 +452,7 @@ fn a_split_freezes_the_fired_root_and_fences_an_inflight_row_deadline_publicatio
     });
     assert!(matches!(log.seal(before_split.version, split.clone()).await, Err(WriteError::Unknown(_))));
     assert_eq!(log.head().await.unwrap(), before_split);
-    log.seal_terminal_at(before_split.version, split, Bytes::from_static(b"selected split")).await.unwrap();
+    log.seal_terminal_at(before_split.version, split, Bytes::from(serde_json::json!({"predecessor": before_split.version.0}).to_string())).await.unwrap();
     let late = RowDeadlineRoots { slots: None, fired: Some([3; 32]) };
     assert!(matches!(log.compare_row_deadline_roots(before_split, late).await,
         Err(WriteError::Definite(Refusal::Ended { .. } | Refusal::HeadMoved { .. }))));
@@ -503,7 +503,7 @@ fn the_version_ceiling_rises_monotonically_by_cas_and_is_final_on_an_ended_head(
     log.seal_terminal_at(open.version, Next::End(Ending::Split {
         successors: vec![(logs.database(uuid::Uuid::from_u128(8)).db, [4; 32]), (logs.database(uuid::Uuid::from_u128(9)).db, [5; 32])],
         expected_end: Lsn(0),
-    }), Bytes::from_static(b"selected split")).await.unwrap();
+    }), Bytes::from(serde_json::json!({"predecessor": open.version.0}).to_string())).await.unwrap();
     let ended = log.head().await.unwrap();
     assert_eq!(ended_version_ceiling(&ended), Ok(Some(second)), "the ended head carries the ceiling to a successor");
     assert!(matches!(log.raise_version_ceiling(Version(3 * VERSION_CEILING_STRIDE)).await, Err(WriteError::Definite(Refusal::Ended { .. }))));
@@ -543,12 +543,12 @@ fn a_crash_after_append_recovers_only_the_roots_bound_to_the_exact_frame() {
         drop(writer);
         let sealed = log.seal_terminal_at(reserved.version, Next::End(Ending::Terminal {
             expected_end: Lsn(1), memo: Bytes::new(),
-        }), Bytes::from_static(b"drop evidence")).await.unwrap().into_head();
+        }), Bytes::from(serde_json::json!({"predecessor": reserved.version.0}).to_string())).await.unwrap().into_head();
         assert_eq!(log.head().await.unwrap(), sealed);
         let selected = log.scoped_heads.as_ref().unwrap().read_control_record(
             &log.db, &sealed.annex, crate::head_annex::ControlKind::Terminal,
         ).await.unwrap();
-        assert_eq!(selected, Bytes::from_static(b"drop evidence"));
+        assert_eq!(selected, Bytes::from(serde_json::json!({"predecessor": reserved.version.0}).to_string()));
         let fired = if actual == append.commitment() { after.fired } else { before.fired };
         let annex = crate::head_annex::HeadAnnex::decode(&sealed.annex).unwrap();
         assert_eq!(annex.row_deadlines, RowDeadlineRoots { slots: None, fired });
@@ -590,7 +590,7 @@ fn a_row_deadline_reservation_accepts_only_the_entire_exact_keeper_group() {
             drop(writer);
             let sealed = log.seal_terminal_at(reserved.version, Next::End(Ending::Terminal {
                 expected_end: acknowledged.end, memo: Bytes::new(),
-            }), Bytes::from_static(b"drop evidence")).await.unwrap().into_head();
+            }), Bytes::from(serde_json::json!({"predecessor": reserved.version.0}).to_string())).await.unwrap().into_head();
             let fired = if expected { after.fired } else { before.fired };
             assert_eq!(log.read_row_deadline_head(&sealed).await,
                 Ok(RowDeadlineHead::Frozen { through: acknowledged.end, fired }));

@@ -7051,3 +7051,8 @@ Rust regressions and the new static mutation control are written and remain unru
   Qualify the pc-d18 suspension, Move, Restore, Drop, terminal and declared-loss regressions through their hosted and writer entry points.
   Replay the pinned Logkeeper envelope conformance and the `seal-evidence`, `terminal-successor`, `seat-roll`, `row-deadline-head` and pinned `logkeeper-restorable-floor` mutation controls.
   Run the build, static vocabulary and dependency/proof qualification at the final paired pins.
+
+## PC-D18 Wave 3 · terminal evidence predecessor
+
+- Written and unrun: `cargo test --locked -p rtdb-log --lib a_terminal_end_requires_the_exact_tag_and_selected_evidence`.
+- Rerun the affected keeper-tier, lifecycle census, row-deadline and adapter head-route terminal fixtures at qualification.

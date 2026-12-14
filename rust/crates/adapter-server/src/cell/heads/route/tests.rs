@@ -507,7 +507,7 @@ async fn pool_watch_round_trips_a_terminal_head_with_its_segment_genesis() {
     let head = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&db, HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
     let end = Next::End(Ending::Terminal { expected_end: Lsn(0), memo: Bytes::new() });
     let read_log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(database.0);
-    let ended = read_log.seal_terminal_at(head.version, end, Bytes::from_static(b"drop evidence")).await.unwrap().into_head();
+    let ended = read_log.seal_terminal_at(head.version, end, Bytes::from(serde_json::json!({"predecessor": head.version.0}).to_string())).await.unwrap().into_head();
     let expected = ended.value.clone();
     let observation = HeadObservation::from_parts(ended.clone(), head.version.0, ended.version, RecordedCut::default());
     let id = Bytes::copy_from_slice(database.0.as_bytes());
@@ -1824,7 +1824,7 @@ async fn heads_refuses_a_retired_head_without_refusing_other_databases() {
     let cold = fixture.log.head(&address(ended)).await.unwrap().unwrap();
     let terminal = Ending::Terminal { expected_end: Lsn(0), memo: Bytes::from_static(b"memo") };
     fixture.logs.of(&Pool::new("pool")).await.unwrap().database(ended.0)
-        .seal_terminal_at(cold.version, Next::End(terminal), Bytes::from_static(b"selected ending")).await.unwrap();
+        .seal_terminal_at(cold.version, Next::End(terminal), Bytes::from(serde_json::json!({"predecessor": cold.version.0}).to_string())).await.unwrap();
     let hidden = fixture.create("hidden", 4).await;
     let unknown = Db(Uuid::from_u128(5));
 
@@ -2080,7 +2080,7 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
         evidence: LossEvidence { keepers, statement: Bytes::from_static(b"terminated") },
         durable: Some((checkpoint.clone(), logkeeper_contract::Stamps::empty(checkpoint.genesis().id()))),
         successor: Some((pool_id(), address(successor).db)),
-    }), Bytes::from_static(b"loss evidence")).await.unwrap();
+    }), Bytes::from(serde_json::json!({"predecessor": hot.version.0}).to_string())).await.unwrap();
     let observed = fixture.registers.control_records().name(&pool, "orders").await.unwrap().unwrap();
     fixture.registers.control_records().put_name(&pool, "orders", Some(&observed), &NameRecord::bound(successor)).await.unwrap();
 

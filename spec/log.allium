@@ -105,6 +105,7 @@ value SegmentGenesis {
 -- A fence quorum counts only signatures whose certified zone agrees with the corresponding genesis member.
 -- A historical genesis with an account-local AZ name cannot be opened through the hosted keeper boundary.
 -- An ambiguous scoped head write succeeds on readback only if the stored bytes match the attempted write exactly.
+-- An End selects immutable terminal evidence whose predecessor equals the head version replaced by the conditional write.
 
 value BatchSeal {
     segment: SegmentId
