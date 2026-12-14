@@ -594,7 +594,7 @@ fn adbc_session_show_survives_failed_transaction_while_queries_and_pgwire_show_r
     let show = native.statement("SHOW application_name");
     let show = handles::statement(show).unwrap();
     show.prepare(&token).unwrap();
-    let batch = show.query(&token).unwrap().next().unwrap().unwrap();
+    let batch = show.query(&token).unwrap().deliver(Ok, std::convert::identity).unwrap().unwrap();
     assert_eq!(rtdb_columnar::read_value(batch.batch().schema().field(0), batch.batch().column(0).as_ref(), 0).unwrap(), rtdb_value::value::Value::Utf8("inspectable".into()));
     for sql in ["SELECT 1", "SHOW TIME ZONE", "SHOW SNAPSHOT_TOKEN"] {
         let statement = native.statement(sql);
@@ -976,7 +976,7 @@ fn adbc_embedded_vectors_stay_typed_from_bulk_ingest_through_bound_top_k() {
     let query = FixedSizeListArray::try_new(item, 2, Arc::new(Float32Array::from(vec![1.0, 0.0])), None).unwrap();
     let schema = Schema::new(vec![Field::new("", query.data_type().clone(), false)]);
     bind(RecordBatch::try_new(Arc::new(schema), vec![Arc::new(query)]).unwrap());
-    let page = statement.query(&token).unwrap().next().unwrap().unwrap();
+    let page = statement.query(&token).unwrap().deliver(Ok, std::convert::identity).unwrap().unwrap();
     let batch = page.batch();
     let ids = batch.column(0).as_any().downcast_ref::<Int64Array>().unwrap();
     let distances = batch.column(1).as_any().downcast_ref::<Float64Array>().unwrap();
@@ -1173,8 +1173,8 @@ fn cancelling_one_stream_preserves_the_session_and_sibling_stream() {
     let second = native.statement("SELECT 2 AS v"); let second_operation = native.operation(); let second = native.query(second, second_operation);
     let mut error = 0;
     ok(unsafe { (abi().cancel)(first_operation, &mut error) }, error);
-    assert!(handles::cursor(first).unwrap().next().is_err());
-    assert_eq!(handles::cursor(second).unwrap().next().unwrap().unwrap().batch().num_rows(), 1);
+    assert!(handles::cursor(first).unwrap().deliver(Ok, std::convert::identity).is_err());
+    assert_eq!(handles::cursor(second).unwrap().deliver(Ok, std::convert::identity).unwrap().unwrap().batch().num_rows(), 1);
 }
 
 #[test]
@@ -1194,7 +1194,7 @@ fn cursor_cancel_and_close_interrupt_active_pulls_without_cancelling_the_operati
         let (result, received) = mpsc::channel();
         let worker = thread::spawn(move || {
             started.wait();
-            result.send(reader.next().map(|_| ())).unwrap();
+            result.send(reader.deliver(Ok, std::convert::identity).map(|_| ())).unwrap();
         });
         barrier.wait();
         assert!(matches!(received.recv_timeout(Duration::from_millis(50)), Err(mpsc::RecvTimeoutError::Timeout)));
@@ -1213,7 +1213,7 @@ fn cursor_cancel_and_close_interrupt_active_pulls_without_cancelling_the_operati
         assert!(!token.is_cancelled());
     }
     let statement = native.statement("SELECT 1");
-    assert!(handles::statement(statement).unwrap().query(&token).unwrap().next().unwrap().is_some());
+    assert!(handles::statement(statement).unwrap().query(&token).unwrap().deliver(Ok, std::convert::identity).unwrap().is_some());
 }
 
 #[test]

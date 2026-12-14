@@ -612,7 +612,7 @@ unsafe extern "C" fn cancel(handle: u64, error: *mut u64) -> i32 {
         call(error, || {
             match handles::get(handle)? {
                 Handle::Cancellation(value) => value.token.cancel(),
-                Handle::Cursor(value) => value.token.cancel(),
+                Handle::Cursor(value) => value.close(),
                 _ => return Err(invalid("Expected an operation or cursor handle")),
             }
             Ok(())
