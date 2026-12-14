@@ -1,4 +1,4 @@
-pub use crate::metrics::{
+pub use crate::metrics::trace::{
     OTLP_PROTOBUF_CONTENT_TYPE, OtlpExportTracePartialSuccess, OtlpExportTraceRequest,
     OtlpExportTraceResponse, OtlpValue, TraceRecorder, decode_trace_request,
     encode_trace_response,
@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::{Entropy, Monotonic, WallClock};
-use crate::metrics::{TraceReceiver, TraceRecord, TraceRecorder};
+use crate::metrics::{TraceReceiver, TraceRecord};
 use rtdb_outbound::binding::{MAX_EXPORT_RESPONSE, Otlp};
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;

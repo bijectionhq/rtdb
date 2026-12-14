@@ -44,7 +44,7 @@ struct Telemetry {
 /// nothing would read its registry and none is built.
 async fn telemetry(
     configuration: &NodeConfiguration, node_id: &str, memory: &Arc<MemoryBudget>, disk: Option<&Arc<DiskCache>>,
-    effects: &rtdb_effects::Effects, network: &Arc<dyn Network>,
+    effects: &rtdb_effects::Effects,
 ) -> Result<Option<Telemetry>> {
     if configuration.modules.is_empty() {
         return Ok(None);
@@ -57,12 +57,12 @@ async fn telemetry(
         .collect();
     let opened = MetricsExporter::open(
         &configuration.modules,
+        configuration.cloudwatch.clone(),
         registry,
         Arc::clone(memory),
         Arc::clone(effects.monotonic()),
         Arc::clone(effects.wall()),
         Arc::clone(effects.entropy()),
-        Arc::clone(network),
     ).await?;
     Ok(opened.map(|(handle, exporter)| Telemetry { handle, exporter, registrations }))
 }
@@ -73,7 +73,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
     let WorkerSections { configuration, memory, listen, advertise_host, zone, peer_cache: peer_cache_bind, member_ttl } = sections;
     let WorkerProviders { effects, identity, certification, registers: store, storage, network } = providers;
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
-    let job_endpoint = network::bind(JobServer, &network, &MemberContext {
+    let job_endpoint = network_caps::bind(JobServer, &network, &MemberContext {
         identity: identity.clone(), wall: Arc::clone(effects.wall()),
     })?;
     let node_id = identity.node().to_string();
@@ -106,7 +106,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
             return Err(error);
         }
     };
-    let telemetry = match telemetry(&configuration, &node_id, &memory, disk.as_ref(), &effects, &network).await {
+    let telemetry = match telemetry(&configuration, &node_id, &memory, disk.as_ref(), &effects).await {
         Ok(telemetry) => telemetry,
         Err(error) => {
             if let Some(disk) = disk {

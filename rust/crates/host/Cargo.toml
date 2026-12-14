@@ -90,6 +90,7 @@ zeroize.workspace = true
 futures.workspace = true
 fs2.workspace = true
 tracing.workspace = true
+prost.workspace = true
 rtdb-crypto.workspace = true
 
 [dev-dependencies]
@@ -109,7 +110,6 @@ logkeeper-contract.workspace = true
 logkeeper-net.workspace = true
 logkeeper-proto.workspace = true
 logkeeper-testkit.workspace = true
-prost.workspace = true
 prost-types.workspace = true
 rcgen = "=0.14.10"
 rtdb-adapter-api.workspace = true

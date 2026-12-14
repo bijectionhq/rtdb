@@ -4,7 +4,7 @@ pub(crate) mod histogram;
 mod accept;
 mod incidents;
 mod meter;
-mod trace;
+pub(crate) mod trace;
 pub(crate) mod step;
 mod processor;
 mod observed;

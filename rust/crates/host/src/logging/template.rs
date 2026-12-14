@@ -9,7 +9,7 @@ use rtdb_value::error::{Anomaly, Result};
 use serde_json::{Map, Value};
 use tracing::Level;
 
-const BUNDLED: [(&str, &str); 3] = [
+const BUNDLED: [(&str, &str); 1] = [
     ("rtdb:logging/AwsCloudWatchLayout.json", include_str!("templates/AwsCloudWatchLayout.json")),
 ];
 
