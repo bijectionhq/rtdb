@@ -542,7 +542,7 @@ entity SealedSnapshotRead {
 -- Before allocating a body, the reader checks its length against that frame's remaining extent after the prefix.
 -- A complete replay ends only at the certified frame count and physical extent.
 -- An incomplete append cannot publish a manifest.
--- Spill file creation, frame encoding and writes, replay reads and seeks, and sealing run on the blocking I/O pool.
+-- Spill file creation, frame encoding and writes, replay reads and seeks, sealing, and file cleanup run on the blocking I/O pool.
 -- Grouped aggregation, distinct selection and set operations can partition funded input into sealed runs under memory pressure.
 -- A hash partition contains every occurrence of each key it handles, and replay uses the same equality and multiplicity rules as the in-memory operator.
 -- A distinct selection that already returned rows retains their keys through partition replay, so it emits each key at most once.

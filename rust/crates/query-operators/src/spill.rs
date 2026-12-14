@@ -86,7 +86,7 @@ fn spill_limit(message: &str) -> rtdb_value::error::Anomaly {
 }
 
 pub struct SpillFile {
-    file: ScratchFile,
+    file: Option<ScratchFile>,
     run: Arc<()>,
     frame_ends: FundedVec<u64>,
     _manifest_charge: Arc<MemoryReservation>,
@@ -98,10 +98,20 @@ impl SpillFile {
         blocking(move || file.reader_blocking(memory, cancellation)).await.map(|reader| SpillReader(Some(reader)))
     }
 
+    fn scratch(&self) -> &ScratchFile { self.file.as_ref().expect("a live spill file owns its scratch") }
+
     fn reader_blocking(self: &Arc<Self>, memory: Arc<MemoryBudget>, cancellation: [CancellationToken; 2]) -> Result<BlockingReader> {
         check_cancelled(&cancellation)?;
-        let file = self.file.open().map_err(io_error)?;
+        let file = self.scratch().open().map_err(io_error)?;
         Ok(BlockingReader { file: BufReader::new(file), retained: Arc::clone(self), next_frame: Some(0), memory, cancellation })
+    }
+}
+
+impl Drop for SpillFile {
+    fn drop(&mut self) {
+        if let Some(file) = self.file.take() {
+            rtdb_scratch::drop_blocking(file);
+        }
     }
 }
 
@@ -287,7 +297,7 @@ impl BlockingWriter {
         if file.len() != plaintext_bytes {
             return Err(replay_fault("Spill manifest and file extent disagree"));
         }
-        Ok(Arc::new(SpillFile { file, run: self.run, frame_ends: self.frame_ends, _manifest_charge: self.manifest_charge }))
+        Ok(Arc::new(SpillFile { file: Some(file), run: self.run, frame_ends: self.frame_ends, _manifest_charge: self.manifest_charge }))
     }
 }
 
@@ -447,7 +457,7 @@ impl BlockingReader {
         let frame = self.next_frame.take().ok_or_else(|| replay_fault("Spill reader has a failed frame"))?;
         let start = self.frame_start(frame)?;
         let Some(end) = self.retained.frame_ends.get(frame).copied() else {
-            if start != self.retained.file.len() {
+            if start != self.retained.scratch().len() {
                 return Err(replay_fault("Spill run ended before its sealed extent"));
             }
             self.file.get_ref().check_extent().map_err(io_error)?;
@@ -455,7 +465,7 @@ impl BlockingReader {
             return Ok(None);
         };
         let body = end.checked_sub(start).and_then(|len| len.checked_sub(8))
-            .filter(|_| end <= self.retained.file.len())
+            .filter(|_| end <= self.retained.scratch().len())
             .ok_or_else(|| replay_fault("Invalid sealed spill frame extent"))?;
         let mut prefix = [0u8; 8];
         self.file.read_exact(&mut prefix).map_err(io_error)?;
@@ -1147,7 +1157,7 @@ fn sealed_spill_files_hold_no_readable_rows_and_replay_from_any_offset() {
         writer.write_frame(&secret).unwrap();
         writer.write_frame(&long).unwrap();
         let file = writer.finish().unwrap();
-        let raw = std::fs::read(file.file.path()).unwrap();
+        let raw = std::fs::read(file.scratch().path()).unwrap();
         assert_eq!(raw.len() as u64, spill.retained_bytes(), "quota tracks sealed bytes including tags");
         assert!(!raw.windows(secret.len()).any(|window| window == secret.as_slice()), "spill is always sealed");
         ciphertexts.push(raw);
@@ -1188,19 +1198,17 @@ async fn on_cursor<C: Send + 'static, T: Send + 'static>(
 pub struct SpillWriter(Option<BlockingWriter>);
 
 impl SpillWriter {
-    pub fn position(&self) -> SpillPosition { self.0.as_ref().expect("Spill writer is open").position() }
-    pub fn plaintext_bytes(&self) -> u64 { self.0.as_ref().expect("Spill writer is open").plaintext_bytes() }
+    pub fn position(&self) -> Result<SpillPosition> { self.writer().map(BlockingWriter::position) }
+    pub fn plaintext_bytes(&self) -> Result<u64> { self.writer().map(BlockingWriter::plaintext_bytes) }
+
+    fn writer(&self) -> Result<&BlockingWriter> {
+        self.0.as_ref().ok_or_else(|| replay_fault("Spill writer was retired"))
+    }
 
     pub(crate) async fn apply<T: Send + 'static>(
         &mut self, work: impl FnOnce(&mut BlockingWriter) -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        let mut writer = self.0.take().ok_or_else(|| replay_fault("Spill writer was retired"))?;
-        let (writer, result) = blocking(move || {
-            let result = work(&mut writer)?;
-            Ok((writer, result))
-        }).await?;
-        self.0 = Some(writer);
-        Ok(result)
+        on_cursor(&mut self.0, work).await
     }
 
     pub async fn write_frame(&mut self, bytes: Vec<u8>) -> Result<()> {
@@ -1246,6 +1254,33 @@ impl SpillReader {
     pub async fn read_columns(&mut self, width: usize) -> Result<Option<ColumnBatch>> {
         self.apply(move |reader| reader.read_columns(width)).await
     }
+}
+
+impl Drop for SpillReader {
+    fn drop(&mut self) {
+        if let Some(reader) = self.0.take() {
+            rtdb_scratch::drop_blocking(reader);
+        }
+    }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn an_append_refusal_preserves_the_last_complete_spill_boundary() {
+    let memory = MemoryBudget::new(1 << 20);
+    let region = Arc::new(SpillRegion::new(1024).unwrap());
+    let mut writer = region.create(&memory).await.unwrap();
+    writer.write_frame(vec![1]).await.unwrap();
+    let boundary = writer.position().unwrap();
+    let error = writer.write_frame(vec![0; 2048]).await.unwrap_err();
+    assert_eq!(error.code, crate::errors::SPILL_LIMIT);
+    assert_eq!(writer.position().unwrap().frame, boundary.frame);
+    assert_eq!(writer.plaintext_bytes().unwrap(), 9);
+    writer.write_frame(vec![2]).await.unwrap();
+    let file = writer.finish().await.unwrap();
+    let mut reader = file.reader(memory, [CancellationToken::new(), CancellationToken::new()]).await.unwrap();
+    assert_eq!(reader.read_frame(1).await.unwrap().unwrap().0, [1]);
+    assert_eq!(reader.read_frame(1).await.unwrap().unwrap().0, [2]);
 }
 
 #[async_trait::async_trait]

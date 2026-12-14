@@ -250,7 +250,7 @@ impl BlockWriter {
 }
 
 async fn finish_file(writer: SpillWriter, total: Option<&mut u64>) -> Result<Arc<SpillFile>> {
-    let bytes = writer.plaintext_bytes();
+    let bytes = writer.plaintext_bytes()?;
     let file = writer.finish().await?;
     if let Some(total) = total { *total = total.saturating_add(bytes); }
     Ok(file)
@@ -331,7 +331,7 @@ impl SpilledBlocks {
                 if picks.is_empty() { continue; }
                 context.check_cancelled()?;
                 let selected = gather_rows(&[&batch], &picks, &positions, GatherCustody::Compact, memory)?;
-                let at = writer.position();
+                let at = writer.position()?;
                 if compatible_schema(&self.schema.logical)
                     && let Some((record, _copied, _reservation)) = self.schema.record(&selected, context)? {
                     let memory = Arc::clone(memory);

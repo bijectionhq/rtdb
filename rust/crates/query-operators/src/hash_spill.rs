@@ -175,7 +175,7 @@ impl HashWriter {
                     inventory.varied |= *first != hashes[row];
                 }
                 let selected = gather_rows(&[&window], &positions, &fields, GatherCustody::Compact, memory)?;
-                let at = self.writer.position();
+                let at = self.writer.position()?;
                 let estimate = self.layout.cost(&selected, memory)?;
                 let reservation = Arc::get_mut(&mut self.manifest.reservation).expect("Hash spill owns its inventory");
                 reservation.grow_to(reservation.bytes().checked_add(2 * size_of::<SpillPosition>()).ok_or_else(rtdb_columnar::size_error)?)?;
