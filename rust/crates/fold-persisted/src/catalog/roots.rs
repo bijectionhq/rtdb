@@ -516,7 +516,11 @@ mod tests {
 
     async fn pinned_at(catalogs: &Catalogs, meta: &DbHead, root_lsn: Lsn) -> ForkPin {
         let empty = BoundedCatalog::empty(database_id(PARENT), Default::default(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache));
-        let (root, sealed) = write_root(&catalogs.checkpoint(&empty, meta).unwrap(), &empty, root_lsn, &catalogs.store).await.unwrap();
+        pin_catalog(catalogs, meta, root_lsn, &empty, &empty).await
+    }
+
+    async fn pin_catalog(catalogs: &Catalogs, meta: &DbHead, root_lsn: Lsn, catalog: &BoundedCatalog, before: &BoundedCatalog) -> ForkPin {
+        let (root, sealed) = write_root(&catalogs.checkpoint(catalog, meta).unwrap(), before, root_lsn, &catalogs.store).await.unwrap();
         let publish = RootPublish {
             frontier: meta.head().basis.version(),
             through: root_lsn,
@@ -630,12 +634,64 @@ mod tests {
 
     #[tokio::test]
     async fn a_pinned_root_opens_at_the_exact_version_below_it() {
+        use crate::catalog::{PublishRecord, TableCatalog, proto::publication, publish::Publication, sealed_under};
+        use rtdb_blob::key::ObjectKey;
+        use rtdb_fold_core::temporal::time_map::{BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_columns, batches_table};
+        use rtdb_format::{event::{StoredEvent, StoredOperation}, ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory, table_keys::TrieKey};
+        use rtdb_value::{logical::TimeUnit, object::PhysicalObjectName, ordered::StructFields, time::{EventPosition, Interval}, value::Value};
+
         let catalogs = catalogs();
-        let parent = parent_meta();
-        let pin = ForkPin { exact: Some((Version(1), Timestamp(100))), ..pinned(&catalogs, &parent).await };
-        assert_eq!(pin.root_lsn, Lsn(2));
+        let parent = parent_meta().advance(Cut { basis: Basis::new(*PARENT.as_bytes(), 3), system_time: Timestamp(200) }).unwrap();
+        let registry = TableCatalog::default().with_system_tables().unwrap();
+        let table_oid = registry.entry(&batches_table()).unwrap().oid;
+        let before = BoundedCatalog::empty(database_id(PARENT), registry, catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache));
+        let events = [(1, 100), (2, 200)].map(|(version, time)| StoredEvent {
+            position: Some(EventPosition { transaction: TxId(version as i64), ordinal: 0 }),
+            origin: None, entity_key: None, iid: batch_iid(version), system_from: Timestamp(time), commit_position: 0,
+            valid_time: Interval::ALL, recency: None,
+            operation: StoredOperation::Put(StructFields::from([
+                (BATCH_POS.into(), Value::U64(version)),
+                (BATCH_T.into(), Value::Timestamp { value: time, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }),
+                (BATCH_LABELS.into(), Value::Set(Vec::new())),
+            ])),
+        });
+        let events = rtdb_format::batch::copy_event_batch_with_recency(&events, Some(batches_columns()), None, false).unwrap();
+        let data = rtdb_format::ipc::write_file(events.schema_ref(), std::slice::from_ref(&events)).unwrap();
+        let mut metadata = MetadataBuilder::new(false, false, catalogs.lineage_keys.stats_seed());
+        metadata.write_leaf(&events).unwrap();
+        let (metadata, statistics) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+        let directory = PageDirectory::capture_bytes(&data, &catalogs.memory).unwrap();
+        let metadata = metadata.with_page_directory(&directory).unwrap().write().unwrap();
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+        let put = async |sequence, bytes: Vec<u8>| {
+            let name = PhysicalObjectName { sequence, ..producer };
+            let unit = UnitName::new(ObjectKey::new(name.to_string()).unwrap()).unwrap();
+            let stored = catalogs.store.put_unit(&unit, &ARROW_FILE, bytes.into()).await.unwrap();
+            let reference = ObjectRef { name: name.history_name(), digest: stored.sha256 };
+            let location = publication::PhysicalObject {
+                name: Some(reference.name.into()), sha256: Some(stored.sha256.to_vec()), length: Some(stored.length), version: None,
+                sealed: sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
+            };
+            (reference, location)
+        };
+        let (output, data) = put(1, data).await;
+        let (_, metadata) = put(2, metadata).await;
+        let publication = Publication {
+            table_oid, base: Lsn(0), inputs: Vec::new(), tail: Some((Version(0), Version(2))), outputs: vec![output],
+            drop_markers_below: None, absorbs_erase: None, horizon: None,
+        };
+        let descriptor = publication::File {
+            data: Some(data), metadata: Some(metadata), trie_key: Some(TrieKey::l0(Version(2)).unwrap().to_string()),
+            summary: Some(publication::Summary { metadata: Some(statistics), ..Default::default() }), ..Default::default()
+        };
+        let record = PublishRecord::new(&publication, vec![descriptor]).unwrap();
+        let catalog = before.step(Version(3), &CatalogEvent::Publish(record)).unwrap();
+        let pin = ForkPin { exact: Some((Version(1), Timestamp(100))), ..pin_catalog(&catalogs, &parent, Lsn(3), &catalog, &before).await };
+        assert_eq!(pin.root_lsn, Lsn(3));
         let child = open_pinned_fork(pin, &catalogs).await.unwrap();
         assert_eq!(child.meta.table(&table()).map(|definition| definition.generation), Some(1));
+        let wrong_time = ForkPin { exact: Some((Version(1), Timestamp(200))), ..pin };
+        assert_eq!(open_pinned_fork(wrong_time, &catalogs).await.unwrap_err().code, crate::errors::FORK_PAST_ROOT);
     }
 
     #[tokio::test]
