@@ -47,7 +47,7 @@ fn valid_from(micros: i64) -> Option<ValidTime> {
 #[tokio::test]
 async fn versions_one_transaction_wrote_resolve_in_its_order_after_compaction_splits_them_by_recency() {
     let placed = placed().await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     let docs = TableRef::new("public", "docs");
     let put = |value: &str, from: i64| RowEffect::Put {
         table: docs.clone(), rows: vec![placed::row(document(1, [("v", Value::Utf8(value.into()))]), valid_from(from))], if_absent: false,
@@ -74,7 +74,7 @@ async fn versions_one_transaction_wrote_resolve_in_its_order_after_compaction_sp
 #[tokio::test]
 async fn compaction_merges_a_column_holding_text_numbers_and_nothing() {
     let placed = placed().await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     for (id, column, value) in [(0, "body", Value::Utf8("text".into())), (1, "body", Value::I64(42)), (2, "title", Value::Utf8("untitled".into())), (3, "body", Value::Utf8("more text".into()))] {
         let receipt = placed.put("rtdb", "docs", vec![document(id, [(column, value)])]).await;
         assert!(matches!(receipt.outcome, Outcome::Then), "{:?}", receipt.outcome);

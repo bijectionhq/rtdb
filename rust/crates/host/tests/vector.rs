@@ -69,7 +69,7 @@ fn nearest(label: &str) -> String {
 #[tokio::test]
 async fn nearest_ranks_exactly_without_a_vector_index_and_approximate_nearest_is_no_function() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     for (id, x, y) in [(1, 1.0, 0.0), (2, 0.0, 1.0), (3, 0.9, 0.3), (4, -1.0, 0.0)] {
         put_vector(&placed, id, "a", [x, y]).await;
     }
@@ -85,7 +85,7 @@ async fn nearest_ranks_exactly_without_a_vector_index_and_approximate_nearest_is
 #[tokio::test]
 async fn vector_index_definitions_require_their_options_and_show_in_the_catalog() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("rtdb", authz::catalog_principal(placed.node.memory())).unwrap();
+    let mut session = placed.node.session("rtdb", authz::catalog_principal(placed.node.memory()).await).unwrap();
     commit(&mut session, "INSERT INTO vecs RECORDS {_id: 1, label: 'a', embedding: [1.0, 0.0]}").await;
     for statement in [
         "CREATE VECTOR INDEX vecs_embedding ON vecs (embedding)",
@@ -123,7 +123,7 @@ async fn vector_index_definitions_require_their_options_and_show_in_the_catalog(
 #[tokio::test]
 async fn a_built_vector_index_ranks_compacted_and_live_rows_exactly_as_the_exact_route() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     commit(&mut session, "CREATE VECTOR INDEX vecs_embedding ON vecs (embedding) WITH (dimensions = 2)").await;
     for (id, x, y) in [(1, 1.0, 0.0), (2, 0.0, 1.0), (3, 0.9, 0.3), (4, -1.0, 0.0)] {
         put_vector(&placed, id, "a", [x, y]).await;

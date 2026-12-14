@@ -39,7 +39,7 @@ impl Fixture {
         let clock = TestClock::starting_at(now);
         let local = rtdb_host::node_assembly::local_services(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures));
         let placed = Placed::start_with(Placed::options(), Placed::services(clock.clone(), local), clock).await;
-        let session = placed.node.session("rtdb", placed::principal()).unwrap();
+        let session = placed.node.session("rtdb", placed::principal().await).unwrap();
         Self { placed, session }
     }
     async fn close(self) {

@@ -283,16 +283,11 @@ mod tests {
     use rtdb_adapter_server::data::adapter::AdapterIngress;
     use rtdb_grpc::origin::RequestOrigin;
 
-    fn principal() -> Arc<rtdb_auth::Principal> {
-        rtdb_auth::Principal::configured(
-            rtdb_auth::AccountIdentity::Local(rtdb_auth::UserName::new("rtdb").unwrap()),
-            rtdb_auth::AccessPolicy::new(
-                rtdb_trust::rights::RightSet::only(rtdb_trust::rights::Right::Read).with(rtdb_trust::rights::Right::Write),
-                Default::default(),
-            ),
-            &MemoryBudget::new(1 << 20),
-        )
-        .unwrap()
+    async fn principal() -> Arc<rtdb_auth::Principal> {
+        use rtdb_auth::{AuthConfig, Authenticator, Secret};
+        let auth = Authenticator::open(AuthConfig::SingleRootUser { password: Secret::new("fixture") },
+            MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None).await.unwrap();
+        auth.verify_password("rtdb", "fixture").await.unwrap()
     }
 
     fn relayed() -> RequestOrigin {
@@ -302,7 +297,7 @@ mod tests {
     #[tokio::test]
     async fn a_follower_refuses_every_writer_call() {
         let adapter = FollowerAdapter { pool: "app".into(), memory: MemoryBudget::new(1 << 22), reads: OnceLock::new() };
-        let principal = principal();
+        let principal = principal().await;
         for purpose in [rtdb_adapter_server::data::adapter::WriterPurpose::Serving, rtdb_adapter_server::data::adapter::WriterPurpose::Erasure] {
             assert!(adapter.writer("db", &principal, relayed(), purpose).await.is_err());
         }

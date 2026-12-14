@@ -944,14 +944,6 @@ pub struct Principal {
 }
 
 impl Principal {
-    pub fn configured(
-        account: AccountIdentity,
-        policy: AccessPolicy,
-        memory: &Arc<MemoryBudget>,
-    ) -> Result<Arc<Self>> {
-        Self::admit(Authority::Configured { account, policy, proof: AccountProof::Proved, refresh: None }, memory)
-    }
-
     pub fn account_capability(
         account: ProvedAccount,
         capability: AdmittedCapability,
@@ -1297,19 +1289,36 @@ mod tests {
         }
     }
 
-    #[test]
-    fn writer_owner_reads_and_handoffs_without_byte_write_access() {
+    async fn verified_user(user: &str, grants: BTreeMap<String, PolicyGrant>) -> Arc<Principal> {
+        let auth = Authenticator::open(AuthConfig::UserList {
+            users: [(user.to_owned(), PasswordHash::bcrypt("fixture-password").unwrap())].into(),
+            rules: vec![MethodRule::any(Method::Password)],
+            grants: [(user.to_owned(), grants)].into(),
+        }, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None).await.unwrap();
+        auth.verify_password(user, "fixture-password").await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn knowing_the_configured_account_name_does_not_make_it_a_proved_actor() {
+        let auth = Authenticator::open(AuthConfig::SingleRootUser { password: Secret::new("correct") },
+            MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None).await.unwrap();
+        let named = auth.configured_named(UserName::new(ROOT_USERNAME).unwrap()).unwrap();
+        assert!(named.proved_account().is_none());
+        assert!(named.tenant_member().is_none());
+        assert!(auth.verify_password(ROOT_USERNAME, "wrong").await.is_err());
+        let verified = auth.verify_password(ROOT_USERNAME, "correct").await.unwrap();
+        assert!(verified.proved_account().is_some());
+        assert!(verified.tenant_member().is_some());
+    }
+
+    #[tokio::test]
+    async fn writer_owner_reads_and_handoffs_without_byte_write_access() {
         let grants = BTreeMap::from([
             ("*".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read).with(Right::HandoffWriter))),
             ("catalog".to_owned(), PolicyGrant::rights(RightSet::NONE)),
             ("read-only".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read))),
         ]);
-        let principal = Principal::configured(
-            AccountIdentity::Local(UserName::new("writer-owner").unwrap()),
-            AccessPolicy::for_account(Some(&grants)),
-            &MemoryBudget::new(1 << 20),
-        )
-        .unwrap();
+        let principal = verified_user("writer-owner", grants).await;
         assert!(principal.may_handoff_writer("tenant"));
         assert!(principal.authorize_scoped("tenant", Right::Read).is_ok());
         assert!(principal.authorize_scoped("tenant", Right::Write).is_err());
@@ -1317,8 +1326,8 @@ mod tests {
         assert!(!principal.may_handoff_writer("read-only"));
     }
 
-    #[test]
-    fn decision_write_coverage_is_independent_of_protected_read_access() {
+    #[tokio::test]
+    async fn decision_write_coverage_is_independent_of_protected_read_access() {
         use rtdb_value::labels::{BoundAuthority, ProtectedRowUnreadable};
 
         let read = RightSet::only(Right::Read);
@@ -1329,11 +1338,7 @@ mod tests {
             ("limited".to_owned(), PolicyGrant::scoped(write, labels)),
             ("reader".to_owned(), PolicyGrant::rights(read.with(Right::ReadProtected))),
         ]);
-        let principal = Principal::configured(
-            AccountIdentity::Local(UserName::new("writer").unwrap()),
-            AccessPolicy::for_account(Some(&grants)),
-            &MemoryBudget::new(1 << 20),
-        ).unwrap();
+        let principal = verified_user("writer", grants).await;
 
         let whole = principal.decision_visibility("whole");
         assert_eq!(whole.read_scope(), &ReaderScope::PublicOnly);
@@ -1405,39 +1410,30 @@ mod tests {
         assert_eq!(no_rule.kind, Kind::Forbidden(ForbiddenKind::NoMatchingRule));
     }
 
-    #[test]
-    fn exact_database_denial_takes_precedence_over_static_default() {
+    #[tokio::test]
+    async fn exact_database_denial_takes_precedence_over_static_default() {
         let grants = [
             ("*".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write))),
             ("closed".to_owned(), PolicyGrant::rights(RightSet::NONE)),
         ]
         .into();
-        let caller = Principal::configured(
-            AccountIdentity::Local(UserName::new("reader").unwrap()),
-            AccessPolicy::for_account(Some(&grants)),
-            &MemoryBudget::new(1 << 20),
-        )
-        .unwrap();
+        let caller = verified_user("reader", grants).await;
         assert!(caller.authorize_scoped("open", Right::Read).is_ok());
         assert!(caller.authorize_scoped("closed", Right::Read).is_err());
     }
 
-    #[test]
-    fn whole_database_checks_require_unrestricted_visibility_after_checking_rights() {
+    #[tokio::test]
+    async fn whole_database_checks_require_unrestricted_visibility_after_checking_rights() {
         let both = RightSet::only(Right::Read).with(Right::Write);
         let protected = both.with(Right::ReadProtected);
         let labels = LabelScope { read: [b"private".to_vec()].into(), write: [b"private".to_vec()].into() };
-        let policy = AccessPolicy::with_labels(
-            PolicyGrant::rights(RightSet::NONE),
-            [
-                ("public".into(), PolicyGrant::rights(RightSet::only(Right::Read))),
-                ("scoped".into(), PolicyGrant::scoped(protected, labels.clone())),
-                ("whole".into(), PolicyGrant::rights(protected)),
-            ].into(),
-        );
-        let principal = Principal::configured(
-            AccountIdentity::Local(UserName::new("author").unwrap()), policy, &MemoryBudget::new(1 << 20),
-        ).unwrap();
+        let grants = [
+            ("*".into(), PolicyGrant::rights(RightSet::NONE)),
+            ("public".into(), PolicyGrant::rights(RightSet::only(Right::Read))),
+            ("scoped".into(), PolicyGrant::scoped(protected, labels.clone())),
+            ("whole".into(), PolicyGrant::rights(protected)),
+        ].into();
+        let principal = verified_user("author", grants).await;
         for (database, scope) in [("scoped", ReaderScope::scoped(labels)), ("public", ReaderScope::PublicOnly)] {
             assert_eq!(principal.authorize_scoped(database, Right::Read).unwrap(), scope);
             let refused = principal.authorize_whole(database, Right::Read).unwrap_err();

@@ -33,16 +33,10 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 /// A configured local `rtdb` principal with default read-write policy for node integration tests.
-pub fn principal() -> Arc<rtdb_auth::Principal> {
-    rtdb_auth::Principal::configured(
-        rtdb_auth::AccountIdentity::Local(rtdb_auth::UserName::new("rtdb").unwrap()),
-        rtdb_auth::AccessPolicy::new(
-                rtdb_trust::rights::RightSet::only(rtdb_trust::rights::Right::Read).with(rtdb_trust::rights::Right::Write),
-                Default::default(),
-            ),
-        &rtdb_budget::memory::MemoryBudget::new(1 << 20),
-    )
-    .unwrap()
+pub async fn principal() -> Arc<rtdb_auth::Principal> {
+    use rtdb_auth::{PolicyGrant, Right, RightSet};
+    let policy = PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write));
+    fixtures::authz::configured_principal("rtdb", [("*".into(), policy)].into(), &rtdb_budget::memory::MemoryBudget::new(1 << 20)).await
 }
 
 /// A clock that moves on a millisecond at every reading unless held, and by whole durations when a test moves it.

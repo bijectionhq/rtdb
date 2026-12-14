@@ -1364,7 +1364,7 @@ fn read_cut_refusal(database: DatabaseId, at: Option<u64>, error: &Anomaly) -> R
 
 #[cfg(test)]
 mod tests {
-    use rtdb_auth::{AuthConfig, Authenticator};
+    use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, PolicyGrant, RightSet};
     use rtdb_budget::memory::MemoryBudget;
 
     use super::*;
@@ -1407,22 +1407,30 @@ mod tests {
         )
     }
 
+    async fn configured_for_orders(user: &str, rights: RightSet, memory: &Arc<MemoryBudget>) -> Arc<Principal> {
+        let auth = Authenticator::open(AuthConfig::UserList {
+            users: [(user.to_owned(), PasswordHash::BCrypt("$2y$04$bZE2x3EFl5/PyaiWqtN86.5/DQFsDWoUnWAyEPpiT6oJDUpWxzhq.".into()))].into(),
+            rules: vec![MethodRule::any(Method::Password)],
+            grants: [(user.to_owned(), [
+                ("*".to_owned(), PolicyGrant::rights(RightSet::NONE)),
+                ("orders".to_owned(), PolicyGrant::rights(rights)),
+            ].into())].into(),
+        }, Arc::clone(memory), rtdb_effects::system::monotonic(), None).await.unwrap();
+        auth.verify_password(user, "fixture-password").await.unwrap()
+    }
+
     #[tokio::test]
     async fn every_place_reads_admit_unrestricted_read_and_the_writer_epoch() {
-        use rtdb_auth::{AccessPolicy, AccountIdentity, RightSet, UserName};
-
         let read = RightSet::only(Right::Read);
-        let principal = |rights| Principal::configured(
-            AccountIdentity::Local(UserName::new("reader").unwrap()),
-            AccessPolicy::new(RightSet::NONE, [("orders".to_owned(), rights)].into()), &MemoryBudget::new(1 << 20),
-        ).unwrap();
-        let scoped = principal(read);
-        let unrestricted = principal(read.with(Right::ReadProtected));
+        let memory = MemoryBudget::new(1 << 20);
+        let principal = |rights| configured_for_orders("reader", rights, &memory);
+        let scoped = principal(read).await;
+        let unrestricted = principal(read.with(Right::ReadProtected)).await;
         assert!(every_place_read_allowed(Some(1), &scoped, "orders"));
         assert!(!every_place_read_allowed(None, &scoped, "orders"));
         assert!(every_place_read_allowed(None, &unrestricted, "orders"));
         assert!(!every_place_read_allowed(None, &unrestricted, "other"));
-        assert!(!every_place_read_allowed(None, &principal(RightSet::only(Right::ReadProtected)), "orders"));
+        assert!(!every_place_read_allowed(None, &principal(RightSet::only(Right::ReadProtected)).await, "orders"));
         let every = proto::Selection { table: Some(proto::Table { schema: "app".into(), name: "rows".into() }), ..Default::default() };
         let follows_every_place = |selection: &proto::Selection| typed_wire::selection(selection).unwrap().every_place();
         assert!(follows_every_place(&every));
@@ -1430,10 +1438,8 @@ mod tests {
         assert!(!follows_every_place(&proto::Selection { families: vec![bytes::Bytes::from_static(b"tenant")], ..every }));
     }
 
-    #[test]
-    fn epoch_free_every_place_guards_require_write_span_and_unrestricted_read() {
-        use rtdb_auth::{AccessPolicy, AccountIdentity, RightSet, UserName};
-
+    #[tokio::test]
+    async fn epoch_free_every_place_guards_require_write_span_and_unrestricted_read() {
         let rights = RightSet::DATABASE_ALL.with(Right::Span);
         for (effective, admitted) in [
             (rights, true),
@@ -1442,10 +1448,7 @@ mod tests {
             (RightSet::only(Right::Span).with(Right::Write).with(Right::Read), false),
             (RightSet::only(Right::Span).with(Right::Write).with(Right::ReadProtected), false),
         ] {
-            let principal = Principal::configured(
-                AccountIdentity::Local(UserName::new("background").unwrap()),
-                AccessPolicy::new(RightSet::NONE, [("orders".to_owned(), effective)].into()), &MemoryBudget::new(1 << 20),
-            ).unwrap();
+            let principal = configured_for_orders("background", effective, &MemoryBudget::new(1 << 20)).await;
             assert_eq!(span_guard_allowed(&principal, "orders"), admitted);
             assert!(!span_guard_allowed(&principal, "other"));
         }
@@ -2303,7 +2306,6 @@ mod tests {
 
         #[tokio::test]
         async fn typed_visibility_at_the_place_protects_reads_followers_changes_and_decisions() {
-            use rtdb_auth::{AccessPolicy, AccountIdentity, RightSet, UserName};
             use rtdb_typed::submit as typed;
             use rtdb_typed::model::TableName;
             use crate::protocol::ChangeFeedPort;
@@ -2378,24 +2380,21 @@ mod tests {
             let selection = typed_wire::selection(&proto::Selection {
                 table: Some(wire_table), places: vec![place], ..Default::default()
             }).unwrap();
-            let make_call = |rights| {
-                let principal = Principal::configured(
-                    AccountIdentity::Local(UserName::new("reader").unwrap()),
-                    AccessPolicy::new(RightSet::NONE, [("orders".to_owned(), rights)].into()), &cell.memory,
-                ).unwrap();
+            let make_call = async |rights| {
+                let principal = configured_for_orders("reader", rights, &cell.memory).await;
                 Call::unbound(rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), principal, cancellation.clone(), None)
             };
             let read = RightSet::only(Right::Read);
             let mut interests = InterestIndex::default();
             for (id, (rights, count)) in [(read, 0), (read.with(Right::ReadProtected), 1)].into_iter().enumerate() {
                 for attachment in [&writer, &follower] {
-                    let bound = make_call(rights).bind(replica(Arc::clone(attachment), &request), Right::Read).unwrap();
+                    let bound = make_call(rights).await.bind(replica(Arc::clone(attachment), &request), Right::Read).unwrap();
                     let mut read = Arc::new(bound).checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
                     let reply = read.next().await.unwrap().unwrap();
                     assert!(matches!(&reply.answers[0].answer, Some(proto::answer::Answer::Count(n)) if *n == count));
                     assert_eq!(reply.definitions[0].visibility.as_ref().unwrap().column, "_place");
                 }
-                let bound = make_call(rights).bind(replica(Arc::clone(&writer), &request), Right::Read).unwrap();
+                let bound = make_call(rights).await.bind(replica(Arc::clone(&writer), &request), Right::Read).unwrap();
                 let port = FeedPort::new(bound, None, RequestOrigin::default(), None, None);
                 let admission = port.admit_authority(&proto::InterestAuthority::default()).await.unwrap();
                 port.admit(&admission, &selection).await.unwrap();

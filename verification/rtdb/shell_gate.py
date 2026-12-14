@@ -2003,6 +2003,22 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("authz-admin-work-classes", law, original, (mutant,))
 
+    def test_configured_construction_mutants(self):
+        self.check_forbidden_replacements(
+            "authz-configured-construction", "raw configured proof constructor remains retired",
+            "impl Principal {\n",
+            ("impl Principal {\n    pub fn configured(account: AccountIdentity, policy: AccessPolicy) {}\n",),
+        )
+        for law, original, mutant in (
+            ("configured account admission consumes the proved account",
+             "pub fn configured(&self, account: ProvedAccount)", "pub fn configured(&self, account: AccountIdentity)"),
+            ("configured Named admission preserves the proof class",
+             "AccountIdentity::Local(name), AccountProof::Named, None", "AccountIdentity::Local(name), AccountProof::Proved, None"),
+            ("the configured host fixture uses the verifier",
+             'auth.verify_password(user, "fixture-password").await.unwrap()', 'auth.authenticate_trusted(user).unwrap()'),
+        ):
+            self.check_rejected_replacements("authz-configured-construction", law, original, (mutant,))
+
     def test_root_observation_cell_mutants(self):
         for law, original, mutant in (
             ("observations use the authenticated source cell and signer pool",

@@ -50,12 +50,12 @@ async fn a_placed_session_cannot_reopen_a_replaced_database() {
     let placed = Placed::empty(local()).await;
     let node = &placed.node;
     placed.attach("shop").await;
-    let mut original = node.session("shop", placed::principal()).unwrap();
+    let mut original = node.session("shop", placed::principal().await).unwrap();
     let result = original.query_sql("SELECT 1", vec![]).await.unwrap();
     assert_eq!(rows(result).await, [vec![Value::I64(1)]]);
 
     placed.restart("shop").await;
-    let mut replacement = node.session("shop", placed::principal()).unwrap();
+    let mut replacement = node.session("shop", placed::principal().await).unwrap();
     assert_eq!(rows(replacement.query_sql("SELECT 2", vec![]).await.unwrap()).await, [vec![Value::I64(2)]]);
     let Err(error) = original.query_sql("SELECT 3", vec![]).await else {
         panic!("the stale session opened a query on the replacement");
@@ -74,7 +74,7 @@ async fn a_placed_session_waits_for_its_own_await_basis() {
     for name in ["shop", "other"] {
         placed.attach(name).await;
     }
-    let mut session = node.session("shop", placed::principal()).unwrap();
+    let mut session = node.session("shop", placed::principal().await).unwrap();
     let other_basis = rtdb_format::basis::encode_tx_basis(&TxBasis {
         databases: BTreeMap::from([("other".into(), vec![TxId(1_000_000)])]),
     });
@@ -122,7 +122,7 @@ async fn prepared_read_cache_metrics_count_repeat_preparations_and_charge_bytes(
     let provider = node.metrics_provider().unwrap();
     let source = "SELECT 1 AS one";
     for _ in 0..2 {
-        let mut session = node.session("rtdb", placed::principal()).unwrap();
+        let mut session = node.session("rtdb", placed::principal().await).unwrap();
         let cancellation = session.state().cancellation().child_token();
         let context = session.prepare_statement_read(None, &cancellation).await.unwrap();
         context.binding().prepare(rtdb_session::StatementOptions::default(), source, None).unwrap();
@@ -155,7 +155,7 @@ fn put(node: &Node, id: i64, value: i64) -> TxOp {
 async fn read_transaction_pinned_before_ingestion_keeps_the_empty_head() {
     let placed = placed().await;
     let node = &placed.node;
-    let mut reader = node.session("rtdb", placed::principal()).unwrap();
+    let mut reader = node.session("rtdb", placed::principal().await).unwrap();
     reader.state_mut().set_auto_commit(false).await.unwrap();
     assert_eq!(rows(reader.query_sql("SELECT 1", vec![]).await.unwrap()).await, [vec![Value::I64(1)]]);
     let basis = reader.state_mut().read_basis().await.unwrap();
@@ -172,7 +172,7 @@ async fn read_transaction_pinned_before_ingestion_keeps_the_empty_head() {
 async fn native_query_admits_syntax_after_the_reached_read_basis() {
     let placed = placed().await;
     let node = &placed.node;
-    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal().await).unwrap();
     let memory = node.memory();
     let baseline = memory.used_bytes();
     let context = session.query_context().await.unwrap();
@@ -207,7 +207,7 @@ async fn native_query_admits_syntax_after_the_reached_read_basis() {
 async fn native_sql_and_xtql_admit_unsigned_external_parameters_before_binding() {
     let placed = placed().await;
     let node = &placed.node;
-    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal().await).unwrap();
     assert_eq!(rows(session.query_sql("SELECT STR(?) AS v", vec![Value::U64(u64::MAX)]).await.unwrap()).await, [vec![Value::Utf8("-1".into())]]);
     assert_eq!(rows(session.query_xtql("#(rel [{:v %}] [v])", vec![Value::U8(u8::MAX)]).await.unwrap()).await, [vec![Value::I8(-1)]]);
     placed.stop().await;
@@ -217,7 +217,7 @@ async fn native_sql_and_xtql_admit_unsigned_external_parameters_before_binding()
 async fn typed_table_declarations_survive_a_block_without_application_rows() {
     let placed = placed().await;
     let node = &placed.node;
-    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal().await).unwrap();
     let declare = TxOp::Sql {
         sql: "CREATE TABLE invoices (_id TEXT, body TEXT, effective TIMESTAMPTZ, amount BIGINT, extra)".into(),
         args: None,
@@ -253,7 +253,7 @@ async fn shared_show_controls_pin_snapshot_reads_and_keep_generic_show_unresolve
     let placed = placed().await;
 
     let node = &placed.node;
-    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal().await).unwrap();
     let token = session.state().cancellation().child_token();
     let parse = |sql| rtdb_sql::parse_control_in(sql, &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().unwrap();
     session.execute_control(&parse("SET \"Clock_Time\" = 'session value'"), &[], &token).await.unwrap();
@@ -292,7 +292,7 @@ async fn shared_show_controls_pin_snapshot_reads_and_keep_generic_show_unresolve
 async fn pgwire_timezone_controls_have_distinct_tags_and_rollback_together() {
     let placed = placed().await;
     let node = &placed.node;
-    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal().await).unwrap();
     let token = session.state().cancellation().child_token();
     let options = ControlExecutionOptions::default();
     let parse = |sql| rtdb_sql::parse_control_in(sql, &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().unwrap();
@@ -323,7 +323,7 @@ async fn pgwire_timezone_controls_have_distinct_tags_and_rollback_together() {
 async fn an_effect_in_begin_options_is_refused_without_publishing_a_partial_transaction() {
     let placed = placed().await;
     let node = &placed.node;
-    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal().await).unwrap();
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 24);
     let result = rtdb_sql::parse_control_in("BEGIN READ WRITE WITH (METADATA PG_SLEEP(60.0))", &Default::default(), &memory);
     let error = result.err().expect("effect inside a scalar transaction option");
@@ -342,7 +342,7 @@ async fn an_effect_in_begin_options_is_refused_without_publishing_a_partial_tran
 async fn sql_snapshot_tokens_are_xtdb_time_bases_read_at_the_redeeming_clock() {
     let placed = placed().await;
     let node = &placed.node;
-    let mut reader = node.session("rtdb", placed::principal()).unwrap();
+    let mut reader = node.session("rtdb", placed::principal().await).unwrap();
     let empty = rtdb_format::basis::encode_time_basis(&rtdb_value::position::TimeBasis {
         databases: BTreeMap::from([("rtdb".to_owned(), vec![None])]),
     });
@@ -389,7 +389,7 @@ async fn capping_a_portable_snapshot_token_preserves_sparse_entries_and_nanoseco
     let clock = TestClock::starting_at(1_000_010);
     let placed = Placed::start_with(Placed::options(), Placed::services(clock.clone(), local()), clock).await;
     let node = &placed.node;
-    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal().await).unwrap();
     let head = placed.put("rtdb", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(20))])]).await;
     let requested = Instant::new(1, 5_999).unwrap();
     assert!(requested < Instant::from(head.system_time));
@@ -438,7 +438,7 @@ async fn transactions_in_one_microsecond_get_distinct_system_times_that_tokens_n
     let node = &placed.node;
     placed.clock.hold(true);
     let first = placed.put("rtdb", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(10))])]).await;
-    let mut reader = node.session("rtdb", placed::principal()).unwrap();
+    let mut reader = node.session("rtdb", placed::principal().await).unwrap();
     let original = rows(reader.query_sql("SELECT value, SNAPSHOT_TOKEN FROM docs", vec![]).await.unwrap()).await;
     let Value::Utf8(token) = original[0][1].clone() else { panic!("expected a snapshot token"); };
     // As XTDB's TxResolver: the frozen log's second transaction steps one microsecond past the first.
@@ -456,7 +456,7 @@ async fn transactions_in_one_microsecond_get_distinct_system_times_that_tokens_n
 async fn sql_snapshot_tokens_combine_with_snapshot_time_await_token_and_clock_time() {
     let placed = placed().await;
     let node = &placed.node;
-    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal().await).unwrap();
     let tx1 = session.state_mut().execute_operation(put(node, 1, 10).into()).await.unwrap().unwrap().tx_key();
     let tx2 = session.state_mut().execute_operation(put(node, 1, 20).into()).await.unwrap().unwrap().tx_key();
     let tx3 = session.state_mut().execute_operation(put(node, 1, 30).into()).await.unwrap().unwrap().tx_key();
@@ -565,7 +565,7 @@ async fn native_sessions_execute_data_dependent_writes_and_keep_historical_reads
     tokio::time::timeout(Duration::from_secs(20), async {
         let placed = placed().await;
         let node = &placed.node;
-        let mut session = node.session("rtdb", placed::principal()).unwrap();
+        let mut session = node.session("rtdb", placed::principal().await).unwrap();
         let first = session.state_mut().execute_tx(vec![put(node, 1, 10).into()], AutonomousTxOptions::default()).await.unwrap();
         assert!(first.committed());
         assert_eq!(rows(session.query_sql("SELECT value FROM docs WHERE _id = 1", vec![]).await.unwrap()).await, vec![vec![Value::I64(10)]]);
@@ -583,7 +583,7 @@ async fn control_result_retains_allocation_during_pending_write_and_releases_on_
     use tokio::io::AsyncWriteExt;
     let placed = placed().await;
     let node = &placed.node;
-    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal().await).unwrap();
     let statement = rtdb_plan::ControlStatement::Prepare { name: "large".into(), source: "x".repeat(100_000) };
     let cancellation = session.state().cancellation().child_token();
     let result = session.execute_control(&statement, &[], &cancellation).await.unwrap();
@@ -609,7 +609,7 @@ async fn control_and_resolver_text_casts_share_captured_relation_names() {
     let placed = placed().await;
 
     let node = &placed.node;
-    let mut session = node.session("rtdb", authz::catalog_principal(node.memory())).unwrap();
+    let mut session = node.session("rtdb", authz::catalog_principal(node.memory()).await).unwrap();
     let token = session.state().cancellation().child_token();
     let relation = Expr::cast_target(
         Expr::Literal(Value::Utf8("pg_class".into())),
@@ -636,7 +636,7 @@ async fn asynchronous_submission_records_the_writers_settled_outcome_and_await_t
     tokio::time::timeout(Duration::from_secs(20), async {
         let placed = placed().await;
         let node = &placed.node;
-        let mut session = node.session("rtdb", placed::principal()).unwrap();
+        let mut session = node.session("rtdb", placed::principal().await).unwrap();
         let submitted = session.state_mut().submit_tx(vec![put(node, 1, 42).into()], AutonomousTxOptions::default()).await.unwrap();
         assert_eq!(session.state().last_submitted().unwrap().tx_id(), submitted.tx_id);
         assert!(submitted.settled.as_ref().unwrap().committed());
@@ -658,7 +658,7 @@ async fn tables_with_colliding_escaped_names_keep_separate_rows_after_restart() 
         placed.flush("rtdb").await;
 
         placed.restart("rtdb").await;
-        let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+        let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
         for (statement, expected) in [
             (r#"SELECT value FROM "a.b""#, 11),
             (r#"SELECT value FROM "a$b""#, 22),
@@ -676,7 +676,7 @@ async fn local_recovery_reads_flushed_and_unflushed_transactions_and_retained_ba
     tokio::time::timeout(Duration::from_secs(30), async {
         let placed = placed().await;
         let node = &placed.node;
-        let mut session = node.session("rtdb", placed::principal()).unwrap();
+        let mut session = node.session("rtdb", placed::principal().await).unwrap();
         placed.put("rtdb", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(10))])]).await;
         placed.flush("rtdb").await;
         placed.compact_all("rtdb").await;
@@ -688,7 +688,7 @@ async fn local_recovery_reads_flushed_and_unflushed_transactions_and_retained_ba
         placed.restart("rtdb").await;
         assert_eq!(retained.as_record_batch().num_rows(), 2);
         assert_eq!(read_value(retained.as_record_batch().schema().field(1), retained.as_record_batch().column(1).as_ref(), 1).unwrap(), Value::I64(20));
-        let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+        let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
         assert_eq!(rows(session.query_sql("SELECT _id, value FROM docs ORDER BY _id", vec![]).await.unwrap()).await, vec![vec![Value::I64(1), Value::I64(10)], vec![Value::I64(2), Value::I64(20)]]);
         drop(session);
         placed.stop().await;
@@ -771,7 +771,7 @@ async fn bitemporal_sql_matches_ordered_history_through_flush_compaction_and_res
         settings.query.bypass_temporal_pruning = bypass;
         let clock = TestClock::starting_at(1_000_000);
         let placed = Placed::start_with(settings, Placed::services(clock.clone(), local()), clock).await;
-        let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+        let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
         let mut systems = Vec::new();
         for (index, event) in events.iter().enumerate() {
             systems.push(placed.transact("rtdb", vec![event.operation()]).await.system_time.0);
@@ -790,7 +790,7 @@ async fn bitemporal_sql_matches_ordered_history_through_flush_compaction_and_res
         drop(session);
 
         placed.restart("rtdb").await;
-        let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+        let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
         check(&mut session, &events, &systems, "restarted").await;
         drop(session);
         placed.stop().await;
@@ -888,7 +888,7 @@ async fn a_wire_read_is_traced_through_the_nodes_tracer() {
     let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(rtdb_budget::memory::MemoryBudget::new(1 << 20), 32, true, false).unwrap();
     let placed = Placed::start(NodeServices { tracer: Some(tracer.clone()), ..local() }).await;
     let cancellation = CancellationToken::new();
-    let read = placed.node.admit_wire_statement("rtdb", placed::principal().as_ref(), false, &cancellation).await.unwrap();
+    let read = placed.node.admit_wire_statement("rtdb", placed::principal().await.as_ref(), false, &cancellation).await.unwrap();
     let prepared = read.binding().prepare(Default::default(), "SELECT 7 AS wire_traced", None).unwrap();
     let mut cursor = read.execute(&prepared, Vec::new()).await.unwrap();
     while cursor.next_batch().await.unwrap().is_some() {}
@@ -914,7 +914,7 @@ async fn retained_prepared_statements_charge_only_their_own_bytes_after_their_qu
     let mut retained = Vec::new();
     for index in 0..200 {
         let basis = QueryBasis { snapshot: Default::default(), capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
-        let context = node.query_context("rtdb", &basis, &placed::principal(), &cancellation).await.unwrap();
+        let context = node.query_context("rtdb", &basis, &placed::principal().await, &cancellation).await.unwrap();
         assert!(Arc::ptr_eq(&context.memory, &keeper), "a direct query context reserves from the node's query budget");
         let prepared = PreparedSql::prepare(&format!("SELECT {index} AS n"), &context, Default::default()).unwrap();
         let cursor = prepared.open_query(context, Vec::new()).await.unwrap();
@@ -933,7 +933,7 @@ async fn node_shutdown_cancels_direct_query_contexts_with_independent_caller_tok
     let node = &placed.node;
     let cancellation = CancellationToken::new();
     let basis = QueryBasis { snapshot: Default::default(), capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
-    let context = node.query_context("rtdb", &basis, &placed::principal(), &cancellation).await.unwrap();
+    let context = node.query_context("rtdb", &basis, &placed::principal().await, &cancellation).await.unwrap();
     let prepared = PreparedSql::prepare("SELECT 1", &context, Default::default()).unwrap();
     let mut cursor = prepared.open_query(context, Vec::new()).await.unwrap();
     placed.stop().await;
@@ -946,7 +946,7 @@ async fn a_session_charges_the_shared_node_memory_until_it_is_dropped() {
     let placed = placed().await;
     let memory = Arc::clone(placed.node.memory());
     let baseline = memory.used_bytes();
-    let session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let session = placed.node.session("rtdb", placed::principal().await).unwrap();
     assert!(memory.used_bytes() > baseline);
     drop(session);
     assert_eq!(memory.used_bytes(), baseline);
@@ -958,7 +958,7 @@ async fn a_uri_reads_back_as_its_stored_text() {
     tokio::time::timeout(Duration::from_secs(20), async {
         let placed = placed().await;
         let node = &placed.node;
-        let mut session = node.session("rtdb", placed::principal()).unwrap();
+        let mut session = node.session("rtdb", placed::principal().await).unwrap();
         let original = "HTTP://host/e\u{301}";
         let operation = TxOp::PutDocs { table: TableRef::new("public","docs"), documents: Documents::new(vec![StructFields::from([
             ("_id".into(),Value::I64(1)),("uri".into(),Value::Uri(original.into())),
@@ -981,7 +981,7 @@ async fn a_read_basis_after_the_latest_completed_tx_names_both_instants() {
         resume_token: None,
         has_await_floor: false,
         snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
-    let error = node.query_context("rtdb", &basis_at(1_577_836_800_000_000), &placed::principal(), &cancellation).await.err().unwrap();
+    let error = node.query_context("rtdb", &basis_at(1_577_836_800_000_000), &placed::principal().await, &cancellation).await.err().unwrap();
     assert_eq!((error.code.name, error.message.as_deref()), ("rtdb.session/unindexed-tx", Some("system-time (2020-01-01T00:00:00Z) is after the latest completed tx (nil)")));
     assert_eq!(serde_json::Value::Object(error.context.clone().into_iter().collect()), serde_json::json!({
         "latest-completed-tx": null,
@@ -990,7 +990,7 @@ async fn a_read_basis_after_the_latest_completed_tx_names_both_instants() {
     let receipt = placed.put("rtdb", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(10))])]).await;
     let latest = placed.head("rtdb").await.snapshot().tx_basis().unwrap();
     assert_eq!(latest.system_time, receipt.system_time);
-    let error = node.query_context("rtdb", &basis_at(1_609_459_200_000_000), &placed::principal(), &cancellation).await.err().unwrap();
+    let error = node.query_context("rtdb", &basis_at(1_609_459_200_000_000), &placed::principal().await, &cancellation).await.err().unwrap();
     let latest_time = rtdb_value::instant_text::Instant::from(latest.system_time).to_iso_string().unwrap();
     let expected = format!("system-time (2021-01-01T00:00:00Z) is after the latest completed tx (#xt/tx-key {{:tx-id {}, :system-time #xt/instant \"{latest_time}\"}})", latest.tx_id.0);
     assert_eq!((error.code.name, error.message.as_deref()), ("rtdb.session/unindexed-tx", Some(expected.as_str())));
@@ -1000,7 +1000,7 @@ async fn a_read_basis_after_the_latest_completed_tx_names_both_instants() {
 #[tokio::test]
 async fn clock_time_is_shown_in_the_session_zone() {
     let placed = placed().await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     let token = session.state().cancellation().child_token();
     let parse = |sql| rtdb_sql::parse_control_in(sql, &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().unwrap();
     session.state_mut().set_timezone("Europe/Paris").unwrap();
@@ -1016,7 +1016,7 @@ async fn clock_time_is_shown_in_the_session_zone() {
 async fn set_clock_time_selects_read_validity_and_refuses_writes_until_cleared() {
     let placed = placed().await;
     let node = &placed.node;
-    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal().await).unwrap();
     index_sql(&mut session, "INSERT INTO docs (_id, value, _valid_from, _valid_to)
         VALUES (1, 10, TIMESTAMP '2027-01-01T00:00:00Z', TIMESTAMP '2027-02-01T00:00:00Z')").await;
     let token = session.state().cancellation().child_token();
@@ -1040,7 +1040,7 @@ async fn set_clock_time_selects_read_validity_and_refuses_writes_until_cleared()
 #[tokio::test]
 async fn system_time_as_of_after_the_basis_reads_as_of_the_basis() {
     let placed = placed().await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     for value in [1, 2] { placed.put("rtdb", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(value))])]).await; }
     let query = "SELECT value FROM docs FOR ALL VALID_TIME FOR SYSTEM_TIME AS OF TIMESTAMP '3002-01-01 00:00:00+00:00' ORDER BY value";
     assert_eq!(rows(session.query_sql(query, vec![]).await.unwrap()).await, [vec![Value::I64(1)], vec![Value::I64(2)]]);
@@ -1060,7 +1060,7 @@ async fn a_write_to_a_database_attached_only_to_read_is_refused_for_want_of_a_wr
     let permit = node.try_reserve_attachment_open().unwrap().unwrap();
     let placement = AttachmentAt { database: db_id, version: 1, segment: 0 };
     node.attach_hosted("ro_db".into(), reader, placement, permit).await.unwrap();
-    let mut session = node.session("ro_db", placed::principal()).unwrap();
+    let mut session = node.session("ro_db", placed::principal().await).unwrap();
     let error = match session.state_mut().execute_tx(vec![put(node, 1, 1).into()], AutonomousTxOptions::default()).await { Ok(result) => result.error().cloned().expect("rejected"), Err(error) => error };
     assert!(error.is(&rtdb_value::error::Kind::Route(rtdb_value::error::RouteRefusal::NoWriter)), "a reader attachment with no route to a writer refuses the write: {error:?}");
     drop(session);
@@ -1072,7 +1072,7 @@ async fn a_table_of_wide_heterogeneous_documents_stays_queryable_within_its_budg
     let mut options = Placed::options();
     options.execution_memory_bytes = 64 * 1024 * 1024;
     let placed = placed_with(options).await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     let leaf = |i: i64| match i % 6 {
         0 => Value::I64(i), 1 => Value::Utf8(format!("s{i}")), 2 => Value::F64(i as f64 / 3.0), 3 => Value::Bool(i % 4 == 0),
         4 => Value::Timestamp { value: i * 1_000_000, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some(format!("+{:02}:00", i % 12)) },
@@ -1091,7 +1091,7 @@ async fn a_table_of_wide_heterogeneous_documents_stays_queryable_within_its_budg
 #[tokio::test]
 async fn now_in_an_xtql_temporal_filter_is_the_query_time() {
     let placed = placed().await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     placed.put("rtdb", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(7))])]).await;
     let current = "(from :docs {:bind [value] :for-valid-time (in :now nil)})";
     assert_eq!(rows(session.query_xtql(current, vec![]).await.unwrap()).await, [vec![Value::I64(7)]]);
@@ -1104,7 +1104,7 @@ async fn now_in_an_xtql_temporal_filter_is_the_query_time() {
 #[tokio::test]
 async fn a_left_join_through_an_argument_subquery_takes_the_dependent_binding() {
     let placed = placed().await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     for (id, b) in [(1, 1), (2, 3), (3, 0)] {
         let document = BTreeMap::from([("_id".into(), Value::I64(id)), ("a".into(), Value::I64(2)), ("b".into(), Value::I64(b))]);
         placed.put("rtdb", "docs", vec![document.into()]).await;
@@ -1118,7 +1118,7 @@ async fn a_left_join_through_an_argument_subquery_takes_the_dependent_binding() 
 #[tokio::test]
 async fn xtql_projections_keep_their_written_column_order() {
     let placed = placed().await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     for (query, expected) in [
         ("(-> (rel [{:x 1 :y 2}] [x y]) (return y x))", vec!["y", "x"]),
         ("(-> (rel [{:x 1 :y 2}] [x y]) (with {:b 3} {:a 4}))", vec!["x", "y", "b", "a"]),
@@ -1137,7 +1137,7 @@ async fn source_document_slices_fit_the_transaction_budget() {
         options.execution_memory_bytes = 256 * 1024 * 1024;
         let placed = placed_with(options).await;
         let node = &placed.node;
-        let mut session = node.session("rtdb", placed::principal()).unwrap();
+        let mut session = node.session("rtdb", placed::principal().await).unwrap();
         let table = TableRef::new("public", "docs");
         let writes = (0..count).map(|id| {
             let mut document = StructFields::from([("_id".into(), Value::I64(id))]);
@@ -1163,7 +1163,7 @@ async fn wide_heterogeneous_documents_flush_and_delete_across_blocks() {
     let mut options = Placed::options();
     options.execution_memory_bytes = 128 * 1024 * 1024;
     let placed = placed_with(options).await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     let leaf = |i: i64| match i % 5 {
         0 => Value::I64(i), 1 => Value::Utf8(format!("s{i}")), 2 => Value::F64(i as f64 / 3.0), 3 => Value::Bool(i % 4 == 0),
         _ => Value::Timestamp { value: i * 1_000_000, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some(format!("+{:02}:00", i % 12)) },
@@ -1186,7 +1186,7 @@ async fn wide_heterogeneous_documents_flush_and_delete_across_blocks() {
 #[tokio::test]
 async fn a_left_join_without_arguments_keeps_the_outer_binding() {
     let placed = placed().await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     for (id, parent) in [(1, None), (2, Some(1))] {
         let mut document = BTreeMap::from([("_id".into(), Value::I64(id))]);
         if let Some(parent) = parent { document.insert("parent".into(), Value::I64(parent)); }
@@ -1202,7 +1202,7 @@ async fn a_left_join_without_arguments_keeps_the_outer_binding() {
 async fn a_put_error_names_its_table_and_a_patch_error_does_not() {
     let placed = placed().await;
     let node = &placed.node;
-    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal().await).unwrap();
     let TxOp::PutDocs { table, documents, .. } = put(node, 1, 10) else { unreachable!() };
     let inverted = TxOp::PutDocs { table: table.clone(), documents, valid_from: Some(rtdb_value::timestamp::Timestamp(2_000)), valid_to: Some(rtdb_value::timestamp::Timestamp(1_000)) };
     let error = session.state_mut().execute_tx(vec![inverted.into()], AutonomousTxOptions::default()).await.unwrap_err();
@@ -1222,7 +1222,7 @@ async fn a_replayed_patch_preserves_a_null_override_and_fills_both_valid_time_ga
 
     let placed = placed().await;
     let node = &placed.node;
-    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal().await).unwrap();
     let table = TableRef::new("public", "patch_segments");
     let documents = Documents::new(vec![StructFields::from([
         ("_id".into(), Value::I64(1)), ("retained".into(), Value::I64(11)),
@@ -1253,7 +1253,7 @@ async fn a_replayed_patch_preserves_a_null_override_and_fills_both_valid_time_ga
 async fn a_stored_struct_reads_back_with_its_fields_in_written_order() {
     let placed = placed().await;
     let node = &placed.node;
-    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal().await).unwrap();
     let data = Value::Struct(StructFields::from([("foo".into(), Value::I64(1)), ("bar".into(), Value::I64(2))]));
     let documents = Documents::new(vec![StructFields::from([("_id".into(), Value::I64(1)), ("data".into(), data.clone())])], node.memory()).unwrap();
     let put = TxOp::PutDocs { table: TableRef::new("public", "docs"), documents, valid_from: None, valid_to: None };
@@ -1278,7 +1278,7 @@ async fn a_placed_catalog_starts_empty_and_holds_exactly_what_is_attached_and_de
 
     placed.attach("shop").await;
     placed.put("shop", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(10))])]).await;
-    let mut session = node.session("shop", placed::principal()).unwrap();
+    let mut session = node.session("shop", placed::principal().await).unwrap();
     assert_eq!(rows(session.query_sql("SELECT value FROM docs", vec![]).await.unwrap()).await, [vec![Value::I64(10)]]);
     drop(session);
 
@@ -1320,7 +1320,7 @@ async fn queries_share_one_credited_budget_that_never_holds_back_the_node_limit(
     let node = &placed.node;
     assert!(Arc::ptr_eq(&node.query_memory(), &node.query_memory()));
     placed.put("rtdb", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(10))])]).await;
-    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal().await).unwrap();
     for _ in 0..50 {
         assert_eq!(rows(session.query_sql("SELECT value FROM docs", vec![]).await.unwrap()).await, [vec![Value::I64(10)]]);
     }
@@ -1339,8 +1339,8 @@ async fn a_session_on_a_placed_node_sees_its_own_database_and_no_other() {
     for name in ["shop", "blog"] { placed.attach(name).await; }
     placed.put("blog", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(10))])]).await;
     placed.put("shop", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(20))])]).await;
-    let mut blog = node.session("blog", placed::principal()).unwrap();
-    let mut shop = node.session("shop", placed::principal()).unwrap();
+    let mut blog = node.session("blog", placed::principal().await).unwrap();
+    let mut shop = node.session("shop", placed::principal().await).unwrap();
     assert_eq!(rows(shop.query_sql("SELECT value FROM docs", vec![]).await.unwrap()).await, [vec![Value::I64(20)]]);
     let reached = match shop.query_sql("SELECT value FROM blog.public.docs", vec![]).await { Ok(cursor) => Some(rows(cursor).await), Err(_) => None };
     assert!(reached.as_ref().is_none_or(|rows| rows.is_empty()), "another tenant's table is not reachable by name: {reached:?}");
@@ -1362,8 +1362,8 @@ async fn concurrent_transactions_with_one_idempotency_key_commit_once_and_both_r
         options.user_metadata = Some(rtdb_tx::transaction_api::submission::UserMetadata::new(Value::Struct(StructFields::from([("idempotency_key".into(), Value::Utf8("charge-7".into()))])), node.memory()).unwrap());
         options
     };
-    let mut first = node.session("rtdb", placed::principal()).unwrap();
-    let mut second = node.session("rtdb", placed::principal()).unwrap();
+    let mut first = node.session("rtdb", placed::principal().await).unwrap();
+    let mut second = node.session("rtdb", placed::principal().await).unwrap();
     let (a, b) = tokio::join!(
         first.state_mut().execute_tx(vec![put(node, 1, 10).into()], metadata()),
         second.state_mut().execute_tx(vec![put(node, 1, 10).into()], metadata()),
@@ -1384,7 +1384,7 @@ async fn each_argument_row_of_a_batched_update_reads_what_the_rows_before_it_wro
     tokio::time::timeout(Duration::from_secs(20), async {
         let placed = placed().await;
         let node = &placed.node;
-        let mut session = node.session("rtdb", placed::principal()).unwrap();
+        let mut session = node.session("rtdb", placed::principal().await).unwrap();
         let insert = TxOp::Sql { sql: "INSERT INTO docs (_id, value) VALUES (?, ?)".into(), args: Some(SqlArguments::from_rows(vec![vec![Value::I64(1), Value::I64(10)], vec![Value::I64(2), Value::I64(20)]], node.memory()).unwrap()) };
         assert!(session.state_mut().execute_tx(vec![insert.into()], AutonomousTxOptions::default()).await.unwrap().committed());
         let arguments = vec![vec![Value::I64(5), Value::I64(1)], vec![Value::I64(7), Value::I64(2)], vec![Value::I64(100), Value::I64(1)]];
@@ -1410,7 +1410,7 @@ async fn a_set_based_update_rewrites_exactly_the_rows_whose_assigned_values_diff
     tokio::time::timeout(Duration::from_secs(30), async {
         let placed = placed().await;
         let node = &placed.node;
-        let mut session = node.session("rtdb", placed::principal()).unwrap();
+        let mut session = node.session("rtdb", placed::principal().await).unwrap();
         let instant = |micros: i64| Value::Timestamp { value: micros, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
         let row = |id: i64, f: Value, t: Value, n: Value, ts: Value, d: Value| StructFields::from([("_id".into(), Value::I64(id)), ("f".into(), f), ("t".into(), t), ("n".into(), n), ("ts".into(), ts), ("d".into(), d)]);
         let documents = vec![
@@ -1453,7 +1453,7 @@ async fn an_updated_row_is_valid_from_the_transaction_time_to_the_end_of_the_ver
     tokio::time::timeout(Duration::from_secs(30), async {
         let placed = placed().await;
         let node = &placed.node;
-        let mut session = node.session("rtdb", placed::principal()).unwrap();
+        let mut session = node.session("rtdb", placed::principal().await).unwrap();
         let instant = |time: Timestamp| Value::Timestamp { value: time.0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
         let row = |id: i64, value: i64| StructFields::from([("_id".into(), Value::I64(id)), ("v".into(), Value::I64(value))]);
         let (start, end) = (Timestamp(500), Timestamp(10_000_000_000));
@@ -1525,7 +1525,7 @@ async fn arrow_probe_unions_sort_stably_in_memory_and_in_spill_runs() {
         config.query.batch_rows = 2;
         let placed = Placed::start_with(config, services, clock).await;
         let node = &placed.node;
-        let mut session = node.session("rtdb", placed::principal()).unwrap();
+        let mut session = node.session("rtdb", placed::principal().await).unwrap();
         let history = |id: i64, world: i64, key: &str, value: u8| StructFields::from([
             ("_id".into(), Value::I64(id)), ("world".into(), Value::I64(world)), ("key".into(), Value::Utf8(key.into())),
             ("idx".into(), Value::I64(0)), ("value".into(), Value::Binary(vec![value])),
@@ -1580,7 +1580,7 @@ async fn columnar_sort_spills_for_buffers_held_by_selected_payloads() {
     config.query.batch_rows = 2;
     let placed = Placed::start_with(config, services, clock).await;
     let node = &placed.node;
-    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal().await).unwrap();
     let payload = |id| Value::FixedSizeList(vec![Value::I64(id)].into());
     for id in [3, 1, 2] {
         placed.put("rtdb", "loads", vec![StructFields::from([
@@ -1606,7 +1606,7 @@ async fn columnar_sort_spills_for_buffers_held_by_selected_payloads() {
 #[tokio::test]
 async fn ordered_index_declaration_if_not_exists_preserves_the_definition() {
     let placed = placed().await;
-    let mut session = placed.node.session("rtdb", authz::catalog_principal(placed.node.memory())).unwrap();
+    let mut session = placed.node.session("rtdb", authz::catalog_principal(placed.node.memory()).await).unwrap();
     index_sql(&mut session, "CREATE INDEX IF NOT EXISTS orders_key ON orders (priority, _id)").await;
     let query = "SELECT columns, generation FROM xt.indexes WHERE name = 'orders_key'";
     let original = rows(session.query_sql(query, vec![]).await.unwrap()).await;
@@ -1621,7 +1621,7 @@ async fn ordered_index_declaration_if_not_exists_preserves_the_definition() {
 async fn ordered_index_publishes_its_own_roots_and_seeks_both_directions_at_a_basis() {
     let placed = placed_ordered().await;
     let node = &placed.node;
-    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal().await).unwrap();
     index_sql(&mut session, "CREATE INDEX orders_by_customer ON orders (customer, priority, _id)").await;
 
     index_sql(&mut session, "INSERT INTO orders RECORDS {_id: 1, customer: 'a', priority: 1}, {_id: 2, customer: 'a', priority: 2}, {_id: 3, customer: 'b', priority: 0}").await;
@@ -1667,7 +1667,7 @@ async fn ordered_index_publishes_its_own_roots_and_seeks_both_directions_at_a_ba
 async fn ordered_index_pages_zoned_instants_at_head_and_at_a_retained_system_time() {
     let placed = placed_ordered().await;
     let node = &placed.node;
-    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal().await).unwrap();
     index_sql(
         &mut session,
         "CREATE INDEX orders_effective ON orders (effective, _id)",
@@ -1758,7 +1758,7 @@ async fn ordered_index_pages_zoned_instants_at_head_and_at_a_retained_system_tim
 async fn ordered_float_keys_sort_signed_zeros_and_keep_nan_out_of_comparisons() {
     let placed = placed_ordered().await;
     let node = &placed.node;
-    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal().await).unwrap();
     index_sql(&mut session, "CREATE INDEX orders_amount ON orders (amount, _id)").await;
     let input = [
         (1, 0.0), (2, -0.0), (3, f64::NAN), (4, -f64::NAN),
@@ -1790,7 +1790,7 @@ async fn ordered_float_keys_sort_signed_zeros_and_keep_nan_out_of_comparisons() 
 async fn ordered_index_gathers_projected_table_columns_at_the_original_basis() {
     let placed = placed_ordered().await;
     let node = &placed.node;
-    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal().await).unwrap();
     index_sql(&mut session, "CREATE INDEX orders_key ON orders (customer, priority, _id)").await;
     index_sql(&mut session,
         "INSERT INTO orders RECORDS {_id: 1, customer: 'a', priority: 3, payload: 'third', detail: {a: 3}},
@@ -1850,7 +1850,7 @@ async fn ordered_index_gathers_projected_table_columns_at_the_original_basis() {
 async fn ordered_index_limits_distinct_visible_keys_in_both_directions() {
     let placed = placed_ordered().await;
     let node = &placed.node;
-    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal().await).unwrap();
 
     let index = "CREATE INDEX IF NOT EXISTS orders_candidates ON orders (world, key, label)";
     index_sql(&mut session, index).await;
@@ -1886,7 +1886,7 @@ async fn ordered_index_limits_distinct_visible_keys_in_both_directions() {
 async fn ordered_distinct_compound_prefix_pages_without_table_payloads() {
     let placed = placed_ordered().await;
     let node = &placed.node;
-    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal().await).unwrap();
     index_sql(
         &mut session,
         "CREATE INDEX history_order ON orders (world, tick, document, audience)",
@@ -1921,7 +1921,7 @@ async fn ordered_distinct_compound_prefix_pages_without_table_payloads() {
 #[tokio::test]
 async fn ordered_index_retires_erased_keys_and_a_dropped_and_recreated_index_serves_the_same_rows() {
     let placed = placed().await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     index_sql(&mut session, "CREATE INDEX orders_key ON orders (customer, _id)").await;
     let original = index_sql(&mut session, "INSERT INTO orders RECORDS {_id: 1, customer: 'erased-index-value'}, {_id: 2, customer: 'retained'}").await;
     placed.flush("rtdb").await;
@@ -1957,7 +1957,7 @@ async fn ordered_index_retires_erased_keys_and_a_dropped_and_recreated_index_ser
 #[tokio::test]
 async fn ordered_index_survives_a_restart_and_covers_flushed_lag() {
     let placed = placed_ordered().await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     index_sql(&mut session, "CREATE INDEX orders_key ON orders (priority, _id)").await;
     index_sql(&mut session, "INSERT INTO orders RECORDS {_id: 1, priority: 5}, {_id: 2, priority: 7}").await;
     placed.flush("rtdb").await;
@@ -1970,7 +1970,7 @@ async fn ordered_index_survives_a_restart_and_covers_flushed_lag() {
     drop(session);
 
     placed.restart("rtdb").await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     let query = "SELECT _id FROM orders WHERE priority > 5 ORDER BY priority, _id LIMIT 1";
     assert_eq!(rows(session.query_sql(query, vec![]).await.unwrap()).await, [vec![Value::I64(4)]]);
     drop(session);
@@ -1980,7 +1980,7 @@ async fn ordered_index_survives_a_restart_and_covers_flushed_lag() {
 #[tokio::test]
 async fn ordered_index_serves_later_pages_after_independent_data_compaction() {
     let placed = placed_ordered().await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     index_sql(&mut session, "CREATE INDEX orders_key ON orders (priority, _id)").await;
     let records = (0..540).map(|id| format!("{{_id: {id}, priority: {id}}}")).collect::<Vec<_>>().join(", ");
     index_sql(&mut session, &format!("INSERT INTO orders RECORDS {records}")).await;
@@ -2004,7 +2004,7 @@ async fn cosine_distance_ranks_the_versions_that_pass_the_filter_at_each_valid_p
     use rtdb_tx::transact::{ValidTime, ValidTimeBound};
 
     let placed = placed().await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     let valid = |from, to| Some(ValidTime::new(ValidTimeBound::Instant(Timestamp(from)), ValidTimeBound::Instant(Timestamp(to))).unwrap());
     let embedding = |x, y| Value::FixedSizeList(vec![Value::F32(x), Value::F32(y)].into());
     let document = |id, status: &str, vector| StructFields::from([
@@ -2034,7 +2034,7 @@ async fn guarded_cosine_leaves_disabled_zero_norm_vectors_unread() {
     use rtdb_tx::transact::{ValidTime, ValidTimeBound};
 
     let placed = placed().await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     let embedding = |x, y| Value::FixedSizeList(vec![Value::F32(x), Value::F32(y)].into());
     let document = |id, enabled, vector| StructFields::from([
         ("_id".into(), Value::I64(id)),
@@ -2074,7 +2074,7 @@ async fn guarded_cosine_leaves_disabled_zero_norm_vectors_unread() {
 async fn show_transaction_isolation_reads_session_parameter_distinct_from_isolation_level() {
     let placed = placed().await;
     let node = &placed.node;
-    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal().await).unwrap();
     let token = session.state().cancellation().child_token();
     let parse = |sql: &str| rtdb_sql::parse_control_in(sql, &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().unwrap();
 

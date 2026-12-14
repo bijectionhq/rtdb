@@ -170,7 +170,7 @@ async fn answers(session: &mut Session) -> Vec<Vec<String>> {
 async fn a_scan_read_as_fragments_returns_the_rows_of_a_whole_scan() {
     let (placed, fragmenter) = start().await;
     let node = &placed.node;
-    let mut session = node.session(DATABASE, placed::principal()).unwrap();
+    let mut session = node.session(DATABASE, placed::principal().await).unwrap();
     populate(&placed).await;
     let whole = answers(&mut session).await;
     assert_eq!(fragmenter.read.load(Ordering::Relaxed), 0, "a disabled fragmenter splits nothing");
@@ -190,7 +190,7 @@ async fn a_scan_read_as_fragments_returns_the_rows_of_a_whole_scan() {
 async fn a_fragment_whose_node_fails_is_read_by_the_coordinator() {
     let (placed, fragmenter) = start().await;
     let node = &placed.node;
-    let mut session = node.session(DATABASE, placed::principal()).unwrap();
+    let mut session = node.session(DATABASE, placed::principal().await).unwrap();
     populate(&placed).await;
     let whole = answers(&mut session).await;
     fragmenter.enabled.store(true, Ordering::Relaxed);
@@ -206,7 +206,7 @@ async fn a_fragment_whose_node_fails_is_read_by_the_coordinator() {
 async fn a_fragment_is_served_only_from_its_origin_and_answers_as_of_its_basis_after_later_writes() {
     let (placed, fragmenter) = start().await;
     let node = &placed.node;
-    let mut session = node.session(DATABASE, placed::principal()).unwrap();
+    let mut session = node.session(DATABASE, placed::principal().await).unwrap();
     let mut tables = populate(&placed).await;
     fragmenter.enabled.store(true, Ordering::Relaxed);
     let _ = answers(&mut session).await;
@@ -257,7 +257,7 @@ async fn a_fragment_is_served_only_from_its_origin_and_answers_as_of_its_basis_a
 async fn a_block_flush_past_a_fragments_basis_does_not_refuse_its_replay() {
     let (placed, fragmenter) = start().await;
     let node = &placed.node;
-    let mut session = node.session(DATABASE, placed::principal()).unwrap();
+    let mut session = node.session(DATABASE, placed::principal().await).unwrap();
     let mut tables = populate(&placed).await;
     fragmenter.enabled.store(true, Ordering::Relaxed);
     let _ = answers(&mut session).await;
@@ -277,7 +277,7 @@ async fn a_block_flush_past_a_fragments_basis_does_not_refuse_its_replay() {
 async fn a_fragment_carries_the_predicates_its_reader_evaluates_alike_and_no_others() {
     let (placed, fragmenter) = start().await;
     let node = &placed.node;
-    let mut session = node.session(DATABASE, placed::principal()).unwrap();
+    let mut session = node.session(DATABASE, placed::principal().await).unwrap();
     populate(&placed).await;
     fragmenter.enabled.store(true, Ordering::Relaxed);
     let _ = rows(session.query_sql("SELECT _id FROM orders WHERE _id > 500", vec![]).await.unwrap()).await;

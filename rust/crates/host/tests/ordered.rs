@@ -83,7 +83,7 @@ async fn indexed_orders(placed: &Placed, session: &mut Session) {
 #[tokio::test]
 async fn an_ordered_index_built_on_multi_serves_keyset_pages() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     indexed_orders(&placed, &mut session).await;
     assert!(packs(&placed, "rtdb").await > 0, "the pass published a pack through the writer");
     assert_eq!(ids(session.query_sql(KEYSET, vec![]).await.unwrap()).await, [11, 12]);
@@ -99,7 +99,7 @@ async fn an_ordered_index_built_on_multi_serves_keyset_pages() {
 #[tokio::test]
 async fn per_owner_ordered_sections_serve_keyset_pages_across_repeated_l0_compaction() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     indexed_orders(&placed, &mut session).await;
     assert!(!pack_names(&placed, "rtdb").await.is_empty());
 
@@ -120,7 +120,7 @@ async fn per_owner_ordered_sections_serve_keyset_pages_across_repeated_l0_compac
 #[tokio::test]
 async fn an_erased_indexed_row_never_appears_through_the_index() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     indexed_orders(&placed, &mut session).await;
     assert_eq!(ids(session.query_sql(ORDERED, vec![]).await.unwrap()).await, [10, 11, 12]);
 
@@ -138,7 +138,7 @@ async fn an_erased_indexed_row_never_appears_through_the_index() {
 #[tokio::test]
 async fn a_fork_child_reads_its_parents_ordered_index() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     indexed_orders(&placed, &mut session).await;
     assert!(packs(&placed, "rtdb").await > 0);
 
@@ -161,7 +161,7 @@ async fn a_fork_child_reads_its_parents_ordered_index() {
     let inherited = child_catalog.iter_tries(&orders()).flat_map(|trie| trie.derived_files())
         .any(|(record, _)| record.kind() == ORDERED_KIND);
     assert!(inherited, "the child's root records its parent's packs");
-    let mut child = placed.node.session("child", placed::principal()).unwrap();
+    let mut child = placed.node.session("child", placed::principal().await).unwrap();
     assert_eq!(ids(child.query_sql(KEYSET, vec![]).await.unwrap()).await, [11, 12]);
     drop((session, child));
     seat.shutdown().await.unwrap();
@@ -171,7 +171,7 @@ async fn a_fork_child_reads_its_parents_ordered_index() {
 #[tokio::test]
 async fn dropping_an_ordered_index_retires_its_packs() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     indexed_orders(&placed, &mut session).await;
     assert!(packs(&placed, "rtdb").await > 0);
 

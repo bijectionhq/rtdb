@@ -232,7 +232,7 @@ async fn configured_reader(grants: &[&str], grant: rtdb_auth::PolicyGrant) -> Ar
         rules: vec![MethodRule::any(Method::Password)],
         grants: [("reader".into(), grants.iter().map(|name| (name.to_string(), grant.clone())).collect())].into(),
     }, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None).await.unwrap();
-    auth.authenticate_trusted("reader").unwrap()
+    auth.verify_password("reader", "secret").await.unwrap()
 }
 
 #[tokio::test]
@@ -2445,11 +2445,7 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
         ..request.clone()
     };
     assert_eq!(authorized.sealed_changes(every_place.clone().try_into().unwrap()).await.err(), Some(Reason::Unauthorized(Default::default())));
-    let principal = Principal::configured(
-        rtdb_auth::AccountIdentity::Local(rtdb_auth::UserName::new("reader").unwrap()),
-        rtdb_auth::AccessPolicy::new(RightSet::NONE, [("sealed".to_string(), RightSet::only(Right::Read).with(Right::ReadProtected))].into()),
-        &MemoryBudget::new(1 << 20),
-    ).unwrap();
+    let principal = reader(&["sealed"]).await;
     let unrestricted = BoundHeads { heads: fixture.heads.clone(), principal, writer_epoch: None };
     assert_eq!(unrestricted.sealed_changes(every_place.try_into().unwrap()).await.err(), Some(Reason::Unavailable(Empty {})));
 

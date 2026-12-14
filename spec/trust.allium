@@ -159,6 +159,8 @@ rule RetireTokenKeyGeneration {
 -- An account's database grant can assert reader scope when it explicitly grants that right, write access and all labels.
 -- OIDC grants match the subject only under the configured issuer.
 -- Converting a verified OIDC login into a configured principal or attaching its account to a verified chain retains that login's renewable credential proof.
+-- Supplying an AccountIdentity and policy does not construct a configured principal.
+-- Named construction keeps the Name and supplies neither proved-account evidence nor tenant membership.
 -- Revalidation of an account-bearing capability requires both its live chain and the retained provider proof.
 -- A reissued watch subscription carries the original account's provider proof.
 -- Trust derives receipt namespace bytes from the authenticated identity or capability and raw coverage.

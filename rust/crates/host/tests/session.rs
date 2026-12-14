@@ -26,6 +26,8 @@ use rtdb_value::{error::{IncorrectKind, Kind, Result}, position::{TxBasis, TxId}
 #[path = "support/placed.rs"]
 mod placed;
 use placed::Placed;
+#[path = "fixtures/authz.rs"]
+mod authz;
 
 struct Authority;
 impl TransactionAuthorization for Authority { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
@@ -41,7 +43,7 @@ fn local() -> NodeServices {
 
 async fn opened() -> (Placed, Session) {
     let placed = Placed::start(local()).await;
-    let session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let session = placed.node.session("rtdb", placed::principal().await).unwrap();
     (placed, session)
 }
 
@@ -50,7 +52,7 @@ fn read_write() -> TransactionSettings { TransactionSettings { access: Some(Acce
 
 #[tokio::test]
 async fn authorization_relations_require_read_on_the_system_database() {
-    use rtdb_auth::{AccessPolicy, AccountIdentity, PolicyGrant, Principal, Right, RightSet, UserName};
+    use rtdb_auth::{PolicyGrant, Right, RightSet};
 
     let node = Placed::start(local()).await;
     node.attach("tenant").await;
@@ -68,11 +70,7 @@ async fn authorization_relations_require_read_on_the_system_database() {
         if let Some(grant) = system_grant {
             grants.insert("rtdb".into(), grant);
         }
-        let principal = Principal::configured(
-            AccountIdentity::Local(UserName::new("reader").unwrap()),
-            AccessPolicy::with_labels(PolicyGrant::rights(RightSet::NONE), grants),
-            node.node.memory(),
-        ).unwrap();
+        let principal = authz::configured_principal("reader", grants, node.node.memory()).await;
         let mut session = node.node.session("tenant", principal).unwrap();
         for sql in ["SELECT * FROM pg_user", "SELECT * FROM pg_roles", "SELECT * FROM pg_auth_members"] {
             let result = match session.query_sql(sql, vec![]).await {
@@ -95,18 +93,15 @@ async fn authorization_relations_require_read_on_the_system_database() {
 
 #[tokio::test]
 async fn catalog_admission_discloses_only_readable_database_names() {
-    use rtdb_auth::{AccessPolicy, AccountIdentity, Principal, Right, RightSet, UserName};
+    use rtdb_auth::{PolicyGrant, Right, RightSet};
     use rtdb_session::ServiceAdmission;
     use tokio_util::sync::CancellationToken;
 
     let node = Placed::start(local()).await;
     node.attach("private").await;
-    let read = RightSet::only(Right::Read);
-    let reader = Principal::configured(
-        AccountIdentity::Local(UserName::new("reader").unwrap()),
-        AccessPolicy::new(RightSet::NONE, BTreeMap::from([("rtdb".into(), read), ("absent".into(), read)])),
-        node.node.memory(),
-    ).unwrap();
+    let read = PolicyGrant::rights(RightSet::only(Right::Read));
+    let grants = [("rtdb".into(), read.clone()), ("absent".into(), read)].into();
+    let reader = authz::configured_principal("reader", grants, node.node.memory()).await;
     let cancellation = CancellationToken::new();
     let admission = ServiceAdmission::new(node.node.clone());
     let names = node.node.catalog().database_names().into_iter()
@@ -482,7 +477,7 @@ async fn the_inspection_basis_of_a_declared_read_only_transaction_is_fresh_until
 async fn transaction_metrics_distinguish_asynchronous_submission_execution_and_abort() {
     let metrics = Arc::new(Metrics::default());
     let placed = Placed::start(NodeServices { execution_observer: Some(metrics.clone()), ..local() }).await;
-    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     let state = session.state_mut();
     state.submit_tx(vec![insert()], AutonomousTxOptions::default()).await.unwrap();
     assert_eq!(metrics.transactions(), [ExecutionTimer::TxSubmit]);
@@ -805,7 +800,7 @@ async fn an_image_carries_settings_and_read_floor_into_a_restored_session_and_ne
     assert_eq!(state.image().unwrap_err().code.name, "rtdb.session/image-requires-idle");
     state.rollback_tx().unwrap();
 
-    let mut restored = placed.node.session("rtdb", placed::principal()).unwrap();
+    let mut restored = placed.node.session("rtdb", placed::principal().await).unwrap();
     restored.state_mut().restore(image.clone()).unwrap();
     assert_eq!(restored.state().settings(), session.state().settings());
     assert_eq!(restored.state().effective_timezone(), "Europe/Paris");
