@@ -325,11 +325,20 @@ pub enum FeedChangeKind {
     Quarantined,
     /// Kept per binding Amendment 7: row-deadline fired root advanced.
     RowDue { fired_root: [u8; 32] },
-    Ended(TerminalDecision),
+    Ended(FeedEndKind),
 }
 
-/// Pure head classifier in `rtdb-cell` (T28): inspects only the committed `Head`, `HeadAnnex`,
-/// and `Standing` control section.
+/// The lifecycle notification for an ended head.
+/// The head carries the keeper's end details, and cell lifecycle replay verifies terminal evidence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FeedEndKind {
+    Dropped,
+    Continued,
+    Split,
+    Lost,
+}
+
+/// Pure head classifier (T28): inspects the committed `Head`, `HeadAnnex`, and `Standing` control section.
 pub fn classify_head(
     head: &Head,
     annex: &HeadAnnex,
@@ -337,32 +346,22 @@ pub fn classify_head(
     previous_fired_root: Option<[u8; 32]>,
 ) -> FeedChangeKind {
     if let Standing::Ended(decision) = standing {
-        return FeedChangeKind::Ended(decision.clone());
+        return FeedChangeKind::Ended(match decision {
+            TerminalDecision::Dropped { .. } => FeedEndKind::Dropped,
+            TerminalDecision::Sealed { .. } => FeedEndKind::Continued,
+            TerminalDecision::Split { .. } => FeedEndKind::Split,
+            TerminalDecision::Lost { .. } => FeedEndKind::Lost,
+        });
     }
-    if let Head::End { end, cause, .. } = head {
-        let decision = match cause {
-            EndCause::Lost { successor, .. } => TerminalDecision::Lost {
-                successor: successor
-                    .as_ref()
-                    .map(|(_, id)| uuid::Uuid::from_u128(id.0))
-                    .unwrap_or_else(uuid::Uuid::nil),
-                end_position: end.0,
-            },
-            EndCause::Terminal { memo, .. } if memo.is_empty() => {
-                TerminalDecision::Dropped { end_position: end.0 }
-            }
-            EndCause::Terminal { .. } => TerminalDecision::Dropped { end_position: end.0 },
-            EndCause::Split { successors } => TerminalDecision::Split {
-                children: successors
-                    .iter()
-                    .map(|(db, digest)| (uuid::Uuid::from_u128(db.db.0), *digest))
-                    .collect(),
-                end_position: end.0,
-                evidence_digest: [0; 32],
-            },
-        };
-        return FeedChangeKind::Ended(decision);
-    }
+    let active_kind = match head {
+        Head::End { cause, .. } => return FeedChangeKind::Ended(match cause {
+            EndCause::Terminal { .. } => FeedEndKind::Dropped,
+            EndCause::Split { .. } => FeedEndKind::Split,
+            EndCause::Lost { .. } => FeedEndKind::Lost,
+        }),
+        Head::Hot { .. } => FeedChangeKind::Hot { writer_epoch: head.recorded().0 },
+        Head::Cold(_) => FeedChangeKind::Cold { through: head.recorded().0 },
+    };
     if standing.is_quarantined() {
         return FeedChangeKind::Quarantined;
     }
@@ -378,11 +377,7 @@ pub fn classify_head(
             Service::Serving { .. } => {}
         }
     }
-    match head {
-        Head::Hot { .. } => FeedChangeKind::Hot { writer_epoch: head.recorded().0 },
-        Head::Cold(_) => FeedChangeKind::Cold { through: head.recorded().0 },
-        Head::End { end, .. } => FeedChangeKind::Ended(TerminalDecision::Dropped { end_position: end.0 }),
-    }
+    active_kind
 }
 
 /// One classified head change delivered in a [`FeedPage`].
@@ -1741,7 +1736,39 @@ mod tests {
         let ended = Standing::Ended(TerminalDecision::Dropped { end_position: 5 });
         assert_eq!(
             classify_head(&cold, &HeadAnnex::default(), &ended, None),
-            FeedChangeKind::Ended(TerminalDecision::Dropped { end_position: 5 })
+            FeedChangeKind::Ended(FeedEndKind::Dropped)
+        );
+    }
+
+    fn ended_head(cause: EndCause) -> Head {
+        Head::End {
+            end: Lsn(5),
+            root: None,
+            chain: EMPTY_CHAIN,
+            basis: RootBasis::Empty,
+            last_masking: Lsn(0),
+            cause,
+        }
+    }
+
+    #[test]
+    fn classify_head_reports_a_terminal_end_as_dropped_without_ended_standing() {
+        for memo in [Bytes::new(), Bytes::from_static(b"memo")] {
+            let head = ended_head(EndCause::Terminal { last: None, memo });
+            assert_eq!(
+                classify_head(&head, &HeadAnnex::default(), &Standing::default(), None),
+                FeedChangeKind::Ended(FeedEndKind::Dropped)
+            );
+        }
+    }
+
+    #[test]
+    fn classify_head_reports_a_split_from_the_committed_head() {
+        let successor = advance(b"child", 2, 1, 1).db;
+        let head = ended_head(EndCause::Split { successors: vec![(successor, [7; 32])] });
+        assert_eq!(
+            classify_head(&head, &HeadAnnex::default(), &Standing::default(), None),
+            FeedChangeKind::Ended(FeedEndKind::Split)
         );
     }
 

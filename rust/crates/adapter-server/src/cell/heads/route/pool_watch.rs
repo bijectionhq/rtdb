@@ -11,10 +11,9 @@ use crate::protocol::change_feed::{MAX_GRPC_MESSAGE_BYTES, feed_item_bytes_refus
 use crate::protocol::{decode::cell::PoolWatchSelection, seal_evidence::decode};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_pool_feed::{
-    Continuity, FeedChange, FeedChangeKind, FeedHorizons, FeedPageEnd, FeedPollError, FeedPosition,
+    Continuity, FeedChange, FeedChangeKind, FeedEndKind, FeedHorizons, FeedPageEnd, FeedPollError, FeedPosition,
     PoolFeed, PoolFeedVerifier, ResetReason, SealStep, WatchTime,
 };
-use rtdb_standing::TerminalDecision;
 use rtdb_effects::{Monotonic, WallClock};
 use rtdb_log::{feed_key::FeedInterval, scoped_head::HeadObservation};
 use rtdb_history::writer_evidence::VerifiedSeal;
@@ -505,7 +504,7 @@ impl PoolWatch {
             return Err(incomplete());
         }
         let head = wire_head(&observed, &change.db, &id)?;
-        let is_lost = matches!(change.kind, FeedChangeKind::Ended(TerminalDecision::Lost { .. }));
+        let is_lost = matches!(change.kind, FeedChangeKind::Ended(FeedEndKind::Lost));
 
         if state.head.as_ref().is_none_or(|before| head.version > before.version) {
             if !links_head(verifier, &change.db, &state, &observed, is_lost, &head)? {
@@ -650,10 +649,10 @@ fn wire_change_kind(kind: &FeedChangeKind, forked: bool) -> proto::pool_watch_li
         FeedChangeKind::Resuming => Kind::Resumed,
         FeedChangeKind::Quarantined => Kind::Parked,
         FeedChangeKind::RowDue { .. } => Kind::Unspecified,
-        FeedChangeKind::Ended(TerminalDecision::Lost { .. }) => Kind::Lost,
-        FeedChangeKind::Ended(TerminalDecision::Dropped { .. }) => Kind::Dropped,
-        FeedChangeKind::Ended(TerminalDecision::Sealed { .. }) => Kind::Continued,
-        FeedChangeKind::Ended(TerminalDecision::Split { .. }) => Kind::Split,
+        FeedChangeKind::Ended(FeedEndKind::Lost) => Kind::Lost,
+        FeedChangeKind::Ended(FeedEndKind::Dropped) => Kind::Dropped,
+        FeedChangeKind::Ended(FeedEndKind::Continued) => Kind::Continued,
+        FeedChangeKind::Ended(FeedEndKind::Split) => Kind::Split,
     }
 }
 
