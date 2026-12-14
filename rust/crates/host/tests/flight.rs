@@ -764,6 +764,9 @@ async fn bulk_ingest_refuses_dictionary_and_view_columns_before_submission() {
 
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
+    let seat = running.seat(DEFAULT_DATABASE);
+    let maintenance = seat.maintenance();
+    let before = maintenance.applied_head().await.unwrap().applied_version();
     let mut dictionary = StringDictionaryBuilder::<Int8Type>::new();
     dictionary.append("dictionary").unwrap();
     let columns: [ArrayRef; 2] = [Arc::new(dictionary.finish()), Arc::new(StringViewArray::from(vec!["view"]))];
@@ -785,7 +788,7 @@ async fn bulk_ingest_refuses_dictionary_and_view_columns_before_submission() {
         assert_eq!(error.code(), tonic::Code::Unimplemented);
         assert!(error.message().starts_with("Unsupported XTDB Arrow type:"));
     }
-    assert_eq!(integer(&client.query("SELECT count(*) AS n FROM xt.txs FOR ALL VALID_TIME").await[0], 0, 0), 0);
+    assert_eq!(maintenance.applied_head().await.unwrap().applied_version(), before);
     running.stop().await;
 }
 
