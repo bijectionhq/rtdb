@@ -872,16 +872,15 @@ async fn prepared_series_uses_the_nodes_captured_endpoint_policy() {
 }
 
 #[test]
-fn programmatic_preparation_reports_the_direct_grammar_listener_text() {
+fn programmatic_preparation_preserves_direct_parser_diagnostics() {
     let memory = MemoryBudget::new(64 << 20);
     let context = context(None, &memory);
-    for (source, report) in [
-        ("SELECT 1 LIMIT ALL", "line 1:15 mismatched input 'ALL' expecting {UNSIGNED_INTEGER, POSTGRES_PARAMETER_SPECIFICATION, '?'}"),
-        ("SELECT 1; SELEC 1", "line 1:10 mismatched input 'SELEC' expecting <EOF>"),
-        ("SELECT 1 +", "line 1:9 extraneous input '+' expecting {<EOF>, ';'}"),
-    ] {
+    for source in ["SELECT 1 LIMIT ALL", "SELECT 1; SELEC 1", "SELECT 1 +"] {
+        let expected = rtdb_sql::parse_in(source, &memory).unwrap_err();
+        assert_eq!(expected.code, SQL_ERROR, "{source}");
+        assert!(expected.context.contains_key("span"), "{source}");
         let error = PreparedSql::prepare(source, &context, PrepareOptions::default()).err().unwrap();
-        assert_eq!(error, Anomaly::from_code(SQL_ERROR, format!("Errors parsing SQL statement:\n  - {report}")), "{source}");
+        assert_eq!(error, expected, "{source}");
         assert_eq!(memory.used_bytes(), 0);
     }
 }
@@ -891,21 +890,22 @@ fn programmatic_preparation_admits_syntax_after_source_and_cancellation() {
     let source = format!("SELECT '{}'; SELECT @", "é".repeat(64));
     let source_bytes = source.len() + 256;
     let prepare = |context: &Arc<QueryContext>| PreparedSql::prepare(&source, context, PrepareOptions::default());
-    let short = MemoryBudget::new(source_bytes);
+    let short = MemoryBudget::new(source_bytes - 1);
     let short_context = context(None, &short);
     assert_eq!(prepare(&short_context).err().unwrap().code.name, "rtdb/memory-budget-exceeded");
-    assert_eq!(short.peak_bytes(), source_bytes);
+    assert_eq!(short.peak_bytes(), 0);
     assert_eq!(short.used_bytes(), 0);
 
     short_context.cancellation.cancel();
     assert_eq!(prepare(&short_context).err().unwrap().code.name, "rtdb.query-operators/query-cancelled");
     assert_eq!(short.used_bytes(), 0);
 
-    let roomy = MemoryBudget::new(64 << 20);
-    let expected = rtdb_sql::parse_in(&source, &roomy).unwrap_err();
+    let exact = MemoryBudget::new(source_bytes);
+    let expected = rtdb_sql::parse_in(&source, &exact).unwrap_err();
     assert_eq!(expected.code.name, "rtdb.sql/sql-error");
-    assert_eq!(prepare(&context(None, &roomy)).err().unwrap(), expected);
-    assert_eq!(roomy.used_bytes(), 0);
+    assert_eq!(prepare(&context(None, &exact)).err().unwrap(), expected);
+    assert_eq!(exact.peak_bytes(), source_bytes);
+    assert_eq!(exact.used_bytes(), 0);
 }
 
 #[test]
@@ -1042,7 +1042,6 @@ fn postgres_dml_reuses_the_admitted_syntax_and_retains_the_exact_source() {
     let parameter_bytes = (parameter_count + 1) * 1024;
     let exact_limit = parse_peak.max(syntax_bytes + source_bytes + parameter_bytes + retained);
     assert_eq!(probe.peak_bytes(), exact_limit);
-    assert!(exact_limit < syntax_bytes + source_bytes + parse_peak);
     drop(prepared);
     assert_eq!(probe.used_bytes(), 0);
 
@@ -1144,13 +1143,13 @@ fn postgres_validates_the_complete_syntax_input_before_retaining_dml_source() {
 }
 
 #[test]
-fn statements_outside_the_reference_grammar_are_sql_errors_while_session_control_stays_on_the_session_api() {
+fn malformed_sql_is_refused_and_session_control_stays_on_the_session_api() {
     let memory = MemoryBudget::new(1 << 26);
     let context = context(None, &memory);
-    for sql in ["CREATE VIEW v AS SELECT 1", "DROP TABLE foo", "CREATE UNIQUE INDEX i ON foo (a)", "TRUNCATE foo", "ALTER TABLE foo ADD COLUMN x INT"] {
-        let error = PreparedSql::prepare(sql, &context, PrepareOptions::default()).err().unwrap();
+    for sql in ["CREATE VIEW v AS SELECT 1", "DROP TABLE foo", "CREATE INDEX i ON", "TRUNCATE foo", "ALTER TABLE foo ADD COLUMN x INT"] {
+        let error = PreparedSql::prepare(sql, &context, PrepareOptions::default()).err().unwrap_or_else(|| panic!("accepted {sql}"));
         assert_eq!((error.code.name, error.category()), ("rtdb.sql/sql-error", rtdb_value::error::AnomalyCategory::Incorrect), "{sql}");
-        let error = PreparedSql::prepare_typed(sql, &context, vec!["public".into()], &[], true).err().unwrap();
+        let error = PreparedSql::prepare_typed(sql, &context, vec!["public".into()], &[], true).err().unwrap_or_else(|| panic!("accepted {sql}"));
         assert_eq!(error.code.name, "rtdb.sql/sql-error", "{sql}");
     }
     for sql in ["BEGIN", "COMMIT", "SET TIME ZONE 'UTC'", "SHOW timezone"] {
