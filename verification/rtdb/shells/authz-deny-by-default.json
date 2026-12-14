@@ -362,6 +362,22 @@
     },
     {
       "paths": [
+        "rust/crates/host/tests/authz_noninterference.rs"
+      ],
+      "require": {
+        "the role catalog worlds differ by configuration of exactly the unrelated account": "(?s)let mut auth = auth_config\\(\\);\\s*if difference == Difference::OtherAccount && !varied \\{\\s*let AuthConfig::UserList \\{ users, grants, \\.\\. \\} = &mut auth else \\{ unreachable!\\(\\) \\};\\s*assert!\\(users\\.remove\\(TENANT_B\\)\\.is_some\\(\\)\\);\\s*assert!\\(grants\\.remove\\(TENANT_B\\)\\.is_some\\(\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/tests/noninterference/open.rs"
+      ],
+      "require": {
+        "the account-only catalog test compares complete definite role roster refusals": "(?s)#\\[tokio::test\\]\\s*async fn adding_an_unrelated_account_does_not_change_role_catalog_replies\\(\\).*?World::start\\(Difference::OtherAccount, present\\).*?for \\(relation, column\\) in \\[\\(\"pg_user\", \"usename\"\\), \\(\"pg_roles\", \"rolname\"\\)\\] \\{\\s*for subject in \\[CATALOG_READER, TENANT_B\\].*?let refusal = wire::error_fields\\(&error\\.1\\);\\s*assert_eq!\\(refusal\\.0, \"0A000\"\\);\\s*assert!\\(wire::rows\\(&response\\)\\.is_empty\\(\\)\\);\\s*assert!\\(!wire::tags\\(&response\\)\\.contains\\(&b'C'\\)\\);.*?assert_eq!\\(observe\\(false\\)\\.await, observe\\(true\\)\\.await\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/query/src/catalog_relation.rs"
       ],
       "require": {

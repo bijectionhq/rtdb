@@ -1,21 +1,30 @@
 use super::*;
 
 #[tokio::test]
-#[ignore = "OPEN S2: Read on the system database still exposes a node-wide account roster"]
-async fn tenant_auth_catalog_does_not_list_unrelated_accounts() {
-    let world = World::start(Difference::OtherTenant, true).await;
-    let mut pg = world.pg_client(CATALOG_READER, MAIN).await;
-    for (relation, column) in [("pg_user", "usename"), ("pg_roles", "rolname")] {
-        let own = format!("SELECT {column} FROM pg_catalog.{relation} WHERE {column} = '{CATALOG_READER}'");
-        let other = format!("SELECT {column} FROM pg_catalog.{relation} WHERE {column} = '{TENANT_B}'");
-        let rows = pg.query(&own).await;
-        assert_eq!(wire::rows(&rows).len(), 1, "{own}: {rows:?}");
-        let rows = pg.query(&other).await;
-        assert!(wire::tags(&rows).contains(&b'C'), "{other}: {rows:?}");
-        assert!(wire::rows(&rows).is_empty(), "{other}: {rows:?}");
+async fn adding_an_unrelated_account_does_not_change_role_catalog_replies() {
+    async fn observe(present: bool) -> Vec<(String, String, serde_json::Value)> {
+        let world = World::start(Difference::OtherAccount, present).await;
+        let mut pg = world.pg_client(CATALOG_READER, MAIN).await;
+        assert_eq!(wire::rows(&pg.query("SELECT COUNT(*) FROM visible_rows").await), [vec![Some(b"1".to_vec())]]);
+        let mut refusals = Vec::new();
+        for (relation, column) in [("pg_user", "usename"), ("pg_roles", "rolname")] {
+            for subject in [CATALOG_READER, TENANT_B] {
+                let query = format!("SELECT {column} FROM pg_catalog.{relation} WHERE {column} = '{subject}'");
+                let response = pg.query(&query).await;
+                let error = response.iter().find(|frame| frame.0 == b'E').unwrap();
+                let refusal = wire::error_fields(&error.1);
+                assert_eq!(refusal.0, "0A000");
+                assert!(wire::rows(&response).is_empty());
+                assert!(!wire::tags(&response).contains(&b'C'));
+                refusals.push(refusal);
+            }
+        }
+        drop(pg);
+        world.stop().await;
+        refusals
     }
-    drop(pg);
-    world.stop().await;
+
+    assert_eq!(observe(false).await, observe(true).await);
 }
 
 #[tokio::test]

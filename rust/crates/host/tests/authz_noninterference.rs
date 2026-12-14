@@ -65,6 +65,7 @@ const TYPED_TEXT_INDEX: &str = "by_body";
 enum Difference {
     HiddenLabels,
     OtherDatabase,
+    OtherAccount,
     OtherTenant,
     TenantExists,
 }
@@ -123,7 +124,12 @@ impl World {
     async fn start_in_cell(
         difference: Difference, varied: bool, configure_cell: fn(fixtures::hosted_cell::HostedCell) -> fixtures::hosted_cell::HostedCell,
     ) -> Self {
-        let auth = auth_config();
+        let mut auth = auth_config();
+        if difference == Difference::OtherAccount && !varied {
+            let AuthConfig::UserList { users, grants, .. } = &mut auth else { unreachable!() };
+            assert!(users.remove(TENANT_B).is_some());
+            assert!(grants.remove(TENANT_B).is_some());
+        }
         let running = Running::start_with_grpc_in_cell(
             None,
             Default::default(),

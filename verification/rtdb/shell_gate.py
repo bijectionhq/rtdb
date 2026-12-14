@@ -763,6 +763,21 @@ class ShellTests(unittest.TestCase):
             ("let registered = unverified_checkpoint;",),
         )
 
+    def test_role_catalog_two_world_mutants(self):
+        for law, original, mutant in (
+            ("the role catalog worlds differ by configuration of exactly the unrelated account",
+             "assert!(users.remove(TENANT_B).is_some());", ""),
+            ("the role catalog worlds differ by configuration of exactly the unrelated account",
+             "assert!(grants.remove(TENANT_B).is_some());", ""),
+            ("the account-only catalog test compares complete definite role roster refusals",
+             "for subject in [CATALOG_READER, TENANT_B]", "for subject in [TENANT_B]"),
+            ("the account-only catalog test compares complete definite role roster refusals",
+             "assert!(!wire::tags(&response).contains(&b'C'));", ""),
+            ("the account-only catalog test compares complete definite role roster refusals",
+             "World::start(Difference::OtherAccount, present).await;", "World::start(Difference::OtherAccount, false).await;"),
+        ):
+            self.check_rejected_replacements("authz-deny-by-default", law, original, (mutant,))
+
     def test_authz_deny_by_default_mutants(self):
         for law, original, mutants in (
             ("omitted login rules match no user-list or OIDC account",
