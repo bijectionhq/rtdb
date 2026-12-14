@@ -114,7 +114,10 @@ mod tests {
     async fn archive_is_create_only_and_bound_to_the_exact_erase() {
         let registers = Registers::in_memory();
         let issuer = Uuid::from_u128(1);
-        let original = receipt(issuer, 8);
+        let child = DatabaseId::from_uuid(Uuid::from_u128(2));
+        let mut original = receipt(issuer, 8);
+        original.evidence.databases.push(child);
+        original.evidence.durable_settlement.as_mut().unwrap().members.insert(child, MemberDischarge::DisposedEnd(12));
         let archive = PurgeArchive::new(registers.objects(), "domain");
         assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
         assert!(archive.archive(issuer, 9, original.clone()).await.is_err());

@@ -205,6 +205,7 @@ entity EraseStatusAnswer {
     -- An erasure id naming a batch whose ledger holds no entry names no erase, and is answered no decision.
     -- A purged answer carries a receipt built only from what the erase job recorded.
     -- Hosted status archives the first complete, durable receipt under the issuer and exact erase cut.
+    -- Reopening the archive recovers each member's exact discharge and the original receipt evidence.
     -- Erase-record retirement is opt-in and requires authority issued only by EnabledRetirement::authorize.
     -- Authorization checks retirement readiness and refuses with FormatUnsupported unless the configured producers include typed.family-subject-scan and typed.unit-binding-adoption.
     -- Both retirement setters and the eligibility check require that authority.

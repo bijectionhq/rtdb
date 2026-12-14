@@ -85,9 +85,34 @@ pub enum MemberDischarge {
 /// Durable evidence for the issuer's erase and the databases it reached.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DurableSettlement {
+    #[serde(with = "settlement_members")]
     pub members: BTreeMap<DatabaseId, MemberDischarge>,
     /// Issuer erase positions whose punctured keyrings settled in both regions.
     pub key_shredded_positions: BTreeSet<u64>,
+}
+
+mod settlement_members {
+    use super::{BTreeMap, DatabaseId, Deserialize, MemberDischarge, Serialize};
+    use serde::{Deserializer, Serializer, de::Error};
+
+    pub fn serialize<S: Serializer>(members: &BTreeMap<DatabaseId, MemberDischarge>, serializer: S) -> Result<S::Ok, S::Error> {
+        if serializer.is_human_readable() {
+            serializer.collect_seq(members.iter())
+        } else {
+            members.serialize(serializer)
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<BTreeMap<DatabaseId, MemberDischarge>, D::Error> {
+        if !deserializer.is_human_readable() {
+            return BTreeMap::deserialize(deserializer);
+        }
+        let entries = Vec::<(DatabaseId, MemberDischarge)>::deserialize(deserializer)?;
+        if entries.windows(2).any(|entries| entries[0].0 >= entries[1].0) {
+            return Err(D::Error::custom("purge settlement members must be unique and ordered by database ID"));
+        }
+        Ok(entries.into_iter().collect())
+    }
 }
 
 /// Commitment to erase entries removed below a signed lineage floor.
