@@ -660,6 +660,8 @@ invariant ScopedCredentialEnforcesScope {
 -- Complete receipt absence at the authenticated original birth can establish a definite refusal after a name rebind.
 -- Unreadable original evidence preserves indeterminacy.
 -- A binding stays selected until its associated receipt retires.
+-- A Native binding's first not_after is immutable and an omitted horizon stays unbounded.
+-- A bounded binding can retire only once the original owner's authenticated ordered time passes that horizon.
 
 -- Installation administration evaluates the caller's grant on the requested effect before accessing the installation lifecycle.
 -- Denied Admin Create and Delete disclose the same refusal for an absent installation and a private installation.

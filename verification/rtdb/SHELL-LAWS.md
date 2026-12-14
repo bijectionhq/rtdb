@@ -704,6 +704,13 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | NEW | The SQL authorization catalog refuses both role relations before binding and serves a fixed empty membership descriptor from the statement's catalog. The controls reject reopening either role relation or restoring membership rows. | `authz-deny-by-default` on `CatalogSnapshot::require_system_relation` and `catalog_pages` |
 | NEW | SQL batch parsing refuses grants and revocations before any statement reaches binding. The controls reject bypassing the syntax decision or skipping EXPLAIN. | `authz-deny-by-default` on `parse_statement_syntax` |
 
+## Native receipt birth binding
+
+| Classification | Law and control | Binding |
+| --- | --- | --- |
+| NEW | The first CAS records the exact birth together with the bounded Native cutoff or its omission. The controls discard the cutoff and reuse the prior private format. | `authz-receipt-birth` on `ReceiptBirth` and the Control family declaration |
+| REBOUND | A concurrent or later proposal returns the original birth and horizon together. The controls substitute the requested binding for either an existing binding or the CAS winner. | `authz-receipt-birth` on `bind_receipt_birth` |
+
 ## Cell head tenant non-disclosure
 
 | Classification | Law and control | Binding |

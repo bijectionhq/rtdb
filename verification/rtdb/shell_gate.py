@@ -933,6 +933,10 @@ class ShellTests(unittest.TestCase):
 
     def test_original_receipt_birth_mutants(self):
         for law, original, mutant in (
+            ("the proposed horizon explicitly records a cutoff or the original omission",
+             "not_after.map_or(RetryHorizon::Unbounded, RetryHorizon::At)", "RetryHorizon::Unbounded"),
+            ("the horizon is required by the current private binding format",
+             'OWNER, "principal-receipt-birth", 2', 'OWNER, "principal-receipt-birth", 1'),
             ("the register address includes the realm-checked actor and full issued key",
              "&[&hex_bytes(&owner), &hex_bytes(&self.issued_key)]", "&[&hex_bytes(&self.issued_key)]"),
             ("existing birth beats the proposed birth and CAS conflict reads the winner",

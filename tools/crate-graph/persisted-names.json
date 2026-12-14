@@ -9860,6 +9860,8 @@
    "RetiredObject::erasure_patch",
    "RetiredObject::published_object",
    "RetiredObject::root_object",
+   "RetryHorizon::At",
+   "RetryHorizon::Unbounded",
    "RetryKey::Client",
    "RetryKey::Session",
    "Right::erase",

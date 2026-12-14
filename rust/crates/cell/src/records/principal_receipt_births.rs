@@ -1,7 +1,7 @@
 //! Control resolves a full key in its authenticated actor's namespace before first admission.
 
 use rtdb_trust::actor::{Purpose, digest};
-use rtdb_value::{error::{Anomaly, Result}, names::CellName, ordered_hex::hex_bytes, tenant::TenantSelector};
+use rtdb_value::{error::{Anomaly, Result}, names::CellName, ordered_hex::hex_bytes, tenant::TenantSelector, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
 use super::{CasOutcome, Cell, ControlFamily, ControlRecords, Db, Pool, Register, RegisterKey};
@@ -11,11 +11,18 @@ use super::{CasOutcome, Cell, ControlFamily, ControlRecords, Db, Pool, Register,
 pub struct ReceiptBirth {
     database: Db,
     feed_key: Vec<u8>,
+    retry_horizon: RetryHorizon,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+enum RetryHorizon {
+    Unbounded,
+    At(Timestamp),
 }
 
 impl ReceiptBirth {
-    pub fn new(database: Db, feed_key: Vec<u8>) -> Result<Self> {
-        let target = Self { database, feed_key };
+    pub fn new(database: Db, feed_key: Vec<u8>, not_after: Option<Timestamp>) -> Result<Self> {
+        let target = Self { database, feed_key, retry_horizon: not_after.map_or(RetryHorizon::Unbounded, RetryHorizon::At) };
         if !target.valid() {
             return Err(not_admitted());
         }
@@ -25,6 +32,13 @@ impl ReceiptBirth {
     pub fn database(&self) -> Db { self.database }
 
     pub fn feed_key(&self) -> &[u8] { &self.feed_key }
+
+    pub fn not_after(&self) -> Option<Timestamp> {
+        match self.retry_horizon {
+            RetryHorizon::Unbounded => None,
+            RetryHorizon::At(cutoff) => Some(cutoff),
+        }
+    }
 
     fn valid(&self) -> bool {
         !self.database.0.is_nil() && (1..=rtdb_log::feed_key::MAX_FEED_KEY).contains(&self.feed_key.len())
@@ -134,7 +148,7 @@ fn unknown_birth() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use rtdb_database::attached::TenantAccess;
-    use rtdb_store::register::RegisterStore;
+    use rtdb_store::register::{GrantClass, RegisterFamily, RegisterStore, WriteDiscipline};
     use uuid::Uuid;
 
     use super::*;
@@ -151,7 +165,7 @@ mod tests {
         birth.birth_access = Some(TenantAccess::for_local(CellName::try_from("c1".to_owned()).unwrap(), "ada").unwrap());
         records.create_named(cell, database, &birth).await.unwrap().applied().unwrap();
         records.claim_route(cell, name, pool, database, false).await.unwrap();
-        ReceiptBirth::new(database, database.0.as_bytes().to_vec()).unwrap()
+        ReceiptBirth::new(database, database.0.as_bytes().to_vec(), None).unwrap()
     }
 
     #[tokio::test]
@@ -178,13 +192,62 @@ mod tests {
         let owner = owner("ada", 2);
         let a = publish(&records, &cell, &pool, 1, "orders").await;
         let b = publish(&records, &cell, &pool, 2, "accounts").await;
+        let a = ReceiptBirth::new(a.database(), a.feed_key, Some(Timestamp(10))).unwrap();
+        let b = ReceiptBirth::new(b.database(), b.feed_key, Some(Timestamp(20))).unwrap();
         let (left, right) = tokio::join!(
-            records.bind_receipt_birth(&cell, owner.clone(), a, &pool),
-            records.bind_receipt_birth(&cell, owner.clone(), b, &pool),
+            records.bind_receipt_birth(&cell, owner.clone(), a.clone(), &pool),
+            records.bind_receipt_birth(&cell, owner.clone(), b.clone(), &pool),
         );
         let left = left.unwrap();
         assert_eq!(left, right.unwrap());
+        assert!([a, b].contains(&left));
         assert_eq!(records.receipt_birth(&cell, &owner).await.unwrap(), Some(left));
+    }
+
+    #[tokio::test]
+    async fn a_retry_cannot_extend_remove_or_introduce_a_horizon() {
+        let store = RegisterStore::in_memory();
+        let records = ControlRecords::on(store.clone());
+        let cell = Cell::new("c1");
+        let pool = Pool::new("p1");
+        let birth = publish(&records, &cell, &pool, 1, "orders").await;
+        for (key, first_horizon) in [(1, Some(Timestamp(100))), (2, None)] {
+            let holder = owner("ada", key);
+            let first = ReceiptBirth::new(birth.database(), birth.feed_key().to_vec(), first_horizon).unwrap();
+            let selected = records.bind_receipt_birth(&cell, holder.clone(), first.clone(), &pool).await.unwrap();
+            assert_eq!(selected.not_after(), first_horizon);
+
+            let reopened = ControlRecords::on(store.clone());
+            for retry_horizon in [None, Some(Timestamp(200))] {
+                let retry = ReceiptBirth::new(birth.database(), birth.feed_key().to_vec(), retry_horizon).unwrap();
+                assert_eq!(reopened.bind_receipt_birth(&cell, holder.clone(), retry, &pool).await.unwrap(), first);
+                assert_eq!(reopened.receipt_birth(&cell, &holder).await.unwrap().unwrap().not_after(), first_horizon);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_previous_binding_format_is_indeterminate() {
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        let cell = Cell::new("c1");
+        let pool = Pool::new("p1");
+        let holder = owner("ada", 1);
+        let original = publish(&records, &cell, &pool, 1, "orders").await;
+        let legacy = records.store().family(RegisterFamily::new(
+            GrantClass::CellControlOnly, WriteDiscipline::CreateThenDelete, super::super::OWNER, "principal-receipt-birth", 1,
+        ));
+        let row = serde_json::json!({
+            "owner": &holder,
+            "birth": { "database": original.database(), "feed_key": original.feed_key() }
+        });
+        legacy.create(&holder.key(&cell).unwrap(), &row).await.unwrap().applied().unwrap();
+
+        let lookup = records.receipt_birth(&cell, &holder).await.unwrap_err();
+        let claim = records.bind_receipt_birth(&cell, holder, original, &pool).await.unwrap_err();
+        for error in [lookup, claim] {
+            assert_eq!(error.code, rtdb_store::errors::FORMAT_UNSUPPORTED);
+            assert!(error.prior_use_unknown());
+        }
     }
 
     #[tokio::test]
@@ -193,14 +256,14 @@ mod tests {
         let cell = Cell::new("c1");
         let pool = Pool::new("p1");
         let original = publish(&records, &cell, &pool, 1, "orders").await;
-        let substitute = ReceiptBirth::new(original.database(), vec![9]).unwrap();
+        let substitute = ReceiptBirth::new(original.database(), vec![9], None).unwrap();
         let denied = records.bind_receipt_birth(&cell, owner("ada", 1), substitute, &pool).await.unwrap_err();
         assert!(denied.prior_use_unknown());
         records.bind_receipt_birth(&cell, owner("ada", 1), original.clone(), &pool).await.unwrap();
         assert_eq!(records.receipt_birth(&cell, &owner("basil", 1)).await.unwrap(), None);
         assert_eq!(records.receipt_birth(&cell, &owner("basil", 2)).await.unwrap(), None);
 
-        let unavailable = ReceiptBirth::new(Db(Uuid::from_u128(2)), vec![1]).unwrap();
+        let unavailable = ReceiptBirth::new(Db(Uuid::from_u128(2)), vec![1], None).unwrap();
         let hidden = records.bind_receipt_birth(&cell, owner("basil", 1), original, &pool).await.unwrap_err();
         let absent = records.bind_receipt_birth(&cell, owner("basil", 1), unavailable, &pool).await.unwrap_err();
         assert_eq!((hidden.code, hidden.message), (absent.code, absent.message));
