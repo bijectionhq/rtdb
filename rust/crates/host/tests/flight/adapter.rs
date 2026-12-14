@@ -2875,8 +2875,11 @@ use rtdb_adapter_server::data::service::DataRoutes;
         ).await.unwrap();
 
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
+        let home = rtdb_value::unit_digest::HOME_UNIT_PREFIX.to_be_bytes();
+        let erased_unit = [home.as_slice(), b"erased"].concat();
+        let kept_unit = [home.as_slice(), b"kept"].concat();
         let submit_reply::Outcome::Applied(written) = send(&mut client, proto::SubmitRequest {
-            custody_edep: Some(11), ..define_and_put(1, &[row(b"a", b"erased")])
+            custody_edep: Some(11), ..define_and_put(1, &[row(b"a", &erased_unit)])
         }).await else { panic!("stamped Submit must apply"); };
         let written = written.cut.unwrap().position;
         assert_eq!(count_with_edep(&mut client, Some(written)).await, (1, Some(observed(11))));
@@ -2886,7 +2889,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             writer_epoch: Some(epoch), publication_key: vec![7; 16].into(), expected_incarnation: None,
         };
         let definitions = definition();
-        let data = typed_rows::encode(&definitions, &[row(b"b", b"kept")], None).unwrap();
+        let data = typed_rows::encode(&definitions, &[row(b"b", &kept_unit)], None).unwrap();
         let request = client.request(proto::AdmitPublicationPartRequest {
             target: Some(target.clone()), part_name: Bytes::from_static(b"put"),
             cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
@@ -2916,7 +2919,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert!(matches!(conflict, Some(submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::KeyConflict(_)), .. }))));
 
         let submit_reply::Outcome::Applied(erased) = send(&mut client, proto::SubmitRequest {
-            custody_edep: Some(90), ..erase(2, &[b"erased"])
+            custody_edep: Some(90), ..erase(2, &[&erased_unit])
         }).await else { panic!("stamped erase must apply"); };
         let erased = erased.cut.unwrap().position;
         assert_eq!(count_with_edep(&mut client, Some(written)).await, (0, Some(observed(90))));
@@ -2947,11 +2950,11 @@ use rtdb_adapter_server::data::service::DataRoutes;
             panic!("masked key must answer its point read");
         };
         assert_eq!(empty.edep_evidence, Some(observed(90)));
-        assert_eq!(typed_rows::decode(&definition(),
-            match empty.answers[0].answer.as_ref() {
-                Some(proto::answer::Answer::Rows(rows)) => &rows.arrow_ipc,
-                _ => panic!("expected point rows"),
-            }).unwrap().len(), 0);
+        let decoded = rtdb_adapter_api::typed::answer(&definition(), &empty.answers[0]).unwrap();
+        let rtdb_typed::query::Answer::Rows { rows, .. } = decoded.answer else {
+            panic!("expected point rows");
+        };
+        assert!(rows.is_empty());
 
         let query = proto::Query {
             predicate: Some(proto::Predicate {
