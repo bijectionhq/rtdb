@@ -48,6 +48,8 @@
 -- The keeper role may read and conditionally write those pool directory prefixes.
 -- Keepers provision the epoch-zero directory head and the empty zone root by create-only writes.
 -- A denied store operation refuses definitively with its operation and object.
+-- RTDB reports Logkeeper's storage denial and its own store's denial as the one storage permission refusal, which is never retried.
+-- A port that returns an RTDB store denial to Logkeeper keeps it a typed denial, never an unreachable or absent read.
 -- Missing required register data is a permanent integrity failure.
 -- A client encountering an HTTP 403 while reading hints in an unprovisioned zone receives the typed storage denial.
 -- An owner-feed Malformed is a definite, non-retryable refusal of the request.

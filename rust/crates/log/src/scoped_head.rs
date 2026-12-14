@@ -1285,6 +1285,9 @@ fn unreadable(error: Refusal) -> RegisterError {
 }
 
 fn cut_refusal(error: Anomaly) -> RegisterError {
+    if let Some(denied) = crate::register_denial(&error, logkeeper_contract::ObjectOperation::Get) {
+        return denied;
+    }
     let detail = error.message.unwrap_or_default();
     if crate::refusal::CUT_JUDGE_CODES.contains(&error.code) {
         RegisterError::Refused { code: crate::refusal::judge_code(&error.code).to_owned(), detail }
@@ -1828,6 +1831,19 @@ mod tests {
         for transient in [Refusal::NotFenced, Refusal::Punctured, Refusal::Fenced, Refusal::InvalidSegmentKey, Refusal::Unreachable] {
             assert_eq!(read_error(cut_refusal(crate::log_error(transient))), Refusal::Unreachable);
         }
+    }
+
+    #[test]
+    fn a_storage_denial_while_certifying_a_cut_stays_a_definite_storage_denial() {
+        use logkeeper_contract::ObjectOperation;
+        let keeper = Refusal::StorageDenied { operation: ObjectOperation::Put, object: "head/d/00/0000".to_owned() };
+        assert_eq!(read_error(cut_refusal(crate::log_error(keeper.clone()))), keeper);
+        let store: Anomaly = rtdb_blob::Error::PermissionDenied { key: "registers/x".to_owned(), message: "HTTP 403".to_owned() }.into();
+        let refused = read_error(cut_refusal(store));
+        assert_eq!(refused, Refusal::StorageDenied { operation: ObjectOperation::Get, object: "registers/x".to_owned() });
+        let anomaly = crate::log_anomaly(refused);
+        assert_eq!(anomaly.code, rtdb_blob::error::PERMISSION_DENIED);
+        assert_eq!(anomaly.retry(), rtdb_value::error::Retry::Never);
     }
 
     #[test]

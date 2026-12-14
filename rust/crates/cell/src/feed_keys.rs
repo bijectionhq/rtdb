@@ -11,7 +11,9 @@ impl BirthFeedKeys {
 }
 
 fn register_error(error: Anomaly) -> RegisterError {
-    if error.is(&Kind::Unavailable(UnavailableKind::OutcomeUnknown)) {
+    if let Some(denied) = rtdb_log::register_denial(&error, logkeeper_contract::ObjectOperation::Get) {
+        denied
+    } else if error.is(&Kind::Unavailable(UnavailableKind::OutcomeUnknown)) {
         RegisterError::Ambiguous
     } else if error.category() == AnomalyCategory::Busy {
         RegisterError::Busy
@@ -28,5 +30,20 @@ impl rtdb_log::scoped_head::FeedKeyLookup for BirthFeedKeys {
                 .await.map_err(register_error)?;
             Ok(birth.map_or_else(|| id.as_bytes().to_vec(), |record| record.value.feed_key))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use logkeeper_contract::ObjectOperation;
+
+    use super::*;
+
+    #[test]
+    fn a_denied_birth_record_read_is_a_typed_storage_denial_not_a_retried_failure() {
+        let denied: Anomaly = rtdb_blob::Error::PermissionDenied { key: "registers/rtdb/cell/c/db".into(), message: "HTTP 403".into() }.into();
+        assert_eq!(register_error(denied), RegisterError::denied(ObjectOperation::Get, "registers/rtdb/cell/c/db"));
+        let unknown = Anomaly::from_code(rtdb_value::error::Kind::Unavailable(UnavailableKind::OutcomeUnknown).code(), "lost reply");
+        assert_eq!(register_error(unknown), RegisterError::Ambiguous);
     }
 }

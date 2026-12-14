@@ -11,7 +11,7 @@ use rtdb_keys::{keyrings::LineageSecrets as KeyHomeSecrets, names::LineageId};
 use rtdb_blob::error::Error as StorageError;
 use rtdb_unit_store::passthrough::Passthrough;
 use rtdb_blob::key::ObjectKey;
-use {rtdb_value::error::{Anomaly, ForbiddenKind, Kind, Result}, rtdb_keys::lineage::{LineageSecret, LineageSecrets}, rtdb_budget::lru::Lru};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_keys::lineage::{LineageSecret, LineageSecrets}, rtdb_budget::lru::Lru};
 use uuid::Uuid;
 
 
@@ -155,7 +155,7 @@ impl Families {
 fn key_home_error(founder: Uuid, error: keyhome::Error) -> Anomaly {
     match error {
         keyhome::Error::Denied { operation, object } => Anomaly::from_code(
-            Kind::Forbidden(ForbiddenKind::PermissionDenied).code(), format!("The key home denied {operation} of {object}"),
+            rtdb_blob::error::PERMISSION_DENIED, format!("The key home denied {operation} of {object}"),
         ),
         keyhome::Error::Punctured => Anomaly::from_code(crate::errors::LINEAGE_DESTROYED,
             format!("The fork family of {founder} was destroyed with its last member")),

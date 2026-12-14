@@ -1,6 +1,7 @@
 //! Logkeeper's refusals, and the outcome of its writes, as the anomalies the control plane reports.
 
-use logkeeper_contract::{EndCause, Head, Refusal, WriteError};
+use logkeeper::RegisterError;
+use logkeeper_contract::{EndCause, Head, ObjectOperation, Refusal, WriteError};
 use rtdb_history::errors::{FRAME_EXTENSION_UNSUPPORTED, FRAME_HEADER, VERSION_UNMAPPED};
 use rtdb_value::error::{Anomaly, Code, Result};
 
@@ -53,6 +54,32 @@ pub(crate) fn judge_anomaly(code: &str, detail: String) -> Anomaly {
     }
 }
 
+/// The storage provider denied `operation` on `object`: the one typed storage permission refusal, whether Logkeeper's
+/// `StorageDenied` or RTDB's own store reported it. It is definite and never retried, and never reads as absence.
+pub fn storage_denied(operation: ObjectOperation, object: String) -> Anomaly {
+    Anomaly::from_code(rtdb_blob::error::PERMISSION_DENIED, format!("Storage denied {operation} of {object}"))
+        .with_context("operation", serde_json::Value::String(operation.to_string()))
+        .with_context("object", serde_json::Value::String(object))
+}
+
+/// The Logkeeper register denial `error` carries when it is a storage permission refusal, so a port that hands an
+/// RTDB anomaly back to Logkeeper keeps it typed instead of folding it into a retried `Failed`. An RTDB store denial
+/// names only its key, so `operation` names the request the port was making.
+pub fn register_denial(error: &Anomaly, operation: ObjectOperation) -> Option<RegisterError> {
+    if error.code != rtdb_blob::error::PERMISSION_DENIED {
+        return None;
+    }
+    let text = |name: &str| error.context.get(name).and_then(serde_json::Value::as_str);
+    let operation = text("operation")
+        .and_then(|named| OBJECT_OPERATIONS.into_iter().find(|known| known.to_string() == named))
+        .unwrap_or(operation);
+    let object = text("object").or_else(|| text("key")).or_else(|| text("path")).unwrap_or_default();
+    Some(RegisterError::denied(operation, object))
+}
+
+const OBJECT_OPERATIONS: [ObjectOperation; 5] =
+    [ObjectOperation::Get, ObjectOperation::Put, ObjectOperation::Delete, ObjectOperation::List, ObjectOperation::Versioning];
+
 pub fn fence_refused() -> Anomaly {
     Anomaly::from_code(crate::errors::FENCE_CERTIFICATE, "A head's root basis does not admit the end and chain it records")
 }
@@ -78,11 +105,7 @@ pub fn log_error(error: Refusal) -> Anomaly {
         Refusal::TailBeyondRoot { .. } | Refusal::RootBeyondTail { .. } | Refusal::Busy | Refusal::Full => crate::errors::REFUSED_BUSY,
         Refusal::NotFound | Refusal::RetiredUnborn { .. } | Refusal::Ended { .. } | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::CursorExpired { .. } => crate::errors::REFUSED_NOT_FOUND,
         Refusal::NotInScope => crate::errors::LOG_SCOPE,
-        Refusal::StorageDenied { operation, object } => {
-            return Anomaly::from_code(crate::errors::REFUSED_FORBIDDEN, format!("Storage denied {operation} of {object}"))
-                .with_context("operation", serde_json::Value::String(operation.to_string()))
-                .with_context("object", serde_json::Value::String(object.clone()));
-        }
+        Refusal::StorageDenied { operation, object } => return storage_denied(*operation, object.clone()),
         Refusal::NotWriter | Refusal::NotSilent { .. } | Refusal::Fenced | Refusal::Expired => {
             crate::errors::REFUSED_FORBIDDEN
         }
@@ -231,6 +254,20 @@ mod tests {
         }
         let not_writer = crate::segment_log::log_error(Refusal::NotWriter);
         assert_eq!(crate::segment_log::segment_log_error(not_writer).code, crate::errors::WRITER_FENCED);
+    }
+
+    #[test]
+    fn a_storage_denial_is_one_definite_typed_refusal_at_every_log_boundary() {
+        let refusal = Refusal::StorageDenied { operation: ObjectOperation::Get, object: "dir/c/d/p/head".to_owned() };
+        let segment = crate::segment_log::log_error(refusal.clone());
+        for error in [log_error(refusal.clone()), log_anomaly(refusal.clone()), crate::segment_log::segment_log_error(segment)] {
+            assert_eq!(error.code, rtdb_blob::error::PERMISSION_DENIED);
+            assert_eq!(error.retry(), Retry::Never);
+            assert_eq!(error.context["operation"], "get");
+            assert_eq!(error.context["object"], "dir/c/d/p/head");
+            assert_eq!(register_denial(&error, ObjectOperation::Put), Some(RegisterError::denied(ObjectOperation::Get, "dir/c/d/p/head")));
+        }
+        assert_eq!(register_denial(&log_error(Refusal::NotWriter), ObjectOperation::Get), None);
     }
 
     #[test]
