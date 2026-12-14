@@ -322,14 +322,18 @@ async fn hidden_commit_does_not_change_observable_global_progress() {
     let before = World::start(Difference::HiddenLabels, false).await;
     let after = World::start(Difference::HiddenLabels, false).await;
     let before_cut = applied_position(&before).await;
-    let mut operator = after.pg_client(OWNER, MAIN).await;
-    apply(
-        &mut operator,
-        "INSERT INTO governed_rows (_id, label, body, divisor) VALUES (19, X('707269766174652d62'), 'invisible', 0)",
-    )
-    .await;
+    let hidden = NativeClient::new(after.grpc.clone()).transact(authenticated(OWNER, native::TransactRequest {
+        database: MAIN.into(),
+        key: vec![35; 16],
+        ops: vec![native::Op { op: Some(native::op::Op::Put(native::Put {
+            table: format!("public.{GOVERNED}"),
+            rows: vec![protected_row(19, b"private-b", "invisible", 0, None)],
+            ..Default::default()
+        })) }],
+        ..Default::default()
+    })).await.unwrap().into_inner();
+    assert!(matches!(hidden.outcome, Some(native::receipt::Outcome::Then(_))) && !hidden.replayed, "{hidden:?}");
     after.running.flush(MAIN).await;
-    drop(operator);
     assert!(applied_position(&after).await > before_cut, "the hidden commit must advance the raw cut");
 
     let sql = "SELECT _id, body FROM governed_rows ORDER BY _id";
