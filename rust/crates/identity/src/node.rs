@@ -332,8 +332,7 @@ mod policy_tests {
         use crate::{NodeSubject, UrnSubjectCodec, local::LocalAuthority};
         use std::time::Duration;
 
-        let micros = std::sync::atomic::AtomicI64::new(2_000_000_000_000_000);
-        let wall: Arc<dyn rtdb_effects::WallClock> = Arc::new(rtdb_effects::manual::SharedWall::over(Arc::new(micros)));
+        let wall = rtdb_effects::manual::FixedWall::at_micros(2_000_000_000_000_000);
         let now = wall.now().to_system_time().unwrap();
         let authority = LocalAuthority::new(wall, Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
         let subject = NodeSubject::member(
