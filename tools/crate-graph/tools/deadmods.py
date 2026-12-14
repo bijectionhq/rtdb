@@ -186,10 +186,15 @@ def proof_source(root, file):
     return relative == 'verification' or relative.startswith('verification' + os.sep)
 
 
+def repository_root(workspace_root):
+    workspace = Path(workspace_root).resolve()
+    return workspace.parent if workspace.name == 'rust' else workspace
+
+
 def registered_proof_functions(workspace_root):
     """Production definitions named by a registered Verus area's requirements or controls."""
     workspace = Path(workspace_root).resolve()
-    repo = workspace.parent if workspace.name == 'rust' else workspace
+    repo = repository_root(workspace)
     functions = defaultdict(set)
     for path in sorted(repo.glob('verification/verus/*/area.json')):
         with path.open(encoding='utf-8') as stream:
