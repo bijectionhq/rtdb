@@ -162,7 +162,7 @@ impl GrantRoots {
     }
 
     /// Installs the grant-root stream's empty predecessor for fixtures that bypass Control start.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub async fn install_test_epoch(&self) -> Result<Uuid> {
         let incarnation = Uuid::from_u128(7);
         GrantRootRegisters::new(self.registers.objects()).install_epoch(&self.cell, incarnation).await?;

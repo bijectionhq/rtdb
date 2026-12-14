@@ -2060,7 +2060,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
     use uuid::Uuid;
 
     use super::super::Running;
-    use super::{Data, DecisionVisibility, Seat};
+    use super::{Data, DecisionVisibility, FlightServer, Seat};
 
     const DATABASE: Uuid = Uuid::from_u128(0x5254_4442_4552_4153);
     const PLACE: &[u8] = b"tenant";

@@ -8,6 +8,7 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 use rtdb_auth::AuthConfig;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_crypto::signed::Signed;
 use rtdb_pgwire::{ServerConfig, ServerHandle};
 use rtdb_trust::capability::{Chain, Coverage, Delegation, Leaf, PoolSigner, RootRef};
