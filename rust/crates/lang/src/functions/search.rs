@@ -261,6 +261,15 @@ fn f64_nullable() -> ResultRule {
     ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::F64))
 }
 
+fn document_result(result: LogicalType, args: &[LogicalType]) -> Result<LogicalType> {
+    let result = if args[0].unencoded() == LogicalType::Scalar(ScalarType::Utf8) {
+        result
+    } else {
+        result.maybe()
+    };
+    ResultRule::FixedNullable(result).derive(args)
+}
+
 /// Position of the optional analyzer literal argument in a search function call.
 pub fn analyzer_index(id: ScalarId, arity: usize) -> Option<usize> {
     match (id, arity) {
@@ -279,7 +288,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("match"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Variadic { min: 2, pattern: TypePattern::Any },
-                result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Bool)),
+                result: ResultRule::Derived(|args| document_result(LogicalType::Scalar(ScalarType::Bool), args)),
                 kernel: Kernel::Elementwise(eval_match),
                 volatility: Volatility::Immutable,
             }]),
@@ -307,7 +316,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("search_length"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Variadic { min: 1, pattern: TypePattern::Any },
-                result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::I64)),
+                result: ResultRule::Derived(|args| document_result(LogicalType::Scalar(ScalarType::I64), args)),
                 kernel: Kernel::Elementwise(eval_search_length),
                 volatility: Volatility::Immutable,
             }]),
@@ -317,7 +326,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("search_token_count"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Variadic { min: 1, pattern: TypePattern::Any },
-                result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::I64)),
+                result: ResultRule::Derived(|args| document_result(LogicalType::Scalar(ScalarType::I64), args)),
                 kernel: Kernel::Elementwise(eval_search_token_count),
                 volatility: Volatility::Immutable,
             }]),
@@ -337,7 +346,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("search_term_matches"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Variadic { min: 2, pattern: TypePattern::Any },
-                result: ResultRule::FixedNullable(LogicalType::list(LogicalType::Scalar(ScalarType::Bool))),
+                result: ResultRule::Derived(|args| document_result(LogicalType::list(LogicalType::Scalar(ScalarType::Bool)), args)),
                 kernel: Kernel::Elementwise(eval_search_term_matches),
                 volatility: Volatility::Immutable,
             }]),
@@ -476,5 +485,37 @@ mod tests {
         };
         assert_eq!(evaluate(ScalarId::SearchLength), Value::I64(40));
         assert_eq!(evaluate(ScalarId::SearchTokenCount), Value::I64(41));
+    }
+
+    #[test]
+    fn document_scalar_types_admit_null_for_non_text_documents() {
+        let catalog = FunctionCatalog::builtins();
+        let text = LogicalType::Scalar(ScalarType::Utf8);
+        let integer = LogicalType::Scalar(ScalarType::I64);
+        let mixed = LogicalType::from_legs([text.clone(), integer.clone()]);
+        let boolean = LogicalType::Scalar(ScalarType::Bool);
+        for (id, has_query, result) in [
+            (ScalarId::Match, true, boolean.clone()),
+            (ScalarId::SearchLength, false, integer.clone()),
+            (ScalarId::SearchTokenCount, false, integer.clone()),
+            (ScalarId::SearchTermMatches, true, LogicalType::list(boolean)),
+        ] {
+            for (document, expected) in [
+                (text.clone(), result.clone()),
+                (integer.clone(), result.clone().maybe()),
+                (mixed.clone(), result.clone().maybe()),
+                (text.clone().maybe(), result.clone().maybe()),
+                (LogicalType::Null, LogicalType::Null),
+            ] {
+                let mut args = vec![document];
+                if has_query {
+                    args.push(text.clone());
+                }
+                let Selected::Compute { result_type, .. } = catalog.select_scalar(id, &args).unwrap() else {
+                    panic!("expected a compute overload for {id:?}");
+                };
+                assert_eq!(result_type, expected, "{id:?} for {args:?}");
+            }
+        }
     }
 }
