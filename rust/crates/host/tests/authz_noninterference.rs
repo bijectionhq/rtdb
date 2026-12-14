@@ -968,7 +968,6 @@ async fn restricted_catalog_projects_the_visible_schema() {
 }
 
 #[tokio::test]
-#[ignore = "OPEN S3: numeric SQL metrics need isolation from hidden row allocation and work"]
 async fn hidden_writes_do_not_change_reported_metric_values() {
     let left = World::start(Difference::HiddenLabels, false).await;
     let right = World::start(Difference::HiddenLabels, true).await;
@@ -978,7 +977,7 @@ async fn hidden_writes_do_not_change_reported_metric_values() {
         "SELECT * FROM xt.metrics_counters",
         "SELECT name, tags, count FROM xt.metrics_timers",
     ] {
-        pair.compare(query, false, Expected::Either).await;
+        pair.compare(query, false, Expected::Rows(0)).await;
     }
     drop(pair);
     left.stop().await;

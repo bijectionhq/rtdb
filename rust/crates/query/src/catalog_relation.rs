@@ -409,6 +409,9 @@ fn catalog_pages(
     async_stream::try_stream! {
         let database = &scan.table.name.database;
         let metrics = match kind {
+            // A restricted reader's metric relations keep their schema and admit no sample.
+            SystemRelationId::MetricsTimers | SystemRelationId::MetricsGauges | SystemRelationId::MetricsCounters
+                if !context.catalog.samples_metrics() => Some(CatalogRows::new(Vec::new(), Arc::new(()))),
             SystemRelationId::MetricsTimers | SystemRelationId::MetricsGauges | SystemRelationId::MetricsCounters => {
                 let provider = context.catalog.system_providers.metrics.as_ref().ok_or_else(|| {
                     Anomaly::from_code(crate::errors::CATALOG_RUNTIME_UNAVAILABLE, "Metrics provider was not supplied")

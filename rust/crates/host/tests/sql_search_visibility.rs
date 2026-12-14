@@ -151,6 +151,7 @@ async fn restricted_catalog_binding_excludes_hidden_fields_and_governed_identiti
         "SELECT table_name FROM information_schema.tables WHERE table_name = 'docs'",
         "SELECT relname FROM pg_catalog.pg_class WHERE relname = 'docs'",
         "SELECT name FROM xt.indexes",
+        "SELECT name FROM xt.metrics_gauges",
     ] {
         assert_eq!(query(&history(false)?, [1], sql).await?, query(&mixed, [1], sql).await?, "{sql}");
         assert!(query(&mixed, [1], sql).await?.is_empty(), "{sql}");

@@ -50,7 +50,8 @@ use "./history.allium" as history
 -- Relation discovery for restricted readers omits governed table identities, their index declarations, and system relations that require unrestricted visibility.
 -- A restricted reader's catalog relations project exactly the relations discovery lists, each with the schema the reader's own binding gives it.
 -- Reading or binding a storage inventory or live inventory system relation, whose rows derive from stored rows, requires unrestricted row visibility and otherwise returns PermissionDenied.
--- The metrics gauge relation exposes process gauges and database gauges tagged with the session's database.
+-- For an unrestricted reader, the metric relations expose process series and database series tagged with the session's database.
+-- A restricted reader's metric relations keep their schemas and admit no sample, because every sample aggregates allocation and work over rows it cannot see, and its statements never sample telemetry.
 -- A direct session query binds against its admitted catalog.
 -- Prepared protocol execution keeps the same admitted catalog, pins, observation and delivery guard through rebinding.
 -- History supplies the selected log cut and its optional recorded data time.

@@ -410,6 +410,12 @@ impl CatalogSnapshot {
         Ok(!self.declared_schema_only(self.database(database)?, table))
     }
 
+    /// Whether the metric relations sample telemetry for this reader.
+    /// Every sample aggregates allocation and work over rows a restricted reader cannot see, so its projection is empty.
+    pub(crate) fn samples_metrics(&self) -> bool {
+        !self.restricts_schema
+    }
+
     pub(crate) fn require_system_relation(&self, id: SystemRelationId) -> Result<()> {
         if !authorization_catalog_is_available(id) {
             return Err(authorization_catalog_unavailable());
