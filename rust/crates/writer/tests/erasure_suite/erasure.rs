@@ -2466,9 +2466,14 @@ async fn erased_and_patched(cell: &Cell, parent: &WriterHandle) -> u64 {
 }
 
 #[tokio::test]
-async fn a_history_planned_before_an_ancestors_erase_and_published_after_its_patch_fails_the_audit_until_the_next_pass_drops_and_punctures_it() {
+async fn a_late_history_stays_hidden_and_is_punctured_when_its_publication_is_rooted() {
     let barrier = Arc::new(super::cell_logs::AppendBarrier::default());
     let (cell, parent, child, request, built) = a_childs_history_built_before_an_erase(Some(Arc::clone(&barrier))).await;
+    let artefacts: Vec<_> = built.derivations().iter()
+        .flat_map(|derivation| derivation.artefacts().iter().map(|(name, _)| *name))
+        .collect();
+    let [history] = artefacts.as_slice() else { panic!("expected one entity history") };
+    let history = rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(*history).unwrap()).unwrap();
     barrier.armed.store(true, std::sync::atomic::Ordering::SeqCst);
     let publish = child.publish_job(built, request.ledger);
     let erase = async {
@@ -2480,21 +2485,16 @@ async fn a_history_planned_before_an_ancestors_erase_and_published_after_its_pat
     let (published, position) = tokio::join!(publish, erase);
     assert_eq!(published.unwrap(), rtdb_catalog::Decision::Applied);
     child.retained_root(None).await.unwrap();
-    let histories = history_objects(&cell.reader(CHILD).await).await;
-    assert_eq!(histories.len(), 1, "the child reads the history past the patch of a file whose content now reads clean");
-
-    let audit = ErasureAudit::over(&cell.erasure()).audit_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
-    assert_eq!((audit.held_artefacts, audit.data_files), (1, 0),
-        "no content read finds the history, and its mark below the erase fails the audit: {audit:?}");
-    assert!(audit.failed());
+    assert!(history_objects(&cell.reader(CHILD).await).await.is_empty());
+    assert!(matches!(cell.units().read_object(&history, ObjectRead::Range(0..1)).await,
+        Err(rtdb_blob::error::Error::KeyPunctured { .. })));
+    let audit = ErasureAudit::over(&cell.erasure()).audit_erasures(DATABASE).await.unwrap();
+    assert_eq!(audit.get(&position), Some(&EraseAudit::default()));
 
     let second = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
-    assert_eq!(second.audit, Some(EraseAudit::default()), "{second:?}");
-    assert!(second.patched > 0 && second.punctured > 0, "{second:?}");
-    assert!(history_objects(&cell.reader(CHILD).await).await.is_empty(), "the pass drops the history from the child's view");
-    for history in &histories {
-        assert!(cell.units().read_object(history, ObjectRead::Range(0..1)).await.is_err(), "and punctures it");
-    }
+    assert!(second.reached.is_empty());
+    assert!(second.audit.is_none());
+    assert_eq!(second.punctured, 0);
 }
 
 #[tokio::test]

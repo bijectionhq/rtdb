@@ -2,7 +2,7 @@ use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_catalog::proto::publication;
-use rtdb_catalog::CatalogTrie;
+use rtdb_catalog::{CatalogTrie, NoSuccessors};
 use crate::footprint::{PageKind, Reach, Site, footprint};
 use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
 use rtdb_unit_store::unit_store::UnitStore;
@@ -150,8 +150,20 @@ impl<'a> EraseSwap<'a> {
                 for table in &tables {
                     let Some(slug) = catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { continue };
                     let tries = catalog.tries(table).await?;
+                    let originals = catalog.with_successors(Arc::new(NoSuccessors)).tries(table).await?;
+                    let stored: BTreeMap<_, _> = originals.files().iter().map(|file| (file.meta.object.name, &file.descriptor)).collect();
                     for file in tries.files() {
                         let descriptor = &file.descriptor;
+                        if let Some(original) = stored.get(&file.meta.object.name) {
+                            for (object, seal) in erased.hidden_artefacts(table, original, descriptor)? {
+                                if !scope.may_puncture(&object) || edits.contains_key(&object) { continue; }
+                                match self.storage.store().read_object(&object, ObjectRead::Range(0..1)).await {
+                                    Ok(_) => add_edit(&mut edits, object, seal, ObjectChange::Puncture(LeafPuncture::Whole)),
+                                    Err(rtdb_blob::error::Error::KeyPunctured { .. }) => {}
+                                    Err(error) => return Err(error.into()),
+                                }
+                            }
+                        }
                         let Some((original, seal, sealed_pages)) = data_object(descriptor, self.storage.incidents())? else { continue };
                         let source = sources.bind(file.source_catalog)?;
                         let index = pages.at(catalog, source);

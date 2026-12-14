@@ -520,6 +520,8 @@ rule FamilyReadAdmitsCommittedErase {
 -- Following a metadata successor exposes only derived files built for the resolved view.
 -- A sealed metadata replacement carries its authenticated successor key into the reader and builder's resolved view.
 -- The audit still checks the original view's replaced objects for physical reachability.
+-- Audit and patch planning inspect a late-published derived object still held in the original catalog after the followed view hides it.
+-- The erase pass punctures that stale object where the subtree has sole custody and preserves the followed metadata view.
 -- Other inspection failures propagate and supply no empty or clean result.
 
 -- Physical purge and its audit use the same committed ledger prefix as read admission and leave the due outstanding while a prepared suffix is visible.

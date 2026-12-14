@@ -188,6 +188,29 @@ impl Erased<'_> {
         let reached = footprint(&Site::File { table, file }, self.subjects, &Unrouted).await?;
         self.held(file, &reached)
     }
+
+    /// Old builds still named by the catalog even though following its metadata hides them.
+    pub(super) fn hidden_artefacts(
+        &self, table: &TableRef, stored: &publication::File, followed: &publication::File,
+    ) -> Result<Vec<(ObjectKey, rtdb_keys::names::UnitSeal)>> {
+        if !crate::footprint::may_hold(table, stored, self.subjects)? {
+            return Ok(Vec::new());
+        }
+        let visible = followed.artefacts.iter().filter_map(|artefact| artefact.object.as_ref())
+            .filter_map(|object| object.name.as_ref()).collect::<Vec<_>>();
+        let mut hidden = Vec::new();
+        for artefact in &stored.artefacts {
+            if !artefact.planned_before(*self.issuer.as_bytes(), self.position)
+                || artefact.object.as_ref().and_then(|object| object.name.as_ref()).is_some_and(|name| visible.contains(&name))
+            {
+                continue;
+            }
+            let (key, seal, _) = super::sealed_object(artefact.object.as_ref())?
+                .ok_or_else(|| super::corrupt("A hidden derived artefact has no sealed object"))?;
+            hidden.push((key, seal));
+        }
+        Ok(hidden)
+    }
 }
 
 pub(super) fn retired_router_sections(subjects: &ErasedSubjects) -> BTreeSet<[u8; 32]> {

@@ -39,8 +39,7 @@ use rtdb_erase_ledger::erase_ledger;
 pub struct EraseAudit {
     /// Data files read whose pages hold a version at or below `t_e` of an erased iid.
     pub data_files: usize,
-    /// Derived files a database of the subtree still reads that the erase's footprint reaches and whose builds were
-    /// planned before it, whatever their content: the erase pass drops and punctures each of them.
+    /// Derived files planned before this erase that remain in a reader's view or still open after the view hides them.
     pub held_artefacts: usize,
     /// Objects of an original whose metadata an erase of the issuer's replaced, which still open where no root outside
     /// the subtree reaches them: the file's metadata and derived files, built over the rows its patches erased.
@@ -325,8 +324,19 @@ impl<'a> ErasureAudit<'a> {
                     // An original only the subtree reads is read as it is stored, past its successors: a page of it
                     // holding an erased version must no longer open.
                     let originals = catalog.with_successors(Arc::new(NoSuccessors)).tries(table).await?;
+                    let tries = catalog.tries(table).await?;
+                    let followed: BTreeMap<_, _> = tries.files().iter().map(|file| (file.meta.object.name, &file.descriptor)).collect();
                     for file in originals.files() {
                         let descriptor = &file.descriptor;
+                        if let Some(view) = followed.get(&file.meta.object.name) {
+                            for (object, _) in erased.hidden_artefacts(table, descriptor, view)? {
+                                if scope.may_puncture(&object) && !held.contains(&object) && content.charge()
+                                    && let AuditVerdict::Unpunctured { object } = self.audit_puncture(object).await?
+                                {
+                                    held.insert(object);
+                                }
+                            }
+                        }
                         for held in descriptor.sections.iter().filter(|held| super::plan::retired_router_section(held, &routers)) {
                             let (object, _, _) = super::sealed_object(held.object.as_ref())?
                                 .ok_or_else(|| corrupt("A retired router section has no sealed object"))?;
@@ -351,7 +361,6 @@ impl<'a> ErasureAudit<'a> {
                             }
                         }
                     }
-                    let tries = catalog.tries(table).await?;
                     for file in tries.files() {
                         let descriptor = &file.descriptor;
                         let source = sources.bind(file.source_catalog)?;
