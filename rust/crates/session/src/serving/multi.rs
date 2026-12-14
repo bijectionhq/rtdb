@@ -273,8 +273,8 @@ impl FeedPort<'_> {
         self.0.placed.serve(async {
             let request = &request;
             request.poll_attachment(self.0.placed.watch_applied(), || self.0.placed.runtime_now(), cancellation, interrupted, || async move {
-                let head = self.0.placed.admitted_feed_head().await?;
-                let page = scope.changes(self.0.placed.change_source(&head), request).await?;
+                let (head, floor) = self.0.placed.admitted_change_head().await?;
+                let page = scope.changes(self.0.placed.change_source(&head, floor), request).await?;
                 let basis = rtdb_database::read_progress::InflightBasis::of(&head);
                 self.0.placed.handle().require_current_family(&basis).await?;
                 Ok(page)

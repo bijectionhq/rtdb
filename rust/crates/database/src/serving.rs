@@ -372,13 +372,13 @@ impl HostedDatabase {
         }
     }
 
-    /// Flushed files keep every batch, so a change feed reads from position zero.
-    pub fn change_source<'a>(&'a self, head: &'a CapturedHead) -> ChangeSource<'a> {
-        ChangeSource { head, storage: &self.storage, memory: &self.memory, floor: 0, generation: None }
+    /// The feed projects from the captured head under its admitted history floor.
+    pub fn change_source<'a>(&'a self, head: &'a CapturedHead, floor: u64) -> ChangeSource<'a> {
+        self.change_source_with(head, &self.storage, floor)
     }
 
-    fn change_source_with<'a>(&'a self, head: &'a CapturedHead, storage: &'a DatabaseFiles) -> ChangeSource<'a> {
-        ChangeSource { head, storage, memory: &self.memory, floor: 0, generation: None }
+    fn change_source_with<'a>(&'a self, head: &'a CapturedHead, storage: &'a DatabaseFiles, floor: u64) -> ChangeSource<'a> {
+        ChangeSource { head, storage, memory: &self.memory, floor, generation: None }
     }
 
     pub async fn replay_follower(&self) -> Result<()> {
@@ -526,8 +526,8 @@ impl HostedDatabase {
             request.require_limit()?;
             let request = &request;
             request.poll_attachment(self.watch_applied(), || self.runtime_now(), cancellation, interrupted, || async move {
-                let head = self.admitted_feed_head().await?;
-                let page = change_page(self.change_source_with(&head, storage), request, scope).await?;
+                let (head, floor) = self.admitted_change_head().await?;
+                let page = change_page(self.change_source_with(&head, storage, floor), request, scope).await?;
                 self.handle.require_current_family(&InflightBasis::of(&head)).await?;
                 Ok(page)
             }).await
@@ -899,8 +899,14 @@ impl HostedDatabase {
     }
 
     pub async fn admitted_feed_head(&self) -> Result<CapturedHead> {
+        Ok(self.admitted_change_head().await?.0)
+    }
+
+    /// The SQL change feed's masked head and the live floor governing its cursor.
+    pub async fn admitted_change_head(&self) -> Result<(CapturedHead, u64)> {
         let head = self.current_head().await?;
-        Ok(self.handle.admit_replica_read(None).await?.mask(&head))
+        let admission = self.handle.admit_replica_read(None).await?;
+        Ok((admission.mask(&head), admission.floor_in_force().unwrap_or(0)))
     }
 
     pub async fn adapter_witness_head(&self) -> Result<AdapterWitnessHead> {

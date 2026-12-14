@@ -218,7 +218,7 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
         Ok(basis.position())
     };
     request.require_limit()?;
-    let after = request.after.map(position).transpose()?.unwrap_or(0);
+    let after = request.after.map(position).transpose()?.unwrap_or(source.floor);
     if after < source.floor {
         return Err(Anomaly::from_code(crate::errors::CURSOR_EXPIRED, "The changes cursor is below the retained floor"));
     }
