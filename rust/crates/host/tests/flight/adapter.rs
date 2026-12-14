@@ -282,21 +282,19 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
     for (handle, credential) in [(1, authority(chain(read.clone()))), (2, authority(chain(protected.clone()))), (3, authority(String::new()))] {
         send(Command::RegisterAuthority(proto::RegisterAuthority { handle, credential: Some(credential) }));
     }
-    send(register(1, 1));
     send(register(2, 2));
     let mut request = Request::new(received);
-    request.metadata_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, chain(protected).parse().unwrap());
+    request.metadata_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, chain(protected.clone()).parse().unwrap());
     let mut replies = tokio::time::timeout(Duration::from_secs(5), client.changes(request)).await.unwrap().unwrap().into_inner();
-    for handle in [1, 2] {
-        assert!(matches!(next(&mut replies).await, Outcome::AuthorityRegistered(registered)
-            if registered.handle == handle && registered.lapses_at_micros == Some(expires_at.0)));
-    }
+    assert!(matches!(next(&mut replies).await, Outcome::AuthorityRefused(refused)
+        if refused.handle == 1 && matches!(refused.refusal.as_ref().and_then(|refusal| refusal.reason.as_ref()),
+            Some(Reason::Unsupported(unsupported)) if unsupported.feature == rtdb_auth::ROW_VISIBILITY)));
+    assert!(matches!(next(&mut replies).await, Outcome::AuthorityRegistered(registered)
+        if registered.handle == 2 && registered.lapses_at_micros == Some(expires_at.0)));
     assert!(matches!(next(&mut replies).await, Outcome::AuthorityRefused(refused)
         if refused.handle == 3 && matches!(refused.refusal.as_ref().and_then(|refusal| refusal.reason.as_ref()), Some(Reason::Unauthorized(_)))));
-    for id in [1, 2] {
-        assert!(matches!(next(&mut replies).await, Outcome::Registered(registration)
-            if registration.id == id && registration.after == after && registration.lapses_at_micros == Some(expires_at.0)));
-    }
+    assert!(matches!(next(&mut replies).await, Outcome::Registered(registration)
+        if registration.id == 2 && registration.after == after && registration.lapses_at_micros == Some(expires_at.0)));
     let put = |id: u8| Mutation::Put {
         table: table.clone(),
         row: PutRow {
@@ -313,11 +311,12 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
         .map(|event| (event.interest, event.id.as_ref())).collect();
     assert_eq!(events, [(2, &[1u8][..])]);
 
-    send(Command::RenewAuthority(proto::RenewAuthority { handle: 1, credential: Some(authority(chain(read))) }));
-    assert!(matches!(next(&mut replies).await, Outcome::AuthorityRenewed(renewed) if renewed.handle == 1));
-    send(Command::RenewAuthority(proto::RenewAuthority { handle: 1, credential: Some(authority(chain(protected))) }));
+    send(Command::RenewAuthority(proto::RenewAuthority { handle: 2, credential: Some(authority(chain(protected))) }));
+    assert!(matches!(next(&mut replies).await, Outcome::AuthorityRenewed(renewed) if renewed.handle == 2));
+    send(Command::RenewAuthority(proto::RenewAuthority { handle: 2, credential: Some(authority(chain(read))) }));
     assert!(matches!(next(&mut replies).await, Outcome::AuthorityRefused(refused)
-        if refused.handle == 1 && matches!(refused.refusal.as_ref().and_then(|refusal| refusal.reason.as_ref()), Some(Reason::Forbidden(_)))));
+        if refused.handle == 2 && matches!(refused.refusal.as_ref().and_then(|refusal| refusal.reason.as_ref()),
+            Some(Reason::Unsupported(unsupported)) if unsupported.feature == rtdb_auth::ROW_VISIBILITY)));
     let second = submit(3, vec![put(2)]).await;
     let Outcome::Page(page) = next(&mut replies).await else { panic!("the write after renewal produces a page") };
     assert_eq!(page.after, first);
