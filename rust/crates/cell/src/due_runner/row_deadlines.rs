@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use rtdb_value::coord::HOME_OWNER;
 use logkeeper_contract::{Head, Refusal, WriteError};
 use rtdb_budget::memory::MemoryBudget;
@@ -49,10 +51,9 @@ pub(super) async fn reconcile_timers(
 }
 
 pub(crate) async fn reconcile_restored(
-    registers: &Registers, pool: &Pool, db: Db, roots: RowDeadlineRoots, armed_by: &str,
+    registers: &Registers, pool: &Pool, db: Db, roots: RowDeadlineRoots, armed_by: &str, memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
-    let memory = MemoryBudget::new(1 << 20);
-    let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, pool, db);
+    let index = RowDeadlineIndex::new(registers.shared().objects(), memory, pool, db);
     let slots = index.all_slots(roots).await?;
     let armed = rtdb_row_deadlines::armed_timers(&slots);
     reconcile_timers(registers, pool, db, &armed, armed_by).await?;
@@ -62,22 +63,20 @@ pub(crate) async fn reconcile_restored(
 }
 
 pub(crate) async fn arm_fork(
-    registers: &Registers, pool: &Pool, db: Db, roots: RowDeadlineRoots, armed_by: &str,
+    registers: &Registers, pool: &Pool, db: Db, roots: RowDeadlineRoots, armed_by: &str, memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
-    let memory = MemoryBudget::new(1 << 20);
-    let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, pool, db);
+    let index = RowDeadlineIndex::new(registers.shared().objects(), memory, pool, db);
     index.visit_armed(roots, |row| async move { arm(registers, pool, db, &row, armed_by).await }).await
 }
 
 pub(crate) async fn stage_move(
-    registers: &Registers, guard: &crate::records::MoveGuard<'_>, roots: RowDeadlineRoots, armed_by: &str,
+    registers: &Registers, guard: &crate::records::MoveGuard<'_>, roots: RowDeadlineRoots, armed_by: &str, memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
     let db = guard.database;
     let to = guard.to;
-    let memory = MemoryBudget::new(1 << 20);
     let objects = registers.shared().objects();
-    let source = RowDeadlineIndex::new(objects, &memory, guard.from, db);
-    let destination = RowDeadlineIndex::new(objects, &memory, to, db);
+    let source = RowDeadlineIndex::new(objects, memory, guard.from, db);
+    let destination = RowDeadlineIndex::new(objects, memory, to, db);
     destination.copy_from(&source, roots).await?;
     let timers = registers.timers();
     let timers = &timers;
@@ -109,7 +108,8 @@ pub(crate) fn require_home_target(target: crate::due::DueTarget) -> Result<()> {
     Ok(())
 }
 
-pub(crate) async fn fire(registers: &Registers, logs: &PoolLog, marker: &DueMarker) -> Result<bool> {
+#[cfg(test)]
+async fn fire(registers: &Registers, logs: &PoolLog, marker: &DueMarker, memory: &Arc<MemoryBudget>) -> Result<bool> {
     if marker.pool.as_str() != logs.scope.pool.name.as_str() { return Err(invalid("The deadline marker is outside this pool")); }
     let (db, event_id) = marker.row_deadline_subject().ok_or_else(|| invalid("Malformed row deadline marker"))?;
     let Some(payload) = registers.timers().marker_name(marker).await? else { return Ok(true); };
@@ -118,12 +118,12 @@ pub(crate) async fn fire(registers: &Registers, logs: &PoolLog, marker: &DueMark
     if due.event_id != event_id || due.at_micros < 0 || pacing_millis(due.at_micros) > marker.at {
         return Err(invalid("The row deadline payload does not match the marker"));
     }
-    fire_timer(registers, logs, &marker.pool, db, &due).await
+    fire_timer(registers, logs, &marker.pool, db, &due, memory).await
 }
 
 /// Fires a deadline against Home's slot, and keeps its invitation and fired entry under Home.
 pub(crate) async fn fire_due(
-    registers: &Registers, logs: &PoolLog, pool: &Pool, db: Db, row: &crate::due::RowDeadlineDue,
+    registers: &Registers, logs: &PoolLog, pool: &Pool, db: Db, row: &crate::due::RowDeadlineDue, memory: &Arc<MemoryBudget>,
 ) -> Result<bool> {
     if pool.as_str() != logs.scope.pool.name.as_str() {
         return Err(invalid("The deadline pool does not match this pool log"));
@@ -133,11 +133,11 @@ pub(crate) async fn fire_due(
     if due.at_micros < 0 {
         return Err(invalid("The row deadline timestamp is negative"));
     }
-    fire_timer(registers, logs, pool, db, &due).await
+    fire_timer(registers, logs, pool, db, &due, memory).await
 }
 
 async fn fire_timer(
-    registers: &Registers, logs: &PoolLog, pool: &Pool, db: Db, due: &RowDeadlineTimer,
+    registers: &Registers, logs: &PoolLog, pool: &Pool, db: Db, due: &RowDeadlineTimer, memory: &Arc<MemoryBudget>,
 ) -> Result<bool> {
     let event_id = due.event_id;
     let log = logs.database(db.0);
@@ -149,8 +149,7 @@ async fn fire_timer(
         rtdb_log::log_error(if error == Refusal::NotFound { Refusal::Busy } else { error })
     })?;
 
-    let memory = MemoryBudget::new(1 << 20);
-    let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, pool, db);
+    let index = RowDeadlineIndex::new(registers.shared().objects(), memory, pool, db);
     let row = RowAddress { table: due.table.clone(), row_key: due.row_key.clone() };
 
     for _ in 0..8 {
@@ -301,6 +300,10 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+
+    async fn fire(registers: &Registers, logs: &PoolLog, marker: &DueMarker) -> Result<bool> {
+        super::fire(registers, logs, marker, &MemoryBudget::new(1 << 20)).await
+    }
     use crate::fired_dues::{FiredSelection, FiredTables};
     use crate::feed_keys::BirthFeedKeys;
     use rtdb_blob::{
@@ -331,6 +334,63 @@ mod tests {
             }
             self.inner.put_if(key, value, condition)
         }
+    }
+
+    #[test]
+    fn row_deadline_work_charges_the_shared_runtime_budget() {
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(0),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
+        det.block_on(async {
+            let pool = Pool::new("pool");
+            let cell = CellId::new("cell").unwrap();
+            let scope = Scope { cell: cell.clone(), pool: logkeeper_testkit::test_pool(pool.as_str()) };
+            let registers = Registers::in_memory();
+            let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell.clone()).unwrap();
+            let tier = LogTier::new(
+                keepers.port([1; 32], NodeId(1), cell.clone(), scope.pool.clone()), Arc::new(logkeeper::MemoryRegisters::new()),
+                Placement::Static(keepers.members()), cell, scope.pool.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+                keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+            ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
+            let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
+                .with_scoped_heads(tier.scoped_heads());
+            let db = Db(Uuid::from_u128(1));
+            let log = logs.database(db.0);
+            let created = log.create(Bytes::from_static(b"root")).await.unwrap();
+            let memory = MemoryBudget::new(1 << 20);
+            let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, &pool, db);
+            let timer = RowDeadlineTimer {
+                target: rtdb_row_deadlines::DueTarget::Unsharded,
+                table: TableRef::new("app", "jobs"), row_key: b"one".to_vec(),
+                role: "ready".into(), event_id: Uuid::from_u128(2), at_micros: 0,
+            };
+            let row = RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() };
+            let mut slots = Slots::default();
+            slots.edit(&timer.role, Edit::Set { at_micros: 0 }, || timer.event_id).unwrap();
+            let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row.clone(), slots)])).await.unwrap();
+            let head = log.compare_row_deadline_roots(created, roots).await.unwrap();
+            let due = crate::due::RowDeadlineDue::from(&timer);
+            let marker = DueMarker::of_row_deadline(pool.clone(), db, &timer);
+
+            let reservation = memory.reserve(memory.limit_bytes()).unwrap();
+            let blocked = rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED;
+            assert_eq!(arm_fork(&registers, &pool, db, roots, "test", &memory).await.unwrap_err().code, blocked);
+            assert_eq!(reconcile_restored(&registers, &pool, db, roots, "test", &memory).await.unwrap_err().code, blocked);
+            assert_eq!(fire_due(&registers, &logs, &pool, db, &due, &memory).await.unwrap_err().code, blocked);
+            assert!(registers.timers().marker_name(&marker).await.unwrap().is_none());
+            assert_eq!(log.head().await.unwrap(), head);
+
+            drop(reservation);
+            arm_fork(&registers, &pool, db, roots, "test", &memory).await.unwrap();
+            assert!(registers.timers().marker_name(&marker).await.unwrap().is_some());
+            assert!(fire_due(&registers, &logs, &pool, db, &due, &memory).await.unwrap());
+            let RowDeadlineHead::Open(fired) = RowDeadlineHead::from_head(&log.head().await.unwrap()).unwrap()
+                else { panic!("expected an open head"); };
+            reconcile_restored(&registers, &pool, db, fired, "test", &memory).await.unwrap();
+            assert!(registers.timers().marker_name(&marker).await.unwrap().is_none());
+            assert_eq!(index.slots(fired, &row).await.unwrap().get(&timer.role).unwrap().schedule().event_id, timer.event_id);
+        });
     }
 
     #[test]
@@ -495,7 +555,7 @@ mod tests {
                 let roots = index.stage_rows(RowDeadlineRoots::default(), staged).await.unwrap();
                 log.compare_row_deadline_roots(created, roots).await.unwrap();
                 for due in &dues {
-                    assert!(fire_due(&registers, &logs, &pool, home, due).await.unwrap());
+                    assert!(fire_due(&registers, &logs, &pool, home, due, &memory).await.unwrap());
                 }
 
                 let heads = HeadAccess::new(registers.clone(), Arc::new(SinglePool(logs.clone())), None, Cell::new(cell_id.as_str()));
@@ -1201,7 +1261,7 @@ mod tests {
         let restore_at = restored_head.value.recorded().0;
         let RowDeadlineHead::Open(restored_roots) = log.read_row_deadline_head(&restored_head).await.unwrap()
             else { panic!("expected open head after cold restore"); };
-        reconcile_restored(&registers, &pool, db, restored_roots, "test").await.unwrap();
+        reconcile_restored(&registers, &pool, db, restored_roots, "test", &storage.settings().memory).await.unwrap();
 
         let expected_rekeyed = restored_deadline_event_id(fire_above_id, restore_at, r1.basis.position());
         assert_ne!(expected_rekeyed, fire_above_id);

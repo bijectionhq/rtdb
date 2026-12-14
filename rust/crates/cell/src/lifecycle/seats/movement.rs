@@ -66,7 +66,9 @@ impl Seats {
         }
         let timers = self.registers.timers();
         timers.stage_database_move(&guard, db).await?;
-        crate::due_runner::row_deadlines::stage_move(&self.registers, &guard, roots, self.node.as_str()).await?;
+        crate::due_runner::row_deadlines::stage_move(
+            &self.registers, &guard, roots, self.node.as_str(), &self.databases.opener().settings().memory,
+        ).await?;
         self.registers.fired_dues().stage_database_move(&guard, db).await?;
         guard.check().await?;
         if let Err(error) = log.adopt_move_at(&old, fence.id()?).await

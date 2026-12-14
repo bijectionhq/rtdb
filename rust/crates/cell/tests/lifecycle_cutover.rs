@@ -1227,6 +1227,7 @@ fn due_harness_on(registers: rtdb_cell::registers::Registers) -> DueHarness {
         pool: Pool::new("p1"),
         acts: acts.clone(),
         registers: registers.clone(),
+        memory: rtdb_budget::memory::MemoryBudget::new(1 << 20),
         log: test_pool_log(),
         work: work.clone(),
         disposal: Arc::new(NoControlProcess),

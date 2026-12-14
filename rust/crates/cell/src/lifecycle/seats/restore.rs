@@ -158,6 +158,7 @@ impl Seats {
                 db,
                 roots,
                 self.node.as_str(),
+                &self.databases.opener().settings().memory,
             )
             .await?;
         }

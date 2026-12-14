@@ -89,7 +89,7 @@ impl Seats {
             && roots.slots.is_some()
         {
             crate::due_runner::row_deadlines::arm_fork(
-                &self.registers, &self.pool, db, roots, self.node.as_str(),
+                &self.registers, &self.pool, db, roots, self.node.as_str(), &self.databases.opener().settings().memory,
             ).await?;
         }
         let birth = log.birth_evidence(&observed.head.value).await?;

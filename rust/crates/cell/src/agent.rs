@@ -399,6 +399,7 @@ impl Agent {
         });
         let exit = CancellationToken::new();
         let mover = Arc::new(Mover::new(network, identity, Arc::clone(&wall), residency.clone(), presence.clone(), options.drain_per_second, exit.clone())?);
+        let due_memory = Arc::clone(&databases.opener().settings().memory);
         let pool_work = Arc::new(NodePoolDueWork::new(
             Arc::clone(&wall),
             cell_id.clone(),
@@ -414,6 +415,7 @@ impl Agent {
             pool: pool.clone(),
             acts: Arc::clone(residency.acts()),
             registers: registers.clone(),
+            memory: due_memory,
             log,
             work: pool_work,
             disposal: register_disposal,

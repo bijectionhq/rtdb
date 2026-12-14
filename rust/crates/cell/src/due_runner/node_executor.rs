@@ -475,6 +475,7 @@ pub struct NodeDueParts {
     pub pool: Pool,
     pub acts: Arc<LifecycleActs>,
     pub registers: Registers,
+    pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
     pub log: PoolLog,
     pub work: Arc<dyn PoolDueWork>,
     /// Where a claimed `register_disposal` invitation's registers are disposed: the control process
@@ -488,6 +489,7 @@ pub struct NodeDueExecutor {
     pool: Pool,
     acts: Arc<LifecycleActs>,
     registers: Registers,
+    memory: Arc<rtdb_budget::memory::MemoryBudget>,
     log: PoolLog,
     work: Arc<dyn PoolDueWork>,
     disposal: Arc<dyn RegisterDisposal>,
@@ -500,6 +502,7 @@ impl NodeDueExecutor {
             pool: parts.pool,
             acts: parts.acts,
             registers: parts.registers,
+            memory: parts.memory,
             log: parts.log,
             work: parts.work,
             disposal: parts.disposal,
@@ -700,7 +703,7 @@ impl DueExecutor for NodeDueExecutor {
 
     async fn fire_row_deadline(&self, db: Db, row: &RowDeadlineDue) -> Result<()> {
         if self.work.convert_reaction_due(db, row).await? { return Ok(()); }
-        let fired = row_deadlines::fire_due(&self.registers, &self.log, &self.pool, db, row).await?;
+        let fired = row_deadlines::fire_due(&self.registers, &self.log, &self.pool, db, row, &self.memory).await?;
         if !fired && !self.work.convert_reaction_due(db, row).await? {
             return Err(log_error(Refusal::Busy));
         }

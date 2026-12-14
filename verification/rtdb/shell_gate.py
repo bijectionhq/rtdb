@@ -21645,7 +21645,7 @@ class ShellTests(unittest.TestCase):
             ("Every explicit retired row target refuses even when it names owner zero",
              "    if !target.is_unsharded() {", "    if matches!(target, crate::due::DueTarget::Shard(1..)) {"),
             ("Direct row fire refuses the target before publishing a fire",
-             "    require_home_target(due.target)?;\n    if due.event_id", "    if due.event_id"),
+             "    require_home_target(due.target)?;\n    if due.at_micros", "    if due.at_micros"),
             ("Fired-index verification refuses a retired target before standing or forgetting",
              "        crate::due_runner::row_deadlines::require_home_target(due.timer.target)?;\n", ""),
             ("Only Home router retirement and condemned rewrites decode as executable erase invitations",

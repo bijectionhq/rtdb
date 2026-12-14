@@ -699,6 +699,7 @@ pub fn node(
         node_heads,
         rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
     ));
+    let due_memory = Arc::clone(&databases.opener().settings().memory);
     let pool_work = Arc::new(NodePoolDueWork::new(
         Arc::clone(effects.wall()),
         cell.clone(),
@@ -714,6 +715,7 @@ pub fn node(
         pool: pool.clone(),
         acts: Arc::clone(&acts),
         registers: registers.clone(),
+        memory: due_memory,
         log: log.clone(),
         work: pool_work,
         disposal: Arc::new(NoControlProcess),
