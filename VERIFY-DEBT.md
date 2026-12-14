@@ -7308,6 +7308,9 @@ Rust regressions and the new static mutation control are written and remain unru
   Run `cargo test --locked -p rtdb-cell --lib home_writer_evidence_checks_the_exact_peer_and_expires_before_frame_release`, `cargo test --locked -p rtdb-cell --lib a_later_name_page_progresses_while_earlier_point_reads_stall` and `cargo test --locked -p rtdb-host --features hosted --test cell idle_owner`.
   Run `cargo test --locked -p rtdb-host --features hosted --test cell a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner`.
   Qualify the wrong-node, wrong-writer and refresh-equality controls at the owner opening and the local-advertisement versus remote-publication access boundary.
+- pc-d37 exact adapter handoff successor.
+  Run `cargo test --locked -p rtdb-cell --lib handoff_releases_the_pinned_frame_only_to_the_authenticated_rank_successor`.
+  Qualify the wrong-node, wrong-writer and refresh-equality controls for the outbound `SealHandoff` frame.
 ## Erase B Wave 3 · founder opening, CAS predecessor and recorded anchor rotation
 
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib founder_authority`, `cargo test --locked -p rtdb-cell --lib founder_trust_rotation_preserves_historical_openings_and_requires_the_recorded_successor` and `cargo test --locked -p rtdb-cell --lib a_hosted_create_with_no_committed_founder_cannot_birth_a_database`.

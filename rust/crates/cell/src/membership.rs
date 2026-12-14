@@ -54,7 +54,7 @@ pub enum HomeWriter {
     Unknown,
 }
 
-/// A checked advertisement for a writer in the Home's exact cell and pool.
+/// A checked advertisement for a writer in an exact cell and pool.
 pub struct WriterPeer {
     cell: Cell,
     pool: Pool,
@@ -65,6 +65,13 @@ pub struct WriterPeer {
 }
 
 impl WriterPeer {
+    fn observed(cell: &Cell, pool: &Pool, record: &MemberRecord, valid_before: Millis) -> Option<Self> {
+        Some(Self {
+            cell: cell.clone(), pool: pool.clone(), node: record.node.clone(),
+            writer: record.writer_key()?, addr: record.addr().to_owned(), valid_before,
+        })
+    }
+
     pub fn pool(&self) -> &Pool { &self.pool }
 
     pub fn addr(&self) -> &str { &self.addr }
@@ -594,10 +601,16 @@ impl Membership {
         if tokio::time::Instant::now() >= deadline || clock() >= valid_before {
             return Ok(HomeWriter::Unknown);
         }
-        Ok(HomeWriter::Live(WriterPeer {
-            cell: cell.clone(), pool: pool.clone(), addr: record.addr().to_owned(),
-            node: record.node, writer, valid_before,
-        }))
+        Ok(WriterPeer::observed(cell, pool, &record, valid_before).map_or(HomeWriter::Unknown, HomeWriter::Live))
+    }
+
+    pub(crate) fn handoff_successor(
+        &self, cell: &Cell, pool: &Pool, key: &str, source: &NodeId, now: Millis,
+    ) -> Option<WriterPeer> {
+        let view = self.pool(pool)?;
+        let target = view.rank(key, now, None).into_iter().find(|candidate| candidate.key.node != *source)?;
+        let valid_before = view.refresh_by().min(target.record.expires_at_millis);
+        WriterPeer::observed(cell, pool, &target.record, valid_before)
     }
 
     /// Admit a TLS-authenticated data peer against its exact advertisement after the read settles.

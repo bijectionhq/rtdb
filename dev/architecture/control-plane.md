@@ -8,6 +8,7 @@ Spec: [control-plane.allium](../../spec/control-plane.allium) · Lean namespace:
 Home writer lookup gives the idle time client a Membership projection bound to the selected cell, pool, node and writer key.
 It can inspect exact advertisements in the local pool and uses a joined publication for a different pool.
 The client checks the selected identity and the earlier of the lease expiry and any publication refresh deadline after TLS, before writing the owner opening.
+An adapter handoff uses the same membership evidence for its ranked successor, excludes the source node and sends the pinned predecessor only after that successor authenticates.
 `rtdb-standing` owns `Standing`, its head-annex codec and the receipt key retained for Resume.
 The desk's admission module checks caller authority and request policy before reserving a receipt, rechecks the pool watermark before dispatch, and returns the recorded outcome when a retry races with a completed receipt.
 The in-process founder raise first checks the Control caller and ownership of the retry key.

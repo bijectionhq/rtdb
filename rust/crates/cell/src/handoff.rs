@@ -4,7 +4,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_store::register::{Db, NodeId as MemberNode, Pool};
+use rtdb_store::register::{Cell, Db, NodeId as MemberNode, Pool};
 use rtdb_effects::WallClock;
 use logkeeper_contract::KeyDigest;
 use rtdb_identity::NodeIdentity;
@@ -45,15 +45,17 @@ impl HandToSuccessor {
     }
 
     async fn seal_successor(&self, db_id: DatabaseId, handed: u64, last_writer: KeyDigest) -> Result<()> {
-        let successor = self.membership.pool(&self.pool).into_iter()
-            .flat_map(|snapshot| snapshot.rank(&Db(db_id.uuid()).to_string(), crate::wall_millis(self.wall.as_ref()), None))
-            .find(|candidate| candidate.key.node != self.member).ok_or_else(|| {
-            Anomaly::from_code(crate::errors::HANDOFF_SUCCESSOR, "No other node of the pool ranks for the database")
-        })?;
+        let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
+        let key = Db(db_id.uuid()).to_string();
+        let now = crate::wall_millis(self.wall.as_ref());
+        let successor = self.membership.handoff_successor(&cell, &self.pool, &key, &self.member, now)
+            .ok_or_else(|| Anomaly::from_code(
+                crate::errors::HANDOFF_SUCCESSOR, "No other node of the pool ranks for the database",
+            ))?;
         let request = Request::SealHandoff { db_id, handed, last_writer };
-        match self.dialer.request(successor.record.addr(), &request).await?.0 {
+        match self.dialer.request_writer_peer(&successor, &request).await? {
             Answer::Verdict(Verdict::Accept { .. }) => Ok(()),
-            other => Err(Anomaly::from_code(crate::errors::HANDOFF_SEAL, format!("{} did not seal over {db_id} ({other:?})", successor.record.addr()))),
+            other => Err(Anomaly::from_code(crate::errors::HANDOFF_SEAL, format!("{} did not seal over {db_id} ({other:?})", successor.addr()))),
         }
     }
 }
@@ -123,28 +125,43 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_handoff_asks_the_rank_successor_to_seal_rather_than_its_own_node() {
+    async fn handoff_releases_the_pinned_frame_only_to_the_authenticated_rank_successor() {
         let wall = rtdb_effects::system::wall();
         let authority = rtdb_identity::local::LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
-        let (old, successor) = (certified(&authority).await, certified(&authority).await);
+        let (old, successor, other) = (certified(&authority).await, certified(&authority).await, certified(&authority).await);
         let network = Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic()));
         let listener = network.bind(rtdb_net::NetAddress::ephemeral_memory()).await.unwrap();
         let addr = listener.local_addr().to_string();
         let recorded = Arc::new(Recorded::default());
         let cancellation = CancellationToken::new();
-        tokio::spawn(crate::peer::serve(listener, network.monotonic().clone(), successor.clone(), Arc::clone(&wall), Arc::clone(&recorded) as Arc<dyn Handler>, cancellation.clone()));
+        let server = tokio::spawn(crate::peer::serve(listener, network.monotonic().clone(), successor.clone(), Arc::clone(&wall), Arc::clone(&recorded) as Arc<dyn Handler>, cancellation.clone()));
 
-        let database = uuid::Uuid::from_u128(0x77);
+        let database = DatabaseId::from_log_number(0x77);
         let membership = Arc::new(Membership::default());
-        let now = wall.now().as_millis();
+        let hook = HandToSuccessor::new(network, &old, Arc::clone(&membership), Arc::clone(&wall)).unwrap();
+        let now = crate::wall_millis(wall.as_ref());
         let expires = now + 60_000;
-        let members = vec![member(&old, "127.0.0.1:1".into(), expires), member(&successor, addr, expires)];
-        membership.replace(&Pool::new("pool"), None, Some(crate::membership::PoolView::published(1, now, expires, members)));
-        let hook = HandToSuccessor::new(network, &old, membership, wall).unwrap();
-        hook.seal_successor(DatabaseId::from(database), 7, [1; 32]).await.unwrap();
-        cancellation.cancel();
+        let pool = Pool::new("pool");
+        let source = member(&old, "[::1]:1".into(), expires);
+        let correct = member(&successor, addr.clone(), expires);
+        let mut wrong_key = correct.clone();
+        let MemberRole::Node { writer_key, .. } = &mut wrong_key.role else { unreachable!() };
+        *writer_key = other.key().digest();
+        for (index, wrong) in [member(&other, addr, expires), wrong_key].into_iter().enumerate() {
+            let held = membership.pool(&pool);
+            let view = crate::membership::PoolView::published(index as u64 + 1, now, expires, vec![source.clone(), wrong]);
+            membership.replace(&pool, held.as_deref(), Some(view));
+            let error = hook.seal_successor(database, 7, [1; 32]).await.unwrap_err();
+            assert_eq!(error.code, crate::errors::WRITER_MOVING);
+            assert!(recorded.0.lock().is_empty());
+        }
+        let held = membership.pool(&pool);
+        let view = crate::membership::PoolView::published(3, now, expires, vec![source, correct]);
+        membership.replace(&pool, held.as_deref(), Some(view));
+        hook.seal_successor(database, 7, [1; 32]).await.unwrap();
+        assert_eq!(*recorded.0.lock(), vec![Request::SealHandoff { db_id: database, handed: 7, last_writer: [1; 32] }]);
 
-        assert_eq!(*recorded.0.lock(), vec![Request::SealHandoff { db_id: DatabaseId::from(database), handed: 7, last_writer: [1; 32] }],
-            "the old writer's node never seals over its own handoff");
+        cancellation.cancel();
+        server.await.unwrap().unwrap();
     }
 }

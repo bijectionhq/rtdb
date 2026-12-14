@@ -316,6 +316,17 @@ impl Dialer {
         self.exchange(stream, addr, request).await
     }
 
+    pub(crate) async fn request_writer_peer(
+        &self, member: &crate::membership::WriterPeer, request: &Request,
+    ) -> Result<Answer> {
+        let addr = member.addr();
+        let (stream, peer) = self.dial(addr).await?;
+        if !member.authenticates(&peer, crate::wall_millis(self.wall.as_ref())) {
+            return Err(Anomaly::from_code(crate::errors::WRITER_MOVING, "The selected member changed; retry"));
+        }
+        self.exchange(stream, addr, request).await
+    }
+
     pub(crate) async fn request_control_member(
         &self, records: &crate::records::ControlRecords, member: &crate::membership::ControlMember, request: &Request,
     ) -> Result<Answer> {

@@ -156,6 +156,30 @@
       "forbid": {
         "membership deadlines and freshness never use the recorded census moment": "\\b(?:census_moment|commit_ts)\\b"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/handoff.rs"
+      ],
+      "require": {
+        "the pinned handoff uses only the membership-selected successor": "let successor = self\\.membership\\.handoff_successor\\(&cell, &self\\.pool, &key, &self\\.member, now\\)[\\s\\S]*?let request = Request::SealHandoff \\{ db_id, handed, last_writer \\};\\s*match self\\.dialer\\.request_writer_peer\\(&successor, &request\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/membership.rs"
+      ],
+      "require": {
+        "the handoff rank excludes the source and bounds the evidence by the publication and the lease": "fn handoff_successor\\([\\s\\S]*?let view = self\\.pool\\(pool\\)\\?;\\s*let target = view\\.rank\\(key, now, None\\)\\.into_iter\\(\\)\\.find\\(\\|candidate\\| candidate\\.key\\.node != \\*source\\)\\?;\\s*let valid_before = view\\.refresh_by\\(\\)\\.min\\(target\\.record\\.expires_at_millis\\);\\s*WriterPeer::observed\\(cell, pool, &target\\.record, valid_before\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/peer.rs"
+      ],
+      "require": {
+        "the selected writer peer is rechecked after TLS before the framed exchange": "async fn request_writer_peer\\([\\s\\S]*?let addr = member\\.addr\\(\\);\\s*let \\(stream, peer\\) = self\\.dial\\(addr\\)\\.await\\?;\\s*if !member\\.authenticates\\(&peer, crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)\\s*\\{\\s*return Err\\([\\s\\S]*?\\}\\s*self\\.exchange\\(stream, addr, request\\)\\.await"
+      }
     }
   ]
 }
