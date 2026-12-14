@@ -5764,6 +5764,13 @@ No shared descriptor source changed in S3E.
 | `dated-work-admission` · positive unit evidence | ADDED BINDING | Every selected unit opens a committed admission or a first mint at the exact own predecessor. A policy change can affect only first mints. |
 | `dated-work-admission` · exclusive cutoff | ADDED BINDING | A fresh witnessed lower bound must precede the request and all applicable unit expiries. The batch records the original writer stamp and the first mint's fixed expiry. |
 
+## Erase B E2 · witnessed Replica inventory
+
+| Binding | Disposition | Check |
+| --- | --- | --- |
+| `recovery-certificate` · complete frozen shipment coverage | STRENGTHENED | The gated settlement entry takes the exact erase and authenticates its frozen inventory against the quorum-selected family state. Unknown inventory stays pending. |
+| `recovery-certificate` · exact bucket evidence | STRENGTHENED | Each returned disposition must match its registered bucket and generations. A missing outage timestamp stays pending. |
+
 ## Cell membership dispatch and caller deadline
 
 | Prior law | Disposition | Binding and mutation controls |

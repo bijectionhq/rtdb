@@ -7650,6 +7650,9 @@ Rust regressions and the new static mutation control are written and remain unru
 ## Erase B Wave 3 · pending Replica transport
 
 - Updated and unrun: `cargo test --locked -p rtdb-adapter-server --lib adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_its_receipt` checks the outage names and timestamps stay on the Pending arm.
+- Written and unrun: `cargo test --locked -p rtdb-keys --lib replica_settlement_requires_the_committed_frozen_inventory_and_its_exact_buckets` and `cargo test --locked -p rtdb-keys --lib replica_reports_unavailable_regions_and_waits_for_escrow_and_material`.
+  The new entry distinguishes an authenticated empty inventory from unknown or still-open coverage and refuses evidence for a substituted bucket generation.
+  Run the written static mutation controls in `ShellTests.test_replica_frozen_inventory_mutants`.
 - Run the hosted regional purge outage and restoration cases after the qualified shipment and destruction journals are mounted. Verify that every physical Replica copy stays owed and that no Purged receipt can be archived during the typed outage.
 
 ## Erase B Wave 3 · lost witness identity

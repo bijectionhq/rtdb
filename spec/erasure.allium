@@ -9,6 +9,9 @@
 -- The minimum admitted expiry bounds keeper submission of the exact selected effect.
 -- An authorized original committed retry opens that outcome before fresh-work admission.
 -- In the bucketed recovery epoch, the frozen shipment inventory supplies the complete Replica settlement scope.
+-- The Replica owner opens that exact erase's frozen inventory from a quorum-selected committed family head.
+-- An unavailable or still-open inventory supplies no terminal evidence, while a certified empty inventory supplies an empty scope.
+-- Journal evidence must name each exact bucket and its generations from that inventory.
 -- Replica stays pending until both regions report durable bucket tombstones, escrow has irreversibly expired and all issued material has settled.
 -- With all regions available, the qualified settlement bound is the recovery window plus bucket width plus deletion latency.
 -- After the available regions settle, the typed partial state names each unavailable region and the beginning of its outage.

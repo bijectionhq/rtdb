@@ -20503,6 +20503,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("dated-work-admission", law, original, (mutant,))
 
+    def test_replica_frozen_inventory_mutants(self):
+        for law, original, mutant in (
+            ("unknown shipment coverage cannot settle the replica surface",
+             "journal.frozen_shipments(&head, erase).await? else {\n            return Ok(Self::Pending);",
+             "journal.frozen_shipments(&head, erase).await? else {\n            return Ok(Self::Settled);"),
+            ("the exact frozen bucket is required for every settlement record",
+             "if settlement.bucket != bucket {",
+             "if settlement.bucket.database != bucket.database {"),
+        ):
+            self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
+
     def test_n1_idle_floor_mutants(self):
         shell = "n1-idle-floor"
         for law, original, mutant in (

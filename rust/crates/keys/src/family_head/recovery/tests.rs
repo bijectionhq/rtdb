@@ -270,9 +270,8 @@ fn the_checked_base_must_reproduce_every_certified_issuer_mark() {
 fn replica_reports_unavailable_regions_and_waits_for_escrow_and_material() {
     use RegionalSettlement::{Pending, TombstoneAndIssuedMaterialSettled, UnavailableSince};
 
-    let bucket = bucket();
     let mut progress = [BucketSettlement {
-        bucket: &bucket,
+        bucket: bucket(),
         regional: [TombstoneAndIssuedMaterialSettled, UnavailableSince(Timestamp(33))],
         escrow_irreversibly_expired: false,
         other_issued_material_settled: true,
@@ -289,6 +288,8 @@ fn replica_reports_unavailable_regions_and_waits_for_escrow_and_material() {
         ReplicaSettlement::from_frozen_shipments(&progress),
         ReplicaSettlement::UnavailableRegions(BTreeMap::from([("west".into(), Timestamp(33))])),
     );
+    progress[0].regional[1] = UnavailableSince(Timestamp::MIN);
+    assert_eq!(ReplicaSettlement::from_frozen_shipments(&progress), ReplicaSettlement::Pending);
     progress[0].regional[1] = TombstoneAndIssuedMaterialSettled;
     assert_eq!(ReplicaSettlement::from_frozen_shipments(&progress), ReplicaSettlement::Settled);
 

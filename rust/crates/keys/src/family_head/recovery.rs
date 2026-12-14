@@ -5,7 +5,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc};
 use async_trait::async_trait;
 use rtdb_blob::ObjectKey;
 use rtdb_crypto::{PublicKey, Signer};
-use rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
+use rtdb_value::{coord::Cut, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -28,6 +28,11 @@ impl RecoveryActivation {
     pub fn require() -> Result<Self> {
         Err(Anomaly::from_code(KEY_HOME, "Bucketed family recovery has not passed the activation gate"))
     }
+}
+
+#[cfg(test)]
+pub(super) fn activation_for_test() -> RecoveryActivation {
+    RecoveryActivation(())
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -368,16 +373,52 @@ pub enum ReplicaSettlement {
     Settled,
 }
 
-/// A bucket selected by the shipment register after the append boundary and freeze.
-pub struct BucketSettlement<'a> {
-    pub bucket: &'a Bucket,
+/// Exact journal evidence for the generations of one registered bucket.
+#[derive(Clone)]
+pub struct BucketSettlement {
+    pub bucket: Bucket,
     pub regional: [RegionalSettlement; 2],
     pub escrow_irreversibly_expired: bool,
     pub other_issued_material_settled: bool,
 }
 
+#[async_trait]
+pub trait ReplicaJournal: Send + Sync {
+    /// Open the complete shipment set for this erase from the witnessed state
+    /// root after the forced append or tenure boundary and shipment freeze.
+    /// Return None while coverage is open or unknown. An empty set attests the
+    /// freeze accounted for every possible destination and none was selected.
+    async fn frozen_shipments(&self, head: &FamilyHeader, erase: Cut) -> Result<Option<Vec<Bucket>>>;
+
+    /// Read each exact regional generation, escrow and all recorded issued
+    /// material for the named bucket from their durable authorities.
+    async fn bucket_settlement(&self, bucket: &Bucket) -> Result<BucketSettlement>;
+}
+
 impl ReplicaSettlement {
-    pub fn from_frozen_shipments(buckets: &[BucketSettlement<'_>]) -> Self {
+    pub async fn for_erase(
+        _active: &RecoveryActivation, family: &FamilyHead, journal: &dyn ReplicaJournal, erase: Cut,
+    ) -> Result<Self> {
+        if erase.database_id() == [0; 16] || erase.position() == 0 {
+            return Err(fault("Replica settlement needs the exact erase cut"));
+        }
+        let head = family.read().await?;
+        let Some(buckets) = journal.frozen_shipments(&head, erase).await? else {
+            return Ok(Self::Pending);
+        };
+        let mut settlements = Vec::with_capacity(buckets.len());
+        for bucket in buckets {
+            require_bucket_family(head.family(), &bucket)?;
+            let settlement = journal.bucket_settlement(&bucket).await?;
+            if settlement.bucket != bucket {
+                return Err(fault("Replica settlement names a different recovery bucket"));
+            }
+            settlements.push(settlement);
+        }
+        Ok(Self::from_frozen_shipments(&settlements))
+    }
+
+    fn from_frozen_shipments(buckets: &[BucketSettlement]) -> Self {
         let mut unavailable = BTreeMap::<String, Timestamp>::new();
         for bucket in buckets {
             if !bucket.escrow_irreversibly_expired || !bucket.other_issued_material_settled {
@@ -387,6 +428,9 @@ impl ReplicaSettlement {
                 match outcome {
                     RegionalSettlement::Pending => return Self::Pending,
                     RegionalSettlement::UnavailableSince(since) => {
+                        if since == Timestamp::MIN || since == Timestamp::MAX {
+                            return Self::Pending;
+                        }
                         unavailable.entry(region.region.clone()).and_modify(|earliest| *earliest = (*earliest).min(since)).or_insert(since);
                     }
                     RegionalSettlement::TombstoneAndIssuedMaterialSettled => {}

@@ -268,6 +268,68 @@ async fn earlier_source_disposal_supersedes_a_preparation_and_blocks_a_fresh_sea
 }
 
 #[tokio::test]
+async fn replica_settlement_requires_the_committed_frozen_inventory_and_its_exact_buckets() {
+    use std::num::NonZeroU64;
+    use crate::Generation;
+    use rtdb_value::{coord::Cut, timestamp::Timestamp};
+    use super::recovery::{
+        Bucket, BucketSettlement, RegionalKey, RegionalSettlement, ReplicaJournal, ReplicaSettlement,
+    };
+
+    struct Shipments {
+        head: HeadIdentity,
+        erase: Cut,
+        frozen: Option<Vec<Bucket>>,
+        settled: BucketSettlement,
+    }
+
+    #[async_trait]
+    impl ReplicaJournal for Shipments {
+        async fn frozen_shipments(&self, head: &FamilyHeader, erase: Cut) -> Result<Option<Vec<Bucket>>> {
+            assert_eq!(head.identity(), self.head);
+            assert_eq!(erase, self.erase);
+            Ok(self.frozen.clone())
+        }
+
+        async fn bucket_settlement(&self, _: &Bucket) -> Result<BucketSettlement> {
+            Ok(self.settled.clone())
+        }
+    }
+
+    let active = recovery::activation_for_test();
+    let (home, journal, _, _) = family_head();
+    let start = successor(&home, None, 1);
+    home.commit(&start).await.unwrap();
+    let erase = Cut::new([2; 16], 9);
+    let database = DatabaseId(erase.database_id()).uuid();
+    let bucket = Bucket {
+        domain: home.family.domain.as_str().to_owned(), database, founder: home.family.founder,
+        class: "example".into(), epoch: NonZeroU64::MIN, start: Timestamp(10), expires_at: Timestamp(40),
+        regional_keys: [("east", 1), ("west", 2)].map(|(region, number)| RegionalKey {
+            region: region.into(), generation: Generation { database, number },
+        }),
+        escrow: Generation { database, number: 3 },
+    };
+    let mut shipments = Shipments {
+        head: start.identity(), erase, frozen: None,
+        settled: BucketSettlement {
+            bucket: bucket.clone(), regional: [RegionalSettlement::TombstoneAndIssuedMaterialSettled; 2],
+            escrow_irreversibly_expired: true, other_issued_material_settled: true,
+        },
+    };
+    assert_eq!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.unwrap(), ReplicaSettlement::Pending);
+    shipments.frozen = Some(Vec::new());
+    assert_eq!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.unwrap(), ReplicaSettlement::Settled);
+    shipments.frozen = Some(vec![bucket.clone()]);
+    shipments.settled.bucket.escrow.number += 1;
+    assert!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.is_err());
+    shipments.settled.bucket = bucket;
+    assert_eq!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.unwrap(), ReplicaSettlement::Settled);
+    journal.unavailable.store(true, SeqCst);
+    assert!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.is_err());
+}
+
+#[tokio::test]
 async fn incomplete_preparation_never_commits_a_family_head() {
     let (home, journal, serving, recovery) = family_head();
     let candidate = successor(&home, None, 1);
