@@ -778,6 +778,7 @@ rule TerminalSealWritesEvidenceBeforeEnd {
     -- LifecycleActs stages create-only TerminalSealEvidenceRecord under the database and that predecessor's head version, and brackets the exact-version End CAS with cover and exact due reports.
     -- An annex change moves the predecessor just as a seal does.
     -- The predecessor travels explicitly to the conditional write, and a successor or split End without it leaves the order indeterminate.
+    -- ScopedHeadRegisters::seal_terminal_at is the sole terminal-End writer and applies Logkeeper's seal law at the exact predecessor.
     -- Only a committed terminal End selects the evidence at its own predecessor, so losing evidence cannot block a later version's terminal seal.
     -- Fresh terminal orders have no write port for historical terminal decision or seal records.
     -- Historical receipts and drop evidence cannot establish a terminal End without matching the keeper head.

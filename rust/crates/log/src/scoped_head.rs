@@ -432,7 +432,7 @@ impl ScopedHeadRegisters {
         let _ = self.source.set(BoundLog { client: Arc::downgrade(log), scope, roots, root_time });
     }
 
-    /// Seals an End with its evidence at the exact keeper predecessor.
+    /// The sole terminal-End writer selects the evidence at the exact keeper predecessor.
     /// The native Hot transition retains Logkeeper's quorum recovery and loss judgment.
     pub(crate) async fn seal_terminal_at(
         &self, db: &DbRef, predecessor: HeadVersion, next: Next, envelope: Bytes, verifier: &dyn IdentityVerifier,

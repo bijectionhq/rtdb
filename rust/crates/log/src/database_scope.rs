@@ -469,7 +469,7 @@ impl DatabaseLog {
         self.seal_with_cut(version, next, None, None).await
     }
 
-    /// Writes an End and its envelope at the exact prepared keeper predecessor.
+    /// Calls the sole terminal-End writer in the head register with the exact prepared predecessor.
     pub async fn seal_terminal_at(&self, version: HeadVersion, next: Next, envelope: Bytes) -> WriteResult<Sealed> {
         let registers = self.scoped_heads.as_ref()
             .ok_or_else(|| WriteError::unknown(logkeeper_contract::UnknownCause::Register))?;

@@ -1,8 +1,9 @@
 //! Shared register access and the retained records of the original terminal protocol.
 //!
-//! Logkeeper alone commits terminal Ends. `terminal/<cell>/<db>` and `terminal-seal/<cell>/<db>`
-//! supply historical evidence to retained reads and disposal. The terminal register port can
-//! open those records and forget them after proven disposal.
+//! The head register's `ScopedHeadRegisters::seal_terminal_at` is the sole writer of terminal Ends.
+//! It applies Logkeeper's seal law at the exact predecessor and retains its quorum judgment for Hot loss.
+//! `terminal/<cell>/<db>` and `terminal-seal/<cell>/<db>` supply historical evidence to retained reads and disposal.
+//! The terminal register port opens those records and forgets them after proven disposal.
 
 use logkeeper_contract::{EndCause, Head};
 use rtdb_blob::{RegisterSpace, Tag};

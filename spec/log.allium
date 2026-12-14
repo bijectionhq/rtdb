@@ -408,5 +408,6 @@ invariant DeclaredLossCoversSuffix {
 -- Pending deadline groups and ordered lineage namespaces are in the immutable neutral record.
 
 -- A successor or split End selects its prepared immutable envelope in the same exact-predecessor CAS as the terminal head.
+-- ScopedHeadRegisters::seal_terminal_at is the sole terminal-End writer and preserves Logkeeper's quorum judgment for Hot loss.
 -- An unpublished envelope supplies no End verdict.
 -- An ambiguous result is reopened only from the expected successor revision and the matching envelope bytes.
