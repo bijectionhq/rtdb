@@ -250,6 +250,14 @@ impl Successors for LineageSuccessors {
             metadata = sealed_object(replaced.metadata.as_ref())?;
             if metadata.is_none() { return Err(corrupt(format!("{} names an unsealed metadata object", successor.patch))) }
         }
+        if let Some(replaced) = &mut followed {
+            let (key, _, _) = metadata.ok_or_else(|| corrupt("A followed metadata view has no final object"))?;
+            let view = rtdb_format::derived::OwnerView::Patched { metadata_key: key.to_string() };
+            // Derived files belong to the metadata view they were built from.
+            replaced.artefacts.retain(|artefact| {
+                artefact.metadata.as_ref().is_some_and(|record| record.typed_owner_view() == view)
+            });
+        }
         if let Some((key, seal, pages)) = sealed_object(file.data.as_ref())? {
             let overlay = self.overlay(&key, seal, pages).await?;
             if !overlay.is_empty() {
