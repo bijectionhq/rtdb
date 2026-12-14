@@ -5377,6 +5377,7 @@ dependencies = [
  "libc",
  "parking_lot",
  "rtdb-blob",
+ "rtdb-effects",
  "rtdb-store",
  "rtdb-value",
  "serde",

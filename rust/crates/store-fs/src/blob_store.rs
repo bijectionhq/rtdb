@@ -824,7 +824,33 @@ impl LocalFiles for FsBlobStore {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_blob::{contract, faulty::Faulty};
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, ProcessIdentity, Seed};
+
     use super::*;
+
+    #[tokio::test]
+    async fn filesystem_blob_store_passes_contract_suite() {
+        let directory = tempfile::tempdir().unwrap();
+        let (store, _) = open_probed(&FsConfig::new(directory.path()), IoRegion::new())
+            .await
+            .unwrap();
+        contract::exercise(store.as_ref(), "plain").await;
+    }
+
+    #[test]
+    fn faulty_filesystem_blob_store_passes_contract_suite() {
+        let directory = tempfile::tempdir().unwrap();
+        let effects = DeterministicEffects::new(Seed(10), FaultPlan::empty()).unwrap();
+        effects.block_on(async {
+            let (store, _) = open_probed(&FsConfig::new(directory.path()), IoRegion::new())
+                .await
+                .unwrap();
+            let faulty = Faulty::new(store, effects.consultation(), ProcessIdentity::new("n1"));
+            contract::exercise(&faulty, "decorated").await;
+        });
+        assert!(!effects.trace().is_empty());
+    }
 
     #[tokio::test]
     async fn open_refuses_missing_directory_and_sweeps_stale_stages() {
