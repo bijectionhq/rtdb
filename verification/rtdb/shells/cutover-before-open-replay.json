@@ -5,7 +5,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "The base first open checks tail schema admission before interpreting or folding the frame (S3-R9 R18)": "let mut admission = entry\\.sections\\.decode_section::<SchemaAdmitted>\\(\\)\\?;\\s*if let Some\\(admission\\) = &admission \\{\\s*self\\.readable_schemas\\.require_reads\\(admission\\)\\?;\\s*\\}\\s*require_base_entry\\(&entry\\)\\?;"
+        "The base first open checks tail schema admission before interpreting or folding the frame (S3-R9 R18)": "require_base_entry\\(entry\\)\\?;\\s*let admission = entry\\.sections\\.decode_section::<SchemaAdmitted>\\(\\)\\?;\\s*if let Some\\(admission\\) = &admission \\{\\s*inventory\\.require_reads\\(admission\\)\\?;\\s*\\}[\\s\\S]*?let (?:mut )?candidate = ApplyCandidate::new\\(self\\);[\\s\\S]*?candidate\\.prefix\\.fold_entry"
       }
     }
   ]

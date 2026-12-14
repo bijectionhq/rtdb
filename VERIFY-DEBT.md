@@ -7282,3 +7282,11 @@ Rust regressions and the new static mutation control are written and remain unru
 - pc-d37 pool placement and balancing capacity.
   Run `cargo test --locked -p rtdb-cell --lib placement_excludes_stale_and_saturated_views_and_weights_the_rest_by_free_capacity`, `cargo test --locked -p rtdb-cell --lib an_interrupted_census_still_supplies_positive_member_evidence`, and `cargo test --locked -p rtdb-cell --lib an_unreadable_advertisement_does_not_block_the_first_membership_view`.
   Qualify the route-journal placement mutants, a pool crossing refresh equality between admission I/O and selection, and balancing against an enumerated partial census.
+
+## Land4 Wave 3 · retained trust admission
+
+- Written and unrun: `cargo test --locked -p rtdb-tx --lib schema_admission_tests` covers uncovered first use, the covered first-use versus exact-repeat counterexample with equal end maps, the adjacent floor, and rollback of a failed last fold.
+- Recheck `cargo test --locked -p rtdb-tx --lib log_entry::tests`, `cargo test --locked -p rtdb-log --lib segment_log::tests`, and `cargo test --locked -p rtdb-writer --lib record_protection::tests` after the replay-only opening change.
+- Qualify real keeper histories at physical floors 9 and 11. Check root publication, same-cell scope, unavailable basis refusal, cancellation during residency, and exact retry after a candidate failure.
+- Qualify crash and retry across an active floor advance and Park or Resume. For existing rolled boundaries without an exact protected checkpoint, the writer retains the segment. The full dispatch cut still needs a qualified way to prepare an exact checkpoint at those boundaries or replay an authenticated original interval from an earlier basis.
+- Run `ShellTests.test_retained_trust_predecessor_mutants` and the rebound frame, retention, suspension and ordered revocation controls in the final source-mutation pass.

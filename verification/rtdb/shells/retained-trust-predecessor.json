@@ -1,0 +1,30 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "trust opening requires both earlier exact identities": "EntryBatch::read_with_trust_admission\\(&entry\\.sections, facts, \\|\\| \\{\\s*let predecessor = predecessor\\.ok_or_else\\(no_retained_admission_basis\\)\\?;\\s*predecessor\\.require::<TxBatch>\\(\\)\\?;\\s*predecessor\\.require::<PrincipalRevocationCheckpoint>\\(\\)\\s*\\}\\)\\?;?",
+        "covered trust opens against the checked physical predecessor": "let exact_basis = publications\\.iter\\(\\)\\.rev\\(\\)\\.find\\(\\|publication\\| publication\\.root_publish\\.through\\.0 == predecessor\\.0\\);[\\s\\S]*?let is_covered = checkpoint\\.as_ref\\(\\)\\.is_some_and\\(\\|\\(through, _, _, _\\)\\| at <= \\*through\\);\\s*let previous = if is_covered \\{\\s*covered\\.as_ref\\(\\)\\.map\\(\\|admitted\\| &admitted\\.map\\)\\s*\\} else \\{\\s*Some\\(state\\.transactions\\.head\\(\\)\\.meta\\.admitted_schemas\\(\\)\\)\\s*\\};[\\s\\S]*?state\\.check_entry\\(at, &entry, previous, cell\\)[\\s\\S]*?admitted\\.confirm\\(expected, chain\\)",
+        "the checked prefix only advances after candidate residency and the final fold": "let mut candidate = ApplyCandidate::new\\(self\\);\\s*if matches!\\(preparation, ReplayPreparation::LoadResidency\\) \\{\\s*candidate\\.prefix\\.make_resident\\(lsn, &entry, checked\\.batch\\.as_ref\\(\\)\\)\\.await\\?;\\s*\\}\\s*let receipt = candidate\\.prefix\\.fold_entry\\(lsn, entry, charge, checked, resolve_version\\)\\.await\\?;\\s*candidate\\.previous = None;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/entry.rs"
+      ],
+      "require": {
+        "the admitted trust arm is decoded only after predecessor validation": "if has_trust_authority\\(&batch\\) \\{\\s*admit_trust\\(\\)\\?;\\s*return Ok\\(Some\\(Self::Trust\\(open_trust_batch\\(entry, &batch\\)\\?\\)\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/flush.rs"
+      ],
+      "require": {
+        "active trim keeps a published basis at the successor floor predecessor": "let resumed = records\\.resume_segment_drops\\(&seat\\.log, None,[\\s\\S]*?let protected_bases: BTreeSet<_> = records\\.read_root_register[\\s\\S]*?register\\.root_published\\(\\)[\\s\\S]*?\\.map\\(\\|segment\\| segment\\.genesis\\.predecessor_end\\(\\)\\)\\s*\\.take_while\\(\\|end\\| protected_bases\\.contains\\(end\\)\\)[\\s\\S]*?drop_covered\\(&coverage, through\\.min\\(database\\.drop_limit\\(\\)\\),"
+      }
+    }
+  ]
+}

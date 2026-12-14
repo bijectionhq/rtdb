@@ -526,7 +526,7 @@ impl SegmentLog {
 
     /// The frame at `at` if its page still names the same retained floor and ends there.
     pub async fn unchanged_tail(&self, at: Lsn, floor: Lsn) -> Result<Option<Bytes>> {
-        let page = match self.page(at, PAGE_SIZE).await {
+        let page = match self.page(at, PAGE_SIZE, commitment::OpeningPurpose::Read).await {
             Ok(page) => page,
             Err(SegmentLogError::Trimmed { .. }) => return Ok(None),
             Err(error) => return Err(segment_log_error(error)),
@@ -534,7 +534,7 @@ impl SegmentLog {
         page.unchanged_tail(at, floor)
     }
 
-    async fn page(&self, from: Lsn, limit: usize) -> SegmentLogResult<Page> {
+    async fn page(&self, from: Lsn, limit: usize, purpose: commitment::OpeningPurpose) -> SegmentLogResult<Page> {
         let seat = self.seated_on()?;
         let stand = seat.stand();
         let floor = stand.floor();
@@ -569,7 +569,7 @@ impl SegmentLog {
                     });
                 }
                 let batch = batch.as_ref().expect("batch holding the record was read");
-                let bytes = match self.open_frame(at, &record, segment, batch).await {
+                let bytes = match self.open_frame_for(at, &record, segment, batch, purpose).await {
                     Ok(Some(bytes)) => bytes,
                     Ok(None) if records.is_empty() => return Err(SegmentLogError::Trimmed { base: Lsn(at.0.saturating_add(1)) }),
                     Ok(None) => break,
@@ -620,7 +620,7 @@ impl SegmentLog {
     /// Whether a committed record follows `applied`.
     /// A reader below the retained floor also has a record to apply.
     async fn holds_after(&self, applied: Lsn) -> Result<bool> {
-        match self.page(next(applied)?, 1).await {
+        match self.page(next(applied)?, 1, commitment::OpeningPurpose::Read).await {
             Ok(page) => Ok(!page.records.is_empty()),
             Err(SegmentLogError::Trimmed { .. }) => Ok(true),
             Err(error) => Err(segment_log_error(error)),
@@ -802,15 +802,22 @@ impl SegmentLog {
     pub async fn open_frame(
         &self, at: Lsn, record: &KeeperRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch,
     ) -> SegmentLogResult<Option<Bytes>> {
+        self.open_frame_for(at, record, segment, batch, commitment::OpeningPurpose::Read).await
+    }
+
+    async fn open_frame_for(
+        &self, at: Lsn, record: &KeeperRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch,
+        purpose: commitment::OpeningPurpose,
+    ) -> SegmentLogResult<Option<Bytes>> {
         let (frame, protection) = self.verified_record(at, record, segment, batch).await?;
-        let Some(plain) = self.open_verified(at, record, segment, batch, &frame, protection).await? else { return Ok(None); };
+        let Some(plain) = self.open_verified(at, record, segment, batch, &frame, protection, purpose).await? else { return Ok(None); };
         commitment::StoredFrame { opening: frame.opening, ciphertext: &plain }.encode_opened(record.bytes.len())
             .map(Some).map_err(|_| SegmentLogError::Corrupted)
     }
 
     async fn open_verified(
         &self, at: Lsn, record: &KeeperRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch,
-        frame: &commitment::StoredFrame<'_>, protection: &dyn commitment::RecordProtection,
+        frame: &commitment::StoredFrame<'_>, protection: &dyn commitment::RecordProtection, purpose: commitment::OpeningPurpose,
     ) -> SegmentLogResult<Option<Bytes>> {
         if frame.opening.header.idle_witness().is_some() {
             let seat = self.seated_on()?;
@@ -818,7 +825,7 @@ impl SegmentLog {
                 return Err(SegmentLogError::Corrupted);
             }
         }
-        match protection.open(at, &frame.opening, &record.plain_commit, frame.ciphertext, self.record_facts()).await {
+        match protection.open(at, &frame.opening, &record.plain_commit, frame.ciphertext, self.record_facts(), purpose).await {
             Ok(plain) => Ok(plain),
             Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => Err(self.commitment_fault(segment, at, batch.seal).await),
             Err(error) if error.category() == AnomalyCategory::Unavailable => Err(SegmentLogError::Unavailable),
@@ -857,7 +864,7 @@ impl SegmentLog {
 
     pub async fn puncture_frame(&self, at: Lsn, record: &KeeperRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch) -> Result<()> {
         let (frame, protection) = self.verified_record(at, record, segment, batch).await.map_err(segment_log_error)?;
-        let fault = match self.open_verified(at, record, segment, batch, &frame, protection).await {
+        let fault = match self.open_verified(at, record, segment, batch, &frame, protection, commitment::OpeningPurpose::Read).await {
             Ok(None) => return Ok(()),
             Ok(Some(_)) => None,
             Err(error @ SegmentLogError::Equivocated { .. }) => Some(error),
@@ -1370,7 +1377,7 @@ mod tests {
             panic!("a reader does not seal")
         }
 
-        async fn open(&self, _: Lsn, _: &rtdb_history::frame_header::FrameOpening, _: &[u8; 32], _: &[u8], _: &dyn rtdb_format::log_record::RecordFacts) -> Result<Option<Bytes>> {
+        async fn open(&self, _: Lsn, _: &rtdb_history::frame_header::FrameOpening, _: &[u8; 32], _: &[u8], _: &dyn rtdb_format::log_record::RecordFacts, _: commitment::OpeningPurpose) -> Result<Option<Bytes>> {
             self.opened.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             Err(self.record_refusal.clone().expect("unadmitted frame header passed verification"))
         }

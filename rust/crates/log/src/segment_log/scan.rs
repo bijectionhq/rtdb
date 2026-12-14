@@ -5,7 +5,7 @@ use futures::{Stream, StreamExt, stream::{self, BoxStream}};
 use logkeeper_contract::Lsn;
 use rtdb_value::error::Anomaly;
 
-use super::{SegmentLog, SegmentLogError, SegmentLogResult, PAGE_SIZE, Page, replay_order};
+use super::{commitment::OpeningPurpose, SegmentLog, SegmentLogError, SegmentLogResult, PAGE_SIZE, Page, replay_order};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ScanError {
@@ -56,7 +56,13 @@ impl Stream for Records<'_> {
 impl SegmentLog {
     /// Reads the entire inclusive range in order, or stops at the first unreadable position.
     pub fn records(&self, range: RangeInclusive<Lsn>) -> Records<'_> {
-        records_from(range, |from, limit| self.page(from, limit))
+        records_from(range, |from, limit| self.page(from, limit, OpeningPurpose::Read))
+    }
+
+    /// Reads the ordered replay input after keeper verification and record custody.
+    /// The caller checks predecessor admission before using the trust carrier's body.
+    pub fn records_for_replay(&self, range: RangeInclusive<Lsn>) -> Records<'_> {
+        records_from(range, |from, limit| self.page(from, limit, OpeningPurpose::OrderedReplay))
     }
 
     /// Finds the first record the transaction predicate accepts.

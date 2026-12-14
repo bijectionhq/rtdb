@@ -14,7 +14,7 @@ use crate::{proto, schemas::{GLOBAL_GENERATIONS_ID, GLOBAL_GENERATIONS_NAME, SET
 pub struct SetGlobals(pub BTreeMap<Vec<u8>, Digest>);
 
 impl SetGlobals {
-    pub(super) fn admit(&self, admitted: &AdmittedSchemas, inventory: &SchemaInventory) -> Result<AdmittedSchemas> {
+    pub fn admit(&self, admitted: &AdmittedSchemas, inventory: &SchemaInventory) -> Result<AdmittedSchemas> {
         let mut next = admitted.clone();
         let families = [
             (Self::NAME, Self::ID),

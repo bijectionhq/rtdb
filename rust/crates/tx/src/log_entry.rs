@@ -381,6 +381,7 @@ pub fn restored_control_fields(
 
 pub fn agrees_with_header(
     database: uuid::Uuid, at: u64, epoch: WriterEpoch, body: &OpenedBody, header: &FrameHeader,
+    purpose: rtdb_log::segment_log::commitment::OpeningPurpose,
     fork_salt: impl FnOnce() -> [u8; 32],
     restore_digest: impl FnOnce(&rtdb_history::frame_header::RestoredControlFields) -> Result<[u8; 32]>,
 ) -> Result<bool> {
@@ -401,6 +402,13 @@ pub fn agrees_with_header(
         (OpenedBody::Sections(sections), FrameHeader::Continuing(next)) => {
             if matches!(next.time, ContinuingTime::Idle(_)) {
                 return Ok(sections.is_empty() && next.idle_only_commitment());
+            }
+            // This trust carrier's signed mode is fixed. Positioned replay checks its exact predecessor before
+            // opening terminal rows and agreeing on their database cell.
+            if purpose == rtdb_log::segment_log::commitment::OpeningPurpose::OrderedReplay
+                && crate::transact::has_trust_batch(sections)?
+            {
+                return Ok(next.time == ContinuingTime::Untimed && next.commitment.is_none());
             }
             if next.time != sections_time(sections, &AlignedRecordFacts)? { return Ok(false); }
             if let Some(fields) = restored_control_fields(Lsn(at), next.coordinates, sections)? {
@@ -769,8 +777,8 @@ mod tests {
         let (_, entry) = ForkGenesis::encode(filtered, catalog, Some(&opening)).unwrap();
         let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), birth: Birth::Forked(filtered), coordinates: FrameCoordinates::default(), digest: [0; 32] };
         let body = decode_body(&entry.encode().unwrap(), &header, Lsn(5)).unwrap();
-        assert!(agrees_with_header(database, 5, WriterEpoch(2), &body, &header, || [2; 32], |_| unreachable!()).unwrap());
-        assert!(!agrees_with_header(database, 5, WriterEpoch(2), &body, &header, || [9; 32], |_| unreachable!()).unwrap());
+        assert!(agrees_with_header(database, 5, WriterEpoch(2), &body, &header, rtdb_log::segment_log::commitment::OpeningPurpose::Read, || [2; 32], |_| unreachable!()).unwrap());
+        assert!(!agrees_with_header(database, 5, WriterEpoch(2), &body, &header, rtdb_log::segment_log::commitment::OpeningPurpose::Read, || [9; 32], |_| unreachable!()).unwrap());
     }
 
     #[tokio::test]
@@ -827,7 +835,7 @@ mod tests {
         let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), birth: Birth::Forked(birth), coordinates: FrameCoordinates::default(), digest: [0; 32] };
 
         let body = decode_body(&HistoryEntry::new(sections.clone())?.encode()?, &header, Lsn(5))?;
-        assert!(agrees_with_header(database, 5, WriterEpoch(2), &body, &header, || [0; 32], |_| unreachable!())?);
+        assert!(agrees_with_header(database, 5, WriterEpoch(2), &body, &header, rtdb_log::segment_log::commitment::OpeningPurpose::Read, || [0; 32], |_| unreachable!())?);
         let OpenedBody::Forked { genesis, opening: None, sections: qualifiers } = body else {
             panic!("the genesis carries the admission");
         };
@@ -855,7 +863,7 @@ mod tests {
         let order = EdepHeadRestore { cut: Version(0), retry_digest: [7; 32] };
         let cover = 0;
         let body = decode_body(&order.entry(cover.clone())?.encode()?, &header, Lsn(1))?;
-        assert!(agrees_with_header(database, 1, epoch, &body, &header, || [0; 32], |_| unreachable!())?);
+        assert!(agrees_with_header(database, 1, epoch, &body, &header, rtdb_log::segment_log::commitment::OpeningPurpose::Read, || [0; 32], |_| unreachable!())?);
         let OpenedBody::Created(sections) = body else { panic!("expected the signed birth") };
         assert_eq!(EdepHeadRestore::read(&sections)?, Some((order, cover)));
         assert!(decode_body(&HistoryEntry::single(&order)?.encode()?, &header, Lsn(1)).is_err());

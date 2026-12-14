@@ -9,7 +9,7 @@ use rtdb_value::{
     schema::{Schema, SchemaId},
 };
 
-use rtdb_history::admission::{SchemaAdmitted, SchemaInventory};
+use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
 
 use super::{DbHead, IndexHead, snapshots::{invalid, malformed}};
 use crate::{
@@ -200,16 +200,24 @@ impl IndexHead {
     fn join_edep_at(
         &mut self, version: Version, stamp: u64, inventory: &SchemaInventory,
     ) -> Result<()> {
+        self.admitted = CustodyEdep::admitted(&self.admitted, inventory)?;
+        self.custody_edep.join_at(version, stamp)?;
+        Ok(())
+    }
+}
+
+impl CustodyEdep {
+    pub fn admitted(predecessor: &AdmittedSchemas, inventory: &SchemaInventory) -> Result<AdmittedSchemas> {
+        let mut admitted = predecessor.clone();
         for (family, id) in [
             (CustodyEdep::NAME, CustodyEdep::ID),
             (CustodyEdepHistory::NAME, CustodyEdepHistory::ID),
         ] {
-            if !self.admitted.schemas().any(|entry| entry == (family, id)) {
-                self.admitted = self.admitted.apply(SchemaAdmitted::from_single(family, id), inventory)?;
+            if !admitted.schemas().any(|entry| entry == (family, id)) {
+                admitted = admitted.apply(SchemaAdmitted::from_single(family, id), inventory)?;
             }
         }
-        self.custody_edep.join_at(version, stamp)?;
-        Ok(())
+        Ok(admitted)
     }
 }
 

@@ -33,6 +33,12 @@ pub enum SealHeader<'a> {
     },
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum OpeningPurpose {
+    Read,
+    OrderedReplay,
+}
+
 #[async_trait::async_trait]
 pub trait RecordProtection: Send + Sync {
 
@@ -59,7 +65,7 @@ pub trait RecordProtection: Send + Sync {
         &self, at: Lsn, address: FrameAddress, header: SealHeader<'_>, plain: &[u8],
     ) -> Result<(FrameOpening, Bytes, Option<RestoredRecordOpening>)>;
 
-    async fn open(&self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8], facts: &dyn rtdb_format::log_record::RecordFacts) -> Result<Option<Bytes>>;
+    async fn open(&self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8], facts: &dyn rtdb_format::log_record::RecordFacts, purpose: OpeningPurpose) -> Result<Option<Bytes>>;
 
     /// Recovers the keyless `RestoredRecordOpening` of a committed `Record::Restored` frame using its record key.
     async fn open_restore_opening(

@@ -1,6 +1,14 @@
 -- allium: 3
 -- Each persisted family reads and writes its current schema identity.
 -- Frame reading, restoration and candidate admission refuse superseded identities as BehindSchema.
+-- A trust observation requires the exact TxBatch and PrincipalRevocationCheckpoint identities at its physical predecessor.
+-- A covered observation uses that same predecessor rule even when the checkpoint supplies its folded revocations.
+-- The canonical observation is a standalone untimed Beacon for the authenticated database cell.
+-- The replay fold uses the checked observation and never issues an application receipt for it.
+-- For an overlapping retained suffix the checkpoint map cannot substitute for the map before a retained frame.
+-- Startup uses the authenticated map at the physical floor predecessor and reconciles the ordered map and original chain at the nominated root's cut.
+-- An active segment drop keeps a published admission basis at the next retained floor's predecessor.
+-- Replay publishes its candidate only after residency and the final fold succeed.
 -- A persisted name retired through schema evolution requires a replacement identity and refusal of the previous identity.
 -- The dedicated turn edit has its own base section in rtdb.fold.DedicatedTurnEdit.
 -- The record ending a turn can share a frame with the transaction the turn admitted.

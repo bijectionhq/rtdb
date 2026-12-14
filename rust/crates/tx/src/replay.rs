@@ -22,7 +22,7 @@ use uuid::Uuid;
 
 use rtdb_fold_persisted::catalog::roots::{Catalogs, ForkPin};
 use rtdb_log::segment_log::{Entry, Retained, RetainedEnd};
-use rtdb_history::{admission::{SchemaAdmitted, SchemaInventory}, frame_header::{FrameCoordinates, FrameStream}};
+use rtdb_history::{admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory}, frame_header::{FrameCoordinates, FrameStream}};
 use crate::log_entry::{AppliedLogHead, RecordLog};
 use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
 
@@ -64,6 +64,7 @@ fn replay_scan_failure(error: ScanError, resume: Option<Committed>) -> ReplayErr
 /// The buffers those reads go through.
 const INDEX_READ_BUFFER_BYTES: usize = 4 << 20;
 
+#[derive(Clone)]
 struct PreparedCensus {
     predecessor: Lsn,
     version: Version,
@@ -120,6 +121,158 @@ pub struct Committed {
     /// The digest of the log bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
     archived_frames: BTreeMap<Lsn, bytes::BytesMut>,
+}
+
+struct CheckedEntry {
+    admission: Option<SchemaAdmitted>,
+    batch: Option<EntryBatch>,
+}
+
+impl CheckedEntry {
+    fn open(
+        entry: &Entry<Record>, predecessor: Option<&AdmittedSchemas>, inventory: &SchemaInventory,
+        facts: &dyn rtdb_format::log_record::RecordFacts, cell: Option<&str>,
+    ) -> Result<Self> {
+        use rtdb_fold_persisted::{history::{PrincipalRevocationCheckpoint, StagingRootEdit}, sections::TxBatch};
+        use rtdb_value::schema::Schema;
+
+        require_base_entry(entry)?;
+        let admission = entry.sections.decode_section::<SchemaAdmitted>()?;
+        if let Some(admission) = &admission {
+            inventory.require_reads(admission)?;
+        }
+        let batch = if entry.sections.section(TxBatch::NAME).is_some() {
+            if entry.sections.decode_section::<StagingRootEdit>()?.is_some_and(|edit| edit.decision_time().is_some()) {
+                return Err(invalid("A transaction cannot carry a separately timed Stage decision"));
+            }
+            EntryBatch::read_with_trust_admission(&entry.sections, facts, || {
+                let predecessor = predecessor.ok_or_else(no_retained_admission_basis)?;
+                predecessor.require::<TxBatch>()?;
+                predecessor.require::<PrincipalRevocationCheckpoint>()
+            })?
+        } else {
+            None
+        };
+        if let Some(EntryBatch::Trust(edit)) = &batch {
+            if !matches!(entry.record, Record::Beacon) {
+                return Err(invalid("A trust-only batch requires the database's ordered log"));
+            }
+            if cell.is_some_and(|cell| edit.rows()[0].cell() != cell) {
+                return Err(invalid("A trust-only batch names another cell"));
+            }
+        }
+        Ok(Self { admission, batch })
+    }
+
+    fn next_admissions(
+        &self, sections: &rtdb_history::Entry, previous: &AdmittedSchemas, inventory: &SchemaInventory,
+    ) -> Result<AdmittedSchemas> {
+        use rtdb_fold_persisted::history::{OwnerCounterEdit, SetGlobals, custody_edep::{CustodyEdep, EdepHeadRestore}};
+        use rtdb_history::lineage::Restored;
+        use rtdb_value::schema::Schema;
+
+        let mut next = match &self.admission {
+            Some(admission) => previous.apply(admission.clone(), inventory)?,
+            None => previous.clone(),
+        };
+        if let Some(EntryBatch::Application(_)) = &self.batch {
+            if let Some(edit) = sections.decode_section::<SetGlobals>()? { next = edit.admit(&next, inventory)?; }
+            if let Some(edit) = sections.decode_section::<OwnerCounterEdit>()? { next = edit.admit(&next, inventory)?; }
+        }
+        if sections.decode_section::<CustodyEdep>()?.is_some()
+            && (matches!(self.batch, Some(EntryBatch::Application(_)))
+                || sections.section(Restored::NAME).is_some()
+                || sections.section(EdepHeadRestore::NAME).is_some())
+        {
+            next = CustodyEdep::admitted(&next, inventory)?;
+        }
+        Ok(next)
+    }
+}
+
+fn no_retained_admission_basis() -> Anomaly {
+    invalid("Retained trust replay requires the authenticated admission basis at its predecessor")
+}
+
+struct RetainedAdmissions {
+    map: AdmittedSchemas,
+    chain: [u8; 32],
+}
+
+impl RetainedAdmissions {
+    fn new(map: AdmittedSchemas, chain: [u8; 32]) -> Self { Self { map, chain } }
+
+    fn advance(
+        &mut self, checked: &CheckedEntry, sections: &rtdb_history::Entry, inventory: &SchemaInventory, digest: [u8; 32],
+    ) -> Result<()> {
+        self.map = checked.next_admissions(sections, &self.map, inventory)?;
+        self.chain = rtdb_fold_core::digest::chain_link(self.chain, digest);
+        Ok(())
+    }
+
+    fn confirm(&self, map: &AdmittedSchemas, chain: &[u8; 32]) -> Result<()> {
+        if &self.map == map && &self.chain == chain { return Ok(()); }
+        Err(invalid("The retained admission history disagrees with its catalog checkpoint"))
+    }
+}
+
+enum ReplayPreparation {
+    LoadResidency,
+    AlreadyPrepared,
+}
+
+/// The folded state a replay attempt may change before advancing the applied position.
+struct ApplyCandidate<'a> {
+    prefix: &'a mut Committed,
+    previous: Option<PreparedFold>,
+}
+
+struct PreparedFold {
+    transactions: TransactState,
+    prepared_census: Option<PreparedCensus>,
+    stream: FrameCoordinates,
+    stream_fixed: bool,
+    forked: Option<(Uuid, ForkPin)>,
+    expected_fork_filter_digest: Option<[u8; 32]>,
+    expected_composed_birth: Option<[u8; 32]>,
+    root_publishes: Option<(Option<RootPublished>, RootPublished)>,
+    root_catalog: Option<Arc<BoundedCatalog>>,
+    cut: Option<PendingCut>,
+    opened_before_publish: bool,
+    witnessed: Option<logkeeper_contract::TimeWitness>,
+}
+
+impl<'a> ApplyCandidate<'a> {
+    fn new(prefix: &'a mut Committed) -> Self {
+        let previous = PreparedFold {
+            transactions: prefix.transactions.clone(), prepared_census: prefix.prepared_census.clone(),
+            stream: prefix.stream, stream_fixed: prefix.stream_fixed, forked: prefix.forked,
+            expected_fork_filter_digest: prefix.expected_fork_filter_digest,
+            expected_composed_birth: prefix.expected_composed_birth,
+            root_publishes: prefix.root_publishes.clone(), root_catalog: prefix.root_catalog.clone(),
+            cut: prefix.cut.clone(), opened_before_publish: prefix.opened_before_publish, witnessed: prefix.witnessed.clone(),
+        };
+        Self { prefix, previous: Some(previous) }
+    }
+}
+
+impl Drop for ApplyCandidate<'_> {
+    fn drop(&mut self) {
+        let Some(previous) = self.previous.take() else { return; };
+        let prefix = &mut self.prefix;
+        prefix.transactions = previous.transactions;
+        prefix.prepared_census = previous.prepared_census;
+        prefix.stream = previous.stream;
+        prefix.stream_fixed = previous.stream_fixed;
+        prefix.forked = previous.forked;
+        prefix.expected_fork_filter_digest = previous.expected_fork_filter_digest;
+        prefix.expected_composed_birth = previous.expected_composed_birth;
+        prefix.root_publishes = previous.root_publishes;
+        prefix.root_catalog = previous.root_catalog;
+        prefix.cut = previous.cut;
+        prefix.opened_before_publish = previous.opened_before_publish;
+        prefix.witnessed = previous.witnessed;
+    }
 }
 
 /// A flush cut between its `FlushCut` and its `RootPublish`: the live rows through `hi` are frozen in their own segment, and
@@ -385,7 +538,7 @@ impl Committed {
             None => next(state.head).map_err(|error| ReplayError::failed(error, None))?,
         };
         'rescan: loop {
-            let mut records = db_log.records(from..=end);
+            let mut records = db_log.records_for_replay(from..=end);
             while let Some(record) = records.next().await {
                 let (lsn, bytes) = match record {
                     Ok(record) => record,
@@ -430,18 +583,15 @@ impl Committed {
                         None => return Err(ReplayError::failed(error, Some(state))),
                     },
                 };
-                if let Err(error) = state.make_resident(lsn, &entry).await {
+                let stored = Sha256::digest(&bytes).into();
+                let exact = rtdb_log::segment_log::commitment::frame_digest(&bytes)
+                    .map_err(|error| ReplayError::failed(error, None))?;
+                if let Err(error) = state.apply_log(db_log, lsn, entry, charge).await {
                     if let Some(kind) = rtdb_log::segment_log::ExtensionKind::from_anomaly(&error) {
                         return Err(ReplayError::Extension { at: lsn, through: end, kind, resume: Box::new(state) });
                     }
                     return Err(ReplayError::failed(error, Some(state)));
                 }
-                // A failed entry may have applied part of itself, so the state
-                // is no longer a prefix of the log.
-                let stored = Sha256::digest(&bytes).into();
-                let exact = rtdb_log::segment_log::commitment::frame_digest(&bytes)
-                    .map_err(|error| ReplayError::failed(error, None))?;
-                state.apply_log(db_log, lsn, entry, charge).await.map_err(|error| ReplayError::failed(error, None))?;
                 state.read_back(stored, exact);
             }
             return Ok(state);
@@ -458,15 +608,29 @@ impl Committed {
             Ok((entry, charge, rtdb_log::segment_log::commitment::frame_digest(bytes)?))
         }).await
             .map_err(|error| ReplayError::failed(error, None))?;
-        let root = decoded.iter().rev().find_map(|decoded| {
-            decoded.entry.0.sections.decode_section::<rtdb_fold_persisted::sections::RootPublish>()
-                .transpose()
-                .map(|result| result.map(|root_publish| RootPublished {
-                    at: decoded.at,
-                    root: rtdb_fold_persisted::catalog::roots::root(db_log.database, &root_publish.0),
-                    root_publish: root_publish.0,
+        let publications = decoded.iter().filter_map(|frame| {
+            let entry = &frame.entry.0;
+            entry.sections.decode_section::<rtdb_fold_persisted::sections::RootPublish>()
+                .transpose().map(|result| result.and_then(|published| {
+                    let root_publish = published.0;
+                    if !matches!(entry.record, Record::Beacon) || entry.sections.sections().len() != 1
+                        || root_publish.through.0 >= frame.at.0
+                        || entry.coordinates.version(Lsn(root_publish.through.0))? != root_publish.frontier
+                    {
+                        return Err(invalid("The retained frame is not an exact catalog publication"));
+                    }
+                    Ok(RootPublished {
+                        at: frame.at,
+                        root: rtdb_fold_persisted::catalog::roots::root(db_log.database, &root_publish),
+                        root_publish,
+                    })
                 }))
-        }).transpose().map_err(|error| ReplayError::failed(error, None))?;
+        }).collect::<Result<Vec<_>>>().map_err(|error| ReplayError::failed(error, None))?;
+        let root = publications.last().cloned();
+        let predecessor = Lsn(floor.0.checked_sub(1).ok_or_else(|| ReplayError::failed(no_retained_admission_basis(), None))?);
+        if root.as_ref().is_some_and(|root| root.root_publish.through.0 < predecessor.0) {
+            return Err(ReplayError::failed(no_retained_admission_basis(), None));
+        }
         // A fork child with no root of its own opens from the parent root its first record pins: its log starts right
         // after that root's position.
         let forked = decoded.first().filter(|first| first.at == floor).and_then(|first| first.entry.0.fork)
@@ -497,6 +661,31 @@ impl Committed {
             }
             (None, None) => (rtdb_fold_persisted::catalog::roots::empty(db_log.database, catalogs), None, None),
         };
+        let exact_basis = publications.iter().rev().find(|publication| publication.root_publish.through.0 == predecessor.0);
+        let mut covered = match (&root, exact_basis) {
+            (Some(root), Some(basis)) => {
+                let map = if basis.at == root.at {
+                    head.meta.admitted_schemas().clone()
+                } else {
+                    rtdb_fold_persisted::catalog::roots::open(basis.root, &basis.root_publish, catalogs).await
+                        .map_err(|error| ReplayError::failed(error, None))?.meta.admitted_schemas().clone()
+                };
+                Some(RetainedAdmissions::new(map, basis.root_publish.chain))
+            }
+            (Some(_), None) if predecessor == Lsn(0) && forked.is_none() => Some(RetainedAdmissions::new(
+                AdmittedSchemas::default(),
+                rtdb_fold_core::digest::chain_seed(rtdb_fold_persisted::catalog::database_id(db_log.database)),
+            )),
+            _ => None,
+        };
+        let checkpoint = root.as_ref().map(|root| (
+            Lsn(root.root_publish.through.0), head.meta.admitted_schemas().clone(), root.root_publish.chain, root.at,
+        ));
+        if let (Some((through, expected, chain, _)), Some(admitted)) = (&checkpoint, &covered)
+            && *through == predecessor
+        {
+            admitted.confirm(expected, chain).map_err(|error| ReplayError::failed(error, None))?;
+        }
         let mut state = Self::over(head, catalogs, receipt_retention, floor, root).await
             .map_err(|error| ReplayError::failed(error, None))?;
         state.frame_facts = db_log.facts();
@@ -512,17 +701,37 @@ impl Committed {
             // The child's first cut writes its pages as a delta over the inherited catalog.
             state.root_catalog = Some(Arc::clone(state.transactions.head().catalog()));
         }
+        let scope = db_log.seat().map(|seat| seat.log.scope());
+        let cell = scope.as_ref().map(|scope| scope.cell.as_str());
         for Retained { at, entry: (entry, charge, exact), digest } in decoded {
-            if let Err(error) = state.make_resident(at, &entry).await {
-                if let Some(kind) = rtdb_log::segment_log::ExtensionKind::from_anomaly(&error) {
+            let is_covered = checkpoint.as_ref().is_some_and(|(through, _, _, _)| at <= *through);
+            let previous = if is_covered {
+                covered.as_ref().map(|admitted| &admitted.map)
+            } else {
+                Some(state.transactions.head().meta.admitted_schemas())
+            };
+            let checked = state.check_entry(at, &entry, previous, cell)
+                .map_err(|error| ReplayError::failed(error, None))?;
+            if is_covered && let Some(admitted) = &mut covered {
+                admitted.advance(&checked, &entry.sections, &state.readable_schemas, exact)
+                    .map_err(|error| ReplayError::failed(error, None))?;
+                if let Some((through, expected, chain, _)) = &checkpoint && at == *through {
+                    admitted.confirm(expected, chain).map_err(|error| ReplayError::failed(error, None))?;
+                }
+            }
+            if let Err(error) = state.apply_checked(at, entry, charge, checked, ReplayPreparation::LoadResidency, Self::read_stream).await {
+                let nominated = checkpoint.as_ref().is_none_or(|(_, _, _, at)| state.head >= *at);
+                if nominated && let Some(kind) = rtdb_log::segment_log::ExtensionKind::from_anomaly(&error) {
                     return Err(ReplayError::Extension { at, through: end, kind, resume: Box::new(state) });
                 }
                 return Err(ReplayError::failed(error, None));
             }
-            state.apply_log(db_log, at, entry, charge).await.map_err(|error| ReplayError::failed(error, None))?;
             state.read_back(digest, exact);
         }
         if let RetainedEnd::Extension { at, kind } = retained_end {
+            if checkpoint.as_ref().is_some_and(|(_, _, _, publication)| state.head < *publication) {
+                return Err(ReplayError::failed(kind.anomaly(), None));
+            }
             return Err(ReplayError::Extension { at, through: end, kind, resume: Box::new(state) });
         }
         if state.head < end {
@@ -694,8 +903,7 @@ impl Committed {
     /// Loads the catalog leaves the entry at `lsn` folds, ahead of the synchronous `apply` that steps them.
     /// Ahead of an `RootPublish`, a head naming a sketch page it does not hold as stored takes the page the published root
     /// names, since only the writer that stored it knows its digest.
-    pub async fn make_resident(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<()> {
-        require_base_entry(entry)?;
+    async fn make_resident(&mut self, lsn: Lsn, entry: &Entry<Record>, batch: Option<&EntryBatch>) -> Result<()> {
         self.prepared_census = None;
         self.prepared_census = self.prepare_census(lsn, entry).await?;
         if let Some(event) = rtdb_fold_persisted::catalog::roots::catalog_event(&entry.sections)? {
@@ -723,12 +931,11 @@ impl Committed {
             self.transactions.rebase(adopted)?;
         }
         // Last, at the head the record applies to: the reads its index entries derive from (wave 46 I1).
-        if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some()
+        if let Some(EntryBatch::Application(tx)) = batch
             && !self.rooted(self.version_of(lsn)?)
-            && let Some(EntryBatch::Application(tx)) = EntryBatch::read(&entry.sections, self.transactions.record_facts())?
         {
-            crate::typed::bound_places::check_replay_bounds(self.transactions.head(), &tx)?;
-            self.prepare_index_reads(&TransactionRecord::Tx(tx)).await?;
+            crate::typed::bound_places::check_replay_bounds(self.transactions.head(), tx)?;
+            self.prepare_index_reads(&TransactionRecord::Tx(tx.clone())).await?;
         }
         Ok(())
     }
@@ -847,7 +1054,8 @@ impl Committed {
     ) -> Result<Option<Receipt>> {
         let scope = log.seat().map(|seat| seat.log.scope());
         let cell = scope.as_ref().map(|scope| scope.cell.as_str());
-        self.apply_with_version(lsn, entry, charge, cell, Self::read_stream).await
+        let checked = self.check_entry(lsn, &entry, Some(self.transactions.head().meta.admitted_schemas()), cell)?;
+        self.apply_checked(lsn, entry, charge, checked, ReplayPreparation::LoadResidency, Self::read_stream).await
     }
 
     /// Applies a record at the version already authenticated and ordered by the caller's stream.
@@ -862,14 +1070,36 @@ impl Committed {
         cell: Option<&str>,
         resolve_version: impl FnOnce(&mut Self, Lsn, &Entry<Record>) -> Result<Version> + Send,
     ) -> Result<Option<Receipt>> {
+        let checked = self.check_entry(lsn, &entry, Some(self.transactions.head().meta.admitted_schemas()), cell)?;
+        self.apply_checked(lsn, entry, charge, checked, ReplayPreparation::AlreadyPrepared, resolve_version).await
+    }
+
+    fn check_entry(
+        &self, lsn: Lsn, entry: &Entry<Record>, predecessor: Option<&AdmittedSchemas>, cell: Option<&str>,
+    ) -> Result<CheckedEntry> {
         if !replay_order::admits_entry(next(self.head)?.0, lsn.0, self.epoch.0, entry.epoch.0) {
             return Err(invalid("The log records are out of order"));
         }
-        let mut admission = entry.sections.decode_section::<SchemaAdmitted>()?;
-        if let Some(admission) = &admission {
-            self.readable_schemas.require_reads(admission)?;
+        CheckedEntry::open(entry, predecessor, &self.readable_schemas, self.transactions.record_facts(), cell)
+    }
+
+    async fn apply_checked(
+        &mut self, lsn: Lsn, entry: Entry<Record>, charge: u64, checked: CheckedEntry, preparation: ReplayPreparation,
+        resolve_version: impl FnOnce(&mut Self, Lsn, &Entry<Record>) -> Result<Version> + Send,
+    ) -> Result<Option<Receipt>> {
+        let mut candidate = ApplyCandidate::new(self);
+        if matches!(preparation, ReplayPreparation::LoadResidency) {
+            candidate.prefix.make_resident(lsn, &entry, checked.batch.as_ref()).await?;
         }
-        require_base_entry(&entry)?;
+        let receipt = candidate.prefix.fold_entry(lsn, entry, charge, checked, resolve_version).await?;
+        candidate.previous = None;
+        Ok(receipt)
+    }
+
+    async fn fold_entry(
+        &mut self, lsn: Lsn, entry: Entry<Record>, charge: u64, CheckedEntry { mut admission, mut batch }: CheckedEntry,
+        resolve_version: impl FnOnce(&mut Self, Lsn, &Entry<Record>) -> Result<Version> + Send,
+    ) -> Result<Option<Receipt>> {
         if self.prepared_census.as_ref().is_some_and(|prepared| prepared.predecessor != self.head || prepared.sections != entry.sections) {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::SNAPSHOT_MISMATCH, "The prepared census belongs to another transition"));
         }
@@ -933,10 +1163,6 @@ impl Committed {
                 <rtdb_fold_persisted::history::StagingRootEdit as rtdb_value::schema::Schema>::NAME
                     if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some() =>
                 {
-                    let edit: rtdb_fold_persisted::history::StagingRootEdit = section.decode()?;
-                    if edit.decision_time().is_some() {
-                        return Err(invalid("A transaction cannot carry a separately timed Stage decision"));
-                    }
                     // This edit is folded with the transaction's metadata.
                 }
                 <rtdb_fold_persisted::history::StagingRootEdit as rtdb_value::schema::Schema>::NAME
@@ -1142,7 +1368,7 @@ impl Committed {
                 // A transaction: its batch with its metadata sections spliced back ahead of the batch's effects, which
                 // staging it again must build alike.
                 <rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME => {
-                    match EntryBatch::read(&entry.sections, self.transactions.record_facts())? {
+                    match batch.take() {
                         Some(EntryBatch::Application(tx)) => {
                             let record = TransactionRecord::Tx(tx);
                             if !self.rooted(frame_version) {
@@ -1150,12 +1376,6 @@ impl Committed {
                             }
                         }
                         Some(EntryBatch::Trust(edit)) => {
-                            if !matches!(entry.record, Record::Beacon) {
-                                return Err(invalid("A trust-only batch requires the database's ordered log"));
-                            }
-                            if cell.is_some_and(|cell| edit.rows()[0].cell() != cell) {
-                                return Err(invalid("A trust-only batch names another cell"));
-                            }
                             if !self.rooted(frame_version) {
                                 self.transactions.fold_control(|head| head.with_trust_revocations(&edit, frame_version))?;
                             }
@@ -1238,6 +1458,7 @@ pub(crate) fn invalid(message: &str) -> Anomaly {
 
 #[cfg(test)]
 mod schema_admission_tests {
+    use rtdb_value::error::Result;
     use rtdb_value::schema::{Framed, SchemaId};
     use rtdb_history::admission::SchemaAdmitted;
 
@@ -1327,6 +1548,126 @@ mod schema_admission_tests {
         assert_eq!(error.code, crate::errors::MULTI_REPLAY);
         assert_eq!(error.message.as_deref(), Some("A transaction owner section requires its batch"));
         assert_eq!(state.head, Lsn(1));
+    }
+
+    #[tokio::test]
+    async fn a_trust_batch_needs_an_earlier_enrollment_before_it_can_fold() -> Result<()> {
+        use super::*;
+        use rtdb_fold_persisted::{history::{PrincipalRevocationCheckpoint, TrustRevocations}, sections::TxBatch};
+        use rtdb_value::{principal_revocation::TerminalPrincipalRevocation, schema::Schema};
+
+        let catalogs = crate::follower::tests::test_catalogs();
+        let db = Uuid::from_u128(42);
+        let head = rtdb_fold_persisted::catalog::roots::empty(db, &catalogs);
+        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(1), None).await?;
+        let beacon = |sections| Entry {
+            record: Record::Beacon, epoch: WriterEpoch(1), coordinates: FrameCoordinates::default(),
+            sections, fork: None, witnessed: Vec::new(),
+        };
+        let row = TerminalPrincipalRevocation::new("cell".into(), [1; 32], Uuid::from_u128(9))?;
+        let observation = crate::transact::trust_only_entry(&TrustRevocations::new(vec![row.clone()])?.unwrap())?;
+        let batch = SchemaAdmitted::from_single(TxBatch::NAME, TxBatch::ID);
+        let revocations = SchemaAdmitted::from_single(PrincipalRevocationCheckpoint::NAME, PrincipalRevocationCheckpoint::ID);
+
+        let error = state.apply(Lsn(1), beacon(observation.clone()), 0).await.unwrap_err();
+        assert_eq!(error.code, rtdb_value::errors::BEHIND_SCHEMA);
+        state.apply(Lsn(1), beacon(rtdb_history::Entry::single(&revocations)?), 0).await?;
+        let error = state.apply(Lsn(2), beacon(observation.clone()), 0).await.unwrap_err();
+        assert_eq!(error.code, rtdb_value::errors::BEHIND_SCHEMA);
+        assert_eq!(state.head, Lsn(1));
+        assert!(state.transactions.head().meta.principal_revocations().is_empty());
+        state.apply(Lsn(2), beacon(rtdb_history::Entry::single(&batch)?), 0).await?;
+        assert!(state.apply(Lsn(3), beacon(observation), 0).await?.is_none());
+        assert_eq!(state.transactions.head().meta.principal_revocations().receipt(&row.principal()), Some((&row, Version(3))));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn retained_trust_checks_the_overlapping_and_adjacent_predecessors() -> Result<()> {
+        use super::*;
+        use rtdb_fold_persisted::{history::{PrincipalRevocationCheckpoint, TrustRevocations}, sections::TxBatch};
+        use rtdb_value::{principal_revocation::TerminalPrincipalRevocation, schema::Schema};
+
+        let catalogs = crate::follower::tests::test_catalogs();
+        let db = Uuid::from_u128(42);
+        let duration = std::time::Duration::from_secs(60);
+        let inventory = catalogs.schemas()?;
+        let row = TerminalPrincipalRevocation::new("cell".into(), [1; 32], Uuid::from_u128(9))?;
+        let observation = crate::transact::trust_only_entry(&TrustRevocations::new(vec![row.clone()])?.unwrap())?;
+        let beacon = |sections| Entry {
+            record: Record::Beacon, epoch: WriterEpoch(1), coordinates: FrameCoordinates::default(),
+            sections, fork: None, witnessed: Vec::new(),
+        };
+        let enrollment = SchemaAdmitted::from_single(PrincipalRevocationCheckpoint::NAME, PrincipalRevocationCheckpoint::ID);
+        let absent = AdmittedSchemas::default().apply(SchemaAdmitted::from_single(TxBatch::NAME, TxBatch::ID), &inventory)?;
+        let enrolled = absent.apply(enrollment.clone(), &inventory)?;
+        assert_eq!(enrolled.apply(enrollment.clone(), &inventory)?, absent.apply(enrollment.clone(), &inventory)?);
+
+        let mut head = rtdb_fold_persisted::catalog::roots::empty(db, &catalogs);
+        head.meta = Arc::new(head.meta.admit_schemas(SchemaAdmitted::from_single(TxBatch::NAME, TxBatch::ID), &inventory)?
+            .admit_schemas(enrollment.clone(), &inventory)?);
+        let root_publish = RootPublish {
+            through: rtdb_value::coord::Lsn(10), frontier: Version(10), root: [1; 32], codec: 0,
+            chain: [0; 32], fold: [2; 32], t_through: Timestamp::MIN,
+            reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
+        };
+        let root = RootPublished {
+            at: Lsn(11), root: rtdb_fold_persisted::catalog::roots::root(db, &root_publish), root_publish,
+        };
+        let mut state = Committed::over(head.clone(), &catalogs, duration, Lsn(9), Some(root.clone())).await?;
+
+        let covered = beacon(observation.clone());
+        assert_eq!(state.check_entry(Lsn(9), &covered, Some(&absent), Some("cell")).err().unwrap().code,
+            rtdb_value::errors::BEHIND_SCHEMA);
+        assert_eq!(state.check_entry(Lsn(9), &covered, None, Some("cell")).err().unwrap().code,
+            crate::errors::MULTI_REPLAY);
+        assert_eq!(state.head, Lsn(8));
+
+        let mut history = RetainedAdmissions::new(enrolled.clone(), [4; 32]);
+        let checked = state.check_entry(Lsn(9), &covered, Some(&history.map), Some("cell"))?;
+        history.advance(&checked, &covered.sections, &inventory, [5; 32])?;
+        assert!(state.apply_checked(Lsn(9), covered, 0, checked, ReplayPreparation::AlreadyPrepared, Committed::read_stream).await?.is_none());
+        assert!(state.transactions.head().meta.principal_revocations().is_empty());
+        let exact_repeat = beacon(rtdb_history::Entry::single(&enrollment)?);
+        let checked = state.check_entry(Lsn(10), &exact_repeat, Some(&history.map), Some("cell"))?;
+        history.advance(&checked, &exact_repeat.sections, &inventory, [6; 32])?;
+        let chain = rtdb_fold_core::digest::chain_link(rtdb_fold_core::digest::chain_link([4; 32], [5; 32]), [6; 32]);
+        history.confirm(&enrolled, &chain)?;
+        assert!(history.confirm(&enrolled, &[0; 32]).is_err());
+
+        let mut adjacent = Committed::over(head, &catalogs, duration, Lsn(11), Some(root)).await?;
+        let adjacent_observation = beacon(observation);
+        let checked = adjacent.check_entry(Lsn(11), &adjacent_observation, Some(&enrolled), Some("cell"))?;
+        assert!(adjacent.check_entry(Lsn(11), &adjacent_observation, Some(&absent), Some("cell")).is_err());
+        assert!(adjacent.apply_checked(Lsn(11), adjacent_observation, 0, checked, ReplayPreparation::AlreadyPrepared, Committed::read_stream).await?.is_none());
+        assert_eq!(adjacent.transactions.head().meta.principal_revocations().receipt(&row.principal()), Some((&row, Version(11))));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_refused_last_fold_leaves_the_original_admission_and_stream() -> Result<()> {
+        use super::*;
+        use rtdb_fold_persisted::{history::{StagingRoot, StagingRootEdit}, sections::TxBatch};
+        use rtdb_value::schema::Schema;
+
+        let catalogs = crate::follower::tests::test_catalogs();
+        let head = rtdb_fold_persisted::catalog::roots::empty(Uuid::from_u128(42), &catalogs);
+        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(1), None).await?;
+        let entry = |sections| Entry {
+            record: Record::Beacon, epoch: WriterEpoch(1), coordinates: FrameCoordinates::aligned(17),
+            sections, fork: None, witnessed: Vec::new(),
+        };
+        let admission = SchemaAdmitted::from_single(TxBatch::NAME, TxBatch::ID);
+        let admission = Framed::encode(&admission)?.into_untyped();
+        let untimed = Framed::encode(&StagingRootEdit::new(StagingRoot::EMPTY, StagingRoot::EMPTY))?.into_untyped();
+
+        assert!(state.apply(Lsn(1), entry(rtdb_history::Entry::new(vec![admission.clone(), untimed])?), 0).await.is_err());
+        assert_eq!(state.head, Lsn(0));
+        assert!(!state.stream_fixed);
+        assert!(state.transactions.head().meta.admitted_schemas().is_empty());
+        state.apply(Lsn(1), entry(rtdb_history::Entry::new(vec![admission])?), 0).await?;
+        state.transactions.head().meta.admitted_schemas().require::<TxBatch>()?;
+        Ok(())
     }
 
     #[tokio::test]
@@ -1502,14 +1843,14 @@ mod stream_index_tests {
         state.stream = coordinates;
         state.stream_fixed = true;
 
-        let refusal = state.make_resident(lsn, &entry(stale)?).await.unwrap_err();
+        let refusal = state.make_resident(lsn, &entry(stale)?, None).await.unwrap_err();
         assert_eq!(refusal.code, rtdb_fold_persisted::errors::SNAPSHOT_MISMATCH);
         assert_eq!(state.head, Lsn(7));
         assert_eq!(state.transactions.head().meta.applied_erase_mask(issuer.into_bytes()), None);
         assert_eq!(state.transactions.head().meta.census_fold().moment_time(), data_time);
 
         let accepted = entry(current)?;
-        state.make_resident(lsn, &accepted).await?;
+        state.make_resident(lsn, &accepted, None).await?;
         let substituted = state.apply(lsn, entry(stale)?, 0).await.unwrap_err();
         assert_eq!(substituted.code, rtdb_fold_persisted::errors::SNAPSHOT_MISMATCH);
         assert_eq!(state.head, Lsn(7));

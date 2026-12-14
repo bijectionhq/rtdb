@@ -486,6 +486,12 @@ pub enum EntryBatch {
 impl EntryBatch {
     /// Reads the batch, preserving application metadata from the owner sections for replay's staging check.
     pub fn read(entry: &Entry, facts: &dyn RecordFacts) -> Result<Option<Self>> {
+        Self::read_with_trust_admission(entry, facts, || Ok(()))
+    }
+
+    pub(crate) fn read_with_trust_admission(
+        entry: &Entry, facts: &dyn RecordFacts, admit_trust: impl FnOnce() -> Result<()>,
+    ) -> Result<Option<Self>> {
         if entry.section("rtdb.fold.AnchorAttempts").is_some() {
             return Err(rtdb_format::log_record::extension_unsupported());
         }
@@ -498,8 +504,9 @@ impl EntryBatch {
             }
             return Ok(None);
         };
-        if let Some(edit) = trust_only_batch(entry, &batch)? {
-            return Ok(Some(Self::Trust(edit)));
+        if has_trust_authority(&batch) {
+            admit_trust()?;
+            return Ok(Some(Self::Trust(open_trust_batch(entry, &batch)?)));
         }
         let TransactionRecord::Tx(mut tx) = TransactionRecord::decode(&batch.payload, facts)?;
         if !tx.metadata.is_empty() {
@@ -525,23 +532,29 @@ pub fn trust_only_entry(edit: &TrustRevocations) -> Result<Entry> {
     Entry::single(&TxBatch { payload, objects: Vec::new() })
 }
 
+/// Recognizes the trust payload framing so positioned replay can supply its predecessor before opening the owner payload.
+pub(crate) fn has_trust_batch(entry: &Entry) -> Result<bool> {
+    Ok(entry.decode_section::<TxBatch>()?.as_ref().is_some_and(has_trust_authority))
+}
+
 /// Identifies the canonical trust carrier for the writer's queue and append classification.
 pub fn is_trust_only_entry(entry: &Entry) -> Result<bool> {
     let Some(batch) = entry.decode_section::<TxBatch>()? else { return Ok(false); };
-    Ok(trust_only_batch(entry, &batch)?.is_some())
+    if !has_trust_authority(&batch) { return Ok(false); }
+    open_trust_batch(entry, &batch)?;
+    Ok(true)
 }
 
-fn trust_only_batch(entry: &Entry, batch: &TxBatch) -> Result<Option<TrustRevocations>> {
+fn has_trust_authority(batch: &TxBatch) -> bool {
     // All application transactions begin with an admitted fingerprint (field 1).
     // Only the trust-only carrier starts with its sole field, TransactionAuthority (field 12).
-    if batch.payload.first() != Some(&0x62) {
-        return Ok(None);
-    }
+    batch.payload.first() == Some(&0x62)
+}
+
+fn open_trust_batch(entry: &Entry, batch: &TxBatch) -> Result<TrustRevocations> {
     let wire: proto::TransactionRecord = family::decode(&batch.payload)?;
     let rows = wire.authority.and_then(|authority| authority.trust_revocations).ok_or_else(invalid_record)?;
     let edit = super::outcome::trust_of(rows)?;
-    if &trust_only_entry(&edit)? != entry {
-        return Err(invalid_record());
-    }
-    Ok(Some(edit))
+    if &trust_only_entry(&edit)? != entry { return Err(invalid_record()); }
+    Ok(edit)
 }

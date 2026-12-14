@@ -5684,3 +5684,16 @@ No shared descriptor source changed in S3E.
 | Binding | Disposition | Law and control |
 | --- | --- | --- |
 | `ordered-stage-time` · stage planning, invitation arming and replay | STRENGTHENED | The mandatory hook rejects Census timing in stage planning and derivation, invitation arming and legacy index-expiry replay. Source controls reintroduce a Census fold or transaction census field at these gates. The ordered deadline inputs and exclusive edge remain bound. |
+
+## Land4 Wave 3 · retained trust admission
+
+| Shell and law | Disposition | Binding |
+| --- | --- | --- |
+| `ordered-principal-revocations` · trust-only Beacon, database cell and original applying position | MOVED | The checked opener validates the Beacon and cell before the candidate folds the same typed observation above inclusive root coverage. |
+| `retained-trust-predecessor` · exact earlier identities and physical covered admission | ADDED BINDING | Position-bound checking requires the eager batch and earlier revocation enrollment. Covered entries use the predecessor map. At the nominated through cut replay compares both the complete map and the original chain. |
+| `retained-trust-predecessor` · final fold before promotion | ADDED BINDING | The caller owns a private candidate across residency and the last fold. A refusal drops the candidate and preserves the predecessor. |
+| `retained-trust-predecessor` · protected active trim boundary | ADDED BINDING | A new trim send, including a retry, needs a protected published basis at the end of the segment. Reconciliation may observe earlier sends. |
+| `cutover-before-open-replay`, `s3e-typed-refusals`, `shard-records` · base and admission refusals | MOVED | The admission and stream checks run before residency or any witness fold. |
+| `frame-commitment`, `frame-extension`, `fork-filter-opening`, `record-extension` · verified frame opening and refusal | MOVED | The log still verifies signed custody before releasing bytes to its caller. The ordered replay opening defers only the trust body to its predecessor-bound owner. Ordinary reads, fork opening and puncture retain full agreement and typed refusal. |
+| `multi-replay` · bounded retained scan and newest nomination | MOVED | Root discovery follows the bounded keeper scan. The latest exact publication and any physical predecessor basis are checked before exposing a replayed prefix. |
+| `suspension` · segment retirement respects the suspension limit | KEPT | The writer applies the same suspension read limit together with the protected replay basis bound. |

@@ -25,7 +25,7 @@ impl SegmentLog {
     ) -> Result<(Lsn, Vec<Retained<T>>, RetainedEnd)> {
         let mut from = Lsn(1);
         'restart: loop {
-            let mut records = self.records(from..=end);
+            let mut records = self.records_for_replay(from..=end);
             let mut decoded = Vec::new();
             while let Some(record) = records.next().await {
                 let (lsn, bytes) = match record {

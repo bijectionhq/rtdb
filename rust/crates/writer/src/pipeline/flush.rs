@@ -743,12 +743,20 @@ impl FlushWriter<'_> {
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let coverage = rtdb_fold_persisted::durable_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await?;
         let roots: &dyn logkeeper_contract::RootFetch = self.database.options.parent_roots.as_ref();
-        let resumed = CollectionRecords::new(self.database.store.as_ref()).resume_segment_drops(
-            &seat.log, coverage.as_ref().map(|checkpoint| (checkpoint, roots)), |dropped| seat.writer.forget(dropped),
-        ).await;
-        let Some(coverage) = coverage else {
-            return resumed;
-        };
+        let records = CollectionRecords::new(self.database.store.as_ref());
+        // Reconcile past sends. A new send (including a retry) is allowed only with an exact protected predecessor.
+        let resumed = records.resume_segment_drops(&seat.log, None, |dropped| seat.writer.forget(dropped)).await;
+        let Some(coverage) = coverage else { return resumed; };
+        let protected_bases: BTreeSet<_> = records.read_root_register(self.database.options.database).await?
+            .into_iter().flat_map(|register| register.root_published().collect::<Vec<_>>())
+            .map(|(through, _)| Lsn(through)).collect();
+        let stand = seat.stand();
+        let through = stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))
+            .take(stand.tail.len())
+            .map(|segment| segment.genesis.predecessor_end())
+            .take_while(|end| protected_bases.contains(end))
+            .last();
+        let Some(through) = through else { return resumed; };
         // An unreachable log fails only the drop, which the next flush retries: it fences nothing, so the writer stays.
         use rtdb_log::segment_log::DropCoveredError;
 
@@ -757,7 +765,7 @@ impl FlushWriter<'_> {
         let head = log.head().await.map_err(rtdb_log::log_error)?;
         let head = &head;
         let checkpoint = &coverage;
-        let result = database.db_log.drop_covered(&coverage, database.drop_limit(), |segment, end| async move {
+        let result = database.db_log.drop_covered(&coverage, through.min(database.drop_limit()), |segment, end| async move {
             super::cut_evidence::drop_journalled_segment(database.store.as_ref(), log, &segment, end, checkpoint, roots, || async {
                 let writes = database.write_view();
                 writes.keep_segment_evidence(writer_epoch, log, head, &segment, end).await?;
@@ -1002,17 +1010,25 @@ impl FlushRead<'_> {
         Ok(writer.acknowledged == state.head && writer.pipeline.in_flight() == 0)
     }
 
-    /// Registers the newest published root and every root a fork child pins with the domain's collector, and `extra`
-    /// with them: a cut registers its root before appending its `RootPublish`, so no collection pass sees the root's
-    /// objects unregistered. No older root is current (IDEAL §1): a read on one restarts on the newest once a file it
-    /// needs has gone, and a fork holds the root it reads through its edge.
+    /// Registers the newest published root and every exact replay basis needed by the retained segment boundaries.
+    /// A cut registers its pending root before appending its `RootPublish`. A fork protects the root it reads through its edge.
     pub(super) async fn register_roots(&self, writer_epoch: AppendAuthority, extra: Option<&RootPublish>) -> Result<()> {
         let state = self.database.state();
         let registered = |root_publish: &RootPublish| (root_publish.through.0, root_publish.root);
-        let roots: BTreeSet<_> = state.root_publishes.iter().map(|(_, newest)| registered(&newest.root_publish)).collect();
+        let mut roots: BTreeSet<_> = state.root_publishes.iter().map(|(_, newest)| registered(&newest.root_publish)).collect();
         let pending = extra.map(registered);
-        CollectionRecords::new(self.database.store.as_ref())
-            .write_root_register(self.database.options.database, writer_epoch.epoch.0, roots, pending).await
+        let mut required = BTreeSet::from([state.log_floor.0.saturating_sub(1)]);
+        if let Some(seat) = self.database.db_log.seat() {
+            let stand = seat.stand();
+            required.insert(stand.floor().0.saturating_sub(1));
+            required.extend(stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))
+                .map(|segment| segment.genesis.predecessor_end().0));
+        }
+        let records = CollectionRecords::new(self.database.store.as_ref());
+        if let Some(held) = records.read_root_register(self.database.options.database).await? {
+            roots.extend(held.root_published().filter(|(through, _)| required.contains(through)));
+        }
+        records.write_root_register(self.database.options.database, writer_epoch.epoch.0, roots, pending).await
     }
 
     /// Promotes the committed parked root `published` into the root register as the sole live root and clears any

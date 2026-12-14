@@ -21,7 +21,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "An unreadable tail admission refuses before the entry advances the replay": "let mut admission = entry\\.sections\\.decode_section::<SchemaAdmitted>\\(\\)\\?;\\s*if let Some\\(admission\\) = &admission \\{\\s*self\\.readable_schemas\\.require_reads\\(admission\\)\\?;\\s*\\}\\s*require_base_entry\\(&entry\\)\\?;"
+        "An unreadable tail admission refuses before the entry advances the replay": "require_base_entry\\(entry\\)\\?;\\s*let admission = entry\\.sections\\.decode_section::<SchemaAdmitted>\\(\\)\\?;\\s*if let Some\\(admission\\) = &admission \\{\\s*inventory\\.require_reads\\(admission\\)\\?;\\s*\\}[\\s\\S]*?let (?:mut )?candidate = ApplyCandidate::new\\(self\\);[\\s\\S]*?candidate\\.prefix\\.fold_entry"
       }
     },
     {

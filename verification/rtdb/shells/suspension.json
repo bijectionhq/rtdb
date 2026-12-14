@@ -179,7 +179,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "dropping covered segments honours suspension retention": "let\\s+result\\s+=\\s+database\\.db_log\\.drop_covered\\(\\&coverage,\\s+database\\.drop_limit\\(\\),\\s+\\|segment,\\s+end\\|\\s+async\\s+move\\s+\\{\\s*super::cut_evidence::drop_journalled_segment\\(database\\.store\\.as_ref\\(\\),\\s+log,\\s+\\&segment,\\s+end,\\s+checkpoint,\\s+roots,\\s+\\|\\|\\s+async\\s+\\{\\s*let\\s+writes\\s+=\\s+database\\.write_view\\(\\);\\s+writes\\.keep_segment_evidence\\(writer_epoch,\\s+log,\\s+head,\\s+\\&segment,\\s+end\\)\\.await\\?;\\s+writes\\.puncture_segment_records\\(log,\\s+\\&segment,\\s+end,\\s+checkpoint\\)\\.await\\s+\\}\\)\\.await\\s*\\}\\)\\.await;"
+        "dropping covered segments honours suspension retention": "let\\s+result\\s+=\\s+database\\.db_log\\.drop_covered\\(\\&coverage,\\s+through\\.min\\(database\\.drop_limit\\(\\)\\),\\s+\\|segment,\\s+end\\|\\s+async\\s+move\\s+\\{\\s*super::cut_evidence::drop_journalled_segment\\(database\\.store\\.as_ref\\(\\),\\s+log,\\s+\\&segment,\\s+end,\\s+checkpoint,\\s+roots,\\s+\\|\\|\\s+async\\s+\\{\\s*let\\s+writes\\s+=\\s+database\\.write_view\\(\\);\\s+writes\\.keep_segment_evidence\\(writer_epoch,\\s+log,\\s+head,\\s+\\&segment,\\s+end\\)\\.await\\?;\\s+writes\\.puncture_segment_records\\(log,\\s+\\&segment,\\s+end,\\s+checkpoint\\)\\.await\\s+\\}\\)\\.await\\s*\\}\\)\\.await;"
       }
     },
     {

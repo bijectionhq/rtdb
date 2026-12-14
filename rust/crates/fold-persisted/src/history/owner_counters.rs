@@ -38,7 +38,7 @@ pub struct OwnerCounterEdit {
 }
 
 impl OwnerCounterEdit {
-    pub(super) fn admit(
+    pub fn admit(
         &self,
         admitted: &AdmittedSchemas,
         inventory: &SchemaInventory,

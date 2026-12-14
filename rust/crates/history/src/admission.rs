@@ -171,6 +171,11 @@ impl AdmittedSchemas {
         Ok(Self(SchemaAdmitted::try_decode(bytes)?))
     }
 
+    pub fn require<S: Schema>(&self) -> Result<()> {
+        if self.0.0.get(S::NAME) == Some(&S::ID) { return Ok(()); }
+        Err(behind_schema(S::NAME, S::ID))
+    }
+
     pub fn require_readable_by(&self, inventory: &SchemaInventory) -> Result<()> {
         inventory.require_reads(&self.0)
     }

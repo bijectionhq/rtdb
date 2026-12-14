@@ -366,6 +366,24 @@ OWNER_CODES = (
 
 
 class ShellTests(unittest.TestCase):
+    def test_retained_trust_predecessor_mutants(self):
+        for law, original, mutant in (
+            ("trust opening requires both earlier exact identities",
+             "predecessor.require::<PrincipalRevocationCheckpoint>()", "Ok(())"),
+            ("covered trust opens against the checked physical predecessor",
+             "at <= *through", "at < *through"),
+            ("covered trust opens against the checked physical predecessor",
+             "covered.as_ref().map(|admitted| &admitted.map)",
+             "Some(state.transactions.head().meta.admitted_schemas())"),
+            ("the checked prefix only advances after candidate residency and the final fold",
+             "        candidate.previous = None;", ""),
+            ("the admitted trust arm is decoded only after predecessor validation",
+             "            admit_trust()?;", ""),
+            ("active trim keeps a published basis at the successor floor predecessor",
+             ".take_while(|end| protected_bases.contains(end))", ""),
+        ):
+            self.check_rejected_replacements("retained-trust-predecessor", law, original, (mutant,))
+
     def test_persisted_carrier_freeze_mutants(self):
         for law, original, mutant in (
             ("the frozen standalone Stage fixture proves time advances without a root change",
@@ -687,8 +705,8 @@ class ShellTests(unittest.TestCase):
             ("Either retired purge schema in the authenticated admissions selects the unsupported catalog",
              "placed(self.admitted_schemas().schemas())", "false"),
             ("An unreadable tail admission refuses before the entry advances the replay",
-             "self.readable_schemas.require_reads(admission)?;",
-             "let _ = self.readable_schemas.require_reads(admission);"),
+             "inventory.require_reads(admission)?;",
+             "let _ = inventory.require_reads(admission);"),
             ("A loss fork decodes each authenticated tail record before opening the child edge",
              "reader.decode(at, &frame)?;",
              "let _ = reader.decode(at, &frame);"),
@@ -9859,10 +9877,10 @@ class ShellTests(unittest.TestCase):
 
 
     def test_replay_refuses_retired_records_before_folding_witnesses(self):
-        guard = "        require_base_entry(&entry)?;"
+        guard = "        require_base_entry(entry)?;"
         self.check_rejected_replacements(
             "shard-records", "replay refuses a shard record one stream never appends before its witness folds", guard,
-            ("        self.witnessed = entry.witnessed.last().map(|folded| folded.witness.clone());\n" + guard,))
+            ("",))
 
 
     def test_adapter_retries_use_the_recorded_receipt_anchor(self):
@@ -12502,7 +12520,7 @@ class ShellTests(unittest.TestCase):
               "                        break;\n"
               "                    }",)),
             ("an extension refusal reaches the caller without plaintext or a restore opening",
-             "let Some(plain) = self.open_verified(at, record, segment, batch, &frame, protection).await? else { return Ok(None); };",
+             "let Some(plain) = self.open_verified(at, record, segment, batch, &frame, protection, purpose).await? else { return Ok(None); };",
              ("let plain = Bytes::copy_from_slice(frame.ciphertext);",)),
             ("an extension refusal does not authorize puncture",
              "let (frame, protection) = self.verified_record(at, record, segment, batch).await.map_err(segment_log_error)?;",
@@ -13466,7 +13484,7 @@ class ShellTests(unittest.TestCase):
         decoded_check = (
             "if opening.header.restore_digest()?.is_some() {\n"
             "            let commit = opening.commitment()?;\n"
-            "            match self.open_payload(at, opening, &commit, sealed).await {\n"
+            "            match self.open_payload(at, opening, &commit, sealed, OpeningPurpose::Read).await {\n"
             "                Ok(None) => return Ok(()),\n"
             "                Ok(Some((_, OpenedBody::Sections(sections), _)))\n"
             "                    if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => return Ok(()),\n"
@@ -13602,7 +13620,7 @@ class ShellTests(unittest.TestCase):
             ("log entry metadata must match the opened record",
              "return Ok(next.restore_digest() == Some(restore_digest(&fields)?));", "return Ok(next.restore_digest().is_some());"),
             ("log entry metadata must match the opened record",
-             "Ok(next.commitment.is_none())", "Ok(true)"),
+             "            Ok(next.commitment.is_none())", "            Ok(true)"),
             ("log entry metadata must match the opened record",
              "Ok(next.time == sections_time(sections, &AlignedRecordFacts)? && next.commitment.is_none())",
              "Ok(next.commitment.is_none())"),
@@ -14492,7 +14510,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_retained_replay_rejects_decoding_past_the_selected_end(self):
-        bounded = "let mut records = self.records(from..=end);"
+        bounded = "let mut records = self.records_for_replay(from..=end);"
         self.check_rejected_replacements(
             "multi-replay", "open bounds each retained frame by the selected end before decoding it",
             bounded, (bounded.replace("..=end", "..=Lsn(u64::MAX)"),),
@@ -16001,7 +16019,7 @@ class ShellTests(unittest.TestCase):
              "let ResumeCut { cut, fence_sealed, sealed } = self.heads.resume_cut(db, view.version, *fence).await?;",
              "let ResumeCut { cut, fence_sealed, sealed } = self.heads.resume_cut(db, view.version, SuspensionCut { head_version: view.version, ..*fence }).await?;"),
             ("dropping covered segments honours suspension retention",
-             "drop_covered(&coverage, database.drop_limit(),",
+             "drop_covered(&coverage, through.min(database.drop_limit()),",
              "drop_covered(&coverage, Lsn(u64::MAX),"),
             ("dropping covered segments honours suspension retention",
              "super::cut_evidence::drop_journalled_segment(database.store.as_ref(), log, &segment, end, checkpoint, roots, || async {",
@@ -19687,7 +19705,7 @@ class ShellTests(unittest.TestCase):
     def test_a_trimmed_replay_requires_a_root_or_the_adjacent_fork_basis(self):
         law = "a trimmed prefix needs a published root or a fork basis at its floor"
         for original, mutants in (
-            ("decoded.iter().rev().find_map(|decoded| {", ("decoded.iter().find_map(|decoded| {",)),
+            ("let root = publications.last().cloned();", ("let root = publications.first().cloned();",)),
             ("decoded.first().filter(|first| first.at == floor)", ("decoded.first()",)),
             ("fork.catalog().through.0.checked_add(1) == Some(floor.0)", ("true",)),
             ("if root.is_none() && forked.is_none() && floor != Lsn(1) {",

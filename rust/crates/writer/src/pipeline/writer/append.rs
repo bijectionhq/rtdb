@@ -374,10 +374,7 @@ impl Writes<'_> {
         for ((Append { at, entry, .. }, charge), exact) in writes.into_iter().zip(charges).zip(frame_digests) {
             if at > state.head {
                 // A failed entry may have applied part of itself, so the state is no longer a prefix of the log.
-                let applied = match state.make_resident(at, &entry).await {
-                    Ok(()) => state.apply_log(&self.database.db_log, at, entry, charge).await,
-                    Err(error) => Err(error),
-                };
+                let applied = state.apply_log(&self.database.db_log, at, entry, charge).await;
                 #[cfg(test)]
                 let applied = match self.database.apply_fault.take() { Some(fault) => Err(fault), None => applied };
                 if let Err(error) = applied {
