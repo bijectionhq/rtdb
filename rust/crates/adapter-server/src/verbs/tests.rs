@@ -3015,6 +3015,8 @@ fn logical_census_reply_validates_moment_bytes_and_as_of_micros() {
 
 #[test]
 fn logical_census_refuses_unary_frames_and_oversized_or_duplicate_batches() {
+    use crate::protocol::decode::data::DecodedCensusRequest;
+
     let mut legacy = vec![0x0a, 16];
     legacy.extend([4; 16]);
     legacy.extend([0x10, 1]);
