@@ -7651,6 +7651,7 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun in `rtdb-typed`: `cargo test --locked -p rtdb-typed --lib erase::dated_work::tests`.
   The shared judgment checks the exact request and issuance window, exact first-mint predecessor, missing mint and time evidence, and equality at the original unit or request expiry.
   Run the written static mutation controls in `ShellTests.test_dated_work_admission_mutants`.
+  The local-origin control also rejects committed evidence from the deciding or a later position when its claimed time is older.
 - Live mounting still needs the durable class policy at mint and issuance, the positive first-mint or exact committed lineage opening, and the separately authenticated fixed-expiry request.
   Both assemblies must open that evidence before the shared judgment, preserve exact outcome replay, and enforce the returned exclusive cutoff at keeper submission or embedded publication.
   Coordinate the Bijection producer repin and PC-D25 authenticated format refusal before changing public request admission.

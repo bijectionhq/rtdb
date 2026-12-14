@@ -4,6 +4,7 @@
 -- Opening a committed transaction reads the original expiry from the batch and verifies its stamp and exact written unit.
 -- The dated-work decision judges every unit reachable in the selected effect using affirmative evidence for its first mint or original committed admission.
 -- First-mint evidence binds the exact ordered predecessor and uses the immutable class window at that decision.
+-- A committed mint on the deciding line must already exist at that predecessor, including when its timestamp precedes the new decision's time.
 -- The authenticated request expiry binds the database, receipt namespace, key and canonical fingerprint and may not exceed its immutable issuance lifetime.
 -- A fresh use of an admitted unit requires both its original expiry and the separate request expiry to exceed the witnessed lower bound.
 -- The minimum admitted expiry bounds keeper submission of the exact selected effect.

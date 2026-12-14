@@ -110,6 +110,8 @@ pub fn admit(
             UnitEvidence::Committed(admission) => {
                 admission.unit == *unit && admission.founder == founder
                     && admission.origin.basis.database_id() != [0; 16] && admission.origin.basis.position() != 0
+                    && (admission.origin.basis.database_id() != predecessor.database_id()
+                        || admission.origin.basis.position() <= predecessor.position())
                     && finite(admission.origin.system_time) && admission.origin.system_time <= decision.system_time
                     && finite(admission.expires_at) && admission.expires_at > admission.origin.system_time
             }
@@ -225,6 +227,20 @@ mod tests {
         reached.request.expires_at = Timestamp(25);
         reached.witnessed_lower = Some(Timestamp(25));
         assert_eq!(admit(REQUEST, FOUNDER, decision(), &written, reached).unwrap_err(), Refusal::Expired);
+    }
+
+    #[test]
+    fn a_local_committed_mint_must_already_exist_at_the_deciding_predecessor() {
+        let written = BTreeSet::from([UNIT]);
+        let origin = |position| evidence(UnitEvidence::Committed(DatedUnitAdmission {
+            unit: UNIT, founder: FOUNDER,
+            origin: TimedCut { basis: Cut::new(DATABASE.0, position), system_time: Timestamp(25) },
+            expires_at: Timestamp(45),
+        }));
+        assert_eq!(admit(REQUEST, FOUNDER, decision(), &written, origin(2)).unwrap().into_parts(), (vec![], Timestamp(45)));
+        for position in [3, 4] {
+            assert_eq!(admit(REQUEST, FOUNDER, decision(), &written, origin(position)).unwrap_err(), Refusal::Malformed);
+        }
     }
 
     #[test]
