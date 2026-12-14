@@ -357,7 +357,7 @@ impl Admitted<'_> {
 
 /// The provenance a write Permit records: a capability's chain member at its grant-root position. A configured grant
 /// has no ordered authority position yet and records none.
-fn write_provenance(principal: &Principal, admission: DatabaseAdmission) -> Result<Option<rtdb_value::admission::PermitProvenance>> {
+fn write_provenance(principal: &Principal, admission: DatabaseAdmission) -> Result<Option<rtdb_domain::admission::PermitProvenance>> {
     match admission {
         DatabaseAdmission::Capability(permit) => {
             let actor = principal.capability_actor().ok_or_else(catalog_not_admitted)?;

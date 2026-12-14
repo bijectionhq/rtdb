@@ -42,7 +42,7 @@ impl DatabaseHandle {
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: AdapterSubmitOptions,
         fences: rtdb_tx::transact::FencePremises, custody_edep: Option<u64>,
-        write_admission: Option<rtdb_value::admission::WriteAdmission>,
+        write_admission: Option<rtdb_domain::admission::WriteAdmission>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     ) -> Result<(AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let (receipt, seal) = self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep, write_admission, descendant_reader).await?;
@@ -72,7 +72,7 @@ impl DatabaseHandle {
     pub(crate) async fn publish_publication(
         &self, admission: PublicationAdmission, id: PublicationId, manifest: Digest, terminal: Option<&Part>, within: Option<HistoryWindow>,
         visibility: DecisionVisibility, seal: SubmitSeal, turn: rtdb_typed::reservation::Turn, require_turn_support: bool, custody_edep: Option<u64>,
-        write_admission: Option<rtdb_value::admission::WriteAdmission>,
+        write_admission: Option<rtdb_domain::admission::WriteAdmission>,
         generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     ) -> Result<(AdapterReceipt, Option<SealedFrame>)> {

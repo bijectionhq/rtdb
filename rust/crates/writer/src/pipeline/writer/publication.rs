@@ -8,7 +8,8 @@ use rtdb_fold_persisted::history::{StagingPageReader, StagingRoot, StagingRootEd
 use rtdb_format::cow_page::{PageDescriptor, RootRef};
 use rtdb_unit_store::{allocation::ObjectAllocator, unit_name::UnitName, unit_store::UnitStore};
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::StagedPayloadKey};
-use rtdb_value::{admission::{ClientAdmissionTag, WriteAdmission}, error::{IncorrectKind, PublicationMoveCause, Result}, object::PhysicalObjectName, unit_digest::ProtectedUnits};
+use rtdb_domain::admission::WriteAdmission;
+use rtdb_value::{admission::ClientAdmissionTag, error::{IncorrectKind, PublicationMoveCause, Result}, object::PhysicalObjectName, unit_digest::ProtectedUnits};
 use uuid::Uuid;
 
 use crate::publication::{Directory, ReleaseSlot, release_refusal};

@@ -468,7 +468,7 @@ impl WriterHandle {
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: AdapterSubmitOptions,
         fences: rtdb_tx::transact::FencePremises, custody_edep: Option<u64>,
-        write_admission: Option<rtdb_value::admission::WriteAdmission>,
+        write_admission: Option<rtdb_domain::admission::WriteAdmission>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         use super::erasure::{ProbeProgress, ProbeRound};

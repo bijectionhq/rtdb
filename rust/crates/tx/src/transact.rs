@@ -451,14 +451,14 @@ impl GuardedWrite {
     /// Records the admitting Permit's provenance, with this request's client tag, as the evidence the writer commits
     /// with each application event. A client tag is never committed without the provenance of the Permit that
     /// admitted its write.
-    pub fn with_permit_provenance(mut self, provenance: Option<rtdb_value::admission::PermitProvenance>) -> Result<Self> {
+    pub fn with_permit_provenance(mut self, provenance: Option<rtdb_domain::admission::PermitProvenance>) -> Result<Self> {
         let client_tag = match &self.client_admission_tag {
             None => None,
             Some(ClientAdmission::Payload(tag)) => Some(tag.clone()),
             Some(ClientAdmission::Commitment(_)) => return Err(invalid_record()),
         };
         self.write_admission = match provenance {
-            Some(provenance) => Some(recorded_admission(rtdb_value::admission::WriteAdmission { provenance, client_tag })?),
+            Some(provenance) => Some(recorded_admission(rtdb_domain::admission::WriteAdmission { provenance, client_tag })?),
             None if client_tag.is_some() => return Err(invalid_record()),
             None => None,
         };
@@ -1299,7 +1299,7 @@ impl WriteAuthority<'_> {
 }
 
 /// The encoded evidence of one admitted write.
-pub fn recorded_admission(admission: rtdb_value::admission::WriteAdmission) -> Result<rtdb_format::event::EventAdmission> {
+pub fn recorded_admission(admission: rtdb_domain::admission::WriteAdmission) -> Result<rtdb_format::event::EventAdmission> {
     rtdb_format::event::EventAdmission::from_encoded(&rtdb_wire::admission::encode_write_admission(&admission))
 }
 

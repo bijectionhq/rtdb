@@ -118,7 +118,7 @@ impl OrderedTransaction {
 
     /// Records the admitting Permit's provenance with the request's client tag for the writer to commit with each
     /// event. A tagged request needs that provenance; its caller refuses one without it before ordering.
-    pub fn with_permit_provenance(mut self, provenance: Option<rtdb_value::admission::PermitProvenance>) -> Result<Self> {
+    pub fn with_permit_provenance(mut self, provenance: Option<rtdb_domain::admission::PermitProvenance>) -> Result<Self> {
         self.request = self.request.with_permit_provenance(provenance)?;
         Ok(self)
     }

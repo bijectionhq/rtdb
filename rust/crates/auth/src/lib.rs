@@ -911,9 +911,9 @@ impl Principal {
 
     /// The proved actor a capability Permit records with a write, qualified by the capability's cell: the bearer's
     /// proved account, or the chain's stable assigned key for a key-only bearer.
-    pub fn capability_actor(&self) -> Option<rtdb_value::tenant::TenantSelector> {
+    pub fn capability_actor(&self) -> Option<rtdb_domain::tenant::TenantSelector> {
         let capability = self.capability()?;
-        rtdb_value::tenant::TenantSelector::from_member(capability.cell(), self.tenant_member()?)
+        rtdb_domain::tenant::TenantSelector::from_member(capability.cell(), self.tenant_member()?)
     }
 
     pub fn configured_account(&self) -> Option<&AccountIdentity> {

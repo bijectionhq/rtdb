@@ -544,7 +544,8 @@ mod tests {
 
     #[test]
     fn a_write_permit_keeps_the_raw_write_labels_when_protected_reads_are_absent() {
-        use rtdb_value::{admission::PermitOrigin, labels::{BoundAuthority, LabelScope, ReaderScope}, tenant::TenantSelector};
+        use rtdb_domain::{admission::PermitOrigin, tenant::TenantSelector};
+        use rtdb_value::labels::{BoundAuthority, LabelScope, ReaderScope};
 
         let det = DeterministicEffects::new(Seed(39), FaultPlan::empty()).unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());
@@ -601,7 +602,7 @@ mod tests {
         let chain = Chain::single_leaf(cell(), leaf.root.clone(), 1, Signed::sign(&leaf, &operator).unwrap()).unwrap();
         let capability = roots.admit(&chain, leaf.subject_key, now).unwrap();
         let write = capability.authorize_database("pool", [4; 16], &[8], RightSet::only(Right::Write), now).unwrap();
-        let actor = rtdb_value::tenant::TenantSelector::Local { realm: cell(), subject: "writer".into() };
+        let actor = rtdb_domain::tenant::TenantSelector::Local { realm: cell(), subject: "writer".into() };
         assert!(write.into_write_admission(actor).is_err());
     }
 

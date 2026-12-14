@@ -163,7 +163,7 @@ pub(super) enum AfterCutControl {
         turn: rtdb_typed::reservation::Turn,
         require_turn_support: bool,
         custody_edep: Option<u64>,
-        write_admission: Option<rtdb_value::admission::WriteAdmission>,
+        write_admission: Option<rtdb_domain::admission::WriteAdmission>,
         generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
         adoption: rtdb_typed::erase::binding::AdoptionEvidence,
         reply: Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>,
@@ -678,7 +678,7 @@ impl WriterHandle {
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
         within: Option<HistoryWindow>, visibility: DecisionVisibility, seal: SubmitSeal, turn: rtdb_typed::reservation::Turn,
         require_turn_support: bool, custody_edep: Option<u64>,
-        write_admission: Option<rtdb_value::admission::WriteAdmission>,
+        write_admission: Option<rtdb_domain::admission::WriteAdmission>,
         generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {

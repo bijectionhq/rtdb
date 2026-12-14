@@ -28,7 +28,7 @@ impl NativeWrite {
 
     /// The request with the provenance of the Permit that admitted its writes. A client tag without that provenance
     /// is refused before ordering.
-    pub(crate) fn admitted_by(self, provenance: Option<rtdb_value::admission::PermitProvenance>) -> Result<Self> {
+    pub(crate) fn admitted_by(self, provenance: Option<rtdb_domain::admission::PermitProvenance>) -> Result<Self> {
         if provenance.is_none() && self.0.carries_client_tag() {
             return Err(rtdb_auth::unrecorded_write_admission());
         }

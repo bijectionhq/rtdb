@@ -114,8 +114,8 @@ mod tests {
         }
     }
 
-    fn provenance() -> rtdb_value::admission::PermitProvenance {
-        use rtdb_value::{admission::{AuthorityPosition, PermitOrigin, PermitProvenance}, names::CellName, tenant::TenantSelector};
+    fn provenance() -> rtdb_domain::admission::PermitProvenance {
+        use rtdb_domain::{admission::{AuthorityPosition, PermitOrigin, PermitProvenance}, names::CellName, tenant::TenantSelector};
         let realm = CellName::try_from("cell".to_owned()).unwrap();
         PermitProvenance::recorded(&realm, PermitProvenance::VERSION, AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 3).unwrap(),
             PermitOrigin::Capability { actor: TenantSelector::Local { realm: realm.clone(), subject: "writer".into() }, member: [4; 32] }).unwrap()
