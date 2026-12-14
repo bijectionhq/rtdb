@@ -23,9 +23,7 @@ mod authz;
 struct CatalogFixtures;
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 fn services() -> NodeServices {
-    rtdb_host::node_assembly::local_services(
-        Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures),
-    )
+    rtdb_host::node_assembly::local_services(Arc::new(CatalogFixtures))
 }
 fn options() -> NodeOptions { Placed::options() }
 

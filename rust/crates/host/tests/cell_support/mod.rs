@@ -264,13 +264,13 @@ impl ForkDesk {
     }
 
     pub async fn attach(&self, child: Db, name: &str, reservation_receipt: ReceiptKey) -> Result<LifecycleOutcome> {
-        use rtdb_cell::control::{BirthPlacement, PlacedAttach};
+        use rtdb_cell::control::{BirthPlacement, PlacedAttach, PlacedAttachAudience};
 
         let request = PlacedAttach {
             child,
             name: Some(DatabaseName::parse(name)?),
             reservation: reservation_receipt,
-            audience: self.audience.clone(),
+            audience: PlacedAttachAudience::Inherited(self.audience.clone()),
         };
         // Control discovers new pools on its census tick. Keep the same
         // reservation while waiting for the fixture's pool to be admitted.
