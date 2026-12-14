@@ -61,7 +61,7 @@ USES = {
     'identity-aws': 'blob identity issuer-records net outbound tls',
     'issuer-records': 'store',
     'log': 'blob store',
-    'network-caps': 'identity net outbound',
+    'network-caps': 'identity net',
     'outbound': 'net tls',
     'store': 'blob',
     'keys': 'blob reclaim',

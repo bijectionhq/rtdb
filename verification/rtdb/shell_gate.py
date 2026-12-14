@@ -5625,14 +5625,14 @@ class ShellTests(unittest.TestCase):
         shell = "logkeeper-domain-issuance"
         for law, original, mutant in (
             ("only a data pool can receive the domain SAN",
-             'let domain = if subject.scope.is_data() {', 'let domain = if true {'),
+             'if subject.scope.is_data() {', 'if true {'),
             ("control, ingress and keepers are outside the data scope",
              'matches!(&self.pool, NodePool::Data(_))',
              '!self.is_control()'),
             ("admission checks the current pool binding against the deployed storage domain",
              '.filter(|bound| bound == expected)', '.filter(|_| true)'),
             ("the domain SAN uses the admitted binding",
-             'format!("{DOMAIN_SAN_PREFIX}{bound}")', 'format!("{DOMAIN_SAN_PREFIX}other")'),
+             'subject = subject.with_domain(bound)?;', 'subject = subject.with_domain(other)?;'),
             ("the pool source reads the attested pools exact PoolDomain key",
              'PoolDomainRecord::key(pool.pool())?', 'PoolDomainRecord::key("other")?'),
             ("the issuer checks the deployment storage domain",

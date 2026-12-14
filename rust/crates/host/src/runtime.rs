@@ -131,9 +131,9 @@ impl ServerDriver {
         let options = config.node_options(allocation_limit_bytes)?;
         if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::from_code(crate::errors::INVALID_MEMORY_BUDGET, "Supplied execution budget differs from the configured allocation split")); }
         let metrics = Registry::new(&config.node_id, Arc::clone(&memory), Arc::clone(effects.monotonic()))?;
-        let telemetry = rtdb_network_caps::bind(
-            rtdb_network_caps::ServerTelemetry {
-                otlp: config.tracing.enabled.then(|| rtdb_network_caps::ExportEndpoint {
+        let telemetry = rtdb_outbound::binding::bind(
+            rtdb_outbound::binding::ServerTelemetry {
+                otlp: config.tracing.enabled.then(|| rtdb_outbound::binding::ExportEndpoint {
                     url: config.tracing.endpoint.clone(),
                     anchors: config.tracing.ca_anchors.clone(),
                 }),

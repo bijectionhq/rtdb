@@ -6,6 +6,7 @@
 
 mod connection_pool;
 mod aws;
+pub mod binding;
 pub mod connector;
 pub mod egress;
 pub mod http_client;

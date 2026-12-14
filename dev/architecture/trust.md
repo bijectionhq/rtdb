@@ -24,7 +24,7 @@ OIDC discovery and issuer-advertised endpoints use an HTTPS External grant scope
 The configured issuer supplies the anchors for every exchange.
 The outbound transport admits the entire resolution before dialing, bounds response bytes and leaves redirects to the caller.
 The pool reuses a connection within its admitted grant, origin and TLS settings once its response body is consumed.
-Server composition passes the configured OTLP endpoint to `rtdb_network_caps::bind`.
+Server composition passes the configured OTLP endpoint to `rtdb_outbound::binding::bind`.
 The trace exporter receives a POST port with the endpoint, protobuf media type, transport trust, timeout and response limit already bound.
 The trace exporter has its own connection pool, including when a plaintext development endpoint is explicitly configured.
 An invalid OTLP binding disables tracing.

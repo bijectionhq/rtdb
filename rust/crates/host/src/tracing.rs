@@ -3,7 +3,7 @@ use std::time::Duration;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::{Entropy, Monotonic, WallClock};
 use rtdb_metrics::{TraceReceiver, TraceRecord, TraceRecorder};
-use rtdb_network_caps::{MAX_EXPORT_RESPONSE, Otlp};
+use rtdb_outbound::binding::{MAX_EXPORT_RESPONSE, Otlp};
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 

@@ -9,7 +9,6 @@ use tokio::io::{AsyncRead, AsyncWrite};
 
 use rtdb_identity::{NodeIdentity, PeerPolicy, PoolRole, Trust, Usage, errors::INVALID_CERTIFICATE};
 
-use super::{Role, sealed};
 
 pub const GOSSIP_ALPN: &[u8] = b"rtdb-membership/4";
 
@@ -34,20 +33,13 @@ pub struct GossipDialer {
     scope: GossipDial,
 }
 
-impl Role for GossipDial {
-    type Ports = GossipDialer;
-    type Context = Arc<dyn WallClock>;
-}
-
-impl sealed::Role for GossipDial {
-    fn issue(self, network: &Arc<dyn Network>, wall: &Arc<dyn WallClock>) -> Result<GossipDialer> {
-        let mut tls = self.trust.server_client_config(PeerPolicy::Cell(self.cell.clone()))?;
-        tls.alpn_protocols.push(GOSSIP_ALPN.to_vec());
-        Ok(GossipDialer { network: Arc::clone(network), wall: Arc::clone(wall), tls: Arc::new(tls), scope: self })
-    }
-}
-
 impl GossipDialer {
+    pub fn bind(scope: GossipDial, network: Arc<dyn Network>, wall: Arc<dyn WallClock>) -> Result<Self> {
+        let mut tls = scope.trust.server_client_config(PeerPolicy::Cell(scope.cell.clone()))?;
+        tls.alpn_protocols.push(GOSSIP_ALPN.to_vec());
+        Ok(Self { network, wall, tls: Arc::new(tls), scope })
+    }
+
     pub fn monotonic(&self) -> &dyn Monotonic {
         self.network.monotonic().as_ref()
     }

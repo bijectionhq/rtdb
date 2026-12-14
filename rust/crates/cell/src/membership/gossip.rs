@@ -8,7 +8,7 @@ use bytes::Bytes;
 use rtdb_effects::{Monotonic, WallClock};
 use rtdb_net::{Network, timeout};
 use rtdb_identity::Trust;
-use rtdb_network_caps::{GossipDial, GossipDialer, GossipServing, GossipTarget, bind};
+use rtdb_network_caps::{GossipDial, GossipDialer, GossipServing, GossipTarget};
 use rtdb_blob::Tag;
 use rtdb_store::register::{Pool, Tagged};
 use rtdb_value::error::{Anomaly, Result};
@@ -59,7 +59,7 @@ pub struct MembershipClient(GossipDialer);
 impl MembershipClient {
     pub fn new(network: Arc<dyn Network>, cell: &str, trust: Trust, wall: &Arc<dyn WallClock>) -> Result<Self> {
         let cell = rtdb_value::names::CellName::try_from(cell.to_owned())?;
-        bind(GossipDial { cell, trust, within: EXCHANGE_WITHIN }, &network, wall).map(Self)
+        GossipDialer::bind(GossipDial { cell, trust, within: EXCHANGE_WITHIN }, network, Arc::clone(wall)).map(Self)
     }
 
     pub(super) async fn follow(

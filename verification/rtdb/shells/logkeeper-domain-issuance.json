@@ -5,7 +5,7 @@
         "rust/crates/identity-aws/src/lib.rs"
       ],
       "require": {
-        "only a data pool can receive the domain SAN": "let domain = if subject\\.scope\\.is_data\\(\\) \\{"
+        "only a data pool can receive the domain SAN": "if subject\\.scope\\.is_data\\(\\) \\{"
       }
     },
     {
@@ -29,7 +29,7 @@
         "rust/crates/identity-aws/src/lib.rs"
       ],
       "require": {
-        "the domain SAN uses the admitted binding": "uniform_resource_identifier\\(format!\\(\"\\{DOMAIN_SAN_PREFIX\\}\\{bound\\}\"\\)\\)"
+        "the domain SAN uses the admitted binding": "subject = subject\\.with_domain\\(bound\\)\\?;\\s*\\}\\s*Ok\\(codec\\.encode\\(&subject\\)"
       }
     },
     {

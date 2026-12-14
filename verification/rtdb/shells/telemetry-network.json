@@ -10,7 +10,7 @@
     {
       "paths": ["rust/crates/host/src/runtime.rs"],
       "require": {
-        "server composition binds the configured trace endpoint before opening the exporter": "let telemetry = rtdb_network_caps::bind\\([\\s\\S]*?otlp: config\\.tracing\\.enabled\\.then\\([\\s\\S]*?if let Some\\(export\\) = telemetry\\.otlp[\\s\\S]*?export\\.and_then\\(\\|export\\| crate::tracing::TraceExporter::open\\("
+        "server composition binds the configured trace endpoint before opening the exporter": "let telemetry = rtdb_outbound::binding::bind\\([\\s\\S]*?otlp: config\\.tracing\\.enabled\\.then\\([\\s\\S]*?if let Some\\(export\\) = telemetry\\.otlp[\\s\\S]*?export\\.and_then\\(\\|export\\| crate::tracing::TraceExporter::open\\("
       }
     },
     {
