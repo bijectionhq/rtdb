@@ -74,6 +74,8 @@ rule PlanAvailableJob {
 
 rule ExecuteAndPublishCompaction {
     -- Merge outputs preserve answers at every admitted basis (CompactionPreservesAnswers).
+    -- A merge reads a catalog page view through its authenticated base and patch pages.
+    -- The base unit's sealed digest identifies legacy events and does not authenticate the assembled view.
     -- Reads and merge use the same event mask, including its precedence for an erase that names an exact event coordinate.
     -- A put masked directly by a closed attachment becomes a payload-free redaction over its original valid-time slice.
     -- The rewrite retains a position or origin the event already carries and persists a content-derived origin when both are absent.

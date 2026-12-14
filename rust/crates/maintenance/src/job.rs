@@ -75,9 +75,9 @@ impl CompactionInput {
         self
     }
 
-    /// What the descriptor the input is read through records of the data file's stored bytes: its digest and length.
-    pub fn data_object(&self) -> ExpectedObject {
-        ExpectedObject { sha256: self.data_digest, length: u64::try_from(self.trie.data_file_size).ok() }
+    /// The stored data unit's digest, also used to identify legacy events in a page view of that unit.
+    pub(crate) fn data_digest(&self) -> [u8; 32] {
+        self.data_digest
     }
 
     /// What the catalog records of the metadata file's stored bytes: its digest and length.

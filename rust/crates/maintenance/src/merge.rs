@@ -154,24 +154,26 @@ impl SegmentCompactor {
             let key = input.trie().key.clone();
             let data_key = input.trie().data_key(slug)?;
             let meta_key = input.trie().metadata_key(slug)?;
-            let (data_object, metadata_object) = (input.data_object(), input.metadata_object());
+            let (data_object, metadata_object) = (input.trie().data_object(), input.metadata_object());
             // An input this node's cache lacks may come whole from a zone peer before the reads below.
-            for (key, expected) in [(&data_key, &data_object), (&meta_key, &metadata_object)] {
-                self.store.prefetch_sealed(key, expected).await?;
+            if let Some(expected) = &data_object {
+                self.store.prefetch_sealed(&data_key, expected).await?;
             }
-            let data_size = data_object.length.ok_or_else(|| crate::invalid("A compaction input has no data length"))?;
+            self.store.prefetch_sealed(&meta_key, &metadata_object).await?;
+            let data_size = u64::try_from(input.trie().data_file_size)
+                .map_err(|_| crate::invalid("A compaction input has no data length"))?;
             let metadata_size = match metadata_object.length {
                 Some(length) => length,
                 // Older Arrow metadata descriptors can omit the length.
                 None => self.store.head(&meta_key).await?.size,
             };
-            let data = PrimaryData::cached(&self.store, &data_key, Some(&data_object), spill,
+            let data = PrimaryData::cached(&self.store, &data_key, data_object.as_ref(), spill,
                 data_size, &self.memory, retained_data, cancellation).await?;
             metadata.push(open_metadata(&self.store, &meta_key, Some(&metadata_object), spill,
                 metadata_size, &self.memory, retained_metadata, cancellation, None).await?);
             let data = data.read(&self.memory, cancellation, Ok)?;
             inputs.push(InputSegment {
-                key, data, cap: input.cap(), owned: input.trie().owned.clone(), data_digest: data_object.sha256,
+                key, data, cap: input.cap(), owned: input.trie().owned.clone(), data_digest: input.data_digest(),
             });
         }
         let include_origins = inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::EVENT_ORIGIN_FIELD).is_ok());

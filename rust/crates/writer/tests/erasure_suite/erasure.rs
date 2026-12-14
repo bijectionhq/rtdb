@@ -292,6 +292,7 @@ async fn a_patch_is_collected_once_no_reachable_file_names_it() {
     parent.reclaim_keys().await.expect("the pass that releases the disposed child's fork pin");
     drain(&cell, DATABASE, &mut parent, 10).await;
     parent.retained_root(None).await.unwrap();
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 4, "the survivor and the three drain writes remain");
     for step in 1..4 {
         cell.at(10_000 + step * 60_000_005);
         collect_all(&cell).await;
