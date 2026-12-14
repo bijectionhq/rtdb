@@ -657,6 +657,10 @@ async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_
         }
     }
     node.checkpoint(db).await.unwrap();
+    let files = uploads(&cell).await;
+    assert!(!files.is_empty(), "D's checkpoint published files before D′ existed");
+    let roots = rtdb_fold_persisted::durable_roots::roots_prefix_key(db.0).unwrap();
+    assert!(!cell.objects().list(Some(&roots)).await.unwrap().is_empty(), "D has checkpoint roots");
     node.put(db, &[(8, "acknowledged, then lost")]).await.unwrap();
     let lost: Vec<_> = segment_members(node.log(), db).await.unwrap().into_iter().take(2).collect();
     for keeper in &lost {
@@ -685,9 +689,6 @@ async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_
     );
     assert!(!node.dispose_due().await.unwrap().contains(&db), "no Dispose timer of D settles");
 
-    let files = ObjectKey::new(format!("~objects/{}", db.0.simple())).unwrap();
-    let roots = ObjectKey::new(format!("db/{}", db.0)).unwrap();
-    assert!(!cell.objects().list(Some(&files)).await.unwrap().is_empty(), "D's root holds files of its own");
     let erasure = node.collection().erasure(node.storage());
     let collector = Reclamation::over(&erasure, rtdb_log::KeeperTime::new(&node.log().database(db.0)));
     let mut collected = false;
@@ -697,12 +698,12 @@ async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_
         }
         node.checkpoint(successor).await.unwrap();
         match collector.release_lost(lost).await {
-            Ok(_) | Err(LossReleaseRefusal::Await(AwaitReason::SuccessorUnrooted { .. })) => {}
+            Ok(_) | Err(LossReleaseRefusal::Await(AwaitReason::SuccessorUnrooted { .. } | AwaitReason::UncertifiedCoverage)) => {}
             Err(error) => panic!("the release failed: {error:?}"),
         }
         collector.collect_db(&node.log().database(successor.0)).await.unwrap();
         collector.collect_db(&node.log().database(db.0)).await.unwrap();
-        if cell.objects().list(Some(&files)).await.unwrap().is_empty() && cell.objects().list(Some(&roots)).await.unwrap().is_empty() {
+        if uploads(&cell).await.is_disjoint(&files) && cell.objects().list(Some(&roots)).await.unwrap().is_empty() {
             collected = true;
             break;
         }
