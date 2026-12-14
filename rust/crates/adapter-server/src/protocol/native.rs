@@ -647,6 +647,7 @@ fn lower_mutations(
 
 #[cfg(test)]
 mod tests {
+    use crate::protocol::database::to_wire;
     use super::*;
 
     #[test]
@@ -764,7 +765,7 @@ mod tests {
         for (version, len) in [(0, 0), (1, 1025)] {
             request.client_admission_tag = Some(ClientAdmissionTag { version, payload: vec![0; len] });
             let status = DecodedSubmit::decode(&request, request.encoded_len()).err().unwrap();
-            let refusal = crate::decode_status_refusal(&status).unwrap();
+            let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
             assert_eq!(refusal.effect, proto::refusal::Effect::NotApplied as i32);
             let reason = match version {
                 0 => proto::refusal::Reason::ClientAdmissionTagInvalid(proto::Empty {}),

@@ -1,7 +1,7 @@
-use std::{future::Future, sync::Arc};
+use std::{future::Future, sync::Arc, time::Duration};
 
 use super::{read::ReadAdmission, read_capture::CapturedHead, read_progress::InflightBasis, serving::SpeculativeReadRelease};
-use rtdb_effects::{Monotonic, Tick, WallClock};
+use rtdb_effects::{Monotonic, Tick, WallClock, WallTime};
 pub use rtdb_delivery::delivery::{PlaintextReleaseCheck, ReleasePermit};
 use rtdb_unit_store::{HeldView, ReadContext, ReadLease};
 use rtdb_delivery::delivery::{AnswerHandoff, DeliveryDeadline, PLAINTEXT_DELIVERY_WINDOW, PlaintextDelivery, PlaintextView};
@@ -44,6 +44,12 @@ pub fn release_permit(started: Tick, hold: impl Send + Sync + 'static, monotonic
 pub struct DeliveryCutoff(DeliveryDeadline);
 
 impl DeliveryCutoff {
+    pub fn from_clock_sample(
+        now: Tick, wall_now: WallTime, allowance: Duration, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>,
+    ) -> Option<Self> {
+        DeliveryDeadline::from_clock_sample(now, wall_now, allowance, monotonic, wall).map(Self)
+    }
+
     pub fn from_wire_nanos(until: u64, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>) -> Option<Self> {
         DeliveryDeadline::from_wire_nanos(until, monotonic, wall).map(Self)
     }

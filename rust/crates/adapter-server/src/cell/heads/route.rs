@@ -94,11 +94,12 @@ impl NodeHeads {
         let held = watch.roots.observed().map_err(|error| refusal(&error))?;
         let mut roots = Vec::with_capacity(held.roots().roots().len() + usize::from(held.pool_signer().is_some()));
         if let Some(slot) = held.pool_signer() {
+            let ceiling = held.pool_signer_ceiling().ok_or(Reason::Unavailable(Empty {}))?;
             roots.push(proto::GrantRoot {
                 root_id: POOL_SIGNER_ROOT.into(),
                 version: slot.version(),
                 rule: serde_json::to_vec(&slot.rule()).map_err(|_| Reason::Unavailable(Empty {}))?.into(),
-                maximum_scope: serde_json::to_vec(&slot.ceiling()).map_err(|_| Reason::Unavailable(Empty {}))?.into(),
+                maximum_scope: serde_json::to_vec(&ceiling).map_err(|_| Reason::Unavailable(Empty {}))?.into(),
             });
         }
         for (root_id, root) in held.roots().roots() {

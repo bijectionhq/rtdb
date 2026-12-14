@@ -762,6 +762,11 @@ impl PoolRoots {
         self.signer.as_ref()
     }
 
+    /// The installed signer's maximum authority in this observed logical pool.
+    pub fn pool_signer_ceiling(&self) -> Option<RootCeiling> {
+        self.signer.as_ref().map(|slot| slot.ceiling(self.pool.clone()))
+    }
+
     pub fn versions(&self) -> RootVersions {
         RootVersions { cell: self.roots.version, signer: self.signer.as_ref().map_or(0, PoolSignerSlot::version) }
     }

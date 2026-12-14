@@ -18,7 +18,7 @@ impl NodeHeads {
     async fn counter_archive(&self, pool: &str, database: uuid::Uuid) -> Reply<OwnerArchive> {
         let reader = self
             .sealed_changes_reader
-            .get()
+            .as_ref()
             .ok_or(Reason::Unavailable(Empty {}))?;
         self.access
             .open_owner_archive(reader, pool, database)

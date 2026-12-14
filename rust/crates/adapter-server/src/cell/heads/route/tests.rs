@@ -251,7 +251,12 @@ async fn the_root_set_is_answered_to_any_caller_and_carries_only_public_verifica
     assert_eq!(ids, ["pool-signer", ASSIGNMENT_ROOT]);
     assert_eq!(set.roots[0].version, 1);
     assert_eq!(serde_json::from_slice::<RootRule>(&set.roots[0].rule).unwrap(), signer.slot().rule());
-    assert_eq!(serde_json::from_slice::<RootCeiling>(&set.roots[0].maximum_scope).unwrap(), signer.slot().ceiling());
+    let signer_ceiling = RootCeiling {
+        pool_ceiling: rtdb_trust::capability::PoolCeiling::only(rtdb_value::names::PoolName::try_from(pool.as_str().to_owned()).unwrap()),
+        coverage: rtdb_trust::capability::Coverage::Cell,
+        rights: PoolSigner::RIGHTS,
+    };
+    assert_eq!(serde_json::from_slice::<RootCeiling>(&set.roots[0].maximum_scope).unwrap(), signer_ceiling);
     assert_eq!(set.roots[1].version, 1);
     assert_eq!(serde_json::from_slice::<RootRule>(&set.roots[1].rule).unwrap(), RootRule::Single { key: assignment.key().clone() });
     assert_eq!(serde_json::from_slice::<RootCeiling>(&set.roots[1].maximum_scope).unwrap(), AssignmentRoot::ceiling());
@@ -1837,6 +1842,7 @@ fn refused_scope(db: Db, epoch: u64) -> Kind {
 async fn sealed_fusion_requires_unrestricted_read_for_a_later_every_place_component() {
     use proto::query::{Fuse, Shape, Text, fuse::Component, fuse::component::Rank};
 
+    let fixture = Fixture::new();
     let db = fixture.create("sealed", 9).await;
     let public = configured_reader(&["sealed"], rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read))).await;
     let bound = fixture.heads.clone().bind(public, None);

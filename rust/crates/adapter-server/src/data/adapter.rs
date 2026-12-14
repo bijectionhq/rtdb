@@ -396,10 +396,10 @@ impl ReadCall {
         let allowance = until.checked_duration_since(now).ok_or_else(refused)?
             .min(expiry.duration_since(wall).ok_or_else(refused)?);
         if allowance.is_zero() { return Err(refused()); }
-        let deadline = rtdb_unit_store::delivery::DeliveryDeadline::from_clock_sample(
+        let deadline = rtdb_database::delivery::DeliveryCutoff::from_clock_sample(
             now, wall, allowance, Arc::clone(&self.monotonic), Arc::clone(&self.wall),
         ).ok_or_else(refused)?;
-        Ok(Some(deadline.into()))
+        Ok(Some(deadline))
     }
 
     pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_value::coord::Cut> {
@@ -1568,7 +1568,8 @@ mod tests {
                 capability::{DUE_TICKET_MICROS, PoolRoots, PoolSigner, RootSet},
                 trust_roots::TrustRootFreshness,
             };
-            use rtdb_unit_store::{HeldView, ReadLease, delivery::PlaintextView};
+            use rtdb_database::delivery::AnswerRead;
+            use rtdb_unit_store::{HeldView, ReadLease};
             use rtdb_value::names::{CellName, PoolName};
             use tokio::io::AsyncWriteExt;
 
@@ -1595,11 +1596,11 @@ mod tests {
             let call = Call::unbound(Arc::clone(&monotonic), Arc::clone(&wall), principal, CancellationToken::new(), None)
                 .bind(writer_reading(&target), Right::Read).unwrap();
 
-            let view = PlaintextView::new(Arc::clone(&cell.memory), Arc::clone(&monotonic), Some(wall));
-            let custody = view.grant().await.unwrap().holding(HeldView::new(Arc::new(())),
-                Some(Arc::new(ReadLease::until(monotonic.now() + Duration::from_secs(5), Arc::clone(&monotonic)))));
+            let view = AnswerRead::new(Arc::clone(&cell.memory), Arc::clone(&monotonic), wall);
+            view.track_protected_cut(HeldView::new(Arc::new(())),
+                Arc::new(ReadLease::until(monotonic.now() + Duration::from_secs(5), Arc::clone(&monotonic)))).unwrap();
+            let custody = view.grant().await.unwrap();
             let authority = call.answer_cutoff().await.unwrap().unwrap();
-            let custody = rtdb_database::delivery::DeliveryGrant::from(custody);
             let custody_end = custody.transport_deadline().unwrap();
             assert!(custody_end.covers(&authority) && !authority.covers(&custody_end));
 

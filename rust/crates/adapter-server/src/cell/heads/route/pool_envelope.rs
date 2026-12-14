@@ -1,3 +1,4 @@
+use rtdb_cell::pool_envelope::PoolEnvelope;
 
 use super::*;
 
