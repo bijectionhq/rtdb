@@ -2305,7 +2305,7 @@ async fn all_label_native_receipts_are_private_to_the_authenticated_principal() 
 async fn a_labelled_principals_tx_status_finds_its_own_write() {
     use rtdb_auth::{LabelCoverage, Method, MethodRule, PasswordHash, PolicyGrant};
     use rtdb_session::connection::{Caller, CallerOwner};
-    use rtdb_value::{coord::Cut, error::{ConflictKind, Kind}, id::Place, labels::{LabelScope, ReaderScope}};
+    use rtdb_value::{coord::Cut, error::{ConflictKind, Kind, NotFoundKind}, id::Place, labels::{LabelScope, ReaderScope}};
     use tokio_util::sync::CancellationToken;
 
     let labels = LabelScope { read: [b"team".to_vec()].into(), write: [b"team".to_vec()].into() };
@@ -2366,11 +2366,13 @@ async fn a_labelled_principals_tx_status_finds_its_own_write() {
     error(writer.transact(guard_only.clone()).await.unwrap_err(), Kind::Conflict(ConflictKind::KeyConflict));
     let guard_key = vec![3; 16];
     let guard_only = v1::TransactRequest { key: guard_key.clone(), ..guard_only };
-    let guard_receipt = writer.transact(guard_only.clone()).await.unwrap();
-    assert_eq!(guard_receipt.basis, status.basis);
-    let guard_status = writer.tx_status(v1::TxStatusRequest { key: guard_key, ..Default::default() }).await.unwrap();
-    assert_eq!(guard_status, v1::Receipt { replayed: true, ..guard_receipt });
-    assert_eq!(writer.transact(guard_only).await.unwrap(), guard_status);
+    let validation = writer.transact(guard_only.clone()).await.unwrap();
+    assert_eq!(validation.basis, status.basis);
+    assert!(matches!(validation.outcome, Some(v1::receipt::Outcome::Then(_))));
+    assert!(!validation.replayed);
+    let missing = writer.tx_status(v1::TxStatusRequest { key: guard_key, ..Default::default() }).await.unwrap_err();
+    error(missing, Kind::NotFound(NotFoundKind::NotFound));
+    assert_eq!(writer.transact(guard_only).await.unwrap(), validation);
 
     let auth = Authenticator::open(authentication, Arc::clone(running.node.memory()), running.node.monotonic(), None).await.unwrap();
     let principal = auth.verify_password("writer", "secret").await.unwrap();
