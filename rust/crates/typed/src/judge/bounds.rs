@@ -153,6 +153,12 @@ impl Held {
     /// Exact exposure at the common predecessor after folding native headroom.
     fn exposure<V: Predecessor>(&mut self, view: &AtCommit<'_, V>, key: &BoundKey) -> Result<u64, Unread> {
         let parent = self.parent(view, key)?;
+        // An exact parent carries spent amounts only. Its conserved account
+        // gives the full exposure without reading the individual blocks.
+        if parent.mode == Mode::Exact {
+            let accounts = parent.accounts().ok_or(Refusal::EvidenceUnavailable)?;
+            return Ok(accounts.blocks);
+        }
         let mut spent = 0u64;
         let mut unread = Vec::new();
         for owner in parent.owners() {
