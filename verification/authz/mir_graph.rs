@@ -81,7 +81,7 @@ fn inspect<'tcx>(tcx: TyCtxt<'tcx>, definition: DefId) -> Node {
     let mut node = Node {
         exported: tcx.codegen_fn_attrs(definition).contains_extern_indicator(),
         c_abi: matches!(tcx.def_kind(definition), DefKind::Fn | DefKind::AssocFn)
-            && matches!(tcx.fn_sig(definition).instantiate_identity().skip_binder().abi, ExternAbi::C { .. }),
+            && matches!(tcx.fn_sig(definition).instantiate_identity().skip_binder().abi(), ExternAbi::C { .. }),
         implements: tcx.opt_associated_item(definition).and_then(|item| item.trait_item_def_id())
             .map(|item| tcx.def_path_str(item)),
         ..Node::default()

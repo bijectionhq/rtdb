@@ -253,3 +253,7 @@ class CallGraphTests(unittest.TestCase):
             }))
             with self.assertRaisesRegex(ValueError, "unreviewed workspace crate unreviewed"):
                 compiled_graph(reports, "hosted", reviewed)
+
+
+if __name__ == "__main__":
+    unittest.main()
