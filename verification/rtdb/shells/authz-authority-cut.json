@@ -1,11 +1,17 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/store/src/register.rs"],
+      "require": {
+        "Control-only register keys are cell scoped": "Self::CellControlOnly => ScopeKind::Cell,"
+      }
+    },
+    {
       "paths": [
         "rust/crates/cell/src/records.rs"
       ],
       "require": {
-        "the authority transition is in one nondeletable Control-only register": "Self::AuthorityCut => RegisterFamily::new\\(\\s*ScopeKind::Cell, GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, \"authority-cut\", 1,"
+        "the authority transition is in one nondeletable Control-only register": "Self::AuthorityCut => RegisterFamily::new\\(\\s*GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, \"authority-cut\", 1,"
       }
     },
     {

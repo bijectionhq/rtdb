@@ -169,7 +169,8 @@ impl GrantClass {
     pub const fn scope_kind(self) -> ScopeKind {
         match self {
             Self::SelfOwned | Self::PoolCreateOnly | Self::PoolMutable => ScopeKind::Pool,
-            Self::CellCreateOnly | Self::CellMutable | Self::CellAdmin | Self::CellTrustCreateOnly | Self::CellControlOnly => ScopeKind::Cell,
+            Self::CellCreateOnly | Self::CellMutable | Self::CellAdmin | Self::CellTrustCreateOnly => ScopeKind::Cell,
+            Self::CellControlOnly => ScopeKind::Cell,
             Self::DomainMutable => ScopeKind::Domain,
         }
     }

@@ -2627,6 +2627,8 @@ class ShellTests(unittest.TestCase):
             "records.require_active_authority_cut(cell).await.map_err(Anomaly::with_prior_use_unknown)?;", ("",),
         )
         for law, original, mutant in (
+            ("Control-only register keys are cell scoped",
+             "Self::CellControlOnly => ScopeKind::Cell,", "Self::CellControlOnly => ScopeKind::Pool,"),
             ("the authority transition is in one nondeletable Control-only register",
              'WriteDiscipline::Cas, OWNER, "authority-cut", 1',
              'WriteDiscipline::CasThenDelete, OWNER, "authority-cut", 1'),
