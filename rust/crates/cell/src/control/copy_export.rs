@@ -131,7 +131,7 @@ fn not_admitted() -> Anomaly {
 mod tests {
     use std::time::Duration;
 
-    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+    use rtdb_effects::{manual::FixedWall, system};
     use rtdb_value::coord::TerminalCut;
     use uuid::Uuid;
 
@@ -139,11 +139,10 @@ mod tests {
 
     use super::*;
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_copy_claim_cannot_be_retargeted_or_survive_a_terminal_revocation() {
-        let clocks = DeterministicEffects::new(Seed(47), FaultPlan::empty()).unwrap();
-        let wall = Arc::clone(clocks.effects().wall());
-        let monotonic = Arc::clone(clocks.effects().monotonic());
+        let wall = FixedWall::at_micros(1_000_000);
+        let monotonic = system::monotonic();
         let registers = Registers::in_memory();
         let records = registers.control_records();
         let cell = Cell::new("cell");
