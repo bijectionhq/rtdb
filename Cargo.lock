@@ -3537,6 +3537,7 @@ dependencies = [
  "rtdb-maintenance",
  "rtdb-net",
  "rtdb-observe",
+ "rtdb-pool-feed",
  "rtdb-row-deadlines",
  "rtdb-standing",
  "rtdb-store",
@@ -3579,6 +3580,7 @@ dependencies = [
  "rtdb-index",
  "rtdb-keys",
  "rtdb-log",
+ "rtdb-pool-feed",
  "rtdb-tx",
  "rtdb-typed",
  "rtdb-value",
@@ -3621,6 +3623,7 @@ dependencies = [
  "rtdb-index",
  "rtdb-log",
  "rtdb-net",
+ "rtdb-pool-feed",
  "rtdb-row-deadlines",
  "rtdb-store",
  "rtdb-trust",
@@ -3795,6 +3798,7 @@ dependencies = [
  "rtdb-maintenance",
  "rtdb-net",
  "rtdb-observe",
+ "rtdb-pool-feed",
  "rtdb-read-tiers",
  "rtdb-reclaim",
  "rtdb-row-deadlines",
@@ -4464,6 +4468,7 @@ dependencies = [
  "rtdb-pg-codec",
  "rtdb-pgwire",
  "rtdb-plan",
+ "rtdb-pool-feed",
  "rtdb-query",
  "rtdb-query-scan",
  "rtdb-read-tiers",
@@ -4949,6 +4954,28 @@ dependencies = [
  "serde",
  "serde_json",
  "stacker",
+]
+
+[[package]]
+name = "rtdb-pool-feed"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "futures",
+ "logkeeper-contract",
+ "logkeeper-testkit",
+ "parking_lot",
+ "rtdb-history",
+ "rtdb-log",
+ "rtdb-standing",
+ "rtdb-value",
+ "rtdb-writer",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "uuid",
 ]
 
 [[package]]

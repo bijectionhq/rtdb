@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell/src/pool_feed.rs"
+        "rust/crates/pool-feed/src/lib.rs"
       ],
       "require": {
         "cancellation wins over a pending keeper page before its position is installed": "(?s)pub async fn run<F, Fut>.*?let page = tokio::select! \\{\\s*biased;\\s*_ = cancellation\\.cancelled\\(\\) => return FeedEnd::Cancelled,\\s*page = self\\.feed\\.read_page\\(&self\\.selection, self\\.position\\.as_ref\\(\\), self\\.config\\.page_limit\\) => page,\\s*\\};\\s*let step = match page \\{\\s*Ok\\(page\\) => \\{.*?self\\.position = Some\\(position\\.clone\\(\\)\\);",
@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/pool_feed.rs"
+        "rust/crates/pool-feed/src/lib.rs"
       ],
       "require": {
         "a hole in retained entries refuses replay": "(?s)Err\\(ReadRangeError::CursorExpired\\s*\\{\\s*keeper_floor\\s*\\}\\)\\s*=>\\s*\\{\\s*let\\s*span\\s*=\\s*ReplaySpan\\s*\\{\\s*to:\\s*Some\\(keeper_floor\\),\\s*limit:\\s*remaining,\\s*selection\\s*\\};\\s*match\\s*self\\.source\\.replay\\(&cursor,\\s*&span\\)\\.await\\s*\\{\\s*Ok\\(ReplayOutcome::Page\\s*\\{\\s*page,\\s*examined\\s*\\}\\)\\s*=>\\s*\\(page,\\s*examined,\\s*true\\),\\s*Ok\\(ReplayOutcome::ReplayRefused\\s*\\{\\s*gap\\s*\\}\\)\\s*=>\\s*\\{.*?Err\\(ReadRangeError::CursorExpired\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*\\{\\s*return\\s*Err\\(FeedPollError::MalformedFrame\\s*\\{.*?if\\s*stalled\\s*&&\\s*from_replay\\s*\\{\\s*return\\s*Err\\(FeedPollError::MalformedFrame",
@@ -51,7 +51,7 @@
         "expired-range replay returns a resumable repaired position": "(?s)async\\s*fn\\s*replay_heads\\b.*?let\\s*page\\s*=\\s*self\\.read_applied\\(&read,\\s*FeedWindow::Replay\\(replay\\)\\)\\.await\\?;.*?let\\s*encoded\\s*=\\s*Bytes::from\\(page\\.position\\.encode\\(\\).*?let\\s*position\\s*=\\s*proto::PoolWatchPosition\\s*\\{(?:(?!\\}).)*?feed_position:\\s*encoded,\\s*\\};.*?let reply = proto::PoolHeadReplayPage\\s*\\{(?:(?!\\};).)*?position:\\s*Some\\(position\\),\\s*\\};.*?Ok\\(reply\\)",
         "a full subscription page is delivered at the position it was read from, never past its undelivered changes": "(?s)Ok\\(Applied::PageFull\\)\\s*=>\\s*\\{(?:\\s*//[^\\n]*)*\\s*let\\s*full\\s*=\\s*std::mem::take\\(&mut\\s*changes\\);\\s*let\\s*sent\\s*=\\s*deliver\\(Delivery\\s*\\{[^}]*\\},\\s*full,\\s*delivered\\.as_ref\\(\\)\\)\\.await;\\s*if\\s*!sent\\s*\\{\\s*return\\s*false;\\s*\\}\\s*\\}.*?let\\s*sent\\s*=\\s*deliver\\(Delivery\\s*\\{[^}]*\\},\\s*changes,\\s*Some\\(&feed_page\\.position\\)\\)\\.await;\\s*if\\s*sent\\s*\\{\\s*\\*delivered\\s*=\\s*Some\\(feed_page\\.position\\.clone\\(\\)\\);\\s*\\}",
         "a full subscription page carries no horizon from its undelivered tail": "(?s)let\\s*full\\s*=\\s*std::mem::take\\(&mut\\s*changes\\);\\s*let\\s*sent\\s*=\\s*deliver\\(Delivery\\s*\\{[^}]*shard_horizons:\\s*Vec::new\\(\\),\\s*owner_counters,\\s*\\},\\s*full,\\s*delivered\\.as_ref\\(\\)\\)\\.await;.*?shard_horizons:\\s*wire_horizons\\(&feed_page\\.horizons\\),\\s*owner_counters,",
-        "replay passes the admitted original start and sampled ceiling to Cell": "(?s)let replay = rtdb_cell::pool_feed::FeedReplay \\{\\s*after: request\\.after_position\\.as_ref\\(\\),\\s*continuation: request\\.resume\\.as_ref\\(\\),\\s*through: &request\\.through_position,\\s*\\};.*?self\\.read_applied\\(&read, FeedWindow::Replay\\(replay\\)\\)\\.await\\?;"
+        "replay passes the admitted original start and sampled ceiling to Cell": "(?s)let replay = rtdb_pool_feed::FeedReplay \\{\\s*after: request\\.after_position\\.as_ref\\(\\),\\s*continuation: request\\.resume\\.as_ref\\(\\),\\s*through: &request\\.through_position,\\s*\\};.*?self\\.read_applied\\(&read, FeedWindow::Replay\\(replay\\)\\)\\.await\\?;"
       },
       "forbid": {
         "a second history-loss refusal in pool watch or replay": "(?s)Reason::PoolHeadReplayHistoryLoss\\(.*Reason::PoolHeadReplayHistoryLoss\\("

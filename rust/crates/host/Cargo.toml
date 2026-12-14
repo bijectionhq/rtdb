@@ -9,7 +9,7 @@ publish.workspace = true
 
 [features]
 default = []
-hosted = ["multi", "dep:rtdb-adapter-cell", "dep:rtdb-adapter-protocol", "dep:rtdb-crypto", "dep:rtdb-wire", "dep:rtdb-adapter-api", "dep:rtdb-blob", "dep:rtdb-edge", "dep:rtdb-log", "rtdb-log/memory", "dep:rtdb-store", "dep:logkeeper", "dep:logkeeper-contract", "dep:tonic", "dep:tower", "hyper/http2"]
+hosted = ["multi", "dep:rtdb-adapter-cell", "dep:rtdb-adapter-protocol", "dep:rtdb-crypto", "dep:rtdb-wire", "dep:rtdb-adapter-api", "dep:rtdb-blob", "dep:rtdb-edge", "dep:rtdb-log", "rtdb-log/memory", "dep:rtdb-pool-feed", "dep:rtdb-store", "dep:logkeeper", "dep:logkeeper-contract", "dep:tonic", "dep:tower", "hyper/http2"]
 multi = ["dep:logkeeper-proto", "dep:rtdb-cell", "dep:rtdb-history", "dep:rtdb-fold-core", "dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-unit-store", "dep:rtdb-erasure", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-maintenance"]
 cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
 
@@ -38,6 +38,7 @@ rtdb-keys = { workspace = true, optional = true }
 rtdb-unit-store = { workspace = true, optional = true }
 parking_lot.workspace = true
 rtdb-cell = { workspace = true, optional = true }
+rtdb-pool-feed = { workspace = true, optional = true }
 rtdb-store = { workspace = true, optional = true }
 rtdb-edge = { workspace = true, optional = true }
 rtdb-log = { workspace = true, optional = true }

@@ -5269,8 +5269,8 @@ class ShellTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            source = (ROOT / "rust/crates/cell/src/pool_feed.rs").read_text()
-            target = root / "rust/crates/cell/src/pool_feed.rs"
+            source = (ROOT / "rust/crates/pool-feed/src/lib.rs").read_text()
+            target = root / "rust/crates/pool-feed/src/lib.rs"
             target.parent.mkdir(parents=True, exist_ok=True)
             mutated = source.replace(
                 "let read_result = self.source.read(&cursor, remaining).await;",

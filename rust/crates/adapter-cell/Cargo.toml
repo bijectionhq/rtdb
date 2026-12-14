@@ -62,6 +62,7 @@ rtdb-keys = { workspace = true, optional = true }
 rtdb-log.workspace = true
 rtdb-maintenance = { workspace = true, optional = true }
 rtdb-observe = { workspace = true, optional = true }
+rtdb-pool-feed.workspace = true
 rtdb-standing.workspace = true
 rtdb-store = { workspace = true, optional = true }
 rtdb-trust.workspace = true

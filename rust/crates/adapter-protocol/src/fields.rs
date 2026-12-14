@@ -264,14 +264,14 @@ pub(crate) fn pool_feed_scope(pool: &str, intervals: &[proto::FeedKeyInterval]) 
 
 pub(crate) fn pool_watch_position(
     pool: &str, position: &proto::PoolWatchPosition,
-) -> Result<Option<rtdb_cell::pool_feed::FeedPosition>, Status> {
+) -> Result<Option<rtdb_pool_feed::FeedPosition>, Status> {
     require(feed_component(&position.cell) && position.pool == pool, "invalid adapter pool watch position scope")?;
     require((1..=rtdb_log::feed_key::MAX_FEED_INTERVALS).contains(&position.intervals.len())
         && position.intervals.iter().all(feed_interval), "invalid adapter pool watch position intervals")?;
     if position.feed_position.is_empty() {
         return Ok(None);
     }
-    rtdb_cell::pool_feed::FeedPosition::decode(&position.feed_position).map(Some)
+    rtdb_pool_feed::FeedPosition::decode(&position.feed_position).map(Some)
         .map_err(|_| invalid_request_status("invalid adapter pool feed position"))
 }
 

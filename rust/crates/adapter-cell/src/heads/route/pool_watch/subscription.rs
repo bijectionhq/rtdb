@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use prost::Message;
 use rtdb_adapter_protocol::decode::cell::DecodedWatchPosition;
 use rtdb_adapter_protocol::{Outcome, Subscription, watch_bytes_refusal, watch_subscription_refusal};
-use rtdb_cell::pool_feed::{ADVANCE_WAIT, AdvanceWait, FeedPosition};
+use rtdb_pool_feed::{ADVANCE_WAIT, AdvanceWait, FeedPosition};
 use rtdb_log::feed_key::MAX_FEED_KEY;
 
 use super::*;

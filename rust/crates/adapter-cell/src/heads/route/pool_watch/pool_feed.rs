@@ -1,5 +1,5 @@
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell::pool_feed::{
+use rtdb_pool_feed::{
     Continuity, FeedEnd, FeedPosition, FeedSubscription, SubscriptionConfig,
 };
 use tokio::sync::mpsc;

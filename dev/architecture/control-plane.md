@@ -1,6 +1,6 @@
 # Control-plane subsystem
 
-Spec: [control-plane.allium](../../spec/control-plane.allium) · Lean namespace: `RTDB.ControlPlane` · Crates: `rtdb-cell`, `rtdb-edge`, `rtdb-standing`.
+Spec: [control-plane.allium](../../spec/control-plane.allium) · Lean namespace: `RTDB.ControlPlane` · Crates: `rtdb-cell`, `rtdb-edge`, `rtdb-pool-feed`, `rtdb-standing`.
 
 ## Scope and invariants
 
@@ -131,7 +131,8 @@ Two concepts build no control register key, and each is its own crate below `rtd
 `rtdb-standing` owns `Standing`, the head annex's total seal-gating state machine, with its events, refusals and codec.
 `rtdb-pool-feed` owns the pool change feed over Logkeeper's head-advance stream: `PoolFeed`, `FeedSubscription`, their positions and continuity checks, and `classify_head`.
 The pool feed reads `Standing` from the annex, so `rtdb-pool-feed` depends on `rtdb-standing`.
-`rtdb-cell` and `rtdb-adapter-server` use both crates directly.
+`rtdb-cell` and `rtdb-adapter-cell` use both crates directly.
+`rtdb-adapter-protocol` decodes positions using `rtdb-pool-feed`.
 
 The rest of `rtdb-cell` is one module of SPEC r4 §3.3 and §5, and its parts call each other by design.
 Control drives lifecycle acts, and the peer protocol dispatches requests to lifecycle acts and to the agent.

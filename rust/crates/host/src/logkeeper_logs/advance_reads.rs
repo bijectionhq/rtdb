@@ -14,7 +14,8 @@ use logkeeper_contract::{
     ReadResult, Refusal, SegmentId,
 };
 use parking_lot::Mutex;
-use rtdb_cell::pool_feed::{AdvanceWait, HeadObservation, ReadRangeError};
+use rtdb_log::scoped_head::HeadObservation;
+use rtdb_pool_feed::{AdvanceWait, ReadRangeError};
 
 /// What one shared held tail read answers every subscriber waiting at its cursor.
 pub(super) type HeldWait = Result<AdvanceWait, ReadRangeError>;

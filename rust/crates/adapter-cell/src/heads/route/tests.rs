@@ -175,7 +175,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
 #[test]
 fn a_split_feed_head_carries_only_the_ordered_child_digests() {
     use prost::Message;
-    use rtdb_cell::pool_feed::HeadObservation;
+    use rtdb_log::scoped_head::HeadObservation;
     use rtdb_history::lineage::{fork_filter_digest};
     use rtdb_history::fork_filter::ForkFilter;
     use super::pool_watch::wire_head;
@@ -206,7 +206,7 @@ fn a_split_feed_head_carries_only_the_ordered_child_digests() {
 async fn pool_watch_round_trips_a_terminal_head_with_its_segment_genesis() {
     use super::pool_watch::{cursor_head, wire_head};
     use logkeeper_contract::{EndCause, Ending, HeadVersion};
-    use rtdb_cell::pool_feed::HeadObservation;
+    use rtdb_log::scoped_head::HeadObservation;
 
     let fixture = Fixture::new();
     let database = fixture.create("orders", 1).await;
@@ -421,7 +421,7 @@ async fn private_restore_retry() {
 
 #[tokio::test]
 async fn pool_watch_checks_each_entries_signature_against_the_returned_genesis() {
-    use rtdb_cell::pool_feed::SealStep;
+    use rtdb_pool_feed::SealStep;
     use super::pool_watch::{seal_step, wire_head};
 
     let fixture = Fixture::new();
@@ -676,7 +676,7 @@ async fn pool_watch_refuses_a_database_reader_before_any_log_reads() {
         interval: selection.intervals.first().cloned(),
         through: Some(proto::PoolWatchPosition {
             cell: "cell".into(), pool: selection.pool.clone(), intervals: selection.intervals.clone(),
-            feed_position: rtdb_cell::pool_feed::FeedPosition::default().encode().unwrap().into(), ..Default::default()
+            feed_position: rtdb_pool_feed::FeedPosition::default().encode().unwrap().into(), ..Default::default()
         }),
         ..Default::default()
     };
@@ -778,12 +778,10 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
 
 #[tokio::test]
 async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_as_cursor_expired() {
-    use rtdb_cell::{
-        grant_roots::GrantRoots,
-        pool_feed::{
-            KeeperAdvance, KeeperAdvanceSource, RangeCursor, RangeId, RangePage, RangePageEnd,
-            RangeRef, ReadRangeError, ReplayGap, ReplayOutcome, ReplaySpan,
-        },
+    use rtdb_cell::grant_roots::GrantRoots;
+    use rtdb_pool_feed::{
+        KeeperAdvance, KeeperAdvanceSource, RangeCursor, RangeId, RangePage, RangePageEnd,
+        RangeRef, ReadRangeError, ReplayGap, ReplayOutcome, ReplaySpan,
     };
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
@@ -856,9 +854,9 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
             })
         }
 
-        async fn await_advance(&self, _cursor: &RangeCursor, bound: std::time::Duration) -> std::result::Result<rtdb_cell::pool_feed::AdvanceWait, ReadRangeError> {
+        async fn await_advance(&self, _cursor: &RangeCursor, bound: std::time::Duration) -> std::result::Result<rtdb_pool_feed::AdvanceWait, ReadRangeError> {
             tokio::time::sleep(bound).await;
-            Ok(rtdb_cell::pool_feed::AdvanceWait::Elapsed)
+            Ok(rtdb_pool_feed::AdvanceWait::Elapsed)
         }
     }
 
@@ -2118,18 +2116,18 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
 /// Two keeper ranges over the reader's interval `[a, b)`: `expiring` (`[a, a\x80)`) whose live
 /// reads below `floor` expire, and `steady` (`[a\x80, b)`) that never has an advance.
 struct ScriptedRanges {
-    expiring: rtdb_cell::pool_feed::RangeId,
-    steady: rtdb_cell::pool_feed::RangeId,
+    expiring: rtdb_pool_feed::RangeId,
+    steady: rtdb_pool_feed::RangeId,
     floor: u64,
     sampled_tail: std::sync::atomic::AtomicU64,
-    live: std::sync::Mutex<BTreeMap<u64, rtdb_cell::pool_feed::KeeperAdvance>>,
-    replayed: std::sync::Mutex<Option<Vec<rtdb_cell::pool_feed::KeeperAdvance>>>,
-    replays: std::sync::Mutex<Vec<rtdb_cell::pool_feed::RangeCursor>>,
+    live: std::sync::Mutex<BTreeMap<u64, rtdb_pool_feed::KeeperAdvance>>,
+    replayed: std::sync::Mutex<Option<Vec<rtdb_pool_feed::KeeperAdvance>>>,
+    replays: std::sync::Mutex<Vec<rtdb_pool_feed::RangeCursor>>,
 }
 
 impl ScriptedRanges {
     fn new(floor: u64) -> Self {
-        let range = |start: &[u8], end: &[u8]| rtdb_cell::pool_feed::RangeId {
+        let range = |start: &[u8], end: &[u8]| rtdb_pool_feed::RangeId {
             interval: rtdb_log::feed_key::FeedInterval { start: start.to_vec(), end: Some(end.to_vec()) },
             birth_view: 3,
         };
@@ -2144,36 +2142,36 @@ impl ScriptedRanges {
         }
     }
 
-    fn at(range_id: &rtdb_cell::pool_feed::RangeId, seq: u64) -> rtdb_cell::pool_feed::RangeCursor {
-        rtdb_cell::pool_feed::RangeCursor { range_id: range_id.clone(), at: seq.to_be_bytes().to_vec() }
+    fn at(range_id: &rtdb_pool_feed::RangeId, seq: u64) -> rtdb_pool_feed::RangeCursor {
+        rtdb_pool_feed::RangeCursor { range_id: range_id.clone(), at: seq.to_be_bytes().to_vec() }
     }
 }
 
 #[async_trait::async_trait]
-impl rtdb_cell::pool_feed::KeeperAdvanceSource for ScriptedRanges {
-    fn admits_replay_bounds(&self, after: &rtdb_cell::pool_feed::RangeCursor, through: &rtdb_cell::pool_feed::RangeCursor) -> bool {
+impl rtdb_pool_feed::KeeperAdvanceSource for ScriptedRanges {
+    fn admits_replay_bounds(&self, after: &rtdb_pool_feed::RangeCursor, through: &rtdb_pool_feed::RangeCursor) -> bool {
         after.range_id == through.range_id && after.at <= through.at
     }
 
     async fn lookup(
         &self,
         _selection: &[rtdb_log::feed_key::FeedInterval],
-    ) -> std::result::Result<Vec<rtdb_cell::pool_feed::RangeRef>, Refusal> {
+    ) -> std::result::Result<Vec<rtdb_pool_feed::RangeRef>, Refusal> {
         Ok([&self.expiring, &self.steady]
             .into_iter()
             .map(|range_id| {
                 let seq = if *range_id == self.expiring { self.sampled_tail.load(Ordering::Relaxed) } else { 1 };
-                rtdb_cell::pool_feed::RangeRef { range_id: range_id.clone(), start_cursor: Self::at(range_id, seq) }
+                rtdb_pool_feed::RangeRef { range_id: range_id.clone(), start_cursor: Self::at(range_id, seq) }
             })
             .collect())
     }
 
     async fn read(
         &self,
-        cursor: &rtdb_cell::pool_feed::RangeCursor,
+        cursor: &rtdb_pool_feed::RangeCursor,
         _limit: usize,
-    ) -> std::result::Result<rtdb_cell::pool_feed::RangePage, rtdb_cell::pool_feed::ReadRangeError> {
-        use rtdb_cell::pool_feed::{RangePage, RangePageEnd, ReadRangeError};
+    ) -> std::result::Result<rtdb_pool_feed::RangePage, rtdb_pool_feed::ReadRangeError> {
+        use rtdb_pool_feed::{RangePage, RangePageEnd, ReadRangeError};
         let idle = || RangePage { complete_through_us: None, entries: Vec::new(), end: RangePageEnd::More { next_cursor: cursor.clone() } };
         if cursor.range_id == self.steady {
             return Ok(idle());
@@ -2195,10 +2193,10 @@ impl rtdb_cell::pool_feed::KeeperAdvanceSource for ScriptedRanges {
 
     async fn replay(
         &self,
-        cursor: &rtdb_cell::pool_feed::RangeCursor,
-        span: &rtdb_cell::pool_feed::ReplaySpan<'_>,
-    ) -> std::result::Result<rtdb_cell::pool_feed::ReplayOutcome, rtdb_cell::pool_feed::ReadRangeError> {
-        use rtdb_cell::pool_feed::{RangePage, RangePageEnd, ReplayGap, ReplayOutcome};
+        cursor: &rtdb_pool_feed::RangeCursor,
+        span: &rtdb_pool_feed::ReplaySpan<'_>,
+    ) -> std::result::Result<rtdb_pool_feed::ReplayOutcome, rtdb_pool_feed::ReadRangeError> {
+        use rtdb_pool_feed::{RangePage, RangePageEnd, ReplayGap, ReplayOutcome};
         assert_eq!(cursor.range_id, self.expiring, "only the expired range is replayed");
         self.replays.lock().unwrap().push(cursor.clone());
         let seq = u64::from_be_bytes(cursor.at.as_slice().try_into().unwrap());
@@ -2230,11 +2228,11 @@ impl rtdb_cell::pool_feed::KeeperAdvanceSource for ScriptedRanges {
 
     async fn await_advance(
         &self,
-        _cursor: &rtdb_cell::pool_feed::RangeCursor,
+        _cursor: &rtdb_pool_feed::RangeCursor,
         bound: std::time::Duration,
-    ) -> std::result::Result<rtdb_cell::pool_feed::AdvanceWait, rtdb_cell::pool_feed::ReadRangeError> {
+    ) -> std::result::Result<rtdb_pool_feed::AdvanceWait, rtdb_pool_feed::ReadRangeError> {
         tokio::time::sleep(bound).await;
-        Ok(rtdb_cell::pool_feed::AdvanceWait::Elapsed)
+        Ok(rtdb_pool_feed::AdvanceWait::Elapsed)
     }
 }
 
@@ -2374,12 +2372,12 @@ async fn hot_advance(
     db_address: &DbRef,
     writer: &dyn logkeeper_contract::Writer,
     at: u64,
-) -> (rtdb_cell::pool_feed::KeeperAdvance, logkeeper_contract::BatchSeal) {
+) -> (rtdb_pool_feed::KeeperAdvance, logkeeper_contract::BatchSeal) {
     let segment = writer.segment();
     let seal = writer.committed_seal_holding(Lsn(at)).unwrap();
     let verifier = fixture.heads.access.feed_verifier("pool").await.unwrap().unwrap();
     let observed = verifier.current_head(db_address).await.unwrap();
-    let advance = rtdb_cell::pool_feed::KeeperAdvance {
+    let advance = rtdb_pool_feed::KeeperAdvance {
         db: db_address.clone(),
         feed_key: segment.genesis.feed_key.clone().into(),
         head_version: observed.head.version.0,
@@ -2398,7 +2396,7 @@ async fn hot_advance(
 #[tokio::test]
 async fn pool_head_replay_repairs_only_through_the_sample_then_the_watch_resumes() {
     use proto::pool_head_replay_page::Remainder;
-    use rtdb_cell::pool_feed::{FeedPosition, PoolFeedVerifier, SealStep};
+    use rtdb_pool_feed::{FeedPosition, PoolFeedVerifier, SealStep};
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let source = Arc::new(ScriptedRanges::new(5));
@@ -2502,7 +2500,7 @@ async fn pool_head_replay_repairs_only_through_the_sample_then_the_watch_resumes
 #[tokio::test]
 async fn pool_head_replay_delivers_the_changes_before_a_gap_as_more_then_refuses_only_the_lost_range() {
     use proto::pool_head_replay_page::Remainder;
-    use rtdb_cell::pool_feed::FeedPosition;
+    use rtdb_pool_feed::FeedPosition;
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let source = Arc::new(ScriptedRanges::new(5));

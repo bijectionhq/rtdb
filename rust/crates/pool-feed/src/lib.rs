@@ -34,16 +34,16 @@ use logkeeper_contract::{
     BatchSeal, DbRef, EndCause, Head, Lsn, Predecessor, ReadResult, Refusal, RootBasis, Scope,
     SegmentGenesis, SegmentRef, chain_base, root_digest,
 };
-use rtdb_log::feed_key::FeedInterval;
-use rtdb_log::head_annex::HeadAnnex;
-pub use rtdb_log::scoped_head::HeadObservation;
+use rtdb_log::{feed_key::FeedInterval, head_annex::HeadAnnex};
+use rtdb_log::scoped_head::HeadObservation;
 use rtdb_log::segment_continuity::{ContinuityRefusal, SegmentContinuation};
 use rtdb_history::writer_evidence::{BatchEnd, VerifiedSeal};
+use rtdb_standing::{Service, Standing, TerminalDecision};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_standing::{Service, Standing, TerminalDecision};
+pub mod errors;
 
 const POSITION_TAG: &[u8] = b"rtdb/pool-feed-pos/v1\0";
 

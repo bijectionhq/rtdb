@@ -7,11 +7,11 @@ use prost::Message as _;
 use rtdb_cell::{control::PlacedCreate, name::DatabaseName, pool_envelope::PoolClass, records::{DatabaseClass, ForkRetryKey}};
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_cell::{
-    pool_feed::FeedPosition,
     records::{Cell, Db, MAX_CURSOR_FIELD_BYTES, Pool, RoutePosition, ScopeRef, TerminalSealEvidenceRecord},
     seal_history::HistoryStart,
 };
 use rtdb_log::{feed_key::FeedInterval, terminal_register::TerminalSource, writer_seal::WriterSeal};
+use rtdb_pool_feed::FeedPosition;
 use rtdb_value::{coord::{DatabaseId, TerminalCut}, error::Anomaly, id::TableRef};
 use tonic::Status;
 

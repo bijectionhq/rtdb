@@ -27,7 +27,7 @@
     {
       "paths": [
         "rust/crates/adapter-protocol/src/seal_evidence.rs",
-        "rust/crates/cell/src/pool_feed.rs",
+        "rust/crates/pool-feed/src/lib.rs",
         "rust/crates/log/src/scoped_head.rs",
         "rust/crates/log/src/sealed_frame.rs"
       ],

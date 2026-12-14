@@ -8,11 +8,10 @@ use rtdb_cell::{
     PoolLogs,
     lifecycle::LifecycleLogs,
     feed_keys::BirthFeedKeys,
-    pool_feed::{
-        AdvanceWait, KeeperAdvance, KeeperAdvanceSource, PoolFeed as CellPoolFeed, RangeCursor,
-        RangeId, RangePage, RangePageEnd, RangeRef, ReadRangeError, ReplayGap, ReplayOutcome,
-        ReplaySpan,
-    },
+};
+use rtdb_pool_feed::{
+    AdvanceWait, KeeperAdvance, KeeperAdvanceSource, RangeCursor, RangeId, RangePage, RangePageEnd,
+    RangeRef, ReadRangeError, ReplayGap, ReplayOutcome, ReplaySpan,
 };
 use rtdb_fold_persisted::durable_roots::cold_root_time;
 use rtdb_fold_persisted::durable_roots::{ParentLogs, ParentRoots};
@@ -267,8 +266,8 @@ impl PoolLogs for LogkeeperLogs {
 }
 
 impl LogkeeperLogs {
-    pub(crate) fn pool_feed(self: &Arc<Self>) -> Arc<CellPoolFeed> {
-        Arc::new(CellPoolFeed::new(Arc::clone(self) as Arc<dyn KeeperAdvanceSource>))
+    pub(crate) fn pool_feed(self: &Arc<Self>) -> Arc<rtdb_pool_feed::PoolFeed> {
+        Arc::new(rtdb_pool_feed::PoolFeed::new(Arc::clone(self) as Arc<dyn KeeperAdvanceSource>))
     }
 
     pub(crate) fn lifecycle_logs(self: &Arc<Self>) -> LifecycleLogs {

@@ -801,8 +801,8 @@ mod tests {
 
         let annex = rtdb_log::head_annex::HeadAnnex::decode(&fired_head.annex).unwrap();
         assert!(matches!(
-            crate::pool_feed::classify_head(&fired_head.value, &annex, &rtdb_standing::Standing::default(), None),
-            crate::pool_feed::FeedChangeKind::RowDue { fired_root } if Some(fired_root) == annex.row_deadlines.fired
+            rtdb_pool_feed::classify_head(&fired_head.value, &annex, &rtdb_standing::Standing::default(), None),
+            rtdb_pool_feed::FeedChangeKind::RowDue { fired_root } if Some(fired_root) == annex.row_deadlines.fired
         ));
         });
     }
@@ -1044,8 +1044,8 @@ mod tests {
         let after_annex = rtdb_log::head_annex::HeadAnnex::decode(&fired_head.annex).unwrap();
         assert_ne!(before_annex.row_deadlines.fired, after_annex.row_deadlines.fired);
         assert!(matches!(
-            crate::pool_feed::classify_head(&fired_head.value, &after_annex, &rtdb_standing::Standing::default(), before_annex.row_deadlines.fired),
-            crate::pool_feed::FeedChangeKind::RowDue { fired_root } if Some(fired_root) == after_annex.row_deadlines.fired
+            rtdb_pool_feed::classify_head(&fired_head.value, &after_annex, &rtdb_standing::Standing::default(), before_annex.row_deadlines.fired),
+            rtdb_pool_feed::FeedChangeKind::RowDue { fired_root } if Some(fired_root) == after_annex.row_deadlines.fired
         ));
         });
     }
@@ -1256,8 +1256,8 @@ mod tests {
         let refired_head = log.head().await.unwrap();
         let refired_annex = rtdb_log::head_annex::HeadAnnex::decode(&refired_head.annex).unwrap();
         assert!(matches!(
-            crate::pool_feed::classify_head(&refired_head.value, &refired_annex, &rtdb_standing::Standing::default(), None),
-            crate::pool_feed::FeedChangeKind::RowDue { fired_root } if Some(fired_root) == refired_annex.row_deadlines.fired
+            rtdb_pool_feed::classify_head(&refired_head.value, &refired_annex, &rtdb_standing::Standing::default(), None),
+            rtdb_pool_feed::FeedChangeKind::RowDue { fired_root } if Some(fired_root) == refired_annex.row_deadlines.fired
         ));
         });
     }

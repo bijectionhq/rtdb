@@ -89,21 +89,21 @@ pub(super) struct EmptyAdvanceSource {
 }
 
 #[async_trait::async_trait]
-impl rtdb_cell::pool_feed::KeeperAdvanceSource for EmptyAdvanceSource {
-    fn admits_replay_bounds(&self, after: &rtdb_cell::pool_feed::RangeCursor, through: &rtdb_cell::pool_feed::RangeCursor) -> bool {
+impl rtdb_pool_feed::KeeperAdvanceSource for EmptyAdvanceSource {
+    fn admits_replay_bounds(&self, after: &rtdb_pool_feed::RangeCursor, through: &rtdb_pool_feed::RangeCursor) -> bool {
         after == through && after.at.as_slice() == 0u64.to_be_bytes().as_slice()
     }
 
     async fn lookup(
         &self,
         selection: &[rtdb_log::feed_key::FeedInterval],
-    ) -> std::result::Result<Vec<rtdb_cell::pool_feed::RangeRef>, Refusal> {
-        let range_id = rtdb_cell::pool_feed::RangeId {
+    ) -> std::result::Result<Vec<rtdb_pool_feed::RangeRef>, Refusal> {
+        let range_id = rtdb_pool_feed::RangeId {
             interval: selection[0].clone(),
             birth_view: 1,
         };
-        Ok(vec![rtdb_cell::pool_feed::RangeRef {
-            start_cursor: rtdb_cell::pool_feed::RangeCursor {
+        Ok(vec![rtdb_pool_feed::RangeRef {
+            start_cursor: rtdb_pool_feed::RangeCursor {
                 range_id: range_id.clone(),
                 at: 0u64.to_be_bytes().to_vec(),
             },
@@ -113,39 +113,39 @@ impl rtdb_cell::pool_feed::KeeperAdvanceSource for EmptyAdvanceSource {
 
     async fn read(
         &self,
-        cursor: &rtdb_cell::pool_feed::RangeCursor,
+        cursor: &rtdb_pool_feed::RangeCursor,
         _limit: usize,
-    ) -> std::result::Result<rtdb_cell::pool_feed::RangePage, rtdb_cell::pool_feed::ReadRangeError> {
+    ) -> std::result::Result<rtdb_pool_feed::RangePage, rtdb_pool_feed::ReadRangeError> {
         self.reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        Ok(rtdb_cell::pool_feed::RangePage {
+        Ok(rtdb_pool_feed::RangePage {
             complete_through_us: None,
             entries: Vec::new(),
-            end: rtdb_cell::pool_feed::RangePageEnd::More { next_cursor: cursor.clone() },
+            end: rtdb_pool_feed::RangePageEnd::More { next_cursor: cursor.clone() },
         })
     }
 
     async fn replay(
         &self,
-        cursor: &rtdb_cell::pool_feed::RangeCursor,
-        _span: &rtdb_cell::pool_feed::ReplaySpan<'_>,
-    ) -> std::result::Result<rtdb_cell::pool_feed::ReplayOutcome, rtdb_cell::pool_feed::ReadRangeError> {
-        Ok(rtdb_cell::pool_feed::ReplayOutcome::Page {
+        cursor: &rtdb_pool_feed::RangeCursor,
+        _span: &rtdb_pool_feed::ReplaySpan<'_>,
+    ) -> std::result::Result<rtdb_pool_feed::ReplayOutcome, rtdb_pool_feed::ReadRangeError> {
+        Ok(rtdb_pool_feed::ReplayOutcome::Page {
             examined: 0,
-            page: rtdb_cell::pool_feed::RangePage {
+            page: rtdb_pool_feed::RangePage {
                 complete_through_us: None,
                 entries: Vec::new(),
-                end: rtdb_cell::pool_feed::RangePageEnd::More { next_cursor: cursor.clone() },
+                end: rtdb_pool_feed::RangePageEnd::More { next_cursor: cursor.clone() },
             },
         })
     }
 
     async fn await_advance(
         &self,
-        _cursor: &rtdb_cell::pool_feed::RangeCursor,
+        _cursor: &rtdb_pool_feed::RangeCursor,
         bound: std::time::Duration,
-    ) -> std::result::Result<rtdb_cell::pool_feed::AdvanceWait, rtdb_cell::pool_feed::ReadRangeError> {
+    ) -> std::result::Result<rtdb_pool_feed::AdvanceWait, rtdb_pool_feed::ReadRangeError> {
         self.waits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        use rtdb_cell::pool_feed::AdvanceWait;
+        use rtdb_pool_feed::AdvanceWait;
         Ok(tokio::select! {
             _ = self.advance.notified() => AdvanceWait::Advanced,
             _ = self.elapsed.notified() => AdvanceWait::Elapsed,
@@ -248,7 +248,7 @@ pub struct Fixture {
     pub log: Arc<Log>,
     scoped_heads: Arc<ScopedHeadRegisters>,
     pub(super) changing: Arc<ChangingRegisters>,
-    feed: Arc<rtdb_cell::pool_feed::PoolFeed>,
+    feed: Arc<rtdb_pool_feed::PoolFeed>,
     pub registers: Registers,
     pub heads: Arc<NodeHeads>,
     pub(super) roots: Arc<WatchRoots>,
@@ -284,7 +284,7 @@ impl Fixture {
     pub(super) fn with_advance_source(
         registers: Registers,
         root_fetch: Option<Arc<dyn RootFetch>>,
-        source: Arc<dyn rtdb_cell::pool_feed::KeeperAdvanceSource>,
+        source: Arc<dyn rtdb_pool_feed::KeeperAdvanceSource>,
     ) -> Self {
         let memory = MemoryKeepers::new(3, 3, u64::try_from(Q.as_millis()).unwrap()).in_cell(cell_id()).unwrap();
         let keepers = CountingPort::new(memory.port([1; 32], NodeId(1), cell_id(), pool_id()));
@@ -299,7 +299,7 @@ impl Fixture {
             cell_id(), pool_id(), LogConfig::new(Q), memory.identities(), Arc::clone(&root_fetch),
         ).unwrap());
         scoped_heads.bind_log(&log, Scope { cell: cell_id(), pool: pool_id() }, root_fetch, Some(|_| Ok(None)));
-        let feed = Arc::new(rtdb_cell::pool_feed::PoolFeed::new(source));
+        let feed = Arc::new(rtdb_pool_feed::PoolFeed::new(source));
         let destination = Arc::new(std::sync::OnceLock::new());
         let logs: Arc<dyn PoolLogs> = Arc::new(RouteLogs {
             log: Arc::clone(&log), scoped_heads: Arc::clone(&scoped_heads), verifier: memory.identities(),

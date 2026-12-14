@@ -2787,7 +2787,7 @@ fn pool_head_replay_names_one_interval_and_requires_a_sampled_horizon() {
     let interval = proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) };
     let after = proto::PoolWatchPosition { cell: "c".into(), pool: "p".into(), intervals: vec![interval.clone()], ..Default::default() };
     let through = proto::PoolWatchPosition {
-        feed_position: rtdb_cell::pool_feed::FeedPosition::default().encode().unwrap().into(),
+        feed_position: rtdb_pool_feed::FeedPosition::default().encode().unwrap().into(),
         ..after.clone()
     };
     let request = proto::PoolHeadReplayRequest {
@@ -2868,7 +2868,7 @@ fn pool_watch_rejects_duplicate_cursors() {
     let request = proto::PoolWatchRequest {
         owner_counters: false,
         pool: "p".into(), position: Some(proto::PoolWatchPosition {
-            feed_position: rtdb_cell::pool_feed::FeedPosition::default().encode().unwrap().into(),
+            feed_position: rtdb_pool_feed::FeedPosition::default().encode().unwrap().into(),
             intervals: intervals.clone(), cell: "c".into(), pool: "p".into(), ..Default::default()
         }), intervals, databases: Vec::new(), writer_epoch: None,
     };
@@ -3303,7 +3303,7 @@ fn pool_feed_selection(count: usize) -> proto::PoolWatchRequest {
         pool: "p".into(), databases: Vec::new(), writer_epoch: None,
         position: Some(proto::PoolWatchPosition {
             cell: "c".into(), pool: "p".into(), intervals: intervals.clone(),
-            feed_position: rtdb_cell::pool_feed::FeedPosition::default().encode().unwrap().into(),
+            feed_position: rtdb_pool_feed::FeedPosition::default().encode().unwrap().into(),
             ..Default::default()
         }),
         intervals,

@@ -414,7 +414,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
 
 #[tokio::test]
 async fn pool_feed_refuses_a_roll_with_a_different_predecessor_roster() {
-    use rtdb_cell::pool_feed::{IncompleteHistory, PoolFeedVerifier};
+    use rtdb_pool_feed::{IncompleteHistory, PoolFeedVerifier};
     use logkeeper_contract::Predecessor;
 
     let world = logkeeper_testkit::MemoryLog::world(Duration::from_millis(100));

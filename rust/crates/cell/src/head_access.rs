@@ -17,7 +17,7 @@ use uuid::Uuid;
 use crate::PoolLogs;
 use rtdb_database::{DatabaseHandle, read_capture::CapturedHead, read_files::DatabaseFiles};
 use crate::head_evidence::{self, BindingRefusal, ConfirmedHead, NameGone};
-use crate::pool_feed::{PoolFeed, PoolFeedVerifier};
+use rtdb_pool_feed::{PoolFeed, PoolFeedVerifier};
 use crate::seal_history::{HistoryError, HistoryStart, SealHistory};
 
 mod remote_idle_beacon;

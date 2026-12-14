@@ -4,7 +4,7 @@ set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
 
 /-!
-Pass C5: `PoolFeed` over LKVIEW-v1 ranges (`rust/crates/cell/src/pool_feed.rs`, source eaaf0cfb00, cut over in
+Pass C5: `PoolFeed` over LKVIEW-v1 ranges (`rust/crates/pool-feed/src/lib.rs`, source eaaf0cfb00, cut over in
 aa14ee7eba, the partial-replay fix 4d8573d77b).
 
 The obligation: per-range cursor advancement of the opaque `FeedPosition`, closed-range retention drain, successor
@@ -31,7 +31,7 @@ expansion, and lossless `keeper_floor` repair. Laws:
   carries no position, whatever the earlier iterations of the page advanced or repaired
   (`an_unavailable_read_fails_the_page`, `an_unavailable_repair_fails_the_page`).
 
-Production correspondence (`shells/pool-feed.json`, `rust/crates/cell/src/pool_feed.rs`):
+Production correspondence (`shells/pool-feed.json`, `rust/crates/pool-feed/src/lib.rs`):
 `apply_more` (`applyMore`), `expand_drained` (`expandDrained`, `addPending`), `ranges_overlap_in_interval` and
 `FeedInterval::intersects` (the `Client` oracles), `initial_position_from_lookup` (`initialPosition`),
 `decode_advances` (the entries kept by `Client.inKey`), `PoolFeed::read_page`'s loop body (`readStep`, `applyPage`,

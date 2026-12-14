@@ -23,7 +23,7 @@ BANDS = {
     'Query engine': 'eval lang ordered-index plan query '
                     'query-operators query-scan resolve search spatial sql vector xtql',
     'Database serving': 'database embedded',
-    'Control plane': 'cell edge standing',
+    'Control plane': 'cell edge pool-feed standing',
     'Data plane': 'auth session',
     'Protocols': 'adapter-api adapter-protocol adapter-cell adapter-server flight-sql grpc native-api pgwire xtdb-wire',
     'Roots': 'acceptance cloud-identity conformance deploy ffi host identity-issuer metrics cli xtdb-import',
@@ -81,13 +81,14 @@ USES = {
     'query-scan': 'blob unit-store plan',
     'resolve': 'sql tx',
     'edge': 'cell identity net',  # Net supervises edge listeners and owns their sockets and TLS.
-    'cell': 'database standing',
+    'cell': 'database pool-feed standing',
+    'pool-feed': 'standing',
     'auth': 'net outbound trust',
     'session': 'auth database keys log tx',
     'adapter-api': 'trust',
-    'adapter-protocol': 'adapter-api auth cell database keys log tx',
-    'adapter-cell': 'adapter-api adapter-protocol auth blob catalog cell database erase-ledger erasure fold-core fold-persisted grpc identity keys log maintenance standing store trust unit-store writer',
-    'adapter-server': 'adapter-protocol adapter-cell grpc trust log net tx',  # Peer relays carry NetStream.
+    'adapter-protocol': 'adapter-api auth cell database keys log pool-feed tx',
+    'adapter-cell': 'adapter-api adapter-protocol auth blob catalog cell database erase-ledger erasure fold-core fold-persisted grpc identity keys log maintenance pool-feed standing store trust unit-store writer',
+    'adapter-server': 'adapter-protocol adapter-cell grpc trust log net pool-feed tx',  # Peer relays carry NetStream.
     'flight-sql': 'grpc lang net outbound trust',
     'pgwire': 'net',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades.
     'grpc': 'tx',

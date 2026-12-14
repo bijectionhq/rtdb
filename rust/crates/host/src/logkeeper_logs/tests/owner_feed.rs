@@ -5,7 +5,7 @@ use logkeeper_contract::{AdvanceReplayChange, AdvanceReplayPage, AdvanceRouting,
 use logkeeper_proto::{OwnerRefusal, OwnerReply, OwnerRequest, SegRefusal, SegReply, SegRequest};
 use prost::Message;
 use rtdb_adapter_protocol::{lifecycle::refusal, proto};
-use rtdb_cell::pool_feed::{FeedEnd, FeedPollError, FeedPosition, FeedSubscription, SubscriptionConfig};
+use rtdb_pool_feed::{FeedEnd, FeedPollError, FeedPosition, FeedSubscription, SubscriptionConfig};
 use rtdb_log::feed_key::FeedInterval;
 use tokio_util::sync::CancellationToken;
 
@@ -104,7 +104,7 @@ impl KeeperPort for OwnerFeedPort {
 
 struct OwnerFeed {
     logs: Arc<LogkeeperLogs>,
-    feed: Arc<CellPoolFeed>,
+    feed: Arc<rtdb_pool_feed::PoolFeed>,
     selection: Vec<FeedInterval>,
     position: FeedPosition,
     calls: Arc<AtomicUsize>,

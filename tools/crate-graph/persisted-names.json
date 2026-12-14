@@ -10394,7 +10394,7 @@
     "proto.message rtdb.data.v1.KeeperSourceVector",
     "proto.message rtdb.data.v1.PoolHeadReplayShardFloor"
    ],
-   "reason": "cx-control-2: retire the legacy per-keeper pool-watch cursor wire (KeeperFeedCursor and its parts, PoolHeadReplayShardFloor, the continuation KeeperPoint); the opaque rtdb-cell::pool_feed::FeedPosition (Pass C 3.5, Amendment 11, C5 definition) is the only pool-watch position. Every field that referenced them is reserved by number and name."
+   "reason": "cx-control-2: retire the legacy per-keeper pool-watch cursor wire (KeeperFeedCursor and its parts, PoolHeadReplayShardFloor, the continuation KeeperPoint); the opaque rtdb-pool-feed::FeedPosition (Pass C 3.5, Amendment 11, C5 definition) is the only pool-watch position. Every field that referenced them is reserved by number and name."
   },
   {
    "names": [

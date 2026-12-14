@@ -10,13 +10,13 @@ use crate::row_due::RowDueStatement;
 use rtdb_adapter_protocol::change_feed::{MAX_GRPC_MESSAGE_BYTES, feed_item_bytes_refusal};
 use rtdb_adapter_protocol::{decode::cell::PoolWatchSelection, seal_evidence::decode};
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_cell::pool_feed::{
-    Continuity, FeedChange, FeedChangeKind, FeedHorizons, FeedPageEnd, FeedPollError, FeedPosition, HeadObservation,
+use rtdb_pool_feed::{
+    Continuity, FeedChange, FeedChangeKind, FeedHorizons, FeedPageEnd, FeedPollError, FeedPosition,
     PoolFeed, PoolFeedVerifier, ResetReason, SealStep, WatchTime,
 };
 use rtdb_standing::TerminalDecision;
 use rtdb_effects::{Monotonic, WallClock};
-use rtdb_log::feed_key::FeedInterval;
+use rtdb_log::{feed_key::FeedInterval, scoped_head::HeadObservation};
 use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_trust::{
     capability::{AccessTarget, LabelCoverage},
@@ -150,7 +150,7 @@ struct AppliedPage {
 
 enum FeedWindow<'a> {
     Live(Option<&'a FeedPosition>),
-    Replay(rtdb_cell::pool_feed::FeedReplay<'a>),
+    Replay(rtdb_pool_feed::FeedReplay<'a>),
 }
 
 /// What one feed read is applied for.
@@ -272,7 +272,7 @@ impl PoolWatch {
             .feed_verifier(&self.pool).await
             .map_err(|error| refusal(&error))?
             .ok_or(Reason::Unavailable(Empty {}))?;
-        let replay = rtdb_cell::pool_feed::FeedReplay {
+        let replay = rtdb_pool_feed::FeedReplay {
             after: request.after_position.as_ref(),
             continuation: request.resume.as_ref(),
             through: &request.through_position,
