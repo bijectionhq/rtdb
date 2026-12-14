@@ -803,8 +803,8 @@ mod tests {
     #[test]
     fn a_join_bloom_finds_its_own_lineage_values_and_never_prunes_another_lineage_page() {
         let memory = MemoryBudget::new(2 << 20);
-        let one = StatsSeed::from_subkey([1; 32]);
-        let two = StatsSeed::from_subkey([2; 32]);
+        let one = StatsSeed::from_subkey(&[1; 32]);
+        let two = StatsSeed::from_subkey(&[2; 32]);
         let field = Field { id: ColumnId(0), name: "k".into(), qualifier: None, qualified_only: false, unnamed: false,
             data_type: LogicalType::Scalar(ScalarType::Utf8) };
         let schema = Schema::new(vec![field.clone()]).unwrap();

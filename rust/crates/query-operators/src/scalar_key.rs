@@ -283,7 +283,7 @@ mod tests {
 
     #[test]
     fn join_hashes_stay_unseeded_while_bloom_hashes_follow_the_stats_seed() {
-        let seed = StatsSeed::from_subkey([1; 32]);
+        let seed = StatsSeed::from_subkey(&[1; 32]);
         for value in [Value::I64(7), Value::Utf8("x".into()), Value::F64(-0.0), Value::Uuid([3; 16])] {
             let key = ScalarKey::from_value(&value).unwrap();
             assert_eq!(key.hash() as i32, rtdb_columnar::hash_value(&value, 0).unwrap(), "{value:?}");

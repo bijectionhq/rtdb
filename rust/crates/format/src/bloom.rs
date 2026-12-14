@@ -435,7 +435,7 @@ mod bulk_tests {
         let values = [Value::Null, Value::Keyword(Keyword::from_name("ns/x")), Value::Binary(vec![0, 0xff]), Value::Uuid([3; 16])];
         let field = rtdb_columnar::to_field("id", &logical).unwrap();
         let array = rtdb_columnar::build_array(&logical, &values).unwrap();
-        let seed = rtdb_value::id::StatsSeed::from_subkey([0x5a; 32]);
+        let seed = rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]);
         let mut expected = BloomFilter::default();
         let mut actual = BloomFilter::default();
         for (row, value) in values.iter().enumerate() {
@@ -462,14 +462,14 @@ mod bulk_tests {
         ]).unwrap();
         let field = Field::new("id", array.data_type().clone(), false);
         let expected = rtdb_columnar::read_value(&field, &array, 0).unwrap_err();
-        let actual = BloomFilter::default().insert_cell(&field, &array, 0, rtdb_value::id::StatsSeed::from_subkey([0x5a; 32])).unwrap_err();
+        let actual = BloomFilter::default().insert_cell(&field, &array, 0, rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32])).unwrap_err();
         assert_eq!(actual, expected);
     }
 
     #[test]
     fn selected_byte_cells_produce_the_same_bloom_bytes_as_individual_inserts() {
         let field = Field::new("sku", arrow_schema::DataType::Utf8, true);
-        let seed = rtdb_value::id::StatsSeed::from_subkey([0x5a; 32]);
+        let seed = rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]);
         for len in [128, 1024] {
             let array = arrow_array::StringArray::from_iter(
                 (0..len).map(|row| (row % 7 != 0).then(|| format!("sku-{}", row % 500))),
@@ -488,7 +488,7 @@ mod bulk_tests {
     #[test]
     fn positions_added_in_bulk_set_the_same_bits_as_values_added_one_by_one() {
         let values: Vec<Value> = (0..5000).map(|index| if index % 7 == 0 { Value::Utf8(format!("k{}", index % 300)) } else { Value::I64(index % 1000) }).collect();
-        let seed = rtdb_value::id::StatsSeed::from_subkey([0x5a; 32]);
+        let seed = rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]);
         let mut single = BloomFilter::default();
         for value in &values { single.insert_value(value, seed).unwrap(); }
         let mut bulk = BloomFilter::default();
@@ -505,8 +505,8 @@ mod bulk_tests {
     fn two_lineages_set_different_bits_for_the_same_values_and_each_finds_its_own() {
         let field = Field::new("sku", arrow_schema::DataType::Utf8, true);
         let array = arrow_array::StringArray::from_iter_values((0..64).map(|row| format!("sku-{row}")));
-        let one = StatsSeed::from_subkey([1; 32]);
-        let two = StatsSeed::from_subkey([2; 32]);
+        let one = StatsSeed::from_subkey(&[1; 32]);
+        let two = StatsSeed::from_subkey(&[2; 32]);
         let first = super::from_column(&field, &array, one).unwrap();
         let second = super::from_column(&field, &array, two).unwrap();
         assert_ne!(first.to_bytes().unwrap(), second.to_bytes().unwrap());

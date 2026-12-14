@@ -12,7 +12,7 @@ use crate::names::KeyName as ServiceGeneration;
 use rtdb_value::error::Result;
 
 use crate::{
-    DataKey, GenerationState, KeyFailure, KeyRetirement, KeyService, Qualification, key_state,
+    DataKey, GenerationState, KeyFailure, KeyRetirement, KeyService, Qualification, ServiceId, key_state,
     keyrings::{LeaseClock, UnitKeyrings},
     random_key, unwrap_wrapped_key, wrap_with_key, wrapped_data_key_size,
 };
@@ -36,6 +36,7 @@ fn slot_state(slot: Option<&Slot>) -> key_state::KeyState {
 /// cell's one set of key media.
 #[derive(Clone, Default)]
 pub struct LocalKeyService {
+    service_id: ServiceId,
     keys: Arc<Mutex<BTreeMap<ServiceGeneration, Slot>>>,
 }
 
@@ -82,6 +83,10 @@ impl LocalKeyService {
 
 #[async_trait]
 impl KeyService for LocalKeyService {
+    fn service_id(&self) -> ServiceId {
+        self.service_id
+    }
+
     fn max_wrapped_key_bytes(&self) -> Option<usize> {
         wrapped_data_key_size()
     }

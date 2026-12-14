@@ -93,8 +93,31 @@ impl From<KeyFailure> for Anomaly {
     }
 }
 
+/// Process-local identity of one key service, shared by its handles and decorators.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ServiceId(u64);
+
+impl ServiceId {
+    pub fn new() -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let id = NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .expect("key service identities exhausted");
+        Self(id)
+    }
+}
+
+impl Default for ServiceId {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[async_trait]
 pub trait KeyService: Send + Sync {
+    /// A decorator returns the identity of the provider it delegates to.
+    fn service_id(&self) -> ServiceId;
+
     fn qualification(&self) -> Qualification;
 
     fn max_wrapped_key_bytes(&self) -> Option<usize> {
@@ -161,6 +184,10 @@ impl FaultyKeyService {
 
 #[async_trait]
 impl KeyService for FaultyKeyService {
+    fn service_id(&self) -> ServiceId {
+        self.inner.service_id()
+    }
+
     fn qualification(&self) -> Qualification {
         self.inner.qualification()
     }
@@ -232,6 +259,7 @@ impl KeyService for FaultyKeyService {
 /// ```
 pub struct KeyRetirement {
     service: Arc<dyn KeyService>,
+    service_id: ServiceId,
     destroy_key: Box<dyn Fn(ServiceGeneration) -> RetirementFuture<'static> + Send + Sync>,
 }
 
@@ -252,7 +280,7 @@ impl KeyRetirement {
             let result: RetirementFuture<'static> = Box::pin(async move { destroy(&provider, generation).await });
             result
         });
-        let retirement = Self { service: service.clone(), destroy_key };
+        let retirement = Self { service_id: service.service_id(), service: service.clone(), destroy_key };
         (service, retirement)
     }
 
@@ -275,7 +303,7 @@ impl KeyRetirement {
     }
 
     pub(crate) fn belongs_to(&self, service: &dyn KeyService) -> bool {
-        std::ptr::addr_eq(service, self.service.as_ref())
+        service.service_id() == self.service_id
     }
 
     pub(crate) async fn destroy_generation(&self, generation: ServiceGeneration) -> Result<()> {

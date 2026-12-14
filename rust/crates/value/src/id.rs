@@ -203,7 +203,7 @@ impl fmt::Debug for StatsSeed {
 }
 
 impl StatsSeed {
-    pub fn from_subkey(bytes: [u8; 32]) -> Self {
+    pub fn from_subkey(bytes: &[u8; 32]) -> Self {
         let word = |at: usize| u64::from_be_bytes(bytes[at..at + 8].try_into().expect("eight bytes"));
         let seed = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().expect("four bytes"));
         Self { hll: (word(0), word(8)), bloom: (seed(16), seed(20)) }

@@ -336,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn key_retirement_faulty_rebinds_service_while_keeping_destroy_undecorated() {
+    fn key_retirement_accepts_a_separately_decorated_service() {
         let process = ProcessIdentity::new("disposer-1");
         let plan = FaultPlan::empty().with_call_rule(CallRule {
             process: Some(process.clone()),
@@ -354,8 +354,7 @@ mod tests {
 
         det.block_on(async {
             let (raw, retirement) = LocalKeyService::default().with_retirement();
-            let retirement = retirement.faulty(&consultation, process);
-            let decorated = Arc::clone(retirement.service());
+            let decorated = Arc::new(crate::FaultyKeyService::new(raw.clone(), consultation, process));
             let db31 = Uuid::from_bytes([31; 16]);
             let keys = DatabaseKeys::new(decorated, db31, SpaceId::catalog(db31.into()));
 
@@ -367,7 +366,6 @@ mod tests {
                 .unwrap_err();
             assert_eq!(err.code.name, "rtdb.test/key-wrap-fault");
 
-            // `belongs_to` matches the decorated service and destroy still runs on the undecorated provider.
             keys.destroy_series_in(&retirement, SpaceId::catalog(db31.into())).await.unwrap();
             assert_eq!(raw.state(keys.name(1)).await.unwrap(), GenerationState::Destroyed);
         });

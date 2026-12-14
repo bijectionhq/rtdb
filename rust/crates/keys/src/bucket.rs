@@ -40,7 +40,7 @@ use {
     crate::{
         DataKey, aead,
         service::{
-            GenerationState, KeyFailure, KeyRetirement, KeyService, Qualification,
+            GenerationState, KeyFailure, KeyRetirement, KeyService, Qualification, ServiceId,
             RetirementBackend, unwrap_wrapped_key, wrap_with_key, wrapped_data_key_size,
         },
     },
@@ -182,6 +182,7 @@ impl Stored {
 
 /// `KeyService` for one storage domain on a primary and a replica key bucket.
 pub struct BucketKeyService {
+    service_id: ServiceId,
     domain: StorageDomain,
     primary: Medium,
     replica: Medium,
@@ -231,6 +232,7 @@ impl BucketKeyService {
         ceiling: Qualification,
     ) -> Result<Self> {
         let service = Self {
+            service_id: ServiceId::new(),
             domain,
             primary,
             replica,
@@ -394,6 +396,10 @@ impl BucketKeyService {
 
 #[async_trait]
 impl KeyService for BucketKeyService {
+    fn service_id(&self) -> ServiceId {
+        self.service_id
+    }
+
     fn qualification(&self) -> Qualification {
         if *self.drifted.lock() {
             Qualification::DRIFTED

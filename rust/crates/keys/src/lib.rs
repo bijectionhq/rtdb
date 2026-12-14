@@ -34,7 +34,7 @@ pub use envelope::{
 };
 pub use service::{
     ErasureRequirement, FaultyKeyService, GenerationState, KeyFailure, KeyRetirement, KeyService,
-    Qualification, qualify_key_service, unwrap_wrapped_key, wrap_with_key, wrapped_data_key_size,
+    Qualification, ServiceId, qualify_key_service, unwrap_wrapped_key, wrap_with_key, wrapped_data_key_size,
 };
 
 #[cfg(test)]

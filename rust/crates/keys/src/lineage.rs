@@ -1,6 +1,8 @@
 use rtdb_crypto::{row_iid::RowIidKey, symmetric::{HmacSha256, hkdf_sha256}};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, LineageKeying, Place, PlacementClass, StatsSeed, TableIids, TableRef}};
 use std::{any::Any, fmt};
+use subtle::ConstantTimeEq;
+use zeroize::Zeroizing;
 
 /// The keys of one lineage, derived once from the lineage secret that every database of the fork family shares: the
 /// key behind its iids, the key behind its places, the seeds of its value statistics, the key behind its object names
@@ -23,14 +25,15 @@ struct LineageIdKeys {
 }
 
 struct LineageKeyMaterial {
-    bytes: [u8; 32],
+    bytes: Zeroizing<[u8; 32]>,
     hmac: HmacSha256,
 }
 
 impl LineageKeyMaterial {
     fn derive(lineage_secret: &[u8; 32], info: &'static [u8]) -> Result<Self> {
         let bytes = lineage_subkey(lineage_secret, info)?;
-        Ok(Self { bytes, hmac: HmacSha256::new(&bytes) })
+        let hmac = HmacSha256::new(&bytes);
+        Ok(Self { bytes, hmac })
     }
 }
 
@@ -150,8 +153,8 @@ impl fmt::Debug for LineageKeys {
 }
 
 /// The 32-byte subkey of a lineage secret under one HKDF label, so that each use of the secret has a key of its own.
-fn lineage_subkey(lineage_secret: &[u8; 32], info: &'static [u8]) -> Result<[u8; 32]> {
-    hkdf_sha256(&[], lineage_secret, &[info]).map(|bytes| *bytes)
+fn lineage_subkey(lineage_secret: &[u8; 32], info: &'static [u8]) -> Result<Zeroizing<[u8; 32]>> {
+    hkdf_sha256(&[], lineage_secret, &[info])
         .map_err(|_| key_derivation())
 }
 
@@ -160,7 +163,8 @@ fn key_derivation() -> Anomaly {
 }
 
 pub fn derive_stats_seed(lineage_secret: &[u8; 32]) -> Result<StatsSeed> {
-    lineage_subkey(lineage_secret, b"rtdb/stats/v2").map(StatsSeed::from_subkey)
+    let bytes = lineage_subkey(lineage_secret, b"rtdb/stats/v2")?;
+    Ok(StatsSeed::from_subkey(&bytes))
 }
 
 /// The key behind the names of a lineage's content-addressed objects: such an object is named by
@@ -183,7 +187,7 @@ impl ObjectNameKey {
 }
 
 impl PartialEq for ObjectNameKey {
-    fn eq(&self, other: &Self) -> bool { self.0.bytes == other.0.bytes }
+    fn eq(&self, other: &Self) -> bool { bool::from(self.0.bytes.ct_eq(&*other.0.bytes)) }
 }
 impl Eq for ObjectNameKey {}
 
@@ -269,8 +273,8 @@ mod iid_tests {
         second_half[15] ^= 1;
         let hashes = |seed: &StatsSeed| (0..64).map(|canonical| seed.hll_hash(canonical)).collect::<Vec<_>>();
         assert_ne!(hashes(&one), hashes(&derive_stats_seed(&[2; 32]).unwrap()));
-        assert_ne!(hashes(&one), hashes(&StatsSeed::from_subkey(second_half)), "the key's second half keys it");
-        assert_ne!(hashes(&one), hashes(&StatsSeed::from_subkey(first_half)), "and so does its first");
+        assert_ne!(hashes(&one), hashes(&StatsSeed::from_subkey(&second_half)), "the key's second half keys it");
+        assert_ne!(hashes(&one), hashes(&StatsSeed::from_subkey(&first_half)), "and so does its first");
         assert_eq!(hashes(&one), hashes(&derive_stats_seed(&[1; 32]).unwrap()));
         assert_eq!(format!("{one:?}"), "StatsSeed(..)", "a debug rendering holds no key");
     }

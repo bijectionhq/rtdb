@@ -212,7 +212,7 @@ fn union_and_run_end_nulls_do_not_add_hll_registers() {
 
     let values = [Value::Null, Value::Utf8("hello".into()), Value::Utf8("hello".into()), Value::I64(7), Value::Null];
     let ty = LogicalType::join_all(values.iter().map(Value::logical_type).collect::<Vec<_>>().iter());
-    let seed = rtdb_value::id::StatsSeed::from_subkey([0x5a; 32]);
+    let seed = rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]);
     let mut expected = Hll::default();
     for value in values.iter().filter(|value| **value != Value::Null) {
         expected.insert_hash(seed.hll_hash(rtdb_columnar::hash_value(value, 0).unwrap()));
@@ -253,7 +253,7 @@ fn event_chunks_keep_last_named_child_and_fold_only_selected_puts() {
     let empty_range = batch(vec![Field::new("empty", DataType::Int64, true)], vec![ints(vec![Some(5), None])]);
     let last = batch(vec![v], vec![ints(vec![None, Some(31)])]);
 
-    let seed = rtdb_value::id::StatsSeed::from_subkey([0x5a; 32]);
+    let seed = rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]);
     let memory = MemoryBudget::new(16 * 1024);
     let mut reservation = memory.reserve(0).unwrap();
     let sketches = from_event_batches([(&first, 1..3), (&empty_range, 0..0), (&last, 0..3)],
@@ -282,8 +282,8 @@ fn two_lineages_sketch_the_same_values_into_different_registers() {
     let values: Vec<_> = (0..256).map(|index| Value::Utf8(format!("name-{index}"))).collect();
     let field = rtdb_columnar::to_field("v", &ty).unwrap();
     let array = rtdb_columnar::build_array(&ty, &values).unwrap();
-    let one = from_column(&field, array.as_ref(), StatsSeed::from_subkey([1; 32])).unwrap();
-    let two = from_column(&field, array.as_ref(), StatsSeed::from_subkey([2; 32])).unwrap();
+    let one = from_column(&field, array.as_ref(), StatsSeed::from_subkey(&[1; 32])).unwrap();
+    let two = from_column(&field, array.as_ref(), StatsSeed::from_subkey(&[2; 32])).unwrap();
     assert_ne!(one, two);
-    assert_eq!(one, from_column(&field, array.as_ref(), StatsSeed::from_subkey([1; 32])).unwrap());
+    assert_eq!(one, from_column(&field, array.as_ref(), StatsSeed::from_subkey(&[1; 32])).unwrap());
 }
