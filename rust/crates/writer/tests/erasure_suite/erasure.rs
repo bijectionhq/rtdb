@@ -1885,10 +1885,9 @@ async fn two_issuers_racing_on_one_leaf_leave_the_page_their_descendant_reads_ho
     cell.at(1_000);
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
-    parent.transact(put(1, 1, "erased by the parent")).await.unwrap();
-    parent.transact(put(2, 2, "erased by the child")).await.unwrap();
+    parent.transact(put_many(1, 1..=2)).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    let data = published_data(&parent).await.remove(0);
+    let [data]: [Stored; 1] = published_data(&parent).await.try_into().ok().expect("both rows share one source file");
     parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
@@ -1898,16 +1897,34 @@ async fn two_issuers_racing_on_one_leaf_leave_the_page_their_descendant_reads_ho
     child.transact(erase(4, 2)).await.unwrap();
     child.retained_root(None).await.unwrap();
 
+    let catalog = parent.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors));
+    let descriptor = source_file(&catalog, &data).await;
+    let storage = cell.erasure();
+    let planner = ErasePlan::over(&storage);
+    let mut reached = Vec::new();
+    for issuer in [DATABASE, CHILD] {
+        let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", issuer).await.unwrap()[0];
+        let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(cell.units().as_ref(), "test", issuer, position).await.unwrap();
+        reached.push(planner.erased_data_pages(&catalog, &table(), &descriptor, &subjects).await.unwrap().unwrap());
+    }
+    assert_eq!(reached[0].len(), 1);
+    assert_eq!(reached[0], reached[1], "the two erases reach the same data page");
+
     // The child's swap on the shared file's keyring is held after it read the leaf, while the parent's pass runs whole.
     *hold.lock().unwrap() = Some(ring_name(&data));
-    let childs = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE));
+    let collector = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE));
+    let child_pass = collector.run_erasures(CHILD);
+    tokio::pin!(child_pass);
+    tokio::select! {
+        () = held.notified() => {}
+        result = &mut child_pass => panic!("the child erase finished before reaching the shared leaf: {result:?}"),
+    }
     let parents = async {
-        held.notified().await;
         let ran = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await;
         release.notify_one();
         ran
     };
-    let (childs, parents) = tokio::join!(childs.run_erasures(CHILD), parents);
+    let (childs, parents) = tokio::join!(child_pass, parents);
     parents.unwrap();
     childs.unwrap();
 
