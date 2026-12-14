@@ -30,20 +30,17 @@ fn refused_below_the_floor(writer: &WriterCore, receipt: &Receipt) -> bool {
 async fn the_projected_floor_is_bounded_by_the_offset_heads_version() {
     use rtdb_fold_persisted::sections::HistoryFloorRaised;
     use rtdb_history::frame_header::FrameCoordinates;
-    use rtdb_value::{coord::Cut, schema::Framed};
+    use rtdb_value::schema::Framed;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
+    let written = writer.apply_transaction(&put(1, 1, "before the floor")).await.unwrap();
     let state = writer.seat.health.ready_mut().unwrap();
     let version = Version(state.head.0 + 40);
     state.stream = FrameCoordinates::aligned_at(state.head, version).unwrap();
-    let head = state.transactions.head().clone();
-    let time = Timestamp(1_000_000);
-    let meta = head.meta.advance(TimedCut { basis: Cut::new(*DATABASE.as_bytes(), version.0), system_time: time }).unwrap();
-    let raise = Framed::encode(&HistoryFloorRaised { position: version, time: time.0 }).unwrap().into_untyped();
-    let meta = meta.fold_control(&raise, version.0).unwrap();
-    state.transactions.rebase(head.with_meta(Arc::new(meta))).unwrap();
+    let raise = Framed::encode(&HistoryFloorRaised { position: version, time: written.system_time.0 }).unwrap().into_untyped();
+    state.transactions.fold_control(|head| head.fold_control(&raise, version.0)).unwrap();
 
     assert_eq!(writer.fork_history().retention_floor(None).await.unwrap().position, version.0);
 }
@@ -70,9 +67,10 @@ async fn a_replayed_fork_pin_holds_the_authenticated_version_instead_of_its_root
         chain: [0; 32], fold: image.fold_digest(physical).unwrap(), t_through: receipt.system_time,
         reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
     };
-    writer.flush_read().put_root_object(writer.authority().unwrap(), publish, 0).await.unwrap();
+    let authority = writer.authority().unwrap();
+    writer.flush_read().put_root_object(authority, publish, 0).await.unwrap();
     CollectionRecords::new(writer.unit_store().as_ref())
-        .write_root_register(DATABASE, 1, [(physical.0, root.digest)], None).await.unwrap();
+        .write_root_register(DATABASE, authority.epoch.0, [(physical.0, root.digest)], None).await.unwrap();
 
     let child = DatabaseId::from(CHILD);
     let record = Framed::encode(&ForkPinned::new(child, physical, root.digest)).unwrap().into_untyped();

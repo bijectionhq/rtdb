@@ -3576,7 +3576,7 @@ async fn a_seek_at_the_head_holds_the_visible_versions_and_answers_as_the_retain
     }
 
     let table = adapter_table().table_ref();
-    let head = writer.head();
+    let head = writer.head().make_resident(std::slice::from_ref(&table)).await.unwrap();
     let budget = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap();
     let mut admission = budget.admit(0, 0).unwrap();
     let seek = ReadKey::Seek { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
