@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::table_keys::TrieKey;
-use rtdb_fold_persisted::catalog::CatalogTrie;
-use rtdb_fold_persisted::PartitionState;
+use rtdb_fold_persisted::catalog::{CatalogTrie, TableCatalog};
+use rtdb_fold_persisted::{PartitionState, PartitionValue};
 use rtdb_format::event::StoredOperation;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::snapshot::Snapshot;
@@ -239,7 +239,10 @@ fn cached_snapshot_rebuilds_only_when_a_newer_basis_is_demanded() {
 
 #[test]
 fn an_absorbed_flush_cut_hides_live_rows_but_keeps_pinned_snapshots() {
-    let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+    let catalog = TableCatalog::default().with_seeded_table(table(), ["_id", "v"].map(str::to_owned)).unwrap();
+    let state = PartitionState::new(PartitionValue::loaded(
+        Default::default(), catalog, None, TrieConfig::default(), rtdb_keys::memory::lineage_keys(),
+    ));
     let budget = MemoryBudget::new(1 << 24);
     state.apply(&stage(&state, &budget, 0)).unwrap();
     let held = state.open_snapshot(None);
