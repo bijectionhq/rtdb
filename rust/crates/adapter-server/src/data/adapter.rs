@@ -2075,7 +2075,10 @@ mod tests {
 
         /// A feed of `writer`'s database opened by a call bound to no writer epoch, under configured credentials.
         async fn feed(writer: &Arc<HostedDatabase>) -> FeedPort {
-            let opened = call(None).await.bind(writer_reading(writer), Right::Read).unwrap();
+            let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
+            let principal = configured_for_orders("client", rights, writer.memory()).await;
+            let opened = Call::unbound(rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
+                principal, CancellationToken::new(), None).bind(writer_reading(writer), Right::Read).unwrap();
             FeedPort::new(opened, None, RequestOrigin::default(), None, None)
         }
 
@@ -2483,13 +2486,20 @@ mod tests {
                 }
                 let bound = make_call(rights).await.bind(replica(Arc::clone(&writer), &request), Right::Read).unwrap();
                 let port = FeedPort::new(bound, None, RequestOrigin::default(), None, None);
-                let admission = port.admit_authority(&proto::InterestAuthority::default()).await.unwrap();
+                let admission = port.admit_authority(&proto::InterestAuthority::default()).await;
+                if count == 0 {
+                    assert_eq!(admission.err(), Some(Reason::Unsupported(proto::refusal::Unsupported {
+                        feature: "row-visibility".into(),
+                    })));
+                    continue;
+                }
+                let admission = admission.unwrap();
                 port.admit(&admission, &selection).await.unwrap();
                 let id = id as u64 + 1;
                 assert!(interests.register_authority(id, admission, None));
                 interests.register(id, selection.clone(), id, None).unwrap();
             }
-            let bound = make_call(read).await.bind(replica(writer, &request), Right::Read).unwrap();
+            let bound = make_call(read.with(Right::ReadProtected)).await.bind(replica(writer, &request), Right::Read).unwrap();
             let port = FeedPort::new(bound, None, RequestOrigin::default(), None, None);
             let page = port.change_page(FeedRead {
                 interests: &interests, after: declaration.basis.position(), after_event: None, open: &typed_changes(), witness_after: None, drain_through: None,
