@@ -30,7 +30,7 @@ pub mod idle_owner;
 pub mod node;
 
 /// Protocol identifier carried on cell peer frames (`peer_protocol`).
-const CELL_PEER_PROTOCOL: &str = "rtdb.peer.cell.v1";
+pub(crate) const CELL_PEER_PROTOCOL: &str = "rtdb.peer.cell.v1";
 /// How long a peer may take to send its request after the TLS handshake.
 pub(crate) const REQUEST_WITHIN: Duration = Duration::from_secs(10);
 /// The TLS server name a peer dials. Peers are verified by their certificate's URI SAN, never by DNS name.

@@ -136,6 +136,14 @@ struct FramedOperator {
     caller: CallerScope,
 }
 
+struct FramedAdminRelease(crate::peer_protocol::PreparedFrame<'static>);
+
+impl FramedAdminRelease {
+    async fn write(self, stream: &mut rtdb_net::NetStream) -> Result<()> {
+        self.0.write(stream).await
+    }
+}
+
 impl FramedAdmin {
     fn authorize(cell: &Cell, peer: Certified, request: Request, now: WallTime) -> Result<Self> {
         if peer.scope.cell.as_str() != cell.as_str() || !peer.scope.is_control() || peer.role != PoolRole::Member {
@@ -773,7 +781,7 @@ impl ControlPlane {
         Ok(now)
     }
 
-    async fn handle_framed_admin(&self, peer: Certified, request: Request) -> Result<Reply> {
+    async fn handle_framed_admin(&self, peer: Certified, request: Request) -> Result<FramedAdminRelease> {
         let FramedAdmin { operator, request } = FramedAdmin::authorize(&self.control.cell, peer, request, self.wall.now())?;
         let budget = if matches!(&request, Request::RebuildFenceRegisters { .. }) {
             DispatchBudget::until(tokio::time::Instant::now() + fence_recovery::FENCE_RECOVERY_BUDGET)
@@ -783,18 +791,26 @@ impl ControlPlane {
         self.require_framed_operator(&operator).await?;
         tracing::info!(target: "rtdb_multi::control", operator = %operator.caller.principal(), ?request, "Admin request");
         let writes = request.mutates();
-        let reply = self.execute_framed_admin(&operator, request, budget).await;
-        self.require_framed_operator(&operator).await.map_err(|error| {
+        let answer = match self.execute_framed_admin(&operator, request, budget).await {
+            Ok(reply) => Answer::Admin(reply),
+            Err(error) => Answer::refused(&error),
+        };
+        let prepared = crate::peer_protocol::PreparedFrame::encode(peer::CELL_PEER_PROTOCOL, &answer);
+        self.desk.records().claim_with_terminal_revocations(&self.control.cell, |current| {
+            operator.require_live(self.wall.now())?;
+            operator.require_unrevoked(current)?;
+            prepared.map(FramedAdminRelease)
+        }).await.map_err(|error| {
             if writes { error.with_prior_use_unknown() } else { error }
-        })?;
-        reply
+        })
     }
 
     async fn require_framed_operator(&self, operator: &FramedOperator) -> Result<()> {
         operator.require_live(self.wall.now())?;
-        let accepted = self.desk.records().terminal_principal_revocations(&self.control.cell).await?;
-        operator.require_live(self.wall.now())?;
-        operator.require_unrevoked(&accepted)
+        self.desk.records().claim_with_terminal_revocations(&self.control.cell, |current| {
+            operator.require_live(self.wall.now())?;
+            operator.require_unrevoked(current)
+        }).await
     }
 
     async fn framed_receipt_key(&self, operator: &FramedOperator) -> Result<(i64, ReceiptKey)> {
@@ -1474,10 +1490,11 @@ impl Handler for ControlHandler {
                 Err(error) => Answer::refused(&error),
             },
             peer::Request::Admin(request) => {
-                match boxed_send(self.plane.handle_framed_admin(peer, request)).await {
-                    Ok(reply) => Answer::Admin(reply),
-                    Err(error) => Answer::refused(&error),
-                }
+                let _ = match boxed_send(self.plane.handle_framed_admin(peer, request)).await {
+                    Ok(release) => release.write(&mut stream).await,
+                    Err(error) => peer::write_frame(&mut stream, &Answer::refused(&error)).await,
+                };
+                return;
             }
             _ => Answer::refused(&Anomaly::from_code(crate::errors::NOT_A_NODE, "The control process answers operator requests")),
         };

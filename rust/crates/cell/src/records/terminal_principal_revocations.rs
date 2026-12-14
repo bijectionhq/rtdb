@@ -36,6 +36,14 @@ impl AcceptedRevocations {
         cells.insert(cell, Arc::clone(&observed));
         Ok(observed)
     }
+
+    fn claim<T>(&self, based_on: &PrincipalRevocations, use_current: impl FnOnce(&PrincipalRevocations) -> Result<T>) -> Result<T> {
+        let cells = self.cells.lock();
+        let current = cells.get(based_on.cell())
+            .filter(|accepted| accepted.covers(based_on))
+            .ok_or_else(|| unavailable("Terminal revocations cannot support this use"))?;
+        use_current(current)
+    }
 }
 
 impl ControlRecords {
@@ -71,6 +79,13 @@ impl ControlRecords {
             Ok(rows)
         }).await.map_err(|_| unavailable("The terminal revocation snapshot exceeded its deadline"))?;
         self.revocation_observations.accept(rows?)
+    }
+
+    pub(crate) async fn claim_with_terminal_revocations<T>(
+        &self, cell: &Cell, use_current: impl FnOnce(&PrincipalRevocations) -> Result<T>,
+    ) -> Result<T> {
+        let observed = self.terminal_principal_revocations(cell).await?;
+        self.revocation_observations.claim(&observed, use_current)
     }
 }
 
@@ -233,6 +248,23 @@ mod tests {
             assert_eq!(snapshots.accept(invalid).unwrap_err().code, rtdb_store::errors::STORE);
         }
         assert!(Arc::ptr_eq(&accepted, &snapshots.accept(advanced).unwrap()));
+    }
+
+    #[test]
+    fn a_claim_prepared_before_advancement_checks_the_accepted_successor() {
+        let cell = "cell-one";
+        let snapshots = AcceptedRevocations::default();
+        let before = snapshots.accept(PrincipalRevocations::empty(cell.into())).unwrap();
+        let principal = [1; 32];
+        let revoked = || Anomaly::from_code(crate::errors::ACCESS_DENIED, "The actor was revoked");
+        let claim = |current: &PrincipalRevocations| {
+            if current.get(&principal).is_some() { Err(revoked()) } else { Ok("prepared answer") }
+        };
+        assert_eq!(snapshots.claim(&before, claim).unwrap(), "prepared answer");
+        let mut after = PrincipalRevocations::empty(cell.into());
+        after.observe(TerminalPrincipalRevocation::new(cell.into(), principal, Uuid::from_u128(73)).unwrap()).unwrap();
+        snapshots.accept(after).unwrap();
+        assert_eq!(snapshots.claim(&before, claim).unwrap_err().code, revoked().code);
     }
 
     #[tokio::test]
