@@ -96,3 +96,5 @@ Timing is a non-goal.
 The comparison excludes elapsed service time and timer durations.
 SQL system-relation identity and schema checks include the metric relations, and the numeric metrics comparison remains tracked under S3.
 The harness treats a statement without an ordering clause as an unordered collection and keeps duplicate rows.
+The Cell directory and sealed feed controls count actual admissions of the pool log port and use the readable retained feed as a positive control.
+The health control counts actual telemetry provider reads alongside its public probes and local operator route.

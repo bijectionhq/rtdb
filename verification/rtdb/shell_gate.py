@@ -2435,6 +2435,27 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("framed-admin-authority", law, original, (mutant,))
 
+    def test_cell_and_health_work_class_mutants(self):
+        for law, original, mutant in (
+            ("Cell counts calls to the real protected log port",
+             "self.opens.fetch_add(1, Ordering::Relaxed);", ""),
+            ("denied Route opens no logs in either world",
+             "assert_eq!((before_access.opens(), after_access.opens()), (0, 0));", ""),
+            ("denied archive feeds preserve the baseline in both worlds",
+             "assert_eq!((before_access.opens(), after_access.opens()), opens_before);", ""),
+            ("the permitted archive feed exercises the counted log port",
+             "assert!(after_access.opens() > opens_before.1);", ""),
+            ("the health telemetry provider counts each actual sample",
+             "self.0.fetch_add(1, Ordering::Relaxed);", ""),
+            ("the absent world public probes avoid the provider",
+             "assert_eq!(metrics.0.load(Ordering::Relaxed), 0);", ""),
+            ("the failed private world public probes avoid the provider",
+             "assert_eq!(failed, absent);\n    assert_eq!(metrics.0.load(Ordering::Relaxed), 1);", "assert_eq!(failed, absent);"),
+            ("the operator performs one private telemetry sample in each world",
+             "assert_eq!(metrics.0.load(Ordering::Relaxed), 2);", ""),
+        ):
+            self.check_rejected_replacements("cell-health-work-classes", law, original, (mutant,))
+
     def test_copy_export_authority_mutants(self):
         for law, original, mutant in (
             ("Export is explicit and aggregate rights exclude it", "pub const ALL: Self = Self(0x7f);", "pub const ALL: Self = Self(0x47f);"),

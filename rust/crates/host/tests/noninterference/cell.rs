@@ -1,6 +1,9 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use rtdb_adapter_api::cell::v1 as cell;
 use rtdb_adapter_server::{cell::heads::route::NodeHeads, protocol::verbs};
 use rtdb_cell::{
+    PoolLogs,
     head_access::{HeadAccess, SealedChangesReader},
     records::{NameRecord, NamedRecord},
     registers::Registers,
@@ -22,6 +25,24 @@ use rtdb_value::{
 
 use super::*;
 use fixtures::sealed::{CellLogs, seal_with_hold};
+
+struct CountedPoolLogs {
+    logs: Arc<CellLogs>,
+    opens: AtomicUsize,
+}
+
+impl CountedPoolLogs {
+    fn new(logs: Arc<CellLogs>) -> Arc<Self> { Arc::new(Self { logs, opens: AtomicUsize::new(0) }) }
+    fn opens(&self) -> usize { self.opens.load(Ordering::Relaxed) }
+}
+
+#[async_trait::async_trait]
+impl PoolLogs for CountedPoolLogs {
+    async fn of(&self, pool: &Pool) -> rtdb_value::error::Result<rtdb_log::PoolLog> {
+        self.opens.fetch_add(1, Ordering::Relaxed);
+        self.logs.of(pool).await
+    }
+}
 
 #[tokio::test]
 async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
@@ -128,7 +149,9 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
 
     let before_logs = Arc::new(CellLogs(before.running.cell.logs().clone()));
     let after_logs = Arc::new(CellLogs(after.running.cell.logs().clone()));
-    let heads = |registers, logs: Arc<CellLogs>| {
+    let before_access = CountedPoolLogs::new(before_logs);
+    let after_access = CountedPoolLogs::new(Arc::clone(&after_logs));
+    let heads = |registers, logs: Arc<CountedPoolLogs>| {
         let heads = NodeHeads::new(
             HeadAccess::new(registers, logs, None, cell.clone()),
             &rtdb_history::frame_facts::AlignedFacts,
@@ -141,8 +164,8 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
         );
         heads
     };
-    let absent = heads(absent_records, before_logs);
-    let private = heads(private_records.clone(), Arc::clone(&after_logs));
+    let absent = heads(absent_records, Arc::clone(&before_access));
+    let private = heads(private_records.clone(), Arc::clone(&after_access));
     let request = cell::RouteRequest {
         database_id: db.0.as_bytes().to_vec().into(),
     };
@@ -153,6 +176,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
         .await
         .unwrap();
     assert_eq!(left, right);
+    assert_eq!((before_access.opens(), after_access.opens()), (0, 0));
     assert!(matches!(
         right.outcome,
         Some(cell::route_reply::Outcome::Refusal(data::Refusal {
@@ -203,6 +227,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
         }],
         ..Default::default()
     };
+    let opens_before = (before_access.opens(), after_access.opens());
     let left = verbs::sealed_changes(&absent.bind(visitor.clone(), None), request.clone())
         .await
         .unwrap();
@@ -210,6 +235,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
         .await
         .unwrap();
     assert_eq!(left, right);
+    assert_eq!((before_access.opens(), after_access.opens()), opens_before);
     assert!(
         matches!(right.outcome, Some(data::sealed_changes_reply::Outcome::Refusal(refusal))
         if refusal.work.is_empty() && refusal.edep_evidence.is_none() && refusal.registry_owners.is_empty())
@@ -224,6 +250,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
         ),
         "{visible:?}"
     );
+    assert!(after_access.opens() > opens_before.1);
     before.stop().await;
     after.stop().await;
 }
