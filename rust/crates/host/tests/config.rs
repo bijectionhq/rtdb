@@ -170,8 +170,8 @@ fn a_configured_default_timezone_does_not_reach_the_pgwire_session_zone() {
 fn pgwire_timezone_defaults_to_utc_and_ignores_host_tz() {
     let environment = |name: &str| (name == "TZ").then(|| "Asia/Tokyo".to_owned());
     let config = NodeConfiguration::from_yaml_with_environment("", &environment, false, std::time::UNIX_EPOCH).unwrap();
-    assert_eq!(config.node_timezone(), "UTC");
-    assert_eq!(config.pgwire_timezone(), "UTC");
+    assert_eq!(config.node_timezone(), "Z");
+    assert_eq!(config.pgwire_timezone(), "Z");
 }
 
 #[test]

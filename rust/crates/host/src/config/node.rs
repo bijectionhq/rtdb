@@ -37,7 +37,7 @@ impl NodeConfiguration {
         self.default_timezone.as_deref().unwrap_or(NodeOptions::DEFAULT_TIMEZONE)
     }
 
-    /// The zone a Postgres wire session starts in when its client names none: the declared node time zone (default `UTC`).
+    /// The zone a Postgres wire session starts in when its client names none: the declared node time zone (default fixed UTC offset `Z`).
     pub fn pgwire_timezone(&self) -> &str { self.node_timezone() }
 
     /// Splits the allocation between cache and execution.
