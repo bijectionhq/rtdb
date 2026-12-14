@@ -3040,8 +3040,8 @@ class ShellTests(unittest.TestCase):
             ("the shared observation requires a due exactly when armed debt exists",
              "self.has_armed() == earliest_armed_at_micros.is_some()", ("true",)),
             ("the persisted fold applies debt edits to the same slot root as the slot replacements",
-             "self.stage_reaction_debt_changes(base.as_ref(), debt_changes, &mut slot_edits).await?;",
-             ("", "self.stage_reaction_debt_changes(base.as_ref(), debt_changes, &mut separate_root).await?;")),
+             "self.edit_reaction_debt(base, debt_changes, upgrade_debt, &mut edits.slots).await",
+             ("", "self.edit_reaction_debt(base, debt_changes, upgrade_debt, &mut separate_root).await")),
             ("conversion retires the superseded slot and stages its successor rows in one fold",
              "rows.insert(wake.row, slots);", ("",)),
             ("conversion retires the superseded slot and stages its successor rows in one fold",
@@ -3049,7 +3049,7 @@ class ShellTests(unittest.TestCase):
             ("fork and rewind route the resulting slots through the same debt-maintaining fold",
              "self.stage_rows(child, slots).await", ("Ok(child)",)),
             ("fork and rewind route the resulting slots through the same debt-maintaining fold",
-             "let restored = self.stage_rows(restored, changes).await?;", ("",)),
+             "self.edit_rows(base.as_ref(), plan.rows, DeadlineTransition::Transaction, true, &mut edits).await?;", ("",)),
             (bounded, "let counts = self.debt_counts(&root, place).await?;",
              ("let _ = self.all_slots(roots).await?;\n        let counts = self.debt_counts(&root, place).await?;",)),
             (bounded, "let earliest = if counts.has_armed() { self.first_armed_due(&root, place).await? } else { None };",
@@ -5224,7 +5224,7 @@ class ShellTests(unittest.TestCase):
     def test_the_fired_index_forgets_only_what_is_no_longer_pending(self):
         self.check_rejected_replacements(
             "fired-row-dues", "a write ends every fired slot pending before it and not pending under that firing after it",
-            "ended.push(FiredRow { row: row.clone(), role: (*role).to_owned(), slot: *fired });", ("",),
+            "edits.ended.push(FiredRow { row: row.clone(), role: (*role).to_owned(), slot: *fired });", ("",),
         )
         self.check_rejected_replacements(
             "fired-row-dues", "the pool forgets every fired slot a settled write ended",

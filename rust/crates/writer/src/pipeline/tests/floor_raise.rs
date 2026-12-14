@@ -27,6 +27,44 @@ fn refused_below_the_floor(writer: &WriterCore, receipt: &Receipt) -> bool {
 }
 
 #[tokio::test]
+async fn floor_raise_prunes_reaction_checkpoints_from_the_published_root() {
+    use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
+    use rtdb_row_deadlines::RowDeadlineIndex;
+    use rtdb_store::register::{Db, Pool};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let receipts = four_rooted_writes(&cell, &mut writer).await;
+    let log = cell.logs.observer(DATABASE);
+    let pool = Pool::new(log.db.pool.name.as_str());
+    let objects = writer.options.row_deadline_store.clone().unwrap();
+    let memory = Arc::clone(&writer.options.memory);
+    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
+    let [older, anchor, floor, newer] = std::array::from_fn(|i| receipts[i].basis.version());
+    let mut roots = RowDeadlineRoots::default();
+    for at in [older, anchor, newer] {
+        roots = index.record_reaction_cut(roots, at).await.unwrap();
+    }
+    let at_anchor = index.reaction_cut(roots, floor).await.unwrap();
+    assert_eq!(at_anchor.unwrap().0, anchor);
+    let at_newer = index.reaction_cut(roots, newer).await.unwrap();
+    log.compare_row_deadline_roots(log.head().await.unwrap(), roots).await.unwrap();
+
+    let raised = writer.raise_floor(floor.0).await.unwrap();
+    let in_force = Version(raised.floor.position);
+    assert!((anchor..=floor).contains(&in_force));
+    let head = log.head().await.unwrap();
+    let RowDeadlineHead::Open(trimmed) = log.read_row_deadline_head(&head).await.unwrap() else { panic!("expected an open head"); };
+    assert!(index.reaction_cut(trimmed, older).await.unwrap().is_none());
+    assert_eq!(index.reaction_cut(trimmed, in_force).await.unwrap(), at_anchor);
+    assert_eq!(index.reaction_cut(trimmed, newer).await.unwrap(), at_newer);
+
+    writer.raise_floor(floor.0).await.unwrap();
+    assert_eq!(log.read_row_deadline_head(&log.head().await.unwrap()).await.unwrap(), RowDeadlineHead::Open(trimmed));
+}
+
+#[tokio::test]
 async fn the_projected_floor_is_bounded_by_the_offset_heads_version() {
     use rtdb_fold_persisted::sections::HistoryFloorRaised;
     use rtdb_history::frame_header::FrameCoordinates;

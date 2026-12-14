@@ -856,7 +856,7 @@ impl FlushRead<'_> {
         let at = self.database.state().floor_lsn(rtdb_value::coord::Version(floor.position))?;
         let head = log.raise_restorable_floor(observed, floor, at).await.map_err(rtdb_log::write_error)?;
         self.database.raised_restorable_floor(&head);
-        Ok(head)
+        self.database.trim_row_deadline_history(log, head).await
     }
 
     /// Collects this database (`Collection::collect`): the files and root objects its roots retired that nothing

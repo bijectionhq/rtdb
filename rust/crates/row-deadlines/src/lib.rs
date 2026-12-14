@@ -18,7 +18,7 @@ use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_typed::submit::reaction::ReactionDebtChange;
 use rtdb_history::row_deadline::{Armed, FiredKey, FiredRow, KeyNamespace, RowAddress, RowRange, Slots, armings::{Armings, FoldedRowDeadline}, reconcile_restored_slots, row_prefix, table_prefix};
 use rtdb_store::register::{Db, Pool, RegisterStore, decode_envelope, encode_envelope};
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, index_key::ordered_instant, ordered::StructFields, timestamp::Timestamp, value::Value};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{EntityId, TableRef}, index_key::ordered_instant, ordered::StructFields, timestamp::Timestamp, value::Value};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -291,6 +291,16 @@ impl AllocatedPageStore for DeadlinePages<'_> {
     }
 }
 
+type TreeEdits = BTreeMap<Vec<u8>, Option<Vec<u8>>>;
+
+/// The transient changes to both trees from a single deadline transition.
+#[derive(Default)]
+struct DeadlineEdits {
+    slots: TreeEdits,
+    fired: TreeEdits,
+    ended: Vec<FiredRow>,
+}
+
 pub struct RowDeadlineIndex<'a> {
     pages: DeadlinePages<'a>,
     memory: &'a Arc<MemoryBudget>,
@@ -457,13 +467,20 @@ impl<'a> RowDeadlineIndex<'a> {
         &self, roots: RowDeadlineRoots, changes: BTreeMap<RowAddress, Slots>, transition: DeadlineTransition,
     ) -> Result<(RowDeadlineRoots, Vec<FiredRow>)> {
         let base = self.pages.root(roots.slots).await?;
-        let mut slot_edits = BTreeMap::new();
-        let mut fired_edits = BTreeMap::new();
-        let mut ended = Vec::new();
+        let mut edits = DeadlineEdits::default();
+        self.edit_rows(base.as_ref(), changes, transition, false, &mut edits).await?;
+        let next = self.commit_deadline_edits(roots, base.as_ref(), edits.slots, edits.fired, None).await?;
+        Ok((next, edits.ended))
+    }
+
+    async fn edit_rows(
+        &self, base: Option<&RootRef>, changes: BTreeMap<RowAddress, Slots>, transition: DeadlineTransition,
+        upgrade_debt: bool, edits: &mut DeadlineEdits,
+    ) -> Result<()> {
         let mut debt_changes = Vec::new();
         for (row, next) in changes {
             let key = slot_key(&row);
-            let before = match &base {
+            let before = match base {
                 Some(root) => self.read_slots(root, &key).await?,
                 None => Slots::default(),
             };
@@ -471,30 +488,36 @@ impl<'a> RowDeadlineIndex<'a> {
             debt_changes.extend(ReactionDebtChange::between(&row, &before, &next));
             if matches!(transition, DeadlineTransition::LineageMask) {
                 for event in before.arming_events() {
-                    slot_edits.insert(masked_arming_key(event), Some(Vec::new()));
+                    edits.slots.insert(masked_arming_key(event), Some(Vec::new()));
                 }
             }
             let previous = before.pending().collect::<BTreeMap<_, _>>();
             let pending = next.pending().collect::<BTreeMap<_, _>>();
             for (role, fired) in &previous {
                 if pending.get(role) != Some(fired) {
-                    fired_edits.insert(FiredKey::new(&row, fired.fired_at_micros, fired.armed.event_id).into_bytes(), None);
-                    ended.push(FiredRow { row: row.clone(), role: (*role).to_owned(), slot: *fired });
+                    edits.fired.insert(FiredKey::new(&row, fired.fired_at_micros, fired.armed.event_id).into_bytes(), None);
+                    edits.ended.push(FiredRow { row: row.clone(), role: (*role).to_owned(), slot: *fired });
                 }
             }
             for (role, slot) in pending {
                 if previous.get(role) == Some(&slot) { continue; }
                 let fired = FiredRow { row: row.clone(), role: role.to_owned(), slot };
-                fired_edits.insert(fired.key().into_bytes(), Some(encode_envelope(ROW_DEADLINE_INDEX_FORMAT, &fired)?));
+                edits.fired.insert(fired.key().into_bytes(), Some(encode_envelope(ROW_DEADLINE_INDEX_FORMAT, &fired)?));
             }
             let slots = (!next.is_empty()).then(|| encode_envelope(ROW_DEADLINE_SLOT_FORMAT, &(&row, &next))).transpose()?;
-            slot_edits.insert(key, slots);
+            edits.slots.insert(key, slots);
         }
-        self.stage_reaction_debt_changes(base.as_ref(), debt_changes, &mut slot_edits).await?;
-        let slots = self.apply(roots.slots, base.as_ref(), slot_edits).await?;
+        self.edit_reaction_debt(base, debt_changes, upgrade_debt, &mut edits.slots).await
+    }
+
+    async fn commit_deadline_edits(
+        &self, roots: RowDeadlineRoots, base: Option<&RootRef>, slot_edits: TreeEdits, fired_edits: TreeEdits,
+        rewind_cut: Option<Version>,
+    ) -> Result<RowDeadlineRoots> {
         let fired_base = self.pages.root(roots.fired).await?;
-        let fired = self.apply(roots.fired, fired_base.as_ref(), fired_edits).await?;
-        Ok((RowDeadlineRoots { slots, fired }, ended))
+        let slots = self.apply_slots(roots.slots, base, slot_edits, rewind_cut).await?;
+        let fired = self.apply(roots.fired, fired_base.as_ref(), fired_edits, None).await?;
+        Ok(RowDeadlineRoots { slots, fired })
     }
 
     /// Rewinds the slots under their history cap. The arming events ended by an inherited mask stay ended.
@@ -503,16 +526,37 @@ impl<'a> RowDeadlineIndex<'a> {
         cut: rtdb_value::coord::TimedCut, marker: u64, witnessed_upper: Timestamp,
     ) -> Result<(RowDeadlineRoots, BTreeMap<RowAddress, Slots>)> {
         self.drop_masked_armings(roots, &mut folded).await?;
-        let (roots, _) = self.stage_reaction_rewind(
-            roots, cut.basis.version(), cut.system_time, rtdb_value::coord::Version(marker),
-        ).await?;
-        let before = self.all_slots(roots).await?;
-        let mut restored = reconcile_restored_slots(folded, &before, cut.system_time, marker, cut.basis.position(), witnessed_upper);
+        let marker = Version(marker);
+        let base = self.pages.root(roots.slots).await?;
+        let mut edits = DeadlineEdits::default();
+        let mut before = self.all_slots(roots).await?;
+        let mut changes = BTreeMap::new();
+        let reaction = self.reaction_rewind(roots, cut.basis.version(), cut.system_time, marker).await?;
+        let checkpoint = match reaction {
+            Some(reaction) => {
+                self.edit_reaction_rewind(roots, reaction.historical, marker, &mut edits.slots).await?;
+                for (row, slots) in reaction.rows {
+                    if slots.is_empty() {
+                        before.remove(&row);
+                        changes.insert(row, slots);
+                    } else {
+                        before.insert(row, slots);
+                    }
+                }
+                Some(marker)
+            }
+            None => None,
+        };
+        let mut restored = reconcile_restored_slots(
+            folded, &before, cut.system_time, marker.0, cut.basis.position(), witnessed_upper,
+        );
         restored.extend(before.iter().filter(|(row, _)| rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_some())
             .map(|(row, slots)| (row.clone(), slots.clone())));
-        let mut changes: BTreeMap<_, _> = before.into_keys().map(|row| (row, Slots::default())).collect();
+        changes.extend(before.into_keys().map(|row| (row, Slots::default())));
         changes.extend(restored.clone());
-        Ok((self.stage_rows(roots, changes).await?, restored))
+        self.edit_rows(base.as_ref(), changes, DeadlineTransition::Transaction, checkpoint.is_some(), &mut edits).await?;
+        let next = self.commit_deadline_edits(roots, base.as_ref(), edits.slots, edits.fired, checkpoint).await?;
+        Ok((next, restored))
     }
 
     /// Removes from `folded` every arming whose event an inherited lineage mask ended in `roots`: it stays ended across a rewind
@@ -593,7 +637,7 @@ impl<'a> RowDeadlineIndex<'a> {
                 }
             }
         }
-        let slots = self.apply(roots.slots, base.as_ref(), edits).await?;
+        let slots = self.apply_slots(roots.slots, base.as_ref(), edits, None).await?;
         Ok(RowDeadlineRoots { slots, ..roots })
     }
 
@@ -658,7 +702,7 @@ impl<'a> RowDeadlineIndex<'a> {
     pub async fn cover_automatic_expiry(&self, roots: RowDeadlineRoots, restore: u64) -> Result<RowDeadlineRoots> {
         let base = self.pages.root(roots.slots).await?;
         let value = encode_envelope(EXPIRY_DEADLINE_FORMAT, &restore)?;
-        let slots = self.apply(roots.slots, base.as_ref(), BTreeMap::from([(KeyNamespace::AutomaticCoverage.key(), Some(value))])).await?;
+        let slots = self.apply_slots(roots.slots, base.as_ref(), BTreeMap::from([(KeyNamespace::AutomaticCoverage.key(), Some(value))]), None).await?;
         Ok(RowDeadlineRoots { slots, ..roots })
     }
 
@@ -678,14 +722,32 @@ impl<'a> RowDeadlineIndex<'a> {
         }).await
     }
 
-    async fn apply(&self, observed: Option<[u8; 32]>, base: Option<&RootRef>, edits: BTreeMap<Vec<u8>, Option<Vec<u8>>>) -> Result<Option<[u8; 32]>> {
-        if edits.is_empty() { return Ok(observed); }
+    async fn apply_slots(
+        &self, observed: Option<[u8; 32]>, base: Option<&RootRef>, mut edits: TreeEdits, rewind_cut: Option<Version>,
+    ) -> Result<Option<[u8; 32]>> {
+        if edits.is_empty() && rewind_cut.is_none() { return Ok(observed); }
+        if let Some(previous) = base.map(reaction_cuts::inline_cut).transpose()?.flatten() {
+            if let std::collections::btree_map::Entry::Vacant(entry) = edits.entry(reaction_cuts::cut_key(previous)) {
+                entry.insert(Some(reaction_cuts::encode_cut(observed)?));
+            }
+        }
+        self.apply(observed, base, edits, rewind_cut).await
+    }
+
+    async fn apply(
+        &self, observed: Option<[u8; 32]>, base: Option<&RootRef>, edits: TreeEdits, inline_cut: Option<Version>,
+    ) -> Result<Option<[u8; 32]>> {
+        if edits.is_empty() && inline_cut.is_none() { return Ok(observed); }
         let edits = edits.into_iter().map(|(key, value)| match value {
             Some(value) => Edit::Put(Row { key, value }),
             None => Edit::Delete(key),
         }).collect();
         let root = rtdb_cow_tree::apply(&self.pages, base, edits, self.memory).await?;
-        let Some(root) = root else { return Ok(None) };
+        let Some(mut root) = root else {
+            if inline_cut.is_some() { return Err(invalid("A rewind checkpoint has no slot tree")); }
+            return Ok(None);
+        };
+        root.summary = inline_cut.map(|version| version.0.to_be_bytes().to_vec()).unwrap_or_default();
         let bytes = Bytes::from(root.encode());
         let digest = digest(&bytes);
         self.pages.create(&self.pages.key(digest, "roots"), bytes).await?;
@@ -696,6 +758,7 @@ impl<'a> RowDeadlineIndex<'a> {
 fn slot_key(row: &RowAddress) -> Vec<u8> { row_prefix(row) }
 
 /// Outside every row range. Mask evidence stays with the slot root through restore and pool transfer.
+/// An arming created before the floor can still be selected above it, so a floor alone cannot retire this evidence.
 fn masked_arming_key(event: Uuid) -> Vec<u8> {
     let mut key = KeyNamespace::MaskedArming.key();
     key.extend_from_slice(event.as_bytes());
@@ -1139,6 +1202,7 @@ mod tests {
         assert!(source.all_slots(masked).await.unwrap().is_empty());
         assert_eq!(masked.fired, None);
 
+        let masked = source.trim_reaction_cuts_below(masked, Version(5)).await.unwrap();
         destination.copy_from(&source, masked).await.unwrap();
         let cut = rtdb_value::coord::TimedCut {
             basis: rtdb_value::coord::Cut::new(db.0.into_bytes(), 5), system_time: Timestamp(30),

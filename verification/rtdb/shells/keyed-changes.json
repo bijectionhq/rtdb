@@ -257,7 +257,7 @@
         "rust/crates/row-deadlines/src/enrollments.rs"
       ],
       "require": {
-        "repartition guards and replaces only the by-ID layout (R74)": "(?s)pub async fn stage_repartition\\([^\\{]*\\{\\s*let root = self\\.pages\\.root\\(roots\\.slots\\)\\.await\\?;\\s*let mut entry = self\\.enrollment_at\\(root\\.as_ref\\(\\), id\\)\\.await\\?\\.ok_or_else\\(absent\\)\\?;\\s*entry\\.repartition\\(principal, expected, count, at\\)\\?;\\s*self\\.write_reaction_layouts\\(roots, \\[entry\\]\\)\\.await\\s*\\}.*?edits\\.insert\\(id_key\\(entry\\.interest\\.id\\), Some\\(encode_envelope\\(ENROLLMENT_FORMAT, &entry\\)\\?\\)\\);"
+        "repartition guards and replaces only the by-ID layout (R74)": "(?s)pub async fn stage_repartition\\([^\\{]*\\{\\s*let root = self\\.pages\\.root\\(roots\\.slots\\)\\.await\\?;\\s*let mut entry = self\\.enrollment_at\\(root\\.as_ref\\(\\), id\\)\\.await\\?\\.ok_or_else\\(absent\\)\\?;\\s*entry\\.repartition\\(principal, expected, count, at\\)\\?;\\s*let mut edits = TreeEdits::new\\(\\);\\s*edit_reaction_layout\\(entry, &mut edits\\)\\?;\\s*let slots = self\\.apply_slots\\(roots\\.slots, root\\.as_ref\\(\\), edits, None\\)\\.await\\?;\\s*Ok\\(RowDeadlineRoots \\{ slots, \\.\\.roots \\}\\)\\s*\\}.*?edits\\.insert\\(id_key\\(entry\\.interest\\.id\\), Some\\(encode_envelope\\(ENROLLMENT_FORMAT, &entry\\)\\?\\)\\);"
       }
     },
     {
@@ -275,7 +275,7 @@
       "require": {
         "conversion retires only the exact old generation and coalesces current slots (R74)": "(?s)pub async fn stage_reaction_conversion.*?firing\\.exact_slot\\(self\\.reaction_firing_slot\\(roots, firing\\)\\.await\\?\\).*?if !firing\\.is_superseded_by\\(layout\\) \\{ return Ok\\(None\\); \\}.*?stored_reaction_progress\\(roots, address, at\\).*?\\[\\(old_address\\.row\\(\\)\\.clone\\(\\), Slots::default\\(\\)\\)\\].*?for wake in firing\\.conversion_wakes\\(layout, &progress, at, \\|lane\\| newest\\(key, lane\\)\\).*?let mut slots = self\\.slots\\(roots, &wake\\.row\\)\\.await\\?;.*?wake\\.observe\\(&mut slots\\)\\?.*?rows\\.insert\\(wake\\.row, slots\\);.*?self\\.stage_rows\\(roots, rows\\)\\.await\\?;",
         "fired conversion is supplied by a bounded old-generation durable range (R74)": "(?s)pub async fn superseded_reaction_firings.*?let start = ReactionAddress::lane_prefix\\(entry\\.interest\\.id\\);\\s*let end = ReactionAddress::layout_prefix\\(entry\\.interest\\.id, layout\\.generation\\);.*?self\\.visit_fired\\(roots\\.fired, RowRange \\{ table: Some\\(&table\\), start: &start, end: Some\\(&end\\) \\}, after,.*?found\\.len\\(\\) < limit\\.get\\(\\)",
-        "restore preserves progress and changes the layout generation without reusing its guard (R74)": "(?s)pub\\(super\\) async fn restore_reaction_lanes.*?edits\\.insert\\(row\\.key, Some\\(row\\.value\\)\\);.*?entry\\.reopen\\(marker\\);.*?self\\.write_reaction_layouts\\(RowDeadlineRoots \\{ slots, \\.\\.roots \\}, entries\\)\\.await"
+        "restore preserves progress and changes the layout generation without reusing its guard (R74)": "(?s)pub\\(super\\) async fn edit_reaction_lanes.*?edits\\.insert\\(row\\.key, Some\\(row\\.value\\)\\);.*?entry\\.reopen\\(marker\\);.*?edit_reaction_layout\\(entry, edits\\)\\?;"
       }
     },
     {

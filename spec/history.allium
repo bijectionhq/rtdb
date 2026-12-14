@@ -609,6 +609,9 @@ rule RaiseFloor {
     -- The writer clamps the requested cut to the lowest held cut (RaisedFloor clamping rule) before it logs the record; the fold refuses a raise that does not lie above the one before it.
     -- History compares the opened cut's recorded data time to the time floor, and its version independently to the raised version floor.
     -- Equality is admitted on both lines.
+    -- Floor advancement keeps the newest reaction checkpoint at or below the in-force floor and every later checkpoint.
+    -- Superseded checkpoints are dropped from the open deadline root, so a pool transfer follows only the retained checkpoints.
+    -- Lineage-mask evidence follows arming identity because an old arming may still be selected at or above the floor.
     -- The asked time of a fork remains its effective cap and does not qualify the selected cut for retention.
     -- A retained frame supplies a Home boundary only after verifying the original seal, frame position and database.
     -- The signed Home version chooses the boundary within the physical range.

@@ -6,26 +6,34 @@ use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_store::register::{decode_envelope, encode_envelope};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
-use super::{KeyNamespace, RowDeadlineIndex, invalid, prefix_keys};
+use super::{DeadlineEdits, DeadlineTransition, KeyNamespace, RootRef, RowDeadlineIndex, TreeEdits, invalid, prefix_keys, strictly_after};
 
 const FORMAT: u32 = 8;
+
+pub(super) struct ReactionRewind {
+    pub(super) historical: RowDeadlineRoots,
+    pub(super) rows: BTreeMap<RowAddress, Slots>,
+    rearmed: BTreeMap<RowAddress, Slots>,
+}
 
 impl RowDeadlineIndex<'_> {
     /// Retains the exact pre-index-write slot root in the slot tree under this reaction decision's version.
     /// The pointer and the state it authenticates settle with the same keeper append.
     pub async fn record_reaction_cut(&self, roots: RowDeadlineRoots, at: Version) -> Result<RowDeadlineRoots> {
         let root = self.pages.root(roots.slots).await?;
-        let slots = self.apply(roots.slots, root.as_ref(), BTreeMap::from([
-            (cut_key(at), Some(encode_envelope(FORMAT, &roots.slots)?)),
-        ])).await?;
+        let slots = self.apply_slots(roots.slots, root.as_ref(), BTreeMap::from([
+            (cut_key(at), Some(encode_cut(roots.slots)?)),
+        ]), None).await?;
         Ok(RowDeadlineRoots { slots, ..roots })
     }
 
     /// The newest reaction decision at or below the selected exact version.
     pub async fn reaction_cut(&self, roots: RowDeadlineRoots, at: Version) -> Result<Option<(Version, RowDeadlineRoots)>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None); };
-        let mut selected = None;
-        rtdb_cow_tree::visit(&self.pages, &root, cut_key(at)..KeyNamespace::ReactionCut.end(), self.memory, |row| {
+        let inline = inline_cut(&root)?.filter(|version| *version <= at);
+        let mut selected = inline.map(|version| (version, RowDeadlineRoots { slots: roots.slots, fired: None }));
+        let end = inline.map_or_else(|| KeyNamespace::ReactionCut.end(), cut_key);
+        rtdb_cow_tree::visit(&self.pages, &root, cut_key(at)..end, self.memory, |row| {
             let at = cut_version(&row.key)?;
             let slots = decode_envelope(FORMAT, &row.value)?;
             selected = Some((at, RowDeadlineRoots { slots, fired: None }));
@@ -34,9 +42,32 @@ impl RowDeadlineIndex<'_> {
         Ok(selected)
     }
 
+    /// Keep the newest checkpoint at or below the inclusive floor, and every newer checkpoint.
+    pub async fn trim_reaction_cuts_below(&self, roots: RowDeadlineRoots, floor: Version) -> Result<RowDeadlineRoots> {
+        const BATCH: usize = 256;
+        let Some((anchor, _)) = self.reaction_cut(roots, floor).await? else { return Ok(roots); };
+        let expired = strictly_after(cut_key(anchor))..KeyNamespace::ReactionCut.end();
+        let mut slots = roots.slots;
+        while let Some(root) = self.pages.root(slots).await? {
+            let mut edits = TreeEdits::new();
+            rtdb_cow_tree::visit(&self.pages, &root, expired.clone(), self.memory, |row| {
+                cut_version(&row.key)?;
+                edits.insert(row.key, None);
+                Ok(edits.len() < BATCH)
+            }).await?;
+            if edits.is_empty() { break; }
+            let complete = edits.len() < BATCH;
+            // Only the checkpoint directory changes. The inline checkpoint still names the same state.
+            slots = self.apply(slots, Some(&root), edits, inline_cut(&root)?).await?;
+            if complete { break; }
+        }
+        Ok(RowDeadlineRoots { slots, ..roots })
+    }
+
     pub(super) async fn reaction_cut_roots(&self, roots: RowDeadlineRoots) -> Result<BTreeSet<[u8; 32]>> {
         let mut checkpoints = BTreeSet::new();
         if let Some(root) = self.pages.root(roots.slots).await? {
+            if inline_cut(&root)?.is_some() { checkpoints.extend(roots.slots); }
             rtdb_cow_tree::visit(&self.pages, &root, prefix_keys(KeyNamespace::ReactionCut.key()), self.memory, |row| {
                 let _ = cut_version(&row.key)?;
                 let slots: Option<[u8; 32]> = decode_envelope(FORMAT, &row.value)?;
@@ -89,7 +120,19 @@ impl RowDeadlineIndex<'_> {
     pub async fn stage_reaction_rewind(
         &self, roots: RowDeadlineRoots, at: Version, cap: Timestamp, marker: Version,
     ) -> Result<(RowDeadlineRoots, BTreeMap<RowAddress, Slots>)> {
-        if !self.owes_reaction_rewind(roots, marker).await? { return Ok((roots, BTreeMap::new())); }
+        let Some(plan) = self.reaction_rewind(roots, at, cap, marker).await? else { return Ok((roots, BTreeMap::new())); };
+        let base = self.pages.root(roots.slots).await?;
+        let mut edits = DeadlineEdits::default();
+        self.edit_reaction_rewind(roots, plan.historical, marker, &mut edits.slots).await?;
+        self.edit_rows(base.as_ref(), plan.rows, DeadlineTransition::Transaction, true, &mut edits).await?;
+        let next = self.commit_deadline_edits(roots, base.as_ref(), edits.slots, edits.fired, Some(marker)).await?;
+        Ok((next, plan.rearmed))
+    }
+
+    pub(super) async fn reaction_rewind(
+        &self, roots: RowDeadlineRoots, at: Version, cap: Timestamp, marker: Version,
+    ) -> Result<Option<ReactionRewind>> {
+        if !self.owes_reaction_rewind(roots, marker).await? { return Ok(None); }
         let historical = self.reaction_cut(roots, at).await?.map(|(_, roots)| roots).unwrap_or_default();
         let mut changes = BTreeMap::<RowAddress, Slots>::new();
         for entry in self.reaction_enrollments(roots).await? {
@@ -107,18 +150,33 @@ impl RowDeadlineIndex<'_> {
                 changes.insert(reopened, state);
             }
         }
-        let restored = self.stage_reaction_registry(roots, historical).await?;
-        let restored = self.restore_reaction_lanes(restored, historical, marker).await?;
-        let restored = self.stage_rows(restored, changes).await?;
-        let restored = self.stage_reaction_debt_upgrade(restored).await?;
-        Ok((self.record_reaction_cut(restored, marker).await?, rearmed))
+        Ok(Some(ReactionRewind { historical, rows: changes, rearmed }))
+    }
+
+    pub(super) async fn edit_reaction_rewind(
+        &self, roots: RowDeadlineRoots, historical: RowDeadlineRoots, marker: Version, edits: &mut TreeEdits,
+    ) -> Result<()> {
+        self.edit_reaction_registry(roots, historical, edits).await?;
+        self.edit_reaction_lanes(roots, historical, marker, edits).await
     }
 }
 
-fn cut_key(at: Version) -> Vec<u8> {
+pub(super) fn cut_key(at: Version) -> Vec<u8> {
     let mut key = KeyNamespace::ReactionCut.key();
     key.extend_from_slice(&(!at.0).to_be_bytes());
     key
+}
+
+pub(super) fn encode_cut(root: Option<[u8; 32]>) -> Result<Vec<u8>> {
+    encode_envelope(FORMAT, &root)
+}
+
+/// A rewind binds its checkpoint to the new slot root in the authenticated root descriptor.
+/// The next slot mutation freezes that checkpoint as a regular cut entry.
+pub(super) fn inline_cut(root: &RootRef) -> Result<Option<Version>> {
+    if root.summary.is_empty() { return Ok(None); }
+    let bytes = root.summary.as_slice().try_into().map_err(|_| invalid("Invalid inline reaction checkpoint version"))?;
+    Ok(Some(Version(u64::from_be_bytes(bytes))))
 }
 
 fn cut_version(key: &[u8]) -> Result<Version> {
@@ -137,7 +195,85 @@ mod tests {
     use uuid::Uuid;
 
     #[tokio::test]
-    async fn a_filtered_fork_preserves_the_single_parent_checkpoint_bytes() {
+    async fn trimming_retires_more_than_one_batch_of_checkpoints() {
+        let objects = RegisterStore::in_memory();
+        let memory = MemoryBudget::new(1 << 22);
+        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("source"), Db(Uuid::from_u128(1)));
+        let mut roots = RowDeadlineRoots::default();
+        for at in 1..=300 {
+            roots = index.record_reaction_cut(roots, Version(at)).await.unwrap();
+        }
+        let floor = Version(299);
+        let anchor = index.reaction_cut(roots, floor).await.unwrap();
+        let last = index.reaction_cut(roots, Version(300)).await.unwrap();
+        let trimmed = index.trim_reaction_cuts_below(roots, floor).await.unwrap();
+        assert_eq!(index.reaction_cut_roots(trimmed).await.unwrap().len(), 2);
+        assert!(index.reaction_cut(trimmed, Version(298)).await.unwrap().is_none());
+        assert_eq!(index.reaction_cut(trimmed, floor).await.unwrap(), anchor);
+        assert_eq!(index.reaction_cut(trimmed, Version(300)).await.unwrap(), last);
+    }
+
+    #[tokio::test]
+    async fn trimming_can_keep_a_rewind_checkpoint_of_empty_reaction_state() {
+        let objects = RegisterStore::in_memory();
+        let memory = MemoryBudget::new(1 << 20);
+        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("source"), Db(Uuid::from_u128(1)));
+        let legacy = index.record_reaction_cut(RowDeadlineRoots::default(), Version(2)).await.unwrap();
+        let marker = Version(3);
+        let (rewound, _) = index.stage_reaction_rewind(legacy, Version(1), Timestamp(10), marker).await.unwrap();
+        let trimmed = index.trim_reaction_cuts_below(rewound, marker).await.unwrap();
+        assert_eq!(index.reaction_cut_roots(trimmed).await.unwrap(), BTreeSet::from([trimmed.slots.unwrap()]));
+        assert_eq!(index.reaction_cut(trimmed, marker).await.unwrap(), Some((marker, trimmed)));
+        assert!(index.reaction_enrollments(trimmed).await.unwrap().is_empty());
+        assert!(index.all_slots(trimmed).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn trimming_keeps_the_floor_anchor_and_copies_only_retained_checkpoint_roots() {
+        let objects = RegisterStore::in_memory();
+        let memory = MemoryBudget::new(1 << 22);
+        let db = Db(Uuid::from_u128(1));
+        let source = RowDeadlineIndex::new(&objects, &memory, &Pool::new("source"), db);
+        let full = RowDeadlineIndex::new(&objects, &memory, &Pool::new("full"), db);
+        let trimmed_copy = RowDeadlineIndex::new(&objects, &memory, &Pool::new("trimmed"), db);
+        let table = TableName::new("app", "jobs").unwrap();
+        let id = Uuid::from_u128(2);
+        let interest = ReactionInterest::new(id, table, None, None).unwrap();
+        let initial = source.stage_reaction_enroll(RowDeadlineRoots::default(), [1; 32], interest, Version(2)).await.unwrap();
+        let mut roots = initial;
+        let mut checkpoints = Vec::new();
+        for at in [Version(2), Version(4), Version(6), Version(8)] {
+            checkpoints.push(roots);
+            roots = source.record_reaction_cut(roots, at).await.unwrap();
+        }
+
+        assert_eq!(source.trim_reaction_cuts_below(roots, Version(1)).await.unwrap(), roots);
+        let trimmed = source.trim_reaction_cuts_below(roots, Version(5)).await.unwrap();
+        assert_eq!(source.trim_reaction_cuts_below(trimmed, Version(5)).await.unwrap(), trimmed);
+        assert!(source.reaction_cut(trimmed, Version(3)).await.unwrap().is_none());
+        assert_eq!(source.reaction_cut(trimmed, Version(5)).await.unwrap(), Some((Version(4), checkpoints[1])));
+        assert_eq!(source.reaction_cut(trimmed, Version(8)).await.unwrap(), Some((Version(8), checkpoints[3])));
+        assert_eq!(source.reaction_cut_roots(roots).await.unwrap().len(), 4);
+        let retained = [1, 2, 3].map(|i| checkpoints[i].slots.unwrap());
+        assert_eq!(source.reaction_cut_roots(trimmed).await.unwrap(), BTreeSet::from(retained));
+
+        full.copy_from(&source, roots).await.unwrap();
+        trimmed_copy.copy_from(&source, trimmed).await.unwrap();
+        let full_objects = objects.list(&full.pages.prefix, None, 100).await.unwrap();
+        let trimmed_objects = objects.list(&trimmed_copy.pages.prefix, None, 100).await.unwrap();
+        assert!(trimmed_objects.len() < full_objects.len());
+        assert!(trimmed_copy.pages.root(initial.slots).await.is_err());
+        assert_eq!(trimmed_copy.reaction_cut(trimmed, Version(5)).await.unwrap(), Some((Version(4), checkpoints[1])));
+        let at_floor = trimmed_copy.stage_fork_reactions(&source, trimmed, Version(5), [2; 32], None).await.unwrap();
+        assert!(trimmed_copy.reaction_enrollment(at_floor, id).await.unwrap().is_some());
+
+        let latest = source.trim_reaction_cuts_below(roots, Version(8)).await.unwrap();
+        assert_eq!(source.reaction_cut_roots(latest).await.unwrap(), BTreeSet::from([retained[2]]));
+        assert_eq!(source.reaction_cut(latest, Version(8)).await.unwrap(), Some((Version(8), checkpoints[3])));
+    }
+
+    #[tokio::test]
+    async fn a_filtered_fork_projects_a_single_exact_parent_checkpoint() {
         use rtdb_history::fork_filter::ForkFilterEntry;
         use rtdb_value::place::Selector;
 
@@ -150,7 +286,7 @@ mod tests {
         let event = Uuid::from_u128(74);
         let table = TableName::new("app", "jobs").unwrap();
         let interest = ReactionInterest::new(id, table.clone(), None, None).unwrap();
-        let roots = parent.stage_reaction_enroll(RowDeadlineRoots::default(), [1; 32], interest.clone(), Version(2)).await.unwrap();
+        let roots = parent.stage_reaction_enroll(RowDeadlineRoots::default(), [1; 32], interest, Version(2)).await.unwrap();
         let row = |place| ReactionAddress::new(table.table_ref(), place, id).unwrap().row().clone();
         let selected = row(b"a");
         let mut slots = Slots::default();
@@ -171,15 +307,12 @@ mod tests {
         assert_eq!(child.stage_fork_reactions(&parent, roots, Version(2), birth, Some(&filter)).await.unwrap(),
             RowDeadlineRoots::default());
 
-        let staged = child.stage_reaction_enroll(RowDeadlineRoots::default(), [1; 32], interest, Version(2)).await.unwrap();
-        assert!(child.slots(staged, &selected).await.unwrap().is_empty());
         let expected = capped_slot.fork_reaction(birth);
         assert_eq!(expected.arming_events().count(), 1);
-        let staged = child.stage_rows(staged, BTreeMap::from([(selected.clone(), expected.clone())])).await.unwrap();
-        let staged = child.fork_reaction_origin(staged, Version(4)).await.unwrap();
-        let checkpoint = child.record_reaction_cut(staged, Version(4)).await.unwrap();
-        assert_eq!(inherited, checkpoint);
-        assert_eq!(child.reaction_cut(inherited, Version(u64::MAX)).await.unwrap(), Some((Version(4), staged)));
+        let (version, checkpoint) = child.reaction_cut(inherited, Version(u64::MAX)).await.unwrap().unwrap();
+        assert_eq!(version, Version(4));
+        assert_eq!(child.reaction_cut_roots(inherited).await.unwrap(), BTreeSet::from([checkpoint.slots.unwrap()]));
+        assert_eq!(child.slots(checkpoint, &selected).await.unwrap(), expected);
         assert!(child.reaction_cut(inherited, Version(3)).await.unwrap().is_none());
         let child_slots = child.all_slots(inherited).await.unwrap();
         assert_eq!(child_slots, BTreeMap::from([(selected.clone(), expected)]));

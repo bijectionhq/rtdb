@@ -15,7 +15,7 @@
         "rust/crates/row-deadlines/src/lib.rs"
       ],
       "require": {
-        "the persisted fold applies debt edits to the same slot root as the slot replacements": "(?s)pub async fn stage_rows_ending\\(.*?debt_changes\\.extend\\(ReactionDebtChange::between\\(&row, &before, &next\\)\\);.*?slot_edits\\.insert\\(key, slots\\);\\s*\\}\\s*self\\.stage_reaction_debt_changes\\(base\\.as_ref\\(\\), debt_changes, &mut slot_edits\\)\\.await\\?;\\s*let slots = self\\.apply\\(roots\\.slots, base\\.as_ref\\(\\), slot_edits\\)\\.await\\?;"
+        "the persisted fold applies debt edits to the same slot root as the slot replacements": "(?s)pub async fn stage_rows_ending\\(.*?self\\.edit_rows\\(base\\.as_ref\\(\\), changes, transition, false, &mut edits\\)\\.await\\?;\\s*let next = self\\.commit_deadline_edits\\(roots, base\\.as_ref\\(\\), edits\\.slots, edits\\.fired, None\\)\\.await\\?;.*?async fn edit_rows\\(.*?debt_changes\\.extend\\(ReactionDebtChange::between\\(&row, &before, &next\\)\\);.*?edits\\.slots\\.insert\\(key, slots\\);\\s*\\}\\s*self\\.edit_reaction_debt\\(base, debt_changes, upgrade_debt, &mut edits\\.slots\\)\\.await.*?async fn commit_deadline_edits\\(.*?self\\.apply_slots\\(roots\\.slots, base, slot_edits, rewind_cut\\)\\.await\\?;"
       }
     },
     {
@@ -31,7 +31,7 @@
         "rust/crates/row-deadlines/src/reaction_cuts.rs"
       ],
       "require": {
-        "fork and rewind route the resulting slots through the same debt-maintaining fold": "(?s)pub async fn stage_fork_reactions\\(.*?let child = self\\.stage_rows\\(child, slots\\)\\.await\\?;.*?pub async fn stage_reaction_rewind\\(.*?let restored = self\\.stage_rows\\(restored, changes\\)\\.await\\?;"
+        "fork and rewind route the resulting slots through the same debt-maintaining fold": "(?s)pub async fn stage_fork_reactions\\(.*?let child = self\\.stage_rows\\(child, slots\\)\\.await\\?;.*?pub async fn stage_reaction_rewind\\(.*?self\\.edit_rows\\(base\\.as_ref\\(\\), plan\\.rows, DeadlineTransition::Transaction, true, &mut edits\\)\\.await\\?;"
       }
     },
     {

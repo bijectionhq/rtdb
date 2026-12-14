@@ -370,6 +370,32 @@ pub(super) struct OwnerReactions {
 }
 
 impl WriterCore {
+    pub(in crate::pipeline) async fn trim_row_deadline_history(
+        &self, log: &DatabaseLog, mut observed: Versioned<Head>,
+    ) -> Result<Versioned<Head>> {
+        use rtdb_log::restorable_floor::RestorableFloor;
+
+        let Some(objects) = &self.options().row_deadline_store else { return Ok(observed); };
+        let pool = Pool::new(log.db.pool.name.as_str());
+        let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()));
+        for _ in 0..8 {
+            let floor = Version(RestorableFloor::from_head(&observed).map_err(rtdb_log::log_error)?.position);
+            if floor == Version(0) || matches!(observed.value, Head::End { .. }) { return Ok(observed); }
+            let annex = log.read_annex(&observed).await.map_err(rtdb_log::log_error)?;
+            if annex.has_pending_row_deadline_append() { return Ok(observed); }
+            let roots = annex.row_deadlines;
+            let next = index.trim_reaction_cuts_below(roots, floor).await?;
+            if next == roots { return Ok(observed); }
+            match log.compare_row_deadline_roots(observed, next).await {
+                Ok(committed) => return Ok(committed),
+                Err(WriteError::Definite(Refusal::HeadMoved { .. })) =>
+                    observed = log.observe_head().await.map_err(rtdb_log::log_error)?.head,
+                Err(error) => return Err(rtdb_log::write_error(error)),
+            }
+        }
+        Err(rtdb_log::log_error(Refusal::Busy))
+    }
+
     pub(in crate::pipeline) async fn upgrade_reaction_debt(&self, log: &DatabaseLog, authority: AppendAuthority) -> Result<()> {
         let Some(objects) = &self.options().row_deadline_store else { return Ok(()); };
         let pool = Pool::new(log.db.pool.name.as_str());

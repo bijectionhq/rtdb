@@ -12,7 +12,7 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-use super::{KeyNamespace, RowDeadlineIndex, invalid, prefix_keys, strictly_after};
+use super::{KeyNamespace, RowDeadlineIndex, TreeEdits, invalid, prefix_keys, strictly_after};
 
 const STOCK_FORMAT: u32 = 7;
 const ENROLLMENT_FORMAT: u32 = 9;
@@ -114,20 +114,9 @@ impl RowDeadlineIndex<'_> {
         let root = self.pages.root(roots.slots).await?;
         let mut entry = self.enrollment_at(root.as_ref(), id).await?.ok_or_else(absent)?;
         entry.repartition(principal, expected, count, at)?;
-        self.write_reaction_layouts(roots, [entry]).await
-    }
-
-    pub(super) async fn write_reaction_layouts(
-        &self, roots: RowDeadlineRoots, entries: impl IntoIterator<Item = ReactionEnrollment>,
-    ) -> Result<RowDeadlineRoots> {
-        let mut edits = BTreeMap::new();
-        for entry in entries {
-            entry.check()?;
-            edits.insert(id_key(entry.interest.id), Some(encode_envelope(ENROLLMENT_FORMAT, &entry)?));
-        }
-        if edits.is_empty() { return Ok(roots); }
-        let base = self.pages.root(roots.slots).await?;
-        let slots = self.apply(roots.slots, base.as_ref(), edits).await?;
+        let mut edits = TreeEdits::new();
+        edit_reaction_layout(entry, &mut edits)?;
+        let slots = self.apply_slots(roots.slots, root.as_ref(), edits, None).await?;
         Ok(RowDeadlineRoots { slots, ..roots })
     }
 
@@ -173,11 +162,12 @@ impl RowDeadlineIndex<'_> {
         Ok(slots)
     }
 
-    pub(super) async fn stage_reaction_registry(&self, roots: RowDeadlineRoots, historical: RowDeadlineRoots) -> Result<RowDeadlineRoots> {
+    pub(super) async fn edit_reaction_registry(
+        &self, roots: RowDeadlineRoots, historical: RowDeadlineRoots, edits: &mut TreeEdits,
+    ) -> Result<()> {
         let base = self.pages.root(roots.slots).await?;
         let at = self.pages.root(historical.slots).await?;
         let stock_range = KeyNamespace::EnrollmentById.key()..KeyNamespace::DatabaseStock.end();
-        let mut edits = BTreeMap::new();
         if let Some(base) = &base {
             rtdb_cow_tree::visit(&self.pages, base, stock_range.clone(), self.memory, |row| {
                 edits.insert(row.key, None);
@@ -190,8 +180,7 @@ impl RowDeadlineIndex<'_> {
                 Ok(true)
             }).await?;
         }
-        let slots = self.apply(roots.slots, base.as_ref(), edits).await?;
-        Ok(RowDeadlineRoots { slots, ..roots })
+        Ok(())
     }
 
     pub(super) async fn enrollment_at(&self, root: Option<&RootRef>, id: Uuid) -> Result<Option<ReactionEnrollment>> {
@@ -233,9 +222,15 @@ impl RowDeadlineIndex<'_> {
         if admit && stock.database == 1 {
             super::reaction_debt::mark_debt_covered(&mut edits);
         }
-        let slots = self.apply(roots.slots, root, edits).await?;
+        let slots = self.apply_slots(roots.slots, root, edits, None).await?;
         Ok(RowDeadlineRoots { slots, ..roots })
     }
+}
+
+pub(super) fn edit_reaction_layout(entry: ReactionEnrollment, edits: &mut TreeEdits) -> Result<()> {
+    entry.check()?;
+    edits.insert(id_key(entry.interest.id), Some(encode_envelope(ENROLLMENT_FORMAT, &entry)?));
+    Ok(())
 }
 
 fn absent() -> Anomaly {

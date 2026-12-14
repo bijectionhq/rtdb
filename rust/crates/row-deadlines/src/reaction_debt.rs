@@ -11,7 +11,7 @@ use rtdb_value::{
     index_key::ordered_instant,
 };
 
-use super::{KeyNamespace, ROW_DEADLINE_SLOT_FORMAT, RootRef, RowDeadlineIndex, invalid, prefix_keys, strictly_after};
+use super::{KeyNamespace, ROW_DEADLINE_SLOT_FORMAT, RootRef, RowDeadlineIndex, TreeEdits, invalid, prefix_keys, strictly_after};
 
 const COUNTS_FORMAT: u32 = 1;
 
@@ -67,14 +67,14 @@ impl RowDeadlineIndex<'_> {
         let mut edits = BTreeMap::new();
         let counts = self.backfill_debt(&root, &mut edits).await?;
         write_counts(counts, &mut edits)?;
-        let slots = self.apply(roots.slots, Some(&root), edits).await?;
+        let slots = self.apply_slots(roots.slots, Some(&root), edits, None).await?;
         Ok(RowDeadlineRoots { slots, ..roots })
     }
 
-    pub(super) async fn stage_reaction_debt_changes(
-        &self, base: Option<&RootRef>, changes: Vec<ReactionDebtChange>, edits: &mut BTreeMap<Vec<u8>, Option<Vec<u8>>>,
+    pub(super) async fn edit_reaction_debt(
+        &self, base: Option<&RootRef>, changes: Vec<ReactionDebtChange>, upgrade: bool, edits: &mut TreeEdits,
     ) -> Result<()> {
-        if changes.is_empty() { return Ok(()); }
+        if changes.is_empty() && !upgrade { return Ok(()); }
         let covered = match base {
             Some(root) => self.debt_covered(root).await?,
             None => false,
@@ -258,10 +258,10 @@ mod tests {
         let enrolled = index.stage_reaction_enroll(RowDeadlineRoots::default(), [1; 32], interest, Version(1)).await.unwrap();
         let row = place.ordinary();
         let root = index.pages.root(enrolled.slots).await.unwrap().unwrap();
-        let slots = index.apply(enrolled.slots, Some(&root), BTreeMap::from([
+        let slots = index.apply_slots(enrolled.slots, Some(&root), BTreeMap::from([
             (KeyNamespace::ReactionDebt.key(), None),
             (row_prefix(row), Some(encode_envelope(ROW_DEADLINE_SLOT_FORMAT, &(row, armed(5, 10))).unwrap())),
-        ])).await.unwrap();
+        ]), None).await.unwrap();
         let legacy = RowDeadlineRoots { slots, ..enrolled };
         let refusal = index.reaction_debt(legacy, &place).await.unwrap_err();
         assert_eq!(refusal.kind, Kind::Unavailable(UnavailableKind::Unavailable));

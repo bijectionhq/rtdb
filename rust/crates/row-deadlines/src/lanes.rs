@@ -10,7 +10,7 @@ use rtdb_typed::{
 use rtdb_value::{coord::Version, error::Result, hash::Digest};
 use uuid::Uuid;
 
-use super::{KeyNamespace, DueTarget, RowDeadlineIndex, RowDeadlineTimer, invalid, prefix_keys, strictly_after};
+use super::{KeyNamespace, DueTarget, RowDeadlineIndex, RowDeadlineTimer, TreeEdits, enrollments::edit_reaction_layout, invalid, prefix_keys, strictly_after};
 
 const ORIGIN_FORMAT: u32 = 1;
 const PROGRESS_FORMAT: u32 = 2;
@@ -41,9 +41,9 @@ impl RowDeadlineIndex<'_> {
         &self, roots: RowDeadlineRoots, address: &ReactionAddress, progress: &LaneProgress<WriterChangeCursor>,
     ) -> Result<RowDeadlineRoots> {
         let root = self.pages.root(roots.slots).await?;
-        let slots = self.apply(roots.slots, root.as_ref(), BTreeMap::from([
+        let slots = self.apply_slots(roots.slots, root.as_ref(), BTreeMap::from([
             (progress_key(address), Some(encode_envelope(PROGRESS_FORMAT, progress)?)),
-        ])).await?;
+        ]), None).await?;
         Ok(RowDeadlineRoots { slots, ..roots })
     }
 
@@ -224,7 +224,7 @@ impl RowDeadlineIndex<'_> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(roots); };
         let (start, end) = rtdb_value::index_key::prefix_range(prefix);
         let rows = rtdb_cow_tree::scan(&self.pages, &root, start..end, self.memory).await?;
-        let slots = self.apply(roots.slots, Some(&root), rows.into_iter().map(|row| (row.key, None)).collect()).await?;
+        let slots = self.apply_slots(roots.slots, Some(&root), rows.into_iter().map(|row| (row.key, None)).collect(), None).await?;
         Ok(RowDeadlineRoots { slots, ..roots })
     }
 
@@ -269,16 +269,15 @@ impl RowDeadlineIndex<'_> {
         let edits = BTreeMap::from([
             (KeyNamespace::ReactionLaneOrigin.key(), Some(encode_envelope(ORIGIN_FORMAT, &LaneOrigin::at_birth(at))?)),
         ]);
-        let slots = self.apply(child.slots, base.as_ref(), edits).await?;
+        let slots = self.apply_slots(child.slots, base.as_ref(), edits, None).await?;
         Ok(RowDeadlineRoots { slots, ..child })
     }
 
-    pub(super) async fn restore_reaction_lanes(
-        &self, roots: RowDeadlineRoots, historical: RowDeadlineRoots, marker: Version,
-    ) -> Result<RowDeadlineRoots> {
+    pub(super) async fn edit_reaction_lanes(
+        &self, roots: RowDeadlineRoots, historical: RowDeadlineRoots, marker: Version, edits: &mut TreeEdits,
+    ) -> Result<()> {
         let range = prefix_keys(KeyNamespace::ReactionLaneProgress.key());
         let current = self.pages.root(roots.slots).await?;
-        let mut edits = BTreeMap::new();
         if let Some(root) = &current {
             for row in rtdb_cow_tree::scan(&self.pages, root, range.clone(), self.memory).await? {
                 edits.insert(row.key, None);
@@ -291,13 +290,13 @@ impl RowDeadlineIndex<'_> {
                 edits.insert(row.key, Some(row.value));
             }
         }
-        let slots = self.apply(roots.slots, current.as_ref(), edits).await?;
-        let entries = self.reaction_enrollments(historical).await?.into_iter().filter_map(|mut entry| {
-            entry.layout()?;
-            entry.reopen(marker);
-            Some(entry)
-        });
-        self.write_reaction_layouts(RowDeadlineRoots { slots, ..roots }, entries).await
+        for mut entry in self.reaction_enrollments(historical).await? {
+            if entry.layout().is_some() {
+                entry.reopen(marker);
+                edit_reaction_layout(entry, edits)?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -374,6 +373,90 @@ mod tests {
             let roots = index.stage_rows(roots, BTreeMap::from([(row.clone(), slots)])).await.unwrap();
             (roots, ReactionFiring::new(row.table, &row.row_key, event).unwrap())
         }
+    }
+
+    #[tokio::test]
+    async fn a_full_rewind_commits_each_tree_once_and_keeps_the_exact_reaction_cut() {
+        use rtdb_history::row_deadline::{Armed, Edit, RowAddress, restored_deadline_event_id};
+        use rtdb_typed::submit::reaction::ReactionDebtSelection;
+        use rtdb_value::coord::{Cut, TimedCut};
+
+        let f = Fixture::new();
+        let index = f.index(1);
+        let roots = f.enroll(&index).await;
+        let wake = Uuid::from_u128(10);
+        let (roots, firing) = f.arm(&index, roots, Version(2), RIGHT, Version(3), wake).await;
+        let historical = index.record_reaction_cut(roots, Version(3)).await.unwrap();
+        let old_lane = firing.lane_address().row().clone();
+        let row = RowAddress { table: old_lane.table.clone(), row_key: b"ordinary".to_vec() };
+        let row_arming = |id| Armed { event_id: Uuid::from_u128(id), at_micros: 5 };
+        let mut slots = Slots::default();
+        for (role, armed) in [("early", row_arming(11)), ("late", row_arming(12))] {
+            slots.edit(role, Edit::Set { at_micros: armed.at_micros }, || armed.event_id).unwrap();
+        }
+        let roots = index.stage_rows(historical, BTreeMap::from([(row.clone(), slots)])).await.unwrap();
+        let (roots, retained) = index.stage_fire(roots, row.clone(), "early", row_arming(11).event_id, 7).await.unwrap().unwrap();
+        let (roots, _) = index.stage_fire(roots, row.clone(), "late", row_arming(12).event_id, 40).await.unwrap().unwrap();
+        let (roots, _) = index.stage_fire(roots, old_lane.clone(), REACTION_PURPOSE, wake, 40).await.unwrap().unwrap();
+        let newer = LaneProgress::new(WriterChangeCursor::commit(Version(5)));
+        let roots = index.write_reaction_progress(roots, &f.address, &newer).await.unwrap();
+        let roots = index.stage_repartition(roots, OWNER, f.interest.id, Version(2), LaneCount::ONE, Version(6)).await.unwrap();
+        let roots = index.record_reaction_cut(roots, Version(6)).await.unwrap();
+        let root_count = || async {
+            f.store.list(&index.pages.prefix, None, 1000).await.unwrap().into_iter()
+                .filter(|key| key.contains("/roots/")).count()
+        };
+        let before = root_count().await;
+        let folded = BTreeMap::from([(row.clone(), BTreeMap::from([
+            ("early".to_owned(), row_arming(11)), ("late".to_owned(), row_arming(12)),
+        ]))]);
+        let cut = TimedCut { basis: Cut::new(Uuid::from_u128(1).into_bytes(), 3), system_time: Timestamp(10) };
+        let marker = Version(9);
+        let (rewound, restored) = index.stage_rewind(roots, folded.clone(), cut, marker.0, Timestamp(45)).await.unwrap();
+
+        assert_eq!(root_count().await, before + 2);
+        assert_eq!(index.all_slots(rewound).await.unwrap(), restored);
+        assert_eq!(restored.len(), 2);
+        let new_lane = f.address.lane(marker, RIGHT).row().clone();
+        assert!(!restored.contains_key(&old_lane));
+        assert_eq!(restored[&new_lane].get(REACTION_PURPOSE).unwrap().schedule().event_id,
+            restored_deadline_event_id(wake, marker.0, 3));
+        assert_eq!(restored[&row].get("early"), Some(Slot::FiredPending(retained.slot)));
+        assert_eq!(restored[&row].get("late").unwrap().schedule().event_id,
+            restored_deadline_event_id(row_arming(12).event_id, marker.0, 3));
+        let mut fired = Vec::new();
+        index.visit_fired(rewound.fired, RowRange { table: None, start: b"", end: None }, None, |row| {
+            fired.push(row);
+            Ok(true)
+        }).await.unwrap();
+        assert_eq!(fired, [retained]);
+
+        assert_eq!(index.reaction_layout(rewound, f.interest.id, OWNER).await.unwrap(),
+            Layout { generation: marker, count: LaneCount::try_from(2).unwrap() });
+        let guard = LaneGuard { start: RIGHT, revised_at: marker, layout_generation: marker };
+        let (_, lane) = index.open_reaction_lane(rewound, &f.address, OWNER, marker, guard).await.unwrap();
+        assert_eq!(lane.retained_after(), WriterChangeCursor::commit(Version(1)));
+        let debt = ReactionDebtSelection::new(row.table.clone(), b"queue", f.interest.id).unwrap();
+        let debt = index.reaction_debt(rewound, &debt).await.unwrap();
+        assert_eq!((debt.armed(), debt.fired(), debt.earliest_armed_at_micros()), (1, 0, Some(0)));
+
+        let (version, checkpoint) = index.reaction_cut(rewound, marker).await.unwrap().unwrap();
+        assert_eq!(version, marker);
+        assert_eq!(checkpoint.slots, rewound.slots);
+        assert_eq!(index.reaction_cut(rewound, Version(3)).await.unwrap(),
+            index.reaction_cut(historical, Version(3)).await.unwrap());
+        assert_eq!(index.stage_rewind(rewound, folded, cut, marker.0, Timestamp(45)).await.unwrap(), (rewound, restored));
+        assert_eq!(root_count().await, before + 2);
+
+        let trimmed = index.trim_reaction_cuts_below(rewound, marker).await.unwrap();
+        assert!(index.reaction_cut(trimmed, Version(8)).await.unwrap().is_none());
+        let next = index.stage_rows(trimmed, BTreeMap::from([(new_lane.clone(), Slots::default())])).await.unwrap();
+        let moved = RowDeadlineIndex::new(&f.store, &f.memory, &Pool::new("moved"), Db(Uuid::from_u128(1)));
+        moved.copy_from(&index, next).await.unwrap();
+        let (_, checkpoint) = moved.reaction_cut(next, marker).await.unwrap().unwrap();
+        assert_eq!(checkpoint.slots, trimmed.slots);
+        assert!(moved.slots(next, &new_lane).await.unwrap().is_empty());
+        assert!(moved.slots(checkpoint, &new_lane).await.unwrap().get(REACTION_PURPOSE).is_some());
     }
 
     #[tokio::test]
