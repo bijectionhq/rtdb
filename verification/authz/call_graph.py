@@ -14,6 +14,19 @@ EFFECTS = PROTECTED_EFFECTS | {"public-release"}
 ORIGINS = frozenset({"public", "client", "host"})
 PREMISES = {"client": "permit", "host": "internal"}
 
+# The compiler reports the declaring trait for transport implementations,
+# including callbacks introduced by a feature during assembly.
+REQUEST_TRAITS = {
+    "arrow_flight::gen::flight_service_server::FlightService": None,
+    "rtdb_cell::peer::ExtensionProtocol": frozenset({"serve"}),
+    "rtdb_cell::peer::Handler": frozenset({"handle", "admit_adapter"}),
+    "rtdb_cell::peer::node::AdapterIngress": frozenset({"peer", "accept_cell_ingress"}),
+    "tonic::server::service::ClientStreamingService": frozenset({"call"}),
+    "tonic::server::service::ServerStreamingService": frozenset({"call"}),
+    "tonic::server::service::StreamingService": frozenset({"call"}),
+    "tonic::server::service::UnaryService": frozenset({"call"}),
+}
+
 
 @dataclass(frozen=True)
 class State:
@@ -179,7 +192,6 @@ def compiled_graph(directory, profile, policy):
         fail(f"{profile} is missing compiler output for " + ", ".join(sorted(missing)))
 
     roots = set(expected["entrypoints"])
-    roots.update(symbol for symbol, node in nodes.items() if node["exported"])
     boundaries = expected["boundaries"]
     external = set(expected.get("external_leaves", ()))
     unknown = set(boundaries) - (nodes.keys() | external)
@@ -193,8 +205,20 @@ def compiled_graph(directory, profile, policy):
 
     implementations = defaultdict(set)
     for symbol, node in nodes.items():
-        if node.get("implements"):
-            implementations[node["implements"]].add(symbol)
+        if "constructs" not in node:
+            fail(f"{symbol} is missing compiler constructor evidence")
+        if "implements" not in node:
+            fail(f"{symbol} is missing compiler trait evidence")
+        if node["exported"]:
+            roots.add(symbol)
+        implemented = node["implements"]
+        if implemented:
+            implementations[implemented].add(symbol)
+            trait, _, method = implemented.rpartition("::")
+            if trait in REQUEST_TRAITS and (REQUEST_TRAITS[trait] is None or method in REQUEST_TRAITS[trait]):
+                roots.add(symbol)
+    if extra_roots := roots - expected["entrypoints"].keys():
+        fail(f"{profile} has unclassified compiled entrypoints: " + ", ".join(sorted(extra_roots)))
     closed_dispatch = expected.get("closed_dispatch", [])
     for method in closed_dispatch:
         if method in nodes:
@@ -203,8 +227,6 @@ def compiled_graph(directory, profile, policy):
             fail(f"{method} has no compiled implementation in this closed dispatch profile")
 
     for symbol, node in nodes.items():
-        if "constructs" not in node:
-            fail(f"{symbol} is missing compiler constructor evidence")
         boundary = boundaries.get(symbol, {})
         if boundary.get("effect"):
             node["effect"] = boundary["effect"]

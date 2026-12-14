@@ -146,6 +146,42 @@ class CallGraphTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unclassified entrypoint"):
             check(compiled, policy())
 
+    def test_mutant_protocol_callbacks_escape_the_profile_inventory(self):
+        reviewed = policy()
+        reviewed["profiles"]["hosted"]["crate_features"] = {"rtdb": ["hosted"]}
+        nodes = graph()["functions"]
+        for node in nodes.values():
+            node.update(exported=False, owned_args=[node["consumes"]] if "consumes" in node else [],
+                        implements=None, unresolved=[])
+        for implemented in (
+            "rtdb_cell::peer::Handler::handle",
+            "rtdb_cell::peer::ExtensionProtocol::serve",
+            "rtdb_cell::peer::node::AdapterIngress::accept_cell_ingress",
+            "arrow_flight::gen::flight_service_server::FlightService::do_get",
+            "tonic::server::service::UnaryService::call",
+            "tonic::server::service::StreamingService::call",
+        ):
+            with self.subTest(implemented=implemented), TemporaryDirectory() as work:
+                nodes["extra_listener"] = {
+                    "exported": False, "implements": implemented, "owned_args": [],
+                    "constructs": [], "calls": ["read_store"], "unresolved": [],
+                }
+                reports = Path(work)
+                (reports / "hosted.json").write_text(json.dumps({
+                    "crate": "rtdb", "features": ["hosted"], "functions": nodes,
+                }))
+                with self.assertRaisesRegex(ValueError, "unclassified compiled entrypoints: extra_listener"):
+                    compiled_graph(reports, "hosted", reviewed)
+
+                entrypoints = reviewed["profiles"]["hosted"]["entrypoints"]
+                entrypoints["extra_listener"] = "client"
+                try:
+                    failures, opened = check(compiled_graph(reports, "hosted", reviewed), reviewed)
+                    self.assertEqual(opened, {})
+                    self.assertEqual(failures[("read_store", "unmediated-read")], ("extra_listener", "read_store"))
+                finally:
+                    del entrypoints["extra_listener"]
+
     def test_indirect_edge_needs_an_exact_open_path(self):
         compiled = graph()
         compiled["functions"]["receive"]["unresolved"] = ["handler::poll"]

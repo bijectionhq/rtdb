@@ -706,6 +706,12 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | NEW | The SQL authorization catalog refuses both role relations before binding and serves a fixed empty membership descriptor from the statement's catalog. The controls reject reopening either role relation or restoring membership rows. | `authz-deny-by-default` on `CatalogSnapshot::require_system_relation` and `catalog_pages` |
 | NEW | SQL batch parsing refuses grants and revocations before any statement reaches binding. The controls reject bypassing the syntax decision or skipping EXPLAIN. | `authz-deny-by-default` on `parse_statement_syntax` |
 
+## Authorization graph entrypoints
+
+| Classification | Law and control | Binding |
+| --- | --- | --- |
+| NEW | A transport callback identified by its compiled request trait must be classified even when a profile omits it. The controls add peer, extension, adapter, Flight and tonic callbacks outside the inventory, then check that classified callbacks still cannot bypass an authority consumer. | `test_call_graph.CallGraphTests.test_mutant_protocol_callbacks_escape_the_profile_inventory` on `compiled_graph` |
+
 ## Native receipt birth binding
 
 | Classification | Law and control | Binding |

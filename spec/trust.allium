@@ -663,6 +663,9 @@ invariant ScopedCredentialEnforcesScope {
 -- A Native binding's first not_after is immutable and an omitted horizon stays unbounded.
 -- A bounded binding can retire only once the original owner's authenticated ordered time passes that horizon.
 
+-- Qualification classifies compiled framed request handlers, peer extensions, peer adapter, gRPC and Flight request methods, and C ABI exports as entrypoints.
+-- An entrypoint omitted from a deployment profile prevents qualification.
+
 -- Installation administration evaluates the caller's grant on the requested effect before accessing the installation lifecycle.
 -- Denied Admin Create and Delete disclose the same refusal for an absent installation and a private installation.
 -- A denied Admin request performs its admission check and performs no installation lookup or effect.
