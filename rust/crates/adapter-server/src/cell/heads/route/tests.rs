@@ -1603,7 +1603,11 @@ async fn footprint_binding_storage_failure_is_unavailable_for_both_authorities()
     let database = Db(Uuid::from_u128(60));
     let move_candidate = Db(Uuid::from_u128(61));
     let records = fixture.registers.control_records();
-    records.create_named(&cell, move_candidate, &NamedRecord::new("moving")).await.unwrap();
+    records.create_named(&cell, move_candidate, &NamedRecord {
+        birth_access: Some(rtdb_database::attached::TenantAccess::Open),
+        ..NamedRecord::new("moving")
+    }).await.unwrap();
+    records.claim_route(&cell, "moving", &pool, move_candidate, true).await.unwrap();
     for key in [records.named_key(&cell, database).unwrap(), records.name_key(&pool, "moving").unwrap()] {
         store.create(key.as_str(), Bytes::from_static(b"invalid register envelope")).await.unwrap();
     }
