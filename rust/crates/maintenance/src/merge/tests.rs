@@ -445,7 +445,7 @@ async fn compaction_primary_inputs_spill_at_the_shared_cap_and_release_bytes_bef
     let bytes = Bytes::from(rtdb_format::ipc::write_file(page.schema_ref(), std::slice::from_ref(&page))?);
     let size = bytes.len();
     let (store, key) = published_input(bytes).await?;
-    let spill = spill_region(size as u64);
+    let spill = spill_region(SpillRegion::sealed_size_for(size as u64).unwrap());
     let memory = MemoryBudget::new(8 << 20);
     let retained = memory.scope_with_limit(size);
     let cancellation = CancellationToken::new();
@@ -483,7 +483,7 @@ async fn primary_input_replays_its_consumer_from_spill_after_memory_pressure() -
     let bytes = Bytes::from(rtdb_format::ipc::write_file(page.schema_ref(), std::slice::from_ref(&page))?);
     let size = bytes.len();
     let (store, key) = published_input(bytes).await?;
-    let spill = spill_region(size as u64);
+    let spill = spill_region(SpillRegion::sealed_size_for(size as u64).unwrap());
     let memory = MemoryBudget::new(8 << 20);
     let retained = primary_data_budget(&memory);
     let cancellation = CancellationToken::new();
@@ -637,7 +637,7 @@ async fn compaction_metadata_retains_original_bytes_up_to_the_job_limit() -> Res
     let memory = MemoryBudget::new(8 << 20);
     let retained = memory.scope_with_limit(size);
     let cancellation = CancellationToken::new();
-    let spill = spill_region(size as u64);
+    let spill = spill_region(SpillRegion::sealed_size_for(size as u64).unwrap());
     let first = open_metadata(&store, &key, None, &spill, size as u64, &memory, &retained, &cancellation, None).await?;
     assert!(spill.check_capacity(size as u64).is_ok());
     assert_eq!(retained.used_bytes(), size);
@@ -1047,7 +1047,7 @@ fn retained_compaction_pages_obey_cancellation_and_temporary_byte_limit() {
         entity_key: None, commit_position: 0, origin: None, position: None, recency: None,
         operation: StoredOperation::Delete,
     });
-    let spill = spill_region(1);
+    let spill = spill_region(SpillRegion::sealed_size_for(1).unwrap());
     let staged = || {
         let mut output = MergeOutput::pending(spill.clone(), None, &[], schema.clone());
         for (index, event) in events.iter().enumerate() {
@@ -1061,7 +1061,7 @@ fn retained_compaction_pages_obey_cancellation_and_temporary_byte_limit() {
     let error = staged().normalize(&rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancelled).err().unwrap();
     assert_eq!(error.code, crate::closed().code);
     let error = staged().normalize(&rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).err().unwrap();
-    assert!(error.message.unwrap().contains("Spill byte limit exceeded"));
+    assert!(error.message.as_deref().is_some_and(|message| message.contains("Scratch byte limit exceeded")), "{error:?}");
     assert!(spill.check_capacity(1).is_ok());
     assert_eq!(memory.used_bytes(), 0);
 }
@@ -1090,24 +1090,24 @@ fn normalization_shares_the_disk_limit_with_merge_spill_and_releases_partial_out
     let normalize = |output: MergeOutput| output.normalize(&rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation);
 
     let output = staged(spill_region(u64::MAX));
-    let merge_bytes = std::fs::metadata(spilled_pages(&output).path()).unwrap().len();
+    let merge_bytes = spilled_pages(&output).sealed_bytes();
+    let merge_len = spilled_pages(&output).len();
     let normalized = normalize(output).unwrap();
-    let data_bytes = std::fs::metadata(normalized.data.path()).unwrap().len();
-    let expected = std::fs::read(normalized.metadata.path()).unwrap();
-
-    let exact = merge_bytes + data_bytes + expected.len() as u64;
+    let expected = normalized.metadata.read_all().unwrap();
+    let exact = merge_bytes + normalized.data.sealed_bytes() + normalized.metadata.sealed_bytes();
     let limited = spill_region(exact - 1);
     let error = normalize(staged(limited.clone())).err().unwrap();
-    assert!(error.message.unwrap().contains("Spill byte limit exceeded"));
-    assert!(limited.check_capacity(exact - 1).is_ok());
+    assert!(error.message.as_deref().is_some_and(|message| message.contains("Scratch byte limit exceeded")), "{error:?}");
+    assert_eq!(limited.retained_bytes(), 0);
 
     let limited = spill_region(exact);
     let normalized = normalize(staged(limited.clone())).unwrap();
-    assert_eq!(std::fs::read(normalized.metadata.path()).unwrap(), expected);
-    assert!(limited.check_capacity(merge_bytes).is_ok());
-    assert!(limited.check_capacity(merge_bytes + 1).is_err());
+    assert_eq!(normalized.metadata.read_all().unwrap(), expected);
+    assert_eq!(limited.retained_bytes(), exact - merge_bytes);
+    assert!(limited.check_capacity(merge_len).is_ok());
+    assert!(limited.check_capacity(merge_len + 1).is_err());
     drop(normalized);
-    assert!(limited.check_capacity(exact).is_ok());
+    assert_eq!(limited.retained_bytes(), 0);
     assert_eq!(memory.used_bytes(), 0);
 }
 
@@ -1158,7 +1158,7 @@ fn normalization_reuses_a_spill_page_with_nullable_union_components() {
     let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
 
     let output = layout::normalize(&spill, &rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap();
-    assert_eq!(decoded_compaction_pages(std::fs::read(output.data.path()).unwrap().into()),
+    assert_eq!(decoded_compaction_pages(output.data.read_all().unwrap().into()),
         decoded_compaction_pages(std::fs::read(&reference).unwrap().into()));
     let reference_pages = rtdb_format::page_directory::PageDirectory::capture(&mut File::open(reference).unwrap(), &memory).unwrap();
     let reference_metadata = metadata.write_run_index(&reference_pages, Vec::new()).unwrap().0;
@@ -1230,7 +1230,7 @@ fn normalization_splits_and_coalesces_spill_ranges_without_changing_events() {
         writer.finish().unwrap();
 
         let output = layout::normalize(&spill, &rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap();
-        assert_eq!(decoded_compaction_pages(std::fs::read(output.data.path()).unwrap().into()),
+        assert_eq!(decoded_compaction_pages(output.data.read_all().unwrap().into()),
             decoded_compaction_pages(std::fs::read(&reference).unwrap().into()));
         let reference_pages = rtdb_format::page_directory::PageDirectory::capture(&mut File::open(reference).unwrap(), &memory).unwrap();
         let reference_metadata = metadata.write_run_index(&reference_pages, Vec::new()).unwrap().0;

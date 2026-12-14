@@ -5,21 +5,15 @@ use async_trait::async_trait;
 use rtdb_value::coord::SpaceId;
 use rtdb_format::table_keys::TrieKey;
 use rtdb_fold_persisted::{PartitionState, PartitionValue, history::DbHead, catalog::{BoundedCatalog, PageCache}};
-use rtdb_catalog::{derived::DerivedPublisher, CatalogTrie, TrieCatalog, TrieState, Decision, TableCatalog};
+use rtdb_catalog::{derived::DerivedPublisher, CatalogTrie, TrieCatalog, Decision, TableCatalog};
 use rtdb_format::trie::TrieConfig;
 use rtdb_format::trie::proto::ArtefactRecord;
-use rtdb_catalog::PublishRecord;
+use rtdb_catalog::{PublishRecord, Retirement};
 use rtdb_maintenance::{DerivedLane, SnapshotSource};
 use rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
 fn table() -> TableRef { TableRef::new("public", "docs") }
-fn trie(key: &str, size: i64) -> CatalogTrie {
-    let mut trie = CatalogTrie::notification(key.parse().unwrap(), size, None).unwrap();
-    trie.state = TrieState::Live;
-    trie
-}
-
 fn headed(value: PartitionValue) -> Arc<PartitionState> {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let catalog = BoundedCatalog::empty(SpaceId([0; 32]), value.table_catalog().as_ref().clone(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)));
@@ -42,7 +36,7 @@ impl DerivedPublisher for RecordingPublisher {
 
 #[tokio::test]
 async fn derived_lane_retires_sql_pack_records_when_idle() {
-    let live: TrieKey = "l02-rc-p0-b00".parse().unwrap();
+    let live: TrieKey = "l01-rc-b00".parse().unwrap();
     let stale = ArtefactRecord {
         kind: Some("search".into()),
         definition_ordinal: Some(5),
@@ -52,8 +46,8 @@ async fn derived_lane_retires_sql_pack_records_when_idle() {
         ..Default::default()
     };
     let catalog = TrieCatalog::new(100).unwrap()
-        .with_tries(table(), [trie("l02-rc-p0-b00", 100)], Timestamp(100)).unwrap()
-        .with_artefacts(&table(), [(live.clone(), stale)]);
+        .with_tries(table(), [CatalogTrie::notification(live.clone(), 100, None).unwrap()], Timestamp(100)).unwrap()
+        .with_artefacts(&table(), [(live, stale.clone())]);
     let tables = TableCatalog::default().with_seeded_table(table(), Vec::new()).unwrap();
     let state = headed(PartitionValue::loaded(catalog, tables, None, TrieConfig::default(), rtdb_keys::memory::lineage_keys()));
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
@@ -71,8 +65,10 @@ async fn derived_lane_retires_sql_pack_records_when_idle() {
     ).unwrap();
     let cancellation = CancellationToken::new();
     let running = tokio::spawn(lane.run(cancellation.clone()));
-    let _ = handle.build_all().await;
+    handle.build_all().await.unwrap();
     cancellation.cancel();
     running.await.unwrap().unwrap();
-    assert!(!publisher.0.lock().unwrap().is_empty(), "idle pass retired the dropped search declaration record");
+    let records = publisher.0.lock().unwrap();
+    let [retirement] = records.as_slice() else { panic!("expected one retirement publication") };
+    assert_eq!(retirement.retirements(), [Retirement::of(&stale).unwrap()]);
 }

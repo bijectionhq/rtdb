@@ -624,7 +624,7 @@ mod tests {
         let store = rtdb_unit_store::memory::writer();
         let memory = MemoryBudget::new(64 << 20);
         let seed = rtdb_keys::memory::stats_seed();
-        let database = Uuid::nil();
+        let database = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0001);
         let table = TableRef::new("public", "docs");
         let unrelated = TableRef::new("public", "unrelated");
         let tables = TableCatalog::default().with_entries_for([table.clone(), unrelated.clone()])?;
@@ -694,6 +694,7 @@ mod tests {
         let closed = UnitDigest::of(b"closed");
         let mut erased = LineageErasures::default();
         erased.close_units([closed.0], Timestamp(10 * DAY));
+        erased.due_units([closed.0], Timestamp(10 * DAY));
         let erased = Arc::new(erased);
         let hits = purge.scan(&catalog, &erased, &store, &memory, witnessed).await?;
         assert_eq!(hits.len(), inputs.len());

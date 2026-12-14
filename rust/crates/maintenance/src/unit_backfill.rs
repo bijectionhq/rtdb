@@ -189,8 +189,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_scoped_scan_does_not_read_an_unrelated_iid_page() {
-        use rtdb_format::{ipc::{PageDecoder, pages::ARROW_FILE, write_file}, metadata::MetadataBuilder, table_keys::TrieKey};
-        use rtdb_value::coord::Version;
+        use rtdb_catalog::proto::publication::{File, PhysicalObject};
+        use rtdb_format::{ipc::{PageDecoder, pages::ARROW_FILE, write_file}, metadata::MetadataBuilder,
+            page_directory::PageDirectory, table_keys::TrieKey};
+        use rtdb_unit_store::{object_store::StoredUnit, unit_name::UnitName};
+        use rtdb_value::{coord::Version, object::PhysicalObjectName};
 
         let moving = [0x40; 16];
         let remaining = [0x80; 16];
@@ -199,26 +202,43 @@ mod tests {
         let first = metadata.write_leaf(&pages[0]).unwrap();
         let second = metadata.write_leaf(&pages[1]).unwrap();
         metadata.write_iid_branch([None, Some(first), Some(second), None]).unwrap();
-        let (metadata, statistics) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+        let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+        let memory = MemoryBudget::new(8 << 20);
         let mut data = write_file(pages[0].schema().as_ref(), &pages).unwrap();
+        let directory = PageDirectory::capture_bytes(&data, &memory).unwrap();
+        let (metadata, run_index) = metadata.write_run_index(&directory, Vec::new()).unwrap();
         let tail = data.len() - 10;
         let footer = tail - arrow_ipc::reader::read_footer_length(data[tail..].try_into().unwrap()).unwrap();
         let decoder = PageDecoder::from_footer(&data[footer..tail], footer as u64, None).unwrap();
-        let bad_page = decoder.page_metadata_range(1).unwrap().start as usize;
-        data[bad_page..bad_page + 8].fill(0);
+        let bad_page = decoder.page_range(1).unwrap();
+        data[bad_page.end as usize - 1] ^= 1;
 
-        let trie = CatalogTrie::notification(TrieKey::l0(Version(1)).unwrap(), data.len() as i64, Some(statistics)).unwrap();
+        let store = rtdb_unit_store::memory::writer();
+        let mut names = crate::allocation::FreshNames::new();
+        let unit = |name: PhysicalObjectName| UnitName::new(ObjectKey::new(name.to_string()).unwrap()).unwrap();
+        let object = |name: PhysicalObjectName, stored: StoredUnit| PhysicalObject {
+            sealed: rtdb_catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
+            name: Some(name.history_name().into()), length: Some(stored.length), sha256: Some(stored.sha256.to_vec()), version: None,
+        };
+        let data_name = names.next();
+        let data = object(data_name, store.put_unit(&unit(data_name), &ARROW_FILE, data.into()).await.unwrap());
+        let metadata_name = names.next();
+        let metadata = object(metadata_name, store.put_unit(&unit(metadata_name), &ARROW_FILE, metadata.into()).await.unwrap());
+        let trie = CatalogTrie::published(&File {
+            trie_key: Some(TrieKey::l0(Version(1)).unwrap().to_string()), data: Some(data), metadata: Some(metadata),
+            run_index: Some(run_index.into()), ..File::default()
+        }).unwrap();
         let slug = TableSlug::for_oid(1);
-        let store = Arc::new(rtdb_unit_store::memory::units());
-        rtdb_unit_store::memory::put(&store, &trie.data_key(&slug).unwrap(), &ARROW_FILE, data.into()).await.unwrap();
-        rtdb_unit_store::memory::put(&store, &trie.metadata_key(&slug).unwrap(), &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
         let storage = Arc::new(BufferPool::new(store, 8 << 20, rtdb_effects::system::monotonic()));
-        let memory = MemoryBudget::new(8 << 20);
         let iid = Iid(moving);
         let cell = Cell::At(iid.cell());
         let found = scan_file(&storage, &slug, &trie, &notes(), Locate::Iid, &|candidate| candidate == cell,
             &|first, last| first <= iid && iid <= last, &memory).await.unwrap();
         assert_eq!(found.attaches, BTreeSet::from([(UnitAnchorKey::of(b"unit/moving").unwrap(), cell)]));
+        let remaining = Iid(remaining);
+        let unreadable = scan_file(&storage, &slug, &trie, &notes(), Locate::Iid, &|_| true,
+            &|first, last| first <= remaining && remaining <= last, &memory).await.unwrap_err();
+        assert_eq!(unreadable.code, rtdb_format::errors::FRAME_DIGEST);
     }
 
     /// A table no placement places registers at `Home`, whatever its rows' iids.

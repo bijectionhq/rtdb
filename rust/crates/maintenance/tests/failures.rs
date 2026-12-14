@@ -69,7 +69,7 @@ fn failure_json_has_typed_identity_and_sha256_without_raw_messages_or_arbitrary_
     assert!(!text.contains("secret")); assert!(!text.contains("provider.invalid")); assert!(!text.contains("endpoint"));
     let known = CompactionFailure::new(&table, &output, &Anomaly::from_code(rtdb_value::error::Code::new("test/hash", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "abc"));
     assert_eq!(known.message_sha256.as_deref(), Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
-    let misleading = Anomaly::from_code(rtdb_value::error::Code::new("test/other", rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied)), "PermissionDenied");
+    let misleading = Anomaly::from_code(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(), "PermissionDenied");
     assert!(!CompactionFailure::new(&table, &output, &misleading).permission_denied);
     let invalid = misleading.with_context("operation", "https://secret.invalid".into()).with_context("key", "https://secret.invalid/object".into());
     let invalid = CompactionFailure::new(&table, &output, &invalid);

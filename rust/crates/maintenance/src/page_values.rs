@@ -379,10 +379,15 @@ mod tests {
     }
 
     fn leaf_of(file: &MetadataFile, block: usize) -> Vec<Value> {
-        file.nodes().iter().find_map(|node| match node {
+        let mut values = file.nodes().iter().find_map(|node| match node {
             MetadataNode::Leaf { data_page_index, columns } if *data_page_index == block => Some(columns.values().unwrap().into_owned()),
             _ => None,
-        }).expect("the block has a leaf")
+        }).expect("the block has a leaf");
+        for value in &mut values {
+            let Value::Struct(fields) = value else { panic!("a column statistic is a struct") };
+            fields.retain(|name, value| !matches!(name.as_str(), "bytes" | "date-times") || !matches!(value, Value::Null));
+        }
+        values
     }
 
     fn metadata_of(pages: &[RecordBatch]) -> MetadataFile {

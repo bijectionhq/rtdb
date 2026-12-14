@@ -225,8 +225,8 @@ async fn per_reason_planners_do_not_schedule_erasure_alone_rewrites_above_level_
 #[tokio::test]
 async fn job_edges_preserve_both_authenticated_objects_and_full_database_ids() {
     let mut descriptor = file(1, 0, &[]);
-    let data = ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([0x12; 32]), seq: 1 };
-    let metadata = ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([0x71; 32]), seq: 1 };
+    let data = PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x1212_1212_1212_4212_8212_1212_1212_1212), sequence: 1 }.history_name();
+    let metadata = PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x7171_7171_7171_4171_8171_7171_7171_7171), sequence: 1 }.history_name();
     descriptor.data.as_mut().unwrap().name = Some(data.into());
     let metadata_object = descriptor.metadata.as_mut().unwrap();
     metadata_object.name = Some(metadata.into());

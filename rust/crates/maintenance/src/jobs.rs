@@ -363,9 +363,12 @@ use std::sync::Mutex;
 
     #[tokio::test]
     async fn a_connection_carries_each_request_to_the_builder_and_each_outcome_back() {
+        use rtdb_value::error::{IncorrectKind, Kind};
+
         let record = rtdb_catalog::derived_publication(1, rtdb_value::coord::Version(9), Vec::new()).unwrap();
+        let refused = Kind::Incorrect(IncorrectKind::Invalid).code();
         let builder = Scripted(
-            Mutex::new(vec![Ok(Some(record.clone())), Ok(None), Err(Anomaly::from_code(rtdb_value::error::Code::new("rtdb/test", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "refused"))]),
+            Mutex::new(vec![Ok(Some(record.clone())), Ok(None), Err(Anomaly::from_code(refused.clone(), "refused"))]),
             Mutex::default(),
         );
         let (mut db_writer, mut worker) = tokio::io::duplex(1 << 16);
@@ -377,7 +380,9 @@ use std::sync::Mutex;
             let JobReply::Built(built) = request_job(&mut db_writer, &request("a")).await.unwrap() else { panic!("built") };
             assert_eq!(built, record);
             assert!(matches!(request_job(&mut db_writer, &request("b")).await.unwrap(), JobReply::NotOffered));
-            assert_eq!(request_job(&mut db_writer, &request("c")).await.unwrap_err().code.name, "rtdb/test");
+            let error = request_job(&mut db_writer, &request("c")).await.unwrap_err();
+            assert_eq!(error.code, refused);
+            assert_eq!(error.message.as_deref(), Some("refused"));
             drop(db_writer);
         };
         tokio::join!(served, asked);
