@@ -340,8 +340,8 @@ impl TableCatalog {
 
     /// The oid the next table registered takes: above every oid this registry ever gave, held or renewed away.
     pub fn next_oid(&self) -> Result<u32> {
-        let above_held = match self.entries.values().map(|entry| entry.oid).max() {
-            Some(oid) => oid.checked_add(1).ok_or_else(|| invalid("Table OID space exhausted"))?,
+        let above_held = match self.by_oid.get_max() {
+            Some((oid, _)) => oid.checked_add(1).ok_or_else(|| invalid("Table OID space exhausted"))?,
             None => FIRST_TABLE_OID,
         };
         Ok(self.next_oid.max(above_held).max(FIRST_TABLE_OID))

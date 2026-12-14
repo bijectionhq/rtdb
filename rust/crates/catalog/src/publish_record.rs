@@ -81,6 +81,11 @@ impl publication::File {
     fn check(&self) -> Result<()> {
         self.objects().try_for_each(publication::PhysicalObject::check_seal)?;
         for artefact in &self.artefacts { artefact.check()?; }
+        for section in &self.sections {
+            section.object.as_ref().ok_or_else(|| missing("index section object"))?.checked_name("index section")?;
+            digest(section.identity.clone(), "index section projection identity")?;
+            section.generation.ok_or_else(|| missing("index section table generation"))?;
+        }
         match (&self.unit_set, self.unit_count) {
             (Some(object), Some(count)) if count > 0 => { object.checked_name("unit set")?; }
             (None, None) => {}

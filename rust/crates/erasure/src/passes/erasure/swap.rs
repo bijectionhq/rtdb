@@ -22,6 +22,13 @@ use super::{
 use crate::ErasureStorage;
 use crate::progress::{EraseProgress, EraseProgressRecords};
 
+#[derive(Default)]
+struct CarriedFiles {
+    artefacts: Vec<publication::DerivedFile>,
+    index_backfills: Vec<publication::IndexBackfill>,
+}
+
+
 /// How many times a pass rebuilds an erase whose keyring swap another erase's successor refused, before it leaves the
 /// erase to its next pass.
 pub(super) const MOVED_REBUILDS: usize = 3;
@@ -156,7 +163,12 @@ impl<'a> EraseSwap<'a> {
                             if *previous != source { return Err(super::corrupt("A shared file has conflicting source cuts")); }
                             continue;
                         }
-                        let descriptor = carried.get(&(view.clone(), metadata.clone())).unwrap_or(descriptor);
+                        let mut descriptor = descriptor.as_ref().clone();
+                        if let Some(carried) = carried.get(&(view.clone(), metadata.clone())) {
+                            descriptor.artefacts.clone_from(&carried.artefacts);
+                            descriptor.index_backfills.clone_from(&carried.index_backfills);
+                        }
+                        let descriptor = &descriptor;
                         let held = pages.held_versions(table, &slug, descriptor, &trie).await?;
                         let with_held = held.as_ref().map(|held| super::plan::held_subjects(&subjects, table, &held.versions));
                         let file_subjects = with_held.as_ref().unwrap_or(&subjects);
@@ -233,9 +245,9 @@ impl<'a> EraseSwap<'a> {
     /// The derived files each file view carries, by its data and metadata keys, across every member of `reading` whose
     /// view it is: one patch of the view is followed by all of them, so it drops what any of them shows, a derived file
     /// a fork child published on a file it inherited included.
-    async fn carried(&self, reading: &[&Member], tables: &[TableRef]) -> Result<BTreeMap<(ObjectKey, ObjectKey), Arc<publication::File>>> {
+    async fn carried(&self, reading: &[&Member], tables: &[TableRef]) -> Result<BTreeMap<(ObjectKey, ObjectKey), CarriedFiles>> {
         let plan = ErasePlan::over(&self.storage);
-        let mut carried: BTreeMap<(ObjectKey, ObjectKey), Arc<publication::File>> = BTreeMap::new();
+        let mut carried: BTreeMap<(ObjectKey, ObjectKey), CarriedFiles> = BTreeMap::new();
         for member in reading {
             for catalog in &plan.retained_catalogs(member).await? {
                 for table in tables {
@@ -243,9 +255,7 @@ impl<'a> EraseSwap<'a> {
                     for descriptor in catalog.tries(table).await?.files().iter().map(|entry| &entry.descriptor) {
                         if sealed_object(descriptor.data.as_ref())?.is_none() { continue; }
                         let trie = CatalogTrie::published(descriptor)?;
-                        let view = carried.entry((trie.data_key(&slug)?, trie.metadata_key(&slug)?))
-                            .or_insert_with(|| Arc::clone(descriptor));
-                        let view = Arc::make_mut(view);
+                        let view = carried.entry((trie.data_key(&slug)?, trie.metadata_key(&slug)?)).or_default();
                         for artefact in &descriptor.artefacts {
                             if !view.artefacts.contains(artefact) { view.artefacts.push(artefact.clone()); }
                         }

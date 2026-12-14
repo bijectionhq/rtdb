@@ -338,7 +338,6 @@ impl TableCat {
                 None => return Decision::InputNotLive(derivation.trie()),
             }
         }
-        let recorded = |live: &LiveFile, name: ObjectName| live.descriptor.object_names().any(|held| held == name);
         let fresh_names = |derivation: &crate::Derivation, live: &LiveFile| -> Vec<ObjectName> {
             if let Some(((identity, generation), backfill)) = derivation.backfill() {
                 use publication::index_backfill::Outcome;
@@ -361,7 +360,6 @@ impl TableCat {
             let names = fresh_names(derivation, live);
             (!names.is_empty()).then_some((derivation.trie(), names))
         }).collect();
-        let fresh = || additions.iter().flat_map(|(_, names)| names);
         let retiring = !record.retirements().is_empty() && self.live_files().any(|live| record.retirements().iter()
             .any(|retirement| retires(&live.descriptor, retirement)));
         if additions.is_empty() && !retiring { return Decision::AlreadyApplied; }
@@ -380,8 +378,13 @@ impl TableCat {
                 return Decision::TaintedInput { name, erase };
             }
         }
-        if let Some(&name) = fresh().find(|&&name| self.life_of(&name).is_some() || self.live_files().any(|live| recorded(live, name))) {
-            return Decision::OutputNotFresh(name);
+        if !additions.is_empty() {
+            let names: std::collections::BTreeSet<_> = additions.iter().flat_map(|(_, names)| names.iter().copied()).collect();
+            let reused = self.live_files().flat_map(|live| live.descriptor.object_names())
+                .filter(|name| names.contains(name))
+                .chain(names.iter().copied().filter(|name| self.life_of(name).is_some()))
+                .min();
+            if let Some(name) = reused { return Decision::OutputNotFresh(name); }
         }
         Decision::Applied
     }
