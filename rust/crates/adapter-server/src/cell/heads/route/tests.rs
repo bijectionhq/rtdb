@@ -740,19 +740,19 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
 
 async fn private_restore_retry() {
     use logkeeper::{Condition, RegisterError, Objects, Tag};
-    use logkeeper_contract::{BoxFuture, Refusal};
+    use logkeeper_contract::{BoxFuture, HeadVersion, Refusal};
     use rtdb_fold_persisted::durable_roots::{ColdImage, recovery::Won};
     use rtdb_log::{DatabaseLog, scoped_head::decode_head_record};
     use rtdb_value::coord::TerminalCut;
     use crate::test_support::hosted_cell::HostedCell;
-    use rtdb_history::lineage::restore::{RestoreCutProof, RestoreScopeChange};
+    use rtdb_history::lineage::restore::RestoreScopeChange;
     use rtdb_value::timestamp::Timestamp;
-    use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+    use std::sync::{Mutex, atomic::{AtomicI64, Ordering}};
 
     #[derive(Default)]
     struct PausePublication {
         inner: MemoryRegisters,
-        refuse: AtomicBool,
+        after: Mutex<Option<HeadVersion>>,
     }
 
     impl Objects for PausePublication {
@@ -762,11 +762,12 @@ async fn private_restore_retry() {
 
         fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
             Box::pin(async move {
-                let head = decode_head_record(&bytes);
-                if head.is_some_and(|head| matches!(head.head, Head::Cold(..)))
-                    && self.refuse.swap(false, Ordering::SeqCst)
-                {
-                    return Err(RegisterError::Busy);
+                if let Some(head) = decode_head_record(&bytes).filter(|head| matches!(head.head, Head::Cold(..))) {
+                    let mut after = self.after.lock().unwrap();
+                    if after.is_some_and(|predecessor| head.version > predecessor) {
+                        after.take();
+                        return Err(RegisterError::Busy);
+                    }
                 }
                 self.inner.put_if(key, bytes, condition).await
             })
@@ -805,46 +806,54 @@ async fn private_restore_retry() {
     }).await.unwrap();
     let scope_epoch = database.adapter_writer().await.unwrap().epoch;
     let table = rtdb_typed::model::TableName::new("app", "rows").unwrap();
-    database.adapter_submit(scope_epoch, [1; 32], rtdb_typed::submit::Submit {
+    let order = |key, mutation| rtdb_typed::submit::Submit {
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(db.into_bytes())).bytes(),
-        retry_key: vec![1; 16], guards: Vec::new(),
-        ops: vec![
-            rtdb_typed::submit::Mutation::Define(rtdb_typed::model::TableDef {
-                table: table.clone(),
-                columns: vec![rtdb_typed::model::ColumnDef {
-                    name: "v".to_owned(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: true, backfill: None,
-                }],
-                indexes: Vec::new(), valid_time: false, expires: false, place_by: None,
-            }),
-            rtdb_typed::submit::Mutation::Put {
-                table,
-                row: rtdb_typed::submit::PutRow {
-                    bound_debits: Default::default(),
-                    id: b"k".to_vec(), place: b"public".to_vec(), units: Default::default(),
-                    valid_from: None, valid_to: None, expires: None,
-                    columns: [("v".to_owned(), rtdb_typed::submit::Term::Value(rtdb_typed::model::Value::Utf8("undone".to_owned())))].into(),
-                },
-            },
-        ],
-        alternative: None,
-        within: None,
-    }, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
-    let to = TerminalCut { position: 0, time_micros: None };
+        retry_key: vec![key; 16], guards: Vec::new(), ops: vec![mutation], alternative: None, within: None,
+    };
+    let define = rtdb_typed::submit::Mutation::Define(rtdb_typed::model::TableDef {
+        table: table.clone(),
+        columns: vec![rtdb_typed::model::ColumnDef {
+            name: "v".to_owned(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: true, backfill: None,
+        }],
+        indexes: Vec::new(), valid_time: false, expires: false, place_by: None,
+    });
+    let (retained, _) = database.adapter_submit(scope_epoch, [1; 32], order(1, define),
+        rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(matches!(retained.adapter, Some(rtdb_typed::submit::Evidence::Applied { .. })));
+    let (covered, _) = database.retained_root(None).await.unwrap();
+    assert!(covered >= retained.basis.position());
+    let put = rtdb_typed::submit::Mutation::Put {
+        table,
+        row: rtdb_typed::submit::PutRow {
+            bound_debits: Default::default(),
+            id: b"k".to_vec(), place: b"public".to_vec(), units: Default::default(),
+            valid_from: None, valid_to: None, expires: None,
+            columns: [("v".to_owned(), rtdb_typed::submit::Term::Value(rtdb_typed::model::Value::Utf8("undone".to_owned())))].into(),
+        },
+    };
+    let (undone, _) = database.adapter_submit(scope_epoch, [1; 32], order(2, put),
+        rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(matches!(undone.adapter, Some(rtdb_typed::submit::Evidence::Applied { .. })));
+    assert!(undone.basis.position() > retained.basis.position());
+    let to = TerminalCut { position: retained.basis.position(), time_micros: Some(retained.system_time.0) };
     let parked = database.park_cold().await.unwrap();
     let predecessor = database.seal_parked(parked).await.unwrap();
+    let observed = log.observe_head().await.unwrap();
+    assert_eq!(observed.head, predecessor);
     let retry = [7; 32];
     let change = RestoreScopeChange {
         database: db.into_bytes(), retry_digest: retry, kept_database: None,
-        predecessor_epoch: predecessor.version.0, successor_epoch: predecessor.version.0 + 1,
-        pool: pool_id().name.as_str().into(), cell: cell_id().as_str().into(), cut_time_micros: None, proof: None,
+        predecessor_epoch: observed.writer_epoch, successor_epoch: predecessor.version.0 + 1,
+        pool: pool_id().name.as_str().into(), cell: cell_id().as_str().into(), cut_time_micros: to.time_micros, proof: None,
     };
-    store.refuse.store(true, Ordering::SeqCst);
+    *store.after.lock().unwrap() = Some(predecessor.version);
     let restorer = storage.reader_database(db).await.unwrap();
     let failed = restorer.restore_cold_cut(&log, to, predecessor.version, change.clone(), None).await.unwrap_err();
-    assert!(!store.refuse.load(Ordering::SeqCst), "the restore failed before publication: {failed:?}");
+    assert!(store.after.lock().unwrap().is_none(), "the restore failed before publication: {failed:?}");
     drop(restorer);
     assert_eq!(log.head_with_epoch().await, Err(Refusal::Busy));
     let (_, prepared) = registers.restore_state(&log.db, retry, change.predecessor_epoch).await.unwrap().unwrap();
+    assert!(prepared.version > predecessor.version && matches!(prepared.value, Head::Cold(_)));
 
     let other = connect(2);
     let restarted = storage.reader_database(db).await.unwrap();
