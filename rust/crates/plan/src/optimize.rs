@@ -1313,7 +1313,8 @@ mod tests {
 
     #[test]
     fn a_pushed_selection_can_make_the_larger_table_the_smaller_build() {
-        let [a, b] = [0, 1].map(field);
+        let [a, mut b] = [0, 1].map(field);
+        b.data_type = LogicalType::Scalar(ScalarType::I32);
         let range = conjunction(vec![
             Expr::binary(BinaryOp::GtEq, a.expression(), Expr::Literal(Value::I64(7))),
             Expr::binary(BinaryOp::Lt, a.expression(), Expr::Literal(Value::I64(12))),

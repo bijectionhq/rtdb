@@ -552,6 +552,7 @@ entity SealedSnapshotRead {
 -- Every partitioned run uses the statement spill region and its temporary-file limit.
 -- The planner may connect inner join inputs using a transitive equality between columns of the same exact type.
 -- A typed literal or parameter constraint can filter other columns in the same inner join equality class.
+-- A physical plan explanation includes the build-side evidence, window input order, and row-number bound where the corresponding strategy was selected.
 -- Independent IID ranges from different files may resolve concurrently under a bounded scan window.
 -- Scan pushdowns apply to every candidate range before it is assigned to a worker.
 -- If concurrent range resolution exhausts memory, the admitted ranges are retried sequentially before any result from that window is delivered.

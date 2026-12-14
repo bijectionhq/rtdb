@@ -116,6 +116,7 @@ impl ExplainWork {
         Ok(WorkValue { value: Value::Keyword(Keyword::from_name(text.text)), final_buffers, work: self })
     }
     fn null(&self) -> WorkValue<'_> { WorkValue { value: Value::Null, final_buffers: 0, work: self } }
+    fn count(&self, value: u64) -> WorkValue<'_> { WorkValue { value: Value::U64(value), final_buffers: 0, work: self } }
     fn boolean(&self, value: bool) -> WorkValue<'_> { WorkValue { value: Value::Bool(value), final_buffers: 0, work: self } }
     fn list<'work>(&'work self, mut values: ScratchVec<'work, WorkValue<'work>>) -> Result<WorkValue<'work>> {
         self.check(values.work)?;
@@ -502,7 +503,14 @@ fn describe<'work>(physical: &PhysicalNode, work: &'work ExplainWork) -> Result<
             for predicate in &scan.predicates { predicates.push(form(predicate, &columns, work)?)?; }
             map(work, [("table", text(table)?), ("columns", names), ("predicates", strings(work, predicates)?), ("access-path", text(work.copy_text(access_path(source, path))?)?)])?
         }
-        Op::Filter { predicate, .. } => map(work, [("predicate", text(expression(predicate)?)?)])?,
+        Op::Filter { predicate, row_number_limit } => {
+            let mut fields = WorkMap::new(work);
+            fields.insert("predicate", text(expression(predicate)?)?)?;
+            if let Some(limit) = row_number_limit {
+                fields.insert("row-number-limit", work.count(limit.count as u64))?;
+            }
+            fields.finish()?
+        }
         Op::SortLimit { order_by, offset, fetch, .. } => {
             let mut fields = WorkMap::new(work);
             if !order_by.is_empty() { fields.insert("order-specs", text(orders(order_by, &input_columns, work)?)?)?; }
@@ -523,9 +531,21 @@ fn describe<'work>(physical: &PhysicalNode, work: &'work ExplainWork) -> Result<
             ])?
         }
         Op::Join { kind: JoinKind::Cross, .. } => work.null(),
-        Op::Join { condition, .. } => {
+        Op::Join { condition, evidence, .. } => {
             let [left, right] = physical.children() else { unreachable!("a join has two inputs") };
-            map(work, [("condition", text(join_conditions(condition.as_ref(), left.schema(), right.schema(), &input_columns, work)?)?)])?
+            let mut fields = WorkMap::new(work);
+            fields.insert("condition", text(join_conditions(condition.as_ref(), left.schema(), right.schema(), &input_columns, work)?)?)?;
+            if let Some(evidence) = evidence {
+                let rows = |count: Option<u64>| count.map_or_else(|| work.null(), |count| work.count(count));
+                let side = if evidence.build_left { "left" } else { "right" };
+                fields.insert("join-evidence", map(work, [
+                    ("build-side", text(work.copy_text(side)?)?),
+                    ("build-rows", rows(evidence.build_rows)),
+                    ("probe-rows", rows(evidence.probe_rows)),
+                    ("reason", text(work.copy_text(evidence.reason.as_str())?)?),
+                ])?)?;
+            }
+            fields.finish()?
         }
         Op::Aggregate { groups, aggregates, .. } => {
             let mut group_values = ScratchVec::new(work);
@@ -540,7 +560,7 @@ fn describe<'work>(physical: &PhysicalNode, work: &'work ExplainWork) -> Result<
             }
             map(work, [("group-by", groups), ("aggregates", work.list(aggregate_values)?)])?
         }
-        Op::Window { partition_by, order_by, expressions, .. } => {
+        Op::Window { partition_by, order_by, expressions, input_order } => {
             let mut partitions = ScratchVec::new(work);
             for id in partition_by { partitions.push(column(*id, &input_columns, work)?)?; }
             let partition = strings(work, partitions)?;
@@ -561,7 +581,19 @@ fn describe<'work>(physical: &PhysicalNode, work: &'work ExplainWork) -> Result<
                 };
                 windows.push(work.list_array([text(work.copy_text(&window.field.name)?)?, text(function)?])?)?;
             }
-            map(work, [("partition-by", partition), ("order-by", text(order)?), ("window-functions", work.list(windows)?)])?
+            let mut fields = WorkMap::new(work);
+            fields.insert("partition-by", partition)?;
+            fields.insert("order-by", text(order)?)?;
+            fields.insert("window-functions", work.list(windows)?)?;
+            if let Some(input_order) = input_order {
+                let input = physical.children().first().expect("a window has one input");
+                let mut keys = ScratchVec::new(work);
+                for &(position, _) in &input_order.keys {
+                    keys.push(column(input.schema().fields()[position].id, &input_columns, work)?)?;
+                }
+                fields.insert("input-order", strings(work, keys)?)?;
+            }
+            fields.finish()?
         }
         Op::List { expr, element, .. } => {
             let expression = expression(expr)?;
@@ -1097,6 +1129,49 @@ mod rendering_tests {
         let descriptor = describe(&lower(cross), &work).unwrap();
         assert_eq!(descriptor.op, "cross-join");
         assert_eq!(descriptor.explanation.value, Value::Null);
+    }
+
+    #[test]
+    fn explain_renders_join_evidence_and_window_strategies_when_planned() {
+        let memory = MemoryBudget::new(1 << 20);
+        let work = work(&memory);
+        let field = |id, name: &str| Field {
+            id: ColumnId(id), name: name.into(), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::I64),
+        };
+        let (part, ordered, rank) = (field(0, "p"), field(1, "o"), field(2, "rn"));
+        let values = |field: &Field| Arc::new(Relation::new(Schema::new(vec![field.clone()]).unwrap(),
+            RelationNode::Values { rows: vec![vec![Expr::Literal(Value::I64(1))]] }).unwrap());
+        let left = values(&part);
+        let right = values(&ordered);
+        let condition = Expr::binary(BinaryOp::Eq, part.expression(), ordered.expression());
+        let join = Arc::new(Relation::join(left, right, JoinKind::Inner, Some(condition)).unwrap());
+        let children = join.children().into_iter().map(|child| lower(Arc::clone(child))).collect();
+        let physical = PhysicalNode::with_inputs(join, children, &|_| ScanPath::Full, Some(crate::JoinPlanEvidence {
+            build_left: false, build_rows: Some(1), probe_rows: None, reason: crate::JoinBuildReason::KnownInput,
+        }));
+        let Value::Struct(fields) = describe(&physical, &work).unwrap().explanation.value else { panic!("Expected join attributes") };
+        let Value::Struct(evidence) = &fields["join-evidence"] else { panic!("Expected join evidence") };
+        assert_eq!(evidence["build-side"], Value::Utf8("right".into()));
+        assert_eq!(evidence["build-rows"], Value::U64(1));
+        assert_eq!(evidence["probe-rows"], Value::Null);
+        assert_eq!(evidence["reason"], Value::Utf8("known-input".into()));
+
+        let input = Arc::new(Relation::new(Schema::new(vec![part.clone(), ordered.clone()]).unwrap(),
+            RelationNode::Values { rows: vec![vec![Expr::Literal(Value::I64(1)), Expr::Literal(Value::I64(2))]] }).unwrap());
+        let schema = input.schema().concat(&Schema::new(vec![rank.clone()]).unwrap()).unwrap();
+        let order = |field: &Field| crate::SortExpr { expr: field.expression(), descending: false, nulls_first: false };
+        let window = |input| Arc::new(Relation::new(schema.clone(), RelationNode::Window {
+            input, partition_by: vec![part.id], order_by: vec![order(&ordered)],
+            expressions: vec![crate::WindowExpr { field: rank.clone(), function: crate::WindowFunction::RowNumber }],
+        }).unwrap());
+        let bounded = window(Arc::clone(&input)).filter(Expr::binary(BinaryOp::Lt, rank.expression(), Expr::Literal(Value::I64(5)))).unwrap();
+        let Value::Struct(fields) = describe(&lower(bounded), &work).unwrap().explanation.value else { panic!("Expected filter attributes") };
+        assert_eq!(fields["row-number-limit"], Value::U64(4));
+
+        let sorted = Arc::new(input.sort(vec![order(&part), order(&ordered)]).unwrap());
+        let Value::Struct(fields) = describe(&lower(window(sorted)), &work).unwrap().explanation.value else { panic!("Expected window attributes") };
+        assert_eq!(fields["input-order"], Value::list(vec![Value::Utf8("p".into()), Value::Utf8("o".into())]));
     }
 
     #[test]
