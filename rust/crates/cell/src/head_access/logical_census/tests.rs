@@ -571,7 +571,9 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     ).await.unwrap() else { panic!("expected a selected move") };
     let authority = MoveAuthority::Route(stamp);
     assert!(matches!(source.move_out(empty_db, to.clone(), &authority).await.unwrap(), LifecycleOutcome::Moved { to_pool, .. } if to_pool == to));
-    assert!(matches!(destination.adopt(empty_db, Some(&DatabaseName::parse("empty").unwrap()), from.clone(), &authority).await.unwrap(), LifecycleOutcome::Moved { .. }));
+    assert!(matches!(destination.adopt(empty_db, None, from.clone(), &authority).await.unwrap(), LifecycleOutcome::Moved { .. }));
+    assert_eq!(records.publish_route_move(&cell_name, &from, empty_db, &order).await.unwrap(), Some(stamp));
+    source.mark_moved(empty_db, None, to.clone(), &authority).await.unwrap();
     let empty_adopted = empty_to_db.head().await.unwrap();
     assert!(matches!(
         ColdImage::of_cold_head(&empty_adopted.value).unwrap().decode().unwrap(),
