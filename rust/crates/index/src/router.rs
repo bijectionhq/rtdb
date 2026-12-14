@@ -4,13 +4,12 @@ use std::{cmp::Ordering, collections::{BTreeMap, BinaryHeap}};
 
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, order::TotalF64};
 
-use super::projection::VectorRouting;
+use super::projection::{MAX_DIMENSIONS, VectorRouting};
 
 const MAGIC: &[u8] = b"RTDBROUTER\x01";
 const MIN_LEAF: usize = 64;
 pub const FLAT_POPULATION: usize = 256;
 const MAX_DEPTH: usize = 10;
-const MAX_DIMENSIONS: usize = 4096;
 pub const MAX_CALIBRATION_SAMPLE: usize = 1024;
 const MAX_CALIBRATION_PROBES: usize = 16;
 const MAX_CALIBRATION_NEIGHBOURS: usize = 128;
@@ -42,7 +41,7 @@ impl RouterModel {
     /// Learn deterministic cosine splits from the supplied population of one place.
     /// A tie across a split is kept together, even if this prevents creating two minimum-size clusters.
     pub fn train(dimensions: usize, population: &[&[f32]]) -> Result<Option<Self>> {
-        if !(1..=MAX_DIMENSIONS).contains(&dimensions) { return Err(invalid_model()); }
+        if !(1..=usize::from(MAX_DIMENSIONS)).contains(&dimensions) { return Err(invalid_model()); }
         if population.len() <= FLAT_POPULATION { return Ok(None); }
         let mut points = population.iter().map(|point| {
             if point.len() != dimensions { return Err(invalid_model()); }
@@ -75,7 +74,7 @@ impl RouterModel {
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut bytes = bytes.strip_prefix(MAGIC).ok_or_else(invalid_model)?;
         let dimensions = usize::from(u16::from_be_bytes(take(&mut bytes).ok_or_else(invalid_model)?));
-        if !(1..=MAX_DIMENSIONS).contains(&dimensions) { return Err(invalid_model()); }
+        if !(1..=usize::from(MAX_DIMENSIONS)).contains(&dimensions) { return Err(invalid_model()); }
         let (root, count) = Node::decode(&mut bytes, dimensions, MAX_DEPTH).ok_or_else(invalid_model)?;
         if count <= FLAT_POPULATION as u64 || matches!(root, Node::Leaf { .. }) {
             return Err(invalid_model());

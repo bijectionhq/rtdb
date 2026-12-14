@@ -14,6 +14,8 @@ value Projection {
     vector: Boolean
 }
 
+-- A projection declares distinct columns within its filter list and within its partition list.
+-- A vector projection declares between 1 and 4,096 dimensions, inclusive.
 -- A version is named by its entity's iid and the event that wrote it (system time, transaction version and ordinal), so an erase names the
 -- entries it hides exactly as it names the rows.
 value RowVersion {

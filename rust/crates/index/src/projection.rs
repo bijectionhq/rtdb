@@ -1,6 +1,6 @@
 //! A projection: one declared index and the pure function from one row version to its derived entries.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_value::index_key::{FieldValue, KeyRange, ordered_bytes, ordered_field, ordered_place, prefix_range};
 use rtdb_text::Analyzer;
@@ -208,6 +208,9 @@ pub const TEXT_TERM: u8 = 1;
 
 /// Learned place cells with ordered generation and path keys, and a data-independent one-bit code.
 const VECTOR_RECIPE: &[u8] = b"place-ivf-v1/one-bit-sign-v1";
+
+/// The widest vector a projection and its router can encode.
+pub const MAX_DIMENSIONS: u16 = 4096;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SumColumn {
@@ -474,8 +477,9 @@ impl Projection {
         signed
     }
 
-    /// Refuses a projection whose kind has no column, or whose summed columns repeat.
+    /// Checks the column declarations and the domains encoded by a projection.
     pub fn validate(&self) -> Result<()> {
+        let invalid = |message| Anomaly::from_code(crate::errors::INVALID_PROJECTION, message);
         let empty = match &self.kind {
             Kind::Ordered(Ordered::Rows { columns } | Ordered::SlicedRows { columns } | Ordered::SqlRows { columns }) =>
                 columns.is_empty() || columns.iter().any(String::is_empty),
@@ -483,14 +487,31 @@ impl Projection {
                 | Ordered::ExpiryFoldedTotal { group_by, .. }) => group_by.iter().any(String::is_empty),
             Kind::Ordered(Ordered::TotalClearance { scope, column }) => column.is_empty() || scope.iter().any(String::is_empty),
             Kind::Text { column, .. } | Kind::SqlText { column, .. } | Kind::Spatial { column, .. } => column.is_empty(),
-            Kind::Vector { column, dimensions, encoding, .. } => column.is_empty() || *dimensions == 0
-                || matches!(encoding, VectorEncoding::Typed { model: Some(model) } if model.is_empty()),
+            Kind::Vector { column, dimensions, encoding, .. } => {
+                if !(1..=MAX_DIMENSIONS).contains(dimensions) {
+                    return Err(invalid("An index projection has an invalid vector dimension"));
+                }
+                column.is_empty() || matches!(encoding, VectorEncoding::Typed { model: Some(model) } if model.is_empty())
+            }
         };
-        let mut sums: Vec<_> = self.sums.iter().map(SumColumn::name).collect();
-        sums.sort();
-        sums.dedup();
-        if empty || sums.len() != self.sums.len() {
-            return Err(Anomaly::from_code(crate::errors::INVALID_PROJECTION, "An index projection names no column, or sums a column twice"));
+        if empty {
+            return Err(invalid("An index projection has an empty column or model declaration"));
+        }
+        let mut sums = BTreeSet::new();
+        for sum in &self.sums {
+            if let SumColumn::Decimal { precision, scale, .. } = sum
+                && (!(1..=38).contains(precision) || scale > precision)
+            {
+                return Err(invalid("An index projection has an invalid Decimal precision or scale"));
+            }
+            if !sums.insert(sum.name()) {
+                return Err(invalid("An index projection sums a column twice"));
+            }
+        }
+        if [&self.filters, &self.partitions].into_iter().any(|fields| {
+            fields.iter().collect::<BTreeSet<_>>().len() != fields.len()
+        }) {
+            return Err(invalid("An index projection repeats a filter or partition column"));
         }
         Ok(())
     }
@@ -630,6 +651,43 @@ mod tests {
             assert_eq!(VersionId::decode(&bytes.try_into().unwrap()), version);
         }
         assert!(low < high);
+    }
+
+    #[test]
+    fn decimal_measures_require_bounded_precision_and_scale() {
+        let total = |precision, scale| Projection {
+            sums: vec![SumColumn::Decimal { column: "cost".into(), precision, scale }],
+            ..projection(Kind::Ordered(Ordered::Total { group_by: Vec::new() }))
+        };
+        for (precision, scale) in [(0, 0), (39, 0), (1, 2)] {
+            assert_eq!(total(precision, scale).validate().unwrap_err().code, crate::errors::INVALID_PROJECTION);
+        }
+        assert!(total(1, 0).validate().is_ok());
+        assert!(total(38, 38).validate().is_ok());
+    }
+
+    #[test]
+    fn vector_dimensions_must_fit_the_router() {
+        let vector = |dimensions| projection(Kind::Vector {
+            column: "embedding".into(), dimensions, encoding: VectorEncoding::SqlCosine,
+            router: RouterScheme::LearnedPerPlace,
+        });
+        for dimensions in [0, MAX_DIMENSIONS + 1] {
+            assert_eq!(vector(dimensions).validate().unwrap_err().code, crate::errors::INVALID_PROJECTION);
+        }
+        assert!(vector(1).validate().is_ok());
+        assert!(vector(MAX_DIMENSIONS).validate().is_ok());
+    }
+
+    #[test]
+    fn filter_and_partition_lists_each_require_distinct_columns() {
+        let base = projection(Kind::Spatial { column: "point".into(), encoding: SpatialEncoding::TypedPoint });
+        let duplicated = vec!["region".into(), "zone".into(), "region".into()];
+        let repeated_filter = Projection { filters: duplicated.clone(), ..base.clone() };
+        let repeated_partition = Projection { partitions: duplicated, ..base };
+        for projection in [repeated_filter, repeated_partition] {
+            assert_eq!(projection.validate().unwrap_err().code, crate::errors::INVALID_PROJECTION);
+        }
     }
 
     #[test]
