@@ -9,8 +9,9 @@ from pathlib import Path
 import sys
 
 
-EFFECTS = frozenset({"read", "stage", "order", "release"})
-ORIGINS = frozenset({"client", "host"})
+PROTECTED_EFFECTS = frozenset({"read", "stage", "order", "release"})
+EFFECTS = PROTECTED_EFFECTS | {"public-release"}
+ORIGINS = frozenset({"public", "client", "host"})
 PREMISES = {"client": "permit", "host": "internal"}
 
 
@@ -27,7 +28,7 @@ def fail(message):
 
 def effects(values, path):
     selected = frozenset(values)
-    if not selected <= EFFECTS or len(selected) != len(values):
+    if not selected <= PROTECTED_EFFECTS or len(selected) != len(values):
         fail(f"{path} has invalid effect names")
     return selected
 
@@ -128,12 +129,18 @@ def check(graph, policy):
             if authority_type in constructors and state.origin not in constructors[authority_type].get(symbol, ()):
                 kind = f"unreviewed-constructor:{authority_type}"
                 problems.setdefault((symbol, kind), chain(state, reached))
-        if node.get("effect") and node["effect"] not in admitted:
-            problem(f"unmediated-{node['effect']}")
+        effect = node.get("effect")
+        if effect in PROTECTED_EFFECTS and effect not in admitted:
+            if state.origin == "public":
+                problems.setdefault((symbol, f"public-entered-{effect}"), chain(state, reached))
+            else:
+                problem(f"unmediated-{effect}")
+        if effect == "public-release" and state.origin != "public":
+            problems.setdefault((symbol, f"{state.origin}-entered-public-release"), chain(state, reached))
         for site in node.get("unresolved", ()):
             problem(f"unresolved:{site}")
         if "authority" in boundary:
-            if boundary["authority"] != PREMISES[state.origin]:
+            if boundary["authority"] != PREMISES.get(state.origin):
                 problem(f"{state.origin}-entered-{boundary['authority']}")
             else:
                 admitted = admitted | effects(boundary["allows"], symbol)

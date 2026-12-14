@@ -12,7 +12,7 @@ def policy():
     return {"profiles": {"hosted": {
         "artifact": "rtdb",
         "features": ["hosted"],
-        "entrypoints": {"receive": "client", "compact": "host"},
+        "entrypoints": {"receive": "client", "compact": "host", "health": "public"},
         "constructors": {
             "Authorized": {"authorize": ["client"]},
             "AnswerRelease": {"finalize": ["client"]},
@@ -24,13 +24,14 @@ def policy():
             "read_with_job": {"authority": "internal", "consumes": "MaintenanceRead", "allows": ["read"]},
             "read_store": {"effect": "read"},
             "send": {"effect": "release"},
+            "send_health": {"effect": "public-release"},
         },
     }}}
 
 
 def graph():
     compiled = {
-        "profile": "hosted", "artifact": "rtdb", "features": ["hosted"], "entrypoints": ["receive", "compact"],
+        "profile": "hosted", "artifact": "rtdb", "features": ["hosted"], "entrypoints": ["receive", "compact", "health"],
         "functions": {
             "receive": {"calls": ["authorize", "read_with_permit", "finalize", "release_with_permit"]},
             "authorize": {"calls": [], "constructs": ["Authorized"]},
@@ -42,6 +43,8 @@ def graph():
             "compact": {"calls": ["mint_job", "read_with_job"]},
             "mint_job": {"calls": [], "constructs": ["MaintenanceRead"]},
             "read_with_job": {"calls": ["read_store"], "consumes": "MaintenanceRead"},
+            "health": {"calls": ["send_health"]},
+            "send_health": {"calls": [], "effect": "public-release"},
         },
     }
     for node in compiled["functions"].values():
@@ -64,6 +67,25 @@ class CallGraphTests(unittest.TestCase):
         compiled["functions"]["receive"]["calls"] = ["send"]
         failures, _ = check(compiled, policy())
         self.assertIn(("send", "unmediated-release"), failures)
+
+    def test_mutant_public_probe_uses_an_operator_database_read(self):
+        compiled = graph()
+        compiled["functions"]["health"]["calls"].append("read_with_permit")
+        failures, _ = check(compiled, policy())
+        self.assertIn(("read_with_permit", "public-entered-permit"), failures)
+        self.assertEqual(failures["read_store", "public-entered-read"], ("health", "read_with_permit", "read_store"))
+
+    def test_mutant_public_probe_uses_a_protected_sink(self):
+        compiled = graph()
+        compiled["functions"]["health"]["calls"] = ["send"]
+        failures, _ = check(compiled, policy())
+        self.assertEqual(failures["send", "public-entered-release"], ("health", "send"))
+
+    def test_mutant_a_cached_client_response_uses_the_public_sink(self):
+        compiled = graph()
+        compiled["functions"]["receive"]["calls"] = ["send_health"]
+        failures, _ = check(compiled, policy())
+        self.assertEqual(failures["send_health", "client-entered-public-release"], ("receive", "send_health"))
 
     def test_mutant_client_enters_internal_job(self):
         compiled = graph()

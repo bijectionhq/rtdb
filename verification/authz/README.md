@@ -10,7 +10,10 @@ Set `RUSTC_WORKSPACE_WRAPPER` to the compiled wrapper when building the artifact
 `call_graph.py POLICY --mir PROFILE DIRECTORY` links the exports for each profile and walks the resulting graph.
 The policy lists exact workspace crate features, the artifact crate, its entrypoints, reviewed authority consumers and terminal effects.
 The profile must account for every workspace crate in that export directory.
-The entrypoint map classifies each listener and each standalone egress or maintenance entry as `client` or `host`.
+The entrypoint map classifies each listener and each standalone egress or maintenance entry as `public`, `client`, or `host`.
+Public entrypoints can use a reviewed `public-release` sink for process-owned health or public discovery.
+Any path from a public entrypoint to a protected effect blocks qualification, even through a client or host authority consumer.
+Only public entrypoints can use a public sink, including when a client answer comes from a cache.
 Any extra compiled external symbol must also be classified.
 Each profile declares `constructors` for every consumed authority type, using the nominal type name before its generic arguments.
 Each constructor entry binds a compiled definition path to its permitted entrypoint origins.

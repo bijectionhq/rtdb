@@ -61,6 +61,7 @@ entity TrustAuthority {
 entity AuthorizedAction {
     -- Qualification checks that each reachable Permit constructor is approved for the active deployment profile and entrypoint origin.
     -- Client paths cannot construct host maintenance authority.
+    -- Public health and discovery paths reach only public release and facts from their public source.
     token: CapabilityToken
     required_right: Right
     target_pool: PoolId
