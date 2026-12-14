@@ -290,6 +290,13 @@ fn a_put_writes_its_place_change_unit_and_expiry_entries_beside_the_row() {
     let put = row(b"a", &[b"u1", b"u2"], Some(900));
     let ops = lower(&[adapter::Write::Put { table: table(), row: put.clone() }], &BTreeSet::new(), 7, Timestamp(20), &|_| false).unwrap();
     let place = put.place.clone();
+    let interval = ops.iter().find_map(|op| match op {
+        LoweredOp::Row(RowEffect::Put { table: written, rows, .. }) if *written == table().table_ref() => {
+            rows[0].valid.as_ref()
+        }
+        _ => None,
+    });
+    assert!(matches!(interval, Some(ValidTime::Literal(valid)) if *valid == rtdb_value::time::Interval::ALL));
     assert_eq!(written(&ops), BTreeSet::from([
         (table().table_ref(), put.key(), 0),
         (Index::Places.of(&table()), index::places_key(&place), 0),

@@ -134,11 +134,7 @@ pub(in crate::transact) fn lower(
             adapter::Write::Put { table, row } => {
                 let is_placed = placed(&table.table_ref()) || defined_placed.contains(&table.table_ref());
                 let stored = cells::cells(row)?;
-                let valid = if row.valid == typed::ValidTime::ALWAYS {
-                    from_commit()?
-                } else {
-                    ValidTime::Literal(Interval::from_micros(row.valid.from, row.valid.to.unwrap_or(i64::MAX))?)
-                };
+                let valid = ValidTime::Literal(Interval::from_micros(row.valid.from, row.valid.to.unwrap_or(i64::MAX))?);
                 ops.push(LoweredOp::Row(put(table.table_ref(), &row.key(), stored, Some(valid))));
                 // An escrowed bound's rows are read by key alone and declare no index (SHARD-v2 R59): a block lies at its own
                 // shard, and no index entry of it lies anywhere else.
