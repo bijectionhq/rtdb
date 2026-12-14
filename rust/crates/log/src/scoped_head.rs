@@ -32,8 +32,7 @@ const HEADER_SIZE: usize = 16;
 const MAX_HEAD_CAS_ATTEMPTS: usize = 16;
 
 pub(crate) fn requires_terminal_predecessor(next: &Next) -> bool {
-    matches!(next, Next::End(Ending::Terminal { memo, .. }) if !memo.is_empty())
-        || matches!(next, Next::End(Ending::Split { .. }))
+    matches!(next, Next::End(_))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,6 +49,7 @@ struct ActiveScopes {
     restoring: Vec<(u64, RestoreTurn)>,
     rolling: Vec<(u64, SegmentId, [u8; 32])>,
     parks: Vec<(u64, ParkBinding)>,
+    terminal: Vec<(u64, DbRef, Ending, PreparedTerminal)>,
     moves: Vec<(u64, DbRef, HeadVersion)>,
     restore_row_deadlines: Vec<(u64, DbRef, RowDeadlineRoots)>,
     fork_row_deadlines: Vec<(u64, DbRef, Digest32, RowDeadlineRoots)>,
@@ -75,6 +75,7 @@ enum ScopeKind {
     Restore,
     Roll,
     ParkCut,
+    Terminal,
     Move,
     RestoreRowDeadlines,
     ForkRowDeadlines,
@@ -95,6 +96,7 @@ impl Drop for ScopedHeadGuard {
             ScopeKind::Restore => scopes.restoring.retain(|(id, _)| *id != self.id),
             ScopeKind::Roll => scopes.rolling.retain(|(id, _, _)| *id != self.id),
             ScopeKind::ParkCut => scopes.parks.retain(|(id, _)| *id != self.id),
+            ScopeKind::Terminal => scopes.terminal.retain(|(id, ..)| *id != self.id),
             ScopeKind::Move => scopes.moves.retain(|(id, _, _)| *id != self.id),
             ScopeKind::RestoreRowDeadlines => scopes.restore_row_deadlines.retain(|(id, _, _)| *id != self.id),
             ScopeKind::ForkRowDeadlines => scopes.fork_row_deadlines.retain(|(id, _, _, _)| *id != self.id),
@@ -422,7 +424,8 @@ impl ScopedHeadRegisters {
         let _ = self.source.set(BoundLog { client: Arc::downgrade(log), scope, roots, root_time });
     }
 
-    /// Plans the End under Logkeeper's law and writes it once at the prepared Cold predecessor.
+    /// Seals an End with its evidence at the exact keeper predecessor.
+    /// The native Hot transition retains Logkeeper's quorum recovery and loss judgment.
     pub(crate) async fn seal_terminal_at(
         &self, db: &DbRef, predecessor: HeadVersion, next: Next, envelope: Bytes, verifier: &dyn IdentityVerifier,
     ) -> WriteResult<Sealed> {
@@ -435,8 +438,18 @@ impl ScopedHeadRegisters {
         if observed.head.version != predecessor || observed.head.pool != db.pool {
             return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
         }
-        if !matches!(&observed.head.value, Head::Cold(_)) || !requires_terminal_predecessor(&next) {
-            return Err(Refusal::InvalidBasis.into());
+        let Next::End(ending) = &next else { return Err(Refusal::InvalidBasis.into()); };
+        match &observed.head.value {
+            Head::Hot { .. } => {
+                let control = self.prepare_control(db, crate::head_annex::ControlKind::Terminal, envelope)
+                    .await.map_err(read_error)?;
+                let prepared = PreparedTerminal { predecessor, control };
+                let _terminal = self.scope_terminal(db, ending, prepared)?;
+                let log = bound.client.upgrade().ok_or_else(unknown)?;
+                return log.seal(db, predecessor, next).await;
+            }
+            Head::Cold(_) if !matches!(ending, Ending::Lost { .. }) => {}
+            _ => return Err(Refusal::InvalidBasis.into()),
         }
         let register = observed.register.as_ref().ok_or_else(unknown)?;
         let mut record = HeadRecord::decode(&register.raw).ok_or(Refusal::Corrupted)?;
@@ -461,6 +474,23 @@ impl ScopedHeadRegisters {
             Err(RegisterError::Ambiguous) => Err(unknown()),
             Err(error) => Err(read_error(error).into()),
         }
+    }
+
+    fn scope_terminal(&self, db: &DbRef, ending: &Ending, prepared: PreparedTerminal) -> ReadResult<ScopedHeadGuard> {
+        let mut scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if scopes.terminal.iter().any(|(_, target, ..)| target.same_database(db)) {
+            return Err(Refusal::Busy);
+        }
+        let id = Self::alloc_scope_id(&mut scopes);
+        scopes.terminal.push((id, db.clone(), ending.clone(), prepared));
+        Ok(ScopedHeadGuard { scopes: Arc::clone(&self.scopes), kind: ScopeKind::Terminal, id })
+    }
+
+    fn terminal_binding(&self, db: &DbRef, head: &Head) -> Option<PreparedTerminal> {
+        let scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        scopes.terminal.iter().find_map(|(_, target, ending, prepared)| {
+            (target == db && ending.settled_by(head)).then_some(*prepared)
+        })
     }
 
     pub(crate) fn scope_move(&self, db: DbRef, version: HeadVersion) -> ReadResult<ScopedHeadGuard> {
@@ -1302,8 +1332,8 @@ impl ScopedHeadRegisters {
                 }
             };
             if key != head_key(&next.db) { return Err(malformed()); }
-            let prepared_end = matches!(&next.head, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if !memo.is_empty())
-                || matches!(&next.head, Head::End { cause: EndCause::Split { .. }, .. });
+            let terminal = terminal.or_else(|| self.terminal_binding(&next.db, &next.head));
+            let prepared_end = matches!(&next.head, Head::End { .. });
             if prepared_end {
                 let PreparedTerminal { predecessor, .. } = terminal.ok_or(RegisterError::Ambiguous)?;
                 if predecessor.0.checked_add(1) != Some(next.version.0) {
@@ -1345,13 +1375,18 @@ impl ScopedHeadRegisters {
                 if !prepared_end { return Err(malformed()); }
                 if prior.as_deref().is_some_and(|bytes| bytes.starts_with(RESTORE_TAG))
                     || !before.as_ref().is_some_and(|(current, ..)| {
-                        current.db == next.db && current.version == predecessor && matches!(&current.head, Head::Cold(_))
+                        current.db == next.db && current.version == predecessor
+                            && match &next.head {
+                                Head::End { cause: EndCause::Lost { .. }, .. } => matches!(&current.head, Head::Hot { .. }),
+                                Head::End { .. } => !matches!(&current.head, Head::End { .. }),
+                                _ => false,
+                            }
                     })
                 {
                     return Err(RegisterError::Lost);
                 }
             }
-            if matches!(&next.head, Head::End { cause: logkeeper_contract::EndCause::Lost { .. }, .. }) {
+            if matches!(&next.head, Head::End { cause: EndCause::Lost { .. }, .. }) {
                 let (current, ..) = before.as_ref().ok_or_else(malformed)?;
                 // Logkeeper may retry an End over a newer annex after losing its first CAS.
                 HeadAnnex::decode(&current.annex).ok_or_else(malformed)?;

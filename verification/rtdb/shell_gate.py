@@ -5047,27 +5047,25 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_drop_cannot_seal_before_recording_its_deadline(self):
-        evidence = "PostSealRecord::DropEvidence(record),"
+        evidence = "evidence: DropEvidence::Named { name: name.clone(), record, scope },"
         self.check_rejected_replacements(
             "drop-deadline", "the drop plan records drop evidence and seals via SealPlan::for_drop",
             evidence, ("// omitted",),
         )
-        plan = ("let plan = SealPlan::for_drop(\n"
-                "            &standing,\n"
-                "            dropped,\n"
-                "            SealOp::End { expected_version: version, decision },\n"
-                "            version + 1,\n"
-                "        );")
+        self.check_rejected_replacements(
+            "drop-deadline", "Drop selects its evidence at the exact keeper predecessor",
+            "predecessor: version, database: db, cut: through.0, evidence,",
+            ("predecessor: version + 1, database: db, cut: through.0, evidence,",),
+        )
         self.check_rejected_replacements(
             "drop-deadline", "the drop plan records drop evidence and seals via SealPlan::for_drop",
-            plan, (plan.replace("SealPlan::for_drop", "SealPlan::unbracketed"),),
+            "let plan = SealPlan::for_drop(\n            &standing,\n            dropped.clone(),",
+            ("let plan = SealPlan::unbracketed(\n            &standing,\n            dropped.clone(),",),
         )
         unbound = ("let plan = SealPlan::for_drop(\n"
                    "            &standing_set,\n"
                    "            dropped_set,\n"
-                   "            SealOp::End { expected_version: view.version, decision },\n"
-                   "            view.version + 1,\n"
-                   "        );")
+                   "            SealOp::Drop { expected_version: view.version, evidence: DropEvidence::Unbound { record: drop_record } },")
         self.check_rejected_replacements(
             "drop-deadline", "an unbound end seals via SealPlan::for_drop",
             unbound, (unbound.replace("SealPlan::for_drop", "SealPlan::unbracketed"),),
@@ -12188,8 +12186,8 @@ class ShellTests(unittest.TestCase):
              "Ok(self.seats.park(db).await?.version.0)",
              ("Ok(version)",)),
             ("a local writer is parked before routing and an ended local head uses recovery",
-             "                    _ => self.parked_version(db, expected_version).await?,",
-             ("                    _ => expected_version,",)),
+             "let version = self.parked_version(db, expected_version).await?;\n                let due =",
+             ("let version = expected_version;\n                let due =",)),
             ("the terminal ending passes the requested position to the versioned seal",
              "expected_end: through,\n            memo: TerminalMemo { successor: *successor, capture_digest: *capture_digest }",
              ("expected_end: Lsn(0),\n            memo: TerminalMemo { successor: *successor, capture_digest: *capture_digest }",)),
@@ -15848,8 +15846,8 @@ class ShellTests(unittest.TestCase):
     def test_terminal_seals_require_a_parked_head_with_merged_history(self):
         for law, original, mutants in (
             ("a terminal seal certifies merged home history at the parked version it seals",
-             "self.seats.require_parked_home_history(db, version).await?;",
-             ("let _ = version;", "self.seats.require_parked_home_history(db, version + 1).await?;")),
+             "self.seats.require_parked_home_history(db, expected_version).await?;",
+             ("let _ = expected_version;", "self.seats.require_parked_home_history(db, expected_version + 1).await?;")),
             ("terminal certification checks the exact Cold head and refuses any outside history",
              "if head.version.0 != version || !matches!(&head.value, Head::Cold(_)) {",
              ("if head.version.0 != version {", "if !matches!(&head.value, Head::Cold(_)) {")),

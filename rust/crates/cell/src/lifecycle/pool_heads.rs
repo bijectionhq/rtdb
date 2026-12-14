@@ -137,10 +137,21 @@ fn not_parked(db: Db) -> Anomaly {
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PreparedTerminal {
-    predecessor: u64,
-    evidence: crate::records::TerminalSealEvidenceRecord,
+#[serde(untagged, deny_unknown_fields)]
+pub(super) enum PreparedTerminal {
+    Successor { predecessor: u64, evidence: crate::records::TerminalSealEvidenceRecord },
+    Drop { predecessor: u64, database: Db, cut: u64, evidence: super::acts::DropEvidence },
+    Loss {
+        predecessor: u64,
+        database: Db,
+        cut: crate::standing::SuspensionCut,
+        order: Box<super::acts::LossOrder>,
+    },
+}
+
+pub(super) fn encode_terminal(prepared: &PreparedTerminal) -> Result<Bytes> {
+    serde_json::to_vec(prepared).map(Bytes::from)
+        .map_err(|error| Anomaly::from_code(rtdb_store::errors::CODEC, error.to_string()))
 }
 
 fn terminal_unsettled() -> Anomaly {
@@ -187,6 +198,12 @@ impl PoolHeads {
                 end_position: observed.head.value.recorded().0,
             })
         } else if matches!(&observed.head.value, Head::End { .. }) {
+            if matches!(&observed.head.value, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty()) {
+                self.open_drop(db, &observed.head).await?;
+            }
+            if matches!(&observed.head.value, Head::End { cause: EndCause::Lost { .. }, .. }) {
+                self.open_loss(db, &observed.head).await?;
+            }
             terminal_standing(&observed.head, self.sealed_evidence(db, &observed.head).await?)?
         } else {
             Standing::read_live(&log, &observed.head).await?
@@ -207,8 +224,8 @@ impl PoolHeads {
         let envelope = registers.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
             .await.map_err(|_| terminal_unsettled())?;
         let prepared: PreparedTerminal = serde_json::from_slice(&envelope).map_err(|_| terminal_unsettled())?;
-        if prepared.predecessor.checked_add(1) != Some(head.version.0) { return Err(terminal_unsettled()); }
-        let evidence = prepared.evidence;
+        let PreparedTerminal::Successor { predecessor, evidence } = prepared else { return Err(terminal_unsettled()); };
+        if predecessor.checked_add(1) != Some(head.version.0) { return Err(terminal_unsettled()); }
         let cause = if evidence.is_split() {
             TerminalCause::Split { children: evidence.split_children.clone(), source: evidence.split_source }
         } else {
@@ -225,6 +242,80 @@ impl PoolHeads {
                 "The versioned terminal evidence disagrees with the committed End"));
         }
         Ok(Some(evidence.digest()))
+    }
+
+    async fn open_drop(&self, db: Db, head: &Versioned<Head>) -> Result<super::acts::DropEvidence> {
+        let Head::End { end, cause: EndCause::Terminal { memo, .. }, .. } = &head.value else {
+            return Err(terminal_unsettled());
+        };
+        if !memo.is_empty() { return Err(terminal_unsettled()); }
+        let log = self.log(db);
+        let scope = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
+        let bytes = scope.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
+            .await.map_err(|_| terminal_unsettled())?;
+        let PreparedTerminal::Drop { predecessor, database, cut, evidence } =
+            serde_json::from_slice(&bytes).map_err(|_| terminal_unsettled())?
+        else {
+            return Err(terminal_unsettled());
+        };
+        if database != db || predecessor.checked_add(1) != Some(head.version.0) || cut != end.0 {
+            return Err(terminal_unsettled());
+        }
+        Ok(evidence)
+    }
+
+    async fn open_loss(&self, db: Db, head: &Versioned<Head>) -> Result<super::acts::LossOrder> {
+        let Head::End { cause: EndCause::Lost { successor: Some((pool, successor)) }, .. } = &head.value else {
+            return Err(terminal_unsettled());
+        };
+        let log = self.log(db);
+        let scope = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
+        let bytes = scope.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
+            .await.map_err(|_| terminal_unsettled())?;
+        let PreparedTerminal::Loss { predecessor, database, cut, order } =
+            serde_json::from_slice(&bytes).map_err(|_| terminal_unsettled())?
+        else {
+            return Err(terminal_unsettled());
+        };
+        if database != db || predecessor.checked_add(1) != Some(head.version.0)
+            || predecessor != cut.head_version || order.successor.0.as_u128() != successor.0 || pool != &head.pool
+            || !order.evidence.is_complete()
+        {
+            return Err(terminal_unsettled());
+        }
+        Ok(*order)
+    }
+
+    pub(super) async fn selected_loss(&self, db: Db, version: u64) -> Result<super::acts::LossOrder> {
+        let committed = self.expect(db, version).await?;
+        self.open_loss(db, &committed.head).await
+    }
+
+    pub(super) async fn selected_drop(&self, db: Db, version: u64) -> Result<super::acts::DropEvidence> {
+        let committed = self.expect(db, version).await?;
+        self.open_drop(db, &committed.head).await
+    }
+
+    pub(super) async fn drop_parked(&self, db: Db, version: u64, evidence: super::acts::DropEvidence) -> Result<SealOutcome> {
+        let committed = self.expect(db, version).await?;
+        if !matches!(committed.head.value, Head::Cold(_)) { return Err(not_parked(db)); }
+        match &evidence {
+            super::acts::DropEvidence::Named { record, scope, .. } => {
+                if *scope == crate::lifecycle::desk::DropScope::Ordinary {
+                    committed.standing.require_unquarantined(db)?;
+                }
+                if record.origin.scope_epoch.is_some_and(|epoch| epoch != committed.writer_epoch) {
+                    return Err(head_moved(db, "the admitted Drop writer epoch has retired"));
+                }
+            }
+            super::acts::DropEvidence::Unbound { .. } | super::acts::DropEvidence::ForkDiscard { .. } => {}
+        }
+        let through = committed.head.value.recorded();
+        let envelope = encode_terminal(&PreparedTerminal::Drop {
+            predecessor: version, database: db, cut: through.0, evidence,
+        })?;
+        let ended = self.seal(db, committed.head.version, rtdb_log::terminal::drop_seal(through), envelope).await?;
+        Ok(SealOutcome::Sealed { version: ended.version.0, lsn: through.0, writer_epoch: committed.writer_epoch })
     }
 
     /// `(version, position, standing)` of `db`'s committed head; an unborn database answers the
@@ -300,12 +391,11 @@ impl PoolHeads {
                 let evidence = self.records.terminal_evidence().read(&key).await?.map(|record| record.value)
                     .filter(|record| record.database == db && record.digest() == *evidence_digest)
                     .ok_or_else(terminal_unsettled)?;
-                let envelope = serde_json::to_vec(&PreparedTerminal { predecessor, evidence })
-                    .map_err(|error| Anomaly::from_code(rtdb_store::errors::CODEC, error.to_string()))?;
-                Some(Bytes::from(envelope))
+                encode_terminal(&PreparedTerminal::Successor { predecessor, evidence })?
             }
-            TerminalDecision::Dropped { .. } => None,
-            TerminalDecision::Moved { .. } | TerminalDecision::Lost { .. } => return Err(log_error(Refusal::InvalidBasis)),
+            TerminalDecision::Dropped { .. } | TerminalDecision::Moved { .. } | TerminalDecision::Lost { .. } => {
+                return Err(log_error(Refusal::InvalidBasis));
+            }
         };
         let ended = self.seal(db, committed.head.version, next, envelope).await?;
         Ok(SealOutcome::Sealed { version: ended.version.0, lsn: ended.value.recorded().0, writer_epoch: committed.writer_epoch })
@@ -338,38 +428,32 @@ impl PoolHeads {
     /// Seals `db` from `expected` to `next`. A seal Logkeeper could not settle is never answered as a
     /// refusal (API-v1 §5.3): the head is read again; a head still at `expected` is sealed again, an
     /// ending the head records is the seal landed, and any other move answers `HeadMoved`.
-    async fn seal(&self, db: Db, expected: HeadVersion, next: Next, envelope: Option<Bytes>) -> Result<Versioned<Head>> {
+    async fn seal(&self, db: Db, expected: HeadVersion, next: Next, envelope: Bytes) -> Result<Versioned<Head>> {
         let log = self.log(db);
-        let exact = envelope.is_some();
         for _ in 0..SEAL_ATTEMPTS {
-            let result = match &envelope {
-                Some(envelope) => log.seal_terminal_at(expected, next.clone(), envelope.clone()).await,
-                None => log.seal(expected, next.clone()).await,
-            };
+            let result = log.seal_terminal_at(expected, next.clone(), envelope.clone()).await;
             match result {
                 Ok(Sealed::Settled(head)) => return Ok(head),
                 Ok(Sealed::Hot { .. }) => {
                     return Err(Anomaly::from_code(crate::errors::SEAL, "An End seal installed a Hot head"));
                 }
-                Err(WriteError::Definite(Refusal::HeadMoved { .. })) if exact => {
+                Err(WriteError::Definite(Refusal::HeadMoved { .. })) => {
                     return Err(head_moved(db, "the terminal predecessor no longer admits the End"));
                 }
                 Err(WriteError::Definite(refusal)) => return Err(log_error(refusal)),
                 Err(WriteError::Unknown(unknown)) => {
                     let observed = log.observe_head().await.map_err(log_error)?;
                     rtdb_log::checked_head(&log, &observed.head.value)?;
-                    let attempted = if !exact && observed.last_seal <= expected { observed.head.version } else { expected };
-                    match after_unknown_seal(&next, attempted, &observed.head) {
+                    match after_unknown_seal(&next, expected, &observed.head) {
                         AfterUnknown::Retry => {
                             tracing::debug!(target: "rtdb_multi::cell", %db, cause = ?unknown.cause,
                                 "A seal's outcome was unknown and the head did not move; sealing again");
                         }
-                        AfterUnknown::Landed if !exact => return Ok(observed.head),
                         AfterUnknown::Landed if expected.0.checked_add(1) == Some(observed.head.version.0) => {
                             let scope = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
                             let selected = scope.read_control_record(&log.db, &observed.head.annex, rtdb_log::head_annex::ControlKind::Terminal)
                                 .await.map_err(|_| terminal_unsettled())?;
-                            if envelope.as_ref() == Some(&selected) { return Ok(observed.head); }
+                            if envelope == selected { return Ok(observed.head); }
                             return Err(head_moved(db, "another terminal envelope won"));
                         }
                         AfterUnknown::Landed | AfterUnknown::Moved => return Err(head_moved(db, "another seal won")),

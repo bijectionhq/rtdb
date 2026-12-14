@@ -6898,3 +6898,8 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Updated and unrun: `cargo test --locked -p rtdb-host --test authz_noninterference hidden_label_and_place_rows_do_not_change_wire_observations`.
 - Retest the shared fixture with `cargo test --locked -p rtdb-host --test authz_noninterference hidden_only_inserts_leave_scoped_ranked_score_bytes_identical`.
+## PC-D18 Wave 3 · Drop and declared-loss evidence
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib drop_brackets_the_end_seal_writes_drop_evidence_and_a_retry_finishes_the_standing_seal` and `cargo test --locked -p rtdb-cell --lib declared_loss_waits_the_quiet_window_births_the_successor_then_ends_the_lost_database`.
+- Updated and unrun: `cargo test --locked -p rtdb-log --lib a_crash_after_append_recovers_only_the_roots_bound_to_the_exact_frame` and `cargo test --locked -p rtdb-log --lib a_row_deadline_reservation_accepts_only_the_entire_exact_keeper_group`.
+- Qualification owes ambiguous and lost native quorum replies, orphan envelope reachability, original receipt retention through binding disposal, private record goldens, and the focused terminal and Drop shell mutations.

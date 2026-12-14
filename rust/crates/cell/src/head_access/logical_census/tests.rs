@@ -334,9 +334,9 @@ async fn logical_census_refuses_an_ended_head_even_while_the_head_carries_suspen
     writer.transact(put(1, 1, "dropped while suspended")).await.unwrap();
     fixture.park(&mut writer).await;
     let (before, _, _) = suspension_fixture(&fixture.log, &[5; 16]).await;
-    fixture.log.seal(before.version, Next::End(Ending::Terminal {
+    fixture.log.seal_terminal_at(before.version, Next::End(Ending::Terminal {
         expected_end: Lsn(before.value.recorded().0), memo: bytes::Bytes::new(),
-    })).await.unwrap();
+    }), bytes::Bytes::from_static(b"drop evidence")).await.unwrap();
 
     let ended = fixture.access.logical_census("pool", database, before.version.0, Some(&fixture.inventory)).await.unwrap_err();
     assert_eq!(ended.code.name, rtdb_value::error::GONE);

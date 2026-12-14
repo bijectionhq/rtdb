@@ -18,7 +18,7 @@ use rtdb_database::attached::TenantAccess;
 use rtdb_format::census::CensusRegister;
 
 use super::{
-    BirthPlan, Born, LifecycleActs, NameWrite, PostSealRecord, PreparedFork, SealOp, SealOutcome, SealPlan,
+    BirthPlan, Born, DropEvidence, LifecycleActs, LossOrder, NameWrite, PostSealRecord, PreparedFork, SealOp, SealOutcome, SealPlan,
     VerifiedDiscardBirth,
 };
 use crate::decide::LossEvidence;
@@ -515,7 +515,13 @@ impl LifecycleActs {
                     let (version, lsn, current) = self.heads.read_standing(child).await?;
                     let dropped_set = self.heads.derive(child, Disposition::Ended(EndDisposition::Dropped)).await?;
                     let (end_version, end_position) = match current {
-                        Standing::Ended(TerminalDecision::Dropped { end_position }) => (version, end_position),
+                        Standing::Ended(TerminalDecision::Dropped { end_position }) => {
+                            let original = self.heads.selected_drop(child, version).await?;
+                            if original != (DropEvidence::ForkDiscard { order, target: Box::new(target.clone()) }) {
+                                return Err(conflict());
+                            }
+                            (version, end_position)
+                        }
                         Standing::Ended(_) => return Err(conflict()),
                         Standing::Live { .. } => {
                             let decision = TerminalDecision::Dropped { end_position: lsn };
@@ -524,7 +530,10 @@ impl LifecycleActs {
                             let plan = SealPlan::for_drop(
                                 &standing,
                                 dropped_set,
-                                SealOp::End { expected_version: version, decision },
+                                SealOp::Drop {
+                                    expected_version: version,
+                                    evidence: DropEvidence::ForkDiscard { order, target: Box::new(target.clone()) },
+                                },
                                 version + 1,
                             );
                             let tenancy = self.residency.tenancy(child);
@@ -575,30 +584,39 @@ impl LifecycleActs {
     pub async fn drop_database(&self, db: Db, name: &DatabaseName, record: DropRecord, scope: DropScope) -> Result<LifecycleOutcome> {
         let (version, lsn, current) = self.heads.read_standing(db).await?;
         let dropped = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
-        let records = vec![
-            PostSealRecord::DropEvidence(record),
-            PostSealRecord::Name(NameWrite::Drop { name: name.clone(), db }),
-        ];
         if let Standing::Ended(TerminalDecision::Dropped { end_position }) = current {
-            self.finish_standing_seal(db, version, end_position, &dropped, records).await?;
-            return Ok(LifecycleOutcome::Dropped { database: db, end_position });
+            let outcome = self.drop_outcome(db, name, version, end_position).await?;
+            let evidence = self.heads.selected_drop(db, version).await?;
+            self.finish_standing_seal(db, version, end_position, &dropped, super::drop_projections(db, evidence)).await?;
+            return Ok(outcome);
         }
         if current.is_quarantined() && scope == DropScope::Ordinary {
             return Err(crate::records::quarantined(db));
         }
-        let decision = TerminalDecision::Dropped { end_position: lsn };
-        current.step(StandingEvent::End(decision.clone())).map_err(|refusal| refusal.into_anomaly())?;
+        current.step(StandingEvent::End(TerminalDecision::Dropped { end_position: lsn }))
+            .map_err(|refusal| refusal.into_anomaly())?;
         let standing = self.heads.derive(db, self.standing_disposition(db)).await?;
         let plan = SealPlan::for_drop(
             &standing,
-            dropped,
-            SealOp::End { expected_version: version, decision },
-            version + 1,
+            dropped.clone(),
+            SealOp::Drop {
+                expected_version: version,
+                evidence: DropEvidence::Named { name: name.clone(), record, scope },
+            },
+            version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?,
         );
-        match self.execute_seal_plan(db, plan, records).await? {
-            SealOutcome::Sealed { .. } => Ok(LifecycleOutcome::Dropped { database: db, end_position: lsn }),
+        match self.execute_seal_plan(db, plan, Vec::new()).await? {
+            SealOutcome::Sealed { version, lsn, .. } => self.drop_outcome(db, name, version, lsn).await,
             SealOutcome::Equivocated(_) => Err(quarantined_during("drop")),
         }
+    }
+
+    async fn drop_outcome(&self, db: Db, name: &DatabaseName, version: u64, end_position: u64) -> Result<LifecycleOutcome> {
+        let DropEvidence::Named { name: original, record, .. } = self.heads.selected_drop(db, version).await? else {
+            return Err(ended(db));
+        };
+        if &original != name { return Err(ended(db)); }
+        Ok(LifecycleOutcome::Dropped { database: db, end_position, record })
     }
 
     /// Verifies the terminal seal and stages its evidence at the exact head version its End compares.
@@ -729,9 +747,14 @@ impl LifecycleActs {
             if *sealed != successor.0 {
                 return Err(ended(db));
             }
-            let born = self.heads.birth(successor, BirthPlan::LossSuccessor { lost: db, window, custody_edep }).await?;
-            self.finish_standing_seal(db, version, *end_position, &after, records(born.loss_cut.clone())).await?;
-            return Ok(loss_outcome(db, successor, *end_position, born));
+            let original = self.heads.selected_loss(db, version).await?;
+            if &original.name != name || original.successor_name != successor_name || original.successor != successor
+                || original.window != window || original.custody_edep != custody_edep || original.evidence != evidence
+            {
+                return Err(ended(db));
+            }
+            self.finish_standing_seal(db, version, *end_position, &after, records(original.born.loss_cut.clone())).await?;
+            return Ok(loss_outcome(db, successor, *end_position, original.born));
         }
         let decision = TerminalDecision::Lost { successor: successor.0, end_position: lsn };
         current.step(StandingEvent::End(decision)).map_err(|refusal| refusal.into_anomaly())?;
@@ -744,11 +767,16 @@ impl LifecycleActs {
         let plan = SealPlan::bracketed(
             &standing,
             after,
-            SealOp::DeclareLost { expected_version: version, successor, end_position: lsn, evidence },
+            SealOp::DeclareLost {
+                expected_version: version, end_position: lsn,
+                order: Box::new(LossOrder {
+                    name: name.clone(), successor_name, successor, window, custody_edep, evidence, born: born.clone(),
+                }),
+            },
             version + 1,
         );
         match self.execute_seal_plan(db, plan, records(born.loss_cut.clone())).await {
-            Ok(SealOutcome::Sealed { .. }) => Ok(loss_outcome(db, successor, lsn, born)),
+            Ok(SealOutcome::Sealed { lsn, .. }) => Ok(loss_outcome(db, successor, lsn, born)),
             Ok(SealOutcome::Equivocated(_)) => Err(quarantined_during("declared loss")),
             Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LossRefuted)) =>
             {
@@ -1040,21 +1068,27 @@ impl LifecycleActs {
         let Some(view) = self.heads.head_view(db).await? else {
             return Ok(false);
         };
-        if matches!(view.standing, Standing::Ended(_)) {
+        if let Standing::Ended(decision) = view.standing {
+            if matches!(decision, TerminalDecision::Dropped { .. }) {
+                let evidence = self.heads.selected_drop(db, view.version).await?;
+                if matches!(evidence, DropEvidence::Unbound { .. }) {
+                    let dropped = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
+                    self.finish_standing_seal(db, view.version, view.position, &dropped, super::drop_projections(db, evidence)).await?;
+                }
+            }
             return Ok(false);
         }
         let (lo, _) = self.heads.fork_time().await?;
         let drop_record = DropRecord::stamp(lo, self.legal_erasure_bound, crate::records::DropOrigin::default());
         let standing_set = self.heads.derive(db, self.standing_disposition(db)).await?;
         let dropped_set = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
-        let decision = TerminalDecision::Dropped { end_position: view.position };
         let plan = SealPlan::for_drop(
             &standing_set,
             dropped_set,
-            SealOp::End { expected_version: view.version, decision },
+            SealOp::Drop { expected_version: view.version, evidence: DropEvidence::Unbound { record: drop_record } },
             view.version + 1,
         );
-        match self.execute_seal_plan_locked(db, tenancy, plan, vec![PostSealRecord::DropEvidence(drop_record)]).await? {
+        match self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await? {
             SealOutcome::Sealed { .. } => Ok(true),
             SealOutcome::Equivocated(_) => Err(quarantined_during("unbound cleanup")),
         }

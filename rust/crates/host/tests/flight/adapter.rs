@@ -1207,7 +1207,7 @@ mod pool_desk {
                     self.records.bind_name(&Cell::new("c"), pool, name.as_str(), db, RouteClaim::Claim).await?;
                     Ok(LifecycleOutcome::Created { database: db, writer_epoch: 1, pool: pool.clone(), birth_bytes: created_birth(db.0) })
                 }
-                LifecycleAct::Drop { db, .. } => Ok(LifecycleOutcome::Dropped { database: db, end_position: 4 }),
+                LifecycleAct::Drop { db, record, .. } => Ok(LifecycleOutcome::Dropped { database: db, end_position: 4, record }),
                 other => panic!("unexpected act: {other:?}"),
             }
         }

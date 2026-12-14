@@ -518,7 +518,7 @@ async fn due_report_record_and_typed_receipt_round_trip() {
     assert_eq!(superseded, vec![expiry_key]);
 
     let rkey = ReceiptKey { issued_at_millis: 500, principal: "p".into(), key: "k".into() };
-    let initial = ReceiptRecord { request_fingerprint: [3; 32], planned: Some(db), fork_expires_at: None, outcome: None, issued_at_millis: 500 };
+    let initial = ReceiptRecord { request_fingerprint: [3; 32], planned: Some(db), fork_expires_at: None, drop_plan: None, outcome: None, issued_at_millis: 500 };
     assert!(records.begin_receipt(&pool, &rkey, &initial).await.unwrap().is_ok());
     let outcome = LifecycleOutcome::Forked { child: db, parent: Db(Uuid::from_u128(1)), writer_epoch: 1, pool: pool.clone(), birth_bytes: vec![1] };
     assert!(outcome.admits_fork(db));
@@ -849,11 +849,11 @@ async fn delete_unfinished_receipt_keeps_receipt_finished_between_read_and_delet
     let initial = ReceiptRecord {
         request_fingerprint: fingerprint,
         planned: Some(Db(Uuid::from_u128(1))),
-        fork_expires_at: None,
+        fork_expires_at: None, drop_plan: None,
         outcome: None,
         issued_at_millis: 1_000,
     };
-    let winner = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 5 };
+    let winner = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 5, record: crate::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default()) };
     let finished = ReceiptRecord { outcome: Some(winner.clone()), ..initial.clone() };
     let reg_key = seed.receipt_key(&pool, &receipt_key).unwrap();
     let finished_bytes = Bytes::from(

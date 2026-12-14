@@ -5,7 +5,7 @@
         "rust/crates/cell/src/lifecycle/node_heads.rs"
       ],
       "require": {
-        "U7 End refused while an instance its database issued stands; a loss alone is exempt (§2.10-H.19 U7, HC7)": "SealOp::End\\s*\\{\\s*expected_version,\\s*decision\\s*\\}\\s*=>\\s*\\{\\s*//\\s*§2\\.10\\-H\\.19\\s*U7:\\s*an\\s*End\\s*waits,\\s*retryably,\\s*while\\s*an\\s*instance\\s*its\\s*database\\s*issued\\s*stands;\\s*a\\s*loss\\s*is\\s*declared\\s*over\\s*a\\s*//\\s*writer\\s*that\\s*is\\s*gone,\\s*and\\s*its\\s*successor\\s*carries\\s*the\\s*issuer\\s*on\\.\\s*if\\s*!matches!\\(decision,\\s*TerminalDecision::Lost\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*\\{\\s*self\\.seats\\.require_hold_drained\\(db\\)\\.await\\?;\\s*\\}\\s*let\\s+version\\s*=\\s*match\\s+&decision\\s*\\{\\s*TerminalDecision::Sealed\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*TerminalDecision::Split\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*expected_version,\\s*_\\s*=>\\s*self\\.parked_version\\(db,\\s*expected_version\\)\\.await\\?,\\s*\\};"
+        "U7 End refused while an instance its database issued stands; a loss alone is exempt (§2.10-H.19 U7, HC7)": "SealOp::Drop \\{ expected_version, evidence \\} => \\{\\s*self\\.seats\\.require_hold_drained\\(db\\)\\.await\\?;[\\s\\S]*?SealOp::End \\{ expected_version, decision \\} => \\{\\s*self\\.seats\\.require_hold_drained\\(db\\)\\.await\\?;[\\s\\S]*?SealOp::DeclareLost \\{ expected_version, order, \\.\\. \\} => \\{\\s*self\\.seats\\.declare_lost\\(db, expected_version, order\\)\\.await"
       }
     },
     {

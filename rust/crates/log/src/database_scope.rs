@@ -351,7 +351,7 @@ impl DatabaseLog {
     }
 
     pub async fn seal(&self, version: HeadVersion, next: Next) -> WriteResult<Sealed> {
-        if crate::scoped_head::requires_terminal_predecessor(&next) {
+        if self.scoped_heads.is_some() && crate::scoped_head::requires_terminal_predecessor(&next) {
             return Err(WriteError::unknown(logkeeper_contract::UnknownCause::Register));
         }
         if let Next::Move { to } = &next {
@@ -362,7 +362,7 @@ impl DatabaseLog {
         self.seal_with_cut(version, next, None, None).await
     }
 
-    /// Writes the terminal or split End at the exact prepared keeper predecessor.
+    /// Writes an End and its envelope at the exact prepared keeper predecessor.
     pub async fn seal_terminal_at(&self, version: HeadVersion, next: Next, envelope: Bytes) -> WriteResult<Sealed> {
         let registers = self.scoped_heads.as_ref()
             .ok_or_else(|| WriteError::unknown(logkeeper_contract::UnknownCause::Register))?;
@@ -415,7 +415,7 @@ impl DatabaseLog {
 
     async fn confirm_terminal_head(&self, sealed: Sealed) -> WriteResult<Sealed> {
         let Sealed::Settled(head) = &sealed else { return Ok(sealed) };
-        if crate::deadline::terminal_end(&head.value).is_none() || self.scoped_heads.is_none() {
+        if !matches!(&head.value, Head::End { .. }) || self.scoped_heads.is_none() {
             return Ok(sealed);
         }
         let stored = self.head().await.map_err(|_| WriteError::unknown(logkeeper_contract::UnknownCause::Register))?;

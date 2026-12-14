@@ -5,8 +5,8 @@
         "rust/crates/cell/src/lifecycle/acts/verbs.rs"
       ],
       "require": {
-        "the drop plan records drop evidence and seals via SealPlan::for_drop": "let\\s+records\\s*=\\s*vec!\\[\\s*PostSealRecord::DropEvidence\\(record\\),\\s*PostSealRecord::Name\\(NameWrite::Drop\\s*\\{\\s*name:\\s*name\\.clone\\(\\),\\s*db\\s*\\}\\),\\s*\\];[\\s\\S]*?let\\s+plan\\s*=\\s*SealPlan::for_drop\\(\\s*&standing,\\s*dropped,\\s*SealOp::End\\s*\\{\\s*expected_version:\\s*version,\\s*decision\\s*\\},\\s*version\\s*\\+\\s*1,\\s*\\);",
-        "an unbound end seals via SealPlan::for_drop": "async\\s+fn\\s+end_unbound_locked\\([\\s\\S]*?let\\s+plan\\s*=\\s*SealPlan::for_drop\\(\\s*&standing_set,\\s*dropped_set,\\s*SealOp::End\\s*\\{\\s*expected_version:\\s*view\\.version,\\s*decision\\s*\\},\\s*view\\.version\\s*\\+\\s*1,\\s*\\);"
+        "the drop plan records drop evidence and seals via SealPlan::for_drop": "let plan = SealPlan::for_drop\\(\\s*&standing,\\s*dropped\\.clone\\(\\),\\s*SealOp::Drop\\s*\\{\\s*expected_version:\\s*version,\\s*evidence: DropEvidence::Named \\{ name: name\\.clone\\(\\), record, scope \\},\\s*\\},",
+        "an unbound end seals via SealPlan::for_drop": "let plan = SealPlan::for_drop\\(\\s*&standing_set,\\s*dropped_set,\\s*SealOp::Drop \\{ expected_version: view\\.version, evidence: DropEvidence::Unbound \\{ record: drop_record \\} \\},"
       }
     },
     {
@@ -14,7 +14,7 @@
         "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
-        "the drop reply returns the recorded deadline": "LifecycleOutcome::Dropped\\s*\\{\\s*database,\\s*\\.\\.\\s*\\}\\s*=>\\s*\\{\\s*let\\s+recorded\\s*=\\s*self\\.desk\\.records\\(\\)\\.dropped\\(&self\\.pool,\\s*\\*database\\)\\.await\\?;[\\s\\S]*?Done::Dropped\\(proto::Dropped\\s*\\{\\s*database_id:\\s*wire\\(\\*database\\),\\s*unreadable_by_micros:\\s*record\\.unreadable_by_micros,\\s*caller_label:\\s*Some\\(Bytes::copy_from_slice\\(&record\\.origin\\.caller_label\\)\\),\\s*\\}\\)",
+        "the drop reply returns the recorded deadline": "LifecycleOutcome::Dropped\\s*\\{\\s*database, record, \\.\\.\\s*\\}\\s*=>\\s*\\{\\s*Done::Dropped\\(proto::Dropped\\s*\\{\\s*database_id:\\s*wire\\(\\*database\\),\\s*unreadable_by_micros:\\s*record\\.unreadable_by_micros,\\s*caller_label:\\s*Some\\(Bytes::copy_from_slice\\(&record\\.origin\\.caller_label\\)\\),\\s*\\}\\)",
         "the drop records a checked keeper lower bound, stamped under the desk's configured legal erasure bound (K11)": "let\\s+lo_micros\\s*=\\s*self\\.fork_time_lower\\(caller,\\s*&name\\)\\.await\\.map_err\\(\\|e\\|\\s*refusal\\(&e\\)\\)\\?;\\s*let\\s+record\\s*=\\s*self\\.desk\\.drop_record\\(lo_micros,"
       }
     },
@@ -250,6 +250,23 @@
       ],
       "require": {
         "the control process's desk takes the deployment's stated legal erasure bound (K11)": "ControlSections \\{[^}]*legal_erasure_bound \\} = sections;[\\s\\S]*?Arc::clone\\(&peer_wall\\), legal_erasure_bound,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/pool_heads.rs"
+      ],
+      "require": {
+        "Drop selects its evidence at the exact keeper predecessor": "encode_terminal\\(&PreparedTerminal::Drop \\{\\s*predecessor: version, database: db, cut: through\\.0, evidence,\\s*\\}\\)\\?;\\s*let ended = self\\.seal\\(db, committed\\.head\\.version, rtdb_log::terminal::drop_seal\\(through\\), envelope\\)\\.await\\?;",
+        "Drop opens evidence from the selected version and database": "database != db \\|\\| predecessor\\.checked_add\\(1\\) != Some\\(head\\.version\\.0\\) \\|\\| cut != end\\.0"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk/admission.rs"
+      ],
+      "require": {
+        "the desk dispatches the original Drop plan": "let record = self\\.records\\.receipts\\(\\)\\.read\\(&key\\)\\.await\\?\\s*\\.filter\\(\\|record\\| record\\.value\\.request_fingerprint == fingerprint\\)\\s*\\.and_then\\(\\|record\\| record\\.value\\.drop_plan\\)[\\s\\S]*?self\\.dispatch\\(pool_ref, LifecycleAct::Drop \\{ name: name\\.clone\\(\\), db: \\*db, record, scope: \\*scope \\}\\)\\.await"
       }
     }
   ]

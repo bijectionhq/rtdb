@@ -81,7 +81,7 @@ async fn a_prepared_fork_is_adopted_before_its_first_route_is_published() {
     records.begin_receipt(&source, &owner, &ReceiptRecord {
         request_fingerprint: [0; 32],
         planned: Some(child),
-        fork_expires_at: None,
+        fork_expires_at: None, drop_plan: None,
         outcome: Some(LifecycleOutcome::Forked {
             child, parent: Db(Uuid::from_u128(1)), writer_epoch: 1, pool: source.clone(), birth_bytes: birth_bytes.clone(),
         }),
@@ -542,13 +542,13 @@ async fn expiry_while_finalizing_a_missing_lifecycle_receipt_is_indeterminate() 
     let dispatched = AtomicUsize::new(0);
     let fingerprint = [1; 32];
 
-    let error = desk.with_receipt(&pool, &receipt, 4_000, fingerprint, ReceiptClaim::Ordinary(None), |fresh, _| {
+    let error = desk.with_receipt(&pool, &receipt, 4_000, fingerprint, ReceiptClaim::Ordinary(None), |fresh, _, _| {
         assert!(fresh);
         async {
             dispatched.fetch_add(1, Ordering::SeqCst);
             records.advance_receipt_watermark(&pool, receipt.issued_at_millis).await.unwrap();
             records.delete_unfinished_receipt(&pool, &receipt, fingerprint).await.unwrap();
-            Ok(LifecycleOutcome::Dropped { database: db, end_position: 10 })
+            Ok(LifecycleOutcome::Dropped { database: db, end_position: 10, record: crate::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default()) })
         }
     }).await.unwrap_err();
     assert_eq!(dispatched.load(Ordering::SeqCst), 1);
@@ -642,7 +642,7 @@ async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
         if start == Start::Selected {
             records.begin_receipt(&source, &key, &ReceiptRecord {
                 request_fingerprint: request.fingerprint().unwrap(), planned: Some(db),
-                fork_expires_at: None,
+                fork_expires_at: None, drop_plan: None,
                 outcome: None, issued_at_millis: key.issued_at_millis,
             }).await.unwrap().unwrap();
             let reservation = records.reserve_route_move(
@@ -717,7 +717,7 @@ async fn a_pending_move_loser_records_its_conflict_after_the_route_returns() {
     };
     records.begin_receipt(&source, &retry, &ReceiptRecord {
         request_fingerprint: request.fingerprint().unwrap(), planned: Some(db),
-        fork_expires_at: None,
+        fork_expires_at: None, drop_plan: None,
         outcome: None, issued_at_millis: retry.issued_at_millis,
     }).await.unwrap().unwrap();
     let winning_intent = Relocation::Balance(Uuid::from_u128(13));
@@ -971,8 +971,8 @@ async fn a_declared_loss_without_complete_evidence_is_refused_before_any_dispatc
 
 #[test]
 fn pure_receipt_step_functions_enforce_watermark_conflict_replay_and_race_winner() {
-    let winner = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 5 };
-    let loser = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 6 };
+    let winner = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 5, record: crate::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default()) };
+    let loser = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 6, record: crate::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default()) };
     let pending = ExistingReceipt { fingerprint_matches: true, outcome: None };
     let finished = ExistingReceipt { fingerprint_matches: true, outcome: Some(winner.clone()) };
     let other = ExistingReceipt { fingerprint_matches: false, outcome: None };
@@ -985,8 +985,8 @@ fn pure_receipt_step_functions_enforce_watermark_conflict_replay_and_race_winner
 
     assert_eq!(finish_receipt_step(winner.clone(), true, Some(&finished)), FinishReceiptStep::Recorded(winner.clone()));
     assert_eq!(finish_receipt_step(loser, false, Some(&finished)), FinishReceiptStep::ReplayWinner(winner));
-    assert_eq!(finish_receipt_step(LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 7 }, false, Some(&other)), FinishReceiptStep::Conflict);
-    assert_eq!(finish_receipt_step(LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 7 }, false, Some(&pending)), FinishReceiptStep::Unavailable);
+    assert_eq!(finish_receipt_step(LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 7, record: crate::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default()) }, false, Some(&other)), FinishReceiptStep::Conflict);
+    assert_eq!(finish_receipt_step(LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 7, record: crate::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default()) }, false, Some(&pending)), FinishReceiptStep::Unavailable);
 }
 
 #[tokio::test]

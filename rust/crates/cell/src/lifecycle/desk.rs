@@ -416,7 +416,8 @@ impl LifecycleRequest {
             }
             Self::Drop { db, record, scope, .. } => {
                 h.update(db.0.as_bytes());
-                json(&mut h, record)?;
+                json(&mut h, &record.origin.caller_label)?;
+                json(&mut h, &record.origin.scope_epoch)?;
                 json(&mut h, scope)?;
             }
             Self::ClearQuarantine { db, seal, .. } => {

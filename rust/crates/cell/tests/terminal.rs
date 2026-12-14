@@ -64,6 +64,8 @@ impl HeadAuthority for StubHeads {
     }
 
     async fn locate(&self, _: Db) -> Result<Option<(u64, rtdb_cell::decide::Place)>> { Ok(None) }
+    async fn selected_drop(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::DropEvidence> { unreachable!() }
+    async fn selected_loss(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::LossOrder> { unreachable!() }
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {
         let mut map = self.standings.lock();
         let entry = map.entry(db).or_insert((1, 0, Standing::default()));

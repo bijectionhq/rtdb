@@ -506,7 +506,8 @@ async fn pool_watch_round_trips_a_terminal_head_with_its_segment_genesis() {
     let db = address(database);
     let head = fixture.log.seal(&db, HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_head();
     let end = Next::End(Ending::Terminal { expected_end: Lsn(0), memo: Bytes::new() });
-    let ended = fixture.log.seal(&db, head.version, end).await.unwrap().into_head();
+    let read_log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(database.0);
+    let ended = read_log.seal_terminal_at(head.version, end, Bytes::from_static(b"drop evidence")).await.unwrap().into_head();
     let expected = ended.value.clone();
     let observation = HeadObservation::from_parts(ended.clone(), head.version.0, ended.version, RecordedCut::default());
     let id = Bytes::copy_from_slice(database.0.as_bytes());
@@ -2075,11 +2076,11 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
         .await.unwrap().applied().unwrap();
     let keepers: Vec<_> = writer.segment().genesis.members[..2].iter().map(|member| member.keeper).collect();
     for keeper in &keepers { fixture.memory.stop(*keeper); }
-    log.seal(hot.version, Next::End(Ending::Lost {
+    log.seal_terminal_at(hot.version, Next::End(Ending::Lost {
         evidence: LossEvidence { keepers, statement: Bytes::from_static(b"terminated") },
         durable: Some((checkpoint.clone(), logkeeper_contract::Stamps::empty(checkpoint.genesis().id()))),
         successor: Some((pool_id(), address(successor).db)),
-    })).await.unwrap();
+    }), Bytes::from_static(b"loss evidence")).await.unwrap();
     let observed = fixture.registers.control_records().name(&pool, "orders").await.unwrap().unwrap();
     fixture.registers.control_records().put_name(&pool, "orders", Some(&observed), &NameRecord::bound(successor)).await.unwrap();
 

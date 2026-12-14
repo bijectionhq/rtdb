@@ -18,7 +18,7 @@ use rtdb_format::census::CensusRegister;
 use super::acts::{BirthPlan, Born, HeadAuthority, PreparedFork, SealOp, SealOutcome, VerifiedDiscardBirth, WriterSeat};
 use super::desk::HeadView;
 use super::restore_points::RestorePoints;
-use rtdb_value::coord::{Lsn, TerminalCut, Version, WriterEpoch};
+use rtdb_value::coord::{TerminalCut, Version, WriterEpoch};
 use super::pool_heads::{PoolHeads, RetireOutcome};
 use super::seats::{Reopening, Rolled, Seats};
 use crate::PoolLogs;
@@ -27,7 +27,7 @@ use crate::due::{Disposition, DueSet, EndDisposition, ReportPosition};
 use crate::records::{
     ForkDiscard, ForkDiscardTarget, MoveGuard, QuarantineEvidenceRecord, RestoreReceipt, TerminalSealEvidenceRecord,
 };
-use crate::standing::{Standing, TerminalDecision};
+use crate::standing::Standing;
 
 /// The node's one injected head port: [`PoolHeads`] and [`Seats`].
 pub struct NodeHeads {
@@ -110,37 +110,18 @@ impl HeadAuthority for NodeHeads {
                     writer_epoch: self.heads.read(db).await?.map_or(0, |committed| committed.writer_epoch),
                 })
             }
+            SealOp::Drop { expected_version, evidence } => {
+                self.seats.require_hold_drained(db).await?;
+                let version = self.parked_version(db, expected_version).await?;
+                let due = self.seats.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
+                let successor = version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
+                self.seats.report_due(db, ReportPosition::cover(successor), &due).await?;
+                self.heads.drop_parked(db, version, evidence).await
+            }
             SealOp::End { expected_version, decision } => {
-                // §2.10-H.19 U7: an End waits, retryably, while an instance its database issued stands; a loss is declared over a
-                // writer that is gone, and its successor carries the issuer on.
-                if !matches!(decision, TerminalDecision::Lost { .. }) {
-                    self.seats.require_hold_drained(db).await?;
-                }
-                let version = match &decision {
-                    TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. } => expected_version,
-                    _ => self.parked_version(db, expected_version).await?,
-                };
-                // A held head parks first: the end seals at the position the park recorded.
-                let decision = if version == expected_version {
-                    decision
-                } else {
-                    let (_, position, _) = self.heads.read_standing(db).await?;
-                    retarget(decision, position)
-                };
-                if matches!(&decision, TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. }) {
-                    self.seats.require_parked_home_history(db, version).await?;
-                }
-                if matches!(decision, TerminalDecision::Dropped { .. }) {
-                    let due = self.seats.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
-                    self.seats.report_due(db, ReportPosition::cover(version + 1), &due).await?;
-                    let ended = self.heads.end_parked(db, version, &decision).await?;
-                    if let SealOutcome::Sealed { version, lsn, .. } = ended {
-                        self.seats.report_due(db, ReportPosition::sealed(version, Lsn(lsn)), &due).await?;
-                    }
-                    Ok(ended)
-                } else {
-                    self.heads.end_parked(db, version, &decision).await
-                }
+                self.seats.require_hold_drained(db).await?;
+                self.seats.require_parked_home_history(db, expected_version).await?;
+                self.heads.end_parked(db, expected_version, &decision).await
             }
             SealOp::Restore { expected_version, target_position, next_standing, retry_digest, kept, custody_edep } => {
                 let version = self.parked_version(db, expected_version).await?;
@@ -156,10 +137,18 @@ impl HeadAuthority for NodeHeads {
                 let adopted = self.seats.adopt(db, expected_version, &from_pool, &authority, Arc::clone(&self.pools)).await?;
                 self.with_standing(db, adopted, &next_standing).await
             }
-            SealOp::DeclareLost { expected_version, successor, evidence, .. } => {
-                self.seats.declare_lost(db, expected_version, successor, &evidence).await
+            SealOp::DeclareLost { expected_version, order, .. } => {
+                self.seats.declare_lost(db, expected_version, order).await
             }
         }
+    }
+
+    async fn selected_drop(&self, db: Db, version: u64) -> Result<super::acts::DropEvidence> {
+        self.heads.selected_drop(db, version).await
+    }
+
+    async fn selected_loss(&self, db: Db, version: u64) -> Result<super::acts::LossOrder> {
+        self.heads.selected_loss(db, version).await
     }
 
     async fn roll(&self, db: Db, reopening: Reopening) -> Result<Rolled> {
@@ -283,46 +272,5 @@ impl HeadAuthority for NodeHeads {
 
     async fn fence_for_move(&self, db: Db) -> Result<bool> {
         self.seats.fence_for_move(db).await
-    }
-}
-
-/// `decision` at the `end_position` a park recorded, for an end planned against the `Hot` head it replaced.
-fn retarget(decision: TerminalDecision, end_position: u64) -> TerminalDecision {
-    match decision {
-        TerminalDecision::Dropped { .. } => TerminalDecision::Dropped { end_position },
-        TerminalDecision::Sealed { successor, capture_digest, evidence_digest, .. } => {
-            TerminalDecision::Sealed { successor, capture_digest, end_position, evidence_digest }
-        }
-        TerminalDecision::Split { children, evidence_digest, .. } => {
-            TerminalDecision::Split { children, end_position, evidence_digest }
-        }
-        TerminalDecision::Moved { to_pool, .. } => TerminalDecision::Moved { to_pool, end_position },
-        TerminalDecision::Lost { successor, .. } => TerminalDecision::Lost { successor, end_position },
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_end_planned_against_a_held_head_seals_at_the_position_its_park_recorded() {
-        assert_eq!(
-            retarget(TerminalDecision::Dropped { end_position: 4 }, 9),
-            TerminalDecision::Dropped { end_position: 9 }
-        );
-        assert_eq!(
-            retarget(TerminalDecision::Moved { to_pool: "p2".into(), end_position: 4 }, 9),
-            TerminalDecision::Moved { to_pool: "p2".into(), end_position: 9 }
-        );
-        let sealed = TerminalDecision::Sealed {
-            successor: uuid::Uuid::from_u128(2), capture_digest: [1; 32], end_position: 4, evidence_digest: [3; 32],
-        };
-        assert_eq!(
-            retarget(sealed, 9),
-            TerminalDecision::Sealed {
-                successor: uuid::Uuid::from_u128(2), capture_digest: [1; 32], end_position: 9, evidence_digest: [3; 32],
-            }
-        );
     }
 }

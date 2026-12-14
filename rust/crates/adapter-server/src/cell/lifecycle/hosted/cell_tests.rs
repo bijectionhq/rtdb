@@ -36,7 +36,7 @@ impl ActDispatcher for RecordingDispatcher {
                 pool: pool.clone(),
                 birth_bytes: Vec::new(),
             }),
-            LifecycleAct::Drop { db, .. } => Ok(LifecycleOutcome::Dropped { database: db, end_position: 4 }),
+            LifecycleAct::Drop { db, record, .. } => Ok(LifecycleOutcome::Dropped { database: db, end_position: 4, record }),
             LifecycleAct::SealTerminal { db, evidence, .. } if evidence.is_split() => {
                 Ok(LifecycleOutcome::TerminalSplit {
                     database: db,

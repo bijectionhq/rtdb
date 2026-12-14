@@ -77,13 +77,15 @@ impl HeadAuthority for QuietHeads {
             Standing::Live { .. } => (*v, Place::Writer([1; 32])),
         }))
     }
+    async fn selected_drop(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::DropEvidence> { unreachable!() }
+    async fn selected_loss(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::LossOrder> { unreachable!() }
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {
         let mut map = self.standings.lock();
         let entry = map.entry(db).or_insert((1, 0, Standing::default()));
         match op {
-            SealOp::DeclareLost { successor, end_position, .. } => {
+            SealOp::DeclareLost { order, end_position, .. } => {
                 entry.0 += 1;
-                entry.2 = Standing::Ended(TerminalDecision::Lost { successor: successor.0, end_position });
+                entry.2 = Standing::Ended(TerminalDecision::Lost { successor: order.successor.0, end_position });
             }
             _ => entry.0 += 1,
         }

@@ -12,7 +12,7 @@ use rtdb_cell::lifecycle::desk::{
 };
 use rtdb_cell::name::DatabaseName;
 use rtdb_cell::records::{
-    Cell, DatabaseClass, Db, DiscardedBirth, DropOrigin, DropRecord, ForkDiscard,
+    Cell, DatabaseClass, Db, DiscardedBirth, DropOrigin, ForkDiscard,
     ForkDiscardFence, ForkDiscardTarget, LifecycleOutcome, NameRecord, Pool, ReceiptKey, ScopeRef,
     ServingScope, TerminalSealEvidenceRecord,
 };
@@ -141,7 +141,7 @@ impl LifecycleApi {
             audience,
         };
         match self.desk.admit(caller, &key, now, req).await {
-            Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),
+            Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
             Err(error) => Err(refusal(&error)),
         }
     }
@@ -166,11 +166,11 @@ impl LifecycleApi {
             name,
             pool: self.pool.clone(),
             db,
-            record: record.clone(),
+            record,
             scope: DropScope::Ordinary,
         };
         match self.desk.admit(caller, &key, now, req).await {
-            Ok(outcome) => self.render_outcome(&outcome, Some(&record)).await.unwrap_or_else(|e| Err(refusal(&e))),
+            Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
             Err(error) => Err(refusal(&error)),
         }
     }
@@ -189,7 +189,7 @@ impl LifecycleApi {
                 let (_, key) = self.receipt_key(caller, &req.retry_key);
                 let placement = req.placement.map_audience(audience).map_err(|error| refusal(&error))?;
                 match self.placement.create(&key, placement).await {
-                    Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),
+                    Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
                 }
             }
@@ -207,11 +207,11 @@ impl LifecycleApi {
                     name,
                     pool: self.pool.clone(),
                     db: scope.database_id,
-                    record: record.clone(),
+                    record,
                     scope: DropScope::Ordinary,
                 };
                 match self.desk.admit(caller, &key, now, cell_req).await {
-                    Ok(outcome) => self.render_outcome(&outcome, Some(&record)).await.unwrap_or_else(|e| Err(refusal(&e))),
+                    Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
                 }
             }
@@ -259,7 +259,7 @@ impl LifecycleApi {
                     custody_edep: req.custody_edep,
                 };
                 match self.desk.admit(caller, &key, now, cell_req).await {
-                    Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),
+                    Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
                 }
             }
@@ -296,7 +296,7 @@ impl LifecycleApi {
                     audience: audience(req.audience).map_err(|error| refusal(&error))?,
                 };
                 match self.placement.attach(request).await {
-                    Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),
+                    Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
                 }
             }
@@ -313,7 +313,7 @@ impl LifecycleApi {
                     history_window: None,
                 };
                 match self.desk.admit(caller, &key, now, cell_req).await {
-                    Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),
+                    Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
                 }
             }
@@ -364,7 +364,7 @@ impl LifecycleApi {
                     identity,
                 };
                 match self.desk.admit(caller, &key, now, cell_req).await {
-                    Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),
+                    Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
                 }
             }
@@ -395,7 +395,7 @@ impl LifecycleApi {
                     expected_cut: req.expected,
                 };
                 match self.desk.admit(caller, &key, now, cell_req).await {
-                    Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),
+                    Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
                 }
             }
@@ -405,7 +405,6 @@ impl LifecycleApi {
     async fn render_outcome(
         &self,
         outcome: &LifecycleOutcome,
-        submitted_drop: Option<&DropRecord>,
     ) -> Result<Reply<Done>> {
         let cell = self.desk.cell();
         Ok(Ok(match outcome {
@@ -437,12 +436,7 @@ impl LifecycleApi {
                 let birth = crate::protocol::seal_evidence::fork_birth(&sealed_birth)?;
                 Done::Forked(ForkedChild { child: *child, scope: scope_proto(&scope), birth })
             }
-            LifecycleOutcome::Dropped { database, .. } => {
-                let recorded = self.desk.records().dropped(&self.pool, *database).await?;
-                let record = recorded
-                    .as_ref()
-                    .or(submitted_drop)
-                    .ok_or_else(|| Anomaly::from_code(crate::errors::DROP_RECORD, "A confirmed drop has no deadline record"))?;
+            LifecycleOutcome::Dropped { database, record, .. } => {
                 Done::Dropped(proto::Dropped {
                     database_id: wire(*database),
                     unreadable_by_micros: record.unreadable_by_micros,

@@ -30,6 +30,7 @@ pub enum LifecycleOutcome {
     Dropped {
         database: Db,
         end_position: u64,
+        record: DropRecord,
     },
     Restored {
         database: Db,
@@ -190,6 +191,8 @@ pub struct ReceiptRecord {
     pub planned: Option<Db>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fork_expires_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drop_plan: Option<DropRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<LifecycleOutcome>,
     pub issued_at_millis: i64,

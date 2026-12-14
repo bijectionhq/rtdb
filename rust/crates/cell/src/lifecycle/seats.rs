@@ -50,7 +50,7 @@ use super::acts::{SealOutcome, VerifiedDiscardBirth, WriterSeat};
 use super::restore_points::{ReadableFloor, RestorableRange, RestorePoints};
 use crate::seat::Seat;
 use crate::databases::WriterDatabases;
-use crate::decide::{self, AfterUnknown, Continued, Loss, LossEvidence, Place, Reseal};
+use crate::decide::{self, AfterUnknown, Continued, Loss, Place, Reseal};
 use crate::due::{Disposition, DueReporter, DueSet, EndDisposition, ReportPosition};
 use crate::due_queue::{DueKind, DueMarker};
 use crate::fresh::FreshProbes;
@@ -1116,20 +1116,14 @@ impl Seats {
     /// root): `End{Lost{successor}}` sealed without a quorum fence, over the operator's `evidence`. The caller
     /// waited out the quiet window first. A head sealed onward by a quorum lost nothing and refuses
     /// [`crate::errors::LOSS_REFUTED`]; a retry that finds the loss sealed to `successor` answers it.
-    pub async fn declare_lost(&self, db: Db, version: u64, successor: Db, evidence: &LossEvidence) -> Result<SealOutcome> {
-        decide::check_loss_evidence(evidence)?;
+    pub(super) async fn declare_lost(&self, db: Db, version: u64, order: Box<super::acts::LossOrder>) -> Result<SealOutcome> {
+        decide::check_loss_evidence(&order.evidence)?;
+        let successor = order.successor;
         let current = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
         let name = db.to_string();
-        match decide::loss(&name, db, current.head.value.clone(), successor, evidence) {
+        match decide::loss(&name, db, current.head.value.clone(), successor, &order.evidence) {
             Loss::Declare { .. } => {}
-            Loss::Declared => {
-                self.release(db).await;
-                return Ok(SealOutcome::Sealed {
-                    version: current.head.version.0,
-                    lsn: current.head.value.recorded().0,
-                    writer_epoch: current.writer_epoch,
-                });
-            }
+            Loss::Declared => return Err(head_moved(db, "reopen the selected loss envelope")),
             Loss::SealedOnward => return Err(decide::not_lost(&name, db)),
             Loss::Refused(refused) => return Err(refused),
         }
@@ -1147,7 +1141,19 @@ impl Seats {
                 DurablePoint::Empty | DurablePoint::Fork { .. } => None,
             },
         };
-        let sealed = self.seal_end(db, current.head.version, decide::lost(evidence, Some(continued))).await?;
+        let next = decide::lost(&order.evidence, Some(continued));
+        let envelope = super::pool_heads::encode_terminal(&super::pool_heads::PreparedTerminal::Loss {
+            predecessor: version,
+            database: db,
+            cut: SuspensionCut {
+                head_version: version,
+                head_position: current.head.value.recorded().0,
+                time_micros: current.cut.time_micros,
+                frame_digest: current.cut.frame_digest,
+            },
+            order,
+        })?;
+        let sealed = self.seal_end(db, current.head.version, next, envelope).await?;
         self.release(db).await;
         match sealed {
             Ok(head) => Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: current.writer_epoch }),
@@ -1159,24 +1165,32 @@ impl Seats {
     }
 
     /// An `End` seal of `db` from `expected`, retried while its outcome is unknown and the head did not move.
-    async fn seal_end(&self, db: Db, expected: HeadVersion, next: Next) -> Result<std::result::Result<Versioned<Head>, Refusal>> {
+    async fn seal_end(&self, db: Db, expected: HeadVersion, next: Next, envelope: Bytes) -> Result<std::result::Result<Versioned<Head>, Refusal>> {
         let log = self.log(db);
         for _ in 0..SEAL_ATTEMPTS {
-            match log.seal(expected, next.clone()).await {
+            match log.seal_terminal_at(expected, next.clone(), envelope.clone()).await {
                 Ok(Sealed::Settled(head)) => return Ok(Ok(head)),
                 Ok(Sealed::Hot { .. }) => return Err(Anomaly::from_code(crate::errors::SEAL, "An End seal installed a Hot head")),
                 Err(WriteError::Definite(refusal)) => return Ok(Err(refusal)),
                 Err(WriteError::Unknown(unknown)) => {
                     let observed = log.observe_head().await.map_err(log_error)?;
                     rtdb_log::checked_head(&log, &observed.head.value)?;
-                    let attempted = if observed.last_seal <= expected { observed.head.version } else { expected };
-                    match decide::after_unknown_seal(&next, attempted, &observed.head) {
+                    match decide::after_unknown_seal(&next, expected, &observed.head) {
                         AfterUnknown::Retry => {
                             tracing::debug!(target: "rtdb_multi::cell", %db, cause = ?unknown.cause,
                                 "An end seal's outcome was unknown and the head did not move; sealing again");
                         }
-                        AfterUnknown::Landed => return Ok(Ok(observed.head)),
-                        AfterUnknown::Moved => return Ok(Err(Refusal::HeadMoved { current: Box::new(observed.head) })),
+                        AfterUnknown::Landed if expected.0.checked_add(1) == Some(observed.head.version.0) => {
+                            let scope = log.scoped_heads.as_ref().ok_or_else(|| log_error(Refusal::InvalidBasis))?;
+                            let selected = scope.read_control_record(
+                                &log.db, &observed.head.annex, rtdb_log::head_annex::ControlKind::Terminal,
+                            ).await.map_err(log_error)?;
+                            if selected == envelope { return Ok(Ok(observed.head)); }
+                            return Ok(Err(Refusal::HeadMoved { current: Box::new(observed.head) }));
+                        }
+                        AfterUnknown::Landed | AfterUnknown::Moved => {
+                            return Ok(Err(Refusal::HeadMoved { current: Box::new(observed.head) }));
+                        }
                     }
                 }
             }

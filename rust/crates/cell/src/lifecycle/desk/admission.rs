@@ -8,6 +8,7 @@ const FORK_RESERVATION_MILLIS: i64 = 5 * 60 * 1_000;
 pub(super) enum ReceiptClaim {
     Ordinary(Option<Db>),
     Move(Db),
+    Drop(DropRecord),
 }
 
 impl ReceiptClaim {
@@ -15,6 +16,7 @@ impl ReceiptClaim {
         match self {
             Self::Ordinary(planned) => *planned,
             Self::Move(database) => Some(*database),
+            Self::Drop(_) => None,
         }
     }
 }
@@ -130,6 +132,23 @@ impl LifecycleDesk {
             ).await;
         }
 
+        if let LifecycleRequest::Drop { name, db, record, scope, .. } = &request {
+            let mut selected = record.clone();
+            selected.origin.retry = Some(crate::records::RetryId::new(
+                caller.principal(), receipt_key.key.as_bytes(),
+            ));
+            return self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Drop(selected),
+                |_, _, _| async move {
+                    let key = self.records.receipt_key(pool_ref, receipt_key)?;
+                    let record = self.records.receipts().read(&key).await?
+                        .filter(|record| record.value.request_fingerprint == fingerprint)
+                        .and_then(|record| record.value.drop_plan)
+                        .ok_or_else(|| Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "The original Drop plan is unavailable"))?;
+                    self.dispatch(pool_ref, LifecycleAct::Drop { name: name.clone(), db: *db, record, scope: *scope }).await
+                },
+            ).await;
+        }
+
         // Check HistoryPolicy at admission before writing a receipt or dispatching an act (T6).
         let act = match &request {
             LifecycleRequest::Create { name, history_window, planned, class, census, custody_edep, audience, .. } => {
@@ -185,9 +204,7 @@ impl LifecycleDesk {
                 self.policy.check(*window)?;
                 LifecycleAct::EditHistoryWindow { name: name.clone(), db: *db, window: *window }
             }
-            LifecycleRequest::Drop { name, db, record, scope, .. } => {
-                LifecycleAct::Drop { name: name.clone(), db: *db, record: record.clone(), scope: *scope }
-            }
+            LifecycleRequest::Drop { .. } => unreachable!("The desk settles this plan before dispatch"),
             LifecycleRequest::Suspend { name, db, identity, .. } => {
                 LifecycleAct::Suspend { name: name.clone(), db: *db, identity: identity.clone() }
             }
@@ -287,6 +304,10 @@ impl LifecycleDesk {
             request_fingerprint: fingerprint,
             planned: claim.planned(),
             fork_expires_at: None,
+            drop_plan: match &claim {
+                ReceiptClaim::Drop(record) => Some(record.clone()),
+                ReceiptClaim::Ordinary(_) | ReceiptClaim::Move(_) => None,
+            },
             outcome: None,
             issued_at_millis: receipt_key.issued_at_millis,
         };
@@ -317,13 +338,13 @@ impl LifecycleDesk {
             existing_view.as_ref(),
         ) {
             ReceiptAdmissionStep::Expired => {
-                if created_fresh && matches!(claim, ReceiptClaim::Ordinary(_)) {
+                if created_fresh && !matches!(claim, ReceiptClaim::Move(_)) {
                     let _ = self.records.delete_unfinished_receipt(pool, receipt_key, fingerprint).await;
                 }
                 return Err(crate::errors::receipt_expired());
             }
             ReceiptAdmissionStep::FutureSkew => {
-                if created_fresh && matches!(claim, ReceiptClaim::Ordinary(_)) {
+                if created_fresh && !matches!(claim, ReceiptClaim::Move(_)) {
                     let _ = self.records.delete_unfinished_receipt(pool, receipt_key, fingerprint).await;
                 }
                 return Err(Anomaly::from_code(crate::errors::RECEIPT_SKEW, "Retry key issued_at exceeds allowed clock skew"));

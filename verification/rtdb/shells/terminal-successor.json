@@ -75,7 +75,7 @@
         "rust/crates/cell/src/lifecycle/node_heads.rs"
       ],
       "require": {
-        "a local writer is parked before routing and an ended local head uses recovery": "async\\s+fn\\s+parked_version\\(&self,\\s+db:\\s+Db,\\s+expected_version:\\s+u64\\)\\s+->\\s+Result<u64>\\s+\\{\\s*match\\s+self\\.seats\\.locate\\(db\\)\\.await\\?\\s+\\{\\s*Some\\(\\(version,\\s+Place::Here\\)\\)\\s+if\\s+version\\s+==\\s+expected_version\\s+=>\\s+Ok\\(self\\.seats\\.park\\(db\\)\\.await\\?\\.version\\.0\\),\\s*Some\\(\\(_,_?\\s*Place::Writer\\(_\\)\\)\\)\\s+=>\\s+Err\\(Anomaly::from_code\\(rtdb_database::errors::DATABASE_NOT_HELD,[\\s\\S]*?SealOp::End\\s+\\{\\s+expected_version,\\s+decision\\s+\\}\\s+=>\\s+\\{\\s*(?://[^\\n]*\\n\\s*)*if\\s+!matches!\\(decision,\\s+TerminalDecision::Lost\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s*self\\.seats\\.require_hold_drained\\(db\\)\\.await\\?;\\s*\\}\\s*let\\s+version\\s*=\\s*match\\s+&decision\\s*\\{\\s*TerminalDecision::Sealed\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*TerminalDecision::Split\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*expected_version,\\s*_\\s*=>\\s*self\\.parked_version\\(db,\\s*expected_version\\)\\.await\\?,\\s*\\};[\\s\\S]*?self\\.heads\\.end_parked\\(db,\\s+version,\\s+&decision\\)\\.await"
+        "a local writer is parked before routing and an ended local head uses recovery": "async\\s+fn\\s+parked_version\\(&self,\\s+db:\\s+Db,\\s+expected_version:\\s+u64\\)\\s+->\\s+Result<u64>\\s+\\{\\s*match\\s+self\\.seats\\.locate\\(db\\)\\.await\\?\\s+\\{\\s*Some\\(\\(version,\\s+Place::Here\\)\\)\\s+if\\s+version\\s+==\\s+expected_version\\s+=>\\s+Ok\\(self\\.seats\\.park\\(db\\)\\.await\\?\\.version\\.0\\),\\s*Some\\(\\(_,_?\\s*Place::Writer\\(_\\)\\)\\)\\s+=>\\s+Err\\(Anomaly::from_code\\(rtdb_database::errors::DATABASE_NOT_HELD,[\\s\\S]*?SealOp::Drop \\{ expected_version, evidence \\} => \\{\\s*self\\.seats\\.require_hold_drained\\(db\\)\\.await\\?;\\s*let version = self\\.parked_version\\(db, expected_version\\)\\.await\\?;[\\s\\S]*?self\\.heads\\.drop_parked\\(db, version, evidence\\)\\.await[\\s\\S]*?SealOp::End \\{ expected_version, decision \\} => \\{\\s*self\\.seats\\.require_hold_drained\\(db\\)\\.await\\?;\\s*self\\.seats\\.require_parked_home_history\\(db, expected_version\\)\\.await\\?;\\s*self\\.heads\\.end_parked\\(db, expected_version, &decision\\)\\.await"
       }
     },
     {
@@ -108,7 +108,7 @@
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "the terminal ending passes the requested position to the versioned seal": "(?s)pub fn ending_for\\([^\\n]*\\{\\s*if decision_end\\(decision\\) != through\\.0 \\{[\\s\\S]*?Ok\\(Next::End\\(match decision \\{[\\s\\S]*?TerminalDecision::Sealed \\{ successor, capture_digest, \\.\\. \\} => Ending::Terminal \\{\\s*expected_end: through,\\s*memo: TerminalMemo \\{ successor: \\*successor, capture_digest: \\*capture_digest \\}\\.encode\\(\\)\\.into_bytes\\(\\),\\s*\\},[\\s\\S]*?let next = self\\.ending_for_decision\\(db, decision, committed\\.head\\.value\\.recorded\\(\\)\\)\\.await\\?;\\s*let envelope = match decision[\\s\\S]*?record\\.digest\\(\\) == \\*evidence_digest[\\s\\S]*?serde_json::to_vec\\(&PreparedTerminal \\{ predecessor, evidence \\}\\)[\\s\\S]*?self\\.seal\\(db, committed\\.head\\.version, next, envelope\\)\\.await\\?;"
+        "the terminal ending passes the requested position to the versioned seal": "(?s)pub fn ending_for\\([^\\n]*\\{\\s*if decision_end\\(decision\\) != through\\.0 \\{[\\s\\S]*?Ok\\(Next::End\\(match decision \\{[\\s\\S]*?TerminalDecision::Sealed \\{ successor, capture_digest, \\.\\. \\} => Ending::Terminal \\{\\s*expected_end: through,\\s*memo: TerminalMemo \\{ successor: \\*successor, capture_digest: \\*capture_digest \\}\\.encode\\(\\)\\.into_bytes\\(\\),\\s*\\},[\\s\\S]*?let next = self\\.ending_for_decision\\(db, decision, committed\\.head\\.value\\.recorded\\(\\)\\)\\.await\\?;\\s*let envelope = match decision[\\s\\S]*?record\\.digest\\(\\) == \\*evidence_digest[\\s\\S]*?encode_terminal\\(&PreparedTerminal::Successor \\{ predecessor, evidence \\}\\)[\\s\\S]*?self\\.seal\\(db, committed\\.head\\.version, next, envelope\\)\\.await\\?;"
       }
     },
     {
@@ -263,6 +263,14 @@
       ],
       "require": {
         "adoption checks the inherited version against the folded version": "let birth = decode_birth\\(source, &register\\.birth\\)\\.map_err\\(crate::log_error\\)\\?;\\s+let forked = birth\\.as_ref\\(\\)\\.map\\(\\|birth\\| birth\\.forked\\(self\\.facts\\(\\)\\)\\)\\.transpose\\(\\)\\?\\.flatten\\(\\);\\s*let signed_version = forked\\s*\\.and_then\\(rtdb_history::lineage::ForkedBirth::point\\)\\s+\\.map\\(\\|point\\| point\\.cut\\.basis\\.version\\(\\)\\);\\s+if signed_version != inherited_version\\s+\\|\\| birth\\.as_ref\\(\\)\\.is_some_and\\(\\|birth\\| birth\\.witness\\.genesis\\.base > through\\)\\s+\\{\\s+return Err\\(invalid\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/scoped_head.rs"
+      ],
+      "require": {
+        "a declared loss keeps native keeper recovery but rejects a newer annex": "let _terminal = self\\.scope_terminal\\(db, ending, prepared\\)\\?;[\\s\\S]*?return log\\.seal\\(db, predecessor, next\\)\\.await;[\\s\\S]*?current\\.db == next\\.db && current\\.version == predecessor[\\s\\S]*?Head::End \\{ cause: EndCause::Lost \\{ \\.\\. \\}, \\.\\. \\} => matches!\\(&current\\.head, Head::Hot \\{ \\.\\. \\}\\)"
       }
     }
   ]

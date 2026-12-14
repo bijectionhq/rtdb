@@ -307,7 +307,9 @@ rule RaiseRestorableFloor {
 rule RecordDeclaredLoss {
     -- Unrecoverable log loss records a certified lost_end and births a declared-loss successor at the surviving cut.
     -- Before the first seat, the successor's checked cold basis must match the predecessor's declared durable basis and successor identity.
-    -- The predecessor's declared-loss End must also carry a well-formed head annex before the successor becomes Hot.
+    -- The predecessor's declared-loss End selects the prepared evidence digest at the exact Hot predecessor.
+    -- The keeper's non-quorum recovery law still decides loss, and a winning fence quorum refuses it.
+    -- A newer annex revision cannot inherit the prepared loss attempt.
     -- Logical start versions are signed by genesis after the exact physical basis is admitted.
     when: LossDeclared(log, certified_lost_end)
     requires: not log.terminal_sealed and certified_lost_end.value >= log.sealed_through.value
@@ -319,7 +321,7 @@ rule RecordDeclaredLoss {
 
 rule SealTerminalRecord {
     -- Terminal seals and Hot moves fence the old segment permanently.
-    -- An evidence-backed successor or split End starts at a checked Cold head and passes its prepared predecessor version explicitly to the head register CAS.
+    -- A Drop, successor or split End prepared by Cell starts at a checked Cold head and passes its prepared predecessor version and evidence explicitly to the head register CAS.
     -- Without that version the write stays indeterminate, and a newer annex version cannot accept the prepared End.
     when: TerminalRecordSealed(log, seat)
     requires: not log.terminal_sealed and not log.quarantined and seat.epoch == log.active_segment.writer_epoch

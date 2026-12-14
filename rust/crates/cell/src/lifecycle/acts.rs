@@ -105,6 +105,8 @@ pub enum SealOp {
     Park { expected_version: u64, next_standing: Standing },
     /// Ends the specified serving epoch and publishes its suspension at the Park seal.
     Suspend { expected_version: u64, identity: SuspensionId },
+    /// Seal a Drop using the evidence admitted for this database.
+    Drop { expected_version: u64, evidence: DropEvidence },
     /// Seal a terminal `End` carrying `Standing::Ended(decision)`.
     End { expected_version: u64, decision: TerminalDecision },
     /// Restore the database to `target_position` under `next_standing`: an append under the seated
@@ -123,7 +125,16 @@ pub enum SealOp {
     Adopt { expected_version: u64, from_pool: Pool, next_standing: Standing, authority: MoveAuthority },
     /// Declare the `Hot` database lost at `end_position` over the operator's `evidence`, with no
     /// quorum fence, naming `successor` (already born from its newest durable root).
-    DeclareLost { expected_version: u64, successor: Db, end_position: u64, evidence: LossEvidence },
+    DeclareLost { expected_version: u64, end_position: u64, order: Box<LossOrder> },
+}
+
+/// The disposition selected by a Drop seal.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum DropEvidence {
+    Named { name: DatabaseName, record: DropRecord, scope: crate::lifecycle::desk::DropScope },
+    Unbound { record: DropRecord },
+    ForkDiscard { order: ForkDiscard, target: Box<ForkDiscardTarget> },
 }
 
 /// The writer an act on the writer runs on: the one serving `db` here, or one seated only for the act and parked
@@ -167,7 +178,8 @@ pub enum BirthPlan {
 }
 
 /// A confirmed birth.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Born {
     pub version: u64,
     pub lsn: u64,
@@ -175,6 +187,19 @@ pub struct Born {
     /// The signed birth (created or forked) as Create, Attach and head evidence carry it.
     pub birth_bytes: Vec<u8>,
     pub loss_cut: Option<crate::records::LossRecord>,
+}
+
+/// Evidence admitted for a loss before the keeper decides its End.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LossOrder {
+    pub name: DatabaseName,
+    pub successor_name: DatabaseName,
+    pub successor: Db,
+    pub window: Duration,
+    pub custody_edep: Option<u64>,
+    pub evidence: LossEvidence,
+    pub born: Born,
 }
 
 /// Birth evidence for an occupied fork that is being discarded.
@@ -206,6 +231,17 @@ pub enum NameWrite {
     Succeed { name: DatabaseName, lost: Db, successor: Db, loss_cut: Option<crate::records::LossRecord> },
 }
 
+fn drop_projections(db: Db, evidence: DropEvidence) -> Vec<PostSealRecord> {
+    match evidence {
+        DropEvidence::Named { name, record, .. } => vec![
+            PostSealRecord::DropEvidence(record),
+            PostSealRecord::Name(NameWrite::Drop { name, db }),
+        ],
+        DropEvidence::Unbound { record } => vec![PostSealRecord::DropEvidence(record)],
+        DropEvidence::ForkDiscard { .. } => Vec::new(),
+    }
+}
+
 /// Result of attempting a seal against [`HeadAuthority`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SealOutcome {
@@ -227,6 +263,8 @@ pub trait HeadAuthority: Send + Sync {
     /// The committed head's version and where it is from this node; `None` when `db` does not exist.
     async fn locate(&self, db: Db) -> Result<Option<(u64, Place)>>;
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome>;
+    async fn selected_drop(&self, db: Db, version: u64) -> Result<DropEvidence>;
+    async fn selected_loss(&self, db: Db, version: u64) -> Result<LossOrder>;
     /// Births `db` (`Heads::birth` → `Cold`); create-only, so a retry answers the birth that stands.
     async fn birth(&self, db: Db, plan: BirthPlan) -> Result<Born>;
     /// Prepares a two-phase fork child (`PrepareFork` / `PrepareFilteredFork`): verifies parent cut
@@ -387,9 +425,10 @@ impl LifecycleActs {
         db: Db,
         tenancy: &Tenancy,
         plan: SealPlan<SealOp>,
-        post_seal_records: Vec<PostSealRecord>,
+        mut post_seal_records: Vec<PostSealRecord>,
     ) -> Result<SealOutcome> {
-        let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::Suspend { .. } | SealOp::End { .. } | SealOp::DeclareLost { .. });
+        let dropped = matches!(plan.seal, SealOp::Drop { .. });
+        let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::Suspend { .. } | SealOp::End { .. } | SealOp::Drop { .. } | SealOp::DeclareLost { .. });
 
         // 1. Pre-seal cover report (when needed).
         if let Some(cover) = &plan.cover {
@@ -414,6 +453,10 @@ impl LifecycleActs {
         }
 
         // 3. Create-only post-seal record writes.
+        if dropped {
+            let evidence = self.heads.selected_drop(db, exact_position.head_version).await?;
+            post_seal_records.extend(drop_projections(db, evidence));
+        }
         self.write_post_seal_records(db, post_seal_records).await?;
 
         // 4. Mandatory post-seal exact report (ALWAYS lands before the request's receipt).
@@ -430,8 +473,10 @@ impl LifecycleActs {
         for record in records {
             match record {
                 PostSealRecord::DropEvidence(ev) => {
-                    let key = ControlFamily::DropEvidence.key(self.pool.as_str(), &[&db.to_string()])?;
-                    let _ = self.records.drops().create(&key, &ev).await?;
+                    if self.records.record_drop(&self.pool, db, &ev).await? != ev {
+                        return Err(Anomaly::from_code(crate::errors::TERMINAL_EVIDENCE_UNSETTLED,
+                            "The Drop projection disagrees with the selected keeper evidence"));
+                    }
                 }
                 PostSealRecord::QuarantineEvidence(ev) => {
                     let key = ControlFamily::QuarantineEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
@@ -607,6 +652,8 @@ mod tests {
         fail_next_exact_report: Mutex<bool>,
         fail_next_hygiene: Mutex<bool>,
         terminal_cas_gate: Mutex<Option<Arc<TerminalCasGate>>>,
+        drop_evidence: Mutex<Option<DropEvidence>>,
+        loss_evidence: Mutex<Option<LossOrder>>,
         restore_marker_lsn: Mutex<Option<u64>>,
         restore_frontier: Mutex<Option<Version>>,
         epoch: Mutex<u64>,
@@ -680,6 +727,16 @@ mod tests {
             Ok(true)
         }
 
+        async fn selected_drop(&self, _db: Db, version: u64) -> Result<DropEvidence> {
+            assert_eq!(self.standing.lock().0, version);
+            self.drop_evidence.lock().clone().ok_or_else(Anomaly::ended)
+        }
+
+        async fn selected_loss(&self, _db: Db, version: u64) -> Result<LossOrder> {
+            assert_eq!(self.standing.lock().0, version);
+            self.loss_evidence.lock().clone().ok_or_else(Anomaly::ended)
+        }
+
         async fn apply_seal(&self, _db: Db, op: SealOp) -> Result<SealOutcome> {
             if matches!(&op, SealOp::End { .. }) {
                 let gate = self.terminal_cas_gate.lock().take();
@@ -725,6 +782,13 @@ mod tests {
                     *self.epoch.lock() = self.seat_epoch_override.lock().take().unwrap_or(writer_epoch);
                     self.events.lock().push(format!("seat:v{}:e{writer_epoch}", state.0));
                 }
+                SealOp::Drop { expected_version, evidence } => {
+                    assert_eq!(state.0, expected_version);
+                    state.0 += 1;
+                    state.2 = Standing::Ended(TerminalDecision::Dropped { end_position: state.1 });
+                    *self.drop_evidence.lock() = Some(evidence);
+                    self.events.lock().push(format!("end:v{}", state.0));
+                }
                 SealOp::End { expected_version, decision } => {
                     if state.0 != expected_version {
                         return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "The head moved before End"));
@@ -749,11 +813,12 @@ mod tests {
                     state.2 = next_standing;
                     self.events.lock().push(format!("adopt:v{}:{from_pool}", state.0));
                 }
-                SealOp::DeclareLost { expected_version, successor, end_position, evidence } => {
+                SealOp::DeclareLost { expected_version, end_position, order } => {
                     assert_eq!(state.0, expected_version, "declared-loss expected_version mismatch");
-                    assert!(evidence.is_complete(), "a declared loss carries complete operator evidence");
+                    assert!(order.evidence.is_complete(), "a declared loss carries complete operator evidence");
                     state.0 += 1;
-                    state.2 = Standing::Ended(TerminalDecision::Lost { successor: successor.0, end_position });
+                    state.2 = Standing::Ended(TerminalDecision::Lost { successor: order.successor.0, end_position });
+                    *self.loss_evidence.lock() = Some(*order);
                     self.events.lock().push(format!("lost:v{}", state.0));
                 }
             }
@@ -1359,13 +1424,16 @@ mod tests {
             .act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope: DropScope::Ordinary })
             .await
             .unwrap();
-        assert_eq!(dropped, LifecycleOutcome::Dropped { database: db, end_position: 10 });
+        assert_eq!(dropped, LifecycleOutcome::Dropped { database: db, end_position: 10, record: record.clone() });
         assert_eq!(*trace.events.lock(), vec!["cover:v5", "end:v5", "exact:v5", "hygiene"]);
         assert_eq!(records.dropped(&Pool::new("p1"), db).await.unwrap(), Some(record.clone()));
         assert_eq!(records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value, crate::records::NameRecord::Dropped { db });
 
         trace.events.lock().clear();
-        let retried = acts.act(LifecycleAct::Drop { name: name("orders"), db, record, scope: DropScope::Ordinary }).await.unwrap();
+        records.forget_drop(&Pool::new("p1"), db).await.unwrap();
+        let retry = DropRecord { unreadable_by_micros: 999, origin: crate::records::DropOrigin::default() };
+        let retried = acts.act(LifecycleAct::Drop { name: name("orders"), db, record: retry, scope: DropScope::Ordinary }).await.unwrap();
+        assert_eq!(records.dropped(&Pool::new("p1"), db).await.unwrap(), Some(record));
         assert_eq!(retried, dropped);
         assert_eq!(*trace.events.lock(), vec!["exact:v5", "hygiene"], "a retry seals nothing and only finishes");
         assert_eq!(records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value, crate::records::NameRecord::Dropped { db });
@@ -1392,7 +1460,7 @@ mod tests {
             .act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope: DropScope::EvenQuarantined })
             .await
             .unwrap();
-        assert_eq!(dropped, LifecycleOutcome::Dropped { database: db, end_position: 10 });
+        assert_eq!(dropped, LifecycleOutcome::Dropped { database: db, end_position: 10, record: record.clone() });
         assert_eq!(*trace.events.lock(), vec!["cover:v5", "end:v5", "exact:v5", "hygiene"]);
     }
 
@@ -1639,8 +1707,7 @@ mod tests {
         let successor = Db(Uuid::from_u128(71));
         records.bind_name(&Cell::new("c1"), &Pool::new("p1"), "orders", lost, RouteClaim::Claim).await.unwrap();
 
-        let outcome = acts
-            .act(LifecycleAct::DeclareLost {
+        let request = LifecycleAct::DeclareLost {
                 custody_edep: None,
                 name: name("orders"),
                 db: lost,
@@ -1652,9 +1719,11 @@ mod tests {
                     statement: "terminated by the operator".into(),
                     confirmed: true,
                 },
-            })
-            .await
-            .unwrap();
+        };
+        *trace.fail_next_exact_report.lock() = true;
+        assert!(acts.act(request.clone()).await.is_err());
+        let outcome = acts.act(request).await.unwrap();
+        assert_eq!(trace.births.lock().len(), 1);
         assert!(matches!(outcome, LifecycleOutcome::Lost { database, successor: s, end_position: 10, .. } if database == lost && s == successor));
         let events = trace.events.lock().clone();
         assert_eq!(events[0], "quiet");

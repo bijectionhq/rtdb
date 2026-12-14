@@ -3,7 +3,7 @@
 //! Integration tests for the Pass C new lifecycle path (`LifecycleDesk`, `LifecycleActs`,
 //! `HeadAuthority`, and node `DueExecutor`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -51,6 +51,7 @@ impl AccessAuthorizer for AllowAll {
 
 #[derive(Default)]
 struct FakeHeads {
+    drop_evidence: Mutex<BTreeMap<Db, rtdb_cell::lifecycle::acts::DropEvidence>>,
     events: Mutex<Vec<String>>,
     heads: Mutex<std::collections::BTreeMap<Db, (u64, u64, u64, Standing)>>,
     hot_dbs: Mutex<BTreeSet<Db>>,
@@ -111,6 +112,11 @@ impl HeadAuthority for FakeHeads {
         }))
     }
 
+    async fn selected_drop(&self, db: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::DropEvidence> {
+        self.drop_evidence.lock().get(&db).cloned().ok_or_else(Anomaly::ended)
+    }
+
+    async fn selected_loss(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::LossOrder> { unreachable!() }
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {
         let mut heads = self.heads.lock();
         let entry = heads.entry(db).or_insert((0, 0, 1, Standing::default()));
@@ -136,6 +142,11 @@ impl HeadAuthority for FakeHeads {
                 entry.3 = next_standing;
                 self.hot_dbs.lock().insert(db);
                 self.wakes.lock().push(db);
+            }
+            SealOp::Drop { evidence, .. } => {
+                self.drop_evidence.lock().insert(db, evidence);
+                entry.0 += 1;
+                entry.3 = Standing::Ended(TerminalDecision::Dropped { end_position: entry.1 });
             }
             SealOp::End { decision, .. } => {
                 entry.0 += 1;
@@ -183,9 +194,9 @@ impl HeadAuthority for FakeHeads {
                 entry.0 += 1;
                 entry.3 = next_standing;
             }
-            SealOp::DeclareLost { successor, end_position, .. } => {
+            SealOp::DeclareLost { order, end_position, .. } => {
                 entry.0 += 1;
-                entry.3 = Standing::Ended(TerminalDecision::Lost { successor: successor.0, end_position });
+                entry.3 = Standing::Ended(TerminalDecision::Lost { successor: order.successor.0, end_position });
             }
         }
         Ok(SealOutcome::Sealed { version: entry.0, lsn: entry.1, writer_epoch: entry.2 })
