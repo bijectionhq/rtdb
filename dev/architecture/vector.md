@@ -1,10 +1,10 @@
 # Vector subsystem
 
-Spec: [vector.allium](../../spec/vector.allium) · Lean namespace: `RTDB.Vector` · Crates: `rtdb-vector`.
+Spec: [vector.allium](../../spec/vector.allium) · Lean namespace: `RTDB.Vector` · Crates: `rtdb-sql-indexes`.
 
 ## Scope and invariants
 
-`rtdb-vector` claims ascending `ORDER BY cosine_distance(column, probe)` with a literal or parameter probe.
+`rtdb-sql-indexes` claims ascending `ORDER BY cosine_distance(column, probe)` with a literal or parameter probe.
 It reads the active declaration and signed sections from the captured home SQL partition, including its retained and transaction-local versions.
 The signed SQL projection preserves the original float64 components for the exact SQL scalar and uses scaled float32 components for the shared router.
 Only the flat section carries nulls and operands that require scalar evaluation, in a range excluded from training and calibration.

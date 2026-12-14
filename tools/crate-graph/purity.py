@@ -157,8 +157,8 @@ def selftest():
         ),
         (
             'pure crate calling rand::thread_rng',
-            'rtdb-search',
-            'rust/crates/search/src/lib.rs',
+            'rtdb-sql-indexes',
+            'rust/crates/sql-indexes/src/lib.rs',
             'pub fn leak() { let _ = rand::thread_rng(); }\n',
             'random',
         ),

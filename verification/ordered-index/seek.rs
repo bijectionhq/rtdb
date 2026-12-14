@@ -2,7 +2,7 @@
 
 use vstd::prelude::*;
 
-#[path = "../../rust/crates/ordered-index/src/seek.rs"]
+#[path = "seek_model.rs"]
 mod production;
 
 verus! {

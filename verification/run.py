@@ -805,8 +805,8 @@ def main():
     source_paths.update(ROOT / path for path in (
         "rust/crates/text/src/score/weights.rs",
         "rust/crates/text/src/score/mod.rs",
-        "rust/crates/search/src/plugin.rs",
-        "rust/crates/search/src/lib.rs",
+        "rust/crates/sql-indexes/src/search.rs",
+        "rust/crates/sql-indexes/src/lib.rs",
         "rust/crates/query/src/cursor.rs",
         "rust/crates/plan/src/optimize.rs",
         "rust/crates/lang/src/functions/search.rs",

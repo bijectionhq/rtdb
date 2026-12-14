@@ -8,7 +8,7 @@
     "laws"
   ],
   "required_functions": {
-    "proof::production::document_member": "rust/crates/search/src/member_bounds.rs",
+    "proof::production::document_member": "verification/verus/search_member/model.rs",
     "proof::laws::document_uses_the_member_covering_its_offset": "verification/verus/search_member/laws.rs"
   },
   "controls": {
@@ -16,14 +16,14 @@
       "defect": "An exact boundary goes to a preceding member.",
       "mutate": [
         {
-          "file": "rust/crates/search/src/member_bounds.rs",
+          "file": "verification/verus/search_member/model.rs",
           "find": "        if starts[middle].doc <= doc {",
           "replace": "        if starts[middle].doc < doc {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/search/src/member_bounds.rs",
+          "file": "verification/verus/search_member/model.rs",
           "function": "document_member",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -33,12 +33,12 @@
       "defect": "The lookup and its contract accept an earlier eligible boundary even when another member owns the document.",
       "mutate": [
         {
-          "file": "rust/crates/search/src/member_bounds.rs",
+          "file": "verification/verus/search_member/model.rs",
           "find": "    let mut lower = 1;",
           "replace": "    if starts[0].doc <= doc { return 0; }\n    let mut lower = 1;"
         },
         {
-          "file": "rust/crates/search/src/member_bounds.rs",
+          "file": "verification/verus/search_member/model.rs",
           "find": "        forall |i: int| (owner as int) < i < starts@.len() ==> (#[trigger] starts@[i]).doc > doc,\n",
           "replace": ""
         }

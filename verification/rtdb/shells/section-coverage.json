@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/ordered-index/src/plugin.rs"
+        "rust/crates/sql-indexes/src/ordered.rs"
       ],
       "require": {
         "SQL ordered reads use the claimed range and captured temporal bounds": "read\\.entries_bitemporal\\(&range, ScanDirection::Forward, partition\\.bounds, now\\)"

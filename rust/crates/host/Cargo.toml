@@ -31,9 +31,6 @@ logkeeper-contract = { workspace = true, optional = true }
 logkeeper-proto = { workspace = true, optional = true }
 rtdb-query.workspace = true
 rtdb-query-scan.workspace = true
-rtdb-ordered-index.workspace = true
-rtdb-spatial.workspace = true
-rtdb-vector.workspace = true
 rtdb-keys = { workspace = true, optional = true }
 rtdb-unit-store = { workspace = true, optional = true }
 parking_lot.workspace = true
@@ -63,7 +60,6 @@ rtdb-writer = { workspace = true, optional = true }
 rtdb-erasure = { workspace = true, optional = true }
 rtdb-identity.workspace = true
 rtdb-maintenance = { workspace = true, optional = true }
-rtdb-search.workspace = true
 rtdb-tx.workspace = true
 rtdb-auth.workspace = true
 rtdb-session.workspace = true
@@ -134,6 +130,7 @@ rtdb-maintenance.workspace = true
 rtdb-native-api.workspace = true
 rtdb-plan.workspace = true
 rtdb-reclaim.workspace = true
+rtdb-sql-indexes.workspace = true
 rtdb-sql.workspace = true
 rtdb-store.workspace = true
 rtdb-text.workspace = true

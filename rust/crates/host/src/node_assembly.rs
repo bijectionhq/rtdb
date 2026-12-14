@@ -9,7 +9,7 @@ use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::Result};
 struct VectorRouterRecords;
 
 #[async_trait::async_trait]
-impl rtdb_vector::RouterRecords for VectorRouterRecords {
+impl rtdb_sql_indexes::vector::RouterRecords for VectorRouterRecords {
     async fn committed(
         &self, context: &rtdb_query_scan::side_index::PartitionReadContext<'_>,
         admission: &mut rtdb_catalog::Admission,
@@ -25,9 +25,9 @@ impl rtdb_vector::RouterRecords for VectorRouterRecords {
 /// The immutable row-local function catalog assembled at host startup with built-ins and side-index scalars.
 pub fn default_function_catalog() -> Result<Arc<rtdb_lang::FunctionCatalog>> {
     let catalog = rtdb_lang::FunctionCatalogBuilder::with_builtins()
-        .register_plugin_scalars(rtdb_search::scalar_defs())
-        .register_plugin_scalars(rtdb_spatial::scalar_defs())
-        .register_plugin_scalars(rtdb_vector::scalar_defs())
+        .register_plugin_scalars(rtdb_sql_indexes::search::scalar_defs())
+        .register_plugin_scalars(rtdb_sql_indexes::spatial::scalar_defs())
+        .register_plugin_scalars(rtdb_sql_indexes::vector::scalar_defs())
         .build()?;
     Ok(Arc::new(catalog))
 }
@@ -35,10 +35,10 @@ pub fn default_function_catalog() -> Result<Arc<rtdb_lang::FunctionCatalog>> {
 /// The immutable side-index plug-in registry assembled at host startup.
 pub fn default_side_indexes() -> Result<Arc<rtdb_query::SideIndexes>> {
     Ok(Arc::new(rtdb_query::SideIndexes::new([
-        rtdb_search::search_plugin(),
-        rtdb_vector::vector_plugin(Arc::new(VectorRouterRecords)),
-        rtdb_spatial::spatial_plugin(),
-        rtdb_ordered_index::ordered_index_plugin(),
+        rtdb_sql_indexes::search::search_plugin(),
+        rtdb_sql_indexes::vector::vector_plugin(Arc::new(VectorRouterRecords)),
+        rtdb_sql_indexes::spatial::spatial_plugin(),
+        rtdb_sql_indexes::ordered::ordered_index_plugin(),
     ])?.with_functions(default_function_catalog()?)))
 }
 

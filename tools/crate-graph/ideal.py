@@ -20,8 +20,8 @@ BANDS = {
     'Storage and log': 'azure blob gcs identity identity-aws keys log net outbound read-tiers reclaim s3 scratch store store-fs tls trust unit-store',
     'Index': 'catalog cow-tree erase-ledger fold-core fold-persisted row-deadlines',
     'Write path': 'erasure maintenance tx writer',
-    'Query engine': 'eval lang ordered-index plan query '
-                    'query-operators query-scan resolve search spatial sql vector xtql',
+    'Query engine': 'eval lang plan query '
+                    'query-operators query-scan resolve sql sql-indexes xtql',
     'Database serving': 'database embedded',
     'Control plane': 'cell edge pool-feed standing',
     'Data plane': 'auth session',
@@ -35,7 +35,7 @@ BACKENDS = {'azure', 'gcs', 's3', 'store-fs'}
 TEST_SUPPORT = set()
 TEST_ROOTS = {'acceptance'}
 UPWARD_TEST_USES = set()
-PLUGINS = {'ordered-index', 'search', 'spatial', 'vector'}
+PLUGINS = {'sql-indexes'}
 QUERY_CORE = set(BANDS['Query engine'].split()) - {'sql', 'xtql', 'resolve'} - PLUGINS
 PROTOCOL_CONTRACTS = {'adapter-api', 'xtdb-wire'}
 
@@ -119,8 +119,8 @@ FORBIDDEN = {
     ('rtdb-native-api', 'rtdb-fold-persisted'): "The session provides the protocol translator's read ports.",
     ('rtdb-native-api', 'rtdb-row-deadlines'): "The session provides the protocol translator's read ports.",
     ('rtdb-native-api', 'rtdb-store'): 'The database serving layer owns access to stored objects.',
-    ('rtdb-ordered-index', 'rtdb-store'): 'Section objects are reached only through the ordered-index section media.',
-    ('rtdb-ordered-index', 'tokio'): 'Runtime and file access go through ports the host implements.',
+    ('rtdb-sql-indexes', 'rtdb-store'): 'Section objects are reached only through the captured section ports.',
+    ('rtdb-sql-indexes', 'tokio'): 'Runtime and file access go through ports the host implements.',
     ('rtdb-session', 'rtdb-cell'): 'Session uses the database attachment contract.',
     ('rtdb-session', 'rtdb-fold-core'): "The database serving layer provides session's read and write ports.",
     ('rtdb-session', 'rtdb-catalog'): "The database serving layer provides session's read and write ports.",

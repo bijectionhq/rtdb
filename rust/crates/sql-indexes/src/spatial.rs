@@ -36,7 +36,7 @@ impl GeometryEncodings {
     pub fn register(&mut self, name: impl Into<String>) -> Result<()> {
         let name = name.into();
         if name.is_empty() || name.len() > 128 {
-            return Err(Anomaly::from_code(crate::errors::INVALID_ENCODING, "Geometry encoding name is invalid"));
+            return Err(Anomaly::from_code(crate::errors::spatial::INVALID_ENCODING, "Geometry encoding name is invalid"));
         }
         self.names.insert(name);
         Ok(())
@@ -68,22 +68,22 @@ impl IndexSpec for SpatialSpecCodec {
     ) -> Result<Vec<u8>> {
         IndexDeclaration::validate_name(name)?;
         if columns.len() != 1 {
-            return Err(Anomaly::from_code(crate::errors::INVALID_COLUMNS, "A spatial index requires one geometry column"));
+            return Err(Anomaly::from_code(crate::errors::spatial::INVALID_COLUMNS, "A spatial index requires one geometry column"));
         }
         let mut encoding = TAGGED_WKB_V1.to_owned();
         for (key, value) in options {
             match key.as_str() {
                 "encoding" => {
                     let Value::Utf8(name) = value else {
-                        return Err(Anomaly::from_code(crate::errors::INVALID_OPTION, "Spatial encoding option must be a string"));
+                        return Err(Anomaly::from_code(crate::errors::spatial::INVALID_OPTION, "Spatial encoding option must be a string"));
                     };
                     if !self.encodings.contains(name) {
-                        return Err(Anomaly::from_code(crate::errors::UNKNOWN_ENCODING, format!("Unknown geometry encoding: {name}")));
+                        return Err(Anomaly::from_code(crate::errors::spatial::UNKNOWN_ENCODING, format!("Unknown geometry encoding: {name}")));
                     }
                     encoding = name.clone();
                 }
                 unknown => {
-                    return Err(Anomaly::from_code(crate::errors::UNKNOWN_OPTION, format!("Unknown spatial index option: {unknown}")));
+                    return Err(Anomaly::from_code(crate::errors::spatial::UNKNOWN_OPTION, format!("Unknown spatial index option: {unknown}")));
                 }
             }
         }
@@ -112,7 +112,7 @@ pub struct SpatialClaimPayload {
 }
 
 fn invalid_payload() -> Anomaly {
-    Anomaly::from_code(crate::errors::INVALID_CLAIM, "Malformed spatial claim payload")
+    Anomaly::from_code(crate::errors::spatial::INVALID_CLAIM, "Malformed spatial claim payload")
 }
 
 impl ClaimOperand {
@@ -249,7 +249,7 @@ impl ClaimProvider for SpatialClaimProvider {
 pub struct SpatialReader;
 
 fn cancelled() -> Anomaly {
-    Anomaly::from_code(crate::errors::CANCELLED, "Spatial index read cancelled")
+    Anomaly::from_code(crate::errors::spatial::CANCELLED, "Spatial index read cancelled")
 }
 
 /// Computes a conservative cover when the scalar can use one.
@@ -422,3 +422,6 @@ mod tests {
         assert!(SpatialClaimPayload::decode(&[1, 9]).is_err());
     }
 }
+
+#[cfg(test)]
+mod geometry_tests;

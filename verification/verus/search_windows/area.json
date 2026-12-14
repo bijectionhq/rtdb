@@ -8,9 +8,9 @@
     "laws"
   ],
   "required_functions": {
-    "proof::production::window_of": "rust/crates/search/src/rank_windows.rs",
-    "proof::production::document_range": "rust/crates/search/src/rank_windows.rs",
-    "proof::production::extend_impact": "rust/crates/search/src/rank_windows.rs",
+    "proof::production::window_of": "verification/verus/search_windows/model.rs",
+    "proof::production::document_range": "verification/verus/search_windows/model.rs",
+    "proof::production::extend_impact": "verification/verus/search_windows/model.rs",
     "proof::laws::exactly_the_assigned_window_reads_the_document": "verification/verus/search_windows/laws.rs",
     "proof::laws::impact_covers_both_postings": "verification/verus/search_windows/laws.rs"
   },
@@ -19,14 +19,14 @@
       "defect": "The posting is summarized in the next window.",
       "mutate": [
         {
-          "file": "rust/crates/search/src/rank_windows.rs",
+          "file": "verification/verus/search_windows/model.rs",
           "find": "    doc / WINDOW\n",
           "replace": "    doc / WINDOW + 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/search/src/rank_windows.rs",
+          "file": "verification/verus/search_windows/model.rs",
           "function": "window_of",
           "category": "postcondition not satisfied"
         }
@@ -36,12 +36,12 @@
       "defect": "The assignment and its contract both shift the posting to the next window.",
       "mutate": [
         {
-          "file": "rust/crates/search/src/rank_windows.rs",
+          "file": "verification/verus/search_windows/model.rs",
           "find": "    doc / WINDOW\n",
           "replace": "    doc / WINDOW + 1\n"
         },
         {
-          "file": "rust/crates/search/src/rank_windows.rs",
+          "file": "verification/verus/search_windows/model.rs",
           "find": "out as int == (doc as int) / 128,",
           "replace": "out as int == (doc as int) / 128 + 1,"
         }
@@ -58,14 +58,14 @@
       "defect": "The scan stops at the start of the same window.",
       "mutate": [
         {
-          "file": "rust/crates/search/src/rank_windows.rs",
+          "file": "verification/verus/search_windows/model.rs",
           "find": "window.saturating_add(1).saturating_mul(WINDOW),",
           "replace": "window.saturating_mul(WINDOW),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/search/src/rank_windows.rs",
+          "file": "verification/verus/search_windows/model.rs",
           "function": "document_range",
           "category": "postcondition not satisfied"
         }
@@ -75,12 +75,12 @@
       "defect": "The range and its contract both set its upper endpoint to its start.",
       "mutate": [
         {
-          "file": "rust/crates/search/src/rank_windows.rs",
+          "file": "verification/verus/search_windows/model.rs",
           "find": "window.saturating_add(1).saturating_mul(WINDOW),",
           "replace": "window.saturating_mul(WINDOW),"
         },
         {
-          "file": "rust/crates/search/src/rank_windows.rs",
+          "file": "verification/verus/search_windows/model.rs",
           "find": "(out.1 as int) == if ((window as int) + 1) * 128 <= u32::MAX as int {\n            ((window as int) + 1) * 128\n        } else {\n            u32::MAX as int\n        },",
           "replace": "out.1 == out.0,"
         }
@@ -97,14 +97,14 @@
       "defect": "The combined impact keeps the longer document length.",
       "mutate": [
         {
-          "file": "rust/crates/search/src/rank_windows.rs",
+          "file": "verification/verus/search_windows/model.rs",
           "find": "old_length.min(length)",
           "replace": "old_length.max(length)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/search/src/rank_windows.rs",
+          "file": "verification/verus/search_windows/model.rs",
           "function": "extend_impact",
           "category": "postcondition not satisfied"
         }
@@ -114,12 +114,12 @@
       "defect": "The implementation and its contract both keep the longer document length.",
       "mutate": [
         {
-          "file": "rust/crates/search/src/rank_windows.rs",
+          "file": "verification/verus/search_windows/model.rs",
           "find": "old_length.min(length)",
           "replace": "old_length.max(length)"
         },
         {
-          "file": "rust/crates/search/src/rank_windows.rs",
+          "file": "verification/verus/search_windows/model.rs",
           "find": "old_length <= length",
           "replace": "old_length >= length"
         }

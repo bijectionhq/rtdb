@@ -1,3 +1,0 @@
-= rtdb-spatial
-
-Plans and reads SQL spatial claims over signed geometry covering sections.

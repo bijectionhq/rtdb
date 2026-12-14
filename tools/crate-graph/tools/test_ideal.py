@@ -164,8 +164,8 @@ class Architecture(unittest.TestCase):
             ('rtdb-native-api', 'rtdb-fold-persisted'),
             ('rtdb-native-api', 'rtdb-row-deadlines'),
             ('rtdb-native-api', 'rtdb-store'),
-            ('rtdb-ordered-index', 'rtdb-store'),
-            ('rtdb-ordered-index', 'tokio'),
+            ('rtdb-sql-indexes', 'rtdb-store'),
+            ('rtdb-sql-indexes', 'tokio'),
             ('rtdb-session', 'rtdb-cell'),
             ('rtdb-session', 'rtdb-fold-core'),
             ('rtdb-session', 'rtdb-catalog'),
@@ -186,7 +186,7 @@ class Architecture(unittest.TestCase):
                 self.assertEqual(ideal.check(packages, found, {}), [
                     f'forbidden {kind or "normal"} {src} -> {dst}: {ideal.FORBIDDEN[(src, dst)]}',
                 ])
-        self.assertTrue(ideal.permits('rtdb-ordered-index', 'rtdb-store', 'normal'),
+        self.assertTrue(ideal.permits('rtdb-sql-indexes', 'rtdb-store', 'normal'),
                         'the plug-in rule alone admits the store port; the forbidden edge is what refuses it')
         self.assertTrue(ideal.permits('rtdb-native-api', 'rtdb-store', 'dev'),
                         'the layer rules alone admit a protocol test on the store; the forbidden edge is what refuses it')
@@ -199,24 +199,24 @@ class Architecture(unittest.TestCase):
 
     def test_an_allowlist_entry_cannot_exempt_a_forbidden_edge(self):
         packages = {name: {'dependencies': []} for name in ideal.MAP}
-        packages['rtdb-ordered-index'] = {'dependencies': [dict(name='rtdb-store', kind=None)]}
+        packages['rtdb-sql-indexes'] = {'dependencies': [dict(name='rtdb-store', kind=None)]}
         found = ideal.inversions(packages) | ideal.forbidden_edges(packages)
-        allowed = {('normal', 'rtdb-ordered-index', 'rtdb-store'): ('cut-index', 'Keep the store.')}
+        allowed = {('normal', 'rtdb-sql-indexes', 'rtdb-store'): ('cut-index', 'Keep the store.')}
         self.assertEqual(ideal.check(packages, found, allowed), [
-            'normal rtdb-ordered-index -> rtdb-store is forbidden outright: remove it from inversions.allow',
+            'normal rtdb-sql-indexes -> rtdb-store is forbidden outright: remove it from inversions.allow',
         ])
 
     def test_unrelated_external_and_permitted_edges_are_not_forbidden(self):
         packages = {name: {'dependencies': []} for name in ideal.MAP}
-        packages['rtdb-ordered-index'] = {'dependencies': [dict(name='bytes', kind=None),
+        packages['rtdb-sql-indexes'] = {'dependencies': [dict(name='bytes', kind=None),
                                                            dict(name='rtdb-fold-persisted', kind=None)]}
         packages['rtdb-query'] = {'dependencies': [dict(name='rtdb-store', kind=None), dict(name='tokio', kind=None)]}
         self.assertEqual(ideal.forbidden_edges(packages), set())
 
     def test_transitive_external_forbidden_edge_is_caught(self):
         packages = {name: {'id': f'ws:{name}', 'dependencies': []} for name in ideal.MAP}
-        packages['rtdb-ordered-index'] = {
-            'id': 'ws:rtdb-ordered-index',
+        packages['rtdb-sql-indexes'] = {
+            'id': 'ws:rtdb-sql-indexes',
             'dependencies': [dict(name='tokio-util', kind=None)],
         }
         meta = {
@@ -228,7 +228,7 @@ class Architecture(unittest.TestCase):
             'resolve': {
                 'nodes': [
                     {
-                        'id': 'ws:rtdb-ordered-index',
+                        'id': 'ws:rtdb-sql-indexes',
                         'deps': [{'pkg': 'ext:tokio-util', 'dep_kinds': [{'kind': None}]}],
                     },
                     {
@@ -241,7 +241,7 @@ class Architecture(unittest.TestCase):
         }
         self.assertEqual(
             ideal.forbidden_edges(packages, meta),
-            {('normal', 'rtdb-ordered-index', 'tokio')},
+            {('normal', 'rtdb-sql-indexes', 'tokio')},
         )
 
     def test_literal_path_cannot_mount_another_package_in_any_configuration(self):

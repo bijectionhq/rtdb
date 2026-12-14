@@ -2,6 +2,7 @@
 -- SQL score bindings and signed search sections.
 -- Wave 46 I4 removes caller-supplied statistics.
 -- The admitted corpus and ranking of the typed index are specified by index.allium.
+-- The rtdb-sql-indexes crate supplies the SQL declaration, claim and read ports.
 
 use "./history.allium" as history
 use "./catalog.allium" as catalog

@@ -64,7 +64,7 @@
     },
     {
       "paths": [
-        "rust/crates/vector/src/read.rs"
+        "rust/crates/sql-indexes/src/vector/read.rs"
       ],
       "require": {
         "a vector read judges its calibration against the pinned cut's time (SHARD-v2 ix-cut)": "partition\\.partition\\.cut\\(\\)\\.recorded_time == Some\\(partition\\.bounds\\.system_time\\.lower\\(\\)\\)"
@@ -72,7 +72,7 @@
     },
     {
       "paths": [
-        "rust/crates/search/src/plugin.rs"
+        "rust/crates/sql-indexes/src/search.rs"
       ],
       "require": {
         "a search read judges expiry at the pinned cut's time (SHARD-v2 ix-cut)": "let now = partition\\.index_clock\\(\\);"

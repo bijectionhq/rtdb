@@ -2,7 +2,7 @@
 
 use vstd::prelude::*;
 
-#[path = "../../rust/crates/ordered-index/src/domain.rs"]
+#[path = "domain_model.rs"]
 mod production;
 
 verus! {

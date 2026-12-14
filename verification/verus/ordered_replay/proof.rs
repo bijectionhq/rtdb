@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/ordered-index/src/replay_coverage.rs"]
+#[path = "model.rs"]
 mod coverage;
 
 use coverage::{classify_replay_block, replay_complete};

@@ -30,7 +30,7 @@ impl IndexReader for VectorReader {
     async fn read(
         &self, claim: &AccessClaim, declaration: &IndexDeclaration, partition: &PartitionReadContext<'_>,
     ) -> Result<IndexAnswer> {
-        let invalid_claim = || Anomaly::from_code(crate::errors::INVALID_CLAIM, "Malformed SQL vector claim");
+        let invalid_claim = || Anomaly::from_code(crate::errors::vector::INVALID_CLAIM, "Malformed SQL vector claim");
         let ClaimShape::Ordered { order_key: Expr::Call { args, .. }, descending: false, nulls_first } = &claim.shape
         else { return Err(invalid_claim()); };
         let [_, probe] = args.as_slice() else { return Err(invalid_claim()); };
@@ -230,7 +230,7 @@ fn sql_lower_bound(router_bound: f64) -> f64 {
 }
 
 fn cancelled() -> Anomaly {
-    Anomaly::from_code(crate::errors::CANCELLED, "Vector index read cancelled")
+    Anomaly::from_code(crate::errors::vector::CANCELLED, "Vector index read cancelled")
 }
 
 #[cfg(test)]

@@ -25,10 +25,10 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log` |
 | `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-gcs`, `rtdb-azure` |
 | `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-typed`, `rtdb-tx`, `rtdb-embedded`, `rtdb-session`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-adapter-protocol`, `rtdb-adapter-cell`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
-| `search` | [search.allium](../../spec/search.allium) | `RTDB.Search` | [search.md](search.md) | `rtdb-text`, `rtdb-search` |
-| `ordered-index` | [ordered-index.allium](../../spec/ordered-index.allium) | `RTDB.OrderedIndex` | [ordered-index.md](ordered-index.md) | `rtdb-ordered-index` |
-| `vector` | [vector.allium](../../spec/vector.allium) | `RTDB.Vector` | [vector.md](vector.md) | `rtdb-vector` |
-| `spatial` | [spatial.allium](../../spec/spatial.allium) | `RTDB.Spatial` | [spatial.md](spatial.md) | `rtdb-geometry`, `rtdb-spatial` |
+| `search` | [search.allium](../../spec/search.allium) | `RTDB.Search` | [search.md](search.md) | `rtdb-text`, `rtdb-sql-indexes` |
+| `ordered-index` | [ordered-index.allium](../../spec/ordered-index.allium) | `RTDB.OrderedIndex` | [ordered-index.md](ordered-index.md) | `rtdb-sql-indexes` |
+| `vector` | [vector.allium](../../spec/vector.allium) | `RTDB.Vector` | [vector.md](vector.md) | `rtdb-sql-indexes` |
+| `spatial` | [spatial.allium](../../spec/spatial.allium) | `RTDB.Spatial` | [spatial.md](spatial.md) | `rtdb-geometry`, `rtdb-sql-indexes` |
 | `index` | [index.allium](../../spec/index.allium) | `RTDB.Index` | [index.md](index.md) | `rtdb-index`, `rtdb-value` (`index_key`) |
 
 Query semantics (`RTDB.Query`) are hand-written Lean over bridge-translated `rtdb-plan` types.
@@ -209,7 +209,7 @@ The writer takes a resolved transaction through the resolution port.
 
 ## 5. Query engine
 
-**Crates.** `rtdb-eval`, `rtdb-lang`, `rtdb-ordered-index`, `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-search`, `rtdb-spatial`, `rtdb-sql`, `rtdb-vector`, `rtdb-xtql`.
+**Crates.** `rtdb-eval`, `rtdb-lang`, `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-xtql`.
 
 **Owns.** `rtdb-sql` owns SQL binding into `rtdb-plan` contracts over `rtdb-sql-syntax`.
 `rtdb-xtql` binds XTQL into the same representation.
@@ -222,7 +222,7 @@ The writer takes a resolved transaction through the resolution port.
 `rtdb-query` owns the registry and opens claims against the active declarations of the captured SQL partition.
 The host assembles the registry from the installed plug-ins.
 `rtdb-query` executes physical plans over captured snapshots and drives injected scan ports.
-`rtdb-search`, `rtdb-vector`, `rtdb-spatial` and `rtdb-ordered-index` implement the SQL spec, claim and read ports for signed projections.
+`rtdb-sql-indexes` implements the SQL spec, claim and read ports for signed projections.
 Signed readers repair from retained history inside the capture and propagate admission or unrecoverable read anomalies.
 Bound SQL operands requiring exact evaluation keep their candidate IIDs in the signed sections.
 `rtdb-resolve` owns SQL submission checks, DML resolution over the transaction's captured read view and the receiver clock observation port used during resolution.
@@ -232,7 +232,7 @@ Keep writer orchestration, lifecycle and provider implementations out of query e
 
 **Allowed dependencies.** Every crate in this layer may use Foundation.
 The executor, query operators, scans, resolver and side-index plug-ins may also use Index and their named storage ports for admitted page access, lineage IDs and always-sealed spill.
-`rtdb-ordered-index` reads sections through the shared `rtdb-fold-persisted::index` port over the captured partition and its residency buffer pool (see [Forbidden edges](#forbidden-edges)).
+`rtdb-sql-indexes` reads sections through the shared `rtdb-fold-persisted::index` port over the captured partition and its residency buffer pool (see [Forbidden edges](#forbidden-edges)).
 Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan`, `rtdb-query` and the `rtdb-query-*` crates listed above.
 
 - `rtdb-plan -> rtdb-lang` uses the single query-language definitions (`FunctionCatalog`, `CastPlan`, callable identities, and `Volatility`).
@@ -401,8 +401,8 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-native-api` | `rtdb-fold-persisted` | The session provides the protocol translator's read ports. |
 | `rtdb-native-api` | `rtdb-row-deadlines` | The session provides the protocol translator's read ports. |
 | `rtdb-native-api` | `rtdb-store` | The database serving layer owns access to stored objects. |
-| `rtdb-ordered-index` | `rtdb-store` | Section objects are reached only through the ordered-index section media. |
-| `rtdb-ordered-index` | `tokio` | Runtime and file access go through ports the host implements. |
+| `rtdb-sql-indexes` | `rtdb-store` | Section objects are reached only through the captured section ports. |
+| `rtdb-sql-indexes` | `tokio` | Runtime and file access go through ports the host implements. |
 | `rtdb-session` | `rtdb-cell` | Session uses the database attachment contract. |
 | `rtdb-session` | `rtdb-fold-core` | The database serving layer provides session's read and write ports. |
 | `rtdb-session` | `rtdb-catalog` | The database serving layer provides session's read and write ports. |

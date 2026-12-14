@@ -1,6 +1,6 @@
 # Spatial subsystem
 
-Spec: [spatial.allium](../../spec/spatial.allium) · Lean namespace: `RTDB.Spatial` · Crates: `rtdb-geometry`, `rtdb-spatial`.
+Spec: [spatial.allium](../../spec/spatial.allium) · Lean namespace: `RTDB.Spatial` · Crates: `rtdb-geometry`, `rtdb-sql-indexes`.
 
 ## Scope and invariants
 
@@ -8,7 +8,7 @@ Spec: [spatial.allium](../../spec/spatial.allium) · Lean namespace: `RTDB.Spati
 The same kernel owns the spatial operation grammar, typed operand evaluation, raster declarations and the portable JSON bindings.
 Native value and WKB inputs share admission through borrowed views.
 Cube-face cell covers supply both index keys and geometry generator covers.
-`rtdb-spatial` claims a `spatial_match(column, region, operation[, radius])` conjunct whose operands are literals or bound parameters as a narrow access.
+`rtdb-sql-indexes` claims a `spatial_match(column, region, operation[, radius])` conjunct whose operands are literals or bound parameters as a narrow access.
 The SQL reader takes signed posting keys from the active declaration at the admitted capture.
 Each posting is identified by its version, partition values and cover key.
 A null location contributes no posting, and a non-null location without a derivable cover contributes a candidate for exact evaluation.

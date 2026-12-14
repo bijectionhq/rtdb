@@ -4466,7 +4466,6 @@ dependencies = [
  "rtdb-native-api",
  "rtdb-net",
  "rtdb-observe",
- "rtdb-ordered-index",
  "rtdb-outbound",
  "rtdb-pg-codec",
  "rtdb-pgwire",
@@ -4478,10 +4477,9 @@ dependencies = [
  "rtdb-reclaim",
  "rtdb-resolve",
  "rtdb-row-deadlines",
- "rtdb-search",
  "rtdb-session",
- "rtdb-spatial",
  "rtdb-sql",
+ "rtdb-sql-indexes",
  "rtdb-standing",
  "rtdb-store",
  "rtdb-store-fs",
@@ -4492,7 +4490,6 @@ dependencies = [
  "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
- "rtdb-vector",
  "rtdb-wire",
  "rtdb-writer",
  "rtdb-xtdb-wire",
@@ -4825,20 +4822,6 @@ dependencies = [
  "rtdb-effects",
  "rtdb-value",
  "serde",
-]
-
-[[package]]
-name = "rtdb-ordered-index"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "futures",
- "rtdb-fold-persisted",
- "rtdb-format",
- "rtdb-index",
- "rtdb-plan",
- "rtdb-query-scan",
- "rtdb-value",
 ]
 
 [[package]]
@@ -5226,26 +5209,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-search"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "futures",
- "rtdb-budget",
- "rtdb-fold-persisted",
- "rtdb-format",
- "rtdb-index",
- "rtdb-lang",
- "rtdb-plan",
- "rtdb-query-scan",
- "rtdb-text",
- "rtdb-value",
- "sha2 0.10.9",
- "tokio",
- "tokio-util",
-]
-
-[[package]]
 name = "rtdb-session"
 version = "0.1.0"
 dependencies = [
@@ -5292,21 +5255,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-spatial"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "rtdb-fold-persisted",
- "rtdb-format",
- "rtdb-geometry",
- "rtdb-index",
- "rtdb-lang",
- "rtdb-plan",
- "rtdb-query-scan",
- "rtdb-value",
-]
-
-[[package]]
 name = "rtdb-sql"
 version = "0.1.0"
 dependencies = [
@@ -5332,6 +5280,25 @@ dependencies = [
  "stacker",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "rtdb-sql-indexes"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "futures",
+ "rtdb-budget",
+ "rtdb-catalog",
+ "rtdb-fold-persisted",
+ "rtdb-format",
+ "rtdb-geometry",
+ "rtdb-index",
+ "rtdb-lang",
+ "rtdb-plan",
+ "rtdb-query-scan",
+ "rtdb-text",
+ "rtdb-value",
 ]
 
 [[package]]
@@ -5551,22 +5518,6 @@ dependencies = [
  "sha2 0.10.9",
  "unicode-normalization",
  "uuid",
-]
-
-[[package]]
-name = "rtdb-vector"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "futures",
- "rtdb-catalog",
- "rtdb-fold-persisted",
- "rtdb-format",
- "rtdb-index",
- "rtdb-lang",
- "rtdb-plan",
- "rtdb-query-scan",
- "rtdb-value",
 ]
 
 [[package]]

@@ -1,5 +1,6 @@
 -- allium: 3
 -- Spatial subsystem: signed tagged-WKB postings and exact geometric refinement at the captured cut.
+-- The rtdb-sql-indexes crate supplies the SQL declaration, claim and read ports.
 
 use "./catalog.allium" as catalog
 use "./read.allium" as read

@@ -24,7 +24,7 @@ for label, m in zip(('today', 'hygiene'), M):
     print("  critical path:", ' -> '.join(x.replace('rtdb-', '') for x in m.path(t)))
 print(f"\n{'crate':22} {'depth':>8} {'closure':>8} {'pulled prod lines':>18}")
 for n in ['rtdb-log', 'rtdb-keys', 'rtdb-unit-store', 'rtdb-observe', 'rtdb-query',
-          'rtdb-search', 'rtdb-tx', 'rtdb-writer', 'rtdb-session', 'rtdb-pgwire', 'rtdb-cell', 'rtdb-edge', 'rtdb-cli', 'rtdb-host']:
+          'rtdb-sql-indexes', 'rtdb-tx', 'rtdb-writer', 'rtdb-session', 'rtdb-pgwire', 'rtdb-cell', 'rtdb-edge', 'rtdb-cli', 'rtdb-host']:
     if n not in C:
         print(f"  note: {n} is not a workspace crate")
         continue

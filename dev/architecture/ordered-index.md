@@ -1,6 +1,6 @@
 # Ordered-index subsystem
 
-Spec: [ordered-index.allium](../../spec/ordered-index.allium) · Lean namespace: `RTDB.OrderedIndex` · Crates: `rtdb-ordered-index`.
+Spec: [ordered-index.allium](../../spec/ordered-index.allium) · Lean namespace: `RTDB.OrderedIndex` · Crates: `rtdb-sql-indexes`.
 
 ## Scope and invariants
 
@@ -12,6 +12,6 @@ Readers emit `ClaimShape::Narrow` IID sets or `ClaimShape::Ordered` `(Iid, Order
 
 ## Boundaries
 
-`rtdb-ordered-index` holds no object store, file system or async runtime, and depends on neither `rtdb-store` nor `tokio`; both edges are forbidden edges in [README.md](README.md#forbidden-edges).
+`rtdb-sql-indexes` holds no object store, file system or async runtime, and depends on neither `rtdb-store` nor `tokio`; both edges are forbidden edges in [README.md](README.md#forbidden-edges).
 The read uses the shared `rtdb-fold-persisted::index` port over the captured partition and its residency buffer pool.
 Cancellation arrives as the `tokio-util` token of the captured read.

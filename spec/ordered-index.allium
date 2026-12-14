@@ -1,5 +1,6 @@
 -- allium: 3
 -- The SQL ordered index reads signed bitemporal sections and emits ordered or narrowing candidates.
+-- The rtdb-sql-indexes crate supplies the SQL declaration, claim and read ports.
 
 use "./catalog.allium" as catalog
 use "./read.allium" as read

@@ -1,3 +1,8 @@
+mod read;
+
+pub use read::RouterRecords;
+use read::VectorReader;
+
 use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
@@ -8,8 +13,6 @@ use rtdb_format::{
 use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, Expr, ScalarId};
 use rtdb_query_scan::side_index::SideIndexPlugin;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, numeric, value::Value};
-
-use crate::read::{RouterRecords, VectorReader};
 
 pub struct VectorSpecCodec;
 
@@ -26,7 +29,7 @@ impl IndexSpec for VectorSpecCodec {
     ) -> Result<Vec<u8>> {
         IndexDeclaration::validate_name(name)?;
         if columns.len() != 1 {
-            return Err(Anomaly::from_code(crate::errors::INVALID_COLUMNS, "A vector index requires exactly one vector column"));
+            return Err(Anomaly::from_code(crate::errors::vector::INVALID_COLUMNS, "A vector index requires exactly one vector column"));
         }
         let mut dimensions: Option<u32> = None;
         let mut method = Method::Ivf;
@@ -37,27 +40,27 @@ impl IndexSpec for VectorSpecCodec {
                     let dim = numeric::integer(value)
                         .and_then(|v| u32::try_from(v).ok())
                         .filter(|&v| (1..=4096).contains(&v))
-                        .ok_or_else(|| Anomaly::from_code(crate::errors::DEFINITION, "Vector dimensions must be between 1 and 4096"))?;
+                        .ok_or_else(|| Anomaly::from_code(crate::errors::vector::DEFINITION, "Vector dimensions must be between 1 and 4096"))?;
                     dimensions = Some(dim);
                 }
                 "method" => {
                     let Value::Utf8(name) = value else {
-                        return Err(Anomaly::from_code(crate::errors::DEFINITION, "Vector method option must be a string"));
+                        return Err(Anomaly::from_code(crate::errors::vector::DEFINITION, "Vector method option must be a string"));
                     };
                     method = Method::parse(name)?;
                 }
                 "recall" => {
                     let r = numeric::number(value)
                         .filter(|r| r.is_finite() && *r > 0.0 && *r <= 1.0)
-                        .ok_or_else(|| Anomaly::from_code(crate::errors::RECALL, "Recall must lie in (0, 1]"))?;
+                        .ok_or_else(|| Anomaly::from_code(crate::errors::vector::RECALL, "Recall must lie in (0, 1]"))?;
                     recall = r;
                 }
                 unknown => {
-                    return Err(Anomaly::from_code(crate::errors::UNKNOWN_OPTION, format!("Unknown vector index option: {unknown}")));
+                    return Err(Anomaly::from_code(crate::errors::vector::UNKNOWN_OPTION, format!("Unknown vector index option: {unknown}")));
                 }
             }
         }
-        let dimensions = dimensions.ok_or_else(|| Anomaly::from_code(crate::errors::DEFINITION, "Vector index requires dimensions"))?;
+        let dimensions = dimensions.ok_or_else(|| Anomaly::from_code(crate::errors::vector::DEFINITION, "Vector index requires dimensions"))?;
         Ok(VectorSpec { dimensions, method, recall }.encode())
     }
 

@@ -58,15 +58,15 @@ impl IndexReader for LosesAFile {
 
 #[tokio::test]
 async fn a_query_whose_side_index_file_is_collected_mid_read_restarts_and_returns_the_exact_answer() {
-    let mut search = rtdb_search::search_plugin();
+    let mut search = rtdb_sql_indexes::search::search_plugin();
     let files = Arc::new(LosesAFile { inner: Arc::clone(&search.reader), armed: AtomicBool::new(false), lost: AtomicUsize::new(0) });
     search.reader = Arc::clone(&files) as Arc<dyn IndexReader>;
     let side_indexes = SideIndexes::new([
         search,
         rtdb_host::node_assembly::default_side_indexes().unwrap()
             .get(&rtdb_format::vector_index_spec::VECTOR_KIND).unwrap().clone(),
-        rtdb_spatial::spatial_plugin(),
-        rtdb_ordered_index::ordered_index_plugin(),
+        rtdb_sql_indexes::spatial::spatial_plugin(),
+        rtdb_sql_indexes::ordered::ordered_index_plugin(),
     ])
     .unwrap()
     .with_functions(rtdb_host::node_assembly::default_function_catalog().unwrap());

@@ -1,5 +1,6 @@
 -- allium: 3
 -- Opt-in approximate nearest-neighbour search over the signed vector sections.
+-- The rtdb-sql-indexes crate supplies the SQL declaration, claim and read ports.
 
 use "./catalog.allium" as catalog
 use "./read.allium" as read

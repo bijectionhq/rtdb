@@ -1,3 +1,7 @@
+mod scalars;
+
+pub use scalars::scalar_defs;
+
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
@@ -46,7 +50,7 @@ impl SearchClaimPayload {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let invalid = || Anomaly::from_code(crate::errors::INVALID_CLAIM, "Malformed search claim payload");
+        let invalid = || Anomaly::from_code(crate::errors::search::INVALID_CLAIM, "Malformed search claim payload");
         let (&version, mut rest) = bytes.split_first().ok_or_else(invalid)?;
         if version != 2 || rest.len() < 4 {
             return Err(invalid());
@@ -111,10 +115,10 @@ impl IndexSpec for SearchSpecCodec {
             || columns.iter().collect::<BTreeSet<_>>().len() != columns.len()
             || columns.iter().any(|col| rtdb_format::SystemColumn::is_reserved_name(col) || col == "_id")
         {
-            return Err(Anomaly::from_code(crate::errors::INVALID_COLUMNS, "A search index requires 1 to 16 distinct stored columns"));
+            return Err(Anomaly::from_code(crate::errors::search::INVALID_COLUMNS, "A search index requires 1 to 16 distinct stored columns"));
         }
         if !partition_columns.is_empty() {
-            return Err(Anomaly::from_code(crate::errors::INVALID_PARTITION, "A search index does not support partition columns"));
+            return Err(Anomaly::from_code(crate::errors::search::INVALID_PARTITION, "A search index does not support partition columns"));
         }
         let mut analyzer = Analyzer::Simple;
         let mut history = false;
@@ -122,18 +126,18 @@ impl IndexSpec for SearchSpecCodec {
             match key.as_str() {
                 "analyzer" => {
                     let Value::Utf8(name) = value else {
-                        return Err(Anomaly::from_code(crate::errors::INVALID_OPTION, "Search analyzer option must be a string"));
+                        return Err(Anomaly::from_code(crate::errors::search::INVALID_OPTION, "Search analyzer option must be a string"));
                     };
                     analyzer = Analyzer::require(name)?;
                 }
                 "history" => {
                     let Value::Bool(flag) = value else {
-                        return Err(Anomaly::from_code(crate::errors::INVALID_OPTION, "Search history option must be a boolean"));
+                        return Err(Anomaly::from_code(crate::errors::search::INVALID_OPTION, "Search history option must be a boolean"));
                     };
                     history = *flag;
                 }
                 unknown => {
-                    return Err(Anomaly::from_code(crate::errors::UNKNOWN_OPTION, format!("Unknown search index option: {unknown}")));
+                    return Err(Anomaly::from_code(crate::errors::search::UNKNOWN_OPTION, format!("Unknown search index option: {unknown}")));
                 }
             }
         }
@@ -288,7 +292,7 @@ fn term_counts(entry: &SignedEntry) -> Result<(u32, u32)> {
 
 fn check_cancellation(partition: &PartitionReadContext<'_>) -> Result<()> {
     if partition.cancellation.is_cancelled() {
-        return Err(Anomaly::from_code(crate::errors::CANCELLED, "Search read cancelled"));
+        return Err(Anomaly::from_code(crate::errors::search::CANCELLED, "Search read cancelled"));
     }
     Ok(())
 }
@@ -306,7 +310,7 @@ impl IndexReader for SearchReader {
         let spec = SearchSpec::decode(&declaration.spec)?;
         let payload = SearchClaimPayload::decode(&claim.payload)?;
         let ordinal = declaration.columns.iter().position(|column| column == &payload.column)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_CLAIM, "The search claim names an undeclared column"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::search::INVALID_CLAIM, "The search claim names an undeclared column"))?;
         check_cancellation(partition)?;
         let range = prefix_range(ordered_place(b""));
         let held = captured_sections(
@@ -380,7 +384,7 @@ impl IndexReader for SearchReader {
                 }));
                 Ok(IndexAnswer::Ordered(Box::pin(stream)))
             }
-            ClaimShape::Ordered { .. } => Err(Anomaly::from_code(crate::errors::INVALID_CLAIM, "Search bounds require descending scores")),
+            ClaimShape::Ordered { .. } => Err(Anomaly::from_code(crate::errors::search::INVALID_CLAIM, "Search bounds require descending scores")),
         }
     }
 }

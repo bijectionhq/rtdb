@@ -46,20 +46,20 @@ impl IndexSpec for OrderedSpecCodec {
                 .iter()
                 .any(|col| SystemColumn::is_reserved_name(col) && col != "_id")
         {
-            return Err(Anomaly::from_code(crate::errors::INVALID_COLUMNS, "An ordered index requires 1 to 16 distinct stored columns"));
+            return Err(Anomaly::from_code(crate::errors::ordered::INVALID_COLUMNS, "An ordered index requires 1 to 16 distinct stored columns"));
         }
         if !partition_columns.is_empty() {
-            return Err(Anomaly::from_code(crate::errors::INVALID_PARTITION, "An ordered index does not support partition columns"));
+            return Err(Anomaly::from_code(crate::errors::ordered::INVALID_PARTITION, "An ordered index does not support partition columns"));
         }
         if let Some((unknown, _)) = options.iter().next() {
-            return Err(Anomaly::from_code(crate::errors::UNKNOWN_OPTION, format!("Unknown ordered index option: {unknown}")));
+            return Err(Anomaly::from_code(crate::errors::ordered::UNKNOWN_OPTION, format!("Unknown ordered index option: {unknown}")));
         }
         Ok(vec![1])
     }
 
     fn render(&self, spec: &[u8]) -> Result<BTreeMap<String, String>> {
         if spec != [1] {
-            return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Malformed ordered index specification"));
+            return Err(Anomaly::from_code(crate::errors::ordered::INVALID_SPEC, "Malformed ordered index specification"));
         }
         Ok(BTreeMap::new())
     }
@@ -116,7 +116,7 @@ impl OrderedClaimPayload {
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let invalid = || {
-            Anomaly::from_code(crate::errors::INVALID_CLAIM, "Malformed ordered-index claim payload")
+            Anomaly::from_code(crate::errors::ordered::INVALID_CLAIM, "Malformed ordered-index claim payload")
         };
         let (&tag, rest) = bytes.split_first().ok_or_else(invalid)?;
         match tag {
@@ -324,7 +324,7 @@ impl IndexReader for OrderedReader {
         };
 
         if partition.cancellation.is_cancelled() {
-            return Err(Anomaly::from_code(crate::errors::CANCELLED, "Ordered index read cancelled"));
+            return Err(Anomaly::from_code(crate::errors::ordered::CANCELLED, "Ordered index read cancelled"));
         }
         let range = section_range(b"", resolved_predicate.as_ref());
         let held = captured_sections(
@@ -342,7 +342,7 @@ impl IndexReader for OrderedReader {
         });
         for entry in entries {
             if partition.cancellation.is_cancelled() {
-                return Err(Anomaly::from_code(crate::errors::CANCELLED, "Ordered index read cancelled"));
+                return Err(Anomaly::from_code(crate::errors::ordered::CANCELLED, "Ordered index read cancelled"));
             }
             let iid = Iid(entry.version.iid);
             let charge = Arc::get_mut(&mut order_memory).expect("the reader owns the reservation");

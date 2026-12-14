@@ -220,7 +220,7 @@ rust/crates/multi/src/member_probe.rs	member_probe	verus	retire	eg-multi-route	h
 rust/crates/multi/src/replay_admission.rs	replay_admission	verus	retire	eg-multi-agent	tenure session and policy	design	retired
 rust/crates/multi/src/replay_deadline.rs	replay_deadline	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	retired
 rust/crates/node/src/node/owned_changes/group.rs	owned_change_group	verus	retire	eg-multi-serve	area owned_change_group deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
-rust/crates/ordered-index/src/replay_coverage.rs	ordered_replay	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
+verification/verus/ordered_replay/model.rs	ordered_replay	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
 rust/crates/plan/src/lookup_replay.rs	shared_plans	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/query-operators/src/sort/bound_cutoff.rs	bound_cutoff	verus	keep	pass-K	RTDB.Query.RankCutoff	design	active
 rust/crates/query-operators/src/sort/rank_cutoff.rs	rank_cutoff	verus	keep	r-w4-query	RTDB.Query	design	retired
@@ -255,8 +255,8 @@ rust/crates/replication/src/retirement_receipt.rs	reclaim_kernel	verus	retire	r-
 rust/crates/replication/src/retirement_receipt.rs	trie_removal_receipt	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/resolve/src/resolver/resolution_candidate.rs	sql_resolution_candidate	verus	keep	r-w4-temporal	RTDB.Core.Resolve	design	active
 rust/crates/s3/src/version_step.rs	reclaim_kernel	verus	keep	r-w3-storage	P25 retained source binding after classic replication removal	design	active
-rust/crates/search/src/member_bounds.rs	search_member	verus	keep	r-w4-query	RTDB.Query	design	active
-rust/crates/search/src/rank_windows.rs	search_windows	verus	keep	r-w4-query	RTDB.Query	design	active
+verification/verus/search_member/model.rs	search_member	verus	keep	r-w4-query	RTDB.Query	design	active
+verification/verus/search_windows/model.rs	search_windows	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/search/src/rectangle.rs	search_visibility	verus	retire	r-w4-query	moved to fold-core/src/temporal/rectangle.rs (Pass J §3.3/§6)	design	retired
 rust/crates/server/src/multi/activation/retirement/decision.rs	replicated_terminal_disposal	verus	rewrite	eg-multi-agent	replacement disposal proof (ER-15); old activation removed in 693c12075e	design	retired
 rust/crates/session/src/connection/native/transaction_evidence.rs	hosted_transaction_evidence	verus	retire	eg-multi-serve	retire with the C.4 / D.3 mechanism	design	retired

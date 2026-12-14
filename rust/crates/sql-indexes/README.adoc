@@ -1,9 +1,9 @@
-= rtdb-search
+= rtdb-sql-indexes
 
-Plans and reads bitemporal SQL search claims over signed document and term sections.
-The behaviour is specified in link:../../../spec/search.allium[search.allium]; link:../../../dev/architecture/search.md[search architecture] maps each piece to the crate it lives in.
+Plans and reads ordered, search, vector and spatial SQL claims over signed bitemporal sections.
+Search behaviour is specified in link:../../../spec/search.allium[search.allium]; link:../../../dev/architecture/search.md[search architecture] maps each piece to the crate it lives in.
 
-== Surfaces
+== Search
 
 `CREATE SEARCH INDEX name ON table (column, ...)` and `DROP SEARCH INDEX name` declare and drop `IndexDeclaration` entries in the captured table catalog, introspected through `xt.indexes`.
 `MATCH(column, query)` and `SEARCH_SCORE(column, query)` are scalar functions evaluated on resolved rows, with the analyzer in `rtdb-text`.

@@ -1,3 +1,0 @@
-= rtdb-ordered-index
-
-Plans and reads SQL access claims over signed bitemporal ordered index sections.
