@@ -59,7 +59,7 @@ impl Runner for Memory {
             retry_key: vec![batch.retry; 16],
             guards: batch.guards.clone(),
             ops: batch.ops.clone(),
-            alternative: None,
+            alternative: batch.alternative.clone(),
             within: batch.within,
         };
         let visibility = DecisionVisibility::unrestricted();
@@ -80,12 +80,16 @@ impl Runner for Memory {
                     batch_digest,
                     adds,
                     row_deadlines,
+                    branch,
+                    fit_denials,
                     ..
                 }) => Decision::Applied(Receipt {
                     position: head.cut.through.0,
                     digest: batch_digest,
                     time: head.time,
                     deadlines: row_deadlines,
+                    branch,
+                    fit_denials,
                     adds: adds.into_iter().map(|add| add.effective_delta).collect(),
                 }),
                 Ok(Evidence::Validated { .. }) => Decision::Validated,

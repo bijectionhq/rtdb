@@ -630,6 +630,7 @@ impl Adapter {
             retry: 1,
             guards: Vec::new(),
             ops: vec![counter],
+            alternative: None,
             within: None,
             generation_lease: None,
         };

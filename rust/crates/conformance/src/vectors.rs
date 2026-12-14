@@ -16,7 +16,8 @@ use rtdb_typed::{
     },
     query::{Group, Measure, Projection, Query, Shape, SpatialArea, Staged, FuseComponent, FuseRank},
     submit::{
-        BoundContributors, BoundCrossing, BoundDebit, BoundDebits, BoundDisposition, BoundGroup, BoundedAdd, Capacity,
+        AdmittedBoundFit, Alternative, AssertionGroup, BoundContributors, BoundCrossing, BoundDebit, BoundDebits, BoundDisposition, BoundGroup,
+        BoundedAdd, Branch, Capacity, Condition,
         CapacityDisclosure, DeadlineMinimumArm, EraseUnits, GlobalRef, Guard, HistoryWindow, Instant, Key, Mutation, PutRow, Refusal,
         RowDeadlineAddress, RowDeadlineEdit, SubmitSite, Term, WindowSide,
     },
@@ -52,6 +53,8 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.ranked_place_closure());
     vectors.push(f.bounded_add());
     vectors.extend(f.bound_prefixes());
+    vectors.extend(f.bound_fit());
+    vectors.push(f.arm_observations());
     vectors.push(f.answer_guard());
     vectors.push(f.global_guard_ordinal());
     vectors.push(f.named_global_changes());
@@ -124,6 +127,93 @@ impl Fixture {
         ]
     }
 
+    fn bound_fit(&self) -> [Vector; 2] {
+        let case = |name, table, features, limits: &[(&str, i64)]| {
+            let mut def = self.def(table);
+            def.columns = vec![column("amount", ColumnType::Int64, false, None)];
+            def.indexes = limits.iter().map(|(index, maximum)| IndexDef {
+                name: (*index).into(),
+                kind: IndexKind::Total {
+                    group_by: vec![], sums: vec!["amount".into()], keeps_erased: false,
+                    overflow: Default::default(), on_expire: Default::default(),
+                    bound: Some(TotalBound::new("amount".into(), *maximum, vec![])),
+                },
+            }).collect();
+            let groups: Vec<_> = limits.iter().map(|(index, _)| BoundGroup {
+                table: def.table.clone(), index: (*index).into(), scope: vec![],
+            }).collect();
+            let insert = |id, amount| {
+                let mut row = row(HERE, id, "");
+                row.columns = [("amount".into(), Term::Value(Value::Int64(amount)))].into();
+                row.bound_debits = BoundDebits::new(groups.iter().cloned().map(|group| BoundDebit {
+                    group, disposition: BoundDisposition::Refuse,
+                }).collect()).unwrap();
+                put(&def, row)
+            };
+            let condition = Condition::AdmittedBoundFit(AdmittedBoundFit::new(groups.clone()).unwrap());
+            let reserve = |retry, id, amount, fallback| Batch {
+                alternative: Some(Alternative { condition: condition.clone(), on_false: vec![insert(fallback, 0)] }),
+                ..self.batch(retry, vec![insert(id, amount)])
+            };
+            let full = limits.last().unwrap().1;
+            let partial_denial = reserve(3, 2, 1, 4);
+            let full_denial = reserve(4, 3, 6, 5);
+            let row_at = |id, amount| (HERE.to_vec(), vec![id], BTreeMap::from([("amount".into(), Value::Int64(amount))]));
+            Vector {
+                name,
+                features,
+                setup: vec![self.batch(1, vec![define(&def)])],
+                operation: vec![
+                    submit(reserve(2, 1, full, 6), Expected::SelectedArm {
+                        mark: "fits", branch: Branch::Primary, fit_denials: vec![],
+                    }),
+                    submit(partial_denial.clone(), Expected::SelectedArm {
+                        mark: "ceiling", branch: Branch::Alternative, fit_denials: vec![groups.last().unwrap().clone()],
+                    }),
+                    submit(full_denial, Expected::SelectedArm { mark: "all", branch: Branch::Alternative, fit_denials: groups }),
+                    submit(partial_denial, Expected::Replay("ceiling")),
+                    read(Some("all"), rows(&def), Expected::Rows { cells: vec![row_at(1, full), row_at(4, 0), row_at(5, 0)] }),
+                ],
+            }
+        };
+        [
+            case("a fit condition selects and replays its alternative", "bound_fit", &["typed.bound-fit-condition"][..], &[("capacity", 5)]),
+            case("a multi-bound fit distinguishes one denied group from both", "multi_bound_fit", &["typed.bound-multi-fit-condition"][..], &[("capacity", 5), ("ceiling", 2)]),
+        ]
+    }
+
+    fn arm_observations(&self) -> Vector {
+        let def = self.def("arm_observations");
+        let absent = |id| Guard::Absent {
+            predicate: Predicate {
+                filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(vec![id]) }),
+                ..predicate(&def, HERE)
+            },
+        };
+        let conditional = |retry, primary, alternative| Batch {
+            alternative: Some(Alternative {
+                condition: Condition::Guards(AssertionGroup::new(vec![absent(1)]).unwrap()),
+                on_false: vec![Mutation::Observe(absent(alternative)), put(&def, row(HERE, 6, "alternative"))],
+            }),
+            ..self.batch(retry, vec![Mutation::Observe(absent(primary)), put(&def, row(HERE, 5, "primary"))])
+        };
+        let fallback = conditional(5, 2, 3);
+        Vector {
+            name: "only the selected arm contributes observations and their ordinals",
+            features: &["typed.arm-observations"],
+            setup: vec![self.batch(1, vec![define(&def), put(&def, row(HERE, 2, "occupied"))])],
+            operation: vec![
+                submit(conditional(2, 3, 2), Expected::SelectedArm { mark: "primary", branch: Branch::Primary, fit_denials: vec![] }),
+                applied(self.batch(3, vec![put(&def, row(HERE, 1, "condition"))]), "condition"),
+                submit(conditional(4, 3, 2), Expected::Refused(Refusal::AssertFailed { guard: 2 })),
+                read(Some("condition"), shape(&def, Shape::Count), Expected::Read(ReadAnswer::Count(3))),
+                submit(fallback.clone(), Expected::SelectedArm { mark: "alternative", branch: Branch::Alternative, fit_denials: vec![] }),
+                submit(fallback, Expected::Replay("alternative")),
+                read(Some("alternative"), shape(&def, Shape::Count), Expected::Read(ReadAnswer::Count(4))),
+            ],
+        }
+    }
+
     fn place_census(&self) -> Vector {
         let def = self.def("place_census");
         let insert = |place: &[u8], id| put(&def, row(place, id, "occupied"));
@@ -181,6 +271,7 @@ impl Fixture {
             retry,
             ops,
             guards: vec![],
+            alternative: None,
             within: None,
             generation_lease: None,
         }

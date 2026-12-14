@@ -106,7 +106,7 @@ impl Adapter {
             retry_key: retry,
             guards: batch.guards.clone(),
             ops: batch.ops.clone(),
-            alternative: None,
+            alternative: batch.alternative.clone(),
             within: batch.within,
         };
         let mut body = typed::submit_to_wire(&submit, database, &self.target.name, self.target.writer_epoch, wire::SealKind::Exact, None)?;
@@ -151,7 +151,11 @@ impl Adapter {
                     {
                         assert_eq!(previous, (cut, seal), "an exact receipt changed on replay");
                     }
-                    for op in &batch.ops {
+                    let (branch, ops) = match applied.took_alternative {
+                        true => (rtdb_typed::submit::Branch::Alternative, &batch.alternative.as_ref().ok_or("unexpected alternative arm")?.on_false),
+                        false => (rtdb_typed::submit::Branch::Primary, &batch.ops),
+                    };
+                    for op in ops {
                         match op {
                             Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => {
                                 self.definitions.insert(def.table.clone(), Defined::fresh(def.clone()));
@@ -167,6 +171,8 @@ impl Adapter {
                         digest: applied.batch_digest.as_ref().try_into()?,
                         time,
                         deadlines: applied.row_deadlines.into_iter().map(deadline_edited).collect::<Result<_>>()?,
+                        branch,
+                        fit_denials: applied.fit_denials.iter().map(typed::bound_group).collect::<std::result::Result<_, _>>()?,
                         adds: applied
                             .adds
                             .into_iter()

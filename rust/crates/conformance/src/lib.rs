@@ -19,7 +19,7 @@ use rtdb_typed::{
     model::{Row, TableDef, TableName, Value},
     query::{Group, Query},
     read::Described,
-    submit::{DeadlineMinimumArm, GlobalRef, Guard, HistoryWindow, Instant, Mutation, Refusal, RowDeadlineAddress, RowDeadlineEdited, global_changes},
+    submit::{Alternative, BoundGroup, Branch, DeadlineMinimumArm, GlobalRef, Guard, HistoryWindow, Instant, Mutation, Refusal, RowDeadlineAddress, RowDeadlineEdited, global_changes},
 };
 use rtdb_value::{coord::Version, timestamp::Timestamp, unit_digest::GenerationUnit};
 
@@ -62,6 +62,7 @@ pub struct Batch {
     pub retry: u8,
     pub ops: Vec<Mutation>,
     pub guards: Vec<Guard>,
+    pub alternative: Option<Alternative>,
     pub within: Option<HistoryWindow>,
     pub generation_lease: Option<Lease>,
 }
@@ -84,7 +85,7 @@ impl Batch {
 
     /// The conformance actor's single lineage, named exactly when the batch carries a fence write.
     pub fn fence_lineage(&self) -> Option<rtdb_typed::fence::FenceLineageName> {
-        self.ops.iter().any(|op| matches!(op, Mutation::Fence(_)))
+        self.ops.iter().chain(self.alternative.iter().flat_map(|arm| &arm.on_false)).any(|op| matches!(op, Mutation::Fence(_)))
             .then(|| rtdb_typed::fence::FenceLineageName::new("conformance").expect("a canonical lineage name"))
     }
 }
@@ -187,6 +188,8 @@ pub struct Receipt {
     pub adds: Vec<i64>,
     pub time: Option<Timestamp>,
     pub deadlines: Vec<RowDeadlineEdited>,
+    pub branch: Branch,
+    pub fit_denials: Vec<BoundGroup>,
 }
 
 #[derive(Clone, Debug)]
@@ -261,6 +264,7 @@ pub enum Expected {
         mark: Mark,
         adds: Vec<i64>,
     },
+    SelectedArm { mark: Mark, branch: Branch, fit_denials: Vec<BoundGroup> },
     Armed { mark: Mark, deadlines: Vec<ExpectedDeadline> },
     Replay(Mark),
     Validated,
@@ -365,6 +369,12 @@ impl Observations {
             (Decision::Applied(receipt), Expected::Applied { mark, adds }) => {
                 assert_ne!(receipt.digest, [0; 32]);
                 assert_eq!(&receipt.adds, adds);
+                assert!(self.receipts.insert(*mark, receipt).is_none());
+            }
+            (Decision::Applied(receipt), Expected::SelectedArm { mark, branch, fit_denials }) => {
+                assert_ne!(receipt.digest, [0; 32]);
+                assert_eq!(&receipt.branch, branch);
+                assert_eq!(&receipt.fit_denials, fit_denials);
                 assert!(self.receipts.insert(*mark, receipt).is_none());
             }
             (Decision::Applied(receipt), Expected::Armed { mark, deadlines }) => {
