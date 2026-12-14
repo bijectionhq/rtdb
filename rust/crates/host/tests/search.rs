@@ -3,6 +3,7 @@ use rtdb_store::ObjectRead;
 use std::sync::Arc;
 
 use rtdb_columnar::read_value;
+use rtdb_fold_persisted::index::{FileSection, file_section};
 use rtdb_session::node_runtime::{NodeOptions, NodeServices};
 use rtdb_session::session::AutonomousTxOptions;
 use rtdb_auth::{AuthUser, AuthUsers};
@@ -229,7 +230,7 @@ async fn the_lane_records_a_signed_section_on_every_settled_search_trie() {
     let settled: Vec<_> = head.snapshot().trie_catalog().current_tries(&docs).into_iter().filter(|trie| trie.key.level() > 0).collect();
     assert!(!settled.is_empty(), "compaction produced no settled trie");
     for trie in settled {
-        assert!(trie.index_sections().runs(&key).next().is_some(), "{}", trie.key);
+        assert!(matches!(file_section(trie, &key), FileSection::Advertised(_)), "{}", trie.key);
     }
     placed.compact_all("rtdb").await;
     placed.stop().await;
@@ -276,7 +277,10 @@ async fn accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_e
     assert!(tries.iter().any(|trie| trie.key.level() > 0));
     let mut charged = std::collections::BTreeSet::new();
     for trie in tries {
-        let object = trie.index_sections().runs(&key).next().unwrap();
+        let FileSection::Advertised(mut runs) = file_section(trie, &key) else {
+            panic!("{} has no search section", trie.key);
+        };
+        let object = runs.next().unwrap();
         assert!(charged.insert(object.key.clone()));
         let observed = placed.cell.buffers.object_store().head_fresh(&object.key).await.unwrap();
         assert_eq!(object.expected.and_then(|expected| expected.length), Some(observed.size));
@@ -405,8 +409,9 @@ async fn compaction_publishes_each_trie_with_its_signed_search_section() {
     assert!(!settled.is_empty());
     let store = placed.cell.buffers.object_store();
     for trie in settled {
-        let mut objects = trie.index_sections().runs(&key).peekable();
-        assert!(objects.peek().is_some(), "{}", trie.key);
+        let FileSection::Advertised(objects) = file_section(trie, &key) else {
+            panic!("{} has no search section", trie.key);
+        };
         for object in objects {
             assert!(store.head(&object.key).await.is_ok(), "{}", object.key);
         }
@@ -432,7 +437,10 @@ async fn a_missing_signed_search_section_is_repaired_inside_the_capture() {
     let head = placed.head_with_table("rtdb", &docs).await;
     let section = search_section(&head, &docs, "docs_body");
     let tries = head.snapshot().trie_catalog().current_tries(&docs);
-    let key = tries.iter().find_map(|trie| trie.index_sections().runs(&section).next()).unwrap().key.clone();
+    let key = tries.iter().find_map(|trie| match file_section(trie, &section) {
+        FileSection::Advertised(mut runs) => runs.next(),
+        FileSection::Predates | FileSection::Missing => None,
+    }).unwrap().key.clone();
     let store = placed.cell.buffers.object_store();
     store.delete(&key).await.unwrap();
     let query = "SELECT _id FROM docs WHERE MATCH(body, 'overdue')";
@@ -456,7 +464,8 @@ async fn a_dropped_index_leaves_no_active_search_declaration() {
     let docs = TableRef::new("public", "docs");
     let head = placed.head_with_table("rtdb", &docs).await;
     let section = search_section(&head, &docs, "docs_body");
-    assert!(head.snapshot().trie_catalog().current_tries(&docs).iter().any(|trie| trie.index_sections().runs(&section).next().is_some()));
+    assert!(head.snapshot().trie_catalog().current_tries(&docs).iter()
+        .any(|trie| matches!(file_section(trie, &section), FileSection::Advertised(_))));
     assert!(session.state_mut().execute_tx(vec![sql("DROP SEARCH INDEX docs_body").into()], AutonomousTxOptions::default()).await.unwrap().committed());
     placed.compact_all("rtdb").await;
     let head = placed.head("rtdb").await;
@@ -754,7 +763,7 @@ async fn a_signed_index_answers_past_queries_even_with_the_history_option_disabl
     let tries = head.snapshot().trie_catalog().current_tries(&docs);
     let history: Vec<_> = tries.iter().filter(|trie| trie.key.recency().is_some()).collect();
     assert!(!history.is_empty());
-    assert!(history.iter().all(|trie| trie.index_sections().runs(&section).next().is_some()));
+    assert!(history.iter().all(|trie| matches!(file_section(trie, &section), FileSection::Advertised(_))));
     for valid in ["2020-03-01Z", "2020-09-01Z", "2021-06-01Z", "2022-09-01Z"] {
         for system in [Some(systems[0]), Some(systems[1]), None] {
             let at = format!("FOR VALID_TIME AS OF TIMESTAMP '{valid}'{}", system.map_or(String::new(), |time| format!(" FOR SYSTEM_TIME AS OF TIMESTAMP '{}'", chrono::DateTime::from_timestamp_micros(time.0).unwrap().to_rfc3339())));

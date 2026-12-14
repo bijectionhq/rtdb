@@ -11,7 +11,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_index::section::{Section, Sign, SignedEntry};
 use rtdb_index::section::SectionKey;
-use rtdb_fold_persisted::index::{Beside, Repair, derive_section_runs, read_section, section_object};
+use rtdb_fold_persisted::index::{FileSection, Repair, derive_section_runs, file_section, read_section};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use futures::TryStreamExt;
 use rtdb_index::section::IndexDelta;
@@ -129,19 +129,21 @@ impl SegmentCompactor {
             for input in &job.inputs {
                 if cancellation.is_cancelled() { return Err(crate::closed()); }
                 let before = sections.len();
-                if let Beside::Held(held) = section_object(input.trie(), &key) {
-                    let mut intact = true;
-                    for object in held.runs(&key) {
-                        let Some(section) = read_section(&self.store, object, input.cap(), input.trie().owned.as_deref(), &self.memory).await? else {
-                            intact = false;
-                            break;
-                        };
-                        sections.push(section);
+                match file_section(input.trie(), &key) {
+                    FileSection::Predates => continue,
+                    FileSection::Advertised(objects) => {
+                        let mut intact = true;
+                        for object in objects {
+                            let Some(section) = read_section(&self.store, object, input.cap(), input.trie().owned.as_deref(), &self.memory).await? else {
+                                intact = false;
+                                break;
+                            };
+                            sections.push(section);
+                        }
+                        if intact { continue; }
+                        sections.truncate(before);
                     }
-                    if intact { continue; }
-                    sections.truncate(before);
-                } else if matches!(section_object(input.trie(), &key), Beside::Predates) {
-                    continue;
+                    FileSection::Missing => {}
                 }
                 let Some((projections, storage)) = self.projections.as_ref().filter(|_| maintained.contains(&key))
                     else { continue 'keys };

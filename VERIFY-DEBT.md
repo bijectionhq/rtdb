@@ -7178,3 +7178,8 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib filtered_keeper_prefix_advances_before_the_next_ranges_gap`.
 - Rerun the rebound `pool-feed` controls for publishing a settled empty prefix, distinguishing an idle watermark from progress, and leaving the lost range at its original cursor.
+## PC-D5 Wave 4 · catalog file section references
+
+- Extended and unrun: `cargo test --locked -p rtdb-maintenance --lib a_sidecar_publishes_all_runs_once_and_clears_the_file_failure` checks both advertised runs, wrong-projection and wrong-generation decoys, and equality at the generation boundary.
+- Updated and unrun: the hosted search fixtures open the same run selection as serving and compaction. Qualify `cargo test --locked -p rtdb-host --features hosted --test search compaction_publishes_each_trie_with_its_signed_search_section` and `cargo test --locked -p rtdb-host --features hosted --test search a_missing_signed_search_section_is_repaired_inside_the_capture`.
+- Written and unrun: the `ordered-packs` mutations for loss of either component of the run key, the `section-coverage` partial compaction input mutant, and the `pin-floor` generation equality and rebound missing-run controls.

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
 use rtdb_format::table_keys::TrieKey;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, CatalogTrie, Decision, PageCache, Taint, derived_publication};
-use rtdb_fold_persisted::index::{Beside, section_object};
+use rtdb_fold_persisted::index::{FileSection, file_section};
 use rtdb_index::section::SectionKey;
 use rtdb_fold_persisted::catalog::TableCatalog;
 use crate::{RecencyMode, available_jobs, available_jobs_erasing};
@@ -48,6 +48,10 @@ async fn a_sidecar_publishes_all_runs_once_and_clears_the_file_failure() {
         positions: Some(publication::PositionRange { first: Some(1), last: Some(1) }),
         ..Default::default()
     });
+    input.sections.extend([
+        publication::IndexSection { identity: Some(vec![6; 32]), generation: Some(1), object: Some(object(47)) },
+        publication::IndexSection { identity: Some(vec![5; 32]), generation: Some(0), object: Some(object(48)) },
+    ]);
     let before = catalog(vec![input]);
     let table = TableRef::new("public", "foo");
     let oid = before.table_catalog().entry(&table).unwrap().oid;
@@ -62,7 +66,11 @@ async fn a_sidecar_publishes_all_runs_once_and_clears_the_file_failure() {
     let tries = failed.tries(&table).await.unwrap();
     let failed_view = CatalogTrie::published(&tries.files()[0].descriptor).unwrap();
     assert_eq!(failed_view.index_sections().failure(&key).map(|code| &**code), Some(error.code.name));
-    assert!(matches!(section_object(&failed_view, &key), Beside::Missing));
+    assert!(matches!(file_section(&failed_view, &key), FileSection::Missing));
+    assert!(matches!(
+        file_section(&failed_view, &SectionKey { generation: 2, ..key.clone() }),
+        FileSection::Predates,
+    ));
 
     let sidecar = |first| derived_publication(oid, Version(3), vec![(name(1), vec![
         publication::DerivedFile::index_sidecar(run(first)).unwrap(),
@@ -77,8 +85,10 @@ async fn a_sidecar_publishes_all_runs_once_and_clears_the_file_failure() {
     assert_eq!(ready.decide(Version(5), &sidecar(60)), Decision::AlreadyApplied);
     let ready_view = CatalogTrie::published(&written.files()[0].descriptor).unwrap();
     assert!(ready_view.index_sections().failure(&key).is_none());
-    assert!(matches!(section_object(&ready_view, &key), Beside::Held(_)));
-    assert_eq!(ready_view.index_sections().runs(&key).map(|run| run.name).collect::<Vec<_>>(), [name(50), name(51)]);
+    let FileSection::Advertised(runs) = file_section(&ready_view, &key) else {
+        panic!("the published projection must advertise both runs");
+    };
+    assert_eq!(runs.map(|run| run.name).collect::<Vec<_>>(), [name(50), name(51)]);
 }
 
 #[tokio::test]

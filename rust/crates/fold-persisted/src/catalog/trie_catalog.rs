@@ -56,7 +56,9 @@ pub struct TrieSections {
 
 impl TrieSections {
     /// The section of `key`'s index and generation.
-    pub fn runs<'a>(&'a self, key: &rtdb_index::section::SectionKey) -> impl Iterator<Item = &'a PublishedObject> {
+    pub(crate) fn runs<'a>(
+        &'a self, key: &rtdb_index::section::SectionKey,
+    ) -> impl Iterator<Item = &'a PublishedObject> + use<'a> {
         let key = (key.identity, key.generation);
         self.sections.iter().filter(move |(held, _)| *held == key).map(|(_, object)| object)
     }

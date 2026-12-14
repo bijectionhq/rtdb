@@ -5573,3 +5573,14 @@ No shared descriptor source changed in S3E.
 | --- | --- | --- |
 | Family and identity both match before an owner opens its payload. | KEPT | `Framed::decode` retains the family-first check and then compares the exact ID. The unused trait predicate had no callers. |
 | A served named pin preserves its selected cut and cursor semantics. | CORRECTED | The current identity supports cursor omission. A mismatched identity with the same bytes refuses. A future incompatible activation must preserve the pin through authenticated replacement or obtain the owner's terminal discharge. |
+
+## PC-D5 catalog file section references
+
+| Shell and law | Disposition | Binding and control |
+| --- | --- | --- |
+| `section-coverage` · a required file contributes a held or missing term | MOVED | `file_section` supplies the advertised or missing verdict for that projection and generation. Omitting the missing term still breaks the binding. |
+| `ordered-packs` · a pinned file opens only the requested runs under its cap | MOVED | The selector supplies a keyed run iterator and the read opens each run with the captured cap. The controls select a foreign key or strip the cap. |
+| `ordered-packs` · both projection identity and generation select each run | KEPT | The catalog still compares the full key. The controls omit either component or substitute a fixed one. |
+| `pin-floor` and `ordered-packs` · a missing or damaged file section requires reconstruction | MOVED | A file at generation equality with no runs remains missing. Read repair drops a partial result and derives from the captured file. The controls skip equality, report missing as predating, retain partial runs or return an empty stream. |
+| `place-census` · a missing occupancy section refuses the census | MOVED | Occupancy consumes the same file selector and refuses missing evidence under its existing refusal. The control skips the missing file. |
+| `section-coverage` · compaction preserves a complete input section | ADDED BINDING | Compaction opens the selected runs under the file cap and discards a partial result before deriving an input again. The control leaves the partial result in the merge. |

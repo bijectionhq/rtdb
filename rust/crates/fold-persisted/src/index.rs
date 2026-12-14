@@ -124,10 +124,10 @@ pub async fn materialize_total_clearance(
         admit(Section::new(overlay.ok_or_else(|| section_missing(&key.table))?.to_vec()))?;
     }
     for trie in snapshot.trie_entries(&key.table) {
-        match section_object(trie, key) {
-            Beside::Predates => {}
-            Beside::Missing => return Err(section_missing(&key.table)),
-            Beside::Held(held) => for run in held.runs(key) {
+        match file_section(trie, key) {
+            FileSection::Predates => {}
+            FileSection::Missing => return Err(section_missing(&key.table)),
+            FileSection::Advertised(runs) => for run in runs {
                 admit(read_section(storage.object_store(), run, trie.fork_cap, trie.owned.as_deref(), budget).await?
                     .ok_or_else(|| section_missing(&key.table))?)?;
             },
@@ -283,7 +283,7 @@ impl SectionDerivation for NoIndexes {
 
 /// Each live file of `key`'s table in `snapshot` that holds rows of the key's generation and carries no section of it.
 pub fn unsectioned<'a>(snapshot: &'a Snapshot, key: &SectionKey) -> Vec<&'a CatalogTrie> {
-    snapshot.trie_entries(&key.table).into_iter().filter(|trie| matches!(section_object(trie, key), Beside::Missing)).collect()
+    snapshot.trie_entries(&key.table).into_iter().filter(|trie| matches!(file_section(trie, key), FileSection::Missing)).collect()
 }
 
 /// Whether a staged index can read every row of this resident snapshot from its signed sections.
@@ -334,10 +334,10 @@ pub fn section_coverage(snapshot: &Snapshot, key: &SectionKey, cut: u64) -> Sect
     let (mut held, mut missing) = (0u64, 0u64);
     let mut stalled = None;
     for trie in snapshot.trie_entries(&key.table) {
-        match section_object(trie, key) {
-            Beside::Predates => {}
-            Beside::Held(_) => held += 1,
-            Beside::Missing => {
+        match file_section(trie, key) {
+            FileSection::Predates => {}
+            FileSection::Advertised(_) => held += 1,
+            FileSection::Missing => {
                 missing += 1;
                 if stalled.is_none() && let Some(code) = trie.index_sections().failure(key) {
                     stalled = Some(SectionBuildFailure { trie: trie.key.clone(), code: Arc::clone(code) });
@@ -351,22 +351,24 @@ pub fn section_coverage(snapshot: &Snapshot, key: &SectionKey, cut: u64) -> Sect
     SectionCoverage { held: held + live_held, missing: missing + live_missing + overlay, owners: 1, stalled }
 }
 
-/// Where a file stands for one index: its rows all predate the index's generation (it holds none of its entries), its
-/// section is written beside it, or it has none.
-#[derive(Clone, Copy, Debug)]
-pub enum Beside<'a> {
+/// A catalog file's section status for one projection and generation.
+pub enum FileSection<Runs> {
     Predates,
-    Held(&'a crate::catalog::TrieSections),
+    /// The nonempty sequence of run references advertised for this exact key.
+    Advertised(Runs),
     Missing,
 }
 
-/// Where `trie` stands for `key`'s index.
-pub fn section_object<'a>(trie: &'a CatalogTrie, key: &SectionKey) -> Beside<'a> {
+/// Selects the advertised runs for `key` in the given catalog file.
+pub fn file_section<'a>(
+    trie: &'a CatalogTrie, key: &SectionKey,
+) -> FileSection<impl Iterator<Item = &'a PublishedObject> + use<'a>> {
     let sections = trie.index_sections();
     if sections.last_written.is_none_or(|last| last < key.generation) {
-        return Beside::Predates;
+        return FileSection::Predates;
     }
-    if sections.runs(key).next().is_some() { Beside::Held(sections) } else { Beside::Missing }
+    let mut runs = sections.runs(key).peekable();
+    if runs.peek().is_some() { FileSection::Advertised(runs) } else { FileSection::Missing }
 }
 
 /// Opens a run after the unit store verifies its catalog digest over the sealed object.
@@ -473,10 +475,10 @@ pub async fn visit_occupancy_runs(
         run(section.in_range(range).iter(), admitted, &mut visit)?;
     }
     for trie in snapshot.trie_entries(table) {
-        match section_object(trie, &key) {
-            Beside::Predates => {}
-            Beside::Missing => return Err(uncovered()),
-            Beside::Held(held) => for object in held.runs(&key) {
+        match file_section(trie, &key) {
+            FileSection::Predates => {}
+            FileSection::Missing => return Err(uncovered()),
+            FileSection::Advertised(runs) => for object in runs {
                 let section = read_section(storage.object_store(), object, trie.fork_cap, trie.owned.as_deref(), budget).await?
                     .ok_or_else(uncovered)?;
                 let mut memory = Admission::read(budget)?;
@@ -584,12 +586,12 @@ async fn file_sections(
     range: &KeyRange, memory: &mut Admission,
 ) -> Result<Vec<Section>> {
     let mut runs = Vec::new();
-    match section_object(trie, key) {
-        Beside::Predates => return Ok(runs),
-        Beside::Held(held) => {
+    match file_section(trie, key) {
+        FileSection::Predates => return Ok(runs),
+        FileSection::Advertised(objects) => {
             let mut stored = Admission::read(repair.memory)?;
             let mut intact = true;
-            for object in held.runs(key) {
+            for object in objects {
                 let section = read_section(storage.object_store(), object, trie.fork_cap, trie.owned.as_deref(), repair.memory).await?;
                 let Some(section) = section else {
                     intact = false;
@@ -606,7 +608,7 @@ async fn file_sections(
             }
             runs.clear();
         }
-        Beside::Missing => {}
+        FileSection::Missing => {}
     }
     let cancellation = CancellationToken::new();
     let derived = derive_section_runs(snapshot, storage, repair, trie, key, &cancellation);

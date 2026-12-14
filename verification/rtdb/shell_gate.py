@@ -1670,8 +1670,8 @@ class ShellTests(unittest.TestCase):
              "entry.at <= cut && snapshot.admits_index_version(entry.at, Timestamp(entry.time))\n                && !hidden(erased, table, &entry.version) && !occupancy::closed(entry, |unit| erased.closes(unit))?",
              ("entry.at >= cut", "entry.at <= cut && !hidden(erased, table, &entry.version)", "entry.at <= cut")),
             ("an uncovered persisted occupancy run refuses the complete census (R77)",
-             "Beside::Missing => return Err(uncovered()),",
-             ("Beside::Missing => continue,",)),
+             "FileSection::Missing => return Err(uncovered()),",
+             ("FileSection::Missing => continue,",)),
             ("the publication premise observes a place's first retained write after the census (R77)",
              "Ok(count + u64::from(extent?.first > since))",
              ("Ok(count + u64::from(extent?.last > since))", "Ok(count + u64::from(extent?.first >= since))", "Ok(count)")),
@@ -7975,7 +7975,9 @@ class ShellTests(unittest.TestCase):
             ("a speculative overlay that did not derive the projection owes the section (SHARD-v2 ix-guard)",
              "let overlay = u64::from(!snapshot.covers_overlay_sections(key));", ("let overlay = 0u64;",)),
             ("an owner's evidence is the section each file and live segment carries, not a row count (SHARD-v2 ix-guard)",
-             "Beside::Missing => {\n                missing += 1;", ("Beside::Missing => {",)),
+             "FileSection::Missing => {\n                missing += 1;", ("FileSection::Missing => {",)),
+            ("compaction opens each selected run or discards the partial input before repair",
+             "sections.truncate(before);", ("",)),
             ("a segment begun above the cut, or ended before the index's generation, owes no section",
              "segment.span.is_some_and(|(first, _)| u64::try_from(first.tx_id.0).unwrap_or(0) <= cut)\n                && segment.meets_generation(key)",
              ("segment.meets_generation(key)", "segment.span.is_some_and(|(first, _)| u64::try_from(first.tx_id.0).unwrap_or(0) < cut) && segment.meets_generation(key)")),
@@ -8251,10 +8253,13 @@ class ShellTests(unittest.TestCase):
 
     def test_a_visible_segment_without_a_section_is_repaired_and_never_reads_as_empty(self):
         shell = "pin-floor"
-        marked = "if sections.runs(key).next().is_some() { Beside::Held(sections) } else { Beside::Missing }"
+        marked = "if runs.peek().is_some() { FileSection::Advertised(runs) } else { FileSection::Missing }"
         self.check_rejected_replacements(
             shell, "a segment visible at the cut with no section is missing, never passed over as predating it", marked,
-            ("if sections.runs(key).next().is_some() { Beside::Held(sections) } else { Beside::Predates }",))
+            ("if runs.peek().is_some() { FileSection::Advertised(runs) } else { FileSection::Predates }",))
+        self.check_rejected_replacements(
+            shell, "a segment visible at the cut with no section is missing, never passed over as predating it",
+            "last < key.generation", ("last <= key.generation",))
         reload = "Err(error) if repairable(&error) => Ok(None),\n        Err(error) => Err(error.into()),"
         self.check_rejected_replacements(
             shell, "only section damage or loss selects repair; other storage errors are returned", reload,
@@ -8271,11 +8276,11 @@ class ShellTests(unittest.TestCase):
             shell, "a missing or damaged section is derived again from the file's rows, never read as empty", "runs.clear();",
             ("", "return Ok(runs);"))
         self.check_forbidden_replacements(
-            shell, "no empty fallback stands for a missing section", "        Beside::Missing => {}\n    }",
-            ("        Beside::Missing => return Ok(runs),\n    }",))
+            shell, "no empty fallback stands for a missing section", "        FileSection::Missing => {}\n    }",
+            ("        FileSection::Missing => return Ok(runs),\n    }",))
         self.check_forbidden_replacements(
             shell, "no empty fallback stands for a missing section", marked,
-            ("sections.runs(key).next().map(|_| Beside::Held(sections)).unwrap_or_else(|| Beside::Predates)",))
+            ("sections.runs(key).next().map(|_| FileSection::Advertised(runs)).unwrap_or_else(|| FileSection::Predates)",))
 
 
     def test_a_pinned_cut_repairs_sections_with_the_definitions_at_the_cut(self):
@@ -14864,13 +14869,18 @@ class ShellTests(unittest.TestCase):
              "rtdb_index::projection::vector_generation_range(&id.scope.place, id.staged_at.0)",
              ('rtdb_index::projection::vector_generation_range(b"", id.staged_at.0)',)),
             ("the pinned owner file supplies the requested SectionKey's object and its fork cap",
-             "for object in held.runs(key) {", ("for object in held.runs(&other_key) {",)),
+             "match file_section(trie, key) {\n        FileSection::Predates => return Ok(runs),",
+             ("match file_section(trie, &other_key) {\n        FileSection::Predates => return Ok(runs),",)),
             ("the pinned owner file supplies the requested SectionKey's object and its fork cap",
              "read_section(storage.object_store(), object, trie.fork_cap, trie.owned.as_deref(), repair.memory).await?",
              ("read_section(storage.object_store(), object, None, trie.owned.as_deref(), repair.memory).await?",)),
             ("each file run matches the requested projection identity and table generation",
              "let key = (key.identity, key.generation);",
              ("let key = (key.identity, 0);", "let key = ([0; 32], key.generation);")),
+            ("each file run matches the requested projection identity and table generation",
+             "self.sections.iter().filter(move |(held, _)| *held == key).map(|(_, object)| object)",
+             ("self.sections.iter().filter(move |(held, _)| held.0 == key.0).map(|(_, object)| object)",
+              "self.sections.iter().filter(move |(held, _)| held.1 == key.1).map(|(_, object)| object)")),
             ("the shared section reader verifies the stored digest before decoding",
              "object.expected.as_ref().map_or(ObjectRead::Whole, ObjectRead::Sealed)",
              ("ObjectRead::Whole",)),

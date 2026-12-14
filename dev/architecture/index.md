@@ -23,6 +23,7 @@ The typed judge supplies a matching live stage for each new projection during ev
 The catalog supplies the observed counts at the decision basis.
 Describe also receives any recorded stall information.
 Fold-Persisted enumerates the same live-segment and overlay sources for coverage and read repair at a cut.
+Its file-section selector binds the advertised run references to one projection and generation before handing them to coverage, reads, backfill or compaction.
 Repair may reconstruct a missing section for its pinned read while the coverage observation still reports it as missing.
 The typed write and replay adapter is `rtdb-tx::typed::derive`.
 `rtdb-tx::index_derive` adapts SQL writes.
