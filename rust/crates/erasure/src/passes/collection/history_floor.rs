@@ -65,7 +65,7 @@ impl Reclamation<'_> {
         let Some(archive_bound) = archive_floor_bound(&archive, Some(head), self.storage.frame_facts()).await? else { return Ok(true); };
         if retirements_pending != 0
             || meta.fork_edge().is_some()
-            || self.storage.fork_staging(rtdb_store::register::Db(db))?.has_writers().await?
+            || self.fork_uploads_in_flight(db).await?
             || !archive.retired(archive_bound).await?.is_empty()
             || !root_serves_pruned_floor(newest, &catalog, required, raised.time).await?
         {

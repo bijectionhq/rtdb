@@ -6454,6 +6454,12 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-gcs --lib version_listing_and_retirement_send_distinct_prefixes_and_replay_native_tokens` and `cargo test --locked -p rtdb-azure --lib version_listing_and_retirement_send_distinct_prefixes_and_replay_native_markers` cover provider request paths and query bytes, continuation after an empty page, and exact generation or version deletion beside a neighboring key.
 - Owed at owner qualification: run the existing GCS, Azure and S3 provider listing and retirement regressions and compare captured request traces with the equivalence slice's parent.
 
+### Wave 3 surviving fork staging paths
+
+- Written and unrun: `cargo test --locked -p rtdb-erasure --lib disposal_preserves_the_root_register_while_fork_staging_is_unsettled` covers both writing and draining before disposal.
+- Owed: `cargo test --locked -p rtdb-host --features hosted --test cell a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened` and `cargo test --locked -p rtdb-writer --lib a_capped_fork_child_opens_capped_at_the_parents_last_position_at_or_before_the_cap` cover the materialized and shared cuts.
+- Owed mutation controls: `python3 -B verification/rtdb/shell_gate.py --selftest staging-disposal custody-destroy`.
+
 ### S3E P3 base history admission
 
 - The Fold Persisted crate run at `7962a7747b` passed `an_aligned_head_with_no_owner_roots_holds_the_full_history`.

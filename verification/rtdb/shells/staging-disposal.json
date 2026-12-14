@@ -33,7 +33,9 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "disposal waits before removing objects or tags of any unresolved staging": "if\\s+self\\.storage\\.fork_staging\\(rtdb_store::register::Db\\(db_id\\)\\)\\?\\.has_writers\\(\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(\\(Collected::default\\(\\),\\s*DisposalProgress::Remaining\\s*\\{\\s*until:\\s*self\\.next_disposal_pass\\(\\)\\s*\\}\\)\\);\\s*\\}\\s*collection\\.delete_root_register\\(db_id\\)\\.await\\?;"
+        "disposal waits before removing objects or tags of any unresolved staging": "if\\s+self\\.fork_uploads_in_flight\\(db_id\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(\\(Collected::default\\(\\),\\s*DisposalProgress::Remaining\\s*\\{\\s*until:\\s*self\\.next_disposal_pass\\(\\)\\s*\\}\\)\\);\\s*\\}\\s*collection\\.delete_root_register\\(db_id\\)\\.await\\?;",
+        "the shared collection gate checks the exact child's staging custody": "async fn fork_uploads_in_flight\\(&self, db: Uuid\\) -> Result<bool> \\{\\s*self\\.storage\\.fork_staging\\(rtdb_store::register::Db\\(db\\)\\)\\?\\.has_writers\\(\\)\\.await\\s*\\}",
+        "retirement keeps upload tags while fork staging is unresolved": "let keep_upload_tags = self\\.fork_uploads_in_flight\\(db\\)\\.await\\?;[\\s\\S]*?self\\.settle_records\\(&mut family, db, records, keep_upload_tags\\)\\.await\\?;"
       }
     },
     {
@@ -127,6 +129,23 @@
       ],
       "require": {
         "disposal records retirement before writing the tombstone": "DisposalVerdict::Retire\\(plan\\)\\s*=>\\s*\\{\\s*let\\s+parent\\s*=\\s*rtdb_unit_store::crypt::lineage::lineage\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s*plan\\.database\\)\\.await\\?\\.parent\\(\\);\\s*let\\s+log_end\\s*=\\s*match\\s+ended\\.kind\\(\\)\\s*\\{\\s*EndKind::Unborn\\s*=>\\s*DisposalEnd::Unborn,[\\s\\S]*?\\};\\s*reclamation\\.record_disposal\\(plan\\.database,\\s*log_end\\)\\.await\\?;\\s*records\\.write_tombstone\\(plan\\.database,\\s*parent,\\s*log_end\\)\\.await\\?;\\s*return\\s+reclamation\\.collect_disposed\\(log\\)\\.await;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection/history_floor.rs"
+      ],
+      "require": {
+        "history collection waits for the same unresolved fork staging": "if retirements_pending != 0\\s*\\|\\| meta\\.fork_edge\\(\\)\\.is_some\\(\\)\\s*\\|\\| self\\.fork_uploads_in_flight\\(db\\)\\.await\\?\\s*\\|\\| !archive\\.retired\\(archive_bound\\)\\.await\\?\\.is_empty\\(\\)\\s*\\|\\| !root_serves_pruned_floor\\(newest, &catalog, required, raised\\.time\\)\\.await\\?\\s*\\{\\s*return Ok\\(true\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/fork.rs"
+      ],
+      "require": {
+        "fork birth output and its genesis tag use the same staged attempt": "fn birth_uploads\\([^{]*\\{\\s*let parent_units = &self\\.database\\.options\\.units;\\s*let \\(units, tag_store\\) = match staging \\{\\s*Some\\(staging\\) => \\(\\s*parent_units\\.with_fork_staging\\(staging\\.clone\\(\\)\\),\\s*Arc::new\\(parent_units\\.units\\(\\)\\.with_fork_staging\\(staging\\.clone\\(\\)\\)\\),\\s*\\),\\s*None => \\(parent_units\\.clone\\(\\), Arc::clone\\(&self\\.database\\.store\\)\\),\\s*\\};\\s*(?://[^\\n]*\\n\\s*)*\\(units, UploadTag::writer\\(tag_store, child, WriterEpoch::GENESIS\\)\\)",
+        "both filtered and capped fork births use the shared fork upload binding": "let \\(units, tag\\) = self\\.birth_uploads\\(child, staging\\);\\s*let memory = &self\\.database\\.catalogs\\.memory;[\\s\\S]*?let head = head\\.with_census\\(census\\);\\s*let \\(units, tag\\) = self\\.birth_uploads\\(child, staging\\);\\s*let \\(keys, output\\) = units\\.publication\\(tag\\);"
       }
     }
   ]

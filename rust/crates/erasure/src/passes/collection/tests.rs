@@ -542,6 +542,34 @@ async fn home_reclamation_walks_the_scan_snapshot_after_the_current_root_changes
 }
 
 #[tokio::test]
+async fn disposal_preserves_the_root_register_while_fork_staging_is_unsettled() {
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let collection = CollectionRecords::new(store.as_ref());
+    collection.write_root_register(CHILD, 1, [(1, [7; 32])], None).await.unwrap();
+
+    let stages = cell.erasure.fork_staging(rtdb_store::register::Db(CHILD)).unwrap();
+    let attempt = Uuid::from_u128(37);
+    let prepared = stages.prepare(attempt, 50).await.unwrap();
+    let _writing = stages.start(prepared).await.unwrap();
+    let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
+
+    let (collected, progress) = reclamation.collect_disposal(CHILD, None).await.unwrap();
+    assert_eq!(collected, Collected::default());
+    assert!(matches!(progress, super::DisposalProgress::Remaining { .. }));
+    assert!(collection.has_registered_root(CHILD).await.unwrap());
+
+    stages.close_expired(attempt, 51).await.unwrap();
+    let (collected, progress) = reclamation.collect_disposal(CHILD, None).await.unwrap();
+    assert_eq!(collected, Collected::default());
+    assert!(matches!(progress, super::DisposalProgress::Remaining { .. }));
+    assert!(collection.has_registered_root(CHILD).await.unwrap());
+
+    stages.drain(attempt, store.as_ref()).await.unwrap();
+    assert!(!reclamation.fork_uploads_in_flight(CHILD).await.unwrap());
+}
+
+#[tokio::test]
 async fn a_fork_childs_objects_stay_claimed_until_it_publishes_its_own_roots() {
     use rtdb_unit_store::reclaim_ledger::Claimant;
 

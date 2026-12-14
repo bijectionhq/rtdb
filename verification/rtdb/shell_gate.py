@@ -5338,6 +5338,24 @@ class ShellTests(unittest.TestCase):
 
     def test_staging_disposal_requires_its_fence_and_checks_its_obligations(self):
         shell = "staging-disposal"
+        self.check_rejected_replacements(
+            shell, "retirement keeps upload tags while fork staging is unresolved",
+            "let keep_upload_tags = self.fork_uploads_in_flight(db).await?;", ("let keep_upload_tags = false;",),
+        )
+        self.check_rejected_replacements(
+            shell, "history collection waits for the same unresolved fork staging",
+            "|| self.fork_uploads_in_flight(db).await?", ("",),
+        )
+        self.check_rejected_replacements(
+            shell, "fork birth output and its genesis tag use the same staged attempt",
+            "Arc::new(parent_units.units().with_fork_staging(staging.clone())),", ("parent_units.store(),",),
+        )
+        for preceding in ("let memory = &self.database.catalogs.memory;", "let (keys, output) = units.publication(tag);"):
+            self.check_rejected_replacements(
+                shell, "both filtered and capped fork births use the shared fork upload binding",
+                f"let (units, tag) = self.birth_uploads(child, staging);\n        {preceding}",
+                (f"let (units, tag) = self.birth_uploads(child, None);\n        {preceding}",),
+            )
         admission = "self.registers.timers().arm_named(&due, self.node.as_str(), Some(&token)).await?;\n        let writing = stages.start(preparing).await?;"
         self.check_rejected_replacements(
             shell, "the staging timer is durable before admission and the write precedes its completion",
@@ -14760,6 +14778,12 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "custody-destroy", law, remaining, (f"{finish}\n            {remaining}",),
         )
+        for shell in ("staging-disposal", "custody-destroy"):
+            self.check_rejected_replacements(
+                shell, "the shared collection gate checks the exact child's staging custody",
+                "self.storage.fork_staging(rtdb_store::register::Db(db))?.has_writers().await",
+                ("Ok(false)",),
+            )
 
     def test_missing_key_remask_reads_fresh_ancestor_erase_marks_and_fails_closed(self):
         shell = "custody-destroy"

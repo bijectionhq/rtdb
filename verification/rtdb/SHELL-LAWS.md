@@ -539,6 +539,14 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | GCS transfers and cancels through the scoped exact resumable session. | MOVED | `staging-disposal` follows ordinary and fork submissions into their shared helpers, retaining the generation-zero precondition and same-session URL check. |
 | The due arm, witnessed deadline, exact-state removal, and Logkeeper and disposal ordering rules remain in force. | KEPT | The existing bindings and controls in `staging-disposal` are unchanged. |
 
+### Wave 3 fork staging equivalence
+
+| Law | Disposition | Binding |
+| --- | --- | --- |
+| Disposal waits for the child's unresolved fork staging before deleting anything. | MOVED | `staging-disposal` and `custody-destroy` bind the exact child's staging check through the shared collection gate and retain the original disposal order. Mutants bypass the shared gate or delete before the guard. |
+| Retirement keeps upload tags and history collection waits while staging is unresolved. | ADDED | `staging-disposal` binds both existing callers to the same guard. Mutants allow early tag removal or history collection. |
+| A materialized or capped birth uses its attempt for output and the genesis upload tag. | ADDED | `staging-disposal` binds both existing birth paths to the shared selection. Mutants omit custody from a caller or the tag store. |
+
 ## S3E P8 placed held-answer redemption
 
 | Law | Disposition | Binding |
