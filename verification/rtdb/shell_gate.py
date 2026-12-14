@@ -20551,8 +20551,8 @@ class ShellTests(unittest.TestCase):
              "    require_home_target(due.target)?;\n    if due.event_id", "    if due.event_id"),
             ("Fired-index verification refuses a retired target before standing or forgetting",
              "        crate::due_runner::row_deadlines::require_home_target(due.timer.target)?;\n", ""),
-            ("Only the base router follow-up decodes as an executable erase invitation",
-             " || !owner.is_unsharded() || placed != 0", " || placed != 0"),
+            ("Only Home router retirement and condemned rewrites decode as executable erase invitations",
+             "if !owner.is_unsharded() || placed != 0 {", "if placed != 0 {"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 

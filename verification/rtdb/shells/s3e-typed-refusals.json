@@ -116,7 +116,7 @@
         "rust/crates/writer/src/due.rs"
       ],
       "require": {
-        "Only the base router follow-up decodes as an executable erase invitation": "fn decode_invitation\\(payload: &str\\) -> serde_json::Result<Option<Self>> \\{\\s*let wire: AfterEraseWire = serde_json::from_str\\(payload\\)\\?;\\s*Ok\\(wire\\.try_into\\(\\)\\.ok\\(\\)\\)[\\s\\S]*?if !matches!\\(owed, OwedAfterErase::RouterRetirement\\) \\|\\| !owner\\.is_unsharded\\(\\) \\|\\| placed != 0 \\{"
+        "Only Home router retirement and condemned rewrites decode as executable erase invitations": "fn decode_invitation\\(payload: &str\\) -> serde_json::Result<Option<Self>> \\{\\s*let wire: AfterEraseWire = serde_json::from_str\\(payload\\)\\?;\\s*Ok\\(wire\\.try_into\\(\\)\\.ok\\(\\)\\)[\\s\\S]*?if !owner\\.is_unsharded\\(\\) \\|\\| placed != 0 \\{[\\s\\S]*?match \\(owed, rewrite\\) \\{\\s*\\(OwedAfterErase::RouterRetirement, None\\)[\\s\\S]*?\\(OwedAfterErase::RewriteCondemned, Some\\(rewrite\\)\\) if rewrite\\.issuer != database && !rewrite\\.cell\\.is_empty\\(\\)[\\s\\S]*?_ => Err\\(\"An erase follow-up lacks its purpose\\x27s evidence\"\\)"
       }
     }
   ]
