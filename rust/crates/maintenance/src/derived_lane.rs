@@ -15,7 +15,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::table_keys::{BUILT_IN_ARTEFACT_ORDINAL, TrieKey};
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_catalog::{
-    Decision, Retirement, TrieState,
+    Decision, Retirement,
     derived::{
         DerivedPublisher, StagedDerived,
         entity_history::{DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR, EntityHistoryBuilder},
@@ -272,8 +272,7 @@ pub fn plan_derived_jobs(snapshot: &PartitionValue) -> Vec<DerivedJob> {
     let catalog = snapshot.trie_catalog();
     snapshot.table_catalog().entries().flat_map(|entry| {
         catalog.current_tries(&entry.table).into_iter()
-            .filter(|trie| trie.state == TrieState::Live
-                && !trie.covers_derived(ENTITY_HISTORY_DESCRIPTOR.id, DerivedOrigin::Intrinsic, ENTITY_HISTORY_DESCRIPTOR.format))
+            .filter(|trie| !trie.covers_derived(ENTITY_HISTORY_DESCRIPTOR.id, DerivedOrigin::Intrinsic, ENTITY_HISTORY_DESCRIPTOR.format))
             .map(|trie| DerivedJob { table: entry.table.clone(), trie: trie.key.clone(), owner_view: trie.owner_view() })
     }).collect()
 }
@@ -282,10 +281,9 @@ pub fn plan_derived_jobs(snapshot: &PartitionValue) -> Vec<DerivedJob> {
 pub fn uncovered_records(snapshot: &PartitionValue) -> BTreeMap<TableRef, Vec<Retirement>> {
     let mut retirements: BTreeMap<TableRef, BTreeSet<Retirement>> = BTreeMap::new();
     for entry in snapshot.table_catalog().entries() {
-        for trie in snapshot.trie_catalog().iter_tries(&entry.table).filter(|trie| trie.state == TrieState::Live) {
+        for trie in snapshot.trie_catalog().iter_tries(&entry.table) {
             let resolved_view = trie.owner_view();
-            let published_by_record = trie.derived_files();
-            for record in &trie.artefacts {
+            for (record, object) in trie.derived_files() {
                 let Ok(kind) = record.kind().parse::<KindId>() else { continue };
                 if kind == ENTITY_HISTORY_DESCRIPTOR.id {
                     if record.typed_format_generation() == Some(ENTITY_HISTORY_DESCRIPTOR.format)
@@ -297,13 +295,7 @@ pub fn uncovered_records(snapshot: &PartitionValue) -> BTreeMap<TableRef, Vec<Re
                 } else if !rtdb_fold_persisted::index::sql::maintained_kind(&kind) {
                     continue;
                 }
-                let retirement = published_by_record.iter()
-                    .find(|(held, _)| held == record)
-                    .map(|(_, object)| Retirement::File(object.name))
-                    .or_else(|| Retirement::of(record));
-                if let Some(retirement) = retirement {
-                    retirements.entry(entry.table.clone()).or_default().insert(retirement);
-                }
+                retirements.entry(entry.table.clone()).or_default().insert(Retirement::File(object.name));
             }
         }
     }
@@ -322,7 +314,7 @@ async fn stage_owner_history(
     let owner_digest = history_format::owner(&entry.slug, trie_key);
     let catalog_entry = snapshot.trie_catalog().trie(&job.table, trie_key)
         .ok_or_else(|| crate::invalid("The intrinsic history job's trie is absent from its capture"))?;
-    let key = catalog_entry.data_key(&entry.slug)?;
+    let key = catalog_entry.data_key();
     let expected = catalog_entry.data_object();
     if let Some(expected) = &expected {
         store.prefetch_sealed(&key, expected).await?;
@@ -382,7 +374,7 @@ pub async fn build_derived_job(
     // Publish only while `over` still matches this database's resolved view of the owner (X8''', X8'''').
     let current = snapshots.snapshot();
     let still_matches_view = current.trie_catalog().trie(&job.table, &job.trie)
-        .is_some_and(|trie| trie.state == TrieState::Live && trie.owner_view() == job.owner_view);
+        .is_some_and(|trie| trie.owner_view() == job.owner_view);
     if !still_matches_view {
         return Ok(None);
     }
@@ -423,7 +415,8 @@ mod tests {
     use super::*;
     use rtdb_catalog::{CatalogTrie, TableCatalog, TrieCatalog};
     use rtdb_format::{derived::IndexDeclaration, trie::TrieConfig};
-    use rtdb_value::timestamp::Timestamp;
+    use rtdb_catalog::proto::publication;
+    use rtdb_value::object::PhysicalObjectName;
 
     #[test]
     fn maintenance_keeps_intrinsic_history_and_retires_pack_of_still_active_sql_index() {
@@ -437,7 +430,18 @@ mod tests {
             }).unwrap();
         let covered: TrieKey = "l01-rc-b00".parse().unwrap();
         let uncovered: TrieKey = "l01-rc-b01".parse().unwrap();
-        let live = |key| CatalogTrie::notification(key, 100, None).unwrap();
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+        let name = |sequence| PhysicalObjectName { sequence, ..producer }.history_name();
+        let object = |sequence| Some(publication::PhysicalObject {
+            name: Some(name(sequence).into()), length: Some(100), ..Default::default()
+        });
+        let live = |key: &TrieKey, sequence, artefacts| CatalogTrie::published(&publication::File {
+            data: object(sequence), metadata: object(sequence + 1), trie_key: Some(key.to_string()),
+            artefacts, ..Default::default()
+        }).unwrap();
+        let derived = |sequence, record| publication::DerivedFile {
+            object: object(sequence), metadata: Some(record), planned: None,
+        };
         let intrinsic = ArtefactRecord {
             kind: Some(ENTITY_HISTORY_DESCRIPTOR.id.to_string()),
             definition_ordinal: Some(BUILT_IN_ARTEFACT_ORDINAL),
@@ -451,19 +455,16 @@ mod tests {
             definition_version: Some(5), format_generation: Some(17), ..Default::default()
         };
         let stale_intrinsic = ArtefactRecord { owner_view: Some("previous-view".into()), ..intrinsic.clone() };
-        let mut covered_trie = live(covered.clone());
-        covered_trie.state = TrieState::Live;
-        let mut uncovered_trie = live(uncovered.clone());
-        uncovered_trie.state = TrieState::Live;
-        let catalog = TrieCatalog::new(100).unwrap()
-            .with_tries(table.clone(), [covered_trie, uncovered_trie], Timestamp(10)).unwrap()
-            .with_artefacts(&table, [(covered, intrinsic), (uncovered.clone(), pack.clone()), (uncovered.clone(), stale_intrinsic.clone())]);
+        let covered_trie = live(&covered, 1, vec![derived(3, intrinsic)]);
+        let uncovered_trie = live(&uncovered, 4, vec![derived(6, pack.clone()), derived(7, stale_intrinsic), derived(8, pack)]);
+        let catalog = TrieCatalog::default()
+            .with_live_tries(table.clone(), [covered_trie, uncovered_trie]).unwrap();
         let value = PartitionValue::loaded(catalog, tables, None, TrieConfig::default(), rtdb_keys::memory::lineage_keys());
         let jobs = plan_derived_jobs(&value);
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].trie, uncovered);
         let retirements = uncovered_records(&value);
         assert_eq!(retirements[&table].iter().cloned().collect::<BTreeSet<_>>(),
-            BTreeSet::from([Retirement::of(&pack).unwrap(), Retirement::of(&stale_intrinsic).unwrap()]));
+            BTreeSet::from([Retirement::File(name(6)), Retirement::File(name(7)), Retirement::File(name(8))]));
     }
 }

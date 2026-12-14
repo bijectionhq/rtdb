@@ -34,6 +34,9 @@
 -- Publication ordering surfaces registry and residency failures as anomalies.
 -- Merge composition requires a pending place and is idempotent for a place already composed.
 -- TrieCatalog presents the live published files to scans as descriptors with physical object names.
+-- Replacing a table's scan view installs exactly the files selected by the bounded catalog.
+-- A retired table contributes its retirement time and no files.
+-- A published file with no matching index runs predates the index only if its recorded last row precedes the index generation.
 -- Trie keys specify the base-four partition, recency and data-through version.
 -- Intrinsic derived files record the OwnerView that supplied their inputs.
 
@@ -48,10 +51,10 @@ value TrieKey {
     level: Integer
     part: List<Integer>
     recency_end: Integer?
-    block_index: Integer
+    through: history/Version
 }
 
-enum TrieState {
+enum FileLife {
     live
     retiring
 }
@@ -70,7 +73,7 @@ value OwnerView {
 
 value TrieEntry {
     key: TrieKey
-    state: TrieState
+    state: FileLife
     admitted_at: history/Version
     producer_stream: history/StreamId
     -- The logical version line of the physical source coordinates survives every reference and readmission.
@@ -132,7 +135,7 @@ rule InsertL0Trie {
 }
 
 rule SupersedeTries {
-    -- Accepting a compaction output promotes the completed output tries to live and closes every replaced input trie's lifetime.
+    -- Accepting a compaction admits its outputs as live and closes every replaced input trie's lifetime.
     when: CompactionPublished(cat, inputs, outputs)
     requires: not cat.retired
         and (for inp in inputs: cat.tries.contains(inp) and cat.tries[inp].state == live)

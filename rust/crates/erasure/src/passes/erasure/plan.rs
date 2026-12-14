@@ -277,7 +277,7 @@ impl PageIndex for RootPages<'_, '_> {
         let segments = self.segments;
         // The ledger already names exact versions. An attachment filter does not describe the reach of those names.
         let Some(slug) = self.catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { return Ok(None) };
-        let Some(key) = data_key(file, &slug)? else { return Ok(None) };
+        let Some(key) = data_key(file)? else { return Ok(None) };
         let identity = (self.source, table.clone(), key);
         if let Some(pages) = segments.located.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&identity).cloned() {
             return Ok(Some(pages));

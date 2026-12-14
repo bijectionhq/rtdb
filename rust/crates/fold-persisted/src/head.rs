@@ -163,7 +163,7 @@ impl HeadState {
         for table in catalog.tables() {
             if catalog.retirement(table).is_some() { continue; }
             if let Some(tries) = catalog.resident_tries(table) {
-                view = view.with_live_tries(table.clone(), scan_tries(&tries, &meta)?, meta.head().system_time)?;
+                view = view.with_live_tries(table.clone(), scan_tries(&tries, &meta)?)?;
             }
         }
         let snapshot = Snapshot::new(Arc::new(view), Arc::clone(catalog.table_catalog()), Arc::new(live), lineage_keys);
@@ -305,7 +305,7 @@ impl HeadState {
             requested.contains(&table) || self.catalog().is_resident(table) || self.catalog().retirement(table).is_some()
         });
         for tries in &loaded {
-            view = view.with_live_tries(tries.table().clone(), scan_tries(tries, &self.meta)?, self.cut().system_time)?;
+            view = view.with_live_tries(tries.table().clone(), scan_tries(tries, &self.meta)?)?;
         }
         let snapshot = self.snapshot().clone().with_trie_catalog(Arc::new(view));
         Ok(Self::new(snapshot, Arc::clone(self.catalog()), Arc::clone(&self.meta)))
@@ -334,7 +334,7 @@ impl HeadState {
         for table in self.catalog().tables() {
             if self.catalog().retirement(table).is_some() { continue; }
             if let Some(tries) = self.catalog().resident_tries(table) {
-                view = view.with_live_tries(table.clone(), scan_tries(&tries, &meta)?, meta.head().system_time)?;
+                view = view.with_live_tries(table.clone(), scan_tries(&tries, &meta)?)?;
             }
         }
         let snapshot = self.snapshot().clone().with_trie_catalog(Arc::new(view));
@@ -570,7 +570,7 @@ impl HeadState {
         for table in catalog.tables() {
             if catalog.retirement(table).is_some() { continue; }
             if let Some(tries) = catalog.resident_tries(table) {
-                view = view.with_live_tries(table.clone(), scan_tries(&tries, &own.meta)?, own.meta.head().system_time)?;
+                view = view.with_live_tries(table.clone(), scan_tries(&tries, &own.meta)?)?;
             }
         }
         let snapshot = snapshot.with_trie_catalog(Arc::new(view));
@@ -669,7 +669,7 @@ impl HeadState {
         };
         let view = match (event, &published) {
             (CatalogEvent::Publish(_), Some(table)) => match catalog.resident_tries(table) {
-                Some(tries) => Arc::new(before.with_live_tries(table.clone(), scan_tries(&tries, &self.meta)?, self.cut().system_time)?),
+                Some(tries) => Arc::new(before.with_live_tries(table.clone(), scan_tries(&tries, &self.meta)?)?),
                 // A reader that follows successors drops the table from the view; its next read loads it through
                 // `make_resident`, which follows them.
                 None => Arc::new(before.retaining(|resident| resident != table)),
@@ -954,10 +954,7 @@ mod tests {
 
     /// Whether `head`'s view names a file of `docs` as published, past its successor.
     fn reads_unfollowed(head: &HeadState) -> bool {
-        head.snapshot().trie_entries(&docs()).iter().any(|trie| match &trie.objects {
-            rtdb_catalog::TrieObjects::Published { data, metadata, .. } => metadata.name != data.name,
-            rtdb_catalog::TrieObjects::Keyed => true,
-        })
+        head.snapshot().trie_entries(&docs()).iter().any(|trie| trie.metadata_file.name != trie.data.name)
     }
 
     #[test]
@@ -1009,7 +1006,7 @@ mod tests {
         assert_eq!(resident.snapshot().trie_entries(&docs()).len(), 1, "a resident head reads the file");
         assert!(!reads_unfollowed(&resident), "through its successor");
         let [trie] = resident.snapshot().trie_entries(&docs())[..] else { panic!("one resident file") };
-        let rtdb_catalog::TrieObjects::Published { metadata, .. } = &trie.objects else { panic!("published metadata") };
+        let metadata = &trie.metadata_file;
         assert!(metadata.view.is_none());
         assert_eq!(trie.owner_view(), rtdb_format::derived::OwnerView::Patched { metadata_key: metadata.key.to_string() });
     }

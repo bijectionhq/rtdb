@@ -19,7 +19,6 @@ mod swap;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_catalog::proto::publication;
-use rtdb_format::table_keys::TableSlug;
 use rtdb_value::object::published_object_key;
 use rtdb_catalog::CatalogTrie;
 use rtdb_catalog::Successors;
@@ -527,9 +526,9 @@ fn a_late_puncture_records_one_incident_under_the_published_metric_name() {
 }
 
 /// The key `file`'s data object is read under, where it has one.
-fn data_key(file: &publication::File, slug: &TableSlug) -> Result<Option<ObjectKey>> {
+fn data_key(file: &publication::File) -> Result<Option<ObjectKey>> {
     if file.data.is_none() { return Ok(None) }
-    Ok(Some(CatalogTrie::published(file)?.data_key(slug)?))
+    Ok(Some(CatalogTrie::published(file)?.data_key()))
 }
 
 /// The erases a pass that stops now still owes: those it finished without a passing audit, each with its deadline, and

@@ -13,10 +13,10 @@ pub(super) struct PublishedSketches;
 impl OutputSketches for PublishedSketches {
     async fn read(
         &self, store: &UnitStore, reads: &Arc<MemoryBudget>,
-        slug: &TableSlug, descriptor: &publication::File,
+        _: &TableSlug, descriptor: &publication::File,
     ) -> Result<Option<BTreeMap<String, Vec<u8>>>> {
         let trie = CatalogTrie::published(descriptor)?;
-        let key = trie.metadata_key(slug)?;
+        let key = trie.metadata_key();
         let length = trie.metadata_file_size
             .ok_or_else(|| Anomaly::from_code(crate::errors::ABSORBED_SKETCHES, "An erase-absorbing output records no meta file length"))?;
         // Refuses as resource-exhausted, to be retried: skipping the read would fold a stats page the writer's differs from.

@@ -1,81 +1,60 @@
 use rtdb_value::ordered::StructFields;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use rtdb_format::catalog::entry::TableEntry;
 use rtdb_format::table_keys::TableSlug;
-use rtdb_catalog::{CatalogTrie, Shard, TrieCatalog, TrieState};
+use rtdb_catalog::{CatalogTrie, TrieCatalog};
 use rtdb_catalog::{TableCatalog, TableMeta};
 use rtdb_format::relation_types::merge_column_types;
-use rtdb_value::{coord::Version, logical::{LogicalType, ScalarType}, id::TableRef, timestamp::Timestamp};
+use rtdb_value::{logical::{LogicalType, ScalarType}, id::TableRef};
 
 fn table() -> TableRef { TableRef::new("public", "foo") }
-fn notification(key: &str, size: i64) -> CatalogTrie { CatalogTrie::notification(key.parse().unwrap(), size, None).unwrap() }
-fn apply(messages: &[(&str, i64)]) -> TrieCatalog {
-    TrieCatalog::new(20).unwrap().with_tries(table(), messages.iter().map(|(key, size)| notification(key, *size)), Timestamp(100)).unwrap()
-}
-fn current(catalog: &TrieCatalog) -> BTreeSet<String> { catalog.current_tries(&table()).iter().map(|trie| trie.key.to_string()).collect() }
-fn names(keys: &[&str]) -> BTreeSet<String> { keys.iter().map(|key| (*key).to_owned()).collect() }
+fn published(key: &str, sequence: u64) -> CatalogTrie {
+    use rtdb_catalog::proto::publication;
+    use rtdb_value::object::PhysicalObjectName;
 
-#[test]
-fn historical_l1_waits_for_current_file_and_covered_l0_stays_in_source_inventory() {
-    let initial = apply(&[("l00-rc-b00", 10), ("l00-rc-b01", 10), ("l00-rc-b02", 10), ("l01-r20200101-b01", 5), ("l01-r20200102-b01", 5)]);
-    assert_eq!(current(&initial), names(&["l00-rc-b00", "l00-rc-b01", "l00-rc-b02"]));
-    let next = initial.with_tries(table(), [notification("l01-rc-b01", 15)], Timestamp(100)).unwrap();
-    assert_eq!(current(&next), names(&["l00-rc-b02", "l01-r20200101-b01", "l01-r20200102-b01", "l01-rc-b01"]));
-    let sources: Vec<_> = next.l0_source(&table(), Version(0), Version(2))
-        .map(|trie| (trie.key.through(), trie.state)).collect();
-    assert_eq!(sources, [
-        (Version(1), TrieState::Garbage { as_of: () }),
-        (Version(2), TrieState::Live),
-    ]);
-    assert_eq!(next.l0_max_through(&table()), Some(Version(2)));
-}
-
-
-
-#[test]
-fn levelled_current_files_supersede_only_partial_files() {
-    let catalog = apply(&[("l01-rc-b00", 10), ("l01-r20200101-b01", 15), ("l01-rc-b01", 5), ("l01-rc-b02", 20), ("l01-rc-b03", 5)]);
-    assert_eq!(current(&catalog), names(&["l01-r20200101-b01", "l01-rc-b02", "l01-rc-b03"]));
-    let garbage: Vec<_> = catalog.all_tries(&table()).into_iter()
-        .filter(|trie| matches!(trie.state, TrieState::Garbage { .. }))
-        .collect();
-    assert_eq!(garbage.len(), 2);
+    let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+    let object = |sequence| Some(publication::PhysicalObject {
+        name: Some(PhysicalObjectName { sequence, ..producer }.history_name().into()),
+        length: Some(8),
+        ..Default::default()
+    });
+    CatalogTrie::published(&publication::File {
+        trie_key: Some(key.to_owned()),
+        data: object(sequence),
+        metadata: object(sequence + 1),
+        ..Default::default()
+    }).unwrap()
 }
 
 #[test]
-fn four_iid_parts_promote_together_and_garbage_deletion_keeps_watermark_4946() {
-    let initial = apply(&[
-        ("l01-rc-b00", 2), ("l02-rc-p0-b00", 10), ("l02-rc-p1-b00", 10), ("l02-rc-p2-b00", 10),
-    ]);
-    assert_eq!(current(&initial), names(&["l01-rc-b00"]));
-    let complete = initial.with_tries(table(), [notification("l02-rc-p3-b00", 10)], Timestamp(101)).unwrap();
-    assert_eq!(current(&complete), names(&["l02-rc-p0-b00", "l02-rc-p1-b00", "l02-rc-p2-b00", "l02-rc-p3-b00"]));
-    let garbage = complete.all_tries(&table()).into_iter()
-        .filter(|trie| trie.key.level() != 0 && matches!(trie.state, TrieState::Garbage { .. }))
-        .map(|trie| trie.key.clone())
-        .collect();
-    let deleted = complete.without_tries(&table(), &garbage);
-    let replayed = deleted.with_tries(table(), [notification("l01-rc-b00", 50)], Timestamp(102)).unwrap();
-    assert_eq!(current(&deleted), current(&replayed));
-    assert_eq!(replayed.max_through(&table(), &Shard { level: 1, recency: None, part: vec![] }), Some(Version(0)));
+fn replacing_a_tables_live_descriptors_leaves_earlier_views_and_other_tables_intact() {
+    let old = published("l00-rc-b01", 1);
+    let current = published("l01-rc-b01", 3);
+    let historical = published("l01-r20200101-b01", 5);
+    let other = TableRef::new("public", "other");
+    let initial = TrieCatalog::default()
+        .with_live_tries(other.clone(), [old.clone()]).unwrap()
+        .with_live_tries(table(), [old.clone()]).unwrap();
+    let next = initial.with_live_tries(table(), [current.clone(), historical.clone()]).unwrap();
+
+    assert_eq!(next.current_tries(&table()), [&historical, &current]);
+    assert!(next.trie(&table(), &old.key).is_none());
+    assert_eq!(initial.current_tries(&table()), [&old]);
+    assert_eq!(next.current_tries(&other), [&old]);
 }
 
 #[test]
-fn historical_l2_supersession_is_scoped_by_recency() {
-    let catalog = apply(&[("l01-r20200101-b01", 5), ("l01-r20200102-b01", 5), ("l01-rc-b01", 15), ("l01-r20200102-b00", 5), ("l02-r20200101-b01", 5), ("l02-r20200102-b00", 5)]);
-    assert_eq!(current(&catalog), names(&["l02-r20200102-b00", "l02-r20200101-b01", "l01-r20200102-b01", "l01-rc-b01"]));
+fn two_published_descriptors_at_one_trie_position_are_refused_even_across_naming_epochs() {
+    let first = published("l00-rc-b01", 1);
+    let later_key = first.key.clone().with_epoch(1);
+    let second = published(&later_key.to_string(), 3);
+    let catalog = TrieCatalog::default().with_live_tries(table(), [first.clone()]).unwrap();
+
+    assert!(catalog.with_live_tries(table(), [first.clone(), second]).is_err());
+    assert_eq!(catalog.trie(&table(), &first.key), Some(&first));
+    assert!(catalog.trie(&table(), &later_key).is_none());
 }
-
-#[test]
-fn l1_current_before_historical_and_replayed_l0_are_idempotent_4301_4545() {
-    let catalog = apply(&[("l00-rc-b00", 10), ("l01-rc-b00", 10), ("l01-r20200101-b00", 10), ("l00-rc-b00", 0)]);
-    assert_eq!(current(&catalog), names(&["l01-rc-b00", "l01-r20200101-b00"]));
-}
-
-
-
-
 
 #[test]
 fn absent_columns_widen_only_when_the_other_side_has_put_data_5911() {
@@ -104,82 +83,6 @@ fn a_tables_objects_are_keyed_by_its_first_oid_and_never_by_its_name() {
     assert_ne!(renewed.entry(&dotted).unwrap().oid, catalog.entry(&dotted).unwrap().oid);
     assert_eq!(renewed.entry(&dotted).unwrap().slug, catalog.entry(&dotted).unwrap().slug, "a renewed oid keeps the table's objects where they are");
 }
-
-const BODY: u32 = 16_390;
-
-fn artefact(ordinal: u32, version: i64, stats: u8) -> rtdb_format::trie::proto::ArtefactRecord {
-    rtdb_format::trie::proto::ArtefactRecord { kind: Some("search".into()), definition_ordinal: Some(ordinal), encoding: Some("f16".into()), definition_version: Some(version), stats: Some(vec![stats]), ..Default::default() }
-}
-
-#[test]
-fn a_trie_keeps_the_first_artefact_per_definition_version_and_unknown_tries_take_none() {
-    let catalog = apply(&[("l01-rc-b00", 30)]);
-    let key = "l01-rc-b00".parse().unwrap();
-    let recorded = catalog.with_artefacts(&table(), [
-        (key, artefact(BODY, 1, 1)),
-        ("l01-rc-b00".parse().unwrap(), artefact(BODY, 1, 2)),
-        ("l01-rc-b00".parse().unwrap(), artefact(BODY, 2, 3)),
-        ("l01-rc-b07".parse().unwrap(), artefact(BODY, 1, 4)),
-    ]);
-    let tries = recorded.all_tries(&table());
-    let [trie] = tries.as_slice() else { panic!("one trie expected, got {tries:?}") };
-    assert_eq!(trie.artefacts, vec![artefact(BODY, 1, 1), artefact(BODY, 2, 3)]);
-    assert_eq!(trie.artefact("search", &rtdb_format::table_keys::ArtefactId::new(BODY, "f16"), 2), Some(&artefact(BODY, 2, 3)));
-    assert!(trie.artefact("search", &rtdb_format::table_keys::ArtefactId::new(BODY + 1, "f16"), 1).is_none(),
-        "an index recreated under a fresh ordinal does not read the dropped one's files, whatever its version");
-    assert!(recorded.with_artefacts(&TableRef::new("public", "other"), [("l01-rc-b00".parse().unwrap(), artefact(BODY, 1, 1))]).all_tries(&TableRef::new("public", "other")).is_empty());
-}
-
-#[test]
-fn removing_an_artefact_drops_its_record_whatever_its_stats_and_leaves_the_rest() {
-    let key: rtdb_format::table_keys::TrieKey = "l01-rc-b00".parse().unwrap();
-    let recorded = apply(&[("l01-rc-b00", 30)]).with_artefacts(&table(), [(key.clone(), artefact(BODY, 1, 1)), (key.clone(), artefact(BODY, 2, 2))]);
-    let removed = recorded.without_artefacts(&table(), [(key.clone(), artefact(BODY, 1, 7)), (key.clone(), artefact(BODY + 1, 1, 1)), ("l01-rc-b07".parse().unwrap(), artefact(BODY, 2, 2))]);
-    assert_eq!(removed.all_tries(&table())[0].artefacts, vec![artefact(BODY, 2, 2)]);
-    assert_eq!(removed.without_artefacts(&table(), [(key, artefact(BODY, 1, 1))]).all_tries(&table()), removed.all_tries(&table()), "removing an absent record changes nothing");
-}
-
-
-#[test]
-fn a_partition_groups_members_are_looked_up_by_key_whatever_their_state() {
-    let complete = apply(&[("l01-rc-b00", 2), ("l02-rc-p0-b00", 10), ("l02-rc-p1-b00", 10), ("l02-rc-p2-b00", 10), ("l02-rc-p3-b00", 10)]);
-    let member: rtdb_format::table_keys::TrieKey = "l02-rc-p2-b00".parse().unwrap();
-    let group = member.part_group().unwrap();
-    let members = complete.group_members(&table(), &group);
-    assert_eq!(members.iter().map(|trie| trie.key.to_string()).collect::<Vec<_>>(), ["l02-rc-p0-b00", "l02-rc-p1-b00", "l02-rc-p2-b00", "l02-rc-p3-b00"]);
-    assert!(members.iter().all(|trie| trie.state == TrieState::Live));
-    assert_eq!(complete.trie(&table(), &member).map(|trie| trie.data_file_size), Some(10));
-    assert!(complete.trie(&table(), &"l02-rc-p2-b01".parse().unwrap()).is_none());
-    let partial = apply(&[("l02-rc-p0-b00", 10), ("l02-rc-p3-b00", 10)]);
-    assert_eq!(partial.group_members(&table(), &group).iter().map(|trie| (trie.key.to_string(), trie.state)).collect::<Vec<_>>(),
-        [("l02-rc-p0-b00".to_string(), TrieState::Nascent), ("l02-rc-p3-b00".to_string(), TrieState::Nascent)]);
-}
-
-#[test]
-fn a_newer_nascent_sibling_cannot_complete_an_older_group() {
-    let catalog = apply(&[
-        ("l01-rc-b00", 2),
-        ("l02-rc-p2-b01", 10),
-        ("l02-rc-p0-b00", 10),
-        ("l02-rc-p1-b00", 10),
-        ("l02-rc-p3-b00", 10),
-        ("l02-rc-p2-b00", 10),
-    ]);
-    let keys = |catalog: &TrieCatalog| {
-        catalog.current_tries(&table()).iter().map(|trie| trie.key.to_string()).collect::<Vec<_>>()
-    };
-    assert_eq!(keys(&catalog), ["l01-rc-b00"], "the parent covers every bucket until a complete group can replace it");
-
-    let complete = catalog.with_tries(table(), [
-        notification("l02-rc-p0-b01", 10),
-        notification("l02-rc-p1-b01", 10),
-        notification("l02-rc-p3-b01", 10),
-    ], Timestamp(101)).unwrap();
-    assert_eq!(keys(&complete), [
-        "l02-rc-p0-b01", "l02-rc-p1-b01", "l02-rc-p2-b01", "l02-rc-p3-b01",
-    ]);
-}
-
 
 #[test]
 fn table_oid_allocation_is_sorted_and_recorded_slugs_stay_frozen() {

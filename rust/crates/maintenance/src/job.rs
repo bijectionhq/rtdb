@@ -524,12 +524,23 @@ pub(crate) mod tests {
 
     /// A level-1 file admitted at position 1.
     pub(crate) fn input(seq: u64, class: FileClass, cap: Option<ForkCap>) -> CompactionInput {
-        let name = ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([1; 32]), seq };
-        let metadata = ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([2; 32]), seq };
+        use rtdb_value::object::PhysicalObjectName;
+
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+        let name = PhysicalObjectName { sequence: seq, ..producer }.history_name();
+        let metadata = PhysicalObjectName { sequence: seq + 10_000, ..producer }.history_name();
+        let object = |name: ObjectName| Some(publication::PhysicalObject {
+            name: Some(name.into()), length: Some(0), sha256: Some(vec![0; 32]), ..Default::default()
+        });
+        let trie = CatalogTrie::published(&publication::File {
+            data: object(name), metadata: object(metadata),
+            trie_key: Some(TrieKey::new(1, None, Vec::new(), Version(seq)).unwrap().to_string()),
+            ..Default::default()
+        }).unwrap();
         CompactionInput {
             meta: FileMeta { object: ObjectRef { name, digest: [0; 32] }, level: 1, part: Vec::new(), class },
             admitted: Version(1),
-            trie: CatalogTrie::notification(TrieKey::l0(Version(seq)).unwrap(), 0, None).unwrap(),
+            trie,
             edges: [ObjectRef { name, digest: [0; 32] }, ObjectRef { name: metadata, digest: [0; 32] }],
             cap,
             data_digest: [0; 32],

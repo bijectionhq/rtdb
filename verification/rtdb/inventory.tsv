@@ -64,7 +64,6 @@ rust/crates/fold-core/src/temporal/repr/steps.rs	temporal	verus	keep	r-w4-tempor
 rust/crates/fold-core/src/writer_fence.rs	hosted_same_incarnation_writer_replacement	verus	retire	r-w9-retire-docs	area hosted_same_incarnation_writer_replacement deleted at cfe4648e61; was: active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	retired
 rust/crates/fold-core/src/writer_fence.rs	store_append_application	verus	retire	r-w9-retire-docs	area store_append_application deleted at cfe4648e61; was: client store adapter	design	retired
 rust/crates/catalog/src/publish.rs	image-frontier	shell	retire	r-w2-fold	Live source is bound by the registered image-frontier shell; no separate Verus area	design	retired
-rust/crates/catalog/src/tiered_publication.rs	tiered_publication	verus	retire	r-w5-compaction	catalog_publish	design	active
 rust/crates/catalog/src/trie_catalog/naming/reset_epochs.rs	replayed_reset	verus	retire	r-w5-compaction	area replayed_reset deleted: block-numbered recovery naming (reset_epochs.rs) retired at 1ab07c8071	design	retired
 rust/crates/fold-persisted/src/live/prepared_order.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	area prepared_landing_basis deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 rust/crates/fold-persisted/src/meta/format_floor.rs	fold_format_floor	verus	retire	r-w2-fold	input deleted at a9d799238c; was: RTDB.Core.FoldMetaLaws	design	retired
@@ -1013,12 +1012,6 @@ verification/verus/temporal_admission/laws.rs	-	verus	merge	r-w4-temporal	tempor
 verification/verus/temporal_admission/laws.rs	temporal_admission	verus	merge	r-w4-temporal	temporal	design	active
 verification/verus/temporal_admission/proof.rs	-	verus	merge	r-w4-temporal	temporal	design	active
 verification/verus/temporal_admission/proof.rs	temporal_admission	verus	merge	r-w4-temporal	temporal	design	active
-verification/verus/tiered_publication/area.json	-	verus	retire	r-w5-compaction	catalog_publish	design	active
-verification/verus/tiered_publication/area.json	tiered_publication	verus	retire	r-w5-compaction	catalog_publish	design	active
-verification/verus/tiered_publication/laws.rs	-	verus	retire	r-w5-compaction	catalog_publish	design	active
-verification/verus/tiered_publication/laws.rs	tiered_publication	verus	retire	r-w5-compaction	catalog_publish	design	active
-verification/verus/tiered_publication/proof.rs	-	verus	retire	r-w5-compaction	catalog_publish	design	active
-verification/verus/tiered_publication/proof.rs	tiered_publication	verus	retire	r-w5-compaction	catalog_publish	design	active
 verification/verus/trie_leaf_load/area.json	-	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 verification/verus/trie_leaf_load/area.json	trie_leaf_load	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 verification/verus/trie_leaf_load/proof.rs	-	verus	keep	r-w5-compaction	RTDB.Repr	design	active

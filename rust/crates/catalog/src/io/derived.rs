@@ -16,7 +16,7 @@ use crate::derived::StagedDerived;
 
 use crate::Decision;
 use crate::derived::DerivedPublisher;
-use crate::{TrieCatalog, TrieObjects};
+use crate::TrieCatalog;
 
 /// Stores an intrinsic file for a published trie and retires the files it replaces in the same publication.
 pub async fn publish_derived_file(
@@ -26,11 +26,7 @@ pub async fn publish_derived_file(
     let owner = catalog.trie(&entry.table, key).ok_or_else(|| Anomaly::from_code(
         crate::errors::DERIVED_OVER_UNKNOWN_TRIE, format!("Trie {key} is not in {}'s catalog", entry.table),
     ))?;
-    let TrieObjects::Published { data, derived, .. } = &owner.objects else {
-        return Err(Anomaly::from_code(crate::errors::DERIVED_OVER_KEYED_TRIE,
-            format!("Trie {key} of {} has no published objects", entry.table)));
-    };
-    let retires = derived.iter().filter(|(record, _)| {
+    let retires = owner.derived_files().iter().filter(|(record, _)| {
         record.kind() == staged.record.kind() && record.artefact_id() == staged.record.artefact_id()
             && record.definition_version() == staged.record.definition_version()
     }).map(|(_, object)| Retirement::File(object.name)).collect();
@@ -46,7 +42,7 @@ pub async fn publish_derived_file(
         // The writer that appends the publication marks it with the ledgers the job was planned under.
         planned: None,
     };
-    let record = derived_retirement(entry.oid, base, retires, vec![(data.name, vec![file])])?;
+    let record = derived_retirement(entry.oid, base, retires, vec![(owner.data.name, vec![file])])?;
     publisher.publish_derived(record).await
 }
 
@@ -67,7 +63,7 @@ mod tests {
     use parking_lot::Mutex;
     use crate::PublishRecord;
     use rtdb_value::object::PhysicalObjectName;
-    use rtdb_value::{id::TableRef, timestamp::Timestamp, object::ObjectName};
+    use rtdb_value::{id::TableRef, object::ObjectName};
 
     use super::*;
     use crate::{CatalogTrie, TrieCatalog};
@@ -99,7 +95,7 @@ mod tests {
         let key = TrieKey::l0(Version(4)).unwrap();
         let descriptor = publication::File { data: object(1), metadata: object(2), trie_key: Some(key.to_string()), ..Default::default() };
         let catalog = TrieCatalog::default()
-            .with_live_tries(table.clone(), [CatalogTrie::published(&descriptor).unwrap()], Timestamp(0)).unwrap();
+            .with_live_tries(table.clone(), [CatalogTrie::published(&descriptor).unwrap()]).unwrap();
         let file = std::env::temp_dir().join(format!("rtdb-index-derived-{}", std::process::id()));
         std::fs::write(&file, b"postings").unwrap();
         let store = rtdb_unit_store::memory::writer();
@@ -122,10 +118,11 @@ mod tests {
         let mut extended = descriptor.clone();
         extended.artefacts.push(artefact.clone());
         let trie = CatalogTrie::published(&extended).unwrap();
-        let slug = rtdb_format::table_keys::TableSlug::recorded("docs").unwrap();
-        assert_eq!(trie.artefact_key(&slug, &record).unwrap(), ObjectKey::new(published_object_key(*fresh).unwrap()).unwrap());
+        let [(recorded, object)] = trie.derived_files() else { panic!("one derived file") };
+        assert_eq!(recorded, &record);
+        assert_eq!(object.key, ObjectKey::new(published_object_key(*fresh).unwrap()).unwrap());
 
-        let rebuilt_over = TrieCatalog::default().with_live_tries(table.clone(), [trie], Timestamp(0)).unwrap();
+        let rebuilt_over = TrieCatalog::default().with_live_tries(table.clone(), [trie]).unwrap();
         let staged = StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(), length: 8, record: record.clone() };
         publish_derived_file(store.as_ref(), &publisher, &rebuilt_over, &entry, Version(4), &key, staged).await.unwrap();
         assert_eq!(publisher.0.lock().pop().unwrap().retirements(), [Retirement::File(*fresh)], "a rebuild retires the file it rebuilds");

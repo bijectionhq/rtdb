@@ -1,9 +1,7 @@
 use rtdb_unit_store::unit_store::UnitStore;
-use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use parking_lot::{Mutex, RwLock};
-use rtdb_format::table_keys::TrieKey;
 use rtdb_format::trie::TrieConfig;
 use {
     rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::{ReplicaPosition, StorageEpoch, StorageVersion, TransactionKey, TxId}},
@@ -32,7 +30,7 @@ pub struct CatalogCheckpoint {
 use crate::head::HeadState;
 use crate::snapshot::{Snapshot, CatalogPublication};
 use crate::catalog::BoundedCatalog;
-use rtdb_catalog::{CatalogTrie, TrieCatalog, TrieState};
+use rtdb_catalog::{CatalogTrie, TrieCatalog};
 use crate::live::{FrozenLive, LiveIndex, StagedWrite};
 use crate::history::DbHead;
 use rtdb_catalog::TableCatalog;
@@ -281,56 +279,16 @@ impl PartitionState {
         Ok(())
     }
 
-    pub fn add_tries(&self, additions: &BTreeMap<TableRef, Vec<CatalogTrie>>, as_of: Timestamp) -> Result<()> {
+    /// Replaces the live scan view of a table in a partition loaded with published descriptors.
+    pub fn replace_live_tries(&self, table: TableRef, tries: impl IntoIterator<Item = CatalogTrie>) -> Result<()> {
         let mut value = self.value.write();
-        let mut trie_catalog = value.trie_catalog.as_ref().clone();
-        for (table, tries) in additions {
-            trie_catalog = trie_catalog.with_tries(table.clone(), tries.iter().cloned(), as_of)?;
-        }
+        let trie_catalog = value.trie_catalog.with_live_tries(table, tries)?;
         let mut next = value.as_ref().clone();
         next.trie_catalog = Arc::new(trie_catalog);
         *value = Arc::new(next);
         Ok(())
     }
-    pub fn add_artefacts(&self, table: &TableRef, entries: Vec<(TrieKey, rtdb_format::trie::proto::ArtefactRecord)>) {
-        self.add_artefacts_at(table, entries, Timestamp(0));
-    }
 
-    pub fn add_artefacts_at(&self, table: &TableRef, entries: Vec<(TrieKey, rtdb_format::trie::proto::ArtefactRecord)>, as_of: Timestamp) {
-        let mut value = self.value.write();
-        let trie_catalog = value.trie_catalog.with_artefacts_at(table, entries, as_of);
-        let mut next = value.as_ref().clone();
-        next.trie_catalog = Arc::new(trie_catalog);
-        *value = Arc::new(next);
-    }
-    pub fn remove_artefacts(&self, table: &TableRef, entries: Vec<(TrieKey, rtdb_format::trie::proto::ArtefactRecord)>) {
-        self.remove_artefacts_at(table, entries, None);
-    }
-
-    pub fn remove_artefacts_at(&self, table: &TableRef, entries: Vec<(TrieKey, rtdb_format::trie::proto::ArtefactRecord)>,
-        position: Option<ReplicaPosition>) {
-        let mut value = self.value.write();
-        let trie_catalog = value.trie_catalog.without_artefacts_at(table, entries, position);
-        let mut next = value.as_ref().clone();
-        next.trie_catalog = Arc::new(trie_catalog);
-        *value = Arc::new(next);
-    }
-    /// Applies a replicated table retirement (trie-cat.allium: RetireTable).
-    pub fn retire_tables(&self, tables: impl IntoIterator<Item = TableRef>, as_of: Timestamp) {
-        let mut value = self.value.write();
-        let trie_catalog = value.trie_catalog.with_retired_tables(tables, as_of);
-        let mut next = value.as_ref().clone();
-        next.trie_catalog = Arc::new(trie_catalog);
-        *value = Arc::new(next);
-    }
-    pub fn delete_tries(&self, deletions: &BTreeMap<TableRef, BTreeSet<TrieKey>>) {
-        let mut value = self.value.write();
-        let mut trie_catalog = value.trie_catalog.as_ref().clone();
-        for (table, keys) in deletions { trie_catalog = trie_catalog.without_tries(table, keys); }
-        let mut next = value.as_ref().clone();
-        next.trie_catalog = Arc::new(trie_catalog);
-        *value = Arc::new(next);
-    }
     /// Installs the catalog root and fold metadata a writer decides against, with the scan views derived from them.
     pub fn install_head(&self, catalog: Arc<BoundedCatalog>, meta: Arc<DbHead>, trie_catalog: Arc<TrieCatalog>) {
         let mut value = self.value.write();

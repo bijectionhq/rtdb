@@ -7,7 +7,7 @@ use arrow_schema::{DataType, Field as ArrowField};
 use async_trait::async_trait;
 use futures::StreamExt;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_catalog::{CatalogTrie, TrieState, erasure_units_of};
+use rtdb_catalog::{CatalogTrie, erasure_units_of};
 use rtdb_fold_persisted::live::{IndexBatch, LiveTable, LocatedRows};
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, basis::Basis, repr::{PointCell as AsOfResolver, covers_history}};
 use rtdb_format::metadata::{LeafStatistics, MetadataNode, iid_path::{MAX_IID_DEPTH, path_range}};
@@ -449,8 +449,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let catalog = self.read.snapshot.trie_catalog();
         // A trie without rows has no temporal bounds to record, and a candidate without bounds stops the selection below
         // from pruning any other: compaction writes such a current trie whenever every row it merges has a finite recency.
-        let candidate = |trie: &CatalogTrie| trie.state == TrieState::Live
-            && !trie.metadata.as_ref().is_some_and(|metadata| metadata.row_count == Some(0));
+        let candidate = |trie: &CatalogTrie| !trie.metadata.as_ref().is_some_and(|metadata| metadata.row_count == Some(0));
         let current_tries = || catalog.iter_tries(table).filter(|trie| candidate(trie));
         let trie_count = current_tries().count();
         let candidate_reservation = if trie_count == 0 { None } else {

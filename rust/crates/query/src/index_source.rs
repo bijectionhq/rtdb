@@ -103,10 +103,10 @@ impl ScanSource for IndexScanSource {
     }
 
     async fn point_rows(&self, read: PointRowRead<'_>, loaded: &mut Vec<((TrieKey, u32), Arc<IndexBatch>)>) -> Result<()> {
-        let PointRowRead { slug, trie, pages, put_columns, memory, check_cancelled } = read;
+        let PointRowRead { trie, pages, put_columns, memory, check_cancelled, .. } = read;
         let reused_pages = loaded.len();
-        let metadata_key = trie.metadata_key(slug)?;
-        let mut file = PageReader::for_trie(&self.storage, slug, trie)?;
+        let metadata_key = trie.metadata_key();
+        let mut file = PageReader::for_trie(&self.storage, trie)?;
         file = match read_point_directory(&self.storage, &metadata_key, Some(trie), memory).await? {
             Some((point, charge)) => file.with_point_directory(&point, charge)?,
             None => {
@@ -145,13 +145,13 @@ impl ScanSource for IndexScanSource {
     }
 
     async fn open_range(
-        &self, slug: &TableSlug, trie: &CatalogTrie, memory: &Arc<MemoryBudget>,
+        &self, _: &TableSlug, trie: &CatalogTrie, memory: &Arc<MemoryBudget>,
         admit: &mut (dyn FnMut(usize) -> Result<()> + Send),
     ) -> Result<OpenedRange> {
-        let metadata = read_metadata(&self.storage, trie.metadata_key(slug)?, Some(trie), memory).await?;
+        let metadata = read_metadata(&self.storage, trie.metadata_key(), Some(trie), memory).await?;
         // The scan admits the full file descriptor.
         admit(std::mem::size_of::<PageReader>())?;
-        let file = PageReader::for_trie(&self.storage, slug, trie)?
+        let file = PageReader::for_trie(&self.storage, trie)?
             .with_metadata(&metadata, trie.metadata_file_size.is_some(), memory)?;
         let (metadata, point, reservation) = metadata.into_parts();
         let metadata = RangeMetadata::new(metadata, point, reservation);
@@ -181,11 +181,11 @@ fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> An
 /// `None` means the next page exceeded the limit after any earlier pages were visited.
 #[doc(hidden)]
 pub async fn visit_trie_iids(
-    storage: &Arc<BufferPool>, slug: &TableSlug, trie: &CatalogTrie, limit: usize,
+    storage: &Arc<BufferPool>, trie: &CatalogTrie, limit: usize,
     memory: &Arc<MemoryBudget>, check_cancelled: impl Fn() -> Result<()>, mut visit: impl FnMut(Iid) -> Result<()>,
 ) -> Result<Option<usize>> {
     check_cancelled()?;
-    let mut file = PageReader::new(storage, trie.data_key(slug)?);
+    let mut file = PageReader::new(storage, trie.data_key());
     let pages = file.open(memory).await?.layout.decoder.page_count();
     let mut rows = 0;
     for page in 0..pages {
@@ -214,11 +214,11 @@ pub async fn visit_trie_iids(
 /// Counts rows from persisted IPC message metadata, stopping above the requested limit.
 #[doc(hidden)]
 pub async fn trie_row_count_up_to(
-    storage: &Arc<BufferPool>, slug: &TableSlug, trie: &CatalogTrie, limit: usize,
+    storage: &Arc<BufferPool>, trie: &CatalogTrie, limit: usize,
     memory: &Arc<MemoryBudget>, check_cancelled: impl Fn() -> Result<()>,
 ) -> Result<Option<usize>> {
     check_cancelled()?;
-    let mut file = PageReader::new(storage, trie.data_key(slug)?);
+    let mut file = PageReader::new(storage, trie.data_key());
     let pages = file.open(memory).await?.layout.decoder.page_count();
     let mut rows = 0usize;
     for page in 0..pages {

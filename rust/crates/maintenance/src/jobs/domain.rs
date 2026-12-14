@@ -737,7 +737,7 @@ mod tests {
         assert!(!behind.throttled());
         let tries = catalog.tries(&table).await?;
         let [output] = tries.files() else { panic!("expected one live replacement") };
-        let key = rtdb_catalog::CatalogTrie::published(&output.descriptor)?.data_key(&entry.slug)?;
+        let key = rtdb_catalog::CatalogTrie::published(&output.descriptor)?.data_key();
         let bytes = store.read_object(&key, rtdb_store::ObjectRead::Whole).await?;
         let mut file = ArrowFile::open(bytes.to_vec().into(), None)?;
         assert_eq!(EventPositionLayout::from_schema(&file.schema()),

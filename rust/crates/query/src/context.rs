@@ -649,10 +649,23 @@ mod accelerator_tests {
     fn docs() -> TableRef { TableRef::new("public", "docs") }
 
     fn view(capped: &[bool]) -> Arc<TrieCatalog> {
-        let tries = capped.iter().zip(1..).map(|(capped, through)| {
-            CatalogTrie::notification(TrieKey::l0(Version(through)).unwrap(), 0, None).unwrap().with_fork_cap(capped.then_some(rtdb_catalog::ForkCap { at: through, position: 1, system_time: Timestamp(5) }))
+        use rtdb_catalog::proto::publication;
+        use rtdb_value::object::PhysicalObjectName;
+
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+        let object = |sequence| Some(publication::PhysicalObject {
+            name: Some(PhysicalObjectName { sequence, ..producer }.history_name().into()),
+            length: Some(0),
+            ..Default::default()
         });
-        Arc::new(TrieCatalog::default().with_live_tries(docs(), tries, Timestamp(10)).unwrap())
+        let tries = capped.iter().zip(1..).map(|(capped, through)| {
+            let trie = CatalogTrie::published(&publication::File {
+                data: object(through * 2), metadata: object(through * 2 + 1),
+                trie_key: Some(TrieKey::l0(Version(through)).unwrap().to_string()), ..Default::default()
+            }).unwrap();
+            trie.with_fork_cap(capped.then_some(rtdb_catalog::ForkCap { at: through, position: 1, system_time: Timestamp(5) }))
+        });
+        Arc::new(TrieCatalog::default().with_live_tries(docs(), tries).unwrap())
     }
 
     /// Home's state read as two shares beside shard 1's (SHARD-v1 §4): a listing reads each shard's state once.

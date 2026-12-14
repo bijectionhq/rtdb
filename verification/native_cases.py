@@ -50,10 +50,7 @@ def baseline_and_controls(name, package, target, test, controls, *, features=(),
         yield Case(f"{name}-{suffix}", package, target, (test,), features, (file, before, after), failure)
 
 
-CATALOG = "rust/crates/catalog/src/"
 MAINTENANCE = "rust/crates/maintenance/src/"
-HISTORICAL = "historical_l1_waits_for_current_file_and_covered_l0_stays_in_source_inventory"
-COMPLETE = "four_iid_parts_promote_together_and_garbage_deletion_keeps_watermark_4946"
 CLOCK_PREDECESSOR = "(head.basis.position() > 0).then_some(head.system_time.0)"
 CLOCK_ASSIGNMENT = f"""                {CLOCK_PREDECESSOR},
                 crate::system_time::TimeReq::Observed(now.0),"""
@@ -62,22 +59,10 @@ RANK_TEST = "tests::a_rounded_frequency_reversal_still_has_a_conservative_window
 CASES = {case.name: case for case in (
     Case("rust-generated-trace", "rtdb-fold-core", "visibility",
          ("the_production_resolver_agrees_with_the_reference_trace",)),
-    *baseline_and_controls(
-        "rust-naming-epoch", "rtdb-catalog", "catalogs",
-        "reset_relocates_the_compacted_primary_from_a_checkpoint", (
-            ("omit-recovered-epoch", CATALOG + "trie_catalog/naming.rs",
-             "if shard.level > 0 {", "if false {",
-             'left: {"l01-rc-b01"}'),
-        )),
-    Case("rust-catalog-baseline", "rtdb-catalog", "catalogs",
-         (HISTORICAL, COMPLETE, "a_newer_nascent_sibling_cannot_complete_an_older_group")),
-    Case("rust-catalog-forget-pending", "rtdb-catalog", "catalogs", (HISTORICAL,),
-         mutation=(CATALOG + "trie_catalog.rs",
-                   "self.l1h_recencies.entry(block).or_default().insert(recency);", ""),
-         failure='left: {"l00-rc-b02", "l01-rc-b01"}'),
-    Case("rust-catalog-skip-last-bucket", "rtdb-catalog", "catalogs", (COMPLETE,),
-         mutation=(CATALOG + "tiered_publication.rs", "\n        && is_usable(members[3], block)", ""),
-         failure='left: {"l02-rc-p0-b00", "l02-rc-p1-b00", "l02-rc-p2-b00"}'),
+    Case("rust-catalog-baseline", "rtdb-catalog", "catalogs", (
+        "replacing_a_tables_live_descriptors_leaves_earlier_views_and_other_tables_intact",
+        "two_published_descriptors_at_one_trie_position_are_refused_even_across_naming_epochs",
+    )),
     *baseline_and_controls(
         "rust-system-time", "rtdb-writer", "lib", "multi::tests::placed_writer_advances_the_replayed_system_time_after_clock_regression", (
             ("no-predecessor", "rust/crates/tx/src/transact/decide.rs", CLOCK_ASSIGNMENT,

@@ -989,8 +989,7 @@ async fn source_file(
 async fn followed_file(reader: &WriterHandle, source: &Stored) -> (Arc<rtdb_catalog::proto::publication::File>, rtdb_blob::key::ObjectKey) {
     let catalog = reader.applied_head().await.unwrap().catalog().clone();
     let descriptor = source_file(&catalog, source).await;
-    let slug = catalog.table_catalog().entry(&table()).unwrap().slug.clone();
-    let key = rtdb_catalog::CatalogTrie::published(&descriptor).unwrap().data_key(&slug).unwrap();
+    let key = rtdb_catalog::CatalogTrie::published(&descriptor).unwrap().data_key();
     (descriptor, key)
 }
 

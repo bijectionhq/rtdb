@@ -162,7 +162,7 @@ impl<'a> ContentAudit<'a> {
         let erased = source.subjects(self.subjects);
         let held = super::plan::may_hold_attachment_versions(table, file, self.closed_units)?;
         if !held && erased.reach(table).is_none() { return Ok(Read::Clean) }
-        let Some(key) = data_key(file, slug)? else { return Ok(Read::Clean) };
+        let Some(key) = data_key(file)? else { return Ok(Read::Clean) };
         let name = source.audit_name(&key);
         let name = if held { format!("held-attachment:{name}") } else { name };
         if let Some(known) = self.known(&name) { return Ok(known) }
@@ -365,7 +365,7 @@ impl<'a> ErasureAudit<'a> {
                         let descriptor = &file.descriptor;
                         let source = sources.bind(file.source_catalog)?;
                         if content.data_file(table, &slug, descriptor, source).await? == Read::Holds {
-                            files.extend(data_key(descriptor, &slug)?);
+                            files.extend(data_key(descriptor)?);
                         }
                         held.extend(erased.held_artefacts(table, descriptor).await?);
                         let subjects = source.subjects(erased.subjects);

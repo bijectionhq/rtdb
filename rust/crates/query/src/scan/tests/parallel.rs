@@ -79,7 +79,7 @@ async fn disjoint_iid_partitions_read_concurrently_and_deliver_in_range_order() 
         tries.push(trie);
         pages.insert(key, (Arc::new(metadata), IndexBatch::new(page, &source_memory).unwrap()));
     }
-    state.add_tries(&BTreeMap::from([(table.clone(), tries)]), Timestamp(200)).unwrap();
+    state.replace_live_tries(table.clone(), tries).unwrap();
     let snapshot = absorbed_fixture_snapshot(&state);
     let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
     let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, Arc::clone(&storage));

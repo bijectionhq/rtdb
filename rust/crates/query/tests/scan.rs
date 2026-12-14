@@ -503,10 +503,9 @@ async fn compressed_trie_metadata_and_pages_preserve_history_and_release_decode_
     let original = rtdb_unit_store::memory::writer();
     let key = persist(&state, &original).await;
     let snapshot = state.snapshot();
-    let slug = &snapshot.table_entry(&table()).unwrap().slug;
     let trie = snapshot.trie_catalog().trie(&table(), &key).unwrap();
-    let data = original.read_object(&trie.data_key(slug).unwrap(), ObjectRead::Whole).await.unwrap();
-    let metadata = original.read_object(&trie.metadata_key(slug).unwrap(), ObjectRead::Whole).await.unwrap();
+    let data = original.read_object(&trie.data_key(), ObjectRead::Whole).await.unwrap();
+    let metadata = original.read_object(&trie.metadata_key(), ObjectRead::Whole).await.unwrap();
     for codec in [arrow_ipc::CompressionType::LZ4_FRAME, arrow_ipc::CompressionType::ZSTD] {
         let store = rtdb_unit_store::memory::writer();
         let compress = |bytes: &bytes::Bytes| {
@@ -521,7 +520,7 @@ async fn compressed_trie_metadata_and_pages_preserve_history_and_release_decode_
         let metadata_file = rtdb_format::metadata::MetadataFile::read_reader(std::io::Cursor::new(metadata.clone())).unwrap();
         let metadata = fixture_metadata(&compressed_data, metadata_file);
         let compressed = publish_fixture_trie(&store, &key, compressed_data, compress(&metadata), trie.metadata.clone()).await;
-        let catalog = snapshot.trie_catalog().with_live_tries(table(), [compressed], Timestamp(20)).unwrap();
+        let catalog = snapshot.trie_catalog().with_live_tries(table(), [compressed]).unwrap();
         let snapshot = snapshot.clone().with_trie_catalog(Arc::new(catalog)).with_system_time_cap(None).unwrap();
         for (time, expected) in [(15, "old"), (25, "new")] {
             let context = query_context(snapshot.clone(), Arc::clone(&store), false);
@@ -552,12 +551,11 @@ async fn historical_trie_recency_beyond_chrono_range_remains_queryable() {
     persist(&state, &store).await;
     let value = state.value();
     let original = value.trie_catalog().current_tries(&table())[0].clone();
-    let slug = &value.table_catalog().entry(&table()).unwrap().slug;
     let key: TrieKey = "l02-r2800000103-b00".parse().unwrap();
-    let data = store.read_object(&original.data_key(slug).unwrap(), ObjectRead::Whole).await.unwrap();
-    let metadata = store.read_object(&original.metadata_key(slug).unwrap(), ObjectRead::Whole).await.unwrap();
+    let data = store.read_object(&original.data_key(), ObjectRead::Whole).await.unwrap();
+    let metadata = store.read_object(&original.metadata_key(), ObjectRead::Whole).await.unwrap();
     let trie = publish_fixture_trie(&store, &key, data, metadata, original.metadata).await;
-    let catalog = TrieCatalog::default().with_tries(table(), [trie], Timestamp(20)).unwrap();
+    let catalog = TrieCatalog::default().with_live_tries(table(), [trie]).unwrap();
     let snapshot = Snapshot::new(Arc::new(catalog), Arc::clone(value.table_catalog()), Arc::clone(value.live()), rtdb_keys::memory::lineage_keys());
     for bypass in [false, true] {
         let context = query_context(snapshot.clone(), Arc::clone(&store), bypass);
@@ -572,8 +570,22 @@ async fn trie_stats_admits_java_maximum_recency_with_date32_narrowing() {
     let mut transaction = tx(&state, &memory, 0, 10);
     transaction.put(table(), document(1, Value::I64(1)), Interval::ALL).unwrap();
     state.apply(&transaction.stage().unwrap()).unwrap();
-    let trie = CatalogTrie::notification("l02-r9999999991231-b00".parse().unwrap(), 0, None).unwrap();
-    state.add_tries(&BTreeMap::from([(table(), vec![trie])]), Timestamp(20)).unwrap();
+    use rtdb_catalog::proto::publication;
+    use rtdb_value::object::PhysicalObjectName;
+
+    let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+    let object = |sequence| Some(publication::PhysicalObject {
+        name: Some(PhysicalObjectName { sequence, ..producer }.history_name().into()),
+        length: Some(0),
+        ..Default::default()
+    });
+    let trie = CatalogTrie::published(&publication::File {
+        trie_key: Some("l02-r9999999991231-b00".into()),
+        data: object(1),
+        metadata: object(2),
+        ..Default::default()
+    }).unwrap();
+    state.replace_live_tries(table(), [trie]).unwrap();
     let context = query_context(state.value().snapshot(), rtdb_unit_store::memory::writer(), false);
     let relation = system_scan(&context, "trie_stats", &["recency"]);
     assert_eq!(collect(relation, context).await.unwrap(), vec![vec![Value::DateDay(169_560_311)]]);
@@ -708,7 +720,7 @@ async fn persist_with_blooms(state: &PartitionState, store: &Arc<UnitStore>, blo
     let snapshot = state.snapshot();
     let seed = snapshot.stats_seed();
     let catalog = snapshot.table_catalog();
-    let mut additions = BTreeMap::new();
+    let mut trie_catalog = snapshot.trie_catalog().clone();
     let mut table_stats = BTreeMap::new();
     for (table, live) in frozen.tables() {
         let events = live.ordered_events().unwrap().iter().map(|event| event.source.event()).collect::<Result<Vec<_>>>().unwrap();
@@ -719,10 +731,10 @@ async fn persist_with_blooms(state: &PartitionState, store: &Arc<UnitStore>, blo
         let bytes = write_file(batch.schema().as_ref(), &[batch]).unwrap();
         let metadata = fixture_metadata(&bytes, metadata);
         let trie = publish_fixture_trie(store, &key, bytes.into(), metadata, Some(statistics)).await;
-        additions.insert(table.clone(), vec![trie]);
+        let live_tries = trie_catalog.iter_tries(table).cloned().chain([trie]);
+        trie_catalog = trie_catalog.with_live_tries(table.clone(), live_tries).unwrap();
         table_stats.insert(table.clone(), live.block_metadata(seed).unwrap().0);
     }
-    state.add_tries(&additions, Timestamp(1000)).unwrap();
     let schema = catalog.fold(&table_stats).unwrap();
     let store: Arc<UnitStore> = store.clone();
     let catalog = BoundedCatalog::empty(
@@ -735,7 +747,7 @@ async fn persist_with_blooms(state: &PartitionState, store: &Arc<UnitStore>, blo
     state.install_head(
         Arc::new(catalog),
         Arc::new(DbHead::genesis([1; 16])),
-        Arc::clone(state.value().trie_catalog()),
+        Arc::new(trie_catalog),
     );
     state.absorb(hi).unwrap();
     key
@@ -1110,9 +1122,8 @@ async fn each_partition_uses_its_own_read_basis() {
 async fn persisted_root_count(snapshot: &Snapshot, store: &UnitStore, trie_key: &TrieKey, name: &str) -> Option<i64> {
     use rtdb_format::metadata::{MetadataFile, MetadataNode};
 
-    let slug = &snapshot.table_entry(&table()).unwrap().slug;
     let trie = snapshot.trie_catalog().trie(&table(), trie_key).unwrap();
-    let key = trie.metadata_key(slug).unwrap();
+    let key = trie.metadata_key();
     let bytes = store.read_object(&key, ObjectRead::Whole).await.unwrap();
     let metadata = MetadataFile::read_reader(std::io::Cursor::new(bytes)).unwrap();
     let [MetadataNode::Leaf { columns, .. }] = metadata.nodes() else {

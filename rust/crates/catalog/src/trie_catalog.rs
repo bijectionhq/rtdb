@@ -1,20 +1,15 @@
-use std::{collections::{BTreeMap, BTreeSet}, ops::Bound::{Excluded, Included}, sync::Arc};
+use std::{collections::{BTreeMap, btree_map::Entry}, sync::Arc};
 
 use serde::{Deserialize, Serialize};
-use rtdb_value::calendar::CivilDate;
 use rtdb_format::{IidPrefixRange, run_index::RunIndexRef, trie::proto as trie_pb};
 use crate::proto as catalog_pb;
-use rtdb_format::table_keys::{ArtefactId, BRANCH_FACTOR, PartGroup, TableSlug, TrieKey};
+use rtdb_format::{derived::OwnerView, table_keys::TrieKey};
 use rtdb_value::object::published_object_key;
 use rtdb_store::ExpectedObject;
 use rtdb_blob::key::ObjectKey;
 use rtdb_value::object::ObjectName;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use rtdb_value::cell::{Cell, CellMask};
-
-mod membership;
-
-pub type TrieState = membership::TrieState<()>;
 
 /// A fork at a cut below its basis root: the events of every file the catalog admitted at or before `at`, the root's
 /// position, are visible only at or below the cut's `(system_time, position)` in the parent's log.
@@ -48,13 +43,15 @@ pub struct CatalogTrie {
     pub key: TrieKey,
     pub data_file_size: i64,
     pub metadata: Option<trie_pb::TrieMetadata>,
-    pub state: TrieState,
-    /// Files derived from this trie's data file; a published trie may hold several of one definition version, told apart
-    /// by their object names.
-    pub artefacts: Vec<trie_pb::ArtefactRecord>,
     pub metadata_file_size: Option<u64>,
     pub run_index: Option<RunIndexRef>,
-    pub objects: TrieObjects,
+    pub data: PublishedObject,
+    pub metadata_file: PublishedObject,
+    owner_view: OwnerView,
+    derived: Vec<(trie_pb::ArtefactRecord, PublishedObject)>,
+    sections: TrieSections,
+    unit_filter: Option<Arc<[u8]>>,
+    unit_set: Option<crate::PublishedUnitSet>,
     /// The lowest position whose rows the file holds, as the bounded catalog records it; with `key.through()`, the
     /// file's position range. `None` for a trie the catalog did not record one for, which covers every position below
     /// its `through`.
@@ -120,27 +117,6 @@ impl TrieSections {
     }
 }
 
-/// The sections of a file that carries none: one of the block-numbered catalog, whose rows predate every index.
-static NO_SECTIONS: TrieSections = TrieSections { last_written: None, sections: Vec::new(), failures: Vec::new() };
-
-/// Where a trie's data, metadata and derived files are stored.
-#[derive(Clone, Debug, PartialEq)]
-pub enum TrieObjects {
-    /// Under the table's slug, named by the trie key: the tries of the block-numbered catalog.
-    Keyed,
-    /// Under the object names of the descriptor the trie was published with; each derived file is identified by its name.
-    Published {
-        data: PublishedObject,
-        metadata: PublishedObject,
-        owner_view: rtdb_format::derived::OwnerView,
-        derived: Vec<(trie_pb::ArtefactRecord, PublishedObject)>,
-        sections: TrieSections,
-        unit_filter: Option<Arc<[u8]>>,
-        /// The sealed object holding the file's exact unit set (SHARD-v2 §5.1 K11), `None` for a file that has none yet.
-        unit_set: Option<crate::PublishedUnitSet>,
-    },
-}
-
 /// One object a published trie's descriptor names: its name, the key a reader reads it under, and what the descriptor
 /// records of its stored bytes.
 #[derive(Clone, Debug, PartialEq)]
@@ -187,12 +163,6 @@ impl PublishedObject {
 }
 
 impl CatalogTrie {
-    pub fn notification(key: TrieKey, data_file_size: i64, metadata: Option<trie_pb::TrieMetadata>) -> Result<Self> {
-        if data_file_size < 0 { return Err(invalid("Trie file size is negative")); }
-        Ok(Self { key, data_file_size, metadata, state: TrieState::Nascent, artefacts: Vec::new(),
-            metadata_file_size: None, run_index: None, objects: TrieObjects::Keyed, first: None, fork_cap: None, owned: None, iids: None })
-    }
-
     /// The scan view of a file the bounded catalog holds live, from the descriptor it was published with: its files are
     /// read under the descriptor's object names, and its derived files are its artefacts.
     pub fn published(descriptor: &catalog_pb::publication::File) -> Result<Self> {
@@ -206,7 +176,6 @@ impl CatalogTrie {
             let size = metadata_file_size.ok_or_else(|| invalid("A published file with a run index has no metadata length"))?;
             index.validate_length(size)?;
         }
-        let artefacts = descriptor.artefacts.iter();
         let unit_set = match (&descriptor.unit_set, descriptor.unit_count) {
             (Some(object), Some(count)) if count > 0 => Some(crate::PublishedUnitSet {
                 object: PublishedObject::from_wire(object, "unit set")?, count,
@@ -214,24 +183,24 @@ impl CatalogTrie {
             (None, None) => None,
             _ => return Err(invalid("A unit set requires an object and a positive unit count")),
         };
-        let derived = artefacts.clone().map(|file| {
+        let derived = descriptor.artefacts.iter().map(|file| {
             let record = file.metadata.clone().ok_or_else(|| invalid("A published derived file has no artefact record"))?;
             Ok((record, PublishedObject::of(&file.object, "derived")?))
         }).collect::<Result<Vec<_>>>()?;
-        let metadata = PublishedObject::of(&descriptor.metadata, "metadata")?;
-        let owner_view = match &metadata.view {
-            Some(_) => rtdb_format::derived::OwnerView::Patched { metadata_key: metadata.key.to_string() },
-            None => rtdb_format::derived::OwnerView::Stored,
+        let data = PublishedObject::of(&descriptor.data, "data")?;
+        let metadata_file = PublishedObject::of(&descriptor.metadata, "metadata")?;
+        let owner_view = match &metadata_file.view {
+            Some(_) => OwnerView::Patched { metadata_key: metadata_file.key.to_string() },
+            None => OwnerView::Stored,
         };
-        let objects = TrieObjects::Published {
-            data: PublishedObject::of(&descriptor.data, "data")?, metadata, owner_view, derived,
-            sections: TrieSections::of(descriptor)?,
-            unit_filter: descriptor.unit_filter.as_deref().map(Arc::from), unit_set,
-        };
+        let sections = TrieSections::of(descriptor)?;
+        let unit_filter = descriptor.unit_filter.as_deref().map(Arc::from);
         let iids = descriptor.summary.as_ref().map(catalog_pb::publication::Summary::iid_prefixes).transpose()?.flatten();
-        Ok(Self { key, data_file_size, metadata: descriptor.summary.as_ref().and_then(|summary| summary.metadata.clone()),
-            state: TrieState::Live, artefacts: artefacts.filter_map(|file| file.metadata.clone()).collect(),
-            metadata_file_size, run_index, objects, first: None, fork_cap: None, owned: None, iids })
+        Ok(Self {
+            key, data_file_size, metadata: descriptor.summary.as_ref().and_then(|summary| summary.metadata.clone()),
+            metadata_file_size, run_index, data, metadata_file, owner_view, derived, sections, unit_filter, unit_set,
+            first: None, fork_cap: None, owned: None, iids,
+        })
     }
 
     /// This trie with the lowest position whose rows it holds.
@@ -242,35 +211,19 @@ impl CatalogTrie {
 
     /// Marks the physical metadata replacement selected by the authenticated successor walk.
     pub fn with_followed_metadata(mut self) -> Self {
-        if let TrieObjects::Published { metadata, owner_view, .. } = &mut self.objects {
-            *owner_view = rtdb_format::derived::OwnerView::Patched { metadata_key: metadata.key.to_string() };
-        }
+        self.owner_view = OwnerView::Patched { metadata_key: self.metadata_file.key.to_string() };
         self
     }
 
     /// The index sections this file carries.
-    pub fn index_sections(&self) -> &TrieSections {
-        match &self.objects {
-            TrieObjects::Published { sections, .. } => sections,
-            TrieObjects::Keyed => &NO_SECTIONS,
-        }
-    }
+    pub fn index_sections(&self) -> &TrieSections { &self.sections }
 
-    /// The sealed object holding this file's exact set of unit fingerprints, `None` for a file with none: one whose rows hold no
-    /// unit, whose Bloom filter is then exact, or whose set was lost. A removal pass treats a file it cannot read a set of as
-    /// holding any unit its filter hits.
-    pub fn unit_set(&self) -> Option<&crate::PublishedUnitSet> {
-        match &self.objects {
-            TrieObjects::Keyed => None,
-            TrieObjects::Published { unit_set, .. } => unit_set.as_ref(),
-        }
-    }
+    /// The sealed object holding this file's exact set of unit fingerprints.
+    /// A removal pass treats a file it cannot read a set of as holding any unit its filter hits.
+    pub fn unit_set(&self) -> Option<&crate::PublishedUnitSet> { self.unit_set.as_ref() }
 
-    pub fn may_contain_units(&self, table: &rtdb_value::id::TableRef, units: impl IntoIterator<Item = rtdb_value::unit_digest::UnitDigest>) -> Result<bool> {
-        let filter = match &self.objects {
-            TrieObjects::Keyed => None,
-            TrieObjects::Published { unit_filter, .. } => unit_filter.as_deref(),
-        };
+    pub fn may_contain_units(&self, table: &TableRef, units: impl IntoIterator<Item = rtdb_value::unit_digest::UnitDigest>) -> Result<bool> {
+        let filter = self.unit_filter.as_deref();
         super::unit_filter::require_held_unit_evidence(table, filter)?;
         super::unit_filter::may_contain_units(filter, units)
     }
@@ -310,83 +263,30 @@ impl CatalogTrie {
     }
 
     /// The store key of this trie's data file.
-    pub fn data_key(&self, slug: &TableSlug) -> Result<ObjectKey> {
-        match &self.objects {
-            TrieObjects::Keyed => object_key(slug.data_key(&self.key)),
-            TrieObjects::Published { data, .. } => Ok(data.key.clone()),
-        }
-    }
+    pub fn data_key(&self) -> ObjectKey { self.data.key.clone() }
 
     /// The store key of this trie's metadata file.
-    pub fn metadata_key(&self, slug: &TableSlug) -> Result<ObjectKey> {
-        match &self.objects {
-            TrieObjects::Keyed => object_key(slug.metadata_key(&self.key)),
-            TrieObjects::Published { metadata, .. } => Ok(metadata.key.clone()),
-        }
-    }
+    pub fn metadata_key(&self) -> ObjectKey { self.metadata_file.key.clone() }
 
-    /// The store key of the file `record` describes, derived from this trie.
-    /// A published trie resolves the record it holds, not its definition version, which several of its files may share.
-    pub fn artefact_key(&self, slug: &TableSlug, record: &trie_pb::ArtefactRecord) -> Result<ObjectKey> {
-        match &self.objects {
-            TrieObjects::Keyed => object_key(rtdb_format::table_keys::recorded_artefact_key(slug, &self.key, record)?),
-            TrieObjects::Published { derived, .. } => {
-                let (_, object) = derived.iter().find(|(held, _)| held == record)
-                    .ok_or_else(|| invalid("The trie was published without the derived file a record names"))?;
-                Ok(object.key.clone())
-            }
-        }
-    }
+    /// Each file the descriptor derives from this trie, with its record.
+    pub fn derived_files(&self) -> &[(trie_pb::ArtefactRecord, PublishedObject)] { &self.derived }
 
-    /// Each file a published trie's descriptor derives from it, with its record; none for a keyed trie.
-    pub fn derived_files(&self) -> &[(trie_pb::ArtefactRecord, PublishedObject)] {
-        match &self.objects {
-            TrieObjects::Keyed => &[],
-            TrieObjects::Published { derived, .. } => derived,
-        }
-    }
+    /// What the descriptor records of the data file's stored bytes.
+    pub fn data_object(&self) -> Option<ExpectedObject> { self.data.expected }
 
-    /// What the descriptor records of the data file's stored bytes; `None` for a keyed trie or one recorded without it.
-    pub fn data_object(&self) -> Option<ExpectedObject> {
-        match &self.objects {
-            TrieObjects::Keyed => None,
-            TrieObjects::Published { data, .. } => data.expected,
-        }
-    }
+    /// What the descriptor records of the metadata file's stored bytes.
+    pub fn metadata_object(&self) -> Option<ExpectedObject> { self.metadata_file.expected }
 
-    /// What the descriptor records of the metadata file's stored bytes, as [`CatalogTrie::data_object`].
-    pub fn metadata_object(&self) -> Option<ExpectedObject> {
-        match &self.objects {
-            TrieObjects::Keyed => None,
-            TrieObjects::Published { metadata, .. } => metadata.expected,
-        }
-    }
-
-    /// What the descriptor records of the stored bytes of the derived file `record` describes, as
-    /// [`CatalogTrie::data_object`].
-    pub fn artefact_object(&self, record: &trie_pb::ArtefactRecord) -> Option<ExpectedObject> {
-        self.derived_files().iter().find(|(held, _)| held == record).and_then(|(_, object)| object.expected)
-    }
-
-    pub fn artefact(&self, kind: &str, id: &ArtefactId, definition_version: i64) -> Option<&trie_pb::ArtefactRecord> {
-        self.artefacts.iter().find(|record| same_artefact(record, kind, id, definition_version))
-    }
-
-    /// The intrinsic derived artefact matching `descriptor` (same `KindId` and `FormatGeneration`), if recorded.
-    pub fn intrinsic_artefact(&self, descriptor: crate::derived::KindDescriptor) -> Option<&trie_pb::ArtefactRecord> {
-        self.artefacts.iter().find(|record| {
+    /// The intrinsic derived file matching the descriptor by kind and format generation.
+    pub fn intrinsic_artefact(&self, descriptor: crate::derived::KindDescriptor) -> Option<&(trie_pb::ArtefactRecord, PublishedObject)> {
+        self.derived.iter().find(|(record, _)| {
             record.kind() == descriptor.id.as_str()
                 && record.typed_format_generation() == Some(descriptor.format)
         })
     }
 
-    /// The resolved [`OwnerView`] of this trie in the reading database's catalog (X8''', X8'''').
-    pub fn owner_view(&self) -> rtdb_format::derived::OwnerView {
-        match &self.objects {
-            TrieObjects::Keyed => rtdb_format::derived::OwnerView::Stored,
-            TrieObjects::Published { owner_view, .. } => owner_view.clone(),
-        }
-    }
+    /// The resolved owner view of this trie in the reading database's catalog.
+    pub fn owner_view(&self) -> OwnerView { self.owner_view.clone() }
 
     /// Whether this trie holds a derived record covering `(kind, origin, format)` over its current resolved view.
     pub fn covers_derived(
@@ -395,21 +295,10 @@ impl CatalogTrie {
         origin: rtdb_format::derived::DerivedOrigin,
         format: rtdb_format::derived::FormatGeneration,
     ) -> bool {
-        self.covering_derived(kind, origin, format).is_some()
-    }
-
-    /// The derived record covering `(kind, origin, format)` over this trie's current resolved view, if it holds one.
-    pub fn covering_derived(
-        &self,
-        kind: rtdb_format::derived::KindId,
-        origin: rtdb_format::derived::DerivedOrigin,
-        format: rtdb_format::derived::FormatGeneration,
-    ) -> Option<&trie_pb::ArtefactRecord> {
-        let resolved = self.owner_view();
-        self.artefacts.iter().find(|record| {
+        self.derived.iter().any(|(record, _)| {
             record.kind() == kind.as_str()
                 && record.typed_format_generation() == Some(format)
-                && record.typed_owner_view() == resolved
+                && record.typed_owner_view() == self.owner_view
                 && match origin {
                     rtdb_format::derived::DerivedOrigin::Intrinsic => {
                         record.definition_ordinal() == rtdb_format::table_keys::BUILT_IN_ARTEFACT_ORDINAL
@@ -420,144 +309,19 @@ impl CatalogTrie {
                 }
         })
     }
-
-    fn garbage(&mut self) { self.state = TrieState::Garbage { as_of: () }; self.metadata = None; }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Shard { pub level: i64, pub recency: Option<CivilDate>, pub part: Vec<u8> }
-
-impl Shard {
-    pub fn of(key: &TrieKey) -> Self { Self { level: key.level(), recency: key.recency(), part: key.part().to_vec() } }
-    fn root(level: i64, recency: Option<CivilDate>) -> Self { Self { level, recency, part: Vec::new() } }
-}
-
-#[derive(Clone, Debug)]
-struct ShardValue { max_through: Option<Version>, tries: imbl::OrdMap<Version, CatalogTrie> }
-impl Default for ShardValue {
-    fn default() -> Self { Self { max_through: None, tries: imbl::OrdMap::new() } }
-}
-impl ShardValue {
-    fn insert(&mut self, trie: CatalogTrie) {
-        self.max_through = self.max_through.max(Some(trie.key.through()));
-        self.tries.insert(trie.key.through(), trie);
-    }
-    fn promote(&mut self, block: Version) {
-        if let Some(trie) = self.tries.get_mut(&block) {
-            if trie.state == TrieState::Nascent { trie.state = TrieState::Live; }
-        }
-    }
-    fn supersede(&mut self, block: Version, partial_limit: Option<i64>) {
-        let covered: Vec<_> = self.tries.range(..=block).filter_map(|(block, trie)| {
-            (trie.state == TrieState::Live && partial_limit.is_none_or(|limit| trie.data_file_size < limit)).then_some(*block)
-        }).collect();
-        for block in covered { self.tries[&block].garbage(); }
-    }
-    fn retire(&mut self) {
-        let serving: Vec<_> = self.tries.iter().filter_map(|(block, trie)| {
-            matches!(trie.state, TrieState::Live | TrieState::Nascent).then_some(*block)
-        }).collect();
-        for block in serving { self.tries[&block].garbage(); }
-    }
 }
 
 #[derive(Clone, Debug, Default)]
 struct TableTries {
-    shards: BTreeMap<Shard, ShardValue>,
-    l1h_recencies: BTreeMap<Version, BTreeSet<CivilDate>>,
-    /// When the table's relation was retired: every trie it holds or later receives is garbage from then on.
+    /// Indexed by level, recency, partition and through version, independent of naming epoch.
+    tries: BTreeMap<TrieKey, CatalogTrie>,
     retired: Option<Timestamp>,
-    /// How many of the files [`TrieCatalog::with_live_tries`] installed are read under a fork's cap.
     capped: usize,
 }
 
-impl TableTries {
-    fn shard_with_floor(&mut self, shard: Shard, block: Version) -> &mut ShardValue {
-        self.shards.entry(shard).or_insert_with(|| ShardValue { max_through: Some(block), ..ShardValue::default() })
-    }
-    fn cover_l0(&mut self, block: Version) {
-        // Compaction stops primary scans using these tries. Their immutable
-        // descriptors still certify the original input to derived indexes.
-        self.shard_with_floor(Shard::root(0, None), block).supersede(block, None);
-    }
-    /// Supersedes every trie the table holds with no successor.
-    fn retire(&mut self, as_of: Timestamp) {
-        self.retired.get_or_insert(as_of);
-        for shard in self.shards.values_mut() { shard.retire(); }
-        self.l1h_recencies.clear();
-    }
-    fn apply(&mut self, mut trie: CatalogTrie, file_size_target: i64) -> Result<()> {
-        let shard = Shard::of(&trie.key);
-        let block = trie.key.through();
-        if self.shards.get(&shard).is_some_and(|state| state.max_through >= Some(block)) { return Ok(()); }
-        if self.retired.is_some() {
-            trie.garbage();
-            self.shards.entry(shard).or_default().insert(trie);
-            return Ok(());
-        }
-        match (shard.level, shard.recency) {
-            (0, _) => { trie.state = TrieState::Live; self.shards.entry(shard).or_default().insert(trie); }
-            (1, Some(recency)) => {
-                let current = Shard { level: 1, recency: None, part: shard.part.clone() };
-                trie.state = if self.shards.get(&current).is_some_and(|state| state.tries.range(block..).any(|(_, trie)| trie.state == TrieState::Live)) {
-                    TrieState::Live
-                } else { TrieState::Nascent };
-                if trie.state == TrieState::Nascent && shard.part.is_empty() {
-                    self.l1h_recencies.entry(block).or_default().insert(recency);
-                }
-                self.shards.entry(shard).or_default().insert(trie);
-            }
-            (1, None) => {
-                if let Some(recencies) = self.l1h_recencies.remove(&block) {
-                    for recency in recencies {
-                        if let Some(state) = self.shards.get_mut(&Shard::root(1, Some(recency))) { state.promote(block); }
-                    }
-                }
-                let state = self.shard_with_floor(Shard::root(1, None), block);
-                state.supersede(block, Some(file_size_target));
-                trie.state = TrieState::Live;
-                state.insert(trie);
-                self.cover_l0(block);
-            }
-            (2, Some(recency)) => {
-                let state = self.shard_with_floor(shard, block);
-                state.supersede(block, Some(file_size_target));
-                trie.state = TrieState::Live;
-                state.insert(trie);
-                self.shard_with_floor(Shard::root(1, Some(recency)), block).supersede(block, None);
-            }
-            _ => {
-                let mut parent_part = shard.part.clone();
-                if parent_part.pop().is_none() { return Err(invalid("Tiered trie has no IID partition")); }
-                trie.state = TrieState::Nascent;
-                self.shards.entry(shard.clone()).or_default().insert(trie);
-                let siblings: [Shard; BRANCH_FACTOR as usize] = std::array::from_fn(|bucket| {
-                    let mut part = parent_part.clone();
-                    part.push(bucket as u8);
-                    Shard { level: shard.level, recency: shard.recency, part }
-                });
-                let members = siblings.each_ref().map(|key| {
-                    let member = self.shards.get(key)?.tries.get(&block)?;
-                    let usable = matches!(member.state, TrieState::Nascent | TrieState::Live);
-                    Some((member.key.through().0 as i64, usable))
-                });
-                if crate::tiered_publication::can_publish(members, block.0 as i64) {
-                    for sibling in siblings {
-                        if let Some(value) = self.shards.get_mut(&sibling) { value.promote(block); }
-                    }
-                    self.shard_with_floor(Shard { level: shard.level - 1, recency: shard.recency, part: parent_part }, block)
-                        .supersede(block, None);
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct TrieCatalog {
     tables: imbl::OrdMap<TableRef, Arc<TableTries>>,
-    file_size_target: i64,
 }
 
 /// The files of one view read under a fork's cap, per table: while a view holds any, an access path that answers from
@@ -575,21 +339,7 @@ impl RestoringIndexes {
     pub fn tables(&self) -> impl Iterator<Item = (&TableRef, usize)> { self.0.iter().map(|(table, capped)| (table, *capped)) }
 }
 
-impl Default for TrieCatalog {
-    fn default() -> Self { Self { tables: imbl::OrdMap::new(), file_size_target: 100 * 1024 * 1024 } }
-}
-
 impl TrieCatalog {
-    pub fn new(file_size_target: i64) -> Result<Self> {
-        if file_size_target <= 0 { return Err(invalid("Trie file size target must be positive")); }
-        Ok(Self { tables: imbl::OrdMap::new(), file_size_target })
-    }
-    fn table_or_default(&mut self, table: TableRef) -> &mut TableTries {
-        Arc::make_mut(self.tables.entry(table).or_default())
-    }
-    fn table_mut(&mut self, table: &TableRef) -> Option<&mut TableTries> {
-        self.tables.get_mut(table).map(Arc::make_mut)
-    }
     pub fn without_split_table(&self, table: &TableRef) -> Self {
         let mut next = self.clone();
         next.tables.remove(table);
@@ -607,80 +357,49 @@ impl TrieCatalog {
         RestoringIndexes(self.tables.iter().filter(|(_, tries)| tries.capped > 0).map(|(table, tries)| (table.clone(), tries.capped)).collect())
     }
 
-    /// The view with `table`'s entry replaced by exactly `tries`, each live.
-    /// No supersession runs: the bounded catalog has already decided which files are live.
-    /// Refuses two files at one shard and block index, which this view cannot tell apart.
-    pub fn with_live_tries(&self, table: TableRef, tries: impl IntoIterator<Item = CatalogTrie>, _as_of: Timestamp) -> Result<Self> {
+    /// The view with the table's entry replaced by the live files selected by the bounded catalog.
+    /// Refuses two files at the same trie position.
+    pub fn with_live_tries(&self, table: TableRef, tries: impl IntoIterator<Item = CatalogTrie>) -> Result<Self> {
         let mut state = TableTries::default();
-        let mut tries: Vec<_> = tries.into_iter().collect();
-        tries.sort_by(|left, right| left.key.cmp(&right.key));
-        state.capped = tries.iter().filter(|trie| trie.fork_cap.is_some()).count();
-        for mut trie in tries {
-            trie.state = TrieState::Live;
-            let shard = state.shards.entry(Shard::of(&trie.key)).or_default();
-            if shard.tries.contains_key(&trie.key.through()) {
-                return Err(invalid(format!("Two live files share the trie position of {}", trie.key)));
+        for trie in tries {
+            let position = trie.key.clone().with_epoch(0);
+            match state.tries.entry(position) {
+                Entry::Vacant(slot) => {
+                    state.capped += usize::from(trie.fork_cap.is_some());
+                    slot.insert(trie);
+                }
+                Entry::Occupied(_) => return Err(invalid(format!("Two live files share the trie position of {}", trie.key))),
             }
-            shard.insert(trie);
         }
         let mut next = self.clone();
         next.tables.insert(table, Arc::new(state));
         Ok(next)
     }
 
-    /// The view of only the tables `keep` admits.
+    /// The view of only the tables the predicate admits.
     pub fn retaining(&self, keep: impl Fn(&TableRef) -> bool) -> Self {
         let tables = self.tables.iter().filter(|(table, _)| keep(table)).map(|(table, tries)| (table.clone(), Arc::clone(tries))).collect();
-        Self { tables, file_size_target: self.file_size_target }
+        Self { tables }
     }
 
-    pub fn file_size_target(&self) -> i64 { self.file_size_target }
-    /// The highest tail position a trie of `shard` holds, if any.
-    pub fn max_through(&self, table: &TableRef, shard: &Shard) -> Option<Version> {
-        self.tables.get(table).and_then(|table| table.shards.get(shard)).and_then(|state| state.max_through)
-    }
-    pub fn l0_max_through(&self, table: &TableRef) -> Option<Version> { self.max_through(table, &Shard::root(0, None)) }
-    /// The adopted source tries whose tails end after `after` and through `through`, in order, including ones covered by
-    /// primary compaction.
-    /// Positions start at 1, so `Version(0)` as `after` takes every trie through `through`.
-    pub fn l0_source(
-        &self,
-        table: &TableRef,
-        after: Version,
-        through: Version,
-    ) -> impl Iterator<Item = &CatalogTrie> {
-        self.tables.get(table)
-            .and_then(|table| table.shards.get(&Shard::root(0, None)))
-            .filter(|_| after < through)
-            .into_iter()
-            .flat_map(move |source| source.tries.range((Excluded(after), Included(through))).map(|(_, trie)| trie))
-    }
     pub fn iter_tries(&self, table: &TableRef) -> impl Iterator<Item = &CatalogTrie> {
-        self.tables.get(table).into_iter().flat_map(|table| table.shards.values()).flat_map(|shard| shard.tries.values())
+        self.tables.get(table).into_iter().flat_map(|table| table.tries.values())
     }
-    pub fn all_tries(&self, table: &TableRef) -> Vec<&CatalogTrie> {
-        let mut result: Vec<_> = self.tables.get(table).into_iter().flat_map(|table| table.shards.values()).flat_map(|shard| shard.tries.values()).collect();
-        result.sort_by(|left, right| left.key.scan_precedence().cmp(&right.key.scan_precedence()));
-        result
-    }
+
     pub fn current_tries(&self, table: &TableRef) -> Vec<&CatalogTrie> {
-        let inventory: Vec<_> = self.all_tries(table).into_iter().map(|trie| (trie, trie.state)).collect();
-        membership::select_live(&inventory)
+        let mut tries: Vec<_> = self.iter_tries(table).collect();
+        tries.sort_by(|left, right| left.key.scan_precedence().cmp(&right.key.scan_precedence()));
+        tries
     }
-    /// The entry the catalog holds for `key`, live, nascent or garbage.
+
     pub fn trie(&self, table: &TableRef, key: &TrieKey) -> Option<&CatalogTrie> {
-        self.tables.get(table)?.shards.get(&Shard::of(key))?.tries.get(&key.through()).filter(|trie| &trie.key == key)
+        self.tables.get(table)?.tries.get(&key.clone().with_epoch(0)).filter(|trie| &trie.key == key)
     }
-    /// The entries the catalog holds for a partition group's members, in bucket order; a member it does not hold is left out.
-    pub fn group_members(&self, table: &TableRef, group: &PartGroup) -> Vec<&CatalogTrie> {
-        group.members().iter().filter_map(|key| self.trie(table, key)).collect()
-    }
+
     pub fn has_current_tries(&self, table: &TableRef) -> bool {
-        self.iter_tries(table).any(|trie| trie.state == TrieState::Live)
+        self.tables.get(table).is_some_and(|table| !table.tries.is_empty())
     }
-    pub fn live_and_nascent_tries(&self, table: &TableRef) -> Vec<&CatalogTrie> {
-        self.all_tries(table).into_iter().filter(|trie| !matches!(trie.state, TrieState::Garbage { .. })).collect()
-    }
+
     /// When the table's relation was retired, if it was.
     pub fn retired_as_of(&self, table: &TableRef) -> Option<Timestamp> {
         self.tables.get(table).and_then(|state| state.retired)
@@ -696,96 +415,10 @@ impl TrieCatalog {
         }
         next
     }
-
-    /// Supersedes every trie of each retired table with no successor, and makes each trie the table later receives garbage on arrival (trie-cat.allium: RetireTable).
-    /// A table the catalog does not hold yet is recorded too, so its first flushed tries arrive as garbage.
-    /// A table already retired keeps its first retirement time.
-    pub fn with_retired_tables(&self, tables: impl IntoIterator<Item = TableRef>, as_of: Timestamp) -> Self {
-        let mut next = self.clone();
-        for table in tables { next.table_or_default(table).retire(as_of); }
-        next
-    }
-
-    pub fn with_tries(&self, table: TableRef, tries: impl IntoIterator<Item = CatalogTrie>, _as_of: Timestamp) -> Result<Self> {
-        let mut next = self.clone();
-        let state = next.table_or_default(table);
-        for trie in tries {
-            state.apply(trie, self.file_size_target)?;
-        }
-        Ok(next)
-    }
-    pub fn without_tries(&self, table: &TableRef, keys: &BTreeSet<TrieKey>) -> Self {
-        let mut next = self.clone();
-        if let Some(table) = next.table_mut(table) {
-            for key in keys {
-                if key.level() == 0 { continue; }
-                if let Some(shard) = table.shards.get_mut(&Shard::of(key)) {
-                    if shard.tries.get(&key.through()).is_some_and(|trie| trie.key == *key && matches!(trie.state, TrieState::Garbage { .. })) {
-                        shard.tries.remove(&key.through());
-                    }
-                }
-            }
-        }
-        next
-    }
-    /// Keeps the first record for each definition version, except when a live trie replaces its obsolete group's record with its own.
-    pub fn with_artefacts(&self, table: &TableRef, entries: impl IntoIterator<Item = (TrieKey, trie_pb::ArtefactRecord)>) -> Self {
-        self.with_artefacts_at(table, entries, Timestamp(0))
-    }
-
-    pub fn with_artefacts_at(&self, table: &TableRef, entries: impl IntoIterator<Item = (TrieKey, trie_pb::ArtefactRecord)>, _as_of: Timestamp) -> Self {
-        let mut next = self.clone();
-        if let Some(state) = next.table_mut(table) {
-            for (key, record) in entries {
-                let Ok(owner) = rtdb_format::table_keys::artefact_owner(&key, &record) else { continue; };
-                let Some(trie) = state.shards.get_mut(&Shard::of(&key)).and_then(|shard| shard.tries.get_mut(&key.through())).filter(|trie| trie.key == key) else { continue };
-                let (kind, id, version) = (record.kind(), record.artefact_id(), record.definition_version());
-                let held = trie.artefacts.iter_mut().find(|held| same_artefact(held, kind, &id, version));
-                match held {
-                    None => trie.artefacts.push(record),
-                    Some(held) if trie.state == TrieState::Live && held.scope() == trie_pb::ArtefactScope::Trie
-                        && matches!(owner, rtdb_format::table_keys::ArtefactOwner::Pack(_)) => *held = record,
-                    Some(held) if trie.state == TrieState::Live && held.scope() == trie_pb::ArtefactScope::Pack
-                        && record.scope() == trie_pb::ArtefactScope::Trie
-                        && rtdb_format::table_keys::artefact_owner(&key, held).is_ok_and(|owner| owner.tries().iter().any(|member| {
-                            self.trie(table, member).is_none_or(|trie| matches!(trie.state, TrieState::Garbage { .. }))
-                        })) => *held = record,
-                    Some(held) if held.scope() == trie_pb::ArtefactScope::PartGroup
-                        && record.scope() == trie_pb::ArtefactScope::Trie
-                        && trie.state == TrieState::Live
-                        && key.part_group().is_some_and(|group| group.members().iter().any(|member| {
-                            self.trie(table, member).is_none_or(|trie| matches!(trie.state, TrieState::Garbage { .. }))
-                        })) => *held = record,
-                    Some(_) => {}
-                }
-            }
-        }
-        next
-    }
-    /// A record matches an entry on kind, artefact id and definition version alone.
-    pub fn without_artefacts(&self, table: &TableRef, entries: impl IntoIterator<Item = (TrieKey, trie_pb::ArtefactRecord)>) -> Self {
-        self.without_artefacts_at(table, entries, None)
-    }
-
-    pub fn without_artefacts_at(&self, table: &TableRef, entries: impl IntoIterator<Item = (TrieKey, trie_pb::ArtefactRecord)>,
-        _position: Option<rtdb_value::position::ReplicaPosition>) -> Self {
-        let mut next = self.clone();
-        if let Some(state) = next.table_mut(table) {
-            for (key, record) in entries {
-                let Some(trie) = state.shards.get_mut(&Shard::of(&key)).and_then(|shard| shard.tries.get_mut(&key.through())).filter(|trie| trie.key == key) else { continue };
-                trie.artefacts.retain(|held| !same_artefact(held, record.kind(), &record.artefact_id(), record.definition_version()));
-            }
-        }
-        next
-    }
 }
 
 fn object_key(key: String) -> Result<ObjectKey> {
     ObjectKey::new(key).map_err(|error| Anomaly::from_code(crate::errors::TRIE_OBJECT_KEY, error.to_string()))
-}
-
-fn same_artefact(record: &trie_pb::ArtefactRecord, kind: &str, id: &ArtefactId, definition_version: i64) -> bool {
-    record.kind() == kind && record.names(id) && record.definition_version() == definition_version
 }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_TRIE_CATALOG, message.to_string()) }
@@ -819,15 +452,14 @@ mod published_tests {
             ..Default::default()
         };
         let trie = CatalogTrie::published(&descriptor).unwrap();
-        let slug = TableSlug::recorded("docs").unwrap();
         let key = |sequence| ObjectKey::new(published_object_key(name(sequence)).unwrap()).unwrap();
-        assert_eq!(trie.data_key(&slug).unwrap(), key(1));
-        assert_eq!(trie.metadata_key(&slug).unwrap(), key(2));
-        assert_eq!(trie.artefacts, vec![record("entity-history")]);
-        assert_eq!(trie.artefact_key(&slug, &record("entity-history")).unwrap(), key(3));
+        assert_eq!(trie.data_key(), key(1));
+        assert_eq!(trie.metadata_key(), key(2));
+        let [(recorded, derived)] = trie.derived_files() else { panic!("one derived file") };
+        assert_eq!(*recorded, record("entity-history"));
+        assert_eq!(derived.key, key(3));
         let expected = Some(ExpectedObject { sha256: [1; 32], length: Some(8) });
-        assert_eq!((trie.data_object(), trie.metadata_object(), trie.artefact_object(&record("entity-history"))), (expected, expected, expected));
-        assert!(trie.artefact_key(&slug, &record("search")).is_err(), "a record the descriptor did not publish names no file");
+        assert_eq!((trie.data_object(), trie.metadata_object(), derived.expected), (expected, expected, expected));
         assert!(CatalogTrie::published(&catalog_pb::publication::File { metadata: None, ..descriptor }).is_err());
     }
 
@@ -854,7 +486,7 @@ mod published_tests {
             ..Default::default()
         };
         let trie = CatalogTrie::published(&descriptor_file).unwrap();
-        assert_eq!(trie.intrinsic_artefact(descriptor), Some(&current));
+        assert_eq!(trie.intrinsic_artefact(descriptor).map(|(record, _)| record), Some(&current));
     }
 }
 
@@ -879,17 +511,17 @@ mod restoring_tests {
     fn the_restoring_status_counts_each_tables_capped_files_until_a_rewrite_replaces_them() {
         let (docs, other, plain) = (TableRef::new("public", "docs"), TableRef::new("public", "other"), TableRef::new("public", "plain"));
         let view = TrieCatalog::default()
-            .with_live_tries(docs.clone(), tries(&[true, true, false]), Timestamp(10)).unwrap()
-            .with_live_tries(other.clone(), tries(&[true]), Timestamp(10)).unwrap()
-            .with_live_tries(plain.clone(), tries(&[false]), Timestamp(10)).unwrap();
+            .with_live_tries(docs.clone(), tries(&[true, true, false])).unwrap()
+            .with_live_tries(other.clone(), tries(&[true])).unwrap()
+            .with_live_tries(plain.clone(), tries(&[false])).unwrap();
         let restoring = view.restoring_indexes();
         assert_eq!((restoring.table(&docs), restoring.table(&other), restoring.table(&plain), restoring.remaining()), (2, 1, 0, 3));
         assert_eq!(restoring.tables().map(|(table, _)| table.clone()).collect::<Vec<_>>(), [docs.clone(), other.clone()]);
         assert!(view.retaining(|table| *table == docs).fork_capped(), "a view keeps the counts of the tables it retains");
 
-        let view = view.with_live_tries(docs.clone(), tries(&[false, false]), Timestamp(11)).unwrap();
+        let view = view.with_live_tries(docs.clone(), tries(&[false, false])).unwrap();
         assert_eq!(view.restoring_indexes().remaining(), 1);
-        let view = view.with_live_tries(other, tries(&[false]), Timestamp(11)).unwrap();
+        let view = view.with_live_tries(other, tries(&[false])).unwrap();
         assert!(view.restoring_indexes().is_empty() && !view.fork_capped());
     }
 }

@@ -841,7 +841,6 @@
    "rtdb.identity/tls",
    "rtdb.index/admission",
    "rtdb.index/corrupt-section",
-   "rtdb.index/derived-over-keyed-trie",
    "rtdb.index/derived-over-unknown-trie",
    "rtdb.index/duplicate-entry",
    "rtdb.index/event-row",
@@ -16410,6 +16409,12 @@
     "wire.literal logkeeper STORE_VERSION=6"
    ],
    "reason": "Logkeeper 83970bd3 (contract 0.23.0) moves keeper stores to version 7; version 6 keeper media do not open (zero users, hard cut)"
+  },
+  {
+   "names": [
+    "error.code rtdb.index/derived-over-keyed-trie"
+   ],
+   "reason": "The scan catalog now requires a published data object for every derived-file owner; the obsolete keyed-trie refusal is retired."
   }
  ]
 }

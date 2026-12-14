@@ -115,9 +115,8 @@ async fn four_current_files_of_one_partition_split_into_the_next_level() {
 #[tokio::test]
 async fn a_job_reads_its_inputs_through_the_names_they_were_published_under() {
     let jobs = available_jobs(&catalog(vec![file(1, 0, &[])])).await.unwrap();
-    let slug = rtdb_format::table_keys::TableSlug::recorded("public$foo").unwrap();
     let input = jobs[0].inputs()[0].trie();
-    assert_eq!(input.data_key(&slug).unwrap().as_str(), rtdb_value::object::published_object_key(name(1)).unwrap());
+    assert_eq!(input.data_key().as_str(), rtdb_value::object::published_object_key(name(1)).unwrap());
 }
 
 #[tokio::test]

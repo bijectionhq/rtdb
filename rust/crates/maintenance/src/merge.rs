@@ -133,7 +133,7 @@ impl SegmentCompactor {
         let mut retained_metadata = self.memory.scope_with_limit(RETAINED_INPUT_METADATA_BYTES.min(self.memory.limit_bytes() / 8));
         let outputs = loop {
             let spill = SpillRegion::in_directory(&self.config.temporary_directory, self.config.temporary_byte_limit).map_err(crate::invalid)?;
-            match self.merge_inputs(job, &entry.slug, &spill, &retained_data, &retained_metadata, cancellation).await {
+            match self.merge_inputs(job, &spill, &retained_data, &retained_metadata, cancellation).await {
                 Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted))
                     && (retained_data.peak_bytes() > 0 || retained_metadata.peak_bytes() > 0) => {
                     if cancellation.is_cancelled() { return Err(crate::closed()); }
@@ -146,15 +146,15 @@ impl SegmentCompactor {
         self.publish_outputs(job, &entry, outputs, &snapshot.snapshot(), cancellation).await
     }
 
-    async fn merge_inputs(&self, job: &CompactionJob, slug: &rtdb_format::table_keys::TableSlug, spill: &Arc<SpillRegion>,
+    async fn merge_inputs(&self, job: &CompactionJob, spill: &Arc<SpillRegion>,
         retained_data: &Arc<MemoryBudget>, retained_metadata: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<Vec<MergeOutput>> {
         let mut inputs = Vec::new();
         let mut metadata = Vec::new();
         for input in &job.inputs {
             if cancellation.is_cancelled() { return Err(crate::closed()); }
             let key = input.trie().key.clone();
-            let data_key = input.trie().data_key(slug)?;
-            let meta_key = input.trie().metadata_key(slug)?;
+            let data_key = input.trie().data_key();
+            let meta_key = input.trie().metadata_key();
             let (data_object, metadata_object) = (input.trie().data_object(), input.metadata_object());
             // An input this node's cache lacks may come whole from a zone peer before the reads below.
             if let Some(expected) = &data_object {

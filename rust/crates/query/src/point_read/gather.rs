@@ -2,7 +2,6 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use futures::StreamExt;
 use rtdb_fold_core::temporal::ResolvedRow;
-use rtdb_catalog::TrieState;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::Scan;
 use rtdb_query_scan::{PointPages, PointRowRead, ScanCounts, ScanObservation, gather_with_funded_columns};
@@ -79,7 +78,7 @@ impl PointGatherer<'_> {
                 if pages.is_empty() { return Ok(loaded); }
             }
             let entry = entry.ok_or_else(|| invalid(crate::errors::POINT_ROW, "Resolved point row has no table entry"))?;
-            let record = self.partition.trie_catalog().trie(table, &trie).filter(|entry| entry.state == TrieState::Live)
+            let record = self.partition.trie_catalog().trie(table, &trie)
                 .ok_or_else(|| invalid(crate::errors::POINT_ROW, "Resolved point row has no live source in this snapshot"))?;
             let source = self.execution.context.catalog.database(&scan.table.name.database)?.source_for(self.storage);
             source.point_rows(PointRowRead {

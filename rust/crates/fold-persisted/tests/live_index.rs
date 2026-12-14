@@ -1,5 +1,4 @@
 use rtdb_value::ordered::StructFields;
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
@@ -247,8 +246,22 @@ fn an_absorbed_flush_cut_hides_live_rows_but_keeps_pinned_snapshots() {
     state.apply(&stage(&state, &budget, 0)).unwrap();
     let held = state.open_snapshot(None);
     let frozen = state.freeze().unwrap();
-    let additions = BTreeMap::from([(table(), vec![CatalogTrie::notification(TrieKey::l0(Version(0)).unwrap(), 10, None).unwrap()])]);
-    state.add_tries(&additions, Timestamp(101)).unwrap();
+    use rtdb_catalog::proto::publication;
+    use rtdb_value::object::PhysicalObjectName;
+
+    let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+    let object = |sequence| Some(publication::PhysicalObject {
+        name: Some(PhysicalObjectName { sequence, ..producer }.history_name().into()),
+        length: Some(10),
+        ..Default::default()
+    });
+    let trie = CatalogTrie::published(&publication::File {
+        trie_key: Some(TrieKey::l0(Version(0)).unwrap().to_string()),
+        data: object(1),
+        metadata: object(2),
+        ..Default::default()
+    }).unwrap();
+    state.replace_live_tries(table(), [trie]).unwrap();
     state.absorb(frozen.hi()).unwrap();
     let after = state.open_snapshot(None);
     assert_eq!(rows(&after), 0);

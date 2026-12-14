@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use rtdb_value::coord::SpaceId;
 use rtdb_format::table_keys::{BUILT_IN_ARTEFACT_ORDINAL, TrieKey};
+use rtdb_catalog::proto::publication;
 use rtdb_catalog::derived::entity_history::DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR;
 use rtdb_fold_persisted::{PartitionState, PartitionValue, history::DbHead, catalog::{BoundedCatalog, PageCache}};
 use rtdb_catalog::{derived::DerivedPublisher, CatalogTrie, TrieCatalog, Decision, TableCatalog};
@@ -11,7 +12,7 @@ use rtdb_format::trie::TrieConfig;
 use rtdb_format::trie::proto::ArtefactRecord;
 use rtdb_catalog::{PublishRecord, Retirement};
 use rtdb_maintenance::{DerivedLane, SnapshotSource};
-use rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp};
+use rtdb_value::{error::Result, id::TableRef, object::PhysicalObjectName};
 use tokio_util::sync::CancellationToken;
 
 fn table() -> TableRef { TableRef::new("public", "docs") }
@@ -54,9 +55,20 @@ async fn derived_lane_retires_sql_pack_records_when_idle() {
         format_generation: Some(ENTITY_HISTORY_DESCRIPTOR.format.get()),
         ..Default::default()
     };
-    let catalog = TrieCatalog::new(100).unwrap()
-        .with_tries(table(), [CatalogTrie::notification(live.clone(), 100, None).unwrap()], Timestamp(100)).unwrap()
-        .with_artefacts(&table(), [(live.clone(), history), (live, stale.clone())]);
+    let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+    let name = |sequence| PhysicalObjectName { sequence, ..producer }.history_name();
+    let object = |sequence| Some(publication::PhysicalObject {
+        name: Some(name(sequence).into()), length: Some(100), ..Default::default()
+    });
+    let trie = CatalogTrie::published(&publication::File {
+        data: object(1), metadata: object(2), trie_key: Some(live.to_string()),
+        artefacts: vec![
+            publication::DerivedFile { object: object(3), metadata: Some(history), planned: None },
+            publication::DerivedFile { object: object(4), metadata: Some(stale), planned: None },
+        ],
+        ..Default::default()
+    }).unwrap();
+    let catalog = TrieCatalog::default().with_live_tries(table(), [trie]).unwrap();
     let tables = TableCatalog::default().with_seeded_table(table(), Vec::new()).unwrap();
     let state = headed(PartitionValue::loaded(catalog, tables, None, TrieConfig::default(), rtdb_keys::memory::lineage_keys()));
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
@@ -79,5 +91,5 @@ async fn derived_lane_retires_sql_pack_records_when_idle() {
     running.await.unwrap().unwrap();
     let records = publisher.0.lock().unwrap();
     let [retirement] = records.as_slice() else { panic!("expected one retirement publication") };
-    assert_eq!(retirement.retirements(), [Retirement::of(&stale).unwrap()]);
+    assert_eq!(retirement.retirements(), [Retirement::File(name(4))]);
 }

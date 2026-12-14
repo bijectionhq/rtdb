@@ -4,7 +4,9 @@ Spec: [catalog.allium](../../spec/catalog.allium) · Lean namespace: `RTDB.Catal
 
 ## Scope and invariants
 
-`rtdb-catalog` owns the per-table trie catalog (`nascent | live | garbage`) and derived-artefact records keyed by `(trie, definition_generation)` with lifecycle `staged -> published -> retired`.
+`rtdb-catalog` owns table publication and file lifetimes.
+The scan catalog projects the live descriptors of each table at the captured cut.
+Each descriptor names its data, metadata and derived objects explicitly.
 `rtdb-fold-persisted` owns the paged root images.
 `rtdb-format::table_keys` validates trie keys and artefact packs and owns their typed invalid-input codes.
 Every derived record binds an `OwnerView` (`trie`, `erase_watermark`) and `format_generation`; readers accept an artefact only when its `OwnerView`, format generation, and active declaration match the captured snapshot.

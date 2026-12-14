@@ -15,7 +15,6 @@ mod publish_record;
 mod registry;
 mod successors;
 mod taint;
-mod tiered_publication;
 mod trie_catalog;
 mod unit_filter;
 mod unit_set;
@@ -42,7 +41,7 @@ pub(crate) use unit_filter::encoded_unit_digests;
 pub use unit_set::{PublishedUnitSet, UnitSet, fingerprint as unit_fingerprint, put_unit_set, read_unit_set};
 pub use taint::{OwedNotice, Taint};
 pub use trie_catalog::{
-    CatalogTrie, ForkCap, PublishedObject, RestoringIndexes, Shard, TrieCatalog, TrieObjects, TrieSections, TrieState,
+    CatalogTrie, ForkCap, PublishedObject, RestoringIndexes, TrieCatalog, TrieSections,
 };
 
 /// `rtdb.fold.catalog`: a table's publication record and each trie's catalog entry.

@@ -50,8 +50,8 @@ impl PageReader {
         Self { storage: Arc::clone(storage), key, published_size: None, opened: None }
     }
 
-    pub fn for_trie(storage: &Arc<BufferPool>, slug: &TableSlug, trie: &CatalogTrie) -> Result<Self> {
-        let mut reader = Self::new(storage, trie.data_key(slug)?);
+    pub fn for_trie(storage: &Arc<BufferPool>, trie: &CatalogTrie) -> Result<Self> {
+        let mut reader = Self::new(storage, trie.data_key());
         reader.published_size = Some(u64::try_from(trie.data_file_size).map_err(|error| invalid(crate::errors::FILE_SIZE, error))?);
         Ok(reader)
     }
@@ -270,16 +270,16 @@ fn decode_projected_page(
 #[doc(hidden)]
 pub async fn visit_full_trie_events(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    slug: &TableSlug, trie: &CatalogTrie, visit: impl FnMut(&EventBatch) -> Result<()>,
+    _slug: &TableSlug, trie: &CatalogTrie, visit: impl FnMut(&EventBatch) -> Result<()>,
 ) -> Result<()> {
-    visit_trie_events_as(storage, memory, cancellation, slug, trie, DataProjection::Full, visit).await
+    visit_trie_events_as(storage, memory, cancellation, trie, DataProjection::Full, visit).await
 }
 
 async fn visit_trie_events_as(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    slug: &TableSlug, trie: &CatalogTrie, projection: DataProjection<'_>, mut visit: impl FnMut(&EventBatch) -> Result<()>,
+    trie: &CatalogTrie, projection: DataProjection<'_>, mut visit: impl FnMut(&EventBatch) -> Result<()>,
 ) -> Result<()> {
-    let mut file = PageReader::new(storage, trie.data_key(slug)?);
+    let mut file = PageReader::new(storage, trie.data_key());
     let pages = file.open(memory).await?.layout.decoder.page_count();
     for page in 0..pages {
         if cancellation.is_cancelled() { return Err(point_cancelled()); }
@@ -390,10 +390,10 @@ impl RoutedPages {
 
 pub async fn route_pages(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, check_cancelled: impl Fn() -> Result<()>,
-    slug: &TableSlug, trie: &CatalogTrie, admits: impl Fn(Iid, Iid) -> bool,
+    _slug: &TableSlug, trie: &CatalogTrie, admits: impl Fn(Iid, Iid) -> bool,
 ) -> Result<RoutedPages> {
-    let metadata_key = trie.metadata_key(slug)?;
-    let mut file = PageReader::for_trie(storage, slug, trie)?;
+    let metadata_key = trie.metadata_key();
+    let mut file = PageReader::for_trie(storage, trie)?;
     let compact = read_point_directory(storage, &metadata_key, Some(trie), memory).await?;
     let full = match &compact {
         Some((point, charge)) => {
@@ -463,7 +463,7 @@ pub async fn erased_pages_of(
             route_pages(storage, memory, || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) }, slug, trie, |lower, upper| lower <= upper && iids.range(lower..=upper).next().is_some()).await?;
         (file, indexed.then(|| pages.into_keys().collect::<Vec<usize>>()))
     } else {
-        (PageReader::for_trie(storage, slug, trie)?, None)
+        (PageReader::for_trie(storage, trie)?, None)
     };
     let count = match file.open(memory).await {
         Ok(opened) => opened.layout.decoder.page_count(),
@@ -511,7 +511,7 @@ pub struct HeldVersions {
 /// Reads through the chosen data view without relying on its metadata key.
 #[doc(hidden)]
 pub async fn held_versions_of(
-    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &TableSlug, trie: &CatalogTrie,
+    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, _slug: &TableSlug, trie: &CatalogTrie,
     table: &rtdb_value::id::TableRef, units: &[[u8; 32]],
 ) -> Result<HeldVersions> {
     use rtdb_fold_core::erasure::EraseMark;
@@ -519,7 +519,7 @@ pub async fn held_versions_of(
 
     let mut found = HeldVersions { versions: BTreeMap::new(), pages: 0, _memory: memory.reserve(0)? };
     let columns: Vec<_> = rtdb_typed::erase::unit_columns(table).iter().map(|column| (*column).to_owned()).collect();
-    let mut file = PageReader::for_trie(storage, slug, trie)?;
+    let mut file = PageReader::for_trie(storage, trie)?;
     let count = match file.open(memory).await {
         Ok(opened) => opened.layout.decoder.page_count(),
         Err(error) if error.is(&Kind::Fault(FaultKind::KeyLost)) => return Ok(found),
@@ -577,10 +577,10 @@ pub async fn trie_events_in(
 /// selecting by a column's values rather than by IID decrypts the metadata and skips every page it rules out.
 pub(crate) async fn trie_events_admitted(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    slug: &TableSlug, trie: &CatalogTrie, admits: impl Fn(&rtdb_format::metadata::LeafStatistics<'_>) -> bool,
+    _slug: &TableSlug, trie: &CatalogTrie, admits: impl Fn(&rtdb_format::metadata::LeafStatistics<'_>) -> bool,
     mut visit: impl FnMut(super::StoredEvent) -> Result<()>,
 ) -> Result<()> {
-    let metadata = read_metadata(storage, trie.metadata_key(slug)?, Some(trie), memory).await?;
+    let metadata = read_metadata(storage, trie.metadata_key(), Some(trie), memory).await?;
     let mut pages = BTreeSet::new();
     for node in metadata.file.nodes() {
         if let MetadataNode::Leaf { data_page_index, columns } = node && admits(&columns.statistics()?) {
@@ -588,7 +588,7 @@ pub(crate) async fn trie_events_admitted(
         }
     }
     if pages.is_empty() { return Ok(()); }
-    let mut file = PageReader::for_trie(storage, slug, trie)?.with_metadata(&metadata, trie.metadata_file_size.is_some(), memory)?;
+    let mut file = PageReader::for_trie(storage, trie)?.with_metadata(&metadata, trie.metadata_file_size.is_some(), memory)?;
     file.open(memory).await?;
     for page in pages {
         if cancellation.is_cancelled() { return Err(point_cancelled()); }
@@ -630,9 +630,9 @@ impl KeyedPage {
 
 impl KeyedTrie {
     pub(crate) async fn open(
-        storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &TableSlug, trie: &CatalogTrie,
+        storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, _slug: &TableSlug, trie: &CatalogTrie,
     ) -> Result<Self> {
-        let metadata = read_metadata(storage, trie.metadata_key(slug)?, Some(trie), memory).await?;
+        let metadata = read_metadata(storage, trie.metadata_key(), Some(trie), memory).await?;
         let mut pages = BTreeMap::<usize, KeyedPage>::new();
         for node in metadata.file.nodes() {
             let MetadataNode::Leaf { data_page_index, columns } = node else { continue };
@@ -645,7 +645,7 @@ impl KeyedTrie {
             let leaf = KeyedPage { page: *data_page_index, keys, iids, max_system_from };
             pages.entry(*data_page_index).and_modify(|page| page.widen(&leaf)).or_insert(leaf);
         }
-        let file = PageReader::for_trie(storage, slug, trie)?.with_metadata(&metadata, trie.metadata_file_size.is_some(), memory)?;
+        let file = PageReader::for_trie(storage, trie)?.with_metadata(&metadata, trie.metadata_file_size.is_some(), memory)?;
         Ok(Self { file, pages: pages.into_values().collect(), _metadata: metadata })
     }
 

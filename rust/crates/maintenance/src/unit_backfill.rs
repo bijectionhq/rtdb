@@ -106,7 +106,7 @@ pub async fn scan_file(
             return Ok(found);
         }
     }
-    scan_whole_file(storage.object_store(), &trie.data_key(slug)?, trie.data_object().as_ref(), table, locate, selected, memory).await
+    scan_whole_file(storage.object_store(), &trie.data_key(), trie.data_object().as_ref(), table, locate, selected, memory).await
 }
 
 async fn scan_whole_file(

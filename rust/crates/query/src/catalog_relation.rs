@@ -20,7 +20,7 @@ use futures::{StreamExt, stream::BoxStream};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch};
 use rtdb_format::table_keys::TrieKey;
-use rtdb_catalog::{CatalogTrie, TrieState};
+use rtdb_catalog::CatalogTrie;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_format::trie::proto::ArtefactRecord;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
@@ -799,7 +799,7 @@ fn catalog_pages(
                         let count = catalog.iter_tries(table).count();
                         if count == 0 { continue; }
                         let _inventory = context.memory.reserve(checked(256, scale(count, 4 * std::mem::size_of::<&CatalogTrie>())?)?)?;
-                        for trie in catalog.all_tries(table) {
+                        for trie in catalog.current_tries(table) {
                             if let Some(page) = trie_record(&mut output, table, trie)? { yield page; }
                         }
                     }
@@ -995,17 +995,14 @@ fn artefact_inventory<'a>(
     for snapshot in snapshots {
         for (index, table) in tables.clone().enumerate() {
             context.check_cancelled_at(index)?;
-            let Some(entry) = snapshot.table_entry(table) else { continue; };
+            if snapshot.table_entry(table).is_none() { continue; }
             for (index, trie) in snapshot.trie_catalog().iter_tries(table).enumerate() {
                 context.check_cancelled_at(index)?;
-                if trie.state != TrieState::Live {
-                    continue;
-                }
                 let historical = trie.key.recency().is_some();
-                for artefact in &trie.artefacts {
+                for (artefact, published) in trie.derived_files() {
                     context.check_cancelled()?;
                     let names = [
-                        entry.slug.as_str().len(),
+                        published.key.as_str().len(),
                         trie.key.part().len(),
                         artefact.kind().len(),
                         artefact.encoding().len(),
@@ -1014,7 +1011,7 @@ fn artefact_inventory<'a>(
                     .try_fold(0, checked)?;
                     let names = artefact.pack_members.iter().try_fold(names, |n, member| checked(n, member.len()))?;
                     let _key_scratch = context.memory.reserve(checked(1024, scale(names, 16)?)?)?;
-                    let object = trie.artefact_key(&entry.slug, artefact)?.as_str().to_owned();
+                    let object = published.key.as_str().to_owned();
                     let owner = rtdb_format::table_keys::artefact_owner(&trie.key, artefact)?.to_string();
                     if artefact.file_size.is_some_and(|size| size < 0) {
                         return Err(invalid(crate::errors::ARTEFACT_SIZE, "A published artefact has a negative file size"));
@@ -1058,11 +1055,7 @@ fn trie_record(output: &mut CatalogPages<'_>, table: &TableRef, trie: &CatalogTr
         ("trie_key", Cell::TrieKey(&trie.key)),
         ("level", Cell::I32(trie_level(trie)?)),
         ("recency", trie.key.recency().map_or(Cell::Null, |date| Cell::Date(date.epoch_day() as i32))),
-        ("trie_state", Cell::Str(match trie.state {
-            TrieState::Nascent => "nascent",
-            TrieState::Live => "live",
-            TrieState::Garbage { .. } => "garbage",
-        })),
+        ("trie_state", Cell::Str("live")),
         ("data_file_size", Cell::I64(trie.data_file_size)),
         ("row_count", metadata.map(|metadata| Cell::I64(metadata.row_count.unwrap_or_default())).unwrap_or(Cell::Null)),
         ("temporal_metadata", temporal.map_or(Cell::Null, Cell::Temporal)),

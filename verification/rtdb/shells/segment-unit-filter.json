@@ -48,7 +48,7 @@
         "rust/crates/erasure/src/passes/erasure/plan.rs"
       ],
       "require": {
-        "retained forks reuse exact matches only for the same table and physical data view": "let Some\\(key\\) = data_key\\(file, &slug\\)\\? else \\{ return Ok\\(None\\) \\};\\s*let identity = \\(self\\.source, table\\.clone\\(\\), key\\);\\s*if let Some\\(pages\\) = segments\\.located\\.lock\\(\\)\\.unwrap_or_else\\(std::sync::PoisonError::into_inner\\)\\.get\\(&identity\\)\\.cloned\\(\\) \\{\\s*return Ok\\(Some\\(pages\\)\\);[\\s\\S]*?content\\.locate\\(erased\\)\\.await\\?[\\s\\S]*?\\.insert\\(identity, pages\\.clone\\(\\)\\);",
+        "retained forks reuse exact matches only for the same table and physical data view": "let Some\\(key\\) = data_key\\(file\\)\\? else \\{ return Ok\\(None\\) \\};\\s*let identity = \\(self\\.source, table\\.clone\\(\\), key\\);\\s*if let Some\\(pages\\) = segments\\.located\\.lock\\(\\)\\.unwrap_or_else\\(std::sync::PoisonError::into_inner\\)\\.get\\(&identity\\)\\.cloned\\(\\) \\{\\s*return Ok\\(Some\\(pages\\)\\);[\\s\\S]*?content\\.locate\\(erased\\)\\.await\\?[\\s\\S]*?\\.insert\\(identity, pages\\.clone\\(\\)\\);",
         "the catalog source line selects the authenticated common prefix": "fn bind\\(&self, line: SpaceId\\) -> Result<SourceCut> \\{\\s*let through = \\*self\\.through\\.get\\(&line\\)\\.ok_or_else\\(\\|\\| \\{\\s*super::corrupt\\(\"[^\"]+\"\\)\\s*\\}\\)\\?;\\s*Ok\\(SourceCut \\{ line, through \\}\\)\\s*\\}",
         "only attachment searches can exclude a file by its unit filter": "pub\\(super\\) fn may_hold_attachment_versions\\([\\s\\S]*?file\\.require_held_unit_evidence\\(table\\)\\?;\\s*file\\.may_contain_units\\(closed_units\\.iter\\(\\)\\.copied\\(\\)\\.map\\(UnitDigest\\)\\)"
       },

@@ -3,7 +3,6 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Range, sync::Arc};
 use futures::{FutureExt, TryStreamExt};
 use rtdb_query_scan::IidScope;
 use rtdb_format::entity_history::{self, HistoryRoot};
-use rtdb_catalog::TrieState;
 use rtdb_format::metadata::iid_path::path_contains;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
@@ -60,8 +59,7 @@ async fn read_history(
     let table = &request.scan.table.name.table;
     let mut charge = request.memory.reserve(4096usize.saturating_add(keys.len().saturating_mul(480)))?;
     let mut histories = BTreeMap::<Iid, Vec<LocatedHistoryEvent<()>>>::new();
-    let mut sources = request.snapshot.trie_catalog().iter_tries(table).filter(|trie| trie.state == TrieState::Live
-        && keys.iter().any(|key| path_contains(trie.key.part(), *key)));
+    let mut sources = request.snapshot.trie_catalog().iter_tries(table).filter(|trie| keys.iter().any(|key| path_contains(trie.key.part(), *key)));
     let entry = request.snapshot.table_entry(table);
     let mut reads = futures::stream::FuturesOrdered::new();
     let mut count = 0usize;
@@ -83,13 +81,12 @@ async fn read_history(
                     rows.push((event, key.map(<[u8]>::to_vec)));
                     Ok(true)
                 };
-                let Some(record) = record else {
+                let Some((record, object)) = record else {
                     crate::scan::primary_point_events(request, &table.slug, trie, Some(IidScope::Set(keys)), usize::MAX, read_ahead, pages, visit).await?;
                     return Ok::<_, Anomaly>((rows, reservation, key_bytes));
                 };
                 let root = HistoryRoot::decode(record.stats(), record.file_size())?;
-                let key = trie.artefact_key(&table.slug, record)?;
-                let file = HistoryObject::open(request, key);
+                let file = HistoryObject::open(request, object.key.clone());
                 let directory = file.read(root.range()).await?;
                 let _directory = request.memory.reserve(directory.as_slice().len().saturating_mul(2).saturating_add(4096))?;
                 let ranges = entity_history::ranges(directory.as_slice(), root, entity_history::owner(&table.slug, &trie.key), Some(keys))?;

@@ -169,7 +169,7 @@ impl<'a> EraseSwap<'a> {
                         let index = pages.at(catalog, source);
                         let subjects = source.subjects(subjects);
                         let trie = CatalogTrie::published(descriptor)?;
-                        let (view, metadata) = (trie.data_key(&slug)?, trie.metadata_key(&slug)?);
+                        let (view, metadata) = (trie.data_key(), trie.metadata_key());
                         let routed = descriptor.sections.iter().any(|held| super::plan::retired_router_section(held, &routers));
                         if let Some(previous) = seen_metadata.get(&metadata) {
                             if *previous != source { return Err(super::corrupt("A shared file has conflicting source cuts")); }
@@ -263,11 +263,11 @@ impl<'a> EraseSwap<'a> {
         for member in reading {
             for catalog in &plan.retained_catalogs(member).await? {
                 for table in tables {
-                    let Some(slug) = catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { continue };
+                    if catalog.table_catalog().entry(table).is_none() { continue; }
                     for descriptor in catalog.tries(table).await?.files().iter().map(|entry| &entry.descriptor) {
                         if sealed_object(descriptor.data.as_ref())?.is_none() { continue; }
                         let trie = CatalogTrie::published(descriptor)?;
-                        let view = carried.entry((trie.data_key(&slug)?, trie.metadata_key(&slug)?)).or_default();
+                        let view = carried.entry((trie.data_key(), trie.metadata_key())).or_default();
                         for artefact in &descriptor.artefacts {
                             if !view.artefacts.contains(artefact) { view.artefacts.push(artefact.clone()); }
                         }

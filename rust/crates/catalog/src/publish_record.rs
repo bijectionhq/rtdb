@@ -316,15 +316,6 @@ impl Retirement {
         matches!(self, Self::File(name) if object_name(object) == Some(*name))
     }
 
-    /// The retirement of the definition version `record` was derived for.
-    pub fn of(record: &rtdb_format::trie::proto::ArtefactRecord) -> Option<Self> {
-        Some(Self::Version {
-            kind: record.kind().to_owned(),
-            definition: record.artefact_id(),
-            version: u64::try_from(record.definition_version()).ok()?,
-        })
-    }
-
     fn try_from_wire(wire: &publication::DerivedRetirement) -> Result<Self> {
         match (wire.file.clone(), &wire.kind, wire.definition_ordinal, &wire.encoding, wire.version) {
             (Some(file), None, None, None, None) => Ok(Self::File(file.try_into()?)),

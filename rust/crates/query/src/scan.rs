@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_catalog::{CatalogTrie, TrieState};
+use rtdb_catalog::CatalogTrie;
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch};
 use rtdb_fold_persisted::{persisted::point_cancelled, snapshot::Snapshot};
 use rtdb_format::table_keys::TableSlug;
@@ -115,7 +115,7 @@ impl IdentityParameters for ScanParameters<'_> {
 /// The bytes of persisted tries the snapshot's database holds across its tables.
 fn persisted_bytes(snapshot: &Snapshot) -> u64 {
     let catalog = snapshot.trie_catalog();
-    catalog.tables().flat_map(|table| catalog.iter_tries(table)).filter(|trie| trie.state == TrieState::Live)
+    catalog.tables().flat_map(|table| catalog.iter_tries(table))
         .map(|trie| u64::try_from(trie.data_file_size).unwrap_or(0)).fold(0, u64::saturating_add)
 }
 

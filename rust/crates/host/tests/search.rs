@@ -280,7 +280,7 @@ async fn accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_e
         assert!(charged.insert(object.key.clone()));
         let observed = placed.cell.buffers.object_store().head_fresh(&object.key).await.unwrap();
         assert_eq!(object.expected.and_then(|expected| expected.length), Some(observed.size));
-        assert!(trie.artefacts.iter().all(|record| record.kind() != "search"));
+        assert!(trie.derived_files().iter().all(|(record, _)| record.kind() != "search"));
     }
     let mut compared = 0;
     let mut answers = std::collections::BTreeMap::<&str, std::collections::BTreeSet<Vec<i64>>>::new();

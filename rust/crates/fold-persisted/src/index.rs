@@ -28,7 +28,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Times
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::unit_store::UnitStore;
 
-use rtdb_catalog::{Admission, CatalogTrie, PublishedObject, TrieObjects};
+use rtdb_catalog::{Admission, CatalogTrie, PublishedObject};
 use crate::head::HeadState;
 use rtdb_catalog::ForkCap;
 use rtdb_format::event::StoredEvent;
@@ -320,11 +320,8 @@ pub fn file_section<'a>(
     if runs.peek().is_some() {
         return FileSection::Advertised(runs);
     }
-    // A compacted file can lack explicit row positions. Only a known
-    // earlier bound (or the block-numbered catalog) excludes its rows.
-    if sections.last_written.is_some_and(|last| last < key.generation)
-        || matches!(&trie.objects, TrieObjects::Keyed)
-    {
+    // A compacted file can lack explicit row positions. Only a known earlier bound excludes its rows.
+    if sections.last_written.is_some_and(|last| last < key.generation) {
         FileSection::Predates
     } else {
         FileSection::Missing
@@ -603,6 +600,32 @@ mod tests {
     use rtdb_value::index_key::prefix_range;
 
     use super::*;
+
+    #[test]
+    fn only_a_recorded_earlier_row_position_can_exclude_a_file_without_sections() {
+        use rtdb_catalog::proto::publication;
+        use rtdb_value::object::PhysicalObjectName;
+
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+        let object = |sequence| Some(publication::PhysicalObject {
+            name: Some(PhysicalObjectName { sequence, ..producer }.history_name().into()),
+            length: Some(8),
+            ..Default::default()
+        });
+        let file = |last: Option<u64>| CatalogTrie::published(&publication::File {
+            data: object(1), metadata: object(2), trie_key: Some("l01-rc-b05".into()),
+            summary: Some(publication::Summary {
+                positions: last.map(|last| publication::PositionRange { first: Some(1), last: Some(last) }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }).unwrap();
+        let key = SectionKey { table: TableRef::new("public", "docs"), identity: [1; 32], generation: 4 };
+
+        assert!(matches!(file_section(&file(None), &key), FileSection::Missing));
+        assert!(matches!(file_section(&file(Some(4)), &key), FileSection::Missing));
+        assert!(matches!(file_section(&file(Some(3)), &key), FileSection::Predates));
+    }
 
     #[test]
     fn missing_and_damaged_sections_are_repairable_under_the_read_view() {

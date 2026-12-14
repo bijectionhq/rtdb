@@ -2,7 +2,7 @@ use rtdb_format::ipc::pages::ARROW_FILE;
 
 use super::{ScanCursor, absorbed_fixture_snapshot, descriptor_scan, live_table_with_values};
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{event::StoredOperation, batch::build_event_batch, ipc::write_file, metadata::MetadataBuilder};
@@ -47,7 +47,6 @@ async fn recency_at_cut_keeps_the_compacted_historical_winner() -> Result<()> {
     state.apply(&tx.stage()?)?;
 
     let head = state.value();
-    let slug = &head.table_catalog().entry(&table).unwrap().slug;
     let fields = head.live().tables()[&table].column_types();
     let store = memory::writer();
     let mut tries = Vec::new();
@@ -60,11 +59,11 @@ async fn recency_at_cut_keeps_the_compacted_historical_winner() -> Result<()> {
         let (metadata, summary) = builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
         let mut addition = super::published_fixture_trie(&trie, data.len(), sequence);
         addition.metadata = Some(summary);
-        memory::put(&store, &addition.metadata_key(slug)?, &ARROW_FILE, metadata.write()?.into()).await?;
-        memory::put(&store, &addition.data_key(slug)?, &ARROW_FILE, data.into()).await?;
+        memory::put(&store, &addition.metadata_key(), &ARROW_FILE, metadata.write()?.into()).await?;
+        memory::put(&store, &addition.data_key(), &ARROW_FILE, data.into()).await?;
         tries.push(addition);
     }
-    state.add_tries(&BTreeMap::from([(table.clone(), tries)]), superseded)?;
+    state.replace_live_tries(table.clone(), tries)?;
     let compacted = absorbed_fixture_snapshot(&state);
     assert!(compacted.segments(&table).is_empty());
     assert_eq!(compacted.trie_entries(&table).len(), 2);

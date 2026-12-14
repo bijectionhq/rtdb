@@ -28,16 +28,16 @@ mod parallel;
 
 
 async fn visit_trie_iids(
-    context: &QueryContext, storage: Arc<BufferPool>, slug: &TableSlug, trie: &CatalogTrie,
+    context: &QueryContext, storage: Arc<BufferPool>, trie: &CatalogTrie,
     limit: usize, visit: impl FnMut(Iid) -> Result<()>,
 ) -> Result<Option<usize>> {
-    crate::visit_trie_iids(&storage, slug, trie, limit, &context.memory, || context.check_cancelled(), visit).await
+    crate::visit_trie_iids(&storage, trie, limit, &context.memory, || context.check_cancelled(), visit).await
 }
 
 async fn trie_row_count_up_to(
-    context: &QueryContext, storage: Arc<BufferPool>, slug: &TableSlug, trie: &CatalogTrie, limit: usize,
+    context: &QueryContext, storage: Arc<BufferPool>, trie: &CatalogTrie, limit: usize,
 ) -> Result<Option<usize>> {
-    crate::trie_row_count_up_to(&storage, slug, trie, limit, &context.memory, || context.check_cancelled()).await
+    crate::trie_row_count_up_to(&storage, trie, limit, &context.memory, || context.check_cancelled()).await
 }
 
 #[test]
@@ -53,7 +53,9 @@ fn a_point_read_selects_files_by_the_iid_prefixes_their_summaries_record() {
     };
     let file = |seq: u64, part: Vec<u8>, iids: Option<IidPrefixRange>| {
         let key = if part.is_empty() { TrieKey::l0(Version(seq)).unwrap() } else { TrieKey::new(1, None, part, Version(seq)).unwrap() };
-        CatalogTrie { iids, ..CatalogTrie::notification(key, 1, None).unwrap() }
+        let mut descriptor = fixture_descriptor(&key, 1, seq * 2);
+        descriptor.summary = Some(rtdb_catalog::proto::publication::Summary::default().with_iid_prefixes(iids));
+        CatalogTrie::published(&descriptor).unwrap()
     };
     let files = [
         file(1, Vec::new(), Some(IidPrefixRange::covering(iid([0, 0, 0, 1], 0), iid([0, 0, 0, 9], 0)))),
@@ -608,6 +610,10 @@ fn catalogued<'a>(request: &crate::point_read::ScanRequest<'a>, trie: &TrieKey) 
 }
 
 fn published_fixture_trie(key: &TrieKey, data_size: usize, first_object: u64) -> CatalogTrie {
+    CatalogTrie::published(&fixture_descriptor(key, data_size, first_object)).unwrap()
+}
+
+fn fixture_descriptor(key: &TrieKey, data_size: usize, first_object: u64) -> rtdb_catalog::proto::publication::File {
     use rtdb_catalog::proto::publication;
     use rtdb_value::object::PhysicalObjectName;
 
@@ -617,20 +623,19 @@ fn published_fixture_trie(key: &TrieKey, data_size: usize, first_object: u64) ->
         length,
         ..Default::default()
     });
-    CatalogTrie::published(&publication::File {
+    publication::File {
         data: object(first_object, Some(data_size as u64)),
         metadata: object(first_object + 1, None),
         trie_key: Some(key.to_string()),
         ..Default::default()
-    }).unwrap()
+    }
 }
 
 fn fixture_data_key(state: &PartitionState, table: &TableRef) -> ObjectKey {
     let captured = state.value();
     let snapshot = captured.snapshot();
     let trie = fixture_l0(captured.live());
-    let slug = &snapshot.table_entry(table).unwrap().slug;
-    snapshot.trie_catalog().trie(table, &trie).unwrap().data_key(slug).unwrap()
+    snapshot.trie_catalog().trie(table, &trie).unwrap().data_key()
 }
 
 async fn persisted_page_fixture() -> (PartitionState, TableRef, Vec<StoredEvent>, Arc<UnitStore>, usize) {
@@ -639,35 +644,28 @@ async fn persisted_page_fixture() -> (PartitionState, TableRef, Vec<StoredEvent>
 
 #[tokio::test]
 async fn a_published_trie_is_read_under_its_descriptor_object_names() {
-    use rtdb_catalog::proto::publication;
-    use rtdb_value::object::PhysicalObjectName;
-
     let units = MemoryUnits::new();
     let (state, table, events, store, _) = persisted_pages_on(&units, false, false).await;
     let snapshot = state.value().snapshot();
+    let original = snapshot.trie_entries(&table)[0].clone();
+    let data = store.read_object(&original.data_key(), ObjectRead::Whole).await.unwrap();
+    let metadata = store.read_object(&original.metadata_key(), ObjectRead::Whole).await.unwrap();
+    let published = published_fixture_trie(&original.key, data.len(), 32);
+    let stored = rtdb_unit_store::memory::put(&store, &published.data_key(), &ARROW_FILE, data).await.unwrap();
+    assert!(stored.sealed.unwrap().pages >= 3);
+    rtdb_unit_store::memory::put(&store, &published.metadata_key(), &ARROW_FILE, metadata).await.unwrap();
+    units.retire(&original.data_key()).await.unwrap();
+    units.retire(&original.metadata_key()).await.unwrap();
+    state.replace_live_tries(table.clone(), [published.clone()]).unwrap();
+    let snapshot = state.snapshot();
     let slug = snapshot.table_entry(&table).unwrap().slug.clone();
-    let keyed = snapshot.trie_entries(&table).into_iter().find(|trie| trie.key.level() == 0).unwrap().clone();
-    let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
-    let object = |sequence, length| Some(publication::PhysicalObject { sealed: None,
-        name: Some(PhysicalObjectName { sequence, ..producer }.history_name().into()), sha256: Some(vec![0; 32]), length, version: None,
-    });
-    let data = store.read_object(&keyed.data_key(&slug).unwrap(), ObjectRead::Whole).await.unwrap();
-    let metadata = store.read_object(&keyed.metadata_key(&slug).unwrap(), ObjectRead::Whole).await.unwrap();
-    let published = CatalogTrie::published(&publication::File {
-        data: object(1, Some(data.len() as u64)), metadata: object(2, None), trie_key: Some(keyed.key.to_string()), ..Default::default()
-    }).unwrap();
-    let stored = rtdb_unit_store::memory::put(&store, &published.data_key(&slug).unwrap(), &ARROW_FILE, data).await.unwrap();
-    assert!(stored.sealed.unwrap().pages >= 3, "the Arrow data has schema, batch and footer pages under its physical name");
-    rtdb_unit_store::memory::put(&store, &published.metadata_key(&slug).unwrap(), &ARROW_FILE, metadata).await.unwrap();
-    units.retire(&keyed.data_key(&slug).unwrap()).await.unwrap();
-    units.retire(&keyed.metadata_key(&slug).unwrap()).await.unwrap();
     let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
     let (_, execution, _) = descriptor_scan(snapshot, table, Arc::clone(&storage));
     let context = execution.context.as_ref();
     let expected: Vec<_> = events.iter().map(|event| event.iid).collect();
 
     let mut iids = Vec::new();
-    assert_eq!(visit_trie_iids(context, Arc::clone(&storage), &slug, &published, 3, |iid| { iids.push(iid); Ok(()) }).await.unwrap(), Some(3));
+    assert_eq!(visit_trie_iids(context, Arc::clone(&storage), &published, 3, |iid| { iids.push(iid); Ok(()) }).await.unwrap(), Some(3));
     assert_eq!(iids, expected);
     let (lower, upper) = (*expected.iter().min().unwrap(), *expected.iter().max().unwrap());
     use rtdb_fold_persisted::persisted::{trie_events_in, EventSelection};
@@ -703,20 +701,19 @@ async fn a_published_trie_is_read_under_its_descriptor_object_names() {
 async fn spatial_arrow_trie_fallback_visits_iids_and_counts_persisted_events() {
     let (state, table, events, store, _) = persisted_page_fixture().await;
     let snapshot = state.value().snapshot();
-    let slug = snapshot.table_entry(&table).unwrap().slug.clone();
     let trie = snapshot.trie_entries(&table).into_iter().find(|trie| trie.key.level() == 0).unwrap().clone();
     let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
     let (_, execution, _) = descriptor_scan(snapshot, table, Arc::clone(&storage));
     let context = execution.context.as_ref();
     let mut iids = Vec::new();
-    let rows = visit_trie_iids(context, Arc::clone(&storage), &slug, &trie, 3, |iid| {
+    let rows = visit_trie_iids(context, Arc::clone(&storage), &trie, 3, |iid| {
         iids.push(iid);
         Ok(())
     }).await.unwrap();
     assert_eq!(rows, Some(3));
     assert_eq!(iids, events.iter().map(|event| event.iid).collect::<Vec<_>>());
-    assert_eq!(trie_row_count_up_to(context, Arc::clone(&storage), &slug, &trie, 3).await.unwrap(), Some(3));
-    assert_eq!(trie_row_count_up_to(context, storage, &slug, &trie, 2).await.unwrap(), None);
+    assert_eq!(trie_row_count_up_to(context, Arc::clone(&storage), &trie, 3).await.unwrap(), Some(3));
+    assert_eq!(trie_row_count_up_to(context, storage, &trie, 2).await.unwrap(), None);
 }
 
 #[tokio::test]
@@ -724,9 +721,8 @@ async fn spatial_iid_nomination_admits_wide_pages_and_refuses_over_limit_before_
     let (state, table, mut events) = live_table();
     let captured = state.value();
     let snapshot = captured.snapshot();
-    let slug = snapshot.table_entry(&table).unwrap().slug.clone();
     let trie = published_fixture_trie(&fixture_l0(captured.live()), 0, 16);
-    let key = trie.data_key(&slug).unwrap();
+    let key = trie.data_key();
     for (index, event) in events.iter_mut().enumerate() {
         let StoredOperation::Put(document) = &mut event.operation else { panic!("Expected a put") };
         let payload = if index == 0 { "small".into() } else { "payload".repeat(64 << 10) };
@@ -750,11 +746,11 @@ async fn spatial_iid_nomination_admits_wide_pages_and_refuses_over_limit_before_
     let mut visit = |iid| { iids.push(iid); Ok(()) };
 
     let small_pool = Arc::new(BufferPool::new(store, 128 << 10, rtdb_effects::system::monotonic()));
-    assert_eq!(visit_trie_iids(&context, Arc::clone(&small_pool), &slug, &trie, 2, &mut visit).await.unwrap(), None);
-    assert_eq!(visit_trie_iids(&context, small_pool, &slug, &trie, 3, &mut visit).await.unwrap_err().code.name,
+    assert_eq!(visit_trie_iids(&context, Arc::clone(&small_pool), &trie, 2, &mut visit).await.unwrap(), None);
+    assert_eq!(visit_trie_iids(&context, small_pool, &trie, 3, &mut visit).await.unwrap_err().code.name,
         "rtdb.storage/memory-limit");
 
-    assert_eq!(visit_trie_iids(&context, Arc::clone(&storage), &slug, &trie, 3, &mut visit).await.unwrap(), Some(3));
+    assert_eq!(visit_trie_iids(&context, Arc::clone(&storage), &trie, 3, &mut visit).await.unwrap(), Some(3));
     let mut reader = PageReader::new(&storage, key.clone());
     let warmup = MemoryBudget::new(16 << 20);
     let layout = Arc::clone(&reader.open(&warmup).await.unwrap().layout);
@@ -782,7 +778,6 @@ async fn persisted_pages_with_directory(misplaced: bool, publish_directory: bool
 async fn persisted_pages_on(units: &MemoryUnits, misplaced: bool, publish_directory: bool) -> (PartitionState, TableRef, Vec<StoredEvent>, Arc<UnitStore>, usize) {
     let (state, table, events) = live_table();
     let captured = state.value();
-    let table_entry = captured.table_catalog().entry(&table).unwrap();
     let trie = fixture_l0(captured.live());
     let put_fields = captured.live().tables()[&table].column_types().clone();
     let mut builder = MetadataBuilder::new(false, false, rtdb_keys::memory::stats_seed());
@@ -815,11 +810,10 @@ async fn persisted_pages_on(units: &MemoryUnits, misplaced: bool, publish_direct
         addition.metadata_file_size = Some(meta.len() as u64);
         addition.run_index = run_index;
     }
-    let nascent = CatalogTrie::notification("l01-r20200101-b00".parse().unwrap(), 0, None).unwrap();
     let metadata_paging: &dyn rtdb_layout::Paging = if publish_directory { &rtdb_layout::FIXED } else { &ARROW_FILE };
-    rtdb_unit_store::memory::put(&store, &addition.metadata_key(&table_entry.slug).unwrap(), metadata_paging, meta.into()).await.unwrap();
-    rtdb_unit_store::memory::put(&store, &addition.data_key(&table_entry.slug).unwrap(), &ARROW_FILE, data.into()).await.unwrap();
-    state.add_tries(&BTreeMap::from([(table.clone(), vec![addition, nascent])]), Timestamp(200)).unwrap();
+    rtdb_unit_store::memory::put(&store, &addition.metadata_key(), metadata_paging, meta.into()).await.unwrap();
+    rtdb_unit_store::memory::put(&store, &addition.data_key(), &ARROW_FILE, data.into()).await.unwrap();
+    state.replace_live_tries(table.clone(), [addition]).unwrap();
     (state, table, events, store, metadata_charge)
 }
 
@@ -835,7 +829,6 @@ async fn cold_sparse_projection_skips_uncacheable_put_children_and_keeps_arrow_l
         document.insert("unselected".into(), Value::Utf8("x".repeat(128 << 10)));
     }
     let captured = state.value();
-    let table_entry = captured.table_catalog().entry(&table).unwrap();
     let trie = fixture_l0(captured.live());
     let mut put_fields = captured.live().tables()[&table].column_types().clone();
     put_fields.insert("unselected".into(), LogicalType::Scalar(ScalarType::Utf8));
@@ -850,11 +843,10 @@ async fn cold_sparse_projection_skips_uncacheable_put_children_and_keeps_arrow_l
     let mut addition = published_fixture_trie(&trie, data.len(), 16);
     addition.metadata = Some(statistics);
     let store = rtdb_unit_store::memory::writer();
-    rtdb_unit_store::memory::put(&store, &addition.metadata_key(&table_entry.slug).unwrap(), &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
-    let key = addition.data_key(&table_entry.slug).unwrap();
+    rtdb_unit_store::memory::put(&store, &addition.metadata_key(), &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
+    let key = addition.data_key();
     rtdb_unit_store::memory::put(&store, &key, &ARROW_FILE, data.into()).await.unwrap();
-    let nascent = CatalogTrie::notification("l01-r20200101-b00".parse().unwrap(), 0, None).unwrap();
-    state.add_tries(&BTreeMap::from([(table.clone(), vec![addition, nascent])]), Timestamp(200)).unwrap();
+    state.replace_live_tries(table.clone(), [addition]).unwrap();
     let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
     let (mut scan, mut execution, _) = descriptor_scan(absorbed_fixture_snapshot(&state), table, Arc::clone(&storage));
     Arc::make_mut(&mut execution.context).memory = Arc::clone(&memory);
@@ -969,9 +961,9 @@ async fn run_index_point_reads_only_the_prefix_and_reuses_it_for_gathering() {
     let units = MemoryUnits::new();
     let (state, table, events, inner, _) = persisted_pages_on(&units, false, true).await;
     let snapshot = state.value().snapshot();
-    let record = snapshot.trie_catalog().iter_tries(&table).find(|trie| trie.state == TrieState::Live).unwrap();
+    let record = snapshot.trie_catalog().iter_tries(&table).next().unwrap();
     let index = record.run_index.unwrap();
-    let key = record.metadata_key(&snapshot.table_entry(&table).unwrap().slug).unwrap();
+    let key = record.metadata_key();
     let probe = Probe::new();
     let observed = Arc::new(units.reader(|blob| probe.decorate(blob)));
     let storage = Arc::new(BufferPool::new(Arc::clone(&observed), 8 << 20, rtdb_effects::system::monotonic()));
@@ -1140,12 +1132,11 @@ async fn buffered_primary_points_surface_a_page_fault_only_when_the_visitor_reac
     let data = write_file(pages[0].schema().as_ref(), &pages).unwrap();
     let mut stored = published_fixture_trie(&trie, data.len(), 16);
     stored.metadata = Some(statistics);
-    let key = stored.data_key(&entry.slug).unwrap();
-    let metadata_key = stored.metadata_key(&entry.slug).unwrap();
+    let key = stored.data_key();
+    let metadata_key = stored.metadata_key();
     rtdb_unit_store::memory::put(&store, &metadata_key, &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
     rtdb_unit_store::memory::put(&store, &key, &ARROW_FILE, data.into()).await.unwrap();
-    let nascent = CatalogTrie::notification("l01-r20200101-b00".parse().unwrap(), 0, None).unwrap();
-    state.add_tries(&BTreeMap::from([(table.clone(), vec![stored, nascent])]), Timestamp(200)).unwrap();
+    state.replace_live_tries(table.clone(), [stored]).unwrap();
 
     let storage = Arc::new(BufferPool::new(store.clone(), 8 << 20, rtdb_effects::system::monotonic()));
     let snapshot = state.value().snapshot();
@@ -1231,11 +1222,11 @@ async fn primary_point_reads_keep_the_origins_locations_and_exact_keys_of_collid
     let mut addition = published_fixture_trie(&trie, data.len(), 16);
     addition.metadata = Some(summary);
     let store = rtdb_unit_store::memory::writer();
-    let key = addition.data_key(&entry.slug).unwrap();
+    let key = addition.data_key();
     rtdb_unit_store::memory::put(&store, &key, &ARROW_FILE, data.into()).await.unwrap();
-    let metadata_key = addition.metadata_key(&entry.slug).unwrap();
+    let metadata_key = addition.metadata_key();
     rtdb_unit_store::memory::put(&store, &metadata_key, &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
-    state.add_tries(&BTreeMap::from([(table.clone(), vec![addition])]), Timestamp(200)).unwrap();
+    state.replace_live_tries(table.clone(), [addition]).unwrap();
     let storage = Arc::new(BufferPool::new(store, 16 << 20, rtdb_effects::system::monotonic()));
     let snapshot = state.snapshot();
     let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
@@ -1284,9 +1275,9 @@ async fn a_point_read_of_a_fork_ancestors_file_skips_its_assertions_above_the_ca
     let mut addition = published_fixture_trie(&trie, data.len(), 16);
     addition.metadata = Some(summary);
     let store = rtdb_unit_store::memory::writer();
-    rtdb_unit_store::memory::put(&store, &addition.data_key(&entry.slug).unwrap(), &ARROW_FILE, data.into()).await.unwrap();
-    rtdb_unit_store::memory::put(&store, &addition.metadata_key(&entry.slug).unwrap(), &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
-    state.add_tries(&BTreeMap::from([(table.clone(), vec![addition])]), Timestamp(200)).unwrap();
+    rtdb_unit_store::memory::put(&store, &addition.data_key(), &ARROW_FILE, data.into()).await.unwrap();
+    rtdb_unit_store::memory::put(&store, &addition.metadata_key(), &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
+    state.replace_live_tries(table.clone(), [addition]).unwrap();
     let storage = Arc::new(BufferPool::new(store, 16 << 20, rtdb_effects::system::monotonic()));
     let snapshot = state.snapshot();
     let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
@@ -1313,11 +1304,10 @@ async fn point_and_gap_reads_surface_a_missing_data_file_instead_of_declining() 
     let units = MemoryUnits::new();
     let (state, table, events, store, _) = persisted_pages_on(&units, false, false).await;
     let value = state.value();
-    let entry = value.table_catalog().entry(&table).unwrap();
     let trie = fixture_l0(value.live());
     let fixture = value.snapshot();
     let stored = fixture.trie_catalog().trie(&table, &trie).unwrap();
-    units.retire(&stored.data_key(&entry.slug).unwrap()).await.unwrap();
+    units.retire(&stored.data_key()).await.unwrap();
     let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
     let snapshot = value.snapshot();
     let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
@@ -1383,10 +1373,10 @@ async fn gap_nomination_without_entity_history_declines_a_wide_first_page_before
     let inner = Arc::clone(units.writer());
     let mut addition = published_fixture_trie(&trie, bytes.len(), 16);
     addition.metadata = Some(statistics);
-    let data = addition.data_key(&entry.slug).unwrap();
+    let data = addition.data_key();
     rtdb_unit_store::memory::put(&inner, &data, &ARROW_FILE, bytes.into()).await.unwrap();
-    rtdb_unit_store::memory::put(&inner, &addition.metadata_key(&entry.slug).unwrap(), &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
-    state.add_tries(&BTreeMap::from([(table.clone(), vec![addition])]), Timestamp(200)).unwrap();
+    rtdb_unit_store::memory::put(&inner, &addition.metadata_key(), &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
+    state.replace_live_tries(table.clone(), [addition]).unwrap();
 
     let probe = Probe::new();
     let storage = Arc::new(BufferPool::new(Arc::new(units.reader(|blob| probe.decorate(blob))), 1 << 20, rtdb_effects::system::monotonic()));
