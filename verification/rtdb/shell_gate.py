@@ -16359,7 +16359,7 @@ class ShellTests(unittest.TestCase):
         law = "ingress answers a held erase-only seat's suspended refusal, never NotHere"
         for original, replacement in (
             ("if let Some(target) = local()? { return Ok(target); }", "if let Some(target) = local().ok().flatten() { return Ok(target); }"),
-            ("self.residency.wake(db_id, wake).await?", "self.residency.wake(db_id, wake).await.map_err(|_| unavailable())?"),
+            ("self.residency.wake_until(db_id, wake, budget).await?", "self.residency.wake_until(db_id, wake, budget).await.map_err(|_| unavailable())?"),
             ("hold: hold.ok_or_else(unavailable)?,", "hold: self.residency.use_holding_for(db_id, WakeKind::Demand).ok().flatten().ok_or_else(unavailable)?,"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
@@ -20412,7 +20412,9 @@ class ShellTests(unittest.TestCase):
              "MarkRequest { through: through.0, principal: None }",
              "MarkRequest { through: through.0, principal: Some(vec![0; 32]) }"),
             ("The idle requester uses the authenticated Home route and Mark-only request",
-             "dialer.open_idle_owner(&addr, &pool, database).await", "dialer.open_idle_owner(&addr, &pool, DatabaseId::from_log_number(1)).await"),
+             "dialer.open_idle_owner(&member, database, budget).await", "dialer.open_idle_owner(&member, DatabaseId::from_log_number(1), budget).await"),
+            ("The idle requester uses the authenticated Home route and Mark-only request",
+             "route.peer_of(database, budget).await", "route.peer_of(database, DispatchBudget::standard()).await"),
             ("The same owner-time call retries PeerIo at most five times and preserves in-band errors",
              "const HOME_ATTEMPTS: usize = 5;", "const HOME_ATTEMPTS: usize = 6;"),
             ("The same owner-time call retries PeerIo at most five times and preserves in-band errors",

@@ -143,13 +143,15 @@ impl HomeRoute {
     }
 
     /// Membership evidence for the node that writes `db_id` now.
-    pub async fn peer_of(&self, db_id: DatabaseId) -> Result<HomeWriter> {
-        let (pool, log) = self.address_of(db_id).await?;
-        let head = log.database(db_id.uuid()).head().await.map_err(log_error)?;
-        let logkeeper_contract::Head::Hot { writer, .. } = head.value else { return Ok(HomeWriter::Unknown) };
-        let cell = Cell::new(log.scope.cell.as_str());
-        let deadline = tokio::time::Instant::now() + crate::control::ACT_TIMEOUT;
-        Membership::resolve_home_writer(&self.records, &cell, &self.pool, &pool, writer, self.wall.as_ref(), deadline).await
+    pub async fn peer_of(&self, db_id: DatabaseId, budget: crate::lifecycle::DispatchBudget) -> Result<HomeWriter> {
+        let open = async {
+            let (pool, log) = self.address_of(db_id).await?;
+            let head = log.database(db_id.uuid()).head().await.map_err(log_error)?;
+            let logkeeper_contract::Head::Hot { writer, .. } = head.value else { return Ok(HomeWriter::Unknown) };
+            let cell = Cell::new(log.scope.cell.as_str());
+            Membership::resolve_home_writer(&self.records, &cell, &self.pool, &pool, writer, self.wall.as_ref(), budget.deadline()).await
+        };
+        budget.run(open).await.unwrap_or(Ok(HomeWriter::Unknown))
     }
 }
 

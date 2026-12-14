@@ -306,18 +306,6 @@ impl Dialer {
         Ok((self.exchange(stream, addr, request).await?, peer))
     }
 
-    pub(crate) async fn request_member(
-        &self, addr: &str, pool: &rtdb_store::register::Pool, node: &rtdb_store::register::NodeId,
-        key: rtdb_crypto::KeyDigest, request: &Request,
-    ) -> Result<Answer> {
-        let (stream, peer) = self.dial(addr).await?;
-        if peer.role != PoolRole::Member || peer.scope.pool() != pool.as_str()
-            || peer.node.to_string() != node.as_str() || peer.key != key {
-            return Err(Anomaly::from_code(crate::errors::WRITER_MOVING, "The writer address changed; retry"));
-        }
-        self.exchange(stream, addr, request).await
-    }
-
     pub(crate) async fn request_writer_peer(
         &self, member: &crate::membership::WriterPeer, request: &Request, budget: crate::lifecycle::DispatchBudget,
     ) -> Result<Answer> {
@@ -360,16 +348,18 @@ impl Dialer {
 
     pub(crate) async fn open_writer_adapter(
         &self,
-        addr: &str,
-        node: &str,
+        member: &crate::membership::WriterPeer,
         proof: rtdb_crypto::ConnectionProof,
         client_addr: Option<SocketAddr>,
+        budget: crate::lifecycle::DispatchBudget,
     ) -> Result<NetStream> {
-        let (stream, peer) = self.dial_alpn(addr, ADAPTER_ALPN).await?;
-        if !peer.scope.same_pool(&self.identity.scope()) || peer.role != PoolRole::Member || peer.node.to_string() != node {
+        let addr = member.addr();
+        let (stream, peer) = budget.run(self.dial_alpn(addr, ADAPTER_ALPN)).await.ok_or_else(|| unreachable(addr))??;
+        if !peer.scope.same_pool(&self.identity.scope()) || !member.authenticates(&peer, crate::wall_millis(self.wall.as_ref())) {
             return Err(unauthenticated());
         }
-        self.open(stream, addr, ADAPTER_ALPN, &AdapterOpen { proof, client_addr }).await
+        budget.run(self.open(stream, addr, ADAPTER_ALPN, &AdapterOpen { proof, client_addr }))
+            .await.ok_or_else(|| unreachable(addr))?
     }
 
     pub(crate) async fn open_follower_adapter(
@@ -980,24 +970,36 @@ mod tests {
     #[tokio::test]
     async fn a_wrong_authenticated_member_receives_no_fence_recovery_frame() {
         use std::sync::atomic::{AtomicUsize, Ordering};
+        use crate::{membership::{Membership, PoolView}, records::{MemberRecord, MemberRole}, lifecycle::DispatchBudget};
+        use rtdb_store::register::Cell;
 
         #[derive(Default)]
-        struct RecoveryFrames(AtomicUsize);
+        struct RecoveryFrames {
+            framed: AtomicUsize,
+            adapter: AtomicUsize,
+        }
 
         #[async_trait::async_trait]
         impl Handler for RecoveryFrames {
             async fn handle(&self, _: Certified, request: Request, mut stream: NetStream) {
                 assert!(matches!(request, Request::FenceRecovery(_)));
-                self.0.fetch_add(1, Ordering::SeqCst);
+                self.framed.fetch_add(1, Ordering::SeqCst);
                 write_frame(&mut stream, &Answer::FenceRecovery(
                     crate::fences::rebuild::peer::FenceRecoveryAnswer::Resumed,
                 )).await.unwrap();
+            }
+
+            fn serves_adapter(&self) -> bool { true }
+
+            async fn admit_adapter(&self, _: &Certified) -> Result<node::AdapterSession> {
+                self.adapter.fetch_add(1, Ordering::SeqCst);
+                Err(Anomaly::from_code(crate::errors::ADAPTER_RELAY, "The test records the opening"))
             }
         }
 
         let wall = rtdb_effects::system::wall();
         let authority = rtdb_identity::local::LocalAuthority::new(
-            wall.clone(), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb(),
+            wall.clone(), Duration::from_secs(180), rtdb_identity::UrnSubjectCodec::rtdb(),
         ).unwrap();
         let now = wall.now().to_system_time().unwrap();
         let obtain = async |number, pool| {
@@ -1017,7 +1019,8 @@ mod tests {
         let serving = tokio::spawn(serve(
             listener, clock, server.clone(), wall.clone(), received.clone(), cancel.clone(),
         ));
-        let dialer = Dialer::new(net, control, REQUEST_WITHIN, wall).unwrap();
+        let dialer = Dialer::new(net.clone(), control, REQUEST_WITHIN, wall.clone()).unwrap();
+        let adapter = Dialer::new(net.clone(), alternate.clone(), REQUEST_WITHIN, wall.clone()).unwrap();
         let pool = Pool::new("pool-a");
         let node = rtdb_store::register::NodeId::new(uuid::Uuid::from_u128(1).to_string());
         let wrong_node = rtdb_store::register::NodeId::new(uuid::Uuid::from_u128(2).to_string());
@@ -1025,19 +1028,44 @@ mod tests {
         let request = Request::FenceRecovery(crate::fences::rebuild::peer::FenceRecoveryRequest::SealAbsent {
             database: DatabaseId::from_log_number(7), epoch: 1,
         });
+        let budget = DispatchBudget::until(tokio::time::Instant::now() + REQUEST_WITHIN);
+        let now = crate::wall_millis(wall.as_ref());
+        let candidate = |pool: &Pool, node: &rtdb_store::register::NodeId, writer_key| {
+            let membership = Membership::default();
+            let member = MemberRecord {
+                node: node.clone(), instance: Default::default(), zone: "a".into(),
+                role: MemberRole::Node { writer_key, addr: address.clone(), peer_cache: None, cache: None,
+                    schemas: Default::default(), draining: false },
+                expires_at_millis: now + 60_000, utilization: 0.0, writer_append_capacity: None, placement_load: None,
+            };
+            membership.replace(pool, None, Some(PoolView::published(1, now, now + 60_000, vec![member])));
+            membership.published_writer_peer(&Cell::new("cell-a"), pool, writer_key, now).unwrap()
+        };
 
-        for (pool, node, key) in [
+        for (pool, node, writer_key) in [
             (Pool::new("pool-b"), &node, key),
             (pool.clone(), &wrong_node, key),
             (pool.clone(), &node, alternate.key().digest()),
         ] {
-            let error = dialer.request_member(&address, &pool, node, key, &request).await.unwrap_err();
+            let wrong = candidate(&pool, node, writer_key);
+            let error = dialer.request_writer_peer(&wrong, &request, budget).await.unwrap_err();
             assert_eq!(error.code, crate::errors::WRITER_MOVING);
+            assert!(adapter.open_writer_adapter(&wrong, rtdb_crypto::ConnectionProof::Anonymous, None, budget).await.is_err());
         }
-        assert_eq!(received.0.load(Ordering::SeqCst), 0);
-        assert!(matches!(dialer.request_member(&address, &pool, &node, key, &request).await.unwrap(),
+        let selected = candidate(&pool, &node, key);
+        let at_refresh = rtdb_effects::manual::FixedWall::at_micros((now + 60_000) * 1_000);
+        let expired = Dialer::new(net, alternate, REQUEST_WITHIN, at_refresh).unwrap();
+        assert!(expired.open_writer_adapter(&selected, rtdb_crypto::ConnectionProof::Anonymous, None, budget).await.is_err());
+        assert_eq!(received.adapter.load(Ordering::SeqCst), 0);
+        let Err(refusal) = adapter.open_writer_adapter(&selected, rtdb_crypto::ConnectionProof::Anonymous, None, budget).await
+        else { panic!("the recorder always refuses after an opening") };
+        assert_eq!(refusal.code, crate::errors::ADAPTER_RELAY);
+        assert_eq!(received.adapter.load(Ordering::SeqCst), 1);
+
+        assert_eq!(received.framed.load(Ordering::SeqCst), 0);
+        assert!(matches!(dialer.request_writer_peer(&selected, &request, budget).await.unwrap(),
             Answer::FenceRecovery(crate::fences::rebuild::peer::FenceRecoveryAnswer::Resumed)));
-        assert_eq!(received.0.load(Ordering::SeqCst), 1);
+        assert_eq!(received.framed.load(Ordering::SeqCst), 1);
 
         cancel.cancel();
         serving.await.unwrap().unwrap();

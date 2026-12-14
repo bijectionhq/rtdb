@@ -7340,6 +7340,10 @@ Rust regressions and the new static mutation control are written and remain unru
 - pc-d37 Control retirement admission order.
   Run `cargo test --locked -p rtdb-host --features hosted --lib control_retirement_refuses_the_same_unauthorized_order_before_membership` and `cargo test --locked -p rtdb-host --features hosted --lib hosted_pool_retirement_orders_drain_and_close_through_control`.
   Qualify root rotation and lease expiry during the live-member check before dispatching an authorized retirement.
+- pc-d37 remaining writer relay and idle-owner deadline.
+  Run `cargo test --locked -p rtdb-cell --lib a_wrong_authenticated_member_receives_no_fence_recovery_frame`, which also covers adapter opening substitution and publication expiry.
+  Run `cargo test --locked -p rtdb-host --features hosted --test cell a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner` and `cargo test --locked -p rtdb-host --features hosted --test cell the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings`.
+  Qualify repeated idle reconnects after slow Home I/O and claimed scope jobs with a substituted or expired writer candidate.
 ## Erase B Wave 3 · founder opening, CAS predecessor and recorded anchor rotation
 
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib founder_authority`, `cargo test --locked -p rtdb-cell --lib founder_trust_rotation_preserves_historical_openings_and_requires_the_recorded_successor` and `cargo test --locked -p rtdb-cell --lib a_hosted_create_with_no_committed_founder_cannot_birth_a_database`.

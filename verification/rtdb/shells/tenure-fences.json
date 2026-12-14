@@ -22,7 +22,7 @@
         "rust/crates/cell/src/control/fence_recovery.rs"
       ],
       "require": {
-        "both recovery paths send through the selected member identity": "async fn ask_member\\([\\s\\S]*?let answer = self\\.plane\\.dialer\\.request_writer_peer\\(member, request, self\\.budget\\)\\.await\\?;[\\s\\S]*?let key = database\\.hex\\(\\);[\\s\\S]*?self\\.plane\\.edge\\.ranked_writer_peers\\(pool, &key\\)\\.into_iter\\(\\)\\.take\\(CANDIDATES\\)[\\s\\S]*?self\\.ask_member\\(&candidate, &request\\)\\.await[\\s\\S]*?if head\\.head\\.pool != address\\.pool \\|\\| head\\.writer_epoch != home\\.writer_epoch \\{ return Ok\\(None\\); \\}[\\s\\S]*?let HomeWriter::Live\\(member\\) = Membership::resolve_home_writer\\(\\s*self\\.plane\\.desk\\.records\\(\\), self\\.plane\\.desk\\.cell\\(\\), &control_pool, &home\\.pool,\\s*genesis\\.writer, self\\.plane\\.wall\\.as_ref\\(\\), deadline,\\s*\\)\\.await\\? else \\{ return Err\\(registers_unavailable\\(\\)\\) \\};\\s*self\\.ask_member\\(&member, &peer::Request::FenceRecovery\\(request\\)\\)\\.await"
+        "both recovery paths send through the selected member identity": "async fn ask_member\\([\\s\\S]*?let answer = self\\.plane\\.dialer\\.request_writer_peer\\(member, request, self\\.budget\\)\\.await\\?;[\\s\\S]*?let key = database\\.hex\\(\\);[\\s\\S]*?let DispatchResolution::Live\\(targets\\) = self\\.plane\\.edge\\.resolve_dispatch\\(pool, &key, self\\.budget\\)\\.await[\\s\\S]*?targets\\.into_iter\\(\\)\\.take\\(CANDIDATES\\)[\\s\\S]*?self\\.ask_member\\(&candidate, &request\\)\\.await[\\s\\S]*?if head\\.head\\.pool != address\\.pool \\|\\| head\\.writer_epoch != home\\.writer_epoch \\{ return Ok\\(None\\); \\}[\\s\\S]*?let HomeWriter::Live\\(member\\) = Membership::resolve_home_writer\\(\\s*self\\.plane\\.desk\\.records\\(\\), self\\.plane\\.desk\\.cell\\(\\), &control_pool, &home\\.pool,\\s*genesis\\.writer, self\\.plane\\.wall\\.as_ref\\(\\), deadline,\\s*\\)\\.await\\? else \\{ return Err\\(registers_unavailable\\(\\)\\) \\};\\s*self\\.ask_member\\(&member, &peer::Request::FenceRecovery\\(request\\)\\)\\.await"
       }
     },
     {
@@ -30,8 +30,16 @@
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
-        "the selected pool node and writer key are authenticated before exchanging a member frame": "async fn request_member\\([\\s\\S]*?let \\(stream, peer\\) = self\\.dial\\(addr\\)\\.await\\?;\\s*if peer\\.role != PoolRole::Member \\|\\| peer\\.scope\\.pool\\(\\) != pool\\.as_str\\(\\)\\s*\\|\\| peer\\.node\\.to_string\\(\\) != node\\.as_str\\(\\) \\|\\| peer\\.key != key \\{\\s*return Err\\([\\s\\S]*?\\}\\s*self\\.exchange\\(stream, addr, request\\)\\.await",
+        "the selected pool node and writer key are authenticated before exchanging a member frame": "async fn request_writer_peer\\([\\s\\S]*?let \\(stream, peer\\) = budget\\.run\\(self\\.dial\\(addr\\)\\)\\.await\\.ok_or_else\\(dispatch_unavailable\\)\\?\\?;\\s*if !member\\.authenticates\\(&peer, crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\) \\{\\s*return Err\\([\\s\\S]*?\\}\\s*if budget\\.expired\\(\\) \\{ return Err\\(dispatch_unavailable\\(\\)\\); \\}\\s*budget\\.run\\(self\\.exchange\\(stream, addr, request\\)\\)\\.await",
         "the framed TLS dial independently checks the cell": "if peer\\.scope\\.cell != self\\.identity\\.scope\\(\\)\\.cell \\{ return Err\\(unauthenticated\\(\\)\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/membership.rs"
+      ],
+      "require": {
+        "writer evidence checks the exact cell pool role node and key under its freshness limit": "impl WriterPeer \\{[\\s\\S]*?fn authenticates\\(&self, peer: &rtdb_identity::Certified, now: Millis\\) -> bool \\{\\s*now < self\\.valid_before\\s*&& peer\\.scope\\.cell\\.as_str\\(\\) == self\\.cell\\.as_str\\(\\)\\s*&& peer\\.scope\\.pool\\(\\) == self\\.pool\\.as_str\\(\\)\\s*&& peer\\.scope\\.is_data\\(\\)\\s*&& peer\\.role == rtdb_identity::PoolRole::Member\\s*&& peer\\.node\\.to_string\\(\\) == self\\.node\\.as_str\\(\\)\\s*&& peer\\.key == self\\.writer\\s*\\}"
       }
     },
     {

@@ -10,7 +10,7 @@ use rtdb_value::coord::DatabaseId;
 use crate::fences::{FenceEnrollment, FenceEnrollments, FenceLineages, invalid_record, registers_unavailable};
 use crate::fences::rebuild::{FenceHome, FenceHomePresence, FenceLedgerListing, FenceRebuildPools, FenceRebuilder};
 use crate::fences::rebuild::peer::{FenceRecoveryAnswer, FenceRecoveryRequest};
-use crate::membership::{HomeWriter, MemberStatus, Membership, WriterPeer};
+use crate::membership::{HomeWriter, MemberStatus};
 
 use super::*;
 
@@ -84,8 +84,9 @@ impl PoolRecovery<'_> {
         let key = database.hex();
         let request = peer::Request::FenceRecovery(request);
         let mut unavailable = registers_unavailable();
-        if self.budget.expired() { return Err(unavailable); }
-        for candidate in self.plane.edge.ranked_writer_peers(pool, &key).into_iter().take(CANDIDATES) {
+        let DispatchResolution::Live(targets) = self.plane.edge.resolve_dispatch(pool, &key, self.budget).await
+        else { return Err(unavailable) };
+        for candidate in targets.into_iter().take(CANDIDATES) {
             if self.budget.expired() { return Err(unavailable); }
             match self.ask_member(&candidate, &request).await {
                 Ok(answer) => return Ok(answer),

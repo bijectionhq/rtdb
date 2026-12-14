@@ -29,13 +29,16 @@ pub(super) struct OwnerOpen {
 }
 
 impl Dialer {
-    pub(crate) async fn open_idle_owner(&self, member: &WriterPeer, db_id: DatabaseId) -> Result<NetStream> {
+    pub(crate) async fn open_idle_owner(
+        &self, member: &WriterPeer, db_id: DatabaseId, budget: crate::lifecycle::DispatchBudget,
+    ) -> Result<NetStream> {
         let addr = member.addr();
-        let (stream, peer) = self.dial_alpn(addr, IDLE_OWNER_ALPN).await?;
+        let (stream, peer) = budget.run(self.dial_alpn(addr, IDLE_OWNER_ALPN)).await.ok_or_else(|| super::unreachable(addr))??;
         if !member.authenticates(&peer, crate::wall_millis(self.wall.as_ref())) {
             return Err(super::unauthenticated());
         }
-        self.open(stream, addr, IDLE_OWNER_ALPN, &OwnerOpen { db_id, owner: None }).await
+        budget.run(self.open(stream, addr, IDLE_OWNER_ALPN, &OwnerOpen { db_id, owner: None }))
+            .await.ok_or_else(|| super::unreachable(addr))?
     }
 }
 

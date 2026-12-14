@@ -5,7 +5,7 @@ use rtdb_store::register::{Db, NodeId};
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}}, rtdb_effects::WallClock};
 use tokio_util::sync::CancellationToken;
 
-use crate::{decide::Outcome, lifecycle::DispatchBudget, membership::WriterPeer, peer::{self, Answer, Dialer, NodeRef, Request, Verdict}};
+use crate::{decide::Outcome, lifecycle::{DispatchBudget, dispatch_unavailable}, membership::WriterPeer, peer::{self, Answer, Dialer, NodeRef, Request, Verdict}};
 
 use super::{NodePresence, residency::{InUse, Residency, WakeKind, not_held}};
 
@@ -63,28 +63,37 @@ impl Mover {
         }));
         if let Some(target) = local()? { return Ok(target); }
         let AdapterOrigin::Client { proof, remote } = origin else { return Err(unavailable()); };
-        let (verdict, hold) = if let Some(writer) = self.residency.remote_writer(Db(db_id.uuid())).await?
-            && let Some(to) = self.presence.node_of(writer).await
-        {
-            (Verdict::Redirect { to: Some(to) }, None)
-        } else if let Some(wake) = wake {
-            self.residency.wake(db_id, wake).await?
-        } else {
-            return Err(unavailable());
-        };
+        let budget = DispatchBudget::until(tokio::time::Instant::now() + TAKEOVER_WITHIN);
+        let db = Db(db_id.uuid());
+        if let Some(candidate) = self.remote_peer(db, budget).await? {
+            let stream = self.dialer.open_writer_adapter(&candidate, proof, remote, budget).await?;
+            return Ok(AdapterWriter::Peer(stream));
+        }
+        let Some(wake) = wake else { return Err(unavailable()); };
+        let (verdict, hold) = self.residency.wake_until(db_id, wake, budget).await?;
         match verdict {
             Verdict::Accept { .. } => Ok(AdapterWriter::Local {
                 catalog: peer::catalog_name(db_id),
                 hold: hold.ok_or_else(unavailable)?,
             }),
-            Verdict::Redirect { to: Some(NodeRef { node, addr: Some(addr) }) } => {
-                let stream = self.dialer.open_writer_adapter(&addr, &node, proof, remote).await?;
+            Verdict::Redirect { to: Some(NodeRef { node, .. }) } => {
+                let candidate = self.remote_peer(db, budget).await?
+                    .filter(|candidate| candidate.node().as_str() == node.as_str()).ok_or_else(unavailable)?;
+                let stream = self.dialer.open_writer_adapter(&candidate, proof, remote, budget).await?;
                 Ok(AdapterWriter::Peer(stream))
             }
             Verdict::Gone => Err(Anomaly::gone("The database no longer serves in this pool")),
             Verdict::Moved { pool, route_generation } => Err(Anomaly::moved(pool.as_str(), route_generation.0)),
             _ => Err(unavailable()),
         }
+    }
+
+    async fn remote_peer(&self, db: Db, budget: DispatchBudget) -> Result<Option<WriterPeer>> {
+        let Some(writer) = budget.run(self.residency.remote_writer(db)).await.ok_or_else(dispatch_unavailable)??
+        else { return Ok(None) };
+        let member = self.presence.writer_peer(self.residency.seats().cell(), writer, budget.deadline()).await;
+        if budget.expired() { return Err(dispatch_unavailable()); }
+        Ok(member)
     }
 
     /// The peer relay to a follower the pool places `db_id`'s reads on, best placed first: a live, undrained follower
@@ -138,12 +147,11 @@ impl Mover {
 
         let budget = DispatchBudget::until(tokio::time::Instant::now() + TAKEOVER_WITHIN);
         let database = DatabaseId::from(db.0);
-        let (verdict, hold) = self.residency.maintenance_seat(database).await?;
+        let (verdict, hold) = self.residency.maintenance_seat(database, budget).await?;
         let owed = match (verdict, hold) {
             (Verdict::Accept { .. }, Some(hold)) => self.residency.maintain_held(hold, work, self).await?,
             (Verdict::Redirect { to: Some(NodeRef { node, .. }) }, None) => {
-                let Some(writer) = self.residency.remote_writer(db).await? else { return Ok(FireOutcome::Rerouted) };
-                let Some(candidate) = self.presence.writer_peer(self.residency.seats().cell(), writer, budget.deadline()).await
+                let Some(candidate) = self.remote_peer(db, budget).await?
                     .filter(|candidate| candidate.node().as_str() == node.as_str())
                 else { return Ok(FireOutcome::Rerouted) };
                 let request = Request::Maintain { db, work: work.clone() };
@@ -166,11 +174,9 @@ impl Mover {
         &self, db: Db, due: &crate::due::ScopeJobDue,
     ) -> Result<crate::due_runner::node_executor::HoldCloseOutcome> {
         use crate::due_runner::node_executor::HoldCloseOutcome;
-        let Some(writer) = self.residency.remote_writer(db).await? else { return Ok(HoldCloseOutcome::Elsewhere) };
-        let Some(NodeRef { node, addr: Some(addr) }) = self.presence.node_of(writer).await else { return Ok(HoldCloseOutcome::Elsewhere) };
-        let member = rtdb_store::register::NodeId::new(node);
-        let pool = self.residency.seats().pool();
-        match self.dialer.request_member(&addr, pool, &member, writer, &Request::RunScopeJob { db, due: *due }).await? {
+        let budget = DispatchBudget::until(tokio::time::Instant::now() + TAKEOVER_WITHIN);
+        let Some(member) = self.remote_peer(db, budget).await? else { return Ok(HoldCloseOutcome::Elsewhere) };
+        match self.dialer.request_writer_peer(&member, &Request::RunScopeJob { db, due: *due }, budget).await? {
             Answer::ScopeJob(left) => Ok(left),
             Answer::Refused(error) => Err(error),
             _ => Err(not_held()),
@@ -212,7 +218,9 @@ impl Mover {
     /// seal the head to itself. If `to` does not, the database waits for the `awake` timer's failover.
     async fn hand_over(&self, db_id: DatabaseId, candidate: &WriterPeer, budget: DispatchBudget) -> Result<()> {
         let to = candidate.writer();
+        if budget.expired() { return Err(dispatch_unavailable()); }
         self.residency.plan_jobs(db_id).await?;
+        if budget.expired() { return Err(dispatch_unavailable()); }
         if self.residency.acts().move_writer(Db(db_id.uuid()), to).await? != (Outcome::Redirect { writer: to }) { return Ok(()); }
         match self.dialer.request_writer_peer(candidate, &Request::Takeover { db_id }, budget).await? {
             Answer::Verdict(Verdict::Accept { .. }) => Ok(()),

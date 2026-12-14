@@ -27,7 +27,7 @@ use crate::{
     databases::{MemberWorkers, WriterDatabases},
     due_runner::{ControlRegisterDisposal, DueRunner, DueRunnerConfig, DueRunnerParts, NodeDueExecutor, NodeDueParts, NodePoolDueWork},
     lifecycle::{
-        Timing,
+        DispatchBudget, Timing,
         acts::LifecycleActs,
         node_heads::NodeHeads,
         pool_heads::PoolHeads,
@@ -177,32 +177,20 @@ impl NodePresence {
         }
     }
 
-    pub(super) async fn writer_absent(&self, writer: KeyDigest) -> bool {
-        if self.published_writer(writer).is_some() {
+    pub(super) async fn writer_absent(&self, writer: KeyDigest, budget: DispatchBudget) -> bool {
+        let now = crate::wall_millis(self.wall.as_ref());
+        if budget.expired() || self.membership.pool(&self.pool)
+            .is_some_and(|view| matches!(view.by_writer_key(writer, now), MemberStatus::Live(_)))
+        {
             return false;
         }
-        let now = crate::wall_millis(self.wall.as_ref());
-        let deadline = tokio::time::Instant::now() + crate::control::ACT_TIMEOUT;
-        matches!(self.registers.control_records().member_by_writer(&self.pool, writer, || now, deadline).await, Ok(None))
-    }
-
-    pub(super) fn published_writer(&self, writer: KeyDigest) -> Option<NodeRef> {
-        let now = crate::wall_millis(self.wall.as_ref());
-        let view = self.membership.pool(&self.pool)?;
-        let MemberStatus::Live(record) = view.by_writer_key(writer, now) else { return None };
-        Some(NodeRef { node: record.node.to_string(), addr: Some(record.addr().to_owned()) })
+        matches!(self.registers.control_records().member_by_writer(&self.pool, writer, || now, budget.deadline()).await, Ok(None))
     }
 
     /// The member advertising writer key `writer`, as a redirect names it.
-    pub(super) async fn node_of(&self, writer: KeyDigest) -> Option<NodeRef> {
-        if let Some(member) = self.published_writer(writer) {
-            return Some(member);
-        }
-        let now = crate::wall_millis(self.wall.as_ref());
-        let deadline = tokio::time::Instant::now() + crate::control::ACT_TIMEOUT;
-        let record = self.registers.control_records().member_by_writer(&self.pool, writer, || now, deadline).await.ok()??;
-        (record.is_node() && record.expires_at_millis > now)
-            .then(|| NodeRef { node: record.node.to_string(), addr: Some(record.addr().to_owned()) })
+    pub(super) async fn node_of(&self, cell: &Cell, writer: KeyDigest, budget: DispatchBudget) -> Option<NodeRef> {
+        let member = self.writer_peer(cell, writer, budget.deadline()).await?;
+        Some(NodeRef { node: member.node().to_string(), addr: Some(member.addr().to_owned()) })
     }
 
     pub(super) async fn writer_peer(

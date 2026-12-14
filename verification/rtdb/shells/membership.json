@@ -178,7 +178,8 @@
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
-        "the selected writer peer is rechecked after TLS before the framed exchange": "async fn request_writer_peer\\([\\s\\S]*?let addr = member\\.addr\\(\\);\\s*let \\(stream, peer\\) = budget\\.run\\(self\\.dial\\(addr\\)\\)\\.await\\.ok_or_else\\(dispatch_unavailable\\)\\?\\?;\\s*if !member\\.authenticates\\(&peer, crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)\\s*\\{\\s*return Err\\([\\s\\S]*?\\}\\s*if budget\\.expired\\(\\) \\{ return Err\\(dispatch_unavailable\\(\\)\\); \\}\\s*budget\\.run\\(self\\.exchange\\(stream, addr, request\\)\\)\\.await"
+        "the selected writer peer is rechecked after TLS before the framed exchange": "async fn request_writer_peer\\([\\s\\S]*?let addr = member\\.addr\\(\\);\\s*let \\(stream, peer\\) = budget\\.run\\(self\\.dial\\(addr\\)\\)\\.await\\.ok_or_else\\(dispatch_unavailable\\)\\?\\?;\\s*if !member\\.authenticates\\(&peer, crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)\\s*\\{\\s*return Err\\([\\s\\S]*?\\}\\s*if budget\\.expired\\(\\) \\{ return Err\\(dispatch_unavailable\\(\\)\\); \\}\\s*budget\\.run\\(self\\.exchange\\(stream, addr, request\\)\\)\\.await",
+        "a writer adapter opening is sent only to the selected fresh same-pool writer": "async fn open_writer_adapter\\([\\s\\S]*?budget\\.run\\(self\\.dial_alpn\\(addr, ADAPTER_ALPN\\)\\)[\\s\\S]*?if !peer\\.scope\\.same_pool\\(&self\\.identity\\.scope\\(\\)\\) \\|\\| !member\\.authenticates\\(&peer, crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\) \\{\\s*return Err\\(unauthenticated\\(\\)\\);\\s*\\}\\s*budget\\.run\\(self\\.open\\(stream, addr, ADAPTER_ALPN, &AdapterOpen \\{ proof, client_addr \\}\\)\\)"
       }
     },
     {
@@ -187,7 +188,7 @@
       ],
       "require": {
         "planned moves send only to the selected authenticated writer": "async fn hand_over\\([\\s\\S]*?let to = candidate\\.writer\\(\\);[\\s\\S]*?self\\.dialer\\.request_writer_peer\\(candidate, &Request::Takeover \\{ db_id \\}, budget\\)\\.await\\?",
-        "maintenance forwarding binds the current Home writer and redirect node before sending": "let Some\\(writer\\) = self\\.residency\\.remote_writer\\(db\\)\\.await\\?[\\s\\S]*?self\\.presence\\.writer_peer\\(self\\.residency\\.seats\\(\\)\\.cell\\(\\), writer, budget\\.deadline\\(\\)\\)\\.await\\s*\\.filter\\(\\|candidate\\| candidate\\.node\\(\\)\\.as_str\\(\\) == node\\.as_str\\(\\)\\)[\\s\\S]*?let request = Request::Maintain \\{ db, work: work\\.clone\\(\\) \\};\\s*match self\\.dialer\\.request_writer_peer\\(&candidate, &request, budget\\)\\.await\\?"
+        "maintenance forwarding binds the current Home writer and redirect node before sending": "async fn remote_peer\\([\\s\\S]*?budget\\.run\\(self\\.residency\\.remote_writer\\(db\\)\\)[\\s\\S]*?self\\.presence\\.writer_peer\\(self\\.residency\\.seats\\(\\)\\.cell\\(\\), writer, budget\\.deadline\\(\\)\\)\\.await[\\s\\S]*?let Some\\(candidate\\) = self\\.remote_peer\\(db, budget\\)\\.await\\?\\s*\\.filter\\(\\|candidate\\| candidate\\.node\\(\\)\\.as_str\\(\\) == node\\.as_str\\(\\)\\)[\\s\\S]*?let request = Request::Maintain \\{ db, work: work\\.clone\\(\\) \\};\\s*match self\\.dialer\\.request_writer_peer\\(&candidate, &request, budget\\)\\.await\\?"
       },
       "forbid": {
         "the Mover cannot release either framed operation to an address alone": "\\.request\\([^\\n]*Request::(?:Maintain|Takeover)"

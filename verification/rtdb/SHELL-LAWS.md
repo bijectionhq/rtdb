@@ -5761,3 +5761,11 @@ No shared descriptor source changed in S3E.
 | Prior law | Disposition | Binding and mutation controls |
 | --- | --- | --- |
 | The forwarding node must be live and the retirement grant must still be valid before Control dispatches. | Preserved and strengthened to check the grant before querying membership and to recheck the grant before disclosing the membership result or dispatching. | The Cell receipt and membership shells follow the same chain, live-member and dispatch checks. The written two-world regression compares the full peer refusal before and after the forwarding advertisement is present. |
+
+## Home writer relay and caller cutoff
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| The member TLS exchange checks the exact selected cell, pool, role, node and writer key. | MOVED to the shared sealed writer evidence and authenticated frame release. The last raw address-and-identity peer dispatch was removed. | The tenure-fence and membership shells bind both the exact identity comparison and its position before the exchange. The recovery transport fixture also exercises the adapter opening with a substituted member and publication expiry. |
+| Idle requests use the original authenticated Home protocol, retry only peer I/O, and deliver an in-band refusal exactly. | Preserved with one caller cutoff across Home resolution, TLS and each Mark attempt. | The existing Mark-only and exact opening checks remain. The added mutant creates a fresh budget in Home lookup. The integration control also resolves an already held writer at its caller cutoff and expects Unknown. |
+| Maintenance and scope jobs require the established claim and local serving seat. | Preserved. Forwarding authenticates the exact current writer before sending either existing private frame. | The wire and deciding receiver law remain bound. |

@@ -46,6 +46,7 @@ async fn head(node: &Node, db: Db) -> Head {
 async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
     use rtdb_cell::{
         head_access::{IdleBeacon, RemoteIdleBeacon, SealedChangesReader},
+        lifecycle::DispatchBudget,
         membership::HomeWriter,
         peer::Dialer,
         pool_reads::HomeRoute,
@@ -67,7 +68,10 @@ async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
     let dial = Dialer::new(network, reader.identity().clone(), Duration::from_secs(10), Arc::clone(effects.wall())).unwrap();
     let pool = reader.pool();
     let route = Arc::new(HomeRoute::new(pool.clone(), reader.log().clone(), reader.registers().control_records(), Arc::clone(effects.wall())));
-    let HomeWriter::Live(member) = route.peer_of(database).await.unwrap() else { panic!("Home writer was unresolved") };
+    let cutoff = tokio::time::Instant::now();
+    assert!(matches!(route.peer_of(database, DispatchBudget::until(cutoff)).await.unwrap(), HomeWriter::Unknown));
+    let budget = DispatchBudget::until(cutoff + Duration::from_secs(10));
+    let HomeWriter::Live(member) = route.peer_of(database, budget).await.unwrap() else { panic!("Home writer was unresolved") };
     assert_eq!(member.pool(), &pool);
 
     let beacon = Arc::new(RemoteIdleBeacon::new(route, dial));
@@ -93,7 +97,7 @@ async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
-    use rtdb_cell::{membership::HomeWriter, peer, peer_protocol, pool_reads::HomeRoute};
+    use rtdb_cell::{lifecycle::DispatchBudget, membership::HomeWriter, peer, peer_protocol, pool_reads::HomeRoute};
     use rtdb_identity::{NodeIdentity, PeerPolicy};
     use rtdb_net::{NetStream, TcpNetwork, dial_name};
     use rtdb_value::{coord::DatabaseId, error::Result};
@@ -111,7 +115,8 @@ async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
     let effects = rtdb_effects::system::effects();
     let net = TcpNetwork::new(Arc::clone(effects.monotonic()));
     let route = HomeRoute::new(reader.pool(), reader.log().clone(), reader.registers().control_records(), Arc::clone(effects.wall()));
-    let HomeWriter::Live(member) = route.peer_of(database).await.unwrap() else { panic!("Home writer was unresolved") };
+    let budget = DispatchBudget::until(tokio::time::Instant::now() + Duration::from_secs(10));
+    let HomeWriter::Live(member) = route.peer_of(database, budget).await.unwrap() else { panic!("Home writer was unresolved") };
     let address = member.addr();
     let open = async |identity: &NodeIdentity, db_id: DatabaseId, shard: Option<u32>| -> Result<NetStream> {
         let within = Duration::from_secs(10);

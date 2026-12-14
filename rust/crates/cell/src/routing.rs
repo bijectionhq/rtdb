@@ -145,10 +145,6 @@ impl CellRouter {
             .flat_map(|snapshot| snapshot.rank(key, crate::wall_millis(self.wall.as_ref()), self.schemas.as_ref()))
     }
 
-    pub(crate) fn ranked_writer_peers(&self, pool: &Pool, key: &str) -> Vec<WriterPeer> {
-        self.membership.ranked_writer_peers(&self.cell, pool, key, crate::wall_millis(self.wall.as_ref()), self.schemas.as_ref())
-    }
-
     pub(crate) async fn resolve_dispatch(&self, pool: &Pool, key: &str, budget: DispatchBudget) -> DispatchResolution {
         let query = DispatchQuery { cell: &self.cell, pool, key, schemas: self.schemas.as_ref() };
         self.membership.resolve_dispatch(&self.registers, &self.wall, query, budget).await

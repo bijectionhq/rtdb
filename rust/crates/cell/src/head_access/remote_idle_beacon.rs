@@ -11,7 +11,7 @@ use tonic::{Request, Status, transport::{Channel, Endpoint}};
 use tonic_prost::ProstCodec;
 
 use super::IdleBeacon;
-use crate::{membership::HomeWriter, peer::{Dialer, idle_owner::MAX_MESSAGE_BYTES}, pool_reads::HomeRoute};
+use crate::{lifecycle::DispatchBudget, membership::HomeWriter, peer::{Dialer, idle_owner::MAX_MESSAGE_BYTES}, pool_reads::HomeRoute};
 
 const HOME_ATTEMPTS: usize = 5;
 const HOME_UNREACHABLE: Code = Code::new("rtdb.shard/home-unreachable", Kind::Unavailable(UnavailableKind::PeerIo));
@@ -27,17 +27,17 @@ pub struct RemoteIdleBeacon {
 impl RemoteIdleBeacon {
     pub fn new(route: Arc<HomeRoute>, dialer: Dialer) -> Self { Self { route, dialer } }
 
-    fn channel(&self, database: DatabaseId) -> Channel {
+    fn channel(&self, database: DatabaseId, budget: DispatchBudget) -> Channel {
         let route = Arc::clone(&self.route);
         let dialer = self.dialer.clone();
         let connector = tower::service_fn(move |_: http::Uri| {
             let route = Arc::clone(&route);
             let dialer = dialer.clone();
             async move {
-                let HomeWriter::Live(member) = route.peer_of(database).await.map_err(|error| io::Error::other(error.to_string()))? else {
+                let HomeWriter::Live(member) = route.peer_of(database, budget).await.map_err(|error| io::Error::other(error.to_string()))? else {
                     return Err(io::Error::other("No node advertises the home of the database"));
                 };
-                dialer.open_idle_owner(&member, database).await
+                dialer.open_idle_owner(&member, database, budget).await
                     .map(hyper_util::rt::TokioIo::new).map_err(io::Error::other)
             }
         });
@@ -48,13 +48,17 @@ impl RemoteIdleBeacon {
 #[async_trait::async_trait]
 impl IdleBeacon for RemoteIdleBeacon {
     async fn request(&self, database: DatabaseId, through: Version) -> Result<Version> {
-        let channel = self.channel(database);
+        let budget = DispatchBudget::standard();
+        let channel = self.channel(database, budget);
+        let expired = || Anomaly::from_code(HOME_UNREACHABLE, "The idle-owner request reached its deadline");
         let mut tried = 1;
         loop {
-            match idle_owner_time(channel.clone(), through).await {
+            match budget.run(idle_owner_time(channel.clone(), through)).await.ok_or_else(expired)? {
                 Err(error) if matches!(error.kind, Kind::Unavailable(UnavailableKind::PeerIo)) && tried < HOME_ATTEMPTS => {
                     tried += 1;
-                    tokio::time::sleep(Duration::from_millis(10u64 << tried.min(6))).await;
+                    if !budget.retry_after(Duration::from_millis(10u64 << tried.min(6))).await {
+                        return Err(expired());
+                    }
                 }
                 answer => return answer,
             }
