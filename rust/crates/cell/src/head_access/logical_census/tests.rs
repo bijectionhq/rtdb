@@ -318,7 +318,7 @@ async fn logical_census_compares_register_revisions_separately_from_retired_writ
     let fixture = Fixture::new().await;
     let head = fixture.log.head().await.unwrap();
     let next_revision = head.version.0 + 1;
-    let standing = Standing::Live { service: Service::Serving { retired_through: next_revision }, quarantine: None };
+    let standing = Standing::Live { service: Service::Serving { retired_through: next_revision, resumed: None }, quarantine: None };
     let head = fixture_standing(&fixture.log, head, &standing).await;
     assert_eq!(next_revision, head.version.0);
     assert_docs(fixture.census(head.version).await, &head, 0);
@@ -483,7 +483,16 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     assert!(source_seats.held(db).is_none());
     assert_eq!(source.wake(db, false, SeatKind::Serving).await.unwrap_err().code.name, rtdb_value::error::SUSPENDED);
     let expected = TerminalCut { position: cut.head_position, time_micros: cut.time_micros };
-    assert!(matches!(source.resume(db, epoch, expected, crate::due::DueSet::empty()).await.unwrap(), LifecycleOutcome::Resumed { .. }));
+    let resume_order = crate::standing::ResumeOrder {
+        key: crate::records::ReceiptKey { issued_at_millis: 1, principal: "fixture".into(), key: "resume".into() },
+        fingerprint: [2; 32], retry_key: vec![1; 16],
+    };
+    registers.control_records().begin_receipt(&from, &resume_order.key, &crate::records::ReceiptRecord {
+        request_fingerprint: resume_order.fingerprint, planned: None, fork_expires_at: None, drop_plan: None,
+        outcome: None, issued_at_millis: 1,
+    }).await.unwrap().unwrap();
+    assert!(matches!(source.resume(db, epoch, expected, resume_order, crate::due::DueSet::empty()).await.unwrap(), LifecycleOutcome::Resumed { .. }));
+
 
     let epoch = from_db.observe_head().await.unwrap().writer_epoch;
     let retry_key = vec![5; 16];
@@ -705,7 +714,7 @@ async fn logical_census_fences_the_first_batch_after_a_wake_and_after_a_resume()
     shared_logs.replace_keepers(30_000);
     let mut writer = shared_logs.writer(database, 1).await.unwrap();
     let resumed_head = fixture.log.head().await.unwrap();
-    let serving = Standing::Live { service: Service::Serving { retired_through: scope.writer_epoch }, quarantine: None };
+    let serving = Standing::Live { service: Service::Serving { retired_through: scope.writer_epoch, resumed: None }, quarantine: None };
     fixture_standing(&fixture.log, resumed_head, &serving).await;
 
     writer.transact(put(3, 3, "after resume")).await.unwrap();

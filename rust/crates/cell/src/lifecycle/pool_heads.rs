@@ -465,6 +465,32 @@ impl PoolHeads {
             format!("{db}: the log could not settle a seal's outcome; retry")))
     }
 
+    pub(super) async fn resume_control(
+        &self, db: Db, expected_version: u64, next: &Standing, finishing: bool,
+    ) -> Result<SealOutcome> {
+        let log = self.log(db);
+        let observed = log.observe_head().await.map_err(log_error)?;
+        log.require_not_moving(&observed.head).await.map_err(log_error)?;
+        rtdb_log::checked_head(&log, &observed.head.value)?;
+        if observed.head.version.0 != expected_version { return Err(head_moved(db, "the Resume predecessor changed")); }
+        let current = Standing::read_live(&log, &observed.head).await?;
+        current.require_unquarantined(db)?;
+        let changed = if finishing {
+            let Standing::Live { service: crate::standing::Service::Resuming { selected, .. }, .. } = &current else {
+                return Err(terminal_unsettled());
+            };
+            if observed.writer_epoch != selected.successor_epoch || !matches!(&observed.head.value, Head::Hot { .. }) {
+                return Err(head_moved(db, "the selected Resume successor is not installed"));
+            }
+            log.complete_resume(&observed, next.encode()?).await
+        } else {
+            log.begin_resume(&observed, next.encode()?).await
+        }.map_err(rtdb_log::write_error)?;
+        Ok(SealOutcome::Sealed {
+            version: changed.version.0, lsn: changed.value.recorded().0, writer_epoch: observed.writer_epoch,
+        })
+    }
+
     pub(super) async fn record_quarantine(&self, db: Db, mark: crate::standing::Quarantine) -> Result<SealOutcome> {
         use crate::standing::StandingEvent;
 
@@ -486,8 +512,25 @@ impl PoolHeads {
             });
         }
         let current = Standing::read_live(&local, &observed.head).await?;
-        let next = current.step(StandingEvent::RecordQuarantine(mark))
+        let mut next = current.step(StandingEvent::RecordQuarantine(mark))
             .map_err(crate::standing::StandingRefusal::into_anomaly)?;
+        if let Standing::Live { service: crate::standing::Service::Resuming { identity, retired_through, selected }, quarantine } = &next {
+            if matches!(&observed.head.value, Head::Cold(_)) {
+                let version = observed.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
+                next = Standing::Live {
+                    service: crate::standing::Service::Suspended {
+                        identity: identity.clone(), fence: selected.fence,
+                        cut: crate::standing::SuspensionCut { head_version: version, ..selected.cut },
+                        verified_through: selected.verified_through, non_erase_at: None, retired_through: *retired_through,
+                    },
+                    quarantine: *quarantine,
+                };
+            }
+            let changed = local.quarantine_resume(&observed, next.encode()?).await.map_err(rtdb_log::write_error)?;
+            return Ok(SealOutcome::Sealed {
+                version: changed.version.0, lsn: changed.value.recorded().0, writer_epoch: observed.writer_epoch,
+            });
+        }
         self.commit_standing(db, observed.head.version.0, &next).await
     }
 

@@ -211,6 +211,7 @@ pub enum LifecycleRequest {
         db: Db,
         suspended_epoch: u64,
         expected_cut: TerminalCut,
+        retry_key: Vec<u8>,
     },
     MovePool {
         name: Option<DatabaseName>,
@@ -587,7 +588,7 @@ pub enum LifecycleAct {
         retry_digest: [u8; 32],
     },
     Suspend { name: DatabaseName, db: Db, identity: SuspensionId },
-    Resume { db: Db, suspended_epoch: u64, expected_cut: TerminalCut },
+    Resume { db: Db, suspended_epoch: u64, expected_cut: TerminalCut, order: crate::standing::ResumeOrder },
     /// The source pool's half of a pool move: `End{Moved{to_pool}}`.
     MovePool { db: Db, to_pool: Pool, authority: MoveAuthority },
     /// The destination pool's half of a pool move: adopt what `from_pool` ended and bind `name` there.

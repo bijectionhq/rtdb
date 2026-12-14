@@ -55,10 +55,17 @@ impl ActDispatcher for RecordingDispatcher {
                 identity,
                 cut: SuspensionCut { head_position: 5, head_version: 3, time_micros: Some(500), frame_digest: None },
             }),
-            LifecycleAct::Resume { db, expected_cut, .. } => Ok(LifecycleOutcome::Resumed {
+            LifecycleAct::Resume { db, expected_cut, order, .. } => Ok(LifecycleOutcome::Resumed {
                 identity: SuspensionId { database_id: db.0, writer_epoch: 2, retry_key: vec![1; 16] },
                 successor_epoch: 3,
                 resumed_position: expected_cut.position,
+                evidence: Box::new(rtdb_cell::records::ResumeEvidence {
+                    pool: pool.clone(), retry_key: order.retry_key,
+                    suspension: SuspensionCut { head_position: 5, head_version: 3, time_micros: Some(500), frame_digest: None },
+                    cut: SuspensionCut { head_position: expected_cut.position, head_version: 4,
+                        time_micros: expected_cut.time_micros, frame_digest: None },
+                    fence_sealed: None, sealed: None,
+                }),
             }),
             other => panic!("unexpected act in hosted lifecycle test: {other:?}"),
         }

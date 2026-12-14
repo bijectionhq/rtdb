@@ -260,6 +260,35 @@ async fn keeper_move_freezes_head_writes_at_both_pools_and_preserves_the_cut() {
     assert!(matches!(target.seal(published.version, wake).await.unwrap(), Sealed::Hot { .. }));
 }
 
+#[tokio::test(start_paused = true)]
+async fn keeper_resume_seats_only_its_selected_predecessor_and_keeps_standing_through_the_hot_seal() {
+    let cell = CellId::new("cell").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let tier = tier(&keepers, &cell, &pool, &cell);
+    let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+        .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(74));
+    log.create(Bytes::from_static(b"root")).await.unwrap();
+    let cold = log.observe_head().await.unwrap();
+    let pending = Bytes::from_static(b"verified resume");
+    log.begin_resume(&cold, pending.clone()).await.unwrap();
+    let selected = log.observe_head().await.unwrap();
+    assert_eq!(selected.head.version.0, cold.head.version.0 + 1);
+    assert_eq!(selected.head.value, cold.head.value);
+    assert_eq!(log.control_annex(&selected.head).await.unwrap(), pending);
+    let wake = Next::Hot { checkpoint: None, last_allowed: None };
+    assert!(matches!(log.seal(selected.head.version, wake).await,
+        Err(WriteError::Definite(Refusal::JudgeRefused { code, .. })) if code == crate::errors::RESUMING.name));
+    assert!(log.resume_seat_at(&cold).await.is_err());
+    let Sealed::Hot { writer, .. } = log.resume_seat_at(&selected).await.unwrap() else { panic!("expected the selected writer"); };
+    let installed = log.observe_head().await.unwrap();
+    assert_eq!(installed.writer_epoch, selected.head.version.0 + 1);
+    assert_eq!(log.control_annex(&installed.head).await.unwrap(), pending);
+    assert_eq!(log.complete_resume(&installed, Bytes::from_static(b"completed")).await.unwrap().version.0, installed.writer_epoch + 1);
+    assert_eq!(log.observe_head().await.unwrap().writer_epoch, installed.writer_epoch);
+    drop(writer);
+}
+
 fn deterministic<T>(future: impl std::future::Future<Output = T>) -> T {
     rtdb_effects::deterministic::DeterministicEffects::new(
         rtdb_effects::deterministic::Seed(0),

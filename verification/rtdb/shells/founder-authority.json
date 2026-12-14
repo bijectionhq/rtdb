@@ -23,7 +23,7 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "the head binds its logical predecessor from its keeper seal and retains it across physical rolls": "(?s)pub fn epoch_predecessor.*?epoch == self.writer_epoch && matches!\\(&self.head.value, Head::Hot \\{ \\.\\. \\}\\).*?Head::Hot \\{ genesis, \\.\\. \\} => Some\\(\\(epoch, genesis.predecessor.digest\\(\\)\\)\\).*?let birth = if roll.is_none\\(\\) \\{ birth.after_seal\\(&next.head, epoch\\) \\} else \\{ birth \\};\\s*let encoded = encode_with_birth\\(epoch, cut, &bytes, birth, next\\.version\\);"
+        "the head binds its logical predecessor from its keeper seal and retains it across physical rolls": "(?s)pub fn epoch_predecessor.*?epoch == self.writer_epoch && matches!\\(&self.head.value, Head::Hot \\{ \\.\\. \\}\\).*?Head::Hot \\{ genesis, \\.\\. \\} => Some\\(\\(epoch, genesis.predecessor.digest\\(\\)\\)\\).*?let birth = if roll.is_none\\(\\) \\{ birth.after_seal\\(&next.head, epoch\\) \\} else \\{ birth \\};.*?let encoded = encode_with_birth\\(epoch, cut, &bytes, birth, next\\.version\\);"
       }
     },
     {

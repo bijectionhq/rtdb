@@ -480,7 +480,7 @@ impl Seats {
         self.cut_seal_at_observation(db, &self.log(db), &observed, at).await
     }
 
-    async fn cut_seal_at_observation(
+    pub(super) async fn cut_seal_at_observation(
         &self, db: Db, log: &DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation, at: Lsn,
     ) -> Result<Option<WriterSeal>> {
         if let Some((genesis, seal)) = log.seal_holding_from(observed, at).await.map_err(log_error)? {

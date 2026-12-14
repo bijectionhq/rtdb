@@ -1019,7 +1019,7 @@ mod tests {
             assert!(high.rows.is_empty() && high.watermark.is_none());
         }
 
-        let resumed = Standing::Live { service: Service::Serving { retired_through: epoch }, quarantine: None };
+        let resumed = Standing::Live { service: Service::Serving { retired_through: epoch, resumed: None }, quarantine: None };
         log.compare_control_annex(suspended_head.clone(), resumed.encode().unwrap()).await.unwrap();
 
         assert!(fire(&registers, &pool_log, &due_marker).await.unwrap());

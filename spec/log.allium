@@ -295,6 +295,18 @@ rule EquivocationQuarantinesDatabase {
         seat.fenced = true
 }
 
+rule ResumeInstallsTheSelectedKeeperEpoch {
+    -- BeginResume fixes the Cold predecessor and chosen successor epoch in the keeper register.
+    -- The exact Resume may install its Hot seat while fresh ordinary head edits remain blocked.
+    -- The authenticated Hot head witnesses the installation even if the request lost the seat reply.
+    -- Completing that same transition keeps the installed epoch while publishing Serving and the original Resume evidence.
+    when: ResumeSeatInstalled(log, seat)
+    requires: not log.terminal_sealed
+
+    ensures:
+        log.active_segment = seat.segment
+}
+
 rule KeepPreparedMoveHeadFrozen {
     -- The keeper CAS selects the exact Move identity at Park or installs it on an already Cold predecessor.
     -- The same checked register tag excludes unrelated annex edits, restores, new seats, terminal transitions and checkpoint publication.

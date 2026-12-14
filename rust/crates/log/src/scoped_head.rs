@@ -51,6 +51,7 @@ struct ActiveScopes {
     parks: Vec<(u64, ParkBinding)>,
     terminal: Vec<(u64, DbRef, Ending, PreparedTerminal)>,
     moves: Vec<(u64, DbRef, HeadVersion)>,
+    resumes: Vec<(u64, DbRef, HeadVersion)>,
     restore_row_deadlines: Vec<(u64, DbRef, RowDeadlineRoots)>,
     fork_row_deadlines: Vec<(u64, DbRef, Digest32, RowDeadlineRoots)>,
     seal_read_heads: Vec<(u64, ObservedRegister)>,
@@ -77,6 +78,7 @@ enum ScopeKind {
     ParkCut,
     Terminal,
     Move,
+    Resume,
     RestoreRowDeadlines,
     ForkRowDeadlines,
     SealReadHead,
@@ -98,6 +100,7 @@ impl Drop for ScopedHeadGuard {
             ScopeKind::ParkCut => scopes.parks.retain(|(id, _)| *id != self.id),
             ScopeKind::Terminal => scopes.terminal.retain(|(id, ..)| *id != self.id),
             ScopeKind::Move => scopes.moves.retain(|(id, _, _)| *id != self.id),
+            ScopeKind::Resume => scopes.resumes.retain(|(id, _, _)| *id != self.id),
             ScopeKind::RestoreRowDeadlines => scopes.restore_row_deadlines.retain(|(id, _, _)| *id != self.id),
             ScopeKind::ForkRowDeadlines => scopes.fork_row_deadlines.retain(|(id, _, _, _)| *id != self.id),
             ScopeKind::SealReadHead => scopes.seal_read_heads.retain(|(id, _)| *id != self.id),
@@ -515,6 +518,21 @@ impl ScopedHeadRegisters {
         scopes.moves.iter().any(|(_, target, expected)| target == db && *expected == version)
     }
 
+    pub(crate) fn scope_resume(&self, db: DbRef, version: HeadVersion) -> ReadResult<ScopedHeadGuard> {
+        let mut scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if scopes.resumes.iter().any(|(_, target, _)| target.same_database(&db)) {
+            return Err(Refusal::Busy);
+        }
+        let id = Self::alloc_scope_id(&mut scopes);
+        scopes.resumes.push((id, db, version));
+        Ok(ScopedHeadGuard { scopes: Arc::clone(&self.scopes), kind: ScopeKind::Resume, id })
+    }
+
+    fn resume_admitted(&self, db: &DbRef, version: HeadVersion) -> bool {
+        let scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        scopes.resumes.iter().any(|(_, target, expected)| target == db && *expected == version)
+    }
+
     fn alloc_scope_id(scopes: &mut ActiveScopes) -> u64 {
         scopes.next_id = scopes.next_id.wrapping_add(1);
         scopes.next_id
@@ -639,7 +657,7 @@ impl ScopedHeadRegisters {
         &self, db: &DbRef, observed: &HeadObservation, expected_move: Option<Uuid>, next: ControlDigest,
     ) -> WriteResult<Versioned<Head>> {
         let register = observed.register.as_ref().ok_or(Refusal::InvalidBasis)?;
-        let mut record = HeadRecord::decode(&register.raw).ok_or(Refusal::Corrupted)?;
+        let record = HeadRecord::decode(&register.raw).ok_or(Refusal::Corrupted)?;
         if record.db != *db || !matches!(&record.head, Head::Cold(_)) || record.version != observed.head.version {
             return Err(Refusal::InvalidBasis.into());
         }
@@ -650,6 +668,30 @@ impl ScopedHeadRegisters {
                 None => Refusal::HeadMoved { current: Box::new(observed.head.clone()) },
             }.into());
         }
+        self.commit_exact_control(db, observed, next).await
+    }
+
+    pub(crate) async fn compare_resume_control(
+        &self, db: &DbRef, observed: &HeadObservation, expected_pending: bool, next: ControlDigest,
+    ) -> WriteResult<Versioned<Head>> {
+        use crate::head_annex::ControlKind;
+        let annex = HeadAnnex::decode(&observed.head.annex).ok_or(Refusal::Corrupted)?;
+        if let Some((id, _)) = self.move_control(db, &observed.head).await? { return Err(move_refusal(id).into()); }
+        let pending = annex.control_digest.is_some_and(|control| control.kind == ControlKind::Resume);
+        if pending != expected_pending || matches!(&observed.head.value, Head::End { .. })
+            || !expected_pending && !matches!(&observed.head.value, Head::Cold(_))
+        {
+            return Err(Refusal::InvalidBasis.into());
+        }
+        self.commit_exact_control(db, observed, next).await
+    }
+
+    async fn commit_exact_control(
+        &self, db: &DbRef, observed: &HeadObservation, next: ControlDigest,
+    ) -> WriteResult<Versioned<Head>> {
+        let register = observed.register.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let mut record = HeadRecord::decode(&register.raw).ok_or(Refusal::Corrupted)?;
+        if record.db != *db || record.version != observed.head.version { return Err(Refusal::InvalidBasis.into()); }
         let mut annex = self.open_annex(db, &record.annex).await.map_err(read_error)?;
         if annex.row_deadline_append.is_some() {
             return Err(Refusal::Busy.into());
@@ -682,6 +724,10 @@ impl ScopedHeadRegisters {
         if &tag != expected { return Err(RegisterError::Lost); }
         let base = PendingRestore::decode(&bytes).map_or(bytes.as_ref(), |pending| pending.base);
         let (head, ..) = decode(base).ok_or_else(malformed)?;
+        let annex = HeadAnnex::decode(&head.annex).ok_or_else(malformed)?;
+        if annex.control_digest.is_some_and(|control| control.kind == crate::head_annex::ControlKind::Resume) {
+            return Err(RegisterError::Refused { code: crate::errors::RESUMING.name.to_owned(), detail: "The keeper has selected a Resume".into() });
+        }
         let db = head.db.clone();
         if let Some((id, _)) = self.move_control(&db, &head.into()).await.map_err(|error| {
             match error {
@@ -1587,8 +1633,18 @@ impl ScopedHeadRegisters {
                 (None, _, _) => next.version.0,
             };
             let birth = if roll.is_none() { birth.after_seal(&next.head, epoch) } else { birth };
+            let resumed = if let Some((current, ..)) = before.as_ref() {
+                let prior = HeadAnnex::decode(&current.annex).ok_or_else(malformed)?;
+                prior.control_digest.is_some_and(|control| control.kind == crate::head_annex::ControlKind::Resume)
+                    && self.resume_admitted(&next.db, current.version)
+                    && current.db == next.db && current.annex == next.annex
+                    && current.version.0.checked_add(1) == Some(next.version.0)
+                    && matches!((&current.head, &next.head), (Head::Cold(_), Head::Hot { .. }))
+            } else {
+                false
+            };
             let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version);
-            if before.as_ref().is_some_and(|(current, ..)| current.db.pool != next.db.pool)
+            if resumed || before.as_ref().is_some_and(|(current, ..)| current.db.pool != next.db.pool)
                 && self.move_admitted(&next.db, HeadVersion(next.version.0.checked_sub(1).ok_or_else(malformed)?))
             {
                 return self.commit_head(key, encoded, condition).await;

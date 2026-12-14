@@ -887,10 +887,12 @@ rule ResumeDatabaseWithCas {
     -- The request fingerprint binds the suspended writer epoch, physical position and optional recorded time.
     -- Fresh admission compares that scope and cut against one head observation.
     -- The observed register revision is the internal CAS operand.
-    -- An erase-only seat cannot satisfy the successor seating step.
-    -- Resume reports the installed writer epoch, and ordinary head scope opens only after completion.
-    -- Amendment 8 & Amendment 7: Resume requires mandatory expected_head CAS, retires the suspension writer_epoch with successor epoch + 1,
-    -- and makes deferred row deadlines eligible to fire once.
+    -- A parked erase-only seat carries its verified erase extent and highest retired writer epoch.
+    -- BeginResume selects the original keyed order, fence, verified parked extent and successor epoch by exact keeper CAS before seating.
+    -- The exact Hot seal retains that decision and witnesses the installed successor.
+    -- A competing Resume receives retryable busy while the original order is pending.
+    -- Completion keeps the original scope, cut, and seals available to its desk receipt.
+    -- Ordinary head scope opens and deferred row deadlines become eligible only after completion.
     when: DatabaseResumed(db, expected_head)
     requires: db.standing == suspended and expected_head == db.head_version
 

@@ -716,7 +716,7 @@ pub use members::{
 };
 
 mod receipts;
-pub use receipts::{RetryId, LifecycleOutcome, ForkRetryKey, ReceiptKey, ReceiptRecord};
+pub use receipts::{RetryId, LifecycleOutcome, ResumeEvidence, ForkRetryKey, ReceiptKey, ReceiptRecord};
 
 /// Pool -> storage domain binding (`ControlFamily::PoolDomain`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

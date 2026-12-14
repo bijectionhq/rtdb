@@ -33,9 +33,6 @@ impl LifecycleActs {
     /// (a takeover, the `awake` timer) seals a head another node writes; otherwise that node is the answer.
     pub async fn wake(&self, db: Db, failover: bool, kind: SeatKind) -> Result<Outcome> {
         let tenancy = self.residency.tenancy(db);
-        if keeps_writer(&tenancy, failover) {
-            return Ok(Outcome::Writing { db });
-        }
         let _permit = self.residency.admit_wake(db)?;
         let _turn = tenancy.lock_turn().await;
         self.wake_locked(db, &tenancy, failover, kind, None).await
@@ -46,9 +43,6 @@ impl LifecycleActs {
     /// longer the handed-off one, or a seal another seal beat, follows the head as an ordinary wake does.
     pub async fn handoff(&self, db: Db, handed: Handed) -> Result<Outcome> {
         let tenancy = self.residency.tenancy(db);
-        if tenancy.held().is_some() {
-            return Ok(Outcome::Writing { db });
-        }
         let _permit = self.residency.admit_wake(db)?;
         let _turn = tenancy.lock_turn().await;
         self.wake_locked(db, &tenancy, false, SeatKind::Serving, Some(handed)).await
@@ -95,6 +89,8 @@ impl LifecycleActs {
         &self, db: Db, tenancy: &Tenancy, failover: bool, kind: SeatKind, mut handed: Option<Handed>,
     ) -> Result<Outcome> {
         if keeps_writer(tenancy, failover) {
+            let (_, _, standing) = self.heads.read_standing(db).await?;
+            standing.require_not_resuming()?;
             return Ok(Outcome::Writing { db });
         }
         for _ in 0..WAKE_ATTEMPTS {
@@ -108,6 +104,7 @@ impl LifecycleActs {
                 return Ok(outcome);
             }
             let (_, _, standing) = self.heads.read_standing(db).await?;
+            standing.require_not_resuming()?;
             seat_grant(&standing, kind)?;
             // The seat opens what the standing admits: an erasure wake of a serving database seats a serving writer.
             let seated = seat_kind(&standing);

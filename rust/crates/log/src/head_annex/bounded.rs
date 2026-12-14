@@ -23,6 +23,7 @@ pub enum ControlKind {
     Standing = 1,
     Move = 2,
     Terminal = 3,
+    Resume = 4,
 }
 
 impl ControlKind {
@@ -31,6 +32,7 @@ impl ControlKind {
             1 => Some(Self::Standing),
             2 => Some(Self::Move),
             3 => Some(Self::Terminal),
+            4 => Some(Self::Resume),
             _ => None,
         }
     }

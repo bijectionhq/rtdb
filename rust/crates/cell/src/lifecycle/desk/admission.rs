@@ -208,8 +208,13 @@ impl LifecycleDesk {
             LifecycleRequest::Suspend { name, db, identity, .. } => {
                 LifecycleAct::Suspend { name: name.clone(), db: *db, identity: identity.clone() }
             }
-            LifecycleRequest::Resume { db, suspended_epoch, expected_cut, .. } => {
-                LifecycleAct::Resume { db: *db, suspended_epoch: *suspended_epoch, expected_cut: *expected_cut }
+            LifecycleRequest::Resume { db, suspended_epoch, expected_cut, retry_key, .. } => {
+                LifecycleAct::Resume {
+                    db: *db, suspended_epoch: *suspended_epoch, expected_cut: *expected_cut,
+                    order: crate::standing::ResumeOrder {
+                        key: receipt_key.clone(), fingerprint, retry_key: retry_key.clone(),
+                    },
+                }
             }
             LifecycleRequest::MovePool { .. } => unreachable!("Move is settled at its route owner"),
             LifecycleRequest::ClearQuarantine { name, db, seal, .. } => {
@@ -357,7 +362,13 @@ impl LifecycleDesk {
         }
         // A concurrent retry may win completion, in which case return the recorded outcome.
         let selected = existing.as_ref().map_or(initial.planned, |record| record.planned);
-        let outcome = work(created_fresh, confirmed_watermark, selected).await?;
+        let outcome = work(created_fresh, confirmed_watermark, selected).await.map_err(|error| {
+            if !created_fresh && [rtdb_log::errors::MOVING, rtdb_log::errors::RESUMING].contains(&error.code) {
+                error.with_prior_use_unknown()
+            } else {
+                error
+            }
+        })?;
         self.complete_receipt(pool, receipt_key, now_millis, fingerprint, outcome).await
     }
 

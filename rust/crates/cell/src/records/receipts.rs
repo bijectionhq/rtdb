@@ -2,6 +2,18 @@
 
 use super::*;
 
+/// Checked evidence for the original completion of a Resume.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResumeEvidence {
+    pub pool: Pool,
+    pub retry_key: Vec<u8>,
+    pub suspension: SuspensionCut,
+    pub cut: SuspensionCut,
+    pub fence_sealed: Option<Vec<u8>>,
+    pub sealed: Option<Vec<u8>>,
+}
+
 /// Cell-owned sealed lifecycle outcome persisted directly in receipts (Pass C §3.5, I09-48).
 /// Replaces hex-encoded protobuf bytes, `ReceiptFormat`, `WireReplies::encode` and `admits_fork`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +60,7 @@ pub enum LifecycleOutcome {
         identity: SuspensionId,
         successor_epoch: u64,
         resumed_position: u64,
+        evidence: Box<ResumeEvidence>,
     },
     TerminalSealed {
         database: Db,

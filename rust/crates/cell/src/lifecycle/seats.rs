@@ -74,6 +74,7 @@ struct MoveMembership {
 
 enum ParkPurpose {
     Idle,
+    Erase { writer_epoch: u64, standing: Standing },
     Suspend { identity: SuspensionId, standing: Standing },
     Move { destination: Pool, authority: MoveAuthority, writer_epoch: u64, standing: Standing },
 }
@@ -303,6 +304,13 @@ impl Seats {
         }
         let current = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
         self.log(db).require_not_moving(&current.head).await.map_err(log_error)?;
+        let current_standing = Standing::read_live(&self.log(db), &current.head).await?;
+        let is_resume = matches!(next_standing, Standing::Live { service: Service::Resuming { .. }, .. });
+        if is_resume {
+            if current_standing != *next_standing { return Err(head_moved(db, "the selected Resume changed")); }
+        } else {
+            current_standing.require_not_resuming()?;
+        }
         if current.head.version.0 != expected_version {
             return Err(head_moved(db, format!("expected version {expected_version}, found {}", current.head.version.0)));
         }
@@ -319,14 +327,19 @@ impl Seats {
             Head::Cold(image) => loss_predecessor(image)?,
             _ => None,
         };
-        let sealed = match self.seal_hot(db, current.head.version, loss_predecessor).await? {
-            Ok(sealed) => sealed,
-            Err(refusal) => return Err(seat_refused(db, refusal)),
+        let sealed = if is_resume {
+            log.resume_seat_at(&current).await.map_err(write_error)?
+        } else {
+            match self.seal_hot(db, current.head.version, loss_predecessor).await? {
+                Ok(sealed) => sealed,
+                Err(refusal) => return Err(seat_refused(db, refusal)),
+            }
         };
         let Sealed::Hot { head: won, writer } = sealed else {
             return Err(Anomaly::from_code(crate::errors::SEAT, "A seat installed a head that is not Hot"));
         };
         let seat_version = won.version.0;
+        if is_resume && seat_version != writer_epoch { return Err(head_moved(db, "the sealed Resume epoch differs from its selection")); }
         let (serving, opened) = self.open(db, log.clone(), won, writer, current.head.value, grant).await?;
         if let Some(report) = serving.writer().take_equivocation().await? {
             let _ = serving.shutdown().await;
@@ -513,6 +526,7 @@ impl Seats {
             Err(ResealRefused { anomaly, withdrawn: None }) => return Err(anomaly),
         };
         let seat_version = won.version.0;
+        if is_resume && seat_version != writer_epoch { return Err(head_moved(db, "the sealed Resume epoch differs from its selection")); }
         let (serving, opened) = self.open_won(db, won, grant).await?;
         self.residency.tenancy(db).swap_state(TenancyState::Held(Seated { seat_version, grant, seat: serving, opened, kind }));
         Ok(Rolled::Reseated)
@@ -583,10 +597,20 @@ impl Seats {
         if let Rolled::Released = self.roll(db, no_reopening()).await? { return Err(not_held(db)) }
         let serving = self.held(db).ok_or_else(|| not_held(db))?;
         let before = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let purpose = if matches!(&purpose, ParkPurpose::Idle)
+            && self.residency.get(db).and_then(|tenancy| tenancy.held()).is_some_and(|held| held.transient_erase())
+        {
+            let standing = Standing::read_live(&self.log(db), &before.head).await?;
+            ParkPurpose::Erase { writer_epoch: before.writer_epoch, standing }
+        } else {
+            purpose
+        };
         let authority = match &purpose {
             ParkPurpose::Idle => None,
             ParkPurpose::Suspend { identity, standing } => Some((identity.writer_epoch, standing)),
-            ParkPurpose::Move { writer_epoch, standing, .. } => Some((*writer_epoch, standing)),
+            ParkPurpose::Erase { writer_epoch, standing } | ParkPurpose::Move { writer_epoch, standing, .. } => {
+                Some((*writer_epoch, standing))
+            }
         };
         if let Some((epoch, allowed)) = authority
             && (before.writer_epoch != epoch || Standing::read_live(&self.log(db), &before.head).await? != *allowed)
@@ -635,6 +659,13 @@ impl Seats {
             let log = self.log(db);
             match purpose {
                 ParkPurpose::Idle => Ok(None),
+                ParkPurpose::Erase { writer_epoch, mut standing } => {
+                    if current.writer_epoch != writer_epoch || Standing::read_live(&log, &current.head).await? != standing {
+                        return Err(head_moved(db, "the transient erase-only writer changed before Park"));
+                    }
+                    standing.close_erase_seat(cut, writer_epoch)?;
+                    Ok(Some(rtdb_writer::ParkControl::Suspension { expected: current.head.version, standing: standing.encode()? }))
+                }
                 ParkPurpose::Suspend { identity, standing } => {
                     if current.writer_epoch != identity.writer_epoch || !matches!(&current.head.value, Head::Hot { .. })
                         || Standing::read_live(&log, &current.head).await? != standing
@@ -958,6 +989,38 @@ impl Seats {
             return Err(conflict());
         }
         Ok(VerifiedDiscardBirth::Unsealed { root_lsn: rtdb_value::coord::Lsn(image.through.0) })
+    }
+
+    pub(super) async fn resume_cut(
+        &self, db: Db, expected_version: u64, fence: SuspensionCut,
+    ) -> Result<super::acts::ResumeCut> {
+        let log = self.log(db);
+        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        log.require_not_moving(&observed.head).await.map_err(log_error)?;
+        if observed.head.version.0 != expected_version || !matches!(&observed.head.value, Head::Cold(_)) {
+            return Err(head_moved(db, "the parked suspension changed before Resume"));
+        }
+        let reopen = |at: Lsn| {
+            let log = &log;
+            let observed = &observed;
+            async move {
+            if at.0 == 0 { return Ok(None); }
+            self.cut_seal_at_observation(db, &log, &observed, at).await?
+                .and_then(|seal| seal.bytes()).map(Some).ok_or_else(|| {
+                    Anomaly::from_code(crate::errors::TERMINAL_EVIDENCE_UNSETTLED, "The Resume cut has no exact seal")
+                })
+            }
+        };
+        let at = observed.head.value.recorded();
+        let sealed = reopen(at).await?;
+        let fence_sealed = if at.0 == fence.head_position { sealed.clone() } else { reopen(Lsn(fence.head_position)).await? };
+        Ok(super::acts::ResumeCut {
+            cut: SuspensionCut {
+                head_position: at.0, head_version: expected_version,
+                time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest,
+            },
+            fence_sealed, sealed,
+        })
     }
 
     /// The keeper-witnessed system time of `db`'s cut at `version`, from its writer here or its newest root.
@@ -1681,7 +1744,7 @@ mod tests {
 
     #[test]
     fn a_serving_standing_grants_a_serving_seat_above_its_retired_epochs() {
-        let standing = Standing::Live { service: Service::Serving { retired_through: 6 }, quarantine: None };
+        let standing = Standing::Live { service: Service::Serving { retired_through: 6, resumed: None }, quarantine: None };
         assert_eq!(seat_grant(&standing, SeatKind::Serving).unwrap(), SeatGrant::Serving { retired_through: 6 });
         assert_eq!(standing_floor(&standing), 7);
     }
@@ -1729,10 +1792,20 @@ mod tests {
 
     #[test]
     fn a_resuming_standing_seats_a_serving_writer_that_retires_the_suspended_epochs() {
+        let identity = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: vec![6; 16] };
+        let cut = SuspensionCut { head_version: 6, head_position: 0, time_micros: None, frame_digest: None };
         let standing = Standing::Live {
             service: Service::Resuming {
-                identity: SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec() },
+                identity,
                 retired_through: 4,
+                selected: Box::new(crate::standing::ResumeSelection {
+                    order: crate::standing::ResumeOrder {
+                        key: crate::records::ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() },
+                        fingerprint: [2; 32], retry_key: vec![3; 16],
+                    },
+                    pool: Pool::new("pool"), fence: cut, cut, successor_epoch: 8, verified_through: 0,
+                    fence_sealed: None, sealed: None, due: DueSet::empty(),
+                }),
             },
             quarantine: None,
         };

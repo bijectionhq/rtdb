@@ -131,9 +131,9 @@ impl LifecycleActs {
                 let parked = self.heads.derive(db, Disposition::Parked).await?;
                 self.suspend(db, identity, parked).await
             }
-            LifecycleAct::Resume { db, suspended_epoch, expected_cut } => {
+            LifecycleAct::Resume { db, suspended_epoch, expected_cut, order } => {
                 let serving = self.heads.derive(db, Disposition::Serving).await?;
-                self.resume(db, suspended_epoch, expected_cut, serving).await
+                self.resume(db, suspended_epoch, expected_cut, order, serving).await
             }
             LifecycleAct::MovePool { db, to_pool, authority } => self.move_out(db, to_pool, &authority).await,
             LifecycleAct::Adopt { name, db, from_pool, authority } => self.adopt(db, name.as_ref(), from_pool, &authority).await,
@@ -593,6 +593,7 @@ impl LifecycleActs {
         if current.is_quarantined() && scope == DropScope::Ordinary {
             return Err(crate::records::quarantined(db));
         }
+        self.retain_completed_resume(db, &current).await?;
         current.step(StandingEvent::End(TerminalDecision::Dropped { end_position: lsn }))
             .map_err(|refusal| refusal.into_anomaly())?;
         let standing = self.heads.derive(db, self.standing_disposition(db)).await?;
@@ -641,6 +642,7 @@ impl LifecycleActs {
                 evidence_digest,
             }
         };
+        self.retain_completed_resume(db, &current).await?;
         require_terminal_standing(db, &current, &decision)?;
         if lsn != evidence.cut_position {
             return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db} is at {lsn}, not expected cut {}", evidence.cut_position)));
@@ -757,6 +759,7 @@ impl LifecycleActs {
             return Ok(loss_outcome(db, successor, *end_position, original.born));
         }
         let decision = TerminalDecision::Lost { successor: successor.0, end_position: lsn };
+        self.retain_completed_resume(db, &current).await?;
         current.step(StandingEvent::End(decision)).map_err(|refusal| refusal.into_anomaly())?;
         self.records.require_rebuildable(&self.cell, db).await?;
         self.heads.await_quiet(db).await?;
@@ -817,6 +820,7 @@ impl LifecycleActs {
         if let Standing::Ended(_) = current {
             return Err(ended(db));
         }
+        current.require_not_resuming()?;
         self.records.require_rebuildable(&self.cell, db).await?;
         if let Standing::Live { service: Service::Suspending { identity, cut, .. } | Service::Suspended { identity, fence: cut, .. }, .. } = &current {
             return Err(Anomaly::suspended(
@@ -951,8 +955,9 @@ impl LifecycleActs {
         if let Standing::Ended(_) = current {
             return Err(ended(db));
         }
+        current.require_not_resuming()?;
         let parked = self.heads.derive(db, Disposition::Parked).await?;
-        let plan = SealPlan::for_park(parked, SealOp::Park { expected_version: version, next_standing: current }, version + 1);
+        let plan = SealPlan::for_park(parked, SealOp::Park { expected_version: version }, version + 1);
         self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await
     }
 
@@ -1062,6 +1067,8 @@ impl LifecycleActs {
             }
             return Ok(false);
         }
+        view.standing.require_not_resuming()?;
+        self.retain_completed_resume(db, &view.standing).await?;
         let (lo, _) = self.heads.fork_time().await?;
         let drop_record = DropRecord::stamp(lo, self.legal_erasure_bound, crate::records::DropOrigin::default());
         let standing_set = self.heads.derive(db, self.standing_disposition(db)).await?;

@@ -366,6 +366,46 @@ impl DatabaseLog {
         self.seal_with_cut(version, next, Some(cut), row_deadlines).await.map(Sealed::into_head)
     }
 
+    pub async fn begin_resume(&self, observed: &HeadObservation, standing: Bytes) -> WriteResult<Versioned<Head>> {
+        use crate::head_annex::ControlKind;
+        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let next = registers.prepare_control(&self.db, ControlKind::Resume, standing)
+            .await.map_err(crate::scoped_head::read_error)?;
+        registers.compare_resume_control(&self.db, observed, false, next).await
+    }
+
+    pub async fn complete_resume(&self, observed: &HeadObservation, standing: Bytes) -> WriteResult<Versioned<Head>> {
+        use crate::head_annex::ControlKind;
+        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        if !matches!(&observed.head.value, Head::Hot { .. }) { return Err(Refusal::InvalidBasis.into()); }
+        let next = registers.prepare_control(&self.db, ControlKind::Standing, standing)
+            .await.map_err(crate::scoped_head::read_error)?;
+        registers.compare_resume_control(&self.db, observed, true, next).await
+    }
+
+    /// Records a verified incident against the pending Resume without granting a writer.
+    pub async fn quarantine_resume(&self, observed: &HeadObservation, standing: Bytes) -> WriteResult<Versioned<Head>> {
+        use crate::head_annex::ControlKind;
+        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let kind = if matches!(&observed.head.value, Head::Cold(_)) { ControlKind::Standing } else { ControlKind::Resume };
+        let next = registers.prepare_control(&self.db, kind, standing).await.map_err(crate::scoped_head::read_error)?;
+        registers.compare_resume_control(&self.db, observed, true, next).await
+    }
+
+    pub async fn resume_seat_at(&self, observed: &HeadObservation) -> WriteResult<Sealed> {
+        use crate::head_annex::{ControlKind, HeadAnnex};
+        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let annex = HeadAnnex::decode(&observed.head.annex).ok_or(Refusal::Corrupted)?;
+        if !annex.control_digest.is_some_and(|control| control.kind == ControlKind::Resume)
+            || !matches!(&observed.head.value, Head::Cold(_)) || observed.head.pool != self.db.pool
+        {
+            return Err(Refusal::InvalidBasis.into());
+        }
+        let expected = observed.head.version;
+        let _resume = registers.scope_resume(self.db.clone(), expected)?;
+        self.heads.seal(&self.db, expected, Next::Hot { checkpoint: None, last_allowed: None }).await
+    }
+
     pub async fn move_control(&self, head: &Versioned<Head>) -> ReadResult<Option<(Uuid, Bytes)>> {
         match &self.scoped_heads {
             Some(registers) => registers.move_control(&self.db, head).await,
@@ -444,6 +484,14 @@ impl DatabaseLog {
         const MAX_ANNEX_RETRY: usize = 16;
         for _ in 0..MAX_ANNEX_RETRY {
             self.require_not_moving(&observed.head).await?;
+            if crate::head_annex::HeadAnnex::decode(&observed.head.annex)
+                .and_then(|annex| annex.control_digest)
+                .is_some_and(|control| control.kind == crate::head_annex::ControlKind::Resume)
+            {
+                return Err(Refusal::JudgeRefused {
+                    code: crate::errors::RESUMING.name.to_owned(), detail: "The keeper has selected a Resume".into(),
+                }.into());
+            }
             if matches!(&next, Next::End(Ending::Lost { .. })) {
                 crate::head_annex::HeadAnnex::decode(&observed.head.annex).ok_or(Refusal::Corrupted)?;
             }
@@ -512,7 +560,15 @@ impl DatabaseLog {
     pub async fn control_annex(&self, observed: &Versioned<Head>) -> ReadResult<Bytes> {
         use crate::head_annex::{ControlKind, HeadAnnex};
         match &self.scoped_heads {
-            Some(registers) => registers.read_control_record(&self.db, &observed.annex, ControlKind::Standing).await,
+            Some(registers) => {
+                let annex = HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?;
+                let kind = if annex.control_digest.is_some_and(|control| control.kind == ControlKind::Resume) {
+                    ControlKind::Resume
+                } else {
+                    ControlKind::Standing
+                };
+                registers.read_control_record(&self.db, &observed.annex, kind).await
+            }
             None => {
                 let annex = HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?;
                 if annex.control_digest.is_some() { return Err(Refusal::Corrupted); }

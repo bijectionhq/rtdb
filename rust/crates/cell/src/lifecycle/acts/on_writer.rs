@@ -76,10 +76,11 @@ impl LifecycleActs {
         Fut: Future<Output = Result<T>> + Send,
         T: Send,
     {
+        let (_, _, standing) = self.heads.read_standing(db).await?;
+        standing.require_not_resuming()?;
         if tenancy.held().is_some() {
             return act(WriterSeat::Serving).await;
         }
-        let (_, _, standing) = self.heads.read_standing(db).await?;
         if let Standing::Ended(_) = standing {
             return Err(not_writing_here(db, Outcome::Gone));
         }

@@ -6932,3 +6932,9 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-log --lib keeper_move_freezes_head_writes_at_both_pools_and_preserves_the_cut` and `cargo test --locked -p rtdb-log --lib head_publication_keeps_the_fenced_predecessors_exact_cut`.
 - Updated and unrun: `cargo test --locked -p rtdb-cell --lib logical_census_preserves_suspension_identity_totals_and_census_register_across_a_pool_move`.
 - Recheck source Park with a final admitted append, stale exact-head attempts, loss of the adoption and publication replies, same-destination ABA, quarantine before and after adoption, fired and unclaimed row deadlines, historical Fork and PrepareFork at the boundary, and prepared Attach at its selected child.
+
+## PC-D18 Wave 3 · durable Resume selection
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib resume_keeps_its_order_across_a_seat_failure_and_a_lost_completion`, `cargo test --locked -p rtdb-cell --lib resume_reopens_the_keeper_seat_after_losing_its_installation_reply`, and `cargo test --locked -p rtdb-cell --lib resume_refuses_a_seat_other_than_its_selected_epoch`.
+- Written and unrun: `cargo test --locked -p rtdb-log --lib keeper_resume_seats_only_its_selected_predecessor_and_keeps_standing_through_the_hot_seal`.
+- Recheck the keeper-backed census, hosted Resume protocol validation, transient erase coverage and epoch retirement, and crash recovery at the Begin, Hot-seat and Complete CAS boundaries. Qualify the bounded annex control tag and private receipt bytes.

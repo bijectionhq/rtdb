@@ -116,12 +116,15 @@ impl HeadAuthority for FakeHeads {
         self.drop_evidence.lock().get(&db).cloned().ok_or_else(Anomaly::ended)
     }
 
+    async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell::standing::SuspensionCut) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
     async fn selected_loss(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::LossOrder> { unreachable!() }
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {
         let mut heads = self.heads.lock();
         let entry = heads.entry(db).or_insert((0, 0, 1, Standing::default()));
         match op {
-            SealOp::CommitStanding { next_standing, .. } | SealOp::Park { next_standing, .. } => {
+            SealOp::Park { .. } => { entry.0 += 1; }
+            SealOp::CommitStanding { next_standing, .. } | SealOp::BeginResume { next_standing, .. }
+            | SealOp::FinishResume { next_standing, .. } => {
                 entry.0 += 1;
                 entry.3 = next_standing;
             }

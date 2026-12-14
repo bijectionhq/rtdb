@@ -393,6 +393,7 @@ impl LifecycleApi {
                     db: scope.database_id,
                     suspended_epoch: scope.writer_epoch,
                     expected_cut: req.expected,
+                    retry_key: req.retry_key.to_vec(),
                 };
                 match self.desk.admit(caller, &key, now, cell_req).await {
                     Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
@@ -501,29 +502,22 @@ impl LifecycleApi {
             LifecycleOutcome::Suspended { identity, cut } => {
                 Done::Suspended(render_suspension_receipt(identity, cut, &self.pool, cell))
             }
-            LifecycleOutcome::Resumed { identity, successor_epoch, resumed_position } => {
+            LifecycleOutcome::Resumed { identity, successor_epoch, resumed_position, evidence } => {
                 let db = Db(identity.database_id);
-                let cut = SuspensionCut {
-                    head_position: *resumed_position,
-                    head_version: 0,
-                    time_micros: None,
-                    frame_digest: None,
-                };
-                let suspension = render_suspension_receipt(identity, &cut, &self.pool, cell);
+                let mut suspension = render_suspension_receipt(identity, &evidence.suspension, &evidence.pool, cell);
+                suspension.sealed = crate::cell::lifecycle::custody_seal(evidence.fence_sealed.as_deref())?;
                 Done::Resumed(proto::ResumptionReceipt {
                     suspension: Some(suspension),
                     successor: Some(placed_scope(
-                        ScopeRef { database_id: db, writer_epoch: *successor_epoch },
-                        &self.pool,
-                        cell,
+                        ScopeRef { database_id: db, writer_epoch: *successor_epoch }, &evidence.pool, cell,
                     )),
-                    retry_key: Bytes::copy_from_slice(&identity.retry_key),
+                    retry_key: Bytes::copy_from_slice(&evidence.retry_key),
                     resumed_cut: Some(proto::Cut {
                         database_id: wire(db),
                         position: *resumed_position,
-                        time_micros: None,
+                        time_micros: evidence.cut.time_micros,
                     }),
-                    sealed: None,
+                    sealed: crate::cell::lifecycle::custody_seal(evidence.sealed.as_deref())?,
                 })
             }
             LifecycleOutcome::Refused { code, message } => {
@@ -609,7 +603,12 @@ fn render_standing_read(
             service: Service::Suspended { identity, fence: cut, .. } | Service::Suspending { identity, cut, .. },
             ..
         } => Ok(Done::SuspensionRead(SuspensionRead::Suspended(render_suspension_receipt(identity, cut, pool, cell)))),
-        Standing::Live { service: Service::Serving { .. } | Service::Resuming { .. }, .. } => {
+        Standing::Live { service: Service::Resuming { identity, selected, .. }, .. } => {
+            Ok(Done::SuspensionRead(SuspensionRead::Suspended(render_suspension_receipt(
+                identity, &selected.fence, &selected.pool, cell,
+            ))))
+        }
+        Standing::Live { service: Service::Serving { .. }, .. } => {
             let scope = placed_scope(ScopeRef { database_id: db, writer_epoch }, pool, cell);
             Ok(Done::SuspensionRead(SuspensionRead::Running(scope)))
         }

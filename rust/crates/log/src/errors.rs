@@ -25,6 +25,7 @@ pub const HISTORY_WINDOW: Code = Code::new("rtdb/history-window", Kind::Incorrec
 pub const INVALID_KEEPERS: Code = Code::new("rtdb.log/invalid-keepers", Kind::Incorrect(IncorrectKind::Invalid));
 pub const KEEPER_MEDIA: Code = Code::new("rtdb.log/keeper-media", Kind::Fault(FaultKind::Internal));
 pub const KEEPER_OPEN: Code = Code::new("rtdb.log/keeper-open", Kind::Fault(FaultKind::Internal));
+pub const RESUMING: Code = Code::new("rtdb/resuming", Kind::Busy(BusyKind::Busy));
 pub const MOVING: Code = Code::new("rtdb/moving", Kind::Busy(BusyKind::Busy));
 pub const LOG_BUSY: Code = Code::new("rtdb/log-busy", Kind::Busy(BusyKind::Busy));
 pub const LOG_CONFLICT: Code = Code::new("rtdb/log-conflict", Kind::Conflict(ConflictKind::Conflict));

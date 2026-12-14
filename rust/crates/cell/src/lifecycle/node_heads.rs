@@ -82,13 +82,19 @@ impl HeadAuthority for NodeHeads {
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {
         match op {
             SealOp::RecordQuarantine { mark } => self.heads.record_quarantine(db, mark).await,
+            SealOp::BeginResume { expected_version, next_standing } => {
+                self.heads.resume_control(db, expected_version, &next_standing, false).await
+            }
+            SealOp::FinishResume { expected_version, next_standing } => {
+                self.heads.resume_control(db, expected_version, &next_standing, true).await
+            }
             SealOp::CommitStanding { expected_version, next_standing } => {
                 self.heads.commit_standing(db, expected_version, &next_standing).await
             }
             SealOp::Seat { expected_version, writer_epoch, next_standing } => {
                 self.seats.seat(db, expected_version, writer_epoch, &next_standing).await
             }
-            SealOp::Park { expected_version, next_standing } => {
+            SealOp::Park { expected_version } => {
                 let parked = match self.seats.locate(db).await? {
                     Some((version, Place::Here)) if version == expected_version => self.seats.park(db).await?,
                     Some((version, _)) => {
@@ -96,12 +102,11 @@ impl HeadAuthority for NodeHeads {
                     }
                     None => return Err(Anomaly::from_code(crate::errors::UNKNOWN_DATABASE, format!("{db} does not exist"))),
                 };
-                let outcome = SealOutcome::Sealed {
+                Ok(SealOutcome::Sealed {
                     version: parked.version.0,
                     lsn: parked.value.recorded().0,
                     writer_epoch: self.heads.read(db).await?.map_or(0, |committed| committed.writer_epoch),
-                };
-                self.with_standing(db, outcome, &next_standing).await
+                })
             }
             SealOp::Suspend { expected_version, identity } => {
                 let parked = self.seats.park_suspended(db, expected_version, identity).await?;
@@ -143,6 +148,10 @@ impl HeadAuthority for NodeHeads {
 
     async fn selected_drop(&self, db: Db, version: u64) -> Result<super::acts::DropEvidence> {
         self.heads.selected_drop(db, version).await
+    }
+
+    async fn resume_cut(&self, db: Db, expected_version: u64, fence: crate::standing::SuspensionCut) -> Result<super::acts::ResumeCut> {
+        self.seats.resume_cut(db, expected_version, fence).await
     }
 
     async fn selected_loss(&self, db: Db, version: u64) -> Result<super::acts::LossOrder> {

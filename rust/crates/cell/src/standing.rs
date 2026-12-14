@@ -86,12 +86,67 @@ pub struct ExpectedHead {
     pub version: u64,
 }
 
+/// The authenticated desk receipt that owns a Resume.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResumeOrder {
+    pub key: crate::records::ReceiptKey,
+    pub fingerprint: [u8; 32],
+    pub retry_key: Vec<u8>,
+}
+
+/// The exact suspended extent and successor chosen before seating.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResumeSelection {
+    pub order: ResumeOrder,
+    pub pool: rtdb_store::register::Pool,
+    pub fence: SuspensionCut,
+    pub cut: SuspensionCut,
+    pub verified_through: u64,
+    pub successor_epoch: u64,
+    pub fence_sealed: Option<Vec<u8>>,
+    pub sealed: Option<Vec<u8>>,
+    pub due: crate::due::DueSet,
+}
+
+/// Completion retained with otherwise-serving standing until the desk can replay it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompletedResume {
+    pub identity: SuspensionId,
+    pub selected: ResumeSelection,
+    pub completion_version: u64,
+}
+
+impl CompletedResume {
+    pub fn outcome(&self) -> crate::records::LifecycleOutcome {
+        crate::records::LifecycleOutcome::Resumed {
+            identity: self.identity.clone(),
+            successor_epoch: self.selected.successor_epoch,
+            resumed_position: self.selected.cut.head_position,
+            evidence: Box::new(crate::records::ResumeEvidence {
+                pool: self.selected.pool.clone(),
+                retry_key: self.selected.order.retry_key.clone(),
+                suspension: self.selected.fence,
+                cut: self.selected.cut,
+                fence_sealed: self.selected.fence_sealed.clone(),
+                sealed: self.selected.sealed.clone(),
+            }),
+        }
+    }
+}
+
 /// Service sub-state of a [`Standing::Live`] database.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Service {
     /// Normal serving (or cold/parked) state; `retired_through` records the highest writer epoch
     /// retired by any prior resume.
-    Serving { retired_through: u64 },
+    Serving {
+        retired_through: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resumed: Option<Box<CompletedResume>>,
+    },
     /// Admission narrowed to erasure-only and draining wider commits before parking into
     /// [`Service::Suspended`].
     Suspending {
@@ -115,17 +170,18 @@ pub enum Service {
     Resuming {
         identity: SuspensionId,
         retired_through: u64,
+        selected: Box<ResumeSelection>,
     },
 }
 
 impl Default for Service {
-    fn default() -> Self { Self::Serving { retired_through: 0 } }
+    fn default() -> Self { Self::Serving { retired_through: 0, resumed: None } }
 }
 
 impl Service {
     pub const fn retired_through(&self) -> u64 {
         match self {
-            Self::Serving { retired_through }
+            Self::Serving { retired_through, .. }
             | Self::Suspending { retired_through, .. }
             | Self::Suspended { retired_through, .. }
             | Self::Resuming { retired_through, .. } => *retired_through,
@@ -202,9 +258,9 @@ pub enum StandingEvent {
     /// Pool move of a `Live` database (admitted while `Suspended`, preserving `SuspensionId`).
     PoolMove { next_head_version: u64 },
     /// Resume a `Suspended` database, gated by mandatory `expected_head` CAS.
-    BeginResume { expected_head: ExpectedHead, retire_through: u64 },
+    BeginResume { expected_head: ExpectedHead, retire_through: u64, selected: Box<ResumeSelection> },
     /// Finish resuming once a successor writer epoch above `retired_through` is seated.
-    CompleteResume { successor_epoch: u64 },
+    CompleteResume { successor_epoch: u64, completion_version: u64 },
     /// Record writer equivocation quarantine (withdraws writer; blocks terminal seal).
     RecordQuarantine(Quarantine),
     /// Advance verified recovery bound on an active quarantine.
@@ -222,6 +278,7 @@ pub enum StandingRefusal {
     Ended(TerminalDecision),
     /// A terminal decision or serving resume is blocked while quarantined.
     Quarantined,
+    ResumeBusy { fingerprint: [u8; 32] },
     /// The database is not in a service state that admits this transition.
     InvalidState { expected: &'static str },
     /// `expected_head` CAS failed on erase-while-suspended or `Resume` (Amendment 8).
@@ -241,6 +298,9 @@ impl StandingRefusal {
         match self {
             Self::Ended(_) => Anomaly::gone("The database has already ended"),
             Self::Quarantined => Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, "The database is quarantined and refuses this lifecycle transition"),
+            Self::ResumeBusy { fingerprint } => Anomaly::from_code(rtdb_log::errors::RESUMING, "The database has a pending Resume")
+                .with_context("resume-id", rtdb_value::ordered_hex::hex_bytes(&fingerprint).into())
+                .with_prior_use_unknown(),
             Self::InvalidState { expected } => Anomaly::from_code(crate::errors::STANDING_STATE, format!("Standing state does not admit this transition (expected {expected})")),
             Self::HeadMismatch { current_head, current_version, suspension_identity } => Anomaly::from_code(crate::errors::MULTI_HEAD_MOVED, "The suspended database head moved before this operation")
             .with_context("current-head", current_head.into())
@@ -270,6 +330,16 @@ impl Standing {
             {
                 return Err(Anomaly::from_code(crate::errors::STANDING_STATE, "The suspension fence does not cover this head"));
             }
+            Self::Live { service: Service::Resuming { identity, retired_through, selected }, .. }
+                if identity.database_id != log.database() || selected.fence.head_version > selected.cut.head_version
+                    || selected.fence.head_position > selected.cut.head_position
+                    || selected.verified_through < selected.cut.head_position
+                    || selected.cut.head_position != head.value.recorded().0
+                    || selected.cut.head_version.checked_add(2) != Some(selected.successor_epoch)
+                    || selected.successor_epoch <= *retired_through =>
+            {
+                return Err(Anomaly::from_code(crate::errors::STANDING_STATE, "The pending Resume does not cover this head"));
+            }
             _ => {}
         }
         Ok(standing)
@@ -288,9 +358,14 @@ impl Standing {
             return Err(StandingRefusal::Ended(decision.clone()));
         };
 
+        if let Service::Resuming { selected, .. } = service
+            && !matches!(&event, StandingEvent::CompleteResume { .. } | StandingEvent::RecordQuarantine(_))
+        {
+            return Err(StandingRefusal::ResumeBusy { fingerprint: selected.order.fingerprint });
+        }
         match event {
             StandingEvent::BeginSuspend { identity, cut } => match service {
-                Service::Serving { retired_through } => Ok(Self::Live {
+                Service::Serving { retired_through, .. } => Ok(Self::Live {
                     service: Service::Suspending { identity, cut, retired_through: *retired_through },
                     quarantine: *quarantine,
                 }),
@@ -352,7 +427,7 @@ impl Standing {
                 // Admitted in every Live service state; preserves SuspensionId and cut position
                 // while advancing head_version (Amendment 8).
                 let next_service = match service {
-                    Service::Serving { retired_through } => Service::Serving { retired_through: *retired_through },
+                    Service::Serving { .. } => service.clone(),
                     Service::Suspending { identity, cut, retired_through } => Service::Suspending {
                         identity: identity.clone(),
                         cut: SuspensionCut { head_version: next_head_version, ..*cut },
@@ -368,59 +443,62 @@ impl Standing {
                             retired_through: *retired_through,
                         }
                     }
-                    Service::Resuming { identity, retired_through } => Service::Resuming {
-                        identity: identity.clone(),
-                        retired_through: *retired_through,
-                    },
+                    Service::Resuming { selected, .. } => {
+                        return Err(StandingRefusal::ResumeBusy { fingerprint: selected.order.fingerprint });
+                    }
                 };
                 Ok(Self::Live { service: next_service, quarantine: *quarantine })
             }
 
-            StandingEvent::BeginResume { expected_head, retire_through } => {
+            StandingEvent::BeginResume { expected_head, retire_through, selected } => {
                 if quarantine.is_some() {
                     return Err(StandingRefusal::Quarantined);
                 }
-                match service {
-                    Service::Suspended { identity, cut, non_erase_at, retired_through, .. } => {
-                        if let Some(position) = *non_erase_at {
-                            return Err(StandingRefusal::NonEraseObserved { position });
-                        }
-                        if expected_head.position != cut.head_position || expected_head.version != cut.head_version {
-                            return Err(StandingRefusal::HeadMismatch {
-                                current_head: cut.head_position,
-                                current_version: cut.head_version,
-                                suspension_identity: identity.clone(),
-                            });
-                        }
-                        Ok(Self::Live {
-                            service: Service::Resuming {
-                                identity: identity.clone(),
-                                retired_through: (*retired_through).max(retire_through).max(identity.writer_epoch),
-                            },
-                            quarantine: None,
-                        })
-                    }
-                    Service::Resuming { .. } => Ok(self.clone()),
-                    _ => Err(StandingRefusal::InvalidState { expected: "suspended" }),
+                let Service::Suspended { identity, fence, cut, verified_through, non_erase_at, retired_through } = service else {
+                    return Err(StandingRefusal::InvalidState { expected: "suspended" });
+                };
+                if let Some(position) = *non_erase_at {
+                    return Err(StandingRefusal::NonEraseObserved { position });
                 }
+                if expected_head.position != cut.head_position || expected_head.version < cut.head_version
+                    || selected.fence != *fence || selected.cut.head_version != expected_head.version
+                    || selected.cut.head_position != expected_head.position
+                    || selected.verified_through != *verified_through || expected_head.position > *verified_through
+                {
+                    return Err(StandingRefusal::HeadMismatch {
+                        current_head: cut.head_position,
+                        current_version: cut.head_version,
+                        suspension_identity: identity.clone(),
+                    });
+                }
+                let retired_through = (*retired_through).max(retire_through).max(identity.writer_epoch);
+                if selected.successor_epoch <= retired_through {
+                    return Err(StandingRefusal::EpochRetired { retired_through, attempted: selected.successor_epoch });
+                }
+                Ok(Self::Live {
+                    service: Service::Resuming { identity: identity.clone(), retired_through, selected },
+                    quarantine: None,
+                })
             }
 
-            StandingEvent::CompleteResume { successor_epoch } => match service {
-                Service::Resuming { retired_through, .. } => {
-                    if successor_epoch <= *retired_through {
-                        return Err(StandingRefusal::EpochRetired {
-                            retired_through: *retired_through,
-                            attempted: successor_epoch,
-                        });
-                    }
-                    Ok(Self::Live {
-                        service: Service::Serving { retired_through: *retired_through },
-                        quarantine: *quarantine,
-                    })
+            StandingEvent::CompleteResume { successor_epoch, completion_version } => {
+                if quarantine.is_some() { return Err(StandingRefusal::Quarantined); }
+                let Service::Resuming { identity, retired_through, selected } = service else {
+                    return Err(StandingRefusal::InvalidState { expected: "resuming" });
+                };
+                if successor_epoch != selected.successor_epoch {
+                    return Err(StandingRefusal::InvalidState { expected: "the selected Resume successor" });
                 }
-                Service::Serving { retired_through } if successor_epoch > *retired_through => Ok(self.clone()),
-                _ => Err(StandingRefusal::InvalidState { expected: "resuming" }),
-            },
+                Ok(Self::Live {
+                    service: Service::Serving {
+                        retired_through: *retired_through,
+                        resumed: Some(Box::new(CompletedResume {
+                            identity: identity.clone(), selected: (**selected).clone(), completion_version,
+                        })),
+                    },
+                    quarantine: None,
+                })
+            }
 
             StandingEvent::RecordQuarantine(mark) => Ok(Self::Live {
                 service: service.clone(),
@@ -454,6 +532,27 @@ impl Standing {
         }
     }
 
+    /// The park of an authenticated erase-only seat extends the verified interval and retires its epoch.
+    pub(crate) fn close_erase_seat(&mut self, parked: SuspensionCut, writer_epoch: u64) -> Result<()> {
+        let Self::Live { service: Service::Suspended { cut, verified_through, non_erase_at, retired_through, .. }, .. } = self else {
+            return Err(StandingRefusal::InvalidState { expected: "an erase-only suspension" }.into_anomaly());
+        };
+        if parked.head_position < cut.head_position || parked.head_version <= cut.head_version {
+            return Err(StandingRefusal::InvalidState { expected: "the successor of the erase-only seat" }.into_anomaly());
+        }
+        if non_erase_at.is_none() { *verified_through = parked.head_position; }
+        *cut = parked;
+        *retired_through = (*retired_through).max(writer_epoch);
+        Ok(())
+    }
+
+    pub(crate) fn require_not_resuming(&self) -> Result<()> {
+        if let Self::Live { service: Service::Resuming { selected, .. }, .. } = self {
+            return Err(StandingRefusal::ResumeBusy { fingerprint: selected.order.fingerprint }.into_anomaly());
+        }
+        Ok(())
+    }
+
     pub fn is_ended(&self) -> bool { matches!(self, Self::Ended(_)) }
     pub fn is_quarantined(&self) -> bool { matches!(self, Self::Live { quarantine: Some(_), .. }) }
     pub fn is_suspended(&self) -> bool { matches!(self, Self::Live { service: Service::Suspended { .. }, .. }) }
@@ -471,9 +570,7 @@ impl Standing {
 
     pub(crate) fn require_due_work(&self, log: &rtdb_log::DatabaseLog) -> Result<()> {
         self.require_unquarantined(rtdb_store::register::Db(log.database()))?;
-        if matches!(self, Self::Live { service: Service::Resuming { .. }, .. }) {
-            return Err(rtdb_log::log_error(logkeeper_contract::Refusal::Busy));
-        }
+        self.require_not_resuming()?;
         self.writer_admission().require_unsuspended(&log.db)
     }
 
@@ -504,9 +601,7 @@ impl Standing {
     /// head's unretired `current_epoch`, and the database unsuspended.
     pub fn require_reader_scope(&self, db: &logkeeper_contract::DbRef, current_epoch: u64, writer_epoch: u64) -> Result<()> {
         self.require_unquarantined(rtdb_store::register::Db(rtdb_log::log_address::database(db)))?;
-        if matches!(self, Self::Live { service: Service::Resuming { .. }, .. }) {
-            return Err(rtdb_log::log_error(logkeeper_contract::Refusal::Busy));
-        }
+        self.require_not_resuming()?;
         self.writer_admission().require_scope(db, current_epoch, writer_epoch)
     }
 
@@ -589,20 +684,31 @@ mod tests {
             non_erase_at: None,
         }).unwrap();
 
-        // Resume with wrong expected_head refuses with HeadMismatch carrying identity.
+        let selected = Box::new(ResumeSelection {
+            order: ResumeOrder {
+                key: crate::records::ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() },
+                fingerprint: [2; 32], retry_key: vec![3; 16],
+            },
+            pool: rtdb_store::register::Pool::new("pool"),
+            fence: cut(10, 5), cut: cut(11, 8), verified_through: 11,
+            successor_epoch: 10, fence_sealed: None, sealed: None, due: crate::due::DueSet::empty(),
+        });
         assert_eq!(
-            erased.step(StandingEvent::BeginResume { expected_head: ExpectedHead { position: 10, version: 7 }, retire_through: 8 }),
+            erased.step(StandingEvent::BeginResume {
+                expected_head: ExpectedHead { position: 10, version: 7 }, retire_through: 8, selected: selected.clone(),
+            }),
             Err(StandingRefusal::HeadMismatch { current_head: 11, current_version: 8, suspension_identity: id() })
         );
 
-        // Matching expected_head resumes and retires prior epochs.
-        let resuming = erased.step(StandingEvent::BeginResume { expected_head: ExpectedHead { position: 11, version: 8 }, retire_through: 8 }).unwrap();
+        let resuming = erased.step(StandingEvent::BeginResume {
+            expected_head: ExpectedHead { position: 11, version: 8 }, retire_through: 8, selected,
+        }).unwrap();
         assert_eq!(
-            resuming.step(StandingEvent::CompleteResume { successor_epoch: 8 }),
-            Err(StandingRefusal::EpochRetired { retired_through: 8, attempted: 8 })
+            resuming.step(StandingEvent::CompleteResume { successor_epoch: 8, completion_version: 11 }),
+            Err(StandingRefusal::InvalidState { expected: "the selected Resume successor" }),
         );
-        let serving = resuming.step(StandingEvent::CompleteResume { successor_epoch: 9 }).unwrap();
-        assert_eq!(serving, Standing::Live { service: Service::Serving { retired_through: 8 }, quarantine: None });
+        let serving = resuming.step(StandingEvent::CompleteResume { successor_epoch: 10, completion_version: 11 }).unwrap();
+        assert!(matches!(serving, Standing::Live { service: Service::Serving { retired_through: 8, resumed: Some(_) }, quarantine: None }));
     }
 
     #[test]
