@@ -203,6 +203,8 @@ It pins the whole commit of a partial cursor and moves the pin only on consumer 
 The deadline is fixed at enrollment and is capped at ten minutes.
 Once the caller supplies the witnessed time at the one-minute warning, the embedded feed includes a typed notice with the pinned cursor and expiry, including on an empty read.
 The durable retention register folds cursor enrollments and their acknowledged commit moves through `HistoryPin`.
+An acknowledgement at or below the current pinned commit is already satisfied while the same enrollment holds, even if the acknowledged cut has retired.
+The writer checks the enrollment and keeper-witnessed expiry before returning its fixed window without opening the historical cut or reserving a position.
 The opening record position identifies the enrollment across replay and checkpoint, and a move must name that generation and preserve its original expiry.
 The move replaces the cut in the same live quota slot and rejects an older position or time.
 The writer checks the admitted head before opening the acknowledged commit.

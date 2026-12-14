@@ -414,8 +414,10 @@ entity DurableCursorPin {
     -- R62. A cursor enrollment uses the same quota and raises and releases the same floor as an ordinary named pin.
     -- HistoryPin records the fixed deadline and the opening record's position as the enrollment generation.
     -- Advance replaces the pinned commit in that same live slot only with a strictly later position and a nondecreasing system time.
-    -- The writer verifies that the acknowledged commit is retained and at or below its admitted head.
+    -- The writer verifies that the acknowledged commit is at or below its admitted head.
     -- An eligible repeat or earlier acknowledgement of the same live enrollment returns that enrollment without writing a pin record.
+    -- A live enrollment already pinned at or past the acknowledged commit settles this no-op before opening the commit, even if the collection floor has passed it.
+    -- A forward acknowledgement still opens its exact retained commit.
     -- Compare at the ordered predecessor so acknowledgements from two streams cannot move the retained commit backward.
     -- A stale generation, a deadline change or a move at or after witnessed expiry is refused.
     -- A retention snapshot preserves the enrollment generation, acknowledged commit and deadline.

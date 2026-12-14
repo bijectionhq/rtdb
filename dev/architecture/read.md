@@ -378,6 +378,7 @@ A single-owner feed can enroll its starting cursor with `ChangesOpen.cursor_pin_
 `CursorPinned` reports the acknowledged cursor and fixed keeper deadline before the feed reads any interests.
 `AcknowledgeCursor` moves the retained commit only through delivered coverage and receives `CursorAcknowledged` after the writer's decision.
 If another stream has already acknowledged a later commit in the same live enrollment, an eligible acknowledgement still receives `CursorAcknowledged` and the durable pin keeps its later commit and original deadline.
+Retries of those acknowledgements still settle after the floor rises past the earlier cut.
 `CursorPinLapsing` reports the last acknowledged cursor and fixed deadline even if an idle feed is waiting for new work.
 The feed paces the warning from the authoritative keeper interval using a monotonic timer.
 The same principal can reopen the enrollment at its acknowledged commit before expiry.

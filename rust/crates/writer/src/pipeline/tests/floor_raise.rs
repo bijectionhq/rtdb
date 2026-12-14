@@ -201,10 +201,20 @@ async fn a_cursor_pin_clamps_retention_at_its_acknowledged_commit_after_reseat()
     assert_eq!(writer.raise_floor(fourth.0).await.unwrap().raised_to, third.0);
     assert!(retained().await.collected_before <= third.0);
     assert!(refused_below_the_floor(&writer, &receipts[1]));
+    let keeper_position = log.observe_head().await.unwrap().head.value.recorded();
+    for retried in [earlier, ack] {
+        let replayed = writer.forks().update_cursor_pin("cursor".into(), retried).await.unwrap();
+        assert_eq!((replayed.enrollment, replayed.window), (grant.enrollment, grant.window));
+    }
+    assert_eq!(log.observe_head().await.unwrap().head.value.recorded(), keeper_position);
+    let pin = writer.head().meta.pin("cursor").unwrap();
+    assert_eq!((pin.after, pin.expires), (Some(third.0), grant.window.expires));
     assert!(writer.forks().update_cursor_pin("cursor".into(), Enroll { after: second }).await.is_err());
 
     cell.at(grant.window.expires.0 + 1_000_000);
-    assert!(writer.forks().update_cursor_pin("cursor".into(), ack).await.is_err());
+    for retried in [earlier, ack] {
+        assert!(writer.forks().update_cursor_pin("cursor".into(), retried).await.is_err());
+    }
     let epoch = writer.authority().unwrap();
     writer.writes().append_control(epoch, Record::Beacon).await.unwrap();
     writer.writes().append_control(epoch, Record::Beacon).await.unwrap();

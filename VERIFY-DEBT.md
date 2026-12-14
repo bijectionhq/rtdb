@@ -7218,6 +7218,8 @@ Rust regressions and the new static mutation control are written and remain unru
 - Qualify the source control that rejects publishing examined-but-stationary work as More.
 ## PC-D17 Wave 4 · ordered cursor pin
 
+- Extended and unrun after the SHARD round 3 ruling. Run `cargo test --locked -p rtdb-writer --lib a_cursor_pin_clamps_retention_at_its_acknowledged_commit_after_reseat` for retries below and at the raised floor, unchanged keeper position and fixed deadline, and lapse of both retries.
+
 - Updated and unrun: `cargo test --locked -p rtdb-writer --lib a_cursor_pin_clamps_retention_at_its_acknowledged_commit_after_reseat`.
 - Qualify the `change-feed` source controls for refusing above-head acknowledgements and settling older eligible acknowledgements without a record after an intervening forward acknowledgement.
 ## PC-D5 Wave 4 · catalog file section references

@@ -57,6 +57,18 @@ impl Forks<'_> {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "The cursor acknowledgement exceeds the admitted head"));
         }
+        if let (Some(enrollment), Some(pin)) = (original_at, existing)
+            && pin.after.is_some_and(|pinned| after.0 <= pinned)
+        {
+            // This live pin already covers the acknowledgement, even if its old cut has retired.
+            let pending = self.database.db_log.seat().and_then(|seat| seat.witnessed.pending_lower()).map(Timestamp);
+            if !pin.holds(pending) {
+                return Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The cursor pin has lapsed"));
+            }
+            return Ok(CursorPinGrant {
+                enrollment, window: CursorPinWindow::from_expiry(pin.expires), witnessed_upper: witnessed.upper(),
+            });
+        }
         let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
         let floor = RestorableFloor::from_head(&log.head().await.map_err(log_error)?).map_err(log_error)?;
         if after.0 < floor.position || after.0 > newest {

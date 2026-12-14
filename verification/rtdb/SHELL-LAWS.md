@@ -662,6 +662,7 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | --- | --- | --- |
 | An acknowledgement cannot advance beyond the admitted head. | REBOUND | `change-feed` checks the admitted writer head before the retained cut lookup, using the existing invalid request category. |
 | An eligible repeat or earlier acknowledgement returns the same live enrollment without a pin write. | NEW | `change-feed` binds the predecessor's enrollment, start, deadline, and monotone comparison before reservation. Replay still demands a strict advance for an actual pin move. |
+| An already covered acknowledgement settles after its cut retires. | REBOUND | `change-feed` checks the current live enrollment, pending keeper lower bound and acknowledged commit before the floor lookup. Equality settles the no-op. A nonadvancing record remains invalid on replay. |
 
 ## S3E P6 · Base idle-owner peer
 

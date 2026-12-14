@@ -14119,6 +14119,16 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("change-feed", law, original, (mutant,))
 
+    def test_a_live_cursor_pin_settles_an_acknowledgement_before_the_floor_lookup(self):
+        law = "a live cursor pin settles an already covered acknowledgement before opening the retired cut"
+        self.check_rejected_replacements(
+            "change-feed", law, "pin.after.is_some_and(|pinned| after.0 <= pinned)",
+            ("pin.after.is_some_and(|pinned| after.0 < pinned)", "pin.after.is_some()"),
+        )
+        self.check_rejected_replacements(
+            "change-feed", law, "if !pin.holds(pending) {", ("if false {",),
+        )
+
     def test_hosted_change_pages_check_fragment_limits_and_same_commit_progress(self):
         bound = "a partial hosted page bounds event count and encoded row groups"
         for original, replacement in (
