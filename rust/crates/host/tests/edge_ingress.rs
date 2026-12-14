@@ -157,6 +157,11 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     let cluster = Cluster::new().await;
     let pool = Pool::new("pool-a");
     let records = cluster.registers.control_records();
+    let cell = rtdb_store::register::Cell::new("c");
+    let wall = rtdb_effects::system::wall();
+    let admit = async |peer: &Certified| {
+        rtdb_cell::membership::Membership::admits_data_peer(&records, &cell, &pool, wall.as_ref(), peer).await
+    };
     let serving = |name: &str| {
         let records = records.clone();
         let pool = pool.clone();
@@ -177,7 +182,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
         not_after: std::time::SystemTime::now() + Duration::from_secs(60),
         key: key(2),
     };
-    assert!(!records.admits_pool_node(&pool, wall_millis(), &peer).await.unwrap());
+    assert!(!admit(&peer).await.unwrap());
     let member = NodeId::new(peer.node.to_string());
     let member_key = records.member_key(&pool, &member).unwrap();
     let mut record = MemberRecord {
@@ -197,7 +202,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
         placement_load: None,
     };
     let tag = records.members().create(&member_key, &record).await.unwrap().applied().unwrap();
-    assert!(!records.admits_pool_node(&pool, wall_millis(), &peer).await.unwrap());
+    assert!(!admit(&peer).await.unwrap());
 
     record.role = MemberRole::Node {
         writer_key: peer.key,
@@ -208,15 +213,19 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
         draining: false,
     };
     let tag = records.members().cas(&member_key, Some(&tag), &record).await.unwrap().applied().unwrap();
-    assert!(records.admits_pool_node(&pool, wall_millis(), &peer).await.unwrap());
+    assert!(admit(&peer).await.unwrap());
     let other_pool = Certified { scope: PoolAddress::new("c", "pool-b").unwrap(), ..peer.clone() };
-    assert!(!records.admits_pool_node(&pool, wall_millis(), &other_pool).await.unwrap());
+    assert!(!admit(&other_pool).await.unwrap());
+    let other_cell = Certified { scope: PoolAddress::new("other", "pool-a").unwrap(), ..peer.clone() };
+    assert!(!admit(&other_cell).await.unwrap());
+    let follower = Certified { role: rtdb_identity::PoolRole::Follower, ..peer.clone() };
+    assert!(!admit(&follower).await.unwrap());
 
     let MemberRole::Node { peer_cache, .. } = &mut record.role else { unreachable!() };
     *peer_cache = Some("[::ffff:10.0.0.7]:3003".into());
     let tag = records.members().cas(&member_key, Some(&tag), &record).await.unwrap().applied().unwrap();
     assert_eq!(
-        records.admits_pool_node(&pool, wall_millis(), &peer).await.unwrap_err().code,
+        admit(&peer).await.unwrap_err().code,
         rtdb_net::errors::MEMBER_IPV4,
     );
     assert_eq!(
@@ -227,7 +236,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     *peer_cache = None;
     record.expires_at_millis = wall_millis() - 1;
     records.members().cas(&member_key, Some(&tag), &record).await.unwrap().applied().unwrap();
-    assert!(!records.admits_pool_node(&pool, wall_millis(), &peer).await.unwrap());
+    assert!(!admit(&peer).await.unwrap());
 
     let observed = records.name(&pool, "orders").await.unwrap().unwrap();
     let moved = NameRecord::Moved { db: observed.value.serving().unwrap(), pool: Pool::new("pool-b") };

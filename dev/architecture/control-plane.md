@@ -135,6 +135,9 @@ Before releasing a framed request, the outbound Control dial compares the select
 The route journal and class work still contend on their own ordered resources using the elected process incarnation.
 The publisher reads the exact key of each retained advertisement omitted from a listing, including when the listing reaches a complete final page.
 An unresolved exact key keeps its advertisement in the log without a lease and withholds complete coverage.
+A pool's node and follower relay listeners and Control's authenticated data-peer ingress use the same membership projection.
+It rejects another cell, pool or role before opening the certificate's exact advertisement key.
+The advertised writer key must match, and expiry is compared after the read settles.
 Control sends a fence-recovery frame only after the peer certificate matches the selected advertisement's cell, pool, member role, node and writer key.
 A member record splits into its advertisement (`MemberAdvert`: node, instance, zone, role), which enters the log only when it changes, and its lease (`MemberLease`: expiry and utilization), which only the summary carries.
 Every `COMPACT_EVERY` entries the refresher writes a checkpoint at the summary's log version, then retires log entries at or below the previous checkpoint and checkpoints older than it, so a reader of the previous summary still finds what it names.

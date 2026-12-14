@@ -110,7 +110,6 @@
         "rust/crates/cell/src/records.rs"
       ],
       "require": {
-        "peer record admission returns address refusal": "let member = self\\.read_member\\(pool, &node\\)\\.await\\?;\\s+Ok\\(member\\.is_some_and",
         "a listed member is checked before routing can use it": "if let Some\\(tagged\\) = &member \\{\\s+let record = &tagged\\.value;\\s+record\\.role\\.require_data_advertisement\\(\\)\\?;\\s+if record\\.node != \\*node"
       }
     },
@@ -127,6 +126,7 @@
         "rust/crates/cell/src/membership.rs"
       ],
       "require": {
+        "peer record admission returns address refusal": "let advertisement = records\\.read_member\\(pool, &node\\)\\.await\\?;\\s*let now = crate::wall_millis\\(wall\\);\\s*Ok\\(advertisement\\.is_some_and",
         "membership snapshots check addresses on both restore and gossip": "let record = MemberRecord::joined\\(advert, lease\\);\\s+if let Err\\(error\\) = record\\.role\\.require_data_advertisement\\(\\) \\{[\\s\\S]*?continue;\\s*\\}\\s+records\\.push\\(record\\);"
       }
     },

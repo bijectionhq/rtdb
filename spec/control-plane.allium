@@ -296,6 +296,21 @@ entity MembershipLog {
     }
 }
 
+rule DataPeerAdmitted {
+    -- A node, follower or Control process checks a data-peer certificate before reading its exact advertisement.
+    -- The exact advertisement's lease is checked at the time the read settles.
+    when: DataPeerAdmission(peer, pool, advertisement, settled_at, result)
+    requires: result.admitted implies peer.cell == pool.cell
+        and peer.pool == pool
+        and peer.role == Member
+        and peer.node == advertisement.node
+        and peer.key == advertisement.writer_key
+        and settled_at < advertisement.expires_at
+
+    ensures:
+        result.peer = peer
+}
+
 rule FenceRecoveryPeerDispatched {
     -- Both writer-specific and pool-selected recovery requests authenticate the selected member before sending the request.
     when: FenceRecoveryPeerWrite(candidate, peer, frame)

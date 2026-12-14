@@ -21,7 +21,7 @@ use futures::future::{BoxFuture, FutureExt, Shared};
 use parking_lot::{Mutex, RwLock};
 use rtdb_effects::WallClock;
 use rtdb_history::admission::{AdmittedSchemas, SchemaInventory};
-use rtdb_store::register::{Millis, NodeId, Pool, RegisterRead, Tagged};
+use rtdb_store::register::{Cell, Millis, NodeId, Pool, RegisterRead, Tagged};
 use crate::records::{
     CensusCoverage, ControlRecords, MEMBERSHIP_VIEW_BUCKETS, MemberAdvert, MemberCensusRequest, MemberChange, MemberRecord, MembershipDelta,
     MembershipSummaryRecord, membership_view_bucket,
@@ -521,6 +521,23 @@ impl PoolView {
 }
 
 impl Membership {
+    /// Admit a TLS-authenticated data peer against its exact advertisement after the read settles.
+    pub async fn admits_data_peer(
+        records: &ControlRecords, cell: &Cell, pool: &Pool, wall: &dyn WallClock, peer: &rtdb_identity::Certified,
+    ) -> Result<bool> {
+        if peer.scope.cell.as_str() != cell.as_str() || peer.scope.pool() != pool.as_str()
+            || !peer.scope.is_data() || peer.role != rtdb_identity::PoolRole::Member
+        {
+            return Ok(false);
+        }
+        let node = NodeId::new(peer.node.to_string());
+        let advertisement = records.read_member(pool, &node).await?;
+        let now = crate::wall_millis(wall);
+        Ok(advertisement.is_some_and(|member| {
+            member.value.writer_key() == Some(peer.key) && member.value.expires_at_millis > now
+        }))
+    }
+
     pub fn pool(&self, pool: &Pool) -> Option<Arc<PoolView>> { self.pools.read().get(pool).cloned() }
 
     /// Every pool this membership has loaded.
@@ -1163,6 +1180,42 @@ mod tests {
         let view = membership.pool(&pool).unwrap();
         assert_eq!(view.by_node(&unreadable, now), MemberStatus::Absent);
         assert!(view.adverts.get(&unreadable).is_none());
+    }
+
+    #[test]
+    fn data_peer_admission_rechecks_the_lease_when_the_exact_read_settles() {
+        use std::sync::atomic::{AtomicI64, Ordering};
+
+        use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
+        use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
+        use rtdb_identity::{Certified, PoolAddress, PoolRole};
+
+        let (opened, _) = MemoryBlobStore::new("membership-peer-read").open_with_retirement(&StorageRoot::root()).unwrap();
+        let registers = Registers::new(opened.registers.clone());
+        let pool = Pool::new("pool");
+        let cell = Cell::new("cell");
+        let node = names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
+        let advert = node_record(&node.to_string(), 50);
+        let peer = Certified {
+            scope: PoolAddress::new("cell", "pool").unwrap(), role: PoolRole::Member, node,
+            key: advert.writer_key().unwrap(), not_after: std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(60),
+        };
+        let micros = Arc::new(AtomicI64::new(49_000));
+        let wall = rtdb_effects::manual::SharedWall::over(micros.clone());
+        let effects = DeterministicEffects::new(Seed(22), FaultPlan::empty().with_call_rule(CallRule {
+            process: None, domain: "blob".into(), operation: Some("get_tagged".into()),
+            detail: None, occurrence: Occurrence::Every, fault: CallFault::Delay(Duration::from_secs(1)),
+        })).unwrap();
+        effects.block_on(async {
+            let records = registers.control_records();
+            advertise(&records, &pool, &advert).await;
+            assert!(Membership::admits_data_peer(&records, &cell, &pool, wall.as_ref(), &peer).await.unwrap());
+            let delayed = ControlRecords::new(opened.registers.faulty(effects.consultation(), ProcessIdentity::new("reader")));
+            let mut opening = std::pin::pin!(Membership::admits_data_peer(&delayed, &cell, &pool, wall.as_ref(), &peer));
+            assert!(futures::poll!(&mut opening).is_pending());
+            micros.store(50_000, Ordering::SeqCst);
+            assert!(!opening.await.unwrap());
+        });
     }
 
     async fn publish(membership: &Membership, registers: &Registers, pool: &Pool, wall: &dyn WallClock) {

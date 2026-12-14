@@ -112,6 +112,14 @@
       "require": {
         "control dispatch compares the selected live roster registration after TLS and before exchange": "async fn request_control_member\\([\\s\\S]*?let \\(stream, peer\\) = self\\.dial\\(addr\\)\\.await\\?;[\\s\\S]*?if peer\\.role != PoolRole::Member \\|\\| !peer\\.scope\\.is_control\\(\\) \\|\\| peer\\.node\\.to_string\\(\\) != member\\.node\\(\\)\\.as_str\\(\\) \\{[\\s\\S]*?let current = Membership::resolve_control\\(records, self\\.wall\\.as_ref\\(\\), ControlQuery::Exact\\(member\\.node\\(\\)\\)\\)\\.await\\?;\\s*if !current\\.first\\(\\)\\.is_some_and\\(\\|current\\| member\\.same_registration\\(current\\) && current\\.live_at\\(crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)\\) \\{[\\s\\S]*?self\\.exchange\\(stream, addr, request\\)\\.await"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/membership.rs"
+      ],
+      "require": {
+        "data peer admission checks the authenticated scope and tests the lease after the exact key read": "pub async fn admits_data_peer\\([\\s\\S]*?if peer\\.scope\\.cell\\.as_str\\(\\) != cell\\.as_str\\(\\) \\|\\| peer\\.scope\\.pool\\(\\) != pool\\.as_str\\(\\)\\s*\\|\\| !peer\\.scope\\.is_data\\(\\) \\|\\| peer\\.role != rtdb_identity::PoolRole::Member\\s*\\{\\s*return Ok\\(false\\);\\s*\\}\\s*let node = NodeId::new\\(peer\\.node\\.to_string\\(\\)\\);\\s*let advertisement = records\\.read_member\\(pool, &node\\)\\.await\\?;\\s*let now = crate::wall_millis\\(wall\\);\\s*Ok\\(advertisement\\.is_some_and\\(\\|member\\| \\{\\s*member\\.value\\.writer_key\\(\\) == Some\\(peer\\.key\\) && member\\.value\\.expires_at_millis > now"
+      }
     }
   ]
 }

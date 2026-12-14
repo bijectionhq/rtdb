@@ -102,6 +102,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerAdapter {
 
 /// The follower's pool's current nodes, by their member records: only they relay reads here.
 struct MemberNodes {
+    cell: Cell,
     pool: Pool,
     records: ControlRecords,
     wall: Arc<dyn rtdb_effects::WallClock>,
@@ -110,8 +111,7 @@ struct MemberNodes {
 #[async_trait::async_trait]
 impl PoolNodes for MemberNodes {
     async fn admits_pool_node(&self, peer: &Certified) -> Result<bool> {
-        let now = self.wall.now().as_millis().max(0);
-        self.records.admits_pool_node(&self.pool, now, peer).await
+        rtdb_cell::membership::Membership::admits_data_peer(&self.records, &self.cell, &self.pool, self.wall.as_ref(), peer).await
     }
 }
 
@@ -188,7 +188,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         }
     };
     let _ = adapter.reads.set(PoolReads::new(PoolReadsParts {
-        cell, pool: pool.clone(), registers: registers.clone(), log: own_log, opener, max_followed,
+        cell: cell.clone(), pool: pool.clone(), registers: registers.clone(), log: own_log, opener, max_followed,
     }));
     let flight = server.flight().map(|handle| Arc::new(PoolFlight(handle.clone())) as Arc<dyn AdapterIngress>);
     let listener = network.bind(peer.into()).await?;
@@ -246,7 +246,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         let heads = Arc::clone(&heads);
         Arc::new(move |version| heads.roots_rotated(version)) as Arc<dyn Fn(u64) + Send + Sync>
     };
-    let pool_nodes = Arc::new(MemberNodes { pool: pool.clone(), records: registers.control_records(), wall: Arc::clone(effects.wall()) });
+    let pool_nodes = Arc::new(MemberNodes { cell: cell.clone(), pool: pool.clone(), records: registers.control_records(), wall: Arc::clone(effects.wall()) });
     let handler = Arc::new(FollowerHandler { pool_nodes, flight, roots_rotated, relays });
     driver.spawn(rtdb_cell::peer::serve(listener, effects.monotonic().clone(), identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
     {

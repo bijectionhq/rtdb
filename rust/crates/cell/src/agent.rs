@@ -147,12 +147,6 @@ impl NodePresence {
 
     pub(super) fn node(&self) -> &MemberNode { &self.node }
 
-    /// Whether `peer` is a current node of this pool: its certificate names this pool, and an unexpired member record
-    /// advertises its writer key.
-    pub(super) async fn admits_pool_node(&self, peer: &rtdb_identity::Certified) -> Result<bool> {
-        let now = crate::wall_millis(self.wall.as_ref());
-        self.registers.control_records().admits_pool_node(&self.pool, now, peer).await
-    }
     pub(super) fn membership(&self) -> &Arc<Membership> { &self.membership }
     pub(super) fn is_draining(&self) -> bool { self.draining.load(Ordering::Acquire) }
 
@@ -457,7 +451,11 @@ impl Agent {
     pub fn acts(&self) -> &Arc<LifecycleActs> { self.residency.acts() }
     /// The node's writer-bound head authority: what this node writes, and its pool's logs and records.
     pub fn seats(&self) -> &Arc<Seats> { self.residency.seats() }
-    pub async fn admits_pool_node(&self, peer: &rtdb_identity::Certified) -> Result<bool> { self.presence.admits_pool_node(peer).await }
+    pub async fn admits_pool_node(&self, peer: &rtdb_identity::Certified) -> Result<bool> {
+        Membership::admits_data_peer(
+            &self.presence.registers.control_records(), self.seats().cell(), self.pool(), self.presence.wall.as_ref(), peer,
+        ).await
+    }
     pub fn residency(&self) -> &Residency { &self.residency }
     pub fn mover(&self) -> &Mover { &self.mover }
     pub fn due_runner(&self) -> &Arc<DueRunner> { &self.due_runner }

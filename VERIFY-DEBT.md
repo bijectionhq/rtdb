@@ -7290,3 +7290,6 @@ Rust regressions and the new static mutation control are written and remain unru
 - Qualify real keeper histories at physical floors 9 and 11. Check root publication, same-cell scope, unavailable basis refusal, cancellation during residency, and exact retry after a candidate failure.
 - Qualify crash and retry across an active floor advance and Park or Resume. For existing rolled boundaries without an exact protected checkpoint, the writer retains the segment. The full dispatch cut still needs a qualified way to prepare an exact checkpoint at those boundaries or replay an authenticated original interval from an earlier basis.
 - Run `ShellTests.test_retained_trust_predecessor_mutants` and the rebound frame, retention, suspension and ordered revocation controls in the final source-mutation pass.
+- pc-d37 exact authenticated data-peer admission.
+  Run `cargo test --locked -p rtdb-cell --lib data_peer_admission_rechecks_the_lease_when_the_exact_read_settles` and `cargo test --locked -p rtdb-host --test edge_ingress the_cell_resolves_local_names_and_admits_live_peer_nodes`.
+  Qualify the Node, Follower and Control ingress paths with a peer whose lease expires while its exact advertisement read is in flight.
