@@ -197,6 +197,7 @@ impl StoredEvent {
 
     /// Commits the original fact and its coordinates independently of Arrow
     /// field order and compaction's physical recency annotation.
+    #[cfg(test)]
     pub(crate) fn history_fingerprint(mut self) -> Result<[u8; 32]> {
         let header = self.header();
         let admission = self.admission.as_ref().map(EventAdmission::encoded);

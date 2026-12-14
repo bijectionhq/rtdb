@@ -116,7 +116,7 @@ fn metadata_pages_keep_their_summaries_after_releasing_page_scratch() {
     use rtdb_format::event::{StoredEvent, StoredOperation};
     use rtdb_format::batch::build_event_batch;
     use rtdb_format::metadata::MetadataBuilder;
-    use rtdb_value::{id::EntityId, time::Interval};
+    use rtdb_value::time::Interval;
 
     let events = (0..1024).map(|id| StoredEvent { admission: None, position: None,
         origin: None,
@@ -195,7 +195,7 @@ fn a_read_metadata_file_retains_its_stored_nodes_rather_than_their_decoded_stati
     use rtdb_format::batch::build_event_batch;
     use rtdb_format::ipc::inspect_file_reserved;
     use rtdb_format::metadata::MetadataBuilder;
-    use rtdb_value::{id::EntityId, time::Interval};
+    use rtdb_value::time::Interval;
 
     let mut builder = MetadataBuilder::new(false, true, rtdb_value::id::StatsSeed::from_subkey([0x5a; 32]));
     let mut written = Vec::new();
@@ -282,7 +282,7 @@ fn run_index_admits_its_prefix_before_allocating_and_checks_the_recorded_extent(
 fn a_run_index_publication_holds_no_digest_of_its_meta_files_plaintext() {
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::copy_event_batch_with_recency, ipc::write_file, metadata::MetadataBuilder, page_directory::PageDirectory};
-    use rtdb_value::{id::{Iid, StatsSeed}, time::Interval};
+    use rtdb_value::{id::Iid, time::Interval};
 
     let published = |value: i64| {
         let put = StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
@@ -311,7 +311,7 @@ fn a_sealed_meta_file_carries_the_union_of_its_pages_column_sketches() {
 
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::copy_event_batch_with_recency, hll, ipc::write_file, metadata::{MetadataBuilder, PreparedLeafMetadata}, page_directory::PageDirectory};
-    use rtdb_value::{id::{Iid, StatsSeed}, time::Interval};
+    use rtdb_value::{id::Iid, time::Interval};
 
     let put = |iid: u8, value: i64| StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
         iid: Iid([iid; 16]), system_from: Timestamp(100), valid_time: Interval::ALL,

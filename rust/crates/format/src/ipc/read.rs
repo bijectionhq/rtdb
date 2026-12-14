@@ -380,14 +380,6 @@ pub(super) enum ProjectionFallback {
     PlanDeclined,
 }
 
-impl ProjectionFallback {
-    fn label(self) -> &'static str {
-        match self {
-            Self::PlanDeclined => "plan-declined",
-        }
-    }
-}
-
 impl PageDecoder {
     pub fn from_footer(bytes: &[u8], data_end: u64, projection: Option<Vec<usize>>) -> Result<Self> {
         Self::from_parsed_footer(arrow_ipc::root_as_footer(bytes).map_err(invalid)?, data_end, projection)
@@ -697,7 +689,7 @@ impl Iterator for ArrowFile {
 /// its body so: Arrow realigns a wider buffer per array either way.
 const FILE_BLOCK_ALIGNMENT: usize = std::mem::align_of::<u64>();
 
-pub(super) fn read_block(reader: &mut dyn RetainedReader, block: &arrow_ipc::Block, record: bool) -> Result<Buffer> {
+fn read_block(reader: &mut dyn RetainedReader, block: &arrow_ipc::Block, record: bool) -> Result<Buffer> {
     let range = block_range(block)?;
     let start = usize::try_from(range.start).map_err(invalid)?;
     let end = usize::try_from(range.end).map_err(invalid)?;

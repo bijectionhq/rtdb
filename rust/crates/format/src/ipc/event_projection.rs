@@ -133,7 +133,7 @@ mod tests {
     use std::io::Cursor;
     use std::sync::Arc;
 
-    use arrow_array::{Array, cast::AsArray, types::TimestampMicrosecondType};
+    use arrow_array::{cast::AsArray, types::TimestampMicrosecondType};
     use arrow_buffer::Buffer;
     use rtdb_value::{time::{EventPosition, Interval}, id::Iid, logical::{LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, position::TxId, value::Value};
 

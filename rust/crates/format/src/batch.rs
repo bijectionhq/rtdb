@@ -1436,7 +1436,7 @@ mod tests {
         assert!(crate::ipc::ArrowFile::open(bytes.into(), projection).is_err());
     }
 
-    use rtdb_value::{id::EntityId, logical::ScalarType};
+    use rtdb_value::logical::ScalarType;
 
     #[test]
     fn summary_uses_the_authenticated_history_coordinate() {

@@ -29,7 +29,7 @@ use admission::{
     compressed_buffer_length, decoded_buffer_bound, decoded_buffer_span, validate_lz4_frame,
 };
 #[allow(unused_imports)]
-use read::{block_message, ipc_body_aligned, read_block};
+use read::{block_message, ipc_body_aligned};
 
 const STREAM_ALIGNMENT: usize = 8;
 

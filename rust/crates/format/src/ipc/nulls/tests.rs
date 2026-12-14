@@ -74,13 +74,13 @@ fn null_counts_below_the_unknown_sentinel_remain_invalid() {
 fn zero_length_compressed_validity_represents_an_omitted_bitmap() {
     use std::collections::HashMap;
     use arrow_buffer::Buffer;
-    use arrow_ipc::writer::{DictionaryTracker, IpcDataGenerator};
+    use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator};
     let array: ArrayRef = Arc::new(Int64Array::from(vec![Some(1), None, Some(3), None]));
     let schema = Arc::new(Schema::new(vec![Field::new("value", array.data_type().clone(), true)]));
     let batch = RecordBatch::try_new(Arc::clone(&schema), vec![array]).unwrap();
     for codec in [CompressionType::LZ4_FRAME, CompressionType::ZSTD] {
         let options = IpcWriteOptions::default().try_with_compression(Some(codec)).unwrap();
-        let (_, mut encoded) = IpcDataGenerator::default().encoded_batch(&batch, &mut DictionaryTracker::new(false), &options).unwrap();
+        let (_, mut encoded) = IpcDataGenerator::default().encode(&batch, &mut DictionaryTracker::new(false), &options, &mut CompressionContext::default()).unwrap();
         let message = arrow_ipc::root_as_message(&encoded.ipc_message).unwrap();
         let record = message.header_as_record_batch().unwrap();
         let node = record.nodes().unwrap().get(0);

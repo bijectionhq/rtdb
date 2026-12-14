@@ -215,7 +215,7 @@ fn owned_stream_admits_wide_arrow_batches_without_row_value_materialization() {
 fn file_and_stream_decoding_admit_logical_nulls_in_nested_dense_unions() {
     use std::collections::BTreeMap;
     use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, ipc::{ArrowFile, ArrowStream}};
-    use rtdb_value::{id::EntityId, time::Interval, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
+    use rtdb_value::{time::Interval, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
 
     let events = [Value::Null, Value::I64(7), Value::Utf8("mixed".into())].into_iter().enumerate()
         .map(|(index, value)| StoredEvent { admission: None, position: None,
