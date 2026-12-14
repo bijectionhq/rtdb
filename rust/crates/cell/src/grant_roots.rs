@@ -349,7 +349,7 @@ mod tests {
             coverage: Coverage::Database { id: [7; 16], birth_key: vec![1], labels: LabelCoverage::All },
             rights: RightSet::only(Right::Read),
             expires_at: Timestamp(60_000_000),
-            access: None,
+            access: Some(rtdb_trust::access::Access::READ),
         };
         let chain = Chain::single_leaf(cell, leaf.root.clone(), 1, Signed::sign(&leaf, &issuer).unwrap()).unwrap();
         for pool in ["pool-a", "pool-b"] {
