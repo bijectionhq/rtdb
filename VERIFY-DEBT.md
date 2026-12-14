@@ -6915,3 +6915,9 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib drop_brackets_the_end_seal_writes_drop_evidence_and_a_retry_finishes_the_standing_seal` and `cargo test --locked -p rtdb-cell --lib declared_loss_waits_the_quiet_window_births_the_successor_then_ends_the_lost_database`.
 - Updated and unrun: `cargo test --locked -p rtdb-log --lib a_crash_after_append_recovers_only_the_roots_bound_to_the_exact_frame` and `cargo test --locked -p rtdb-log --lib a_row_deadline_reservation_accepts_only_the_entire_exact_keeper_group`.
 - Qualification owes ambiguous and lost native quorum replies, orphan envelope reachability, original receipt retention through binding disposal, private record goldens, and the focused terminal and Drop shell mutations.
+
+## Small-batch Wave 3 · Changes floors on the surviving line
+
+- Written and unrun: `cargo test --locked -p rtdb-database --lib a_changes_floor_inside_an_undone_interval_reports_the_restore_marker`.
+- Updated and unrun: `cargo test --locked -p rtdb-database --lib a_changes_floor_keeps_the_first_retained_version_at_a_tie` and `cargo test --locked -p rtdb-fold-persisted --lib a_time_selector_includes_the_last_tied_version_on_an_offset_stream`.
+- Qualify the rebound `version-time` controls for the raw-batch fallback and the positional-floor clamp.

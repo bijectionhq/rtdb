@@ -60,18 +60,10 @@ async fn resident_recorded_time(head: &impl ReadBasis, storage: &Arc<BufferPool>
     reads.batch_time(position)
 }
 
-/// The position of the batch that wrote a version at system time `time`, for a version that records no position (V11).
-/// Every version of a database that ties times records its position, so a position-less version's time is unique.
-/// The first position whose batch time reaches it is its batch.
-pub async fn batch_written_at(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Version> {
-    let current = head.cut();
-    let head = &with_batches(head).await?;
-    let (mut low, mut high) = (0, current.basis.position());
-    while low < high {
-        let middle = low + (high - low) / 2;
-        if resident_recorded_time(head, storage, middle).await?.is_some_and(|at| at >= time) { high = middle } else { low = middle + 1 }
-    }
-    Ok(Version(low))
+/// The position of the batch that wrote a surviving event that recorded only its system time.
+/// Such events have unique times. Events written at a tie record their position.
+pub async fn batch_written_at(head: &crate::HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Version> {
+    Ok(super::first_surviving_version_at_or_after(head, storage, time).await?.unwrap_or(head.cut().basis.version()))
 }
 
 /// Whether `basis` names an applied transaction (committed or aborted) recorded in `snapshot` at or below its cut.

@@ -134,7 +134,7 @@ pub async fn read_applied_batches(
             }).await?;
         }
     }
-    // A version that records no position was written by the last batch at or before its system time.
+    // A surviving event without a recorded position uses History to find the batch at its unique system time.
     let mut placements = BTreeMap::<Timestamp, u64>::new();
     for (table, event) in unplaced {
         let position = match placements.get(&event.system_from) {

@@ -647,6 +647,7 @@ entity TypedFeedPage {
     -- The page resumes exclusively after the last delivered event identity and interest id when a commit was only partly delivered.
     -- A resumed partial commit retains its version in both boundaries until it is complete.
     -- An expired cursor reports the first retained version, at or above the raised position and at or after the time floor.
+    -- Its time floor uses History's surviving version map, including the authenticated marker that follows an undone interval.
     -- A time floor includes every version at that timestamp unless a positional raise excludes it.
     -- Retained-history projection starts at the boundary's writer receipt before materializing its images.
     -- A keyed owner projection opens point histories for the admitted lane receipts, with each constituent window sought at its own frontier.

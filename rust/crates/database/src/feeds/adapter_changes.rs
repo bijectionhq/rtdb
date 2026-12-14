@@ -432,9 +432,12 @@ pub async fn read_adapter_owner_changes(
     let min_floor = heads().filter_map(CapturedHead::raised_floor).map(|floor| floor.position)
         .max().unwrap_or(0).max(min_floor);
     let floor_time = heads().map(CapturedHead::history_floor).max().unwrap_or(Timestamp::MIN);
+    let floor = || async {
+        Ok::<_, Anomaly>(storage.first_surviving_version_at_or_after(home, floor_time).await?
+            .unwrap_or(complete).min(complete).max(min_floor))
+    };
     if after < min_floor {
-        let floor = merged_floor(&time, complete, min_floor, floor_time).await?;
-        return expired_floor(&history, floor, &time).await;
+        return expired_floor(&history, floor().await?, &time).await;
     }
     let restore = history.restore(after, upper.max(after));
     let finishes_cap = request.after_event.is_some() && restore.is_some_and(|mark| mark.position == after);
@@ -444,8 +447,7 @@ pub async fn read_adapter_owner_changes(
     }
     let after_time = time(after).await?;
     if after != 0 && after_time < floor_time {
-        let floor = merged_floor(&time, complete, min_floor, floor_time).await?;
-        return expired_floor(&history, floor, &time).await;
+        return expired_floor(&history, floor().await?, &time).await;
     }
     let through = if finishes_cap { after } else { history.bound(after, upper.max(after))?.through };
     let scan = request.scan_events.map(|requested| {
@@ -914,22 +916,6 @@ enum ChangeWindow {
     Open { after_time: Timestamp, through: u64, through_time: Timestamp },
 }
 
-/// Find the first retained version on the common line, including the first at an age floor's timestamp.
-async fn merged_floor<Fut: Future<Output = Result<Timestamp>> + Send>(
-    time: &(impl Fn(u64) -> Fut + Sync), complete: u64, min_floor: u64, floor_time: Timestamp,
-) -> Result<u64> {
-    let (mut low, mut high) = (min_floor, complete);
-    while low < high {
-        let middle = low + (high - low) / 2;
-        if time(middle).await? >= floor_time {
-            high = middle;
-        } else {
-            low = middle + 1;
-        }
-    }
-    Ok(low)
-}
-
 async fn change_window(
     head: &CapturedHead, storage: &DatabaseFiles, after: u64, include_after: bool, through: Option<u64>, min_floor: u64,
     line: Option<(&dyn LineClock, rtdb_value::coord::TimedCut)>,
@@ -954,7 +940,8 @@ async fn change_window(
         if floor_time == Timestamp::MIN || raised.is_some_and(|floor| floor.time >= floor_time) {
             return Ok::<_, Anomaly>(min_floor);
         }
-        Ok(storage.batch_written_at(head, floor_time).await?.max(min_floor))
+        Ok(storage.first_surviving_version_at_or_after(head, floor_time).await?
+            .unwrap_or(head.cut().basis.position()).max(min_floor))
     };
     if after < min_floor {
         return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);
@@ -1379,10 +1366,37 @@ mod tests {
         }
         assert!(matches!(change_window(&head, &storage, 2, true, None, 2, None).await.unwrap(),
             ChangeWindow::Open { after_time: Timestamp(20), .. }));
+    }
 
-        let line = |at: u64| async move { Ok(Timestamp([0, 10, 20, 20, 30][at as usize])) };
-        assert_eq!(merged_floor(&line, 4, 0, Timestamp(20)).await.unwrap(), 2);
-        assert_eq!(merged_floor(&line, 4, 3, Timestamp(20)).await.unwrap(), 3);
+    #[tokio::test]
+    async fn a_changes_floor_inside_an_undone_interval_reports_the_restore_marker() {
+        use rtdb_budget::memory::MemoryBudget;
+        use rtdb_fold_persisted::{PartitionState, history::RestoreRecord, live::TransactionBuffer};
+        use rtdb_value::{coord::TimedCut, position::{TransactionKey, TxId}};
+
+        let database = [1; 16];
+        let base = CapturedHead::empty_in_memory(database);
+        let rows = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let memory = MemoryBudget::new(1 << 20);
+        for (version, time) in [(1, 10), (2, 20), (3, 30), (5, 50)] {
+            let tx = TransactionKey { tx_id: TxId(version), system_time: Timestamp(time) };
+            let batch = TransactionBuffer::new(rows.snapshot(), tx, Arc::clone(&memory)).unwrap();
+            rows.apply(&batch.stage().unwrap()).unwrap();
+        }
+        let cut = |position, time| TimedCut { basis: Basis::new(database, position), system_time: Timestamp(time) };
+        let meta = base.state().meta.advance(cut(3, 30)).unwrap().restored(RestoreRecord {
+            position: 2, cap: Timestamp(20), marker_commit: Some(Timestamp(40)), at: 4, through: 3,
+            root: [0; 32], kept: None, scope_change: None, previous_marker: None,
+        }).unwrap().advance(cut(5, 50)).unwrap();
+        let head = CapturedHead::from(base.state().clone().with_snapshot(rows.snapshot())
+            .with_catalog(Arc::new(base.state().catalog().with_floor_raised(Timestamp(30))))
+            .with_meta(Arc::new(meta)));
+        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
+            1 << 20, rtdb_effects::system::monotonic(),
+        )));
+
+        assert!(matches!(change_window(&head, &storage, 1, false, None, 2, None).await.unwrap(),
+            ChangeWindow::Stopped(AdapterChanges::Expired { floor: 4, .. })));
     }
 
     #[test]

@@ -8586,9 +8586,9 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "an expired feed reports the first version at its time floor or the raised version",
-            "storage.batch_written_at(head, floor_time).await?.max(min_floor)",
-            ("storage.batch_at(head, floor_time).await?.saturating_add(1).max(min_floor)",
-             "storage.batch_written_at(head, floor_time).await?"),
+            "storage.first_surviving_version_at_or_after(head, floor_time).await?\n            .unwrap_or(head.cut().basis.position()).max(min_floor)",
+            ("Some(storage.batch_written_at(head, floor_time).await?).unwrap_or(min_floor)",
+             "storage.first_surviving_version_at_or_after(head, floor_time).await?.unwrap_or(head.cut().basis.position())"),
         )
         self.check_rejected_replacements(
             shell, "restore time resolves later versions before falling back to an inherited cut",
@@ -9070,8 +9070,8 @@ class ShellTests(unittest.TestCase):
             ("shared time lookup accepts only a logical version", "version: Version) -> Result<Option<Timestamp>> {",
              "version: Lsn) -> Result<Option<Timestamp>> {"),
             ("shared time selectors return logical versions",
-             "pub async fn batch_written_at(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Version>",
-             "pub async fn batch_written_at(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Lsn>"),
+             "pub async fn batch_written_at(head: &crate::HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Version>",
+             "pub async fn batch_written_at(head: &crate::HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Lsn>"),
         ):
             self.check_rejected_replacements("version-time", law, original, (mutant,))
 

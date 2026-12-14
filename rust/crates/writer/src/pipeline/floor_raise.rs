@@ -4,7 +4,7 @@
 
 use futures::StreamExt;
 use rtdb_fold_persisted::{
-    durable_roots::retained::RegisteredRetainedRoot, persisted::retention_version_at,
+    durable_roots::retained::RegisteredRetainedRoot, persisted::{first_surviving_version_at_or_after, retention_version_at},
     sections::{HistoryFloorRaised, RootPublish},
 };
 use rtdb_log::segment_log::next;
@@ -72,7 +72,8 @@ impl WriterCore {
     pub(super) async fn floor_raise_pending(&self) -> Result<bool> {
         let head = self.state().transactions.head().clone();
         let Some(raised) = head.meta.raised_floor() else { return Ok(false) };
-        let expected = rtdb_fold_persisted::persisted::batch_written_at(&head, &self.buffers, raised.time).await?.0;
+        let expected = first_surviving_version_at_or_after(&head, &self.buffers, raised.time).await?
+            .unwrap_or(head.cut().basis.version()).0;
         let in_force = super::flush::history_floor_in_force(&self.db_log.seat().ok_or_else(no_writer)?.log).await?;
         let recorded = self.state().newest_root().map(|root| root.root_publish.writer_history_floor);
         Ok(in_force < expected || recorded.is_none_or(|recorded| recorded < expected))

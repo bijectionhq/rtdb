@@ -7,7 +7,7 @@
       "note": "SHARD-v2 \u00a76 V11 looks up time on the version line.",
       "require": {
         "shared time lookup accepts only a logical version": "pub async fn recorded_time\\(head: &impl ReadBasis, storage: &Arc<BufferPool>, version: Version\\) -> Result<Option<Timestamp>>",
-        "shared time selectors return logical versions": "pub async fn batch_written_at\\(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Timestamp\\) -> Result<Version>"
+        "shared time selectors return logical versions": "pub async fn batch_written_at\\(head: &crate::HeadState, storage: &Arc<BufferPool>, time: Timestamp\\) -> Result<Version> \\{\\s*Ok\\(super::first_surviving_version_at_or_after\\(head, storage, time\\)"
       }
     },
     {
@@ -59,7 +59,8 @@
         "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "an expired feed reports the first version at its time floor or the raised version": "(?s)let min_floor = min_floor\\.max\\(raised\\.map_or\\(0, \\|floor\\| floor\\.position\\)\\);.*?storage\\.batch_written_at\\(head, floor_time\\)\\.await\\?\\.max\\(min_floor\\)",
+        "an expired feed reports the first version at its time floor or the raised version": "(?s)let min_floor = min_floor\\.max\\(raised\\.map_or\\(0, \\|floor\\| floor\\.position\\)\\);.*?storage\\.first_surviving_version_at_or_after\\(head, floor_time\\)\\.await\\?\\s*\\.unwrap_or\\(head\\.cut\\(\\)\\.basis\\.position\\(\\)\\)\\.max\\(min_floor\\)",
+        "an owner feed projects its age floor on the Home surviving line": "storage\\.first_surviving_version_at_or_after\\(home, floor_time\\)\\.await\\?\\s*\\.unwrap_or\\(complete\\)\\.min\\(complete\\)\\.max\\(min_floor\\)",
         "a feed window over a version that records its position is a window over positions": "(?s)let includes = \\|position\\| \\(after < position \\|\\| \\(request\\.after_event\\.is_some\\(\\) && after == position\\)\\) && position <= through;.*?let in_window = match recorded \\{\\s*Some\\(position\\) => includes\\(position\\),",
         "a scoped feed finds earlier positioned puts by version": "(?s)let is_earlier = \\|event: &&StoredEvent\\| match \\(recorded_position\\(event\\), position\\) \\{\\s*\\(Some\\(written\\), Some\\(boundary\\)\\) => written < boundary,.*?events\\.iter\\(\\)\\.filter\\(is_earlier\\)",
         "a positioned row change selects its visibility declaration by version": "Some\\(position\\) => crate::visibility::visibility_at_cut\\(head, table, Basis::new\\(head\\.cut\\(\\)\\.basis\\.database_id\\(\\), position\\)\\)"

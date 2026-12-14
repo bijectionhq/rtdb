@@ -112,6 +112,11 @@ impl DatabaseFiles {
         persisted::recorded_time(head.fold(), &self.0, rtdb_value::coord::Version(position)).await
     }
 
+    pub(crate) async fn first_surviving_version_at_or_after(&self, head: &CapturedHead, time: Timestamp) -> Result<Option<u64>> {
+        persisted::first_surviving_version_at_or_after(head.fold(), &self.0, time).await
+            .map(|version| version.map(|version| version.0))
+    }
+
     pub async fn batch_written_at(&self, head: &CapturedHead, time: Timestamp) -> Result<u64> {
         persisted::batch_written_at(head.fold(), &self.0, time).await.map(|version| version.0)
     }
