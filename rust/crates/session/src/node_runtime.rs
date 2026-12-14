@@ -8,7 +8,6 @@ use rtdb_database::attached::placed_opens_for;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryAdmission, QueryContext, QueryHost, ReadSettings};
-use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_database::{held_read::HeldRead, read_files::DatabaseFiles, read_selector::ReadSelector};
 use rtdb_value::{error::{Anomaly, Result}, labels::ReaderScope, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
