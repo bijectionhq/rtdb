@@ -505,11 +505,12 @@ mod tests {
         assert_eq!(before.versions(), RootVersions { cell: 1, signer: 1 });
         assert_eq!(before.capability().chain_digest(), chain.digest());
 
-        roots.install(PoolRoots::new(pool(), second.clone(), Some(signer.slot())), monotonic.now());
+        let second_read_started = monotonic.now();
+        roots.install(PoolRoots::new(pool(), second.clone(), Some(signer.slot())), second_read_started);
         let after = admitted.observed_roots(now).unwrap();
         assert_eq!(after.root_version(), 1);
         assert_eq!(after.versions(), RootVersions { cell: 2, signer: 1 });
-        assert_eq!(after.fresh_until(), monotonic.now().saturating_add(ROOT_SET_REFRESH));
+        assert_eq!(after.fresh_until(), second_read_started.saturating_add(ROOT_SET_REFRESH));
         assert!(admitted.observed_roots(WallTime::from_micros(1_000)).is_err());
 
         roots.observe_rotation(RootVersions { cell: 3, signer: 1 });
