@@ -127,8 +127,8 @@ pub(crate) struct WorkerPeer {
 impl WorkerPeer {
     pub(crate) fn node(&self) -> names::NodeId { self.node }
 
-    pub(crate) fn target(&self) -> rtdb_identity::network::NamedMember<'_> {
-        rtdb_identity::network::NamedMember { scope: &self.scope, node: self.node, address: &self.addr, key: None }
+    pub(crate) fn target(&self) -> rtdb_network_caps::NamedMember<'_> {
+        rtdb_network_caps::NamedMember { scope: &self.scope, node: self.node, address: &self.addr, key: None }
     }
 }
 

@@ -583,9 +583,9 @@ impl Cell {
         let job_network: Arc<dyn rtdb_net::Network> = network.clone();
         let agent = Agent::new(AgentParts {
             network,
-            job_client: rtdb_identity::network::bind(
-                rtdb_identity::network::JobClient, &job_network,
-                &rtdb_identity::network::MemberContext {
+            job_client: rtdb_network_caps::bind(
+                rtdb_network_caps::JobClient, &job_network,
+                &rtdb_network_caps::MemberContext {
                     identity: identity.clone(), wall: Arc::clone(effects.wall()),
                 },
             )?,

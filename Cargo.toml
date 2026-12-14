@@ -53,6 +53,7 @@ rtdb-identity = { path = "rust/crates/identity" }
 rtdb-identity-aws = { path = "rust/crates/identity-aws" }
 rtdb-observe = { path = "rust/crates/observe" }
 rtdb-net = { path = "rust/crates/net" }
+rtdb-network-caps = { path = "rust/crates/network-caps" }
 rtdb-outbound = { path = "rust/crates/outbound" }
 rtdb-lang = { path = "rust/crates/lang" }
 rtdb-eval = { path = "rust/crates/eval" }

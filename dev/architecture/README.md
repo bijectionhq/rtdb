@@ -21,7 +21,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `compaction` | [compaction.allium](../../spec/compaction.allium) | `RTDB.Reclaim.Compaction` | [compaction.md](compaction.md) | `rtdb-maintenance` |
 | `reclamation` | [reclamation.allium](../../spec/reclamation.allium) | `RTDB.Reclamation` | [reclamation.md](reclamation.md) | `rtdb-reclaim`, `rtdb-erasure`, `rtdb-erase-ledger` |
 | `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-edge`, `rtdb-pool-feed`, `rtdb-standing` |
-| `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-outbound`, `rtdb-tls` |
+| `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-network-caps`, `rtdb-outbound`, `rtdb-tls` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log` |
 | `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3` |
 | `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-typed`, `rtdb-tx`, `rtdb-embedded`, `rtdb-session`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
@@ -89,7 +89,7 @@ Observation recorders and exporters belong at the roots.
 
 The crate-graph check uses this numbered band for both layers.
 
-**Crates.** `rtdb-blob`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-keys`, `rtdb-log`, `rtdb-net`, `rtdb-outbound`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-tls`, `rtdb-trust`, `rtdb-unit-store`.
+**Crates.** `rtdb-blob`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-keys`, `rtdb-log`, `rtdb-net`, `rtdb-network-caps`, `rtdb-outbound`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-tls`, `rtdb-trust`, `rtdb-unit-store`.
 
 **Layer crates.** `rtdb-blob`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-keys`, `rtdb-log`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-unit-store`.
 
@@ -137,14 +137,15 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 
 ## Transport and trust
 
-**Layer crates.** `rtdb-net`, `rtdb-outbound`, `rtdb-tls`, `rtdb-trust`, `rtdb-identity`, `rtdb-identity-aws`.
+**Layer crates.** `rtdb-net`, `rtdb-network-caps`, `rtdb-outbound`, `rtdb-tls`, `rtdb-trust`, `rtdb-identity`, `rtdb-identity-aws`.
 
 **Owns.** `rtdb-net` owns the `Network` byte transport, name resolution, listener supervision and TLS handshakes over TCP and memory streams.
 `NetStream` carries the presented chain, and the passive `faulty::Faulty<N>` decorator acts below TLS.
 The member transport consumes the passive address contract from `logkeeper-proto` and maps its refusals to RTDB's error kinds.
 `rtdb-outbound` owns verified outbound transport, external egress policy (`External`), exact infrastructure origins and typed instance metadata (`Infrastructure`), `NonZeroTimeout`, the pooled streaming HTTP client.
 Its Smithy adapter admits AWS SDK requests under exact pinned HTTPS origins or separately granted EC2 or ECS metadata, using that same client.
-`rtdb-tls` owns PEM key-material loading and the certificate path validation used by outbound HTTPS and node identity.
+`rtdb-network-caps` issues scoped capabilities for telemetry, cloud credential and object transport, and membership gossip.
+`rtdb-tls` owns PEM encoding and key-material loading and the certificate path validation used by outbound HTTPS and node identity.
 `rtdb-trust` owns capability proofs, rights, root observations and signing custody ports.
 `rtdb-identity` owns node certificate identity, renewal, trust-anchor configuration and the mapping from validated node certificates to subjects.
 It also owns the Logkeeper subject codec and reserved keeper pool.
@@ -155,12 +156,21 @@ It also owns the Logkeeper subject codec and reserved keeper pool.
 - `rtdb-outbound -> rtdb-net` for address resolution, admitted-address dialing and TLS handshakes.
 - `rtdb-outbound -> rtdb-tls` for verified rustls certificate path validation.
 - `rtdb-identity -> rtdb-tls` validates certificate chains and supplies TLS verifiers.
+<<<<<<< HEAD
 - `rtdb-identity -> rtdb-net` and `rtdb-identity -> rtdb-outbound` bind OTLP to the injected transport and configured endpoint.
 - `rtdb-identity -> rtdb-store` shares the cell account register declaration and codec between Control and the issuer.
 - The AWS issuer uses the physical register namespace from `rtdb-blob` for read-only membership and pool-domain views.
 - `rtdb-identity-aws -> rtdb-identity` implements certificate issuance and `rtdb-identity-aws -> rtdb-outbound` sends signed function URL and AWS credential-provider requests.
 - `rtdb-s3` uses `rtdb-outbound` for the process-provided AWS transport and may use `rtdb-net` in transport contract tests.
 - `rtdb-deploy` uses the AWS credential SDK to implement the S3 credential port.
+=======
+- `rtdb-network-caps` binds telemetry and cloud uses through `rtdb-net` and `rtdb-outbound`, and uses `rtdb-identity` for gossip peers.
+- `rtdb-identity -> rtdb-store` shares the cell account register declaration and codec between Control and the issuer.
+- The AWS issuer uses the physical register namespace from `rtdb-blob` for read-only membership and pool-domain views.
+- `rtdb-identity-aws -> rtdb-identity` implements certificate issuance and `rtdb-identity-aws -> rtdb-outbound` sends signed function URL and AWS credential-provider requests.
+  `rtdb-identity-aws` uses `rtdb-tls` to encode the CA signing request as PEM.
+- `rtdb-azure`, `rtdb-gcs` and `rtdb-s3` use `rtdb-outbound` for the process-provided Infrastructure client and may use `rtdb-net` in transport contract tests.
+>>>>>>> a34fb5e341 (refactor(network-caps): extract network binding from certificate identity)
 - `rtdb-unit-store -> rtdb-trust` uses pool signer values for due-signing custody over the storage domain's wrapped key generations.
 
 The host assembles certificate identity with the keeper transport.

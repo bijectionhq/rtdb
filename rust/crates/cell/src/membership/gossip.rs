@@ -7,10 +7,8 @@ use std::{sync::Arc, time::Duration};
 use bytes::Bytes;
 use rtdb_effects::{Monotonic, WallClock};
 use rtdb_net::{Network, timeout};
-use rtdb_identity::{
-    Trust,
-    network::{GossipDial, GossipDialer, GossipServing, GossipTarget, bind},
-};
+use rtdb_identity::Trust;
+use rtdb_network_caps::{GossipDial, GossipDialer, GossipServing, GossipTarget, bind};
 use rtdb_blob::Tag;
 use rtdb_store::register::{Pool, Tagged};
 use rtdb_value::error::{Anomaly, Result};

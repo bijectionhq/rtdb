@@ -11,7 +11,7 @@ use rustls::{ClientConfig, ServerConfig, pki_types::ServerName};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_util::sync::CancellationToken;
 
-use crate::{Certified, NodeIdentity, PeerPolicy, PoolAddress, PoolRole, Usage, errors::INVALID_CERTIFICATE};
+use rtdb_identity::{Certified, NodeIdentity, PeerPolicy, PoolAddress, PoolRole, Usage, errors::INVALID_CERTIFICATE};
 
 use super::{Role, sealed};
 

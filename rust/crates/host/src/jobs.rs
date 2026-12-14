@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use rtdb_identity::network::{Job, MemberListener};
+use rtdb_network_caps::{Job, MemberListener};
 use rtdb_maintenance::jobs::{JobBuilder, serve_connection};
 use rtdb_net::BoundListener;
 use rtdb_value::error::Result;

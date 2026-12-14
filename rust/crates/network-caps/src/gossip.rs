@@ -7,7 +7,7 @@ use rtdb_value::{error::{Anomaly, Result}, names::CellName};
 use rustls::{ClientConfig, ServerConfig, pki_types::ServerName};
 use tokio::io::{AsyncRead, AsyncWrite};
 
-use crate::{NodeIdentity, PeerPolicy, PoolRole, Trust, Usage, errors::INVALID_CERTIFICATE};
+use rtdb_identity::{NodeIdentity, PeerPolicy, PoolRole, Trust, Usage, errors::INVALID_CERTIFICATE};
 
 use super::{Role, sealed};
 

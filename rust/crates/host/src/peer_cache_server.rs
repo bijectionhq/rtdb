@@ -14,7 +14,7 @@ use rtdb_read_tiers::peer_cache::{
 use rtdb_read_tiers::DiskCache;
 use rtdb_value::{error::Result, names::NodeId};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use rtdb_identity::network::{Cache, MemberChannel, MemberDialer, MemberListener, NamedMember};
+use rtdb_network_caps::{Cache, MemberChannel, MemberDialer, MemberListener, NamedMember};
 use rtdb_net::BoundListener;
 use tokio_util::sync::CancellationToken;
 

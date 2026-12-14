@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_identity::KEEPERS_POOL;
-use rtdb_identity::network::{GOSSIP_ALPN, GossipListener};
+use rtdb_network_caps::{GOSSIP_ALPN, GossipListener};
 use rtdb_effects::WallClock;
 use rtdb_identity::{CONTROL_POOL, INGRESS_POOL, Certified, NodeIdentity, PoolAddress, Trust, Usage, PeerPolicy, PoolRole};
 use rtdb_value::error::{Anomaly, Result};

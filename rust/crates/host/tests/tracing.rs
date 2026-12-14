@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_identity::network::{ExportEndpoint, Otlp, ServerTelemetry, bind};
+use rtdb_network_caps::{ExportEndpoint, Otlp, ServerTelemetry, bind};
 use rtdb_metrics::{OTLP_PROTOBUF_CONTENT_TYPE, OtlpExportTracePartialSuccess, OtlpExportTraceRequest, OtlpExportTraceResponse, OtlpValue, decode_trace_request, encode_trace_response};
 use rtdb_observe::{TraceValue, Tracer};
 use rtdb_host::{config::TracingSettings, tracing::TraceExporter};
