@@ -339,8 +339,7 @@ struct PublishedSnapshot {
 }
 
 impl Observations {
-    /// Publishes the writer's status and its speculative head as a [`DecisionSnapshot`]: none while it holds no writer,
-    /// is recovering, or at more than one shard, where every write is decided by its shard writer.
+    /// Publishes the Home writer's status and, while it can serve, its speculative head.
     fn publish(&self, database: &WriterCore) {
         *self.fresh.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = database.seat_status().fresh_probe();
         self.status.send_replace(WriterStatus::of(database));
@@ -977,8 +976,7 @@ impl Writer {
         let mut barrier = None;
         let mut pending = None;
         let mut revocations = RevocationPoll::new(database.monotonic().now());
-        // The Exact seals of a database of shards: a typed submit's task sends its receipt here once its answer, which
-        // follows durability, arrived, and the actor seals it between submissions (SHARD-v2 GroupCommitQueuedWrites).
+        // A typed Submit sends its committed receipt here so the Home writer can resolve its Exact seal between submissions.
         let (seal_jobs, mut seals) = mpsc::unbounded_channel::<SealJob>();
         // The flush cut whose files are uploading while groups go on committing, and the derived publications it holds back.
         let mut upload: Option<AbortOnDropHandle<Result<UploadedCut>>> = None;
@@ -1141,10 +1139,7 @@ impl Writer {
                 }
                 _ => {}
             }
-            // A database of more than one shard routes its writes to the queues of the shard writers, each running as its
-            // own task and answering for itself, and flushes and parks through them (SHARD-v1 §3, §8); at N = 1 no runtime
-            // is running and every submission takes today's path.
-            let submission = submission;
+            // The Home writer dispatches each submission from its ordered queue.
             match submission {
                 Submission::RevocationPoll(..) => unreachable!("readiness handled before dispatch"),
                 Submission::Write(work) if work.batchable() => {
