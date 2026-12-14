@@ -970,11 +970,11 @@ async fn a_pool_move_rehomes_one_head_with_continuous_versions() {
     let (adopted, version) = second.head_version(db).await.unwrap();
     assert_eq!(first.head_version(db).await.unwrap(), (adopted.clone(), version));
     assert!(matches!(adopted, Head::Cold(_)));
-    assert_eq!(version, HeadVersion(5));
+    assert_eq!(version, HeadVersion(6));
 
     let session = second.session(db).await.unwrap();
     let (Head::Hot { segment: s2, writer, genesis }, version) = second.head_version(db).await.unwrap() else { panic!("the session woke it") };
-    assert_eq!((writer, version, genesis.db.pool.name.as_str()), (second.writer_key(), HeadVersion(6), OTHER_POOL));
+    assert_eq!((writer, version, genesis.db.pool.name.as_str()), (second.writer_key(), HeadVersion(7), OTHER_POOL));
     assert!(matches!(cell.segment_key(OTHER_POOL, db, s2).await.unwrap(), SegmentKey::Present(_)), "the woken segment has its K_S");
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "moved")]));
     second.put(db, &[(2, "after the move")]).await.unwrap();
