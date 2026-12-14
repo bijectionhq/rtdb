@@ -1114,7 +1114,7 @@ impl BatchKeyIndex {
     ) -> Result<()> {
         self.identify_keys(batch, projected, context, schema, |_, _, first, hash, key| {
             bits.append(first && select(hash, key)?);
-            Ok(())
+            Ok(true)
         })
     }
 
@@ -1126,7 +1126,17 @@ impl BatchKeyIndex {
         schema: &rtdb_plan::Schema,
         mut visit: impl FnMut(usize, usize, bool) -> Result<()>,
     ) -> Result<()> {
-        self.identify_keys(columns, projected, context, schema, |row, index, first, _, _| visit(row, index, first))
+        self.identify_keys(columns, projected, context, schema, |row, index, first, _, _| {
+            visit(row, index, first)?;
+            Ok(true)
+        })
+    }
+
+    pub(crate) fn admit_groups(
+        &mut self, columns: KeyColumns<'_>, projected: bool, context: &dyn KeyWork, schema: &rtdb_plan::Schema,
+        mut admit: impl FnMut(usize, usize, bool) -> Result<bool>,
+    ) -> Result<()> {
+        self.identify_keys(columns, projected, context, schema, |row, index, first, _, _| admit(row, index, first))
     }
 
     fn identify_keys<'a>(
@@ -1135,7 +1145,7 @@ impl BatchKeyIndex {
         projected: bool,
         context: &dyn KeyWork,
         schema: &rtdb_plan::Schema,
-        mut visit: impl FnMut(usize, usize, bool, u32, &Key<'_>) -> Result<()>,
+        mut visit: impl FnMut(usize, usize, bool, u32, &Key<'_>) -> Result<bool>,
     ) -> Result<()> {
         let columns = columns.into();
         let KeyColumns { batch, positions } = columns;
@@ -1189,8 +1199,7 @@ impl BatchKeyIndex {
             let index = previous
                 .checked_add(known.unwrap_or(current.rows.len()))
                 .ok_or_else(size_error)?;
-            visit(row, index, known.is_none(), hash, &key)?;
-            if known.is_none() {
+            if visit(row, index, known.is_none(), hash, &key)? && known.is_none() {
                 let first_seen = current.rows.len();
                 if first_seen == admitted {
                     let next = admitted.saturating_mul(2).max(1).min(batch.len);

@@ -21,7 +21,7 @@ use rtdb_plan::EmissionMode;
 use crate::keys::{BatchKeyIndex, KeyColumns, compact_group_key_columns};
 use rtdb_columnar::gather::{SelectionCustody, project_columns};
 use crate::{invalid, sort::{SortOptions, SortWork}};
-use crate::{hash_spill::{self, BufferedInput, HashLayout, HashPartitions}, spill::SpillAccess};
+use crate::{hash_spill::{self, HashLayout, HashPartitions, HashWriter}, spill::SpillAccess};
 
 pub trait AggregateSchema: Send + Sync {
     fn schema(&self) -> &Schema;
@@ -57,6 +57,14 @@ struct ReducedGroups {
     columns: Vec<AggregateColumn>,
     _reservation: Arc<rtdb_budget::memory::MemoryReservation>,
 }
+struct GroupSpill {
+    layout: HashLayout,
+    access: SpillAccess,
+    limit: usize,
+    baseline: usize,
+    writer: Option<HashWriter>,
+}
+
 impl<W: AggregateWork> AggregateCursor<W> {
     /// `projected` when the batches passed through a column projection, which admits each cell's dates as it copies it.
     pub fn from_batches(input: rtdb_columnar::BoxBatchCursor, projected: bool, schema: Schema, groups: Vec<NamedExpr>, aggregates: Vec<AggregateExpr>, runtime: Arc<dyn AggregateSchema>, execution: W) -> Result<Self> {
@@ -130,7 +138,9 @@ impl<W: AggregateWork> AggregateCursor<W> {
         Ok((columns, reservation))
     }
 
-    async fn reduce_grouped(&mut self, input: AggregateInput) -> Result<Option<ReducedGroups>> {
+    async fn reduce_grouped(
+        &self, input: AggregateInput, mut spill: Option<GroupSpill>,
+    ) -> Result<(Option<ReducedGroups>, Option<HashPartitions<1>>)> {
         let AggregateInput { mut batches, projected } = input;
         let context = &self.execution;
         let memory = context.memory();
@@ -140,29 +150,75 @@ impl<W: AggregateWork> AggregateCursor<W> {
         let (group_positions, arguments) = positions.split_at(group_width);
         let mut index = BatchKeyIndex::vector_hashing(context)?;
         let (mut columns, reservation) = self.accumulators()?;
-        while let Some(batch) = rtdb_columnar::poll_nested_batch(batches.as_mut()).await? {
+        loop {
+            let mut allowance = spill.as_ref().map(|spill| {
+                if spill.writer.is_some() { 0 }
+                else { spill.limit.saturating_sub(memory.used_bytes().saturating_sub(spill.baseline)) }
+            });
+            let Some(batch) = rtdb_columnar::poll_nested_batch(batches.as_mut()).await? else { break; };
             context.check_cancelled()?;
             crate::keys::validate_distinct_types(&key_schema)?;
             if batch.len == 0 { continue; }
-            let _mapping = memory.reserve(batch.len.checked_mul(size_of::<i32>())
+            let _mapping = memory.reserve(batch.len.checked_mul(size_of::<i32>() + size_of::<bool>())
                 .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Group mapping exceeds addressable memory"))?)?;
             let keys = KeyColumns::projection(&batch, group_positions);
             let mut mapping = Vec::with_capacity(batch.len);
-            index.identify(keys, projected, context, &key_schema, |_, ordinal, _| {
-                if ordinal >= i32::MAX as usize {
-                    return Err(invalid(crate::errors::GROUP_COUNT, "Aggregate group count exceeds the reference vector limit"));
+            let mut admitted = Vec::with_capacity(batch.len);
+            index.admit_groups(keys, projected, context, &key_schema, |row, ordinal, first| {
+                // Once a key is deferred, freeze admissions so its later rows also go to spill.
+                let keep = if let Some(allowance) = &mut allowance && first {
+                    let bytes = group_positions.iter().try_fold(192 + 64 * self.aggregates.len(), |bytes, &position| {
+                        Ok::<_, rtdb_value::error::Anomaly>(bytes.saturating_add(2usize.saturating_mul(batch.columns[position].bound(row)?)))
+                    })?;
+                    let keep = ordinal == 0 || bytes <= *allowance;
+                    *allowance = if keep { allowance.saturating_sub(bytes) } else { 0 };
+                    keep
+                } else { true };
+                admitted.push(keep);
+                if keep {
+                    if ordinal >= i32::MAX as usize {
+                        return Err(invalid(crate::errors::GROUP_COUNT, "Aggregate group count exceeds the reference vector limit"));
+                    }
+                    mapping.push(ordinal as i32);
                 }
-                mapping.push(ordinal as i32);
-                Ok(())
+                Ok(keep)
             })?;
+            let batch = if mapping.len() == batch.len { batch } else {
+                let spill = spill.as_mut().expect("Only the initial grouping defers new keys");
+                let deferred = PredicateSelection::build(batch.len, memory, |bits| {
+                    for &keep in &admitted { bits.append(!keep); }
+                    Ok(())
+                })?;
+                let deferred = batch.try_clone(memory)?.select_predicate(&deferred, memory)?;
+                let writer = match &mut spill.writer {
+                    Some(writer) => writer,
+                    empty => empty.insert(HashWriter::new(spill.layout.clone(), 0, &spill.access, memory).await?),
+                };
+                writer.append(deferred, context).await?;
+                if mapping.is_empty() { continue; }
+                let selection = PredicateSelection::build(batch.len, memory, |bits| {
+                    for &keep in &admitted { bits.append(keep); }
+                    Ok(())
+                })?;
+                batch.select_predicate(&selection, memory)?
+            };
             let mapping = GroupMapping::Grouped(&mapping);
             let rows = Rows::columns(&batch, arguments, projected, context)?;
             for (((column, aggregate), filter), types) in columns.iter_mut().zip(&self.aggregates).zip(&self.filters).zip(self.runtime.aggregates()?) {
-                column.aggregate(rows, mapping, index.len(), aggregate, filter.as_ref(), types, &self.schema, &self.execution).await?;
+                column.aggregate(rows, mapping, index.len(), aggregate, filter.as_ref(), types, &self.schema, context).await?;
             }
         }
         drop(batches);
-        Ok(index.into_group_keys(group_width, context)?.map(|keys| ReducedGroups { keys, columns, _reservation: reservation }))
+        let partitions = match spill {
+            Some(GroupSpill { layout, access, limit, writer: Some(writer), .. }) => {
+                let file = writer.finish(context).await?;
+                Some(HashPartitions::new([file], [layout], access, limit, memory)?)
+            }
+            _ => None,
+        };
+        let groups = index.into_group_keys(group_width, context)?
+            .map(|keys| ReducedGroups { keys, columns, _reservation: reservation });
+        Ok((groups, partitions))
     }
 }
 
@@ -171,44 +227,42 @@ impl<W: AggregateWork> BatchCursor for AggregateCursor<W> {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         self.execution.check_cancelled()?;
         if let Some(input) = self.input.take() {
-            if self.groups.is_empty() { return self.reduce(input).await; }
-            let AggregateInput { batches, projected } = input;
+            if self.groups.is_empty() {
+                let (columns, _reservation) = self.reduce_global(input).await?;
+                let keys = ColumnBatch::settled(vec![], 1, self.execution.memory().reserve(256)?)?;
+                return self.finish_groups(Some(ReducedGroups { keys, columns, _reservation })).await;
+            }
             let positions = Self::positions(&self.schema, &self.groups, &self.aggregates)
                 .ok_or_else(|| invalid(crate::errors::AGGREGATE_INPUT, "Arrow group key column is absent"))?;
-            let layout = HashLayout::groups(Arc::new(self.schema.clone()), positions[..self.groups.len()].into(),
-                projected, self.aggregates.len());
-            let spill = self.execution.spill_access();
-            let limit = hash_spill::hash_memory(self.execution.memory());
-            match hash_spill::buffer(batches, &layout, limit, &self.execution, &spill).await? {
-                BufferedInput::Memory(buffer) => return self.reduce(AggregateInput { batches: buffer.open(), projected }).await,
-                BufferedInput::Disk(file) => {
-                    self.partitions = Some((HashPartitions::new([file], [layout], spill, limit, self.execution.memory())?, projected));
-                }
-            }
+            let projected = input.projected;
+            let memory = self.execution.memory();
+            let spill = GroupSpill {
+                layout: HashLayout::groups(Arc::new(self.schema.clone()), positions[..self.groups.len()].into(),
+                    projected, self.aggregates.len()),
+                access: self.execution.spill_access(), limit: hash_spill::hash_memory(memory), baseline: memory.used_bytes(),
+                writer: None,
+            };
+            let (groups, partitions) = self.reduce_grouped(input, Some(spill)).await?;
+            self.partitions = partitions.map(|partitions| (partitions, projected));
+            if let Some(output) = self.finish_groups(groups).await? { return Ok(Some(output)); }
         }
         while let Some((partitions, projected)) = &mut self.partitions {
             let Some([batches]) = partitions.next(&self.execution).await? else { self.partitions = None; break; };
-            let projected = *projected;
-            if let Some(output) = self.reduce(AggregateInput { batches, projected }).await? { return Ok(Some(output)); }
+            let input = AggregateInput { batches, projected: *projected };
+            let (groups, _) = self.reduce_grouped(input, None).await?;
+            if let Some(output) = self.finish_groups(groups).await? { return Ok(Some(output)); }
         }
         Ok(None)
     }
 }
 
 impl<W: AggregateWork> AggregateCursor<W> {
-    async fn reduce(&mut self, input: AggregateInput) -> Result<Option<ColumnBatch>> {
-        let (mut batch, columns, _reservation) = if self.groups.is_empty() {
-            let (columns, _reservation) = self.reduce_global(input).await?;
-            let batch = ColumnBatch::settled(vec![], 1, self.execution.memory().reserve(256)?)?;
-            (batch, columns, _reservation)
-        } else {
-            let Some(ReducedGroups { keys, columns, _reservation }) = self.reduce_grouped(input).await? else {
-                for (aggregate, types) in self.aggregates.iter().zip(self.runtime.aggregates()?) {
-                    validate_collection_order(aggregate, types, &self.schema, &self.execution)?;
-                }
-                return Ok(None);
-            };
-            (keys, columns, _reservation)
+    async fn finish_groups(&self, groups: Option<ReducedGroups>) -> Result<Option<ColumnBatch>> {
+        let Some(ReducedGroups { keys: mut batch, columns, _reservation }) = groups else {
+            for (aggregate, types) in self.aggregates.iter().zip(self.runtime.aggregates()?) {
+                validate_collection_order(aggregate, types, &self.schema, &self.execution)?;
+            }
+            return Ok(None);
         };
         let context = &self.execution;
         let schema = self.runtime.schema();

@@ -544,6 +544,8 @@ entity SealedSnapshotRead {
 -- An incomplete append cannot publish a manifest.
 -- Spill file creation, frame encoding and writes, replay reads and seeks, sealing, and file cleanup run on the blocking I/O pool.
 -- Grouped aggregation, distinct selection and set operations can partition funded input into sealed runs under memory pressure.
+-- Grouped aggregation reduces admitted keys as rows arrive.
+-- Under memory pressure it defers new keys to partitioned runs and continues reducing rows of keys already in memory.
 -- A hash partition contains every occurrence of each key it handles, and replay uses the same equality and multiplicity rules as the in-memory operator.
 -- Hash spill buffers rows by partition within a funded memory window and writes a frame when the row threshold is reached, the window fills, or the run is sealed.
 -- A distinct selection that already returned rows retains their keys through partition replay, so it emits each key at most once.

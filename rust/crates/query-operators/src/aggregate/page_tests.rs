@@ -2520,3 +2520,17 @@ async fn grouping_spills_under_tight_memory_and_preserves_reductions() {
     assert_eq!(execution.context.spill_bytes(), 0);
     assert_eq!(execution.context.memory.used_bytes(), baseline);
 }
+
+#[tokio::test]
+async fn repeated_group_keys_reduce_before_hash_spill_admission() {
+    let schema = schema();
+    let groups = vec![NamedExpr { field: schema.fields()[0].clone(), expr: schema.fields()[0].expression() }];
+    let pages = (0..100).map(|_| (0..256).map(|n| row(n % 2, n)).collect()).collect();
+    let execution = execution_with_budget(TestOptions { batch_rows: 256, ..Default::default() }, 512 << 10);
+    let (mut grouped, _) = cursor(&execution, schema, pages, groups, vec![count(3, None)], None);
+    assert_eq!(drain_groups(&mut grouped).await.into_values().collect::<Vec<_>>(), [
+        vec![Value::I64(0), Value::I64(12_800)],
+        vec![Value::I64(1), Value::I64(12_800)],
+    ]);
+    assert_eq!(execution.context.spill_peak_bytes(), 0);
+}
