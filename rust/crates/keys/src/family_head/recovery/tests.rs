@@ -82,6 +82,8 @@ async fn certificate_retry_uses_the_first_regions_exact_envelope() {
     struct Custody {
         partner_available: AtomicBool,
         stored: Mutex<BTreeMap<String, Vec<u8>>>,
+        opening: Arc<Mutex<(Timestamp, u64)>>,
+        after_partner_read: Option<(Timestamp, u64)>,
     }
 
     #[async_trait]
@@ -102,25 +104,32 @@ async fn certificate_retry_uses_the_first_regions_exact_envelope() {
 
         async fn read_sealed(&self, _: &Bucket, region: &str, locator: &str) -> Result<Vec<u8>> {
             assert_eq!(locator, CERTIFICATE_LOCATOR);
-            self.stored.lock().get(region).cloned().ok_or_else(|| fault("Test certificate absent"))
+            let sealed = self.stored.lock().get(region).cloned().ok_or_else(|| fault("Test certificate absent"))?;
+            if let ("west", Some(opening)) = (region, self.after_partner_read) {
+                *self.opening.lock() = opening;
+            }
+            Ok(sealed)
         }
     }
 
-    struct Authority(PublicKey);
+    struct Authority {
+        signer: PublicKey,
+        opening: Arc<Mutex<(Timestamp, u64)>>,
+    }
 
     #[async_trait]
     impl RecoveryAuthority for Authority {
         async fn eligible_bucket(&self, bucket: &Bucket) -> Result<EligibleBucket> {
+            let (witnessed_now, signed_restorable_floor) = *self.opening.lock();
             Ok(EligibleBucket {
-                bucket: bucket.clone(), window: window(), witnessed_now: Timestamp(25),
-                signed_restorable_floor: 2, key: DataKey::new([7; 32]),
+                bucket: bucket.clone(), window: window(), witnessed_now, signed_restorable_floor, key: DataKey::new([7; 32]),
             })
         }
 
         async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64) -> Result<Tenure> {
             Ok(Tenure {
                 domain: StorageDomain::new(bucket.domain.as_str())?, database: bucket.database, epoch,
-                start: 5, end: 9, signer: self.0.clone(),
+                start: 5, end: 9, signer: self.signer.clone(),
             })
         }
 
@@ -132,8 +141,12 @@ async fn certificate_retry_uses_the_first_regions_exact_envelope() {
 
     let active = RecoveryActivation(());
     let signer = Ed25519KeyPair::from_seed_unchecked(&[4; 32]).unwrap();
-    let authority = Authority(PublicKey::from_raw(rtdb_crypto::SignatureAlgorithm::Ed25519, signer.public_key().as_ref()).unwrap());
-    let custody = Custody { partner_available: AtomicBool::new(false), stored: Mutex::default() };
+    let opening = Arc::new(Mutex::new((Timestamp(25), 2)));
+    let writer_key = PublicKey::from_raw(rtdb_crypto::SignatureAlgorithm::Ed25519, signer.public_key().as_ref()).unwrap();
+    let authority = Authority { signer: writer_key.clone(), opening: opening.clone() };
+    let custody = Custody {
+        partner_available: AtomicBool::new(false), stored: Mutex::default(), opening, after_partner_read: None,
+    };
     let body = CertificateBody {
         bucket: bucket(), writer_epoch: NonZeroU64::MIN, through: 7, through_time: Timestamp(18),
         base: object("recovery/family/window/base", 7, 7, b"base"), base_marks: vec![], suffix: vec![],
@@ -159,11 +172,28 @@ async fn certificate_retry_uses_the_first_regions_exact_envelope() {
     assert!(different.publish(&active, &custody, &authority).await.is_err());
     assert!(!custody.stored.lock().contains_key("west"));
 
-    let retry = candidate(body);
+    let retry = candidate(body.clone());
     assert_ne!(retry.sealed, first_bytes);
     let settled = retry.publish(&active, &custody, &authority).await.unwrap();
     assert_eq!(settled.0.certificate_digest, <[u8; 32]>::from(Sha256::digest(&first_bytes)));
     assert_eq!(*custody.stored.lock(), BTreeMap::from([("east".to_owned(), first_bytes.clone()), ("west".to_owned(), first_bytes)]));
+
+    for (after_partner_read, expected) in [
+        ((body.bucket.expires_at, body.through), NotFoundKind::KeyExpired),
+        ((body.through_time, body.through + 1), NotFoundKind::CutRetired),
+    ] {
+        let opening = Arc::new(Mutex::new((Timestamp(15), 2)));
+        let authority = Authority { signer: writer_key.clone(), opening: opening.clone() };
+        let custody = Custody {
+            partner_available: AtomicBool::new(true),
+            stored: Mutex::default(),
+            opening,
+            after_partner_read: Some(after_partner_read),
+        };
+        let result = candidate(body.clone()).publish(&active, &custody, &authority).await;
+        assert!(matches!(result, Err(error) if error.kind == Kind::NotFound(expected)));
+        assert_eq!(custody.stored.lock().len(), 2);
+    }
 }
 
 #[test]

@@ -265,6 +265,7 @@ impl CertifiedShipment {
         }
         drop(live);
         ship_exact(custody, bucket, &partner.region, &self.locator, &sealed).await?;
+        authority.eligible_bucket(bucket).await?.check_cut(bucket, self.body.through)?;
         Ok(cell::ShippedDatabaseCut(cell::DatabaseCut {
             bucket: self.body.bucket.clone(),
             writer_epoch: self.body.writer_epoch,
