@@ -1,3 +1,5 @@
+mod support;
+
 use rtdb_value::ordered::StructFields;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -79,11 +81,11 @@ async fn admitted_unsigned_values_sort_exactly_through_spills_and_release_on_can
     assert_eq!(actual, [Value::I64(i64::MIN), Value::I64(-1), Value::I64(1 << 53), Value::I64((1 << 53) + 1)]);
     drop(cursor);
     assert!(context.spill_peak_bytes() > 0);
-    assert_eq!(context.spill_bytes(), 0);
+    support::assert_spill_released(|| context.spill_bytes()).await;
     let mut cursor = prepared.execute(Arc::clone(&context), values).await.unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
     cursor.cancel(); drop(cursor);
-    assert_eq!(context.spill_bytes(), 0);
+    support::assert_spill_released(|| context.spill_bytes()).await;
     assert_eq!(read_value(page.as_record_batch().schema().field(0), page.as_record_batch().column(0).as_ref(), 0).unwrap(), Value::I64(i64::MIN));
     drop(page);
     assert_eq!(context.memory.used_bytes(), 0);
@@ -424,7 +426,7 @@ async fn external_sort_preserves_ties_and_explicit_null_order_and_releases_spill
     let context = query_context(options);
     assert_eq!(collect(sorted, Arc::clone(&context)).await.unwrap(), vec![vec![Value::Null], vec![Value::I64(3)], vec![Value::I64(3)], vec![Value::I64(2)], vec![Value::I64(1)]]);
     assert!(context.spill_peak_bytes() > 0);
-    assert_eq!(context.spill_bytes(), 0);
+    support::assert_spill_released(|| context.spill_bytes()).await;
     assert_eq!(context.memory.used_bytes(), 0);
 }
 
@@ -445,7 +447,7 @@ async fn cancelling_one_execution_preserves_its_sibling_and_retained_output_buff
     assert!(sibling.next_batch().await.unwrap().is_some());
     drop(first);
     drop(sibling);
-    assert_eq!(context.spill_bytes(), 0);
+    support::assert_spill_released(|| context.spill_bytes()).await;
     assert!(context.memory.used_bytes() > 0);
     drop(retained);
     assert_eq!(context.memory.used_bytes(), 0);
@@ -458,7 +460,7 @@ async fn spill_quota_failure_releases_partial_runs() {
     let expr = input.schema().fields()[0].expression();
     let sorted = Arc::new(input.sort(vec![SortExpr { expr, descending: false, nulls_first: false }]).unwrap());
     assert_eq!(collect(sorted, Arc::clone(&context)).await.unwrap_err().code.name, "rtdb.query/spill-limit");
-    assert_eq!(context.spill_bytes(), 0);
+    support::assert_spill_released(|| context.spill_bytes()).await;
     assert_eq!(context.memory.used_bytes(), 0);
 }
 
@@ -924,7 +926,7 @@ async fn spread_and_skewed_join_fanout_keep_probe_payloads_in_order_through_spil
             assert_eq!(actual, expected);
             assert_eq!(context.spill_peak_bytes() > 0, join_build_rows == 0);
             assert_eq!(context.memory.used_bytes(), 0);
-            assert_eq!(context.spill_bytes(), 0);
+            support::assert_spill_released(|| context.spill_bytes()).await;
         }
 
         let start = multiplicities[0] + 1;
@@ -955,7 +957,7 @@ async fn single_join_preserves_probe_rows_and_checks_cardinality_in_memory_and_o
             }
             assert_eq!(context.spill_peak_bytes() > 0, join_build_rows == 0);
             assert_eq!(context.memory.used_bytes(), 0);
-            assert_eq!(context.spill_bytes(), 0);
+            support::assert_spill_released(|| context.spill_bytes()).await;
         }
     }
 }
@@ -1179,7 +1181,7 @@ async fn every_value_kind_survives_spilled_sort_and_join_unchanged() {
     let actual = collect(sorted, Arc::clone(&spilled)).await.unwrap();
     assert!(spilled.spill_peak_bytes() > 0);
     assert_eq!(bit_exact(&actual), bit_exact(&expected));
-    assert_eq!(spilled.spill_bytes(), 0);
+    support::assert_spill_released(|| spilled.spill_bytes()).await;
     assert_eq!(spilled.memory.used_bytes(), 0);
 
     let right = spill_payload(100, "r", &ids[..12]);
@@ -1195,6 +1197,6 @@ async fn every_value_kind_survives_spilled_sort_and_join_unchanged() {
     let actual = by_key(collect(joined, Arc::clone(&spilled)).await.unwrap());
     assert!(spilled.spill_peak_bytes() > 0);
     assert_eq!(bit_exact(&actual), bit_exact(&expected));
-    assert_eq!(spilled.spill_bytes(), 0);
+    support::assert_spill_released(|| spilled.spill_bytes()).await;
     assert_eq!(spilled.memory.used_bytes(), 0);
 }

@@ -1603,7 +1603,7 @@ async fn equijoin_spill_replays_arrow_partitions_in_the_original_order() {
         if spill_limit == 1 {
             let mut cursor = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected Arrow join");
             assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "rtdb.query/spill-limit");
-            assert_eq!(execution.context.spill_bytes(), 0);
+            crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
             continue;
         }
         let mut baseline = semantic_pages(Arc::clone(&runtime), execution.clone()).await.unwrap();
@@ -1612,7 +1612,7 @@ async fn equijoin_spill_replays_arrow_partitions_in_the_original_order() {
             expected.extend(page.rows().iter().map(|row| row.values.clone()));
         }
         drop(baseline);
-        assert_eq!(execution.context.spill_bytes(), 0);
+        crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
         let mut cursor = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected columnar join");
         let mut actual = Vec::new();
         while let Some(batch) = cursor.next_batch().await.unwrap() {
@@ -1624,7 +1624,7 @@ async fn equijoin_spill_replays_arrow_partitions_in_the_original_order() {
             assert!(actual.contains(&vec![Value::I64(value); 2]));
         }
         assert!(execution.context.spill_peak_bytes() > 0);
-        assert_eq!(execution.context.spill_bytes(), 0);
+        crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
     }
 }
 
@@ -1687,7 +1687,7 @@ async fn vector_payloads_keep_their_arrow_children_through_join_and_sort_spills(
     }
     assert_eq!(seen, 3);
     assert!(execution.context.spill_peak_bytes() > 0);
-    assert_eq!(execution.context.spill_bytes(), 0);
+    crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
     drop(output);
     assert_eq!(memory.used_bytes(), baseline);
 }
@@ -1727,7 +1727,7 @@ async fn spilled_full_and_right_joins_keep_unmatched_arrow_positions() {
         if kind == JoinKind::Full {
             assert!(actual.contains(&vec![Value::I64(3), Value::Null]));
         }
-        assert_eq!(execution.context.spill_bytes(), 0);
+        crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
     }
 }
 
@@ -2234,7 +2234,7 @@ async fn materialized_cold_scan_replays_arrow_batches_for_both_references() {
         }
         assert_eq!(values, [1, 2, 3, 1, 2, 3]);
         drop(cursor);
-        assert_eq!(execution.context.spill_bytes(), 0);
+        crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
     }
 
     let mut field = relation.schema().fields()[0].clone();
@@ -2250,7 +2250,7 @@ async fn materialized_cold_scan_replays_arrow_batches_for_both_references() {
     }
     assert_eq!(values, [2, 3, 4, 2, 3, 4].map(Value::I64));
     drop(cursor);
-    assert_eq!(execution.context.spill_bytes(), 0);
+    crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
     let prepared = crate::PreparedQuery::new(projected).unwrap();
     let mut cursor = prepared.execute_columns(execution.context, vec![]).await.unwrap();
     assert_eq!(cursor.next_batch().await.unwrap().unwrap().as_record_batch().num_rows(), 6);

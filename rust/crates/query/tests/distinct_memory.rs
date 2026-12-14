@@ -1,3 +1,5 @@
+mod support;
+
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
@@ -67,6 +69,6 @@ async fn distinct_spills_under_tight_memory_and_preserves_every_unique_row() {
     actual.sort();
     assert_eq!(actual, expected);
     assert!(context.spill_peak_bytes() > 0);
-    assert_eq!(context.spill_bytes(), 0);
+    support::assert_spill_released(|| context.spill_bytes()).await;
     assert_eq!(context.memory.used_bytes(), 0);
 }

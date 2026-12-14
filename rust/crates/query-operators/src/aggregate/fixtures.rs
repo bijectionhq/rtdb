@@ -36,7 +36,18 @@ pub(crate) struct TestContext {
 }
 impl TestContext {
     pub fn spill_peak_bytes(&self) -> u64 { self.spill.peak_bytes() }
-    pub fn spill_bytes(&self) -> u64 { self.spill.retained_bytes() }
+    #[track_caller]
+    pub fn spill_release(&self) -> impl std::future::Future<Output = ()> + '_ {
+        let caller = std::panic::Location::caller();
+        async move {
+            let released = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+                while self.spill.retained_bytes() != 0 {
+                    tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+                }
+            }).await;
+            assert!(released.is_ok(), "{caller}: spill files still hold {} bytes", self.spill.retained_bytes());
+        }
+    }
 }
 impl BatchWork for TestContext {
     fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }

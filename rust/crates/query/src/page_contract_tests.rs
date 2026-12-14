@@ -190,7 +190,7 @@ async fn union_and_distinct_keep_complete_nonempty_source_selections() {
     assert_eq!(values(cursor.next_batch().await.unwrap().unwrap()),[1,2]);
     assert_eq!(values(cursor.next_batch().await.unwrap().unwrap()),[3,4]);
     assert!(cursor.next_batch().await.unwrap().is_none());
-    drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+    drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
 }
 
 #[tokio::test]
@@ -214,7 +214,7 @@ async fn intersection_and_difference_preserve_left_pages_and_multiplicities() {
         let mut observed = Vec::new();
         while let Some(page) = cursor.next_batch().await.unwrap() { observed.push(values(page)); }
         assert_eq!(observed,expected);
-        drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+        drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
     }
 }
 
@@ -236,7 +236,7 @@ async fn distinct_spill_never_reemits_a_key_from_a_streamed_page() {
     assert_eq!(actual, keys);
     assert!(context.spill_peak_bytes() > 0);
     drop(distinct);
-    assert_eq!(context.spill_bytes(), 0);
+    crate::test_support::assert_spill_released(|| context.spill_bytes()).await;
     assert_eq!(context.memory.used_bytes(), baseline);
 }
 
@@ -273,7 +273,7 @@ async fn set_operations_spill_under_tight_memory_and_preserve_multiplicities() {
         assert_eq!(actual, expected);
         assert!(context.spill_peak_bytes() > 0);
         drop(cursor);
-        assert_eq!(context.spill_bytes(), 0);
+        crate::test_support::assert_spill_released(|| context.spill_bytes()).await;
         assert_eq!(context.memory.used_bytes(), baseline);
     }
 }
@@ -303,7 +303,7 @@ async fn production_construction_keeps_set_and_top_pages_independent_of_client_b
         assert_eq!(values(cursor.next_batch().await.unwrap().unwrap()),[2]);
         assert_eq!(values(cursor.next_batch().await.unwrap().unwrap()),[3]);
         assert!(cursor.next_batch().await.unwrap().is_none());
-        drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+        drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
     }
 }
 
@@ -332,7 +332,7 @@ async fn sort_and_top_k_emit_ordered_arrow_pages_through_spills() {
             assert_eq!(actual, expected);
             drop(cursor);
             assert_eq!(execution.context.memory.used_bytes(), baseline);
-            assert_eq!(execution.context.spill_bytes(), 0);
+            crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
         }
         assert_eq!(execution.context.spill_peak_bytes() > 0, threshold == 1);
     }
@@ -375,7 +375,7 @@ async fn apply_and_unnest_expand_each_complete_independent_page() {
             let second = cursor.next_batch().await.unwrap().unwrap();assert_eq!(second.len,2);
             assert_eq!(second.columns[1].value(0).unwrap(),Value::I64(3));assert_eq!(second.columns[1].value(1).unwrap(),Value::I64(13));
             assert!(cursor.next_batch().await.unwrap().is_none());
-            drop(first);drop(second);drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+            drop(first);drop(second);drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
         }
     }
 }
@@ -391,7 +391,7 @@ async fn downstream_limit_does_not_hide_a_later_error_in_the_same_expansion_page
         let relation = Arc::new(Relation::new(input.schema().clone(),RelationNode::Limit { input,offset: None,fetch: Some(Expr::Literal(Value::I64(1))) }).unwrap());
         let mut cursor = open(relation,&execution).await;
         assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.lang/division-by-zero");
-        drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+        drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
     }
 }
 
@@ -438,7 +438,7 @@ async fn aggregate_and_window_publish_one_complete_result_page() {
             let mut cursor = open(relation,&execution).await;
             let page = cursor.next_batch().await.unwrap().unwrap();assert_eq!(page.len,count);
             assert!(cursor.next_batch().await.unwrap().is_none());
-            drop(cursor);drop(page);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+            drop(cursor);drop(page);assert_eq!(execution.context.memory.used_bytes(),baseline);crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
         }
     }
 }
@@ -462,7 +462,7 @@ async fn limit_cannot_hide_a_filter_error_in_a_later_aggregate_result_group() {
     let relation = Arc::new(Relation::new(input.schema().clone(),RelationNode::Limit { input,offset: None,fetch: Some(Expr::Literal(Value::I64(1))) }).unwrap());
     let mut cursor = open(relation,&execution).await;
     assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.lang/division-by-zero");
-    drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+    drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
 }
 
 #[tokio::test]

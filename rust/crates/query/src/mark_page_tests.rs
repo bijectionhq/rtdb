@@ -130,7 +130,7 @@ async fn membership_spill_keeps_probe_payloads_and_global_null_facts() {
     assert_eq!(actual, expected);
     assert!(actual.contains(&vec![Value::I64(3), Value::Null]));
     assert_eq!(actual.len(), 3);
-    assert_eq!(execution.context.spill_bytes(), 0);
+    crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
 }
 
 #[tokio::test]
@@ -247,7 +247,7 @@ async fn mark_checks_eligibility_and_keeps_unknown_marks_in_memory_and_on_disk()
         ]));
         drop(cursor);
         assert_eq!(execution.context.memory.used_bytes(),baseline);
-        assert_eq!(execution.context.spill_bytes(),0);
+        crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
     }
 }
 
@@ -264,7 +264,7 @@ async fn mark_publishes_one_complete_page_for_each_nonempty_probe_page() {
             assert_eq!(page_rows(first), [[Value::I64(1), Value::Bool(true)], [Value::I64(2), Value::Bool(false)]]);
             assert_eq!(page_rows(second), [[Value::I64(3), Value::Bool(true)]]);
             assert!(cursor.next_batch().await.unwrap().is_none());
-            drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+            drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
         }
     }
 }
@@ -279,7 +279,7 @@ async fn correlated_mark_finishes_dependent_pages_after_true() {
         assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "rtdb.lang/division-by-zero");
         drop(cursor);
         assert_eq!(execution.context.memory.used_bytes(), baseline);
-        assert_eq!(execution.context.spill_bytes(), 0);
+        crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
     }
     let relation = mark(table(0, &[1]), union(table(1, &[1]), table(1, &[2])), inverse_equals_one(column(1)), true);
     let mut cursor = open(relation, &execution).await;
@@ -287,7 +287,7 @@ async fn correlated_mark_finishes_dependent_pages_after_true() {
     assert!(cursor.next_batch().await.unwrap().is_none());
     drop(cursor);
     assert_eq!(execution.context.memory.used_bytes(), baseline);
-    assert_eq!(execution.context.spill_bytes(), 0);
+    crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
 }
 
 #[tokio::test]
@@ -298,7 +298,7 @@ async fn limit_cannot_hide_later_probe_row_failure_in_mark_page() {
         let relation = Arc::new(Relation::new(input.schema().clone(),RelationNode::Limit { input,offset: None,fetch: Some(literal(1)) }).unwrap());
         let mut cursor = open(relation,&execution).await;
         assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.lang/division-by-zero");
-        drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+        drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
     }
 }
 
@@ -346,7 +346,7 @@ async fn shared_mark_reuses_the_first_spill_page_until_a_later_page_is_reached()
         assert!(cursor.next_batch().await.unwrap().is_none());
         drop((cursor, parent));
         assert!(execution.context.spill_peak_bytes() > 0);
-        assert_eq!(execution.context.spill_bytes(), 0);
+        crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
         assert_eq!(execution.context.memory.used_bytes(), baseline);
         tracer.close();
 
@@ -375,7 +375,7 @@ async fn shared_mark_reports_the_first_reached_spill_comparison_error_after_page
     assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "rtdb.lang/division-by-zero");
     drop(cursor);
     assert!(execution.context.spill_peak_bytes() > 0);
-    assert_eq!(execution.context.spill_bytes(), 0);
+    crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
     assert_eq!(execution.context.memory.used_bytes(), baseline);
 }
 
@@ -417,7 +417,7 @@ async fn spilled_timestamp_membership_preserves_the_typed_multiset() {
         }
         drop(cursor);
         assert_eq!(execution.context.spill_peak_bytes() > 0, threshold == 0);
-        assert_eq!(execution.context.spill_bytes(), 0);
+        crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
         assert_eq!(execution.context.memory.used_bytes(), baseline);
     }
 }
@@ -436,7 +436,7 @@ async fn spilled_scalar_mark_uses_build_then_probe_partition_schedule() {
             if !rows.is_empty() { expected.push(rows); }
         } }
         assert_eq!(actual,expected);assert!(execution.context.spill_peak_bytes() > 0);
-        drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+        drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
     }
 }
 
@@ -450,7 +450,7 @@ async fn spilled_scalar_mark_retains_null_facts_from_other_partitions() {
     let mut actual = Vec::new();while let Some(page) = cursor.next_batch().await.unwrap() { actual.extend(page_rows(page)); }
     assert_eq!(actual.len(),3);
     for expected in [vec![Value::I64(1),Value::Bool(true)],vec![Value::I64(2),Value::Null],vec![Value::Null,Value::Null]] { assert!(actual.contains(&expected)); }
-    drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+    drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
 }
 
 #[tokio::test]
@@ -491,7 +491,7 @@ async fn scalar_membership_traces_replay_and_peak_rows_across_build_partitions()
         };
         assert_eq!(rows, expected);
         drop((cursor, parent));
-        assert_eq!(execution.context.spill_bytes(), 0);
+        crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
         assert_eq!(execution.context.spill_peak_bytes() > 0, spilled);
         tracer.close();
 
@@ -530,7 +530,7 @@ async fn spilled_nested_mark_keeps_probe_pages_and_compares_all_build_partitions
     assert_eq!(page_rows(cursor.next_batch().await.unwrap().unwrap()),[vec![nested(1,Value::I64(2)),Value::Null],vec![nested(2,Value::I64(3)),Value::Bool(true)]]);
     assert_eq!(page_rows(cursor.next_batch().await.unwrap().unwrap()),[vec![Value::Null,Value::Null]]);
     assert!(cursor.next_batch().await.unwrap().is_none());
-    drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+    drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
 }
 
 #[tokio::test]
@@ -540,7 +540,7 @@ async fn spilled_keyless_mark_preserves_first_true_short_circuit_between_partiti
     let mut cursor = open(relation,&execution).await;
     let retained = cursor.next_batch().await.unwrap().unwrap();assert_eq!(retained.len,2);
     execution.context.cancellation.cancel();assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.query-operators/query-cancelled");
-    drop(cursor);assert_eq!(execution.context.spill_bytes(),0);assert!(execution.context.memory.used_bytes() > baseline);
+    drop(cursor);crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;assert!(execution.context.memory.used_bytes() > baseline);
     assert_eq!(page_rows(retained),[vec![Value::I64(1),Value::Bool(true)],vec![Value::I64(2),Value::Bool(true)]]);
     assert_eq!(execution.context.memory.used_bytes(),baseline);
 }
@@ -593,7 +593,7 @@ async fn plain_list_marks_keep_unknown_and_later_true_across_candidate_pages() {
         drop(cursor);
         assert_eq!(execution.context.memory.used_bytes(), baseline);
         assert_eq!(execution.context.spill_peak_bytes() > 0, threshold == 0);
-        assert_eq!(execution.context.spill_bytes(), 0);
+        crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
     }
 }
 

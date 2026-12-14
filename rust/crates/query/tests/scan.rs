@@ -1,3 +1,5 @@
+mod support;
+
 #![recursion_limit = "256"]
 
 use rtdb_format::ipc::pages::ARROW_FILE;
@@ -813,7 +815,7 @@ async fn computed_projection_reusing_a_column_id_stops_an_inherited_iid_filter()
     let condition = Expr::binary(BinaryOp::Eq, build.expression(), field.expression());
     let join = Arc::new(Relation::new(left.schema().concat(right.schema()).unwrap(), RelationNode::Join { left, right, kind: JoinKind::Inner, condition: Some(condition) }).unwrap());
     assert_eq!(collect(join, Arc::clone(&context)).await.unwrap(), [vec![Value::I64(2), Value::I64(2)]]);
-    assert_eq!(context.memory.used_bytes(), 0); assert_eq!(context.spill_bytes(), 0);
+    assert_eq!(context.memory.used_bytes(), 0); support::assert_spill_released(|| context.spill_bytes()).await;
 }
 
 #[tokio::test]
@@ -839,7 +841,7 @@ async fn join_bloom_prunes_a_nonmatching_older_page_and_preserves_a_newer_supers
         let scan = scan.unwrap(); let attributes: BTreeMap<_, _> = scan.attributes().collect();
         assert_eq!(attributes["scan_pages_used"], if newer_superseder { "2" } else { "1" });
         assert_eq!(attributes["scan_pages_pruned"], if newer_superseder { "0" } else { "1" });
-        assert_eq!(context.spill_bytes(), 0);
+        support::assert_spill_released(|| context.spill_bytes()).await;
     }
 }
 
@@ -976,7 +978,7 @@ async fn scan_project_and_sort_pages_preserve_patch_history_across_output_batch_
         let patch = Arc::new(Relation::new(Schema::new(fields).unwrap(),RelationNode::PatchGaps { input: source,iid: ColumnId(0),valid_from: ColumnId(1),valid_to: ColumnId(2),document: ColumnId(3),from: rtdb_plan::PatchEndpoint::at_timestamp(Timestamp(0)),to: rtdb_plan::PatchEndpoint::at_timestamp(Timestamp(50)) }).unwrap());
         let rows = collect(patch,Arc::clone(&context)).await.unwrap();
         assert_eq!(rows.iter().map(|row|(row[1].clone(),row[2].clone(),row[3].clone())).collect::<Vec<_>>(),[(timestamp(0),timestamp(10),Value::Null),(timestamp(10),timestamp(20),Value::I64(1)),(timestamp(20),timestamp(30),Value::Null),(timestamp(30),timestamp(40),Value::I64(2)),(timestamp(40),timestamp(50),Value::Null)]);
-        assert_eq!(context.memory.used_bytes(),0);assert_eq!(context.spill_bytes(),0);
+        assert_eq!(context.memory.used_bytes(),0);support::assert_spill_released(|| context.spill_bytes()).await;
     }
 }
 

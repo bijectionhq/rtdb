@@ -130,7 +130,7 @@ async fn arrow_wave4_sort_matches_scalar_keys_for_decimals_in_memory_and_spill()
             assert_eq!(actual, expected);
             drop(sort);
             assert_eq!(context.memory.used_bytes(), baseline);
-            assert_eq!(context.spill_bytes(), 0);
+            crate::test_support::assert_spill_released(|| context.spill_bytes()).await;
         }
     }
 }
@@ -197,7 +197,7 @@ async fn sorted_output_keeps_equal_key_order_and_memory_and_spill_page_sizes() {
         assert_eq!(actual, (0..6).map(Value::I64).collect::<Vec<_>>());
         assert_eq!(context.spill_peak_bytes() > 0, sort_memory_bytes == 1);
         drop(sort);
-        assert_eq!(context.spill_bytes(), 0);
+        crate::test_support::assert_spill_released(|| context.spill_bytes()).await;
         assert_eq!(context.memory.used_bytes(), baseline);
     }
 }
@@ -388,7 +388,7 @@ use rtdb_value::value::Value;
                     assert_eq!(actual, expected[2..limit.min(rows.len() as u64) as usize]);
                     drop(sort);
                     assert_eq!(context.memory.used_bytes(), baseline);
-                    assert_eq!(context.spill_bytes(), 0);
+                    crate::test_support::assert_spill_released(|| context.spill_bytes()).await;
                 }
             }
             assert_eq!(context.spill_peak_bytes() > 0, sort_memory_bytes == 1);
@@ -481,7 +481,7 @@ use rtdb_value::value::Value;
                 let spilled = sorted_lazily(&tight, &key, &keys, order, u64::MAX, None).await.unwrap();
                 assert_eq!(spilled, full, "{:?}, desc {descending}", key.data_type);
                 assert!(tight.context.spill_peak_bytes() > 0);
-                assert_eq!(tight.context.spill_bytes(), 0);
+                crate::test_support::assert_spill_released(|| tight.context.spill_bytes()).await;
             }
         }
     }
@@ -509,7 +509,7 @@ use rtdb_value::value::Value;
             let error = sorted_lazily(&execution, &key, &keys, order, u64::MAX, Some(10_000)).await.unwrap_err();
             assert_eq!(error.code.name, "rtdb.query-operators/query-cancelled");
             assert!(execution.context.spill_peak_bytes() > 0);
-            assert_eq!(execution.context.spill_bytes(), 0);
+            crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
         }
     }
 

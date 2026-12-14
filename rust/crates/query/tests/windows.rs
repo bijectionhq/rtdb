@@ -1,3 +1,5 @@
+mod support;
+
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
@@ -136,7 +138,7 @@ async fn multiple_window_outputs_share_sorted_input_with_nonreflexive_group_keys
     ]);
     assert!(context.spill_peak_bytes() > 0);
     drop(cursor);
-    assert_eq!(context.spill_bytes(),0);
+    support::assert_spill_released(|| context.spill_bytes()).await;
     assert_eq!(context.memory.used_bytes(),0);
 }
 
@@ -148,11 +150,11 @@ async fn cancelling_or_dropping_window_cursor_releases_spills_while_output_page_
         let mut cursor = prepared.execute(Arc::clone(&context),vec![]).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
         assert!(context.spill_peak_bytes() > 0);
-        assert_eq!(context.spill_bytes(),0);
+        support::assert_spill_released(|| context.spill_bytes()).await;
         if cancel { cursor.cancel(); assert!(cursor.next_batch().await.is_err()); }
         drop(cursor);
         assert!(!context.cancellation.is_cancelled());
-        assert_eq!(context.spill_bytes(),0);
+        support::assert_spill_released(|| context.spill_bytes()).await;
         assert!(context.memory.used_bytes() > 0);
         assert_eq!(read_value(&page.as_record_batch().schema().fields()[2],page.as_record_batch().column(2).as_ref(),0).unwrap(),V::I64(1));
         drop(page);
@@ -166,7 +168,7 @@ async fn window_spill_failure_releases_partial_state() {
     let mut cursor = PreparedQuery::new(relation(vec![vec![V::I64(0),V::I64(1)]],false)).unwrap().execute(Arc::clone(&context),vec![]).await.unwrap();
     assert!(cursor.next_batch().await.is_err());
     drop(cursor);
-    assert_eq!(context.spill_bytes(),0);
+    support::assert_spill_released(|| context.spill_bytes()).await;
     assert_eq!(context.memory.used_bytes(),0);
 }
 

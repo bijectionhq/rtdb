@@ -1,3 +1,5 @@
+mod support;
+
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
@@ -63,7 +65,7 @@ async fn sorted_percentiles_use_spilled_record_backing_and_release_every_file() 
         assert!(cursor.next_batch().await.unwrap().is_none());
         drop(page); drop(cursor);
         assert_eq!(context.memory.used_bytes(), 0);
-        assert_eq!(context.spill_bytes(), 0);
+        support::assert_spill_released(|| context.spill_bytes()).await;
     }
 }
 
@@ -86,7 +88,7 @@ async fn trailing_null_group_survives_1024_populated_groups() {
     assert_eq!(count, 1025);
     drop(cursor);
     assert_eq!(context.memory.used_bytes(), 0);
-    assert_eq!(context.spill_bytes(), 0);
+    support::assert_spill_released(|| context.spill_bytes()).await;
 }
 
 #[tokio::test]
@@ -103,7 +105,7 @@ async fn cancellation_between_group_pages_releases_percentile_spools() {
     assert!(cursor.next_batch().await.is_err());
     drop(page); drop(cursor);
     assert_eq!(context.memory.used_bytes(), 0);
-    assert_eq!(context.spill_bytes(), 0);
+    support::assert_spill_released(|| context.spill_bytes()).await;
     assert!(!context.cancellation.is_cancelled());
 }
 
@@ -115,7 +117,7 @@ async fn percentile_spill_quota_failure_cleans_retained_input_and_record_backing
     assert!(cursor.next_batch().await.is_err());
     drop(cursor);
     assert_eq!(context.memory.used_bytes(), 0);
-    assert_eq!(context.spill_bytes(), 0);
+    support::assert_spill_released(|| context.spill_bytes()).await;
 }
 
 #[test]

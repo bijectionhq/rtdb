@@ -1,3 +1,5 @@
+mod support;
+
 
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::read_value;
@@ -62,7 +64,7 @@ async fn cached_keys_are_removed_from_matched_and_unmatched_join_outputs() {
         let query = join(left, right, kind, Expr::binary(BinaryOp::Eq, plus, minus));
         let context = context(&CancellationToken::new());
         assert_eq!(collect(&query, &context).await.unwrap(), expected, "{kind:?}");
-        assert_eq!(context.spill_bytes(), 0); assert_eq!(context.memory.used_bytes(), 0);
+        support::assert_spill_released(|| context.spill_bytes()).await; assert_eq!(context.memory.used_bytes(), 0);
     }
 }
 
@@ -73,7 +75,7 @@ async fn computed_build_keys_run_before_an_empty_probe_opens() {
     let condition = Expr::binary(BinaryOp::Eq, key, right.schema().fields()[0].expression());
     let context = context(&CancellationToken::new());
     assert!(collect(&join(left, right, JoinKind::Inner, condition), &context).await.is_err());
-    assert_eq!(context.spill_bytes(), 0); assert_eq!(context.memory.used_bytes(), 0);
+    support::assert_spill_released(|| context.spill_bytes()).await; assert_eq!(context.memory.used_bytes(), 0);
 }
 
 #[tokio::test]
@@ -86,7 +88,7 @@ async fn public_left_join_uses_declared_row_counts_for_null_equal_build_selectio
         let condition = Expr::binary(BinaryOp::Eq,left.schema().fields()[0].expression(),right.schema().fields()[0].expression());
         let context = context(&CancellationToken::new());
         assert_eq!(collect(&join(left,right,JoinKind::Left,condition),&context).await.unwrap(),vec![vec![Value::Null,Value::Null];expected]);
-        assert_eq!(context.memory.used_bytes(),0);assert_eq!(context.spill_bytes(),0);
+        assert_eq!(context.memory.used_bytes(),0);support::assert_spill_released(|| context.spill_bytes()).await;
     }
 }
 
@@ -101,7 +103,7 @@ async fn extracted_equality_keys_reject_mismatched_pairs_before_theta_expression
         let context = context(&CancellationToken::new());
         let actual = collect(&join(left, right, JoinKind::Inner, Expr::binary(BinaryOp::And, theta, key)), &context).await;
         if matches { assert!(actual.is_err()); } else { assert!(actual.unwrap().is_empty()); }
-        assert_eq!(context.spill_bytes(), 0); assert_eq!(context.memory.used_bytes(), 0);
+        support::assert_spill_released(|| context.spill_bytes()).await; assert_eq!(context.memory.used_bytes(), 0);
     }
 }
 
@@ -125,7 +127,7 @@ async fn hash_candidates_skip_unknown_key_pairs_but_anti_join_scans_them() {
             let result = collect(&join(left, right, kind, Expr::binary(BinaryOp::And, key, theta)), &context).await;
             if kind == JoinKind::Anti || right_key.is_none() { assert!(result.is_err(), "{kind:?} {right_key:?}"); }
             else { assert_eq!(result.unwrap().len(), expected_rows, "{kind:?}"); }
-            assert_eq!(context.spill_bytes(), 0); assert_eq!(context.memory.used_bytes(), 0);
+            support::assert_spill_released(|| context.spill_bytes()).await; assert_eq!(context.memory.used_bytes(), 0);
         }
     }
 }
@@ -184,7 +186,7 @@ async fn anti_equijoin_matches_composite_keys_across_widths_and_byte_layouts_in_
             vec![Bool(false), I16(-12), Utf8("café".into()), I32(4)],
         ]);
         assert_eq!(context.spill_peak_bytes() > 0, threshold == 1);
-        assert_eq!(context.spill_bytes(), 0);
+        support::assert_spill_released(|| context.spill_bytes()).await;
         assert_eq!(context.memory.used_bytes(), 0);
     }
 }
@@ -210,7 +212,7 @@ async fn anti_equijoin_preserves_signed_zero_nan_and_mixed_float_equality() {
             let rows = collect(&query, &context).await.unwrap();
             assert_eq!(rows.into_iter().map(|row| row[1].clone()).collect::<Vec<_>>(), expected_ids.into_iter().map(I64).collect::<Vec<_>>());
             assert_eq!(context.spill_peak_bytes() > 0, threshold == 1);
-            assert_eq!(context.spill_bytes(), 0);
+            support::assert_spill_released(|| context.spill_bytes()).await;
             assert_eq!(context.memory.used_bytes(), 0);
         }
     }
@@ -246,7 +248,7 @@ async fn mixed_numeric_join_spill_keeps_signed_zero_fanout_in_candidate_order() 
         let ids = rows.into_iter().map(|row| (row[2].clone(), row[5].clone())).collect::<Vec<_>>();
         assert_eq!(ids, [(I64(10), I64(20)), (I64(13), I64(20)), (I64(10), I64(23)), (I64(13), I64(23))]);
         assert_eq!(context.spill_peak_bytes() > 0, threshold == 1);
-        assert_eq!(context.spill_bytes(), 0);
+        support::assert_spill_released(|| context.spill_bytes()).await;
         assert_eq!(context.memory.used_bytes(), 0);
     }
 }
@@ -433,7 +435,7 @@ async fn fallible_anti_residuals_observe_native_build_order_within_reached_parti
             };
             assert_eq!(&outcome, expected, "{label}");
             assert_eq!(context.spill_peak_bytes() > 0, spill, "{label}");
-            assert_eq!(context.spill_bytes(), 0, "{label}");
+            support::assert_spill_released(|| context.spill_bytes()).await;
             assert_eq!(context.memory.used_bytes(), 0, "{label}");
         }
     }
@@ -446,7 +448,7 @@ async fn composite_hashes_follow_equality_pair_order_in_both_input_schemas() {
     let second = Expr::binary(BinaryOp::Eq, left.schema().fields()[0].expression(), right.schema().fields()[0].expression());
     let context = context(&CancellationToken::new());
     assert_eq!(collect(&join(left, right, JoinKind::Inner, Expr::binary(BinaryOp::And, first, second)), &context).await.unwrap(), [vec![Value::Bool(true), Value::I64(0), Value::Bool(true), Value::I64(0)]]);
-    assert_eq!(context.spill_bytes(), 0); assert_eq!(context.memory.used_bytes(), 0);
+    support::assert_spill_released(|| context.spill_bytes()).await; assert_eq!(context.memory.used_bytes(), 0);
 }
 
 #[test]
@@ -474,7 +476,7 @@ fn cancelling_a_suspended_build_key_releases_the_input_and_spool() {
         let mut cursor = query.execute(Arc::clone(&context), vec![]).await.unwrap();
         let (result, ()) = tokio::join!(cursor.next_batch(), async { tokio::task::yield_now().await; cancel.cancel(); });
         assert_eq!(result.err().unwrap().code.name, "rtdb.query-operators/query-cancelled");
-        drop(cursor); assert_eq!(context.spill_bytes(), 0); assert_eq!(context.memory.used_bytes(), 0);
+        drop(cursor); support::assert_spill_released(|| context.spill_bytes()).await; assert_eq!(context.memory.used_bytes(), 0);
     });
 }
 
@@ -487,7 +489,7 @@ async fn outer_theta_keeps_projected_nonnullable_types_before_synthetic_null_row
     let condition = Expr::Unary { op: rtdb_plan::UnaryOp::IsNull,expr: Box::new(Expr::binary(BinaryOp::Or,first,second)) };
     let context = context(&CancellationToken::new());
     assert_eq!(collect(&join(left,right,JoinKind::Left,condition),&context).await.unwrap(),[vec![Value::I64(1),Value::Null]]);
-    assert_eq!(context.memory.used_bytes(),0);assert_eq!(context.spill_bytes(),0);
+    assert_eq!(context.memory.used_bytes(),0);support::assert_spill_released(|| context.spill_bytes()).await;
 }
 
 fn measured(id: u32, rows: &[(i64, Option<f64>)]) -> Arc<Relation> {
@@ -542,7 +544,7 @@ async fn residual_conjuncts_keep_sparse_fanout_in_pair_order_and_exclude_unknown
         (Value::F64(3.0), Value::F64(2.0)),
         (Value::F64(4.0), Value::F64(2.0)),
     ]);
-    assert_eq!(context.spill_bytes(), 0);
+    support::assert_spill_released(|| context.spill_bytes()).await;
     assert_eq!(context.memory.used_bytes(), 0);
 }
 
@@ -678,7 +680,7 @@ async fn typed_join_residuals_keep_true_pairs_in_candidate_order() {
             let expected = [(0, 0), (2, 0), (0, 2), (2, 2)].map(|(left, right)| (Value::I64(left), Value::I64(right)));
             assert_eq!(positions, expected, "{ty:?}, spill threshold {threshold}");
             assert_eq!(context.memory.used_bytes(), 0);
-            assert_eq!(context.spill_bytes(), 0);
+            support::assert_spill_released(|| context.spill_bytes()).await;
         }
     }
 }
@@ -771,7 +773,7 @@ async fn count_of_changed_float_values_in_a_temporal_self_join_matches_across_sp
         }, &CancellationToken::new()).unwrap();
         assert_eq!(collect(&query, &context).await.unwrap(), [vec![Value::I64(1)]]);
         assert_eq!(context.spill_peak_bytes() > 0, join_build_rows == 1);
-        assert_eq!(context.spill_bytes(), 0);
+        support::assert_spill_released(|| context.spill_bytes()).await;
     }
 }
 

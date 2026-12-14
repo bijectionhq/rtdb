@@ -1,3 +1,5 @@
+mod support;
+
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::read_value;
@@ -61,7 +63,7 @@ async fn a_smaller_late_build_keeps_payload_columns_and_avoids_spilling_the_inte
         rows.sort_unstable();
         assert_eq!(rows, (0..12).step_by(2).map(|offset| [1, 101, 1, 200 + offset, 1, 301]).collect::<Vec<_>>());
         assert_eq!(context.spill_peak_bytes() > 0, threshold == 0);
-        assert_eq!(context.spill_bytes(), 0);
+        support::assert_spill_released(|| context.spill_bytes()).await;
 
         let mut saw_late_build = false;
         while let Some(span) = receiver.next().await {

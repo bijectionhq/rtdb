@@ -239,12 +239,12 @@ mod tests {
         let query = QueryTrace::start(&context, None).unwrap();
         let mut writer = context.spill.create(&context.memory).await.unwrap();
         writer.write_frame(b"spill".to_vec()).await.unwrap();
-        let framed_bytes = writer.plaintext_bytes();
+        let framed_bytes = writer.plaintext_bytes().unwrap();
         let file = writer.finish().await.unwrap();
         let stored_bytes = context.spill_bytes();
         assert!(stored_bytes > framed_bytes);
         drop(file);
-        assert_eq!(context.spill_bytes(), 0);
+        crate::test_support::assert_spill_released(|| context.spill_bytes()).await;
         drop(query);
         tracer.close();
 

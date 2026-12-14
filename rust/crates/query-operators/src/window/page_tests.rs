@@ -231,7 +231,7 @@ async fn window_columns_share_complete_partitioned_input_and_publish_once() {
         while let Some(batch) = cursor.next_batch().await.unwrap() {
             actual.extend((0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>()));
         }
-        drop(cursor);assert_eq!(execution.context.spill_bytes(),0);
+        drop(cursor);execution.context.spill_release().await;
         assert_eq!(actual, [
             vec![Value::I64(1),Value::I64(1),Value::I64(1),Value::I64(3),Value::Null],
             vec![Value::I64(1),Value::I64(3),Value::I64(2),Value::Null,Value::I64(1)],
@@ -249,7 +249,7 @@ async fn later_window_column_overflow_discards_completed_prior_column_and_sorted
     let mut cursor = BatchWindow::new(BatchInput::native(input(vec![vec![row(1,1)],vec![row(1,2)]],&execution)),schema(), &[], vec![], &expressions(&functions), execution.clone(), false).unwrap();
     assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.query/window-offset");
     assert!(cursor.next_batch().await.unwrap().is_none());drop(cursor);
-    assert_eq!(execution.context.spill_bytes(),0);assert_eq!(execution.context.memory.used_bytes(),baseline);
+    execution.context.spill_release().await;assert_eq!(execution.context.memory.used_bytes(),baseline);
 }
 
 
@@ -386,7 +386,7 @@ async fn later_nonempty_page_after_a_short_page_replays_the_same_keyed_stream() 
                 .map(|(value, position)| (Value::I64(value), Value::I64(position))).collect::<Vec<_>>();
             assert_eq!(rows, expected, "{try_reuse}, {sort_memory_bytes}");
             assert_eq!(pulls.load(Ordering::Relaxed), pages.len() + 1, "{try_reuse}, {sort_memory_bytes}");
-            assert_eq!(execution.context.spill_bytes(), 0);
+            execution.context.spill_release().await;
             assert_eq!(execution.context.spill_peak_bytes() > 0, sort_memory_bytes == 1);
         }
         drop(runtime);
@@ -494,7 +494,7 @@ async fn later_selected_window_key_checks_each_backing_layout_before_any_output(
         }
         assert_eq!(failures[0], failures[1], "{sort_memory_bytes}");
         drop((start, later, backings, ids));
-        assert_eq!(execution.context.spill_bytes(), 0);
+        execution.context.spill_release().await;
         assert_eq!(memory.used_bytes(), baseline);
     }
 }

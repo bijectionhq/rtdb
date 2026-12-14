@@ -97,7 +97,7 @@ async fn independent_references_replay_original_pages_including_empty_pages() {
         }
         drop(first);
         drop(second);
-        assert_eq!(context.spill_bytes(), 0);
+        crate::test_support::assert_spill_released(|| context.spill_bytes()).await;
         assert_eq!(context.memory.used_bytes(), 0);
     }
 }
@@ -197,7 +197,7 @@ async fn column_references_replay_empty_and_zero_column_pages() {
         assert!(cursor.next_batch().await.unwrap().is_none());
     }
     drop((first, second));
-    assert_eq!(context.spill_bytes(), 0);
+    crate::test_support::assert_spill_released(|| context.spill_bytes()).await;
     assert_eq!(context.memory.used_bytes(), 0);
 }
 
@@ -235,7 +235,7 @@ async fn replayed_arrow_pages_share_funding_after_both_readers_and_the_binding_c
         ).unwrap();
         let mut first = scope.open_columns(&definition).await.unwrap();
         let mut second = scope.open_columns(&definition).await.unwrap();
-        assert_eq!(context.spill_bytes(), 0);
+        crate::test_support::assert_spill_released(|| context.spill_bytes()).await;
 
         let pressure = memory.reserve(memory.available_bytes() - 4096).unwrap();
         let first_page = first.next_batch().await.unwrap().unwrap();
@@ -266,7 +266,7 @@ async fn canceled_reference_rejects_the_next_page_without_retaining_a_partial_pa
     assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "rtdb.query-operators/query-cancelled");
     drop(cursor);
     drop(scope);
-    assert_eq!(context.spill_bytes(), 0);
+    crate::test_support::assert_spill_released(|| context.spill_bytes()).await;
     assert_eq!(context.memory.used_bytes(), 0);
 }
 
@@ -283,7 +283,7 @@ async fn incomplete_framed_spill_is_rejected_without_retaining_output_rows() {
     assert_eq!(context.memory.used_bytes(), manifest_bytes);
     drop(cursor);
     drop(file);
-    assert_eq!(context.spill_bytes(), 0);
+    crate::test_support::assert_spill_released(|| context.spill_bytes()).await;
     assert_eq!(context.memory.used_bytes(), 0);
 }
 

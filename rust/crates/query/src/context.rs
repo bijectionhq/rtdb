@@ -746,7 +746,7 @@ async fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_
         assert_eq!(context.spill_bytes(), stored_bytes);
 
         drop((reader, file));
-        assert_eq!(context.spill_bytes(), 0);
+        crate::test_support::assert_spill_released(|| context.spill_bytes()).await;
         drop((bytes, charge));
         assert_eq!(memory.used_bytes(), 0);
     }

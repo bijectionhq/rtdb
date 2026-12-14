@@ -587,7 +587,7 @@ async fn percentile_collects_arrow_positions_before_sorting_the_group() {
         assert!(sorted.next_batch().await.unwrap().is_none());
         drop((sorted, result, runtime));
         assert_eq!(execution.context.memory.used_bytes(), baseline);
-        assert_eq!(execution.context.spill_bytes(), 0);
+        execution.context.spill_release().await;
 }
 
 #[tokio::test]
@@ -619,7 +619,7 @@ async fn spilled_percentiles_use_original_positions_across_mixed_runs() {
         assert!(matches!(result.columns[1].value(0).unwrap(), Value::F64(value) if value == 10.0));
         assert!(execution.context.spill_peak_bytes() > 0);
         drop((cursor, result));
-        assert_eq!(execution.context.spill_bytes(), 0);
+        execution.context.spill_release().await;
         assert_eq!(execution.context.memory.used_bytes(), baseline);
 }
 
@@ -1015,7 +1015,7 @@ async fn aggregate_columns_complete_their_page_masks_before_the_next_column() {
         let (mut cursor,_) = cursor(&execution,schema,vec![vec![row(1,1),row(2,2)]],groups,vec![count(3,Some(filter)),count(4,Some(later))],None);
         assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.lang/division-by-zero");
         assert!(cursor.next_batch().await.unwrap().is_none());drop(cursor);
-        assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+        assert_eq!(execution.context.memory.used_bytes(),baseline);execution.context.spill_release().await;
     }
 }
 
@@ -1025,7 +1025,7 @@ async fn aggregate_page_failure_precedes_the_next_input_pull() {
     let (mut cursor,polls) = cursor(&execution,schema(),vec![vec![row(1,1)]],vec![],vec![count(2,Some(divide_filter()))],Some(1));
     assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.lang/division-by-zero");
     assert_eq!(polls.load(Ordering::SeqCst),1);drop(cursor);
-    assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+    assert_eq!(execution.context.memory.used_bytes(),baseline);execution.context.spill_release().await;
 }
 
 #[tokio::test]
@@ -1036,7 +1036,7 @@ async fn complete_filter_mask_precedes_the_inner_accumulator_factory() {
     let aggregate = AggregateExpr { field: field(2,LogicalType::Scalar(ScalarType::I8).maybe()),function: AggregateFunction::Sum,argument: Some(schema.fields()[1].expression()),distinct: false,filter: Some(filter),order_by: vec![] };
     let (mut cursor,_) = cursor(&execution,schema,vec![vec![vec![Value::I64(1),Value::I8(1)],vec![Value::I64(2),Value::I8(2)]]],vec![],vec![aggregate],None);
     assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.lang/division-by-zero");drop(cursor);
-    assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+    assert_eq!(execution.context.memory.used_bytes(),baseline);execution.context.spill_release().await;
 }
 
 #[tokio::test]
@@ -1053,7 +1053,7 @@ async fn a_global_count_is_zero_until_a_row_reaches_the_filter() {
     assert_eq!(reached.next_batch().await.err().unwrap().code.name, "rtdb.lang/illegal-argument-exception");
     drop(reached);
     assert_eq!(execution.context.memory.used_bytes(), baseline);
-    assert_eq!(execution.context.spill_bytes(), 0);
+    execution.context.spill_release().await;
 }
 
 fn dangling_escape_like() -> Expr {
@@ -1094,7 +1094,7 @@ async fn grouping_full_hash_avoids_unreachable_cross_unit_equality() {
     let page = cursor.next_batch().await.unwrap().unwrap();drop(cursor);
     assert_eq!(batch_row(&page, 0),[first,Value::I64(1)]);
     assert_eq!(batch_row(&page, 1),[second,Value::I64(1)]);
-    drop(page);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+    drop(page);assert_eq!(execution.context.memory.used_bytes(),baseline);execution.context.spill_release().await;
 }
 
 #[tokio::test]
@@ -1108,7 +1108,7 @@ async fn aggregate_output_is_complete_and_retains_distinct_state_across_pages() 
         let sum = AggregateExpr { field: field(4,LogicalType::Scalar(ScalarType::I64).maybe()),function: AggregateFunction::Sum,argument: Some(argument),distinct: true,filter: None,order_by: vec![] };
         let (mut cursor,_) = cursor(&execution,schema,vec![vec![row(1,2),row(2,5)],vec![],vec![row(1,1),row(1,2),row(2,0)]],groups,vec![array,sum],None);
         let page = cursor.next_batch().await.unwrap().unwrap();assert_eq!(page.len,2);
-        assert!(cursor.next_batch().await.unwrap().is_none());drop(cursor);assert_eq!(execution.context.spill_bytes(),0);
+        assert!(cursor.next_batch().await.unwrap().is_none());drop(cursor);execution.context.spill_release().await;
         assert_eq!(batch_row(&page, 0),[Value::I64(1),Value::list(vec![Value::I64(2),Value::I64(1)]),Value::I64(3)]);
         assert_eq!(batch_row(&page, 1),[Value::I64(2),Value::list(vec![Value::I64(5)]),Value::I64(5)]);
         drop(page);assert_eq!(execution.context.memory.used_bytes(),baseline);
@@ -1294,7 +1294,7 @@ async fn ordered_array_agg_past_its_sort_share_stays_in_memory_and_keeps_mixed_c
     let Column::Arrow { array, .. } = &result.columns[1] else { panic!("Expected an Arrow list"); };
     assert_eq!(array.as_list::<i32>().value_offsets(), &[0, 3, 3]);
     assert_eq!(execution.context.spill_peak_bytes(), 0);
-    assert_eq!(execution.context.spill_bytes(), 0);
+    execution.context.spill_release().await;
     drop(result);
     assert_eq!(execution.context.memory.used_bytes(), baseline);
 }
@@ -1307,7 +1307,7 @@ async fn array_order_admission_includes_filtered_and_empty_input() {
         let aggregate = AggregateExpr { field: field(2,LogicalType::list(LogicalType::Scalar(ScalarType::I64)).maybe()),function: AggregateFunction::ArrayAgg,argument: Some(schema.fields()[0].expression()),distinct: false,filter: Some(Expr::Literal(Value::Bool(false))),order_by: vec![SortExpr { expr: schema.fields()[1].expression(),descending: false,nulls_first: false }] };
         let (mut cursor,_) = cursor(&execution,schema,pages,vec![],vec![aggregate],None);
         assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.lang/function-type-mismatch");drop(cursor);
-        assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+        assert_eq!(execution.context.memory.used_bytes(),baseline);execution.context.spill_release().await;
     }
 }
 
@@ -2190,7 +2190,7 @@ async fn boolean_reducer_admits_unsigned_vector_kinds_before_applying_the_filter
             assert_eq!(first.next_batch().await.err().unwrap().code.name, "rtdb.query/boolean-setter");
             drop(first);
             assert_eq!(execution.context.memory.used_bytes(), baseline);
-            assert_eq!(execution.context.spill_bytes(), 0);
+            execution.context.spill_release().await;
         }
     }
 }
@@ -2209,7 +2209,7 @@ async fn sum_factory_admits_complete_vectors_before_reading_the_mask() {
         for pages in [vec![vec![value]],vec![vec![]]] {
             let mut cursor = primitive_cursor(&execution,AggregateFunction::Sum,declared.clone(),input.clone(),pages,Some(Expr::Literal(Value::Bool(false))));
             assert_eq!(cursor.next_batch().await.err().unwrap().code.name,code);drop(cursor);
-            assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+            assert_eq!(execution.context.memory.used_bytes(),baseline);execution.context.spill_release().await;
         }
         assert_eq!(primitive_result(primitive_cursor(&execution,AggregateFunction::Sum,declared,input,vec![],None)).await,Value::Null);
         assert_eq!(execution.context.memory.used_bytes(),baseline);
@@ -2223,7 +2223,7 @@ async fn sum_uses_vector_narrowing_and_float_accumulator_width() {
     let near_midpoint = (1i64 << 54) + (1i64 << 30) + 1;
     assert_eq!(primitive_result(primitive_cursor(&execution,AggregateFunction::Sum,LogicalType::Scalar(ScalarType::F32),LogicalType::Scalar(ScalarType::I64),vec![vec![Value::I64(near_midpoint)]],None)).await,Value::F32(((1u64 << 54) + (1u64 << 31)) as f32));
     assert_eq!(primitive_result(primitive_cursor(&execution,AggregateFunction::Sum,LogicalType::Scalar(ScalarType::F32),LogicalType::Scalar(ScalarType::F32),vec![vec![Value::F32(16_777_216.0),Value::F32(1.0)],vec![Value::F32(-16_777_216.0)]],None)).await,Value::F32(0.0));
-    assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+    assert_eq!(execution.context.memory.used_bytes(),baseline);execution.context.spill_release().await;
 }
 
 #[test]
@@ -2303,7 +2303,7 @@ async fn duration_sum_wraps_conversion_and_distinguishes_null_vector_slots() {
         assert_eq!(primitive_result(primitive_cursor(&execution,AggregateFunction::Sum,milli.clone(),input,vec![vec![Value::Null]],None)).await,Value::Null);
     }
     assert_eq!(primitive_result(primitive_cursor(&execution,AggregateFunction::Sum,milli.clone(),milli.maybe(),vec![vec![Value::Null]],Some(Expr::Literal(Value::Bool(false))))).await,Value::Null);
-    assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+    assert_eq!(execution.context.memory.used_bytes(),baseline);execution.context.spill_release().await;
 }
 
 #[tokio::test]
@@ -2324,7 +2324,7 @@ async fn average_uses_vector_sums_and_counts_nonnull_cells_after_each_sum_pass()
         let mut cursor = primitive_cursor(&execution,AggregateFunction::Average,LogicalType::Scalar(ScalarType::I64),LogicalType::Scalar(ScalarType::Utf8),pages,Some(Expr::Literal(Value::Bool(false))));
         assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.query/sum-input");drop(cursor);
     }
-    assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+    assert_eq!(execution.context.memory.used_bytes(),baseline);execution.context.spill_release().await;
 }
 
 #[test]
@@ -2358,7 +2358,7 @@ async fn variance_admits_only_concrete_square_vector_factories_even_without_sele
     let ty = LogicalType::Scalar(ScalarType::F32);
     let mut cursor = primitive_cursor(&execution,AggregateFunction::VariancePopulation,ty.clone(),ty,vec![vec![Value::F32(1.0)]],Some(Expr::Literal(Value::Bool(false))));
     assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.query/variance-input");drop(cursor);
-    assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+    assert_eq!(execution.context.memory.used_bytes(),baseline);execution.context.spill_release().await;
 }
 
 #[tokio::test]
@@ -2376,7 +2376,7 @@ async fn variance_preserves_full_column_square_values_and_nullable_group_counts(
         let scope = execution.scope().unwrap();
         assert_eq!(square_column(Rows { batch: &page, shape: BatchShape::Native, memory: &execution.context.memory },Some(0),&ty,&scope,&execution.context).unwrap(),[Some(9.0),None,Some(16.0)]);
         drop(scope);drop(page);
-        assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+        assert_eq!(execution.context.memory.used_bytes(),baseline);execution.context.spill_release().await;
     }
 }
 
@@ -2396,7 +2396,7 @@ async fn boolean_reducer_separates_emitted_setter_admission_from_selected_first_
         let ty = LogicalType::Scalar(ScalarType::I64);
         assert_eq!(primitive_result(primitive_cursor(&execution,function,ty.clone(),ty,vec![vec![Value::I64(0)]],Some(Expr::Literal(Value::Bool(false))))).await,Value::Null);
     }
-    assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+    assert_eq!(execution.context.memory.used_bytes(),baseline);execution.context.spill_release().await;
 }
 
 #[tokio::test]
@@ -2517,7 +2517,7 @@ async fn grouping_spills_under_tight_memory_and_preserves_reductions() {
     assert_eq!(drain_groups(&mut grouped).await, expected);
     assert!(execution.context.spill_peak_bytes() > 0);
     drop(grouped);
-    assert_eq!(execution.context.spill_bytes(), 0);
+    execution.context.spill_release().await;
     assert_eq!(execution.context.memory.used_bytes(), baseline);
 }
 

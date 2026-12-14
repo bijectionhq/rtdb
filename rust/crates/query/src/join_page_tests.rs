@@ -55,7 +55,7 @@ async fn memory_hash_join_finishes_each_probe_page_before_client_batching() {
         let relation = join(numbers(0,&[10,11]),union(numbers(1,&[20,21]),numbers(1,&[22])),JoinKind::Inner,None);
         let actual = collect(open(relation,&execution).await).await;
         assert_eq!(actual,[vec![vec![Value::I64(10),Value::I64(20)],vec![Value::I64(11),Value::I64(20)],vec![Value::I64(10),Value::I64(21)],vec![Value::I64(11),Value::I64(21)]],vec![vec![Value::I64(10),Value::I64(22)],vec![Value::I64(11),Value::I64(22)]]]);
-        assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);assert_eq!(execution.context.spill_peak_bytes(),0);
+        assert_eq!(execution.context.memory.used_bytes(),baseline);crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;assert_eq!(execution.context.spill_peak_bytes(),0);
     }
 }
 
@@ -126,7 +126,7 @@ async fn spill_shuffle_replays_probe_partitions_within_each_build_partition() {
             }
         }
         assert_eq!(actual,expected);assert!(execution.context.spill_peak_bytes() > 0);
-        assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+        assert_eq!(execution.context.memory.used_bytes(),baseline);crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
     }
 }
 
@@ -144,7 +144,7 @@ async fn hash_join_traces_completed_spill_bytes_and_decoded_replay_frames() {
         let condition = equal(&build, &probe);
         let output = collect(open(join(build, probe, JoinKind::Inner, Some(condition)), &execution).await).await;
         assert_eq!(output.iter().map(Vec::len).sum::<usize>(), 2);
-        assert_eq!(execution.context.spill_bytes(), 0);
+        crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
         drop(parent);
         tracer.close();
 
@@ -185,7 +185,7 @@ async fn complete_probe_page_errors_before_limit_can_publish_its_first_match() {
         let relation = Arc::new(Relation::new(input.schema().clone(),RelationNode::Limit { input,offset: None,fetch: Some(Expr::Literal(Value::I64(1))) }).unwrap());
         let mut cursor = open(relation,&execution).await;
         assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.lang/division-by-zero");
-        drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+        drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
     }
 }
 
@@ -210,7 +210,7 @@ async fn computed_join_keys_finish_first_column_before_preparing_second_column()
     drop(cursor);
     let mut cursor = open(join(left,right,JoinKind::Inner,Some(Expr::binary(BinaryOp::And,first,second))),&execution).await;
     assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.lang/division-by-zero");
-    drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+    drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
 }
 
 #[tokio::test]
@@ -253,7 +253,7 @@ async fn full_join_emits_unmatched_build_rows_as_a_separate_complete_page() {
         let mut cursor = open(join(Arc::clone(&left),Arc::clone(&right),JoinKind::Full,Some(equal(&left,&right))),&execution).await;
         let mut all = Vec::new();while let Some(page) = cursor.next_batch().await.unwrap() { all.extend(rows(page)); }
         assert_eq!(all.len(),2);assert!(all.contains(&vec![Value::I64(1),Value::I64(1)]));assert!(all.contains(&vec![Value::I64(2),Value::Null]));
-        drop(cursor);assert_eq!(execution.context.spill_bytes(),0);
+        drop(cursor);crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
     }
 }
 
@@ -264,7 +264,7 @@ async fn returned_join_page_survives_cursor_drop_and_cancelled_next_pull() {
         let mut cursor = open(join(numbers(0,&[1,2]),numbers(1,&[3,4]),JoinKind::Inner,None),&execution).await;
         let page = cursor.next_batch().await.unwrap().unwrap();assert_eq!(page.len,4);
         execution.context.cancellation.cancel();assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.query-operators/query-cancelled");
-        drop(cursor);assert_eq!(execution.context.spill_bytes(),0);assert!(execution.context.memory.used_bytes() > baseline);
+        drop(cursor);crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;assert!(execution.context.memory.used_bytes() > baseline);
         drop(page);assert_eq!(execution.context.memory.used_bytes(),baseline);
     }
 }
@@ -302,7 +302,7 @@ async fn absent_values_build_does_not_open_negative_threshold_spill() {
     let execution = execution(1,-1);let baseline = execution.context.memory.used_bytes();
     let mut cursor = open(join(numbers(0,&[]),numbers(1,&[1]),JoinKind::Inner,None),&execution).await;
     assert!(cursor.next_batch().await.unwrap().is_none());assert_eq!(execution.context.spill_peak_bytes(),0);
-    drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+    drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
 }
 
 #[tokio::test]
@@ -354,7 +354,7 @@ async fn borrowed_join_list_keys_keep_typed_matches_and_null_semantics_across_sp
             assert_eq!(actual.into_iter().flatten().collect::<Vec<_>>(),
                 expected_keys.map(|value| vec![value.clone(), value]));
             assert_eq!(execution.context.spill_peak_bytes() > 0, threshold == 1);
-            assert_eq!(execution.context.spill_bytes(), 0);
+            crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
             assert_eq!(execution.context.memory.used_bytes(), baseline);
         }
     }

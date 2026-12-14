@@ -9,6 +9,9 @@ mod cursor;
 mod operators;
 mod limit_bounds;
 #[cfg(test)]
+#[path = "../tests/support/mod.rs"]
+mod test_support;
+#[cfg(test)]
 mod column_table_tests;
 #[cfg(test)]
 mod list_tests;
