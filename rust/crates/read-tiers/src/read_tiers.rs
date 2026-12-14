@@ -3,7 +3,7 @@
 //! `ReadTiers` holds ONLY sealed bytes (never keys, never plaintext, never `UnitOpener`),
 //! and exposes concrete reserved-read methods directly.
 
-use std::{ops::Range, path::Path, sync::Arc};
+use std::{ops::Range, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_blob::{
@@ -34,7 +34,12 @@ impl ReadTiers {
         provider: Arc<dyn BlobStore>,
         io: Arc<IoRegion>,
     ) -> Self {
-        Self { cache, namespace, provider, io }
+        Self {
+            cache,
+            namespace,
+            provider,
+            io,
+        }
     }
 
     pub fn disk_cache(&self) -> &Arc<DiskCache> {
@@ -49,16 +54,17 @@ impl ReadTiers {
         self.namespace.join(key)
     }
 
-    pub fn local(&self, key: &ObjectKey) -> Option<Bytes> {
-        self.cache.cached_object(&self.cache_key(key).ok()?)
+    pub async fn local(&self, key: &ObjectKey) -> Option<Bytes> {
+        self.cache.cached_object(&self.cache_key(key).ok()?).await
     }
 
-    pub fn local_range(&self, key: &ObjectKey, range: Range<u64>) -> Option<Bytes> {
-        self.cache.cached(&self.cache_key(key).ok()?, range)
+    pub async fn local_range(&self, key: &ObjectKey, range: Range<u64>) -> Option<Bytes> {
+        self.cache.cached(&self.cache_key(key).ok()?, range).await
     }
 
     pub fn holds(&self, key: &ObjectKey) -> bool {
-        self.cache_key(key).is_ok_and(|k| self.cache.holds_object(&k))
+        self.cache_key(key)
+            .is_ok_and(|k| self.cache.holds_object(&k))
     }
 
     pub async fn fill_from_peer(&self, key: &ObjectKey, length: u64, sha256: &[u8; 32]) -> bool {
@@ -71,15 +77,19 @@ impl ReadTiers {
         }
     }
 
-    async fn try_fill_from_peer(&self, key: &ObjectKey, length: u64, sha256: &[u8; 32]) -> Result<bool> {
+    async fn try_fill_from_peer(
+        &self,
+        key: &ObjectKey,
+        length: u64,
+        sha256: &[u8; 32],
+    ) -> Result<bool> {
         if !self.cache.consults_peers() {
             return Ok(false);
         }
         let cache_key = self.cache_key(key)?;
-        let Some(staged) = self.cache.stage(length)? else {
+        let Some(mut staged) = self.cache.stage(length).await? else {
             return Ok(false);
         };
-        let mut file = tokio::fs::File::from_std(staged.reopen()?);
         let mut digest = Sha256::new();
         let mut at = 0;
         while at < length {
@@ -87,30 +97,35 @@ impl ReadTiers {
             let Some(chunk) = self.cache.peer_range(&cache_key, at..end).await else {
                 return Ok(false);
             };
-            digest.update(&chunk.bytes);
-            file.write_all(&chunk.bytes)
+            digest.update(chunk.as_ref());
+            staged
+                .file_mut()
+                .write_all(chunk.as_ref())
                 .await
-                .map_err(|error| Error::io(staged.path(), error))?;
+                .map_err(|error| Error::io(cache_key.as_str(), error))?;
             at = end;
         }
-        file.flush().await.map_err(|error| Error::io(staged.path(), error))?;
         if digest.finalize().as_slice() != sha256 {
             tracing::warn!(target: "rtdb_cache::read_tiers", %key, "A zone peer's copy does not match its digest; reading the provider");
             return Ok(false);
         }
-        self.cache.warm(&cache_key, staged.path()).await?;
-        Ok(true)
+        self.cache.warm(&cache_key, staged).await
     }
 
     pub async fn peer_prefix(&self, key: &ObjectKey, length: u64) -> Option<Bytes> {
         self.cache
             .peer_range(&self.cache_key(key).ok()?, 0..length)
             .await
-            .map(|chunk| chunk.bytes)
+            .map(|chunk| chunk.into_bytes())
     }
 
     pub async fn peer(&self, key: &ObjectKey) -> Option<Bytes> {
-        self.cache.peer_object(&self.cache_key(key).ok()?).await
+        Some(
+            self.cache
+                .peer_object(&self.cache_key(key).ok()?, None)
+                .await?
+                .into_bytes(),
+        )
     }
 
     pub fn keep(&self, key: &ObjectKey, bytes: &Bytes) {
@@ -119,14 +134,13 @@ impl ReadTiers {
         }
     }
 
-    pub async fn warm(&self, key: &ObjectKey, source: &Path) -> Result<()> {
-        let cache_key = self.cache_key(key)?;
-        self.cache.warm(&cache_key, source).await
-    }
-
-    pub fn forget(&self, key: &ObjectKey) {
-        if let Err(error) = self.cache_key(key).and_then(|cache_key| self.cache.invalidate(&cache_key)) {
-            tracing::debug!(target: "rtdb_cache::read_tiers", %key, %error, "Disk cache kept its copy of a removed object");
+    pub async fn forget(&self, key: &ObjectKey) {
+        let result = match self.cache_key(key) {
+            Ok(cache_key) => self.cache.invalidate(&cache_key).await,
+            Err(error) => Err(error),
+        };
+        if let Err(error) = result {
+            tracing::debug!(target: "rtdb_cache::read_tiers", %key, %error, "Could not durably invalidate a disk cache object");
         }
     }
 
@@ -137,7 +151,7 @@ impl ReadTiers {
 
     /// Reads the whole sealed object `key` through disk cache -> peer -> provider, caching on miss.
     pub async fn read_whole(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Bytes> {
-        if let Some(hit) = self.local(key) {
+        if let Some(hit) = self.local(key).await {
             return Ok(hit);
         }
         if let Some(peer) = self.peer(key).await {
@@ -158,14 +172,20 @@ impl ReadTiers {
         range: Range<u64>,
         ctx: &ReadContext,
     ) -> Result<Bytes> {
-        if let Some(hit) = self.local_range(key, range.clone()) {
+        if let Some(hit) = self.local_range(key, range.clone()).await {
             return Ok(hit);
         }
-        if let Some(peer) = self.cache.peer_range(&self.cache_key(key)?, range.clone()).await {
-            return Ok(peer.bytes);
+        if let Some(peer) = self
+            .cache
+            .peer_range(&self.cache_key(key)?, range.clone())
+            .await
+        {
+            return Ok(peer.into_bytes());
         }
-        let _admission =
-            self.io.admit_scheduled(ctx, range.end.saturating_sub(range.start)).await?;
+        let _admission = self
+            .io
+            .admit_scheduled(ctx, range.end.saturating_sub(range.start))
+            .await?;
         let bytes = self.provider.read(key, Some(range), ctx).await?;
         self.cache.record_miss(bytes.len() as u64);
         Ok(bytes)
@@ -181,14 +201,27 @@ impl ReadTiers {
         ctx: &ReadContext,
     ) -> Result<RetainedBytes> {
         reservation.check_range(&range)?;
-        if let Some(hit) = self.local_range(key, range.clone()) {
+        let cache_key = self.cache_key(key)?;
+        let ctx = reservation.read_context(ctx);
+        if let Some(hit) = self
+            .cache
+            .read_cached(
+                &cache_key,
+                Some(range.clone()),
+                reservation.length() as u64,
+                ctx.retained_owner().cloned(),
+            )
+            .await
+        {
             return reservation.finish(hit);
         }
-        if let Some(peer) = self.cache.peer_range(&self.cache_key(key)?, range.clone()).await {
-            return reservation.finish(peer.bytes);
+        if let Some(peer) = self.cache.peer_range(&cache_key, range.clone()).await {
+            return reservation.finish(peer.into_reserved_bytes());
         }
-        let ctx = reservation.read_context(ctx);
-        let _admission = self.io.admit_scheduled(&ctx, range.end - range.start).await?;
+        let _admission = self
+            .io
+            .admit_scheduled(&ctx, range.end - range.start)
+            .await?;
         let bytes = self.provider.read(key, Some(range), &ctx).await?;
         self.cache.record_miss(bytes.len() as u64);
         reservation.finish(bytes)
@@ -201,11 +234,33 @@ impl ReadTiers {
         reservation: ReadReservation,
         ctx: &ReadContext,
     ) -> Result<RetainedBytes> {
-        if let Some(hit) = self.local(key) {
+        let cache_key = self.cache_key(key)?;
+        let ctx = reservation.read_context(ctx);
+        if let Some(hit) = self
+            .cache
+            .read_cached(
+                &cache_key,
+                None,
+                reservation.length() as u64,
+                ctx.retained_owner().cloned(),
+            )
+            .await
+        {
             return reservation.finish(hit);
         }
-        let ctx = reservation.read_context(ctx);
-        let _admission = self.io.admit_scheduled(&ctx, reservation.length() as u64).await?;
+        if let Some(peer) = self
+            .cache
+            .peer_object(&cache_key, Some(reservation.length()))
+            .await
+        {
+            let bytes = peer.into_reserved_bytes();
+            self.cache.keep_object(&cache_key, &bytes);
+            return reservation.finish(bytes);
+        }
+        let _admission = self
+            .io
+            .admit_scheduled(&ctx, reservation.length() as u64)
+            .await?;
         let bytes = self.provider.read(key, None, &ctx).await?;
         self.cache.record_miss(bytes.len() as u64);
         self.keep(key, &bytes);

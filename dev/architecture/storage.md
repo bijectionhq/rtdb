@@ -12,6 +12,9 @@ A unit publisher supplies the pager to `UnitStore`.
 `rtdb-unit-store` consumes `OpenedProvider`'s private `UnitSpace` to seal, publish immutably, verify digests on read (`read_object` and `observe_object`), and settle `UploadIntent`s.
 `rtdb-read-tiers` owns the sealed-byte disk cache and peer read tiers with no keys or plaintext; `rtdb-scratch` owns always-sealed local spill storage.
 A `UnitStore` opened with a disk cache keeps the sealed pages a scan reads of its units, so a merge or range scan reads a large unit in windows through the cache rather than spilling a second copy.
+A dedicated blocking writer serializes region appends, whole-region second-chance eviction and durable tombstones.
+The read tier serves memory-funded pending keeps directly and verifies only the CRC32 blocks a disk read covers.
+A verified staged peer fill streams into the writer's active region with a bounded buffer.
 `rtdb-store` owns conditional directory registers: a `RegisterStore` holds one provider `RegisterSpace` (create-only `create`, tag-CAS `replace`, tagged delete), opened from a leaf provider (`rtdb-store-fs`, `rtdb-s3`, `rtdb-gcs`, `rtdb-azure`) wired only at Roots.
 GCS object access uses the configured origin and its own HTTPS anchors.
 The deployment's `objects.gcs.credentials.source` selects `managedMetadata` for the platform service account or `tokenFile` with `path` and optional `userProject` for supplied bearer material.

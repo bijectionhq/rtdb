@@ -3,7 +3,7 @@
 //! Peers serve only stored sealed bytes: they hold no keys and see no plaintext.
 //! The peer TLS server and wire framing live outside storage (in pass N / host).
 
-use std::{ops::Range, sync::Arc, time::Duration};
+use std::{future::Future, ops::Range, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -27,7 +27,13 @@ pub trait ZonePeers: Send + Sync {
 #[async_trait]
 pub trait PeerTransport: Send + Sync {
     async fn fetch(&self, peer: NodeId, key: &ObjectKey, range: Range<u64>) -> Result<Option<Bytes>>;
-    async fn fetch_object(&self, peer: NodeId, key: &ObjectKey) -> Result<Option<Bytes>>;
+    /// Bounds the response before allocating its body.
+    async fn fetch_object(
+        &self,
+        peer: NodeId,
+        key: &ObjectKey,
+        maximum_bytes: usize,
+    ) -> Result<Option<Bytes>>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,14 +45,35 @@ pub struct PeerCacheConfig {
 
 impl Default for PeerCacheConfig {
     fn default() -> Self {
-        Self { timeout: Duration::from_millis(50), max_requests: 64, max_bytes: 64 << 20 }
+        Self {
+            timeout: Duration::from_millis(50),
+            max_requests: 64,
+            max_bytes: 64 << 20,
+        }
     }
 }
 
 /// Bytes a peer returned, charged to the memory budget until dropped.
 pub struct PeerBytes {
-    pub bytes: Bytes,
+    bytes: Bytes,
     _charge: Arc<MemoryReservation>,
+}
+
+impl PeerBytes {
+    pub fn into_bytes(self) -> Bytes {
+        Bytes::from_owner(self)
+    }
+
+    /// Transfers the body to a caller that already holds its own read reservation.
+    pub(crate) fn into_reserved_bytes(self) -> Bytes {
+        self.bytes
+    }
+}
+
+impl AsRef<[u8]> for PeerBytes {
+    fn as_ref(&self) -> &[u8] {
+        &self.bytes
+    }
 }
 
 /// Passive client: asks the preferred zone peer for a missing range, answering `None` whenever it
@@ -89,31 +116,27 @@ impl PeerFetch {
             .filter(|node| *node != self.this)
             .map(|node| (peer_rank_id(node), node))
             .collect();
-        rtdb_value::rendezvous::rank(PEER_CACHE_DOMAIN, key.as_str(), &peers, |(node, _)| node.as_str())
-            .first()
-            .map(|(_, node)| *node)
+        rtdb_value::rendezvous::rank(PEER_CACHE_DOMAIN, key.as_str(), &peers, |(node, _)| {
+            node.as_str()
+        })
+        .first()
+        .map(|(_, node)| *node)
     }
 
-    pub async fn fetch_object(&self, key: &ObjectKey) -> Option<PeerBytes> {
-        let peer = self.preferred(key)?;
-        let _request = self.requests.try_acquire().ok()?;
-        let _bytes = self.bytes.try_acquire_many(u32::try_from(MAX_PEER_RANGE_BYTES).ok()?).ok()?;
-        let answer = tokio::time::timeout(self.config.timeout, self.transport.fetch_object(peer, key)).await;
-        match answer {
-            Ok(Ok(Some(bytes))) if bytes.len() <= MAX_PEER_RANGE_BYTES => {
-                let charge = self.memory.reserve(bytes.len()).ok()?;
-                Some(PeerBytes { bytes, _charge: charge })
-            }
-            Ok(Ok(_)) => None,
-            Ok(Err(error)) => {
-                tracing::debug!(target: "rtdb_cache::peer_cache", %peer, %error, "A peer cache request failed; reading the provider");
-                None
-            }
-            Err(_) => {
-                tracing::debug!(target: "rtdb_cache::peer_cache", %peer, "A peer cache request timed out; reading the provider");
-                None
-            }
+    pub async fn fetch_object(&self, key: &ObjectKey, length: Option<usize>) -> Option<PeerBytes> {
+        let limit = self.config.max_bytes.min(MAX_PEER_RANGE_BYTES);
+        let maximum_bytes = length.unwrap_or(limit);
+        if maximum_bytes > limit {
+            return None;
         }
+        let peer = self.preferred(key)?;
+        self.request(
+            peer,
+            maximum_bytes,
+            length,
+            self.transport.fetch_object(peer, key, maximum_bytes),
+        )
+        .await
     }
 
     pub async fn fetch(&self, key: &ObjectKey, range: Range<u64>) -> Option<PeerBytes> {
@@ -122,12 +145,44 @@ impl PeerFetch {
             return None;
         }
         let peer = self.preferred(key)?;
+        self.request(
+            peer,
+            length,
+            Some(length),
+            self.transport.fetch(peer, key, range),
+        )
+        .await
+    }
+
+    async fn request(
+        &self,
+        peer: NodeId,
+        maximum_bytes: usize,
+        length: Option<usize>,
+        transfer: impl Future<Output = Result<Option<Bytes>>>,
+    ) -> Option<PeerBytes> {
         let _request = self.requests.try_acquire().ok()?;
-        let _bytes = self.bytes.try_acquire_many(u32::try_from(length).ok()?).ok()?;
-        let charge = self.memory.reserve(length).ok()?;
-        let answer = tokio::time::timeout(self.config.timeout, self.transport.fetch(peer, key, range)).await;
-        match answer {
-            Ok(Ok(Some(bytes))) if bytes.len() == length => Some(PeerBytes { bytes, _charge: charge }),
+        let _bytes = self
+            .bytes
+            .try_acquire_many(u32::try_from(maximum_bytes).ok()?)
+            .ok()?;
+        let charge = match length {
+            Some(length) => Some(self.memory.try_reserve(length)?),
+            None => None,
+        };
+        match tokio::time::timeout(self.config.timeout, transfer).await {
+            Ok(Ok(Some(bytes)))
+                if bytes.len() <= maximum_bytes && length.is_none_or(|n| bytes.len() == n) =>
+            {
+                let charge = match charge {
+                    Some(charge) => charge,
+                    None => self.memory.try_reserve(bytes.len())?,
+                };
+                Some(PeerBytes {
+                    bytes,
+                    _charge: charge,
+                })
+            }
             Ok(Ok(_)) => None,
             Ok(Err(error)) => {
                 tracing::debug!(target: "rtdb_cache::peer_cache", %peer, %error, "A peer cache request failed; reading the provider");
@@ -152,6 +207,9 @@ mod tests {
     #[test]
     fn the_peer_rank_keeps_the_same_node_id_bytes() {
         let id = NodeId::new("00112233-4455-6677-8899-aabbccddeeff".parse().unwrap()).unwrap();
-        assert_eq!(peer_rank_id(id).as_bytes(), b"00112233445566778899aabbccddeeff");
+        assert_eq!(
+            peer_rank_id(id).as_bytes(),
+            b"00112233445566778899aabbccddeeff"
+        );
     }
 }

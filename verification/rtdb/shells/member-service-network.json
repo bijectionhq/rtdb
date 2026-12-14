@@ -37,7 +37,7 @@
       "paths": ["rust/crates/host/src/peer_cache_server.rs"],
       "require": {
         "checkout matches the current route and checks the pooled handshake": "if &pool\\.route == route \\{\\s*while let Some\\(mut channel\\) = pool\\.channels\\.pop\\(\\) \\{\\s*if channel\\.check_live\\(\\)\\.is_ok\\(\\)",
-        "cache fetch checks the roster around the exchange": "self\\.roster\\.route\\(cache\\)[\\s\\S]*?self\\.checkout\\(cache, &route\\)\\.await\\?;\\s*if self\\.roster\\.route\\(cache\\)\\.as_ref\\(\\) != Some\\(&route\\)[\\s\\S]*?request\\(&mut channel, key, range\\)\\.await\\?;\\s*if self\\.roster\\.route\\(cache\\)\\.as_ref\\(\\) != Some\\(&route\\)",
+        "cache fetch checks the roster around the exchange": "self\\.roster\\.route\\(cache\\)[\\s\\S]*?self\\.checkout\\(cache, &route\\)\\.await\\?;\\s*if self\\.roster\\.route\\(cache\\)\\.as_ref\\(\\) != Some\\(&route\\)[\\s\\S]*?request\\(&mut channel, key, range, maximum_bytes\\)\\.await\\?;\\s*if self\\.roster\\.route\\(cache\\)\\.as_ref\\(\\) != Some\\(&route\\)",
         "a decoded reply can leave the cache fetch only if the channel is live at release": "fn release\\([\\s\\S]*?channel\\.check_live\\(\\)[\\s\\S]*?pool\\.channels\\.push\\(channel\\)[\\s\\S]*?self\\.release\\(cache, route, channel\\)\\?;\\s*Ok\\(answer\\)",
         "the cache server gates a buffered request before the cache read": "let key = String::from_utf8\\(key\\)[\\s\\S]*?stream\\.check_live\\(\\)[\\s\\S]*?cache\\.cached_object"
       },

@@ -63,11 +63,11 @@ impl PeerCacheTransport {
         Ok(())
     }
 
-    async fn fetch_range(&self, cache: NodeId, key: &ObjectKey, range: Range<u64>) -> BlobResult<Option<Bytes>> {
+    async fn fetch_range(&self, cache: NodeId, key: &ObjectKey, range: Range<u64>, maximum_bytes: usize) -> BlobResult<Option<Bytes>> {
         let Some(route) = self.roster.route(cache) else { return Ok(None); };
         let mut channel = self.checkout(cache, &route).await?;
         if self.roster.route(cache).as_ref() != Some(&route) { return Ok(None); }
-        let answer = request(&mut channel, key, range).await?;
+        let answer = request(&mut channel, key, range, maximum_bytes).await?;
         if self.roster.route(cache).as_ref() != Some(&route) { return Ok(None); }
         self.release(cache, route, channel)?;
         Ok(answer)
@@ -77,11 +77,11 @@ impl PeerCacheTransport {
 #[async_trait]
 impl PeerTransport for PeerCacheTransport {
     async fn fetch(&self, peer: NodeId, key: &ObjectKey, range: Range<u64>) -> BlobResult<Option<Bytes>> {
-        self.fetch_range(peer, key, range).await
+        self.fetch_range(peer, key, range, MAX_PEER_RANGE_BYTES).await
     }
 
-    async fn fetch_object(&self, peer: NodeId, key: &ObjectKey) -> BlobResult<Option<Bytes>> {
-        self.fetch_range(peer, key, 0..WHOLE_OBJECT).await
+    async fn fetch_object(&self, peer: NodeId, key: &ObjectKey, maximum_bytes: usize) -> BlobResult<Option<Bytes>> {
+        self.fetch_range(peer, key, 0..WHOLE_OBJECT, maximum_bytes).await
     }
 }
 
@@ -93,6 +93,7 @@ async fn request(
     stream: &mut MemberChannel<Cache>,
     key: &ObjectKey,
     range: Range<u64>,
+    maximum_bytes: usize,
 ) -> BlobResult<Option<Bytes>> {
     let key = key.as_str().as_bytes();
     let key_length = u32::try_from(key.len())
@@ -110,8 +111,10 @@ async fn request(
         MISS => Ok(None),
         HIT => {
             let length = u64::from(stream.read_u32().await.map_err(wire_error)?);
-            let whole = range == (0..WHOLE_OBJECT) && length <= MAX_PEER_RANGE_BYTES as u64;
-            if !whole && length != range.end - range.start {
+            if length > maximum_bytes as u64 {
+                return Err(Error::MessageTooLarge { size: length as usize, maximum: maximum_bytes });
+            }
+            if range != (0..WHOLE_OBJECT) && length != range.end - range.start {
                 return Err(Error::Task(format!(
                     "A peer answered {length} bytes for a range of {}",
                     range.end - range.start
@@ -147,18 +150,10 @@ async fn serve_peer_connection(
             .and_then(|key| ObjectKey::new(key).ok())
             .ok_or_else(|| Error::Task("A peer cache request named an invalid key".into()))?;
         stream.check_live().map_err(|error| Error::Task(error.to_string()))?;
-        let cache = Arc::clone(cache);
         let cached = if start == 0 && end == WHOLE_OBJECT {
-            tokio::task::spawn_blocking(move || cache.cached_object(&key))
-                .await
-                .ok()
-                .flatten()
-                .filter(|bytes| bytes.len() <= MAX_PEER_RANGE_BYTES)
+            cache.cached_object_within(&key, MAX_PEER_RANGE_BYTES as u64).await
         } else if start < end && end - start <= MAX_PEER_RANGE_BYTES as u64 {
-            tokio::task::spawn_blocking(move || cache.cached(&key, start..end))
-                .await
-                .ok()
-                .flatten()
+            cache.cached(&key, start..end).await
         } else {
             None
         };

@@ -65,6 +65,14 @@
 -- Peer-cache affinity uses nonzero UUID cache lifetimes and skips invalid roster entries.
 -- Affinity chooses a cache identity; the host resolves its current process and applies the authenticated fetch.
 -- Returned bytes reach the cache only after verification against the object's published digest.
+-- Sealed whole and range reads consult the local cache, then the preferred zone peer, then the provider.
+-- A reserved whole read admits a peer transfer at its reserved length and rejects a different reply length.
+-- A queued sealed object occupies cache memory only while its buffered bytes are retained.
+-- When the queue or budget refuses a keep, the cache retains no bytes for that keep.
+-- Cache range reads check the CRC32 of every block covering the request and miss if any of those blocks fail verification.
+-- A staged peer copy must match its expected digest before the cache streams it into a region.
+-- The writer evicts whole regions and gives regions accessed since their last eviction scan one second chance.
+-- Each completed invalidation appends and syncs one tombstone and prevents recovery of older records for the key.
 
 use "./rtdb.allium" as rtdb
 use "./history.allium" as history

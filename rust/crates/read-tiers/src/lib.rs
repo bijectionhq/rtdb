@@ -1,4 +1,4 @@
-//! Sealed-byte read tiers: unified admission budget Monitor, disk tier with Active Object writer,
+//! Sealed-byte read tiers with an admission budget, a dedicated disk writer,
 //! peer client port and concrete `ReadTiers` (Pass L §3.3).
 //!
 //! Dependency direction: `rtdb-unit-store -> rtdb-read-tiers -> rtdb-blob`.
@@ -12,19 +12,14 @@ pub mod read_tiers;
 pub use cache::CacheBudget;
 pub use disk_cache::{DiskCache, DiskCacheStats, DiskCacheTraffic, Geometry, Staged};
 pub use peer_cache::{
-    MAX_PEER_RANGE_BYTES, PEER_CACHE_DOMAIN, PeerBytes, PeerCacheConfig, PeerFetch,
-    PeerTransport, ZonePeers,
+    MAX_PEER_RANGE_BYTES, PEER_CACHE_DOMAIN, PeerBytes, PeerCacheConfig, PeerFetch, PeerTransport,
+    ZonePeers,
 };
 pub use read_tiers::ReadTiers;
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        collections::HashMap,
-            ops::Range,
-        sync::Arc,
-        time::Duration,
-    };
+    use std::{collections::HashMap, ops::Range, sync::Arc, time::Duration};
 
     use async_trait::async_trait;
     use bytes::Bytes;
@@ -45,7 +40,12 @@ mod tests {
     use rtdb_value::names::NodeId;
 
     fn node_id(id: u8) -> NodeId {
-        NodeId::new(format!("00000000-0000-0000-0000-{id:012x}").parse().unwrap()).unwrap()
+        NodeId::new(
+            format!("00000000-0000-0000-0000-{id:012x}")
+                .parse()
+                .unwrap(),
+        )
+        .unwrap()
     }
 
     struct StaticPeers(Vec<NodeId>);
@@ -60,15 +60,29 @@ mod tests {
     }
     #[async_trait]
     impl PeerTransport for MapTransport {
-        async fn fetch(&self, _peer: NodeId, key: &ObjectKey, range: Range<u64>) -> Result<Option<Bytes>> {
+        async fn fetch(
+            &self,
+            _peer: NodeId,
+            key: &ObjectKey,
+            range: Range<u64>,
+        ) -> Result<Option<Bytes>> {
             Ok(self.objects.get(key).and_then(|b| {
                 let s = range.start as usize;
                 let e = range.end as usize;
                 (s <= e && e <= b.len()).then(|| b.slice(s..e))
             }))
         }
-        async fn fetch_object(&self, _peer: NodeId, key: &ObjectKey) -> Result<Option<Bytes>> {
-            Ok(self.objects.get(key).cloned())
+        async fn fetch_object(
+            &self,
+            _peer: NodeId,
+            key: &ObjectKey,
+            maximum_bytes: usize,
+        ) -> Result<Option<Bytes>> {
+            Ok(self
+                .objects
+                .get(key)
+                .filter(|bytes| bytes.len() <= maximum_bytes)
+                .cloned())
         }
     }
 
@@ -77,52 +91,123 @@ mod tests {
         let det = DeterministicEffects::new(Seed(2), FaultPlan::empty()).unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());
         det.block_on(async move {
-        let dir = tempfile::tempdir().unwrap();
-        let memory = MemoryBudget::new(16 << 20);
-        let cache = DiskCache::open(dir.path(), 4 << 20, Arc::clone(&memory), monotonic).unwrap();
-        let ns = ObjectKey::new("ns").unwrap();
-        let good_key = ObjectKey::new("unit/good").unwrap();
-        let bad_key = ObjectKey::new("unit/bad").unwrap();
-        let good_bytes = Bytes::from_static(b"sealed-good-payload");
-        let bad_peer_bytes = Bytes::from_static(b"tampered-by-peer!!!");
-        let true_bad_bytes = Bytes::from_static(b"sealed-real-payload");
+            let dir = tempfile::tempdir().unwrap();
+            let memory = MemoryBudget::new(16 << 20);
+            let cache =
+                DiskCache::open(dir.path(), 4 << 20, Arc::clone(&memory), monotonic).unwrap();
+            let ns = ObjectKey::new("ns").unwrap();
+            let good_key = ObjectKey::new("unit/good").unwrap();
+            let bad_key = ObjectKey::new("unit/bad").unwrap();
+            let good_bytes = Bytes::from_static(b"sealed-good-payload");
+            let bad_peer_bytes = Bytes::from_static(b"tampered-by-peer!!!");
+            let bad_peer_length = bad_peer_bytes.len() as u64;
+            let true_bad_bytes = Bytes::from_static(b"authentic sealed payload");
 
-        let mut map = HashMap::new();
-        map.insert(ns.join(&good_key).unwrap(), good_bytes.clone());
-        map.insert(ns.join(&bad_key).unwrap(), bad_peer_bytes);
+            let mut map = HashMap::new();
+            map.insert(ns.join(&good_key).unwrap(), good_bytes.clone());
+            map.insert(ns.join(&bad_key).unwrap(), bad_peer_bytes);
 
-        let peer = PeerFetch::new(
-            node_id(1),
-            Arc::new(StaticPeers(vec![node_id(2)])),
-            Arc::new(MapTransport { objects: map }),
-            PeerCacheConfig { timeout: Duration::from_secs(1), ..PeerCacheConfig::default() },
-            Arc::clone(&memory),
-        );
-        cache.consult_peers(Arc::new(peer)).unwrap();
+            let peer = PeerFetch::new(
+                node_id(1),
+                Arc::new(StaticPeers(vec![node_id(2)])),
+                Arc::new(MapTransport { objects: map }),
+                PeerCacheConfig {
+                    timeout: Duration::from_secs(1),
+                    ..PeerCacheConfig::default()
+                },
+                Arc::clone(&memory),
+            );
+            cache.consult_peers(Arc::new(peer)).unwrap();
 
-        let provider = MemoryBlobStore::new("test-ns");
-        provider.create(&good_key, good_bytes.clone()).await.unwrap();
-        provider.create(&bad_key, true_bad_bytes.clone()).await.unwrap();
+            let provider = MemoryBlobStore::new("test-ns");
+            provider
+                .create(&good_key, good_bytes.clone())
+                .await
+                .unwrap();
+            provider
+                .create(&bad_key, true_bad_bytes.clone())
+                .await
+                .unwrap();
 
-        let tiers = ReadTiers::new(Arc::clone(&cache), ns, provider, IoRegion::new());
-        assert!(tiers.fill_from_peer(&good_key, good_bytes.len() as u64, &sha256(&good_bytes)).await);
-        assert_eq!(tiers.local(&good_key), Some(good_bytes.clone()));
+            let tiers = ReadTiers::new(Arc::clone(&cache), ns, provider, IoRegion::new());
+            assert!(
+                tiers
+                    .fill_from_peer(&good_key, good_bytes.len() as u64, &sha256(&good_bytes))
+                    .await
+            );
+            assert_eq!(tiers.local(&good_key).await, Some(good_bytes.clone()));
 
-        assert!(!tiers.fill_from_peer(&bad_key, true_bad_bytes.len() as u64, &sha256(&true_bad_bytes)).await);
-        assert_eq!(tiers.local(&bad_key), None);
+            assert!(
+                !tiers
+                    .fill_from_peer(&bad_key, bad_peer_length, &sha256(&true_bad_bytes))
+                    .await
+            );
+            assert_eq!(tiers.local(&bad_key).await, None);
 
-        let res = ReadReservation::funded(
-            true_bad_bytes.len(),
-            memory.reserve(true_bad_bytes.len()).unwrap(),
-            None,
-        );
-        let fetched =
-            tiers.read_reserved_object(&bad_key, res, &ReadContext::foreground()).await.unwrap();
-        assert_eq!(fetched.as_slice(), &true_bad_bytes[..]);
+            let res = ReadReservation::funded(
+                true_bad_bytes.len(),
+                memory.reserve(true_bad_bytes.len()).unwrap(),
+                None,
+            );
+            let fetched = tiers
+                .read_reserved_object(&bad_key, res, &ReadContext::foreground())
+                .await
+                .unwrap();
+            assert_eq!(fetched.as_slice(), &true_bad_bytes[..]);
 
-        tiers.forget(&good_key);
-        assert_eq!(tiers.local(&good_key), None);
-        cache.close_and_wait().await;
+            tiers.forget(&good_key).await;
+            assert_eq!(tiers.local(&good_key).await, None);
+            cache.close_and_wait().await;
         });
+    }
+
+    #[tokio::test]
+    async fn reserved_object_consults_the_zone_peer_with_its_exact_byte_budget() {
+        let directory = tempfile::tempdir().unwrap();
+        let body = Bytes::from_static(b"peer-only sealed bytes");
+        let length = body.len();
+        let memory = MemoryBudget::new(length * 2);
+        let cache = DiskCache::open(
+            directory.path(),
+            4 << 20,
+            Arc::clone(&memory),
+            rtdb_effects::system::monotonic(),
+        )
+        .unwrap();
+        let namespace = ObjectKey::new("ns").unwrap();
+        let key = ObjectKey::new("unit/peer-only").unwrap();
+        cache
+            .consult_peers(Arc::new(PeerFetch::new(
+                node_id(1),
+                Arc::new(StaticPeers(vec![node_id(2)])),
+                Arc::new(MapTransport {
+                    objects: HashMap::from([(namespace.join(&key).unwrap(), body.clone())]),
+                }),
+                PeerCacheConfig {
+                    max_bytes: length,
+                    ..PeerCacheConfig::default()
+                },
+                Arc::clone(&memory),
+            )))
+            .unwrap();
+        let tiers = ReadTiers::new(
+            Arc::clone(&cache),
+            namespace,
+            MemoryBlobStore::new("empty"),
+            IoRegion::new(),
+        );
+        assert!(tiers.local(&key).await.is_none());
+        let reservation = ReadReservation::funded(length, memory.reserve(length).unwrap(), None);
+        let read = tiers
+            .read_reserved_object(&key, reservation, &ReadContext::foreground())
+            .await
+            .unwrap();
+        assert_eq!(read.as_slice(), body.as_ref());
+        assert_eq!(cache.traffic().misses, 0);
+        cache.close_and_wait().await;
+        assert_eq!(tiers.local(&key).await, Some(body));
+        assert_eq!(memory.used_bytes(), length);
+        drop(read);
+        assert_eq!(memory.used_bytes(), 0);
     }
 }

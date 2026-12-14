@@ -375,7 +375,7 @@ impl UnitStore {
         };
         match read(ByteSource::Tiered(tiers, &self.read_ctx)).await {
             Err(Error::CorruptUnit { .. }) => {
-                tiers.forget(key);
+                tiers.forget(key).await;
                 read(ByteSource::Direct(&self.inner, &self.read_ctx)).await
             }
             result => result,
@@ -644,10 +644,10 @@ impl UnitStore {
     async fn open_expecting(&self, key: &ObjectKey, expected: &[u8; 32]) -> Result<Leased> {
         let tiers = self.tiers(key);
         if let Some(tiers) = tiers {
-            if let Some(sealed) = tiers.local(key) {
+            if let Some(sealed) = tiers.local(key).await {
                 match self.opened(key, &sealed, expected).await? {
                     Opened::Verified(plaintext) => return Ok(plaintext),
-                    Opened::Mismatched => tiers.forget(key),
+                    Opened::Mismatched => tiers.forget(key).await,
                 }
             }
             if let Some(sealed) = tiers.peer(key).await {
@@ -678,15 +678,15 @@ impl UnitStore {
         let matches = |sealed: &Bytes| sha256(sealed) == expected.sha256;
         let tiers = self.tiers(key);
         if let Some(tiers) = tiers {
-            if let Some(sealed) = tiers.local(key) {
+            if let Some(sealed) = tiers.local(key).await {
                 if matches(&sealed) { return self.open_leased(key, &sealed).await; }
-                tiers.forget(key);
+                tiers.forget(key).await;
             }
             if expected.length.is_some() {
                 self.prefetch_sealed(key, expected).await?;
-                if let Some(sealed) = tiers.local(key) {
+                if let Some(sealed) = tiers.local(key).await {
                     if matches(&sealed) { return self.open_leased(key, &sealed).await; }
-                    tiers.forget(key);
+                    tiers.forget(key).await;
                 }
             } else if let Some(sealed) = tiers.peer(key).await {
                 if matches(&sealed) {
@@ -1056,7 +1056,7 @@ impl UnitStore {
 
     /// Drops this node's sealed copy of a unit from its read tiers, leaving the provider's object untouched.
     pub async fn forget(&self, key: &ObjectKey) -> Result<()> {
-        if let Some(tiers) = self.tiers(key) { tiers.forget(key); }
+        if let Some(tiers) = self.tiers(key) { tiers.forget(key).await; }
         Ok(())
     }
 
@@ -1121,7 +1121,7 @@ impl UnitStore {
                         match window.open(&store, &key, range.clone()).await {
                             Ok(bytes) => return reservation.finish(bytes),
                             Err(Error::CorruptUnit { .. }) => {
-                                if let Some(tiers) = store.tiers(&key) { tiers.forget(&key); }
+                                if let Some(tiers) = store.tiers(&key) { tiers.forget(&key).await; }
                             }
                             Err(error) => return Err(error),
                         }

@@ -94,10 +94,10 @@ struct InProcess(Arc<DiskCache>);
 #[async_trait]
 impl PeerTransport for InProcess {
     async fn fetch(&self, _peer: NodeId, key: &ObjectKey, range: Range<u64>) -> Result<Option<Bytes>> {
-        Ok(self.0.cached(key, range))
+        Ok(self.0.cached(key, range).await)
     }
-    async fn fetch_object(&self, _peer: NodeId, key: &ObjectKey) -> Result<Option<Bytes>> {
-        Ok(self.0.cached_object(key))
+    async fn fetch_object(&self, _peer: NodeId, key: &ObjectKey, maximum_bytes: usize) -> Result<Option<Bytes>> {
+        Ok(self.0.cached_object_within(key, maximum_bytes as u64).await)
     }
 }
 
@@ -108,8 +108,8 @@ impl PeerTransport for Corrupting {
     async fn fetch(&self, _peer: NodeId, _key: &ObjectKey, range: Range<u64>) -> Result<Option<Bytes>> {
         Ok(Some(self.0[range.start as usize..range.end as usize].iter().map(|byte| !byte).collect()))
     }
-    async fn fetch_object(&self, _peer: NodeId, _key: &ObjectKey) -> Result<Option<Bytes>> {
-        Ok(Some(self.0.iter().map(|byte| !byte).collect()))
+    async fn fetch_object(&self, _peer: NodeId, _key: &ObjectKey, maximum_bytes: usize) -> Result<Option<Bytes>> {
+        Ok((self.0.len() <= maximum_bytes).then(|| self.0.iter().map(|byte| !byte).collect()))
     }
 }
 
@@ -118,7 +118,7 @@ struct Node { _directory: tempfile::TempDir, cache: Arc<DiskCache>, units: UnitS
 
 impl Node {
     /// This node's sealed copy of `key`.
-    fn local(&self, key: &ObjectKey) -> Option<Bytes> { self.cache.cached_object(&cache_namespace().join(key).unwrap()) }
+    async fn local(&self, key: &ObjectKey) -> Option<Bytes> { self.cache.cached_object(&cache_namespace().join(key).unwrap()).await }
 
     fn holds(&self, key: &ObjectKey) -> bool { self.cache.holds_object(&cache_namespace().join(key).unwrap()) }
 }
@@ -183,10 +183,10 @@ async fn a_second_read_of_a_data_file_is_served_by_the_local_cache_and_a_delete_
     assert_eq!(node.units.read_object(&key, ObjectRead::Whole).await.unwrap(), body);
     assert_eq!(&node.units.read_object(&key, ObjectRead::Range(4000..4100)).await.unwrap()[..], &body[4000..4100]);
     assert_eq!(domain.provider.reads(), first, "the cache serves the second read");
-    assert!(node.local(&key).is_some_and(|sealed| sealed != body), "the copy is kept sealed");
+    assert!(node.local(&key).await.is_some_and(|sealed| sealed != body), "the copy is kept sealed");
 
     domain.provider.retirement().retire(&node.units, &key).await.unwrap();
-    assert!(node.local(&key).is_none(), "retiring the object drops its copy");
+    assert!(node.local(&key).await.is_none(), "retiring the object drops its copy");
 }
 
 #[tokio::test]
@@ -198,7 +198,7 @@ async fn a_fresh_head_requires_the_provider_even_when_a_sealed_unit_is_cached() 
     assert_eq!(node.units.head_fresh(&key).await.unwrap().size, body.len() as u64);
 
     assert!(matches!(node.units.delete(&key).await, Err(Error::Unsupported(_))));
-    assert!(node.local(&key).is_some());
+    assert!(node.local(&key).await.is_some());
     let stored_key = rtdb_unit_store::unit_name::stored_key(&key).unwrap();
     domain.provider.inner.erase(&stored_key).await.unwrap();
 
@@ -218,7 +218,7 @@ async fn a_cold_node_reads_a_page_from_a_warm_peer() {
     let before = domain.provider.reads();
     assert_eq!(cold.units.read_object(&key, ObjectRead::Expecting(&digest)).await.unwrap(), body);
     assert_eq!(domain.provider.reads(), before, "the peer served the object with no provider request, not even a head");
-    assert!(cold.local(&key).is_some(), "the verified copy is kept");
+    assert!(cold.local(&key).await.is_some(), "the verified copy is kept");
 }
 
 /// A data file of `length` bytes written under the domain's generation, its plaintext, and what its catalog entry
@@ -245,7 +245,7 @@ async fn a_cold_node_reads_a_whole_data_file_from_a_warm_peer_with_no_provider_r
     let before = domain.provider.reads();
     assert_eq!(cold.units.read_object(&key, ObjectRead::Sealed(&sealed)).await.unwrap(), body);
     assert_eq!(domain.provider.reads(), before, "a peer hit makes no provider request");
-    assert_eq!(cold.local(&key).map(|copy| sha256(&copy)), Some(sealed.sha256), "the verified copy is kept as stored");
+    assert_eq!(cold.local(&key).await.map(|copy| sha256(&copy)), Some(sealed.sha256), "the verified copy is kept as stored");
 }
 
 #[tokio::test]
@@ -259,11 +259,11 @@ async fn a_corrupt_peer_copy_of_a_data_file_is_discarded_and_the_file_read_from_
     let before = domain.provider.reads();
     assert_eq!(node.units.read_object(&key, ObjectRead::Sealed(&sealed)).await.unwrap(), body);
     assert!(domain.provider.reads() > before, "the provider served the file");
-    assert_eq!(node.local(&key), Some(stored), "only the provider's copy is kept");
+    assert_eq!(node.local(&key).await, Some(stored), "only the provider's copy is kept");
 
     let refused = node.units.read_object(&key, ObjectRead::Sealed(&ExpectedObject { sha256: [0; 32], ..sealed })).await.unwrap_err();
     assert!(matches!(refused, Error::CorruptUnit { .. }), "{refused:?}");
-    assert_eq!(node.local(&key), None, "a copy that does not match the catalog digest is dropped");
+    assert_eq!(node.local(&key).await, None, "a copy that does not match the catalog digest is dropped");
 }
 
 #[tokio::test]
@@ -313,7 +313,7 @@ async fn a_large_data_file_whose_peer_copy_is_corrupt_is_read_whole_from_the_pro
     let before = domain.provider.reads();
     assert_eq!(node.units.read_object(&key, ObjectRead::Sealed(&sealed)).await.unwrap(), body);
     assert!(domain.provider.reads() > before);
-    assert_eq!(node.local(&key), Some(stored));
+    assert_eq!(node.local(&key).await, Some(stored));
 }
 
 #[tokio::test]
@@ -327,7 +327,7 @@ async fn a_corrupt_peer_copy_is_discarded_and_the_page_read_from_the_provider() 
     let before = domain.provider.reads();
     assert_eq!(node.units.read_object(&key, ObjectRead::Expecting(&digest)).await.unwrap(), body);
     assert!(domain.provider.reads() > before, "the provider served the object");
-    assert_eq!(node.local(&key), Some(stored), "only the provider's copy is kept");
+    assert_eq!(node.local(&key).await, Some(stored), "only the provider's copy is kept");
 
     let refused = node.units.read_object(&key, ObjectRead::Expecting(&[0; 32])).await.unwrap_err();
     assert!(matches!(refused, Error::CorruptUnit { .. }), "{refused:?}");
@@ -343,7 +343,7 @@ async fn a_registry_read_never_touches_the_cache() {
     let before = domain.provider.reads();
     for _ in 0..2 { assert_eq!(&node.units.read_object(&key, ObjectRead::Whole).await.unwrap()[..], b"registered"); }
     assert_eq!(domain.provider.reads(), before + 2, "each read goes to the provider");
-    assert!(node.local(&key).is_none());
+    assert!(node.local(&key).await.is_none());
     assert_eq!(node.cache.stats().used_bytes, 0);
 }
 
@@ -353,7 +353,7 @@ async fn a_punctured_objects_cached_copy_does_not_open() {
     let node = domain.node().await;
     let (key, body, digest) = domain.page(&node).await;
     assert_eq!(node.units.read_object(&key, ObjectRead::Expecting(&digest)).await.unwrap(), body);
-    assert!(node.local(&key).is_some());
+    assert!(node.local(&key).await.is_some());
 
     let seal = UnitHeader::parse(&key, &domain.provider.at_rest(&key).await).unwrap().seal;
     domain.keys.puncture_object(&key, seal).await.unwrap();

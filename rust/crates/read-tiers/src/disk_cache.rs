@@ -1,12 +1,12 @@
-//! Sealed-byte disk read tier with an Active Object writer, CRC32-verified region files,
-//! S3-FIFO eviction and durable tombstones (Pass L §3.3).
+//! Sealed-byte disk read tier with a dedicated writer, CRC32-verified region files,
+//! second-chance region eviction and durable tombstones (Pass L §3.3).
 //!
 //! Holds ONLY sealed bytes — never sees keys or plaintext.
 
 use std::{
     collections::{HashMap, VecDeque},
     fs::{self, File, OpenOptions},
-    io::{Read, Seek, SeekFrom, Write},
+    io::{self, Read, Seek, SeekFrom, Write},
     ops::Range,
     path::{Path, PathBuf},
     sync::{
@@ -20,13 +20,14 @@ use fs2::FileExt;
 use parking_lot::Mutex;
 use rtdb_blob::{
     error::{Error, Result},
-    io_region::IoRegion,
     key::ObjectKey,
 };
-use rtdb_budget::memory::MemoryBudget;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::Monotonic;
-use tokio::sync::mpsc;
-use tokio_util::sync::CancellationToken;
+use tokio::{
+    io::AsyncWriteExt,
+    sync::{mpsc, oneshot},
+};
 
 use crate::peer_cache::{PeerBytes, PeerFetch};
 
@@ -37,7 +38,12 @@ const LOCK: &str = ".lock";
 const MAXIMUM_REGION_BYTES: u64 = 64 << 20;
 const MINIMUM_REGION_BYTES: u64 = 4 << 10;
 const WRITER_QUEUE: usize = 256;
-const RECORD_MAGIC: &[u8; 4] = b"RDC1";
+// The checksummed header is followed by data blocks, each ending with its own CRC32.
+const RECORD_MAGIC: &[u8; 4] = b"RDC2";
+const RECORD_HEADER_BYTES: usize = 32;
+const MAX_KEY_BYTES: usize = 4096;
+const COPY_BYTES: usize = 64 << 10;
+const CHECKSUM_BYTES: u64 = size_of::<u32>() as u64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Geometry {
@@ -47,7 +53,10 @@ pub struct Geometry {
 
 impl Default for Geometry {
     fn default() -> Self {
-        Self { block_bytes: 64 << 10, extent_bytes: 1 << 20 }
+        Self {
+            block_bytes: 64 << 10,
+            extent_bytes: 1 << 20,
+        }
     }
 }
 
@@ -58,8 +67,15 @@ impl Geometry {
             return None;
         }
         let block_bytes = self.block_bytes.clamp(1, region / 4);
-        let extent_bytes = self.extent_bytes.clamp(block_bytes, region / 4) / block_bytes * block_bytes;
-        Some((Self { block_bytes, extent_bytes }, region))
+        let extent_bytes =
+            self.extent_bytes.clamp(block_bytes, region / 4) / block_bytes * block_bytes;
+        Some((
+            Self {
+                block_bytes,
+                extent_bytes,
+            },
+            region,
+        ))
     }
 }
 
@@ -90,26 +106,41 @@ struct StoredLocation {
     region_id: u64,
     offset: u64,
     length: u64,
-    crc32: u32,
+    block_bytes: u64,
     seq: u64,
 }
 
 struct RegionEntry {
-    id: u64,
     path: PathBuf,
     size: u64,
     hot: bool,
+}
+
+struct BufferedEntry {
+    bytes: Bytes,
+    seq: u64,
+}
+
+struct FundedBytes {
+    bytes: Bytes,
+    _reservation: Arc<MemoryReservation>,
+}
+
+impl AsRef<[u8]> for FundedBytes {
+    fn as_ref(&self) -> &[u8] {
+        &self.bytes
+    }
 }
 
 struct IndexState {
     next_seq: u64,
     next_region: u64,
     disk_bytes: u64,
-    /// In-memory write-back buffer for entries queued to the Active Object writer.
-    buffered: HashMap<ObjectKey, (Bytes, u64)>,
+    /// In-memory write-back buffer for entries queued to the writer.
+    buffered: HashMap<ObjectKey, BufferedEntry>,
     /// On-disk entries indexed by object key.
     stored: HashMap<ObjectKey, StoredLocation>,
-    /// S3-FIFO regions (probation + main tracked via `hot` bit).
+    /// Regions get one second chance after a read sets their hot bit.
     regions: HashMap<u64, RegionEntry>,
     fifo: VecDeque<u64>,
     /// Monotonic invalidation sequence per key.
@@ -140,208 +171,318 @@ impl IndexState {
     fn is_live(&self, key: &ObjectKey, seq: u64) -> bool {
         self.tombstones.get(key).is_none_or(|tomb| seq > *tomb)
     }
-}
 
-struct Shared {
-    regions_dir: PathBuf,
-    tombstones_path: PathBuf,
-    region_bytes: u64,
-    maximum_bytes: u64,
-    state: Mutex<IndexState>,
-}
-
-enum WriterCommand {
-    Keep { key: ObjectKey, bytes: Bytes, seq: u64 },
-    Invalidate { key: ObjectKey, seq: u64 },
-}
-
-/// Active Object: owns a `tokio::select!` loop persisting sealed extents into region files
-/// and evicting regions under S3-FIFO once `maximum_bytes` is exceeded.
-struct DiskWriter {
-    commands: mpsc::Sender<WriterCommand>,
-    shutdown: CancellationToken,
-    handle: Mutex<Option<tokio::task::JoinHandle<()>>>,
-}
-
-impl DiskWriter {
-    fn start(shared: Arc<Shared>) -> Self {
-        let (commands, mut rx) = mpsc::channel(WRITER_QUEUE);
-        let shutdown = CancellationToken::new();
-        let stop = shutdown.clone();
-        let handle = if tokio::runtime::Handle::try_current().is_ok() {
-            Some(tokio::spawn(async move {
-                Self::run_loop(shared, &mut rx, stop).await;
-            }))
-        } else {
-            None
-        };
-        Self { commands, shutdown, handle: Mutex::new(handle) }
-    }
-
-    async fn run_loop(
-        shared: Arc<Shared>,
-        rx: &mut mpsc::Receiver<WriterCommand>,
-        stop: CancellationToken,
-    ) {
-        let mut active_region: Option<(u64, PathBuf, File, u64)> = None;
-        loop {
-            tokio::select! {
-                cmd = rx.recv() => match cmd {
-                    Some(cmd) => Self::handle_command(&shared, &mut active_region, cmd),
-                    None => break,
-                },
-                () = stop.cancelled() => {
-                    while let Ok(cmd) = rx.try_recv() {
-                        Self::handle_command(&shared, &mut active_region, cmd);
-                    }
-                    break;
-                }
-            }
-        }
-        if let Some((_, _, file, _)) = active_region.take() {
-            let _ = file.sync_data();
-        }
-    }
-
-    fn handle_command(
-        shared: &Arc<Shared>,
-        active_region: &mut Option<(u64, PathBuf, File, u64)>,
-        cmd: WriterCommand,
-    ) {
-        match cmd {
-            WriterCommand::Keep { key, bytes, seq } => {
-                let live = shared.state.lock().is_live(&key, seq);
-                if !live {
-                    return;
-                }
-                let record_len = bytes.len() as u64;
-                if record_len > shared.maximum_bytes {
-                    return;
-                }
-                if active_region
-                    .as_ref()
-                    .is_some_and(|(_, _, _, size)| *size + record_len + 64 > shared.region_bytes)
-                {
-                    if let Some((_, _, file, _)) = active_region.take() {
-                        let _ = file.sync_data();
-                    }
-                }
-                if active_region.is_none() {
-                    let id = {
-                        let mut st = shared.state.lock();
-                        let id = st.next_region;
-                        st.next_region += 1;
-                        id
-                    };
-                    let path = shared.regions_dir.join(format!("r-{id:016x}.bin"));
-                    if let Ok(file) = OpenOptions::new().create(true).read(true).append(true).open(&path) {
-                        let mut st = shared.state.lock();
-                        st.regions.insert(id, RegionEntry { id, path: path.clone(), size: 0, hot: false });
-                        st.fifo.push_back(id);
-                        *active_region = Some((id, path, file, 0));
-                    }
-                }
-                if let Some((region_id, _, file, size)) = active_region.as_mut() {
-                    let offset = *size;
-                    let crc32 = crc32fast::hash(&bytes);
-                    let key_bytes = key.as_str().as_bytes();
-                    let mut header = Vec::with_capacity(4 + 8 + 4 + key_bytes.len() + 8 + 4);
-                    header.extend_from_slice(RECORD_MAGIC);
-                    header.extend_from_slice(&seq.to_le_bytes());
-                    header.extend_from_slice(&(key_bytes.len() as u32).to_le_bytes());
-                    header.extend_from_slice(key_bytes);
-                    header.extend_from_slice(&record_len.to_le_bytes());
-                    header.extend_from_slice(&crc32.to_le_bytes());
-                    if file.write_all(&header).is_ok() && file.write_all(&bytes).is_ok() {
-                        let payload_offset = offset + header.len() as u64;
-                        let written = header.len() as u64 + record_len;
-                        *size += written;
-                        let mut st = shared.state.lock();
-                        if let Some(reg) = st.regions.get_mut(region_id) {
-                            reg.size += written;
-                        }
-                        st.disk_bytes += written;
-                        if st.is_live(&key, seq) {
-                            st.stored.insert(
-                                key.clone(),
-                                StoredLocation {
-                                    region_id: *region_id,
-                                    offset: payload_offset,
-                                    length: record_len,
-                                    crc32,
-                                    seq,
-                                },
-                            );
-                        }
-                        if st.buffered.get(&key).is_some_and(|(_, bseq)| *bseq <= seq) {
-                            st.buffered.remove(&key);
-                        }
-                        Self::evict_to_fit(&mut st, shared.maximum_bytes, Some(*region_id));
-                    }
-                }
-            }
-            WriterCommand::Invalidate { key, seq } => {
-                let _ = append_tombstone(&shared.tombstones_path, &key, seq);
-            }
-        }
-    }
-
-    fn evict_to_fit(st: &mut IndexState, max_bytes: u64, active_id: Option<u64>) {
-        while st.disk_bytes > max_bytes {
-            let Some(candidate) = st.fifo.pop_front() else {
+    fn evict_to_fit(&mut self, max_bytes: u64, active_id: Option<u64>) -> Vec<PathBuf> {
+        let mut removed = Vec::new();
+        while self.disk_bytes > max_bytes {
+            let Some(candidate) = self.fifo.pop_front() else {
                 break;
             };
             if Some(candidate) == active_id {
-                st.fifo.push_back(candidate);
-                if st.fifo.len() <= 1 {
+                self.fifo.push_back(candidate);
+                if self.fifo.len() == 1 {
                     break;
                 }
                 continue;
             }
-            if let Some(reg) = st.regions.get_mut(&candidate) {
-                if reg.hot {
-                    reg.hot = false;
-                    st.fifo.push_back(candidate);
-                    continue;
-                }
+            let Some(region) = self.regions.get_mut(&candidate) else {
+                continue;
+            };
+            if region.hot {
+                region.hot = false;
+                self.fifo.push_back(candidate);
+                continue;
             }
-            if let Some(removed) = st.regions.remove(&candidate) {
-                st.disk_bytes = st.disk_bytes.saturating_sub(removed.size);
-                st.stored.retain(|_, loc| loc.region_id != candidate);
-                let _ = fs::remove_file(&removed.path);
+            if let Some(region) = self.regions.remove(&candidate) {
+                self.disk_bytes -= region.size;
+                self.stored.retain(|_, loc| loc.region_id != candidate);
+                removed.push(region.path);
             }
         }
+        removed
+    }
+}
+
+struct Shared {
+    regions_dir: PathBuf,
+    staging: PathBuf,
+    tombstones_path: PathBuf,
+    region_bytes: u64,
+    block_bytes: u64,
+    maximum_bytes: u64,
+    state: Mutex<IndexState>,
+    traffic: Arc<Traffic>,
+    _lock: Arc<File>,
+}
+
+enum WriterCommand {
+    Keep {
+        key: ObjectKey,
+        bytes: Bytes,
+        seq: u64,
+    },
+    Warm {
+        key: ObjectKey,
+        source: File,
+        staged: StagedCapacity,
+        seq: u64,
+        done: oneshot::Sender<Result<bool>>,
+    },
+    Invalidate {
+        key: ObjectKey,
+        seq: u64,
+        done: oneshot::Sender<Result<()>>,
+    },
+}
+
+struct ActiveRegion {
+    id: u64,
+    path: PathBuf,
+    file: File,
+    size: u64,
+}
+
+/// Serializes region writes, eviction and durable invalidation on a dedicated blocking thread.
+struct DiskWriter {
+    commands: Mutex<Option<mpsc::Sender<WriterCommand>>>,
+    finished: tokio::sync::Mutex<Option<oneshot::Receiver<()>>>,
+}
+
+impl DiskWriter {
+    fn start(shared: Arc<Shared>, root: &Path) -> Result<Self> {
+        let (commands, rx) = mpsc::channel(WRITER_QUEUE);
+        let (done, finished) = oneshot::channel();
+        std::thread::Builder::new()
+            .name("rtdb-disk-cache".into())
+            .spawn(move || {
+                Self::run(shared, rx);
+                let _ = done.send(());
+            })
+            .map_err(|error| Error::io(root, error))?;
+        Ok(Self {
+            commands: Mutex::new(Some(commands)),
+            finished: tokio::sync::Mutex::new(Some(finished)),
+        })
+    }
+
+    fn sender(&self) -> Result<mpsc::Sender<WriterCommand>> {
+        self.commands.lock().clone().ok_or_else(writer_closed)
+    }
+
+    fn run(shared: Arc<Shared>, mut rx: mpsc::Receiver<WriterCommand>) {
+        let mut active = None;
+        while let Some(cmd) = rx.blocking_recv() {
+            match cmd {
+                WriterCommand::Keep { key, bytes, seq } => {
+                    let result = Self::store(
+                        &shared,
+                        &mut active,
+                        &key,
+                        seq,
+                        bytes.len() as u64,
+                        &mut bytes.as_ref(),
+                    );
+                    let mut state = shared.state.lock();
+                    if state
+                        .buffered
+                        .get(&key)
+                        .is_some_and(|entry| entry.seq == seq)
+                    {
+                        state.buffered.remove(&key);
+                    }
+                    if !matches!(result, Ok(true)) {
+                        shared
+                            .traffic
+                            .unkept
+                            .fetch_add(bytes.len() as u64, Ordering::Relaxed);
+                    }
+                }
+                WriterCommand::Warm {
+                    key,
+                    mut source,
+                    staged,
+                    seq,
+                    done,
+                } => {
+                    let result = (|| {
+                        let path = &shared.staging;
+                        let length = source
+                            .metadata()
+                            .map_err(|error| Error::io(path, error))?
+                            .len();
+                        if length != staged.length {
+                            return Err(Error::ImmutableLength {
+                                key: key.to_string(),
+                                length: staged.length as usize,
+                            });
+                        }
+                        source.rewind().map_err(|error| Error::io(path, error))?;
+                        Self::store(&shared, &mut active, &key, seq, length, &mut source)
+                    })();
+                    if !matches!(result, Ok(true)) {
+                        shared
+                            .traffic
+                            .unkept
+                            .fetch_add(staged.length, Ordering::Relaxed);
+                    }
+                    drop(source);
+                    drop(staged);
+                    let _ = done.send(result);
+                }
+                WriterCommand::Invalidate { key, seq, done } => {
+                    let _ = done.send(append_tombstone(&shared.tombstones_path, &key, seq));
+                }
+            }
+        }
+        Self::seal(&mut active);
+    }
+
+    fn seal(active: &mut Option<ActiveRegion>) {
+        if let Some(region) = active.take() {
+            let _ = region.file.sync_data();
+        }
+    }
+
+    fn store(
+        shared: &Shared,
+        active: &mut Option<ActiveRegion>,
+        key: &ObjectKey,
+        seq: u64,
+        length: u64,
+        source: &mut impl Read,
+    ) -> Result<bool> {
+        if !shared.state.lock().is_live(key, seq) {
+            return Ok(false);
+        }
+        let block_bytes = shared.block_bytes;
+        let header = record_header(key, seq, length, block_bytes)?;
+        let Some(record_bytes) = block_storage_bytes(length, block_bytes)
+            .and_then(|bytes| bytes.checked_add(header.len() as u64))
+            .filter(|&bytes| bytes <= shared.maximum_bytes)
+        else {
+            return Ok(false);
+        };
+        if active
+            .as_ref()
+            .is_some_and(|region| region.size + record_bytes > shared.region_bytes)
+        {
+            Self::seal(active);
+        }
+        if active.is_none() {
+            let id = {
+                let mut state = shared.state.lock();
+                let id = state.next_region;
+                state.next_region += 1;
+                id
+            };
+            let path = shared.regions_dir.join(format!("r-{id:016x}.bin"));
+            let file = OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(&path)
+                .map_err(|error| Error::io(&path, error))?;
+            *active = Some(ActiveRegion {
+                id,
+                path,
+                file,
+                size: 0,
+            });
+        }
+        let region = active.as_mut().expect("an active region was opened");
+        let offset = region.size + header.len() as u64;
+        if let Err(error) = region
+            .file
+            .write_all(&header)
+            .and_then(|()| write_blocks(source, &mut region.file, length, block_bytes))
+        {
+            let error = Error::io(&region.path, error);
+            let _ = region.file.set_len(region.size);
+            if region.size == 0 {
+                let path = region.path.clone();
+                *active = None;
+                let _ = fs::remove_file(path);
+            } else {
+                Self::seal(active);
+            }
+            return Err(error);
+        }
+        region.size += record_bytes;
+        let (live, removed) = {
+            let mut state = shared.state.lock();
+            if let Some(entry) = state.regions.get_mut(&region.id) {
+                entry.size = region.size;
+            } else {
+                state.regions.insert(
+                    region.id,
+                    RegionEntry {
+                        path: region.path.clone(),
+                        size: region.size,
+                        hot: false,
+                    },
+                );
+                state.fifo.push_back(region.id);
+            }
+            state.disk_bytes += record_bytes;
+            let live = state.is_live(key, seq);
+            if live {
+                state.stored.insert(
+                    key.clone(),
+                    StoredLocation {
+                        region_id: region.id,
+                        offset,
+                        length,
+                        block_bytes,
+                        seq,
+                    },
+                );
+            }
+            let removed = state.evict_to_fit(shared.maximum_bytes, Some(region.id));
+            (live, removed)
+        };
+        unlink_regions(removed);
+        Ok(live)
     }
 
     async fn stop(&self) {
-        self.shutdown.cancel();
-        let handle = self.handle.lock().take();
-        if let Some(handle) = handle {
-            let _ = handle.await;
+        self.commands.lock().take();
+        let mut finished = self.finished.lock().await;
+        if let Some(done) = finished.as_mut() {
+            let _ = done.await;
+            finished.take();
         }
     }
 }
 
-/// Staged file in the disk cache's staging directory, bounded against capacity until dropped.
+fn writer_closed() -> Error {
+    Error::Closed("disk cache writer".into())
+}
+
+fn unlink_regions(paths: Vec<PathBuf>) {
+    for path in paths {
+        let _ = fs::remove_file(path);
+    }
+}
+
+/// A temporary file bounded against the cache's staging capacity until it is dropped.
 pub struct Staged {
-    file: tempfile::NamedTempFile,
-    length: u64,
-    staged: Arc<AtomicU64>,
+    file: tokio::fs::File,
+    capacity: StagedCapacity,
 }
 
 impl Staged {
-    pub fn path(&self) -> &Path {
-        self.file.path()
-    }
-
-    pub fn reopen(&self) -> Result<File> {
-        self.file.reopen().map_err(|error| Error::io(self.file.path(), error))
+    pub fn file_mut(&mut self) -> &mut tokio::fs::File {
+        &mut self.file
     }
 }
 
-impl Drop for Staged {
+struct StagedCapacity {
+    length: u64,
+    used: Arc<AtomicU64>,
+}
+
+impl Drop for StagedCapacity {
     fn drop(&mut self) {
-        self.staged.fetch_sub(self.length, Ordering::Relaxed);
+        self.used.fetch_sub(self.length, Ordering::Relaxed);
     }
 }
 
@@ -351,13 +492,11 @@ pub struct DiskCache {
     maximum_bytes: u64,
     memory: Arc<MemoryBudget>,
     keeping: Option<(Arc<Shared>, DiskWriter)>,
-    operations: Arc<IoRegion>,
-    cancellation: CancellationToken,
-    traffic: Traffic,
+    traffic: Arc<Traffic>,
     peers: OnceLock<Arc<PeerFetch>>,
     staging: PathBuf,
     staged: Arc<AtomicU64>,
-    _lock: File,
+    _lock: Arc<File>,
 }
 
 impl DiskCache {
@@ -383,7 +522,7 @@ impl DiskCache {
         let root = root.as_ref();
         fs::create_dir_all(root).map_err(|error| Error::io(root, error))?;
         let root = fs::canonicalize(root).map_err(|error| Error::io(root, error))?;
-        let lock = lock_file(&root.join(LOCK))?;
+        let lock = Arc::new(lock_file(&root.join(LOCK))?);
         let regions_dir = root.join(REGIONS);
         fs::create_dir_all(&regions_dir).map_err(|error| Error::io(&regions_dir, error))?;
         let staging = root.join(STAGING);
@@ -392,21 +531,26 @@ impl DiskCache {
         }
         fs::create_dir_all(&staging).map_err(|error| Error::io(&staging, error))?;
 
+        let traffic = Arc::new(Traffic::default());
         let keeping = match geometry.fitted(maximum_bytes) {
-            Some((_fitted, region_bytes)) => {
+            Some((fitted, region_bytes)) => {
                 let tombstones_path = root.join(TOMBSTONES);
                 let tombstones = read_tombstones(&tombstones_path)?;
                 let mut state = IndexState::new(tombstones);
                 recover_regions(&regions_dir, &mut state)?;
-                DiskWriter::evict_to_fit(&mut state, maximum_bytes, None);
+                unlink_regions(state.evict_to_fit(maximum_bytes, None));
                 let shared = Arc::new(Shared {
                     regions_dir,
+                    staging: staging.clone(),
                     tombstones_path,
                     region_bytes,
+                    block_bytes: fitted.block_bytes,
                     maximum_bytes,
                     state: Mutex::new(state),
+                    traffic: Arc::clone(&traffic),
+                    _lock: Arc::clone(&lock),
                 });
-                let writer = DiskWriter::start(Arc::clone(&shared));
+                let writer = DiskWriter::start(Arc::clone(&shared), &root)?;
                 Some((shared, writer))
             }
             None => None,
@@ -417,9 +561,7 @@ impl DiskCache {
             maximum_bytes,
             memory,
             keeping,
-            operations: IoRegion::new(),
-            cancellation: CancellationToken::new(),
-            traffic: Traffic::default(),
+            traffic,
             peers: OnceLock::new(),
             staging,
             staged: Arc::default(),
@@ -449,8 +591,8 @@ impl DiskCache {
         self.peers.get()?.fetch(key, range).await
     }
 
-    pub async fn peer_object(&self, key: &ObjectKey) -> Option<Bytes> {
-        Some(self.peers.get()?.fetch_object(key).await?.bytes)
+    pub async fn peer_object(&self, key: &ObjectKey, length: Option<usize>) -> Option<PeerBytes> {
+        self.peers.get()?.fetch_object(key, length).await
     }
 
     pub fn stats(&self) -> DiskCacheStats {
@@ -494,94 +636,191 @@ impl DiskCache {
         st.buffered.contains_key(key) || st.stored.contains_key(key)
     }
 
-    pub fn cached_object(&self, key: &ObjectKey) -> Option<Bytes> {
-        let (shared, _) = self.keeping.as_ref()?;
-        let (path, loc) = {
-            let mut st = shared.state.lock();
-            if let Some((bytes, _)) = st.buffered.get(key) {
-                return Some(bytes.clone());
-            }
-            let loc = st.stored.get(key)?.clone();
-            if let Some(reg) = st.regions.get_mut(&loc.region_id) {
-                reg.hot = true;
-                (reg.path.clone(), loc)
-            } else {
-                return None;
-            }
-        };
-        read_verified_record(&path, &loc)
+    pub async fn cached_object(&self, key: &ObjectKey) -> Option<Bytes> {
+        self.read_cached(key, None, u64::MAX, None).await
     }
 
-    pub fn cached(&self, key: &ObjectKey, range: Range<u64>) -> Option<Bytes> {
-        let whole = self.cached_object(key)?;
-        let len = whole.len() as u64;
-        if range.start > range.end || range.end > len {
-            return None;
-        }
-        Some(whole.slice(range.start as usize..range.end as usize))
+    pub async fn cached_object_within(&self, key: &ObjectKey, maximum_bytes: u64) -> Option<Bytes> {
+        self.read_cached(key, None, maximum_bytes, None).await
+    }
+
+    pub async fn cached(&self, key: &ObjectKey, range: Range<u64>) -> Option<Bytes> {
+        self.read_cached(key, Some(range), u64::MAX, None).await
+    }
+
+    pub(crate) async fn read_cached(
+        &self,
+        key: &ObjectKey,
+        range: Option<Range<u64>>,
+        maximum_bytes: u64,
+        retained_owner: Option<Arc<dyn Send + Sync>>,
+    ) -> Option<Bytes> {
+        let (shared, _) = self.keeping.as_ref()?;
+        let (path, loc, range) = {
+            let mut state = shared.state.lock();
+            if let Some(entry) = state.buffered.get(key) {
+                let range = cached_range(range, entry.bytes.len() as u64, maximum_bytes)?;
+                return Some(entry.bytes.slice(range.start as usize..range.end as usize));
+            }
+            let loc = state.stored.get(key)?.clone();
+            let range = cached_range(range, loc.length, maximum_bytes)?;
+            let region = state.regions.get_mut(&loc.region_id)?;
+            region.hot = true;
+            (region.path.clone(), loc, range)
+        };
+        let lock = Arc::clone(&self._lock);
+        tokio::task::spawn_blocking(move || {
+            let _lock = lock;
+            // The reservation must outlive the blocking read even if its caller is cancelled.
+            let _retained_owner = retained_owner;
+            read_verified_record(&path, &loc, range)
+        })
+        .await
+        .ok()
+        .flatten()
     }
 
     pub fn keep_object(&self, key: &ObjectKey, bytes: &Bytes) {
-        let Some((shared, writer)) = &self.keeping else {
+        if !self.try_keep_object(key, bytes) {
             self.record_unkept(bytes.len() as u64);
-            return;
+        }
+    }
+
+    fn try_keep_object(&self, key: &ObjectKey, bytes: &Bytes) -> bool {
+        let Some((shared, writer)) = &self.keeping else {
+            return false;
         };
-        let seq = {
-            let mut st = shared.state.lock();
-            let seq = st.alloc_seq();
-            st.buffered.insert(key.clone(), (bytes.clone(), seq));
-            seq
+        let key_length = key.as_str().len();
+        let header_bytes = (RECORD_HEADER_BYTES + key_length) as u64;
+        if key_length > MAX_KEY_BYTES
+            || block_storage_bytes(bytes.len() as u64, shared.block_bytes)
+                .is_none_or(|blocks| blocks > shared.maximum_bytes - header_bytes)
+        {
+            return false;
+        }
+        let Ok(sender) = writer.sender() else {
+            return false;
         };
-        if writer
-            .commands
-            .try_send(WriterCommand::Keep { key: key.clone(), bytes: bytes.clone(), seq })
+        let Ok(permit) = sender.try_reserve() else {
+            return false;
+        };
+        let Some(reservation) = self.memory.try_reserve(bytes.len()) else {
+            return false;
+        };
+        let bytes = Bytes::from_owner(FundedBytes {
+            bytes: bytes.clone(),
+            _reservation: reservation,
+        });
+        let mut state = shared.state.lock();
+        let seq = state.alloc_seq();
+        state.buffered.insert(
+            key.clone(),
+            BufferedEntry {
+                bytes: bytes.clone(),
+                seq,
+            },
+        );
+        permit.send(WriterCommand::Keep {
+            key: key.clone(),
+            bytes,
+            seq,
+        });
+        true
+    }
+
+    pub async fn stage(&self, length: u64) -> Result<Option<Staged>> {
+        if self.keeping.is_none() {
+            return Ok(None);
+        }
+        if self
+            .staged
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+                current
+                    .checked_add(length)
+                    .filter(|&total| total <= self.maximum_bytes)
+            })
             .is_err()
         {
-            self.record_unkept(bytes.len() as u64);
+            return Ok(None);
         }
+        let capacity = StagedCapacity {
+            length,
+            used: Arc::clone(&self.staged),
+        };
+        let path = self.staging.clone();
+        let lock = Arc::clone(&self._lock);
+        let file = tokio::task::spawn_blocking(move || {
+            let _lock = lock;
+            tempfile::tempfile_in(&path).map_err(|error| Error::io(path, error))
+        })
+        .await
+        .map_err(|error| Error::Task(error.to_string()))??;
+        Ok(Some(Staged {
+            file: tokio::fs::File::from_std(file),
+            capacity,
+        }))
     }
 
-    pub fn stage(&self, length: u64) -> Result<Option<Staged>> {
-        if self.keeping.is_none() || length > self.maximum_bytes {
-            return Ok(None);
-        }
-        let current = self.staged.fetch_add(length, Ordering::Relaxed);
-        if current.saturating_add(length) > self.maximum_bytes {
-            self.staged.fetch_sub(length, Ordering::Relaxed);
-            return Ok(None);
-        }
-        let file = tempfile::NamedTempFile::new_in(&self.staging)
+    /// Streams a staged object into a region and waits for it to be readable.
+    pub async fn warm(&self, key: &ObjectKey, mut source: Staged) -> Result<bool> {
+        let Some((shared, writer)) = &self.keeping else {
+            return Ok(false);
+        };
+        source
+            .file
+            .flush()
+            .await
             .map_err(|error| Error::io(&self.staging, error))?;
-        Ok(Some(Staged { file, length, staged: Arc::clone(&self.staged) }))
+        let source_file = source.file.into_std().await;
+        let permit = writer
+            .sender()?
+            .reserve_owned()
+            .await
+            .map_err(|_| writer_closed())?;
+        let (done, result) = oneshot::channel();
+        {
+            let mut state = shared.state.lock();
+            let seq = state.alloc_seq();
+            permit.send(WriterCommand::Warm {
+                key: key.clone(),
+                source: source_file,
+                staged: source.capacity,
+                seq,
+                done,
+            });
+        }
+        result.await.map_err(|_| writer_closed())?
     }
 
-    pub async fn warm(&self, key: &ObjectKey, source: &Path) -> Result<()> {
-        let bytes = tokio::fs::read(source).await.map_err(|error| Error::io(source, error))?;
-        self.keep_object(key, &Bytes::from(bytes));
-        Ok(())
-    }
-
-    pub fn invalidate(&self, key: &ObjectKey) -> Result<()> {
+    pub async fn invalidate(&self, key: &ObjectKey) -> Result<()> {
         let Some((shared, writer)) = &self.keeping else {
             return Ok(());
         };
-        let seq = {
-            let mut st = shared.state.lock();
-            let seq = st.alloc_seq();
-            st.tombstones.insert(key.clone(), seq);
-            st.buffered.remove(key);
-            st.stored.remove(key);
-            seq
-        };
-        append_tombstone(&shared.tombstones_path, key, seq)?;
-        let _ = writer.commands.try_send(WriterCommand::Invalidate { key: key.clone(), seq });
-        Ok(())
+        if key.as_str().len() > MAX_KEY_BYTES {
+            return Ok(());
+        }
+        let permit = writer
+            .sender()?
+            .reserve_owned()
+            .await
+            .map_err(|_| writer_closed())?;
+        let (done, result) = oneshot::channel();
+        {
+            let mut state = shared.state.lock();
+            let seq = state.alloc_seq();
+            state.tombstones.insert(key.clone(), seq);
+            state.buffered.remove(key);
+            state.stored.remove(key);
+            permit.send(WriterCommand::Invalidate {
+                key: key.clone(),
+                seq,
+                done,
+            });
+        }
+        result.await.map_err(|_| writer_closed())?
     }
 
     pub async fn close_and_wait(&self) {
-        self.operations.close();
-        self.cancellation.cancel();
-        self.operations.wait().await;
         if let Some((shared, writer)) = &self.keeping {
             writer.stop().await;
             shared.state.lock().buffered.clear();
@@ -596,19 +835,104 @@ fn lock_file(path: &Path) -> Result<File> {
         .write(true)
         .open(path)
         .map_err(|error| Error::io(path, error))?;
-    file.try_lock_exclusive().map_err(|error| Error::io(path, error))?;
+    file.try_lock_exclusive()
+        .map_err(|error| Error::io(path, error))?;
     Ok(file)
 }
 
-fn read_verified_record(path: &Path, loc: &StoredLocation) -> Option<Bytes> {
-    let mut file = File::open(path).ok()?;
-    file.seek(SeekFrom::Start(loc.offset)).ok()?;
-    let mut buf = vec![0u8; loc.length as usize];
-    file.read_exact(&mut buf).ok()?;
-    if crc32fast::hash(&buf) != loc.crc32 {
-        return None;
+fn cached_range(range: Option<Range<u64>>, length: u64, maximum_bytes: u64) -> Option<Range<u64>> {
+    let range = range.unwrap_or(0..length);
+    (range.start <= range.end && range.end <= length && range.end - range.start <= maximum_bytes)
+        .then_some(range)
+}
+
+fn block_storage_bytes(length: u64, block_bytes: u64) -> Option<u64> {
+    length.checked_add(length.div_ceil(block_bytes).checked_mul(CHECKSUM_BYTES)?)
+}
+
+fn record_header(key: &ObjectKey, seq: u64, length: u64, block_bytes: u64) -> Result<Vec<u8>> {
+    let key_bytes = key.as_str().as_bytes();
+    if key_bytes.len() > MAX_KEY_BYTES {
+        return Err(Error::InvalidKey(key.to_string()));
     }
-    Some(Bytes::from(buf))
+    let mut header = Vec::with_capacity(RECORD_HEADER_BYTES + key_bytes.len());
+    header.extend_from_slice(RECORD_MAGIC);
+    header.extend_from_slice(&seq.to_le_bytes());
+    header.extend_from_slice(&(key_bytes.len() as u32).to_le_bytes());
+    header.extend_from_slice(&length.to_le_bytes());
+    header.extend_from_slice(&(block_bytes as u32).to_le_bytes());
+    header.extend_from_slice(key_bytes);
+    header.extend_from_slice(&crc32fast::hash(&header).to_le_bytes());
+    Ok(header)
+}
+
+fn write_blocks(
+    source: &mut impl Read,
+    file: &mut File,
+    mut length: u64,
+    block_bytes: u64,
+) -> io::Result<()> {
+    let mut buffer = [0; COPY_BYTES];
+    while length != 0 {
+        let mut block = length.min(block_bytes);
+        length -= block;
+        let mut crc = crc32fast::Hasher::new();
+        while block != 0 {
+            let chunk = &mut buffer[..block.min(COPY_BYTES as u64) as usize];
+            source.read_exact(chunk)?;
+            crc.update(chunk);
+            file.write_all(chunk)?;
+            block -= chunk.len() as u64;
+        }
+        file.write_all(&crc.finalize().to_le_bytes())?;
+    }
+    Ok(())
+}
+
+fn read_verified_record(path: &Path, loc: &StoredLocation, range: Range<u64>) -> Option<Bytes> {
+    if range.is_empty() {
+        return Some(Bytes::new());
+    }
+    let mut file = File::open(path).ok()?;
+    let first_block = range.start / loc.block_bytes;
+    let offset = loc.offset + first_block * (loc.block_bytes + CHECKSUM_BYTES);
+    file.seek(SeekFrom::Start(offset)).ok()?;
+    let mut output = vec![0; usize::try_from(range.end - range.start).ok()?];
+    let mut scratch = [0; COPY_BYTES];
+    let mut block_start = first_block * loc.block_bytes;
+    while block_start < range.end {
+        let block_end = loc.length.min(block_start + loc.block_bytes);
+        let start = range.start.max(block_start);
+        let end = range.end.min(block_end);
+        let mut crc = crc32fast::Hasher::new();
+        hash_skipped_bytes(&mut file, &mut crc, &mut scratch, start - block_start).ok()?;
+        let slice = &mut output[(start - range.start) as usize..(end - range.start) as usize];
+        file.read_exact(slice).ok()?;
+        crc.update(slice);
+        hash_skipped_bytes(&mut file, &mut crc, &mut scratch, block_end - end).ok()?;
+        let mut checksum = [0; CHECKSUM_BYTES as usize];
+        file.read_exact(&mut checksum).ok()?;
+        if crc.finalize() != u32::from_le_bytes(checksum) {
+            return None;
+        }
+        block_start = block_end;
+    }
+    Some(Bytes::from(output))
+}
+
+fn hash_skipped_bytes(
+    file: &mut File,
+    crc: &mut crc32fast::Hasher,
+    scratch: &mut [u8],
+    mut length: u64,
+) -> io::Result<()> {
+    while length != 0 {
+        let chunk = length.min(scratch.len() as u64) as usize;
+        file.read_exact(&mut scratch[..chunk])?;
+        crc.update(&scratch[..chunk]);
+        length -= chunk as u64;
+    }
+    Ok(())
 }
 
 fn append_tombstone(path: &Path, key: &ObjectKey, seq: u64) -> Result<()> {
@@ -624,27 +948,42 @@ fn append_tombstone(path: &Path, key: &ObjectKey, seq: u64) -> Result<()> {
         .append(true)
         .open(path)
         .map_err(|error| Error::io(path, error))?;
-    file.write_all(&record).map_err(|error| Error::io(path, error))?;
+    let offset = file
+        .metadata()
+        .map_err(|error| Error::io(path, error))?
+        .len();
+    if let Err(error) = file.write_all(&record) {
+        file.set_len(offset)
+            .map_err(|error| Error::io(path, error))?;
+        return Err(Error::io(path, error));
+    }
     file.sync_data().map_err(|error| Error::io(path, error))?;
     Ok(())
 }
 
 fn read_tombstones(path: &Path) -> Result<HashMap<ObjectKey, u64>> {
-    let bytes = match fs::read(path) {
-        Ok(bytes) => bytes,
+    let mut file = match OpenOptions::new().read(true).write(true).open(path) {
+        Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(HashMap::new()),
         Err(error) => return Err(Error::io(path, error)),
     };
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)
+        .map_err(|error| Error::io(path, error))?;
     let mut tombstones = HashMap::new();
     let mut at = 0;
     while at + 12 <= bytes.len() {
         let seq = u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
         let key_len = u32::from_le_bytes(bytes[at + 8..at + 12].try_into().unwrap()) as usize;
-        if key_len == 0 || key_len > 4096 || at + 12 + key_len + 4 > bytes.len() {
+        if key_len == 0 || key_len > MAX_KEY_BYTES || at + 12 + key_len + 4 > bytes.len() {
             break;
         }
         let body = &bytes[at..at + 12 + key_len];
-        let crc = u32::from_le_bytes(bytes[at + 12 + key_len..at + 16 + key_len].try_into().unwrap());
+        let crc = u32::from_le_bytes(
+            bytes[at + 12 + key_len..at + 16 + key_len]
+                .try_into()
+                .unwrap(),
+        );
         if crc32fast::hash(body) != crc {
             break;
         }
@@ -656,6 +995,10 @@ fn read_tombstones(path: &Path) -> Result<HashMap<ObjectKey, u64>> {
         }
         at += 16 + key_len;
     }
+    if at < bytes.len() {
+        file.set_len(at as u64)
+            .map_err(|error| Error::io(path, error))?;
+    }
     Ok(tombstones)
 }
 
@@ -665,60 +1008,306 @@ fn recover_regions(dir: &Path, state: &mut IndexState) -> Result<()> {
         let entry = entry.map_err(|error| Error::io(dir, error))?;
         let name = entry.file_name();
         let Some(text) = name.to_str() else { continue };
-        let Some(hex) = text.strip_prefix("r-").and_then(|s| s.strip_suffix(".bin")) else { continue };
+        let Some(hex) = text.strip_prefix("r-").and_then(|s| s.strip_suffix(".bin")) else {
+            continue;
+        };
         if let Ok(id) = u64::from_str_radix(hex, 16) {
             files.push((id, entry.path()));
         }
     }
     files.sort_by_key(|(id, _)| *id);
     for (id, path) in files {
-        let bytes = fs::read(&path).map_err(|error| Error::io(&path, error))?;
-        let size = bytes.len() as u64;
+        let mut file = File::open(&path).map_err(|error| Error::io(&path, error))?;
+        let size = file
+            .metadata()
+            .map_err(|error| Error::io(&path, error))?
+            .len();
         state.next_region = state.next_region.max(id + 1);
-        state.regions.insert(id, RegionEntry { id, path: path.clone(), size, hot: false });
-        state.fifo.push_back(id);
-        state.disk_bytes += size;
-
-        let mut at = 0usize;
-        while at + 4 + 8 + 4 <= bytes.len() {
-            if &bytes[at..at + 4] != RECORD_MAGIC {
+        let mut at = 0;
+        while size - at >= RECORD_HEADER_BYTES as u64 {
+            let mut fixed = [0; RECORD_HEADER_BYTES - CHECKSUM_BYTES as usize];
+            file.seek(SeekFrom::Start(at))
+                .and_then(|_| file.read_exact(&mut fixed))
+                .map_err(|error| Error::io(&path, error))?;
+            if &fixed[..4] != RECORD_MAGIC {
                 break;
             }
-            let seq = u64::from_le_bytes(bytes[at + 4..at + 12].try_into().unwrap());
-            let key_len = u32::from_le_bytes(bytes[at + 12..at + 16].try_into().unwrap()) as usize;
-            let header_end = at + 16 + key_len + 12;
-            if header_end > bytes.len() {
-                break;
-            }
-            let length = u64::from_le_bytes(bytes[at + 16 + key_len..at + 24 + key_len].try_into().unwrap());
-            let crc32 = u32::from_le_bytes(bytes[at + 24 + key_len..header_end].try_into().unwrap());
-            let payload_end = header_end.saturating_add(length as usize);
-            if payload_end > bytes.len() {
-                break;
-            }
-            if crc32fast::hash(&bytes[header_end..payload_end]) == crc32
-                && let Ok(text) = std::str::from_utf8(&bytes[at + 16..at + 16 + key_len])
-                && let Ok(key) = ObjectKey::new(text)
+            let seq = u64::from_le_bytes(fixed[4..12].try_into().unwrap());
+            let key_len = u32::from_le_bytes(fixed[12..16].try_into().unwrap()) as usize;
+            let length = u64::from_le_bytes(fixed[16..24].try_into().unwrap());
+            let block_bytes = u32::from_le_bytes(fixed[24..28].try_into().unwrap()) as u64;
+            if seq == u64::MAX
+                || key_len == 0
+                || key_len > MAX_KEY_BYTES
+                || block_bytes == 0
+                || block_bytes > MAXIMUM_REGION_BYTES / 4
             {
-                state.next_seq = state.next_seq.max(seq + 1);
-                if state.is_live(&key, seq) {
-                    let replace = state.stored.get(&key).is_none_or(|prev| seq > prev.seq);
-                    if replace {
-                        state.stored.insert(
-                            key,
-                            StoredLocation {
-                                region_id: id,
-                                offset: header_end as u64,
-                                length,
-                                crc32,
-                                seq,
-                            },
-                        );
-                    }
-                }
+                break;
             }
-            at = payload_end;
+            let offset = at + RECORD_HEADER_BYTES as u64 + key_len as u64;
+            let Some(end) =
+                block_storage_bytes(length, block_bytes).and_then(|n| offset.checked_add(n))
+            else {
+                break;
+            };
+            if end > size {
+                break;
+            }
+            let mut key = vec![0; key_len];
+            let mut checksum = [0; CHECKSUM_BYTES as usize];
+            file.read_exact(&mut key)
+                .and_then(|()| file.read_exact(&mut checksum))
+                .map_err(|error| Error::io(&path, error))?;
+            let mut crc = crc32fast::Hasher::new();
+            crc.update(&fixed);
+            crc.update(&key);
+            if crc.finalize() != u32::from_le_bytes(checksum) {
+                break;
+            }
+            let Ok(key) = std::str::from_utf8(&key) else {
+                break;
+            };
+            let Ok(key) = ObjectKey::new(key) else { break };
+            state.next_seq = state.next_seq.max(seq + 1);
+            if state.is_live(&key, seq) && state.stored.get(&key).is_none_or(|prev| seq > prev.seq)
+            {
+                state.stored.insert(
+                    key,
+                    StoredLocation {
+                        region_id: id,
+                        offset,
+                        length,
+                        block_bytes,
+                        seq,
+                    },
+                );
+            }
+            at = end;
+        }
+        if at == 0 {
+            drop(file);
+            fs::remove_file(&path).map_err(|error| Error::io(&path, error))?;
+        } else {
+            state.regions.insert(
+                id,
+                RegionEntry {
+                    path,
+                    size,
+                    hot: false,
+                },
+            );
+            state.fifo.push_back(id);
+            state.disk_bytes += size;
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::AsyncSeekExt;
+
+    const CAPACITY: u64 = 4 << 20;
+
+    fn open(root: &Path, memory: &Arc<MemoryBudget>) -> Arc<DiskCache> {
+        DiskCache::open(
+            root,
+            CAPACITY,
+            Arc::clone(memory),
+            rtdb_effects::system::monotonic(),
+        )
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn queue_full_and_closed_leave_only_admitted_bytes_buffered() {
+        let directory = tempfile::tempdir().unwrap();
+        let memory = MemoryBudget::new(64);
+        let cache = open(directory.path(), &memory);
+        let (shared, writer) = cache.keeping.as_ref().unwrap();
+        writer.stop().await;
+        let (sender, mut receiver) = mpsc::channel(1);
+        *writer.commands.lock() = Some(sender);
+        let key = ObjectKey::new("unit").unwrap();
+        let rejected = ObjectKey::new("rejected").unwrap();
+        let data = Bytes::from_static(b"admitted");
+        let replacement = Bytes::from_static(b"replacement");
+        cache.keep_object(&key, &data);
+        assert_eq!(memory.used_bytes(), data.len());
+
+        cache.keep_object(&key, &replacement);
+        cache.keep_object(&rejected, &replacement);
+        assert_eq!(shared.state.lock().buffered.len(), 1);
+        let retained = cache.cached_object(&key).await.unwrap();
+        assert_eq!(retained, data);
+        assert!(!cache.holds_object(&rejected));
+        assert_eq!(memory.used_bytes(), data.len());
+
+        drop(receiver.try_recv().unwrap());
+        drop(receiver);
+        cache.keep_object(&rejected, &replacement);
+        assert_eq!(shared.state.lock().buffered.len(), 1);
+        assert!(!cache.holds_object(&rejected));
+        assert_eq!(cache.traffic().unkept_bytes, (3 * replacement.len()) as u64);
+        cache.close_and_wait().await;
+        assert_eq!(memory.used_bytes(), data.len());
+        drop(retained);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn keep_refused_by_memory_budget_leaves_no_buffered_object() {
+        let directory = tempfile::tempdir().unwrap();
+        let memory = MemoryBudget::new(1);
+        let cache = open(directory.path(), &memory);
+        let key = ObjectKey::new("unit").unwrap();
+        cache.keep_object(&key, &Bytes::from_static(b"too large"));
+        assert!(!cache.holds_object(&key));
+        assert_eq!(cache.traffic().unkept_bytes, 9);
+        assert_eq!(memory.used_bytes(), 0);
+        cache.close_and_wait().await;
+    }
+
+    #[test]
+    fn writer_started_without_runtime_persists_and_releases_the_write_buffer() {
+        let directory = tempfile::tempdir().unwrap();
+        let memory = MemoryBudget::new(64);
+        let cache = open(directory.path(), &memory);
+        let key = ObjectKey::new("unit").unwrap();
+        let body = Bytes::from_static(b"admitted");
+        cache.keep_object(&key, &body);
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            cache.close_and_wait().await;
+            assert_eq!(cache.cached_object(&key).await, Some(body));
+        });
+        assert_eq!(memory.used_bytes(), 0);
+        assert!(cache.stats().used_bytes > 0);
+    }
+
+    #[tokio::test]
+    async fn invalidation_appends_one_tombstone_and_hides_the_record_after_reopen() {
+        let directory = tempfile::tempdir().unwrap();
+        let memory = MemoryBudget::new(64);
+        let cache = open(directory.path(), &memory);
+        let key = ObjectKey::new("unit").unwrap();
+        cache.keep_object(&key, &Bytes::from_static(b"kept"));
+        cache.close_and_wait().await;
+        drop(cache);
+
+        let cache = open(directory.path(), &memory);
+        assert!(cache.holds_object(&key));
+        cache.invalidate(&key).await.unwrap();
+        cache.close_and_wait().await;
+        assert_eq!(
+            tokio::fs::metadata(directory.path().join(TOMBSTONES))
+                .await
+                .unwrap()
+                .len(),
+            16 + key.as_str().len() as u64,
+        );
+        drop(cache);
+
+        let cache = open(directory.path(), &memory);
+        assert!(!cache.holds_object(&key));
+        cache.close_and_wait().await;
+    }
+
+    #[tokio::test]
+    async fn range_reads_verify_every_covering_block_and_skip_other_blocks() {
+        let directory = tempfile::tempdir().unwrap();
+        let memory = MemoryBudget::new(64);
+        let geometry = Geometry {
+            block_bytes: 4,
+            extent_bytes: 16,
+        };
+        let cache = DiskCache::open_with(
+            directory.path(),
+            CAPACITY,
+            Arc::clone(&memory),
+            geometry,
+            rtdb_effects::system::monotonic(),
+        )
+        .unwrap();
+        let key = ObjectKey::new("unit").unwrap();
+        cache.keep_object(&key, &Bytes::from_static(b"abcdefghijklmn"));
+        cache.close_and_wait().await;
+        let (path, damaged_offset) = {
+            let state = cache.keeping.as_ref().unwrap().0.state.lock();
+            let location = &state.stored[&key];
+            (
+                state.regions[&location.region_id].path.clone(),
+                location.offset + 2 * (geometry.block_bytes + CHECKSUM_BYTES),
+            )
+        };
+        let mut file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .await
+            .unwrap();
+        file.seek(SeekFrom::Start(damaged_offset)).await.unwrap();
+        file.write_all(b"X").await.unwrap();
+        file.flush().await.unwrap();
+
+        assert_eq!(
+            cache.cached(&key, 2..8).await,
+            Some(Bytes::from_static(b"cdefgh"))
+        );
+        assert_eq!(
+            cache.cached(&key, 12..14).await,
+            Some(Bytes::from_static(b"mn"))
+        );
+        assert_eq!(cache.cached(&key, 10..11).await, None);
+        assert_eq!(cache.cached(&key, 7..9).await, None);
+        assert_eq!(cache.cached_object(&key).await, None);
+        assert_eq!(cache.cached(&key, 14..14).await, Some(Bytes::new()));
+        assert_eq!(cache.cached(&key, 14..15).await, None);
+    }
+
+    #[tokio::test]
+    async fn warm_streams_a_staged_object_larger_than_memory_and_recovers_its_geometry() {
+        let directory = tempfile::tempdir().unwrap();
+        let memory = MemoryBudget::new(1);
+        let geometry = Geometry {
+            block_bytes: 11_000,
+            extent_bytes: 22_000,
+        };
+        let cache = DiskCache::open_with(
+            directory.path(),
+            CAPACITY,
+            Arc::clone(&memory),
+            geometry,
+            rtdb_effects::system::monotonic(),
+        )
+        .unwrap();
+        let key = ObjectKey::new("unit").unwrap();
+        let chunk = [65; 4096];
+        let length = COPY_BYTES as u64 * 2 + chunk.len() as u64;
+        let mut staged = cache.stage(length).await.unwrap().unwrap();
+        for _ in 0..length / chunk.len() as u64 - 1 {
+            staged.file_mut().write_all(&chunk).await.unwrap();
+        }
+        staged.file_mut().write_all(&[66; 4096]).await.unwrap();
+        assert!(cache.warm(&key, staged).await.unwrap());
+        assert_eq!(cache.staged.load(Ordering::Relaxed), 0);
+        assert_eq!(memory.peak_bytes(), 0);
+        let boundary = length - chunk.len() as u64;
+        assert_eq!(
+            cache.cached(&key, boundary - 1..boundary + 1).await,
+            Some(Bytes::from_static(b"AB"))
+        );
+        cache.close_and_wait().await;
+        drop(cache);
+
+        let reopened = open(directory.path(), &memory);
+        let verified = reopened.cached_object(&key).await.unwrap();
+        assert_eq!(verified.len() as u64, length);
+        assert!(verified[..boundary as usize].iter().all(|&byte| byte == 65));
+        assert_eq!(&verified[boundary as usize..], &[66; 4096]);
+        reopened.close_and_wait().await;
+    }
 }
