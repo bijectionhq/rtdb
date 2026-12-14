@@ -924,15 +924,16 @@ impl QueryCursor {
         let mut consumed = None;
         let pull = async {
             // From the first consuming poll, this future owns the position until successful settlement.
-            let Some(input) = self.positioned.take() else { return Some(Ok(None)); };
+            let Some(input) = self.positioned.take() else { return Ok(None); };
             let input = consumed.insert(input);
             let mut pull = std::pin::pin!(input.pull(schema, &retention, emit));
-            match counter {
+            let pulled = match counter {
                 Some(counter) => owner.run_until_cancelled(token.run_until_cancelled(crate::query_cpu::measure(counter, pull.as_mut()))).await,
                 None => owner.run_until_cancelled(token.run_until_cancelled(pull)).await,
-            }
+            };
+            pulled.flatten().ok_or_else(cancelled)?
         };
-        let result = retention.reading(async { pull.await.flatten().ok_or_else(cancelled)? }).await;
+        let result = retention.reading(pull).await;
         let result = result.and_then(|batch| {
             self.context.catalog.check_view_lease()?;
             self.context.check_cancelled()?;
