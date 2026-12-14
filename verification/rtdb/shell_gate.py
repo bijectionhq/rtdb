@@ -673,16 +673,16 @@ class ShellTests(unittest.TestCase):
             "    Shard(u32),\n}", ("    Shard(u64),\n}",),
         )
 
-    def test_deadline_holder_uses_the_local_or_registered_home(self):
+    def test_deadline_holder_uses_the_selected_database(self):
         for original, mutant in (
-            ("let holder = SlotHolders::One(HOME_OWNER, home);", "let holder = SlotHolders::One(1, home);"),
-            ("Err(Refusal::NotFound) => Ok(None),\n            Err(error) => Err(log_error(error)),",
-             "Err(error) => Err(log_error(error)),"),
+            ("let log = self.logs.of(pool).await?.database(due.db.0);",
+             "let log = self.logs.of(pool).await?.database(other.0);"),
+            ("let holder = Db(database);", "let holder = Db(other);"),
+            ("let debt = index.reaction_debt(roots, place).await?;", "let debt = default_debt();"),
         ):
             self.check_rejected_replacements(
-                "shard-due-route", "a held or registered Home owns its row deadline slots", original, (mutant,),
+                "shard-due-route", "fired and reaction-debt reads use the selected database's own slots", original, (mutant,),
             )
-
 
     def test_s3e_refuses_retired_artifacts_before_interpreting_them(self):
         for law, original, mutant in (
@@ -6335,8 +6335,7 @@ class ShellTests(unittest.TestCase):
                  "            return Err(StandingRefusal::Ended(decision.clone()));\n        };")
         erase_cas = "\n                    if expected_head.position != cut.head_position || expected_head.version != cut.head_version {"
         moved = "cut: SuspensionCut { head_version: next_head_version, ..*cut },\n                            verified_through"
-        release = ("        if releases_tenancy {\n            tenancy.swap_state(TenancyState::Released);\n"
-                   "            self.residency.prune_if_released(db);\n        }")
+        release = "if releases_tenancy {\n            self.release_sealed_tenancy(tenancy).await;\n        }"
         releases_tenancy = (
             "let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::Suspend { .. }"
             " | SealOp::End { .. } | SealOp::Drop { .. } | SealOp::DeclareLost { .. });"
@@ -6364,15 +6363,16 @@ class ShellTests(unittest.TestCase):
             ("only a suspended service holds no idle seat",
              "matches!(self, Self::Suspended { .. })", "false"),
             ("a successful suspension seal releases the tenancy before reporting and hygiene",
-             release, release.replace("            tenancy.swap_state(TenancyState::Released);\n", "")),
+             release, "let _ = releases_tenancy;"),
             ("a successful suspension seal releases the tenancy before reporting and hygiene",
              releases_tenancy, releases_tenancy.replace("SealOp::Park { .. } | ", "")),
             ("a successful suspension seal releases the tenancy before reporting and hygiene",
              releases_tenancy, releases_tenancy.replace(" | SealOp::Suspend { .. }", "")),
             ("a successful suspension seal releases the tenancy before reporting and hygiene",
              releases_tenancy, releases_tenancy.replace(" | SealOp::DeclareLost { .. }", "")),
-            ("a successful suspension seal releases the tenancy before reporting and hygiene",
-             release, release.replace("            self.residency.prune_if_released(db);\n", "")),
+            ("releasing the sealed tenancy closes any held writer before retiring its state",
+             "self.heads.release(tenancy.db()).await;\n        }\n        tenancy.swap_state(TenancyState::Released);",
+             "self.heads.release(tenancy.db()).await;\n        }"),
             ("a resume checks the requested cut and observed head, retires the suspension epoch, and seats the successor before completing",
              "expected_head: ExpectedHead { position: view.position, version: view.version },",
              "expected_head: ExpectedHead { position: view.position, version: view.version.saturating_sub(1) },"),
@@ -11070,13 +11070,11 @@ class ShellTests(unittest.TestCase):
             ("a due of a database of one shard encodes without a target, so its bytes are today's (SHARD-v2 R4)",
              "#[serde(default, skip_serializing_if = \"DueTarget::is_unsharded\")]\n    pub target: DueTarget,",
              "pub target: DueTarget,"),
-            ("The runner checks Home and fires against its deadline slot",
-             "        self.work.require_deadline_home(db).await?;\n", ""),
-            ("The runner checks Home and fires against its deadline slot",
-             "self.work.require_deadline_home(db).await\n", "Ok(())\n"),
-            ("the captured never-placed head resolves ordinary and reaction deadlines to home",
-             "Ok(SlotHolders::One(HOME_OWNER, Db(home)))",
-             "Ok(SlotHolders::One(HOME_OWNER, Db(other)))"),
+            ("The runner fires against the database's own slots and retries a competing reaction conversion",
+             "row_deadlines::fire_due(&self.registers, &self.log, &self.pool, db, row).await?",
+             "row_deadlines::fire_due(&self.registers, &self.log, &self.pool, other, row).await?"),
+            ("The runner fires against the database's own slots and retries a competing reaction conversion",
+             "if !fired && !self.work.convert_reaction_due(db, row).await? {", "if !fired {"),
             ("Home matches the deadline event and records the fire before the head CAS",
              "index.stage_fire(roots, row.clone(), &due.role, event_id, now)", "index.stage_fire(roots, row.clone(), &due.role, Uuid::nil(), now)"),
             ("Home matches the deadline event and records the fire before the head CAS",
@@ -13782,7 +13780,8 @@ class ShellTests(unittest.TestCase):
             ("hosted fork filter decode bounds the entry count before allocating",
              "require(entries.len() <= rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES,", "require(true,"),
             ("fork preparation requires cell range admission",
-             "rtdb_history::fork_filter::admit_fork_filter(filter)?;", ""),
+             "Some(filter) => {\n                rtdb_history::fork_filter::admit_fork_filter(filter)?;\n                let time_micros = match move_parent",
+             "Some(filter) => {\n                let time_micros = match move_parent"),
             ("fork admission constructs the filter before returning the decoded order",
              "let filter = decode_fork_filter(&request.filter)?;", "let filter = None;"),
             ("fork request and receipt validation bind filter entries to the birth filter digest",
@@ -15412,19 +15411,21 @@ class ShellTests(unittest.TestCase):
 
     def test_append_error_schedules_the_writer_tick_even_while_another_use_holds_the_seat(self):
         law = "an append error schedules the same reseal as the writer tick"
-        schedule = "(*requests == 0 || tenancy.needs_reseal()) && self.deadlines.schedule(db_id, &mut tenancy.due, now)"
-        for original, mutants in (
-            (schedule, (
-                schedule.replace(" || tenancy.needs_reseal()", ""),
-                schedule.replace(", now)", ", now + MIN_TICK)"),
-            )),
-            ("if !attachment.ptr_eq(&Arc::downgrade(&tenancy.serving)) { return false; }", ("if false { return false; }",)),
-            ("            residency.rescheduled.notify_one();", ("            let _ = &residency;",)),
-            ("tenancy.erase_only.is_some() != transient_erase || tenancy.needs_reseal() {",
-             ("tenancy.erase_only.is_some() != transient_erase {",)),
-            ("let again = self.chores(db).await;", ("let again = false;",)),
+        visit = "let visit = *requests == 0 || needs_reseal(seated, attachment);"
+        for binding, original, mutant in (
+            (law, visit, visit.replace(" || needs_reseal(seated, attachment)", "")),
+            (law, "visit && self.schedule(id, now)", "visit && self.schedule(id, now + MIN_TICK)"),
+            (law, "if !seat.ptr_eq(&Arc::downgrade(&seated.seat)) { return false; }\n        let Usage::Serving(requests)",
+             "let Usage::Serving(requests)"),
+            ("the last use notifies the writer tick when the schedule changes",
+             "{\n            residency.residency.rescheduled.notify_one();", "{\n            let _ = &residency;"),
+            ("parking defers while the next writer tick owes a reseal",
+             "tenancy.erase_only.is_some() != transient_erase || needs_reseal(seated, tenancy) {",
+             "tenancy.erase_only.is_some() != transient_erase {"),
+            ("the writer tick runs chores before rescheduling the seat",
+             "let again = self.chores(db).await;", "let again = false;"),
         ):
-            self.check_rejected_replacements("seat-roll", law, original, mutants)
+            self.check_rejected_replacements("seat-roll", binding, original, (mutant,))
 
     def test_roll_cannot_install_without_calling_reseal(self):
         reseal = "match writer.reseal(checkpoint).await {"
@@ -16458,7 +16459,7 @@ class ShellTests(unittest.TestCase):
         law = "a suspended database held for erase answers suspended, never NotHere"
         for original, replacement in (
             # The defect: a held erase-only seat answers any other use as not held, which ingress maps to NotHere;
-            ("return Some(Err(suspended.clone()));", "return None;"),
+
             # the refusal is swallowed on its way out of the holding;
             ("Ok(Some(InUse { residency: self.me.clone(), db_id, attachment: entered? }))",
              "Ok(entered.ok().map(|attachment| InUse { residency: self.me.clone(), db_id, attachment }))"),
@@ -16466,6 +16467,10 @@ class ShellTests(unittest.TestCase):
             ("erase_only_refusal(seated.grant, &self.log().database(db.0).db)", "None::<Anomaly>"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
+        self.check_rejected_replacements(
+            "suspension", "request admission preserves the suspended refusal for every use except erasure",
+            "return Some(Err(suspended.clone()));", ("return None;",),
+        )
         law = "ingress answers a held erase-only seat's suspended refusal, never NotHere"
         for original, replacement in (
             ("if let Some(target) = local()? { return Ok(target); }", "if let Some(target) = local().ok().flatten() { return Ok(target); }"),
@@ -16713,8 +16718,8 @@ class ShellTests(unittest.TestCase):
     def test_private_handoff_fences_and_compares_the_same_predecessor(self):
         for law, original, replacement in (
             ("the source hands over its checked revision only after the keeper fence verifies",
-             "let version = super::seat::seat_version(&seat).await?;",
-             "let version = seat.log.head().await.map_err(rtdb_log::log_error)?.version;"),
+             "let version = super::seat::seat_version(&seat).await?;\n            seat.stand().mark_fenced();",
+             "let version = seat.log.head().await.map_err(rtdb_log::log_error)?.version;\n            seat.stand().mark_fenced();"),
             ("handoff requires the authenticated source writer in the same pool",
              "!own.is_control() && peer.scope.same_pool(own) && peer.key == *last_writer,",
              "!own.is_control() && peer.scope.same_pool(own),"),
@@ -17237,7 +17242,7 @@ class ShellTests(unittest.TestCase):
              ("owner: Some(0), lineage_id: Some(Bytes::copy_from_slice(&lineage))",
               "owner: Some(owner), lineage_id: None")),
             ("fired discovery returns the owner of the verified slot (R82)",
-             "listed(due, writer_epoch, owner, slot)", ("listed(due, writer_epoch, ShardId::HOME, slot)",)),
+             "listed(due, writer_epoch, slot)", ("listed(due, 0, slot)",)),
         ):
             self.check_rejected_replacements("due-coordinates", law, original, mutants)
 
@@ -18693,8 +18698,8 @@ class ShellTests(unittest.TestCase):
             ("a fold carries only the original event expired at ordering",
              "expiry_fold_projections(defined, view.time)", "expiry_fold_projections(defined, i64::MIN)"),
             ("a record publishes the folded event once under its original logical place",
-             "table: table.clone(), generation, projection: *projection, place: place.clone(), row: iid.0,",
-             "table: table.clone(), generation, projection: *projection, place: Vec::new(), row: iid.0,"),
+             "table: table.clone(), generation, projection: *projection, place: place.clone(),",
+             "table: table.clone(), generation, projection: *projection, place: Vec::new(),"),
             ("a record publishes the folded event once under its original logical place",
              "None => meta.settle_kept_event(&identity, floor)?,",
              "None => meta.keep_total_count(&identity.table, &identity.place, identity.projection, 1, floor)?,"),
