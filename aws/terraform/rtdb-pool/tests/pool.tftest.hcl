@@ -442,3 +442,17 @@ run "a_pool_sized_to_run_no_node_is_refused" {
   }
   expect_failures = [aws_ecs_service.unit]
 }
+
+run "larger_node_cache_reserves_more_ephemeral_storage" {
+  command = plan
+  variables {
+    node_disk_cache_max_size_bytes = 17179869184
+  }
+  assert {
+    condition = (
+      one(aws_ecs_task_definition.unit["node"].ephemeral_storage).size_in_gib == 42 &&
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxSizeBytes: 17179869184")
+    )
+    error_message = "The task and the generated engine settings use the same node disk cache budget."
+  }
+}

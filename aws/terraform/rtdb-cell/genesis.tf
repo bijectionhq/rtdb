@@ -1,6 +1,4 @@
 locals {
-  pool_classes = jsondecode(file("${path.module}/../rtdb-pool/pool-classes.json")).classes
-
   # These namespaces fix the Terraform instance keys and commissioned database names.
   genesis_namespaces = {
     cell         = "cell"
@@ -9,10 +7,10 @@ locals {
 
   genesis_declarations = {
     for database in toset(var.genesis_databases) : "${database.role}/${database.pool_class}" => {
-      state_key = "${database.role}/${local.genesis_namespaces[database.pool_class]}"
-      name      = "genesis.${local.genesis_namespaces[database.pool_class]}.${database.role}"
-      pool      = lookup(var.genesis_pools, database.pool_class, null)
-      creator   = database.creator
+      state_key     = "${database.role}/${local.genesis_namespaces[database.pool_class]}"
+      name          = "genesis.${local.genesis_namespaces[database.pool_class]}.${database.role}"
+      pool          = lookup(var.genesis_pools, database.pool_class, null)
+      creator       = database.creator
       tenant_grants = database.tenant_grants
     } if try(database.role != null && contains(keys(local.genesis_namespaces), database.pool_class), false)
   }

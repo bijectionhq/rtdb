@@ -4,6 +4,9 @@ This AWS module is one pool of an RTDB cell (round 28 G2).
 One module instance is one pool, its own Terraform root, which Control applies over the cell's link:../rtdb-cell/README.adoc[`rtdb-cell`] root (`Root::StorePool`, from the pool's `store-pool` generation record).
 Adding a pool applies a new root and retiring one destroys its root; neither touches the cell root or any other pool.
 
+Run `rtdb bind-pool-domain --config FILE --pool POOL` under the home control role before deploying the pool.
+The issuer checks that binding against the cell storage domain before issuing task certificates.
+
 == Inputs
 
 [cols="1,3"]
@@ -20,6 +23,8 @@ Adding a pool applies a new root and retiring one destroys its root; neither tou
 | `limits` | A node's `quotaBytes`, `maxRecordBytes` and `maxHoldings` (`max_open_per_node`); each one not given is the class's.
 | `pgwire` | `served` (the default) or `off`: whether the pool's nodes serve pgwire beside Flight SQL, rendered as `process.node.pgwire`. Off, a node runs no pgwire server and binds no pgwire listener; a pool reached only by typed gRPC sets it off.
 | `node`, `worker` | Each service's CPU target tracking range (`min`, `max`) and task size (`cpu`, `memory`); each one not given is the class's. The node service's `max` is the pool's node bound (`maxNodes`), published with its `limits` in the pool envelope (`rtdb.cell.v1` `Cell.PoolEnvelope`).
+| `node_disk_cache_max_size_bytes` | Node disk cache budget, 8 GiB by default.
+Use the same `diskCache.maxSizeBytes` when providing the engine configuration in a secret.
 | `tags` | Resource tags.
 |===
 
@@ -27,6 +32,7 @@ For a member pool, use the admitted account's AWS provider in the cell's region 
 Use an image the member's execution roles can pull from its serving region.
 Member task definitions, including followers, use account-local execution roles and the cell's shared storage domain and issuer.
 Cell-owned pools use the serving subnets from `pool_contract`, which belong to a trusted member VPC once member transit is configured.
+Fargate ephemeral storage reserves room for the configured disk cache, the image and scratch I/O.
 The deployment translates node, worker and follower zone names to the home cell's names by Availability Zone ID.
 
 [[member-network]]

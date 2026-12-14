@@ -222,7 +222,7 @@ variable "genesis_pools" {
   nullable    = false
   validation {
     condition = alltrue([for class, pool in var.genesis_pools :
-      contains(keys(local.pool_classes), class) && can(regex("^[a-z0-9-]{1,38}$", pool)) && !contains(["control", "ingress", "keepers"], coalesce(pool, "-"))
+      contains(keys(local.genesis_namespaces), class) && can(regex("^[a-z0-9-]{1,38}$", pool)) && !contains(["control", "ingress", "keepers"], coalesce(pool, "-"))
     ])
     error_message = "Genesis pools must map release pool classes to valid data pool names."
   }
@@ -267,7 +267,7 @@ variable "genesis_databases" {
   }
   validation {
     condition = alltrue([for database in var.genesis_databases : try(
-      can(regex("^[a-z][a-z0-9_-]{0,62}$", database.role)) && contains(keys(local.pool_classes), database.pool_class),
+      can(regex("^[a-z][a-z0-9_-]{0,62}$", database.role)) && contains(keys(local.genesis_namespaces), database.pool_class),
       false
     )])
     error_message = "Each genesis database needs a role of 1 to 63 lowercase letters, digits, underscores or hyphens starting with a letter, and a release pool class."

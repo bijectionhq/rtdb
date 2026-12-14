@@ -48,16 +48,16 @@ data "aws_ec2_transit_gateway_vpc_attachment" "member" {
 }
 
 locals {
-  account = data.aws_caller_identity.current.account_id
-  member  = local.account != var.cell.home_account
-  member_cluster_prefix = "arn:${data.aws_partition.current.partition}:ecs:${var.cell.region}:${local.account}:cluster/"
-  cluster_arn  = local.member ? var.cell_account_cluster_arn : var.cell.cluster_arn
-  cluster_name = local.member ? basename(coalesce(var.cell_account_cluster_arn, "-")) : var.cell.cluster_name
-  member_pool  = can(regex("^m-[0-9]{12}-.+$", var.pool))
-  member_subnets = var.cell_account_network == null ? {} : var.cell_account_network.private_subnet_ids
-  member_groups  = var.cell_account_network == null ? {} : tomap(var.cell_account_network.security_groups)
+  account                   = data.aws_caller_identity.current.account_id
+  member                    = local.account != var.cell.home_account
+  member_cluster_prefix     = "arn:${data.aws_partition.current.partition}:ecs:${var.cell.region}:${local.account}:cluster/"
+  cluster_arn               = local.member ? var.cell_account_cluster_arn : var.cell.cluster_arn
+  cluster_name              = local.member ? basename(coalesce(var.cell_account_cluster_arn, "-")) : var.cell.cluster_name
+  member_pool               = can(regex("^m-[0-9]{12}-.+$", var.pool))
+  member_subnets            = var.cell_account_network == null ? {} : var.cell_account_network.private_subnet_ids
+  member_groups             = var.cell_account_network == null ? {} : tomap(var.cell_account_network.security_groups)
   node_configuration_secret = local.member ? var.cell_account_node_configuration_secret : var.cell.node_configuration_secret
-  node_secret_arn = local.node_configuration_secret == null ? "" : join(":", slice(split(":", local.node_configuration_secret), 0, min(7, length(split(":", local.node_configuration_secret)))))
+  node_secret_arn           = local.node_configuration_secret == null ? "" : join(":", slice(split(":", local.node_configuration_secret), 0, min(7, length(split(":", local.node_configuration_secret)))))
   # Availability Zone letters can name different physical zones in different accounts.
   zone_names = {
     for zone, id in zipmap(data.aws_availability_zones.current.names, data.aws_availability_zones.current.zone_ids) :
@@ -100,6 +100,8 @@ locals {
   jobs_port   = 3002
   cache_port  = 3003
   cache       = "/var/lib/rtdb/cache"
+  gib         = 1024 * 1024 * 1024
+  cache_bytes = { node = var.node_disk_cache_max_size_bytes, worker = local.gib, follower = 0 }
 
   # Services, keyed by process role. Each has its own task role, `rtdb.<cell>.<pool>.<process>`, which the issuance
   # function maps to a certificate naming `{node, cell, pool}` (identity issuance.rs).
@@ -120,7 +122,7 @@ locals {
   node_settings = <<-YAML
     diskCache:
       path: ${local.cache}
-      maxSizeBytes: 8589934592
+      maxSizeBytes: ${local.cache_bytes.node}
     ${local.pgwire_server}flightSql:
       host: '::1'
       port: 0
@@ -134,7 +136,7 @@ locals {
   # certificate the issuance function returns, so a separate id could only disagree with it. Both bound their
   # execution memory to their own task size.
   process = {
-    node   = <<-YAML
+    node     = <<-YAML
       process:
         node:
           peer: '[::]:${local.peer_port}'
@@ -152,7 +154,7 @@ locals {
           pgwire: ${var.pgwire}
           memoryLimitBytes: ${local.memory_limit.node}
     YAML
-    worker = <<-YAML
+    worker   = <<-YAML
       process:
         worker:
           listen: '[::]:${local.jobs_port}'
@@ -190,13 +192,13 @@ locals {
 
   # ECS secrets are resolved by the pool's account-local node execution role.
   secrets = {
-    node   = local.node_configuration_secret == null ? {} : { RTDB_ENGINE = local.node_configuration_secret }
+    node     = local.node_configuration_secret == null ? {} : { RTDB_ENGINE = local.node_configuration_secret }
     worker   = {}
     follower = {}
   }
 
   ports = {
-    node   = [local.peer_port, local.client_port, local.cache_port]
+    node     = [local.peer_port, local.client_port, local.cache_port]
     worker   = [local.jobs_port, local.cache_port]
     follower = [local.peer_port]
   }
@@ -222,6 +224,10 @@ resource "aws_ecs_task_definition" "unit" {
   memory                   = each.value.size.memory
   task_role_arn            = aws_iam_role.unit[each.key].arn
   execution_role_arn       = local.member ? aws_iam_role.member_execution[each.key].arn : var.cell.execution_roles[each.key]
+  # Leave room for the image and scratch I/O outside the disk cache.
+  ephemeral_storage {
+    size_in_gib = max(21, 10 + 2 * ceil(local.cache_bytes[each.key] / local.gib))
+  }
   runtime_platform {
     operating_system_family = "LINUX"
     cpu_architecture        = "ARM64"
