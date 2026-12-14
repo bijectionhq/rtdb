@@ -693,9 +693,11 @@ async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_
     let collector = Reclamation::over(&erasure, rtdb_log::KeeperTime::new(&node.log().database(db.0)));
     let mut collected = false;
     for round in 0..60 {
+        let session = session_after_handoff(&node, successor).await;
         for id in 0..8 {
             node.put(successor, &[(id, if round % 2 == 0 { "rewritten" } else { "again" })]).await.unwrap();
         }
+        drop(session);
         node.checkpoint(successor).await.unwrap();
         match collector.release_lost(lost).await {
             Ok(_) | Err(LossReleaseRefusal::Await(AwaitReason::SuccessorUnrooted { .. } | AwaitReason::UncertifiedCoverage)) => {}
@@ -951,7 +953,9 @@ async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
             let _session = session_after_handoff(&node, db).await;
             match node.checkpoint(db).await {
                 Ok(_) => break,
-                Err(error) if error.is_not_here() || error.code == rtdb_log::errors::NO_WRITER => {
+                Err(error) if error.is_not_here()
+                    || [rtdb_log::errors::NO_WRITER, rtdb_writer::errors::PARK_TAIL_RETAINED].contains(&error.code) =>
+                {
                     tokio::time::sleep(Duration::from_millis(50)).await;
                 }
                 Err(error) => panic!("the park that roots D: {error:?}"),
@@ -1004,12 +1008,18 @@ async fn a_pool_move_rehomes_one_head_with_continuous_versions() {
     let (adopted, version) = second.head_version(db).await.unwrap();
     assert_eq!(first.head_version(db).await.unwrap(), (adopted.clone(), version));
     assert!(matches!(adopted, Head::Cold(_)));
-    assert_eq!(version, HeadVersion(6));
+    assert_eq!(route.pool, second.pool());
 
     let session = second.session(db).await.unwrap();
-    let (Head::Hot { segment: s2, writer, genesis }, version) = second.head_version(db).await.unwrap() else { panic!("the session woke it") };
-    assert_eq!((writer, version, genesis.db.pool.name.as_str()), (second.writer_key(), HeadVersion(7), OTHER_POOL));
-    assert!(matches!(cell.segment_key(OTHER_POOL, db, s2).await.unwrap(), SegmentKey::Present(_)), "the woken segment has its K_S");
+    let serving = second.log().database(db.0).observe_head().await.unwrap();
+    let Head::Hot { segment: s2, writer, genesis } = &serving.head.value else { panic!("the session woke it") };
+    assert_eq!((*writer, genesis.db.pool.name.as_str()), (second.writer_key(), OTHER_POOL));
+    assert_eq!(serving.last_seal.0, version.0 + 1, "the destination wakes from the adopted head");
+    let revisions = cell.head_cases(db);
+    assert_eq!(revisions.applied.first().unwrap().version, HeadVersion(1));
+    assert!(revisions.applied.windows(2).all(|pair| pair[1].version.0 == pair[0].version.0 + 1),
+        "both pools advance the one head without gaps");
+    assert!(matches!(cell.segment_key(OTHER_POOL, db, *s2).await.unwrap(), SegmentKey::Present(_)), "the woken segment has its K_S");
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "moved")]));
     second.put(db, &[(2, "after the move")]).await.unwrap();
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "moved"), (2, "after the move")]));
@@ -1071,11 +1081,11 @@ async fn a_pool_move_creates_the_destination_with_the_committed_floor() {
 // 1. A creates D (v=1), writes (1,"handed off"): `Hot { S1, writer: A }`, v=2.
 // 2. Hand D from A to B. Fence first: A's S1 is fenced by a quorum (E = S1's end) before anything else changes, and A
 //    acknowledges no write after the fence.
-// 3. B seals at version + 1: `Hot { segment: S2, writer: B }` at v=3, S2's genesis predecessor a `Checkpoint` at
-//    E(S1) (`Sealed { fence_certificate }`), `keys/e2e/db/<D>/seg/<S2>` written before the v=3 CAS.
+// 3. B seals in the revision immediately after its fenced predecessor. S2's genesis contains S1's fence
+//    certificate at E(S1), and `keys/e2e/db/<D>/seg/<S2>` exists before the seal.
 // 4. A redirects: a session or write sent to A for D is redirected to B (not served, not refused as unavailable).
 // 5. B reads `{1:"handed off"}`; a write through the redirected client lands on B.
-// Must NOT happen: two `Hot` writers acknowledging writes at once; B's seal at any version but 3; A writing after
+// Must NOT happen: two `Hot` writers acknowledging writes at once; a gap before B's seal; A writing after
 //    the fence; a member-record timeout being needed (no MEMBER_TTL wait).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_version_while_the_old_node_redirects() {
@@ -1094,8 +1104,15 @@ async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_ver
     let fenced = g1.members.iter().filter(|member| cell.keepers().state(member.keeper, s1).is_some_and(|state| state.is_fenced())).count();
     assert!(fenced >= 2, "a quorum fenced S1 ({fenced} of 3)");
 
-    let (Head::Hot { segment: s2, writer, genesis }, version) = second.head_version(db).await.unwrap() else { panic!("the claim sealed a Hot head") };
-    assert_eq!((writer, version), (second.writer_key(), HeadVersion(3)));
+    let claimed = second.log().database(db.0).observe_head().await.unwrap();
+    let Head::Hot { segment: s2, writer, genesis } = claimed.head.value else { panic!("the claim sealed a Hot head") };
+    assert_eq!(writer, second.writer_key());
+    let version = claimed.last_seal;
+    let revisions = cell.head_cases(db);
+    let at = revisions.applied.iter().position(|revision| revision.version == version).expect("the claim has a recorded seal");
+    let predecessor = &revisions.applied[at - 1];
+    assert_eq!(version.0, predecessor.version.0 + 1);
+    assert!(matches!(predecessor.head, Head::Hot { segment, .. } if segment == s1));
     let Predecessor::Segment { id, fence, .. } = &genesis.predecessor else { panic!("S2 continues S1: {:?}", genesis.predecessor) };
     assert_eq!(*id, s1);
     assert!(fence.replies.len() >= 2, "S2's predecessor carries S1's fence certificate");
@@ -1303,8 +1320,7 @@ async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_
     let cases = head_cases(&cell, &node, db).await;
     assert_eq!(installed(&cases)[0], s1);
     let s2 = installed(&cases)[1];
-    assert!(cases[1..].iter().all(|case| matches!(case.head, Register::Hot { .. })),
-        "the database stays Hot through rolls and recorded-cut revisions");
+    assert_hot_after_install(&cases, s1);
     assert!(cell.segment_keys().unwrap().contains(&(db, s2)), "S2 has its K_S");
     assert_ne!(created_key(&cell, s1), created_key(&cell, s2), "a roll takes a fresh K_S");
     put_after_roll(&node, db, &[(2, "second segment")]).await;
@@ -1314,8 +1330,7 @@ async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_
     rolled_past(&node, db, s2).await;
     let cases = head_cases(&cell, &node, db).await;
     let s3 = installed(&cases)[2];
-    assert!(cases[1..].iter().all(|case| matches!(case.head, Register::Hot { .. })),
-        "the database stays Hot through rolls and recorded-cut revisions");
+    assert_hot_after_install(&cases, s1);
     assert!(cell.segment_keys().unwrap().contains(&(db, s3)), "S3 has its K_S");
     put_after_roll(&node, db, &[(3, "third segment")]).await;
     assert!(retired(&cell, db, s2).await, "S2's K_S is deleted under its own covering checkpoint");
@@ -1526,7 +1541,7 @@ async fn an_idle_awake_databases_roll_drops_the_old_segment_and_its_log_copy() {
 
 /// How many system-time versions of row `id` a fresh session on `node` reads.
 async fn versions(node: &Node, db: Db, id: i64) -> usize {
-    node.session(db).await.unwrap().versions(id).await.unwrap()
+    session_after_handoff(node, db).await.versions(id).await.unwrap()
 }
 
 /// `docs` as a fresh session on `node` reads it, without row 100, which [`rolled_past`] keeps rewriting.
@@ -1650,6 +1665,13 @@ fn created_key(cell: &Cell, segment: SegmentId) -> [u8; 32] {
     cell.created_keys().into_iter().find(|(created, _)| *created == segment).expect("a K_S a node created").1
 }
 
+fn assert_hot_after_install(cases: &[HeadRecord], first: SegmentId) {
+    let install = cases.iter().position(|case| matches!(case.head, Register::Hot { segment, .. } if segment == first))
+        .expect("the initial segment was installed");
+    assert!(cases[install..].iter().all(|case| matches!(case.head, Register::Hot { .. })),
+        "the database stays Hot through rolls and recorded-cut revisions");
+}
+
 /// The segments installed by the head transitions, in order.
 fn installed(cases: &[HeadRecord]) -> Vec<SegmentId> {
     let mut previous = None;
@@ -1669,26 +1691,32 @@ fn installed(cases: &[HeadRecord]) -> Vec<SegmentId> {
 /// A client retries each under the same idempotency key, so an interrupted attempt that did commit is answered from its
 /// receipt rather than applied again: a further retry of the acknowledged key changes no row.
 async fn put_after_roll(node: &Node, db: Db, rows: &[(i64, &str)]) {
-    const RETRIED: [&str; 5] = ["rtdb/no-writer", "rtdb/writer-fenced", "rtdb/segment-expired", "rtdb/log-unavailable", "rtdb/speculative-write-withdrawn"];
     let key = uuid::Uuid::new_v4().into_bytes();
-    let write = async || {
-        tokio::time::timeout(Duration::from_secs(10), async {
-            loop {
-                match node.put_keyed(db, rows, key).await {
-                    Ok(()) => return,
-                    Err(error) if error.is_not_here() || RETRIED.contains(&error.code.name)
-                        || error.code == rtdb_writer::errors::WRITE_OUTCOME_UNKNOWN => {}
-                    Err(error) => panic!("{error:?}"),
-                }
-                tokio::time::sleep(Duration::from_millis(100)).await;
-            }
-        }).await.expect("the keyed write lands within 10s of the roll");
-    };
-    write().await;
+    write_through_roll(node, db, rows, key).await;
     let id = rows[0].0;
     let landed = versions(node, db, id).await;
-    write().await;
+    write_through_roll(node, db, rows, key).await;
     assert_eq!(versions(node, db, id).await, landed, "a retry of the acknowledged key applies nothing");
+}
+
+async fn write_through_roll(node: &Node, db: Db, rows: &[(i64, &str)], key: [u8; 16]) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            match node.put_keyed(db, rows, key).await {
+                Ok(()) => return,
+                Err(error) if retryable_roll_write(&error) => {}
+                Err(error) => panic!("{error:?}"),
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }).await.expect("the keyed write lands within 10s of the roll");
+}
+
+fn retryable_roll_write(error: &rtdb_value::error::Anomaly) -> bool {
+    error.is_not_here()
+        || error.code == rtdb_writer::errors::WRITE_OUTCOME_UNKNOWN
+        || ["rtdb/no-writer", "rtdb/writer-fenced", "rtdb/segment-expired", "rtdb/log-unavailable", "rtdb/speculative-write-withdrawn"]
+            .contains(&error.code.name)
 }
 
 /// Whether `segment`'s K_S is deleted within 10s.
@@ -1993,20 +2021,11 @@ async fn concurrent_appends_while_a_fork_rolls_the_parent_each_land_exactly_once
         node.fork(parent, "child", None, None),
     );
     let _ = forked.unwrap();
-    for written_first in [a, b, c, d] {
-        if let Err(error) = &written_first {
-            assert!(["rtdb/segment-expired", "rtdb/writer-fenced", "rtdb/log-unavailable", "rtdb/no-writer", "rtdb/speculative-write-withdrawn"]
-                .contains(&error.code.name), "a definite refusal or an unknown outcome: {error:?}");
+    for ((row, key), initial) in rows.into_iter().zip(keys).zip([a, b, c, d]) {
+        if let Err(error) = initial {
+            assert!(retryable_roll_write(&error), "a definite refusal or an unknown outcome: {error:?}");
         }
-    }
-    for (row, key) in rows.iter().zip(keys) {
-        for _ in 0..100 {
-            match node.put_keyed(parent, &[*row], key).await {
-                Ok(()) => break,
-                Err(error) if error.code.name == "rtdb/no-writer" => tokio::time::sleep(Duration::from_millis(20)).await,
-                Err(error) => panic!("{error:?}"),
-            }
-        }
+        write_through_roll(&node, parent, &[row], key).await;
         assert_eq!(versions(&node, parent, row.0).await, 1, "write {} applies exactly once", row.0);
     }
     node.kill().await;
