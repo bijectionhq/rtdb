@@ -10,7 +10,7 @@
 //!
 //! - `create` (P5 `generate`) returns after both buckets hold the generation.
 //! - `unwrap` needs KMS and the primary bucket, and caches the master key for
-//!   the life of the service, so a writer keeps working through an outage.
+//!   at most L_KEY from the start of the bucket read.
 //! - `destroy` replaces the generation's object with a tombstone in both
 //!   buckets and returns after both. A generation whose primary holds the
 //!   tombstone and whose replica does not is `Destroying`, never `Destroyed`,
@@ -28,6 +28,10 @@
 use std::{collections::BTreeMap, fmt, sync::Arc};
 
 use async_trait::async_trait;
+use keyhome::{BootClock, L_KEY};
+use rtdb_value::error::{BusyKind, Kind};
+
+use crate::keyrings::leases::Leases;
 use parking_lot::Mutex;
 use rtdb_value::error::{Anomaly, Result};
 use zeroize::Zeroizing;
@@ -184,7 +188,7 @@ pub struct BucketKeyService {
     /// What these media can guarantee while they show no drift.
     ceiling: Qualification,
     drifted: Mutex<bool>,
-    masters: Mutex<BTreeMap<ServiceGeneration, DataKey>>,
+    masters: Leases<ServiceGeneration, DataKey>,
 }
 
 impl BucketKeyService {
@@ -232,7 +236,7 @@ impl BucketKeyService {
             replica,
             ceiling,
             drifted: Mutex::new(true),
-            masters: Mutex::new(BTreeMap::new()),
+            masters: Leases::new(Arc::new(BootClock)),
         };
         service.requalify().await?;
         Ok(service)
@@ -336,9 +340,12 @@ impl BucketKeyService {
         &self,
         generation: ServiceGeneration,
     ) -> std::result::Result<DataKey, KeyFailure> {
-        if let Some(master) = self.masters.lock().get(&generation) {
-            return Ok(master.clone());
+        let slot = self.masters.slot(generation);
+        let _guard = slot.lock().await;
+        if let Some((master, _)) = slot.live() {
+            return Ok(master);
         }
+        let until = self.masters.now() + L_KEY;
         let ciphertext = match self
             .read(self.primary.bucket.as_ref(), &self.object(generation))
             .await?
@@ -353,14 +360,19 @@ impl BucketKeyService {
             .decrypt(&ciphertext, &self.context(generation))
             .await
             .map_err(KeyFailure::Unavailable)?;
-        let master: [u8; 32] = plaintext.as_slice().try_into().map_err(|_| {
-            KeyFailure::InvalidEnvelope(Anomaly::from_code(
+        let mut master = DataKey::new([0; 32]);
+        let bytes = plaintext.as_slice().first_chunk::<32>().filter(|_| plaintext.len() == 32)
+            .ok_or_else(|| KeyFailure::InvalidEnvelope(Anomaly::from_code(
                 crate::errors::KEY_OBJECT,
                 "A stored generation does not decrypt to a 32-byte key",
-            ))
-        })?;
-        let master = DataKey::new(master);
-        self.masters.lock().insert(generation, master.clone());
+            )))?;
+        master.copy_from_slice(bytes);
+        if !slot.store(master.clone(), until) {
+            return Err(KeyFailure::Unavailable(Anomaly::from_code(
+                Kind::Busy(BusyKind::Busy).code(),
+                "The provider did not unwrap the generation within its serving lease",
+            )));
+        }
         Ok(master)
     }
 
@@ -420,7 +432,6 @@ impl KeyService for BucketKeyService {
                         continue;
                     }
                     self.mirror(&name, &bytes).await?;
-                    self.masters.lock().insert(generation, master);
                     return Ok(());
                 }
             }
@@ -468,7 +479,9 @@ impl RetirementBackend for BucketKeyService {
     async fn destroy_key(&self, generation: ServiceGeneration) -> Result<()> {
         self.require_qualified()?;
         let name = self.object(generation);
-        self.masters.lock().remove(&generation);
+        let slot = self.masters.slot(generation);
+        let _guard = slot.lock().await;
+        slot.clear();
         self.primary.bucket.replace(&name, TOMBSTONE).await?;
         self.replica.bucket.replace(&name, TOMBSTONE).await?;
         Ok(())
@@ -532,4 +545,30 @@ mod tests {
         assert_eq!(service.state(generation).await.unwrap(), GenerationState::Destroyed);
         assert_eq!(replica.inner.get(&service.object(generation)).await.unwrap().as_deref(), Some(TOMBSTONE));
     }
+    #[tokio::test]
+    async fn destruction_on_another_service_takes_effect_when_the_master_lease_ends() {
+        let domain = StorageDomain::new("d").unwrap();
+        let (primary_key, replica_key) = MemoryDomainKey::pair("k", "eu-north-1", "eu-west-1").unwrap();
+        let primary = Medium { bucket: Arc::new(MemoryBucket::new("eu-north-1")), key: Arc::new(primary_key) };
+        let replica = Medium { bucket: Arc::new(MemoryBucket::new("eu-west-1")), key: Arc::new(replica_key) };
+        let writer = BucketKeyService::open(domain.clone(), primary.clone(), replica.clone()).await.unwrap();
+        let mut reader = BucketKeyService::open(domain, replica, primary).await.unwrap();
+        let clock = Arc::new(crate::memory::ManualLeaseClock::default());
+        reader.masters = Leases::new(clock.clone());
+        let generation = ServiceGeneration { space: SpaceId([1; 32]), generation: 1 };
+        let key = DataKey::new([42; 32]);
+        let context = b"series";
+        writer.create(generation).await.unwrap();
+        let wrapped = writer.wrap(generation, &key, context).await.unwrap();
+        assert_eq!(reader.unwrap(generation, &wrapped, context).await.unwrap(), key);
+
+        writer.destroy_key(generation).await.unwrap();
+        let tick = std::time::Duration::from_nanos(1);
+        clock.advance(L_KEY - tick);
+        assert_eq!(reader.unwrap(generation, &wrapped, context).await.unwrap(), key);
+
+        clock.advance(tick);
+        assert!(matches!(reader.unwrap(generation, &wrapped, context).await, Err(KeyFailure::Destroyed)));
+    }
+
 }

@@ -14,6 +14,8 @@ use tokio::{
 
 use keyhome::LeaseClock;
 
+pub(crate) const MAX_CACHED_KEYS: usize = 1024;
+
 struct Entry<V> {
     gate: Arc<Gate<()>>,
     users: usize,
@@ -33,12 +35,16 @@ impl<K: Ord, V> State<K, V> {
             .first()
             .is_some_and(|(until, _)| *until <= now)
         {
-            let (_, key) = self.deadlines.pop_first().expect("deadline was present");
-            let entry = self.entries.get_mut(&key).expect("lease was present");
-            entry.lease = None;
-            if entry.users == 0 {
-                self.entries.remove(&key);
-            }
+            self.evict_first();
+        }
+    }
+
+    fn evict_first(&mut self) {
+        let (_, key) = self.deadlines.pop_first().expect("deadline was present");
+        let entry = self.entries.get_mut(&key).expect("lease was present");
+        entry.lease = None;
+        if entry.users == 0 {
+            self.entries.remove(&key);
         }
     }
 }
@@ -115,26 +121,26 @@ where
         let state = self.cache.state.lock();
         let (value, until) = state.entries[&self.key].lease.as_ref()?;
         let now = self.cache.now();
-        (now < *until).then(|| (value.clone(), *until - now))
+        (now < *until).then(|| (value.clone(), *until))
     }
 
-    pub(crate) fn store(&self, value: V, until: Duration) -> Option<Duration> {
+    pub(crate) fn store(&self, value: V, until: Duration) -> bool {
         let mut state = self.cache.state.lock();
-        let entry = state.entries.get_mut(&self.key).expect("slot is held");
-        let remaining = until.saturating_sub(self.cache.now());
-        let live = !remaining.is_zero();
-        let previous = entry.lease.take();
-        if live {
-            entry.lease = Some((value, until));
+        let now = self.cache.now();
+        state.evict_expired(now);
+        if now >= until {
+            return false;
         }
-        if let Some((_, previous)) = previous {
+        let entry = state.entries.get_mut(&self.key).expect("slot is held");
+        if let Some((_, previous)) = entry.lease.take() {
             state.deadlines.remove(&(previous, self.key.clone()));
         }
-        if live {
-            state.deadlines.insert((until, self.key.clone()));
+        if state.deadlines.len() == MAX_CACHED_KEYS {
+            state.evict_first();
         }
-        if !state.deadlines.is_empty() && state.worker.as_ref().is_none_or(AbortHandle::is_finished)
-        {
+        state.entries.get_mut(&self.key).expect("slot is held").lease = Some((value, until));
+        state.deadlines.insert((until, self.key.clone()));
+        if state.worker.as_ref().is_none_or(AbortHandle::is_finished) {
             let task = tokio::spawn(expire(
                 Arc::downgrade(&self.cache.state),
                 self.cache.changed.clone(),
@@ -143,7 +149,7 @@ where
             state.worker = Some(task.abort_handle());
         }
         self.cache.changed.notify_one();
-        live.then_some(remaining)
+        true
     }
 
     pub(crate) fn clear(&self) {
@@ -191,5 +197,39 @@ async fn expire<K, V>(
             _ = changed.notified() => {},
             _ = tokio::time::sleep(delay) => {},
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use keyhome::{L_KEY, LeaseClock};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[derive(Default)]
+    struct Clock(AtomicU64);
+
+    impl LeaseClock for Clock {
+        fn now(&self) -> Duration {
+            Duration::from_secs(self.0.load(Ordering::Relaxed))
+        }
+    }
+
+    #[tokio::test]
+    async fn leases_evict_the_earliest_deadline_when_full_and_discard_expired_entries() {
+        let clock = Arc::new(Clock::default());
+        let leases = Leases::new(clock.clone());
+        for key in 0..=MAX_CACHED_KEYS {
+            let slot = leases.slot(key);
+            let _guard = slot.lock().await;
+            assert!(slot.store(key, L_KEY + Duration::from_secs(key as u64)));
+        }
+        assert_eq!(leases.state.lock().entries.len(), MAX_CACHED_KEYS);
+        assert!(!leases.state.lock().entries.contains_key(&0));
+        clock.0.store(L_KEY.as_secs() + MAX_CACHED_KEYS as u64 + 1, Ordering::Relaxed);
+        let slot = leases.slot(0);
+        let _guard = slot.lock().await;
+        assert!(slot.live().is_none());
+        assert_eq!(leases.state.lock().entries.len(), 1);
     }
 }

@@ -1,26 +1,25 @@
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
 use futures::future::BoxFuture;
-use keyhome::{Change, Error, Held, Key32, KeyHome, Kms, Result};
-use parking_lot::Mutex;
+use keyhome::{BootClock, Change, Error, Held, Key32, KeyHome, Kms, L_KEY, Result};
 use rtdb_crypto::symmetric::HmacSha256;
-use tokio::sync::Mutex as AsyncMutex;
 
-use crate::keyrings::{LineageSecrets, PublicationKeyHome};
+use crate::keyrings::{LineageSecrets, PublicationKeyHome, leases::Leases};
 use zeroize::Zeroizing;
 
 const LINEAGE_KEY_FORMAT: &[u8] = b"RLP1";
 const SEALED_KEY_BYTES: usize = 12 + 32 + 16;
 
 /// Locally wraps a family's independently destroyable key under its birth pool's KEK.
-/// Each KEK is unwrapped once by this node. The key home's lineage leases still bound use of the family key.
+/// Each KEK is leased for at most L_KEY by this node. The key home's lineage leases still bound use of the family key.
 pub struct PoolLineageKms {
     home: Arc<KeyHome>,
     pool: String,
     kms: Arc<dyn Kms>,
-    keks: Mutex<HashMap<String, Arc<AsyncMutex<Option<HeldKek>>>>>,
+    keks: Leases<String, HeldKek>,
 }
 
+#[derive(Clone)]
 enum HeldKek {
     Read(Key32),
     Settled(Key32),
@@ -44,12 +43,8 @@ impl PoolLineageKms {
         }
         Ok(Self {
             home: Arc::clone(home.storage()), pool, kms,
-            keks: Mutex::default(),
+            keks: Leases::new(Arc::new(BootClock)),
         })
-    }
-
-    fn slot(&self, pool: &str) -> Arc<AsyncMutex<Option<HeldKek>>> {
-        Arc::clone(self.keks.lock().entry(pool.to_owned()).or_default())
     }
 
     fn context(&self, path: &str) -> Vec<u8> {
@@ -57,9 +52,11 @@ impl PoolLineageKms {
     }
 
     async fn kek(&self, pool: &str, use_: KekUse) -> Result<Key32> {
-        let slot = self.slot(pool);
-        let mut held = slot.lock().await;
-        match (&*held, &use_) {
+        let slot = self.keks.slot(pool.to_owned());
+        let _guard = slot.lock().await;
+        let held = slot.live();
+        let until = self.keks.now() + L_KEY;
+        match (held.as_ref().map(|(key, _)| key), &use_) {
             (Some(HeldKek::Settled(key)), _) | (Some(HeldKek::Read(key)), KekUse::Open) => return Ok(key.clone()),
             (None | Some(HeldKek::Read(_)), _) => {}
         }
@@ -86,16 +83,18 @@ impl PoolLineageKms {
                 }
             },
         };
-        let key = match (offered, &*held) {
-            (Some(key), _) => key,
-            (None, Some(HeldKek::Read(key))) => key.clone(),
-            (None, None) => self.kms.unwrap(&context, stored.payload()).await?,
-            (None, Some(HeldKek::Settled(key))) => key.clone(),
+        let (key, until) = match (offered, held) {
+            (Some(key), _) => (key, until),
+            (None, Some((HeldKek::Read(key) | HeldKek::Settled(key), deadline))) => (key, deadline),
+            (None, None) => (self.kms.unwrap(&context, stored.payload()).await?, until),
         };
-        *held = Some(match use_ {
+        let held = match use_ {
             KekUse::Open => HeldKek::Read(key.clone()),
             KekUse::Seal => HeldKek::Settled(key.clone()),
-        });
+        };
+        if !slot.store(held, until) {
+            return Err(Error::Busy("pool lineage KEK lease elapsed during unwrap".into()));
+        }
         Ok(key)
     }
 }

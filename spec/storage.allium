@@ -143,6 +143,10 @@ entity PublicationReceipt {
 -- Definite renewal refusals retain their typed kind, and retryable renewal failures fence the append.
 -- A family or collection register CAS retry waits with bounded jitter before rereading.
 -- A fresh keyring lease starts before the key home read and admits the reply only before the lease ends.
+-- An unwrapped generation master key may be cached for at most L_KEY from before the bucket read.
+-- A serving-region generation tombstone prevents a fresh unwrap, and a node with a prior lease stops using its master key when that lease ends.
+-- A fresh keyring lease, including one issued for a publication assignment, starts before the key home read and admits the reply only before the lease ends.
+-- Each node bounds its generation master, keyring, lineage key, and pool KEK caches and evicts expired key material.
 -- The shared two-bucket key home settles revisions and tombstones; Logkeeper owns its segment keys.
 -- Companion key destruction uses conditional tombstone writes on the same AWS object port and retries from fresh evidence after contention.
 -- A lineage pool key read may fall back to the recovery bucket when the primary reports a retryable Busy disposition.
