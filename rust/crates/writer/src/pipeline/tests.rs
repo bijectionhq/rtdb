@@ -4374,19 +4374,20 @@ async fn a_renewed_feed_hold_survives_floor_advancement_past_its_original_expiry
     writer.writes().append_control(writer_epoch, Record::Beacon).await.unwrap();
     assert!(writer.head().meta.witnessed_lo().unwrap() < first_until);
     assert_eq!(writer.forks().pin_feed("feed", after, renewed_until).await.unwrap(), recorded);
-    let renewed_head = writer.head().cut();
+    let renewed_head = writer.head().applied_version();
     let witnessed = writer.head().meta.witnessed_lo().unwrap();
     assert!(first_until <= witnessed && witnessed < renewed_until);
-    assert!(renewed_head.basis.position() > recorded.basis.position());
+    assert!(renewed_head > recorded.basis.version());
+    assert_eq!(writer.head().cut().basis, first.basis);
 
     for until in [first_until, renewed_until] {
         assert_eq!(writer.forks().pin_feed("feed", after, until).await.unwrap(), recorded);
-        assert_eq!(writer.head().cut(), renewed_head);
+        assert_eq!(writer.head().applied_version(), renewed_head);
     }
     let beyond = Timestamp(longest(first.system_time).0 + 1);
     let refused = writer.forks().pin_feed("feed", after, beyond).await.unwrap_err();
     assert_eq!(refused.code.name, rtdb_value::error::PIN_OUT_OF_WINDOW);
-    assert_eq!(writer.head().cut(), renewed_head);
+    assert_eq!(writer.head().applied_version(), renewed_head);
     assert_eq!(writer.head().meta.pin("feed").unwrap().expires, renewed_until);
 
     let log = cell.logs.observer(DATABASE);
