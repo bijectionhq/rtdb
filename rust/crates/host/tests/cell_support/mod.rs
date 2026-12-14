@@ -1187,7 +1187,7 @@ impl Node {
     ) -> Result<(Db, Vec<u8>)> {
         let cut = match (cut_position, self.seats().held(parent)) {
             (Some(position), _) => position,
-            (None, Some(seat)) => seat.writer().applied_head().await?.applied_version().0,
+            (None, Some(seat)) => seat.maintenance().applied_head().await?.applied_version().0,
             (None, None) => {
                 let (_, version) = self.head_version(parent).await?;
                 let (frontier, _) = self.acts().heads().restore_frontier(parent, version).await?;
