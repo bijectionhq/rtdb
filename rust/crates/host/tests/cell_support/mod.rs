@@ -348,6 +348,13 @@ impl Cell {
         Arc::new(self.open_objects(rtdb_keys::memory::boot_clock_keyrings()).0)
     }
 
+    /// Reads the provider bytes of a domain object without opening any unit keys.
+    pub async fn stored_object(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<bytes::Bytes> {
+        use rtdb_blob::BlobStore as _;
+        let stored = rtdb_unit_store::unit_name::stored_key(key)?;
+        self.objects.read(&stored, None, &rtdb_blob::ReadContext::foreground()).await
+    }
+
     /// A bucket of its own holding the units S3 holds now, as their sealed bytes, and their keys: a backup taken now.
     pub async fn backup_units(&self) -> (Arc<rtdb_blob::memory::MemoryBlobStore>, Vec<rtdb_blob::key::ObjectKey>) {
         use rtdb_blob::BlobStore as _;
@@ -356,7 +363,7 @@ impl Cell {
         for object in self.objects().list(None).await.unwrap() {
             if rtdb_unit_store::unit_name::is_unit(&object.key) {
                 let stored = rtdb_unit_store::unit_name::stored_key(&object.key).unwrap();
-                let sealed = self.objects.read(&stored, None, &rtdb_blob::ReadContext::foreground()).await.unwrap();
+                let sealed = self.stored_object(&object.key).await.unwrap();
                 backup.create(&stored, sealed).await.unwrap();
                 units.push(object.key);
             }

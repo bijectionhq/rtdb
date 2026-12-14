@@ -892,7 +892,11 @@ async fn after_search_a_fork_and_an_erase_a_refused_loss_reclaims_its_successors
     let mut stray = Vec::new();
     let mut units = 0;
     for object in raw.list(None).await.unwrap() {
-        let bytes = raw.read_object(&object.key, ObjectRead::Whole).await.unwrap();
+        let bytes = match cell.stored_object(&object.key).await {
+            Ok(bytes) => bytes,
+            Err(rtdb_blob::error::Error::MissingObject(_)) => continue,
+            Err(error) => panic!("{} could not be read from the provider: {error}", object.key),
+        };
         assert!(!contains(&bytes, b"zebracorn"), "{} holds a written value in plaintext", object.key);
         assert!(!raw_secret(object.key.as_str(), &bytes), "{} holds a raw secret", object.key);
         let sealed = rtdb_unit_store::unit::stored_length(&object.key, &bytes).is_ok_and(|length| length == bytes.len() as u64)
