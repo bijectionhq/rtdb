@@ -194,24 +194,21 @@ async fn anti_equijoin_preserves_signed_zero_nan_and_mixed_float_equality() {
     use Value::{F32, F64, I64, Null};
 
     let large = 1_i64 << 53;
-    for (probe_type, probe_keys, build_keys, expected_ids) in [
+    for (probe_type, probe_keys, build_keys, expected) in [
         (ScalarType::F32, vec![F32(-0.0), F32(0.0), F32(1.5), F32(f32::from_bits(0x7fc0_0000)), Null],
-            vec![F64(0.0), F64(1.5), F64(f64::from_bits(0x7ff8_0000_0000_0000)), Null], vec![3, 4]),
+            vec![F64(0.0), F64(1.5), F64(f64::from_bits(0x7ff8_0000_0000_0000)), Null], [vec![3, 4], vec![4, 3]]),
         (ScalarType::I64, vec![I64(0), I64(large), I64(large + 1), I64(large + 2), Null],
-            vec![F64(-0.0), F64(large as f64), Null], vec![2, 3, 4]),
+            vec![F64(-0.0), F64(large as f64), Null], [vec![2, 3, 4], vec![3, 4, 2]]),
     ] {
-        let float_probe = probe_type == ScalarType::F32;
         let probe_rows = probe_keys.into_iter().enumerate().map(|(id, key)| vec![key, I64(id as i64)]).collect();
         let probe = typed_rows(0, &[probe_type, ScalarType::I64], probe_rows);
         let build = typed_rows(2, &[ScalarType::F64], build_keys.into_iter().map(|key| vec![key]).collect());
         let key = Expr::binary(BinaryOp::Eq, probe.schema().fields()[0].expression(), build.schema().fields()[0].expression());
         let query = join(probe, build, JoinKind::Anti, key);
-        for threshold in [i64::MAX, 1] {
+        for (threshold, expected_ids) in [i64::MAX, 1].into_iter().zip(expected) {
             let context = join_context(&CancellationToken::new(), threshold);
             let rows = collect(&query, &context).await.unwrap();
-            let mut expected = expected_ids.clone();
-            if float_probe && threshold == 1 { expected.reverse(); }
-            assert_eq!(rows.into_iter().map(|row| row[1].clone()).collect::<Vec<_>>(), expected.into_iter().map(I64).collect::<Vec<_>>());
+            assert_eq!(rows.into_iter().map(|row| row[1].clone()).collect::<Vec<_>>(), expected_ids.into_iter().map(I64).collect::<Vec<_>>());
             assert_eq!(context.spill_peak_bytes() > 0, threshold == 1);
             assert_eq!(context.spill_bytes(), 0);
             assert_eq!(context.memory.used_bytes(), 0);
