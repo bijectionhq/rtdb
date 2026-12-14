@@ -588,6 +588,7 @@ async fn a_disposed_parent_keeps_what_a_live_child_pins_until_the_child_goes_and
 async fn a_disposed_child_cannot_be_forked() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
+    cell.create(CHILD).await;
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.apply_transaction(&put(1, 1, "shared")).await.unwrap();
     let (at, _) = parent.forks().retained_root(None).await.unwrap();
@@ -727,8 +728,10 @@ async fn a_disposed_childs_pin_is_released() {
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.apply_transaction(&put(1, 1, "shared")).await.unwrap();
-    let (at, _) = parent.forks().retained_root(None).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
     parent.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_some());
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
     parent.erasure_work().reclaim_keys().await.unwrap();
     assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_none());
