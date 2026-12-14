@@ -18,7 +18,7 @@ struct Run {
     source_start: Option<usize>,
 }
 
-pub(super) struct NullableSpans {
+pub struct NullableSpans {
     runs: Vec<Run>,
     reservation: Arc<MemoryReservation>,
 }

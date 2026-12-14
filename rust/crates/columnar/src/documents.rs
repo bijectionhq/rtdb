@@ -5,7 +5,7 @@ use arrow_array::{
     types::{Int8Type, Int16Type, Int32Type, Int64Type, UInt8Type, UInt16Type, UInt32Type, UInt64Type},
 };
 use arrow_schema::{DataType, Fields};
-use rtdb_budget::{allocation::allocation_overflow as overflow, memory::MemoryBudget};
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::error::Result;
 
 use crate::{FundedColumn, arrow_relayout_bound, execution_type, from_field, relayout_arrow_column, to_field};

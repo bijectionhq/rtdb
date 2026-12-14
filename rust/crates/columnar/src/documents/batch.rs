@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, ListArray, RecordBatch, StructArray, cast::AsArray};
-use arrow_schema::{DataType, Field, Fields, Schema};
+use arrow_schema::{DataType, Fields, Schema};
 use rtdb_budget::allocation::allocation_overflow as overflow;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, id::EntityId, logical::{ListKind, LogicalType}, ordered::StructFields, value::Value};
@@ -19,7 +19,6 @@ pub struct Documents(Arc<DocumentBatch>);
 struct DocumentBatch {
     rows: Vec<StructFields<Value>>,
     layout: DocumentLayout,
-    exact_presence: bool,
     _reservation: Arc<MemoryReservation>,
 }
 
@@ -82,7 +81,7 @@ impl DocumentBuilder {
         layout_charge.shrink_to(bytes)?;
         Arc::get_mut(&mut reservation).expect("The builder owns its rows").absorb(layout_charge)?;
         for row in &mut rows { row.values_mut().try_for_each(Value::admit_object_dates)?; }
-        Ok(Documents(Arc::new(DocumentBatch { rows, layout: DocumentLayout::Submitted(columns), exact_presence: true, _reservation: reservation })))
+        Ok(Documents(Arc::new(DocumentBatch { rows, layout: DocumentLayout::Submitted(columns), _reservation: reservation })))
     }
 }
 
@@ -95,7 +94,6 @@ pub(crate) struct DecodedDocumentLayout {
 }
 
 impl DecodedDocumentLayout {
-    pub fn column_type(&self, name: &str) -> Option<&LogicalType> { self.types.get(name) }
 
     pub(crate) fn new(fields: &Fields, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
         let schema = Schema::new(fields.clone());
@@ -155,12 +153,10 @@ impl Documents {
             return Err(Anomaly::from_code(crate::errors::DOCUMENT_SCHEMA, "Document columns must be unique and cover every field in every row"));
         }
         for row in &mut rows { row.values_mut().try_for_each(Value::admit_object_dates)?; }
-        Ok(Self(Arc::new(DocumentBatch { rows, layout: DocumentLayout::Submitted(columns), exact_presence: true, _reservation: reservation })))
+        Ok(Self(Arc::new(DocumentBatch { rows, layout: DocumentLayout::Submitted(columns), _reservation: reservation })))
     }
 
     pub fn rows(&self) -> &[StructFields<Value>] { &self.0.rows }
-
-    pub(crate) fn has_exact_presence(&self) -> bool { self.0.exact_presence }
 
     /// Returns the source column order for this document batch.
     pub fn columns(&self) -> &[String] {
@@ -229,7 +225,7 @@ impl Documents {
             reservation.shrink_to(retained)?;
             rows.push(document);
         }
-        Ok(Self(Arc::new(DocumentBatch { rows, layout: DocumentLayout::Decoded(layout), exact_presence: presence.is_some(), _reservation: reservation })))
+        Ok(Self(Arc::new(DocumentBatch { rows, layout: DocumentLayout::Decoded(layout), _reservation: reservation })))
     }
 }
 
@@ -519,7 +515,6 @@ impl ArrowDocuments {
     pub fn array(&self) -> &StructArray { &self.array }
     pub fn columns(&self) -> &[String] { &self.layout.columns }
     pub fn column_type(&self, name: &str) -> Option<&LogicalType> { self.layout.types.get(name) }
-    pub(crate) fn declared_types(&self) -> &StructFields<LogicalType> { &self.layout.types }
     pub fn source_bytes(&self) -> Option<usize> { self.source_bytes }
 
 
@@ -641,7 +636,7 @@ impl ArrowDocuments {
         crate::read_value(field, array.as_ref(), row).map(Some)
     }
 
-    pub fn id_reader(&self) -> Result<Option<(usize, ColumnReader)>> {
+    pub fn id_reader(&self) -> Result<Option<(usize, ColumnReader<'_>)>> {
         self.array.fields().iter().enumerate().find(|(_, field)| field.name() == "_id")
             .map(|(index, field)| Ok((index, ColumnReader::new(field)?))).transpose()
     }

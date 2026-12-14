@@ -36,7 +36,7 @@ trait FundedBufferBacking: Send + Sync + RefUnwindSafe + 'static {}
 impl<T: Send + Sync + RefUnwindSafe + 'static> FundedBufferBacking for FundedVec<T> {}
 
 enum AllocationBacking {
-    FundedVec(Box<dyn FundedBufferBacking>),
+    FundedVec { _storage: Box<dyn FundedBufferBacking> },
     Adopted {
         _buffers: Vec<Buffer>,
         reservation: Arc<MemoryReservation>,
@@ -93,7 +93,7 @@ impl FundedAllocation {
         let ptr = NonNull::new(vec.as_ptr() as *mut u8)
             .expect("non-empty funded vector has non-null allocation pointer");
         let owner = Arc::new(Self {
-            _backing: AllocationBacking::FundedVec(Box::new(vec)),
+            _backing: AllocationBacking::FundedVec { _storage: Box::new(vec) },
             custody,
             charged_bytes,
         });
@@ -125,7 +125,7 @@ impl FundedAllocation {
         let ptr = NonNull::new(blocks.as_ptr() as *mut u8)
             .expect("non-empty aligned block vector has non-null allocation pointer");
         let owner = Arc::new(Self {
-            _backing: AllocationBacking::FundedVec(Box::new(blocks)),
+            _backing: AllocationBacking::FundedVec { _storage: Box::new(blocks) },
             custody,
             charged_bytes: capacity_bytes,
         });
@@ -237,7 +237,7 @@ impl FundedAllocation {
     /// transport/external reservation (`None` for `FundedVec`-backed allocations).
     pub fn adopted_reservation(&self) -> Option<&Arc<MemoryReservation>> {
         match &self._backing {
-            AllocationBacking::FundedVec(_) => None,
+            AllocationBacking::FundedVec { .. } => None,
             AllocationBacking::Adopted { reservation, .. }
             | AllocationBacking::External { reservation } => Some(reservation),
         }

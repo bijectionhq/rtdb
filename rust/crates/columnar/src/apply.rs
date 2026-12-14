@@ -1,6 +1,6 @@
 use std::{mem::size_of, ops::Range, sync::Arc};
 
-use arrow_array::{Array, ArrayRef, ListArray, StructArray};
+use arrow_array::{Array, ArrayRef, ListArray};
 use arrow_buffer::OffsetBuffer;
 use arrow_schema::{DataType, Field as ArrowField};
 use crate::{FundedBitmapBuilder, FundedBufferBuilder, FundedColumn};
@@ -10,9 +10,9 @@ use rtdb_value::{logical::LogicalType, error::Result};
 
 use crate::batch::{
     Column, ColumnBatch, RowExpansion, SelectedColumn, SelectedRows, StoredVector, expanded_column, expansion_source,
-    copyable, plain_scalar, stable_read_layout,
+    stable_read_layout,
 };
-use crate::{BatchWork, captured_list_child, invalid, size_error};
+use crate::{BatchWork, invalid, size_error};
 
 struct ApplySpan {
     end: usize,

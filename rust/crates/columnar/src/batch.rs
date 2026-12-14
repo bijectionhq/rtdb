@@ -1,7 +1,7 @@
 use std::{borrow::Borrow, collections::{HashMap, HashSet}, ops::Range, sync::Arc};
 
 use arrow_array::{
-    Array, ArrayRef, BooleanArray, FixedSizeListArray, ListArray, NullArray, StringArray, StructArray, UnionArray,
+    Array, ArrayRef, FixedSizeListArray, ListArray, NullArray, StructArray, UnionArray,
 };
 use arrow_schema::{DataType, Field as ArrowField};
 use crate::{CellReadCheck, copy_selected_cells, read_execution_value, read_execution_value_as};
@@ -10,7 +10,7 @@ use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, ti
 
 use crate::{
     BatchWork, PackedFloatColumn, PredicateSelection, ProbeRuns, ProbeRunSpans, apply,
-    can_interleave_layout, compact_arrow_rows, flat, float_vector_kind, invalid, nested_layout,
+    can_interleave_layout, flat, float_vector_kind, invalid, nested_layout,
     pack_float_vectors, readable_numeric_union, scalar_layout, size_error, spans,
 };
 

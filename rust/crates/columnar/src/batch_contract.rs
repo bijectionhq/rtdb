@@ -9,12 +9,6 @@ use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, value::Value};
 
 use crate::*;
 
-#[cfg(test)]
-fn can_interleave_nested(array: &dyn Array) -> bool {
-    can_interleave_layout(array, false)
-}
-
-
 #[test]
 fn window_spans_keep_one_source_lease_without_cell_picks() {
     let memory = MemoryBudget::new(1 << 20);
