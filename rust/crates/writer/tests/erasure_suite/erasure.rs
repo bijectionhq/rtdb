@@ -2335,7 +2335,8 @@ async fn a_disposed_issuer_with_a_fork_child() -> (Cell, u64, [u8; 32]) {
 async fn a_disposed_issuers_erase_reaches_the_fork_child_that_still_reads_its_files() {
     let (cell, at, digest) = a_disposed_issuer_with_a_fork_child().await;
     let catalog = rtdb_fold_persisted::catalog::root_ref(DATABASE, rtdb_value::coord::Lsn(at), digest);
-    let private_top = rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(catalog.name).unwrap()).unwrap();
+    let names = cell.erasure().object_names(DATABASE).await.unwrap();
+    let private_top = rtdb_fold_persisted::catalog::root_key(&catalog, &names).unwrap();
     cell.lose(&private_top).await;
     assert!(rtdb_fold_persisted::durable_roots::object_at(cell.store.as_ref(), DATABASE, logkeeper_contract::Lsn(at)).await.is_ok());
     let outcome = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
