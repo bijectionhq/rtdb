@@ -196,6 +196,19 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         self.tables.get(table)?.events.last().map(StoredEvent::header)
     }
 
+    /// Protects the event just staged by an application effect with its exact committed admission bytes.
+    pub fn record_last_write_admission(&mut self, table: &TableRef, admission: &rtdb_format::event::EventAdmission) -> Result<()> {
+        let pending = self.tables.get_mut(table).ok_or_else(|| invalid("Write admission requires its buffered event"))?;
+        let event = pending.events.last_mut().ok_or_else(|| invalid("Write admission requires its buffered event"))?;
+        if event.admission.is_some() || matches!(event.operation, StoredOperation::Redacted) {
+            return Err(invalid("The buffered event cannot accept write admission"));
+        }
+        let reservation = self.budget.reserve(admission.encoded().len())?;
+        pending.reservations.push(reservation);
+        event.admission = Some(admission.clone());
+        Ok(())
+    }
+
     /// The key of the database this transaction writes.
     pub fn lineage_keys(&self) -> &rtdb_keys::lineage::LineageKeys { self.base.lineage_keys() }
 

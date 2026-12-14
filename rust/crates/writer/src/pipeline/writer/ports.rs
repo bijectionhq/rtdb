@@ -246,7 +246,7 @@ impl WriterControl {
             Self::TxStatusScoped { key, labels, receipt_namespace, reply } => {
                 let result = db
                     .writes()
-                    .tx_status_scoped(&key, WriteAuthority { labels: Some(&labels), receipt_namespace })
+                    .tx_status_scoped(&key, WriteAuthority { labels: Some(&labels), receipt_namespace, admission: None })
                     .await;
                 finish(db, status, reply, result);
             }

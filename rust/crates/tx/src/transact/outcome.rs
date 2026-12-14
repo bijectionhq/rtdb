@@ -22,6 +22,9 @@ impl TransactionRecord {
     /// receipt carries no adapter evidence: the submit frame the record carries restores it.
     pub fn encode(&self) -> Result<Bytes> {
         let Self::Tx(tx) = self;
+        if tx.write_admission.is_some() {
+            return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "A committed admission requires its authenticated owner section"));
+        }
         let Some(request) = &tx.request else {
             return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admitted transaction needs its canonical request"));
         };
@@ -79,6 +82,7 @@ impl TransactionRecord {
             metadata,
             dated_units,
             effects: message.effects.into_iter().map(effect_of).collect::<Result<_>>()?,
+            write_admission: None,
             receipt_namespace: message.receipt_namespace.map(|namespace| array(namespace, "receipt namespace")).transpose()?,
             admitted_at: timestamp_of(message.admitted_at, "a record's admission time")?,
             census_moment: timestamp_of(message.commit_ts, "a record's census moment")?,
@@ -827,7 +831,7 @@ mod tests {
                 cancelled_deadlines: Vec::new(), not_after: Some(Timestamp(50)),
             },
             metadata, effects, dated_units: Vec::new(), receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), census_moment: Timestamp(30),
-            request: Some(request), adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+            request: Some(request), adapter_frame: None, write_admission: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
         }
     }
 

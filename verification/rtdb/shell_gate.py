@@ -2478,6 +2478,25 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("authz-event-custody", law, original, (mutant,))
 
+    def test_ordered_write_admission_mutants(self):
+        for law, original, mutant in (
+            ("the ordered decision takes admission only from trusted authority and actual application effects",
+             "tx.write_admission = input.authority.and_then(|authority| authority.admission).cloned();",
+             "tx.write_admission = input.request.admission.clone();"),
+            ("the ordered stage and replay stage each use the record admission",
+             "metadata: &tx.metadata, effects: &effects, text_erase: tx.text_erase(),\n            write_admission: tx.write_admission.as_ref(),",
+             "metadata: &tx.metadata, effects: &effects, text_erase: tx.text_erase(),\n            write_admission: None,"),
+            ("admission is authenticated by the application entry without changing its transaction batch",
+             "entry.push(Framed::encode(admission)?.into_untyped());", ""),
+            ("only an authenticated entry or owner share opens recorded admission",
+             "tx.write_admission = entry.decode_section::<EventAdmission>()?;", "tx.write_admission = None;"),
+            ("stage stamps only application events and excludes engine bookkeeping",
+             "&& *table != receipts_table()).then_some(table)", ").then_some(table)"),
+            ("a write admission section cannot be replayed as a standalone operation",
+             "entry.section(EventAdmission::NAME).is_some() && entry.section(TxBatch::NAME).is_none()", "false"),
+        ):
+            self.check_rejected_replacements("authz-ordered-admission", law, original, (mutant,))
+
     def test_authority_cut_mutants(self):
         self.check_rejected_replacements(
             "authz-receipt-birth", "the protected peer checks the live data node before reading or binding",

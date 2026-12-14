@@ -137,6 +137,7 @@ pub fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<crate::sections::FlushCut>().expect("unique schema family");
     inventory.add::<crate::sections::SketchesDropped>().expect("unique schema family");
     inventory.add::<crate::sections::TxBatch>().expect("unique schema family");
+    inventory.add::<rtdb_format::event::EventAdmission>().expect("unique schema family");
     inventory.add::<crate::history::TableDefinitions>().expect("unique schema family");
     inventory.add::<crate::history::ScopedHoldEdit>().expect("unique schema family");
     inventory.add::<crate::history::StagingRootEdit>().expect("unique schema family");

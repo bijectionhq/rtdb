@@ -579,6 +579,7 @@ impl TransactState {
     /// so a check that needs prior rows or receipts is the leader's, made when it resolved.
     fn check_record(&self, position: u64, tx: &ResolvedTransact) -> Result<()> {
         tx.check_custody_edep()?;
+        tx.check_write_admission()?;
         let receipt = &tx.receipt;
         let head = self.cut();
         let has_erase = tx.effects.iter().any(Effect::is_erase);
@@ -670,6 +671,7 @@ impl TransactState {
         let floor = tx.appended.as_ref().and_then(super::MetadataSections::floor).unwrap_or_else(|| self.head.catalog().fold().read_floor());
         let record = RecordBody {
             metadata: &tx.metadata, effects: &effects, text_erase: tx.text_erase(),
+            write_admission: tx.write_admission.as_ref(),
             text_writes: RecordTextWrites::Carried(tx.text_writes()), foreign_deadlines: &tx.foreign_deadlines, kept_owner: tx.kept_owner(),
             row_addresses: RecordRowAddresses::Replay(tx.appended.as_ref().and_then(|sections| sections.row_addresses.as_ref())),
             erase_by: receipt.erasure,
@@ -791,7 +793,13 @@ pub(super) fn resolve(
     input: Input<'_>, facts: &dyn rtdb_format::log_record::RecordFacts,
 ) -> Result<Resolved> {
     prepare(head, memory, set, input.request.adapter_submit().map(|(_, submit)| submit), facts, |view| {
-        super::decide::decide_request(view, input, adapter_receipt_retention)
+        let mut decision = super::decide::decide_request(view, input, adapter_receipt_retention)?;
+        if let super::decide::Decision::Append { tx, .. } = &mut decision
+            && tx.effects.iter().any(|effect| db_writer::application_event_table(effect).is_some())
+        {
+            tx.write_admission = input.authority.and_then(|authority| authority.admission).cloned();
+        }
+        Ok(decision)
     })
 }
 
@@ -855,6 +863,7 @@ pub(crate) fn prepare(
             };
             let record = RecordBody {
                 metadata: &tx.metadata, effects: &tx.effects, text_erase: None,
+                write_admission: tx.write_admission.as_ref(),
                 text_writes: RecordTextWrites::Author, foreign_deadlines: &tx.foreign_deadlines, kept_owner: tx.kept_owner(),
                 row_addresses: RecordRowAddresses::Author(receipt_keys.as_ref()), erase_by: tx.receipt.erasure,
             };

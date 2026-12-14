@@ -1032,3 +1032,7 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
         bound.spent + bound.headroom + bound.free = bound.max + bound.debt
         bound.refused implies bound.spent + bound.delta > bound.max
 }
+-- The admitted authority supplies write admission separately from canonical client input.
+-- A private authenticated owner section accompanies a committed transaction batch only when it has an actual application event.
+-- The resolved stage and the replayed stage attach the same evidence to each written application row event.
+-- Application evidence never becomes a second copy in the internal receipt row or in other bookkeeping.

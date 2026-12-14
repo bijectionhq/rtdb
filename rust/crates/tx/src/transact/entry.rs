@@ -19,6 +19,7 @@ use rtdb_fold_persisted::{
     sections::{RowAddresses, TextEraseCorrections, TextWriteUpdates, TxBatch},
 };
 use rtdb_history::{Entry, Section};
+use rtdb_format::event::EventAdmission;
 use rtdb_format::log_record::{RecordFacts};
 use rtdb_typed::generation_floor::GenerationFloors;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
@@ -390,6 +391,15 @@ fn writes_edep(effects: &[Effect]) -> bool {
 
 
 impl ResolvedTransact {
+    pub(super) fn check_write_admission(&self) -> Result<()> {
+        if self.write_admission.is_some() && (!self.effects.iter().any(|effect| super::db_writer::application_event_table(effect).is_some())
+            || matches!(self.receipt.outcome, super::Outcome::Refused { .. }))
+        {
+            return Err(invalid_record());
+        }
+        Ok(())
+    }
+
     pub fn custody_edep(&self) -> Option<u64> {
         self.metadata.custody_edep.map(|section| section.0)
     }
@@ -460,10 +470,14 @@ impl TransactionRecord {
     /// role in its `Xact` (R87 X.37.1).
     pub fn carried_payload(&self) -> Result<rtdb_format::log_record::TransactionPayload> {
         let Self::Tx(tx) = self;
+        tx.check_write_admission()?;
         let mut sections = Vec::new();
         let mut record = tx.clone();
         if let Some(stamp) = record.metadata.custody_edep.take() {
             sections.push(Framed::encode(&stamp)?.into_untyped());
+        }
+        if let Some(admission) = record.write_admission.take() {
+            sections.push(Framed::encode(&admission)?.into_untyped());
         }
         let payload = Self::Tx(record).encode()?;
         Ok(rtdb_format::log_record::TransactionPayload { payload: payload.to_vec(), sections })
@@ -478,12 +492,14 @@ impl TransactionRecord {
         })?;
         let entry = Entry::new(share.sections.to_vec())?;
         tx.metadata.custody_edep = entry.decode_section::<CustodyEdep>()?;
-        if let Some(section) = share.sections.iter().find(|section| section.family() != CustodyEdep::NAME) {
+        tx.write_admission = entry.decode_section::<EventAdmission>()?;
+        if let Some(section) = share.sections.iter().find(|section| !matches!(section.family(), CustodyEdep::NAME | EventAdmission::NAME)) {
             return Err(Anomaly::from_code(rtdb_value::errors::BEHIND_SCHEMA,
                 format!("Unknown cross-shard transaction section {}", section.family())));
         }
         tx.check_custody_edep()?;
         tx.check_custody_edep_binding()?;
+        tx.check_write_admission()?;
         Ok(Self::Tx(tx))
     }
 
@@ -492,11 +508,15 @@ impl TransactionRecord {
     /// record's metadata.
     pub fn entry(&self, sections: &MetadataSections) -> Result<Entry> {
         let Self::Tx(tx) = self;
+        tx.check_write_admission()?;
         if sections.metadata()? != tx.metadata {
             return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections must carry its record's metadata"));
         }
-        let batch = ResolvedTransact { metadata: Metadata::default(), appended: None, ..tx.clone() };
+        let batch = ResolvedTransact { metadata: Metadata::default(), write_admission: None, appended: None, ..tx.clone() };
         let mut entry = sections.encode()?;
+        if let Some(admission) = &tx.write_admission {
+            entry.push(Framed::encode(admission)?.into_untyped());
+        }
         let batch = TxBatch { payload: Self::Tx(batch).encode()?.to_vec(), objects: Vec::new() };
         entry.push(Framed::encode(&batch)?.into_untyped());
         Entry::new(entry)
@@ -525,7 +545,7 @@ impl EntryBatch {
         let Some(batch) = entry.decode_section::<TxBatch>()? else {
             if (entry.section(CustodyEdep::NAME).is_some() && entry.section(rtdb_history::lineage::Restored::NAME).is_none()
                     && entry.section(EdepHeadRestore::NAME).is_none())
-                || entry.section(OwnerCounterEdit::NAME).is_some()
+                || entry.section(OwnerCounterEdit::NAME).is_some() || entry.section(EventAdmission::NAME).is_some()
             {
                 return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An owner qualifier section requires its transaction batch"));
             }
@@ -547,6 +567,8 @@ impl EntryBatch {
         if let Some(bytes) = &tx.adapter_frame {
             crate::adapter::SubmitFrame::decode(bytes)?.check_metadata_digest(tx.metadata.submit_digest()?)?;
         }
+        tx.write_admission = entry.decode_section::<EventAdmission>()?;
+        tx.check_write_admission()?;
         tx.check_custody_edep()?;
         tx.check_custody_edep_binding()?;
         tx.appended = Some(sections);

@@ -1211,11 +1211,12 @@ use crate::transaction_api::{REQUIREMENT_FAILED, TIMED_TRANSACT, TRANSACT_REQUIR
 pub struct WriteAuthority<'a> {
     pub receipt_namespace: [u8; 32],
     pub labels: Option<&'a LabelScope>,
+    pub admission: Option<&'a rtdb_format::event::EventAdmission>,
 }
 
 impl WriteAuthority<'_> {
     pub fn all_labels(receipt_namespace: [u8; 32]) -> Self {
-        Self { receipt_namespace, labels: None }
+        Self { receipt_namespace, labels: None, admission: None }
     }
 }
 
@@ -1253,6 +1254,7 @@ pub struct ResolvedTransact {
     metadata: Metadata,
     effects: Vec<Effect>,
     dated_units: Vec<DatedUnitAdmission>,
+    write_admission: Option<rtdb_format::event::EventAdmission>,
     receipt_namespace: Option<[u8; 32]>,
     admitted_at: Timestamp,
     census_moment: Timestamp,

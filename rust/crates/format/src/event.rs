@@ -11,6 +11,7 @@ use rtdb_value::{
     id::{Iid, TableRef},
     logical::LogicalType,
     ordered::StructFields,
+    schema::{Schema, SchemaId},
     time::{EventHeader, EventOp, EventOrigin, EventPosition, Interval},
     timestamp::Timestamp,
     value::Value,
@@ -152,6 +153,16 @@ impl EventAdmission {
     }
 
     pub fn encoded(&self) -> &[u8] { &self.0 }
+}
+
+impl Schema for EventAdmission {
+    const NAME: &'static str = "rtdb.format.WriteAdmission";
+    // SHA-256 of `rtdb.format.WriteAdmission/v1\0rtdb.admission.v1.WriteAdmission`.
+    const ID: SchemaId = SchemaId(*b"\xca\x2f\xc4\x06\xe8\x65\xe6\xf4\xc3\x32\x0b\xf5\x6c\x8b\xc8\x02\x1e\x4f\x1b\xee\xbb\x62\xc6\xa9\x30\xfb\x0b\x6d\x67\xec\x0d\xe9");
+
+    fn encode(&self) -> Result<Vec<u8>> { Ok(self.encoded().to_vec()) }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> { Self::from_encoded(bytes) }
 }
 
 impl std::fmt::Debug for EventAdmission {

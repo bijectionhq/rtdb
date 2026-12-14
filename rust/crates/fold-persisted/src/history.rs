@@ -6,6 +6,7 @@
 mod address_history;
 mod clearance;
 use rtdb_value::coord::HOME_OWNER;
+use rtdb_format::event::EventAdmission;
 use clearance::TotalClearance;
 mod addresses;
 mod definitions;
@@ -167,6 +168,7 @@ enum IndexFamily {
     FlushCut(FlushCut),
     SketchesDropped(SketchesDropped),
     TxBatch(TxBatch),
+    WriteAdmission,
     RowAddresses(RowAddresses),
     TableDefinitions(TableDefinitions),
     ScopedHoldEdit(ScopedHoldEdit),
@@ -200,6 +202,10 @@ impl IndexFamily {
             FlushCut::NAME => Ok(Some(Self::FlushCut(section.decode()?))),
             SketchesDropped::NAME => Ok(Some(Self::SketchesDropped(section.decode()?))),
             TxBatch::NAME => Ok(Some(Self::TxBatch(section.decode()?))),
+            EventAdmission::NAME => {
+                section.decode::<EventAdmission>()?;
+                Ok(Some(Self::WriteAdmission))
+            }
             RowAddresses::NAME => Ok(Some(Self::RowAddresses(section.decode()?))),
             TableDefinitions::NAME => Ok(Some(Self::TableDefinitions(section.decode()?))),
             ScopedHoldEdit::NAME => Ok(Some(Self::ScopedHoldEdit(section.decode()?))),
@@ -235,6 +241,7 @@ impl IndexHead {
         FlushCut::NAME,
         SketchesDropped::NAME,
         TxBatch::NAME,
+        EventAdmission::NAME,
         RowAddresses::NAME,
         TableDefinitions::NAME,
         ScopedHoldEdit::NAME,
@@ -548,7 +555,7 @@ impl IndexHead {
             }
             IndexFamily::RowAddresses(record) => self.record_row_addresses(record)?,
             IndexFamily::CatalogPublish(_) | IndexFamily::Removed(_) | IndexFamily::SketchesDropped(_)
-            | IndexFamily::TxBatch(_) => {}
+            | IndexFamily::TxBatch(_) | IndexFamily::WriteAdmission => {}
             IndexFamily::FlushCut(cut) => self.catalog.flush_cut(cut),
             IndexFamily::TableDefinitions(TableDefinitions { floor, defines }) => {
                 self.fold_table_definitions(defines, floor)?;
@@ -1038,6 +1045,9 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         }
         if entry.section(OwnerCounterEdit::NAME).is_some() && entry.section(TxBatch::NAME).is_none() {
             return Err(invalid("Owner counter adds require their ordered transaction batch"));
+        }
+        if entry.section(EventAdmission::NAME).is_some() && entry.section(TxBatch::NAME).is_none() {
+            return Err(invalid("Write admission requires its ordered transaction batch"));
         }
         if entry.section(CustodyEdep::NAME).is_some()
             && (entry.section(TxBatch::NAME).is_some() == entry.section(Restored::NAME).is_some())

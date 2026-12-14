@@ -611,6 +611,7 @@ pub(crate) struct Staged {
 pub(crate) struct RecordBody<'a> {
     pub(crate) metadata: &'a super::Metadata,
     pub(crate) effects: &'a [Effect],
+    pub(crate) write_admission: Option<&'a rtdb_format::event::EventAdmission>,
     pub(crate) text_erase: Option<&'a TextEraseCorrections>,
     pub(crate) text_writes: RecordTextWrites<'a>,
     pub(crate) row_addresses: RecordRowAddresses<'a>,
@@ -732,7 +733,7 @@ fn stage_over(
     base: &HeadState, catalog: &TableCatalog, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: Option<ReceiptRow>,
     floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
-    let RecordBody { metadata, effects, text_erase, text_writes, row_addresses: address_source, foreign_deadlines, kept_owner, erase_by } = record;
+    let RecordBody { metadata, effects, write_admission, text_erase, text_writes, row_addresses: address_source, foreign_deadlines, kept_owner, erase_by } = record;
     let erase_by = || erase_by.ok_or_else(super::invalid_record);
     let adapter_batch = adapter_frame.is_some();
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
@@ -872,6 +873,9 @@ fn stage_over(
                 buffer.declare_placement(table.clone(), placement.clone())?;
             }
             Effect::CensusIndex { table, rows } => reindexed.push((table, rows)),
+        }
+        if let Some(admission) = write_admission && let Some(table) = application_event_table(effect) {
+            buffer.record_last_write_admission(table, admission)?;
         }
         if address_admitted && let Some((table, header)) = addressed_event(&buffer, effect)?
         {
@@ -1041,6 +1045,16 @@ fn stage_over(
     sections.text_erase = evidence.cloned();
     let write = write.with_index(index);
     Ok(Staged { write: Arc::new(write.with_automatic_expiries(automatic_expiries)), meta: Arc::new(meta), sections })
+}
+
+pub(super) fn application_event_table(effect: &Effect) -> Option<&TableRef> {
+    let table = match effect {
+        Effect::Put { table, .. } | Effect::Delete { table, .. } | Effect::DeletePlaced { table, .. }
+        | Effect::Erase { table, .. } | Effect::EraseIid { table, .. } => table,
+        _ => return None,
+    };
+    (!matches!(table.schema.as_str(), "rtdb" | "store" | "xt" | "information_schema" | "pg_catalog")
+        && *table != receipts_table()).then_some(table)
 }
 
 /// The payload-free address and original writer identity of the row event just staged by this effect.

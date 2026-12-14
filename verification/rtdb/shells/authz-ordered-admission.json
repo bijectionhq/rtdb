@@ -1,0 +1,38 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
+      "require": {
+        "the ordered decision takes admission only from trusted authority and actual application effects": "(?s)let mut decision = super::decide::decide_request\\(view, input, adapter_receipt_retention\\)\\?;\\s*if let super::decide::Decision::Append \\{ tx, \\.\\. \\} = &mut decision\\s*&& tx\\.effects\\.iter\\(\\)\\.any\\(\\|effect\\| db_writer::application_event_table\\(effect\\)\\.is_some\\(\\)\\)\\s*\\{\\s*tx\\.write_admission = input\\.authority\\.and_then\\(\\|authority\\| authority\\.admission\\)\\.cloned\\(\\);",
+        "the ordered stage and replay stage each use the record admission": "(?s)fn publish\\(.*?write_admission: tx\\.write_admission\\.as_ref\\(\\),.*?fn prepare\\(.*?write_admission: tx\\.write_admission\\.as_ref\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/entry.rs"
+      ],
+      "require": {
+        "admission is authenticated by the application entry without changing its transaction batch": "(?s)let batch = ResolvedTransact \\{ metadata: Metadata::default\\(\\), write_admission: None, appended: None, \\.\\.tx\\.clone\\(\\) \\};.*?if let Some\\(admission\\) = &tx\\.write_admission \\{\\s*entry\\.push\\(Framed::encode\\(admission\\)\\?\\.into_untyped\\(\\)\\);.*?entry\\.push\\(Framed::encode\\(&batch\\)\\?\\.into_untyped\\(\\)\\);",
+        "only an authenticated entry or owner share opens recorded admission": "(?s)pub\\(crate\\) fn from_share\\(.*?tx\\.write_admission = entry\\.decode_section::<EventAdmission>\\(\\)\\?;.*?tx\\.check_write_admission\\(\\)\\?;.*?pub fn read\\(entry: &Entry.*?tx\\.write_admission = entry\\.decode_section::<EventAdmission>\\(\\)\\?;\\s*tx\\.check_write_admission\\(\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
+        "stage stamps only application events and excludes engine bookkeeping": "(?s)if let Some\\(admission\\) = write_admission && let Some\\(table\\) = application_event_table\\(effect\\) \\{\\s*buffer\\.record_last_write_admission\\(table, admission\\)\\?;.*?fn application_event_table\\(.*?\\&\\& \\*table != receipts_table\\(\\)\\)\\.then_some\\(table\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "a write admission section cannot be replayed as a standalone operation": "if entry\\.section\\(EventAdmission::NAME\\)\\.is_some\\(\\) && entry\\.section\\(TxBatch::NAME\\)\\.is_none\\(\\) \\{\\s*return Err\\(invalid\\(\"Write admission requires its ordered transaction batch\"\\)\\);"
+      }
+    }
+  ]
+}

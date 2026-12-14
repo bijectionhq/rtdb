@@ -117,6 +117,7 @@ impl Scope {
         WriteAuthority {
             labels: Some(&self.labels),
             receipt_namespace: self.namespace,
+            admission: None,
         }
     }
 }

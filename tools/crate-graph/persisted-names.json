@@ -292,6 +292,11 @@
    "type": "Record",
    "schema_id": "bytes:52544442207368617264206f7065726174696f6e2073656374696f6e20763100"
   },
+  "rtdb.format.WriteAdmission": {
+   "crate": "rtdb-format",
+   "type": "EventAdmission",
+   "schema_id": "bytes:ca2fc406e865e6f4c3320bf56c8bc8021e4f1beebb62c6a930fb0b6d67ec0de9"
+  },
   "rtdb.history.Birth": {
    "crate": "rtdb-history",
    "type": "Birth",
