@@ -273,9 +273,11 @@ async fn a_parked_database_wakes_on_another_node_with_every_write() {
     let first = cell.start_node().await.unwrap();
     let second = cell.start_node().await.unwrap();
     let db = cell.create("orders", &first).await.unwrap();
+    let session = first.session(db).await.unwrap();
     first.put(db, &[(1, "parked")]).await.unwrap();
 
     first.park(db).await.unwrap();
+    drop(session);
     assert!(matches!(head(&first, db).await, Head::Cold(..)), "the park sealed a Cold head");
     assert!(first.agent().residency().held_databases().is_empty(), "the parking node no longer writes it");
 
@@ -728,10 +730,12 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { segment_lifetime: Some(Duration::from_secs(2)), ..NodeOptions::default() }).await.unwrap();
     let parent = cell.create("parent", &node).await.unwrap();
+    let session = node.session(parent).await.unwrap();
     node.put(parent, &[(1, "personal"), (2, "kept")]).await.unwrap();
     let (Head::Hot { segment: logged, genesis, .. }, _) = node.head_version(parent).await.unwrap() else { panic!("the write woke it") };
     let written = cut().await;
     let (child, _) = node.fork(parent, "child", None, None).await.unwrap();
+    drop(session);
 
     let (backup, units) = cell.backup_units().await;
 
@@ -1122,6 +1126,7 @@ async fn pin_expiry_on_a_parked_database_collects_its_family_once_by_witnessed_t
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
     let founder = cell.create("founder", &node).await.unwrap();
+    let session = node.session(founder).await.unwrap();
     node.put(founder, &[(1, "pinned")]).await.unwrap();
     let mut family = vec![founder];
     for child in ["child-one", "child-two"] {
@@ -1129,6 +1134,7 @@ async fn pin_expiry_on_a_parked_database_collects_its_family_once_by_witnessed_t
         family.push(db);
     }
     node.park(founder).await.unwrap();
+    drop(session);
     let mut before = Vec::new();
     for db in &family {
         let (head, version) = node.head_version(*db).await.unwrap();
@@ -1223,12 +1229,12 @@ async fn a_session_reads_on_across_a_roll_on_its_node() {
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { segment_lifetime: Some(Duration::from_secs(2)), ..NodeOptions::default() }).await.unwrap();
     let db = cell.create("orders", &node).await.unwrap();
+    let session = node.session(db).await.unwrap();
     node.put(db, &[(1, "kept")]).await.unwrap();
     let (Head::Hot { segment: s1, .. }, _) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
     let serving = node.serving_scope(db).await.unwrap();
     let writer_epoch = serving.r#ref.writer_epoch;
     let cut = node.adapter_read_at_head(db, writer_epoch).await.unwrap();
-    let session = node.session(db).await.unwrap();
     let kept = docs(&[(1, "kept")]);
     let mut rolled_at = None;
     for _ in 0..500 {
@@ -2047,8 +2053,10 @@ async fn a_dropped_parent_is_reclaimed_around_what_its_live_fork_child_still_rea
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
     let parent = cell.create("parent", &node).await.unwrap();
+    let session = node.session(parent).await.unwrap();
     node.put(parent, &[(1, "inherited")]).await.unwrap();
     let (child, _) = node.fork(parent, "child", None, None).await.unwrap();
+    drop(session);
     node.put(parent, &[(2, "parent only")]).await.unwrap();
     let (Head::Hot { segment, .. }, _) = node.head_version(parent).await.unwrap() else { panic!("the write woke the parent") };
 
@@ -2581,10 +2589,12 @@ async fn a_suspended_parent_replays_a_prepared_fork_and_refuses_a_fresh_fork() {
     let child = Db(uuid::Uuid::new_v4());
     let prepared = node.acts().prepare_fork(child, fork.clone()).await.unwrap();
 
+    let session = node.session(parent).await.unwrap();
     node.put(parent, &[(2, "parent only")]).await.unwrap();
     let epoch = node.serving_scope(parent).await.unwrap().r#ref.writer_epoch;
     let id = SuspensionId { database_id: parent.0, writer_epoch: epoch, retry_key: vec![7; 16] };
     assert!(matches!(node.suspend(parent, id).await.unwrap(), LifecycleOutcome::Suspended { .. }));
+    drop(session);
 
     assert_eq!(node.acts().prepare_fork(child, fork.clone()).await.unwrap(), prepared);
     let fresh = Db(uuid::Uuid::new_v4());
@@ -2608,7 +2618,7 @@ async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
     let parent = cell.create("root", &node).await.unwrap();
-    node.wake(parent).await.unwrap();
+    let issuer = node.session(parent).await.unwrap();
     let writer = node.agent().seats().held(parent).unwrap();
     let table = TableName::new("app", "rows").unwrap();
     let put = |id: u8| Mutation::Put {
@@ -2636,15 +2646,18 @@ async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
     }), put(1)]).await;
     let (parked, _) = node.fork(parent, "parked", None, None).await.unwrap();
     let (suspended, _) = node.fork(parent, "suspended", None, None).await.unwrap();
+    let parked_session = node.session(parked).await.unwrap();
+    let suspended_session = node.session(suspended).await.unwrap();
     for (member, row) in [(parked, 2), (suspended, 3)] {
-        node.wake(member).await.unwrap();
         let member_writer = node.agent().seats().held(member).unwrap();
         submit(member_writer.handle(), 1, vec![put(row)]).await;
     }
     node.park(parked).await.unwrap();
+    drop(parked_session);
     let epoch = node.serving_scope(suspended).await.unwrap().r#ref.writer_epoch;
     let suspension = SuspensionId { database_id: suspended.0, writer_epoch: epoch, retry_key: vec![9; 16] };
     assert!(matches!(node.suspend(suspended, suspension).await.unwrap(), LifecycleOutcome::Suspended { .. }));
+    drop(suspended_session);
     assert!(matches!(head(&node, parked).await, Head::Cold(..)));
     assert!(matches!(head(&node, suspended).await, Head::Cold(..)));
 
@@ -2654,6 +2667,7 @@ async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
     // SHARD-v2 R53: nothing wakes either member. The issuer's erase job claims the family window, rewrites every member's
     // files from durable roots and settles the receipt; no member resolves the erase (guessed fixture: unrun).
     node.checkpoint(parent).await.unwrap();
+    drop(issuer);
     let log = node.log().database(parent.0);
     let reader = node.storage().recorded_reader_at_head(log.clone(), log.head().await.unwrap()).await.unwrap();
     let reader = DatabaseHandle::open(std::sync::Arc::new(reader));
