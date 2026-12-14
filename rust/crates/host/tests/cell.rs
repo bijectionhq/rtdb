@@ -1923,6 +1923,7 @@ async fn an_append_in_flight_while_a_fork_rolls_the_parent_is_never_lost() {
     }).await.unwrap();
     let parent = cell.create("parent", &node).await.unwrap();
     node.put(parent, &[(1, "one")]).await.unwrap();
+    node.seats().held(parent).unwrap().maintenance().retained_root(None).await.unwrap();
     tokio::time::sleep(Duration::from_millis(2200)).await;
 
     let key = uuid::Uuid::new_v4().into_bytes();
@@ -1994,6 +1995,7 @@ async fn concurrent_appends_while_a_fork_rolls_the_parent_each_land_exactly_once
     }).await.unwrap();
     let parent = cell.create("parent", &node).await.unwrap();
     node.put(parent, &[(1, "one")]).await.unwrap();
+    node.seats().held(parent).unwrap().maintenance().retained_root(None).await.unwrap();
     tokio::time::sleep(Duration::from_millis(2200)).await;
 
     let keys: [[u8; 16]; 4] = std::array::from_fn(|_| uuid::Uuid::new_v4().into_bytes());
