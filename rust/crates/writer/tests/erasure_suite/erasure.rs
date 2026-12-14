@@ -1741,9 +1741,7 @@ async fn a_derived_file_published_after_a_patch_stays_in_the_view_is_built_once_
     cell.at(1_000);
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    writer.transact(put(1, 1, "erased first")).await.unwrap();
-    writer.transact(put(2, 2, "erased second")).await.unwrap();
-    writer.transact(put(3, 3, "kept")).await.unwrap();
+    writer.transact(put_many(1, 1..=3)).await.unwrap();
     writer.retained_root(None).await.unwrap();
     let [data]: [Stored; 1] = published_data(&writer).await.try_into().ok().expect("one source file before the erase");
     build_history(&cell, &mut writer).await;
@@ -1777,8 +1775,7 @@ async fn an_erase_pass_whose_audit_budget_is_spent_still_patches_a_patch_page_it
     cell.at(1_000);
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    writer.transact(put(1, 1, "erased first")).await.unwrap();
-    writer.transact(put(2, 2, "erased second")).await.unwrap();
+    writer.transact(put_many(1, 1..=2)).await.unwrap();
     writer.retained_root(None).await.unwrap();
     let [data]: [Stored; 1] = published_data(&writer).await.try_into().ok().expect("one source file before the erase");
     cell.at(2_000);
