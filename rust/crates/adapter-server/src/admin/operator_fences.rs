@@ -7,7 +7,7 @@ use rtdb_cell::control::ControlPlane;
 use tonic::{Request, Response, Status, body::Body, server::NamedService};
 use tonic_prost::ProstCodec;
 
-use crate::protocol::{RefusalEffect, fences, status::{status_from_anomaly, unsupported_status}};
+use crate::protocol::{Verb, fences, status::{status_from_verb_anomaly, unsupported_status}};
 
 
 #[derive(Clone)]
@@ -24,7 +24,7 @@ impl OperatorFences {
         let namespace = fences::operator_namespace(&request)?;
         let proposal = fences::proposal(&request)?;
         let swap = plane.force_swap_fence_lineage(namespace, &proposal).await
-            .map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;
+            .map_err(|error| status_from_verb_anomaly(Verb::SwapFenceLineage, error, true))?;
         Ok(Response::new(fences::reply(swap)))
     }
 

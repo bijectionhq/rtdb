@@ -86,7 +86,7 @@ impl AdminService {
         request.database_id.as_deref().map(database_id).transpose()?;
         let created = admitted.cancellation().run_until_cancelled(lifecycle.create_installation(request, &actor)).await
             .ok_or_else(|| cancelled_status(RefusalEffect::MayHaveApplied))?
-            .map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;
+            .map_err(|error| crate::protocol::status::status_from_verb_anomaly(crate::protocol::Verb::CreateInstallation, error, true))?;
         Ok(Response::new(created))
     }
 
@@ -96,7 +96,7 @@ impl AdminService {
         let (lifecycle, actor) = self.admit(&admitted, InstallationAdminAction::Delete { installation: &request.installation })?;
         let proof = admitted.cancellation().run_until_cancelled(lifecycle.delete_installation(request, &actor)).await
             .ok_or_else(|| cancelled_status(RefusalEffect::MayHaveApplied))?
-            .map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;
+            .map_err(|error| crate::protocol::status::status_from_verb_anomaly(crate::protocol::Verb::DeleteInstallation, error, true))?;
         Ok(Response::new(proof))
     }
 }

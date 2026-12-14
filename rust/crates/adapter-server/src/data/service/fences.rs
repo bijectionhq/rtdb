@@ -38,7 +38,7 @@ impl DataService {
         run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
         let effect = relay_effect(Verb::SwapFenceLineage);
         let swap = run(&admitted, heads.swap_fence_lineage(&proposal, call.database().placed()), effect)
-            .await?.map_err(|error| status_from_anomaly(error, effect))?;
+            .await?.map_err(|error| crate::protocol::status::status_from_verb_anomaly(Verb::SwapFenceLineage, error, true))?;
         Ok(Response::new(crate::protocol::fences::reply(swap)))
     }
 

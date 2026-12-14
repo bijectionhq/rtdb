@@ -14,7 +14,7 @@ use std::{
 use futures::StreamExt;
 use rtdb_net::NetStream;
 use crate::admin::grant_roots::{self, GrantRootAdmin};
-use crate::protocol::status::{RefusalEffect, internal_status, status_from_anomaly};
+use crate::protocol::status::{RefusalEffect, internal_status};
 
 use rtdb_adapter_api::admin_paths;
 use rtdb_cell::control::ControlPlane;
@@ -65,7 +65,7 @@ impl RootAdminService {
         let principal = request.principal.as_slice().try_into()
             .map_err(|_| rtdb_adapter_api::status::invalid_request_status("A terminal revocation needs a 32-byte principal"))?;
         let revocation_id = control.revoke_principal(principal).await
-            .map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;
+            .map_err(|error| crate::protocol::status::status_from_verb_anomaly(crate::protocol::Verb::RevokePrincipal, error, true))?;
         Ok(Response::new(proto::PrincipalRevoked {
             principal: request.principal,
             revocation_id: revocation_id.into_bytes().to_vec(),

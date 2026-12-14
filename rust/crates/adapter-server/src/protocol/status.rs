@@ -398,6 +398,20 @@ pub fn status_from_anomaly(error: Anomaly, effect: RefusalEffect) -> Status {
     )
 }
 
+/// Convert an [`Anomaly`] for `verb` into a `tonic::Status`, deriving its refusal effect from
+/// `(verb, reason, after_handoff)` while honoring `prior_use_unknown()`.
+pub fn status_from_verb_anomaly(verb: Verb, error: Anomaly, after_handoff: bool) -> Status {
+    let reason = reason_for_anomaly(&error);
+    let effect = anomaly_effect(&error, effect_for(verb, &reason, after_handoff));
+    let base = rtdb_wire::grpc::anomaly(error);
+    status_with_metadata(
+        base.code(),
+        base.message().to_owned(),
+        Refusal::new(reason, effect),
+        base.metadata().clone(),
+    )
+}
+
 /// Ensure an externally constructed `tonic::Status` (from gRPC admission, auth, wire helpers,
 /// or peer transport) carries an encoded typed [`Refusal`] in its details.
 ///
