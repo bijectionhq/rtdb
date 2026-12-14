@@ -697,3 +697,13 @@ invariant ScopedCredentialEnforcesScope {
 -- The current authority observation must cover the recorded position in the same authority stream and incarnation.
 -- Either a matching actor tombstone or a matching admitting-authority tombstone refuses the reaction with its definite typed revocation outcome.
 -- A rebind refusal established by authenticated original-birth absence and a reaction revocation refusal are definite.
+
+-- Control records the new authority's stream incarnation and every old authority's complete inventory before completing the cut.
+-- An empty family includes authenticated complete scan evidence.
+-- Each inventory item binds the exact owner, resource and immutable predecessor that the closure must settle.
+-- Each legacy holder has an exact terminal fence.
+-- Each terminal revocation and prior fold is imported or quarantined.
+-- Each successor owner installs the authenticated predecessor containing the required imports and quarantines before activation.
+-- A conditional update advances Closing to Active on the same recorded plan and the complete matching evidence.
+-- An owner reopening the active authority must prove the same cell, incarnation and installed predecessor.
+-- A different plan cannot reopen or replace the active cut.

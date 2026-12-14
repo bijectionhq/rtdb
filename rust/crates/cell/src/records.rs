@@ -32,6 +32,7 @@ use rtdb_standing::{SuspensionCut, SuspensionId};
 use crate::pool_envelope::PoolClass;
 
 pub(crate) mod control_members;
+mod authority_cut;
 mod drop;
 mod fork;
 mod founder_authority;
@@ -162,6 +163,8 @@ pub enum ControlFamily {
     TerminalPrincipalRevocation,
     /// Control's original birth for one full retry key in an authenticated principal's namespace.
     PrincipalReceiptBirth,
+    /// The nondeletable authority cut and its verified closure evidence for one cell.
+    AuthorityCut,
     /// Control-signed authority for a founder family.
     FounderAuthority,
     FounderTrust,
@@ -180,7 +183,7 @@ pub enum ControlFamily {
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 43] = [
+    pub const ALL: [Self; 45] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,
@@ -217,6 +220,7 @@ impl ControlFamily {
         Self::GrantRoots,
         Self::TerminalPrincipalRevocation,
         Self::PrincipalReceiptBirth,
+        Self::AuthorityCut,
         Self::FounderAuthority,
         Self::FounderTrust,
         Self::PoolSigner,
@@ -291,6 +295,9 @@ impl ControlFamily {
             ),
             Self::PrincipalReceiptBirth => RegisterFamily::new(
                 GrantClass::CellControlOnly, WriteDiscipline::CreateThenDelete, OWNER, "principal-receipt-birth", 1,
+            ),
+            Self::AuthorityCut => RegisterFamily::new(
+                GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "authority-cut", 1,
             ),
             Self::FounderAuthority => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "founder-authority", 3),
             Self::FounderTrust => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "founder-trust", 1),

@@ -928,8 +928,8 @@ class ShellTests(unittest.TestCase):
             ("unreadable or mismatched Control rows give no evidence of vacancy",
              "return Err(unknown_birth());", "return Ok(None);"),
             ("the protected peer checks the live data node before reading or binding",
-             "self.plane.require_live_node(&peer, &pool).await?;\n        self.plane.desk.records().receipt_birth",
-             "self.plane.desk.records().receipt_birth"),
+             "self.plane.require_live_node(&peer, &pool).await?;\n        let cell = self.plane.desk.cell();",
+             "let cell = self.plane.desk.cell();"),
             ("only Control has direct access to private cell registers",
              "(Node | Follower | Worker | Ingress, CellControlOnly) => Grant::NONE,",
              "(Node | Follower | Worker | Ingress, CellControlOnly) => Grant::read(Scope),"),
@@ -2456,6 +2456,35 @@ class ShellTests(unittest.TestCase):
              "index_of(rtdb_format::event::WRITE_ADMISSION_FIELD).is_err()"),
         ):
             self.check_rejected_replacements("authz-event-custody", law, original, (mutant,))
+
+    def test_authority_cut_mutants(self):
+        self.check_rejected_replacements(
+            "authz-receipt-birth", "the protected peer checks the live data node before reading or binding",
+            "records.require_active_authority_cut(cell).await.map_err(Anomaly::with_prior_use_unknown)?;", ("",),
+        )
+        for law, original, mutant in (
+            ("the authority transition is in one nondeletable Control-only register",
+             'WriteDiscipline::Cas, OWNER, "authority-cut", 1',
+             'WriteDiscipline::CasThenDelete, OWNER, "authority-cut", 1'),
+            ("the old inventory requires a complete scan of every family",
+             "!Family::ALL.iter().all(|family| self.complete_scans.get(family).is_some_and(nonzero))",
+             "!self.complete_scans.values().all(nonzero)"),
+            ("terminal revocations and folds can only be imported or quarantined",
+             "&& !matches!(family, Family::Revocations | Family::RevocationFolds)", ""),
+            ("activation validates the matching inventory including fenced holders",
+             "!self.legacy.iter().map(|(item, _)| item).eq(plan.legacy.iter())", "false"),
+            ("activation validates the matching inventory including fenced holders",
+             "Self::Fenced(proof) => family.holder() && nonzero(&proof)", "Self::Fenced(proof) => nonzero(&proof)"),
+            ("the same plan and installed successor predecessors precede the activation CAS",
+             "Some(CutState::Closing { plan: current }) if current == plan => {",
+             "Some(CutState::Closing { .. }) => {"),
+            ("the same plan and installed successor predecessors precede the activation CAS",
+             "!self.installed.iter().map(|(owner, _)| owner).eq(plan.successor_owners.iter())", "false"),
+            ("an active epoch reopens only against the exact authenticated successor predecessor",
+             "incarnation != plan.successor || closure.installed.binary_search(&(owner, restored_predecessor)).is_err()",
+             "incarnation != plan.successor"),
+        ):
+            self.check_rejected_replacements("authz-authority-cut", law, original, (mutant,))
 
     def test_initial_name_admission_mutants(self):
         for law, original, mutant in (

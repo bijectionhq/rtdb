@@ -40,6 +40,12 @@ Control accepts a receipt birth request only from a live certified data node, wh
 The register provider supplies authoritative point reads and atomic create-if-absent, including across simultaneous Control replicas.
 Deployment grants this directory's object access to Control and excludes it from pool-role listings.
 
+Each old owner authenticates the complete inventory of its authority, including empty scopes and recoverable backups.
+Each closure attestation identifies that inventory's exact predecessor and is issued only after the owner has durably fenced it, retired it, imported it, or put its unresolved state in quarantine.
+Each successor owner attests the exact installed predecessor with the required terminal and receipt imports.
+Opening the active cut after restore requires authenticated replay evidence through that installed predecessor.
+The provider's conditional write orders the cell's activation record across Control replicas.
+
 For F2, the owner supplies the exact birth, authority epoch and configured grant identity through its authenticated boundary.
 The compiled preimage proof covers field separation after encoding canonical authority, actor and coverage inputs.
 The separation of the resulting namespace addresses assumes collision resistance for both the field digests and the final digest.

@@ -1330,13 +1330,19 @@ impl ControlHandler {
     async fn receipt_birth(&self, peer: Certified, owner: ReceiptBirthOwner) -> Result<Option<ReceiptBirth>> {
         let pool = peer::data_pool(peer.scope.pool())?;
         self.plane.require_live_node(&peer, &pool).await?;
-        self.plane.desk.records().receipt_birth(self.plane.desk.cell(), &owner).await
+        let cell = self.plane.desk.cell();
+        let records = self.plane.desk.records();
+        records.require_active_authority_cut(cell).await.map_err(Anomaly::with_prior_use_unknown)?;
+        records.receipt_birth(cell, &owner).await
     }
 
     async fn bind_receipt_birth(&self, peer: Certified, owner: ReceiptBirthOwner, birth: ReceiptBirth) -> Result<ReceiptBirth> {
         let pool = peer::data_pool(peer.scope.pool())?;
         self.plane.require_live_node(&peer, &pool).await?;
-        self.plane.desk.records().bind_receipt_birth(self.plane.desk.cell(), owner, birth, &pool).await
+        let cell = self.plane.desk.cell();
+        let records = self.plane.desk.records();
+        records.require_active_authority_cut(cell).await.map_err(Anomaly::with_prior_use_unknown)?;
+        records.bind_receipt_birth(cell, owner, birth, &pool).await
     }
 
     async fn create_placed(&self, peer: Certified, order: ReceiptKey, request: PlacedCreate) -> Result<LifecycleOutcome> {
