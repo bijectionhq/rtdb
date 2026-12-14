@@ -2022,7 +2022,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
         ..Default::default()
     }).await.unwrap();
     let mut read = input("SELECT COUNT(*) FROM xt.indexes WHERE name = 'events_by_partition' \
-        AND table = 'public.events' AND kind = 'ordered-index' AND columns = ARRAY['partition_key', 'sequence_no']");
+        AND \"table\" = 'public.events' AND kind = 'ordered-index' AND columns = ARRAY['partition_key', 'sequence_no']");
     read.source.as_mut().unwrap().at = Some(v1::At { selection: first.basis.clone().map(Selection::AtLeast) });
     let (rows, trailer) = query(&mut client, read).await;
     assert_eq!(ints(&rows), [1]);
@@ -2053,7 +2053,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
         ..Default::default()
     }).await.unwrap();
     assert!(matches!(ranked.outcome, Some(v1::receipt::Outcome::Then(()))));
-    let mut read = input("SELECT COUNT(*) FROM xt.indexes WHERE table = 'public.events' AND (
+    let mut read = input("SELECT COUNT(*) FROM xt.indexes WHERE \"table\" = 'public.events' AND (
         (name = 'events_text' AND kind = 'search' AND columns = ARRAY['body'])
         OR (name = 'events_places' AND kind = 'spatial' AND columns = ARRAY['geometry'])
         OR (name = 'events_vectors' AND kind = 'vector' AND columns = ARRAY['embedding']))");
@@ -2070,7 +2070,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
         ops: vec![declare_index("events_by_sequence", &["sequence_no", "partition_key"])],
         ..Default::default()
     }).await.unwrap();
-    let mut read = input("SELECT COUNT(*) FROM xt.indexes WHERE table = 'public.events' AND kind = 'ordered-index'");
+    let mut read = input("SELECT COUNT(*) FROM xt.indexes WHERE \"table\" = 'public.events' AND kind = 'ordered-index'");
     read.source.as_mut().unwrap().at = Some(v1::At { selection: second.basis.map(Selection::AtLeast) });
     assert_eq!(ints(&query(&mut client, read.clone()).await.0), [2]);
     read.source.as_mut().unwrap().at = Some(v1::At { selection: first.basis.map(Selection::Exactly) });

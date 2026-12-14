@@ -258,7 +258,8 @@ async fn query_ticket_keeps_an_empty_cut_and_the_original_clock() {
     let mut client = Client::connect(&running.server, None).await;
     let clock = client.info("SELECT CURRENT_TIMESTAMP(6) AS held_clock", None).await;
     let before = client.redeem(&clock).await;
-    let query = "SELECT count(*) AS n FROM xt.txs FOR ALL VALID_TIME";
+    let query = "SELECT count(*) AS n FROM information_schema.tables \
+        WHERE table_schema = 'public' AND table_name = 'docs'";
     let empty = client.info(query, None).await;
     client.update("INSERT INTO docs (_id,n) VALUES (1,10)", None).await;
     let replayed = client.redeem(&clock).await;
