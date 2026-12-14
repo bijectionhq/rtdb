@@ -1973,6 +1973,18 @@ mod tests {
     }
 
     #[test]
+    fn frozen_reaction_withdrawal_bytes_require_an_interest_id() {
+        let interest = uuid::Uuid::from_bytes([7; 16]);
+        let input = Mutation::Reaction(rtdb_typed::submit::reaction::ReactionMutation::Withdraw(interest));
+        let frozen = b"\x6a\x14\x12\x12\x0a\x10\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07";
+        assert_eq!(mutation(&input).encode_to_vec().as_slice(), frozen);
+        assert_eq!(mutation_of(proto::Mutation::decode(frozen.as_slice()).unwrap()).unwrap(), input);
+
+        let absent = proto::Mutation::decode(b"\x6a\x02\x12\x00".as_slice()).unwrap();
+        assert_eq!(mutation_of(absent).unwrap_err().code, crate::errors::INVALID_FAMILY_RECORD);
+    }
+
+    #[test]
     fn reaction_mutations_round_trip_in_the_canonical_request() {
         use rtdb_value::cell::KeyHashRange;
         use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{ReactionInterest, ReactionMutation}};

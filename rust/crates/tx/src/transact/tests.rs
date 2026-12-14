@@ -32,6 +32,41 @@ fn a_stored_receipt_survives_its_row_encoding() {
 }
 
 #[test]
+fn frozen_stored_receipt_bytes_preserve_an_occupied_redacted_key() -> Result<()> {
+    use rtdb_format::log_record::AlignedRecordFacts;
+
+    let mut original = stored(&[4; 16]);
+    original.receipt.erasure = None;
+    let frozen = hex_bytes(concat!(
+        "0a300a1004040404040404040404040404040404",
+        "12140a10070707070707070707070707070707071003183c22020a002800",
+        "12200909090909090909090909090909090909090909090909090909090909090909",
+        "1a200101010101010101010101010101010101010101010101010101010101010101",
+    ));
+    assert_eq!(original.encode()?, frozen);
+    assert_eq!(StoredReceipt::decode(&frozen, original.anchor, &AlignedRecordFacts)?.receipt, original.receipt);
+    let mut redacted = frozen;
+    redacted.drain(50..84);
+    let decoded = StoredReceipt::decode(&redacted, original.anchor, &AlignedRecordFacts)?;
+    assert_eq!(decoded.receipt, original.receipt);
+    assert_eq!(decoded.fingerprint.digest(), None);
+    assert_eq!(decoded.encode()?, redacted);
+    redacted.extend_from_slice(&[0x22, 32]);
+    redacted.extend_from_slice(&[5; 32]);
+    assert_eq!(StoredReceipt::decode(&redacted, original.anchor, &AlignedRecordFacts).unwrap_err().code, invalid_record().code);
+    Ok(())
+}
+
+#[test]
+fn frozen_fence_families_keep_their_descriptor_ids() {
+    use rtdb_fold_persisted::history::{FenceEdits, FenceFloors};
+    use rtdb_value::schema::Schema;
+
+    assert_eq!(FenceEdits::ID.0.as_slice(), hex_bytes("cfe47897661854eae22ed0dce43b35762bfbd6b87c50a3d63203eb7cacb95144"));
+    assert_eq!(FenceFloors::ID.0.as_slice(), hex_bytes("0b4c7c026411b7a1da853dfc79ecdec7e2e0ce16ee9a18ed5b480d990855d38e"));
+}
+
+#[test]
 fn a_receipt_row_fills_every_declared_receipts_column_under_its_lookup_id() {
     let row = stored(&[4; 16]).row(Some([1; 32])).unwrap();
     let id = row.id();
@@ -148,6 +183,11 @@ fn a_trust_batch_opens_its_exact_singleton_bytes_as_an_untimed_observation() -> 
         "0101010101010101010101010101010101010101010101010101010101010101",
         "1a1002020202020202020202020202020202",
     )).as_slice());
+    let wrong_id = rtdb_value::schema::SchemaId([0x42; 32]);
+    let wrong = Entry::new(vec![rtdb_value::schema::Framed::from_parts(
+        TxBatch::NAME.into(), wrong_id, section.bytes().to_vec(),
+    )])?;
+    assert_eq!(EntryBatch::read(&wrong, &AlignedRecordFacts).unwrap_err().code, rtdb_value::errors::BEHIND_SCHEMA);
     assert!(matches!(EntryBatch::read(&entry, &AlignedRecordFacts)?, Some(EntryBatch::Trust(observed)) if observed == edit));
     assert!(is_trust_only_entry(&entry)?);
     assert!(matches!(crate::log_entry::sections_time(&entry, &AlignedRecordFacts)?, ContinuingTime::Untimed));
@@ -174,6 +214,17 @@ fn a_transaction_and_its_dedicated_turn_end_share_one_continuing_entry() -> Resu
     let payload = TransactionRecord::Tx(tx).encode()?.to_vec();
     let sections = Entry::single(&TxBatch { payload, objects: Vec::new() })?;
     let record = Record::Reservation(ReservationRecord { sequence: 12, event: ReservationEvent::Ended });
+    {
+        use rtdb_value::schema::Schema;
+        let standalone = crate::log_entry::encode_continuing(&record, &Entry::default())?;
+        let envelope = crate::log_entry::continuing_entry(&standalone)?;
+        let section = envelope.section(ReservationRecord::NAME).unwrap();
+        assert_eq!(section.schema().0, *b"RTDB dedicated turn section v1\0\0");
+        assert_eq!(section.bytes(), b"\x08\x0c\x1a\x00");
+        assert_eq!(crate::log_entry::decode_continuing(&standalone)?, (record.clone(), Entry::default()));
+        assert_eq!(ReservationRecord::try_decode(b"\x08\x00\x1a\x00").unwrap_err().code,
+            rtdb_format::errors::INVALID_LOG_ENVELOPE);
+    }
     let bytes = crate::log_entry::encode_continuing(&record, &sections)?;
     let (decoded, transaction_sections) = crate::log_entry::decode_continuing(&bytes)?;
     assert_eq!(decoded, record);

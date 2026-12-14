@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "the frozen standalone Stage fixture proves time advances without a root change": "fn frozen_singleton_stage_clock_advances_time_with_an_unchanged_root\\(\\)[\\s\\S]*?assert_eq!\\(meta\\.staging_root\\(\\), &StagingRoot::EMPTY\\);\\s*assert_eq!\\(meta\\.publication_order_time\\(\\), Timestamp\\(40\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/tests.rs"
+      ],
+      "require": {
+        "receipt freeze compares the stored bytes and checks redacted key occupancy": "fn frozen_stored_receipt_bytes_preserve_an_occupied_redacted_key\\(\\)[\\s\\S]*?assert_eq!\\(original\\.encode\\(\\)\\?, frozen\\);[\\s\\S]*?assert_eq!\\(decoded\\.receipt, original\\.receipt\\);\\s*assert_eq!\\(decoded\\.fingerprint\\.digest\\(\\), None\\);"
+      }
+    }
+  ]
+}

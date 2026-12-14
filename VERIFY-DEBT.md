@@ -7242,3 +7242,9 @@ Rust regressions and the new static mutation control are written and remain unru
 - Rerun `cargo test --locked -p rtdb-format --lib complete_stream` and `ShellTests.test_copy_opening_mutants` at qualification.
 - pc-d37 pre-send fence-recovery authentication.
   Run `cargo test --locked -p rtdb-cell --lib a_wrong_authenticated_member_receives_no_fence_recovery_frame` and qualify the wrong-peer mutation through the Control dispatcher.
+
+## Land4 Wave 3 · persisted-carrier freeze
+
+- Written and unrun: `cargo test --locked -p rtdb-tx --lib frozen_` checks the fence ID pins, standalone Stage clock, reaction withdrawal and redacted receipt bytes and refusals.
+- Updated and unrun: `cargo test --locked -p rtdb-tx --lib a_transaction_and_its_dedicated_turn_end_share_one_continuing_entry` and `cargo test --locked -p rtdb-tx --lib a_trust_batch_opens_its_exact_singleton_bytes_as_an_untimed_observation`.
+- The source-derived fixtures still need frozen-release execution and comparison with the future dispatch result. Run `ShellTests.test_persisted_carrier_freeze_mutants` in the final source-mutation pass.

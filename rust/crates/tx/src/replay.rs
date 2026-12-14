@@ -1247,6 +1247,47 @@ mod schema_admission_tests {
     }
 
     #[tokio::test]
+    async fn frozen_singleton_stage_clock_advances_time_with_an_unchanged_root() -> Result<()> {
+        use super::*;
+        use rtdb_fold_persisted::history::{StagingRoot, StagingRootEdit};
+        use rtdb_fold_persisted::sections::TxBatch;
+        use rtdb_value::schema::Schema;
+
+        let database = Uuid::from_u128(42);
+        let catalogs = crate::follower::tests::test_catalogs();
+        let head = rtdb_fold_persisted::catalog::roots::empty(database, &catalogs);
+        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(1), None).await?;
+        let beacon = |sections| Entry {
+            record: Record::Beacon, epoch: WriterEpoch(1), coordinates: FrameCoordinates::default(),
+            sections, fork: None, witnessed: Vec::new(),
+        };
+
+        let ordered = StagingRootEdit::new(StagingRoot::EMPTY, StagingRoot::EMPTY)
+            .at_stage_decision(Timestamp(40), None)?;
+        let frozen = b"\x0a\x02\x10\x00\x12\x02\x10\x00\x18\x50\x28\x01";
+        let section = Framed::from_parts(StagingRootEdit::NAME.into(), StagingRootEdit::ID, frozen.to_vec());
+        assert_eq!(section.decode::<StagingRootEdit>()?, ordered);
+        let singleton = rtdb_history::Entry::single(&ordered)?;
+        assert_eq!(singleton.sections(), std::slice::from_ref(&section));
+
+        let batch = Framed::encode(&TxBatch { payload: Vec::new(), objects: Vec::new() })?.into_untyped();
+        let paired = rtdb_history::Entry::new(vec![section, batch])?;
+        let error = state.apply(Lsn(1), beacon(paired), 0).await.unwrap_err();
+        assert_eq!(error.message.as_deref(), Some("A transaction cannot carry a separately timed Stage decision"));
+        assert_eq!(state.head, Lsn(0));
+        assert!(state.apply(Lsn(1), beacon(singleton), 0).await?.is_none());
+        let meta = &state.transactions.head().meta;
+        assert_eq!(meta.staging_root(), &StagingRoot::EMPTY);
+        assert_eq!(meta.publication_order_time(), Timestamp(40));
+
+        let untimed = StagingRootEdit::new(StagingRoot::EMPTY, StagingRoot::EMPTY);
+        let refused = state.apply(Lsn(2), beacon(rtdb_history::Entry::single(&untimed)?), 0).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_fold_persisted::errors::INVALID_SECTION);
+        assert_eq!(state.head, Lsn(1));
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn a_global_edit_without_its_transaction_batch_refuses() {
         use super::*;
         use rtdb_fold_persisted::history::SetGlobals;

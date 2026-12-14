@@ -5632,3 +5632,10 @@ No shared descriptor source changed in S3E.
 | `copy-opening` · COPY file layout consumes the same parsed message as preflight | ADDED BINDING | Footer inventory is checked against the parsed continuation and header. The control changes the block classification. |
 | `copy-opening` · COPY completion opens the whole Arrow input before submitting any batch | ADDED BINDING | Structural and budget refusals occur before the page loop. The control bypasses whole-input opening. |
 | `copy-opening` · serving refuses further writes in a failed COPY transaction | ADDED BINDING | The COPY error marks the explicit transaction failed before reporting ReadyForQuery. The control drops that transition. |
+
+## Land4 Wave 3 · persisted-carrier freeze
+
+| Shell and law | Disposition | Binding |
+| --- | --- | --- |
+| `persisted-carrier-freeze` · the frozen standalone Stage fixture proves time advances without a root change | ADDED BINDING | A timed singleton keeps the exact old and new roots and moves the ordered publication clock. The control expects the initial clock. |
+| `persisted-carrier-freeze` · receipt freeze compares the stored bytes and checks redacted key occupancy | ADDED BINDING | The canonical redacted receipt preserves its key and has no fingerprint. The control drops the check for the original receipt. |

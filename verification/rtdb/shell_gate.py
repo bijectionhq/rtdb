@@ -366,6 +366,17 @@ OWNER_CODES = (
 
 
 class ShellTests(unittest.TestCase):
+    def test_persisted_carrier_freeze_mutants(self):
+        for law, original, mutant in (
+            ("the frozen standalone Stage fixture proves time advances without a root change",
+             "assert_eq!(meta.publication_order_time(), Timestamp(40));",
+             "assert_eq!(meta.publication_order_time(), Timestamp::MIN);"),
+            ("receipt freeze compares the stored bytes and checks redacted key occupancy",
+             "assert_eq!(decoded.receipt, original.receipt);\n    assert_eq!(decoded.fingerprint.digest(), None);",
+             "assert_eq!(decoded.fingerprint.digest(), None);"),
+        ):
+            self.check_rejected_replacements("persisted-carrier-freeze", law, original, (mutant,))
+
     def test_copy_opening_mutants(self):
         for law, original, mutant in (
             ("COPY file reserves before refusing footer disagreement",
