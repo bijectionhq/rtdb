@@ -539,8 +539,10 @@ impl BoundedCatalog {
 
     /// This catalog with the oids `allocated` gave since it was folded, by the transactions its head has staged, so a
     /// table's oid is the one its first transaction took rather than one a `Publish` would allocate.
-    pub fn with_allocations_of(&self, allocated: &TableCatalog) -> Result<Self> {
-        let schema = self.pruned(Arc::new(self.schema.with_allocations_of(allocated)?));
+    /// The staged cut also supplies the complete set of index declarations in force.
+    pub fn with_allocations_of(&self, staged: &TableCatalog) -> Result<Self> {
+        let schema = self.schema.with_allocations_of(staged)?.with_index_declarations_at_staged_cut(staged);
+        let schema = self.pruned(Arc::new(schema));
         if schema == self.schema { return Ok(self.clone()); }
         let mut next = Self { schema, ..self.clone() };
         next.rename_registry_pages(&self.schema);

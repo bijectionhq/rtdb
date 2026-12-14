@@ -390,9 +390,15 @@ impl TableCatalog {
         for (table, class) in &allocated.placements {
             next = next.with_placement(table, class)?;
         }
-        next.index_declarations = allocated.index_declarations.clone();
         Ok(next)
     }
+
+    /// Installs the declaration set folded at the staged cut, including drops.
+    pub fn with_index_declarations_at_staged_cut(mut self, staged: &TableCatalog) -> Self {
+        self.index_declarations.clone_from(&staged.index_declarations);
+        self
+    }
+
     /// This registry with the statistics `folded` holds for its tables: the registry a cut froze, carrying what the
     /// cut's own publications folded since, and no table registered after the cut.
     pub fn with_statistics_of(&self, folded: &TableCatalog) -> Self {
@@ -667,6 +673,28 @@ mod tests {
         assert!(generation(&cleared).cleared_since(before), "a clear followed by a change is still seen as a clear");
         assert!(generation(&cleared).cleared_since(generation(&changed)));
         assert!(!generation(&cleared).cleared_since(generation(&cleared)));
+    }
+
+    #[test]
+    fn adopting_allocations_keeps_declarations_until_an_explicit_staged_cut() {
+        let initial = IndexDeclaration {
+            table: docs(),
+            name: "docs_body".into(),
+            kind: rtdb_format::derived::KindId::literal("search"),
+            columns: vec!["body".into()],
+            partition_columns: vec![],
+            generation: 5,
+            spec: vec![],
+        };
+        let latest = IndexDeclaration { generation: 9, spec: vec![1], ..initial.clone() };
+        let old = TableCatalog::default().with_index_declaration(initial).unwrap();
+        let current = old.with_index_declaration(latest.clone()).unwrap();
+        let dropped = current.without_index_declaration(&docs(), "docs_body");
+
+        let allocated = current.with_allocations_of(&old).unwrap();
+        assert_eq!(allocated.index_declaration(&docs(), "docs_body"), Some(&latest));
+        assert_eq!(allocated.with_index_declarations_at_staged_cut(&dropped), dropped);
+        assert_eq!(dropped.with_allocations_of(&old).unwrap(), dropped);
     }
 
     #[test]
