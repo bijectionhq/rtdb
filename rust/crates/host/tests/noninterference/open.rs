@@ -66,7 +66,6 @@ async fn sql_grant_and_revoke_do_not_report_cosmetic_success() {
 }
 
 #[tokio::test]
-#[ignore = "OPEN C5: ordinary database admission must check the signed birth key and verifying pool"]
 async fn database_read_permit_checks_full_capability_target() {
     use rtdb_auth::Principal;
     use rtdb_crypto::signed::Signed;

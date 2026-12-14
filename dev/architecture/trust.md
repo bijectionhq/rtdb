@@ -46,6 +46,8 @@ A missing or hidden tenant fact denies admission.
 A key-only chain matches its cell and the stable member key proved by chain verification.
 An account-bound chain matches its proved account.
 The tenant check intersects the configured name grant or the capability's coverage, rights and validity.
+Trust checks database capability uses against the attachment's exact birth key, database id and logical pool, with all requested rights required together.
+Session admission and Data binding use that same check.
 Cell-heads reads and pool attachments use the same policy for a database birth.
 Pool readers receive the same typed Gone refusal for an absent name and a denied attachment.
 The host Prometheus scrape requires Control on the system database to include series whose database label is absent or empty.

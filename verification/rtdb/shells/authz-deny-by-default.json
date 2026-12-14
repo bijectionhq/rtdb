@@ -226,7 +226,7 @@
         "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
       ],
       "require": {
-        "an interest proves exact capability coverage and passes the tenant check before obtaining reader scope": "if let Some\\(capability\\) = call\\.principal\\.capability\\(\\) \\{[\\s\\S]*?call\\.attachment\\(\\)\\.capability_scope\\(\\)[\\s\\S]*?capability\\.pool\\(\\)\\.as_str\\(\\) != pool[\\s\\S]*?call\\.principal\\.authorize_capability\\([\\s\\S]*?id: call\\.database_id\\(\\)\\.0,\\s*birth_key,\\s*labels: capability\\.label_coverage\\(\\),[\\s\\S]*?call\\.interest_scope\\(\\)\\.await\\?;\\s*let scope = call\\.principal\\.reader_scope"
+        "an interest proves exact capability coverage and passes the tenant check before obtaining reader scope": "\\)\\.bind\\(opened\\.database\\.clone\\(\\), Right::Read\\)\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*call\\.interest_scope\\(\\)\\.await\\?;\\s*let scope = call\\.principal\\.reader_scope"
       }
     },
     {
@@ -307,6 +307,22 @@
       ],
       "require": {
         "the attachment keeps its resolved birth fact as an immutable value": "pub struct HostedDatabase \\{[^}]*\\baccess: AttachmentAccess,[\\s\\S]+?pub fn with_attachment_access\\(mut self, access: AttachmentAccess\\) -> Self \\{\\s*self\\.access = access;\\s*self\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
+      "require": {
+        "Data binding takes the capability target from the exact attachment": "fn bind<D: Serves>[\\s\\S]+?let attachment = database\\.serving\\(\\);\\s*let \\(pool, birth_key\\) = attachment\\.capability_scope\\(\\)[\\s\\S]+?capability\\.authorize_database\\(pool, attachment\\.database_id\\(\\), birth_key, RightSet::only\\(needed\\), wall\\.now\\(\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/trust_roots.rs"
+      ],
+      "require": {
+        "database capability admission requires its verifying pool, exact birth and all rights": "fn authorize_database\\([\\s\\S]+?if self\\.pool\\.as_str\\(\\) != pool \\|\\| id == \\[0; 16\\] \\|\\| birth_key\\.is_empty\\(\\) \\|\\| needed\\.is_empty\\(\\) \\{[\\s\\S]+?let target = AccessTarget::Database \\{ id, birth_key, labels: self\\.label_coverage\\(\\) \\};\\s*let rights = self\\.rights_on\\(target, now\\)\\?;\\s*if !needed\\.is_subset_of\\(rights\\) \\{"
       }
     }
   ]

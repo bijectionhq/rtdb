@@ -10,7 +10,7 @@ use {
 };
 use tokio_util::sync::CancellationToken;
 
-use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right};
+use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, RightSet};
 use rtdb_value::labels::ReaderScope;
 use crate::{
     AdmittedQuery, NativeWrite, ServingScope, StatementRead, TransactionWriter,
@@ -129,14 +129,7 @@ impl ServiceAdmission {
         let now = self.node.clock().now();
         authorize_database_request(principal, database_name, right, Timestamp(now.as_micros()))?;
         let database = self.node.catalog().database(database_name).map_err(|_| catalog_not_admitted())?;
-        if let Some(capability) = principal.capability() {
-            let (pool, birth_key) = database.serving().placed().capability_scope().ok_or_else(catalog_not_admitted)?;
-            if capability.pool().as_str() != pool { return Err(catalog_not_admitted()); }
-            principal.authorize_capability(
-                AccessTarget::Database { id: database.database_id(), birth_key, labels: capability.label_coverage() },
-                rtdb_auth::RightSet::only(right), now,
-            ).map_err(|_| catalog_not_admitted())?;
-        }
+        authorize_principal(principal, &database, right, Timestamp(now.as_micros())).map_err(|_| catalog_not_admitted())?;
         check_attachment(principal, &database, &self.node, cancellation).map_err(|_| catalog_not_admitted())?;
         Ok(database)
     }
@@ -168,12 +161,7 @@ pub(crate) fn authorize_principal(
 ) -> Result<ReaderScope> {
     if let Some(capability) = principal.capability() {
         let (pool, birth_key) = database.serving().placed().capability_scope().ok_or_else(catalog_not_admitted)?;
-        if capability.pool().as_str() != pool { return Err(catalog_not_admitted()); }
-        principal.authorize_capability(
-            AccessTarget::Database { id: database.database_id(), birth_key, labels: capability.label_coverage() },
-            rtdb_auth::RightSet::only(right), WallTime::from_micros(now.0),
-        )?;
-        Ok(capability.reader_scope())
+        capability.authorize_database(pool, database.database_id(), birth_key, RightSet::only(right), WallTime::from_micros(now.0))
     } else {
         principal.authorize_scoped(database.name(), right)
     }

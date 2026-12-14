@@ -159,6 +159,8 @@ rule RetireTokenKeyGeneration {
 -- OIDC tenant selectors match the proved issuer and subject exactly.
 -- An account-bound chain uses its proved account for membership, and a key-only chain uses its verified cell and member key.
 -- Tenant membership intersects the configured name grant or the capability's exact coverage, rights and validity.
+-- Ordinary session and Data capability admission checks use the resolved attachment's database id, immutable birth key and logical pool.
+-- A capability verified for one logical pool needs current verification at another logical pool before doing database work there.
 -- An open attachment still requires the separate right or capability for the operation.
 -- A feed interest checks the birth key and logical pool under its own capability and rechecks membership before delivery.
 -- Cell heads and pool reads return the same typed Gone refusal for an absent database and a denied tenant.

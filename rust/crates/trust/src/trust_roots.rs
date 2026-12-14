@@ -365,6 +365,21 @@ impl AdmittedCapability {
             (Some(access), _) => access.database_rights(self.leaf.rights),
         })
     }
+
+    /// Admits the exact database birth in its current logical pool under the verified chain.
+    pub fn authorize_database(
+        &self, pool: &str, id: [u8; 16], birth_key: &[u8], needed: RightSet, now: WallTime,
+    ) -> Result<rtdb_value::labels::ReaderScope> {
+        if self.pool.as_str() != pool || id == [0; 16] || birth_key.is_empty() || needed.is_empty() {
+            return Err(invalid_grant());
+        }
+        let target = AccessTarget::Database { id, birth_key, labels: self.label_coverage() };
+        let rights = self.rights_on(target, now)?;
+        if !needed.is_subset_of(rights) {
+            return Err(invalid_grant());
+        }
+        Ok(self.label_coverage().reader_scope(rights))
+    }
 }
 
 impl std::fmt::Debug for AdmittedCapability {
@@ -435,6 +450,20 @@ mod tests {
             .unwrap();
         let live = cached.admit(&chain, [2; 32], WallTime::from_micros(1)).unwrap();
         (cached, live)
+    }
+
+    #[test]
+    fn a_verified_database_chain_still_requires_exact_pool_birth_and_all_rights_at_use() {
+        let det = DeterministicEffects::new(Seed(31), FaultPlan::empty()).unwrap();
+        let (_, capability) = cached(Arc::clone(det.effects().monotonic()));
+        let now = WallTime::from_micros(1);
+        let right = RightSet::only(Right::Read);
+        assert!(capability.authorize_database("pool", [1; 16], &[0], right, now).is_ok());
+        for (pool, id, birth_key) in [("other", [1; 16], 0), ("pool", [1; 16], 1), ("pool", [2; 16], 0)] {
+            assert!(capability.authorize_database(pool, id, &[birth_key], right, now).is_err());
+        }
+        assert!(capability.authorize_database("pool", [1; 16], &[0], right.with(Right::RetirePool), now).is_err());
+        assert!(capability.authorize_database("pool", [1; 16], &[0], right, capability.expires_at()).is_err());
     }
 
     #[test]

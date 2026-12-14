@@ -35,7 +35,7 @@ use crate::protocol::{
 use rtdb_database::{MinCut, ReplicaRead};
 use rtdb_value::coord::{DatabaseId, SpeculativeGeneration, Version, WriterEpoch};
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedPinRequest, feed_pin_name};
-use rtdb_auth::{AccessTarget, Coverage, Principal, Right, RightSet};
+use rtdb_auth::{Principal, Right, RightSet};
 use rtdb_value::labels::ReaderScope;
 use rtdb_cell::handoff::HandToSuccessor;
 use rtdb_effects::{WallClock, WallTime};
@@ -272,23 +272,11 @@ impl Call<()> {
             captured,
         } = self;
         if let Some(capability) = principal.capability() {
-            let now = wall.now();
-            capability.check(now)?;
-            if !capability.rights().contains(needed) {
-                return Err(Anomaly::from_code(rtdb_auth::errors::CAPABILITY, "The capability does not grant the required right"));
-            }
-            // A feed-key interval binds to the database the request names: its birth feed key must lie inside it.
             let attachment = database.serving();
-            let covered = match capability.coverage() {
-                Coverage::Cell => true,
-                Coverage::Database { id, .. } => *id == attachment.database_id(),
-                Coverage::KeyRanges { ranges } => {
-                    attachment.feed_key().is_some_and(|key| ranges.iter().any(|range| range.contains(key)))
-                }
-            };
-            if !covered {
-                return Err(Anomaly::from_code(rtdb_auth::errors::CAPABILITY, "The capability does not cover this database"));
-            }
+            let (pool, birth_key) = attachment.capability_scope().ok_or_else(|| {
+                Anomaly::from_code(rtdb_auth::errors::CAPABILITY_TARGET, "The database birth and pool are unavailable")
+            })?;
+            capability.authorize_database(pool, attachment.database_id(), birth_key, RightSet::only(needed), wall.now())?;
         }
         Ok(Call {
             monotonic, wall, database, principal, cancellation, writer_epoch, descendant_reader,
@@ -531,13 +519,8 @@ impl ReadCall {
             let denied = || Reason::Unauthorized(Default::default());
             let attachment = self.attachment();
             let (pool, birth_key) = attachment.capability_scope().ok_or_else(denied)?;
-            if capability.pool().as_str() != pool {
-                return Err(denied());
-            }
-            let target = AccessTarget::Database {
-                id: attachment.database_id(), birth_key, labels: capability.label_coverage(),
-            };
-            self.principal.authorize_capability(target, RightSet::only(Right::Read).with(Right::ReadFootprint), self.wall.now())
+            capability.authorize_database(pool, attachment.database_id(), birth_key,
+                RightSet::only(Right::Read).with(Right::ReadFootprint), self.wall.now())
                 .map_err(|error| refusal_of(&error))?;
         } else {
             self.principal.authorize_scoped(self.database.name(), Right::ReadFootprint)
@@ -1500,6 +1483,33 @@ mod tests {
         /// checks over it.
         fn writer_reading(writer: &Arc<HostedDatabase>) -> Reading {
             replica(Arc::clone(writer), &ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(0)), ..read() })
+        }
+
+        #[tokio::test]
+        async fn data_binding_rejects_a_verified_chain_for_another_birth_or_pool() {
+            use rtdb_trust::{capability::{PoolRoots, PoolSigner, RootSet}, trust_roots::TrustRootFreshness};
+            use rtdb_value::names::{CellName, PoolName};
+
+            let registers = Registers::in_memory();
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+            let (_, _, seat) = writer(&cell, &registers).await;
+            let signer = PoolSigner::new(1, &[19; 32]);
+            let cell_name = CellName::try_from("cell".to_owned()).unwrap();
+            let signed_pool = PoolName::try_from("pool".to_owned()).unwrap();
+            let monotonic = rtdb_effects::system::monotonic();
+            let wall = rtdb_effects::system::wall();
+            let roots = Arc::new(TrustRootFreshness::new(monotonic.clone()));
+            roots.install(PoolRoots::new(signed_pool.clone(), RootSet::genesis(), Some(signer.slot())), monotonic.now());
+            let now = wall.now();
+            let chain = signer.issue(&cell_name, &signed_pool, TENANT.0, vec![1], [9; 32], Timestamp(now.as_micros())).unwrap();
+            let capability = roots.admit(&chain, [9; 32], now).unwrap();
+            let principal = Principal::keyed(capability, &cell.memory).unwrap();
+            for (pool, birth_key, expected) in [("pool", 1, true), ("pool", 2, false), ("other", 1, false)] {
+                let target = Arc::new(HostedDatabase::new(Arc::clone(seat.handle()), cell.memory.clone())
+                    .with_capability_scope(pool.to_owned(), vec![birth_key]));
+                let call = Call::unbound(monotonic.clone(), wall.clone(), principal.clone(), CancellationToken::new(), None);
+                assert_eq!(call.bind(writer_reading(&target), Right::Read).is_ok(), expected);
+            }
         }
 
         /// A read call bound to `writer`'s database at the writer epoch `epoch`.

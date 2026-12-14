@@ -284,22 +284,6 @@ impl ChangeFeedPort for FeedPort {
         let call = Call::unbound(
             Arc::clone(&opened.monotonic), Arc::clone(&opened.wall), principal, opened.cancellation.clone(), authority.writer_epoch,
         ).bind(opened.database.clone(), Right::Read).map_err(|error| refusal_of(&error))?;
-        if let Some(capability) = call.principal.capability() {
-            let unauthorized = || Reason::Unauthorized(Default::default());
-            let (pool, birth_key) = call.attachment().capability_scope().ok_or_else(unauthorized)?;
-            if capability.pool().as_str() != pool {
-                return Err(unauthorized());
-            }
-            call.principal.authorize_capability(
-                rtdb_trust::capability::AccessTarget::Database {
-                    id: call.database_id().0,
-                    birth_key,
-                    labels: capability.label_coverage(),
-                },
-                rtdb_auth::RightSet::only(Right::Read),
-                call.wall.now(),
-            ).map_err(|error| refusal_of(&error))?;
-        }
         call.interest_scope().await?;
         let scope = call.principal.reader_scope(call.database.name());
         let lapses_at = call.principal.capability().map(|capability| capability.expires_at());
