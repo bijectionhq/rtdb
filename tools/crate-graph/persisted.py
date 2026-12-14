@@ -52,7 +52,7 @@ def item_start(code, at):
     return v.start() if v else at
 
 
-SERDE_KV = re.compile(r'\b(rename_all|rename|tag|content|alias)\s*=\s*"([^"]*)"')
+SERDE_KV = re.compile(r'\b(rename_all|rename|tag|content|alias|into|from|try_from)\s*=\s*"([^"]*)"')
 
 
 def attrs_before(code, at):
@@ -128,14 +128,26 @@ def member(f, s, e):
 
 def serde_names(f, add):
     code = f.code
+    derived = []
     for m in ITEM.finditer(code):
         if skipped(f, m.start()): continue
         spans = attrs_before(code, item_start(code, m.start()))
         texts = [f.attrs[a:b] for a, b in spans]
         derives = ' '.join(re.sub(r'\s+', '', t) for t in texts if re.match(r'#\s*\[\s*derive', t))
-        if not re.search(r'\b(Serialize|Deserialize)\b', derives): continue
+        directions = set(re.findall(r'\b(Serialize|Deserialize)\b', derives))
+        if directions:
+            derived.append((m, texts, directions))
+
+    both_directions = {'Serialize', 'Deserialize'}
+    local_wire_types = {m.group(2) for m, _, directions in derived if directions == both_directions}
+    for m, texts, directions in derived:
         kind, name = m.group(1), m.group(2)
         kv, flags = serde_args(texts)
+        attrs = dict(kv)
+        wire = attrs.get('into')
+        # Both derived directions use the same local wire type, whose names are scanned here.
+        if directions == both_directions and wire in local_wire_types and wire != name and wire == attrs.get('from', attrs.get('try_from')):
+            continue
         rule = None
         for k, v in kv:
             if k == 'rename_all': rule = v; add('serde.rename_all', f'{name}={v}')

@@ -86,6 +86,25 @@ with tempfile.TemporaryDirectory(prefix='persisted-fixture-') as d:
     checks.append(('an added name passes and is printed', rc == 0 and 'serde.variant Op::purge' in out, out))
     reset()
 
+    lib.write_text(orig_lib + '''
+#[derive(Serialize, Deserialize)]
+#[serde(try_from = "ReplyWire", into = "ReplyWire")]
+enum Reply { DomainOnly }
+
+#[derive(Serialize, Deserialize)]
+#[serde(from = "ReplyWire")]
+enum ReadViaWire { StillWrittenDirectly }
+
+#[derive(Serialize, Deserialize)]
+enum ReplyWire { OnTheWire }
+''')
+    rc, out = run('--check')
+    checks.append(('serde conversion tracks names used in either derived direction',
+                   rc == 0 and 'Reply::DomainOnly' not in out
+                   and 'serde.variant ReadViaWire::StillWrittenDirectly' in out
+                   and 'serde.variant ReplyWire::OnTheWire' in out, out))
+    reset()
+
     # Mutant 1: removed proto field without reserved (and partial reserved).
     proto.write_text(orig_proto.replace('    bytes raw = 6;\n', ''))
     rc, out = run('--check')
@@ -176,6 +195,7 @@ impl Schema for PreviousOp {{
     checks.append(('snapshot with recorded rename then passes --check', run('--check')[0] == 0, None))
 
     reset()
+    snap = Path(d) / 'batch-snap.json'
     alpha = lib.parents[1]
     batch = alpha / 'proto/batch.proto'
     outcome = alpha.parent / 'tx/proto/outcome.proto'
@@ -196,6 +216,7 @@ impl Schema for PreviousOp {{
                    "    const NAME: &'static str = BATCH_NAME;\n    const ID: SchemaId = BATCH_ID;\n}\n")
 
     def batch_id():
+        snap.unlink(missing_ok=True)
         rc, out = run('--write')
         assert rc == 0, out
         return json.loads(snap.read_text())['schemas']['alpha.v1.Batch']['schema_id']
