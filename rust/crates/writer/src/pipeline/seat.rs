@@ -596,6 +596,8 @@ impl SeatLifecycle<'_> {
                 database.catch_up(through).await?;
             }
             database.erasure_work().refresh_ledgers().await?;
+        } else {
+            database.erasure_work().refresh_ledgers_now().await?;
         }
         Ok(())
     }

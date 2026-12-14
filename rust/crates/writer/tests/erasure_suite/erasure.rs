@@ -576,8 +576,9 @@ async fn an_erase_hides_and_covers_a_descendants_history_of_a_table_it_has_since
     cell.at(3_000);
     parent.transact(request(4, RowEffect::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await.unwrap();
     parent.retained_root(None).await.unwrap();
-    assert_eq!(visible_docs_at(&cell.reader(CHILD).await, before_the_drop).await, held - 1,
-        "the dropped table's history as of before the drop no longer reads the erased row");
+    let parked_reader = cell.reader(CHILD).await;
+    assert_eq!(visible_docs_at(&parked_reader, before_the_drop).await, held - 1,
+        "the parked reader opens the dropped table's history under the committed erase before the rewrite");
 
     let outcome = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
