@@ -290,11 +290,20 @@ run "a_pool_runs_its_read_followers_under_the_follower_role_with_read_only_grant
     error_message = "A follower runs under rtdb.<cell>.<pool>.follower, which alone names its role, with the cell's follower grants; its configuration names no role."
   }
   assert {
-    condition = alltrue([for statement in jsondecode(aws_iam_role_policy.registers["follower"].policy).Statement :
-      statement.Sid == "FollowerPoolSelfWrite" ||
-      !anytrue([for action in flatten([statement.Action]) : contains(["s3:PutObject", "s3:DeleteObject"], action)])
-    ])
-    error_message = "A follower writes no register but its own member record."
+    condition = (
+      toset([for statement in jsondecode(aws_iam_role_policy.registers["follower"].policy).Statement :
+        statement.Sid if anytrue([for action in statement.Action : contains(["s3:PutObject", "s3:DeleteObject"], action)])
+      ]) == toset(["FollowerPoolSelfWrite", "FollowerPoolSelfDelete"]) &&
+      alltrue([for statement in jsondecode(aws_iam_role_policy.registers["follower"].policy).Statement :
+        statement.Resource == ["${var.cell.registers_arn}/registers/rtdb/pool/${var.pool}/self/*"] &&
+        (statement.Sid != "FollowerPoolSelfDelete" || try(
+          statement.Condition.Null["s3:if-match"] == "false" &&
+          statement.Condition.StringNotEquals["s3:if-match"] == "*", false
+        ))
+        if contains(["FollowerPoolSelfWrite", "FollowerPoolSelfDelete"], statement.Sid)
+      ])
+    )
+    error_message = "A follower can put membership records and conditionally delete them only in its own pool."
   }
   assert {
     condition = (

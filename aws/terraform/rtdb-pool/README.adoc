@@ -123,6 +123,7 @@ Each task role carries the cell's storage grants for its process role (`cell.gra
 * its pool's session-state key, `session-state/v1/<cell>/<pool>/`, which the first node stages create-only and every node and follower opens;
 * every pool's reserved fork receipts, `retry/*/v3/`, and deletion of its own pool's, by `If-Match` only.
 
-A follower is granted the reads a node is granted and no write but its own member record: the cell denies it every write and delete in the data and key buckets, and it creates neither pool key.
+A follower can write membership records only in its own pool and must supply a specific ETag to delete them.
+The cell denies followers writes and deletes in the data and key buckets.
 
 A node may write the pool-scoped registers of its own pool only; the cell's bucket policy denies every pool's node role a compare-and-set or delete over the registers a node may only create.
