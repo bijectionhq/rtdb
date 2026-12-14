@@ -7631,7 +7631,14 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-keys --lib the_live_opening_checks_bucket_identity_policy_and_witnessed_expiry` covers a different key generation, a changed class window and witnessed expiry equality.
 - Written and unrun: `cargo test --locked -p rtdb-keys --lib certificate_retry_uses_the_first_regions_exact_envelope` covers a restart after only the first region holds the certificate, a different valid cut at the same locator, and byte-identical partner settlement. Qualify backend create-only conflicts and ambiguous writes at both regional copies.
 - Written and unrun: `cargo test --locked -p rtdb-keys --lib the_checked_base_must_reproduce_every_certified_issuer_mark` checks omitted, substituted and advanced issuer marks. The production PC-D1 builder must prove the original base position and derive the applied marks from that exact base before suffix replay. Qualify refusal before exposure with swapped base images and replays whose later suffix masks an invalid base mark.
-- E4 also waits for E1/E2, the checked PC-D11 manifest and original Publish custody, PC-D13 exact append results and tenure fences, PC-D14 checked floor and Logkeeper effect-only repin, a ruling on the surviving K9-D seal authority, and the joint Bijection repin and old-worker fence. Retain the existing D1 and R97 checks through that cut.
+- E4 stays disabled until the final owner phase passes FamilyHead.tla through TLC with the declared mutants and reachability controls.
+  It also waits for E1/E2, the checked PC-D11 manifest and original Publish custody, PC-D13 exact append results and tenure fences, PC-D14 checked floor and Logkeeper effect-only repin, and the joint Bijection repin and old-worker fence.
+  The coordinator ruled that the family head is the sole seal and source registration authority at E4.
+  The current strict D1 and R97 checks remain in force through the joint cut.
+- Written and unrun in `rtdb-keys`: `cargo test --locked -p rtdb-keys --lib erase_seal_admission_uses_the_quorum_selected_closure`, `cargo test --locked -p rtdb-keys --lib source_seal_recovers_the_exact_registration_after_a_lost_reply_and_later_close` and `cargo test --locked -p rtdb-keys --lib earlier_source_disposal_supersedes_a_preparation_and_blocks_a_fresh_seal`.
+  Mount the checked closed pages, guarded-source state and registered tenure custody on the family head.
+  Exercise recovery of the original prepared successor after process loss, expiry while waiting for the keeper, local closure order, late accepted prefixes, and exact fenced append outcomes before release of source custody.
+  Run the written static mutation controls in `ShellTests.test_family_erase_seal_mutants`.
 
 ## Erase B Wave 3 · pending Replica transport
 

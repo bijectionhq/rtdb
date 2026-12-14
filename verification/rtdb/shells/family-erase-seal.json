@@ -1,0 +1,13 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/keys/src/family_head/erase_seal.rs"],
+      "require": {
+        "the joint gate blocks production seal construction": "pub struct EraseActivation\\(\\(\\)\\);\\s*impl EraseActivation \\{\\s*pub fn require\\(\\) -> Result<Self> \\{\\s*Err\\(Anomaly::from_code\\(KEY_HOME,[^\\n]+\\n\\s*\\}\\s*\\}[\\s\\S]+pub async fn prepare_erase_seal\\(\\s*&self, _active: &EraseActivation[\\s\\S]+pub async fn commit_source_seal\\(\\s*&self, _active: &EraseActivation",
+        "target and source preparation use the same quorum-selected header": "let head = self\\.read\\(\\)\\.await\\.map_err\\(SealRefusal::AuthorityUnavailable\\)\\?;\\s*material\\.check_target\\(&head, &group\\)\\.await\\?;[\\s\\S]*observed: head\\.identity\\(\\)[\\s\\S]*material\\.prepare_sources\\(&head, &group, &sources\\)\\.await\\?;[\\s\\S]*FamilyHeader::successor\\(self\\.family\\.clone\\(\\), Some\\(head\\.identity\\(\\)\\), operation, state_root\\)",
+        "a source seal requires the original committed CAS outcome": "match self\\.commit\\(&prepared\\.header\\)\\.await\\.map_err\\(SealRefusal::AuthorityUnavailable\\)\\? \\{\\s*AdvanceOutcome::Committed\\(committed\\) => Ok\\(EraseSeal[\\s\\S]*point: SealPoint::SourcesRegistered \\{ predecessor, committed \\},[\\s\\S]*AdvanceOutcome::Superseded \\{ winner \\} => Err\\(SealRefusal::HeadMoved \\{ winner \\}\\)",
+        "the registration digest commits the full group and each source proof": "digest\\.update\\(group\\.tenure\\.0\\.to_be_bytes\\(\\)\\);\\s*digest\\.update\\(group\\.first\\.0\\.to_be_bytes\\(\\)\\);\\s*digest\\.update\\(group\\.end_exclusive\\.0\\.to_be_bytes\\(\\)\\);\\s*digest\\.update\\(group\\.effect\\);[\\s\\S]*for unit in &group\\.units \\{\\s*digest\\.update\\(unit\\.0\\);[\\s\\S]*for source in sources \\{\\s*digest\\.update\\(source\\.database\\.0\\);\\s*digest\\.update\\(source\\.log\\.bytes\\(\\)\\);\\s*digest\\.update\\(source\\.position\\.0\\.to_be_bytes\\(\\)\\);\\s*digest\\.update\\(source\\.effect\\);\\s*digest\\.update\\(source\\.proof\\);\\s*digest\\.update\\(source\\.unit\\.0\\);"
+      }
+    }
+  ]
+}

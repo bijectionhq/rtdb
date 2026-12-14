@@ -5747,6 +5747,15 @@ No shared descriptor source changed in S3E.
 | `unit-binding-retirement` · ordered binding disclosure requires every selected write label | STRENGTHENED | The shared judge checks every binding label in the selected effect before entering carrier judgment. The existing proposal horizon and point admission remain bound. The source control bypasses the selected write grants. |
 | `erased-units` · binding write authority is checked before observing the point | STRENGTHENED | The selected arm's label check precedes the call that can observe a binding point. The source control skips the label check while keeping the point read. |
 
+## Erase B E4 · family erase seal
+
+| Binding | Disposition | Check |
+| --- | --- | --- |
+| `family-erase-seal` · joint activation | ADDED BINDING | A private token gates every seal entry and its production constructor refuses until final qualification. |
+| `family-erase-seal` · one live head | ADDED BINDING | The quorum-selected header supplies the target and source checks, and source preparation is bound to the selected predecessor. |
+| `family-erase-seal` · one source registration and seal decision | ADDED BINDING | The family witness decides the exact successor. A superseded preparation yields its original winner and grants no seal. |
+| `family-erase-seal` · exact source group | ADDED BINDING | The operation commits the exact log, tenure, position range, effect, units and each issuance proof. Existing D1 and R97 laws remain bound in the current epoch. |
+
 ## Cell membership dispatch and caller deadline
 
 | Prior law | Disposition | Binding and mutation controls |

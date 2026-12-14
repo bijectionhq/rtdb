@@ -20455,6 +20455,22 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("family-head", law, original, (mutant,))
 
+    def test_family_erase_seal_mutants(self):
+        for law, original, mutant in (
+            ("the joint gate blocks production seal construction",
+             'Err(Anomaly::from_code(KEY_HOME, "Family erasure has not passed the activation gate"))',
+             "Ok(Self(()))"),
+            ("target and source preparation use the same quorum-selected header",
+             "material.prepare_sources(&head, &group, &sources).await?",
+             "material.prepare_sources(&cached_head, &group, &sources).await?"),
+            ("a source seal requires the original committed CAS outcome",
+             "self.commit(&prepared.header).await.map_err(SealRefusal::AuthorityUnavailable)?",
+             "AdvanceOutcome::Committed(prepared.header.identity())"),
+            ("the registration digest commits the full group and each source proof",
+             "digest.update(source.proof);", ""),
+        ):
+            self.check_rejected_replacements("family-erase-seal", law, original, (mutant,))
+
     def test_n1_idle_floor_mutants(self):
         shell = "n1-idle-floor"
         for law, original, mutant in (
