@@ -9,18 +9,10 @@ pub use port::{BuiltDerived, CancelCheck, CancelFlag, DerivedBuilder, DerivedSta
 pub use staged::StagedDerived;
 mod publication;
 
-pub use publication::{DerivedCatalog, DerivedInput, DerivedPublisher};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OwnerPolicy {
-    Trie,
-    Group,
-    Pack,
-}
+pub use publication::DerivedPublisher;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KindDescriptor {
     pub id: KindId,
     pub format: FormatGeneration,
-    pub owner: OwnerPolicy,
 }

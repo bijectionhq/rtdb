@@ -11,75 +11,29 @@ use rtdb_unit_store::allocation::ObjectAllocator;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_format::catalog::entry::TableEntry;
 use rtdb_seal::layout::FIXED;
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_value::object::ObjectName};
-use crate::derived::{DerivedCatalog, DerivedInput, StagedDerived};
+use rtdb_value::{error::{Anomaly, Result}, coord::Version};
+use crate::derived::StagedDerived;
 
 use crate::Decision;
 use crate::derived::DerivedPublisher;
 use crate::{TrieCatalog, TrieObjects};
 
-pub struct TriePublication<'a>(pub &'a TrieCatalog);
-
-impl DerivedCatalog for TriePublication<'_> {
-    fn derived_input(&self, table: &TableRef, trie: &TrieKey) -> Option<DerivedInput> {
-        self.0.trie(table, trie).map(|trie| match &trie.objects {
-            TrieObjects::Keyed => DerivedInput::Keyed,
-            TrieObjects::Published { data, .. } => DerivedInput::Published(data.name),
-        })
-    }
-
-    fn rebuilt_files(&self, table: &TableRef, trie: &TrieKey, definition: &ArtefactRecord) -> Vec<ObjectName> {
-        match self.0.trie(table, trie).map(|trie| &trie.objects) {
-            Some(TrieObjects::Published { derived, .. }) => derived.iter()
-                .filter(|(record, _)| same_definition_version(record, definition))
-                .map(|(_, object)| object.name).collect(),
-            _ => Vec::new(),
-        }
-    }
-}
-
-fn same_definition_version(left: &ArtefactRecord, right: &ArtefactRecord) -> bool {
-    left.kind() == right.kind() && left.artefact_id() == right.artefact_id() && left.definition_version() == right.definition_version()
-}
-
-/// Stores `staged` under a fresh object name and publishes it as a derived file of each of `tries`, published tries of
-/// `table` in `catalog`, planned against the catalog at `base`, retiring each file those tries hold for the same definition
-/// version: a rebuild replaces the file it rebuilds.
-/// Returns the catalog's decision: on `InputNotLive` a trie was compacted away meanwhile, and the stored object is an orphan.
-pub async fn publish_derived_file(store: &UnitStore, publisher: &dyn DerivedPublisher, catalog: &dyn DerivedCatalog,
-    table: &TableEntry, base: Version, tries: &[TrieKey], staged: StagedDerived<'_>) -> Result<Decision>
-{
-    let rebuilt = rebuilt_derived_files(catalog, &table.table, tries, &staged.record);
-    publish_derived_run(store, publisher, catalog, table, base, tries, staged, rebuilt).await
-}
-
-/// The derived files `tries` of `table` hold for `record`'s definition version: the files a rebuild of it replaces.
-pub fn rebuilt_derived_files(catalog: &dyn DerivedCatalog, table: &TableRef, tries: &[TrieKey], record: &ArtefactRecord)
-    -> Vec<ObjectName>
-{
-    tries.iter().flat_map(|key| catalog.rebuilt_files(table, key, record))
-        .collect::<std::collections::BTreeSet<_>>().into_iter().collect()
-}
-
-/// The data objects a derived file over `tries` extends, one per trie: each must be a trie of `table` in `catalog`
-/// published with object names.
-pub fn derived_extends(catalog: &dyn DerivedCatalog, table: &TableRef, tries: &[TrieKey]) -> Result<Vec<ObjectName>> {
-    tries.iter().map(|key| match catalog.derived_input(table, key) {
-        Some(DerivedInput::Published(data)) => Ok(data),
-        Some(DerivedInput::Keyed) => Err(Anomaly::from_code(crate::errors::DERIVED_OVER_KEYED_TRIE,
-            format!("Trie {key} of {table} was not published with object names, so no derived file can extend it"))),
-        None => Err(Anomaly::from_code(crate::errors::DERIVED_OVER_UNKNOWN_TRIE, format!("Trie {key} is not in {table}'s catalog"))),
-    }).collect()
-}
-
-/// Stores `staged` under a fresh object name and publishes it as a derived file of each of `tries` beside the files they
-/// already hold, retiring exactly the derived files named in `retires` in the same publication.
-/// Returns the catalog's decision, as `publish_derived_file` does.
-#[allow(clippy::too_many_arguments)]
-pub async fn publish_derived_run(store: &UnitStore, publisher: &dyn DerivedPublisher, catalog: &dyn DerivedCatalog,
-    entry: &TableEntry, base: Version, tries: &[TrieKey], staged: StagedDerived<'_>, retires: Vec<ObjectName>) -> Result<Decision>
-{
-    let extends = derived_extends(catalog, &entry.table, tries)?;
+/// Stores an intrinsic file for a published trie and retires the files it replaces in the same publication.
+pub async fn publish_derived_file(
+    store: &UnitStore, publisher: &dyn DerivedPublisher, catalog: &TrieCatalog,
+    entry: &TableEntry, base: Version, key: &TrieKey, staged: StagedDerived<'_>,
+) -> Result<Decision> {
+    let owner = catalog.trie(&entry.table, key).ok_or_else(|| Anomaly::from_code(
+        crate::errors::DERIVED_OVER_UNKNOWN_TRIE, format!("Trie {key} is not in {}'s catalog", entry.table),
+    ))?;
+    let TrieObjects::Published { data, derived, .. } = &owner.objects else {
+        return Err(Anomaly::from_code(crate::errors::DERIVED_OVER_KEYED_TRIE,
+            format!("Trie {key} of {} has no published objects", entry.table)));
+    };
+    let retires = derived.iter().filter(|(record, _)| {
+        record.kind() == staged.record.kind() && record.artefact_id() == staged.record.artefact_id()
+            && record.definition_version() == staged.record.definition_version()
+    }).map(|(_, object)| Retirement::File(object.name)).collect();
     let name = ObjectAllocator::fresh().allocate()?.history_name();
     let key = ObjectKey::new(published_object_key(name)?)?;
     let stored = store.put_unit_file(&UnitName::new(key)?, &FIXED, staged.file).await?;
@@ -92,8 +46,7 @@ pub async fn publish_derived_run(store: &UnitStore, publisher: &dyn DerivedPubli
         // The writer that appends the publication marks it with the ledgers the job was planned under.
         planned: None,
     };
-    let record = derived_retirement(entry.oid, base, retires.into_iter().map(Retirement::File).collect(),
-        extends.into_iter().map(|trie| (trie, vec![file.clone()])).collect())?;
+    let record = derived_retirement(entry.oid, base, retires, vec![(data.name, vec![file])])?;
     publisher.publish_derived(record).await
 }
 
@@ -106,12 +59,6 @@ pub async fn retire_derived(publisher: &dyn DerivedPublisher, table: &TableEntry
     publisher.publish_derived(derived_retirement(table.oid, base, retirements, Vec::new())?).await
 }
 
-/// Whether any of `tries` was published with object names, so that a file derived from it has to enter the catalog
-/// through `publish_derived_file` rather than under a key the table's slug derives.
-pub fn any_published(catalog: &dyn DerivedCatalog, table: &TableRef, tries: &[TrieKey]) -> bool {
-    tries.iter().any(|key| matches!(catalog.derived_input(table, key), Some(DerivedInput::Published(_))))
-}
-
 #[cfg(test)]
 mod tests {
 
@@ -120,7 +67,7 @@ mod tests {
     use parking_lot::Mutex;
     use crate::PublishRecord;
     use rtdb_value::object::PhysicalObjectName;
-    use {rtdb_value::{coord::Version, timestamp::Timestamp}, rtdb_value::object::ObjectName};
+    use rtdb_value::{id::TableRef, timestamp::Timestamp, object::ObjectName};
 
     use super::*;
     use crate::{CatalogTrie, TrieCatalog};
@@ -162,7 +109,7 @@ mod tests {
             length: file.metadata().unwrap().len(), record: record.clone() };
         assert_eq!(staged.length, 8);
 
-        assert_eq!(publish_derived_file(store.as_ref(), &publisher, &TriePublication(&catalog), &entry, Version(3), &[key.clone()], staged).await.unwrap(), Decision::Applied);
+        assert_eq!(publish_derived_file(store.as_ref(), &publisher, &catalog, &entry, Version(3), &key, staged).await.unwrap(), Decision::Applied);
         let published = publisher.0.lock().pop().unwrap();
         assert!(published.publication().outputs.is_empty());
         let derivation = &published.derivations()[0];
@@ -180,15 +127,8 @@ mod tests {
 
         let rebuilt_over = TrieCatalog::default().with_live_tries(table.clone(), [trie], Timestamp(0)).unwrap();
         let staged = StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(), length: 8, record: record.clone() };
-        publish_derived_file(store.as_ref(), &publisher, &TriePublication(&rebuilt_over), &entry, Version(4), &[key.clone()], staged).await.unwrap();
+        publish_derived_file(store.as_ref(), &publisher, &rebuilt_over, &entry, Version(4), &key, staged).await.unwrap();
         assert_eq!(publisher.0.lock().pop().unwrap().retirements(), [Retirement::File(*fresh)], "a rebuild retires the file it rebuilds");
-        let staged = StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(), length: 8, record: record.clone() };
-        publish_derived_run(store.as_ref(), &publisher, &TriePublication(&rebuilt_over), &entry, Version(4), &[key.clone()], staged, Vec::new()).await.unwrap();
-        assert!(publisher.0.lock().pop().unwrap().retirements().is_empty(), "a run is added beside the files of its definition version");
-
-        let keyed = TrieCatalog::default();
-        assert!(!any_published(&TriePublication(&keyed), &table, &[key.clone()]));
-        assert!(any_published(&TriePublication(&catalog), &table, &[key]));
         std::fs::remove_file(&file).unwrap();
     }
 

@@ -1,20 +1,5 @@
-use rtdb_format::trie::proto::ArtefactRecord;
-use crate::PublishRecord;
-use crate::Decision;
-use {rtdb_value::{error::Result, id::TableRef}, rtdb_value::object::ObjectName, rtdb_format::table_keys::TrieKey};
-
-/// The file an artefact is built over.
-pub enum DerivedInput {
-    Keyed,
-    Published(ObjectName),
-}
-
-/// The catalog answers needed to publish or replace a derived artefact.
-pub trait DerivedCatalog: Send + Sync {
-    fn derived_input(&self, table: &TableRef, trie: &TrieKey) -> Option<DerivedInput>;
-
-    fn rebuilt_files(&self, table: &TableRef, trie: &TrieKey, definition: &ArtefactRecord) -> Vec<ObjectName>;
-}
+use crate::{Decision, PublishRecord};
+use rtdb_value::error::Result;
 
 /// Where a builder of derived files submits the publication recording them: the leader's writer in replication's default
 /// mode, the database's writer in Multi.

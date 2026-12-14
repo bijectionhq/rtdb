@@ -6,12 +6,11 @@ use rtdb_columnar::FundedBatch;
 use rtdb_format::{batch::EventBatch, derived::{FormatGeneration, IndexDeclaration, KindId, ReadPattern}, entity_history::{HistoryRoot, HistoryWriter}};
 use rtdb_value::error::Result;
 
-use super::{BuiltDerived, CancelCheck, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy};
+use super::{BuiltDerived, CancelCheck, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents};
 
 pub const DESCRIPTOR: KindDescriptor = KindDescriptor {
     id: KindId::literal("entity-history"),
     format: FormatGeneration::new(2).unwrap(),
-    owner: OwnerPolicy::Trie,
 };
 
 #[derive(Clone, Copy, Default)]

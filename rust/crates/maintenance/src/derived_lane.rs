@@ -20,7 +20,7 @@ use rtdb_catalog::{
         DerivedPublisher, StagedDerived,
         entity_history::{DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR, EntityHistoryBuilder},
     },
-    io::{TriePublication, publish_derived_file, read_page, retire_derived},
+    io::{publish_derived_file, read_page, retire_derived},
 };
 use rtdb_format::{
     derived::{BuildId, DerivedOrigin, KindId, OwnerView},
@@ -405,10 +405,10 @@ pub async fn build_derived_job(
     publish_derived_file(
         store.as_ref(),
         publisher,
-        &TriePublication(snapshot.trie_catalog().as_ref()),
+        snapshot.trie_catalog().as_ref(),
         &entry,
         base,
-        std::slice::from_ref(&job.trie),
+        &job.trie,
         StagedDerived {
             file: file.path(),
             sha256,
