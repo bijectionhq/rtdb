@@ -171,43 +171,71 @@ pub(crate) struct TraceRecord {
 }
 impl TraceRecord {
     pub(crate) fn attributes(&self) -> impl Iterator<Item = (&str, &str)> { self.attributes.iter().map(|attribute| (attribute.name.as_str(), attribute.value.text())) }
-    /// Encodes one span as an OTLP/HTTP protobuf `ExportTraceServiceRequest`, retaining the complete payload allocation.
-    pub(crate) fn encode(&self, service: &str, memory: &Arc<MemoryBudget>) -> Result<TracePayload> {
-        let bytes = self.attributes.iter().try_fold(size(size(self.name.len(), service.len())?, 8192)?, |bytes, attribute| size(bytes, size(attribute.name.len(), attribute.value.text().len())?))?;
-        let reservation = memory.reserve(bytes.checked_mul(16).ok_or_else(overflow)?)?;
+    /// Encodes `records` as one OTLP/HTTP protobuf `ExportTraceServiceRequest` whose one scope carries every span, in order.
+    /// The reservation bounds the request messages and their encoding while both live, then shrinks to the encoded bytes
+    /// the payload retains.
+    pub(crate) fn encode_batch(records: &[TraceRecord], service: &str, memory: &Arc<MemoryBudget>) -> Result<TracePayload> {
+        let resource = [
+            ("service.name", service),
+            ("telemetry.sdk.language", "rust"),
+            ("telemetry.sdk.name", "rtdb"),
+            ("telemetry.sdk.version", env!("CARGO_PKG_VERSION")),
+        ];
+        let envelope = std::mem::size_of::<OtlpExportTraceRequest>() + std::mem::size_of::<OtlpResourceSpans>() + std::mem::size_of::<OtlpResource>()
+            + std::mem::size_of::<OtlpScopeSpans>() + std::mem::size_of::<OtlpInstrumentationScope>() + 5 * MESSAGE_FRAMING + SCOPE.len();
+        let bytes = resource.iter().try_fold(envelope, |bytes, (key, value)| size(bytes, attribute_bytes(key.len(), value.len())?))?;
+        let bytes = records.iter().try_fold(bytes, |bytes, record| size(bytes, record.span_bytes()?))?;
+        // The messages and their encoding are each at most `bytes`, and live together until the messages drop.
+        let mut reservation = memory.reserve(bytes.checked_mul(2).ok_or_else(overflow)?)?;
         let request = OtlpExportTraceRequest {
             resource_spans: vec![OtlpResourceSpans {
                 resource: Some(OtlpResource {
-                    attributes: vec![
-                        string_attribute("service.name", service),
-                        string_attribute("telemetry.sdk.language", "rust"),
-                        string_attribute("telemetry.sdk.name", "rtdb"),
-                        string_attribute("telemetry.sdk.version", env!("CARGO_PKG_VERSION")),
-                    ],
+                    attributes: resource.iter().map(|(key, value)| string_attribute(key, value)).collect(),
                 }),
                 scope_spans: vec![OtlpScopeSpans {
-                    scope: Some(OtlpInstrumentationScope { name: "rtdb".into() }),
-                    spans: vec![OtlpSpan {
-                        trace_id: self.context.trace_id.to_vec(),
-                        span_id: self.context.span_id.to_vec(),
-                        parent_span_id: self.parent.map_or_else(Vec::new, |parent| parent.span_id.to_vec()),
-                        name: self.name.clone(),
-                        kind: 1,
-                        start_time_unix_nano: nanos(self.started),
-                        end_time_unix_nano: nanos(self.ended),
-                        attributes: self.attributes.iter().map(|attribute| OtlpKeyValue {
-                            key: attribute.name.clone(),
-                            value: Some(attribute.value.otlp()),
-                        }).collect(),
-                        dropped_attributes_count: self.dropped_attributes,
-                        flags: 1,
-                    }],
+                    scope: Some(OtlpInstrumentationScope { name: SCOPE.into() }),
+                    spans: records.iter().map(TraceRecord::otlp).collect(),
                 }],
             }],
         };
         let bytes = request.encode_to_vec();
+        drop(request);
+        if let Some(lease) = Arc::get_mut(&mut reservation) { lease.shrink_to(bytes.capacity())?; }
         Ok(TracePayload { bytes, _reservation: reservation })
     }
+    /// An upper bound on this span's message and on its encoding.
+    fn span_bytes(&self) -> Result<usize> {
+        let span = std::mem::size_of::<OtlpSpan>() + MESSAGE_FRAMING + self.context.trace_id.len() + 2 * self.context.span_id.len();
+        self.attributes.iter().try_fold(size(span, self.name.len())?, |bytes, attribute| {
+            size(bytes, attribute_bytes(attribute.name.len(), attribute.value.text().len())?)
+        })
+    }
+    fn otlp(&self) -> OtlpSpan {
+        OtlpSpan {
+            trace_id: self.context.trace_id.to_vec(),
+            span_id: self.context.span_id.to_vec(),
+            parent_span_id: self.parent.map_or_else(Vec::new, |parent| parent.span_id.to_vec()),
+            name: self.name.clone(),
+            kind: 1,
+            start_time_unix_nano: nanos(self.started),
+            end_time_unix_nano: nanos(self.ended),
+            attributes: self.attributes.iter().map(|attribute| OtlpKeyValue {
+                key: attribute.name.clone(),
+                value: Some(attribute.value.otlp()),
+            }).collect(),
+            dropped_attributes_count: self.dropped_attributes,
+            flags: 1,
+        }
+    }
+}
+/// The instrumentation scope every exported span belongs to.
+const SCOPE: &str = "rtdb";
+/// Bytes allowed for one message's protobuf tags and length prefixes.
+const MESSAGE_FRAMING: usize = 64;
+/// An upper bound on one key/value attribute's message and on its encoding; an integer's decimal text is at least as
+/// long as its varint, and a boolean's text at least as long as its one byte.
+fn attribute_bytes(key: usize, value: usize) -> Result<usize> {
+    size(size(std::mem::size_of::<OtlpKeyValue>() + std::mem::size_of::<OtlpAnyValue>() + 2 * MESSAGE_FRAMING, key)?, value)
 }
 pub(crate) struct TracePayload { bytes: Vec<u8>, _reservation: Arc<MemoryReservation> }
 impl AsRef<[u8]> for TracePayload { fn as_ref(&self) -> &[u8] { &self.bytes } }
@@ -326,8 +354,12 @@ impl TraceReceiver {
             ready.await;
         }
     }
-    pub(crate) fn exported(&self) { self.shared.exported.fetch_add(1, Ordering::Relaxed); }
-    pub(crate) fn failed(&self) { self.shared.failed.fetch_add(1, Ordering::Relaxed); }
+    /// The next queued record, without waiting for one.
+    pub(crate) fn try_next(&mut self) -> Option<TraceRecord> { self.shared.queue.lock().records.pop_front() }
+    /// Counts `count` spans the endpoint accepted.
+    pub(crate) fn exported_batch(&self, count: u64) { self.shared.exported.fetch_add(count, Ordering::Relaxed); }
+    /// Counts `count` spans that failed to encode, send, or be accepted.
+    pub(crate) fn failed_batch(&self, count: u64) { self.shared.failed.fetch_add(count, Ordering::Relaxed); }
 }
 impl Drop for TraceReceiver {
     fn drop(&mut self) { let mut queue = self.shared.queue.lock(); queue.closed = true; self.shared.dropped.fetch_add(queue.records.len() as u64, Ordering::Relaxed); queue.records.clear(); drop(queue); self.shared.ready.notify_waiters(); }
@@ -385,14 +417,14 @@ mod tests {
             assert_eq!(child.context.trace_id, parent.context.trace_id);
             assert_ne!(child.context.span_id, parent.context.span_id);
             assert_eq!(child.ended.duration_since(child.started), Some(Duration::from_millis(5)));
-            let child_payload = child.encode("native-test", &memory).unwrap().into_bytes();
+            let child_payload = TraceRecord::encode_batch(std::slice::from_ref(&child), "native-test", &memory).unwrap().into_bytes();
             let child_request = decode_trace_request(&child_payload).unwrap();
             let encoded_child = &child_request.resource_spans[0].scope_spans[0].spans[0];
             assert_eq!(encoded_child.trace_id, child.context.trace_id.as_slice());
             assert_eq!(encoded_child.span_id, child.context.span_id.as_slice());
             assert_eq!(encoded_child.parent_span_id, parent.context.span_id.as_slice());
             drop(child_payload);
-            let payload = parent.encode("native-test", &memory).unwrap().into_bytes();
+            let payload = TraceRecord::encode_batch(std::slice::from_ref(&parent), "native-test", &memory).unwrap().into_bytes();
             let request = decode_trace_request(&payload).unwrap();
             let resource_attrs = &request.resource_spans[0].resource.as_ref().unwrap().attributes;
             assert_eq!(resource_attrs[0].key, "service.name");
@@ -451,7 +483,7 @@ mod tests {
             let record = receiver.next().await.unwrap();
             assert_eq!(record.attributes().count(), 128);
             assert_eq!(record.attributes().next(), Some(("a0", "replacement")));
-            let payload = record.encode("test", &memory).unwrap();
+            let payload = TraceRecord::encode_batch(std::slice::from_ref(&record), "test", &memory).unwrap();
             let request = decode_trace_request(payload.as_ref()).unwrap();
             assert_eq!(request.resource_spans[0].scope_spans[0].spans[0].dropped_attributes_count, 2);
         });
@@ -468,13 +500,85 @@ mod tests {
         let _registration = registry.register_trace_stats(Arc::clone(&recorder)).unwrap();
         drop(recorder.start(None, "kept", &[]));
         drop(recorder.start(None, "dropped", &[]));
-        receiver.exported();
-        receiver.failed();
+        receiver.exported_batch(1);
+        receiver.failed_batch(1);
         let rows = registry.metrics().unwrap();
         let count = |expected: &str| rows.rows().iter().find_map(|row| match row {
             CatalogMetric::Counter { name, count, .. } if name == expected => Some(*count),
             _ => None,
         });
         assert_eq!((count("rtdb.trace.dropped"), count("rtdb.trace.exported"), count("rtdb.trace.failed")), (Some(1.0), Some(1.0), Some(1.0)));
+    }
+
+    fn recorded(det: &DeterministicEffects, memory: &Arc<MemoryBudget>, capacity: usize) -> (Arc<TraceRecorder>, TraceReceiver) {
+        let effects = det.effects();
+        TraceRecorder::new(
+            Arc::clone(memory), capacity, true, true,
+            Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), Arc::clone(effects.entropy()),
+        ).unwrap()
+    }
+
+    #[test]
+    fn a_batch_encodes_every_span_under_one_resource_and_scope_in_order() {
+        let det = DeterministicEffects::new(Seed(14), FaultPlan::empty()).unwrap();
+        let memory = MemoryBudget::new(4 * 1024 * 1024);
+        det.block_on({
+            let memory = Arc::clone(&memory);
+            let (recorder, mut receiver) = recorded(&det, &memory, 8);
+            async move {
+                let root = recorder.start(None, "rtdb.query", &[("query.text", TraceValue::Text("SELECT 1"))]).unwrap();
+                let root_context = root.context();
+                drop(recorder.start(Some(root_context), "query.cursor.table", &[("cursor.page_count", TraceValue::Unsigned(2))]));
+                drop(recorder.start(Some(root_context), "query.cursor.output", &[("cursor.done", TraceValue::Boolean(true))]));
+                drop(root);
+                let mut records = Vec::new();
+                while let Some(record) = receiver.try_next() { records.push(record); }
+                assert_eq!(records.len(), 3);
+                assert!(receiver.try_next().is_none());
+                let payload = TraceRecord::encode_batch(&records, "batch-test", &memory).unwrap();
+                let request = decode_trace_request(payload.as_ref()).unwrap();
+                assert_eq!(request.resource_spans.len(), 1);
+                let resource = &request.resource_spans[0];
+                assert_eq!(resource.resource.as_ref().unwrap().attributes[0].value.as_ref().unwrap().value, Some(OtlpValue::StringValue("batch-test".into())));
+                assert_eq!(resource.scope_spans.len(), 1);
+                assert_eq!(resource.scope_spans[0].scope.as_ref().unwrap().name, "rtdb");
+                let spans = &resource.scope_spans[0].spans;
+                assert_eq!(spans.iter().map(|span| span.name.as_str()).collect::<Vec<_>>(), ["query.cursor.table", "query.cursor.output", "rtdb.query"]);
+                for (span, record) in spans.iter().zip(&records) {
+                    assert_eq!(span.trace_id, root_context.trace_id.as_slice());
+                    assert_eq!(span.span_id, record.context.span_id.as_slice());
+                    assert_eq!(span.parent_span_id, record.parent.map_or_else(Vec::new, |parent| parent.span_id.to_vec()));
+                }
+                assert_eq!(spans[0].attributes[0].value.as_ref().unwrap().value, Some(OtlpValue::IntValue(2)));
+                assert_eq!(spans[1].attributes[0].value.as_ref().unwrap().value, Some(OtlpValue::BoolValue(true)));
+                assert_eq!(spans[2].attributes[0].value.as_ref().unwrap().value, Some(OtlpValue::StringValue("SELECT 1".into())));
+            }
+        });
+    }
+
+    #[test]
+    fn a_batch_payload_retains_exactly_its_encoded_bytes_and_a_refused_batch_retains_nothing() {
+        let det = DeterministicEffects::new(Seed(15), FaultPlan::empty()).unwrap();
+        let memory = MemoryBudget::new(4 * 1024 * 1024);
+        det.block_on({
+            let memory = Arc::clone(&memory);
+            let (recorder, mut receiver) = recorded(&det, &memory, 64);
+            async move {
+                for index in 0..64u64 { drop(recorder.start(None, "span", &[("index", TraceValue::Unsigned(index))])); }
+                let mut records = Vec::new();
+                while let Some(record) = receiver.try_next() { records.push(record); }
+                assert_eq!(records.len(), 64);
+                let before = memory.used_bytes();
+                let payload = TraceRecord::encode_batch(&records, "batch-test", &memory).unwrap();
+                assert_eq!(memory.used_bytes() - before, payload.bytes.capacity());
+                assert_eq!(decode_trace_request(payload.as_ref()).unwrap().resource_spans[0].scope_spans[0].spans.len(), 64);
+                drop(payload);
+                assert_eq!(memory.used_bytes(), before);
+                let _ballast = memory.reserve(memory.available_bytes() - 1024).unwrap();
+                let held = memory.used_bytes();
+                assert!(TraceRecord::encode_batch(&records, "batch-test", &memory).is_err());
+                assert_eq!(memory.used_bytes(), held);
+            }
+        });
     }
 }
