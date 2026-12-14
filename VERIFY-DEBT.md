@@ -7183,6 +7183,11 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib cancellation_releases_a_pending_keeper_page_read`.
 - Qualify cancellation during route discovery, Keeper page reads and expiry repair, and rerun the source controls for cancellation precedence and the held-wait resumption behavior.
+
+## PC-D17 Wave 4 · stationary keeper page
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib examined_keeper_page_with_an_unchanged_cursor_refuses_once`.
+- Qualify the source control that rejects publishing examined-but-stationary work as More.
 ## PC-D5 Wave 4 · catalog file section references
 
 - Extended and unrun: `cargo test --locked -p rtdb-maintenance --lib a_sidecar_publishes_all_runs_once_and_clears_the_file_failure` checks both advertised runs, wrong-projection and wrong-generation decoys, and equality at the generation boundary.

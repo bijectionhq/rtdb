@@ -612,6 +612,7 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | --- | --- | --- |
 | A verified keeper prefix settles before a later gap. | REBOUND | `pool-feed` checks the settled position independently of projected changes. It distinguishes a consumed excluded prefix or terminal transition from an unchanged cursor with a watermark. The gap retains its original range position. |
 | Cancellation ends the subscription while a keeper page is pending. | REBOUND | `pool-feed` checks the cancellation-first race before page settlement. The held-wait race keeps its existing control. |
+| Examined source work advances a continuing keeper cursor. | NEW | `pool-feed` rejects a stationary continuing page after examining any entry, including one excluded from the projection. |
 
 ## S3E P6 · Base idle-owner peer
 

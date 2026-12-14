@@ -4861,6 +4861,12 @@ class ShellTests(unittest.TestCase):
             )
         self.check_rejected_replacements(
             "pool-feed",
+            "a keeper page with examined work cannot reuse its continuing cursor",
+            "if examined != 0 && next_cursor == cursor {",
+            ("if !changes.is_empty() && next_cursor == cursor {", "if false {"),
+        )
+        self.check_rejected_replacements(
+            "pool-feed",
             "a gap is delivered as Continuity::Reset { Gap } and never advanced past silently",
             "continuity: Continuity::Reset {\n                                    reason: ResetReason::Gap {\n                                        range: gap.range,\n                                        from: gap.from,\n                                        to: gap.to,\n                                    },\n                                },",
             ("continuity: Continuity::Continuous,",),

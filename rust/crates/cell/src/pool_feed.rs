@@ -686,6 +686,11 @@ impl PoolFeed {
                             detail: "Replay made no progress on expired cursor".into(),
                         });
                     }
+                    if examined != 0 && next_cursor == cursor {
+                        return Err(FeedPollError::MalformedFrame {
+                            detail: "Keeper page examined advances without advancing its cursor".into(),
+                        });
+                    }
                     if stalled {
                         idle.insert(cursor.range_id.clone());
                         sampled.insert(cursor.range_id.clone(), page.complete_through_us);
@@ -1179,6 +1184,7 @@ mod tests {
         successors: Option<Vec<RangeRef>>,
         /// Optional scripted limit on how many entries are currently visible (to stagger drains).
         visible_len: Option<usize>,
+        repeat_cursor: bool,
         complete_through_us: Option<i64>,
     }
 
@@ -1191,6 +1197,7 @@ mod tests {
                 entries,
                 successors: None,
                 visible_len: None,
+                repeat_cursor: false,
                 complete_through_us: None,
             }
         }
@@ -1200,7 +1207,7 @@ mod tests {
             let offset = at.saturating_sub(self.first_seq) as usize;
             let end = (offset + limit).min(visible);
             let slice = if offset < end { self.entries[offset..end].to_vec() } else { Vec::new() };
-            let next_seq = self.first_seq + end as u64;
+            let next_seq = if self.repeat_cursor { at } else { self.first_seq + end as u64 };
             let reached_full_end = end == self.entries.len();
             if reached_full_end {
                 if let Some(successors) = &self.successors {
@@ -1972,6 +1979,27 @@ mod tests {
             reason: ResetReason::Gap { range: right.clone(), from: cursor(&right, 1).at, to: cursor(&right, 8).at },
         });
         assert_eq!(*source.read_log.lock(), vec![(left, 2), (right, 1)]);
+    }
+
+    #[tokio::test]
+    async fn examined_keeper_page_with_an_unchanged_cursor_refuses_once() {
+        let selection = [interval(b"\x20", None)];
+        let range = range_id(b"\x00", None, 1);
+        let mut malformed = MockRange::new(1, vec![advance(b"\x10", 1, 1, 1)]);
+        malformed.repeat_cursor = true;
+        let source = Arc::new(MockSource::new(
+            vec![range_ref(&range, 1)], BTreeMap::from([(range.clone(), malformed)]),
+        ));
+        let start = FeedPosition::new(vec![cursor(&range, 1)]);
+        let feed = PoolFeed::new(source.clone());
+
+        assert_eq!(
+            feed.read_page(&selection, Some(&start), 1).await,
+            Err(FeedPollError::MalformedFrame {
+                detail: "Keeper page examined advances without advancing its cursor".into(),
+            }),
+        );
+        assert_eq!(*source.read_log.lock(), vec![(range, 1)]);
     }
 
     #[tokio::test]

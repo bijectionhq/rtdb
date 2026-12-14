@@ -507,6 +507,7 @@ Cell delivers any already proved prefix first, then reports only the intersectio
 Excluded coordinates consume the examination budget and carry no projected changes.
 A keeper position that advanced over excluded changes can settle an empty replay page before a later gap.
 An unchanged position with only a sampled watermark reports the gap immediately.
+A continuing keeper page that examines entries and reuses its cursor ends as a malformed page before settlement.
 An integrity failure ends the feed as `rtdb.data.v1.Refusal.incomplete_history`.
 An owner-feed `Malformed` ends a poll or subscription immediately as `rtdb.data.v1.Refusal.internal`.
 `Unreachable` consumes the subscription's bounded retry budget for either the page or held wait.

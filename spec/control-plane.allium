@@ -2055,6 +2055,8 @@ rule PoolFeedLosslessRepairOrReset {
     -- Coordinates outside the admitted selection need no historical projection, but consume the same examination budget.
     -- If a gap follows an advance in the retained position, the owner settles that prefix with More even when every consumed change was excluded.
     -- A stationary range's watermark alone leaves the position at the gap and does not defer Reset.
+    -- A continuing source page that examines entries must advance its cursor even when the entries are outside the selection.
+    -- Reusing that cursor after examined work is a malformed keeper response and the owner releases no page.
     -- Amendment 11 (LKVIEW-v1): when a cursor falls behind keeper_floor, repair replays from exact cursor position or signals explicit Reset on gap.
     when: PoolFeedRepaired(feed, gap_encountered)
     requires: feed.keeper_floor >= 0
