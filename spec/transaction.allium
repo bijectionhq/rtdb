@@ -508,7 +508,7 @@ rule FailSessionTransaction {
 -- Submit and publication ingress refuse the retired singular field as InvalidRequest before decoding can discard it.
 -- The refusal applies to both mutation arms and to a bound put's carrier.
 -- An absent lower valid-time bound is resolved by the judge, while an explicit minimum timestamp is a literal bound.
--- A put on a typed table without valid time covers every valid instant of its row at the put's system-time cut.
+-- A put on an application typed table without valid time covers every valid instant of its row at the put's system-time cut.
 -- An expiry sweep is writer-internal and has no client submit encoding.
 
 enum Overflow {

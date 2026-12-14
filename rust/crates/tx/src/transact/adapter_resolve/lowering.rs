@@ -134,11 +134,17 @@ pub(in crate::transact) fn lower(
             adapter::Write::Put { table, row } => {
                 let is_placed = placed(&table.table_ref()) || defined_placed.contains(&table.table_ref());
                 let stored = cells::cells(row)?;
-                let valid = ValidTime::Literal(Interval::from_micros(row.valid.from, row.valid.to.unwrap_or(i64::MAX))?);
+                let is_bound = rtdb_typed::bound::is_bound_table(table);
+                let valid = if is_bound {
+                    // Escrow state starts at the cut ordered by its fence.
+                    from_commit()?
+                } else {
+                    ValidTime::Literal(Interval::from_micros(row.valid.from, row.valid.to.unwrap_or(i64::MAX))?)
+                };
                 ops.push(LoweredOp::Row(put(table.table_ref(), &row.key(), stored, Some(valid))));
                 // An escrowed bound's rows are read by key alone and declare no index (SHARD-v2 R59): a block lies at its own
                 // shard, and no index entry of it lies anywhere else.
-                if !rtdb_typed::bound::is_bound_table(table) {
+                if !is_bound {
                     entries(&mut ops, index::put_entries(table, row, position), None, is_placed, table.is_legal_hold().then_some(row))?;
                 }
             }
