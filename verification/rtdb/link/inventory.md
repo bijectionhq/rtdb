@@ -12,7 +12,7 @@ Area owners can register additional links as the source definitions and projecti
 
 | Verus area | Lean reference and spec surface | Emitter fit and mappings | Foreign contracts or differential |
 | --- | --- | --- | --- |
-| `fold` | `Recovery.Cursor.decide/stepCut`, `Install.admitCandidate`, `Select.{rank,bases,baseFor}`, `Readiness.readiness`, `Read.Ack.mayAcknowledge`, cover edges, intake, changes and `sigma_cat` | Ready for decision, readiness, ack and intake using a cursor shape and the decision/readiness/refusal enums. Project mutable step to its cut, digest and verdict, and admit to summary clauses. Split rank into membership and order. | Project retained maps and catalog digests as sorted bindings. Use differential for fold, install, changes materialization and digest encoding. |
+| `fold` | `Readiness.readiness`, `Read.Ack.mayAcknowledge` and intake | Ready for readiness, ack and intake using the readiness enum. | The acknowledgement and readiness sources are SHARD-v1 models in `verification/verus/fold/` with no production caller. |
 | `retained_change_history` | `Read.Changes` cut and cursor expiry | Ready for cut ordering and refusal enum. Project page bounds and whole batches. | Range iteration and projection of the retained source by differential. |
 | `codec` | `Recovery.Image` checkpoint and restore | Differential for full round trip and canonical serialized bytes. | Reuse frame and digest projections. Codec, compression and storage parsers have native contracts. |
 | `receipt_step` | `Cell.ReceiptRace.admitStep` and `finishStep` | `link_admission_code` and `link_finish_code` link coded admission and finish steps over Int, with the receipt projected to presence, request match and recorded outcome. | The request fingerprint is compared by the caller and enters as a `bool`; the store race is `RTDB.Cell.ReceiptRace`'s. |
@@ -68,7 +68,7 @@ These names come from the current area manifests and their matching equivalence 
 | `codec` | `link_supported_codec` |
 | `compaction_heap` | `link_all_heads` |
 | `compaction_step` | `link_earlier`, `link_marker_may_elide`, `link_precedes`, `link_visible_cell`, `link_below_erase_position`, `link_cell_closed_by_horizon` |
-| `fold` | `link_may_acknowledge`, `link_published_in_evidence`, `link_first_suffix_position`, `link_advances_coordinate_order`, `link_next_ordinal`, `link_eligible_position`, `link_readiness_code`, `link_decision_code`, `link_claim_code` |
+| `fold` | `link_may_acknowledge`, `link_advances_coordinate_order`, `link_next_ordinal`, `link_readiness_code` |
 | `iid_partition` | `link_valid_path` |
 | `interval_intersection` | `link_intersects`, `link_project` |
 | `key_state` | `link_creation_tag`, `link_destruction_tag` |

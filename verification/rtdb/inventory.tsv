@@ -43,16 +43,16 @@ rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_ordinary_replay_pages	v
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_ordinary_replay_prefix	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_same_incarnation_writer_replacement	verus	retire	r-w9-retire-docs	area hosted_same_incarnation_writer_replacement deleted at cfe4648e61; was: active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	retired
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_store_read_clock	verus	retire	r-w9-retire-docs	area hosted_store_read_clock deleted at f8392ecb2a; was: retire with the C.4 / D.3 mechanism	design	retired
-rust/crates/fold-core/src/ack.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
-rust/crates/fold-core/src/admission_bounds.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
-rust/crates/fold-core/src/codec.rs	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
-rust/crates/fold-core/src/cover.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
-rust/crates/fold-core/src/cursor_decision.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
+rust/crates/fold-core/src/ack.rs	fold	verus	retire	r-w2-fold	moved to verification/verus/fold/ack.rs in rtdb-fold-endgame: no production caller	design	retired
+rust/crates/fold-core/src/admission_bounds.rs	fold	verus	retire	r-w2-fold	classic replication stub retired in rtdb-fold-endgame: production replay orders through log/src/segment_log/replay_order.rs and recovery opens the newest published root object	design	retired
+rust/crates/fold-core/src/codec.rs	codec	verus	retire	r-w2-fold	moved to verification/verus/codec/codec.rs in rtdb-fold-endgame: no production caller	design	retired
+rust/crates/fold-core/src/cover.rs	fold	verus	retire	r-w2-fold	classic replication stub retired in rtdb-fold-endgame: production replay orders through log/src/segment_log/replay_order.rs and recovery opens the newest published root object	design	retired
+rust/crates/fold-core/src/cursor_decision.rs	fold	verus	retire	r-w2-fold	classic replication stub retired in rtdb-fold-endgame: production replay orders through log/src/segment_log/replay_order.rs and recovery opens the newest published root object	design	retired
 rust/crates/fold-core/src/intake.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
 rust/crates/fold-core/src/kafka/fence.rs	replica_admission	verus	retire	r-w2-fold	Classic term and barrier area archived at RTDB 96296767365; current authority is the won Logkeeper head	design	retired
 rust/crates/fold-core/src/publish_step.rs	catalog_publish	verus	keep	r-w5-compaction	RTDB.Repr.Catalog	design	active
-rust/crates/fold-core/src/ready.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
-rust/crates/fold-core/src/select.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
+rust/crates/fold-core/src/ready.rs	fold	verus	retire	r-w2-fold	moved to verification/verus/fold/ready.rs in rtdb-fold-endgame: no production caller	design	retired
+rust/crates/fold-core/src/select.rs	fold	verus	retire	r-w2-fold	classic replication stub retired in rtdb-fold-endgame: production replay orders through log/src/segment_log/replay_order.rs and recovery opens the newest published root object	design	retired
 rust/crates/fold-core/src/temporal/basis_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
 rust/crates/fold-core/src/temporal/ceiling_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
 rust/crates/fold-core/src/temporal/event_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
@@ -431,6 +431,8 @@ verification/verus/checkpoint_discovery/proof.rs	-	verus	retire	r-w9-retire-docs
 verification/verus/checkpoint_discovery/proof.rs	checkpoint_discovery	verus	retire	r-w9-retire-docs	listing removed (09abb30089, bd2a85c117), archived controls in W9-checkpoint-repair-coverage and current claims in RTDB.Recovery.Select / System.Execution	design	retired
 verification/verus/codec/area.json	-	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
 verification/verus/codec/area.json	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
+verification/verus/codec/codec.rs	-	verus	keep	r-w2-fold	RTDB.Recovery.Image model without a production codec version	design	active
+verification/verus/codec/codec.rs	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image model without a production codec version	design	active
 verification/verus/codec/laws.rs	-	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
 verification/verus/codec/laws.rs	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
 verification/verus/codec/proof.rs	-	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
@@ -455,6 +457,8 @@ verification/verus/erase_kernel/area.json	-	verus	retire	r-w7-erase	input delete
 verification/verus/erase_kernel/area.json	erase_kernel	verus	retire	r-w7-erase	input deleted at d2aee7a227; was: RTDB.Erase	design	retired
 verification/verus/erase_kernel/proof.rs	-	verus	retire	r-w7-erase	input deleted at d2aee7a227; was: RTDB.Erase	design	retired
 verification/verus/erase_kernel/proof.rs	erase_kernel	verus	retire	r-w7-erase	input deleted at d2aee7a227; was: RTDB.Erase	design	retired
+verification/verus/fold/ack.rs	-	verus	keep	r-w2-fold	SHARD-v1 F1 model without a production caller	design	active
+verification/verus/fold/ack.rs	fold	verus	keep	r-w2-fold	SHARD-v1 F1 model without a production caller	design	active
 verification/verus/fold/applied_watermark.rs	-	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 verification/verus/fold/applied_watermark.rs	fold	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 verification/verus/fold/area.json	-	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
@@ -471,6 +475,8 @@ verification/verus/fold/projections.rs	-	verus	keep	r-w2-fold	P25 retained sourc
 verification/verus/fold/projections.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
 verification/verus/fold/proof.rs	-	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
 verification/verus/fold/proof.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
+verification/verus/fold/ready.rs	-	verus	keep	r-w2-fold	SHARD-v1 F1 model without a production caller	design	active
+verification/verus/fold/ready.rs	fold	verus	keep	r-w2-fold	SHARD-v1 F1 model without a production caller	design	active
 verification/verus/fold/snapshot_publication.rs	-	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 verification/verus/fold/snapshot_publication.rs	fold	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 verification/verus/fold/transaction_completion.rs	-	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired

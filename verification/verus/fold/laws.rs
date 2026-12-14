@@ -1,4 +1,4 @@
-use crate::{ack::{acknowledges, acknowledges_version, may_acknowledge}, admission_bounds::fold_matches, ready::{Readiness, aligned_version, expected_readiness, expected_readiness_at_log_head, readiness}};
+use crate::{ack::{acknowledges, acknowledges_version, may_acknowledge}, ready::{Readiness, aligned_version, expected_readiness, expected_readiness_at_log_head, readiness}};
 use vstd::prelude::*;
 
 verus! {
@@ -54,13 +54,6 @@ pub fn the_raw_log_head_regresses_a_fresh_reader(head: u64, offset: u64)
     assert(verdict == Readiness::Fresh(frontier));
     let raw = readiness(frontier, head, true, None, frontier, false);
     assert(raw is Regressed);
-}
-
-pub fn admit_requires_fold(announced: &[u8; 32], decoded: &[u8; 32])
-    requires announced@ != decoded@,
-{
-    let matches = fold_matches(announced, decoded);
-    assert(!matches);
 }
 
 pub fn readiness_has_no_grant(cut: u64, head: u64, linearizable: bool, target: u64)

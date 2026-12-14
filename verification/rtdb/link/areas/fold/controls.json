@@ -1,7 +1,7 @@
 [
   {
     "name": "acknowledges_unapplied_record",
-    "file": "rust/crates/fold-core/src/ack.rs",
+    "file": "verification/verus/fold/ack.rs",
     "find": "ensures out == (at > 0 && at <= durable_through && at <= applied_through && readback_matches)",
     "replace": "ensures out == (at > 0 && at <= durable_through && readback_matches)",
     "theorem": "link_may_acknowledge"
@@ -24,71 +24,6 @@
     "find": "tagReadiness (RTDB.Recovery.Readiness.readiness cut head linearizable sealedMine target writer)",
     "replace": "tagReadiness (RTDB.Recovery.Readiness.readiness cut head false sealedMine target writer)",
     "theorem": "link_readiness_code"
-  },
-  {
-    "name": "gap_at_the_immediate_successor",
-    "file": "verification/verus/fold/projections.rs",
-    "find": "cut as int + 1 < at as int {\n        2",
-    "replace": "cut as int + 1 <= at as int {\n        2",
-    "theorem": "link_decision_code"
-  },
-  {
-    "name": "lean_gap_projects_to_skip",
-    "find": "| .gap => 2",
-    "replace": "| .gap => 1",
-    "theorem": "link_decision_code"
-  },
-  {
-    "name": "stale_claim_projects_to_eligible",
-    "file": "verification/verus/fold/projections.rs",
-    "find": "if extends_tip { 0 } else { 1 }",
-    "replace": "if extends_tip { 0 } else { 0 }",
-    "theorem": "link_claim_code"
-  },
-  {
-    "name": "lean_stale_claim_projects_to_duplicate",
-    "find": "| .inert => 1",
-    "replace": "| .inert => 2",
-    "theorem": "link_claim_code"
-  },
-  {
-    "name": "unretained_announcement_in_evidence",
-    "file": "rust/crates/fold-core/src/admission_bounds.rs",
-    "find": "ensures out == (floor > 0 && floor <= at && at <= head && through < at)",
-    "replace": "ensures out == (floor > 0 && at <= head && through < at)",
-    "theorem": "link_published_in_evidence"
-  },
-  {
-    "name": "inconsistent_lean_announcement_head",
-    "find": "announcedInEvidence floor head position through = true",
-    "replace": "announcedInEvidence floor (head + 1) position through = true",
-    "theorem": "link_published_in_evidence"
-  },
-  {
-    "name": "uncovered_floor_candidate",
-    "file": "rust/crates/fold-core/src/select.rs",
-    "find": "floor as int <= through as int + 1",
-    "replace": "floor as int <= through as int + 2",
-    "theorem": "link_eligible_position"
-  },
-  {
-    "name": "lean_base_ignores_head",
-    "find": "Select.eligible floor head \u27e8position, through\u27e9",
-    "replace": "Select.eligible floor (head + 1) \u27e8position, through\u27e9",
-    "theorem": "link_eligible_position"
-  },
-  {
-    "name": "coverage_starts_at_the_image_position",
-    "file": "rust/crates/fold-core/src/cover.rs",
-    "find": "Some((through + 1) as u64)",
-    "replace": "Some(through)",
-    "theorem": "link_first_suffix_position"
-  },
-  {
-    "name": "lean_suffix_starts_one_position_too_late",
-    "find": "RTDB.Recovery.Cover.firstPosition through head :=",
-    "replace": "RTDB.Recovery.Cover.firstPosition (through + 1) head :=",
-    "theorem": "link_first_suffix_position"
   },
   {
     "name": "duplicate_intake_advances_watermark",
