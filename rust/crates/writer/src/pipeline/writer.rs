@@ -2861,7 +2861,12 @@ mod waiting_tests {
         assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
         writer.commit_staging_root(admission, &id, stage.clone(), install(2048)).await.unwrap();
         assert_eq!(writer.head().meta.staging_root(), &next);
-        writer.commit_staging_root(admission, &id, stage, install(0)).await.unwrap();
+        let stale = writer.commit_staging_root(admission, &id, stage, install(0)).await.unwrap_err();
+        assert_eq!(stale.kind, Kind::Conflict(ConflictKind::PublicationMoved {
+            cause: rtdb_value::error::PublicationMoveCause::Root,
+        }));
+        let unchanged = StagingRootEdit::new(next.clone(), next.clone());
+        writer.commit_staging_root(admission, &id, unchanged, install(0)).await.unwrap();
         writer.commit_staging_root(admission, &id, StagingRootEdit::new(next, StagingRoot::EMPTY), StagingRootInstall::Abandon).await.unwrap();
         assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
         assert_eq!(writer.head().cut(), before);
@@ -2984,11 +2989,11 @@ mod waiting_tests {
         let bytes = writer.abandon_publication(admission, &id(2), surviving.manifest).await.unwrap();
         let cap = writer.apply_transaction(&write(5)).await.unwrap();
         cell.at(20_000);
+        writer.apply_transaction(&write(6)).await.unwrap();
         let undone = writer.stage_publication_part(admission, &id(3), key.clone(), None, body.clone(), 4096).await.unwrap();
         writer.abandon_publication(admission, &id(3), undone.manifest).await.unwrap();
         let pending = writer.stage_publication_part(admission, &id(4), key.clone(), None, body.clone(), 4096).await.unwrap();
         let pending_bytes = writer.head().meta.staging_root().charged_bytes();
-        writer.apply_transaction(&write(6)).await.unwrap();
 
         cell.at(30_000);
         writer.forks().restore_to(cap.system_time, None).await.unwrap();
