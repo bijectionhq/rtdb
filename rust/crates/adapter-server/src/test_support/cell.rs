@@ -446,8 +446,9 @@ impl Heads for Hooked {
             if let Some(error) = self.hooks.fault(LogCall::Seal) {
                 return Err(error);
             }
-            let sealed = Heads::seal(&*self.inner, db, expected, next).await?;
-            self.installed(db, sealed.head());
+            let db = envelope.db().clone();
+            let sealed = self.inner.seal(envelope).await?;
+            self.installed(&db, sealed.head());
             let hook = self.hooks.after_seal.lock().take();
             if let Some(hook) = hook {
                 hook().await;
