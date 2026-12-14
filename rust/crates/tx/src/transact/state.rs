@@ -139,17 +139,29 @@ impl View<'_> {
         super::receipts::find_receipt_at(self.reads, anchor, key, namespace)
     }
 
-    /// The cut of an applied basis of this database id, from `rtdb$batches`.
+    /// The cut of an applied basis, including the control records after the last batch.
     pub(crate) fn exact(&self, basis: Basis) -> Result<Cut> {
         exact(self.reads, self.cut, basis)
     }
 }
 
 pub(crate) fn exact(reads: &Reads<'_>, head: Cut, basis: Basis) -> Result<Cut> {
-    if basis.database_id() != head.basis.database_id() || basis.position() > head.basis.position() {
+    let observed = reads.head();
+    let applied = observed.applied_version().max(head.basis.version());
+    if basis.database_id() != head.basis.database_id() || basis.version() > applied {
         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNKNOWN_BASIS, "The basis is not an applied cut of this history"));
     }
     if basis == head.basis { return Ok(head); }
+    if basis.version() > head.basis.version() {
+        let version_floor = rtdb_value::coord::Version(observed.meta.raised_floor().map_or(0, |floor| floor.position));
+        let history = rtdb_history::basis::History::new(Basis::new(head.basis.database_id(), applied.0),
+            version_floor, Some(observed.catalog().fold().read_floor()));
+        let lineage = observed.meta.lineage();
+        let latest = lineage.restore_links().find(|restore| restore.marker <= basis.version());
+        let opened = history.open_basis(rtdb_history::basis::BasisSelector::Exact(basis.version()), lineage.restore_links(),
+            |_| Ok((rtdb_fold_persisted::persisted::trailing_data_time(head, latest), ())))?;
+        return Ok(Cut { basis: opened.cut(), system_time: opened.recorded_time().unwrap_or(Timestamp::MIN) });
+    }
     let position = basis.position();
     let system_time = match reads.batch_time(position)? {
         Some(recorded) => recorded,

@@ -374,7 +374,8 @@ impl SpeculativeHead {
 
     fn durable_read(&self) -> Result<HeadState> {
         let root = self.root();
-        Ok(rtdb_fold_persisted::read::read(&root, None, root.cut())?.into_head())
+        Ok(rtdb_fold_persisted::read::read(&root, None, root.cut())?.into_head()
+            .with_applied_version(root.applied_version()))
     }
 
     fn speculative(&self) -> Result<HeadState> {
@@ -382,7 +383,8 @@ impl SpeculativeHead {
         let root = self.root();
         let staged = self.staged.iter().map(|(_, write)| Arc::clone(write)).collect::<Vec<_>>();
         let suffix = rtdb_fold_persisted::read::Suffix { writes: &staged, meta: &self.meta };
-        Ok(rtdb_fold_persisted::read::read(&root, Some(suffix), root.cut())?.into_head())
+        Ok(rtdb_fold_persisted::read::read(&root, Some(suffix), root.cut())?.into_head()
+            .with_applied_version(root.applied_version()))
     }
 
     fn push_staged(&mut self, position: u64, write: Arc<StagedWrite>, meta: Arc<DbHead>, cut: Cut) {

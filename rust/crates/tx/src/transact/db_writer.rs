@@ -181,6 +181,7 @@ struct PlacedRow {
 pub(crate) struct Reads<'a> {
     record_facts: &'a dyn rtdb_format::log_record::RecordFacts,
     set: &'a ReadSet,
+    head: &'a HeadState,
     lineage_keys: LineageKeys,
     /// The head's table catalog, whose placement classes say where an entity's row is keyed.
     catalog: Arc<TableCatalog>,
@@ -209,12 +210,14 @@ impl<'a> Reads<'a> {
     pub(crate) fn record_facts(&self) -> &dyn rtdb_format::log_record::RecordFacts { self.record_facts }
 
     /// `head` is the head `set` was prefetched for, whose database keys every point read.
-    pub(crate) fn new(set: &'a ReadSet, head: &HeadState, record_facts: &'a dyn rtdb_format::log_record::RecordFacts) -> Self {
+    pub(crate) fn new(set: &'a ReadSet, head: &'a HeadState, record_facts: &'a dyn rtdb_format::log_record::RecordFacts) -> Self {
         Self {
-            set, record_facts, lineage_keys: head.snapshot().lineage_keys().clone(), catalog: Arc::clone(head.snapshot().shared_table_catalog()),
+            set, head, record_facts, lineage_keys: head.snapshot().lineage_keys().clone(), catalog: Arc::clone(head.snapshot().shared_table_catalog()),
             placed: RefCell::default(), misses: RefCell::default(),
         }
     }
+
+    pub(crate) fn head(&self) -> &HeadState { self.head }
 
     /// Records that the decision keys `id`'s row of placed `table` at `iid` for a read or a write other than a put or a
     /// delete: see [`Self::note_keyed`].

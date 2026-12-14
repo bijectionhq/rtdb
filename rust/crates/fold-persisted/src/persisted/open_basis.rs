@@ -106,19 +106,24 @@ pub async fn surviving_data_time(
     data_time(head, buffers, &restores, version).await
 }
 
+/// Data time at an applied record at or above the batch cut, after its newest applicable restore.
+pub fn trailing_data_time(current: Cut, restore: Option<RestoreLink>) -> Option<Timestamp> {
+    if let Some(restore) = restore
+        && (restore.marker >= current.basis.version()
+            || restore.marker_commit.is_some_and(|commit| current.system_time < commit))
+    {
+        return restore.cap_time;
+    }
+    (current.system_time != Timestamp::MIN).then_some(current.system_time)
+}
+
 async fn data_time(
     head: &HeadState, buffers: &Arc<BufferPool>, restores: &[RestoreLink], version: Version,
 ) -> Result<Option<Timestamp>> {
     let current = head.cut();
     let restore = restores.iter().find(|link| link.marker <= version);
     if version >= current.basis.version() {
-        if let Some(restore) = restore
-            && (restore.marker >= current.basis.version()
-                || restore.marker_commit.is_some_and(|commit| current.system_time < commit))
-        {
-            return Ok(restore.cap_time);
-        }
-        return Ok((current.system_time != Timestamp::MIN).then_some(current.system_time));
+        return Ok(trailing_data_time(current, restore));
     }
     let batch = super::recorded_batch(head, buffers, version).await?;
     if let Some(restore) = restore

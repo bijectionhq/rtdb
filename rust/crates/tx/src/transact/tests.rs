@@ -531,6 +531,11 @@ async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decisi
         head = HeadState::from_parts((**head.catalog()).clone(), meta, live, head.snapshot().lineage_keys().clone())?;
     }
     let cut = head.cut();
+    let applied = head.clone().with_applied_version(rtdb_value::coord::Version(11));
+    let reads = ReadSet::empty(cut);
+    let prefix = db_writer::Reads::new(&reads, &applied, &rtdb_format::log_record::AlignedRecordFacts);
+    assert_eq!(state::claim_cut(&head.meta, &prefix, cut, basis(10))?, Cut { basis: basis(10), system_time: cut.system_time });
+    assert_eq!(state::claim_cut(&head.meta, &prefix, cut, basis(12)).unwrap_err().code.name, "rtdb/unknown-basis");
     let future = [10, 12, u64::MAX];
     let keys: BTreeSet<ReadKey> = [7].into_iter().chain(future).map(|pos| ReadKey::BatchTime { pos })
         .chain([5, 7, 10].map(|pos| ReadKey::CutTime { pos })).collect();

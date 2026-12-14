@@ -404,8 +404,9 @@ impl Writes<'_> {
         if full {
             self.database.write_view().keep_full_evidence_packs(writer_epoch, through).await?;
         }
-        let stream = self.database.state().stream;
-        let folded = self.database.state().transactions.head().clone();
+        let state = self.database.state();
+        let stream = state.stream;
+        let folded = state.capture_basis(state.transactions.head().clone())?;
         let reloaded = reload.then(|| self.database.write_view().new_pipeline()).transpose()?;
         let writer = self.database.write_state
             .writer
