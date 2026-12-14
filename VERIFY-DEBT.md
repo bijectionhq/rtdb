@@ -58,6 +58,9 @@ The tree at ac5956bdde carries seven `#[ignore]` tests; every placed-Multi suite
 
 - [ ] The three `OPEN` authorization contracts in `rtdb-host` (§1).
 - [ ] `rtdb-s3` MinIO contracts `blob_store_contract_over_minio`, `blob_store_operations_over_minio_without_the_lifecycle_probe` and `register_contract_over_minio`: run `dev/s3-contract-minio.sh` against a disposable MinIO with TLS.
+  The local rerun passed strict open and the register contract.
+  The blob contract passed multipart completion, completion lookup, and paginated listing, then failed when MinIO accepted a stale `If-Match` on `DeleteObject`.
+  The matching-tag delete and final read after deletion were not reached.
 - [ ] `rtdb-conformance` `adapter_server` in `tests/adapter.rs`: needs the disposable Store fixture owned by Atlas.
 - [ ] FFI suites on a real cell [L159]: stand up a cell (registers, a Logkeeper deployment with its keeper hints, the control process) and name its node identities in `RTDB_FFI_CELL`, then run `cargo test --locked -p rtdb-ffi`.
 

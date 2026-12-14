@@ -50,7 +50,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 use rtdb_outbound::AwsHttpClient;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::{DeserializeOwned, IgnoredAny}};
 use tokio::{fs::File, io::AsyncReadExt};
 use url::Url;
 
@@ -95,9 +95,16 @@ impl ProvideCredentials for PortCredentialsProvider {
 }
 
 #[derive(Serialize, Deserialize)]
-struct S3UploadTokenPayload {
+struct UploadedPart {
+    number: i32,
+    etag: String,
+    sha256: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct S3UploadTokenPayload<Parts> {
     upload_id: String,
-    parts: Vec<(i32, String)>,
+    parts: Parts,
     digest: [u8; 32],
     size: u64,
 }
@@ -227,7 +234,7 @@ impl S3BlobStore {
         }
     }
 
-    fn decode_token(&self, token: &UploadToken) -> Result<S3UploadTokenPayload> {
+    fn decode_token<Parts: DeserializeOwned>(&self, token: &UploadToken) -> Result<S3UploadTokenPayload<Parts>> {
         token.verify_namespace(&self.namespace)?;
         serde_json::from_slice(token.opaque())
             .map_err(|error| Error::Task(format!("malformed S3 upload token: {error}")))
@@ -884,7 +891,7 @@ impl BlobStore for S3BlobStore {
     }
 
     async fn abort(&self, token: &UploadToken) -> Result<()> {
-        let payload = self.decode_token(token)?;
+        let payload = self.decode_token::<IgnoredAny>(token)?;
         let physical = self.physical_key(token.key())?;
         let client = self.client.clone();
         let bucket = self.bucket.clone();
@@ -898,7 +905,7 @@ impl BlobStore for S3BlobStore {
     }
 
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
-        let payload = self.decode_token(token)?;
+        let payload = self.decode_token::<IgnoredAny>(token)?;
         let ctx = ReadContext::foreground();
         let meta = match self.head(token.key(), &ctx).await {
             Ok(meta) => meta,
@@ -990,7 +997,7 @@ async fn allocate_multipart(client: &Client, bucket: &str, physical: &ObjectKey,
 
 async fn upload_parts(
     client: &Client, bucket: &str, physical: &ObjectKey, key: &ObjectKey, upload_id: &str, payload: StagePayload,
-) -> Result<(Vec<(i32, String)>, [u8; 32], u64)> {
+) -> Result<(Vec<UploadedPart>, [u8; 32], u64)> {
     let mut parts = Vec::new();
     let mut hasher = Sha256::new();
     let mut total_size = 0u64;
@@ -1000,12 +1007,12 @@ async fn upload_parts(
             total_size = bytes.len() as u64;
             if bytes.is_empty() {
                 let part = upload_one_part(client, bucket, physical, key, upload_id, 1, Bytes::new()).await?;
-                parts.push((1, part));
+                parts.push(part);
             } else {
                 for (idx, chunk) in bytes.chunks(MULTIPART_PART_BYTES).enumerate() {
                     let part_no = i32::try_from(idx + 1).map_err(|_| Error::Task("too many multipart parts".into()))?;
-                    let etag = upload_one_part(client, bucket, physical, key, upload_id, part_no, bytes.slice_ref(chunk)).await?;
-                    parts.push((part_no, etag));
+                    let part = upload_one_part(client, bucket, physical, key, upload_id, part_no, bytes.slice_ref(chunk)).await?;
+                    parts.push(part);
                 }
             }
         }
@@ -1017,15 +1024,15 @@ async fn upload_parts(
                 let read = read_full_chunk(&mut file, &mut buf).await.map_err(|error| Error::io(&path, error))?;
                 if read == 0 {
                     if parts.is_empty() {
-                        let etag = upload_one_part(client, bucket, physical, key, upload_id, 1, Bytes::new()).await?;
-                        parts.push((1, etag));
+                        let part = upload_one_part(client, bucket, physical, key, upload_id, 1, Bytes::new()).await?;
+                        parts.push(part);
                     }
                     break;
                 }
                 hasher.update(&buf[..read]);
                 total_size += read as u64;
-                let etag = upload_one_part(client, bucket, physical, key, upload_id, part_no, Bytes::copy_from_slice(&buf[..read])).await?;
-                parts.push((part_no, etag));
+                let part = upload_one_part(client, bucket, physical, key, upload_id, part_no, Bytes::copy_from_slice(&buf[..read])).await?;
+                parts.push(part);
                 part_no = part_no.checked_add(1).ok_or_else(|| Error::Task("too many multipart parts".into()))?;
             }
         }
@@ -1035,11 +1042,17 @@ async fn upload_parts(
 }
 
 async fn complete_multipart(
-    client: &Client, bucket: &str, physical: &ObjectKey, key: &ObjectKey, upload_id: &str, parts: Vec<(i32, String)>,
+    client: &Client, bucket: &str, physical: &ObjectKey, key: &ObjectKey, upload_id: &str, parts: Vec<UploadedPart>,
 ) -> Result<CreateOutcome> {
     let completed_parts: Vec<CompletedPart> = parts
         .into_iter()
-        .map(|(n, etag)| CompletedPart::builder().part_number(n).e_tag(etag).build())
+        .map(|part| {
+            CompletedPart::builder()
+                .part_number(part.number)
+                .e_tag(part.etag)
+                .checksum_sha256(part.sha256)
+                .build()
+        })
         .collect();
     let multipart = CompletedMultipartUpload::builder()
         .set_parts(Some(completed_parts))
@@ -1069,7 +1082,8 @@ async fn upload_one_part(
     upload_id: &str,
     part_number: i32,
     bytes: Bytes,
-) -> Result<String> {
+) -> Result<UploadedPart> {
+    let sha256 = sha256_b64(&bytes);
     let out = client
         .upload_part()
         .bucket(bucket)
@@ -1077,15 +1091,16 @@ async fn upload_one_part(
         .upload_id(upload_id)
         .part_number(part_number)
         .checksum_algorithm(ChecksumAlgorithm::Sha256)
-        .checksum_sha256(sha256_b64(&bytes))
+        .checksum_sha256(sha256.clone())
         .body(ByteStream::from(bytes))
         .send()
         .await
         .map_err(|error| map_sdk_error(key, error))?;
-    strong_entity_tag(out.e_tag()).ok_or_else(|| Error::Remote {
+    let etag = strong_entity_tag(out.e_tag()).ok_or_else(|| Error::Remote {
         key: key.to_string(),
         message: "UploadPart returned no strong ETag".into(),
-    })
+    })?;
+    Ok(UploadedPart { number: part_number, etag, sha256 })
 }
 
 async fn abort_multipart(
@@ -1402,6 +1417,7 @@ mod tests {
             .with_safe_default_protocol_versions().unwrap().with_no_client_auth()
             .with_single_cert(vec![leaf.der().clone()], PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der()))).unwrap();
         let acceptance = Acceptance::Tls(Arc::new(tls));
+        let part_sha256 = "Om6weQ85rIfJTzhWst0sXREOaBFgImGpqSPTuyOtyLc=";
         let network = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));
         let mut listener = network.bind(NetAddress::memory("s3.example:443")).await.unwrap();
         let origin = format!("https://{host}");
@@ -1443,12 +1459,16 @@ mod tests {
                 if request.starts_with("PUT ") {
                     assert!(request.contains("partNumber=1") && request.contains("uploadId=fixture-upload"));
                     assert_eq!(input, b"data");
+                    assert!(head.contains(&format!("\r\nx-amz-checksum-sha256: {part_sha256}\r\n")));
                     parts.fetch_add(1, Ordering::SeqCst);
                 }
                 if method_and_path.contains("?uploads") { assert!(input.is_empty()); }
                 if method_and_path.contains("?uploadId=") {
                     assert!(head.to_ascii_lowercase().contains("\r\nif-none-match: *\r\n"));
-                    assert!(String::from_utf8(input).unwrap().contains("fixture-part"));
+                    let xml = String::from_utf8(input).unwrap();
+                    assert!(xml.contains("fixture-part"));
+                    assert!(xml.contains("<PartNumber>1</PartNumber>"));
+                    assert!(xml.contains(&format!("<ChecksumSHA256>{part_sha256}</ChecksumSHA256>")));
                 }
                 let response = format!(
                     "HTTP/1.1 200 OK\r\n{headers}Content-Type: application/xml\r\nContent-Length: {}\r\n\r\n{body}",
@@ -1505,6 +1525,22 @@ mod tests {
         let error = SdkError::<GetObjectError>::construction_failure(CredentialsError::not_loaded("fixture"));
         assert!(matches!(map_sdk_error(&ObjectKey::new("key").unwrap(), error),
             Error::PermissionDenied { .. }));
+    }
+
+    #[test]
+    fn staged_upload_token_without_part_checksums_supports_abort_and_lookup_only() {
+        let digest = sha256(b"data");
+        let old_payload = serde_json::json!({
+            "upload_id": "fixture-upload",
+            "parts": [[1, "fixture-part"]],
+            "digest": digest,
+            "size": 4,
+        });
+        let metadata: S3UploadTokenPayload<IgnoredAny> = serde_json::from_value(old_payload.clone()).unwrap();
+        assert_eq!(metadata.upload_id, "fixture-upload");
+        assert_eq!(metadata.digest, digest);
+        assert_eq!(metadata.size, 4);
+        assert!(serde_json::from_value::<S3UploadTokenPayload<Vec<UploadedPart>>>(old_payload).is_err());
     }
 
     #[test]
