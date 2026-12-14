@@ -479,8 +479,18 @@ async fn submit_refusals_report_only_the_work_this_attempt_reached() {
 async fn bound_submit_replays_the_receipt_on_the_successor() {
     use proto::{refusal::{Effect, Reason}, submit_reply::Outcome};
 
-    let running = Running::start_with_data(
-        Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &["tenant"],
+    use rtdb_auth::{AuthConfig, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
+
+    let auth = AuthConfig::UserList {
+        users: [("rtdb".into(), PasswordHash::bcrypt("secret").unwrap())].into(),
+        rules: vec![MethodRule::any(Method::Password)],
+        grants: [("rtdb".into(), [("tenant".into(), PolicyGrant::rights(
+            RightSet::only(Right::Read).with(Right::ReadProtected).with(Right::Write),
+        ))].into())].into(),
+    };
+    let running = Running::start_with_grpc(
+        None, FlightTransport::default(), FlightPorts::default(),
+        Grpc { data: Some(DataRoutes::Catalog), auth: Some(auth), ..Default::default() }, &["tenant"],
     ).await;
     let seat = running.seat("tenant");
     let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
@@ -496,7 +506,7 @@ async fn bound_submit_replays_the_receipt_on_the_successor() {
         ..ordered_submit("tenant", 51)
     };
     let original = client.submit(vec![applied.clone()]).await.unwrap().pop().unwrap();
-    let Some(Outcome::Applied(original)) = original.outcome else { panic!("expected an applied Submit") };
+    let Some(Outcome::Applied(original)) = original.outcome else { panic!("expected an applied Submit, got {:?}", original.outcome) };
     seat.handle().adapter_handoff(Some(epoch)).await.unwrap();
 
     let running = running.restart().await;
@@ -625,7 +635,11 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     let registers = rtdb_cell::registers::Registers::in_memory();
     let records = registers.control_records();
     use rtdb_cell::records::{NameRecord, NamedRecord};
-    records.create_named(&cell, db, &NamedRecord::new("tenant")).await.unwrap();
+    let birth = NamedRecord {
+        birth_access: Some(rtdb_database::attached::TenantAccess::Open),
+        ..NamedRecord::new("tenant")
+    };
+    records.create_named(&cell, db, &birth).await.unwrap();
     records.claim_route(&cell, "tenant", &pool, db, true).await.unwrap();
     records.put_name(&pool, "tenant", None, &NameRecord::bound(db)).await.unwrap();
     let heads = NodeHeads::new(HeadAccess::new(registers, Arc::new(OwnerLogs(writer.cell.logs().clone())), None, cell), &AlignedFacts);
