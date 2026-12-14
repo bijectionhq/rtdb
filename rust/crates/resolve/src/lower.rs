@@ -4,9 +4,8 @@
 pub(crate) mod dml;
 
 #[cfg(test)]
-mod tests;
+mod dml_tests;
 
-use rtdb_fold_persisted::snapshot::Snapshot;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -194,6 +193,7 @@ fn valid_time(valid: Interval, resolved_at: Timestamp) -> Result<ValidTime> {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_fold_persisted::snapshot::Snapshot;
     use super::*;
     use rtdb_fold_persisted::PartitionState;
     use rtdb_fold_persisted::live::TransactionBuffer;

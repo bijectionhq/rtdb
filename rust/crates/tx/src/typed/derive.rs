@@ -1015,7 +1015,7 @@ impl TypedProjections {
 #[cfg(test)]
 mod tests {
     use rtdb_fold_persisted::index::derive::derive_event;
-    use rtdb_index::{derive::entry_row, projection::Projection, text::epochs::CorpusDelta};
+    use rtdb_index::{derive::entry_row, text::epochs::CorpusDelta};
     use rtdb_index::ranked_sections::RankedSectionsAtPlace;
     use rtdb_index::section::{EraseMask, IndexRead, Section};
     use rtdb_typed::{index_projection::{projection, section_key}, query::Staged, text::{RankedText, TextRead}};

@@ -1,6 +1,6 @@
 //! A bound `plan::Dml` lowered to the rows of one table its row effects stage, and a bound `plan::Ddl` taken as bound
 //! (pass E §3.6): `plan::Dml` and `plan::Ddl` are the one write vocabulary, so nothing restates them.
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use rtdb_plan::*;

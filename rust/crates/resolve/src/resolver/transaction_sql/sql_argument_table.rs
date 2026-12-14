@@ -3,10 +3,9 @@ use std::sync::Arc;
 use arrow_array::{Array, RecordBatch, StructArray, cast::AsArray};
 use arrow_buffer::OffsetBuffer;
 use rtdb_columnar::{FundedBatch, FundedColumn};
-use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, Schema};
 use rtdb_query::QueryContext;
-use rtdb_value::{error::{Anomaly, BusyKind, IncorrectKind, Kind, LimitKind, Result}, id::TableRef};
+use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, id::TableRef};
 
 use rtdb_columnar::documents::plain_scalar_field;
 use rtdb_tx::{SqlArguments, values::BoundArgumentRow};
@@ -305,6 +304,7 @@ fn bind_argument_table(input: &Relation, source: &Arc<Relation>, element: &Field
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::LimitKind;
     use super::*;
 
     #[test]
