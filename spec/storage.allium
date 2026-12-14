@@ -237,8 +237,12 @@ entity PublicationReceipt {
 -- Each locked plaintext cache allocation owns its pages and memory charge until the last reader releases it.
 -- A spill read authenticates into zeroized, charged memory and rechecks the original lease and cache revocation before delivery.
 -- A unit rejects column ordinals that cannot be represented distinctly in its chunk table.
+-- Unit upload retries authenticate the existing ciphertext incrementally before accepting its plaintext digest.
+-- A reader of an immutable unit may reuse its parsed header across authenticated ranges.
+-- A record writer batches its assignments across a bounded number of frames per keyring.
 -- Fresh unit metadata bypasses all read tiers.
 -- A family directory inventory visits only that family's provider space.
+-- A full archive directory inventory also reads its singleton manifest register by exact key.
 -- A paged inventory follows its provider continuation until exhausted, including across empty pages.
 -- A digest-qualified plaintext view read verifies the composed bytes.
 -- A page view has no sealed representation and refuses a sealed digest read.

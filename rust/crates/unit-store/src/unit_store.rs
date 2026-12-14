@@ -10,11 +10,13 @@
 //! A scan reads a unit's ranges through the store and opens only the frames it covers. With a [`PlaintextCache`], a whole unit's opened bytes are kept for the lease of the
 //! keyring that opened them (DEC-E6).
 
-use std::{ops::Range, path::Path, sync::Arc, time::Duration};
+use std::{collections::HashMap, io::{Seek, SeekFrom}, ops::Range, path::{Path, PathBuf}, sync::Arc, time::Duration};
 use crate::publication::UploadTag;
 
 use async_trait::async_trait;
 use bytes::Bytes;
+use sha2::{Digest, Sha256};
+use crate::artefact_io::{ArtefactStager, LocalArtefactStager, StagingDirectory};
 use rtdb_keys::keyrings::{Keyring, KeyringCommit};
 use rtdb_log::recovery_history::RecoveryHistory;
 use rtdb_seal::layout::Paging;
@@ -50,7 +52,71 @@ struct SealedUnit {
 
 enum SealedBody {
     Bytes(Bytes),
-    File(tempfile::NamedTempFile),
+    File(SealedSpool),
+}
+
+/// Provider file uploads take a path to the exact ciphertext, so keep its private staging directory alive.
+struct SealedSpool {
+    _directory: Box<dyn StagingDirectory>,
+    path: PathBuf,
+}
+
+#[derive(Clone)]
+enum FileSource {
+    File(PathBuf),
+    Scratch(rtdb_scratch::ScratchFile),
+}
+
+impl FileSource {
+    fn path(&self) -> &Path {
+        match self {
+            Self::File(path) => path,
+            Self::Scratch(file) => file.path(),
+        }
+    }
+
+    fn seal(
+        &self, name: &ObjectKey, pager: &'static dyn Paging, assigned: &rtdb_keys::keyrings::AssignedKeyring,
+    ) -> Result<std::result::Result<(SealedSpool, StoredUnit, [u8; 32]), unit::LeaseEnded>> {
+        match self {
+            Self::File(path) => {
+                let mut file = std::fs::File::open(path).map_err(|error| Error::io(path, error))?;
+                let length = file.metadata().map_err(|error| Error::io(path, error))?.len();
+                self.seal_reader(name, pager, assigned, length, &mut file)
+            }
+            Self::Scratch(file) => {
+                let mut reader = file.open().map_err(|error| Error::io(file.path(), error))?;
+                self.seal_reader(name, pager, assigned, file.len(), &mut reader)
+            }
+        }
+    }
+
+    fn seal_reader(
+        &self, name: &ObjectKey, pager: &'static dyn Paging, assigned: &rtdb_keys::keyrings::AssignedKeyring,
+        length: u64, reader: &mut (impl unit::SealSource + Seek),
+    ) -> Result<std::result::Result<(SealedSpool, StoredUnit, [u8; 32]), unit::LeaseEnded>> {
+        let io = |error| Error::io(self.path(), error);
+        let layout = pager.layout(reader, length).map_err(|error| malformed(name, error))?;
+        reader.seek(SeekFrom::Start(0)).map_err(io)?;
+        if layout.length() != length {
+            return Err(Error::MalformedUnit { key: name.to_string(), reason: "The page layout does not tile the source".into() });
+        }
+        if !assigned.has_live_lease() { return Ok(Err(unit::LeaseEnded)); }
+        let directory = LocalArtefactStager.directory("sealed-unit-").map_err(io)?;
+        let path = directory.path().join("ciphertext");
+        let mut output = LocalArtefactStager.create(&path).map_err(|error| Error::io(&path, error))?;
+        let seal = assigned.seal;
+        let sealed = match unit::seal_stream(assigned, seal, name, &layout, reader, &mut output)? {
+            Ok(sealed) => sealed,
+            Err(ended) => return Ok(Err(ended)),
+        };
+        drop(output);
+        let stored = StoredUnit {
+            sha256: sealed.sealed_digest, length,
+            sealed: Some(SealedPages { seal, pages: layout.page_count() as u32 }),
+        };
+        Ok(Ok((SealedSpool { _directory: directory, path }, stored, sealed.plaintext_digest)))
+    }
 }
 
 /// One publication's sealer: each unit it seals takes its ordinal and a fresh lease of the publication's keyring from
@@ -78,69 +144,27 @@ impl Sealer<'_> {
         Err(lease_ended(key))
     }
 
-    /// The blocking job can start, or block on the tempfile and the file's reads, after the lease it was handed has
-    /// ended; the seal stops at the first chunk whose lease has ended and hands the assignment back to be leased again.
-    async fn seal_file(&self, name: UnitName, pager: &'static dyn Paging, source: &Path) -> Result<SealedUnit> {
+    async fn seal_source(
+        &self, name: UnitName, pager: &'static dyn Paging, source: FileSource, io: &rtdb_blob::IoRegion,
+        ctx: &ReadContext,
+    ) -> Result<(SealedUnit, [u8; 32])> {
         let mut assigned = self.keys.assign(name.key()).await?;
         for _ in 0..SEAL_ATTEMPTS {
             assigned = self.keys.renewed(name.key(), assigned).await?;
-            let seal = assigned.seal;
-            let (object, path) = (name.key().clone(), source.to_path_buf());
-            let attempt = tokio::task::spawn_blocking(move || -> Result<_> {
-                use std::io::{Seek, SeekFrom};
-                let io = |error| Error::io(&path, error);
-                let mut plaintext = std::fs::File::open(&path).map_err(io)?;
-                let length = plaintext.metadata().map_err(io)?.len();
-                let layout = pager.layout(&mut plaintext, length).map_err(|error| malformed(&object, error))?;
-                plaintext.seek(SeekFrom::Start(0)).map_err(io)?;
-                if !assigned.has_live_lease() { return Ok(Err(assigned)) }
-                let mut sealed = tempfile::NamedTempFile::new().map_err(io)?;
-                let Ok((sha256, _)) = unit::seal_stream(&assigned, seal, &object, &layout, &mut plaintext, sealed.as_file_mut())?
-                else { return Ok(Err(assigned)) };
-                sealed.as_file().sync_all().map_err(io)?;
-                Ok(Ok((sealed, sha256, length, layout.page_count() as u32)))
-            }).await.map_err(|error| Error::Task(error.to_string()))??;
-            match attempt {
-                Ok((sealed, sha256, length, pages)) => {
-                    let stored = StoredUnit { sha256, length, sealed: Some(SealedPages { seal, pages }) };
-                    return Ok(SealedUnit { name, body: SealedBody::File(sealed), stored });
-                }
-                Err(ended) => assigned = ended,
+            let object = name.key().clone();
+            let source = source.clone();
+            let (attempt, assignment) = io.run_blocking(ctx, move || {
+                let attempt = source.seal(&object, pager, &assigned)?;
+                Ok((attempt, assigned))
+            }).await?;
+            if let Ok((file, stored, digest)) = attempt {
+                return Ok((SealedUnit { name, body: SealedBody::File(file), stored }, digest));
             }
+            assigned = assignment;
         }
         Err(lease_ended(name.key()))
     }
 
-    async fn seal_scratch(&self, name: UnitName, pager: &'static dyn Paging, source: &rtdb_scratch::ScratchFile) -> Result<SealedUnit> {
-        let mut assigned = self.keys.assign(name.key()).await?;
-        for _ in 0..SEAL_ATTEMPTS {
-            assigned = self.keys.renewed(name.key(), assigned).await?;
-            let seal = assigned.seal;
-            let (object, scratch) = (name.key().clone(), source.clone());
-            let attempt = tokio::task::spawn_blocking(move || -> Result<_> {
-                use std::io::{Seek, SeekFrom};
-                let io = |error| Error::io(scratch.path(), error);
-                let length = scratch.len();
-                let mut reader = scratch.open().map_err(io)?;
-                let layout = pager.layout(&mut reader, length).map_err(|error| malformed(&object, error))?;
-                reader.seek(SeekFrom::Start(0)).map_err(io)?;
-                if !assigned.has_live_lease() { return Ok(Err(assigned)) }
-                let mut sealed = tempfile::NamedTempFile::new().map_err(io)?;
-                let Ok((sha256, _)) = unit::seal_stream(&assigned, seal, &object, &layout, &mut reader, sealed.as_file_mut())?
-                else { return Ok(Err(assigned)) };
-                sealed.as_file().sync_all().map_err(io)?;
-                Ok(Ok((sealed, sha256, length, layout.page_count() as u32)))
-            }).await.map_err(|error| Error::Task(error.to_string()))??;
-            match attempt {
-                Ok((sealed, sha256, length, pages)) => {
-                    let stored = StoredUnit { sha256, length, sealed: Some(SealedPages { seal, pages }) };
-                    return Ok(SealedUnit { name, body: SealedBody::File(sealed), stored });
-                }
-                Err(ended) => assigned = ended,
-            }
-        }
-        Err(lease_ended(name.key()))
-    }
 }
 
 /// How many times a unit is sealed before a keyring lease that keeps ending first refuses it.
@@ -196,6 +220,7 @@ pub struct UnitStore {
     plaintext: Option<Arc<PlaintextCache>>,
     lineage: Option<LineageId>,
     read_ctx: ReadContextSource,
+    local_io: Arc<rtdb_blob::IoRegion>,
 }
 
 impl UnitStore {
@@ -230,6 +255,7 @@ impl UnitStore {
                 plaintext,
                 lineage: None,
                 read_ctx: ReadContextSource::fixed(ReadContext::foreground()),
+                local_io: rtdb_blob::IoRegion::new(),
             })
         })
     }
@@ -400,7 +426,6 @@ impl UnitStore {
     async fn sealer(&self, name: &UnitName) -> Result<Sealer<'_>> {
         let key = name.key();
         if PageView::parse(key)?.is_some() { return Err(Error::InvalidKey(key.to_string())) }
-        let unsealed = || Error::Task(format!("Unit {key} is written only under a publication keyring"));
         let keys = match (KeyFamily::of(key)?, &self.sealing) {
             (KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::AdapterEvidence, Some(sealing)) => {
                 if let Some(tag) = &sealing.tag {
@@ -410,7 +435,7 @@ impl UnitStore {
             }
             (KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::AdapterEvidence, None) => Err(Error::UntaggedUpload { key: key.to_string() }),
             (KeyFamily::EraseLedger | KeyFamily::ErasurePatch | KeyFamily::EraseProgress, Some(sealing)) => Ok(sealing.keys.as_ref()),
-            (KeyFamily::EraseLedger | KeyFamily::ErasurePatch | KeyFamily::EraseProgress, None) => Err(unsealed()),
+            (KeyFamily::EraseLedger | KeyFamily::ErasurePatch | KeyFamily::EraseProgress, None) => Err(Error::UntaggedUpload { key: key.to_string() }),
             (KeyFamily::WrappedTokenKey | KeyFamily::RootOfPositions | KeyFamily::HeldAnswer
                 | KeyFamily::ManifestOfIds | KeyFamily::CollectionOfNames, _) => Err(Error::UnsealedKeyFamily { key: key.to_string() }),
         }?;
@@ -424,7 +449,7 @@ impl UnitStore {
         let staging = self.fork_staging.as_ref().map_or(UploadStaging::Plain, UploadStaging::Fork);
         let written = match &unit.body {
             SealedBody::Bytes(sealed) => self.inner.put_sealed(key, sealed.clone(), staging).await,
-            SealedBody::File(sealed) => self.inner.put_sealed_file(key, sealed.path(), staging).await,
+            SealedBody::File(sealed) => self.inner.put_sealed_file(key, &sealed.path, staging).await,
         };
         match written {
             Ok(()) => Ok(Some(unit.stored)),
@@ -479,14 +504,14 @@ impl UnitStore {
     /// A page view's is its base unit's, whose pages and plaintext each covers it keeps.
     pub async fn header_of_source(&self, source: UnitSource<'_>) -> Result<UnitHeader> {
         let base = source.base();
-        if !sealed_family(base)? { return Err(Error::Task(format!("{base} is not a unit"))); }
+        if !sealed_family(base)? { return Err(Error::InvalidKey(base.to_string())); }
         Self::header(ByteSource::Direct(&self.inner, &self.read_ctx), base).await
     }
 
     /// The stored unit `key`'s header, read at the provider: its seal, its pages and the plaintext each covers.
     /// A page view's is its base unit's, whose pages and plaintext each covers it keeps.
     pub async fn header_of(&self, key: &ObjectKey) -> Result<UnitHeader> {
-        if !sealed_family(key)? { return Err(Error::Task(format!("{key} is not a unit"))); }
+        if !sealed_family(key)? { return Err(Error::InvalidKey(key.to_string())); }
         match PageView::parse(key)? {
             Some(view) => self.header_of_source(UnitSource::View(&view)).await,
             None => self.header_of_source(UnitSource::Unit(key)).await,
@@ -529,38 +554,45 @@ impl UnitStore {
     /// its base. A view is authenticated page by page by the seals it opens under, since its bytes match no one stored
     /// digest.
     pub async fn read_view_range(&self, view: &PageView, range: Range<u64>) -> Result<Bytes> {
-        let base = view.base();
-        let header = self.tiered(base, move |store| async move { Self::header(store, base).await }).await?;
-        if range.start > range.end || range.end > header.length {
-            return Err(Error::InvalidRange { key: base.to_string(), start: range.start, end: range.end, length: header.length });
-        }
-        let capacity = usize::try_from(range.end - range.start).map_err(|_| Error::Task("A view range exceeds addressable memory".into()))?;
+        self.read_view_prepared(view, Some(range), false).await
+    }
+
+    async fn read_view_prepared(&self, view: &PageView, range: Option<Range<u64>>, fresh: bool) -> Result<Bytes> {
+        let base = self.prepare_unit(view.base(), fresh).await?;
+        let length = base.header.length;
+        let range = range.unwrap_or(0..length);
+        let invalid = || Error::InvalidRange { key: view.base().to_string(), start: range.start, end: range.end, length };
+        if range.start > range.end || range.end > length { return Err(invalid()); }
+        let capacity = usize::try_from(range.end - range.start).map_err(|_| invalid())?;
         let mut bytes = bytes::BytesMut::with_capacity(capacity);
+        let mut patches = HashMap::new();
         let mut at = range.start;
         while at < range.end {
-            let page = page_at(&header, base, at)?;
-            let pages = page_range(&header, base, page)?;
+            let page = page_at(&base.header, view.base(), at)?;
+            let pages = page_range(&base.header, view.base(), page)?;
             match view.pages().get(&page) {
                 None => {
                     let mut end = range.end.min(pages.end);
                     let mut next = page + 1;
                     while end < range.end && !view.pages().contains_key(&next) {
-                        end = range.end.min(page_range(&header, base, next)?.end);
+                        end = range.end.min(page_range(&base.header, view.base(), next)?.end);
                         next += 1;
                     }
-                    bytes.extend_from_slice(&self.read_object(base, ObjectRead::Range(at..end)).await?);
+                    bytes.extend_from_slice(&base.read(at..end).await?);
                     at = end;
                 }
                 Some(patch) => {
                     let end = range.end.min(pages.end);
-                    let patch_key = &patch.patch;
-                    let patched = self.tiered(patch_key, move |store| async move { Self::header(store, patch_key).await }).await?;
-                    let replaced = page_range(&patched, patch_key, patch.page)?;
+                    let patched = match patches.entry(&patch.patch) {
+                        std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                        std::collections::hash_map::Entry::Vacant(entry) => entry.insert(self.prepare_unit(&patch.patch, fresh).await?),
+                    };
+                    let replaced = page_range(&patched.header, &patch.patch, patch.page)?;
                     if replaced.end - replaced.start != pages.end - pages.start {
-                        return Err(Error::CorruptUnit { key: patch_key.to_string(), reason: format!("patch page {} differs in length from page {page} of {base}", patch.page) });
+                        return Err(Error::CorruptUnit { key: patch.patch.to_string(), reason: format!("patch page {} differs in length from page {page} of {}", patch.page, view.base()) });
                     }
                     let from = replaced.start + (at - pages.start);
-                    bytes.extend_from_slice(&self.read_object(patch_key, ObjectRead::Range(from..from + (end - at))).await?);
+                    bytes.extend_from_slice(&patched.read(from..from + (end - at)).await?);
                     at = end;
                 }
             }
@@ -569,13 +601,26 @@ impl UnitStore {
     }
 
     pub async fn view_length(&self, view: &PageView) -> Result<u64> {
-        let base = view.base();
-        Ok(self.tiered(base, move |store| async move { Self::header(store, base).await }).await?.length)
+        Ok(self.prepare_unit(view.base(), false).await?.header.length)
     }
 
     pub async fn read_view(&self, view: &PageView) -> Result<Bytes> {
-        let length = self.view_length(view).await?;
-        self.read_view_range(view, 0..length).await
+        self.read_view_prepared(view, None, false).await
+    }
+
+    /// Prepares authenticated range reads over one concrete unit with one shared header.
+    pub async fn unit_reader<'a>(&'a self, key: &'a ObjectKey) -> Result<UnitReader<'a>> {
+        self.prepare_unit(key, false).await
+    }
+
+    async fn prepare_unit<'a>(&'a self, key: &'a ObjectKey, fresh: bool) -> Result<UnitReader<'a>> {
+        if !sealed_family(key)? || PageView::parse(key)?.is_some() { return Err(Error::InvalidKey(key.to_string())); }
+        let header = if fresh {
+            Self::header(ByteSource::Direct(&self.inner, &self.read_ctx), key).await?
+        } else {
+            self.tiered(key, move |source| Self::header(source, key)).await?
+        };
+        Ok(UnitReader { store: self, key, header, fresh })
     }
 
     /// Reads either a plain unit or a typed [`PageView`], whole or over `range`.
@@ -654,16 +699,36 @@ impl UnitStore {
         self.open_leased(key, &sealed).await
     }
 
-    /// Accepts an existing unit as a completed retry when it opens to the same plaintext, whatever its salt or keyring.
-    async fn existing(&self, key: &ObjectKey, plaintext: &[u8]) -> Result<StoredUnit> {
-        let ctx = self.read_ctx.current();
-        let sealed = self.inner.read_object(key, ObjectRead::Fresh, &ctx).await?;
-        let header = UnitHeader::parse(key, &sealed)?;
-        if &self.open_sealed(key, &sealed).await?[..] != plaintext {
-            return Err(Error::ConflictingObject(key.to_string()));
+
+}
+
+/// A short-lived reader of authenticated ranges from one immutable unit.
+pub struct UnitReader<'a> {
+    store: &'a UnitStore,
+    key: &'a ObjectKey,
+    header: UnitHeader,
+    fresh: bool,
+}
+
+impl UnitReader<'_> {
+    pub async fn read(&self, range: Range<u64>) -> Result<Bytes> {
+        let frames = self.header.covering(self.key, &range)?;
+        if frames.is_empty() { return Ok(Bytes::new()); }
+        let key = self.key;
+        let physical = self.header.physical(&frames);
+        if self.fresh {
+            self.read_at(ByteSource::Direct(&self.store.inner, &self.store.read_ctx), range, physical).await
+        } else {
+            self.store.tiered(key, |source| self.read_at(source, range.clone(), physical.clone())).await
         }
-        Ok(StoredUnit { sha256: sha256(&sealed), length: header.length, sealed: Some(SealedPages { seal: header.seal, pages: header.page_count() }) })
     }
+
+    async fn read_at(&self, source: ByteSource<'_>, range: Range<u64>, physical: Range<u64>) -> Result<Bytes> {
+        let keyring = self.store.keyring(self.key, self.header.seal).await?;
+        let sealed = source.read_range(self.key, physical).await?;
+        unit::open_range(&keyring, self.key, &self.header, range, &sealed)
+    }
+
 }
 
 /// A [`UnitStore`] confined to one fork family, which only [`UnitStore::confined_to`] makes.
@@ -757,7 +822,7 @@ impl UnitStore {
     }
 
     async fn read_fresh(&self, key: &ObjectKey) -> Result<Bytes> {
-        if let Some(view) = PageView::parse(key)? { return self.read_view(&view).await }
+        if let Some(view) = PageView::parse(key)? { return self.read_view_prepared(&view, None, true).await }
         let sealed = sealed_family(key)?;
         let ctx = self.read_ctx.current();
         let bytes = self.inner.read_object(key, ObjectRead::Fresh, &ctx).await?;
@@ -807,8 +872,11 @@ impl UnitStore {
         }
         let view = PageView::parse(key)?;
         let base = view.as_ref().map_or(key, PageView::base);
-        self.inner.head_fresh(base, &ctx).await?;
+        let meta = self.inner.head_fresh(base, &ctx).await?;
         let fixed = self.inner.units.read(base, Some(0..FIXED_BYTES as u64), &ctx).await?;
+        if meta.size != unit::stored_length(base, &fixed)? {
+            return Err(Error::CorruptUnit { key: base.to_string(), reason: "The unit's length differs from its header's".into() });
+        }
         Ok(StoredObject { key: key.clone(), size: unit::plaintext_length(base, &fixed)? })
     }
 
@@ -902,34 +970,66 @@ impl UnitStore {
         let unit = self.sealer(name).await?.seal(name.clone(), pager, &bytes).await?;
         match self.store(unit).await? {
             Some(stored) => Ok(stored),
-            None => self.existing(name.key(), &bytes).await,
+            None => {
+                let length = bytes.len() as u64;
+                let digest = sha256(&bytes);
+                drop(bytes);
+                self.existing_stream(name.key(), length, digest).await
+            }
         }
     }
 
     pub async fn put_unit_file(&self, name: &UnitName, pager: &'static dyn Paging, source: &Path) -> Result<StoredUnit> {
-        let unit = self.sealer(name).await?.seal_file(name.clone(), pager, source).await?;
-        match self.store(unit).await? {
-            Some(stored) => Ok(stored),
-            None => {
-                let plaintext = tokio::fs::read(source).await.map_err(|error| Error::io(source, error))?;
-                self.existing(name.key(), &plaintext).await
-            }
-        }
+        self.put_unit_stream(name, pager, FileSource::File(source.to_path_buf())).await
     }
 
     pub async fn put_unit_scratch(&self, name: &UnitName, pager: &'static dyn Paging, source: &rtdb_scratch::ScratchFile) -> Result<StoredUnit> {
-        let unit = self.sealer(name).await?.seal_scratch(name.clone(), pager, source).await?;
+        self.put_unit_stream(name, pager, FileSource::Scratch(source.clone())).await
+    }
+
+    async fn put_unit_stream(&self, name: &UnitName, pager: &'static dyn Paging, source: FileSource) -> Result<StoredUnit> {
+        let ctx = self.read_ctx.current();
+        let (unit, digest) = self.sealer(name).await?.seal_source(name.clone(), pager, source, &self.local_io, &ctx).await?;
+        let length = unit.stored.length;
         match self.store(unit).await? {
             Some(stored) => Ok(stored),
-            None => {
-                let scratch = source.clone();
-                let plaintext = tokio::task::spawn_blocking(move || scratch.read_all())
-                    .await
-                    .map_err(|error| Error::Task(error.to_string()))?
-                    .map_err(|error| Error::io(source.path(), error))?;
-                self.existing(name.key(), &plaintext).await
-            }
+            None => self.existing_stream(name.key(), length, digest).await,
         }
+    }
+
+    /// A retry from a file compares opened chunks and computes the stored receipt with bounded working buffers.
+    async fn existing_stream(&self, key: &ObjectKey, length: u64, expected: [u8; 32]) -> Result<StoredUnit> {
+        const TRANSFER_TARGET: u64 = 1 << 20;
+        let ctx = self.read_ctx.current();
+        let source = ByteSource::Direct(&self.inner, &self.read_ctx);
+        let header = Self::header(source, key).await?;
+        if header.length != length {
+            return Err(Error::ConflictingObject(key.to_string()));
+        }
+        if self.inner.head_fresh(key, &ctx).await?.size != header.sealed_length() {
+            return Err(Error::CorruptUnit { key: key.to_string(), reason: "The unit's length differs from its header's".into() });
+        }
+        let mut sealed_digest = Sha256::new();
+        let mut plaintext_digest = Sha256::new();
+        sealed_digest.update(header.encode());
+        let mut first = 0;
+        while let Some(chunks) = header.chunk_batch(first, TRANSFER_TARGET) {
+            first = chunks.end;
+            let keyring = self.keyring(key, header.seal).await?;
+            let sealed = source.read_range(key, header.physical(&chunks)).await?;
+            let mut plaintext = unit::open_chunks(&keyring, key, &header, chunks, &sealed)?;
+            sealed_digest.update(&sealed);
+            plaintext_digest.update(&plaintext);
+            zeroize::Zeroize::zeroize(&mut plaintext);
+        }
+        let observed: [u8; 32] = plaintext_digest.finalize().into();
+        if observed != expected {
+            return Err(Error::ConflictingObject(key.to_string()));
+        }
+        Ok(StoredUnit {
+            sha256: sealed_digest.finalize().into(), length,
+            sealed: Some(SealedPages { seal: header.seal, pages: header.page_count() }),
+        })
     }
 
     /// The same store, its reads run under `ctx` instead of task-locals (Pass G §3.2).
@@ -1089,7 +1189,9 @@ fn page_at(header: &UnitHeader, key: &ObjectKey, offset: u64) -> Result<u32> {
         let middle = low + (high - low) / 2;
         if page_range(header, key, middle)?.end <= offset { low = middle + 1 } else { high = middle }
     }
-    if low == header.page_count() { return Err(Error::Task(format!("{key} holds no byte {offset}"))) }
+    if low == header.page_count() {
+        return Err(Error::InvalidRange { key: key.to_string(), start: offset, end: offset.saturating_add(1), length: header.length });
+    }
     Ok(low)
 }
 
@@ -1318,7 +1420,17 @@ impl ProviderBackend {
                 entries
             }
         };
-        Ok(entries.into_iter().map(|meta| StoredObject { key: meta.key, size: meta.size }).collect())
+        let mut listed: Vec<_> = entries.into_iter().map(|meta| StoredObject { key: meta.key, size: meta.size }).collect();
+        if let Some(directory) = directory
+            && let Some(manifest) = KeyFamily::archive_manifest_in(directory)?
+        {
+            match self.head(&manifest, ctx).await {
+                Ok(manifest) => listed.push(manifest),
+                Err(Error::MissingObject(_)) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(listed)
     }
 
     async fn list_page(
@@ -1682,6 +1794,30 @@ mod tests {
         let keys: std::collections::BTreeSet<_> = page.entries.into_iter().chain(rest.entries).map(|meta| meta.key).collect();
         assert_eq!(keys, [first, second].into_iter().collect());
         assert_eq!(store.list(Some(&directory)).await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_file_retry_authenticates_the_existing_unit_and_refuses_different_plaintext() {
+        use std::io::Write;
+
+        let (_, store, _, _) = provider_store().await;
+        let key = ObjectKey::new("~objects/a/file-retry").unwrap();
+        let name = name(&key);
+        let mut source = tempfile::NamedTempFile::new().unwrap();
+        source.write_all(&vec![4; (1 << 20) + 32]).unwrap();
+        let first = store.untagged_publication(LINEAGE)
+            .put_unit_file(&name, &rtdb_seal::layout::FIXED, source.path()).await.unwrap();
+        let retry = store.untagged_publication(LINEAGE);
+        let again = retry.put_unit_file(&name, &rtdb_seal::layout::FIXED, source.path()).await.unwrap();
+        assert_eq!(again.sha256, first.sha256);
+        assert_eq!(again.sealed.unwrap().seal, first.sealed.unwrap().seal);
+
+        source.reopen().unwrap().set_len(0).unwrap();
+        std::fs::write(source.path(), vec![5; (1 << 20) + 32]).unwrap();
+        assert!(matches!(
+            retry.put_unit_file(&name, &rtdb_seal::layout::FIXED, source.path()).await,
+            Err(Error::ConflictingObject(_))
+        ));
     }
 
     #[tokio::test]

@@ -212,6 +212,14 @@ mod tests {
             let commit = opening.commitment().unwrap();
             sealed.push((address, opening, commit, keys.seal(address, &payload).await.unwrap()));
         }
+        let ring = |address, ciphertext: &[u8]| {
+            let name = record_object(keys.database(), address).unwrap();
+            unit::UnitHeader::parse(&name, ciphertext).unwrap().seal
+        };
+        let first_leaf = ring(sealed[0].0, &sealed[0].3);
+        let second_leaf = ring(sealed[1].0, &sealed[1].3);
+        assert_eq!(first_leaf.ring(), second_leaf.ring());
+        assert_ne!(first_leaf.object, second_leaf.object);
         let (second, second_opening, second_commit, second_bytes) = &sealed[1];
         keys.puncture(*second, second_bytes).await.unwrap();
         assert!(keys.open(*second, &second_opening.header, second_commit, second_bytes).await.unwrap().is_none());
@@ -389,24 +397,45 @@ struct StagedForkFilter {
     filter: ForkFilter,
 }
 
+// Keep each long-lived record writer's ordinal index bounded.
+const RECORDS_PER_KEYRING: u16 = 4096;
+
+struct RecordPublication {
+    keys: std::sync::Arc<crate::keyrings::PublicationKeys>,
+    assignments: u16,
+}
+
 #[derive(Clone)]
 pub struct RecordKeys {
     keys: std::sync::Arc<crate::keyrings::UnitKeyrings>,
     lineage: rtdb_keys::names::LineageId,
+    publication: std::sync::Arc<parking_lot::Mutex<RecordPublication>>,
     database: uuid::Uuid,
 }
 
 impl RecordKeys {
     pub fn new(keys: std::sync::Arc<crate::keyrings::UnitKeyrings>, lineage: rtdb_keys::names::LineageId, database: uuid::Uuid) -> Self {
-        Self { keys, lineage, database }
+        let publication = RecordPublication {
+            keys: std::sync::Arc::new(crate::keyrings::PublicationKeys::new(keys.clone(), lineage)),
+            assignments: 0,
+        };
+        Self { keys, lineage, publication: std::sync::Arc::new(parking_lot::Mutex::new(publication)), database }
     }
 
     pub fn database(&self) -> uuid::Uuid { self.database }
 
     pub async fn seal(&self, address: FrameAddress, payload: &RecordPayload) -> Result<Bytes> {
         let name = record_object(self.database, address)?;
-        let keys = crate::keyrings::PublicationKeys::new(self.keys.clone(), self.lineage);
-        let assigned = keys.assign(&name).await?;
+        let publication = {
+            let mut active = self.publication.lock();
+            if active.assignments == RECORDS_PER_KEYRING {
+                active.keys = std::sync::Arc::new(crate::keyrings::PublicationKeys::new(self.keys.clone(), self.lineage));
+                active.assignments = 0;
+            }
+            active.assignments += 1;
+            active.keys.clone()
+        };
+        let assigned = publication.assign(&name).await?;
         payload.seal(&assigned, assigned.seal, &name)
     }
 

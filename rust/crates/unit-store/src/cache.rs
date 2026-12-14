@@ -40,6 +40,12 @@ impl CacheLease {
     }
 }
 
+fn range_length(key: &ObjectKey, range: &Range<u64>, length: u64) -> Result<usize> {
+    range.end.checked_sub(range.start).filter(|_| range.end <= length)
+        .and_then(|bytes| usize::try_from(bytes).ok())
+        .ok_or_else(|| Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length })
+}
+
 fn reserve_from(memory: &Arc<MemoryBudget>, bytes: usize) -> Result<Arc<MemoryReservation>> {
     memory.reserve(bytes).map_err(|_| Error::MemoryLimit { requested: bytes, limit: memory.limit_bytes(), retained: memory.used_bytes() })
 }
@@ -165,8 +171,7 @@ impl BufferPool {
     }
 
     async fn fetch(&self, key: &ObjectKey, range: Range<u64>, reserve: impl Fn(usize) -> Result<Arc<MemoryReservation>>) -> Result<CacheLease> {
-        let length = range.end.checked_sub(range.start).and_then(|length| usize::try_from(length).ok())
-            .ok_or_else(|| Error::Task("Object range is inverted or exceeds addressable memory".into()))?;
+        let length = range_length(key, &range, range.end)?;
         let allocation = self.store.scan_range_allocation(key, length)?;
         let reservation = reserve_read(length, allocation, reserve)?;
         self.budget.missed();
@@ -204,7 +209,7 @@ impl BufferPool {
         }
         let started = self.budget.monotonic().now();
         let lease = self.scan_ranges(key, length, [range], fallback)?.next().await
-            .ok_or_else(|| Error::Task("scan returned no range".into()))??;
+            .ok_or_else(|| Error::CorruptUnit { key: key.to_string(), reason: "A scan omitted the requested range".into() })??;
         self.scan_timing.observe(lease.as_slice().len(), self.budget.monotonic().now().saturating_duration_since(started));
         Ok(lease)
     }
@@ -213,11 +218,7 @@ impl BufferPool {
     pub fn scan_ranges(&self, key: &ObjectKey, length: u64, ranges: impl IntoIterator<Item = Range<u64>>,
         fallback: &Arc<MemoryBudget>) -> Result<BoxStream<'static, Result<CacheLease>>> {
         let ranges = ranges.into_iter().map(|range| {
-            if range.start > range.end || range.end > length {
-                return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
-            }
-            let bytes = usize::try_from(range.end - range.start)
-                .map_err(|_| Error::Task("scan range exceeds addressable memory".into()))?;
+            let bytes = range_length(key, &range, length)?;
             let allocation = self.store.scan_range_allocation(key, bytes)?;
             let reservation = reserve_read(bytes, allocation, |bytes| self.reserve(bytes).or_else(|_| reserve_from(fallback, bytes)))?;
             Ok(ScanRange { range, reservation })
@@ -240,8 +241,7 @@ impl BufferPool {
 
     async fn fetch_scan_range(&self, key: &ObjectKey, range: Range<u64>,
         reserve: impl Fn(usize) -> Result<Arc<MemoryReservation>>) -> Result<CacheLease> {
-        let length = range.end.checked_sub(range.start).and_then(|length| usize::try_from(length).ok())
-            .ok_or_else(|| Error::Task("Scan range is inverted or exceeds addressable memory".into()))?;
+        let length = range_length(key, &range, range.end)?;
         let allocation = self.store.scan_range_allocation(key, length)?;
         let reservation = reserve_read(length, allocation, reserve)?;
         self.budget.missed();

@@ -75,6 +75,17 @@ impl KeyFamily {
         }).ok().map(Self::space)
     }
 
+    /// The singleton register owned by this archive directory.
+    pub(crate) fn archive_manifest_in(directory: &ObjectKey) -> Result<Option<ObjectKey>> {
+        let mut parts = directory.as_str().split('/');
+        if matches!((parts.next(), parts.next(), parts.next(), parts.next(), parts.next()),
+            (Some("data"), Some(_), Some("adapter-seals"), Some(_), None))
+        {
+            return Ok(Some(directory.join(&ObjectKey::new("manifest")?)?));
+        }
+        Ok(None)
+    }
+
     /// Whether the family's objects are units, sealed under a publication keyring.
     pub fn sealed(self) -> bool {
         match self {

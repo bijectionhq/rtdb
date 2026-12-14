@@ -115,12 +115,15 @@ pub(crate) fn plaintext_length(object: &ObjectKey, fixed: &[u8]) -> rtdb_blob::e
 /// The stored length of the unit whose fixed header `prefix` holds.
 pub fn stored_length(object: &ObjectKey, prefix: &[u8]) -> rtdb_blob::error::Result<u64> {
     let (length, _, chunks) = counts(object, prefix)?;
-    Ok(header_bytes(object, prefix)? as u64 + length + chunks * TAG_BYTES)
+    (header_bytes(object, prefix)? as u64 + chunks * TAG_BYTES).checked_add(length)
+        .ok_or_else(|| corrupt(object, "The stored unit length overflows"))
 }
 
 impl UnitHeader {
     fn with_salt(object: &ObjectKey, seal: UnitSeal, layout: &PageLayout, salt: [u8; 16]) -> rtdb_blob::error::Result<Self> {
-        let too_large = || Error::Task(format!("Unit {object} exceeds its keyring's {MAX_PAGES} pages"));
+        let too_large = || Error::MalformedUnit {
+            key: object.to_string(), reason: format!("The layout exceeds {MAX_PAGES} pages or {MAX_CHUNKS} chunks"),
+        };
         let pages = u32::try_from(layout.page_count()).map_err(|_| too_large())?;
         if u64::from(pages) > MAX_PAGES || layout.chunk_count() as u64 > MAX_CHUNKS {
             return Err(too_large());
@@ -205,7 +208,7 @@ impl UnitHeader {
         })
     }
 
-    fn encode(&self) -> Vec<u8> {
+    pub(crate) fn encode(&self) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(self.header_bytes());
         bytes.extend_from_slice(MAGIC);
         bytes.push(FORMAT);
@@ -261,6 +264,16 @@ impl UnitHeader {
             pages.extend(self.entries[self.covering(object, range)?].iter().map(|entry| entry.page));
         }
         Ok(pages)
+    }
+
+    pub(crate) fn chunk_batch(&self, first: usize, target: u64) -> Option<Range<usize>> {
+        if first >= self.entries.len() { return None; }
+        let start = self.physical(&(first..first)).start;
+        let mut end = first + 1;
+        while end < self.entries.len() && self.physical(&(first..end + 1)).end - start <= target {
+            end += 1;
+        }
+        Some(first..end)
     }
 
     /// The sealed bytes holding `chunks`.
@@ -413,7 +426,7 @@ pub fn seal(
     keyring: &impl SealingKeyring, seal: UnitSeal, object: &ObjectKey, layout: &PageLayout, plaintext: &[u8],
 ) -> rtdb_blob::error::Result<Result<Bytes, LeaseEnded>> {
     if layout.length() != plaintext.len() as u64 {
-        return Err(Error::Task(format!("The page layout of unit {object} does not tile its plaintext")));
+        return Err(Error::MalformedUnit { key: object.to_string(), reason: "The page layout does not tile the plaintext".into() });
     }
     let Some(initial) = keyring.current() else { return Ok(Err(LeaseEnded)) };
     let plaintext_digest = digest(plaintext);
@@ -430,33 +443,43 @@ pub fn seal(
     Ok(Ok(sealed.into()))
 }
 
+pub struct StreamSeal {
+    pub sealed_digest: [u8; 32],
+    pub sealed_length: u64,
+    pub plaintext_digest: [u8; 32],
+}
+
 /// Seals the plaintext `source` yields, laid out in `layout`'s pages, into `sink`, and returns the SHA-256 digest and
-/// length of the sealed bytes.
+/// length of the sealed bytes and the digest of the bytes actually read.
 pub fn seal_stream(
     keyring: &impl SealingKeyring, seal: UnitSeal, object: &ObjectKey, layout: &PageLayout, source: &mut impl SealSource,
     sink: &mut impl Write,
-) -> rtdb_blob::error::Result<Result<([u8; 32], u64), LeaseEnded>> {
+) -> rtdb_blob::error::Result<Result<StreamSeal, LeaseEnded>> {
     let Some(initial) = keyring.current() else { return Ok(Err(LeaseEnded)) };
     let io = |error| Error::io("unit", error);
     let plaintext_digest = source.plaintext_digest().map_err(io)?;
     let header = UnitHeader::derived(initial, object, seal, layout, plaintext_digest.as_ref())?;
     let mut digest = Sha256::new();
+    let mut plaintext = Sha256::new();
     let encoded = header.encode();
     sink.write_all(&encoded).map_err(io)?;
     digest.update(&encoded);
     for (chunk, entry) in header.entries.iter().enumerate() {
         let mut buffer = vec![0; entry.length as usize];
         source.read_exact(&mut buffer).map_err(io)?;
+        plaintext.update(&buffer);
         let Some(current) = keyring.current() else { return Ok(Err(LeaseEnded)) };
         Frames::new(current, &header, object).seal(chunk, &mut buffer)?;
         sink.write_all(&buffer).map_err(io)?;
         digest.update(&buffer);
     }
-    if source.read(&mut [0]).map_err(io)? != 0 {
-        return Err(Error::Task(format!("The source of unit {object} is longer than its page layout")));
+    let actual_digest: [u8; 32] = plaintext.finalize().into();
+    if source.read(&mut [0]).map_err(io)? != 0 || plaintext_digest.is_some_and(|expected| actual_digest != expected) {
+        return Err(Error::MalformedUnit { key: object.to_string(), reason: "The source changed while it was being sealed".into() });
     }
-    let digest: [u8; 32] = digest.finalize().into();
-    Ok(Ok((digest, header.sealed_length())))
+    Ok(Ok(StreamSeal {
+        sealed_digest: digest.finalize().into(), sealed_length: header.sealed_length(), plaintext_digest: actual_digest,
+    }))
 }
 
 /// Opens a whole sealed unit under `keyring`, the keyring its header names.
@@ -486,7 +509,7 @@ pub fn open_range(
     Ok(plaintext.slice(start..end))
 }
 
-fn open_chunks(
+pub(crate) fn open_chunks(
     keyring: &Keyring, object: &ObjectKey, header: &UnitHeader, chunks: Range<usize>, sealed: &[u8],
 ) -> rtdb_blob::error::Result<Vec<u8>> {
     let frames = Frames::new(keyring, header, object);
@@ -604,7 +627,7 @@ mod tests {
         let (keys, name) = (keyring(), object("~objects/a/1"));
         let body = plaintext(FIXED_PAGE_BYTES as usize + 9);
         let mut sealed = Vec::new();
-        let (digest, length) = seal_stream(&BareKeyring(&keys), SEAL, &name, &PageLayout::fixed(body.len() as u64), &mut &body[..], &mut sealed).unwrap().unwrap();
+        let StreamSeal { sealed_digest: digest, sealed_length: length, .. } = seal_stream(&BareKeyring(&keys), SEAL, &name, &PageLayout::fixed(body.len() as u64), &mut &body[..], &mut sealed).unwrap().unwrap();
         let expected: [u8; 32] = Sha256::digest(&sealed).into();
         assert_eq!((digest, length), (expected, sealed.len() as u64));
         assert_eq!(&open(&keys, &name, &sealed).unwrap()[..], &body[..]);
@@ -658,7 +681,7 @@ mod tests {
     fn a_unit_past_its_keyrings_pages_is_refused() {
         let name = object("~objects/a/5");
         assert!(UnitHeader::fresh(&name, SEAL, &PageLayout::fixed(MAX_PAGES * FIXED_PAGE_BYTES)).is_ok());
-        assert!(matches!(UnitHeader::fresh(&name, SEAL, &PageLayout::fixed(MAX_PAGES * FIXED_PAGE_BYTES + 1)), Err(Error::Task(_))));
+        assert!(matches!(UnitHeader::fresh(&name, SEAL, &PageLayout::fixed(MAX_PAGES * FIXED_PAGE_BYTES + 1)), Err(Error::MalformedUnit { .. })));
     }
 
     #[test]

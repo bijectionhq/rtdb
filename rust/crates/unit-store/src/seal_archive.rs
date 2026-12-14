@@ -1,7 +1,7 @@
 //! Immutable evidence packs and their per-database manifest.
 
 use crate::unit_store::UnitStore;
-use std::{collections::BTreeSet, ops::Range};
+use std::collections::BTreeSet;
 
 use bytes::Bytes;
 use crate::keyrings::{PublicationKeys, UnitKeyrings};
@@ -317,22 +317,23 @@ impl<'a> Archive<'a> {
     }
 
     async fn read_page(&self, range: SegmentRange, key: &ObjectKey, at: Lsn, max: usize) -> Result<Vec<SealedFrames>> {
-        let header = seal_pack::Header::decode(&self.read(key, 0..seal_pack::HEADER_BYTES).await?)?;
+        let reader = self.store.unit_reader(key).await?;
+        let header = seal_pack::Header::decode(&reader.read(0..seal_pack::HEADER_BYTES).await?)?;
         if (header.first, header.last) != (range.first, range.last) { return Err(seal_pack::malformed()); }
-        let base = self.read(key, header.genesis().start..header.index().end).await?;
+        let base = reader.read(header.genesis().start..header.index().end).await?;
         let genesis_len = (header.genesis().end - header.genesis().start) as usize;
         let (genesis, index) = base.split_at_checked(genesis_len).ok_or_else(seal_pack::malformed)?;
-        let bytes = self.read(key, header.seals_at(index, at, max)?).await?;
+        let bytes = reader.read(header.seals_at(index, at, max)?).await?;
         let seals = seal_pack::evidence(&header, genesis, &bytes, self.database, range.segment, at, max)?;
         let bounds = |seal: &WriterSeal| seal.seal.as_ref().map(|batch| (Lsn(batch.previous_last.0 + 1), batch.last))
             .ok_or_else(seal_pack::malformed);
         let Some(first) = seals.first().map(bounds).transpose()?.map(|(first, _)| first) else { return Ok(Vec::new()); };
         let (_, last) = bounds(seals.last().ok_or_else(seal_pack::malformed)?)?;
-        let offsets = self.read(key, header.opening_offsets(first, last)?).await?;
+        let offsets = reader.read(header.opening_offsets(first, last)?).await?;
         let ranges = header.opening_ranges(first, last, &offsets)?;
         let start = ranges.first().ok_or_else(seal_pack::malformed)?.range().start;
         let end = ranges.last().ok_or_else(seal_pack::malformed)?.range().end;
-        let openings = self.read(key, start..end).await?;
+        let openings = reader.read(start..end).await?;
         let mut ranges = ranges.into_iter();
         seals.into_iter().map(|seal| {
             let (first, last) = bounds(&seal)?;
@@ -346,9 +347,6 @@ impl<'a> Archive<'a> {
         }).collect()
     }
 
-    async fn read(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
-        Ok(self.store.read_object(key, ObjectRead::Range(range)).await?)
-    }
 }
 
 #[cfg(test)]

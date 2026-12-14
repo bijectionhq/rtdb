@@ -210,17 +210,17 @@ pub fn encode_intent(intent: &UploadIntent) -> Result<Bytes> {
         format: UPLOAD_INTENT_FORMAT,
         intent: intent.clone(),
     })
-    .map_err(|error| Error::Task(format!("upload intent encode failed: {error}")))?;
+    .map_err(|error| Error::CorruptUnit { key: intent.key.to_string(), reason: format!("Upload intent encoding failed: {error}") })?;
     Ok(Bytes::from(encoded))
 }
 
 /// Decodes `bytes` as an [`UploadIntent`], refusing unknown formats.
-pub fn decode_intent(bytes: &[u8]) -> Result<UploadIntent> {
+pub fn decode_intent(key: &ObjectKey, bytes: &[u8]) -> Result<UploadIntent> {
     let envelope: IntentEnvelope = serde_json::from_slice(bytes)
-        .map_err(|error| Error::Task(format!("upload intent decode failed: {error}")))?;
+        .map_err(|error| Error::CorruptUnit { key: key.to_string(), reason: format!("Upload intent decoding failed: {error}") })?;
     if envelope.format != UPLOAD_INTENT_FORMAT {
-        return Err(Error::Task(format!(
-            "unsupported upload intent format {}",
+        return Err(Error::Unsupported(format!(
+            "upload intent {key} has format {}",
             envelope.format
         )));
     }
@@ -250,7 +250,7 @@ pub async fn read_intent(
     ctx: &ReadContext,
 ) -> Result<UploadIntent> {
     let bytes = immutable.read(key, None, ctx).await?;
-    decode_intent(&bytes)
+    decode_intent(key, &bytes)
 }
 
 /// Stages bytes into `units`, records the create-only [`UploadIntent`] in `immutable` BEFORE
