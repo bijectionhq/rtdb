@@ -597,7 +597,7 @@ impl Fixture {
             vec![Row {
                 id: vec![2],
                 place: HERE.to_vec(),
-                units: BTreeSet::from([def.table.name.as_bytes().to_vec()]),
+                units: BTreeSet::from([table_unit(&def.table.name)]),
                 valid: ValidTime::ALWAYS,
                 expires: None,
                 columns: BTreeMap::from([("body".into(), Value::Utf8("staged".into()))]),
@@ -1049,7 +1049,7 @@ impl Fixture {
                     self.batch(
                         9,
                         vec![Mutation::Erase(EraseUnits {
-                            units: [def.table.name.as_bytes().to_vec()].into(),
+                            units: [table_unit(&def.table.name)].into(),
                             permit: [1; 32],
                             hold: None,
                         })],
@@ -1075,7 +1075,7 @@ impl Fixture {
                     self.batch(13, vec![put(&def, row(HERE, 1, "erased"))]),
                     Expected::Refused(Refusal::Erased {
                         mutation: 0,
-                        unit: def.table.name.as_bytes().to_vec(),
+                        unit: table_unit(&def.table.name),
                     }),
                 ),
             ],
@@ -1169,8 +1169,14 @@ fn row(place: &[u8], id: u8, body: &str) -> PutRow {
     }
 }
 
+fn table_unit(name: &str) -> Vec<u8> {
+    let mut unit = rtdb_value::unit_digest::HOME_UNIT_PREFIX.to_be_bytes().to_vec();
+    unit.extend_from_slice(name.as_bytes());
+    unit
+}
+
 fn put(def: &TableDef, mut row: PutRow) -> Mutation {
-    row.units.insert(def.table.name.as_bytes().to_vec());
+    row.units.insert(table_unit(&def.table.name));
     Mutation::Put {
         table: def.table.clone(),
         row,
