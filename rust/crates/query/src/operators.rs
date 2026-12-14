@@ -400,6 +400,7 @@ async fn build_batches_at(
             if arguments.is_empty() => {
             let build = runtime.child(1)?;
             let probe = runtime.child(0)?;
+            if batch_shape(&probe)?.is_none() || batch_shape(&build)?.is_none() { return Ok(None); }
             let keys = condition.is_none().then(|| rtdb_query_operators::mark::batch_membership_keys(probe.schema(), build.schema(), comparison)).flatten();
             let schema = probe.schema().concat(build.schema())?;
             let dependent = Arc::clone(build.relation());
@@ -512,6 +513,7 @@ async fn build_batches_at(
         Op::Join { kind, condition, evidence } => {
             let [left, right] = physical.children() else { unreachable!("a join has two inputs") };
             let (left, right) = (left.logical(), right.logical());
+            let (Some(_), Some(_)) = (batch_shape(&runtime.child(0)?)?, batch_shape(&runtime.child(1)?)?) else { return Ok(None); };
             let swapped = match evidence {
                 Some(evidence) if kind == rtdb_plan::JoinKind::Inner => !evidence.build_left,
                 _ => !crate::join::build_left(left, right, kind, &execution)?,
