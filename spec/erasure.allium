@@ -16,6 +16,9 @@
 -- With all regions available, the qualified settlement bound is the recovery window plus bucket width plus deletion latency.
 -- After the available regions settle, the typed partial state names each unavailable region and the beginning of its outage.
 -- The partial state cannot discharge Replica or change the bucket expiry or signed restore floor.
+-- Certificate preparation, publication retry and restore compare the covered position with the signed restorable floor from the live bucket opening.
+-- A cut at the floor is eligible only while the bucket is live.
+-- A cut below the floor refuses before regional object I/O, and reopening the bucket after a certificate read rechecks the floor before decoding.
 -- Erasure of typed rows by unit: which versions an erase reaches, how it masks them in every database of its fork
 -- family, how the purge leaves them in place, and the status and receipt an erase answers.
 -- Future family-head activation requires the shared FamilyHead model in verification/tla.

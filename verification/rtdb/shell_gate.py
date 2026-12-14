@@ -20547,6 +20547,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
 
+    def test_bucket_signed_floor_mutants(self):
+        for law, original, mutant in (
+            ("live bucket admission preserves the inclusive signed restore floor",
+             "if through < self.signed_restorable_floor {",
+             "if through <= self.signed_restorable_floor {"),
+            ("certificate publication checks the signed floor before both regional writes",
+             "live.check_cut(bucket, self.body.through)?;",
+             "live.check(bucket)?;"),
+            ("restore opens the live bucket before reading any regional bytes",
+             "live.check_cut(bucket, through)?;\n        drop(live);",
+             "live.check(bucket)?;\n        drop(live);"),
+        ):
+            self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
+
     def test_n1_idle_floor_mutants(self):
         shell = "n1-idle-floor"
         for law, original, mutant in (

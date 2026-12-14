@@ -219,6 +219,23 @@ fn the_live_opening_checks_bucket_identity_policy_and_witnessed_expiry() {
 }
 
 #[test]
+fn a_live_recovery_bucket_cannot_offer_a_cut_below_the_signed_floor() {
+    let bucket = bucket();
+    let mut live = EligibleBucket {
+        bucket: bucket.clone(), window: window(), witnessed_now: Timestamp(25),
+        signed_restorable_floor: 7, key: DataKey::new([7; 32]),
+    };
+    assert!(live.check_cut(&bucket, 7).is_ok());
+    assert!(live.check_cut(&bucket, 8).is_ok());
+    assert!(live.check_cut(&bucket, 6).unwrap_err().is(&Kind::NotFound(NotFoundKind::CutRetired)));
+
+    live.signed_restorable_floor = 8;
+    assert!(live.check_cut(&bucket, 7).unwrap_err().is(&Kind::NotFound(NotFoundKind::CutRetired)));
+    live.witnessed_now = bucket.expires_at;
+    assert!(live.check_cut(&bucket, 8).unwrap_err().is(&Kind::NotFound(NotFoundKind::KeyExpired)));
+}
+
+#[test]
 fn recovery_object_copies_are_bound_to_the_exact_bucket_and_locator() {
     let active = RecoveryActivation(());
     let key = DataKey::new([7; 32]);

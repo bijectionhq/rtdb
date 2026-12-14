@@ -5770,6 +5770,7 @@ No shared descriptor source changed in S3E.
 | --- | --- | --- |
 | `recovery-certificate` · complete frozen shipment coverage | STRENGTHENED | The gated settlement entry takes the exact erase and authenticates its frozen inventory against the quorum-selected family state. Unknown inventory stays pending. |
 | `recovery-certificate` · exact bucket evidence | STRENGTHENED | Each returned disposition must match its registered bucket and generations. A missing outage timestamp stays pending. |
+| `recovery-certificate` · signed restorable floor | STRENGTHENED | Each live bucket opening checks the covered cut against the same signed floor before regional publication or restore reads. A later charged read reopens the floor before releasing bytes to the builder. |
 
 ## Cell membership dispatch and caller deadline
 

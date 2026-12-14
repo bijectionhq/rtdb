@@ -250,7 +250,7 @@ impl CertifiedShipment {
         &self, active: &RecoveryActivation, custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority,
     ) -> Result<cell::ShippedDatabaseCut> {
         let bucket = &self.body.bucket;
-        authority.eligible_bucket(bucket).await?.check(bucket)?;
+        authority.eligible_bucket(bucket).await?.check_cut(bucket, self.body.through)?;
         let [first, partner] = &bucket.regional_keys;
         let put = custody.create(bucket, &first.region, &self.locator, &self.sealed).await;
         let sealed = match custody.read_sealed(bucket, &first.region, &self.locator).await {
@@ -259,7 +259,7 @@ impl CertifiedShipment {
         };
         let tenure = authority.tenure(bucket, self.body.writer_epoch).await?;
         let live = authority.eligible_bucket(bucket).await?;
-        live.check(bucket)?;
+        live.check_cut(bucket, self.body.through)?;
         if open_certificate(active, bucket, &live, &tenure, &self.locator, &sealed)? != self.body {
             return Err(fault("The registered certificate locator holds a different recovery cut"));
         }
@@ -283,7 +283,7 @@ pub async fn prepare_shipment(
 ) -> Result<CertifiedShipment> {
     require_bucket_family(&family.family, &body.bucket)?;
     let live = authority.eligible_bucket(&body.bucket).await?;
-    live.check(&body.bucket)?;
+    live.check_cut(&body.bucket, body.through)?;
     body.check(live.window, locator)?;
     let tenure = authority.tenure(&body.bucket, body.writer_epoch).await?;
     RegionalFamilyRead::new(family.family.clone(), family.witness.clone(), family.serving.clone())
@@ -511,6 +511,16 @@ impl EligibleBucket {
     fn check(&self, expected: &Bucket) -> Result<()> {
         check_live_bucket(expected, &self.bucket, self.window, self.witnessed_now)
     }
+
+    fn check_cut(&self, expected: &Bucket, through: u64) -> Result<()> {
+        self.check(expected)?;
+        if through < self.signed_restorable_floor {
+            return Err(Anomaly::from_code(
+                Kind::NotFound(NotFoundKind::CutRetired).code(), "Recovery request precedes the signed restorable floor",
+            ));
+        }
+        Ok(())
+    }
 }
 
 fn check_live_bucket(expected: &Bucket, actual: &Bucket, window: Window, now: Timestamp) -> Result<()> {
@@ -614,17 +624,12 @@ pub async fn admit_restore<B: RecoveryImageBuilder>(
     if request.member.is_nil() || request.verified.database(request.member).is_ok() { return Err(invalid_bucket()); }
     for _ in 0..16 {
         let live = authority.open_regional_bucket(bucket, regional).await?;
-        live.check(bucket)?;
+        live.check_cut(bucket, through)?;
         drop(live);
         let tenure = authority.tenure(bucket, cut.writer_epoch).await?;
         let sealed = reader.get(&cut.certificate_locator).await?;
         let current = authority.open_regional_bucket(bucket, regional).await?;
-        current.check(bucket)?;
-        if through < current.signed_restorable_floor {
-            return Err(Anomaly::from_code(
-                Kind::NotFound(NotFoundKind::CutRetired).code(), "Recovery request precedes the signed restorable floor",
-            ));
-        }
+        current.check_cut(bucket, through)?;
         if <[u8; 32]>::from(Sha256::digest(&sealed)) != cut.certificate_digest {
             return Err(fault("Database certificate disagrees with the Cell recovery manifest"));
         }
@@ -637,11 +642,11 @@ pub async fn admit_restore<B: RecoveryImageBuilder>(
         let mut objects = Vec::new();
         for object in std::iter::once(&body.base).chain(&body.suffix) {
             let live = authority.open_regional_bucket(bucket, regional).await?;
-            live.check(bucket)?;
+            live.check_cut(bucket, through)?;
             drop(live);
             let sealed = reader.get(&object.locator).await?;
             let current = authority.open_regional_bucket(bucket, regional).await?;
-            current.check(bucket)?;
+            current.check_cut(bucket, through)?;
             objects.push(open_object(active, bucket, object, &current.key, &sealed)?);
         }
         let mut image = builder.build(bucket, &body.base, &body.suffix, objects).await?;
