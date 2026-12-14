@@ -50,7 +50,8 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/live/state.rs"
+        "rust/crates/fold-persisted/src/live/state.rs",
+        "rust/crates/fold-persisted/src/live/state/*.rs"
       ],
       "require": {
         "an unflushed segment of the table covers an index only through its head section (SHARD-v2 ix-guard)": "self\\.sections\\.get\\(key\\)\\.filter\\(\\|section\\| section\\.complete\\)\\.map\\(\\|section\\| &section\\.entries\\)[\\s\\S]*?if segment\\.complete_section\\(key\\)\\.is_some\\(\\) \\{ held \\+= 1 \\} else \\{ missing \\+= 1 \\}",
@@ -60,7 +61,8 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+        "rust/crates/fold-persisted/src/persisted/read_set.rs",
+        "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
         "an adopted coverage is the conjunction of every owner read at the basis (SHARD-v2 ix-guard)": "Some\\(kept\\) => kept\\.and\\(coverage\\),",

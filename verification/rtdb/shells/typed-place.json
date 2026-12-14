@@ -71,7 +71,8 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/live/transaction.rs"
+        "rust/crates/fold-persisted/src/live/transaction.rs",
+        "rust/crates/fold-persisted/src/live/transaction/**/*.rs"
       ],
       "require": {
         "a SQL place key is located by the lineage as the row's iid is placed (SHARD-v2 one SQL place key)": "Ok\\(locality\\)\\s+if\\s+!key\\.is_empty\\(\\)\\s+=>\\s+keys\\.place_of\\(class,\\s+&locality\\),",

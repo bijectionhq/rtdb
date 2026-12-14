@@ -4,7 +4,7 @@ import Std
 Placed rows are keyed alike by the decision and by staging (SHARD-v1 §7, §11 F5).
 
 Source, bound in `shells/placed-row-keys.json`:
-- `fold-persisted/src/live/transaction.rs` `row_iid`: a row's iid is `TableIids::of(id)` at `Home`, else
+- `fold-persisted/src/live/transaction/placement.rs` `row_iid`: a row's iid is `TableIids::of(id)` at `Home`, else
   `TableIids::at(place_of(class, locality), id)`, where the locality value is `_id` for a table placed by id and the
   put's locality column otherwise; with no cells a table placed by another column is refused `PLACEMENT_LOCALITY`.
   `TransactionBuffer::{put, delete}` stage at `row_iid` under the buffer's class, the one `declare_placement` (from

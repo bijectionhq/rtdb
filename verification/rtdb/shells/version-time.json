@@ -288,7 +288,8 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+        "rust/crates/fold-persisted/src/persisted/read_set.rs",
+        "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
         "only a positioned whole ledger mask cancels a covered deadline arm": "(?s)let source = rtdb_fold_core::erasure::EraseMark \\{ time, version, ordinal: 0 \\};.*?head\\.meta\\.ledger_erase_slot\\(boundary, source\\) == Some\\(rtdb_fold_core::erasure::Slot::Erased\\)"

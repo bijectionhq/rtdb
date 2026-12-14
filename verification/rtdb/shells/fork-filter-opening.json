@@ -170,7 +170,8 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+        "rust/crates/fold-persisted/src/persisted/read_set.rs",
+        "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
         "filtered birth materialization validates the entries and selects rows by table and key": "pub\\s+async\\s+fn\\s+filtered_fork_rows\\([\\s\\S]*?filter\\.check\\(\\)\\?;[\\s\\S]*?binary_cell\\(cells\\.get\\(\\\"_id\\\"\\)\\)\\.is_some_and\\(\\|key\\|\\s+filter\\.contains\\(table,\\s+key\\)\\)"

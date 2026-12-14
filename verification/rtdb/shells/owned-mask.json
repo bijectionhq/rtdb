@@ -77,7 +77,8 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+        "rust/crates/fold-persisted/src/persisted/read_set.rs",
+        "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
         "a range's work answers no version count from a masked file's statistics (SHARD-v2 R60 P1 §5)": "if\\s*!trie\\.answers_from_metadata\\(\\)\\s*\\{\\s*return\\s*None;\\s*\\}\\s*let\\s*rows\\s*=\\s*u64::try_from\\(trie\\.metadata\\.as_ref\\(\\)\\?\\.row_count\\?\\)\\.ok\\(\\)\\?;"

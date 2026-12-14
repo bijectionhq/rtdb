@@ -42,7 +42,8 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+        "rust/crates/fold-persisted/src/persisted/read_set.rs",
+        "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
         "a prefetched key is touched where a later write meets it, and a read at the cut's time by any write": "for \\(table, range\\) in self\\.counts\\.keys\\(\\)\\.chain\\(self\\.clearance\\.keys\\(\\)\\)\\.chain\\(self\\.clearance_seeds\\.keys\\(\\)\\) \\{\\s*if range\\.valid_at\\(\\)\\.is_none\\(\\) \\|\\| written\\.iter\\(\\)\\.any\\(\\|write\\| write\\.meets_table\\(table\\)\\) \\{[\\s\\S]*?for \\(anchor, namespace, key\\) in self\\.receipts\\.keys\\(\\) \\{\\s*touched\\.insert\\(ReadKey::Receipt[\\s\\S]*?for pos in self\\.batch_times\\.keys\\(\\)\\.filter\\(\\|pos\\| \\*\\*pos > snapshot\\) \\{",

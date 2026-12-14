@@ -1,0 +1,256 @@
+use super::*;
+use arrow_array::RecordBatch;
+
+#[test]
+fn a_frozen_cut_masks_unit_versions_and_their_signed_entries_without_a_resolution() {
+    use rtdb_index::section::{SectionKey, Sign, SignedEntry};
+    use rtdb_value::{position::TxId, unit_digest::UnitDigest};
+
+    let memory = MemoryBudget::new(1 << 24);
+    let table = TableRef::new("app", "rows");
+    let at = Timestamp(10);
+    let put = |id, unit: &[u8]| StoredEvent {
+        admission: None,
+        position: Some(EventPosition { transaction: TxId(1), ordinal: u64::from(id) }),
+        origin: None, entity_key: None, commit_position: 0, iid: Iid([id; 16]), system_from: at,
+        valid_time: Interval::new(Timestamp(12), Timestamp(19)).unwrap(), recency: None,
+        operation: StoredOperation::Put(StructFields::from([
+            (rtdb_typed::model::UNITS.into(), Value::list(vec![Value::Binary(unit.to_vec())])),
+        ])),
+    };
+    let closed = put(1, b"closed");
+    let kept = put(2, b"kept");
+    let rows = IndexBatch::copy_events(&[closed.clone(), kept.clone()], &StructFields::new(), &memory).unwrap();
+    let live = LiveTable::new(table.clone(), TrieConfig::default())
+        .append(&TableWrite::new(StructFields::new(), Some(rows)), at).unwrap();
+    let signed = |event: &StoredEvent, sign| SignedEntry {
+        key: event.iid.0.to_vec(), version: VersionId {
+            iid: event.iid.0, system_from: event.system_from.0, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),
+        },
+        at: 1, time: event.system_from.0, sign, payload: vec![1], summary: Default::default(),
+    };
+    let entries = [signed(&closed, Sign::Plus), signed(&closed, Sign::Minus), signed(&kept, Sign::Plus)];
+    let section = crate::index::HeadSection::default().applied(&entries);
+    let index = SectionKey { table: table.clone(), identity: [8; 32], generation: 1 };
+    let frozen = FrozenLive {
+        flushed: None, hi: TransactionKey { tx_id: TxId(1), system_time: at },
+        tables: [(table.clone(), Arc::new(live))].into_iter().collect(),
+        sections: [(index.clone(), section)].into_iter().collect(),
+        batches: BTreeMap::new(),
+    };
+    let mut masks = LineageErasures::default();
+    masks.close_units([UnitDigest::of(b"closed").0], Timestamp(40));
+
+    assert!(masks.table(&table).is_none());
+    let masked = frozen.masking_erased(&masks, &memory).unwrap();
+    let events: BTreeMap<_, _> = masked.tables.get(&table).unwrap().ordered_events().unwrap().into_iter()
+        .map(|row| (row.header.iid, row.source.event().unwrap())).collect();
+    assert_eq!(events[&closed.iid], StoredEvent { operation: StoredOperation::Redacted, ..closed });
+    assert_eq!(events[&kept.iid], kept);
+    assert_eq!(masked.sections.get(&index).unwrap().section().entries(), &[signed(&kept, Sign::Plus)]);
+}
+
+fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_keys::memory::lineage_keys().table(table).of(id) }
+
+#[test]
+fn a_staged_index_cannot_publish_or_activate_over_an_uncovered_live_prefix() {
+    use rtdb_index::section::SectionKey;
+    use rtdb_value::position::TxId;
+
+    let memory = MemoryBudget::new(32 << 20);
+    let config = TrieConfig::default();
+    let table = TableRef::new("app", "rows");
+    let section = SectionKey { table: table.clone(), identity: [7; 32], generation: 1 };
+    let tx = |at| TransactionKey { tx_id: TxId(at), system_time: Timestamp(at) };
+    let write = |at, previous: Option<i64>, indexed| {
+        let event = StoredEvent {
+            admission: None,
+            position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
+            origin: None,
+            entity_key: None,
+            iid: test_iid(&table, &EntityId::Integer(at)),
+            system_from: Timestamp(at),
+            commit_position: 0,
+            valid_time: Interval::ALL,
+            operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(at))])),
+            recency: None,
+        };
+        let rows = IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap();
+        let table_write = TableWrite::new(StructFields::new(), Some(rows));
+        let staged = StagedWrite::new(tx(at), previous.map(tx), BTreeMap::from([(table.clone(), table_write)])).unwrap();
+        if indexed { staged.with_index(BTreeMap::from([(section.clone(), Vec::new())])) } else { staged }
+    };
+    let empty = LiveIndex::new(None, config);
+    let snapshot = crate::snapshot::Snapshot::new(
+        Arc::default(), Arc::default(), Arc::new(empty.clone()), rtdb_keys::memory::lineage_keys(),
+    );
+    let uncovered = snapshot.with_staged(&[Arc::new(write(1, None, false)), Arc::new(write(2, Some(1), true))]).unwrap();
+    assert_eq!(uncovered.index_overlays(&section).map(|entries| entries.is_some()).collect::<Vec<_>>(), [false, true]);
+    assert_eq!(crate::index::section_coverage(&uncovered, &section, 2).missing, 1);
+    let covered = snapshot.with_staged(&[Arc::new(write(1, None, true))]).unwrap();
+    assert_eq!(crate::index::section_coverage(&covered, &section, 1).counts(),
+        rtdb_index::lifecycle::SectionCoverage { held: 0, missing: 0, owners: 1 });
+
+    let live = empty.apply(&write(1, None, false)).unwrap();
+    let renewed = SectionKey { generation: 2, ..section.clone() };
+    assert_eq!(live.section_coverage(&section, 0), (0, 0));
+    assert_eq!(live.sections_at(&section, 0).count(), 0);
+    assert_eq!(live.section_coverage(&section, 1), (0, 1));
+    assert!(matches!(live.sections_at(&section, 1).next(), Some(crate::index::LiveSectionRead::Missing(_))));
+    assert_eq!(live.section_coverage(&renewed, 1), (0, 0));
+    assert_eq!(live.sections_at(&renewed, 1).count(), 0);
+    let live = live.apply(&write(2, Some(1), true)).unwrap().seal();
+    assert_eq!(live.freeze(tx(2)).unwrap().sections(&table).count(), 0);
+    assert_eq!(live.section_coverage(&section, 2).1, 1);
+    assert_eq!(live.head_sections(&section).count(), 1);
+
+    let live = live.apply(&write(3, Some(2), true)).unwrap();
+    assert_eq!(live.section_coverage(&section, 3).1, 1);
+    let live = live.absorb(tx(2)).unwrap();
+    assert_eq!(live.section_coverage(&section, 3), (1, 0));
+    assert!(matches!(live.sections_at(&section, 3).next(), Some(crate::index::LiveSectionRead::Held(_))));
+    assert_eq!(live.head_sections(&section).count(), 1);
+    let live = live.apply(&write(4, Some(3), false)).unwrap();
+    let live = live.apply(&write(5, Some(4), true)).unwrap();
+    assert_eq!(live.section_coverage(&section, 5).1, 1);
+    assert_eq!(live.head_sections(&section).count(), 1);
+    assert_eq!(live.freeze(tx(5)).unwrap().sections(&table).count(), 0);
+}
+
+#[test]
+fn block_pages_preserve_order_and_layout_across_live_batches() {
+    let memory = MemoryBudget::new(32 << 20);
+    for recency in [false, true] {
+        let table = TableRef::new("public", "docs");
+        let rows = |start, time, text| (start..start + 2).map(|id| {
+            let id = EntityId::Integer(id);
+            StoredEvent {
+                admission: None,
+                position: None,
+                origin: Some(rtdb_value::time::EventOrigin([time as u8; 32])),
+                commit_position: 0,
+                entity_key: None,
+                iid: test_iid(&table, &id),
+                system_from: Timestamp(time),
+                valid_time: Interval::ALL,
+                operation: StoredOperation::Put(StructFields::from([
+                    ("_id".into(), id.as_value()),
+                    ("value".into(), if text { Value::Utf8(time.to_string()) } else { Value::I64(time) }),
+                ])),
+                recency: recency.then_some(Timestamp(time * 100)),
+            }
+        }).enumerate().map(|(offset, mut event)| {
+            event.position = Some(EventPosition { transaction: rtdb_value::position::TxId(time), ordinal: offset as u64 });
+            event
+        }).collect::<Vec<_>>();
+        let first = rows(0, 1, false);
+        for layout_changes in [false, true] {
+            let second = rows(2, 2, layout_changes);
+            let write = |events: &[StoredEvent]| TableWrite::new(StructFields::new(), Some(IndexBatch::copy_events(events, &StructFields::new(), &memory).unwrap()));
+            let live = LiveTable::new(table.clone(), TrieConfig::default())
+                .append(&write(&first), Timestamp(1)).unwrap()
+                .append(&write(&second), Timestamp(2)).unwrap();
+            let pages = live.block_pages(&memory).unwrap();
+            assert_eq!(pages.sources.is_some(), !layout_changes && !recency);
+            let actual = pages.copy(&[3, 0, 2]).unwrap();
+            let selected = vec![second[1].clone(), first[0].clone(), second[0].clone()];
+            let expected = IndexBatch::copy_events_with_put_schema(&selected, live.column_types(), &memory).unwrap();
+            assert_eq!(&pages.schema, expected.arrow().schema_ref());
+            assert_eq!(actual.as_record_batch(), expected.arrow());
+            if layout_changes {
+                assert!(pages.copy_relayout(&[3, 0, 2]).unwrap().is_some());
+            }
+            let bytes = |batch: &RecordBatch| rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(batch)).unwrap();
+            assert_eq!(bytes(actual.as_record_batch()), bytes(expected.arrow()));
+        }
+    }
+}
+
+#[test]
+fn block_relayout_remaps_redaction_tags_without_reordering_nested_values() {
+    let memory = MemoryBudget::new(16 << 20);
+    let table = TableRef::new("public", "docs");
+    let doc = Value::Struct(StructFields::from([("v".into(), Value::list(vec![
+        Value::I64(42), Value::Utf8("text".into()), Value::Null,
+    ]))]));
+    let fields = StructFields::from([("nested".into(), doc.logical_type().maybe())]);
+    let operations = [
+        StoredOperation::Put(StructFields::from([("nested".into(), doc)])),
+        StoredOperation::Delete,
+        StoredOperation::Erase,
+        StoredOperation::Put(StructFields::new()),
+        StoredOperation::Redacted,
+    ];
+    let events: Vec<_> = operations.into_iter().enumerate().map(|(index, operation)| StoredEvent {
+        admission: None,
+        position: Some(EventPosition { transaction: rtdb_value::position::TxId(1), ordinal: index as u64 }),
+        origin: None,
+        entity_key: None,
+        iid: Iid([index as u8; 16]),
+        system_from: Timestamp(1),
+        commit_position: 0,
+        valid_time: Interval::ALL,
+        operation,
+        recency: None,
+    }).collect();
+    let (redacted, ordinary) = events.split_last().unwrap();
+    let ordinary = IndexBatch::copy_events_with_put_schema(ordinary, &fields, &memory).unwrap();
+    let redacted = rtdb_format::batch::copy_compaction_batch(
+        std::slice::from_ref(redacted), None, None, false, true, None, &memory,
+    ).unwrap();
+    let redaction_tag = |schema: &arrow_schema::Schema| {
+        let DataType::Union(arms, _) = schema.field_with_name("op").unwrap().data_type() else { unreachable!() };
+        arms.iter().find(|(_, field)| field.name() == "redacted").unwrap().0
+    };
+    assert_eq!(redaction_tag(redacted.schema()), 2);
+    let redacted = IndexBatch::from_funded(redacted, &memory).unwrap();
+    let table = LiveTable::new(table, TrieConfig::default())
+        .append(&TableWrite::new(fields.clone(), Some(ordinary)), Timestamp(1)).unwrap()
+        .append(&TableWrite::new(fields, Some(redacted)), Timestamp(1)).unwrap();
+    let pages = table.block_pages(&memory).unwrap();
+    assert!(pages.sources.is_none());
+    assert_eq!(redaction_tag(pages.schema()), 3);
+    let order = [3, 4, 1, 0, 2];
+    let output = pages.copy_relayout(&order).unwrap().unwrap();
+    let expected: Vec<_> = order.into_iter().map(|row| events[row as usize].clone()).collect();
+    let expected = rtdb_format::batch::copy_compaction_batch(
+        &expected, Some(table.column_types().clone()), None, false, true, None, &memory,
+    ).unwrap();
+    let bytes = |batch: &RecordBatch| rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(batch)).unwrap();
+    assert_eq!(bytes(output.as_record_batch()), bytes(expected.as_record_batch()));
+}
+
+
+#[test]
+fn evolving_live_layouts_flush_with_column_bounded_scratch() {
+    let source = MemoryBudget::new(128 << 20);
+    let table = TableRef::new("public", "docs");
+    let make_event = |id, value| {
+        let mut document = StructFields::from([("_id".into(), Value::I64(id)), ("value".into(), value)]);
+        for column in 0..6 { document.insert(format!("payload_{column}"), Value::Binary(vec![id as u8; 1 << 17])); }
+        StoredEvent { admission: None, position: None,
+            origin: None,
+            commit_position: 0,
+            entity_key: None,
+            iid: test_iid(&table, &EntityId::Integer(id)), system_from: Timestamp(id), valid_time: Interval::ALL,
+            operation: StoredOperation::Put(document), recency: None,
+        }
+    };
+    let events = vec![make_event(2, Value::I64(2)), make_event(1, Value::Utf8("one".into()))];
+    let mut live = LiveTable::new(table, TrieConfig::default());
+    for event in events.iter().rev() {
+        let batch = IndexBatch::copy_events(std::slice::from_ref(event), &StructFields::new(), &source).unwrap();
+        live = live.append(&TableWrite::new(StructFields::new(), Some(batch)), event.system_from).unwrap();
+    }
+    let expected = IndexBatch::copy_events_with_put_schema(&events, live.column_types(), &source).unwrap();
+    let output = MemoryBudget::new(4 << 20);
+    assert!(IndexBatch::copy_events_with_put_schema(&events, live.column_types(), &output).is_err());
+
+    let pages = live.block_pages(&output).unwrap();
+    assert!(pages.sources.is_none());
+    let result = pages.copy(&[1, 0]).unwrap();
+    assert_eq!(result.as_record_batch(), expected.arrow());
+    drop(result);
+    drop(pages);
+    assert_eq!(output.used_bytes(), 0);
+}

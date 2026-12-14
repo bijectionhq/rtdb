@@ -121,7 +121,8 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+        "rust/crates/fold-persisted/src/persisted/read_set.rs",
+        "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
         "the batch predecessor returns absence when no event was found": "(?s)async fn batch_time\\([^\\n]*\\{.*?if event\\.iid <= target && found\\.as_ref\\(\\)\\.is_none_or\\(\\|found\\| event\\.iid > found\\.iid\\) \\{ found = Some\\(event\\); \\}.*?let Some\\(event\\) = found else \\{ return Ok\\(None\\); \\};"

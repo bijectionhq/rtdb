@@ -3884,7 +3884,7 @@ class ShellTests(unittest.TestCase):
              "&& unit_mask_columns(erased, table).iter().all(|&column| !live.column_types.contains_key(column))", ""),
             ("a frozen row uses the shared mask to redact an attachment match and remove its entries",
              "match stored_event_mask(erased, &self.table, &event) {", "match EventMask::Retain {"),
-            ("a frozen row uses the shared mask to redact an attachment match and remove its entries",
+            ("a frozen row's index entries are removed where the shared mask hides the version",
              "|| local.is_some_and(|versions| versions.contains(version))", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (mutation,))
@@ -19362,15 +19362,16 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("placed-typed-reads", law, original, (replacement,))
 
     def test_primary_row_page_cannot_decode_or_retain_without_allowance(self):
-        law = "a Rows window cannot materialize beyond the limit plus one block"
-        for original, replacement in (
-            ("Self { unread: rows, unretained: rows, unexamined_history: rows }",
+        window = "a Rows window cannot materialize beyond the limit plus one block"
+        reader = "a Rows window's reader charges every row, retained version and history header to its allowance"
+        for law, original, replacement in (
+            (window, "Self { unread: rows, unretained: rows, unexamined_history: rows }",
              "Self { unread: usize::MAX, unretained: rows, unexamined_history: rows }"),
-            ("allowance.read(1)?;", "let _ = allowance;"),
-            ("allowance.read(keyed[*trie].page_rows(*page, &self.memory).await?)?;", "let _ = allowance;"),
-            ("allowance.read(keyed.page_rows(page, &self.memory).await?)?;", "let _ = allowance;"),
-            ("allowance.retain()?;", "let _ = allowance;"),
-            ("allowance.examine_history_header()?;", "let _ = allowance;"),
+            (reader, "allowance.read(1)?;", "let _ = allowance;"),
+            (reader, "allowance.read(keyed[*trie].page_rows(*page, &self.memory).await?)?;", "let _ = allowance;"),
+            (reader, "allowance.read(keyed.page_rows(page, &self.memory).await?)?;", "let _ = allowance;"),
+            (reader, "allowance.retain()?;", "let _ = allowance;"),
+            (reader, "allowance.examine_history_header()?;", "let _ = allowance;"),
         ):
             self.check_rejected_replacements("primary-row-page", law, original, (replacement,))
 

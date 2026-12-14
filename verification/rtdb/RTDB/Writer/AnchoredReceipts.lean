@@ -19,7 +19,7 @@ Source, bound in `shells/anchored-receipts.json`:
   `_id` alone (the body does not carry it), and `append` stages the row at `TableIids::at(anchor, id())`;
   `Reads::receipt_at` holds `ReadKey::Receipt` at the anchor it is given, which `decide_request` and `read_keys`
   give as the request's anchor.
-- `fold-persisted/src/persisted/read_set.rs`: `ReadKey::Receipt` reads `TableIids::at(anchor,
+- `fold-persisted/src/persisted/read_set/prefetch.rs`: `ReadKey::Receipt` reads `TableIids::at(anchor,
   anchored_receipt_id(anchor, ..))`.
 - `keys/src/lineage.rs`: `TableIids::at` is `of` at `Home` and `placed` at a place.
 

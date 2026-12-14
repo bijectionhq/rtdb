@@ -87,7 +87,8 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+        "rust/crates/fold-persisted/src/persisted/read_set.rs",
+        "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
         "the place premise uses complete indexed evidence at the prefetched predecessor (R77)": "(?s)if let CountRange::NewlyOccupiedPlaces \\{ generation, since \\} = range \\{.*?occupancy_sections_at\\(\\s*&self\\.snapshot, self\\.storage, table, &range, self\\.cut\\.basis\\.position\\(\\), &self\\.memory,\\s*\\)\\.await\\?;\\s*return rtdb_index::occupancy::count_new\\(&sections\\.read\\(\\), &range, \\*generation, \\*since\\);"
@@ -155,7 +156,8 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+        "rust/crates/fold-persisted/src/persisted/read_set.rs",
+        "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
         "the durable ordered range judgment reads the passed interval at the predecessor (R81)": "(?s)if let CountRange::CensusPage \\{ generation, since, range \\} = range \\{.*?visit_occupancy_runs\\(\\s*&self\\.snapshot, self\\.storage, table, range, self\\.cut\\.basis\\.position\\(\\), &self\\.memory,\\s*\\|entries\\| frontier\\.offer_run\\(entries, \\*generation\\),\\s*\\)\\.await\\?;\\s*return frontier\\.has_new\\(\\*since\\)\\.map\\(u64::from\\);"

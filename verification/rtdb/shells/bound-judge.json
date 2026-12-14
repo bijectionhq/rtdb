@@ -22,7 +22,8 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+        "rust/crates/fold-persisted/src/persisted/read_set.rs",
+        "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
         "a unique condition counts the exact signed ordered prefix at its predecessor and assigned instant": "(?s)if let CountRange::OrderedPrefix \\{ identity, generation, prefix, at, sliced: valid_time \\} = range.*?prefix_range\\(prefix\\.clone\\(\\)\\).*?repaired_sections_at\\(&self\\.snapshot, self\\.storage, &key, &range, self\\.cut\\.basis\\.position\\(\\),.*?let temporal = valid_time\\.then\\(\\|\\| \\(ValidSlice \\{ from: at\\.0, to: at\\.0\\.saturating_add\\(1\\) \\}.*?ordered_keys\\(&sections\\.read\\(\\), &range, ScanDirection::Forward, temporal\\)"
@@ -78,7 +79,9 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-api/src/typed/submit_refusal.rs"],
+      "paths": [
+        "rust/crates/adapter-api/src/typed/submit_refusal.rs"
+      ],
       "require": {
         "a capacity refusal reaches data.v1 as Refusal.capacity_exceeded (SHARD-v2 R59, R45)": "tx::Refusal::CapacityExceeded\\(ref\\s+capacity\\)\\s+=>\\s+Reason::CapacityExceeded\\(\\s+capacity\\.disclosure\\.as_ref\\(\\)\\.map_or_else\\(refusal::CapacityExceeded::default,\\s+\\|disclosure\\|\\s+refusal::CapacityExceeded\\s+\\{\\s+table:\\s+Some\\(typed_wire::table_to_wire\\(\\&disclosure\\.table\\)\\),\\s+index:\\s+disclosure\\.index\\.clone\\(\\),\\s+scope:\\s+disclosure\\.scope\\.iter\\(\\)\\.map\\(typed_wire::value_to_wire\\)\\.collect\\(\\),\\s+full:\\s+Some\\(disclosure\\.full\\),"
       }
@@ -131,7 +134,8 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+        "rust/crates/fold-persisted/src/persisted/read_set.rs",
+        "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
         "adoption adds both counts from every owner at the predecessor (R85)": "held\\.presence = held\\.presence\\.checked_add\\(support\\.presence\\)\\.ok_or_else\\(overflow\\)\\?;\\s*held\\.support = held\\.support\\.checked_add\\(support\\.support\\)\\.ok_or_else\\(overflow\\)\\?;"

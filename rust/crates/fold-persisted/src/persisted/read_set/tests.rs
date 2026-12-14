@@ -1,0 +1,379 @@
+use super::*;
+
+#[test]
+fn changing_the_read_cut_discards_predecessor_reaction_keys() {
+    use rtdb_typed::{changes::{KeySelector, lanes::{LaneCount, Layout}}, model::TableName, submit::reaction::ReactionInterest};
+    use rtdb_value::coord::{Cut as Basis, Version};
+
+    let cut = |version| Cut { basis: Basis::new([1; 16], version), system_time: Timestamp(version as i64) };
+    let enrollment = ReactionInterest::new_keyed(uuid::Uuid::from_u128(74), TableName::new("app", "jobs").unwrap(),
+        None, KeySelector::DeclaredColumn("tenant".into()), LaneCount::ONE).unwrap();
+    let mut reads = ReadSet::new(cut(1));
+    reads.reaction_keys = Some(DeclaredReactionKeys::from_interests([&enrollment]));
+    let layout = Layout { generation: Version(1), count: LaneCount::ONE };
+    reads.reaction_layouts.insert(enrollment.id, ([7; 32], layout));
+    let same = reads.rebase(cut(1), ReadSet::new(cut(1))).unwrap();
+    assert!(same.reaction_keys().is_some());
+    assert_eq!(same.reaction_layout(enrollment.id), Some(([7; 32], layout)));
+    let newer = same.rebase(cut(2), ReadSet::new(cut(2))).unwrap();
+    assert!(newer.reaction_keys().is_none());
+    assert_eq!(newer.reaction_layout(enrollment.id), None);
+}
+
+fn put(iid: u8, system_from: i64, valid: (i64, i64), cells: StructFields<Value>) -> StoredEvent {
+    StoredEvent {
+        admission: None,
+        position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([iid; 16]),
+        system_from: Timestamp(system_from), valid_time: rtdb_value::time::Interval::new(Timestamp(valid.0), Timestamp(valid.1)).unwrap(),
+        operation: StoredOperation::Put(cells), recency: None,
+    }
+}
+
+
+#[test]
+fn a_history_page_is_omitted_only_below_every_selected_iids_settling_version() {
+    let iids = [Iid([1; 16]), Iid([2; 16])];
+    let mut covered = visible::VisibleHistory::default();
+    covered.insert(put(1, 100, (i64::MIN, i64::MAX), StructFields::new()));
+    let mut partial = visible::VisibleHistory::default();
+    partial.insert(put(2, 101, (0, i64::MAX), StructFields::new()));
+    let histories = [SoughtHistory::Visible(covered), SoughtHistory::Visible(partial)];
+    let first_only = Some((iids[0], iids[0]));
+
+    assert!(!needs_history_page(&iids, &histories, first_only, Some(Timestamp(99))));
+    assert!(needs_history_page(&iids, &histories, first_only, Some(Timestamp(100))));
+    assert!(needs_history_page(&iids, &histories, first_only, None));
+    assert!(needs_history_page(&iids, &histories, None, Some(Timestamp(99))));
+    assert!(needs_history_page(&iids[..1], &[SoughtHistory::Retained(Vec::new())], first_only, Some(Timestamp(99))));
+}
+
+#[test]
+fn a_seek_prunes_by_payload_bounds_only_within_one_byte_type_and_refuses_an_id_outside_it_with_no_byte_order() {
+    fn binary(key: &[u8]) -> EntityId { EntityId::Binary(key.to_vec()) }
+    let table = TableRef::new("public", "bytes");
+    let within = TypedRange::between(&binary(b"b"), Some(&binary(b"d"))).unwrap();
+    let seek = KeySeek { range: &within, reverse: false, wanted: None };
+    assert_eq!(seek.payload(), Some((&b"b"[..], &b"d"[..])));
+    assert!(!seek.meets(Some(&(b"d".to_vec(), b"e".to_vec()))), "a page above the range");
+    assert!(seek.meets(Some(&(b"a".to_vec(), b"c".to_vec()))));
+    let open = TypedRange::between(&binary(b"b"), None).unwrap();
+    assert_eq!(KeySeek { range: &open, ..seek }.payload(), Some((&b"b"[..], &b""[..])), "unbounded above within binary");
+
+    assert_eq!(seek.nominee(&table, &Value::Binary(b"c".to_vec()), Iid::MIN).unwrap(), Some((binary(b"c").handle_bytes(), Iid::MIN)));
+    assert_eq!(seek.nominee(&table, &Value::Binary(b"d".to_vec()), Iid::MIN).unwrap(), None);
+    assert_eq!(seek.nominee(&table, &Value::Utf8("c".into()), Iid::MIN).unwrap(), None, "a string is not a binary id");
+    assert_eq!(seek.nominee(&table, &Value::I64(3), Iid::MIN).unwrap_err().code, crate::errors::UNORDERED_ID);
+
+    let everything = TypedRange::new(Vec::new(), None).unwrap();
+    let whole = KeySeek { range: &everything, ..seek };
+    assert_eq!(whole.payload(), None, "a range across types");
+    assert!(whole.meets(Some(&(b"x".to_vec(), b"y".to_vec()))));
+    assert!(whole.nominee(&table, &Value::I64(3), Iid::MIN).unwrap().is_some(), "an id the range holds, whatever its type");
+    assert!(!whole.settled(&binary(b"a").handle_bytes(), Some(Some(&(b"b".to_vec(), b"c".to_vec())))), "settles only past the last page");
+}
+
+#[tokio::test]
+async fn a_bounded_live_unit_seek_nominates_only_the_requested_prefix_in_each_direction() {
+    use crate::live::{IndexBatch, LiveIndex, StagedWrite, TableWrite};
+    use rtdb_format::trie::TrieConfig;
+    use rtdb_value::position::{TransactionKey, TxId};
+
+    let memory = MemoryBudget::new(1 << 24);
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+    let table = TableRef::new("app", "rows$units");
+    let event = |id, key| put(id, 1, (i64::MIN, i64::MAX), StructFields::from([("_id".into(), Value::Binary(key))]));
+    let mut events = (1..=64).map(|id| event(id, vec![b'a', id])).collect::<Vec<_>>();
+    events.extend([event(70, b"target:first".to_vec()), event(71, b"target:last".to_vec())]);
+    events.extend((0..=SEEK_HISTORY_BATCH as u16).map(|ordinal| {
+        let suffix = ordinal.to_be_bytes();
+        let mut row = event(0, [b"wide:".as_slice(), &suffix].concat());
+        row.iid.0[14..].copy_from_slice(&suffix);
+        row
+    }));
+    let batch = IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
+    let write = TableWrite::new(StructFields::new(), Some(batch));
+    let tx = TransactionKey { tx_id: TxId(1), system_time: Timestamp(1) };
+    let staged = StagedWrite::new(tx, None, BTreeMap::from([(table.clone(), write)])).unwrap();
+    let live = LiveIndex::new(None, TrieConfig::default()).apply(&staged).unwrap();
+    let snapshot = Snapshot::new(Arc::default(), Arc::default(), Arc::new(live), rtdb_keys::memory::lineage_keys());
+    let reader = Reader::whole(snapshot, &storage, memory);
+    let range = TypedRange::between(&EntityId::Binary(b"target:".to_vec()), Some(&EntityId::Binary(b"target;".to_vec()))).unwrap();
+    let seeks = [false, true].map(|reverse| KeySeek { range: &range, reverse, wanted: Some(1) });
+    let seen = reader.seek(&table, &seeks, &|events| !events.is_empty(), SeekVersions::Visible, None, &mut |_| Ok(())).await.unwrap();
+    assert_eq!(seen.entries[0][0].0, EntityId::Binary(b"target:first".to_vec()));
+    assert_eq!(seen.entries[1][0].0, EntityId::Binary(b"target:last".to_vec()));
+    assert_eq!(seen.work.versions, 2);
+
+    let wide = TypedRange::between(&EntityId::Binary(b"wide:".to_vec()), Some(&EntityId::Binary(b"wide;".to_vec()))).unwrap();
+    let seek = KeySeek { range: &wide, reverse: false, wanted: None };
+    let seen = reader.seek(&table, &[seek], &|events| !events.is_empty(), SeekVersions::Visible, None, &mut |_| Ok(())).await.unwrap();
+    assert_eq!(seen.entries[0].len(), SEEK_HISTORY_BATCH + 1);
+    assert_eq!(seen.work.versions, (SEEK_HISTORY_BATCH + 1) as u64);
+
+    let wanted = std::num::NonZeroUsize::new(4).unwrap();
+    let mut allowance = RowWindowAllowance::new(wanted);
+    let bounded = KeySeek { wanted: Some(wanted.get()), ..seek };
+    let seen = reader.seek(&table, &[bounded], &|_| true, SeekVersions::Visible, Some(&mut allowance), &mut |_| Ok(())).await.unwrap();
+    assert_eq!(seen.entries[0].len(), wanted.get());
+    assert_eq!(seen.work.versions, wanted.get() as u64);
+    assert_eq!(seen.work.pages, 0);
+    allowance.unread = 0;
+    let refused = reader.seek(&table, &[bounded], &|_| true, SeekVersions::Visible, Some(&mut allowance), &mut |_| Ok(())).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+}
+
+#[test]
+fn a_row_window_refuses_work_above_the_limit_plus_one_block() {
+    let wanted = std::num::NonZeroUsize::new(4).unwrap();
+    let mut allowance = RowWindowAllowance::new(wanted);
+    let maximum = wanted.get() + rtdb_format::trie::TrieConfig::default().page_limit();
+    allowance.read(maximum).unwrap();
+    assert_eq!(allowance.read(1).unwrap_err().code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+    for _ in 0..maximum {
+        allowance.retain().unwrap();
+        allowance.examine_history_header().unwrap();
+    }
+    assert_eq!(allowance.retain().unwrap_err().code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+    assert_eq!(allowance.examine_history_header().unwrap_err().code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+}
+
+#[test]
+fn the_newest_version_covering_the_valid_time_is_visible() {
+    let old = StructFields::from([("v".into(), Value::I64(1))]);
+    let new = StructFields::from([("v".into(), Value::I64(2))]);
+    let mut events = vec![put(1, 10, (0, i64::MAX), old.clone()), put(1, 20, (15, i64::MAX), new.clone())];
+    newest_first(&mut events);
+    assert_eq!(visible_at(&events, Timestamp(5)), Some(&old));
+    assert_eq!(visible_at(&events, Timestamp(30)), Some(&new));
+    events.push(StoredEvent { operation: StoredOperation::Erase, ..put(1, 30, (0, i64::MAX), StructFields::new()) });
+    newest_first(&mut events);
+    assert_eq!(visible_at(&events, Timestamp(30)), None);
+    assert_eq!(visible_at(&events, Timestamp(5)), None);
+    let reinserted = StructFields::from([("v".into(), Value::I64(3))]);
+    events.push(put(1, 40, (15, i64::MAX), reinserted.clone()));
+    newest_first(&mut events);
+    assert_eq!(visible_at(&events, Timestamp(30)), Some(&reinserted), "a version written after an erase is visible");
+    assert_eq!(visible_at(&events, Timestamp(5)), None, "versions before the erase stay erased");
+}
+
+fn footprint(position: u64, table: &TableRef, rows: &[(u8, Option<&[u8]>)]) -> ReadFootprint {
+    let touch = TableTouch { whole: false, rows: rows.iter().map(|(iid, key)| (Iid([*iid; 16]), key.map(<[u8]>::to_vec))).collect() };
+    ReadFootprint { position, tables: Some(BTreeMap::from([(table.clone(), touch)])) }
+}
+
+fn coverage_read(position: u64, coverage: crate::index::SectionCoverage) -> ReadSet {
+    let mut set = read_at(position);
+    set.coverages.insert((TableRef::new("app", "parts"), [7; 32], 3), coverage);
+    set
+}
+
+#[test]
+fn clearance_adopts_presence_and_support_at_the_same_cut() -> Result<()> {
+    let table = TableRef::new("app", "parts");
+    let range = CountRange::TotalClearance {
+        identity: [7; 32], generation: 3, scope: b"one".to_vec(), token: [8; 32], at: Timestamp(10),
+    };
+    let read = |presence, support| {
+        let mut set = read_at(5);
+        set.clearance.insert((table.clone(), range.clone()), GroupSupport { presence, support });
+        set
+    };
+    let mut covered = read(2, 2);
+    covered.adopt(read(0, 0))?;
+    assert!(covered.clearance(&table, &range)?.clears());
+    covered.adopt(read(3, 2))?;
+    assert_eq!(covered.clearance(&table, &range)?, GroupSupport { presence: 5, support: 4 });
+    assert!(!covered.clearance(&table, &range)?.clears());
+    Ok(())
+}
+
+/// SHARD-v2 ix-guard: the coverage of a placed table's index is the conjunction of every owner's answer at the
+/// basis. One owner lacking a section makes the whole lack it, and the owners adopted are counted, so a caller
+/// holding the number it asked sees an omitted owner.
+#[test]
+fn adopted_coverage_is_the_conjunction_of_every_owner_and_counts_the_owners_that_answered() {
+    use crate::index::SectionCoverage;
+    let table = TableRef::new("app", "parts");
+    let covered = SectionCoverage { held: 2, missing: 0, owners: 1, stalled: None };
+    let lacking = SectionCoverage { held: 1, missing: 1, owners: 1, stalled: None };
+
+    let mut both = coverage_read(5, covered.clone());
+    both.adopt(coverage_read(5, covered.clone())).unwrap();
+    let joined = both.coverage(&table, &[7; 32], 3).unwrap();
+    assert!(joined.complete() && joined.owners == 2, "two covered owners cover");
+
+    let mut one_lacks = coverage_read(5, covered.clone());
+    one_lacks.adopt(coverage_read(5, lacking)).unwrap();
+    let joined = one_lacks.coverage(&table, &[7; 32], 3).unwrap();
+    assert!(!joined.complete() && joined.owners == 2, "an owner without its section uncovers the table");
+
+    let alone = coverage_read(5, covered.clone());
+    assert_eq!(alone.coverage(&table, &[7; 32], 3).unwrap().owners, 1, "an owner left out shows as one answer fewer");
+    assert!(alone.coverage(&table, &[7; 32], 4).is_err(), "a generation not read is a miss, not an answer");
+    assert!(alone.contains(&ReadKey::Coverage { table: table.clone(), identity: [7; 32], generation: 3 }));
+}
+
+#[test]
+fn section_coverage_is_recomputed_at_the_decision_basis() {
+    use crate::index::SectionCoverage;
+
+    let table = TableRef::new("app", "parts");
+    let covered = SectionCoverage { held: 1, missing: 0, owners: 1, stalled: None };
+    let missing = SectionCoverage { held: 1, missing: 1, owners: 1, stalled: None };
+    let earlier = coverage_read(4, covered.clone());
+    let same = earlier.clone().rebase(read_at(4).cut(), read_at(4)).unwrap();
+    assert_eq!(same.coverage(&table, &[7; 32], 3).unwrap(), covered);
+
+    let later = read_at(5);
+    let stale = earlier.clone().rebase(later.cut(), later).unwrap();
+    assert!(stale.coverage(&table, &[7; 32], 3).is_err());
+
+    let later = coverage_read(5, missing.clone());
+    let fresh = earlier.rebase(later.cut(), later).unwrap();
+    assert_eq!(fresh.coverage(&table, &[7; 32], 3).unwrap(), missing);
+}
+
+/// A write to the table may add a file or a segment: its coverage is read again, and a write elsewhere leaves it.
+#[test]
+fn a_write_to_the_table_touches_its_coverage_read() {
+    let table = TableRef::new("app", "parts");
+    let set = coverage_read(4, crate::index::SectionCoverage { held: 1, missing: 0, owners: 1, stalled: None });
+    let there = footprint(5, &table, &[(1, None)]);
+    let elsewhere = footprint(5, &TableRef::new("app", "other"), &[(1, None)]);
+    assert!(set.touched(4, &[&there]).contains(&ReadKey::Coverage { table: table.clone(), identity: [7; 32], generation: 3 }));
+    assert!(!set.touched(4, &[&elsewhere]).iter().any(|key| matches!(key, ReadKey::Coverage { .. })));
+}
+
+fn read_at(position: u64) -> ReadSet {
+    ReadSet::new(Cut { basis: rtdb_value::coord::Cut::new([1; 16], position), system_time: Timestamp(position as i64) })
+}
+
+#[test]
+fn a_read_set_is_touched_only_where_a_later_write_meets_its_keys() {
+    let table = TableRef::new("public", "notes");
+    let other = TableRef::new("public", "other");
+    let row = |iid: u8, key: &[u8]| (key.to_vec(), vec![put(iid, 1, (0, i64::MAX), StructFields::from([("_id".into(), Value::Binary(key.to_vec()))]))]);
+    let mut set = read_at(4);
+    set.points.insert((table.clone(), Iid([1; 16])), Vec::new());
+    set.points.insert((table.clone(), Iid([2; 16])), Vec::new());
+    set.seeks.insert((table.clone(), b"p1/".to_vec(), b"p10".to_vec()), vec![row(7, b"p1/a")]);
+    set.ranges.insert((table.clone(), b"q".to_vec(), Vec::new()), Vec::new());
+    set.counts.insert((other.clone(), CountRange::Present { columns: vec!["v".into()], valid_at: Some(Timestamp(3)) }), 3);
+    set.batch_times.insert(4, None);
+    set.batch_times.insert(5, None);
+
+    assert!(set.touched(4, &[]).is_empty(), "nothing staged above the snapshot");
+    let elsewhere = footprint(5, &table, &[(3, Some(b"p2/a"))]);
+    assert_eq!(set.touched(4, &[&elsewhere]), BTreeSet::from([ReadKey::BatchTime { pos: 5 }]),
+        "a put in another place touches neither the point, the seek, nor the range below it");
+
+    let in_place = footprint(5, &table, &[(3, Some(b"p1/b"))]);
+    assert!(set.touched(4, &[&in_place]).contains(&ReadKey::Seek { table: table.clone(), lo: b"p1/".to_vec(), hi: b"p10".to_vec() }),
+        "a put inside the seek's bounds");
+    let deleted = footprint(5, &table, &[(7, None)]);
+    assert!(set.touched(4, &[&deleted]).contains(&ReadKey::Seek { table: table.clone(), lo: b"p1/".to_vec(), hi: b"p10".to_vec() }),
+        "a write of an entity the seek holds");
+    let point = footprint(5, &table, &[(2, None)]);
+    let touched = set.touched(4, &[&point]);
+    assert!(touched.contains(&ReadKey::Point { table: table.clone(), iid: Iid([2; 16]) }));
+    assert!(!touched.contains(&ReadKey::Point { table: table.clone(), iid: Iid([1; 16]) }));
+    let open = footprint(5, &table, &[(9, Some(b"zz"))]);
+    assert!(set.touched(4, &[&open]).contains(&ReadKey::Range { table: table.clone(), lo: b"q".to_vec(), hi: Vec::new() }),
+        "an empty upper bound is unbounded");
+
+    let counted = footprint(5, &other, &[(1, None)]);
+    assert!(set.touched(4, &[&counted]).iter().any(|key| matches!(key, ReadKey::Count { .. })), "any row of a counted table");
+    assert_eq!(set.touched(4, &[&ReadFootprint::everything(5)]).len(), 6, "a schema change touches every key but a batch time at or below the snapshot");
+
+    let mut timed = read_at(4);
+    timed.counts.insert((other.clone(), CountRange::Present { columns: vec!["v".into()], valid_at: None }), 3);
+    timed.receipts.insert((rtdb_value::id::Place::Home, None, b"retry".to_vec()),
+        ReceiptRead { iid: Iid::MIN, events: Vec::new(), at: Timestamp(4) });
+    assert_eq!(timed.touched(4, &[&elsewhere]).len(), 2, "a count and a receipt read at the cut's time move with any write");
+    assert!(timed.touched(4, &[]).is_empty());
+}
+
+#[test]
+fn retained_range_and_seek_histories_accept_new_keys_only_with_their_base_point() {
+    let table = TableRef::new("public", "notes");
+    let budget = MemoryBudget::new(1 << 20);
+    let mut admission = Admission::read(&budget).unwrap();
+    let mut charge = Charge { admission: &mut admission, bytes: 0 };
+    let row = put(1, 5, (0, i64::MAX), StructFields::from([("_id".into(), Value::Binary(b"b".to_vec()))]));
+    let tombstone = StoredEvent { operation: StoredOperation::Delete, ..put(1, 4, (0, i64::MAX), StructFields::new()) };
+    let points = BTreeMap::from([((table.clone(), row.iid), vec![row.clone(), tombstone])]);
+    let mut range = Vec::new();
+    assert!(!bring_forward_range(&mut range, std::slice::from_ref(&row), &BTreeMap::new(), &table, b"a", b"c", false, &mut charge).unwrap());
+    assert!(range.is_empty());
+    for is_seek in [false, true] {
+        let mut range = Vec::new();
+        assert!(bring_forward_range(&mut range, std::slice::from_ref(&row), &points, &table, b"a", b"c", is_seek, &mut charge).unwrap());
+        assert_eq!(range, [(b"b".to_vec(), points[&(table.clone(), row.iid)].clone())]);
+    }
+}
+
+#[test]
+fn a_receipt_is_resolved_at_the_new_cut_even_without_another_write_of_its_key() {
+    let budget = MemoryBudget::new(1 << 20);
+    let mut admission = Admission::read(&budget).unwrap();
+    let mut reads = read_at(4);
+    let row = put(1, 1, (0, 5), StructFields::from([("receipt".into(), Value::I64(1))]));
+    let anchor = rtdb_value::id::Place::Home;
+    let key = b"retry";
+    reads.receipts.insert((anchor, None, key.to_vec()), ReceiptRead { iid: row.iid, events: vec![row], at: Timestamp(4) });
+    let at = read_at(5).cut();
+    assert!(reads.receipt(anchor, None, key).unwrap().is_some());
+    let keys = BTreeSet::from([ReadKey::Receipt { anchor, namespace: None, key: key.to_vec() }]);
+    let erasures = rtdb_fold_core::erasure::LineageErasures::none();
+    assert!(reads.bring_forward(keys, &[], at, &erasures, &mut admission).unwrap().is_empty());
+    assert_eq!(reads.receipt(anchor, None, key).unwrap(), None);
+}
+
+#[test]
+fn a_rebased_read_set_takes_its_touched_keys_from_the_later_cut() {
+    let table = TableRef::new("public", "notes");
+    let mut set = read_at(4);
+    set.points.insert((table.clone(), Iid([1; 16])), Vec::new());
+    set.points.insert((table.clone(), Iid([2; 16])), Vec::new());
+    let mut fresh = read_at(6);
+    fresh.points.insert((table.clone(), Iid([2; 16])), vec![put(2, 6, (0, i64::MAX), StructFields::new())]);
+    assert_eq!(read_at(4).rebase(read_at(6).cut(), read_at(5)).unwrap_err().code, crate::errors::READ_SET_CUT);
+
+    let rebased = set.rebase(fresh.cut(), fresh).unwrap();
+    assert_eq!(rebased.cut(), read_at(6).cut());
+    assert!(rebased.point(&table, Iid([1; 16])).unwrap().is_empty(), "an untouched key keeps its read");
+    assert_eq!(rebased.point(&table, Iid([2; 16])).unwrap().len(), 1, "a touched key is the later cut's");
+    let mut later = read_at(6);
+    later.batch_times.insert(6, None);
+    let mut rebased = rebased;
+    rebased.merge(later).unwrap();
+}
+
+#[test]
+fn count_ranges_match_index_keys_half_open() {
+    let range = CountRange::Keys { column: "k".into(), lower: Some(b"b".to_vec()), upper: Some(b"d".to_vec()), valid_at: None };
+    let row = |key: &str| StructFields::from([("k".into(), Value::Utf8(key.into()))]);
+    assert!(!range.matches(&row("a")));
+    assert!(range.matches(&row("b")));
+    assert!(range.matches(&row("c")));
+    assert!(!range.matches(&row("d")));
+}
+
+#[test]
+fn largest_group_needs_a_binary_key_of_the_declared_width() {
+    let range = CountRange::LargestGroup { column: "g".into(), prefix_bytes: Some(2), equals: BTreeMap::new(), valid_at: None };
+    let row = |key: Value| StructFields::from([("g".into(), key)]);
+    assert_eq!(range.group(&row(Value::Binary(vec![1, 2, 3]))).unwrap(), Some(&[1u8, 2][..]));
+    assert!(range.group(&row(Value::Binary(vec![1]))).is_err());
+    assert!(range.group(&row(Value::Utf8("x".into()))).is_err());
+}
+
+#[test]
+fn a_batch_is_visible_when_one_of_its_labels_is_in_scope() {
+    let read = BTreeSet::from([b"a".to_vec()]);
+    let labels = |labels: &[&[u8]]| Value::list(labels.iter().map(|label| Value::Binary(label.to_vec())).collect());
+    assert!(labels_meet(Some(&labels(&[b"z", b"a"])), &read));
+    assert!(!labels_meet(Some(&labels(&[b"z"])), &read));
+    assert!(!labels_meet(Some(&labels(&[])), &read));
+    assert!(!labels_meet(None, &read));
+}

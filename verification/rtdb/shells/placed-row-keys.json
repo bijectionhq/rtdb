@@ -2,7 +2,8 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/live/transaction.rs"
+        "rust/crates/fold-persisted/src/live/transaction.rs",
+        "rust/crates/fold-persisted/src/live/transaction/**/*.rs"
       ],
       "require": {
         "the buffer keys a row under the class it declares, else its base's": "pub\\s+fn\\s+placement\\(&self,\\s+table:\\s+&TableRef\\)\\s+->\\s+PlacementClass\\s+\\{\\s+match\\s+self\\.tables\\.get\\(table\\)\\s+\\{\\s+Some\\(pending\\)\\s+if\\s+!pending\\.placement\\.is_home\\(\\)\\s+=>\\s+pending\\.placement\\.clone\\(\\),\\s+_\\s+=>\\s+self\\.base\\.placement\\(table\\),\\s+\\}\\s+\\}",

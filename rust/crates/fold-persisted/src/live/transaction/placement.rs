@@ -1,0 +1,70 @@
+use super::*;
+
+/// The iid a row of `table`, placed by `class`, is keyed under (SHARD-v1 §7): its 16-byte iid at `Home`, otherwise
+/// its place, taken from its locality value, then twelve bytes of its entity digest. A row placed by `_id` takes its
+/// locality value from `id`; any other row from its put's `document`.
+/// Refuses [`PLACEMENT_LOCALITY`] for a delete or erase by id of a table placed by another column, which names no
+/// locality value, and for a put whose locality value is absent, null or of a type no id takes.
+pub fn row_iid(
+    keys: &rtdb_keys::lineage::LineageKeys, table: &TableRef, class: &PlacementClass, id: &EntityId, document: Option<&StructFields<Value>>,
+) -> Result<Iid> {
+    Ok(match locality_value(table, class, id, document)? {
+        None => keys.table(table).of(id),
+        Some(locality) => keys.table(table).at(keys.place_of(class, &locality), id),
+    })
+}
+
+/// The locality value that places a row of `table` under `class` (SHARD-v1 §7), the one derivation [`row_iid`] and
+/// [`sql_place_key`] share: `None` at `Home`, the row's `id` where it is placed by
+/// `_id`, otherwise the value its put's `document` holds in the locality column.
+/// Refuses [`PLACEMENT_LOCALITY`] as [`row_iid`] does.
+pub(super) fn locality_value(
+    table: &TableRef, class: &PlacementClass, id: &EntityId, document: Option<&StructFields<Value>>,
+) -> Result<Option<EntityId>> {
+    let Some(column) = class.column() else { return Ok(None); };
+    if column == "_id" { return Ok(Some(id.clone())); }
+    let missing = || Anomaly::from_code(crate::errors::PLACEMENT_LOCALITY, format!("A write to {table} needs its locality column {column}"));
+    let value = document.and_then(|document| document.get(column))
+        .filter(|value| !matches!(value, Value::Null | Value::Undefined)).ok_or_else(missing)?;
+    value.owned_entity_id().map(Some).map_err(|_| Anomaly::from_code(crate::errors::PLACEMENT_LOCALITY,
+        format!("The locality column {column} of {table} holds a value no id takes")))
+}
+
+/// A SQL row's canonical place key: empty at Home, otherwise the handle of the same locality value its IID uses.
+pub fn sql_place_key(
+    table: &TableRef, class: &PlacementClass, id: &EntityId, document: Option<&StructFields<Value>>,
+) -> Result<Vec<u8>> {
+    Ok(locality_value(table, class, id, document)?.map_or_else(Vec::new, |locality| locality.handle_bytes()))
+}
+
+/// A SQL row's cell (SHARD-v2 R57 §1): `Cell::Home` at `Home`, otherwise the first eight bytes of the iid [`row_iid`] gives
+/// it. It is the placer's other answer beside [`sql_place_key`]: the key names the place, and the cell names the owner
+/// within it, from the one derivation the iid uses. Refuses [`PLACEMENT_LOCALITY`] as [`row_iid`] does.
+pub fn sql_cell(
+    keys: &rtdb_keys::lineage::LineageKeys, table: &TableRef, class: &PlacementClass, id: &EntityId, document: Option<&StructFields<Value>>,
+) -> Result<rtdb_value::cell::Cell> {
+    if class.is_home() {
+        return Ok(rtdb_value::cell::Cell::Home);
+    }
+    Ok(rtdb_value::cell::Cell::At(row_iid(keys, table, class, id, document)?.cell()))
+}
+
+/// A SQL row's canonical place key and its cell, from the one derivation of its locality value (SHARD-v2 R57 §1): what
+/// [`sql_place_key`] and [`sql_cell`] answer, together. A derived entry of the row (an index entry, a deadline slot, a held
+/// copy) lies at the cell this gives, so its place key and its owner never disagree.
+pub fn sql_placed(
+    keys: &rtdb_keys::lineage::LineageKeys, table: &TableRef, class: &PlacementClass, id: &EntityId, document: Option<&StructFields<Value>>,
+) -> Result<(Vec<u8>, rtdb_value::cell::Cell)> {
+    let Some(locality) = locality_value(table, class, id, document)? else { return Ok((Vec::new(), rtdb_value::cell::Cell::Home)) };
+    let place = keys.place_of(class, &locality);
+    let iid = keys.table(table).at(place, id);
+    Ok((locality.handle_bytes(), rtdb_value::cell::Cell::of(place, &iid)))
+}
+
+/// Locates the row IID place named by a canonical SQL place key.
+pub fn sql_place(keys: &rtdb_keys::lineage::LineageKeys, class: &PlacementClass, key: &[u8]) -> Place {
+    match EntityId::from_handle_bytes(key) {
+        Ok(locality) if !key.is_empty() => keys.place_of(class, &locality),
+        _ => keys.place_of(class, &EntityId::Binary(key.to_vec())),
+    }
+}

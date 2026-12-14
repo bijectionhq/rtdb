@@ -1,0 +1,65 @@
+use super::*;
+
+/// The document an entity's newest-first `events` show at `valid_at`; an erasure ends the history below it, while a
+/// newer version written after the erase is visible.
+pub(super) fn visible_at(events: &[StoredEvent], valid_at: Timestamp) -> Option<&StructFields<Value>> {
+    match &events.iter()
+        .take_while(|event| !matches!(event.operation, StoredOperation::Erase))
+        .find(|event| event.valid_time.contains(valid_at))?.operation
+    {
+        StoredOperation::Put(cells) => Some(cells),
+        StoredOperation::Delete | StoredOperation::Erase | StoredOperation::Redacted => None,
+    }
+}
+
+
+pub(super) fn unordered_id(table: &TableRef) -> Anomaly {
+    Anomaly::from_code(crate::errors::UNORDERED_ID,
+        format!("The table {table} holds an entity whose id is not bytes or a string, so a key range over it has no order"))
+}
+
+/// The binary ids in `[lo, hi)`, an empty `hi` unbounded above.
+pub(super) fn byte_range(lo: &[u8], hi: &[u8]) -> Result<TypedRange> {
+    let end = (!hi.is_empty()).then(|| EntityId::Binary(hi.to_vec()));
+    TypedRange::between(&EntityId::Binary(lo.to_vec()), end.as_ref())
+}
+
+/// The key bytes a seek's entry names its entity by, as [`key_bytes`] reads them off `_id`.
+pub(super) fn id_bytes(id: EntityId) -> Vec<u8> {
+    match id {
+        EntityId::Binary(bytes) => bytes,
+        EntityId::String(text) => text.into_bytes(),
+        other => other.handle_bytes(),
+    }
+}
+
+pub(super) fn key_bytes(value: &Value) -> Option<&[u8]> {
+    match value {
+        Value::Binary(key) | Value::FixedSizeBinary(key) => Some(key),
+        Value::Utf8(key) => Some(key.as_bytes()),
+        _ => None,
+    }
+}
+
+pub(super) fn binary_cell(value: Option<&Value>) -> Option<&[u8]> {
+    match value {
+        Some(Value::Binary(bytes) | Value::FixedSizeBinary(bytes)) => Some(bytes),
+        _ => None,
+    }
+}
+
+pub(super) fn time_cell(value: Option<&Value>) -> Option<Timestamp> {
+    match value? {
+        Value::I64(micros) | Value::Timestamp { value: micros, .. } => Some(Timestamp(*micros)),
+        _ => None,
+    }
+}
+
+pub(super) fn labels_meet(labels: Option<&Value>, read: &BTreeSet<Vec<u8>>) -> bool {
+    let meets = |label: &Value| binary_cell(Some(label)).is_some_and(|label| read.contains(label));
+    match labels {
+        Some(Value::List(labels)) => labels.iter().any(|label| meets(&label)),
+        Some(Value::Set(labels)) => labels.iter().any(meets),
+        _ => false,
+    }
+}

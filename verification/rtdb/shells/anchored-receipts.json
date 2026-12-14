@@ -72,7 +72,8 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+        "rust/crates/fold-persisted/src/persisted/read_set.rs",
+        "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
         "a receipt read is at its anchor's iid of its anchored id and stored under its anchor": "let\\s+iid\\s+=\\s+reader\\.snapshot\\.iids\\(\\&table\\)\\.at\\(\\*anchor,\\s+\\&anchored_receipt_id\\(\\*anchor,\\s+\\*namespace,\\s+key\\)\\);[\\s\\S]*?set\\.receipts\\.insert\\(\\(\\*anchor,\\s+\\*namespace,\\s+key\\.clone\\(\\)\\),",
@@ -90,6 +91,7 @@
     {
       "paths": [
         "rust/crates/fold-persisted/src/live/transaction.rs",
+        "rust/crates/fold-persisted/src/live/transaction/**/*.rs",
         "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
       ],
       "require": {
@@ -148,7 +150,8 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+        "rust/crates/fold-persisted/src/persisted/read_set.rs",
+        "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {},
       "forbid": {

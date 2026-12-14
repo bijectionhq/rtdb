@@ -1,0 +1,336 @@
+use super::*;
+
+/// The rows above the last absorbed flush cut, in segments: each sealed segment ends at the cut that sealed it, and the
+/// active segment takes every later apply. A flush cut freezes one segment and absorbs it once its files are published.
+#[derive(Clone, Debug)]
+pub struct LiveIndex {
+    pub(super) flushed: Option<TransactionKey>,
+    pub(super) latest_completed_tx: Option<TransactionKey>,
+    pub(super) sealed: imbl::Vector<LiveSegment>,
+    pub(super) active: LiveSegment,
+    pub(super) last_writes: BTreeMap<TableRef, TransactionKey>,
+    pub(super) batches: BTreeMap<u64, LiveBatch>,
+    pub(super) batch_times: BTreeMap<u64, Timestamp>,
+    pub(super) config: TrieConfig,
+}
+
+/// One unflushed batch's `rtdb$batches` row: its system time and the labels of the rows it wrote.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiveBatch {
+    pub t: Timestamp,
+    pub labels: Vec<Vec<u8>>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct LiveSegment {
+    /// The first and last transactions applied to this segment.
+    pub(super) span: Option<(TransactionKey, TransactionKey)>,
+    pub(super) rows: u64,
+    pub(super) tables: imbl::OrdMap<TableRef, Arc<LiveTable>>,
+    pub(super) last_rows_at: imbl::OrdMap<TableRef, u64>,
+    pub(super) sections: imbl::OrdMap<rtdb_index::section::SectionKey, LiveSection>,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct LiveSection {
+    pub(super) entries: crate::index::HeadSection,
+    /// Every write of this table in the generation was indexed in this segment.
+    pub(super) complete: bool,
+}
+
+impl LiveSegment {
+    pub(super) fn remove_split_table(&mut self, table: &TableRef) {
+        if let Some(rows) = self.tables.remove(table) {
+            self.rows -= u64::from(rows.row_count());
+        }
+        self.last_rows_at.remove(table);
+    }
+
+    pub(super) fn meets_generation(&self, key: &rtdb_index::section::SectionKey) -> bool {
+        self.last_rows_at.get(&key.table).is_some_and(|last| *last >= key.generation)
+    }
+
+    pub(super) fn complete_section(&self, key: &rtdb_index::section::SectionKey) -> Option<&crate::index::HeadSection> {
+        self.sections.get(key).filter(|section| section.complete).map(|section| &section.entries)
+    }
+
+    pub(super) fn covers(&self, key: &rtdb_index::section::SectionKey) -> bool {
+        !self.meets_generation(key) || self.complete_section(key).is_some()
+    }
+
+    pub(super) fn retained_bytes(&self) -> u64 {
+        self.tables.values().fold(0u64, |bytes, table| {
+            bytes.saturating_add(table.relation.retained_bytes())
+                .saturating_add(table.binary_keys.as_ref().map_or(0, |keys| keys.bytes))
+        })
+    }
+}
+
+/// The rows of one live segment, frozen for a flush cut that writes them as level-0 files.
+#[derive(Clone, Debug)]
+pub struct FrozenLive {
+    pub(super) flushed: Option<TransactionKey>,
+    pub(super) hi: TransactionKey,
+    pub(super) tables: imbl::OrdMap<TableRef, Arc<LiveTable>>,
+    pub(super) sections: imbl::OrdMap<rtdb_index::section::SectionKey, crate::index::HeadSection>,
+    pub(super) batches: BTreeMap<u64, LiveBatch>,
+}
+
+impl FrozenLive {
+    /// The head sections of `table`'s indexes, each written beside the file the flush publishes for the table.
+    pub fn sections<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = (&'a rtdb_index::section::SectionKey, &'a crate::index::HeadSection)> + 'a {
+        self.sections.iter().filter(move |(key, _)| key.table == *table)
+    }
+
+    pub fn hi(&self) -> TransactionKey { self.hi }
+    /// The cut the frozen rows sit above.
+    pub fn flushed(&self) -> Option<TransactionKey> { self.flushed }
+    pub fn tables(&self) -> impl Iterator<Item = (&TableRef, &Arc<LiveTable>)> { self.tables.iter() }
+    /// Every frozen batch: the `rtdb$batches` rows the flush writes.
+    pub fn batches(&self) -> &BTreeMap<u64, LiveBatch> { &self.batches }
+    pub fn is_empty(&self) -> bool { self.tables.is_empty() }
+
+    /// These rows with every version `erased` hides masked, so that a flush cut writes none of them into an object.
+    pub fn masking_erased(&self, erased: &rtdb_fold_core::erasure::LineageErasures, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let mut tables = self.tables.clone();
+        let mut tombstones: BTreeMap<TableRef, BTreeSet<VersionId>> = BTreeMap::new();
+        for (table, live) in &self.tables {
+            if erased.table(table).is_none()
+                && unit_mask_columns(erased, table).iter().all(|&column| !live.column_types.contains_key(column))
+            {
+                continue;
+            }
+            if let Some((rebuilt, versions)) = live.masking_erased(erased, memory)? {
+                tables.insert(table.clone(), Arc::new(rebuilt));
+                tombstones.insert(table.clone(), versions);
+            }
+        }
+        let routers = crate::index::masked_router_sections(erased);
+        let sections = self.sections.iter().filter(|(key, _)| !routers.contains(&key.identity))
+            .map(|(key, head)| {
+                let local = tombstones.get(&key.table);
+                let masked = head.masking(|version| {
+                    crate::index::hidden(erased, &key.table, version) || local.is_some_and(|versions| versions.contains(version))
+                });
+                (key.clone(), masked)
+            }).collect();
+        Ok(Self { tables, sections, ..self.clone() })
+    }
+
+    /// These rows with every version their own erases hide masked: each erase event hides its iid's non-erase versions
+    /// ordered at or below it, as a lineage erase does. A writer with no erase ledger, the classic engine's, masks its
+    /// flush with these alone.
+    pub fn masking_own_erases(&self, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let mut erased = rtdb_fold_core::erasure::LineageErasures::default();
+        for (table, live) in &self.tables {
+            for (iid, mark) in live.erases()? {
+                erased.erase_through(table, iid, mark);
+            }
+        }
+        if erased.is_empty() { return Ok(self.clone()); }
+        self.masking_erased(&erased, memory)
+    }
+}
+
+impl LiveIndex {
+    /// An empty live index above `flushed`, the cut whose rows the catalog already holds.
+    pub fn new(flushed: Option<TransactionKey>, config: TrieConfig) -> Self {
+        Self { flushed, latest_completed_tx: flushed, sealed: imbl::Vector::new(), active: LiveSegment::default(),
+            last_writes: BTreeMap::new(), batches: BTreeMap::new(), batch_times: BTreeMap::new(), config }
+    }
+    pub fn flushed(&self) -> Option<TransactionKey> { self.flushed }
+    pub fn latest_completed_tx(&self) -> Option<TransactionKey> { self.latest_completed_tx }
+    pub(crate) fn without_split_table(&self, table: &TableRef) -> Self {
+        let mut next = self.clone();
+        for segment in next.sealed.iter_mut() {
+            segment.remove_split_table(table);
+        }
+        next.active.remove_split_table(table);
+        next.last_writes.remove(table);
+        next
+    }
+
+    pub fn row_count(&self) -> u64 {
+        self.segments().fold(0u64, |rows, segment| rows.saturating_add(segment.rows))
+    }
+    pub fn live_batch_bytes(&self) -> u64 {
+        self.segments().fold(0u64, |bytes, segment| bytes.saturating_add(segment.retained_bytes()))
+    }
+    /// The active segment's tables: everything applied since the last seal.
+    pub fn tables(&self) -> &imbl::OrdMap<TableRef, Arc<LiveTable>> { &self.active.tables }
+    /// Every segment of `table`, newest first.
+    pub fn table_segments<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a Arc<LiveTable>> + 'a {
+        std::iter::once(&self.active).chain(self.sealed.iter().rev()).filter_map(move |segment| segment.tables.get(table))
+    }
+    /// The head section of `key`'s index in each live segment that holds one, oldest first.
+    /// Entries remain available to historical reads after maintenance of their projection stops.
+    pub fn head_sections<'a>(&'a self, key: &'a rtdb_index::section::SectionKey) -> impl Iterator<Item = &'a crate::index::HeadSection> + 'a {
+        self.segments().filter_map(move |segment| segment.sections.get(key).map(|section| &section.entries))
+    }
+
+    /// The evidence a segment can serve for a section read at the requested position.
+    pub(crate) fn sections_at<'a>(
+        &'a self, key: &'a rtdb_index::section::SectionKey, cut: u64,
+    ) -> impl Iterator<Item = crate::index::LiveSectionRead<'a>> + 'a {
+        self.section_sources_at(key, cut).filter_map(move |segment| {
+            if let Some(section) = segment.complete_section(key) {
+                return Some(crate::index::LiveSectionRead::Held(section));
+            }
+            segment.tables.get(&key.table).map(|rows| crate::index::LiveSectionRead::Missing(rows))
+        })
+    }
+
+    /// How many live segments the cut at log position `cut` reads carry the head section of `key`'s index, and how many
+    /// lack it: a segment counts when it holds rows of the index's table, begins at or below `cut` and wrote rows of the table at or above
+    /// the index's generation (an older one holds none of its entries). Unflushed rows are evidence only through a
+    /// complete head section; a segment's row count is not.
+    pub fn section_coverage(&self, key: &rtdb_index::section::SectionKey, cut: u64) -> (u64, u64) {
+        let (mut held, mut missing) = (0u64, 0u64);
+        for segment in self.section_sources_at(key, cut) {
+            if segment.complete_section(key).is_some() { held += 1 } else { missing += 1 }
+        }
+        (held, missing)
+    }
+
+    pub(super) fn section_sources_at<'a>(
+        &'a self, key: &'a rtdb_index::section::SectionKey, cut: u64,
+    ) -> impl Iterator<Item = &'a LiveSegment> + 'a {
+        self.segments().filter(move |segment| {
+            segment.span.is_some_and(|(first, _)| u64::try_from(first.tx_id.0).unwrap_or(0) <= cut)
+                && segment.meets_generation(key)
+        })
+    }
+
+    /// Every table with live rows, once each.
+    pub fn table_names(&self) -> impl Iterator<Item = &TableRef> {
+        let mut seen = std::collections::BTreeSet::new();
+        self.segments().flat_map(|segment| segment.tables.keys()).filter(move |table| seen.insert(*table))
+    }
+
+    pub(super) fn segments(&self) -> impl Iterator<Item = &LiveSegment> { self.sealed.iter().chain(std::iter::once(&self.active)) }
+
+    /// The live rows of `table` a publication with tail `(lo, hi]` moves into its file: those of every segment the
+    /// tail spans, which a flush cut froze, so writer and follower find the same ones.
+    pub fn tail_tables(&self, table: &TableRef, lo: rtdb_value::position::TxId, hi: rtdb_value::position::TxId) -> Vec<Arc<LiveTable>> {
+        self.segments().filter(|segment| segment.span.is_some_and(|(first, last)| first.tx_id > lo && last.tx_id <= hi))
+            .filter_map(|segment| segment.tables.get(table).cloned())
+            .filter(|table| table.row_count() > 0)
+            .collect()
+    }
+
+    /// The tables with rows at or below `hi`: those a flush cut at `hi` publishes, all of which must be published
+    /// before the cut is absorbed.
+    pub fn tables_through(&self, hi: rtdb_value::position::TxId) -> std::collections::BTreeSet<TableRef> {
+        self.segments().filter(|segment| segment.span.is_some_and(|(first, _)| first.tx_id <= hi))
+            .flat_map(|segment| segment.tables.iter())
+            .filter(|(_, table)| table.row_count() > 0)
+            .map(|(table, _)| table.clone())
+            .collect()
+    }
+
+    pub fn apply(&self, staged: &StagedWrite) -> Result<Self> {
+        if staged.predecessor != self.latest_completed_tx { return Err(invalid("Staged transaction no longer follows this live index")); }
+        let mut next = self.clone();
+        let at = position(staged.tx_key)?;
+        let system_time = staged.tx_key.system_time;
+        for (table, write) in &staged.tables {
+            let updated = match self.active.tables.get(table) {
+                Some(table) => table.append_with_layout(write, system_time, true)?,
+                None => LiveTable::new(table.clone(), self.config).append(write, system_time)?,
+            };
+            next.active.tables.insert(table.clone(), Arc::new(updated));
+            next.last_writes.insert(table.clone(), staged.tx_key);
+            if write.row_count() > 0 {
+                next.active.last_rows_at.insert(table.clone(), at);
+            }
+        }
+        for (key, section) in self.active.sections.iter().filter(|(key, section)| {
+            section.complete
+                && at >= key.generation
+                && staged.tables.get(&key.table).is_some_and(|write| write.row_count() > 0)
+                && !staged.index.contains_key(*key)
+        }) {
+            next.active.sections.insert(key.clone(), LiveSection { entries: section.entries.clone(), complete: false });
+        }
+        for (key, delta) in &staged.index {
+            let entries = self.active.sections.get(key).map(|section| section.entries.clone()).unwrap_or_default();
+            let complete = self.active.covers(key);
+            next.active.sections.insert(key.clone(), LiveSection { entries: entries.applied(delta), complete });
+        }
+        next.active.rows = next.active.rows.checked_add(staged.row_count()?).ok_or_else(|| invalid("Live row count overflow"))?;
+        next.active.span = Some((self.active.span.map_or(staged.tx_key, |(first, _)| first), staged.tx_key));
+        next.batches.insert(at, LiveBatch { t: system_time, labels: staged.labels.clone() });
+        next.batch_times.insert(at, system_time);
+        next.latest_completed_tx = Some(staged.tx_key);
+        Ok(next)
+    }
+
+
+    /// Seals the active segment at the head, so later applies start a new one and a cut at the head can be frozen while
+    /// they continue.
+    pub fn seal(&self) -> Self {
+        if self.active.span.is_none() { return self.clone(); }
+        let mut next = self.clone();
+        next.sealed.push_back(std::mem::take(&mut next.active));
+        next
+    }
+
+    /// The live index split at `hi`: rows at or below `hi` are frozen for a flush cut.
+    /// `hi` must end a segment, and the rows at or below it must lie in one segment: absorb an earlier cut first.
+    pub fn freeze(&self, hi: TransactionKey) -> Result<FrozenLive> {
+        let mut frozen = None;
+        for segment in self.segments() {
+            let Some((first, last)) = segment.span else { continue; };
+            if first.tx_id > hi.tx_id { continue; }
+            if last.tx_id > hi.tx_id { return Err(invalid("A flush cut must end a live segment")); }
+            if frozen.replace(segment).is_some() { return Err(invalid("An earlier flush cut has not been absorbed")); }
+        }
+        if self.latest_completed_tx.is_none_or(|head| head.tx_id < hi.tx_id) {
+            return Err(invalid("A flush cut cannot lie above the live head"));
+        }
+        let batches = self.batches.range(..=position(hi)?).map(|(position, batch)| (*position, batch.clone())).collect();
+        Ok(FrozenLive {
+            flushed: self.flushed, hi,
+            tables: frozen.map(|segment| segment.tables.clone()).unwrap_or_default(),
+            sections: frozen.into_iter().flat_map(|segment| &segment.sections)
+                .filter(|(_, section)| section.complete)
+                .map(|(key, section)| (key.clone(), section.entries.clone())).collect(),
+            batches,
+        })
+    }
+
+    /// Drops exactly the rows at or below `hi` (FL-1, FL-2); rows above stay.
+    pub fn absorb(&self, hi: TransactionKey) -> Result<LiveIndex> {
+        if self.flushed.is_some_and(|flushed| flushed.tx_id >= hi.tx_id) { return Ok(self.clone()); }
+        if self.segments().filter_map(|segment| segment.span).any(|(first, last)| first.tx_id <= hi.tx_id && last.tx_id > hi.tx_id) {
+            return Err(invalid("An absorbed cut must end a live segment"));
+        }
+        let mut next = self.clone();
+        next.sealed = self.sealed.iter().filter(|segment| segment.span.is_some_and(|(first, _)| first.tx_id > hi.tx_id)).cloned().collect();
+        if self.active.span.is_some_and(|(_, last)| last.tx_id <= hi.tx_id) { next.active = LiveSegment::default(); }
+        let boundary = position(hi)?;
+        next.batches = self.batches.range(boundary.saturating_add(1)..).map(|(position, batch)| (*position, batch.clone())).collect();
+        next.batch_times = self.batch_times.range(boundary.saturating_add(1)..).map(|(position, time)| (*position, *time)).collect();
+        next.last_writes.retain(|_, written| written.tx_id > hi.tx_id);
+        next.flushed = Some(hi);
+        Ok(next)
+    }
+
+    /// Every live event of `iid` in `table`, newest first.
+    pub fn point(&self, table: &TableRef, iid: Iid, memory: &Arc<MemoryBudget>) -> Result<Vec<StoredEvent>> {
+        let mut events = Vec::new();
+        for segment in self.table_segments(table) {
+            for source in segment.iid_sources(iid, memory)? { events.push(source?.1.event()?); }
+        }
+        Ok(events)
+    }
+
+    /// Highest position written per table since the last absorb: the catalog's `lastWrite`.
+    pub fn last_writes(&self) -> &BTreeMap<TableRef, TransactionKey> { &self.last_writes }
+
+    /// Every live batch above the last absorb: the unflushed part of `rtdb$batches`.
+    pub fn batches(&self) -> &BTreeMap<u64, LiveBatch> { &self.batches }
+
+    /// The system times of [`LiveIndex::batches`], for `time_map::lookup`.
+    pub fn batch_times(&self) -> &BTreeMap<u64, Timestamp> { &self.batch_times }
+}

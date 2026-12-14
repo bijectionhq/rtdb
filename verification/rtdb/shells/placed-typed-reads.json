@@ -2,7 +2,8 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+        "rust/crates/fold-persisted/src/persisted/read_set.rs",
+        "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
         "unlimited typed seeks resolve a bounded live prefix at a time (R75)": "(?s)let room = seek\\.wanted\\.map_or\\(SEEK_HISTORY_BATCH, \\|wanted\\| \\(wanted - counted\\)\\.min\\(SEEK_HISTORY_BATCH\\)\\);.*?while settled \\+ added < room \\{.*?next_live_key\\(&mut live_runs, seek\\.reverse\\).*?if live_advanced \\{ continue; \\}"
@@ -10,7 +11,8 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+        "rust/crates/fold-persisted/src/persisted/read_set.rs",
+        "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
         "hosted typed binary seeks nominate live keys from bounded ranges without walking live rows (R75)": "(?s)let ordered_live = seeks\\.iter\\(\\)\\.all\\(.*?seek\\.payload\\(\\)\\.is_some\\(\\)\\).*?segment\\.has_binary_keys\\(\\)\\);.*?if !ordered_live \\{\\s*for segment in self\\.snapshot\\.iter_segments\\(table\\) \\{.*?segment\\.ordered_events\\(\\)\\?.*?if ordered_live \\{\\s*let \\(lo, hi\\) = seek\\.payload\\(\\)\\.expect\\(\"checked binary bounds\"\\);\\s*for segment in self\\.snapshot\\.iter_segments\\(table\\) \\{\\s*let mut keys = segment\\.binary_ids\\(lo, hi\\);.*?while seek\\.wanted\\.is_none_or\\(\\|wanted\\| counted < wanted\\)"

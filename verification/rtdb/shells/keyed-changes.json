@@ -53,7 +53,8 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+        "rust/crates/fold-persisted/src/persisted/read_set.rs",
+        "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
         "a changed read cut discards the earlier captured reaction keys (R74)": "(?s)pub fn rebase\\(.*?if self\\.cut != at \\{\\s*self\\.coverages\\.clear\\(\\);\\s*self\\.reaction_keys = None;\\s*self\\.reaction_layouts\\.clear\\(\\);"
