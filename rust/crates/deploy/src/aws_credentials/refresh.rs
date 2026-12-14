@@ -1,7 +1,7 @@
 use std::{future::Future, sync::Arc, time::Duration};
 
 use rtdb_effects::{WallClock, WallTime};
-use rtdb_value::error::Result;
+use rtdb_value::error::{Kind, Result};
 use tokio::sync::Mutex;
 
 /// Monitor Object: caches a resolved cloud credential until `margin` before its expiry on the
@@ -29,8 +29,57 @@ impl<C: Clone> Refreshing<C> {
         {
             return Ok(cred.clone());
         }
-        let (cred, expiry) = fetch().await?;
-        *slot = Some((cred.clone(), expiry));
-        Ok(cred)
+        match fetch().await {
+            Ok((cred, expiry)) => {
+                *slot = Some((cred.clone(), expiry));
+                Ok(cred)
+            }
+            Err(error) => {
+                if matches!(error.code.kind, Kind::Unavailable(_))
+                    && let Some((cred, Some(expiry))) = slot.as_ref()
+                    && self.wall.now() < *expiry
+                {
+                    tracing::warn!(code = %error.code.name, "Cloud credential refresh failed; using cached credential");
+                    return Ok(cred.clone());
+                }
+                Err(error)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{future::ready, sync::atomic::{AtomicI64, Ordering}};
+    use rtdb_value::error::Anomaly;
+
+    #[derive(Default)]
+    struct Clock(AtomicI64);
+
+    impl WallClock for Clock {
+        fn now(&self) -> WallTime {
+            WallTime::from_micros(self.0.load(Ordering::Relaxed))
+        }
+    }
+
+    #[tokio::test]
+    async fn only_transient_refresh_failure_can_use_a_still_live_credential() {
+        let clock = Arc::new(Clock::default());
+        let cache = Refreshing::new(clock.clone(), Duration::from_secs(60));
+        let expires_at = WallTime::from_secs(120).unwrap();
+        let unavailable = crate::errors::AWS_CREDENTIALS;
+        let invalid = crate::errors::TOKEN_FILE;
+        let failure = |code| ready(Err(Anomaly::from_code(code, "failed to refresh")));
+        assert_eq!(cache.get_or_refresh(|| ready(Ok(("first", Some(expires_at))))).await.unwrap(), "first");
+
+        clock.0.store(70_000_000, Ordering::Relaxed);
+        assert_eq!(cache.get_or_refresh(|| failure(unavailable)).await.unwrap(), "first");
+        assert_eq!(cache.get_or_refresh(|| failure(invalid)).await.unwrap_err().code, invalid);
+
+        assert_eq!(cache.get_or_refresh(|| {
+            clock.0.store(expires_at.as_micros(), Ordering::Relaxed);
+            failure(unavailable)
+        }).await.unwrap_err().code, unavailable);
     }
 }

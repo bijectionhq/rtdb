@@ -5,7 +5,7 @@ mod refresh;
 #[cfg(test)]
 mod tests;
 
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{num::NonZeroU64, path::PathBuf, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use aws_credential_types::provider::{ProvideCredentials, SharedCredentialsProvider};
@@ -103,12 +103,16 @@ struct AwsTokenFilePayload {
 /// Developer token-file credential source for AWS (Pass L §3.5).
 pub struct AwsTokenFileSource {
     path: PathBuf,
+    wall: Arc<dyn WallClock>,
+    ttl: Duration,
     cache: Refreshing<S3Credential>,
 }
 
 impl AwsTokenFileSource {
-    pub fn new(path: PathBuf, wall: Arc<dyn WallClock>) -> Self {
-        Self { path, cache: Refreshing::new(wall, REFRESH_MARGIN) }
+    /// `ttl_secs` bounds reuse of files that omit an absolute expiration.
+    pub fn new(path: PathBuf, wall: Arc<dyn WallClock>, ttl_secs: NonZeroU64) -> Self {
+        let ttl = Duration::from_secs(ttl_secs.get());
+        Self { path, ttl, cache: Refreshing::new(Arc::clone(&wall), REFRESH_MARGIN.min(ttl / 2)), wall }
     }
 }
 
@@ -126,9 +130,14 @@ impl S3CredentialPort for AwsTokenFileSource {
                 if payload.access_key_id.is_empty() || payload.secret_access_key.is_empty() {
                     return Err(Anomaly::from_code(crate::errors::TOKEN_FILE, "AWS token file must contain non-empty access_key_id and secret_access_key"));
                 }
-                let expires_at = payload
-                    .expires_at_unix_secs
-                    .map(|secs| WallTime::from_micros(secs.saturating_mul(1_000_000) as i64));
+                let now = self.wall.now();
+                let expires_at = match payload.expires_at_unix_secs {
+                    Some(secs) => i64::try_from(secs).ok().and_then(WallTime::from_secs),
+                    None => now.checked_add(self.ttl),
+                }.filter(|expiry| now < *expiry).ok_or_else(|| {
+                    Anomaly::from_code(crate::errors::TOKEN_FILE, "AWS token file expiration must be live and within the clock range")
+                })?;
+                let expires_at = Some(expires_at);
                 Ok((
                     S3Credential {
                         access_key_id: payload.access_key_id,
