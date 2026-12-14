@@ -2098,10 +2098,11 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
     let keepers: Vec<_> = writer.segment().genesis.members[..2].iter().map(|member| member.keeper).collect();
     for keeper in &keepers { fixture.memory.stop(*keeper); }
     log.seal_terminal_at(hot.version, Next::End(Ending::Lost {
-        evidence: LossEvidence { keepers, statement: Bytes::from_static(b"terminated") },
+        evidence: LossEvidence { keepers: keepers.clone(), statement: Bytes::from_static(b"terminated") },
         durable: Some((checkpoint.clone(), logkeeper_contract::Stamps::empty(checkpoint.genesis().id()))),
         successor: Some((pool_id(), address(successor).db)),
     }), Bytes::from(serde_json::json!({"predecessor": hot.version.0}).to_string())).await.unwrap();
+    for keeper in keepers { fixture.memory.restart_without_wal(keeper); }
     let observed = fixture.registers.control_records().name(&pool, "orders").await.unwrap().unwrap();
     fixture.registers.control_records().put_name(&pool, "orders", Some(&observed), &NameRecord::bound(successor)).await.unwrap();
 
