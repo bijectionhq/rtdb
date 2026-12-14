@@ -148,7 +148,7 @@ fn unknown_birth() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use rtdb_database::attached::TenantAccess;
-    use rtdb_store::register::{GrantClass, RegisterFamily, RegisterStore, WriteDiscipline};
+    use rtdb_store::register::{RegisterStore, encode_envelope};
     use uuid::Uuid;
 
     use super::*;
@@ -233,14 +233,13 @@ mod tests {
         let pool = Pool::new("p1");
         let holder = owner("ada", 1);
         let original = publish(&records, &cell, &pool, 1, "orders").await;
-        let legacy = records.store().family(RegisterFamily::new(
-            GrantClass::CellControlOnly, WriteDiscipline::CreateThenDelete, super::super::OWNER, "principal-receipt-birth", 1,
-        ));
         let row = serde_json::json!({
             "owner": &holder,
             "birth": { "database": original.database(), "feed_key": original.feed_key() }
         });
-        legacy.create(&holder.key(&cell).unwrap(), &row).await.unwrap().applied().unwrap();
+        let legacy = encode_envelope(1, &row).unwrap();
+        let key = holder.key(&cell).unwrap();
+        records.store().create(key.as_str(), legacy).await.unwrap().applied().unwrap();
 
         let lookup = records.receipt_birth(&cell, &holder).await.unwrap_err();
         let claim = records.bind_receipt_birth(&cell, holder, original, &pool).await.unwrap_err();
