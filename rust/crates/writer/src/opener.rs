@@ -557,12 +557,12 @@ mod tests {
     struct Retiring(EnabledRetirement);
 
     impl SuccessorSource for Retiring {
-        fn followed_successors(&self, _: Arc<UnitStore>, _: UnitStore, _: Uuid) -> Arc<dyn FollowedSuccessors> {
-            unreachable!()
+        fn followed_successors(&self, store: Arc<UnitStore>, units: UnitStore, db: Uuid) -> Arc<dyn FollowedSuccessors> {
+            rtdb_erasure::ByReachability::without_retirement().followed_successors(store, units, db)
         }
 
-        fn successors_through(&self, _: Arc<UnitStore>, _: UnitStore, _: Uuid, _: &[Uuid]) -> Arc<dyn Successors> {
-            unreachable!()
+        fn successors_through(&self, store: Arc<UnitStore>, units: UnitStore, db: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
+            rtdb_erasure::ByReachability::without_retirement().successors_through(store, units, db, chain)
         }
     }
 
