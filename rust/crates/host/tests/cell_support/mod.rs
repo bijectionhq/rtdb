@@ -1331,7 +1331,7 @@ impl Node {
             retry_key: uuid::Uuid::new_v4().as_bytes().to_vec(), guards: vec![],
             ops: declaration.into_iter().chain(writes).collect(), alternative: None, within: None,
         }, SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await?.0;
-        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "the fork fixture rows apply");
+        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "the fork fixture rows apply: {:?}", receipt.adapter);
         Ok(())
     }
 

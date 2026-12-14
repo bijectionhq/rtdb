@@ -737,12 +737,12 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
     let (Head::Hot { segment: logged, genesis, .. }, _) = node.head_version(parent).await.unwrap() else { panic!("the write woke it") };
     let written = cut().await;
     let (child, _) = node.fork(parent, "child", None, None).await.unwrap();
-    drop(session);
 
     let (backup, units) = cell.backup_units().await;
 
     node.erase(parent, &[1]).await.unwrap();
     let erased = cut().await;
+    drop(session);
 
     let outcomes = Collector::over(&node.collection().erasure(node.storage()), rtdb_log::KeeperTime::new(&node.log().database(parent.0))).run_erasures(parent.0).await.unwrap();
     let outcome = outcomes.values().next().expect("the erase has a ledger entry");
@@ -789,6 +789,7 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { job_every: Some(Duration::from_millis(200)), ..NodeOptions::default() }).await.unwrap();
     let parent = cell.create("zebranameparent", &node).await.unwrap();
+    let session = node.session(parent).await.unwrap();
     node.declare_search(parent, "docs_v").await.unwrap();
     // Each id is written twice, so compaction leaves a historical trie, which a search file covers at any size.
     for value in ["zebracorn first", "zebracorn second"] {
@@ -811,6 +812,7 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     assert!(outcome.reached.contains(&child.0) && outcome.punctured > 0, "{outcome:?}");
 
     node.put(parent, &[(9, "zebracorn awake")]).await.unwrap();
+    drop(session);
     let evidence = LossEvidence {
         keepers: segment_members(node.log(), parent).await.unwrap().into_iter().take(2).map(|keeper| keeper.0).collect(),
         terminated: vec!["i-zebrainstance-a".into(), "i-zebrainstance-b".into()],
