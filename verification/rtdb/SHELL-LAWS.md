@@ -606,6 +606,12 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | --- | --- | --- |
 | Application declarations cannot claim the stored attachment column. | NEW | `captured-erasure` binds the typed refusal and the name shared with storage, the SQL binder after normalization, the DDL executor before staging, and the typed identifier grammar. |
 
+## D17 keeper repair prefixes
+
+| Law | Disposition | Binding |
+| --- | --- | --- |
+| A verified keeper prefix settles before a later gap. | REBOUND | `pool-feed` checks the settled position independently of projected changes. It distinguishes a consumed excluded prefix or terminal transition from an unchanged cursor with a watermark. The gap retains its original range position. |
+
 ## S3E P6 · Base idle-owner peer
 
 | Classification | Law and control | Binding |

@@ -2053,6 +2053,8 @@ rule PoolFeedLosslessRepairOrReset {
     -- A continuation cannot serve as a ceiling, and the ceiling's source vector must cover the starting vector.
     -- A selected replay coordinate without the historical transition and seal is a gap at the last proved position.
     -- Coordinates outside the admitted selection need no historical projection, but consume the same examination budget.
+    -- If a gap follows an advance in the retained position, the owner settles that prefix with More even when every consumed change was excluded.
+    -- A stationary range's watermark alone leaves the position at the gap and does not defer Reset.
     -- Amendment 11 (LKVIEW-v1): when a cursor falls behind keeper_floor, repair replays from exact cursor position or signals explicit Reset on gap.
     when: PoolFeedRepaired(feed, gap_encountered)
     requires: feed.keeper_floor >= 0

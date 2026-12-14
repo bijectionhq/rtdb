@@ -4838,9 +4838,18 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "pool-feed",
             "a gap is delivered as Continuity::Reset { Gap } and never advanced past silently",
-            "if !changes.is_empty() {\n                                // Deliver continuous changes consumed prior to the gap first;\n                                // do not advance `cursor`, so the next read surfaces `Reset`.\n                                return Ok(FeedPage {\n                                    changes,\n                                    horizons: page_horizons(&pos, &sampled),\n                                    position: pos,\n                                    continuity: Continuity::Continuous,\n                                    end: FeedPageEnd::More,\n                                });\n                            }",
+            "if advanced || !changes.is_empty() {\n                                // Settle the verified prefix, including one with no selected changes;\n                                // do not advance `cursor`, so the next read surfaces `Reset`.\n                                return Ok(FeedPage {\n                                    changes,\n                                    horizons: page_horizons(&pos, &sampled),\n                                    position: pos,\n                                    continuity: Continuity::Continuous,\n                                    end: FeedPageEnd::More,\n                                });\n                            }",
             ("",),
         )
+        for original, mutant in (
+            ("if advanced || !changes.is_empty() {", "if !changes.is_empty() {"),
+            ("advanced |= next_cursor != cursor;", "advanced = true;"),
+            ("advanced |= next_pos != pos;", "advanced |= !changes.is_empty();"),
+        ):
+            self.check_rejected_replacements(
+                "pool-feed", "a settled position preserves even an empty prefix before a gap",
+                original, (mutant,),
+            )
         self.check_rejected_replacements(
             "pool-feed",
             "a gap is delivered as Continuity::Reset { Gap } and never advanced past silently",

@@ -603,6 +603,7 @@ impl PoolFeed {
         let mut remaining = limit.max(1);
         let mut idle: BTreeSet<RangeId> = BTreeSet::new();
         let mut sampled = FeedHorizons::new();
+        let mut advanced = false;
 
         while remaining > 0 {
             let Some(cursor) = pos
@@ -625,8 +626,8 @@ impl PoolFeed {
                     match self.source.replay(&cursor, &span).await {
                         Ok(ReplayOutcome::Page { page, examined }) => (page, examined, true),
                         Ok(ReplayOutcome::ReplayRefused { gap }) => {
-                            if !changes.is_empty() {
-                                // Deliver continuous changes consumed prior to the gap first;
+                            if advanced || !changes.is_empty() {
+                                // Settle the verified prefix, including one with no selected changes;
                                 // do not advance `cursor`, so the next read surfaces `Reset`.
                                 return Ok(FeedPage {
                                     changes,
@@ -689,6 +690,7 @@ impl PoolFeed {
                         idle.insert(cursor.range_id.clone());
                         sampled.insert(cursor.range_id.clone(), page.complete_through_us);
                     }
+                    advanced |= next_cursor != cursor;
                     pos = apply_more(&pos, &cursor.range_id, next_cursor)
                         .map_err(|detail| FeedPollError::MalformedFrame { detail })?;
                 }
@@ -696,6 +698,7 @@ impl PoolFeed {
                     let (next_pos, _activated) =
                         expand_drained(&pos, selection, &cursor.range_id, &ranges, &start_cursors)
                             .map_err(|detail| FeedPollError::MalformedFrame { detail })?;
+                    advanced |= next_pos != pos;
                     pos = next_pos;
                 }
             }
@@ -1908,6 +1911,39 @@ mod tests {
         );
         assert_eq!(second.end, FeedPageEnd::More);
         assert_eq!(second.position.cursors, vec![cursor(&left, 2), cursor(&right, 2)]);
+    }
+
+    #[tokio::test]
+    async fn filtered_keeper_prefix_advances_before_the_next_ranges_gap() {
+        let selection = [interval(b"\x20", Some(b"\xa0"))];
+        let left = range_id(b"\x00", Some(b"\x80"), 1);
+        let right = range_id(b"\x80", None, 1);
+        let mut kept = MockRange::new(1, vec![advance(b"\x10", 1, 1, 1)]);
+        kept.complete_through_us = Some(10);
+        let mut lost = MockRange::new(1, Vec::new());
+        lost.live_floor = 8;
+        lost.replay_floor = 8;
+        let source = Arc::new(MockSource::new(
+            vec![range_ref(&left, 1), range_ref(&right, 1)],
+            BTreeMap::from([(left.clone(), kept), (right.clone(), lost)]),
+        ));
+        let start = FeedPosition::new(vec![cursor(&left, 1), cursor(&right, 1)]);
+        let feed = PoolFeed::new(source.clone());
+
+        let prefix = feed.read_page(&selection, Some(&start), 10).await.unwrap();
+        assert!(prefix.changes.is_empty());
+        assert_eq!(prefix.continuity, Continuity::Continuous);
+        assert_eq!(prefix.end, FeedPageEnd::More);
+        assert_eq!(prefix.position.cursors, vec![cursor(&left, 2), cursor(&right, 1)]);
+        assert_eq!(prefix.horizons, FeedHorizons::from([(left.clone(), Some(10)), (right.clone(), None)]));
+
+        source.read_log.lock().clear();
+        let gap = feed.read_page(&selection, Some(&prefix.position), 10).await.unwrap();
+        assert_eq!(gap.position, prefix.position);
+        assert_eq!(gap.continuity, Continuity::Reset {
+            reason: ResetReason::Gap { range: right.clone(), from: cursor(&right, 1).at, to: cursor(&right, 8).at },
+        });
+        assert_eq!(*source.read_log.lock(), vec![(left, 2), (right, 1)]);
     }
 
     #[tokio::test]

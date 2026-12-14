@@ -7173,3 +7173,8 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-adapter-server --lib watch_selector_`.
 - Written and unrun: the Watch selector mutations in `section-coverage` for the label bounds, exact matching, cursor binding and validation before routing.
 - Qualify an empty-label Prepare and Watch on the hosted Data route across a same-cut publication, a stale cursor, and cancellation of the watched stage.
+
+## PC-D17 Wave 4 · filtered keeper prefix
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib filtered_keeper_prefix_advances_before_the_next_ranges_gap`.
+- Rerun the rebound `pool-feed` controls for publishing a settled empty prefix, distinguishing an idle watermark from progress, and leaving the lost range at its original cursor.
