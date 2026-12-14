@@ -34,11 +34,11 @@ impl Dialer {
         &self, member: &WriterPeer, db_id: DatabaseId, budget: crate::lifecycle::DispatchBudget,
     ) -> Result<NetStream> {
         let addr = member.addr();
-        let (stream, peer) = budget.run(self.dial_alpn(addr, IDLE_OWNER_ALPN)).await.ok_or_else(|| super::unreachable(addr))??;
-        if !member.authenticates(&peer, crate::wall_millis(self.wall.as_ref())) {
+        let channel = budget.run(self.dial_alpn(addr, IDLE_OWNER_ALPN)).await.ok_or_else(|| super::unreachable(addr))??;
+        if !member.authenticates(channel.peer(), crate::wall_millis(self.wall())) {
             return Err(super::unauthenticated());
         }
-        budget.run(self.open(stream, addr, IDLE_OWNER_ALPN, &OwnerOpen { db_id, owner: None }))
+        budget.run(self.open(channel, addr, IDLE_OWNER_ALPN, &OwnerOpen { db_id, owner: None }))
             .await.ok_or_else(|| super::unreachable(addr))?
     }
 }

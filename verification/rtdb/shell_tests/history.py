@@ -3182,6 +3182,8 @@ class HistoryShellTests(ShellCase):
             ("The authenticated opening keeps the original ALPN and JSON fields",
              "OwnerOpen { db_id, owner: None }", "OwnerOpen { db_id, owner: Some(0) }"),
             ("The authenticated opening keeps the original ALPN and JSON fields",
+             "if !member.authenticates(channel.peer(), crate::wall_millis(self.wall())) {", "if false {"),
+            ("The authenticated opening keeps the original ALPN and JSON fields",
              '#[serde(rename = "shard")]', '#[serde(rename = "owner")]'),
             ("An unseated same-pool caller must find a held seat after the live member check",
              "own.is_data() && peer.scope.same_pool(own) && opening.owner.is_none()",
