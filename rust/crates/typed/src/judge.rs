@@ -7,9 +7,9 @@ use {rtdb_value::hash::Digest, rtdb_value::coord::Version};
 use rtdb_value::{labels::DecisionVisibility, timestamp::Timestamp};
 use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL};
 use crate::generation_floor::GenerationFloors;
-use rtdb_index::total::Overflow;
+use rtdb_index::{lifecycle::{Preparation, StageLease, stage_live_at}, total::Overflow};
 use crate::submit::{ExpiredEvent, SubmitWork, UniqueCondition, UniqueRead};
-use crate::{erase::{HELD_IMAGE, HOLD_ID, held_image, hold_unit, valid_held_attachments}, filter::Predicate, model::{expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StageLease, StagedIndex, TableDef, TableName, ValidTime, Value}};
+use crate::{erase::{HELD_IMAGE, HOLD_ID, held_image, hold_unit, valid_held_attachments}, filter::Predicate, model::{expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
 
@@ -1105,7 +1105,12 @@ fn materialize<'v, V: Predecessor>(
                                 stage.index.name == index.name && crate::index_projection::staged_projections(current, stage)
                                     .any(|held| held.identity() == projection)
                             });
-                            if !live || !coverage.complete() {
+                            let preparation = if live {
+                                Preparation::MatchingLiveStage
+                            } else {
+                                Preparation::TypedEvolutionWithoutStage
+                            };
+                            if !preparation.allows_activation(coverage) {
                                 return Err(Refusal::IndexBuilding { mutation, coverage });
                             }
                         }
@@ -1262,7 +1267,7 @@ fn materialize<'v, V: Predecessor>(
                 }
             }
             Mutation::ExpireIndexStage(expiry) => {
-                if identity.time.0 < expiry.expires_at_micros {
+                if stage_live_at(identity.time.0, expiry.expires_at_micros) {
                     return Err(Refusal::OutsideWindow(crate::submit::WindowSide::Early));
                 }
                 let Some(current) = view.definition(&expiry.table)? else { continue; };

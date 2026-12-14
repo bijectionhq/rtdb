@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::index::sql;
+use rtdb_index::lifecycle::Preparation;
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 
 use super::{Decided, View};
@@ -26,7 +27,12 @@ pub(in crate::transact) fn check(view: &View<'_>, decided: &Decided, time: Times
             }
             let staged = current.and_then(|definition| definition.staged_side_indexes.get(&declaration.name))
                 .is_some_and(|stage| stage.lease.valid_at(time.0) && stage.declaration.same_definition(declaration));
-            pending.push((staged, sql::targets(declaration, next.generation)?));
+            let preparation = if staged {
+                Preparation::MatchingLiveStage
+            } else {
+                Preparation::SqlDeclarationWithoutStage
+            };
+            pending.push((preparation, sql::targets(declaration, next.generation)?));
         }
     }
     let keys: BTreeSet<_> = pending.iter().flat_map(|(_, targets)| targets.iter().map(|target| &target.key)).collect();
@@ -35,11 +41,8 @@ pub(in crate::transact) fn check(view: &View<'_>, decided: &Decided, time: Times
         Ok((key, coverage))
     }))?;
     let coverage: BTreeMap<_, _> = answers.into_iter().collect();
-    for (staged, targets) in &pending {
-        if targets.iter().any(|target| {
-            let evidence = &coverage[&target.key];
-            !evidence.complete() || (!*staged && evidence.held != 0)
-        }) {
+    for (preparation, targets) in pending {
+        if targets.iter().any(|target| !preparation.allows_activation(coverage[&target.key].counts())) {
             return Err(Anomaly::from_code(crate::errors::SQL_INDEX_BUILDING, "The SQL index needs a live matching stage and complete owner coverage"));
         }
     }

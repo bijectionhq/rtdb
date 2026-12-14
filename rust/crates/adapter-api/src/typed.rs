@@ -4,7 +4,7 @@ use rtdb_typed::interest::Selection;
 use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
 use rtdb_index::projection::RouterScheme;
 use rtdb_index::total::Overflow;
-use rtdb_typed::model::{SectionCoverage, StageLease};
+use rtdb_index::lifecycle::{SectionCoverage, StageLease};
 use rtdb_typed::read::{Described, DescribedStage, Read};
 use rtdb_typed::submit::Mutation;
 use std::collections::{BTreeMap, BTreeSet};

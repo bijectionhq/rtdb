@@ -12,9 +12,10 @@ mod vectors;
 
 use std::{collections::BTreeMap, future::Future};
 
+use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
     interest::Selection,
-    model::{Row, SectionCoverage, TableDef, TableName, Value},
+    model::{Row, TableDef, TableName, Value},
     query::{Group, Query},
     read::Described,
     submit::{Guard, HistoryWindow, Mutation, Refusal},

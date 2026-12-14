@@ -7916,8 +7916,12 @@ class ShellTests(unittest.TestCase):
              "net += amount * i128::from(run.head.sign.factor());",
              ("net += amount;",)),
             ("a coverage answer covers only where an owner answered and none misses a section (SHARD-v2 ix-guard)",
-             "pub fn complete(&self) -> bool { self.owners > 0 && self.missing == 0 }",
+             "pub fn complete(&self) -> bool { self.counts().complete() }",
              ("pub fn complete(&self) -> bool { self.missing == 0 }", "pub fn complete(&self) -> bool { self.owners > 0 }")),
+            ("coverage counts preserve every field of the admitted observation",
+             "rtdb_index::lifecycle::SectionCoverage { held: self.held, missing: self.missing, owners: self.owners }",
+             ("rtdb_index::lifecycle::SectionCoverage { held: self.held, missing: 0, owners: 1 }",
+              "rtdb_index::lifecycle::SectionCoverage { held: 1, missing: self.missing, owners: self.owners }")),
             ("coverage is a conjunction: two owners' answers sum their missing sections and the owners that answered (SHARD-v2 ix-guard)",
              "missing: self.missing.saturating_add(other.missing),\n            owners: self.owners.saturating_add(other.owners)",
              ("missing: self.missing.min(other.missing),\n            owners: self.owners.saturating_add(other.owners)",
@@ -7939,20 +7943,33 @@ class ShellTests(unittest.TestCase):
              "if written.iter().any(|write| write.meets_table(table)) {\n                touched.insert(ReadKey::Coverage",
              ("if false {\n                touched.insert(ReadKey::Coverage",)),
             ("an index's activation carries the owners' section coverage into the decision (SHARD-v2 ix-guard)",
-             "held: coverage.held, missing: coverage.missing, owners: coverage.owners,",
-             ("held: coverage.held, missing: 0, owners: 1,", "held: coverage.held, missing: 0, owners: coverage.owners,")),
+             "Ok(((table.clone(), identity), coverage.counts()))",
+             ("Ok(((table.clone(), identity), SectionCoverage { held: coverage.held, missing: 0, owners: 1 }))",
+              "Ok(((table.clone(), identity), SectionCoverage { held: coverage.held, missing: 0, owners: coverage.owners }))")),
             ("the adapter predecessor returns the guarded coverage for the requested projection (SHARD-v2 ix-guard)",
              "self.coverage.get(&(table.clone(), *identity)).copied().ok_or(Refusal::EvidenceUnavailable)",
              ("Ok(SectionCoverage { held: 1, missing: 0, owners: 1 })",)),
             ("an index's activation requires a live stage and complete coverage from the decision basis (SHARD-v2 ix-guard)",
-             "if !live || !coverage.complete() {",
+             "if !preparation.allows_activation(coverage) {",
              ("if !live {", "if !live || coverage.held == 0 {", "if !coverage.complete() {")),
             ("typed coverage is complete only with an owner answer and no missing section (SHARD-v2 ix-guard)",
              "pub fn complete(self) -> bool { self.owners > 0 && self.missing == 0 }",
              ("pub fn complete(self) -> bool { self.missing == 0 }", "pub fn complete(self) -> bool { self.held > 0 }")),
             ("SQL activation checks complete coverage and a matching lease on populated generations",
-             "!evidence.complete() || (!*staged && evidence.held != 0)",
-             ("!evidence.complete()", "!*staged && evidence.held != 0")),
+             "!preparation.allows_activation(coverage[&target.key].counts())",
+             ("!coverage[&target.key].complete()", "!staged && coverage[&target.key].held != 0")),
+            ("the shared activation rule checks coverage and the dialect's preparation requirement",
+             "coverage.complete() && match self",
+             ("match self",)),
+            ("the shared activation rule checks coverage and the dialect's preparation requirement",
+             "Self::SqlDeclarationWithoutStage => coverage.held == 0,",
+             ("Self::SqlDeclarationWithoutStage => true,", "Self::SqlDeclarationWithoutStage => false,")),
+            ("the shared activation rule checks coverage and the dialect's preparation requirement",
+             "Self::TypedEvolutionWithoutStage => false,",
+             ("Self::TypedEvolutionWithoutStage => true,",)),
+            ("preparation ends at the exclusive history-time deadline",
+             "decision_time < expires_at_micros",
+             ("decision_time <= expires_at_micros",)),
             ("SQL activation matches the exact staged definition at the deciding time",
              "stage.lease.valid_at(time.0) && stage.declaration.same_definition(declaration)",
              ("stage.lease.valid_at(time.0)", "stage.declaration.same_definition(declaration)")),
@@ -8194,12 +8211,13 @@ class ShellTests(unittest.TestCase):
             shell, "each table's generation is resolved at the cut's system time", "let time = cut.system_time;",
             ("let time = head.cut().system_time;",))
 
-    def test_a_placed_index_cannot_activate_from_a_single_owner(self):
+    def test_index_activation_reads_coverage_at_the_guarded_basis(self):
         shell = "index-prefetch"
         self.check_rejected_replacements(
             shell, "adapter activation uses guarded section coverage",
-            "held: coverage.held, missing: coverage.missing, owners: coverage.owners,",
-            ("held: 1, missing: 0, owners: 1,", "held: coverage.held, missing: 0, owners: coverage.owners,"))
+            "Ok(((table.clone(), identity), coverage.counts()))",
+            ("Ok(((table.clone(), identity), SectionCoverage { held: 1, missing: 0, owners: 1 }))",
+             "Ok(((table.clone(), identity), SectionCoverage { held: coverage.held, missing: 0, owners: coverage.owners }))"))
         for original, replacements in (
             ("resident = head.make_resident(&missing).await?;\n        &resident\n    };\n    let memory = Arc::clone(admission.reservation_mut().budget());",
              ("let _ = &resident;\n        head\n    };\n    let memory = Arc::clone(admission.reservation_mut().budget());",)),
@@ -10738,16 +10756,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("text-statistics-epoch", law, original, mutants)
 
-    def test_placed_sql_activation_uses_all_owner_coverage(self):
+    def test_sql_activation_uses_guarded_coverage_and_preparation(self):
+        guarded = "!preparation.allows_activation(coverage[&target.key].counts())"
         self.check_rejected_replacements(
             "sql-stage-shares", "SQL activation checks complete coverage and a matching lease on populated generations",
-            "!evidence.complete() || (!*staged && evidence.held != 0)",
-            ("!*staged && evidence.held != 0", "!evidence.complete()"),
+            guarded,
+            ("!staged && coverage[&target.key].held != 0", "!coverage[&target.key].complete()"),
         )
         self.check_forbidden_replacements(
             "sql-stage-shares", "covered placed SQL declarations activate through the same decision as home (wave 46 I5/I9)",
-            "!evidence.complete() || (!*staged && evidence.held != 0)",
-            ("placed_activation || !evidence.complete() || (!*staged && evidence.held != 0)",),
+            guarded,
+            (f"placed_activation || {guarded}",),
         )
 
     def test_a_placed_sql_scan_reads_every_owner_under_one_pinned_capture(self):

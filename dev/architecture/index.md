@@ -18,6 +18,10 @@ The serving read requires complete coverage and opens only index sections.
 
 `rtdb-index` owns the passive model for ordered, text, spatial and vector indexes (wave 46 I1 and round 27 converged 1, 3 and tie-break E1).
 Typed tables supply declarations and rows through `rtdb-typed::index_projection` and SQL supplies them through `rtdb-fold-persisted::index::sql`.
+`rtdb-index::lifecycle` owns the preparation deadline, the normalized coverage counts and the activation predicate shared by typed and SQL decisions.
+The typed judge supplies a matching live stage for each new projection during evolution, and SQL supplies a matching live stage or a direct declaration.
+The catalog supplies the observed counts at the decision basis.
+Describe also receives any recorded stall information.
 The typed write and replay adapter is `rtdb-tx::typed::derive`.
 `rtdb-tx::index_derive` adapts SQL writes.
 Each index is a place-partitioned derived ordered structure whose entries are a deterministic function of one row version.

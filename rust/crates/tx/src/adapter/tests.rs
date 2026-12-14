@@ -3,7 +3,8 @@ use rtdb_value::coord::LogId;
 use rtdb_typed::judge::{BatchOutcome, PreparedBatch, Resolution, SubmitJudge};
 
 use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, BoundedAddGroup, EraseUnits, Hold, TableChanges, UnitVersion, VersionAt};
-use rtdb_typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{ColumnDef, Defined, SectionCoverage, StageLease, StagedIndex}};
+use rtdb_index::lifecycle::{SectionCoverage, StageLease};
+use rtdb_typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{ColumnDef, Defined, StagedIndex}};
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};

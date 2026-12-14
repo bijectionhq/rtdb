@@ -7,7 +7,8 @@ impl DataService {
         &self,
         request: Request<proto::WatchIndexCoverageRequest>,
     ) -> Result<Response<proto::WatchIndexCoverageReply>, Status> {
-        use rtdb_typed::model::{StageLease, declared_identifier};
+        use rtdb_index::lifecycle::StageLease;
+        use rtdb_typed::model::declared_identifier;
 
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;

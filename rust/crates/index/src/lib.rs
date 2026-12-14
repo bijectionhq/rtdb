@@ -16,6 +16,7 @@ pub mod errors;
 pub mod footprint;
 pub mod generation;
 pub mod kept_total;
+pub mod lifecycle;
 pub mod occupancy;
 pub mod projection;
 pub mod router;

@@ -13,7 +13,7 @@
         "rust/crates/tx/src/transact/decide/sql_indexes.rs"
       ],
       "require": {
-        "SQL activation checks complete coverage and a matching lease on populated generations": "view\\.reads\\.coverage\\(&key\\.table, key\\.identity, key\\.generation\\)\\?;\\s*Ok\\(\\(key, coverage\\)\\)[\\s\\S]*?let evidence = &coverage\\[&target\\.key\\];\\s*!evidence\\.complete\\(\\) \\|\\| \\(!\\*staged && evidence\\.held != 0\\)",
+        "SQL activation checks complete coverage and a matching lease on populated generations": "let preparation = if staged \\{\\s*Preparation::MatchingLiveStage\\s*\\} else \\{\\s*Preparation::SqlDeclarationWithoutStage\\s*\\};[\\s\\S]*?view\\.reads\\.coverage\\(&key\\.table, key\\.identity, key\\.generation\\)\\?;\\s*Ok\\(\\(key, coverage\\)\\)[\\s\\S]*?!preparation\\.allows_activation\\(coverage\\[&target\\.key\\]\\.counts\\(\\)\\)",
         "SQL activation matches the exact staged definition at the deciding time": "stage\\.lease\\.valid_at\\(time\\.0\\) && stage\\.declaration\\.same_definition\\(declaration\\)"
       },
       "forbid": {
@@ -26,6 +26,14 @@
       ],
       "require": {
         "a refused record cannot carry write effects or metadata": "matches!\\(&receipt\\.outcome, Outcome::Refused \\{ \\.\\. \\}\\)\\s*&& \\(!tx\\.effects\\.is_empty\\(\\) \\|\\| !tx\\.metadata\\.is_empty\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/index/src/lifecycle.rs"
+      ],
+      "require": {
+        "the shared activation rule checks coverage and the dialect's preparation requirement": "coverage\\.complete\\(\\) && match self \\{\\s*Self::MatchingLiveStage => true,\\s*Self::TypedEvolutionWithoutStage => false,\\s*Self::SqlDeclarationWithoutStage => coverage\\.held == 0,"
       }
     }
   ]

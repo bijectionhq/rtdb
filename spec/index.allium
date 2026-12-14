@@ -494,7 +494,7 @@ rule StageIndex {
     -- Replay uses the ordinary applied batch and its staged index lineage.
     -- The staged set is keyed by name and owner, with at most one live owner per name.
     -- Restaging under that owner replaces the entry and renews its lease.
-    -- A stage is maintained by writes and backfill strictly before its expiry in history time.
+    -- Writes and backfill share the lifecycle's exclusive history-time deadline for stage liveness.
     -- A segment publishes a complete section only if it derived that index for every write of the table generation in the segment.
     when: StageApplied(state, stage, time)
     requires: stage.owner.length <= 64 and time < stage.expires_at_micros
@@ -529,6 +529,7 @@ rule RefuseDefineWhileBuilding {
     -- Coverage counts retained files, durable live segments and speculative writes at the decision basis.
     -- Missing owner evidence refuses retryably.
     -- An evolving definition naming a new projection needs both a matching live stage and complete coverage.
+    -- The lifecycle checks coverage and the dialect's preparation requirement using the facts projected by the decision.
     -- An IndexBuilding refusal exposes that coverage and writes no stage, definition or row.
     when: DefineWhileBuilding(state, name, identity, coverage, time)
     requires: not state.staged.any(s => time < s.expires_at_micros and s.name = name and s.identity = identity) or coverage.owners = 0 or coverage.missing > 0

@@ -10,7 +10,7 @@ use rtdb_format::log_record::RecordFacts;
 use rtdb_value::{coord::{DatabaseId, LogCut, LogId, Version as LogVersion}, id::Iid};
 
 use {
-    rtdb_typed::model::{SectionCoverage, StageLease},
+    rtdb_index::lifecycle::{SectionCoverage, StageLease},
     rtdb_typed::submit::{Evidence, Head, Refusal, SubmitSite, WindowSide},
     crate::family::{self, array, cut, cut_of, entity_id, entity_id_of, fields, fields_of, iid_of, index, interval, interval_of, placement, placement_of, proto, required, table_of, table_ref, timestamp_of, typed::{add_result, add_result_of, branch, branch_of, cancelled_deadline, cancelled_deadline_of, row_deadline, row_deadline_cancelled, row_deadline_cancelled_of, row_deadline_of}},
 };

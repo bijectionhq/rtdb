@@ -1025,7 +1025,8 @@ mod tests {
     #[test]
     fn typed_submit_encoder_round_trips_both_mutation_arms_and_their_puts() {
         use prost::Message;
-        use rtdb_typed::{filter::{Predicate, ValidSelect}, model::{StageLease, TableDef, Value}};
+        use rtdb_index::lifecycle::StageLease;
+        use rtdb_typed::{filter::{Predicate, ValidSelect}, model::{TableDef, Value}};
         use rtdb_value::coord::{LogId, WriterEpoch};
 
         let database = DatabaseId([7; 16]);

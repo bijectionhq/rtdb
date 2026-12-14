@@ -15,7 +15,8 @@ use rtdb_history::row_deadline::{Refusal as SlotRefusal, Slots};
 use rtdb_index::{total::Overflow, witness::{DerivedFootprint, MembershipRange, WitnessEvidence}};
 use rtdb_value::{id::TableRef, timestamp::Timestamp, coord::{DatabaseId, Version, LogCut, LogId, SpeculativeGeneration, TimedCut}, error::Result as AnomalyResult, hash::Digest, labels::ReaderScope};
 
-use crate::{filter::{MembershipOperand, Predicate, WitnessSelection}, model::{Defined, Row, SectionCoverage, StageLease, TableDef, TableName, Value as TypedValue}, summary_witness::SummaryWitness};
+use rtdb_index::lifecycle::{SectionCoverage, StageLease};
+use crate::{filter::{MembershipOperand, Predicate, WitnessSelection}, model::{Defined, Row, TableDef, TableName, Value as TypedValue}, summary_witness::SummaryWitness};
 use rtdb_value::place::row_key;
 
 /// The published speculative generation and position of a new typed decision.

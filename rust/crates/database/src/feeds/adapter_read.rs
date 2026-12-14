@@ -24,7 +24,7 @@ use rtdb_index::{projection::VersionId, ranked_sections::RankedSectionsAtPlace, 
 use rtdb_typed::{
     filter::Predicate,
     interest::{IndexedSelection, RegistrySnapshot, WitnessInterest},
-    model::{Defined, SectionCoverage, TableName, legal_hold_definition},
+    model::{Defined, TableName, legal_hold_definition},
     query::Query,
     read::{self, AdapterOrigin, AdapterRow, KeyIndex, LocalRankedSections, OwnerSectionSource, RankedSectionViews, RowRange, RowWindow, SectionSource, QueryWork, StageProgress, TypedAnswer, unknown_table},
     recorded_answer::RecordedAnswer,
@@ -453,7 +453,7 @@ impl SectionSource for DurableSections<'_> {
         let position = self.cut.basis.position();
         let coverage = owner_coverage(self.head, key, position).await?;
         Ok(StageProgress {
-            coverage: SectionCoverage { held: coverage.held, missing: coverage.missing, owners: coverage.owners },
+            coverage: coverage.counts(),
             stall_code: coverage.stalled.map(|failure| failure.code.to_string()),
         })
     }

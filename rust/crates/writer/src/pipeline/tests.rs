@@ -2635,7 +2635,7 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
     prepare.key = b"prepare-body-search".to_vec();
     prepare.then.rows.clear();
     let CatalogEffect::Declare { change: Declaration::SideIndex(side), .. } = &mut prepare.then.catalog[0] else { panic!("index") };
-    side.prepare = Some(rtdb_typed::model::StageLease { owner: b"builder".to_vec(), expires_at_micros: i64::MAX });
+    side.prepare = Some(rtdb_index::lifecycle::StageLease { owner: b"builder".to_vec(), expires_at_micros: i64::MAX });
     let stage = writer.apply_transaction(&prepare).await.unwrap();
     assert_eq!(stage.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then);
     let head = writer.head();

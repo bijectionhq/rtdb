@@ -588,10 +588,10 @@ pub(super) fn decode_branch_table(table_ref: &TableRef, table: proto::BranchTabl
     let mut staged_side_indexes = BTreeMap::new();
     for stage in table.side_index_stages {
         let owner = required(stage.owner, "a side index stage's owner")?;
-        if owner.len() > rtdb_typed::model::StageLease::MAX_OWNER_BYTES {
+        if owner.len() > rtdb_index::lifecycle::StageLease::MAX_OWNER_BYTES {
             return Err(invalid("A side index stage's owner is too long"));
         }
-        let lease = rtdb_typed::model::StageLease {
+        let lease = rtdb_index::lifecycle::StageLease {
             owner, expires_at_micros: required(stage.expires_at_micros, "a side index stage's expiry")?,
         };
         let entries = decode_indexes(vec![required(stage.declaration, "a side index stage's declaration")?])?;

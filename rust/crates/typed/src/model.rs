@@ -427,21 +427,6 @@ impl IndexDef {
     }
 }
 
-/// The owner of a stage and the exclusive end of its lease in history time.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StageLease {
-    pub owner: Vec<u8>,
-    pub expires_at_micros: i64,
-}
-
-impl StageLease {
-    pub const MAX_OWNER_BYTES: usize = 64;
-
-    pub fn valid_at(&self, now_micros: i64) -> bool {
-        self.owner.len() <= Self::MAX_OWNER_BYTES && now_micros < self.expires_at_micros
-    }
-}
-
 /// A staged index retains the target shape of the new fields it reads.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StagedIndex {
@@ -474,18 +459,6 @@ impl StagedIndex {
             table: table.clone(), name: self.index.name.clone(), expires_at_micros: self.expires_at_micros, stamp,
         })
     }
-}
-
-/// Evidence of the index sections held and missing at one cut, across the owners that answered.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SectionCoverage {
-    pub held: u64,
-    pub missing: u64,
-    pub owners: u32,
-}
-
-impl SectionCoverage {
-    pub fn complete(self) -> bool { self.owners > 0 && self.missing == 0 }
 }
 
 /// A typed table, `schema.name` with `schema` one of [`SCHEMAS`].
@@ -691,7 +664,7 @@ pub struct Defined {
 
 impl Defined {
     pub fn live_staged(&self, now_micros: i64) -> impl Iterator<Item = &StagedIndex> {
-        self.staged.iter().filter(move |stage| now_micros < stage.expires_at_micros)
+        self.staged.iter().filter(move |stage| rtdb_index::lifecycle::stage_live_at(now_micros, stage.expires_at_micros))
     }
 
     /// A table defined anew, every column with it.

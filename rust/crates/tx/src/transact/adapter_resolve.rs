@@ -28,7 +28,8 @@ use super::frame::GrantedTime;
 use rtdb_typed::submit::{self as adapter, ChangeError, Evidence, ExpiredEvent, Head, HeldDeadline, IndexedGuardBasis, IndexedGuardError, IndexedGuardSelection, Predecessor, Refusal, RetainedReceipt, TableChanges, UniqueRead, UnitVersion, VersionAt};
 use {
     crate::typed::cells,
-    rtdb_typed::{filter::Predicate, seek::{self as index, Index, PlaceSeeks}, model::{self as typed, Defined, SectionCoverage, TableDef, TableName}},
+    rtdb_index::lifecycle::SectionCoverage,
+    rtdb_typed::{filter::Predicate, seek::{self as index, Index, PlaceSeeks}, model::{self as typed, Defined, TableDef, TableName}},
 };
 use crate::erased_units;
 use rtdb_index::{footprint::{Effect as Matched, Use}, section::{SectionKey, SignedEntry}, witness::WitnessEvidence};

@@ -1,5 +1,6 @@
+use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
-    model::{SectionCoverage, TableName, Value},
+    model::{TableName, Value},
     submit::{Capacity, Head, Refusal, SubmitSite, WindowSide},
 };
 use rtdb_value::{

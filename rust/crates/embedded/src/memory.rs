@@ -23,6 +23,7 @@ use rtdb_value::{
 };
 use sha2::{Digest as _, Sha256};
 
+use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
     changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, FeedWindow, KeySelector, KeyedSelection, PriorImage, ReceiptedChange, RowChange, change_before_images, feed_window, group_limit, lanes::Lane, prior_images, range_completeness, retain_latest_rows},
     index_projection::{Image, index_targets, maintained_keys},
@@ -30,7 +31,7 @@ use rtdb_typed::{
     filter::{Predicate, ValidSelect, WitnessSelection},
     interest::{IndexedSelection, PlaceFamilyRows, Selection, WitnessInterest},
     judge::{BatchOutcome, PreparedBatch, Resolution, SubmitJudge},
-    model::{Defined, Row, SectionCoverage, TableName, ValidTime, Value, legal_hold_definition},
+    model::{Defined, Row, TableName, ValidTime, Value, legal_hold_definition},
     query::{Query, Shape},
     read::{self, AdapterOrigin, ReadResult},
     reservation::{self, AfterConflict},

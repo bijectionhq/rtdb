@@ -1508,7 +1508,7 @@ fn describe_reports_stage_coverage_at_the_selected_cut() {
     current.indexes.clear();
     apply(&mut db, 1, vec![Mutation::Define(current.clone()), put(1, "fox", b"unit/subject")]);
     let stage = Mutation::PrepareIndex {
-        def: target.clone(), lease: rtdb_typed::model::StageLease { owner: b"builder".to_vec(), expires_at_micros: 4 },
+        def: target.clone(), lease: rtdb_index::lifecycle::StageLease { owner: b"builder".to_vec(), expires_at_micros: 4 },
     };
     assert!(matches!(apply(&mut db, 2, vec![stage]), Evidence::Applied { .. }));
     apply(&mut db, 4, vec![put(2, "fox", b"unit/subject")]);

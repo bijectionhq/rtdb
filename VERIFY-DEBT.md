@@ -7094,3 +7094,9 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib a_loss_successor_reads_the_live_founder_bound_after_its_parent_is_disposed` and `cargo test --locked -p rtdb-tx --lib founder_birth_and_stale_work_raise_keep_the_signed_identity`.
 - Rerun the founder-authority inheritance mutation in the final phase.
+## PC-D5 Wave 4 · shared index lifecycle rules
+
+- Written and unrun: `cargo test --locked -p rtdb-index --lib lifecycle::tests`.
+- Recheck the existing typed, SQL and embedded preparation, activation and Describe regressions at qualification.
+- Written and unrun: the rebound `section-coverage` and `index-prefetch` mutation controls for preserving the admitted counts, the exclusive deadline and each dialect's stage requirement.
+- The vocabulary advisory remains owed because it invokes Cargo.

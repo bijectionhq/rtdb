@@ -643,9 +643,7 @@ fn definition_coverage(
     }
     let answers = all_read(keys.into_iter().map(|(table, identity, generation)| {
         let coverage = view.reads.coverage(&table.table_ref(), identity, generation)?;
-        Ok(((table.clone(), identity), SectionCoverage {
-            held: coverage.held, missing: coverage.missing, owners: coverage.owners,
-        }))
+        Ok(((table.clone(), identity), coverage.counts()))
     }))?;
     Ok(answers.into_iter().collect())
 }

@@ -2,12 +2,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use rtdb_history::row_deadline::Edit;
-use rtdb_index::total::{Overflow, TotalFrame};
+use rtdb_index::{lifecycle::StageLease, total::{Overflow, TotalFrame}};
 use rtdb_typed::{
     filter::{Predicate, ValidSelect},
     interest::Selection,
     model::{
-        ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, PlaceBy, Row, StageLease,
+        ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, PlaceBy, Row,
         TableDef, TableName, ValidTime, Value,
     },
     query::{Group, Measure, Projection, Query, Shape, SpatialArea, Staged, FuseComponent, FuseRank},

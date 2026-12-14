@@ -596,7 +596,8 @@ async fn row_expiry_sweep_preserves_the_text_epoch_inside_the_drift_box() {
 async fn staged_text_projection_publishes_its_own_current_label_corpus() {
     use rtdb_fold_persisted::{catalog::Admission, persisted::{ReadKey, prefetch}};
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
-    use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, StageLease, Value as CellValue};
+    use rtdb_index::lifecycle::StageLease;
+    use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
     use rtdb_value::labels::Visibility;
 
     let cell = Cell::new();

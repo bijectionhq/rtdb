@@ -314,7 +314,11 @@ pub struct SectionBuildFailure {
 
 impl SectionCoverage {
     /// Whether every owner answered and none misses a section: an answer of no owner covers nothing.
-    pub fn complete(&self) -> bool { self.owners > 0 && self.missing == 0 }
+    pub fn complete(&self) -> bool { self.counts().complete() }
+
+    pub fn counts(&self) -> rtdb_index::lifecycle::SectionCoverage {
+        rtdb_index::lifecycle::SectionCoverage { held: self.held, missing: self.missing, owners: self.owners }
+    }
 
     /// The conjunction of two owners' answers at one basis: covered only where both are, never where one is left out.
     pub fn and(&self, other: Self) -> Self {
