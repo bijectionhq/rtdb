@@ -3088,13 +3088,14 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let mut writer = cell.writer(id, 1).await;
-    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
+    writer.set_history_window(Duration::from_micros(1_500)).await.unwrap();
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let request = |retry, text: &str| typed_submit(writer.database_id(), retry, vec![note_write(b"k", Some(text))]);
     let defined = typed_submit(writer.database_id(), 9, vec![notes_definition()]);
     let initial = request(1, "one");
     let second = request(2, "two");
     let third = request(3, "three");
+    let fourth = request(4, "four");
     let seat = Seat::new(writer);
     let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
@@ -3130,7 +3131,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     let next_epoch = writer.adapter_writer().await.unwrap().epoch;
     let reopened_seat = Seat::new(writer);
     let reopened = HostedDatabase::new(Arc::clone(reopened_seat.handle()), Arc::clone(&cell.memory));
-    let (replay, seal) = reopened.adapter_submit(next_epoch, principal, initial, rtdb_typed::submit::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+    let (replay, seal) = reopened.adapter_submit(next_epoch, principal, initial.clone(), rtdb_typed::submit::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     // The receipt no longer carries a replay flag: a replay is the first receipt again.
     assert_eq!((replay.basis, replay.adapter), (first.basis, first.adapter.clone()));
     assert_eq!(seal, Some(original), "a retry after the drop returns the original frame and seal from the archive");
@@ -3140,9 +3141,19 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     assert_eq!(read.exact_seal, original_seal);
     assert_eq!(note_text(&answered_rows(&read).0[0].0), Some("one"));
 
-    reopened_seat.handle().release_pin("original").await.unwrap();
     clock.advance_to(2_000);
     reopened.adapter_submit(next_epoch, principal, third, rtdb_typed::submit::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+    reopened_seat.maintenance().flush().await.unwrap();
+    let (expired, seal) = reopened.adapter_submit(next_epoch, principal, initial, rtdb_typed::submit::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+    assert!(matches!(expired.adapter, Some(Evidence::Unrecorded(rtdb_typed::submit::Refusal::KeyExpired))));
+    assert!(seal.is_none());
+    let (pinned, _) = reopened.adapter_read(query(), Some(position), Exact, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
+    assert_eq!(pinned.exact_seal, original_seal);
+    assert_eq!(note_text(&answered_rows(&pinned).0[0].0), Some("one"));
+
+    reopened_seat.handle().release_pin("original").await.unwrap();
+    clock.advance_to(3_000);
+    reopened.adapter_submit(next_epoch, principal, fourth, rtdb_typed::submit::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     reopened_seat.maintenance().flush().await.unwrap();
     let refused = reopened.adapter_read(query(), Some(position), Exact, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.err().unwrap();
     assert_eq!(refused.code.name, rtdb_value::error::CUT_RETIRED);
