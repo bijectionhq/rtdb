@@ -69,10 +69,15 @@
 -- Replacing a database birth record to record or resolve a loss preserves its ordering provision.
 -- One Control action deadline covers the entire observation.
 -- An observation that exceeds it returns Unavailable.
--- Fence enrollment conditionally creates a cell directory entry for the authenticated namespace, ledger and data database before a first fence append.
+-- Fence enrollment conditionally creates the database-keyed disposal entry before creating the namespace directory entry for the authenticated namespace, ledger and data database.
+-- Both entries are created before a first fence append.
+-- The disposal index uses the same register family and write authority as the namespace directory.
+-- After writers switch to the indexed enrollment protocol, the first disposal completes a retryable backfill of earlier namespace entries before deleting them.
 -- Listing enrollments uses the authenticated principal's fence namespace, in ledger and database order after the last returned pair.
 -- A dropped database is identified by its terminal evidence until disposal removes its directory entries.
--- The directory is ordered by ledger and database within the namespace, and terminal database disposal removes its entries.
+-- Terminal disposal lists only the indexed database's enrollment attempts.
+-- It deletes each namespace entry before deleting its disposal entry so a failed disposal can retry.
+-- A namespace rebuild can remove a namespace entry while retaining its disposal entry until terminal disposal.
 -- The cell lineage register changes by tagged CAS on a dominant lineage or an authorized operator switch.
 -- An ordinary lineage swap is bound to the authenticated installation namespace and the proposed ledger's in-cell write authority.
 -- An operator names the namespace and forces a non-dominant swap only on the control listener for that cell.

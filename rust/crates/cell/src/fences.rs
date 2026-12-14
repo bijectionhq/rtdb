@@ -59,10 +59,24 @@ impl FenceEnrollment {
     }
 }
 
+const ENROLLMENTS_BY_DATABASE: &str = "by-database";
+const DISPOSAL_INDEX_COMPLETE: &str = "disposal-index-complete";
+const ENROLLMENT_PAGE_SIZE: usize = 128;
+
+fn parse_namespace(text: &str) -> Option<FenceNamespace> {
+    let mut bytes = [0; 32];
+    for (index, byte) in bytes.iter_mut().enumerate() {
+        let start = 2 * index;
+        *byte = u8::from_str_radix(text.get(start..start + 2)?, 16).ok()?;
+    }
+    (hex_bytes(&bytes) == text).then_some(FenceNamespace(bytes))
+}
+
 /// A passive directory over the cell's conditional register store.
 #[derive(Clone)]
 pub struct FenceEnrollments {
     store: Register<HeldEnrollment>,
+    disposal_index: Register<()>,
     cell: Cell,
 }
 
@@ -75,7 +89,8 @@ enum HeldEnrollment {
 
 impl FenceEnrollments {
     pub fn new(store: RegisterStore, cell: Cell) -> Self {
-        Self { store: Register::new(store, ControlFamily::FenceEnrollment.declaration()), cell }
+        let family = ControlFamily::FenceEnrollment.declaration();
+        Self { store: Register::new(store.clone(), family), disposal_index: Register::new(store, family), cell }
     }
 
     pub async fn enroll(&self, namespace: FenceNamespace, enrollment: FenceEnrollment) -> Result<()> {
@@ -83,10 +98,8 @@ impl FenceEnrollments {
     }
 
     async fn create(&self, namespace: FenceNamespace, enrollment: FenceEnrollment, rebuild: Option<Uuid>) -> Result<()> {
-        let key = self.store.key(
-            self.cell.as_str(),
-            &[&hex_bytes(&namespace.0), &enrollment.ledger.hex(), &enrollment.database.hex()],
-        )?;
+        self.index(namespace, enrollment).await?;
+        let key = self.enrollment_key(namespace, enrollment)?;
         let value = HeldEnrollment::Entry { write_id: Uuid::new_v4(), rebuild };
         self.store.create(&key, &value).await.map_err(register_error)?;
         Ok(())
@@ -140,19 +153,59 @@ impl FenceEnrollments {
             }).collect()
     }
 
-    /// The caller has proved disposal at the terminal head, so no writer can enroll the database again.
-    pub(crate) async fn remove_disposed(&self, database: DatabaseId) -> Result<()> {
+    fn enrollment_key(&self, namespace: FenceNamespace, enrollment: FenceEnrollment) -> Result<RegisterKey> {
+        self.store.key(self.cell.as_str(), &[&hex_bytes(&namespace.0), &enrollment.ledger.hex(), &enrollment.database.hex()])
+    }
+
+    async fn index(&self, namespace: FenceNamespace, enrollment: FenceEnrollment) -> Result<()> {
+        let key = self.disposal_index.key(self.cell.as_str(), &[
+            ENROLLMENTS_BY_DATABASE, &enrollment.database.hex(), &hex_bytes(&namespace.0), &enrollment.ledger.hex(),
+        ])?;
+        self.disposal_index.create(&key, &()).await.map_err(register_error)?;
+        Ok(())
+    }
+
+    /// The first disposal after upgrade backfills the durable directory before collecting any enrollment.
+    /// New enrollments publish the disposal key first, including entries inserted behind the cutover scan's cursor.
+    async fn complete_disposal_index(&self) -> Result<()> {
+        let complete = self.disposal_index.key(self.cell.as_str(), &[DISPOSAL_INDEX_COMPLETE])?;
+        if self.disposal_index.read(&complete).await?.is_some() { return Ok(()); }
         let prefix = self.store.prefix(self.cell.as_str(), &[])?;
+        let mut after = None;
+        loop {
+            let page = self.store.list_page(&prefix, after.as_deref(), ENROLLMENT_PAGE_SIZE).await?;
+            for key in &page {
+                let suffix = key.strip_prefix(prefix.as_str()).ok_or_else(invalid_record)?;
+                let Some((namespace, enrollment)) = suffix.split_once('/') else {
+                    if suffix == DISPOSAL_INDEX_COMPLETE { continue; }
+                    return Err(invalid_record());
+                };
+                if namespace == ENROLLMENTS_BY_DATABASE { continue; }
+                let namespace = parse_namespace(namespace).ok_or_else(invalid_record)?;
+                let enrollment = FenceEnrollment::parse(enrollment).ok_or_else(invalid_record)?;
+                self.index(namespace, enrollment).await?;
+            }
+            if page.len() < ENROLLMENT_PAGE_SIZE { break; }
+            after = page.into_iter().last();
+        }
+        self.disposal_index.create(&complete, &()).await?;
+        Ok(())
+    }
+
+    /// The terminal head proves no writer can enroll the database again.
+    pub(crate) async fn remove_disposed(&self, database: DatabaseId) -> Result<()> {
+        self.complete_disposal_index().await?;
+        let prefix = self.disposal_index.prefix(self.cell.as_str(), &[ENROLLMENTS_BY_DATABASE, &database.hex()])?;
         let mut continuation = None;
         loop {
-            let (page, next) = self.store.scan_page(&prefix, continuation.as_ref(), 128).await?;
+            let (page, next) = self.disposal_index.scan_page(&prefix, continuation.as_ref(), ENROLLMENT_PAGE_SIZE).await?;
             for key in page {
-                let (_, enrollment) = key.as_str().strip_prefix(prefix.as_str())
+                let (namespace, ledger) = key.as_str().strip_prefix(prefix.as_str())
                     .and_then(|suffix| suffix.split_once('/')).ok_or_else(invalid_record)?;
-                let enrollment = FenceEnrollment::parse(enrollment).ok_or_else(invalid_record)?;
-                if enrollment.database == database {
-                    self.store.delete(&key).await?;
-                }
+                let namespace = parse_namespace(namespace).ok_or_else(invalid_record)?;
+                let ledger = parse_database(ledger).ok_or_else(invalid_record)?;
+                self.store.delete(&self.enrollment_key(namespace, FenceEnrollment { ledger, database })?).await?;
+                self.disposal_index.delete(&key).await?;
             }
             let Some(next) = next else { return Ok(()) };
             continuation = Some(next);
@@ -467,6 +520,31 @@ mod tests {
         }
         assert_eq!(enrollments.list(namespace, None, 10).await.unwrap(), vec![child]);
         assert_eq!(enrollments.list(other_namespace, None, 10).await.unwrap(), vec![kept]);
+    }
+
+    #[tokio::test]
+    async fn disposal_backfills_old_entries_once_then_lists_only_its_database() {
+        let cell = Cell::new("cell");
+        let enrollments = FenceEnrollments::new(RegisterStore::in_memory(), cell.clone());
+        let database = DatabaseId([2; 16]);
+        let namespace = FenceNamespace([5; 32]);
+        let other_namespace = FenceNamespace([7; 32]);
+        let legacy = FenceEnrollment { ledger: DatabaseId([1; 16]), database };
+        let other = FenceEnrollment { ledger: DatabaseId([3; 16]), database };
+        let key = enrollments.enrollment_key(namespace, legacy).unwrap();
+        enrollments.store.create(&key, &HeldEnrollment::Legacy(())).await.unwrap();
+        enrollments.enroll(other_namespace, other).await.unwrap();
+
+        enrollments.remove_disposed(database).await.unwrap();
+        assert!(enrollments.list(namespace, None, 10).await.unwrap().is_empty());
+        assert!(enrollments.list(other_namespace, None, 10).await.unwrap().is_empty());
+
+        let unrelated = enrollments.store.key(cell.as_str(), &["unrelated-malformed-key"]).unwrap();
+        enrollments.store.create(&unrelated, &HeldEnrollment::Legacy(())).await.unwrap();
+        enrollments.enroll(namespace, legacy).await.unwrap();
+        enrollments.remove_disposed(database).await.unwrap();
+        assert!(enrollments.list(namespace, None, 10).await.unwrap().is_empty());
+        assert!(enrollments.store.read(&unrelated).await.unwrap().is_some());
     }
 
     #[tokio::test]
