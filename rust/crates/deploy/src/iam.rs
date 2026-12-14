@@ -17,12 +17,14 @@
 //! `aws/terraform/rtdb-pool` render theirs with `templatefile`, and `rtdb iam-policy cell|pool` prints them.
 
 use rtdb_blob::{RegisterSpace, StorageRoot};
-use rtdb_cell::records::{ControlFamily, PoolDomainRecord};
-use rtdb_identity::accounts::CELL_ACCOUNTS;
+use rtdb_cell::records::ControlFamily;
 use rtdb_log::scoped_head::{HEAD_ANNEX_PREFIX, HeadCensus};
 use rtdb_store::register::{GrantClass, RegisterNamespace, ScopeKind};
 use rtdb_value::{error::{Anomaly, Result}, names::{CellName, DomainName, PoolName}};
 use serde_json::{Map, Value, json};
+
+mod register_access;
+use register_access::{cell_accounts, pool_domain};
 
 #[cfg(test)]
 mod tests;
@@ -352,42 +354,6 @@ fn role_statements(principal: Principal) -> Vec<Statement> {
         ));
         statements.push(head_swap());
     }
-    if principal == Principal::Control {
-        statements.push(Statement::allow(
-            "ReadPoolDomain".into(), vec!["s3:GetObject"], vec![pool_domain()], None,
-        ));
-        statements.push(Statement::allow(
-            "BindPoolDomain".into(), vec!["s3:PutObject"], vec![pool_domain()], Some(Condition::CreateOnly),
-        ));
-        statements.push(Statement::allow(
-            "ControlFenceLineage".into(), vec!["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
-            vec![cell_fence_family(ControlFamily::FenceLineage)], None,
-        ));
-        statements.push(Statement::allow(
-            "ControlFenceInstallationRead".into(), vec!["s3:GetObject"],
-            vec![cell_fence_family(ControlFamily::FenceInstallation)], None,
-        ));
-        statements.push(Statement::allow(
-            "ControlFenceRecoveryHeads".into(), vec!["s3:GetObject"],
-            vec![Resource::AllHeadObjects], None,
-        ));
-        statements.push(Statement::allow(
-            "ControlTerminalHeadAnnex".into(), vec!["s3:GetObject"],
-            vec![Resource::AllHeadAnnexes], None,
-        ));
-        statements.push(Statement::allow(
-            "ControlFenceRecoveryList".into(), vec!["s3:ListBucket"], vec![Resource::Bucket],
-            Some(Condition::Prefixes(vec![
-                Resource::Root(HeadCensus::PREFIX),
-                register_resource(RegisterNamespace::Family(ControlFamily::FenceEnrollment.declaration()), Reach::Scope, RegisterSelection::Exact),
-                cell_fence_family(ControlFamily::FenceEnrollment),
-            ])),
-        ));
-        statements.push(Statement::allow(
-            "ControlTerminalPrincipalRevocationList".into(), vec!["s3:ListBucket"], vec![Resource::Bucket],
-            Some(Condition::Prefixes(vec![cell_fence_family(ControlFamily::TerminalPrincipalRevocation)])),
-        ));
-    }
     statements
 }
 
@@ -397,21 +363,8 @@ fn head_swap() -> Statement {
     )
 }
 
-fn pool_domain() -> Resource {
-    let binding = ControlFamily::PoolDomain.declaration();
-    register_resource(RegisterNamespace::Family(binding), Reach::EveryPool, RegisterSelection::Child(PoolDomainRecord::KEY_SUFFIX))
-}
-
 fn cell_fence_family(family: ControlFamily) -> Resource {
     register_resource(RegisterNamespace::Family(family.declaration()), Reach::Scope, RegisterSelection::Descendants)
-}
-
-/// The break-glass statement letting the control role delete a pool's storage-domain binding, rendered only when the
-/// deployment enables it.
-fn control_break_glass() -> Vec<Statement> {
-    vec![Statement::allow(
-        "BreakGlassDomainRebind".into(), vec!["s3:DeleteObject"], vec![pool_domain()], None,
-    )]
 }
 
 /// The classes a node may read but never overwrite, over every scope it reads them in.
@@ -426,21 +379,6 @@ fn node_protected() -> Vec<Resource> {
             register_resource(RegisterNamespace::Class(class), reach, RegisterSelection::Descendants)
         })
         .collect()
-}
-
-fn cell_accounts() -> Resource {
-    register_resource(RegisterNamespace::Family(CELL_ACCOUNTS), Reach::Scope, RegisterSelection::Descendants)
-}
-
-fn issuer_statements() -> Vec<Statement> {
-    vec![
-        Statement::allow("ReadMemberAccount".into(), vec!["s3:GetObject"], vec![cell_accounts()], None),
-        Statement::allow("FindMemberAccount".into(), vec!["s3:ListBucket"], vec![Resource::Bucket],
-            Some(Condition::Prefixes(vec![cell_accounts()]))),
-        Statement::allow("ReadIssuerPoolDomain".into(), vec!["s3:GetObject"], vec![pool_domain()], None),
-        Statement::allow("FindIssuerPoolDomain".into(), vec!["s3:ListBucket"], vec![Resource::Bucket],
-            Some(Condition::Prefixes(vec![pool_domain()]))),
-    ]
 }
 
 /// The registers bucket's own policy.
@@ -518,9 +456,11 @@ fn sections(root: Root) -> Vec<(&'static str, Vec<Statement>)> {
         .map(|principal| (principal.role(), role_statements(principal)))
         .collect::<Vec<_>>();
     if root == Root::Cell {
-        sections.push(("control_break_glass", control_break_glass()));
+        sections.iter_mut().filter(|(name, _)| *name == Principal::Control.role())
+            .for_each(|(_, statements)| statements.extend(register_access::control()));
+        sections.push(("control_break_glass", register_access::break_glass()));
         sections.push(("bucket", bucket_statements()));
-        sections.push(("issuer", issuer_statements()));
+        sections.push(("issuer", register_access::issuer()));
         for (name, domain_name, principal) in [
             ("member_node", Some("member_node_heads"), Principal::Node),
             ("member_worker", None, Principal::Worker),
