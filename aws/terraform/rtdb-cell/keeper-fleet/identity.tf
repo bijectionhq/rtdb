@@ -74,6 +74,19 @@ resource "aws_iam_role_policy" "keeper" {
         Resource = "*"
       },
       {
+        Sid       = "CompleteKeeperDrain"
+        Effect    = "Allow"
+        Action    = "autoscaling:CompleteLifecycleAction"
+        Resource  = "arn:${local.partition}:autoscaling:${local.region}:${local.account}:autoScalingGroup:*:autoScalingGroupName/${var.name}-keepers-*"
+        Condition = local.source_instance
+      },
+      {
+        Sid      = "ShipKeeperLogs"
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource = "${aws_cloudwatch_log_group.keeper.arn}:log-stream:*"
+      },
+      {
         Effect   = "Allow"
         Action   = "ecr:GetAuthorizationToken"
         Resource = "*"

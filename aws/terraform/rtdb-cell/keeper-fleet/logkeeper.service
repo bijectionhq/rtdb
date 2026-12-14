@@ -6,13 +6,18 @@ Wants=network-online.target
 StartLimitIntervalSec=0
 
 [Service]
+Type=notify
+NotifyAccess=all
+TimeoutStartSec=240
+WatchdogSec=45
 RuntimeDirectory=logkeeper
 RuntimeDirectoryMode=0700
 ExecStartPre=-/usr/bin/docker rm -f logkeeper
 ExecStart=/usr/local/sbin/logkeeper-keeper
-ExecStop=-/usr/bin/docker stop --time 60 logkeeper
-TimeoutStopSec=75
-Restart=always
+ExecStop=/usr/local/sbin/logkeeper-keeper stop
+ExecStopPost=-/usr/bin/docker rm -f logkeeper
+TimeoutStopSec=195
+Restart=on-failure
 RestartSec=15
 
 [Install]

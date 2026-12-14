@@ -32,16 +32,18 @@ data "aws_ec2_managed_prefix_list" "trusted" {
 }
 
 locals {
-  zones        = { for id, subnet in data.aws_subnet.keeper : subnet.availability_zone_id => id }
-  port         = 5448
-  metrics_port = 9448
-  partition    = data.aws_partition.current.partition
-  region       = data.aws_region.current.region
-  account      = data.aws_caller_identity.current.account_id
-  registry     = "${local.account}.dkr.ecr.${local.region}.${data.aws_partition.current.dns_suffix}"
-  repository   = "${local.registry}/${var.image_repository_name}"
-  registry_arn = "arn:${local.partition}:ecr:${local.region}:${local.account}:repository/${var.image_repository_name}"
-  keeper_image = "${local.repository}@${var.image_digest}"
+  zones           = { for id, subnet in data.aws_subnet.keeper : subnet.availability_zone_id => id }
+  port            = 5448
+  metrics_port    = 9448
+  drain_hook      = "logkeeper-drain"
+  keeper_packages = var.packages_prebaked ? [] : ["awscli2", "docker", "jq", "openssl", "xfsprogs"]
+  partition       = data.aws_partition.current.partition
+  region          = data.aws_region.current.region
+  account         = data.aws_caller_identity.current.account_id
+  registry        = "${local.account}.dkr.ecr.${local.region}.${data.aws_partition.current.dns_suffix}"
+  repository      = "${local.registry}/${var.image_repository_name}"
+  registry_arn    = "arn:${local.partition}:ecr:${local.region}:${local.account}:repository/${var.image_repository_name}"
+  keeper_image    = "${local.repository}@${var.image_digest}"
   # The keepers' certificate pool: the reserved pool `keepers` is what makes
   # a certificate a keeper's (IDEAL L7). Keepers serve every database pool of
   # their cell; no database lives in `keepers`.
@@ -155,17 +157,25 @@ locals {
     port = local.port
     # IPv6 only (R128): one IPv6-only socket (IPV6_V6ONLY on); metrics on
     # IPv6 loopback.
-    listen              = "[::]:${local.port}"
-    metrics_listen      = "[::1]:${local.metrics_port}"
-    cell                = var.cell
-    pool                = local.keeper_pool
-    registers_bucket    = var.registers_bucket_name
-    advance_directory   = var.advance_directory
-    quiet_ms            = var.timings.quiet_ms
-    segment_expiry_secs = var.timings.segment_expiry_secs
-    hint_ttl_secs       = var.timings.hint_ttl_secs
-    capacity            = var.timings.capacity
+    listen               = "[::]:${local.port}"
+    metrics_listen       = "[::1]:${local.metrics_port}"
+    cell                 = var.cell
+    pool                 = local.keeper_pool
+    registers_bucket     = var.registers_bucket_name
+    advance_directory    = var.advance_directory
+    log_group            = aws_cloudwatch_log_group.keeper.name
+    group_prefix         = "${var.name}-keepers-"
+    drain_hook           = local.drain_hook
+    quiet_ms             = var.timings.quiet_ms
+    segment_expiry_secs  = var.timings.segment_expiry_secs
+    hint_ttl_secs        = var.timings.hint_ttl_secs
+    capacity             = var.timings.capacity
   }
+}
+
+resource "aws_cloudwatch_log_group" "keeper" {
+  name              = "/ec2/${var.name}/logkeeper"
+  retention_in_days = 30
 }
 
 resource "aws_launch_template" "keeper" {
@@ -205,7 +215,7 @@ resource "aws_launch_template" "keeper" {
 
   # Cloud-init files contain deployment data and public trust material.
   user_data = base64gzip("#cloud-config\n${yamlencode({
-    packages = ["awscli2", "docker", "jq", "openssl", "xfsprogs"]
+    packages = local.keeper_packages
     write_files = [
       { path = "/etc/logkeeper/ca.pem", permissions = "0644", content = var.issuer.cell_ca_pem },
       { path = "/etc/logkeeper/issuer-https-ca.pem", permissions = "0644", content = var.issuer.https_ca_pem },
@@ -262,21 +272,28 @@ resource "aws_autoscaling_group" "keeper" {
   name                             = "${var.name}-keepers-${each.key}"
   vpc_zone_identifier              = [each.value]
   min_size                         = var.keepers_per_zone
-  max_size                         = var.keepers_per_zone
+  max_size                         = var.keepers_per_zone + 1
   desired_capacity                 = var.keepers_per_zone
   health_check_type                = "EC2"
   protect_from_scale_in            = true
   suspended_processes              = ["AZRebalance"]
   wait_for_capacity_timeout        = "0"
-  default_instance_warmup          = 0
+  default_instance_warmup          = 180
   capacity_rebalance               = false
   termination_policies             = ["Default"]
   max_instance_lifetime            = 0
   ignore_failed_scaling_activities = true
 
+  # Publish a new default without replacing stateful keepers in every zone at once.
+  # Operators start one zone's instance refresh at a time.
   launch_template {
     id      = aws_launch_template.keeper.id
-    version = aws_launch_template.keeper.latest_version
+    version = "$Default"
+  }
+
+  instance_maintenance_policy {
+    min_healthy_percentage = 100
+    max_healthy_percentage = 200
   }
 
   tag {
@@ -284,4 +301,13 @@ resource "aws_autoscaling_group" "keeper" {
     value               = each.key
     propagate_at_launch = true
   }
+}
+
+resource "aws_autoscaling_lifecycle_hook" "drain" {
+  for_each               = aws_autoscaling_group.keeper
+  name                   = local.drain_hook
+  autoscaling_group_name = each.value.name
+  lifecycle_transition   = "autoscaling:EC2_INSTANCE_TERMINATING"
+  heartbeat_timeout      = 300
+  default_result         = "CONTINUE"
 }

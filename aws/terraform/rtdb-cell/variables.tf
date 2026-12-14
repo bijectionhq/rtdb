@@ -178,6 +178,7 @@ variable "keepers" {
     per_zone                   = optional(number, 2)
     instance_type              = optional(string, "i8g.large")
     ami_id                     = string
+    packages_prebaked          = optional(bool, false)
     image_repository_name      = string
     image_digest               = string
     q_ms                       = optional(number, 10000)

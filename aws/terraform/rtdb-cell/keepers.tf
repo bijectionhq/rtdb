@@ -27,6 +27,7 @@ module "keepers" {
   trusted_prefix_list_ids = toset([var.trusted_prefix_lists.ipv6])
   registers_bucket_name   = aws_s3_bucket.registers.bucket
   advance_directory       = local.keeper_advance_directory
+  packages_prebaked       = var.keepers.packages_prebaked
   issuer = {
     url          = local.identity_url
     function_arn = local.issuer_arn

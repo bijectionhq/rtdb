@@ -9,21 +9,21 @@ source "$fleet/issuer.sh"
 scratch=$(cd -- "${1:?supply an empty scratch directory}" && pwd)
 [[ -z $(find "$scratch" -mindepth 1 -maxdepth 1 -print -quit) ]]
 node=13f27657-81a7-8dd1-88c4-043353d85520
-zone=euw1-az1
-issued_zone=$zone
+fixture_zone=euw1-az1
+issued_zone=$fixture_zone
 serial=1
 mkdir "$scratch/store" "$scratch/runtime"
-printf '%s\n' '{"cell":"cell-a"}' > "$scratch/deployment.json"
-openssl req -new -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=keeper-test-ca' \
+printf '%s\n' '{"cell":"cell-a","registers_bucket":"registers"}' > "$scratch/deployment.json"
+openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj '/CN=keeper-test-ca' \
     -addext 'basicConstraints=critical,CA:TRUE' -keyout "$scratch/ca-key.pem" -out "$scratch/ca.pem"
 
-availability_zone_id() { printf '%s\n' "$zone"; }
+availability_zone_id() { printf '%s\n' "$fixture_zone"; }
 
 issuer_request() {
     local request=$3
     jq -er .csr "$request" | openssl base64 -A -d > "$scratch/csr.der"
     openssl req -verify -inform DER -in "$scratch/csr.der" -noout -text |
-        grep -F "URI:urn:logkeeper:zone:$zone" >/dev/null
+        grep -F "URI:urn:logkeeper:zone:$fixture_zone" >/dev/null
     printf '%s\n' 'extendedKeyUsage=serverAuth,clientAuth' \
         "subjectAltName=URI:urn:logkeeper:node:$node,URI:urn:logkeeper:cell:cell-a,URI:urn:logkeeper:pool:keepers,URI:urn:logkeeper:zone:$issued_zone" \
         > "$scratch/leaf.ext"
@@ -33,8 +33,9 @@ issuer_request() {
 }
 
 state="$scratch/store/keeper"
-id=$(prepare_keeper "$scratch/store" "$scratch/runtime" "$scratch/deployment.json" "$scratch/ca.pem" "$scratch/ca.pem" "$zone")
+id=$(prepare_keeper "$scratch/store" "$scratch/runtime" "$scratch/deployment.json" "$scratch/ca.pem" "$scratch/ca.pem" "$fixture_zone")
 [[ $id == "$node" && $(cat "$state/id") == "$node" ]]
+openssl pkey -in "$state/private-key.pem" -text_pub -noout | grep -Fx "ASN1 OID: prime256v1" >/dev/null
 old_key=$(sha256sum "$state/private-key.pem")
 
 serial=2

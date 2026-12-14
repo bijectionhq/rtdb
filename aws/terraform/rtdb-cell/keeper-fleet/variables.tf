@@ -181,3 +181,9 @@ variable "advance_directory" {
     error_message = "Use configured application pool names."
   }
 }
+
+variable "packages_prebaked" {
+  description = "Whether the AMI already includes the keeper host dependencies."
+  type        = bool
+  default     = false
+}

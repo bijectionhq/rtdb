@@ -32,7 +32,7 @@ issuer_request() {
     ' <<< "$credentials")
     digest=$(sha256sum "$request" | cut -d ' ' -f 1)
     curl --disable --config - --fail --silent --show-error --proto '=https' --max-time 30 \
-        --cacert "$ca" --capath /etc/logkeeper \
+        --cacert "$ca" \
         --aws-sigv4 "aws:amz:$region:lambda" \
         --header "x-amz-content-sha256: $digest" --header 'content-type: application/json' \
         --data-binary "@$request" "$url" <<< "$auth"

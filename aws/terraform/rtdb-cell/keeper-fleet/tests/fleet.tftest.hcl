@@ -1,4 +1,10 @@
 mock_provider "aws" {
+  mock_resource "aws_iam_instance_profile" {
+    defaults = { arn = "arn:aws:iam::123456789012:instance-profile/cell-a-keeper" }
+  }
+  mock_resource "aws_launch_template" {
+    defaults = { id = "lt-0123456789abcdef0" }
+  }
   mock_data "aws_partition" {
     defaults = { partition = "aws", dns_suffix = "amazonaws.com" }
   }
@@ -29,15 +35,15 @@ mock_provider "aws" {
 
 override_data {
   target = data.aws_subnet.keeper["subnet-aaaaaaaa"]
-  values = { availability_zone = "eu-west-1b", availability_zone_id = "euw1-az1" }
+  values = { availability_zone = "eu-west-1b", availability_zone_id = "euw1-az1", vpc_id = "vpc-11111111", map_public_ip_on_launch = false, ipv6_cidr_block = "2001:db8:0:1::/64" }
 }
 override_data {
   target = data.aws_subnet.keeper["subnet-bbbbbbbb"]
-  values = { availability_zone = "eu-west-1c", availability_zone_id = "euw1-az2" }
+  values = { availability_zone = "eu-west-1c", availability_zone_id = "euw1-az2", vpc_id = "vpc-11111111", map_public_ip_on_launch = false, ipv6_cidr_block = "2001:db8:0:1::/64" }
 }
 override_data {
   target = data.aws_subnet.keeper["subnet-cccccccc"]
-  values = { availability_zone = "eu-west-1a", availability_zone_id = "euw1-az3" }
+  values = { availability_zone = "eu-west-1a", availability_zone_id = "euw1-az3", vpc_id = "vpc-11111111", map_public_ip_on_launch = false, ipv6_cidr_block = "2001:db8:0:1::/64" }
 }
 
 variables {
@@ -106,6 +112,19 @@ run "groups_and_discovery_use_the_physical_zone_ids" {
     )
     error_message = "A fleet without bound pools may list only the cell's hint prefix in its own bucket."
   }
+
+  assert {
+    condition = alltrue([
+      for group in aws_autoscaling_group.keeper :
+      group.max_size == group.desired_capacity + 1 &&
+      one(group.instance_maintenance_policy).min_healthy_percentage == 100 &&
+      one(group.launch_template).version == "$Default"
+      ]) && length(aws_autoscaling_lifecycle_hook.drain) == 3 && alltrue([
+      for hook in aws_autoscaling_lifecycle_hook.drain :
+      hook.lifecycle_transition == "autoscaling:EC2_INSTANCE_TERMINATING" && hook.heartbeat_timeout > 195
+    ])
+    error_message = "A rolling refresh starts replacements before terminating keepers and gives keepers time to drain."
+  }
 }
 
 run "keeper_hints_and_advance_directory_use_the_home_bucket" {
@@ -114,6 +133,7 @@ run "keeper_hints_and_advance_directory_use_the_home_bucket" {
   variables {
     cell                  = "c1"
     registers_bucket_name = "cell.registers"
+    packages_prebaked     = true
     advance_directory = {
       pools = [
         { domain = "d1", name = "p1" },
@@ -160,5 +180,13 @@ run "keeper_hints_and_advance_directory_use_the_home_bucket" {
       if grant.Sid == "KeeperBootstrapList"
     ])
     error_message = "Keeper listing is limited to this cell's hints and the exact bound directory prefixes of the home bucket."
+  }
+
+  assert {
+    condition = (
+      local.keeper_deployment.log_group == aws_cloudwatch_log_group.keeper.name &&
+      length(local.keeper_packages) == 0
+    )
+    error_message = "Keeper containers ship logs to the fleet's log group and baked AMIs can boot without package installs."
   }
 }

@@ -175,7 +175,7 @@ prepare_keeper() {
         [[ -z $existing ]] || fail "Instance store has data without a keeper identity"
         mkdir -p "$pending/data"
         if [[ ! -f $pending/private-key.pem ]]; then
-            openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$pending/private-key.pem.new" 2>/dev/null
+            openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$pending/private-key.pem.new" 2>/dev/null
             mv "$pending/private-key.pem.new" "$pending/private-key.pem"
         fi
         issue_keeper "$deployment" "$endpoint_ca" "$runtime" "$pending/private-key.pem" "$zone" "$pending/certificate.pem"
@@ -253,9 +253,60 @@ pull_image() {
     fi
 }
 
+keeper_metrics() {
+    local deployment=$1 endpoint
+    endpoint=$(jq -er '.metrics_listen' "$deployment")
+    curl --disable -gfsS --noproxy '*' --max-time 3 "http://$endpoint/metrics"
+}
+
+container_running() {
+    [[ $(docker inspect --format '{{.State.Running}}' logkeeper 2>/dev/null) == true ]]
+}
+
+stop_keeper() {
+    local deployment=$1 deadline=$((SECONDS + 120)) metrics
+    container_running || return 0
+    docker kill --signal USR1 logkeeper >/dev/null
+    while (( SECONDS < deadline )) && container_running; do
+        if metrics=$(keeper_metrics "$deployment") &&
+            awk '$1 == "logkeeper_segments_live" && $2 == 0 { drained = 1 } END { exit !drained }' <<< "$metrics"; then
+            break
+        fi
+        sleep 5
+    done
+    if container_running; then
+        docker stop --time 60 logkeeper >/dev/null
+    fi
+}
+
+monitor_keeper() {
+    local deployment=$1 instance=$2 zone=$3 group hook lifecycle ready=0
+    group=$(jq -er '.group_prefix' "$deployment")$zone
+    hook=$(jq -er '.drain_hook' "$deployment")
+    while container_running; do
+        if lifecycle=$(imds autoscaling/target-lifecycle-state 2>/dev/null) && [[ $lifecycle == Terminated ]]; then
+            # Keep the watchdog from interrupting the bounded drain and Docker stop.
+            systemd-notify WATCHDOG=1 WATCHDOG_USEC=220000000 STATUS="Draining for Auto Scaling"
+            stop_keeper "$deployment"
+            aws autoscaling complete-lifecycle-action --instance-id "$instance" --lifecycle-hook-name "$hook" \
+                --auto-scaling-group-name "$group" --lifecycle-action-result CONTINUE
+            return
+        fi
+        if keeper_metrics "$deployment" >/dev/null 2>&1; then
+            if (( ready == 0 )); then
+                systemd-notify --ready
+                ready=1
+            fi
+            systemd-notify WATCHDOG=1
+        fi
+        sleep 5
+    done
+    fail "Logkeeper container exited"
+}
+
 start_keeper() {
     local store=/mnt/logkeeper runtime=/run/logkeeper deployment=/etc/logkeeper/deployment.json
-    local region image id zone port ipv6 mac instance
+    local region image id zone port ipv6 mac instance log_group
     # shellcheck source=issuer.sh
     source /usr/local/lib/logkeeper/issuer.sh
 
@@ -291,19 +342,24 @@ start_keeper() {
     # Host networking: the keeper gets its S3 credentials from the
     # instance metadata service (whose hop limit stays 1) and listens on the
     # host's ports.
-    exec docker run --rm --name logkeeper --pull never --read-only --cap-drop ALL \
+    log_group=$(jq -er '.log_group' "$deployment")
+    docker run --detach --name logkeeper --pull never --read-only --cap-drop ALL \
+        --log-driver awslogs --log-opt "awslogs-region=$region" --log-opt "awslogs-group=$log_group" \
+        --log-opt "awslogs-stream=$zone/$instance" --log-opt mode=non-blocking \
         --security-opt no-new-privileges --network host \
         --mount "type=bind,source=$store/keeper/data,target=/var/lib/logkeeper" \
         --mount "type=bind,source=$runtime,target=/etc/logkeeper,readonly" \
         --env "AWS_REGION=$region" \
-        "$image"
+        "$image" >/dev/null
+    monitor_keeper "$deployment" "$instance" "$zone"
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     case "${1:-}" in
         "") start_keeper ;;
+        stop) stop_keeper /etc/logkeeper/deployment.json ;;
         renew) renew_loop ;;
         renew-once) renew_once ;;
-        *) fail "Usage: $0 [renew | renew-once]" ;;
+        *) fail "Usage: $0 [stop | renew | renew-once]" ;;
     esac
 fi
