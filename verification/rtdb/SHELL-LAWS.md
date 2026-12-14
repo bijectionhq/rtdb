@@ -5521,3 +5521,10 @@ No shared descriptor source changed in S3E.
 | Ordinary reprepare carries the latest annex at the same logical seal. | KEPT | Logkeeper returns the refused CAS observation. RTDB checks the new revision and logical seal before constructing another envelope. |
 | Cross-pool Move retains immutable cut, image, feed key and annex. | KEPT | The separate adoption preserves its exact Move evidence and tagged predecessor. |
 | Legacy scope-based Park, Resume and terminal bindings. | GONE BY DESIGN | The corresponding safety laws bind the explicit envelope and conditional register write. |
+
+## PC-D20 Wave 4 · signed valid slices
+
+| Shell and law | Disposition | Binding |
+| --- | --- | --- |
+| `signed-slice-replacement` · a slice replacement selects the original overlapping assertions and preserves their outside fragments | KEPT | The common geometry selects original half-open overlapping slices and computes survivor fragments from those slices only. The equality mutant changes both overlap edges. |
+| `signed-slice-replacement` · original retractions and surviving fragments carry the source image at the replacing position | KEPT | Every projection that stores the row's valid slices uses those exact keys under the original image with the new application stamp. Mutants substitute overlap intersections for retractions or reassert unaffected fragments. |

@@ -208,6 +208,8 @@ It nets that read's transaction-local events with the retained sections and appl
   For a maintained projection whose input section is missing or damaged, a retaining merge derives that input's contributions from retained history and assigns them to its outputs.
   Maintenance plans missing sections from the root published after compaction.
 - A file's section is a pure function of the file's rows and their rows' retained history (`SectionDerivation`, implemented by the typed store as `TypedDerivation` over `derive_file`): each event applies in commit order over the versions before it, and only the file's own events emit, at their own position and system time.
+  The shared derivation computes the affected assertion slices and their surviving fragments once per source version and replacing event.
+  Projections that store the row's valid slices retract the original exact assertion keys and reassert the fragments under that source version at the replacing event's position.
   `persisted::file_row_groups` reads bounded groups of rows under the file's fork cap and the lineage erase masks, with every retained event of each selected row.
   Backfill publishes the signed runs of one file and projection together on the file's descriptor.
   A build failure can leave a coded diagnostic on that file's descriptor, where persisted coverage reports it as a missing section with a stalled build.

@@ -59,6 +59,21 @@ fn outside(remaining: &[(i64, i64)], (lo, hi): (i64, i64)) -> Vec<(i64, i64)> {
     }).collect()
 }
 
+struct SliceReplacement {
+    asserted: Vec<(i64, i64)>,
+    surviving: Vec<(i64, i64)>,
+}
+
+impl SliceReplacement {
+    fn new(previous: &[(i64, i64)], replaced: (i64, i64)) -> Self {
+        let asserted: Vec<_> = previous.iter().copied()
+            .filter(|&(from, to)| from < replaced.1 && to > replaced.0)
+            .collect();
+        let surviving = outside(&asserted, replaced);
+        Self { asserted, surviving }
+    }
+}
+
 pub struct IndexTarget<'a, B = ()> {
     pub projection: Projection,
     added: &'a [B],
@@ -164,20 +179,18 @@ pub fn derive_event<I: ProjectableImage>(
             let ended: Vec<_> = previous.iter().map(|&(from, to)| (from.max(replaced.0), to.min(replaced.1)))
                 .filter(|(from, to)| from < to).collect();
             if !ended.is_empty() {
+                let mut slices = None;
                 for target in indexes {
                     let entries = delta.entry(target.key.clone()).or_default();
-                    // Every slice-keyed kind retracts the exact slices it asserted and reasserts what survives, so each
-                    // minus cancels its plus by `(key, version)` in `Section::merge`: a retraction of a sub-slice never would.
                     if matches!(target.projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { .. })) {
                         if ended.iter().any(|&(from, to)| from <= stamp.1 && stamp.1 < to) {
                             signed(target, stamp, &version.image, Sign::Minus, &ended, true, entries);
                         }
                     } else if carries_valid_slices(&target.projection) {
-                        let replaced_slices: Vec<_> = previous.iter().copied()
-                            .filter(|&(from, to)| from < replaced.1 && to > replaced.0).collect();
-                        let fragments = outside(&replaced_slices, replaced);
-                        signed(target, stamp, &version.image, Sign::Minus, &replaced_slices, true, entries);
-                        signed(target, stamp, &version.image, Sign::Plus, &fragments, true, entries);
+                        // Section merge cancels signs by the original assertion's exact key and source version.
+                        let slices = slices.get_or_insert_with(|| SliceReplacement::new(&previous, replaced));
+                        signed(target, stamp, &version.image, Sign::Minus, &slices.asserted, true, entries);
+                        signed(target, stamp, &version.image, Sign::Plus, &slices.surviving, true, entries);
                     } else {
                         signed(target, stamp, &version.image, Sign::Minus, &ended, version.remaining.is_empty(), entries);
                     }

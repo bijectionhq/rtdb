@@ -7106,3 +7106,9 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-fold-persisted --lib an_empty_checkpoint_keeps_the_exact_eager_batch_admission`.
 - At the freeze revision record the generated exact fence edit and floor IDs, then compare the runtime descriptor pins and canonical dedicated-turn, trust-only, Stage, reaction and receipt bytes against the dispatch result.
 - Qualify the startup matrix at adjacent and overlapping floors, including position-bound predecessor enrollment, exact-repeat and first-use cases, and protected root and log evidence across a floor advance.
+## PC-D20 Wave 4 · shared signed slice geometry
+
+- Written and unrun: `cargo test --locked -p rtdb-tx --lib text_slice_sections_match_primary_winners_through_repair_and_compaction` checks the inclusive cut across tied system times, exact file-repair bytes, independent source admission, expiry equality, and compaction after a second partial overwrite.
+- Qualify signed SQL apply and repair with `cargo test --locked -p rtdb-fold-persisted --lib index::sql::tests` and the existing embedded signed section controls with `cargo test --locked -p rtdb-embedded --lib memory::tests` in the qualification lane.
+- Run `ShellTests.test_signed_slice_replacement_mutants` in the final source-mutation pass. It covers inclusive overlap, retracting only an intersection, and reasserting unchanged fragments.
+- The full retained-source provenance, covered-absence, corpus activation and settlement parity obligations remain open in the PC-D20 implementation status.

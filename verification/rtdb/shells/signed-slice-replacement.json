@@ -1,0 +1,11 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/index/src/derive.rs"],
+      "require": {
+        "a slice replacement selects the original overlapping assertions and preserves their outside fragments": "(?s)impl SliceReplacement \\{\\s*fn new\\(previous: &\\[\\(i64, i64\\)\\], replaced: \\(i64, i64\\)\\) -> Self \\{\\s*let asserted: Vec<_> = previous\\.iter\\(\\)\\.copied\\(\\)\\s*\\.filter\\(\\|&\\(from, to\\)\\| from < replaced\\.1 && to > replaced\\.0\\)\\s*\\.collect\\(\\);\\s*let surviving = outside\\(&asserted, replaced\\);\\s*Self \\{ asserted, surviving \\}",
+        "original retractions and surviving fragments carry the source image at the replacing position": "(?s)let slices = slices\\.get_or_insert_with\\(\\|\\| SliceReplacement::new\\(&previous, replaced\\)\\);\\s*signed\\(target, stamp, &version\\.image, Sign::Minus, &slices\\.asserted, true, entries\\);\\s*signed\\(target, stamp, &version\\.image, Sign::Plus, &slices\\.surviving, true, entries\\);"
+      }
+    }
+  ]
+}

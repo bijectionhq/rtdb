@@ -1432,25 +1432,81 @@ mod tests {
     }
 
     #[test]
-    fn text_partial_retractions_cancel_by_key_and_version_in_compaction() {
-        use rtdb_index::section::Sign;
+    fn text_slice_sections_match_primary_winners_through_repair_and_compaction() {
+        use rtdb_index::section::{Sign, ValidSlice};
+        use rtdb_value::index_key::{ordered_place, prefix_range};
         use rtdb_typed::model::TextAnalyzer;
 
         let mut defined = parts();
         defined.def.columns[0].ty = ColumnType::Utf8;
         defined.def.indexes[0].kind = IndexKind::Text { column: "part".to_owned(), analyzer: TextAnalyzer::default(), filter_fields: Vec::new() };
         defined.def.valid_time = true;
+        defined.def.expires = true;
+        let key = section_key(&defined.def, "by_part", 0).unwrap();
         let mut original = row(b"a", b"");
-        original.columns.insert("part".to_owned(), Value::Utf8("foxes run".to_owned()));
+        original.columns.insert("part".to_owned(), Value::Utf8("fox".to_owned()));
         let mut update = original.clone();
-        update.columns.insert("part".to_owned(), Value::Utf8("owls wait".to_owned()));
-        let older = put(1, 1, &original);
+        update.columns.insert("part".to_owned(), Value::Utf8("owl".to_owned()));
+        update.expires = Some(40);
+        let mut older = put(1, 1, &original);
+        older.valid_time = Interval::from_micros(0, 30).unwrap();
         let mut newer = put(1, 2, &update);
+        newer.system_from = older.system_from;
         newer.valid_time = Interval::from_micros(10, 20).unwrap();
-        let entries = derive_rows(&defined, 0, Timestamp(10), vec![newer, older.clone()]).unwrap().into_values().next().unwrap();
-        let merged = Section::merge([Section::new(entries)], i64::MAX).unwrap();
+        let mut trim = event(1, 3, StoredOperation::Delete);
+        trim.valid_time = Interval::from_micros(5, 15).unwrap();
+
+        let history = vec![trim, newer, older];
+        let (first, replacement) = (version_of(&history[2]), version_of(&history[1]));
+        let targets = index_targets(&defined, 0, 30).collect::<Vec<_>>();
+        let mut held = Vec::new();
+        let mut applied = IndexDelta::new();
+        for event in history.iter().rev() {
+            let source = version_of(event);
+            let put = retained_image(&defined, 0, event).unwrap();
+            derive_event(&mut held, event, put, Some((source.version, source.system_from)), &targets, &mut applied);
+        }
+        let applied = Section::new(applied.remove(&key).unwrap());
+        let retained = derive_rows(&defined, 0, Timestamp(30), history.clone()).unwrap().remove(&key).unwrap();
+        assert_eq!(applied.encode(), Section::new(retained).encode());
+        let histories = BTreeMap::from([(history[0].iid, history.clone())]);
+        let derivation = TypedDerivation { cut_time: Timestamp(30), definitions: BTreeMap::from([(defined.def.table.clone(), defined)]) };
+        let repaired = history.iter().map(|event| {
+            derivation.derive(&key, std::slice::from_ref(event), &histories).unwrap()
+        }).collect::<Vec<_>>();
+        let repaired_bytes = Section::new(repaired.iter().flat_map(|run| run.entries().iter().cloned()).collect()).encode();
+        assert_eq!(applied.encode(), repaired_bytes);
+
+        let mask = EraseMask::default();
+        let first_only = BTreeSet::from([first]);
+        let window = ValidSlice { from: 0, to: 30 };
+        let mut prefix = ordered_place(b"home");
+        prefix.push(rtdb_index::projection::TEXT_DOCUMENT);
+        let range = prefix_range(prefix);
+        let selected = |sections: &[Section], cut, now, admitted: Option<&BTreeSet<VersionId>>| {
+            let read = IndexRead::new(sections, cut, &mask).with_admitted_versions(admitted);
+            let mut slices = read.scan_valid_slices(&range, window, now).map(|entry| {
+                let (_, slice) = ValidSlice::split(&entry.key).unwrap();
+                (slice.from, slice.to, entry.version)
+            }).collect::<Vec<_>>();
+            slices.sort_unstable();
+            slices
+        };
+        let after_trim = vec![(0, 5, first), (15, 20, replacement), (20, 30, first)];
+        for (cut, now, admitted, expected) in [
+            (0, 39, None, Vec::new()),
+            (1, 39, None, vec![(0, 30, first)]),
+            (2, 39, None, vec![(0, 10, first), (10, 20, replacement), (20, 30, first)]),
+            (2, 40, None, vec![(0, 10, first), (20, 30, first)]),
+            (2, 39, Some(&first_only), vec![(0, 10, first), (20, 30, first)]),
+            (3, 39, None, after_trim.clone()),
+        ] {
+            assert_eq!(selected(std::slice::from_ref(&applied), cut, now, admitted), expected);
+            assert_eq!(selected(&repaired, cut, now, admitted), expected);
+        }
+        let merged = Section::merge(repaired.iter().cloned(), 30).unwrap();
         assert!(merged.entries().iter().all(|entry| entry.sign == Sign::Plus));
-        assert!(merged.entries().iter().any(|entry| entry.version == version_of(&older)));
+        assert_eq!(selected(std::slice::from_ref(&merged), 3, 39, None), after_trim);
     }
 
     #[test]

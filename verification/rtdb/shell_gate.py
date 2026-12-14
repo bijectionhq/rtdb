@@ -365,6 +365,16 @@ OWNER_CODES = (
 
 
 class ShellTests(unittest.TestCase):
+    def test_signed_slice_replacement_mutants(self):
+        geometry = "a slice replacement selects the original overlapping assertions and preserves their outside fragments"
+        signs = "original retractions and surviving fragments carry the source image at the replacing position"
+        for law, original, mutant in (
+            (geometry, "from < replaced.1 && to > replaced.0", "from <= replaced.1 && to >= replaced.0"),
+            (signs, "Sign::Minus, &slices.asserted", "Sign::Minus, &ended"),
+            (signs, "Sign::Plus, &slices.surviving", "Sign::Plus, &version.remaining"),
+        ):
+            self.check_rejected_replacements("signed-slice-replacement", law, original, (mutant,))
+
     def test_scoped_text_corpus_mutants(self):
         rule = json.loads((RULES / "scoped-text-corpus.json").read_text())
         for law, original, mutant in (

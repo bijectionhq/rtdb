@@ -91,6 +91,8 @@ value PurgeLine {
 -- A stage starts after its pre-stage table rows are in retained files, so backfill and apply cover the whole place.
 -- Every later write derives signed entries for the staged model from the same before-image and timeline as the flat section.
 -- Maintained files, repaired files and pruning merges derive that generation with the same model.
+-- When an event overlaps an asserted valid slice, a projection that stores the row's valid slices retracts the entire asserted slice and asserts its surviving fragments.
+-- Both signs name the original source version and carry the replacing event's application coordinate.
 -- Activation checks the file catalog for missing sections before recording the cutover.
 -- Maintenance samples the signed flat section's admitted versions by stable row-identity priority within one place.
 -- The sample has bounded memory and its input order does not change it.
