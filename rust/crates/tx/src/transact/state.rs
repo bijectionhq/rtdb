@@ -518,24 +518,6 @@ impl TransactState {
         Ok(())
     }
 
-    /// Folds the metadata of home's global record at `version` that names no row on a shard other than home (SHARD-v1
-    /// V6), stamped at home's cut, `version` and `time`, the system time home's record took
-    /// ([`super::Metadata::fold_global`]).
-    pub fn fold_global(&mut self, metadata: &super::Metadata, version: u64, time: Timestamp) -> Result<()> {
-        if !metadata.folds_globally() {
-            return Ok(());
-        }
-        let meta = metadata.fold_global(&self.head.meta, version, time)?;
-        let index_changes = super::system_tables::meta_index_declaration_changes(&self.head.meta, &meta, version);
-        let mut head = self.head.clone().with_meta(Arc::new(meta));
-        if !index_changes.is_empty() {
-            head = head.with_declared_index_changes(&index_changes)?;
-        }
-        self.head = head;
-        Ok(())
-    }
-
-
     /// The last applied cut.
     pub fn cut(&self) -> Cut { head_cut(&self.head) }
 

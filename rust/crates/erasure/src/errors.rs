@@ -1,6 +1,6 @@
 //! The error codes this crate raises, each bound to its kind where it is declared.
 
-use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, Kind, UnavailableKind};
+use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, Kind, UnavailableKind, UnsupportedKind};
 
 pub const COLLECTION_DATABASE: Code = Code::new("rtdb/collection-database", Kind::Fault(FaultKind::Internal));
 pub const DISPOSAL_AWAIT: Code = Code::new("rtdb.reclaim/disposal-await", Kind::Busy(BusyKind::Busy));
@@ -17,6 +17,7 @@ pub const ERASURE_INCIDENT: Code = Code::new("rtdb.multi/erasure-incident", Kind
 pub const ERASURE_PATCH: Code = Code::new("rtdb.multi/erasure-patch", Kind::Fault(FaultKind::Internal));
 pub const LOST_ENDING: Code = Code::new("rtdb.reclaim/lost-ending", Kind::Fault(FaultKind::Internal));
 pub const NOT_DISPOSED: Code = Code::new("rtdb/not-disposed", Kind::Incorrect(IncorrectKind::NotDisposed));
+pub const OWNER_REFERENCE: Code = Code::new("rtdb.erasure/owner-reference", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const SEAL_UNAVAILABLE: Code =
     Code::new("rtdb.adapter/seal-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const SUCCESSOR_UNROOTED: Code = Code::new("rtdb.reclaim/successor-unrooted", Kind::Busy(BusyKind::Busy));

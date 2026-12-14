@@ -28,14 +28,6 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/entry.rs"
-      ],
-      "require": {
-        "a transaction's metadata folds on shards for definitions, hold releases, generation floors and fence edits": "pub\\s+fn\\s+folds_globally\\(&self\\)\\s+->\\s+bool\\s+\\{\\s*!self\\.defines\\.is_empty\\(\\)\\s+\\|\\|\\s*self\\.generation_floors\\.is_some\\(\\)\\s*\\|\\|\\s*self\\.fence_edits\\.is_some\\(\\)\\s*\\|\\|\\s*self\\.set_globals\\.is_some\\(\\)\\s*\\|\\|\\s*self\\.hold\\.as_ref\\(\\)\\.is_some_and\\(\\|hold\\|\\s+matches!\\(hold\\.command,\\s+ScopedHoldCommand::Release\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/errors.rs"
       ],
       "require": {

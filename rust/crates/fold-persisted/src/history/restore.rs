@@ -149,31 +149,6 @@ impl DbHead {
         Ok(self)
     }
 
-    /// This fold's global replica restored by home's `restore` (SHARD-v1 §8 "Restore", V6): the definitions go back to
-    /// what they were at the restore's cut, exactly as [`DbHead::restored`] takes them back, and everything else
-    /// stays. It is the restore of a shard whose own head is at or below the cap: the shard has no row or file to undo,
-    /// yet it applied home's global records after the cap, each stamped at home's version and time
-    /// ([`DbHead::apply_global`]), so the cut is home's, `(restore.position, restore.cap)`, and a catalog it changes
-    /// is changed at the restore's own version. The restore is recorded among the lineage's restores, as every shard and
-    /// home record it ([`Lineage::record_restore`]), with no cap and no pin: a version in its undone interval
-    /// `(position, at)` reads as undone here as on home ([`DbHead::check_not_undone`]), and the shard's next restore
-    /// names it as its predecessor.
-    pub fn restored_global_replica(&self, restore: RestoreRecord) -> Result<Self> {
-        let mut restored = self.clone();
-        let changed = rtdb_value::coord::Cut::new(self.index.cut.basis.database_id(), restore.at);
-        let index = restored.index_mut();
-        index.definitions.restore_replica(restore.position, changed);
-        index.global_generations.rewind(rtdb_value::coord::Version(restore.position));
-        index.owner_counters.rewind(rtdb_value::coord::Version(restore.position));
-        index.custody_edep.rewind(rtdb_value::coord::Version(restore.position));
-        index.text_epochs.rewind(rtdb_value::coord::Version(restore.position))?;
-        index.total_clearance = Default::default();
-        index.row_addresses.rewind(rtdb_value::coord::Version(restore.position));
-        index.staging = index.staging.without_pending();
-        index.fence_floors.0.reset_confirmations();
-        index.lineage.record_restore(restore);
-        Ok(restored)
-    }
 }
 
 impl Definitions {
@@ -183,14 +158,6 @@ impl Definitions {
         self.changed = Some(changed);
     }
 
-    /// The definitions a shard's global replica keeps for home's restore to `cap`: those set by `cap`, the catalog
-    /// changed at the restore's version `changed` only when the restore takes a definition back.
-    pub(crate) fn restore_replica(&mut self, cap: u64, changed: Basis) {
-        let definitions = definitions_set_by(&self.tables, cap);
-        if definitions != self.tables {
-            *self = Definitions { tables: definitions, changed: Some(changed) };
-        }
-    }
 }
 
 /// Each table's definitions set by `cap`, without the tables that had none then: what a restore keeps.
@@ -429,12 +396,6 @@ mod tests {
         assert_eq!(to_two.census_register(), &r3);
         assert_eq!(to_two.census_register_at(2), &r1);
 
-        assert_eq!(meta.restored_global_replica(Restore {
-            position: 0, cap: Timestamp(200), marker_commit: Some(Timestamp(200 + 1_000)), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
-        })?.census_register(), &r3);
-        assert_eq!(meta.restored_global_replica(Restore {
-            position: 0, cap: Timestamp(500), marker_commit: Some(Timestamp(500 + 1_000)), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
-        })?.census_register(), &r3);
         Ok(())
     }
 
@@ -512,8 +473,10 @@ mod tests {
         assert_eq!(restored.lineage().restores(), &[restore::<[u8; 16]>(300)]);
         assert_eq!(restored.lineage().id(), rtdb_keys::names::LineageId([1; 16]), "a restore in place keeps its fork family");
         let tied = at(9, 900).restored(restore(900))?;
-        assert_eq!(tied.lineage().restores()[0].position, 3);
-        assert_eq!(at(9, 900).restored(restore(901)).unwrap_err().code, crate::errors::RESTORE_PAST_HEAD);
+        assert_eq!(tied.lineage().inherited_cap(Version(10)), Some(ForkCap { at: 10, position: 3, system_time: Timestamp(900) }));
+        for invalid in [restore(901), Restore { position: 10, ..restore(300) }, Restore { at: 9, ..restore(300) }] {
+            assert_eq!(at(9, 900).restored(invalid).unwrap_err().code, crate::errors::RESTORE_PAST_HEAD);
+        }
         Ok(())
     }
 

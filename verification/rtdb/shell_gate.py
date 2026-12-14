@@ -6382,21 +6382,11 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
 
-    def test_an_idle_shard_records_home_s_restore(self):
-        shell = "shard-restore"
-        replica = "a replica restore records home's mark with the same eviction and kept name, and keeps the fork caps and pins"
+    def test_home_restore_records_and_chains_its_marker(self):
+        shell = "restore-chain"
         home = "home's restore records its mark, evicts past MAX_RESTORES with the kept name, and names the kept fork"
         push = "self.restores.push(Restore { position, cap, marker_commit, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change, previous_marker });"
-        recorded = "        index.lineage.record_restore(restore);\n        Ok(restored)\n    }"
         for law, original, replacement in (
-            (replica, recorded, "        Ok(restored)\n    }"),
-            (replica, recorded,
-             "        index.lineage.record_restore(restore);\n        index.lineage.caps.push(ForkCap { at: 0, position: 0, system_time: Timestamp::MIN });\n"
-             + "        Ok(restored)\n    }"),
-            (replica, "        let mut restored = self.clone();\n        let changed",
-             "        let mut restored = self.clone();\n        restored.index_mut().lineage.fork_pins = Default::default();\n        let changed"),
-            (replica, push, push.replace("Restore { position,", "Restore { position: position.min(at),")),
-            (replica, "        if self.restores.len() > MAX_RESTORES {", "        if false {"),
             (home, "        if self.restores.len() > MAX_RESTORES {", "        if false {"),
             (home, push, "let _ = kept;"),
             (home, "|| self.last_restore_marker().is_some_and(|last| restore.previous_marker != Some(last))", "|| false"),
@@ -6407,21 +6397,9 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_a_global_record_is_stamped_at_home_s_version_on_every_shard(self):
-        shell = "global-stamp"
+    def test_definition_lookups_use_the_head_and_requested_basis(self):
+        shell = "fold-meta"
         for law, original, replacement in (
-            ("a global fold is stamped at home's version and time and the shard's cut is put back",
-             "stamped.index_mut().cut = Cut { basis: Basis::new(self.index.cut.basis.database_id(), version), system_time: time };",
-             "stamped.index_mut().cut = self.index.cut;"),
-            ("a global fold is stamped at home's version and time and the shard's cut is put back",
-             "        next.index_mut().cut = self.index.cut;\n        Ok(next)", "        Ok(next)"),
-            ("a transaction's global metadata folds through apply_global at home's version and time, a hold only as a release",
-             "head.apply_global(version, time, |stamped| {", "head.apply_global(head.head().basis.position(), time, |stamped| {"),
-            ("a transaction's global metadata folds through apply_global at home's version and time, a hold only as a release",
-             "Some(HoldStep { command: command @ ScopedHoldCommand::Release { .. }, observed_at, floor })",
-             "Some(HoldStep { command, observed_at, floor })"),
-            ("the durable state folds a global transaction's metadata at home's version and time",
-             "metadata.fold_global(&self.head.meta, version, time)?", "metadata.fold_global(&self.head.meta, self.head.meta.head().basis.position(), time)?"),
             ("a lookup at the head reads unbounded and any other basis reads at itself",
              "if basis == self.index.cut.basis { Basis::new", "if basis >= self.index.cut.basis { Basis::new"),
             ("the head's table lookup goes through lookup_basis",
@@ -6429,16 +6407,6 @@ class ShellTests(unittest.TestCase):
              "self.index.definitions.definition(table, self.index.cut.basis)"),
             ("positional definition and table lookups go through lookup_basis",
              "self.index.definitions.tables(self.lookup_basis(basis))", "self.index.definitions.tables(basis)"),
-            ("a replica restore takes definitions back to home's cap and changes the catalog at the restore's version",
-             "definitions_set_by(&self.tables, cap);\n        if definitions",
-             "self.tables.clone();\n        if definitions"),
-            ("a replica restore takes definitions back to home's cap and changes the catalog at the restore's version",
-             "database_id(), restore.at);\n        let index = restored.index_mut();\n        index.definitions.restore_replica",
-             "database_id(), restore.position);\n        let index = restored.index_mut();\n        index.definitions.restore_replica"),
-            ("the speculative head folds a global transaction's metadata at home's version and time, durable and staged",
-             "metadata.fold_global(meta, version, time).map(Arc::new)", "metadata.fold_global(meta, meta.head().basis.position(), time).map(Arc::new)"),
-            ("the speculative head folds a global transaction's metadata at home's version and time, durable and staged",
-             "        self.durable.fold_global(metadata, version, time)?;\n", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -7728,10 +7696,6 @@ class ShellTests(unittest.TestCase):
              "| AnomalyCategory::NotFound | AnomalyCategory::Forbidden)"),
             ("a decided transaction's frame holds its transaction's entry alone",
              "                sections: entry,\n", "                sections: rtdb_history::Entry::default(),\n"),
-            ("a transaction's metadata folds on shards for definitions, hold releases, generation floors and fence edits",
-             "!self.defines.is_empty() || self.generation_floors.is_some()", "self.generation_floors.is_some()"),
-            ("a transaction's metadata folds on shards for definitions, hold releases, generation floors and fence edits",
-             "matches!(hold.command, ScopedHoldCommand::Release { .. })", "false"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -8735,23 +8699,13 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_a_restored_takes_every_shard_s_global_replica_back_to_the_cap(self):
-        shell = "replica-restore"
-        law0 = "apply_global folds at home's version and time and puts the shard's own cut back"
+    def test_home_definitions_are_stamped_at_the_fold_and_rewound_to_the_restore_cap(self):
+        shell = "restore-chain"
         law1 = 'a definition is set by a cap iff it has no time or one at or below the cap'
         law2 = 'a definition is stamped at the cut it is folded at'
         law3 = "home's restore keeps the definitions set by the cap"
-        law4 = 'a replica restore keeps the definitions set by the cap'
-        law5 = 'the global replica restore takes the definitions back and records the restore'
         law6 = 'definitions_set_by filters each history by set_by and drops empty tables'
-        law7 = 'an in-place restore is refused unless the record lies above the head, the position at or below it and the cap below its time'
-        law9 = 'the transaction state folds global metadata through apply_global'
-        law10 = 'the speculation folds global metadata through apply_global, durable and staged alike'
         for law, original, replacement in (
-            (law0, 'system_time: time };\n        let mut next = fold(&stamped)?;',
-             'system_time: self.index.cut.system_time };\n        let mut next = fold(&stamped)?;'),
-            (law0, '        let mut next = fold(&stamped)?;\n        next.index_mut().cut = self.index.cut;\n',
-             '        let mut next = fold(&stamped)?;\n'),
             (law1, 'self.system_time.is_none_or(|set| set <= time)',
              'self.system_time.is_none_or(|set| set < time)'),
             (law2, 'system_time: Some(head.system_time), definition,',
@@ -8760,20 +8714,11 @@ class ShellTests(unittest.TestCase):
              'basis: Basis::new(head.basis.database, 0), system_time: Some(head.system_time), definition,'),
             (law3, 'self.tables = definitions_set_by(&self.tables, cap);',
              'let _ = cap;'),
-            (law4, 'let definitions = definitions_set_by(&self.tables, cap);',
-             'let definitions = self.tables.clone();'),
-            (law5, 'index.definitions.restore_replica(restore.position, changed);\n',
-             'let _ = changed;\n'),
-            (law5, 'index.owner_counters.rewind(rtdb_value::coord::Version(restore.position));\n', ''),
-            (law5, 'index.row_addresses.rewind(rtdb_value::coord::Version(restore.position));\n', ''),
             (law6, '.filter(|defined| defined.basis.position() <= cap)',
              ''),
-            (law7, '|| position >= at || cap > head.system_time',
-             '|| cap > head.system_time'),
-            (law9, 'metadata.fold_global(&self.head.meta, version, time)?',
-             'metadata.fold_global(&self.head.meta, version, self.head.meta.head().system_time)?'),
-            (law10, 'metadata.fold_global(meta, version, time).map(Arc::new)',
-             'Ok(Arc::clone(meta))'),
+            ('an in-place restore requires a marker above the row fold, a position before the marker and a time at or below the row fold time',
+             'at <= head.basis.position() || position >= at || cap > head.system_time',
+             'at < head.basis.position() || position > at || cap >= head.system_time'),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -9560,47 +9505,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_references_between_databases_keep_what_their_referrers_reach_outside_home(self):
-        """SHARD-v2 R60 P1 §6: references written at split and merge, consulted by collections outside home, retired by tag."""
-        shell = "db-references"
+    def test_collection_refuses_a_stored_owner_reference(self):
+        shell = "reclaim-wiring"
         for law, original, replacement in (
-            ("a reference between databases never names its own owner (SHARD-v2 R60 P1 §6)",
-             "if reference.readers().any(|reader| reader == custodian) {", "if false {"),
-            ("every write of a reference is a tag-CAS with a fresh nonce, so a stale retirement never deletes it (SHARD-v2 R60 P1 §6)",
-             "nonce: Uuid::new_v4() })", "nonce: Uuid::nil() })"),
-            ("every write of a reference is a tag-CAS with a fresh nonce, so a stale retirement never deletes it (SHARD-v2 R60 P1 §6)",
-             "Some((_, tag)) => matches!(store.replace(entry.key(), &tag, bytes).await?, ReplaceOutcome::Replaced(_)),",
-             "Some(_) => true,"),
-            ("a reference is retired only under the tag it was judged at (SHARD-v2 R60 P1 §6)",
-             "Ok(store.delete_tagged(child_entry(custodian, REFERENCES, referrer)?.key(), tag).await?)",
-             "crate::passthrough::delete_missing_ok(store, child_entry(custodian, REFERENCES, referrer)?.key()).await.map(|()| true)"),
-            ("a birth refers its child to every owner database of the parent but itself (SHARD-v2 R60 P1 §4, §6)",
-             "reference(store, owner, CollectionReference { referrer: child, listing_catalog: None }).await?;", "let _ = owner;"),
-            ("a removed owner's lineage keeps no reference to it (SHARD-v2 R60 P1 §6)",
-             "for index in [CHILDREN, LOSSES, BIRTH_ROOTS, REFERENCES] {", "for index in [CHILDREN, LOSSES, BIRTH_ROOTS] {"),
-            ("a reference keeps what its referrer and the root of roots listing it reach, consulted only outside home (SHARD-v2 R60 P1 §6)",
-             "filter(|reference| reference.listing_catalog != Some(member))", "filter(|reference| reference.listing_catalog.is_none())"),
-            ("a reference keeps what its referrer and the root of roots listing it reach, consulted only outside home (SHARD-v2 R60 P1 §6)",
-             "                        successors.push(id);\n                    }\n                }\n            }\n        }\n",
-             "                    }\n                }\n            }\n        }\n"),
-            ("a reference consults its referrer and the database listing it (SHARD-v2 R60 P1 §6)",
-             "std::iter::once(self.referrer).chain(self.listing_catalog) }", "std::iter::once(self.referrer).chain(None) }"),
-            ("every collection projects the references to each member it reads (SHARD-v2 R60 P1 §6)",
-             "self.evidence.incoming_refs.insert(member, references.into_iter().map(|(reference, _)| {",
-             "let _: Vec<ReferenceReaders> = references.into_iter().map(|(reference, _)| {"),
-            ("every collection projects the references to each member it reads (SHARD-v2 R60 P1 §6)",
-             "listing_catalog: reference.listing_catalog", "listing_catalog: None"),
-            ("a disposal retires a reference only once its readers reach nothing the owner governs, its final retirement included (SHARD-v2 R60 P1 §6)",
-             "Some(batch) => probes.roots_disjoint(reader_roots, &batch).await,", "Some(_) => Ok(true),"),
-            ("a disposal retires a reference only once its readers reach nothing the owner governs, its final retirement included (SHARD-v2 R60 P1 §6)",
-             "if let Some(record) = collection.final_retirement(owner).await?", "if let Some(record) = None"),
-            ("a disposal retires a reference only once its readers reach nothing the owner governs, its final retirement included (SHARD-v2 R60 P1 §6)",
-             "if disjoint && probes.roots_disjoint(reader_roots, &keys).await?", "if disjoint"),
-            ("a disposal retires a reference only once its readers reach nothing the owner governs, its final retirement included (SHARD-v2 R60 P1 §6)",
-             "&& probes.reader_roots(reference.readers()).await? == captured", ""),
+            ("each member refuses owner references before projecting birth reach",
+             "refuse_owner_references(store, member).await?;", ""),
+            ("a stored owner reference causes the typed owner-reference refusal",
+             "if lineage::has_owner_references(store, owner).await? {", "if false {"),
+            ("disposal checks owner references before deregistering roots",
+             "refuse_owner_references(store, db_id).await?;\n        collection.delete_root_register(db_id).await?;",
+             "collection.delete_root_register(db_id).await?;\n        refuse_owner_references(store, db_id).await?;"),
+            ("the owner-reference probe reads the retired lineage directory and treats a listed entry as present",
+             'format!("{}/{}/references", Register::Lineage.root(), owner.simple())',
+             'format!("{}/{}/children", Register::Lineage.root(), owner.simple())'),
+            ("the owner-reference probe reads the retired lineage directory and treats a listed entry as present",
+             "if !page.entries.is_empty() { return Ok(true); }", "if !page.entries.is_empty() { return Ok(false); }"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
-
 
     def test_restore_and_fork_keep_the_content_cut(self):
         shell = "restore-fork-cut-t-regression"
@@ -19044,17 +18965,15 @@ class ShellTests(unittest.TestCase):
              "Some(0)\n    }\n\n\n    fn generation_floor"),
         )
 
-    def test_r94_placed_home_stream(self):
+    def test_r94_named_global_stream(self):
         shell = "named-global-stream"
         for law, original, mutant in (
             ("the existing single-log subscription uses the same generation register (SHARD-v2 section 9, R94)",
              "let page = head.fold().meta.named_global_changes_through(keys, floor, after, head.fold().applied_version())?;", "let page = todo!();"),
             ("the stream cursor takes the applied version and its restore incarnation (SHARD-v2 R60, R94)",
              "marker: Version(self.incarnation_at(through.0)),", "marker: Version(self.incarnation_at(self.head().basis.position())),"),
-            ("both Home restore fold forms remove the undone generations (SHARD-v2 R60, R94)",
+            ("the Home restore fold removes the undone generations (SHARD-v2 R60, R94)",
              "index.global_generations.rewind(rtdb_value::coord::Version(position));", ""),
-            ("both Home restore fold forms remove the undone generations (SHARD-v2 R60, R94)",
-             "index.global_generations.rewind(rtdb_value::coord::Version(restore.position));", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 

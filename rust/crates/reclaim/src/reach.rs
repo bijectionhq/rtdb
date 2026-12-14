@@ -1,5 +1,4 @@
-//! Pure synchronous reachability over projected roots, catalogs, birth references and references between databases
-//! (Pass D §2, §3.2, I05-57; SHARD-v2 R60 P1 §6).
+//! Pure synchronous reachability over projected roots, catalogs, birth references (Pass D §2, §3.2, I05-57).
 //!
 //! No `async`, no IO, and no `why`/`Explanation`/`PathStep`.
 
@@ -9,7 +8,7 @@ use rtdb_blob::key::ObjectKey;
 use uuid::Uuid;
 
 use crate::{
-    evidence::{BirthReference, CatalogRoot, ReferenceReaders},
+    evidence::{BirthReference, CatalogRoot},
     kernel_step,
 };
 
@@ -44,9 +43,6 @@ pub struct ReachEvidence {
     pub birth_historical_objects: BTreeMap<CatalogRoot, BTreeSet<ObjectKey>>,
     pub incoming_birth: BTreeMap<Uuid, BirthReference>,
     pub outgoing_births: BTreeMap<Uuid, Vec<BirthReference>>,
-    /// The references between databases to each projected member (SHARD-v2 R60 P1 §6): another database's catalog names objects
-    /// the member governs. Projected with the member's roots, as its birth edges are; empty for every database never placed.
-    pub incoming_refs: BTreeMap<Uuid, Vec<ReferenceReaders>>,
 }
 
 impl ReachEvidence {
@@ -130,20 +126,6 @@ pub fn reach(
                 }
             }
         }
-        // A reference between databases protects what the referrer's current roots reach, and those of the database whose root
-        // of roots lists the referrer, whatever the object is (SHARD-v2 R60 P1 §6). It is consulted only by a collection outside
-        // home: a reference whose referrer home's own root of roots lists is never consulted by home, whose roots already reach
-        // every image they list (SHARD-v2 §2).
-        if let Some(references) = evidence.incoming_refs.get(&member) {
-            for reference in references.iter().filter(|reference| reference.listing_catalog != Some(member)) {
-                for reader in reference.readers() {
-                    let id = member_id(&mut members, &mut ids, reader);
-                    if !kernel_step::is_visited(&visited, id) && !successors.contains(&id) {
-                        successors.push(id);
-                    }
-                }
-            }
-        }
     }
     Ok(None)
 }
@@ -221,57 +203,6 @@ mod tests {
         assert_eq!(reach(&evidence, CHILD, &key("birth-page"), ReachReaders::Live), Ok(None));
         assert_eq!(kept_covered_by_birth(&evidence, BIRTH, &[key("birth-page"), key("shared")]), Ok(true));
         assert_eq!(kept_covered_by_birth(&evidence, BIRTH, &[key("private")]), Ok(false));
-    }
-
-    const HOME: Uuid = Uuid::from_u128(10);
-    const GIVER: Uuid = Uuid::from_u128(11);
-    const RECEIVER: Uuid = Uuid::from_u128(12);
-    const HOME_ROOT: CatalogRoot = (HOME, 7, [7; 32]);
-    const RECEIVER_ROOT: CatalogRoot = (RECEIVER, 8, [8; 32]);
-
-    /// A merged giver whose files home composed and a split receiver still lists (SHARD-v2 R60 P1 §6).
-    fn referred() -> ReachEvidence {
-        let mut evidence = ReachEvidence::default();
-        evidence.member_roots.insert(GIVER, BTreeSet::new());
-        evidence.member_roots.insert(HOME, BTreeSet::from([HOME_ROOT]));
-        evidence.member_roots.insert(RECEIVER, BTreeSet::from([RECEIVER_ROOT]));
-        evidence.root_objects.insert(HOME_ROOT, BTreeSet::from([key("composed")]));
-        evidence.root_objects.insert(RECEIVER_ROOT, BTreeSet::from([key("split")]));
-        evidence.incoming_refs.insert(GIVER, vec![
-            ReferenceReaders { referrer: HOME, listing_catalog: None },
-            ReferenceReaders { referrer: RECEIVER, listing_catalog: Some(HOME) },
-        ]);
-        evidence
-    }
-
-    #[test]
-    fn a_reference_keeps_what_its_referrer_or_the_root_of_roots_listing_it_reaches_for_a_collection_outside_home() {
-        let evidence = referred();
-        assert_eq!(reach(&evidence, GIVER, &key("composed"), ReachReaders::OtherThan(GIVER)), Ok(Some(HOME)),
-            "a merged giver's disposal keeps the files home composed");
-        assert_eq!(reach(&evidence, GIVER, &key("split"), ReachReaders::OtherThan(GIVER)), Ok(Some(RECEIVER)),
-            "and those a split receiver still lists");
-        assert_eq!(reach(&evidence, GIVER, &key("gone"), ReachReaders::OtherThan(GIVER)), Ok(None),
-            "what no referrer reaches goes");
-        let mut retired = evidence.clone();
-        retired.incoming_refs.remove(&GIVER);
-        assert_eq!(reach(&retired, GIVER, &key("composed"), ReachReaders::OtherThan(GIVER)), Ok(None),
-            "without the reference the owner's collection does not see home");
-        let mut disposed = evidence.clone();
-        disposed.disposed.insert(HOME);
-        assert_eq!(reach(&disposed, GIVER, &key("composed"), ReachReaders::Live), Ok(None), "a disposed referrer is no live reader");
-    }
-
-    #[test]
-    fn home_never_consults_a_reference_whose_referrer_its_own_root_of_roots_lists() {
-        let mut evidence = referred();
-        evidence.incoming_refs.insert(HOME, vec![ReferenceReaders { referrer: RECEIVER, listing_catalog: Some(HOME) }]);
-        assert_eq!(reach(&evidence, HOME, &key("split"), ReachReaders::OtherThan(HOME)), Ok(None),
-            "home's own roots reach every image they list, so its collection reads no reference");
-        let mut unprojected = referred();
-        unprojected.member_roots.remove(&RECEIVER);
-        assert_eq!(reach(&unprojected, GIVER, &key("split"), ReachReaders::OtherThan(GIVER)), Err(MissingEvidence::MemberRoots(RECEIVER)),
-            "an unread referrer aborts, never reads as unreached");
     }
 
     #[test]

@@ -980,7 +980,8 @@ rule RefuseIncompatibleDefinition {
 -- A failed settlement leaves its counter discoverable and does not change any other counter.
 -- Retained revisions rewind with restore and retired histories expire with the retained history floor.
 
--- The named-global subscription reads the aligned applied stream, carrying its version and incarnation.
+-- The named-global subscription takes its cursor from the applied stream version and that version's incarnation.
+-- A restore advances that stream version and refuses a cursor from its previous incarnation even before another row batch.
 -- Restoring removes named generations above the surviving cut and changes the cursor incarnation at the marker.
 -- The aligned publication exposes the applied version and its generation history in one immutable value.
 -- A declared row bound keeps the parent's max, free and debt and the Home block's spent and headroom.

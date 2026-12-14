@@ -33,7 +33,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "disposal waits before removing objects or tags of any unresolved staging": "if\\s+self\\.fork_uploads_in_flight\\(db_id\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(\\(Collected::default\\(\\),\\s*DisposalProgress::Remaining\\s*\\{\\s*until:\\s*self\\.next_disposal_pass\\(\\)\\s*\\}\\)\\);\\s*\\}\\s*collection\\.delete_root_register\\(db_id\\)\\.await\\?;",
+        "disposal waits before removing objects or tags of any unresolved staging": "if\\s+self\\.fork_uploads_in_flight\\(db_id\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(\\(Collected::default\\(\\),\\s*DisposalProgress::Remaining\\s*\\{\\s*until:\\s*self\\.next_disposal_pass\\(\\)\\s*\\}\\)\\);\\s*\\}\\s*refuse_owner_references\\(store, db_id\\)\\.await\\?;\\s*collection\\.delete_root_register\\(db_id\\)\\.await\\?;",
         "the shared collection gate checks the exact child's staging custody": "async fn fork_uploads_in_flight\\(&self, db: Uuid\\) -> Result<bool> \\{\\s*self\\.storage\\.fork_staging\\(rtdb_store::register::Db\\(db\\)\\)\\?\\.has_writers\\(\\)\\.await\\s*\\}",
         "retirement keeps upload tags while fork staging is unresolved": "let keep_upload_tags = self\\.fork_uploads_in_flight\\(db\\)\\.await\\?;[\\s\\S]*?self\\.settle_records\\(&mut family, db, records, keep_upload_tags\\)\\.await\\?;"
       }

@@ -21,7 +21,7 @@
         "rust/crates/fold-persisted/src/history/restore.rs"
       ],
       "require": {
-        "both Home restore fold forms remove the undone generations (SHARD-v2 R60, R94)": "(?s)pub fn restored\\(.*?global_generations\\.rewind\\(rtdb_value::coord::Version\\(position\\)\\);.*?pub fn restored_global_replica\\(.*?global_generations\\.rewind\\(rtdb_value::coord::Version\\(restore\\.position\\)\\);"
+        "the Home restore fold removes the undone generations (SHARD-v2 R60, R94)": "(?s)pub fn restored\\(.*?global_generations\\.rewind\\(rtdb_value::coord::Version\\(position\\)\\);"
       }
     }
   ]

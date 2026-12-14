@@ -95,9 +95,8 @@ fn fence_floors_keep_the_head_across_all_restore_folds_and_reenroll_the_fork() -
         previous_marker: None,
     })?;
     let folded = head.fold(at(9, 900).basis, None, None, &entry, &base_inventory())?;
-    let installed = head.restored(restore.clone())?;
-    let replica = head.restored_global_replica(restore)?;
-    for current in [folded, installed, replica] {
+    let installed = head.restored(restore)?;
+    for current in [folded, installed] {
         assert_eq!(current.fence_incarnation().marker, Version(9));
         assert_eq!(
             current.fence_floors().get(FENCE),

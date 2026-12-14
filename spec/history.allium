@@ -500,6 +500,8 @@ rule RecordInPlaceRestore {
     -- An AsOf strictly after the cap's recorded time and before the marker's authenticated R127 commit instant refuses cut_undone with the surviving cap and marker.
     -- The marker instant is inclusive and admits the marker or a later eligible version.
     -- At or before the cap's time the search continues over the surviving prefix.
+    -- An in-place restore marker is above the row fold, and its selected version is below the marker.
+    -- The selected time may equal the row fold time.
     -- The cap and marker commit instant are independently signed, and the checkpoint retains both in the compact restore index after feed eviction.
     -- Head and Exact do not apply the AsOf time interval.
     -- R123b: a restore to the current head appends one Beacon at the next assigned version when it carries a client stamp.

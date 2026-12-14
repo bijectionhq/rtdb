@@ -19,8 +19,6 @@ use crate::history::{
     RestoreCoverage, Retention, TableSchema, keeps_group_counts,
 };
 use crate::census::LiveRows;
-#[cfg(test)]
-use crate::history::RestoreRecord;
 use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
 use crate::scoped_hold::{ScopedHold, ScopedHoldCommand};
 #[cfg(test)]
@@ -499,19 +497,6 @@ impl DbHead {
         Ok(next)
     }
 
-    /// Folds the metadata of home's global record at `version` on a shard other than home (SHARD-v1 V6) through `fold`,
-    /// stamped at home's cut `(version, time)`: a definition, or a hold release, carries the
-    /// version and the time home's own fold gives it, so a basis home issued, a read by time and a restore to a cap
-    /// judge it as home does. The shard's own cut stays where it is, and a lookup at it sees the fold
-    /// ([`DbHead::lookup_basis`]). Nothing calls this at N = 1; at the head's own version and time it is `fold` itself.
-    pub fn apply_global(&self, version: u64, time: Timestamp, fold: impl FnOnce(&Self) -> Result<Self>) -> Result<Self> {
-        let mut stamped = self.clone();
-        stamped.index_mut().cut = Cut { basis: Basis::new(self.index.cut.basis.database_id(), version), system_time: time };
-        let mut next = fold(&stamped)?;
-        next.index_mut().cut = self.index.cut;
-        Ok(next)
-    }
-
     fn require_limits(&self) -> Result<()> {
         require_limits(&self.index.limits, &self.index.definitions, &self.index.retention)
     }
@@ -537,11 +522,7 @@ impl DbHead {
         self.index.definitions.definition(table, self.lookup_basis(self.index.cut.basis)).filter(|definition| !definition.dropped)
     }
 
-    /// The basis a positional lookup of the metadata at `basis` reads at. A shard other than home folds each of home's
-    /// global records stamped at its version `vg` (V6, [`DbHead::apply_global`]), which may lie above the shard's own
-    /// cut, and folds it before any later version of its own. A lookup at the head reads the metadata as it stands, every
-    /// global record folded; one at any other version `b` reads what was set at or below `b`, home's records by home's
-    /// versions. Home stamps nothing above its head, so at home and at N = 1 a lookup reads what it read at `basis`.
+    /// The head lookup sees the installed definitions. Historical lookups use the requested basis.
     pub(crate) fn lookup_basis(&self, basis: Basis) -> Basis {
         if basis == self.index.cut.basis { Basis::new(basis.database_id(), u64::MAX) } else { basis }
     }
@@ -1150,85 +1131,6 @@ mod tests {
             Timestamp(9),
         ).unwrap_err();
         assert_eq!(regressed.code.name, "rtdb.census/moment-regressed");
-        Ok(())
-    }
-
-    /// SHARD-v1 V6: home's global record at `vg` folds on another shard stamped at home's cut, above the shard's own
-    /// head, which stays. A basis home issued compares with it as on home; a lookup at the shard's head sees it, and one
-    /// at a version below `vg` does not.
-    #[test]
-    fn a_global_record_is_stamped_at_home_s_version_and_seen_at_the_shard_s_head() -> Result<()> {
-        let table = TableRef::new("public", "t");
-        let shard = DbHead::genesis([1; 16]).advance(cut(2))?;
-        let defined = shard.apply_global(7, Timestamp(70), |stamped| stamped.define(table.clone(), BranchTable::default(), Timestamp::MIN))?;
-        assert_eq!(defined.head(), cut(2), "the shard's own cut stays");
-        assert_eq!(defined.definitions().defined_at(&table), Some(cut(7).basis));
-        assert_eq!(defined.definitions().changed_catalog(), Some(cut(7).basis));
-        assert!(defined.table(&table).is_some(), "the head sees every global record folded");
-        assert!(defined.definition(&table, cut(2).basis).is_some());
-        assert_eq!(defined.tables(cut(2).basis).count(), 1);
-        assert!(defined.definition(&table, cut(6).basis).is_none(), "a version below home's does not");
-        assert!(defined.definition(&table, cut(7).basis).is_some());
-        Ok(())
-    }
-
-    /// At N = 1 nothing folds a global record (V6). Folded at the head's own version and time, `apply_global` is home's
-    /// own fold, byte for byte, and a lookup at home's head reads what it read before.
-    #[test]
-    fn a_global_record_at_the_head_s_cut_folds_as_home_folds_it() -> Result<()> {
-        let table = TableRef::new("public", "t");
-        let bytes = |meta: &DbHead| meta.snapshots().unwrap();
-        let home = DbHead::genesis([1; 16]).advance(cut(4))?;
-        let define = |meta: &DbHead| meta.define(table.clone(), BranchTable::default(), Timestamp::MIN);
-        let at = home.advance(cut(5))?;
-        let applied = define(&at)?;
-        let global = at.apply_global(5, cut(5).system_time, define)?;
-        assert_eq!(bytes(&global), bytes(&applied));
-        assert_eq!(global.definitions().tables, applied.definitions().tables);
-        assert_eq!(applied.definition(&table, applied.head().basis),
-            applied.definitions().definition(&table, applied.head().basis), "home's lookups read as before");
-        Ok(())
-    }
-
-    /// SHARD-v1 V6, §8: a shard idle since before a restore's cap takes its global replica back to home's cut, its
-    /// records stamped at home's versions, and the catalog the restore changes is changed at the restore's own version.
-    #[test]
-    fn an_idle_shard_restores_its_global_replica_to_home_s_cut() -> Result<()> {
-        let table = TableRef::new("public", "t");
-        let shard = DbHead::genesis([1; 16]).advance(cut(2))?;
-        let defined = shard.apply_global(6, Timestamp(6), |stamped| stamped.define(table.clone(), BranchTable::default(), Timestamp::MIN))?;
-        let restored = defined.restored_global_replica(RestoreRecord {
-            position: 4, cap: Timestamp(4), marker_commit: Some(Timestamp(4 + 1_000)), at: 9, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
-        })?;
-        assert_eq!(restored.head(), cut(2), "the shard's own cut stays");
-        assert_eq!(restored.definitions().defined_at(&table), None);
-        assert_eq!(restored.definitions().changed_catalog(), Some(cut(9).basis));
-        Ok(())
-    }
-
-    /// SHARD-v1 V6, §8: every shard records home's restore among its lineage's restores, one idle since before the cap
-    /// too, at home's positions: a version in the undone interval `(position, at)` reads as undone there as on home, and
-    /// the next restore must name it as its predecessor.
-    #[test]
-    fn an_idle_shard_records_home_s_restore_in_its_lineage() -> Result<()> {
-        let restore = |at, previous_marker| RestoreRecord {
-            position: 4, cap: Timestamp(4), marker_commit: Some(Timestamp(at as i64 + 1_000)), at, through: at, root: [9; 32], kept: None, scope_change: None, previous_marker,
-        };
-        let shard = DbHead::genesis([1; 16]).advance(cut(2))?;
-        assert!(shard.check_not_undone(6).is_ok(), "nothing is undone before the restore");
-        let restored = shard.restored_global_replica(restore(9, None))?;
-        assert_eq!(restored.head(), cut(2), "the shard's own cut stays");
-        assert_eq!(restored.last_restore_marker(), Some(rtdb_value::coord::Version(9)));
-        for position in [1, 2, 4, 9, 10] {
-            assert!(restored.check_not_undone(position).is_ok(), "{position} is not undone");
-        }
-        for position in [5, 6, 8] {
-            assert_eq!(restored.check_not_undone(position).unwrap_err().code.name, rtdb_value::error::CUT_UNDONE, "{position} is undone");
-        }
-        // The shard's next restore, in place once it wrote after the cap, chains to home's as home's does.
-        let wrote = restored.advance(cut(10))?;
-        assert_eq!(wrote.restored(restore(12, None)).unwrap_err().code.name, "rtdb/restore-chain");
-        assert_eq!(wrote.restored(restore(12, Some(9)))?.last_restore_marker(), Some(rtdb_value::coord::Version(12)));
         Ok(())
     }
 }

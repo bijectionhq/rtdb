@@ -556,6 +556,7 @@
    "rtdb.erasure/disposed-mark-lost",
    "rtdb.erasure/erase-retired",
    "rtdb.erasure/erase-staging-held",
+   "rtdb.erasure/owner-reference",
    "rtdb.erasure/purge-archive",
    "rtdb.error/busy",
    "rtdb.error/busy-basis-ahead",
@@ -1773,8 +1774,6 @@
    "rtdb/database-closed",
    "rtdb/database-ended",
    "rtdb/database-exists",
-   "rtdb/database-reference",
-   "rtdb/database-reference-format",
    "rtdb/date-time-parse",
    "rtdb/decimal-metadata",
    "rtdb/decimal-precision",
@@ -15851,6 +15850,13 @@
     "serde.variant SystemOrigin::Reclaim"
    ],
    "reason": "Retire shard movement error codes and the standalone runtime bound movement mutation"
+  },
+  {
+   "names": [
+    "error.code rtdb/database-reference",
+    "error.code rtdb/database-reference-format"
+   ],
+   "reason": "S3-R11 retires the placed owner-reference mechanism and refuses a stored entry with rtdb.erasure/owner-reference."
   }
  ]
 }

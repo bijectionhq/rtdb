@@ -24,7 +24,7 @@ use rtdb_tx::{
     decide::{DecisionContext, Dispatched, WriteContext, dispatch_request, read_keys as dispatch_read_keys},
     request::{PublicationDecision, Request},
     transact::{
-        Decision, Frame, HeadState, Lookup, Metadata, PreparedAppend,
+        Decision, Frame, HeadState, Lookup, PreparedAppend,
         Receipt, ResolvedTransact, WriteAuthority, GuardedWrite, TransactState,
         TransactionRecord, TxKey, read_keys_for_write,
     },
@@ -287,18 +287,6 @@ impl SpeculativeHead {
         self.next_generation();
         self.durable.fold_control(&fold)?;
         self.update_staged_meta(|meta| fold(meta.as_ref()).map(Arc::new))
-    }
-
-    /// Folds the metadata of home's global record at `version` that names no row on a shard other than home, stamped at
-    /// home's cut, `version` and `time` (SHARD-v1 V6, [`rtdb_tx::transact::TransactState::fold_global`]), into the
-    /// durable head and into the metadata every staged decision publishes.
-    pub fn fold_global(&mut self, metadata: &Metadata, version: u64, time: Timestamp) -> Result<()> {
-        if !metadata.folds_globally() {
-            return Ok(());
-        }
-        self.next_generation();
-        self.durable.fold_global(metadata, version, time)?;
-        self.update_staged_meta(|meta| metadata.fold_global(meta, version, time).map(Arc::new))
     }
 
     fn update_staged_meta(&mut self, update: impl Fn(&Arc<DbHead>) -> Result<Arc<DbHead>>) -> Result<()> {

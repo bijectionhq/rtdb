@@ -566,11 +566,9 @@ async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decisi
     // `exact` and every caller of it but a claim refuse a basis above the head as before.
     assert_eq!(state::exact(&reads, cut, basis(10)).unwrap_err().code.name, "rtdb/unknown-basis");
 
-    // Home's restore to 5 at 11, folded as a replica restore: a basis in `(5, 11)` is refused before any lookup, on the
-    // path across shards and on one shard's; 5 itself is not undone.
-    let restored = head.meta.restored_global_replica(RestoreRecord {
-        position: 5, cap: Timestamp(20), marker_commit: Some(Timestamp(20 + 1_000)), at: 11, through: 11, root: [0; 32], kept: None, scope_change: None, previous_marker: None,
-    }).unwrap();
+    let restored = head.meta.restored(RestoreRecord {
+        position: 5, cap: Timestamp(10), marker_commit: Some(Timestamp(1_010)), at: 11, through: 10, root: [0; 32], kept: None, scope_change: None, previous_marker: None,
+    })?;
     for position in [7, 10] {
         assert_eq!(state::claim_cut(&restored, &reads, cut, basis(position)).unwrap_err().code.name, rtdb_value::error::CUT_UNDONE, "{position}");
     }
@@ -876,9 +874,8 @@ fn an_ordered_erase_replays_text_corrections_without_the_masked_versions() -> Re
     Ok(())
 }
 
-/// A scoped hold release is shipped to every shard without gating a shard grant (SHARD-v1 V6).
 #[test]
-fn a_hold_release_gates_no_grant_and_is_folded_on_shards() -> Result<()> {
+fn a_hold_release_has_a_hold_edit_and_a_transaction_batch() -> Result<()> {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let head = HeadState::empty(
@@ -912,7 +909,6 @@ fn a_hold_release_gates_no_grant_and_is_folded_on_shards() -> Result<()> {
         }),
         ..Default::default()
     })?;
-    assert!(release.folds_globally());
     let retention = entry_of(release)?;
     {
         use rtdb_fold_persisted::{history::ScopedHoldEdit, sections::TxBatch};

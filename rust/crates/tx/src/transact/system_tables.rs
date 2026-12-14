@@ -48,29 +48,6 @@ pub(super) fn write_declarations(
     Ok(())
 }
 
-/// The side-index declaration additions/updates (`Some`) and drops (`None`) implied by moving from
-/// `before` to `after` at transaction position `position`.
-pub(super) fn meta_index_declaration_changes(
-    before: &DbHead,
-    after: &DbHead,
-    position: u64,
-) -> BTreeMap<(TableRef, String), Option<IndexDeclaration>> {
-    let empty = BranchTable::default();
-    let mut changes = BTreeMap::new();
-    let before_basis = before.head().basis;
-    let after_basis = after.head().basis;
-    for (table, definition) in after.tables(after_basis) {
-        let previous = before.definition(table, before_basis).unwrap_or(&empty);
-        changes.extend(index_declaration_changes(table, previous, definition, position));
-    }
-    for (table, previous) in before.tables(before_basis) {
-        if after.definition(table, after_basis).is_none() {
-            changes.extend(index_declaration_changes(table, previous, &empty, position));
-        }
-    }
-    changes
-}
-
 /// The side-index declaration additions/updates (`Some`) and drops (`None`) implied by moving
 /// `table` from `previous` to `definition` at transaction position `position`.
 pub(super) fn index_declaration_changes(

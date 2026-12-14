@@ -81,7 +81,7 @@ fn folds_a_batch_once_and_preserves_every_amount_at_a_restore_cap() {
 }
 
 #[test]
-fn both_head_restore_paths_rewind_counters_to_the_selected_version() -> Result<()> {
+fn a_head_restore_rewinds_counters_to_the_selected_version() -> Result<()> {
     use crate::history::restore::Restore;
     use rtdb_value::coord::{Cut, TimedCut};
 
@@ -106,17 +106,12 @@ fn both_head_restore_paths_rewind_counters_to_the_selected_version() -> Result<(
         previous_marker: None,
     };
 
-    for restored in [
-        head.restored(restore.clone())?,
-        head.restored_global_replica(restore)?,
-    ] {
-        let page =
-            restored.owner_counter_page(TENURE, Version(3), Timestamp(20), Timestamp(20), None);
-        assert_eq!(page.counters.len(), 1);
-        assert_eq!(page.counters[0].address.key, add(1, 8).key);
-        assert_eq!(page.counters[0].revision, Version(1));
-        assert_eq!(page.counters[0].amount, 8);
-    }
+    let restored = head.restored(restore)?;
+    let page = restored.owner_counter_page(TENURE, Version(3), Timestamp(20), Timestamp(20), None);
+    assert_eq!(page.counters.len(), 1);
+    assert_eq!(page.counters[0].address.key, add(1, 8).key);
+    assert_eq!(page.counters[0].revision, Version(1));
+    assert_eq!(page.counters[0].amount, 8);
     Ok(())
 }
 

@@ -491,88 +491,16 @@ pub async fn birth_root_references(store: &UnitStore, parent: Uuid) -> Result<BT
     Ok(roots)
 }
 
-const REFERENCES: &str = "references";
-const REFERENCE_FORMAT: u8 = 2;
-
-/// A reference between databases (SHARD-v2 R60 P1 §6): the catalog of `referrer` names objects whose collection another
-/// database, the reference's owner, governs. A split receiver names its giver's files by reference, a merge composes the
-/// giver's files into home's catalog, and a birth at N > 1 composes the roots of every owner database of its parent. The
-/// owner's collection keeps every object it governs that `referrer`'s current roots reach, and those of `listing_catalog`, the database
-/// whose root of roots lists `referrer`'s catalog (home's, for a shard's own database that home lists), while the reference
-/// stands. A database never placed writes none.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CollectionReference {
-    pub referrer: Uuid,
-    pub listing_catalog: Option<Uuid>,
-}
-
-impl CollectionReference {
-    /// The databases whose current roots this reference consults: the referrer, then the one that lists it.
-    pub fn readers(&self) -> impl Iterator<Item = Uuid> + '_ { std::iter::once(self.referrer).chain(self.listing_catalog) }
-}
-
-/// One stored reference: the reference, and a fresh nonce, so every write of it changes the stored object's tag and a
-/// retirement judged before a rewrite never deletes it ([`retire_reference`]).
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct StoredReference {
-    reference: CollectionReference,
-    nonce: Uuid,
-}
-
-/// Records `reference` to `custodian` (SHARD-v2 R60 P1 §6), before the catalog of its referrer that names `custodian`'s objects is
-/// durable: a split's receiver, before the `Place`; home, before a merge's `Place`; a birth's child, before its catalog. Every
-/// write replaces the stored reference with a fresh nonce, so a collection that judged the reference retirable before this
-/// write fails to delete it. A database never refers to itself.
-pub async fn reference(store: &UnitStore, custodian: Uuid, reference: CollectionReference) -> Result<()> {
-    if reference.readers().any(|reader| reader == custodian) {
-        return Err(Anomaly::from_code(crate::errors::DATABASE_REFERENCE, "A database never refers to itself"));
-    }
-    let entry = child_entry(custodian, REFERENCES, reference.referrer)?;
+/// Probes the retired owner-reference directory without opening its entries.
+pub async fn has_owner_references(store: &UnitStore, owner: Uuid) -> Result<bool> {
+    let directory = ObjectKey::new(format!("{}/{}/references", Register::Lineage.root(), owner.simple()))?;
+    let mut next = None;
     loop {
-        let body = serde_json::to_vec(&StoredReference { reference, nonce: Uuid::new_v4() }).map_err(|_| malformed())?;
-        let bytes = framed(REFERENCE_FORMAT, &body);
-        let written = match store.get_tagged(entry.key()).await? {
-            None => matches!(store.create(entry.key(), bytes).await?, CreateOutcome::Created(_)),
-            Some((_, tag)) => matches!(store.replace(entry.key(), &tag, bytes).await?, ReplaceOutcome::Replaced(_)),
-        };
-        if written { return Ok(()); }
+        let page = store.list_register_page(&directory, next.as_ref(), 1).await?;
+        if !page.entries.is_empty() { return Ok(true); }
+        next = page.next;
+        if next.is_none() { return Ok(false); }
     }
-}
-
-/// Records, before the child's catalog is durable, that a birth at N > 1 composed the roots of each of `owners`, the owner
-/// databases of the parent (SHARD-v2 R60 P1 §4, §6): one reference from `child` to each, so each owner's collection, which
-/// runs outside the child's lineage, keeps what the child's roots reach. Nothing for an empty `owners`, which is every birth
-/// of a parent never placed, so N = 1 writes nothing.
-pub async fn reference_owners(store: &UnitStore, child: Uuid, owners: impl IntoIterator<Item = Uuid>) -> Result<()> {
-    for owner in owners.into_iter().collect::<BTreeSet<_>>() {
-        if owner != child {
-            reference(store, owner, CollectionReference { referrer: child, listing_catalog: None }).await?;
-        }
-    }
-    Ok(())
-}
-
-/// The references to `custodian` that stand, each with the tag of its stored object, which [`retire_reference`] deletes under.
-pub async fn incoming_references(store: &UnitStore, custodian: Uuid) -> Result<Vec<(CollectionReference, Tag)>> {
-    let mut references = Vec::new();
-    for referrer in indexed_with_limit(store, custodian, REFERENCES, REACH_ENTRIES).await? {
-        let Some((bytes, tag)) = store.get_tagged(child_entry(custodian, REFERENCES, referrer)?.key()).await? else { continue };
-        let body = unframed(&bytes, REFERENCE_FORMAT, crate::errors::DATABASE_REFERENCE_FORMAT, "A reference between databases")?;
-        let stored: StoredReference = serde_json::from_slice(body).map_err(|_| malformed())?;
-        if stored.reference.referrer != referrer {
-            return Err(malformed());
-        }
-        references.push((stored.reference, tag));
-    }
-    Ok(references)
-}
-
-/// Retires the reference of `referrer` to `custodian`, read under `tag`, once the referrer's roots reach nothing `custodian` governs
-/// (SHARD-v2 R60 P1 §6). False where it was written again since: a split, merge or birth naming `custodian`'s objects anew stands.
-pub async fn retire_reference(store: &UnitStore, custodian: Uuid, referrer: Uuid, tag: &Tag) -> Result<bool> {
-    Ok(store.delete_tagged(child_entry(custodian, REFERENCES, referrer)?.key(), tag).await?)
 }
 
 /// Finds the catalog a sharing child was born on. An unflushed loss may inherit the same catalog as its predecessor.
@@ -833,7 +761,7 @@ pub async fn edges(store: &UnitStore, parent: Uuid) -> Result<ForkEdges> {
 /// Removes `database`'s active lineage, retaining any founder placement flag.
 pub async fn remove(store: &UnitStore, database: Uuid) -> Result<()> {
     manifest(database).remove(store).await?;
-    for index in [CHILDREN, LOSSES, BIRTH_ROOTS, REFERENCES] {
+    for index in [CHILDREN, LOSSES, BIRTH_ROOTS] {
         for child in indexed(store, database, index).await? {
             crate::passthrough::delete_missing_ok(store, child_entry(database, index, child)?.key()).await?;
         }
@@ -1116,35 +1044,5 @@ mod tests {
         let birth = lineage(&store, successor).await.unwrap().born_of.unwrap();
         assert_eq!((birth.database, birth.birth, birth.source_through), (lost, Birth::DeclaredLoss, 7));
         assert_eq!(loss_links(&store, [lost]).await.unwrap(), BTreeSet::from([(lost, successor)]));
-    }
-
-    #[tokio::test]
-    async fn a_reference_between_databases_stands_until_retired_under_its_tag_and_a_rewrite_outlives_a_stale_retirement() {
-        // SHARD-v2 R60 P1 §6: split (receiver -> giver, via home), merge (home -> giver), birth (child -> every owner).
-        let store: Arc<UnitStore> = Arc::new(crate::memory::units());
-        let [home, giver, receiver, child, other] = [1, 2, 3, 4, 5].map(Uuid::from_u128);
-        assert!(incoming_references(store.as_ref(), giver).await.unwrap().is_empty(), "N = 1: no database is referred to");
-        let split = CollectionReference { referrer: receiver, listing_catalog: Some(home) };
-        reference(store.as_ref(), giver, split).await.unwrap();
-        reference(store.as_ref(), giver, CollectionReference { referrer: home, listing_catalog: None }).await.unwrap();
-        reference_owners(store.as_ref(), child, [giver, other, child]).await.unwrap();
-        let standing: BTreeSet<Uuid> = incoming_references(store.as_ref(), giver).await.unwrap().into_iter()
-            .map(|(reference, _)| reference.referrer).collect();
-        assert_eq!(standing, BTreeSet::from([receiver, home, child]));
-        assert!(incoming_references(store.as_ref(), child).await.unwrap().is_empty(), "a birth never refers a child to itself");
-        assert_eq!(reference(store.as_ref(), home, CollectionReference { referrer: receiver, listing_catalog: Some(home) }).await.unwrap_err().code.name,
-            crate::errors::DATABASE_REFERENCE.name, "a database never refers to itself");
-
-        let tag_of = |references: Vec<(CollectionReference, Tag)>, referrer| references.into_iter()
-            .find(|(reference, _)| reference.referrer == referrer).map(|(_, tag)| tag).unwrap();
-        let stale = tag_of(incoming_references(store.as_ref(), giver).await.unwrap(), receiver);
-        reference(store.as_ref(), giver, split).await.unwrap();
-        assert!(!retire_reference(store.as_ref(), giver, receiver, &stale).await.unwrap(),
-            "a retirement judged before the reference was written again does not delete it");
-        let fresh = tag_of(incoming_references(store.as_ref(), giver).await.unwrap(), receiver);
-        assert!(retire_reference(store.as_ref(), giver, receiver, &fresh).await.unwrap());
-        assert!(incoming_references(store.as_ref(), giver).await.unwrap().iter().all(|(reference, _)| reference.referrer != receiver));
-        remove(store.as_ref(), giver).await.unwrap();
-        assert!(incoming_references(store.as_ref(), giver).await.unwrap().is_empty(), "a removed owner keeps no reference");
     }
 }

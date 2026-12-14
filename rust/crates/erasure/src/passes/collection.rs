@@ -23,7 +23,7 @@ use crate::storage::{DisposalStep, ErasureStorage};
 use rtdb_store::ObjectRead;
 use super::reach::{BirthEdges, CatalogRoot};
 use rtdb_reclaim::{
-    BirthReference, ClaimEvidence, ClaimantKind, Claims, Coverage, ReferenceReaders, KeepReason, MissingEvidence, ReachEvidence,
+    BirthReference, ClaimEvidence, ClaimantKind, Claims, Coverage, KeepReason, MissingEvidence, ReachEvidence,
     ReachReaders, RemovalDecision, RootSet,
 };
 use std::{
@@ -435,7 +435,6 @@ impl<'a> Reachability<'a> {
         self.evidence.member_roots.clear();
         self.evidence.incoming_birth.clear();
         self.evidence.outgoing_births.clear();
-        self.evidence.incoming_refs.clear();
         let roots = self.roots.clone();
         self.project_member(db, self.disposed, roots).await
     }
@@ -446,23 +445,16 @@ impl<'a> Reachability<'a> {
         self.evidence.birth_historical_objects.clear();
     }
 
-    /// Projects one member: its birth references both ways, the references between databases to it (SHARD-v2 R60 P1 §6) and
-    /// whether it is disposed, then its current roots, which mark it projected for the kernel.
+    /// Projects a member's birth references, disposal state and current roots.
+    /// The member's roots mark it projected for the kernel.
     async fn project_member(&mut self, member: Uuid, disposed: bool, roots: BTreeSet<CatalogRoot>) -> Result<()> {
         let store = self.reclamation.storage.store().as_ref();
-        let references = lineage::incoming_references(store, member).await?;
+        refuse_owner_references(store, member).await?;
         let incoming = lineage::incoming_birth_catalog(store, member).await?;
         let outgoing = lineage::live_birth_catalogs(store, member).await?;
         // Each inspected root or birth may add one membership to each of the candidate's three probes.
-        // Each database reference can add at most two members to the kernel frontier.
-        let entries = 1 + 4 * (roots.len() + usize::from(incoming.is_some()) + outgoing.len())
-            + 2 * references.len();
+        let entries = 1 + 4 * (roots.len() + usize::from(incoming.is_some()) + outgoing.len());
         self.graph_entries = admit_reach_entries(self.graph_entries, entries)?;
-        if !references.is_empty() {
-            self.evidence.incoming_refs.insert(member, references.into_iter().map(|(reference, _)| {
-                ReferenceReaders { referrer: reference.referrer, listing_catalog: reference.listing_catalog }
-            }).collect());
-        }
         if let Some((owner, (at, digest))) = incoming {
             self.evidence.incoming_birth.insert(member, BirthReference { database: owner, root: (owner, at, digest) });
         }
@@ -504,32 +496,6 @@ impl<'a> Reachability<'a> {
             }
         }
         Ok(())
-    }
-
-    /// Walks the member's current catalogs and its durable retirement records to completion or positive evidence.
-    async fn visit_governed<F>(&self, owner: Uuid, mut visit: impl FnMut(ObjectKey) -> F + Send) -> Result<bool>
-    where F: Future<Output = Result<bool>> + Send,
-    {
-        let collection = CollectionRecords::new(self.reclamation.storage.store().as_ref());
-        for &(owner, through, digest) in &self.roots {
-            if !visit_catalog_objects(self.reclamation.storage, &[db_root(owner, through, digest)], false, &self.probes.cache, &mut visit).await? {
-                return Ok(false);
-            }
-        }
-        let records = collection.retirement_records(owner).await?;
-        futures::pin_mut!(records);
-        while let Some(record) = records.next().await {
-            let (_, record) = record?;
-            for object in record.retired {
-                if !visit(object.key().clone()).await? { return Ok(false); }
-            }
-        }
-        if let Some(record) = collection.final_retirement(owner).await? {
-            for object in record.retired {
-                if !visit(object.key().clone()).await? { return Ok(false); }
-            }
-        }
-        Ok(true)
     }
 
     /// The kernel's removal decision for `key` of `db` over this pass's evidence and coverage.
@@ -601,27 +567,6 @@ impl<'a> BranchProbes<'a> {
         Ok(found)
     }
 
-    async fn reader_roots(&self, readers: impl IntoIterator<Item = Uuid, IntoIter: Send> + Send) -> Result<BTreeSet<CatalogRoot>> {
-        let store = self.storage.store().as_ref();
-        let collection = CollectionRecords::new(store);
-        let mut roots = BTreeSet::new();
-        for reader in readers {
-            let observed = current_roots(store, reader, collection.is_disposed(reader).await?).await?;
-            admit_reach_entries(roots.len(), observed.len())?;
-            roots.extend(observed);
-        }
-        Ok(roots)
-    }
-
-    async fn roots_disjoint(&self, roots: &BTreeSet<CatalogRoot>, keys: &BTreeSet<ObjectKey>) -> Result<bool> {
-        if keys.is_empty() { return Ok(true); }
-        for &root in roots {
-            if self.catalog_matches(root, false, |object| keys.contains(object)).await? {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
 }
 
 impl BirthEdges for BranchProbes<'_> {
@@ -647,6 +592,13 @@ fn admit_reach_entries(held: usize, additional: usize) -> Result<usize> {
 }
 
 /// The database's own current roots, including registered roots and open edges.
+async fn refuse_owner_references(store: &UnitStore, owner: Uuid) -> Result<()> {
+    if lineage::has_owner_references(store, owner).await? {
+        return Err(Anomaly::from_code(crate::errors::OWNER_REFERENCE, "The database has a retired owner reference"));
+    }
+    Ok(())
+}
+
 async fn current_roots(store: &UnitStore, member: Uuid, disposed: bool) -> Result<BTreeSet<CatalogRoot>> {
     let records = CollectionRecords::new(store);
     let manifest = lineage::lineage(store, member).await?;
@@ -814,6 +766,7 @@ impl Reclamation<'_> {
             Disposal::Undisposed => {}
         }
         if let Some(final_record) = records.final_retirement(db).await? {
+            refuse_owner_references(store, db).await?;
             let lineage = lineage::lineage(store, db).await?;
             if !lineage.has_live_children() && lineage.edges.is_empty() {
                 records.write_tombstone(db, lineage.parent(), final_record.ending).await?;
@@ -1313,10 +1266,9 @@ impl Reclamation<'_> {
         if self.fork_uploads_in_flight(db_id).await? {
             return Ok((Collected::default(), DisposalProgress::Remaining { until: self.next_disposal_pass() }));
         }
+        refuse_owner_references(store, db_id).await?;
         collection.delete_root_register(db_id).await?;
-        // A reference between databases that reaches nothing this database governs no longer holds it (SHARD-v2 R60 P1 §6).
         let mut family = Reachability::of(self, db_id).await?;
-        self.retire_references(&mut family, db_id).await?;
         let mut collected = self.settle_records(&mut family, db_id, collection.retirements(db_id).await?, false).await?;
         if let Some(final_record) = collection.final_retirement(db_id).await? {
             let final_collected = self.settle_final_retirement(&mut family, db_id, &final_record, false).await?;
@@ -1360,38 +1312,6 @@ impl Reclamation<'_> {
             ancestor = rtdb_unit_store::crypt::lineage::lineage(store, live).await?.parent();
         }
         Ok((collected, progress))
-    }
-
-    /// Retires a tagged reference only when all of its readers' current roots are disjoint from the member's governed objects.
-    async fn retire_references(&self, family: &mut Reachability<'_>, owner: Uuid) -> Result<()> {
-        const PROBE_KEYS: usize = 1024;
-        let store = self.storage.store().as_ref();
-        let references = lineage::incoming_references(store, owner).await?;
-        if references.is_empty() {
-            return Ok(());
-        }
-        let probes = &family.probes;
-        for (reference, tag) in references {
-            let captured = probes.reader_roots(reference.readers()).await?;
-            let reader_roots = &captured;
-            let mut keys = BTreeSet::new();
-            let disjoint = family.visit_governed(owner, |object| {
-                keys.insert(object);
-                let batch = (keys.len() == PROBE_KEYS).then(|| std::mem::take(&mut keys));
-                async move {
-                    match batch {
-                        Some(batch) => probes.roots_disjoint(reader_roots, &batch).await,
-                        None => Ok(true),
-                    }
-                }
-            }).await?;
-            if disjoint && probes.roots_disjoint(reader_roots, &keys).await?
-                && probes.reader_roots(reference.readers()).await? == captured
-            {
-                lineage::retire_reference(store, owner, reference.referrer, &tag).await?;
-            }
-        }
-        family.refresh(owner).await
     }
 
     async fn certified_leaf_birth_release(
@@ -1449,6 +1369,7 @@ impl Reclamation<'_> {
     }
 
     async fn write_disposal_record(&self, db_id: Uuid, ending: DisposalEnd) -> Result<()> {
+        refuse_owner_references(self.storage.store().as_ref(), db_id).await?;
         let retired = self.ended_reach(db_id).await?;
         let record = FinalRetirement::from_keys(db_id, ending, retired)?;
         CollectionRecords::new(self.storage.store().as_ref()).write_final_retirement(&record).await
@@ -1483,6 +1404,7 @@ impl Reclamation<'_> {
             Disposal::Disposing => return Ok(self.dispose_pass(db_id, None).await?.0),
             Disposal::Absent | Disposal::Undisposed => {}
         }
+        refuse_owner_references(store, db_id).await?;
         if !collection.has_final_retirement(db_id).await? {
             let rooted = SuccessorRooted::read(store, self.storage.domain_name(), lost).await?;
             self.release(rooted).await?;
@@ -1504,7 +1426,10 @@ impl Reclamation<'_> {
         match disposal(store, db_id).await? {
             Disposal::Absent if !lineage::exists(store, db_id).await? => Ok(()),
             Disposal::Disposing => Ok(()),
-            Disposal::Absent | Disposal::Undisposed => self.record_loss_release(db_id).await,
+            Disposal::Absent | Disposal::Undisposed => {
+                refuse_owner_references(store, db_id).await?;
+                self.record_loss_release(db_id).await
+            }
         }
     }
 
@@ -1650,6 +1575,7 @@ impl Reclamation<'_> {
             tracing::warn!(database = %db_id, "A swept database's stored generations are not certified, so its key series stays");
             return Ok((0, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
         }
+        refuse_owner_references(store, db_id).await?;
         let reference = lineage::incoming_birth_catalog(store, db_id).await?;
         let parent = tombstone.parent();
         if parent.is_none() && lineage_secrets::is_founder(store, db_id).await? {

@@ -118,14 +118,6 @@ impl Metadata {
         }
     }
 
-    /// Whether a shard other than home folds any of it as home's global record (SHARD-v1 V6): a definition, a released
-    /// hold, raised generation floors, fence edits or global generations.
-    pub fn folds_globally(&self) -> bool {
-        !self.defines.is_empty() || self.generation_floors.is_some() || self.fence_edits.is_some()
-            || self.set_globals.is_some()
-            || self.hold.as_ref().is_some_and(|hold| matches!(hold.command, ScopedHoldCommand::Release { .. }))
-    }
-
     /// Sets `definition` of `table`, after the definitions it already sets.
     pub(crate) fn define(&mut self, table: TableRef, definition: BranchTable) {
         self.defines.push((table, definition));
@@ -156,30 +148,6 @@ impl Metadata {
             head = head.with_custody_edep(stamp)?;
         }
         Ok(head)
-    }
-
-    /// Folds what of it names no row into `head` as a shard other than home folds home's global record (SHARD-v1 V6),
-    /// stamped at home's cut, the record's `version` and the `time` it took ([`DbHead::apply_global`]): its definitions
-    /// with no history floor, a released hold, generation floors and fence edits. A retained hold names a row, which the shard that
-    /// holds the row folds with the record's rows.
-    pub fn fold_global(&self, head: &DbHead, version: u64, time: Timestamp) -> Result<DbHead> {
-        head.apply_global(version, time, |stamped| {
-            let mut head = stamped.with_table_definitions(&self.defines, Timestamp::MIN)?;
-            if let Some(HoldStep { command: command @ ScopedHoldCommand::Release { .. }, observed_at, floor }) = &self.hold {
-                head = head.hold(command.clone(), *observed_at, *floor, None)?;
-            }
-            if let Some(raised) = self.generation_floors() {
-                head = head.with_generation_floors(raised);
-            }
-            if let Some(edits) = self.fence_edits() {
-                let folded = edits.fold(head.fence_floors(), head.head().basis.version())?;
-                head = head.with_fence_floors(folded.register);
-            }
-            if let Some(changes) = &self.set_globals {
-                head = head.with_set_globals(changes)?;
-            }
-            Ok(head)
-        })
     }
 
     /// Its owners' sections as staging builds them, over the history floor `floor` of the head it stages over and

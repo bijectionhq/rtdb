@@ -574,10 +574,7 @@ mod tests {
             staged_side_indexes: BTreeMap::new(),
             ..definition
         };
-        let head = head.apply_global(2, at(2).system_time, |stamped| {
-            stamped.define(table, definition, Timestamp::MIN)
-        }).unwrap();
-        assert_eq!(head.head().basis, at(1).basis);
+        let head = head.advance(at(2)).unwrap().define(table, definition, Timestamp::MIN).unwrap();
         assert!(SqlDerivation::at(&head, &snapshot, at(2).basis.version(), at(2).system_time, None).unwrap().maintains(&key));
         assert!(declarations_at(&head, at(1).basis.version()).is_empty());
         assert_eq!(declarations_at(&head, at(2).basis.version()), [activated]);

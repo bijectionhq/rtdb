@@ -198,7 +198,7 @@ mod tests {
             position: 1, cap: Timestamp(1), marker_commit: Some(Timestamp(1 + 1_000)), at: 3, through: 2, root: [4; 32],
             kept: None, scope_change: None, previous_marker: None,
         };
-        let restored = loaded.restored(rewind.clone()).unwrap();
+        let restored = loaded.restored(rewind).unwrap();
         assert_eq!(restored.named_generation(key, Version(3)), Some(Version(1)));
         let refusal = restored.named_global_changes_through(&keys, Version(0), Some(page.cursor), Version(3)).unwrap_err();
         assert_eq!(refusal.kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::IncarnationChanged));
@@ -207,7 +207,6 @@ mod tests {
         let kept = restored.named_global_changes_through(&keys, Version(0), Some(from_cap), Version(3)).unwrap();
         assert_eq!(kept.cursor, start);
         assert!(kept.changes.is_empty());
-        assert_eq!(loaded.restored_global_replica(rewind).unwrap().named_generation(key, Version(3)), Some(Version(1)));
         let child = DbHead::fork_child(&loaded, database, [2; 16], 2, Some(at(1)), ForkEdge {
             predecessor: crate::catalog::database_id(uuid::Uuid::from_bytes(database)), through: rtdb_value::coord::Lsn(2), evidence: [5; 32],
         }, HeadLimits::default());

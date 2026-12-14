@@ -96,6 +96,31 @@
       "require": {
         "the transaction folds each definition in order and checks the register limits after each definition": "for\\s+\\(table,\\s+definition\\)\\s+in\\s+defines\\ \\{\\s+next\\.index_mut\\(\\)\\.fold_table_definition\\(table\\.clone\\(\\),\\s+definition\\.clone\\(\\),\\s+floor\\)\\?;\\s+next\\.require_limits\\(\\)\\?;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/meta/fold_meta.rs"
+      ],
+      "require": {
+        "a lookup at the head reads unbounded and any other basis reads at itself": "pub\\(crate\\)\\s*fn\\s*lookup_basis\\(&self,\\s*basis:\\s*Basis\\)\\s*->\\s*Basis\\s*\\{\\s*if\\s*basis\\s*==\\s*self\\.index\\.cut\\.basis\\s*\\{\\s*Basis::new\\(basis\\.database_id\\(\\),\\s*u64::MAX\\)\\s*\\}\\s*else\\s*\\{\\s*basis\\s*\\}\\s*\\}",
+        "the head's table lookup goes through lookup_basis": "pub\\s*fn\\s*table\\(&self,\\s*table:\\s*&TableRef\\)\\s*->\\s*Option<&BranchTable>\\s*\\{\\s*self\\.index\\.definitions\\.definition\\(table,\\s*self\\.lookup_basis\\(self\\.index\\.cut\\.basis\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/meta/fold_meta.rs"
+      ],
+      "require": {
+        "positional definition and table lookups go through lookup_basis": "self\\.index\\.definitions\\.definition\\(table,\\s*self\\.lookup_basis\\(basis\\)\\)[\\s\\S]*?self\\.index\\.definitions\\.tables\\(self\\.lookup_basis\\(basis\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/read.rs"
+      ],
+      "require": {
+        "a read's definitions go through lookup_basis": "self\\.head\\.meta\\.definitions\\(\\)\\.tables\\(self\\.head\\.meta\\.lookup_basis\\(self\\.cut\\.basis\\)\\)[\\s\\S]*?self\\.head\\.meta\\.definitions\\(\\)\\.definition\\(table,\\s*self\\.head\\.meta\\.lookup_basis\\(self\\.cut\\.basis\\)\\)"
+      }
     }
   ]
 }
