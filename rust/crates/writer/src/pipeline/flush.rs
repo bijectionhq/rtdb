@@ -624,7 +624,7 @@ impl FlushWriter<'_> {
         let event = CatalogEvent::Publish(record.clone());
         let resident = self.database.state().transactions.head().make_event_resident(&event).await?;
         rtdb_tx::typed::derive::TypedProjections.check_section_publication(&resident, &self.database.buffers, &record).await?;
-        self.database.seat.health.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident.clone())?;
+        self.database.seat.phase.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident.clone())?;
         let at = {
             let state = self.database.state();
             state.stream.version(next(state.head)?)?
@@ -633,7 +633,7 @@ impl FlushWriter<'_> {
         let kernel = rtdb_tx::request::Request::Publication(PublicationRequest::new(record.clone(), planned.clone()));
         let cut = resident.cut();
         let decision = {
-            let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
+            let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
             writer.pipeline.durable_mut().rebase(resident)?;
             let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
             let context = rtdb_tx::decide::DecisionContext::for_kernel(
@@ -797,7 +797,7 @@ impl FlushWriter<'_> {
         // No `SketchesDropped` can precede a root cut with nothing appended, so the root clears the sketches the head
         // cannot encode itself. Nothing replays to this root and compares: a reader opens from it.
         let cleared = self.database.state().transactions.head().without_pending_sketches();
-        self.database.seat.health.ready_mut().ok_or_else(no_writer)?.transactions.rebase(cleared)?;
+        self.database.seat.phase.ready_mut().ok_or_else(no_writer)?.transactions.rebase(cleared)?;
         let state = self.database.state();
         let through = state.stream.version(end)?;
         let head = state.transactions.head();
@@ -914,7 +914,7 @@ impl FlushRead<'_> {
 
     /// The root a writer plans jobs at: its newest published one.
     pub fn job_root(&self) -> Option<JobRoot> {
-        let writer_epoch = self.database.seat.epoch?;
+        let writer_epoch = self.database.seat.phase.epoch()?;
         self.database.state().newest_root()
             .map(|root| JobRoot::covering(
                 root.root_publish.frontier.0, root.root_publish.through.0, root.root_publish.root,
@@ -992,7 +992,7 @@ impl FlushRead<'_> {
     /// Where this writer's publications seal their objects: in the database's fork family, tagged with its writer epoch.
     /// A database seated under no writer epoch has no publications (Pass L invariant 11): refused `rtdb/no-writer`.
     pub fn publications(&self) -> Result<Publications> {
-        Ok(self.publications_under(self.database.seat.epoch.ok_or_else(no_writer)?))
+        Ok(self.publications_under(self.database.seat.phase.epoch().ok_or_else(no_writer)?))
     }
 
     /// Like [`Self::publications`], tagged with `writer_epoch`: a cold restore cuts its root under the head's version with no
@@ -1007,7 +1007,7 @@ impl FlushRead<'_> {
     /// A cut freezes the applied head after pending transactions have settled.
     pub(super) fn settled_for_flush(&self, writer_epoch: AppendAuthority) -> Result<bool> {
         let state = self.database.state();
-        let writer = self.database.write_state.writer.as_ref().filter(|writer| writer.writer_epoch.epoch == writer_epoch.epoch).ok_or_else(no_writer)?;
+        let writer = self.database.seat.phase.writer().filter(|writer| writer.writer_epoch.epoch == writer_epoch.epoch).ok_or_else(no_writer)?;
         Ok(writer.acknowledged == state.head && writer.pipeline.in_flight() == 0)
     }
 

@@ -1009,7 +1009,7 @@ async fn row_retries_need_an_available_durable_prefix() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    writer.seat.health = Health::Unavailable(None);
+    writer.seat.phase.fail(|_| Health::Unavailable(None));
     let claims = VerifiedClaims::default();
     let request = put(1, 1, "unavailable");
 
@@ -1033,7 +1033,7 @@ async fn grouped_witnessed_writes_take_successive_grant_versions_and_times() {
     let mut writer = cell.writer(DATABASE, 1).await;
     let predecessor = writer.apply_transaction(&put(1, 1, "prior")).await.unwrap();
     cell.at(10_000);
-    let speculation = writer.write_state.writer.as_ref().unwrap();
+    let speculation = writer.seat.phase.writer().unwrap();
     let first = speculation.next;
     let upper = speculation.keeper_time.witness().await.unwrap().upper();
     let time = upper.max(predecessor.system_time.next().unwrap());
@@ -1121,7 +1121,7 @@ async fn a_durable_row_retry_is_answered_before_parking_refuses_admission() {
     let request = put(1, 1, "original");
     let original = writer.apply_transaction(&request).await.unwrap();
     let before = writer.db_log.head().await.unwrap();
-    writer.seat.parking = true;
+    writer.seat.phase.begin_parking().unwrap();
 
     let retry = writer.apply_transaction(&request).await.unwrap();
     assert_eq!(retry, Receipt { replayed: true, ..original });

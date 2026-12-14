@@ -8,9 +8,9 @@ use super::{WriterCore, admission::Admission, seat::Health};
 impl WriterCore {
     pub(super) fn require_locally_clear(&self) -> Result<()> {
         Admission::require_clear(&self.seat.admission, Db(self.options.database))?;
-        match &self.seat.health {
-            Health::Regressed { error, .. } => Err(error.clone()),
-            Health::Unloaded | Health::Ready(_) | Health::Unavailable(_) => Ok(()),
+        match self.seat.phase.regressed() {
+            Some(error) => Err(error.clone()),
+            None => Ok(()),
         }
     }
 
@@ -25,7 +25,6 @@ impl WriterCore {
     /// Withdraws the writer and records equivocation evidence on the seat so the acting cell
     /// persists quarantine without the writer reading or writing control registers (Pass C §3.4).
     pub(super) async fn quarantine_writer(&mut self, held: Option<BatchSeal>, sent: BatchSeal) {
-        self.seat.epoch = None;
         self.writes().withdraw_writer();
         self.clear_exact_mirror();
         let seat = self.db_log.seat().expect("an equivocated append has a seat").clone();
@@ -40,11 +39,10 @@ impl WriterCore {
                 held: held.map(bytes),
                 sent: bytes(sent),
             });
-            let prefix = self.seat.health.take_ready();
-            self.seat.health = Health::Unavailable(prefix);
+            self.seat.phase.fail(Health::Unavailable);
             self.seat.admission.quarantined = true;
         }
-        self.seat.mark_handed_off();
+        self.seat.phase.hand_off();
         drop(seat.writer.withdraw().await);
     }
 }

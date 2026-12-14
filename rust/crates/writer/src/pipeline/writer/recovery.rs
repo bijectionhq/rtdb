@@ -2,6 +2,7 @@
 
 use super::*;
 use super::super::quarantine::WriterEquivocation;
+use super::super::seat::WriterMode;
 
 impl Writes<'_> {
     pub(super) async fn append_failed(&mut self, error: AttemptError) -> Anomaly {
@@ -40,19 +41,19 @@ impl Writes<'_> {
         }
         let local_expired_reset = expired
             && self.database.db_log.seat().is_some_and(|seat| seat.stand().fence_seen())
-            && self.database.seat.health.prefix().is_some();
-        let stream = self.database.seat.health.prefix().and_then(|state| {
+            && self.database.seat.phase.prefix().is_some();
+        let stream = self.database.seat.phase.prefix().and_then(|state| {
             let local_unsent_reset = unsent
                 && self.database.db_log.seat().is_some_and(|seat| {
                     let stand = seat.stand();
                     !stand.fence_seen() && !stand.unknown_seen()
                 })
-                && self.database.write_state.writer.as_ref().is_some_and(|writer| {
-                    !writer.recovering && writer.acknowledged == state.head && writer.writer_epoch.epoch >= state.epoch
+                && self.database.seat.phase.serving().is_some_and(|writer| {
+                    writer.acknowledged == state.head && writer.writer_epoch.epoch >= state.epoch
                 });
             (local_expired_reset || local_unsent_reset).then_some(state.stream)
         });
-        if let Some(writer) = &mut self.database.write_state.writer {
+        if let Some(writer) = self.database.seat.phase.writer_mut() {
             tracing::debug!(database = %self.database.options.database, epoch = ?writer.writer_epoch.epoch,
                 refusal = %anomaly.code.name, "Recovering the log writer after an interrupted write");
             writer.pipeline.withdraw();
@@ -65,7 +66,8 @@ impl Writes<'_> {
                 writer.next = next_lsn;
                 Some(())
             });
-            writer.recovering = resumed.is_none();
+            let mode = if resumed.is_some() { WriterMode::Serving } else { WriterMode::Recovering };
+            self.database.seat.phase.set_mode(mode);
         }
         if pressure || definite { anomaly } else { interrupted(anomaly) }
     }
@@ -81,9 +83,10 @@ impl Writes<'_> {
 
     pub(in crate::pipeline) async fn recover_writer(&mut self) -> Result<()> {
         Box::pin(async move {
-        let Some(writer) = self.database.write_state.writer.as_ref().filter(|writer| writer.recovering) else {
+        if !self.database.seat.phase.recovering() {
             return Ok(());
-        };
+        }
+        let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
         let writer_epoch = writer.writer_epoch;
         let acknowledged = writer.acknowledged;
         self.database.require_authority(writer_epoch)?;
@@ -95,7 +98,6 @@ impl Writes<'_> {
         }
         // A recovering writer reads the head under its own writer epoch: a fenced or ended log refuses it.
         let Some(head) = self.database.db_log.fresh_head().await.and_then(|head| head.held_at(writer_epoch.epoch)).map_err(super::super::segment_log_error)? else {
-            self.database.seat.epoch = None;
             self.withdraw_writer();
             return Err(no_writer());
         };
@@ -109,17 +111,17 @@ impl Writes<'_> {
         self.database.open_automatic_expiry().await?;
         self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
         self.database.write_view().keep_full_evidence_packs(writer_epoch, head).await?;
-        let state = self.database.seat.health.prefix().ok_or_else(no_writer)?;
         if head < acknowledged {
             // The writer acknowledged commits the log no longer holds.
             self.withdraw_writer();
             return Err(rtdb_log::segment_log::log_head_regressed(head, acknowledged));
         }
+        let state = self.database.seat.phase.prefix().ok_or_else(no_writer)?;
         if state.epoch > writer_epoch.epoch || acknowledged.0.saturating_add(1) < state.floor.0 {
             self.withdraw_writer();
             return Err(no_writer());
         }
-        if let Some(gate) = self.database.write_state.writer.as_ref().and_then(|writer| writer.hold_gate.as_ref()) {
+        if let Some(gate) = self.database.seat.phase.writer().and_then(|writer| writer.hold_gate.as_ref()) {
             gate.settle_recovered(head).await?;
         }
         let stream = state.stream;
@@ -129,15 +131,17 @@ impl Writes<'_> {
         });
         if reload {
             let pipeline = self.database.write_view().new_pipeline()?;
-            let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
+            let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
             writer.pipeline = pipeline;
             writer.next = next(head)?;
             writer.sequencer.resume(stream.version(head)?);
             writer.acknowledged = head;
-            writer.recovering = false;
+            self.database.seat.phase.set_mode(WriterMode::Serving);
             return Ok(());
         }
-        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
+        let buffers = Arc::clone(&self.database.buffers);
+        let record_facts = self.database.db_log.record_facts();
+        let (state, writer) = self.database.seat.phase.writing_mut().ok_or_else(no_writer)?;
         for (offset, record) in state.records.iter().enumerate() {
             let position = state.floor.0 + offset as u64;
             if position <= acknowledged.0 {
@@ -145,9 +149,9 @@ impl Writes<'_> {
             }
             let logical = stream.version(Lsn(position))?.0;
             let sections = &state.entry_sections[offset];
-            if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, self.database.db_log.record_facts())? {
+            if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, record_facts)? {
                 let record = TransactionRecord::Tx(tx);
-                writer.pipeline.recover_decoded(&self.database.buffers, logical, record).await?;
+                writer.pipeline.recover_decoded(&buffers, logical, record).await?;
             } else {
                 for anchor in control_anchors(record, sections, logical) {
                     anchor.apply(&mut writer.pipeline)?;
@@ -167,7 +171,7 @@ impl Writes<'_> {
         if writer.pipeline.durable().cut() == state.transactions.cut() {
             writer.pipeline.durable_mut().rebase(state.transactions.head().clone())?;
         }
-        writer.recovering = false;
+        self.database.seat.phase.set_mode(WriterMode::Serving);
         Ok(())
         }).await
     }

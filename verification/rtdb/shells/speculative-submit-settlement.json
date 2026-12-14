@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/writer/src/pipeline/writer/submission.rs"],
       "require": {
-        "the queued retry joins a deciding key before any fresh basis check": "(?s)async fn stage_batch\\(.*?for work in queued \\{\\s*let key = work\\.key\\(\\);\\s*if keys\\.contains\\(&key\\) \\{\\s*stage_distinct_batch\\(database, staged, joined, std::mem::take\\(&mut distinct\\)\\)\\.await;\\s*keys\\.clear\\(\\);\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*if database\\.write_state\\.writer\\.as_ref\\(\\)\\.is_some_and\\(\\|writer\\| writer\\.pipeline\\.is_deciding\\(&key\\.key, key\\.namespace\\)\\) \\{\\s*joined\\.0\\.entry\\(key\\)\\.or_default\\(\\)\\.push\\(work\\);"
+        "the queued retry joins a deciding key before any fresh basis check": "(?s)async fn stage_batch\\(.*?for work in queued \\{\\s*let key = work\\.key\\(\\);\\s*if keys\\.contains\\(&key\\) \\{\\s*stage_distinct_batch\\(database, staged, joined, std::mem::take\\(&mut distinct\\)\\)\\.await;\\s*keys\\.clear\\(\\);\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*if database\\.seat\\.phase\\.writer\\(\\)\\.is_some_and\\(\\|writer\\| writer\\.pipeline\\.is_deciding\\(&key\\.key, key\\.namespace\\)\\) \\{\\s*joined\\.0\\.entry\\(key\\)\\.or_default\\(\\)\\.push\\(work\\);"
       }
     },
     {

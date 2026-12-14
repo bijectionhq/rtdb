@@ -120,7 +120,6 @@ impl SeatLifecycle<'_> {
             seat.stand().mark_fenced();
             let (fenced, recovered) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
                 seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
-            self.database.seat.epoch = None;
             self.database.writes().withdraw_writer();
             if fenced != end {
                 return Err(tail_moving());
@@ -148,7 +147,6 @@ impl SeatLifecycle<'_> {
                 seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
             Ok(FencedForMove { version, writer: seat.segment().genesis.writer, end })
         }.await;
-        self.database.seat.epoch = None;
         self.database.writes().withdraw_writer();
         if fenced.is_ok() {
             self.database.seat.unseat();
@@ -168,7 +166,7 @@ impl SeatLifecycle<'_> {
         &mut self, parked: ColdParked, prepared: Option<ParkControl>,
     ) -> Result<Versioned<Head>> {
         let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
-        self.database.seat.seat_opened.ok_or_else(no_writer)?;
+        self.database.seat.phase.opened().ok_or_else(no_writer)?;
         let published = (parked.root.root_publish.through.0, parked.root.root_publish.root);
         let version = super::seat::seat_version(&seat).await?;
         let writer_epoch = AppendAuthority { epoch: rtdb_value::coord::WriterEpoch(version.0) };

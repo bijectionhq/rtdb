@@ -108,9 +108,9 @@ impl Forks<'_> {
                 rtdb_lineage::lineage::root_edge(store, parent, child, through.0, root).await?;
             }
             let previous_marker = point.head.meta.last_restore_marker();
-            let at_lsn = self.database.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?.next;
+            let at_lsn = self.database.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?.next;
             let at_version = self.database.state().stream.version(at_lsn)?;
-            let previous = self.database.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?
+            let previous = self.database.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?
                 .pipeline.grant_predecessor_time();
             let time = assign_restore_commit(previous, self.database.census_moment().await?)?;
             let restore = Restore {
@@ -253,7 +253,7 @@ impl Forks<'_> {
         &mut self, log: &DatabaseLog, ordinary_log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange,
         custody_edep: Option<u64>,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
-        if self.database.write_state.writer.is_some() {
+        if self.database.seat.phase.writer().is_some() {
             return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE, "An awake writer restores with restore_to"));
         }
         if scope.database != log.database().into_bytes() || scope.pool != log.db.pool.name.as_str() || scope.cell != log.db.cell.as_str() {
@@ -456,7 +456,7 @@ impl Forks<'_> {
         }
         let stored = rtdb_fold_core::digest::stored_frame_digest(&accepted);
         let digest = rtdb_log::segment_log::commitment::frame_digest(&accepted)?;
-        let state = self.database.seat.health.ready_mut().ok_or_else(rtdb_log::no_writer)?;
+        let state = self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?;
         state.apply_log(&self.database.db_log, at, entry, charge).await?;
         state.read_back(stored, digest);
 
@@ -631,7 +631,7 @@ impl Forks<'_> {
         }
         let stored = rtdb_fold_core::digest::stored_frame_digest(&accepted);
         let digest = rtdb_log::segment_log::commitment::frame_digest(&accepted)?;
-        let state = self.database.seat.health.ready_mut().ok_or_else(rtdb_log::no_writer)?;
+        let state = self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?;
         state.apply_log(&self.database.db_log, at, entry, charge).await?;
         state.read_back(stored, digest);
         let (hot, segment, keeper_chain) = match recovered {

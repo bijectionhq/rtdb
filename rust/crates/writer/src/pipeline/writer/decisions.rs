@@ -16,7 +16,7 @@ impl WriteView<'_> {
     /// before it publishes its files.
     pub(super) fn admit_resolution(&self) -> Result<Admission> {
         self.database.require_admitted(RequestKind::Erasure)?;
-        if self.database.seat.health.prefix().is_none() {
+        if self.database.seat.phase.prefix().is_none() {
             return Err(no_writer());
         }
         self.reserve_unpublished(std::iter::empty(), 0, Throttle::Never)
@@ -32,11 +32,11 @@ impl WriteView<'_> {
     }
 
     pub(super) fn require_available_for_admission(&self) -> Result<()> {
-        if self.database.seat.parking {
+        if self.database.seat.phase.parking() {
             return Err(Anomaly::from_code(crate::errors::PARKING,
                 "The database is parking and admits no new batch"));
         }
-        if self.database.seat.health.prefix().is_none() {
+        if self.database.seat.phase.prefix().is_none() {
             return Err(no_writer());
         }
         Ok(())
@@ -58,12 +58,12 @@ impl Writes<'_> {
     async fn apply_resolution_once(&mut self, resolution: &FamilyResolution) -> Result<Receipt> {
         let mut admission = self.database.write_view().admit_resolution()?;
         let authority = self.database.authority()?;
-        let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
+        let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
         let witnessed = writer.keeper_time.witness().await?;
         let census_moment = self.database.census_moment_at(witnessed.upper()).await?;
         let stream = self.database.state().stream;
         let family_mask_read = self.database.family_hold_mask_read();
-        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
+        let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::OPEN)?;
         let kernel = Request::Resolve(resolution.clone());
         let (head, reads) = writer.pipeline.read_keys_for(&kernel, None)?;
@@ -139,7 +139,7 @@ impl Writes<'_> {
         let witnessed = self.database.write_view().write_witness(request).await?;
         let features = self.database.write_view().write_features();
         let write = self.database.erasure().admit_erase_ancestry(request).await?;
-        let head = self.database.write_state.writer.as_ref().map(|writer| writer.pipeline.meta())
+        let head = self.database.seat.phase.writer().map(|writer| writer.pipeline.meta())
             .unwrap_or_else(|| self.database.durable_transactions().head().meta.as_ref());
         let write = if write.adapter_submit().is_some_and(|(_, submit)| submit.has_issued_fence_writes()) {
             self.database.authorize_fence_writes(write, head).await?
@@ -147,7 +147,7 @@ impl Writes<'_> {
             write
         };
         let write = if write.fence_premises().is_some_and(|premises| !premises.claims.is_empty()) {
-            let head = self.database.write_state.writer.as_ref().map(|writer| writer.pipeline.meta())
+            let head = self.database.seat.phase.writer().map(|writer| writer.pipeline.meta())
                 .unwrap_or_else(|| self.database.durable_transactions().head().meta.as_ref());
             self.database.with_local_fence_gate(write, head)?
         } else {
@@ -167,13 +167,13 @@ impl Writes<'_> {
                 None if request.window.not_before.is_some() || request.window.not_after.is_some() => self.database.keeper_time().await?.lower(),
                 None => self.database.durable_transactions().cut().system_time,
             };
-            let mut validating = match self.database.write_state.writer.as_ref().filter(|writer| !writer.recovering) {
+            let mut validating = match self.database.seat.phase.serving() {
                 Some(_) => None,
                 None => Some(self.database.write_view().new_pipeline()?),
             };
             let pipeline = match validating.as_mut() {
                 Some(pipeline) => pipeline,
-                None => &mut self.database.write_state.writer.as_mut().ok_or_else(no_writer)?.pipeline,
+                None => &mut self.database.seat.phase.writer_mut().ok_or_else(no_writer)?.pipeline,
             };
             // A validation answers at the durable head and takes no position.
             let (head, keys) = pipeline.read_keys_for(&kernel, scope)?;
@@ -215,7 +215,7 @@ impl Writes<'_> {
         let checked = self.database.check_local_turn(request, self.database.reservation_now().max(now))?;
         let stream = self.database.state().stream;
         let family_mask_read = self.database.family_hold_mask_read();
-        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
+        let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;
         let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;
         let prefetched = prefetched.filter(|_| scope.is_none());
@@ -289,9 +289,9 @@ impl Writes<'_> {
                 let checked = self.database.check_local_turn(request, self.database.reservation_now().max(now))?;
                 let stream = self.database.state().stream;
                 let admitted = self.database.erasure().admit_erase_ancestry(request).await?;
-                let head = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?.pipeline.meta();
+                let head = self.database.seat.phase.writer().ok_or_else(no_writer)?.pipeline.meta();
                 let kernel = Request::Write(Box::new(self.database.with_local_fence_gate(admitted, head)?));
-                let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
+                let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
                 let census_moment = census_moment.max(writer.pipeline.meta().census_fold().moment_time());
                 let census_moment = census_moment.max(witnessed.upper());
                 let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;
@@ -632,7 +632,7 @@ impl WriterCore {
         let writer_epoch = self.authority()?;
         let original = write.at;
         if request.uses_erasure() {
-            self.write_state.writer.as_mut().ok_or_else(no_writer)?.pipeline.next_generation();
+            self.seat.phase.writer_mut().ok_or_else(no_writer)?.pipeline.next_generation();
         }
         let (_, receipts) = self.writes().commit_one(writer_epoch, write).await?;
         let receipt = receipt_for(receipts, self.state().stream.version(original)?.0, &request.key)?;
@@ -683,7 +683,7 @@ mod tests {
         let kernel = Request::Write(Box::new(rejected.clone()));
         let mut admission = database.write_view().admit(&rejected).unwrap();
         let stream = database.state().stream;
-        let writer = database.write_state.writer.as_ref().unwrap();
+        let writer = database.seat.phase.writer().unwrap();
         let snapshot = writer.pipeline.decision_snapshot().unwrap();
         let next = writer.next;
         let witnessed = writer.keeper_time.witness().await.unwrap();
@@ -713,7 +713,7 @@ mod tests {
         let replacement = put(2, 2, "replacement");
         let Planned::Append(write) = database.writes().decide_one(&replacement, TransactionOrder::Local, &claims, None, None).await.unwrap()
         else { panic!("the fresh decision takes the available position") };
-        let pipeline = &database.write_state.writer.as_ref().unwrap().pipeline;
+        let pipeline = &database.seat.phase.writer().unwrap().pipeline;
         let (footprints, effects) = pipeline.staged_since(snapshot.mark).unwrap();
         assert!(snapshot.is_live());
         assert_eq!(write.at, next);

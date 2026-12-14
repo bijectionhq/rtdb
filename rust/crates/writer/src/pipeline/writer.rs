@@ -355,7 +355,7 @@ impl Observations {
 
     fn publish_snapshot(&self, database: &WriterCore) {
         let snapshot = (|| {
-            let writer = database.write_state.writer.as_ref().filter(|writer| !writer.recovering)?;
+            let writer = database.seat.phase.serving()?;
             if database.require_locally_clear().is_err() { return None; }
             let decision = writer.pipeline.decision_snapshot().ok()?;
             Some(Arc::new(PublishedSnapshot {
@@ -1020,7 +1020,7 @@ impl Writer {
         }
         loop {
             revocations.bind(&database);
-            let hold_gate = database.write_state.writer.as_ref().and_then(|writer| writer.hold_gate.clone());
+            let hold_gate = database.seat.phase.writer().and_then(|writer| writer.hold_gate.clone());
             let hold_idle = match &hold_gate {
                 Some(gate) => gate.idle_deadline().await.map(|idle| hold_retry.map_or(idle, |retry| idle.max(retry))),
                 _ => None,
@@ -1501,7 +1501,6 @@ impl Planned {
 }
 
 pub(super) struct WriteState {
-    pub(super) writer: Option<Speculation>,
     /// Bytes admitted before they are absorbed into a flush.
     pub(super) unpublished: Arc<UnpublishedBudget>,
     #[cfg(test)]
@@ -1511,7 +1510,6 @@ pub(super) struct WriteState {
 impl WriteState {
     pub(super) fn new(unpublished: Arc<UnpublishedBudget>) -> Self {
         Self {
-            writer: None,
             unpublished,
             #[cfg(test)]
             waiting_held: Arc::default(),
@@ -1551,7 +1549,7 @@ impl WriteView<'_> {
 
     async fn retry_receipt(&self, request: &GuardedWrite, scope: Option<WriteAuthority<'_>>) -> Result<Option<rtdb_tx::transact::RetryVerdict>> {
         self.database.require_locally_clear().map_err(Anomaly::with_prior_use_unknown)?;
-        if self.database.seat.health.prefix().is_none() {
+        if self.database.seat.phase.prefix().is_none() {
             return Err(no_writer().with_prior_use_unknown());
         }
         let namespace = scope.map(|scope| scope.receipt_namespace);
@@ -1565,7 +1563,7 @@ impl WriteView<'_> {
     }
 
     async fn write_witness(&self, request: &GuardedWrite) -> Result<Option<rtdb_log::Witnessed>> {
-        let Some(writer) = self.database.write_state.writer.as_ref() else {
+        let Some(writer) = self.database.seat.phase.writer() else {
             if request.validates_only() {
                 return Ok(None);
             }
@@ -1671,11 +1669,11 @@ impl Writes<'_> {
         self.database.require_admitted(kernel.kind())?;
         let mut admission = view.reserve_unpublished(kernel.tables().iter(), kernel.admission_bytes()?, Throttle::Never)?;
         let authority = self.database.authority()?;
-        let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
+        let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
         let witnessed = writer.keeper_time.witness().await?;
         let census_moment = self.database.census_moment_at(witnessed.upper()).await?;
         let stream = self.database.state().stream;
-        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
+        let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::OPEN)?;
         let (head, reads) = writer.pipeline.read_keys_for(&kernel, None)?;
         let frame = grant.frame().with_census_moment(census_moment.max(writer.pipeline.meta().census_fold().moment_time()));
@@ -1707,10 +1705,9 @@ impl Writes<'_> {
         self.database.apply_serial_transaction(request, TransactionOrder::Local, None).await.map(|resolved| resolved.receipt)
     }
 
+    /// Withdraws the writer: the seat stays opened and vacant.
     pub(super) fn withdraw_writer(&mut self) {
-        if let Some(mut writer) = self.database.write_state.writer.take() {
-            writer.pipeline.withdraw();
-        }
+        self.database.seat.phase.withdraw();
     }
 }
 
@@ -1742,7 +1739,7 @@ impl WriteView<'_> {
         if writer_epoch.epoch != epoch {
             return Err(no_writer());
         }
-        let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
+        let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
         Ok(Authority {
             db_log: self.database.db_log.clone(),
             hold_gate: writer.hold_gate.clone(),
@@ -1767,7 +1764,7 @@ impl Writes<'_> {
         let sequencer = Sequencer::home(state.stream.version(state.head)?);
         let next = next(state.head)?;
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
-        self.database.write_state.writer = Some(Speculation {
+        let writer = Speculation {
             writer_epoch,
             pipeline: self.database.write_view().new_pipeline()?,
             keeper_time: rtdb_log::KeeperTime::seated(&seat),
@@ -1775,11 +1772,10 @@ impl Writes<'_> {
             hold_gate: self.database.family_hold_gate(self.database.options.database, writer_epoch.epoch.0, state.head),
             next,
             sequencer,
-            acknowledged: self.database.state().head,
-            recovering: false,
+            acknowledged: state.head,
             flush_pressure: false,
-        });
-        Ok(())
+        };
+        self.database.seat.phase.occupy(writer)
     }
 
     pub async fn tx_status(&mut self, key: &[u8]) -> Result<Receipt> {
@@ -1828,7 +1824,7 @@ impl Writes<'_> {
     }
 
     pub(super) fn note_flush_pressure(&mut self) {
-        if let Some(writer) = &mut self.database.write_state.writer
+        if let Some(writer) = self.database.seat.phase.writer_mut()
             && !std::mem::replace(&mut writer.flush_pressure, true)
         {
             self.database.applied.send_modify(|_| {});
@@ -1841,7 +1837,6 @@ impl Writes<'_> {
     /// database appends nothing more under it.
     pub async fn shutdown_writer(&mut self) -> Result<()> {
         let result = self.settle_on_exit().await;
-        self.database.seat.epoch = None;
         self.withdraw_writer();
         result
     }
@@ -1860,7 +1855,7 @@ impl Writes<'_> {
         if after > top || through <= top {
             return Ok(None);
         }
-        let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
+        let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
         const IDLE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
         if self.database.options.monotonic.now() - writer.idle_since < IDLE_INTERVAL {
             return Ok(None);
@@ -1875,7 +1870,7 @@ impl Writes<'_> {
         let at = write.version;
         write.idle_time = Some(sample);
         self.commit_one(epoch, write).await?;
-        self.database.write_state.writer.as_mut().ok_or_else(no_writer)?.idle_since = self.database.options.monotonic.now();
+        self.database.seat.phase.writer_mut().ok_or_else(no_writer)?.idle_since = self.database.options.monotonic.now();
 
         // Declared loss starts at a checkpoint even if no keeper can supply the committed log tail.
         let mut flush = self.database.flush_writer();
@@ -1925,7 +1920,7 @@ impl Writes<'_> {
                 return Ok(enrollment);
             }
         }
-        let at = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?.next;
+        let at = self.database.seat.phase.writer().ok_or_else(no_writer)?.next;
         let version = self.database.state().stream.version(at)?;
         let section = rtdb_value::schema::Framed::encode(&pin)?.into_untyped();
         meta.fold_control(&section, version.0)?;
@@ -2006,7 +2001,7 @@ impl Writes<'_> {
         if matches!(record, Record::Extension(_)) {
             return Err(rtdb_format::log_record::extension_unsupported());
         }
-        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
+        let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         let at = writer.reserve()?;
         writer.pipeline.next_generation();
         Ok(Append {
@@ -2034,9 +2029,6 @@ impl Writes<'_> {
     }
 
     pub(super) fn mutation_failed(&mut self, error: SegmentLogError) -> Anomaly {
-        if matches!(error, SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::NotInScope | SegmentLogError::StorageDenied { .. } | SegmentLogError::Ended { .. }) {
-            self.database.seat.epoch = None;
-        }
         if matches!(error, SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::NotInScope | SegmentLogError::StorageDenied { .. } | SegmentLogError::Ended { .. }
             | SegmentLogError::Conflict { .. } | SegmentLogError::Unavailable)
         {
@@ -2082,7 +2074,7 @@ impl WriteView<'_> {
     pub(crate) async fn current_tx_status(&self, key: &[u8], scope: Option<WriteAuthority<'_>>) -> Result<Receipt> {
         let namespace = scope.map(|scope| scope.receipt_namespace);
         let first = BTreeSet::from([TransactState::receipt_read_key(key, namespace)]);
-        let writer = self.database.write_state.writer.as_ref().filter(|writer| !writer.recovering);
+        let writer = self.database.seat.phase.serving();
         Ok(self.durable_lookup(first, |state, set| match writer {
             Some(writer) => writer.pipeline.tx_status(set, key, namespace),
             None => state.tx_status(set, key, namespace),
@@ -2254,7 +2246,7 @@ impl Writes<'_> {
     /// [`WriterHandle::order`] prefetches them on its caller's task: a test stages decisions between the snapshot and the
     /// write's own decision.
     pub(super) async fn prefetch_at_snapshot(&self, request: &GuardedWrite, claims: &(dyn ClaimVerifier + Sync)) -> Result<Prefetched> {
-        let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
+        let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
         let snapshot = writer.pipeline.decision_snapshot()?;
         let mut admission = Admission::read(&self.database.options.memory)?;
         let features = self.database.write_view().write_features();

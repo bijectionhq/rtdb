@@ -2761,9 +2761,9 @@ async fn a_fenced_empty_post_birth_segment_still_withdraws_its_writer_while_keep
     assert_eq!(refused.code, rtdb_log::errors::WRITER_FENCED, "{refused:?}");
     assert!(!refused.prior_use_unknown());
     assert_eq!(database.head().cut(), before);
-    assert!(database.write_state.writer.is_none());
-    assert!(database.seat.epoch.is_none());
-    assert!(database.seat.health.ready().is_some(), "a cold-root prefix survives a fenced replay");
+    assert!(database.seat.phase.writer().is_none());
+    assert!(database.seat.phase.epoch().is_none());
+    assert!(database.seat.phase.ready().is_some(), "a cold-root prefix survives a fenced replay");
     assert_eq!(database.apply_transaction(&put(1, 1, "after")).await.unwrap_err().code.name, "rtdb/no-writer");
     assert!(database.seat_status().needs_reseal());
 }
@@ -2788,7 +2788,7 @@ async fn a_definite_equivocation_pages_withdraws_the_writer_and_is_never_retried
     assert!(refused.message.as_deref().is_some_and(|message| message.contains("held: Some") && message.contains("sent")),
         "the incident names both seals: {refused:?}");
     assert!(cell.incidents.count(crate::incidents::WRITER_EQUIVOCATED_TOTAL) > before, "the incident is counted");
-    assert!(writer.write_state.writer.is_none(), "the writer is withdrawn rather than recovered in place");
+    assert!(writer.seat.phase.writer().is_none(), "the writer is withdrawn rather than recovered in place");
     assert!(!writer.db_log.seat().unwrap().writer.holds().await);
     let mut held_bytes = Vec::new();
     held.put(&mut held_bytes);

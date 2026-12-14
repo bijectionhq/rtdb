@@ -25,7 +25,7 @@ impl RevocationPoll {
 
     pub(super) fn bind(&mut self, database: &WriterCore) {
         let epoch = database.authority().ok()
-            .filter(|_| database.options.principal_revocations.is_some() && !database.seat.parking);
+            .filter(|_| database.options.principal_revocations.is_some() && !database.seat.phase.parking());
         if self.epoch.map(|held| held.epoch) != epoch.map(|held| held.epoch) {
             self.epoch = epoch;
             self.read = None;

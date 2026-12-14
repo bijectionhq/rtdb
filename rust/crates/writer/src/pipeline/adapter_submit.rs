@@ -25,9 +25,7 @@ impl super::WriterCore {
     /// Requires a live basis before deciding fresh work, after settling the authenticated key.
     pub(super) fn require_speculative_basis(&self, basis: Option<SpeculativeGeneration>) -> Result<()> {
         if let Some(basis) = basis
-            && !self.write_state.writer.as_ref().is_some_and(|writer| {
-                !writer.recovering && writer.pipeline.generation() == basis
-            })
+            && !self.seat.phase.serving().is_some_and(|writer| writer.pipeline.generation() == basis)
         {
             return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::GenerationEnded).code(),
                 "The speculative basis generation ended").with_prior_use_unknown());
@@ -76,9 +74,8 @@ impl SeatLifecycle<'_> {
         let cut = self.database.head().cut();
         let version = super::seat::seat_version(&seat).await?.0;
         let last_writer = seat.segment().genesis.writer;
-        self.database.seat.epoch = None;
         self.database.writes().withdraw_writer();
-        self.database.seat.mark_handed_off();
+        self.database.seat.phase.hand_off();
         Ok(AdapterHandoff { epoch, cut, version, last_writer })
     }
 }

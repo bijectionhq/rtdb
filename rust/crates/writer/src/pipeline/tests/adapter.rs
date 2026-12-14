@@ -2567,7 +2567,7 @@ async fn an_equivocation_of_unknown_outcome_quarantines_keyed_retries_across_wri
     assert_eq!((interrupted.category(), interrupted.code.name), (AnomalyCategory::Interrupted, rtdb_log::errors::WRITER_EQUIVOCATED.name),
         "{interrupted:?}");
     assert!(cell.incidents.count(crate::incidents::WRITER_EQUIVOCATED_TOTAL) > before, "the incident is counted");
-    assert!(writer.write_state.writer.is_none(), "the writer is withdrawn");
+    assert!(writer.seat.phase.writer().is_none(), "the writer is withdrawn");
     let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, write, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap_err();
     assert_eq!((refused.category(), refused.code.name), (AnomalyCategory::Conflict, WRITER_QUARANTINED));
     let report = writer.seat_lifecycle().take_equivocation().expect("the writer reports equivocation to the acting cell");
@@ -4360,7 +4360,7 @@ async fn a_legal_hold_captures_an_awake_members_settled_prefix() {
     let (mut root, epoch) = writer_with_history(&cell).await;
     let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
     assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"child-only", UNIT).await);
-    let lease = child.write_state.writer.as_ref().unwrap().hold_gate.as_ref().unwrap().clone();
+    let lease = child.seat.phase.writer().unwrap().hold_gate.as_ref().unwrap().clone();
     let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
     let end_idle = async {
         tokio::time::sleep_until(lease.idle_deadline().await.unwrap().into_tokio()).await;

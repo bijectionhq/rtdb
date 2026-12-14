@@ -56,7 +56,7 @@ impl SeatLifecycle<'_> {
     /// - **A reader** catches up to a `Hot` cut, and answers a `Cold` one only at the root it opened.
     pub(super) async fn confirm_cut(&mut self, cut: FreshCut) -> Result<Lsn> {
         self.database.require_locally_clear()?;
-        if self.database.write_state.writer.is_some() {
+        if self.database.seat.phase.writer().is_some() {
             // A roll of this seat installs its fresh segment before it publishes it, so a cut of another segment waits for
             // the roll in flight before it reads as the head moving past this writer.
             let own = match (self.database.db_log.seat(), &cut) {
@@ -72,7 +72,6 @@ impl SeatLifecycle<'_> {
                 }
                 _ => {
                     if let Some(seat) = self.database.db_log.seat() { seat.stand().mark_fenced(); }
-                    self.database.seat.epoch = None;
                     self.database.writes().withdraw_writer();
                     return Err(rtdb_log::no_writer());
                 }
@@ -82,16 +81,16 @@ impl SeatLifecycle<'_> {
                 FreshCut::Hot { target, .. } => {
                     // The fresh round can complete before the actor applies
                     // more of the same log. A covered cut needs no replay.
-                    if !self.database.seat.health.ready().is_some_and(|state| state.head >= target) {
+                    if !self.database.seat.phase.ready().is_some_and(|state| state.head >= target) {
                         self.database.catch_up(target).await?;
                     }
                 }
-                FreshCut::Cold { through, .. } if self.database.seat.health.prefix().is_some_and(|state| state.head == through) => {}
+                FreshCut::Cold { through, .. } if self.database.seat.phase.prefix().is_some_and(|state| state.head == through) => {}
                 FreshCut::Cold { .. } => return Err(Anomaly::from_code(crate::errors::PARKED,
                     "The database is parked at a root this database has not opened")),
             }
         }
-        if self.database.write_state.writer.is_some() {
+        if self.database.seat.phase.writer().is_some() {
             self.database.erasure_work().finish_owed_erasure().await?;
         }
         // A fresh read applies the committed family mask it reads here directly, at every owner (SHARD-v2 R52): it never

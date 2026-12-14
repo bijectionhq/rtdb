@@ -80,7 +80,7 @@ impl WriterCore {
             let masks = head.open_lineage_masks(&self.erasure_reader, self.options.erase_ledger_bytes, &erases).await?;
             let removals = self.masked_deadline_rows(&masks).await?;
             let fold = head.census_for_lineage_masks(census_moment, &masks)?;
-            let next = self.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?.next;
+            let next = self.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?.next;
             let version = self.state().stream.version(next)?;
             let admitted = head.meta.admitted_schemas().schemas()
                 .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID);

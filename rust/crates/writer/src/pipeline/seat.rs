@@ -13,7 +13,7 @@ use rtdb_log::{DatabaseLog, checked_head, fence_refused, log_anomaly, write_anom
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::{Version, WriterEpoch}};
 use uuid::Uuid;
 
-use super::{WriterCore, WriterOptions, AppendAuthority};
+use super::{WriterCore, AppendAuthority};
 use super::admission::AdmissionState;
 
 use rtdb_tx::replay::Committed;
@@ -38,18 +38,9 @@ pub enum Roll {
 }
 
 pub(super) struct WriterState {
-    pub(super) health: Health,
+    /// Where this database's writer seat is in its lifecycle, with the prefix each phase holds.
+    pub(super) phase: SeatPhase,
     pub(super) witnessed: Arc<rtdb_log::WitnessedTime>,
-    /// The epoch this database opened under when it won a seat.
-    pub(super) epoch: Option<AppendAuthority>,
-    /// Head version and opened root LSN for the currently held (or park-pending) seat.
-    pub(super) seat_opened: Option<(HeadVersion, Lsn)>,
-    /// A park is flushing this seat: admission refuses new batches until it returns.
-    pub(super) parking: bool,
-    /// A park's fence withdrew the writer; awaiting [`SeatLifecycle::seal_parked`].
-    pub(super) parked: bool,
-    /// An adapter handoff or quarantine withdrew this writer until the next [`SeatLifecycle::open_writer`].
-    pub(super) handed_off: bool,
     /// The head register a reader queries once the control plane hands it over.
     pub(super) fresh: Option<rtdb_log::FreshProbe>,
     pub(super) assigned_follower: std::sync::Weak<()>,
@@ -69,15 +60,10 @@ pub(super) struct WriterState {
 }
 
 impl WriterState {
-    pub(super) fn unseated(options: &WriterOptions) -> Self {
+    pub(super) fn unseated() -> Self {
         Self {
-            health: Health::Unloaded,
+            phase: SeatPhase::Unseated { prefix: Health::Unloaded },
             witnessed: Arc::new(rtdb_log::WitnessedTime::new()),
-            epoch: None,
-            seat_opened: None,
-            parking: false,
-            parked: false,
-            handed_off: false,
             fresh: None,
             assigned_follower: std::sync::Weak::new(),
             opening_root: None,
@@ -90,30 +76,14 @@ impl WriterState {
         }
     }
 
-    pub(super) fn seat(&mut self, version: HeadVersion, opened: Lsn) {
-        self.seat_opened = Some((version, opened));
-        self.opening_root = None;
-        self.parking = false;
-        self.parked = false;
-        self.handed_off = false;
-    }
-
+    /// Leaves the seat this database opened, withdrawing any writer on it and the fence enrollment its open ordered.
     pub(super) fn unseat(&mut self) {
         self.fence_open = Default::default();
-        self.seat_opened = None;
-        self.parking = false;
-        self.parked = false;
-        self.handed_off = false;
-    }
-
-    pub(super) fn mark_handed_off(&mut self) {
-        self.seat_opened = None;
-        self.parking = false;
-        self.parked = false;
-        self.handed_off = true;
+        self.phase.unseat();
     }
 }
 
+/// The prefix a phase without a writer holds of its log.
 pub(super) enum Health {
     Unloaded,
     Ready(Committed),
@@ -122,7 +92,7 @@ pub(super) enum Health {
 }
 
 impl Health {
-    pub(super) fn prefix(&self) -> Option<&Committed> {
+    fn prefix(&self) -> Option<&Committed> {
         match self {
             Self::Ready(prefix) => Some(prefix),
             Self::Regressed { prefix, .. } | Self::Unavailable(prefix) => prefix.as_ref(),
@@ -130,27 +100,333 @@ impl Health {
         }
     }
 
+    fn take_ready(&mut self) -> Option<Committed> {
+        match std::mem::replace(self, Self::Unloaded) {
+            Self::Ready(prefix) => Some(prefix),
+            other => {
+                *self = other;
+                None
+            }
+        }
+    }
+}
+
+/// The head version and opened root position of the seat this database's open won.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct SeatOpened {
+    pub(super) version: HeadVersion,
+    pub(super) at: Lsn,
+}
+
+/// Whether a writer's decisions are admitted from the speculative head it holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum WriterMode {
+    /// The writer decides and appends.
+    Serving,
+    /// A failed write left the writer's speculative head behind its log: it decides nothing until
+    /// [`super::Writes::recover_writer`] rebuilds it from the fenced durable prefix.
+    Recovering,
+}
+
+/// What a writer admits while its seat is not parking.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Admits {
+    Batches,
+    /// A park is flushing this seat: admission refuses new batches until it returns.
+    NothingWhileParking,
+}
+
+/// A writer on the seat it opened, apart from the prefix it appends over.
+pub(super) struct Occupant {
+    pub(super) writer: super::Speculation,
+    pub(super) opened: SeatOpened,
+    pub(super) mode: WriterMode,
+    pub(super) admits: Admits,
+}
+
+impl Occupant {
+    /// Withdraws the writer's speculative pipeline.
+    pub(super) fn withdraw(mut self) {
+        self.writer.pipeline.withdraw();
+    }
+}
+
+/// The writer seat's lifecycle. A writer exists only on the seat it opened and over a recovered prefix; a phase with no
+/// writer holds whatever its [`Health`] says of the prefix. Every transition swaps the whole phase.
+pub(super) enum SeatPhase {
+    /// No seat this database opened: a reader, or a writer whose seat was sealed, moved or abandoned.
+    Unseated { prefix: Health },
+    /// The seat this database opened with no writer on it: the open has not started its writer yet, or a fence, a
+    /// failure or a shutdown withdrew it.
+    Vacant { prefix: Health, opened: SeatOpened },
+    /// A writer appending over its recovered prefix on the seat it opened.
+    Writing { prefix: Committed, occupant: Occupant },
+    /// A park's fence withdrew the writer; [`SeatLifecycle::seal_parked`] seals the head next.
+    Parked { prefix: Health, opened: SeatOpened },
+    /// An adapter handoff or a quarantine withdrew the writer until the next [`SeatLifecycle::open_writer`].
+    HandedOff { prefix: Health },
+}
+
+impl SeatPhase {
+    fn health(&self) -> Option<&Health> {
+        match self {
+            Self::Unseated { prefix } | Self::Vacant { prefix, .. } | Self::Parked { prefix, .. } | Self::HandedOff { prefix } => Some(prefix),
+            Self::Writing { .. } => None,
+        }
+    }
+
+    fn health_mut(&mut self) -> Option<&mut Health> {
+        match self {
+            Self::Unseated { prefix } | Self::Vacant { prefix, .. } | Self::Parked { prefix, .. } | Self::HandedOff { prefix } => Some(prefix),
+            Self::Writing { .. } => None,
+        }
+    }
+
+    /// The recovered prefix this database reads, also one a fault left standing.
+    pub(super) fn prefix(&self) -> Option<&Committed> {
+        match self {
+            Self::Writing { prefix, .. } => Some(prefix),
+            phase => phase.health().and_then(Health::prefix),
+        }
+    }
+
+    /// The prefix, while it is a ready one: a writer's, or a reader's no fault left behind.
     pub(super) fn ready(&self) -> Option<&Committed> {
         match self {
-            Self::Ready(prefix) => Some(prefix),
-            _ => None,
+            Self::Writing { prefix, .. } => Some(prefix),
+            phase => match phase.health() {
+                Some(Health::Ready(prefix)) => Some(prefix),
+                _ => None,
+            },
         }
     }
 
     pub(super) fn ready_mut(&mut self) -> Option<&mut Committed> {
         match self {
-            Self::Ready(prefix) => Some(prefix),
+            Self::Writing { prefix, .. } => Some(prefix),
+            phase => match phase.health_mut() {
+                Some(Health::Ready(prefix)) => Some(prefix),
+                _ => None,
+            },
+        }
+    }
+
+    /// The fault a regressed log left: sticky until the database is opened afresh.
+    pub(super) fn regressed(&self) -> Option<&Anomaly> {
+        match self.health() {
+            Some(Health::Regressed { error, .. }) => Some(error),
             _ => None,
         }
     }
 
-    pub(super) fn take_ready(&mut self) -> Option<Committed> {
+    pub(super) fn occupant(&self) -> Option<&Occupant> {
         match self {
-            Self::Ready(_) => {
-                let Self::Ready(prefix) = std::mem::replace(self, Self::Unloaded) else { unreachable!() };
-                Some(prefix)
-            }
+            Self::Writing { occupant, .. } => Some(occupant),
             _ => None,
+        }
+    }
+
+    pub(super) fn occupant_mut(&mut self) -> Option<&mut Occupant> {
+        match self {
+            Self::Writing { occupant, .. } => Some(occupant),
+            _ => None,
+        }
+    }
+
+    /// The writer's prefix and the writer, borrowed apart.
+    pub(super) fn writing_mut(&mut self) -> Option<(&Committed, &mut super::Speculation)> {
+        match self {
+            Self::Writing { prefix, occupant } => Some((prefix, &mut occupant.writer)),
+            _ => None,
+        }
+    }
+
+    /// The writer on this seat, serving or recovering.
+    pub(super) fn writer(&self) -> Option<&super::Speculation> {
+        self.occupant().map(|occupant| &occupant.writer)
+    }
+
+    pub(super) fn writer_mut(&mut self) -> Option<&mut super::Speculation> {
+        match self {
+            Self::Writing { occupant, .. } => Some(&mut occupant.writer),
+            _ => None,
+        }
+    }
+
+    /// The writer, while it is serving.
+    pub(super) fn serving(&self) -> Option<&super::Speculation> {
+        self.occupant().filter(|occupant| occupant.mode == WriterMode::Serving).map(|occupant| &occupant.writer)
+    }
+
+    pub(super) fn serving_mut(&mut self) -> Option<&mut super::Speculation> {
+        match self {
+            Self::Writing { occupant, .. } if occupant.mode == WriterMode::Serving => Some(&mut occupant.writer),
+            _ => None,
+        }
+    }
+
+    /// Whether a writer is on the seat and a failed write left it recovering.
+    pub(super) fn recovering(&self) -> bool {
+        self.occupant().is_some_and(|occupant| occupant.mode == WriterMode::Recovering)
+    }
+
+    /// The writer epoch of the writer on this seat, serving or recovering.
+    pub(super) fn epoch(&self) -> Option<AppendAuthority> {
+        self.writer().map(|writer| writer.writer_epoch)
+    }
+
+    /// The seat this database opened, while it holds one.
+    pub(super) fn opened(&self) -> Option<SeatOpened> {
+        match self {
+            Self::Vacant { opened, .. } | Self::Parked { opened, .. } => Some(*opened),
+            Self::Writing { occupant, .. } => Some(occupant.opened),
+            Self::Unseated { .. } | Self::HandedOff { .. } => None,
+        }
+    }
+
+    pub(super) fn handed_off(&self) -> bool {
+        matches!(self, Self::HandedOff { .. })
+    }
+
+    pub(super) fn parking(&self) -> bool {
+        self.occupant().is_some_and(|occupant| occupant.admits == Admits::NothingWhileParking)
+    }
+
+    /// Takes the phase whole, leaving a vacant seat with no prefix in its place.
+    fn take(&mut self) -> Self {
+        let left = match self.opened() {
+            Some(opened) => Self::Vacant { prefix: Health::Unloaded, opened },
+            None if self.handed_off() => Self::HandedOff { prefix: Health::Unloaded },
+            None => Self::Unseated { prefix: Health::Unloaded },
+        };
+        std::mem::replace(self, left)
+    }
+
+    /// Installs `prefix` as the ready prefix, keeping any writer on it.
+    pub(super) fn install(&mut self, prefix: Committed) {
+        match self {
+            Self::Writing { prefix: held, .. } => *held = prefix,
+            phase => *phase.health_mut().expect("every writer-less phase holds a health") = Health::Ready(prefix),
+        }
+    }
+
+    /// Withdraws the writer, if one is on the seat: the seat stays opened and vacant, its prefix ready.
+    pub(super) fn withdraw(&mut self) {
+        if let Self::Writing { .. } = self {
+            let Self::Writing { prefix, occupant } = self.take() else { unreachable!("matched a writing phase") };
+            let opened = occupant.opened;
+            occupant.withdraw();
+            *self = Self::Vacant { prefix: Health::Ready(prefix), opened };
+        }
+    }
+
+    /// Takes the prefix, and the writer with it, for a replay or an apply that may leave none: what is not put back
+    /// ([`Self::reoccupy`]) is dropped together.
+    pub(super) fn take_prefix(&mut self) -> (Option<Committed>, Option<Occupant>) {
+        match self {
+            Self::Writing { .. } => match self.take() {
+                Self::Writing { prefix, occupant } => (Some(prefix), Some(occupant)),
+                _ => unreachable!("matched a writing phase"),
+            },
+            phase => (phase.health_mut().and_then(Health::take_ready), None),
+        }
+    }
+
+    /// Puts back the writer [`Self::take_prefix`] took over the ready prefix installed since; with no ready prefix, or on
+    /// any other seat, the writer is withdrawn.
+    pub(super) fn reoccupy(&mut self, occupant: Option<Occupant>) {
+        let Some(occupant) = occupant else { return };
+        match self {
+            Self::Vacant { prefix: Health::Ready(_), opened } if *opened == occupant.opened => {
+                let Self::Vacant { prefix: Health::Ready(prefix), .. } = self.take() else { unreachable!("matched a ready vacant seat") };
+                *self = Self::Writing { prefix, occupant };
+            }
+            _ => occupant.withdraw(),
+        }
+    }
+
+    /// Withdraws any writer and records `health` as the prefix the seat keeps.
+    pub(super) fn fail(&mut self, health: impl FnOnce(Option<Committed>) -> Health) {
+        self.withdraw();
+        let held = self.health_mut().expect("a withdrawn seat holds a health");
+        let prefix = held.take_ready();
+        *held = health(prefix);
+    }
+
+    /// Opens the seat a won head names, keeping the prefix this database read until the open installs its own.
+    pub(super) fn open_seat(&mut self, opened: SeatOpened) -> Result<()> {
+        let prefix = match self.take() {
+            Self::Writing { prefix, occupant } => {
+                *self = Self::Writing { prefix, occupant };
+                return Err(Anomaly::from_code(crate::errors::OPEN_WRITER, "An active writer reopens only through a fresh database"));
+            }
+            Self::Unseated { prefix } | Self::Vacant { prefix, .. } | Self::Parked { prefix, .. } | Self::HandedOff { prefix } => prefix,
+        };
+        *self = Self::Vacant { prefix, opened };
+        Ok(())
+    }
+
+    /// Starts `writer` serving on the vacant seat this database opened, over its ready prefix.
+    pub(super) fn occupy(&mut self, writer: super::Speculation) -> Result<()> {
+        match self.take() {
+            Self::Vacant { prefix: Health::Ready(prefix), opened } => {
+                *self = Self::Writing { prefix, occupant: Occupant { writer, opened, mode: WriterMode::Serving, admits: Admits::Batches } };
+                Ok(())
+            }
+            other => {
+                *self = other;
+                Err(rtdb_log::no_writer())
+            }
+        }
+    }
+
+    /// Sets whether the writer on this seat serves or recovers.
+    pub(super) fn set_mode(&mut self, mode: WriterMode) {
+        if let Self::Writing { occupant, .. } = self {
+            occupant.mode = mode;
+        }
+    }
+
+    /// Leaves the seat this database opened, withdrawing any writer on it.
+    pub(super) fn unseat(&mut self) {
+        self.withdraw();
+        let prefix = match self.take() {
+            Self::Unseated { prefix } | Self::Vacant { prefix, .. } | Self::Parked { prefix, .. } | Self::HandedOff { prefix } => prefix,
+            Self::Writing { .. } => unreachable!("withdrawn above"),
+        };
+        *self = Self::Unseated { prefix };
+    }
+
+    /// An adapter handoff or quarantine withdrew the writer: no writer opens here until the next open.
+    pub(super) fn hand_off(&mut self) {
+        self.withdraw();
+        let prefix = match self.take() {
+            Self::Unseated { prefix } | Self::Vacant { prefix, .. } | Self::Parked { prefix, .. } | Self::HandedOff { prefix } => prefix,
+            Self::Writing { .. } => unreachable!("withdrawn above"),
+        };
+        *self = Self::HandedOff { prefix };
+    }
+
+    /// Starts a park of the serving writer: admission refuses new batches until [`Self::end_parking`].
+    pub(super) fn begin_parking(&mut self) -> Result<Lsn> {
+        match self {
+            Self::Writing { occupant, .. } if occupant.admits == Admits::Batches => {
+                occupant.admits = Admits::NothingWhileParking;
+                Ok(occupant.opened.at)
+            }
+            _ => Err(rtdb_log::no_writer()),
+        }
+    }
+
+    /// Ends the park [`Self::begin_parking`] started: parked once its fence withdrew the writer, else admitting again.
+    pub(super) fn end_parking(&mut self, fenced: bool) {
+        match self {
+            Self::Writing { occupant, .. } => occupant.admits = Admits::Batches,
+            Self::Vacant { .. } if fenced => {
+                let Self::Vacant { prefix, opened } = self.take() else { unreachable!("matched a vacant seat") };
+                *self = Self::Parked { prefix, opened };
+            }
+            _ => {}
         }
     }
 }
@@ -394,8 +670,6 @@ impl SeatLifecycle<'_> {
                 if let Some(seat) = self.database.db_log.seat().cloned() {
                     let _ = seat.writer.withdraw().await;
                 }
-                self.database.seat.epoch = None;
-                self.database.writes().withdraw_writer();
                 self.database.seat.unseat();
                 return Err(error);
             }
@@ -408,7 +682,7 @@ impl SeatLifecycle<'_> {
     pub fn restrict(&mut self, narrowing: super::Narrowing) -> Result<super::Drained> {
         let next = self.database.seat.grant.narrow(narrowing);
         self.database.seat.grant = next;
-        let epoch = self.database.seat.epoch.map_or(0, |a| a.epoch.0);
+        let epoch = self.database.seat.phase.epoch().map_or(0, |a| a.epoch.0);
         self.database.seat.admission.suspension =
             next.to_admission(rtdb_store::register::Db(self.database.options.database), epoch);
         let through = self.database.state().head.0;
@@ -434,7 +708,7 @@ impl SeatLifecycle<'_> {
         // SHARD-v2 R59: the cell's per-database Logkeeper quota backstops U, so it refuses no write before U's escrow does.
         rtdb_log::backstop(won.log.limits.quota_bytes, self.database.options.limits.unpublished_bytes)?;
         self.database.check_quarantine(&won.log).await?;
-        if self.database.write_state.writer.is_some() {
+        if self.database.seat.phase.writer().is_some() {
             return Err(Anomaly::from_code(crate::errors::OPEN_WRITER,
                 "An active writer reopens only through a fresh database"));
         }
@@ -484,7 +758,8 @@ impl SeatLifecycle<'_> {
                 .with_archive_limit(rtdb_log::seal_pack::MAX_RECORDS)), epoch: writer_epoch.epoch,
             witnessed: Arc::clone(&self.database.seat.witnessed),
         });
-        self.database.seat.seat(version, opened);
+        self.database.seat.phase.open_seat(super::seat::SeatOpened { version, at: opened })?;
+        self.database.seat.opening_root = None;
         self.database.clear_exact_mirror();
         let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &cold).await?;
         let through = self.database.db_log.head().await.map_err(rtdb_log::segment_log::segment_log_error)?;
@@ -506,7 +781,6 @@ impl SeatLifecycle<'_> {
             return Err(rtdb_log::no_writer());
         }
         self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
-        self.database.seat.epoch = Some(writer_epoch);
         let unwritten = self.database.state().head == opened;
         if matches!(cold, ColdRoot::Empty { .. }) && unwritten {
             // An empty birth has no inherited catalog to register before it opens.
@@ -570,7 +844,7 @@ impl SeatLifecycle<'_> {
         let seat = self.database.db_log.seat().cloned().ok_or_else(rtdb_log::no_writer)?;
         self.database.check_quarantine(&seat.log).await?;
         let segment = seat.segment();
-        let writer_epoch = self.database.seat.epoch.ok_or_else(rtdb_log::no_writer)?;
+        let writer_epoch = self.database.seat.phase.epoch().ok_or_else(rtdb_log::no_writer)?;
         let rolled = if seat.stand().unknown_seen() {
             seat.writer.recover_append(&seat.log, segment.id, seat.epoch.0).await
         } else {
@@ -604,7 +878,6 @@ impl SeatLifecycle<'_> {
     /// seat once every append and checkpoint in flight has returned: what the writer's self-seal consumes. `None` when
     /// no writer is seated here, or its capability was already taken.
     pub async fn withdraw(&mut self) -> Option<Withdrawn> {
-        self.database.seat.epoch = None;
         self.database.writes().withdraw_writer();
         let seat = self.database.db_log.seat()?.clone();
         let writer = seat.writer.withdraw().await?;
@@ -613,20 +886,12 @@ impl SeatLifecycle<'_> {
 
     /// Starts a park of the seated writer: admission refuses new batches until [`Self::end_parking`].
     pub(super) fn begin_parking(&mut self) -> Result<Lsn> {
-        let Some((_, opened)) = self.database.seat.seat_opened else { return Err(rtdb_log::no_writer()) };
-        if self.database.seat.parking || self.database.seat.parked || self.database.seat.handed_off {
-            return Err(rtdb_log::no_writer());
-        }
-        self.database.seat.parking = true;
-        Ok(opened)
+        self.database.seat.phase.begin_parking()
     }
 
-    /// Ends the park [`Self::begin_parking`] started: marks `parked` once its fence withdrew the writer, else seated again.
+    /// Ends the park [`Self::begin_parking`] started: parked once its fence withdrew the writer, else admitting again.
     pub(super) fn end_parking(&mut self, fenced: bool) {
-        if self.database.seat.parking {
-            self.database.seat.parking = false;
-            self.database.seat.parked = fenced;
-        }
+        self.database.seat.phase.end_parking(fenced);
     }
 }
 
@@ -645,13 +910,13 @@ impl SeatStatus<'_> {
 
     /// The head version this writer's next seal expects, once [`SeatLifecycle::open_writer`] installed it.
     pub fn head_version(&self) -> Option<HeadVersion> {
-        self.database.seat.seat_opened.map(|(version, _)| version)
+        self.database.seat.phase.opened().map(|opened| opened.version)
     }
 
     /// An adapter handoff ([`SeatLifecycle::adapter_handoff`]) fenced this database's segment and withdrew its writer,
     /// and no writer was opened here since. A writer recovering an interrupted write is not handed off.
     pub fn handed_off(&self) -> bool {
-        self.database.seat.handed_off
+        self.database.seat.phase.handed_off()
     }
 }
 
@@ -677,15 +942,13 @@ async fn a_regressed_seat_keeps_its_prefix_but_refuses_refresh_and_append_author
     cell.create(DATABASE).await;
     let mut database = cell.writer(DATABASE, 1).await;
     let cut = database.head().cut();
-    let prefix = database.seat.health.take_ready();
-    database.writes().withdraw_writer();
-    database.seat.health = Health::Regressed {
+    database.seat.phase.fail(|prefix| Health::Regressed {
         error: Anomaly::from_code(rtdb_value::error::Code::new("rtdb/log-regressed", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "The log moved backwards"),
         prefix,
-    };
+    });
 
     assert_eq!(database.head().cut(), cut);
     assert_eq!(database.refresh().await.unwrap_err().code.name, "rtdb/log-regressed");
     assert_eq!(database.authority().err().unwrap().code.name, "rtdb/log-regressed");
-    assert!(database.seat.health.take_ready().is_none());
+    assert!(database.seat.phase.ready().is_none());
 }

@@ -27,7 +27,7 @@ async fn the_resolvers_head_reads_under_the_lineage_erasures() {
     let (cell, _parent, mut child) = erased_in_a_family().await;
     cell.past_lease();
     child.erasure_work().refresh_ledgers().await.unwrap();
-    let head = child.write_state.writer.as_ref().unwrap().pipeline.read_head(&put(9, 9, "probe")).unwrap();
+    let head = child.seat.phase.writer().unwrap().pipeline.read_head(&put(9, 9, "probe")).unwrap();
     let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec!["text".into()], valid_at: None } };
     let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
     let reads = rtdb_fold_persisted::persisted::prefetch(&head, &child.buffers, &std::collections::BTreeSet::from([key.clone()]), head.cut(), &mut admission)

@@ -105,7 +105,7 @@ impl WriterCore {
     }
 
     pub fn seated_hold_gate(&self) -> Option<Arc<HoldGate>> {
-        self.write_state.writer.as_ref().and_then(|writer| writer.hold_gate.clone())
+        self.seat.phase.writer().and_then(|writer| writer.hold_gate.clone())
     }
 
     /// A restore or rewind of this database (§2.10-H.19 G10, U13). A descendant's is refused while an ancestor's instance gates it

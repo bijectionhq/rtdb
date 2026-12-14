@@ -25,7 +25,7 @@ fn base_checkpoint(head: &rtdb_fold_persisted::head::HeadState) -> rtdb_fold_per
 
 /// Run the idle lease tick for a settled WriterCore without a writer actor.
 async fn end_idle_hold(writer: &WriterCore) {
-    let gate = writer.write_state.writer.as_ref().unwrap().hold_gate.as_ref().unwrap();
+    let gate = writer.seat.phase.writer().unwrap().hold_gate.as_ref().unwrap();
     assert!(!gate.has_unsettled_tail());
     if let Some(deadline) = gate.idle_deadline().await {
         writer.monotonic().sleep_until(deadline).await;
@@ -51,7 +51,7 @@ async fn a_parking_database_refuses_new_batches_with_no_log_record() {
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let before = writer.db_log.head().await.unwrap();
-    writer.seat.parking = true;
+    writer.seat.phase.begin_parking().unwrap();
     assert_eq!(writer.apply_transaction(&put(1, 1, "late")).await.unwrap_err().code.name, "rtdb/parking");
     assert_eq!(writer.db_log.head().await.unwrap(), before);
 }
@@ -65,7 +65,7 @@ async fn a_physical_erase_assigns_its_time_from_keepers_and_the_predecessor() {
     let predecessor = writer.apply_transaction(&erasable(2)).await.unwrap();
     cell.at(1_000);
     writer.options.wall = rtdb_effects::manual::FixedWall::at_micros(900_000_000);
-    let time = writer.write_state.writer.as_ref().unwrap().keeper_time.witness().await.unwrap();
+    let time = writer.seat.phase.writer().unwrap().keeper_time.witness().await.unwrap();
 
     let receipt = writer.apply_transaction(&erase(3, 1)).await.unwrap();
     assert_eq!(receipt.system_time, time.upper().max(predecessor.system_time.next().unwrap()));
@@ -84,7 +84,7 @@ async fn an_armed_erase_retry_replays_before_parking_refuses_admission() {
     assert_eq!(decision.erasure, Some(rtdb_history::erasure_time::legal_erase_by(decision.system_time)));
 
     let head = writer.db_log.head().await.unwrap();
-    writer.seat.parking = true;
+    writer.seat.phase.begin_parking().unwrap();
     assert_eq!(
         writer.apply_transaction(&erase(3, 1)).await.unwrap(),
         Receipt { replayed: true, ..decision },
@@ -101,7 +101,7 @@ async fn placed_untimed_row_writes_assign_time_from_keepers_and_the_predecessor(
     cell.at(1_000);
     writer.options.wall = rtdb_effects::manual::FixedWall::at_micros(900_000_000);
     let predecessor = writer.durable_transactions().cut();
-    let time = writer.write_state.writer.as_ref().unwrap().keeper_time.witness().await.unwrap();
+    let time = writer.seat.phase.writer().unwrap().keeper_time.witness().await.unwrap();
     let expected = if predecessor.basis.position() == 0 {
         time.upper()
     } else {
@@ -124,7 +124,7 @@ async fn a_resolved_intent_uses_keeper_time_and_replays_before_parking_refuses_a
     cell.at(1_000);
     writer.options.wall = rtdb_effects::manual::FixedWall::at_micros(900_000_000);
     let predecessor = writer.durable_transactions().cut();
-    let time = writer.write_state.writer.as_ref().unwrap().keeper_time.witness().await.unwrap();
+    let time = writer.seat.phase.writer().unwrap().keeper_time.witness().await.unwrap();
     let expected = if predecessor.basis.position() == 0 {
         time.upper()
     } else {
@@ -139,7 +139,7 @@ async fn a_resolved_intent_uses_keeper_time_and_replays_before_parking_refuses_a
     assert_eq!(receipt.system_time, expected);
 
     let head = writer.db_log.head().await.unwrap();
-    writer.seat.parking = true;
+    writer.seat.phase.begin_parking().unwrap();
     assert_eq!(
         writer.apply_transaction(&resolved("resolved again", [9; 32])).await.unwrap(),
         Receipt { replayed: true, ..receipt }
@@ -332,7 +332,7 @@ async fn a_fresh_challenge_is_answered_by_the_keepers_now_never_by_the_last_appe
     assert!(writer.seat.witnessed.latest().is_some_and(|append| append.lo < 5_000));
 
     cell.logs.set_time(5_000);
-    let keepers = writer.write_state.writer.as_ref().unwrap().keeper_time.clone();
+    let keepers = writer.seat.phase.writer().unwrap().keeper_time.clone();
     let signed = keepers.witness().await.unwrap();
     assert_eq!((signed.lower(), signed.upper()), (Timestamp(5_000), Timestamp(5_000)));
 }
@@ -349,7 +349,7 @@ async fn park_leaves_no_live_rows_and_a_successor_opens_from_the_parked_root() {
     assert_eq!(parked.through.0 + 1, parked.publish_at.0);
     assert_eq!(writer.retained_floor(), Some(Lsn(1)), "a park trims nothing: its segment goes whole, under the parked root's checkpoint");
     assert!(writer.head().live().last_writes().is_empty());
-    assert!(!writer.seat.parking, "admission reopens once parking returns");
+    assert!(!writer.seat.phase.parking(), "admission reopens once parking returns");
 
     let mut woken = cell.writer(DATABASE, 2).await;
     assert!(woken.head().live().last_writes().is_empty());
@@ -1947,7 +1947,7 @@ async fn cold_fork_restore_uses_the_inherited_version_before_the_first_frame() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut reader = cell.reader(DATABASE).await;
-    let state = reader.seat.health.ready_mut().unwrap();
+    let state = reader.seat.phase.ready_mut().unwrap();
     let parent = [4; 16];
     let head = state.transactions.head().clone();
     let meta = DbHead::clone(&head.meta)
@@ -1971,7 +1971,7 @@ async fn due_report_uses_the_log_position_of_an_offset_head() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    let state = writer.seat.health.ready_mut().unwrap();
+    let state = writer.seat.phase.ready_mut().unwrap();
     let at = state.head;
     let version = Version(at.0 + 40);
     state.stream = FrameCoordinates::aligned_at(at, version).unwrap();
@@ -4654,7 +4654,7 @@ async fn a_seated_grant_cannot_precede_its_seed_rounds_not_durable_before() {
     cell.set_keeper_interval(1_000_000, 2_000_000);
     let seat = db.db_log.seat().unwrap();
     let segment = seat.segment();
-    let spec = db.write_state.writer.as_ref().unwrap();
+    let spec = db.seat.phase.writer().unwrap();
     let (witnessed, seed) = tokio::join!(spec.keeper_time.witness(), seat.log.segments.stamp(&segment));
     let (witnessed, seed) = (witnessed.unwrap(), seed.unwrap());
     let seed_upper = Timestamp(seed.time_floor().unwrap());
@@ -4678,7 +4678,7 @@ async fn witnessed_write_grant_advances_only_after_position_validation() {
     cell.at(1_000_000);
     let mut db = cell.writer(DATABASE, 1).await;
     let stream = db.state().stream;
-    let spec = db.write_state.writer.as_mut().expect("installed writer");
+    let spec = db.seat.phase.writer_mut().expect("installed writer");
     let witnessed = spec.keeper_time.witness().await.unwrap();
     let before_next = spec.next;
     let before_last = spec.sequencer.last();

@@ -229,7 +229,6 @@ struct Speculation {
     /// Grants every transaction its versions and time.
     sequencer: Sequencer,
     acknowledged: Lsn,
-    recovering: bool,
     flush_pressure: bool,
 }
 
@@ -351,7 +350,7 @@ impl WriterCore {
         };
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
         let unpublished = UnpublishedBudget::behind(options.limits, options.reclaim.erasure_behind(options.database))?;
-        let seat = seat::WriterState::unseated(&options);
+        let seat = seat::WriterState::unseated();
         let limits = match &options.reservation_policy {
             crate::ReservationPolicy::Fixed(limits) => limits.map(|limits| limits.turn_limits()),
             crate::ReservationPolicy::Controlled(_) => None,
@@ -390,7 +389,7 @@ impl WriterCore {
     }
 
     pub fn retained_log_bytes(&self) -> Option<u64> {
-        self.seat.health.prefix().and_then(Committed::retained_bytes)
+        self.seat.phase.prefix().and_then(Committed::retained_bytes)
     }
 
     pub fn token_keys(&self) -> Arc<dyn TokenKeyRing> { Arc::clone(&self.tokens) }
@@ -429,7 +428,7 @@ impl WriterCore {
         let previous = head.meta.census_register().version();
         let time = self.census_moment().await?;
         let census = head.rebuild_census_register(previous, declaration.clone(), time, &self.buffers, &self.options.memory).await?;
-        let at = self.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?.next.0;
+        let at = self.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?.next.0;
         let digest = self.persist_census_snapshot(epoch, at, &census).await?;
         let edit = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusRegisterEdit {
             previous, declaration,
@@ -464,16 +463,14 @@ impl WriterCore {
     }
 
     pub fn role(&self) -> Role {
-        self.write_state.writer
-            .as_ref()
-            .filter(|writer| !writer.recovering)
+        self.seat.phase.serving()
             .map_or(Role::Follower, |writer| Role::Writer(writer.writer_epoch.epoch))
     }
 
     /// The applied head: the live index over the current catalog, and the fold metadata.
     /// A cheap clone, read without refreshing; call `head_at` or `watch_applied` for freshness.
     pub fn head(&self) -> HeadState {
-        let head = match self.seat.health.prefix() {
+        let head = match self.seat.phase.prefix() {
             Some(_) => self.durable_transactions().head().clone(),
             None => rtdb_fold_persisted::catalog::roots::empty(self.options.database, &self.catalogs),
         };
@@ -572,7 +569,7 @@ impl WriterCore {
     }
 
     fn publish_exact_mirror(&self) {
-        let next = self.seat.health.ready().map(|state| VerifiedExactState {
+        let next = self.seat.phase.ready().map(|state| VerifiedExactState {
             database_id: self.database_id(),
             head: self.erasure().masked(self.durable_transactions().head()),
             committed_lsn: state.head,
@@ -582,7 +579,7 @@ impl WriterCore {
     }
 
     pub async fn assign_follower(&mut self, owner: &Arc<()>) -> Result<()> {
-        if self.write_state.writer.is_some() || self.seat.epoch.is_some() || self.seat.assigned_follower.strong_count() != 0 {
+        if self.seat.phase.writer().is_some() || self.seat.assigned_follower.strong_count() != 0 {
             return Err(follower_unavailable());
         }
         self.refresh().await?;
@@ -689,10 +686,10 @@ impl WriterCore {
 
     pub fn follower_state(&self, owner: &Arc<()>) -> Result<&Committed> {
         self.require_locally_clear()?;
-        if !self.seat.assigned_follower.ptr_eq(&Arc::downgrade(owner)) || self.write_state.writer.is_some() {
+        if !self.seat.assigned_follower.ptr_eq(&Arc::downgrade(owner)) || self.seat.phase.writer().is_some() {
             return Err(follower_unavailable());
         }
-        self.seat.health.prefix().ok_or_else(follower_unavailable)
+        self.seat.phase.prefix().ok_or_else(follower_unavailable)
     }
 
     /// Watches the log position this database has applied, and the log past it.
@@ -727,7 +724,7 @@ impl WriterCore {
         let head = state.head;
         let advanced = self.applied.send_if_modified(|applied| std::mem::replace(applied, head) != head);
         self.write_state.unpublished.set_live(state.transactions.head().live().live_batch_bytes());
-        self.seat.health = seat::Health::Ready(state);
+        self.seat.phase.install(state);
         self.publish_exact_mirror();
         if advanced {
             let notify = self.on_progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
@@ -743,18 +740,17 @@ impl WriterCore {
     }
 
     pub fn retained_floor(&self) -> Option<Lsn> {
-        self.seat.health.prefix().map(|state| state.floor)
+        self.seat.phase.prefix().map(|state| state.floor)
     }
 
     pub fn state(&self) -> &Committed {
-        self.seat.health.prefix()
+        self.seat.phase.prefix()
             .expect("operation requires a recovered prefix")
     }
 
     pub fn durable_transactions(&self) -> &TransactState {
         let replay = &self.state().transactions;
-        self.write_state.writer
-            .as_ref()
+        self.seat.phase.writer()
             .map(|writer| writer.pipeline.durable())
             .filter(|durable| durable.head().cut() == replay.head().cut())
             .unwrap_or(replay)
@@ -763,26 +759,26 @@ impl WriterCore {
     #[track_caller]
     pub fn authority(&self) -> Result<AppendAuthority> {
         self.require_locally_clear()?;
-        if let Some(writer) = self.write_state.writer.as_ref().filter(|writer| !writer.recovering) {
+        if let Some(writer) = self.seat.phase.serving() {
             return Ok(writer.writer_epoch);
         }
         tracing::debug!(database = %self.options.database, caller = %std::panic::Location::caller(),
-            local_epoch = ?self.write_state.writer.as_ref().map(|writer| writer.writer_epoch.epoch),
-            log_epoch = ?self.seat.health.prefix().map(|state| state.epoch),
-            recovering = self.write_state.writer.as_ref().is_some_and(|writer| writer.recovering), "Log writer refused authority");
+            local_epoch = ?self.seat.phase.writer().map(|writer| writer.writer_epoch.epoch),
+            log_epoch = ?self.seat.phase.prefix().map(|state| state.epoch),
+            recovering = self.seat.phase.recovering(), "Log writer refused authority");
         Err(no_writer())
     }
 
     /// An admitted operation continues only while the writer it was admitted under is still this database's writer.
     fn require_authority(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
-        if self.write_state.writer.as_ref().is_none_or(|writer| writer.writer_epoch.epoch != writer_epoch.epoch) {
+        if self.seat.phase.writer().is_none_or(|writer| writer.writer_epoch.epoch != writer_epoch.epoch) {
             return Err(no_writer());
         }
         Ok(())
     }
 
     pub(super) fn keeper_time_source(&self) -> Option<rtdb_log::KeeperTime> {
-        if let Some(writer) = &self.write_state.writer {
+        if let Some(writer) = self.seat.phase.writer() {
             return Some(writer.keeper_time.clone());
         }
         if let Some(seat) = self.db_log.seat() {
@@ -832,7 +828,7 @@ impl WriterCore {
 
     async fn census_moment_at(&self, witnessed: Timestamp) -> Result<Timestamp> {
         let fence = self.read_census_fence().await?;
-        let previous = self.write_state.writer.as_ref()
+        let previous = self.seat.phase.writer()
             .map(|writer| writer.pipeline.meta().census_fold().moment_time())
             .unwrap_or_else(|| self.state().transactions.head().meta.census_fold().moment_time());
         Ok(witnessed.max(fence).max(previous))

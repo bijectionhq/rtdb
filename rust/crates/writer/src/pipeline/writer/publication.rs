@@ -86,7 +86,7 @@ impl WriterCore {
     pub(super) async fn settle_erased_staging(
         &mut self, authority: super::super::AppendAuthority, write: &mut super::Append,
     ) -> Result<()> {
-        let writer = self.write_state.writer.as_ref().ok_or_else(no_writer)?;
+        let writer = self.seat.phase.writer().ok_or_else(no_writer)?;
         let Some(tx) = writer.pipeline.staged_erasure(write.version.0) else { return Ok(()); };
         let units: BTreeSet<_> = rtdb_tx::erased_units::closed_by(tx.effects()).into_iter().collect();
         if units.is_empty() {
@@ -100,7 +100,7 @@ impl WriterCore {
             return Ok(());
         };
         pages.finish().await?;
-        let writer = self.write_state.writer.as_mut().ok_or_else(no_writer)?;
+        let writer = self.seat.phase.writer_mut().ok_or_else(no_writer)?;
         write.entry.sections = writer.pipeline.settle_erased_staging(write.version.0, &write.entry.sections, edit)?;
         Ok(())
     }
@@ -194,7 +194,7 @@ impl WriterCore {
         self.require_open_publication(id).await?;
         let part = if let Some(lease) = part.stage_lease() {
             let until = match lease { StageLease::Requested { until } | StageLease::Admitted { until, .. } => until };
-            let witnessed = self.write_state.writer.as_ref().ok_or_else(no_writer)?.keeper_time.witness().await?;
+            let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;
             if until <= witnessed.upper() || until.0 > witnessed.lower().0.saturating_add(MAX_LEASE_MICROS) {
                 return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
                     "A stage lease must expire after the keeper witness and within thirty seconds"));
@@ -285,7 +285,7 @@ impl WriterCore {
         if let Some(prior) = directory.release_for(meta, id, ReleaseSlot::Discard(manifest), retention).await? {
             return Err(release_refusal(prior));
         }
-        let witnessed = self.write_state.writer.as_ref().ok_or_else(no_writer)?.keeper_time.witness().await?;
+        let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;
         let at = self.publication_decision_time(witnessed.upper()).await?;
         let position = self.state().stream.version(pages.next)?.0;
         let (released, edit) = directory.abandon(meta.staging_root(), id, manifest, position, at).await?;
@@ -497,7 +497,7 @@ impl WriterCore {
                     return Err(Anomaly::from_code(rtdb_fold_persisted::errors::INVALID_SECTION,
                         "A leased Stage must bind its ordered cutoff"));
                 }
-                let witnessed = self.write_state.writer.as_ref().ok_or_else(no_writer)?.keeper_time.witness().await?;
+                let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;
                 let at = self.publication_decision_time(witnessed.upper()).await?;
                 if let Some(cutoff) = lease_cutoff {
                     self.require_live_publication_time(at, cutoff).await?;

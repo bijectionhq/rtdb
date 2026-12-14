@@ -74,7 +74,7 @@ async fn the_projected_floor_is_bounded_by_the_offset_heads_version() {
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let written = writer.apply_transaction(&put(1, 1, "before the floor")).await.unwrap();
-    let state = writer.seat.health.ready_mut().unwrap();
+    let state = writer.seat.phase.ready_mut().unwrap();
     let version = Version(state.head.0 + 40);
     state.stream = FrameCoordinates::aligned_at(state.head, version).unwrap();
     let raise = Framed::encode(&HistoryFloorRaised { position: version, time: written.system_time.0 }).unwrap().into_untyped();

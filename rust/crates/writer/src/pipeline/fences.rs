@@ -160,7 +160,7 @@ impl super::WriterCore {
         let open = NonZeroU64::new(self.authority().ok()?.epoch.0)?;
         let meta = &self.durable_transactions().head().meta;
         let incarnation = meta.fence_incarnation();
-        if self.seat.parking || self.fences_enrolled(incarnation) || self.options.fence_registers.is_none()
+        if self.seat.phase.parking() || self.fences_enrolled(incarnation) || self.options.fence_registers.is_none()
             || self.seat.fence_drains.values().any(|drain| drain.rebuild.is_some())
         {
             return None;

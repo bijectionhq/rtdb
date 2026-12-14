@@ -359,7 +359,7 @@ impl Writes<'_> {
         let before = writes.first().ok_or_else(|| order_error("The acknowledged group is empty"))?.at.0 - 1;
         let reload = writes.iter().any(|write| reload_writer_fold(&write.entry.sections));
         let armed_expiry = writes.iter().filter_map(|write| write.armed_expiry_micros).min();
-        if self.database.seat.health.prefix().is_none() {
+        if self.database.seat.phase.prefix().is_none() {
             self.database.catch_up(through).await?;
         }
         let stream = self.database.state().stream;
@@ -369,16 +369,20 @@ impl Writes<'_> {
             let version = stream.version(write.at)?.0;
             anchors.extend(control_anchors(&write.entry.record, &write.entry.sections, version));
         }
-        let mut state = self.database.seat.health.take_ready().ok_or_else(no_writer)?;
+        // The prefix and its writer leave the seat together while the group applies: a cancelled or failed apply drops
+        // both, since a partly applied entry leaves no prefix of the log.
+        let (state, occupant) = self.database.seat.phase.take_prefix();
+        let mut state = state.ok_or_else(no_writer)?;
         // Each admission drops here, once its batch is in the live index.
         for ((Append { at, entry, .. }, charge), exact) in writes.into_iter().zip(charges).zip(frame_digests) {
             if at > state.head {
-                // A failed entry may have applied part of itself, so the state is no longer a prefix of the log.
                 let applied = state.apply_log(&self.database.db_log, at, entry, charge).await;
                 #[cfg(test)]
                 let applied = match self.database.apply_fault.take() { Some(fault) => Err(fault), None => applied };
                 if let Err(error) = applied {
-                    self.withdraw_writer();
+                    if let Some(occupant) = occupant {
+                        occupant.withdraw();
+                    }
                     return Err(error);
                 }
                 if at == through {
@@ -389,6 +393,7 @@ impl Writes<'_> {
             }
         }
         self.database.install_committed(state);
+        self.database.seat.phase.reoccupy(occupant);
         self.database.require_authority(writer_epoch)?;
         if let Some(deadline) = armed_expiry {
             self.database.row_expiry.arm(deadline);
@@ -405,10 +410,9 @@ impl Writes<'_> {
         let stream = state.stream;
         let folded = state.capture_basis(state.transactions.head().clone())?;
         let reloaded = reload.then(|| self.database.write_view().new_pipeline()).transpose()?;
-        let writer = self.database.write_state
-            .writer
-            .as_mut()
-            .filter(|writer| !writer.recovering && writer.writer_epoch.epoch == writer_epoch.epoch)
+        let writer = self.database.seat.phase
+            .serving_mut()
+            .filter(|writer| writer.writer_epoch.epoch == writer_epoch.epoch)
             .ok_or_else(no_writer)?;
         if let Some(gate) = &writer.hold_gate { gate.acknowledge(through); }
         if let Some(pipeline) = reloaded {

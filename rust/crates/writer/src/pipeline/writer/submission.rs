@@ -196,7 +196,7 @@ pub(super) async fn burst(
                     // sends, each checked again and raising the sent extent afresh (H.19 U3). A lease that cannot be
                     // republished keeps its higher extent, which only delays a settle.
                     if let Some(gate) = authority.as_ref().and_then(|authority| authority.hold_gate.as_ref())
-                        && let Some(writer) = database.write_state.writer.as_ref()
+                        && let Some(writer) = database.seat.phase.writer()
                         && let Err(error) = gate.settle_recovered(writer.acknowledged).await
                     {
                         tracing::warn!(code = %error.code, "Could not republish the family hold lease after a definite refusal");
@@ -346,7 +346,7 @@ pub(super) async fn stage_batch(
             keys.clear();
         }
         // A staged key already passed retained-receipt lookup and stays reserved through settlement.
-        if database.write_state.writer.as_ref().is_some_and(|writer| writer.pipeline.is_deciding(&key.key, key.namespace)) {
+        if database.seat.phase.writer().is_some_and(|writer| writer.pipeline.is_deciding(&key.key, key.namespace)) {
             joined.0.entry(key).or_default().push(work);
         } else {
             keys.insert(key);
@@ -462,7 +462,7 @@ async fn fail(
     for Staged { work, .. } in staged.drain(..) {
         joined.fail(work, withdrawn());
     }
-    if database.write_state.writer.is_some() {
+    if database.seat.phase.writer().is_some() {
         database.writes().recover_after_failure().await;
     } else if let Err(error) = database.refresh().await {
         tracing::warn!(database = %database.options.database, code = %error.code.name, "Refresh after a failed write did not finish; the next read retries it");
@@ -496,11 +496,11 @@ mod tests {
         let mut writer = cell.writer(DATABASE, 1).await;
         let request = put(1, 1, "once");
         let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-        let pipeline = &writer.write_state.writer.as_ref().unwrap().pipeline;
+        let pipeline = &writer.seat.phase.writer().unwrap().pipeline;
         let old_basis = pipeline.generation();
         let applied = writer.apply_serial_transaction(&request, TransactionOrder::Bound { epoch }, Some(old_basis))
             .await.unwrap().receipt;
-        let pipeline = &mut writer.write_state.writer.as_mut().unwrap().pipeline;
+        let pipeline = &mut writer.seat.phase.writer_mut().unwrap().pipeline;
         pipeline.next_generation();
         let current_basis = pipeline.generation();
         let (current, current_reply) = work(request.clone(), epoch, current_basis);
@@ -529,7 +529,7 @@ mod tests {
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
         let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-        let basis = writer.write_state.writer.as_ref().unwrap().pipeline.generation();
+        let basis = writer.seat.phase.writer().unwrap().pipeline.generation();
         let request = put(1, 1, "once");
         let (original, original_reply) = work(request.clone(), epoch, basis);
         let (retry, mut retry_reply) = work(request, epoch, basis);
@@ -538,7 +538,7 @@ mod tests {
 
         stage_batch(&mut writer, &mut staged, &mut joined, vec![original]).await;
         assert_eq!(staged.len(), 1);
-        writer.write_state.writer.as_mut().unwrap().pipeline.next_generation();
+        writer.seat.phase.writer_mut().unwrap().pipeline.next_generation();
         stage_batch(&mut writer, &mut staged, &mut joined, vec![retry]).await;
         assert_eq!(staged.len(), 1);
         assert_eq!(joined.len(), 1);

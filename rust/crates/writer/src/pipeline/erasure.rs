@@ -121,7 +121,7 @@ impl ErasureWork<'_> {
     /// The local entry names the ancestor erase and the versions reached in the member's own history.
     /// Read admission takes the committed family mask independently of this operation.
     pub async fn resolve_family_erasures(&mut self) -> Result<()> {
-        if self.database.write_state.writer.is_none() || self.database.erasure_reader.current().unresolved().is_empty() {
+        if self.database.seat.phase.writer().is_none() || self.database.erasure_reader.current().unresolved().is_empty() {
             return Ok(());
         }
         // SHARD-v2 R52, §5.1 K12: a placed database resolves only by a scoped member's derived erase; one never placed
@@ -160,13 +160,13 @@ impl ErasureWork<'_> {
     pub(super) async fn refresh_stream_masks(
         &mut self, ancestor_marks: rtdb_erase_ledger::erase_ledger::AncestorMarks,
     ) -> Result<()> {
-        let ancestors = self.database.seat.health.prefix().map(|state| state.transactions.head().meta.ancestors().iter()
+        let ancestors = self.database.seat.phase.prefix().map(|state| state.transactions.head().meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
         let chain = self.database.chain_of(ancestors).await?;
         let erasures = self.database.erasure_reader.refresh(
             &chain, self.database.options.erase_ledger_bytes, ancestor_marks,
         ).await?;
-        if let Some(writer) = self.database.write_state.writer.as_mut() {
+        if let Some(writer) = self.database.seat.phase.writer_mut() {
             writer.pipeline.set_lineage_erasures(erasures);
         }
         Ok(())
@@ -222,9 +222,9 @@ impl ErasureWork<'_> {
         let head = self.database.catalogs.following(self.database.state().transactions.head().clone());
         let resident: Vec<_> = head.catalog().tables().filter(|table| head.catalog().is_resident(table)).cloned().collect();
         let followed = head.make_resident(&resident).await?;
-        self.database.seat.health.ready_mut().ok_or_else(rtdb_log::no_writer)?.transactions.rebase(followed)?;
+        self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?.transactions.rebase(followed)?;
         let pipeline = self.database.write_view().new_pipeline()?;
-        self.database.write_state.writer.as_mut().ok_or_else(rtdb_log::no_writer)?.pipeline = pipeline;
+        self.database.seat.phase.writer_mut().ok_or_else(rtdb_log::no_writer)?.pipeline = pipeline;
         Ok(())
     }
 }
@@ -264,7 +264,7 @@ impl ErasureView<'_> {
     /// captured replica has not folded the corresponding log records. The read applies the committed mask directly, at
     /// one shard and at every owner of a placed database alike (SHARD-v2 R52): it never waits on a resolution.
     pub(super) async fn read_masks(&self) -> Result<Arc<LineageErasures>> {
-        let state = self.database.seat.health.prefix().ok_or_else(rtdb_log::no_writer)?;
+        let state = self.database.seat.phase.prefix().ok_or_else(rtdb_log::no_writer)?;
         let ancestors = state.transactions.head().meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
         let chain = self.database.chain_of(ancestors).await?;
@@ -409,7 +409,7 @@ impl ErasureView<'_> {
     ) -> Result<(crate::due::ReportPosition, crate::due::DueSet)> {
         let state = self.database.state();
         let through = Lsn(state.head.0);
-        let head_version = self.database.seat.epoch.map_or(0, |a| a.epoch.0);
+        let head_version = self.database.seat.phase.epoch().map_or(0, |a| a.epoch.0);
         let meta = &state.transactions.head().meta;
         let database = self.database.options.database;
         let owed_erases = meta
