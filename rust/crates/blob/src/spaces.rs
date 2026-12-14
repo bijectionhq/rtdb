@@ -325,7 +325,12 @@ pub struct RegisterSpace {
 
 impl RegisterSpace {
     pub(crate) fn new(store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
-        Ok(Self { store, prefix: space_prefix(root, REGISTER_SPACE_PREFIX)? })
+        Ok(Self { store, prefix: Self::physical_prefix(root)? })
+    }
+
+    /// The provider prefix of the register mount under this storage root.
+    pub fn physical_prefix(root: &StorageRoot) -> Result<ObjectKey> {
+        space_prefix(root, REGISTER_SPACE_PREFIX)
     }
 
     pub fn namespace(&self) -> &NamespaceId {
@@ -442,7 +447,7 @@ impl RetirementHandle {
             retirement,
             units_prefix: space_prefix(root, UNIT_SPACE_PREFIX)?,
             immutable_prefix: space_prefix(root, IMMUTABLE_SPACE_PREFIX)?,
-            registers_prefix: space_prefix(root, REGISTER_SPACE_PREFIX)?,
+            registers_prefix: RegisterSpace::physical_prefix(root)?,
         })
     }
 

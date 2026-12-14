@@ -5,13 +5,12 @@ use std::num::NonZeroU64;
 use async_trait::async_trait;
 use rtdb_store::register::{
     Cell, DEFAULT_CAS_BUDGET, GrantClass, Register, RegisterFamily, RegisterKey, RegisterStore,
-    ScopeKind, UpdateOutcome, WriteDiscipline, decode_envelope,
+    UpdateOutcome, WriteDiscipline, decode_envelope,
 };
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountPage, CellAccountState};
 
 pub const CELL_ACCOUNTS: RegisterFamily = RegisterFamily::new(
-    ScopeKind::Cell,
     GrantClass::CellAdmin,
     WriteDiscipline::Cas,
     rtdb_store::register_owner!(),

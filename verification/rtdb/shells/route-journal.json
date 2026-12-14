@@ -141,7 +141,7 @@
         "rust/crates/cell/src/records.rs"
       ],
       "require": {
-        "database route intents, name bindings and immutable journal pages are control-written": "Self::Route => RegisterFamily::new\\(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, \"route\", 5\\),\\s+Self::RouteName => RegisterFamily::new\\(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, \"route-name\", 1\\),\\s+Self::RouteJournal => RegisterFamily::new\\(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, \"route-journal\", 4\\),",
+        "database route intents, name bindings and immutable journal pages are control-written": "Self::Route => RegisterFamily::new\\(GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, \"route\", 5\\),\\s+Self::RouteName => RegisterFamily::new\\(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, \"route-name\", 1\\),\\s+Self::RouteJournal => RegisterFamily::new\\(GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, \"route-journal\", 4\\),",
         "the placement register is keyed by database id": "pub fn route_key\\(&self, cell: &Cell, database: Db\\) -> Result<RegisterKey> \\{\\s+ControlFamily::Route\\.key\\(cell\\.as_str\\(\\), &\\[&database\\.to_string\\(\\)\\]\\)"
       }
     },
@@ -280,5 +280,8 @@
         "placement weighs only current enumerated coverage and refuses to certify an unknown shortfall": "fn placement_capacity\\(&self, now: Millis\\) -> PlacementCapacity \\{\\s*if now >= self\\.refresh_by_millis \\{ return PlacementCapacity::Unknown; \\}\\s*let CensusCoverage::Enumerated\\(unreadable\\) = self\\.coverage else \\{ return PlacementCapacity::Unknown; \\};[\\s\\S]*?let saturated_bound = available_nodes \\+ unreadable as f64;[\\s\\S]*?self\\.free_node_capacity >= saturated_bound \\* ADMISSION_FREE_SHARE[\\s\\S]*?else if unreadable == 0 \\{\\s*PlacementCapacity::Insufficient\\s*\\} else \\{\\s*PlacementCapacity::Unknown"
       }
     }
+  ],
+  "requires": [
+    "typed-register-namespace"
   ]
 }

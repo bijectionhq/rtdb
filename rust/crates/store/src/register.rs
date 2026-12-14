@@ -164,6 +164,14 @@ pub enum GrantClass {
 }
 
 impl GrantClass {
+    pub const fn scope_kind(self) -> ScopeKind {
+        match self {
+            Self::SelfOwned | Self::PoolCreateOnly | Self::PoolMutable => ScopeKind::Pool,
+            Self::CellCreateOnly | Self::CellMutable | Self::CellAdmin | Self::CellTrustCreateOnly => ScopeKind::Cell,
+            Self::DomainMutable => ScopeKind::Domain,
+        }
+    }
+
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::SelfOwned => "self",
@@ -204,7 +212,6 @@ pub enum WriteDiscipline {
 /// `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` with no format-version segment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct RegisterFamily {
-    scope_kind: ScopeKind,
     grant_class: GrantClass,
     write_discipline: WriteDiscipline,
     owner: Owner,
@@ -214,17 +221,16 @@ pub struct RegisterFamily {
 
 impl RegisterFamily {
     pub const fn new(
-        scope_kind: ScopeKind,
         grant_class: GrantClass,
         write_discipline: WriteDiscipline,
         owner: Owner,
         family: &'static str,
         format: u32,
     ) -> Self {
-        Self { scope_kind, grant_class, write_discipline, owner, family, format }
+        Self { grant_class, write_discipline, owner, family, format }
     }
 
-    pub const fn scope_kind(self) -> ScopeKind { self.scope_kind }
+    pub const fn scope_kind(self) -> ScopeKind { self.grant_class.scope_kind() }
     pub const fn grant_class(self) -> GrantClass { self.grant_class }
     pub const fn write_discipline(self) -> WriteDiscipline { self.write_discipline }
     pub const fn owner(self) -> Owner { self.owner }
@@ -262,16 +268,41 @@ impl RegisterFamily {
         check_component(scope)?;
         check_component(self.owner.as_str())?;
         check_component(self.family)?;
-        let base = format!(
-            "rtdb/{}/{}/{}/{}/{}",
-            self.scope_kind.as_str(),
-            scope,
-            self.grant_class.as_str(),
-            self.owner.as_str(),
-            self.family,
-        );
+        let (before_scope, after_scope) = RegisterNamespace::Family(self).path_parts();
+        let base = format!("{before_scope}{scope}{after_scope}");
         check_key_bounds(&base)?;
         Ok(base)
+    }
+}
+
+/// The physical, unqualified register namespace before choosing a scope name.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RegisterNamespace {
+    Scope(ScopeKind),
+    Class(GrantClass),
+    Family(RegisterFamily),
+}
+
+impl RegisterNamespace {
+    pub const ROOT: &'static str = "rtdb";
+
+    pub const fn scope_kind(self) -> ScopeKind {
+        match self {
+            Self::Scope(kind) => kind,
+            Self::Class(class) => class.scope_kind(),
+            Self::Family(family) => family.scope_kind(),
+        }
+    }
+
+    /// Literal text before and after the validated scope name, excluding the provider mount.
+    pub fn path_parts(self) -> (String, String) {
+        let head = format!("{}/{}/", Self::ROOT, self.scope_kind());
+        let tail = match self {
+            Self::Scope(_) => String::new(),
+            Self::Class(class) => format!("/{class}"),
+            Self::Family(family) => format!("/{}/{}/{}", family.grant_class(), family.owner(), family.family()),
+        };
+        (head, tail)
     }
 }
 
@@ -747,7 +778,6 @@ mod tests {
     use super::*;
 
     const TEST_FAMILY: RegisterFamily = RegisterFamily::new(
-        ScopeKind::Pool,
         GrantClass::PoolMutable,
         WriteDiscipline::CasThenDelete,
         register_owner!(),

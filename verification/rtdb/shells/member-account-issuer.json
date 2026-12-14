@@ -45,7 +45,7 @@
         "rust/crates/deploy/src/iam.rs"
       ],
       "require": {
-        "unconditional typed register writes are denied in their physical space": "Statement::deny\\(\"DenyUnconditionalWrites\",\\s*vec!\\[\"s3:PutObject\"\\],\\s*vec!\\[Resource::TypedRegisters,\\s*Resource::AllHeadObjects,\\s*Resource::AllHeadAnnexes\\],\\s*Condition::Unconditional\\)[\\s\\S]*?fn paths\\([\\s\\S]*?Self::TypedRegisters => vec!\\[format!\\(\"\\{REGISTER_SPACE_PREFIX\\}/rtdb/\\*\"\\)\\][\\s\\S]*?Self::AllHeadObjects => vec!\\[format!\\(\"\\{\\}\\*\", HeadCensus::PREFIX\\)\\][\\s\\S]*?fn resource_expression\\([\\s\\S]*?Resource::TypedRegisters => one\\(format!\\(\"\\{REGISTER_SPACE_PREFIX\\}/rtdb/\\*\"\\)\\)[\\s\\S]*?Resource::AllHeadObjects => one\\(format!\\(\"\\{\\}\\*\", HeadCensus::PREFIX\\)\\)"
+        "unconditional typed register writes are denied in their physical space": "Statement::deny\\(\"DenyUnconditionalWrites\",\\s*vec!\\[\"s3:PutObject\"\\],\\s*vec!\\[Resource::TypedRegisters,\\s*Resource::AllHeadObjects,\\s*Resource::AllHeadAnnexes\\],\\s*Condition::Unconditional\\)[\\s\\S]*?fn paths\\([\\s\\S]*?Self::TypedRegisters => vec!\\[typed_registers_path\\(\\)\\][\\s\\S]*?Self::AllHeadObjects => vec!\\[format!\\(\"\\{\\}\\*\", HeadCensus::PREFIX\\)\\][\\s\\S]*?fn resource_expression\\([\\s\\S]*?Resource::TypedRegisters => one\\(typed_registers_path\\(\\)\\)[\\s\\S]*?Resource::AllHeadObjects => one\\(format!\\(\"\\{\\}\\*\", HeadCensus::PREFIX\\)\\)"
       }
     },
     {
@@ -69,7 +69,7 @@
         "rust/crates/deploy/src/iam.rs"
       ],
       "require": {
-        "cell policy scopes use the physical register prefix": "Resource::Scoped\\ \\{\\ kind:\\ ScopeKind::Cell,\\ tail,\\ \\.\\.\\ \\}\\ =>\\ one\\(format!\\(\"\\{REGISTER_SPACE_PREFIX\\}/rtdb/cell/"
+        "cell policy scopes use the physical register prefix": "RegisterScope::Cell => facts\\.cell\\.as_str\\(\\),[\\s\\S]*?vec!\\[locator\\.path\\(binding, str::to_owned\\)\\][\\s\\S]*?RegisterScope::Cell => \"\\$\\{cell\\}\",[\\s\\S]*?one\\(locator\\.path\\(binding, literal\\)\\)"
       }
     },
     {
@@ -98,5 +98,8 @@
         "the second Lambda permission is restricted to function URL calls": "principal_org_id\\ \\ \\ \\ \\ \\ \\ \\ \\ =\\ local\\.member_org\\\n\\ \\ invoked_via_function_url\\ =\\ true"
       }
     }
+  ],
+  "requires": [
+    "typed-register-namespace"
   ]
 }

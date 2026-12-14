@@ -723,6 +723,9 @@ A node's create grant uses its own head prefix with `If-None-Match: *`.
 Its swap grant uses `If-Match` on the head prefixes for its own storage domain.
 The home bucket policy renders one member swap grant per storage domain, matching the authenticated node role's pool and the target head prefix using the same domain group.
 `rtdb_deploy::iam::Root` renders the home register bucket's member grants and the pool roles from the same register declarations.
+Its concrete and Terraform renderers share the storage owners' register prefix, scope, class and family parts.
+The deployment compiler chooses the action and reach, including which statements name an exact register or list operand and which cover descendants.
+The home issuer's point reads use the same physical register mount as these grants.
 Member-side role policies and home-side resource policies both apply to cross-account use.
 Control opens cell accounts in one cell-specific Organizations OU as quota headroom requires, in the serving region and regime.
 The home cell root shares the regional Transit Gateway set and the Cell-managed trusted IPv6 prefix list with the exact OU.

@@ -7452,3 +7452,10 @@ Rust regressions and the new static mutation control are written and remain unru
 - The current `ControlPoolSelfRead` policy allows bucket `ListBucket` without a prefix condition, so Control can list `head/d1/`, `head-annex/` and an empty prefix independently of `ControlFenceRecoveryList`.
   Record the same inherited bucket listing for node, worker, follower and ingress roles where their other effective policy permits it.
   Preserve baseline policy bytes pending owner disposition of this reach.
+
+## PC-D30 Wave 4 · shared typed register locators
+
+- Written and unrun. Run `cargo test --locked -p rtdb-deploy --lib iam::tests`, including the existing byte comparison for both checked-in generated policy templates and the typed scope and owner key parity.
+- Run `cargo test --locked -p rtdb-store --lib register::tests`, `cargo test --locked -p rtdb-cell --lib records::tests`, `cargo test --locked -p rtdb-cell --lib terminal_activation_refuses_legacy_evidence_and_unexpired_receipts`, and `cargo test --locked -p rtdb-identity-aws --lib`.
+- Re-run the mounted S3 capture and the AWS root mock suites from the baseline debt. Exercise the exact home issuer record reads and the account and PoolDomain absence-confirmation requests with the materialized policy.
+- Run the updated control-route and issuer mutation controls in `ShellTests.test_route_journal_intents_cannot_be_forged_by_a_node`, `ShellTests.test_issuer_follows_the_home_membership_authority` and `ShellTests.test_typed_register_iam_uses_the_mounted_namespace`.

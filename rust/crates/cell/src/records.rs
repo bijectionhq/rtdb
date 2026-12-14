@@ -19,7 +19,7 @@ pub use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_store::register::{Domain, Millis, NodeId};
 use rtdb_store::register::{
     DEFAULT_CAS_BUDGET, GrantClass, Owner, Register, RegisterFamily, RegisterKey, RegisterPrefix,
-    RegisterStore, ScopeKind, Tagged, UpdateAction, UpdateOutcome, WriteDiscipline,
+    RegisterStore, Tagged, UpdateAction, UpdateOutcome, WriteDiscipline,
 };
 use rtdb_blob::{ChildCursor, ChildRequest, ChildTail, RegisterSpace, Tag};
 use rtdb_store::register::{CasOutcome, RegisterRead};
@@ -229,63 +229,63 @@ impl ControlFamily {
         family: &'static str,
         format: u32,
     ) -> RegisterFamily {
-        let (scope_kind, grant_class) = match scope {
-            CreateOnlyScope::Cell => (ScopeKind::Cell, GrantClass::CellCreateOnly),
-            CreateOnlyScope::Pool => (ScopeKind::Pool, GrantClass::PoolCreateOnly),
+        let grant_class = match scope {
+            CreateOnlyScope::Cell => GrantClass::CellCreateOnly,
+            CreateOnlyScope::Pool => GrantClass::PoolCreateOnly,
         };
-        RegisterFamily::new(scope_kind, grant_class, write_discipline, OWNER, family, format)
+        RegisterFamily::new(grant_class, write_discipline, OWNER, family, format)
     }
 
     /// Exhaustive declaration mapping every control family to its [`RegisterFamily`].
     pub const fn declaration(self) -> RegisterFamily {
         match self {
-            Self::Route => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, "route", 5),
-            Self::RouteName => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "route-name", 1),
-            Self::RouteJournal => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, "route-journal", 4),
+            Self::Route => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, "route", 5),
+            Self::RouteName => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "route-name", 1),
+            Self::RouteJournal => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, "route-journal", 4),
             Self::PoolClass => Self::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateOnly, "pool-class", 1),
-            Self::PoolClassBalance => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "pool-class-balance", 1),
-            Self::RoutePoolReference => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, "route-pool-reference", 2),
-            Self::RoutePoolClosure => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "route-pool-closure", 2),
-            Self::RoutePoolDrain => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "route-pool-drain", 1),
-            Self::GenesisDatabase => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "genesis-database", 2),
-            Self::RouteJournalBounds => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "route-journal-bounds", 6),
-            Self::Name => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "name", 2),
+            Self::PoolClassBalance => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "pool-class-balance", 1),
+            Self::RoutePoolReference => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, "route-pool-reference", 2),
+            Self::RoutePoolClosure => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "route-pool-closure", 2),
+            Self::RoutePoolDrain => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "route-pool-drain", 1),
+            Self::GenesisDatabase => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "genesis-database", 2),
+            Self::RouteJournalBounds => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "route-journal-bounds", 6),
+            Self::Name => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "name", 2),
             Self::NameBinding => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-binding", 10),
-            Self::DropEvidence => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "dropped", 1),
+            Self::DropEvidence => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "dropped", 1),
             Self::TerminalSealEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "terminal-seal", 2),
             Self::QuarantineEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "quarantine-evidence", 1),
-            Self::Member => RegisterFamily::new(ScopeKind::Pool, GrantClass::SelfOwned, WriteDiscipline::CasThenDelete, OWNER, "member", 3),
-            Self::ControlMembers => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "control-members", 1),
-            Self::MembershipLog => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "membership-log", 1),
-            Self::MembershipView => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "membership-view", 1),
-            Self::MembershipSummary => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "membership-summary", 2),
-            Self::DueReport => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "due-report", 1),
-            Self::DueTimeIndex => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "due-time", 1),
-            Self::DueBuckets => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "due-shards", 1),
-            Self::DueItemState => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "due-item", 1),
+            Self::Member => RegisterFamily::new(GrantClass::SelfOwned, WriteDiscipline::CasThenDelete, OWNER, "member", 3),
+            Self::ControlMembers => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "control-members", 1),
+            Self::MembershipLog => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "membership-log", 1),
+            Self::MembershipView => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "membership-view", 1),
+            Self::MembershipSummary => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "membership-summary", 2),
+            Self::DueReport => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "due-report", 1),
+            Self::DueTimeIndex => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "due-time", 1),
+            Self::DueBuckets => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "due-shards", 1),
+            Self::DueItemState => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "due-item", 1),
             Self::RowDeadlinePages => Self::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateThenDelete, "row-deadlines", 1),
-            Self::FiredRowDues => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "row-due-fired", 1),
-            Self::Receipt => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "receipt", 2),
-            Self::ReceiptWatermark => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "receipt-watermark", 1),
-            Self::ForkDisposition => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "fork-disposition", 3),
+            Self::FiredRowDues => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "row-due-fired", 1),
+            Self::Receipt => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "receipt", 2),
+            Self::ReceiptWatermark => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "receipt-watermark", 1),
+            Self::ForkDisposition => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "fork-disposition", 3),
             Self::PoolDomain => Self::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateOnly, "pool-domain", 1),
-            Self::CensusFence => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "census-fence", 1),
-            Self::ParkedSeal => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "parked-seal", 2),
+            Self::CensusFence => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "census-fence", 1),
+            Self::ParkedSeal => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "parked-seal", 2),
             Self::NameIndex => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-index", 1),
-            Self::Quarantine => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "quarantine", 1),
+            Self::Quarantine => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "quarantine", 1),
 
-            Self::GrantRoots => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "grant-roots", 5),
+            Self::GrantRoots => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "grant-roots", 5),
             Self::TerminalPrincipalRevocation => RegisterFamily::new(
-                ScopeKind::Cell, GrantClass::CellTrustCreateOnly, WriteDiscipline::CreateOnly, OWNER, "terminal-principal-revocation", 1,
+                GrantClass::CellTrustCreateOnly, WriteDiscipline::CreateOnly, OWNER, "terminal-principal-revocation", 1,
             ),
-            Self::FounderAuthority => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "founder-authority", 3),
-            Self::FounderTrust => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "founder-trust", 1),
-            Self::PoolSigner => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "pool-signer", 1),
-            Self::LifecycleRetry => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "lifecycle-retry", 5),
+            Self::FounderAuthority => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "founder-authority", 3),
+            Self::FounderTrust => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "founder-trust", 1),
+            Self::PoolSigner => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "pool-signer", 1),
+            Self::LifecycleRetry => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "lifecycle-retry", 5),
             Self::FenceEnrollment => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "fence-enrollment", 1),
-            Self::FenceLineage => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::Cas, OWNER, "fence-lineage", 1),
-            Self::FenceInstallation => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::Cas, OWNER, "fence-installation", 1),
-            Self::FenceRebuild => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "fence-rebuild", 1),
+            Self::FenceLineage => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::Cas, OWNER, "fence-lineage", 1),
+            Self::FenceInstallation => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::Cas, OWNER, "fence-installation", 1),
+            Self::FenceRebuild => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "fence-rebuild", 1),
         }
     }
 
@@ -755,8 +755,10 @@ pub struct PoolDomainRecord {
 }
 
 impl PoolDomainRecord {
+    pub const KEY_SUFFIX: &'static str = "domain";
+
     pub fn key(pool: &str) -> Result<RegisterKey> {
-        ControlFamily::PoolDomain.key(pool, &["domain"])
+        ControlFamily::PoolDomain.key(pool, &[Self::KEY_SUFFIX])
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {

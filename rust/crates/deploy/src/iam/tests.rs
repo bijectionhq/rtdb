@@ -1,8 +1,8 @@
 use rtdb_cell::records::{ControlFamily, CreateOnlyScope};
-use rtdb_store::register::{GrantClass, ScopeKind, WriteDiscipline};
+use rtdb_store::register::{GrantClass, RegisterNamespace, ScopeKind, WriteDiscipline};
 use serde_json::{Value, json};
 
-use super::{CLASSES, Facts, Principal, Reach, Root, Write, concrete, grant, scope_kind, terraform_template};
+use super::{CLASSES, Facts, MEMBER_POOL, Principal, Reach, RegisterSelection, Root, Write, concrete, grant, register_resource, terraform_template};
 
 const REGISTERS: &str = "arn:aws:s3:::cell-reg";
 const CONTROL_ROLE: &str = "arn:aws:iam::1:role/rtdb.c1.control";
@@ -10,7 +10,8 @@ const NODE_ROLES: &str = "arn:aws:iam::1:role/rtdb.c1.*.node";
 
 fn facts(pool: Option<&str>) -> Facts {
     Facts {
-        registers: REGISTERS.into(), cell: "c1".into(), domain: "d1".into(), pool: pool.map(Into::into),
+        registers: REGISTERS.into(), cell: "c1".to_owned().try_into().unwrap(), domain: "d1".to_owned().try_into().unwrap(),
+        pool: pool.map(|pool| pool.to_owned().try_into().unwrap()),
         node_roles: NODE_ROLES.into(), control_role: CONTROL_ROLE.into(),
     }
 }
@@ -18,7 +19,7 @@ fn facts(pool: Option<&str>) -> Facts {
 /// A section rendered in its own root: a pool's sections over `pool`, the cell's over none.
 fn section(pool: Option<&str>, name: &str) -> Vec<Value> {
     let root = if pool.is_some() { Root::Pool } else { Root::Cell };
-    concrete(root, &facts(pool))[name].as_array().unwrap_or_else(|| panic!("no section {name} in {root:?}")).clone()
+    concrete(root, &facts(pool)).unwrap()[name].as_array().unwrap_or_else(|| panic!("no section {name} in {root:?}")).clone()
 }
 
 fn statement(statements: &[Value], sid: &str) -> Value {
@@ -89,10 +90,22 @@ fn data_pool_members_read_the_control_roster_without_access_to_control_self_owne
 
 #[test]
 fn every_control_family_class_is_rendered_under_its_own_scope_kind() {
+    let deployments = facts(Some("p1"));
     for family in ControlFamily::ALL {
         let declaration = family.declaration();
         assert!(CLASSES.contains(&declaration.grant_class()), "{family:?}");
-        assert_eq!(scope_kind(declaration.grant_class()), declaration.scope_kind(), "{family:?}");
+        let (scope, reach, foreign) = match declaration.scope_kind() {
+            ScopeKind::Cell => ("c1", Reach::Scope, "c12"),
+            ScopeKind::Domain => ("d1", Reach::Scope, "d12"),
+            ScopeKind::Pool => ("p1", Reach::OwnPool, "p12"),
+        };
+        let pattern = register_resource(
+            RegisterNamespace::Class(declaration.grant_class()), reach, RegisterSelection::Descendants,
+        ).paths(&deployments, Some("p1"));
+        let [pattern] = <[String; 1]>::try_from(pattern).unwrap();
+        let physical = |scope| format!("registers/{}", declaration.key(scope, &["probe"]).unwrap());
+        assert!(covers(&pattern, &physical(scope)), "{family:?}");
+        assert!(!covers(&pattern, &physical(foreign)), "{family:?}");
     }
 }
 
@@ -103,7 +116,7 @@ fn every_grant_reaches_scopes_its_class_has() {
             let grant = grant(principal, class);
             let reaches = grant.read.into_iter().chain(grant.write.map(|(_, reach)| reach));
             for reach in reaches {
-                assert_eq!(reach == Reach::Scope, scope_kind(class) != ScopeKind::Pool, "{principal:?} {class:?}");
+                assert_eq!(reach == Reach::Scope, class.scope_kind() != ScopeKind::Pool, "{principal:?} {class:?}");
             }
         }
     }
@@ -287,7 +300,7 @@ fn the_break_glass_statement_deletes_exactly_every_pools_domain_binding() {
     let [resource] = <[String; 1]>::try_from(strings(&rebind["Resource"])).expect("one resource");
     assert_eq!(strings(&rebind["Action"]), ["s3:DeleteObject"]);
     for pool in ["p1", "p2", "a-pool-added-later"] {
-        let binding = format!("{REGISTERS}/registers/{}", ControlFamily::PoolDomain.key(pool, &["domain"]).unwrap().as_str());
+        let binding = format!("{REGISTERS}/registers/{}", rtdb_cell::records::PoolDomainRecord::key(pool).unwrap().as_str());
         assert!(covers(&resource, &binding), "{resource} misses {binding}");
         assert!(!covers(&resource, &format!("{binding}-other")), "{resource}");
     }
@@ -297,7 +310,7 @@ fn the_break_glass_statement_deletes_exactly_every_pools_domain_binding() {
 fn member_head_grants_use_the_domain_selected_by_terraform() {
     let template = terraform_template(Root::Cell);
     assert!(!template.contains("node_pools"));
-    for (name, statements) in concrete(Root::Cell, &facts(None)).as_object().expect("sections") {
+    for (name, statements) in concrete(Root::Cell, &facts(None)).unwrap().as_object().expect("sections") {
         if name.ends_with("_heads") { continue; }
         for statement in statements.as_array().expect("a statement list") {
             let statement = statement.to_string();
@@ -309,7 +322,8 @@ fn member_head_grants_use_the_domain_selected_by_terraform() {
 #[test]
 fn every_section_is_rendered_in_exactly_one_root() {
     let names = |root| {
-        let mut names = concrete(root, &facts(Some("p1"))).as_object().expect("sections").keys().cloned().collect::<Vec<_>>();
+        let pool = (root == Root::Pool).then_some("p1");
+        let mut names = concrete(root, &facts(pool)).unwrap().as_object().expect("sections").keys().cloned().collect::<Vec<_>>();
         names.sort();
         names
     };
@@ -322,8 +336,9 @@ fn every_section_is_rendered_in_exactly_one_root() {
 
 #[test]
 fn member_resource_grants_use_the_same_scope_as_pool_identity_grants() {
-    let cell = concrete(Root::Cell, &facts(Some("other")));
-    let pool = concrete(Root::Pool, &facts(Some("${aws:PrincipalTag/rtdb_pool}")));
+    let cell = concrete(Root::Cell, &facts(None)).unwrap();
+    let pool = concrete(Root::Pool, &facts(Some("p1"))).unwrap();
+    let pool: Value = serde_json::from_str(&pool.to_string().replace("/pool/p1/", &format!("/pool/{MEMBER_POOL}/"))).unwrap();
     for role in ["node", "worker", "follower"] {
         let section = format!("member_{role}");
         let mut statements = cell[section.as_str()].as_array().unwrap().clone();
@@ -336,6 +351,21 @@ fn member_resource_grants_use_the_same_scope_as_pool_identity_grants() {
         for statement in statements {
             assert_eq!(statement, pool[role].as_array().unwrap().iter().find(|other| other["Sid"] == statement["Sid"]).unwrap().clone());
         }
+    }
+}
+
+#[test]
+fn concrete_register_policy_refuses_unbound_or_invalid_data_pool_slots() {
+    use rtdb_value::names::{CellName, DomainName, PoolName};
+
+    assert_eq!(concrete(Root::Pool, &facts(None)).unwrap_err().code, rtdb_value::errors::INVALID_POOL_NAME);
+    for invalid in ["*", "${scope}", "p1/p2", "."] {
+        assert!(PoolName::try_from(invalid.to_owned()).is_err());
+        assert!(CellName::try_from(invalid.to_owned()).is_err());
+        assert!(DomainName::try_from(invalid.to_owned()).is_err());
+    }
+    for reserved in ["control", "ingress", "keepers"] {
+        assert!(PoolName::try_from(reserved.to_owned()).is_err());
     }
 }
 

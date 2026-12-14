@@ -782,6 +782,8 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- Routed reachability gives no lifecycle or peer authority: the existing protocol checks still authenticate process, cell and pool where required.
 -- On AWS the home control role creates each deployed pool's PoolDomain binding before the pool starts.
 -- The cell and pool IAM policies use the same pool-to-domain map read from these create-only records.
+-- The generated policies take their typed register scope, class and family addresses from the storage declarations.
+-- Resource matches for descendants and conditions for exact list operands retain their separate reach.
 -- Nodes and read followers may get Logkeeper heads of every pool in the cell.
 -- A node creates a head only in its own pool and only under If-None-Match: *.
 -- A node swaps a head only under If-Match and only for a pool bound to the node's storage domain.

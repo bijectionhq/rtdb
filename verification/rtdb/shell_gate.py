@@ -4279,12 +4279,12 @@ class ShellTests(unittest.TestCase):
     def test_route_journal_intents_cannot_be_forged_by_a_node(self):
         self.check_rejected_replacements(
             "route-journal", "database route intents, name bindings and immutable journal pages are control-written",
-            'Self::Route => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, "route", 5),',
+            'Self::Route => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, "route", 5),',
             ('Self::Route => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CasThenDelete, "route", 5),',),
         )
         self.check_rejected_replacements(
             "route-journal", "database route intents, name bindings and immutable journal pages are control-written",
-            'Self::RouteName => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "route-name", 1),',
+            'Self::RouteName => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "route-name", 1),',
             ('Self::RouteName => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::Cas, "route-name", 1),',),
         )
 
@@ -4588,8 +4588,8 @@ class ShellTests(unittest.TestCase):
             ),
             (
                 "unconditional typed register writes are denied in their physical space",
-                "vec![Resource::TypedRegisters, Resource::AllHeadObjects], Condition::Unconditional",
-                "vec![Resource::Root(\"rtdb/*\"), Resource::AllHeadObjects], Condition::Unconditional",
+                "vec![Resource::TypedRegisters, Resource::AllHeadObjects, Resource::AllHeadAnnexes], Condition::Unconditional",
+                "vec![Resource::Root(\"rtdb/*\"), Resource::AllHeadObjects, Resource::AllHeadAnnexes], Condition::Unconditional",
             ),
             (
                 "unconditional typed register writes are denied in their physical space",
@@ -4603,12 +4603,12 @@ class ShellTests(unittest.TestCase):
             ),
             (
                 "unconditional typed register writes are denied in their physical space",
-                'Self::TypedRegisters => vec![format!("{REGISTER_SPACE_PREFIX}/rtdb/*")],',
+                'Self::TypedRegisters => vec![typed_registers_path()],',
                 'Self::TypedRegisters => vec!["rtdb/*".into()],',
             ),
             (
                 "unconditional typed register writes are denied in their physical space",
-                'Resource::TypedRegisters => one(format!("{REGISTER_SPACE_PREFIX}/rtdb/*")),',
+                'Resource::TypedRegisters => one(typed_registers_path()),',
                 'Resource::TypedRegisters => one("rtdb/*".into()),',
             ),
             (
@@ -4623,8 +4623,8 @@ class ShellTests(unittest.TestCase):
             ),
             (
                 "cell policy scopes use the physical register prefix",
-                "Resource::Scoped { kind: ScopeKind::Cell, tail, .. } => one(format!(\"{REGISTER_SPACE_PREFIX}/rtdb/cell/",
-                "Resource::Scoped { kind: ScopeKind::Cell, tail, .. } => one(format!(\"rtdb/cell/",
+                'one(locator.path(binding, literal))',
+                'one(format!("rtdb/cell/{binding}/*"))',
             ),
             (
                 "member invocation is restricted to the organization and IAM function URL",
@@ -4653,6 +4653,31 @@ class ShellTests(unittest.TestCase):
             ),
         ):
             self.check_rejected_replacements("member-account-issuer", law, original, (mutant,))
+
+    def test_typed_register_iam_uses_the_mounted_namespace(self):
+        for law, original, mutant in (
+            (
+                "cell admin authority declares the cell scope",
+                "Self::CellCreateOnly | Self::CellMutable | Self::CellAdmin | Self::CellTrustCreateOnly => ScopeKind::Cell,",
+                "Self::CellCreateOnly | Self::CellMutable | Self::CellAdmin | Self::CellTrustCreateOnly => ScopeKind::Pool,",
+            ),
+            (
+                "the policy uses the managed bucket root and the physical register mount",
+                "RegisterSpace::physical_prefix(&StorageRoot::root())",
+                'RegisterSpace::physical_prefix(&StorageRoot::parse("another-tenant").unwrap())',
+            ),
+            (
+                "all typed register denies reach the qualified typed namespace",
+                'format!("{}/{}/*", managed_register_prefix(), RegisterNamespace::ROOT)',
+                'format!("{}/*", RegisterNamespace::ROOT)',
+            ),
+            (
+                "register object and list paths retain the mounted prefix, scope slot and exact selection",
+                'format!("{mount}/{before_scope}{binding}{after_scope}{selection}")',
+                'format!("{before_scope}{binding}{after_scope}{selection}")',
+            ),
+        ):
+            self.check_rejected_replacements("typed-register-namespace", law, original, (mutant,))
 
     def test_member_transit_routes_only_ipv6_aggregates(self):
         shell = "member-network-ipv6"

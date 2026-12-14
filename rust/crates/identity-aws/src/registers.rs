@@ -1,6 +1,7 @@
 //! Bounded point reads of the home cell's admission records.
 
 use aws_sdk_s3::operation::get_object::GetObjectError;
+use rtdb_blob::{ObjectKey, RegisterSpace, StorageRoot};
 use rtdb_value::cell_account::AccountId;
 use rtdb_value::error::{Anomaly, Result};
 
@@ -18,7 +19,8 @@ impl S3IssuerRegisters {
     }
 
     pub async fn read(&self, relative_key: &str) -> Result<Option<Vec<u8>>> {
-        let key = format!("{}/{relative_key}", rtdb_blob::REGISTER_SPACE_PREFIX);
+        let mount = RegisterSpace::physical_prefix(&StorageRoot::root())?;
+        let key = mount.join(&ObjectKey::new(relative_key)?)?.to_string();
         let object = match self.client.get_object()
             .bucket(&self.bucket)
             .expected_bucket_owner(self.owner.as_str())

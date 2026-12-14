@@ -67,6 +67,10 @@ The family settlement time is the latest witnessed settlement when every member 
 ## Home and serving accounts
 
 The cell home account owns one domain's registers, data objects, key buckets and KMS keys.
+`RegisterSpace` supplies the qualified provider prefix and `RegisterFamily` derives its scope from its grant class.
+`RegisterNamespace` supplies the literal parts around that scope to the local key builder and the managed deployment policy compiler.
+Managed AWS IAM uses the bucket-root register mount.
+A nonempty storage root qualifies only the register mount and requires separate managed grant approval.
 Processes in cell accounts use those same resources under pool-role grants constrained by the cell's Organizations OU and the account's own pool namespace.
 The Organizations OU is the account-set condition on direct storage access, so retiring an account removes it from the cell OU after its pools drain and the issuer closes certificate admission.
 The issuer's home register grant reads only the cell account family.

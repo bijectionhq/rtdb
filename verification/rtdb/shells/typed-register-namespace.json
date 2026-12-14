@@ -1,0 +1,40 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/store/src/register.rs"
+      ],
+      "require": {
+        "cell admin authority declares the cell scope": "Self::CellCreateOnly \\| Self::CellMutable \\| Self::CellAdmin \\| Self::CellTrustCreateOnly => ScopeKind::Cell,",
+        "the family scope comes from its storage grant class": "pub const fn scope_kind\\(self\\) -> ScopeKind \\{ self\\.grant_class\\.scope_kind\\(\\) \\}",
+        "register keys use the namespace parts supplied to the IAM projection": "let \\(before_scope, after_scope\\) = RegisterNamespace::Family\\(self\\)\\.path_parts\\(\\);\\s*let base = format!\\(\"\\{before_scope\\}\\{scope\\}\\{after_scope\\}\"\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/blob/src/spaces.rs"
+      ],
+      "require": {
+        "the physical register prefix is the prefix the open actually mounts": "prefix: Self::physical_prefix\\(root\\)\\? \\}\\)[\\s\\S]*?pub fn physical_prefix\\(root: &StorageRoot\\) -> Result<ObjectKey> \\{\\s*space_prefix\\(root, REGISTER_SPACE_PREFIX\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/deploy/src/iam.rs"
+      ],
+      "require": {
+        "all typed register denies reach the qualified typed namespace": "format!\\(\"\\{\\}/\\{\\}/\\*\", managed_register_prefix\\(\\), RegisterNamespace::ROOT\\)",
+        "the policy uses the managed bucket root and the physical register mount": "RegisterSpace::physical_prefix\\(&StorageRoot::root\\(\\)\\)",
+        "register object and list paths retain the mounted prefix, scope slot and exact selection": "let \\(before_scope, after_scope\\) = self\\.namespace\\.path_parts\\(\\);[\\s\\S]*?let mount = managed_register_prefix\\(\\);[\\s\\S]*?format!\\(\"\\{mount\\}/\\{before_scope\\}\\{binding\\}\\{after_scope\\}\\{selection\\}\"\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/identity-aws/src/registers.rs"
+      ],
+      "require": {
+        "issuer point reads use the same mounted register prefix as the grants": "let mount = RegisterSpace::physical_prefix\\(&StorageRoot::root\\(\\)\\)\\?;\\s*let key = mount\\.join\\(&ObjectKey::new\\(relative_key\\)\\?\\)\\?\\.to_string\\(\\);"
+      }
+    }
+  ]
+}

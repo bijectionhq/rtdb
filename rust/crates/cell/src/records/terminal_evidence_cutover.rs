@@ -76,7 +76,7 @@ mod tests {
         let family = ControlFamily::TerminalSealEvidence;
         let legacy = family.key(cell.as_str(), &[&db.to_string()]).unwrap();
         let old_format = rtdb_store::register::RegisterFamily::new(
-            family.declaration().scope_kind(), family.declaration().grant_class(), family.declaration().write_discipline(),
+            family.declaration().grant_class(), family.declaration().write_discipline(),
             family.declaration().owner(), family.declaration().family(), 1,
         );
         store.family(old_format).create(&legacy, &json!({"database": db})).await.unwrap();

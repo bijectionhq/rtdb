@@ -16,11 +16,12 @@
 //! `cell`, `domain`, and `pool`, plus `node_roles` for the cell root); `aws/terraform/rtdb-cell` and
 //! `aws/terraform/rtdb-pool` render theirs with `templatefile`, and `rtdb iam-policy cell|pool` prints them.
 
-use rtdb_blob::REGISTER_SPACE_PREFIX;
-use rtdb_cell::records::ControlFamily;
+use rtdb_blob::{RegisterSpace, StorageRoot};
+use rtdb_cell::records::{ControlFamily, PoolDomainRecord};
 use rtdb_identity::accounts::CELL_ACCOUNTS;
 use rtdb_log::scoped_head::{HEAD_ANNEX_PREFIX, HeadCensus};
-use rtdb_store::register::{GrantClass, ScopeKind};
+use rtdb_store::register::{GrantClass, RegisterNamespace, ScopeKind};
+use rtdb_value::{error::{Anomaly, Result}, names::{CellName, DomainName, PoolName}};
 use serde_json::{Map, Value, json};
 
 #[cfg(test)]
@@ -73,15 +74,6 @@ pub const CLASSES: [GrantClass; 8] = [
     GrantClass::CellTrustCreateOnly,
     GrantClass::DomainMutable,
 ];
-
-/// The scope kind every key of `class` leads with.
-pub const fn scope_kind(class: GrantClass) -> ScopeKind {
-    match class {
-        GrantClass::SelfOwned | GrantClass::PoolCreateOnly | GrantClass::PoolMutable => ScopeKind::Pool,
-        GrantClass::CellCreateOnly | GrantClass::CellMutable | GrantClass::CellAdmin | GrantClass::CellTrustCreateOnly => ScopeKind::Cell,
-        GrantClass::DomainMutable => ScopeKind::Domain,
-    }
-}
 
 const fn class_sid(class: GrantClass) -> &'static str {
     match class {
@@ -164,18 +156,78 @@ pub const fn grant(principal: Principal, class: GrantClass) -> Grant {
 
 /// The IAM variable confining a principal to its own self-owned key.
 const OWN_KEY: &str = "${aws:PrincipalTag/rtdb_node}";
+const MEMBER_POOL: &str = "${aws:PrincipalTag/rtdb_pool}";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RegisterScope {
+    Cell,
+    Domain,
+    OwnPool,
+    EveryPool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RegisterSelection {
+    Exact,
+    Child(&'static str),
+    Descendants,
+    OwnKey,
+}
+
+/// One managed register locator with the policy selection applied after binding its scope.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RegisterLocator {
+    namespace: RegisterNamespace,
+    scope: RegisterScope,
+    selection: RegisterSelection,
+}
+
+impl RegisterLocator {
+    fn new(namespace: RegisterNamespace, reach: Reach, selection: RegisterSelection) -> Self {
+        let scope = match (namespace.scope_kind(), reach) {
+            (ScopeKind::Cell, Reach::Scope) => RegisterScope::Cell,
+            (ScopeKind::Domain, Reach::Scope) => RegisterScope::Domain,
+            (ScopeKind::Pool, Reach::OwnPool) => RegisterScope::OwnPool,
+            (ScopeKind::Pool, Reach::EveryPool) => RegisterScope::EveryPool,
+            _ => panic!("register scope {:?} cannot use {reach:?}", namespace.scope_kind()),
+        };
+        Self { namespace, scope, selection }
+    }
+
+    fn path(self, binding: &str, serialize_literal: fn(&str) -> String) -> String {
+        let (before_scope, after_scope) = self.namespace.path_parts();
+        let selection = match self.selection {
+            RegisterSelection::Exact => String::new(),
+            RegisterSelection::Child(child) => format!("/{child}"),
+            RegisterSelection::Descendants => "/*".into(),
+            RegisterSelection::OwnKey => format!("/*/{OWN_KEY}"),
+        };
+        let mount = managed_register_prefix();
+        let before_scope = serialize_literal(&before_scope);
+        let after_scope = serialize_literal(&after_scope);
+        let selection = serialize_literal(&selection);
+        format!("{mount}/{before_scope}{binding}{after_scope}{selection}")
+    }
+}
+
+fn managed_register_prefix() -> rtdb_blob::ObjectKey {
+    RegisterSpace::physical_prefix(&StorageRoot::root()).expect("the managed register mount uses the bucket root")
+}
+
+fn typed_registers_path() -> String {
+    format!("{}/{}/*", managed_register_prefix(), RegisterNamespace::ROOT)
+}
 
 /// One resource pattern of a statement.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Resource {
+enum Resource {
     /// The bucket itself.
     Bucket,
     /// `<path>` from the bucket's root.
     Root(&'static str),
     /// All RTDB typed registers under the provider register space.
     TypedRegisters,
-    /// `registers/rtdb/<kind>/<scope>/<tail>` over the scopes `reach` names.
-    Scoped { kind: ScopeKind, reach: Reach, tail: String },
+    Register(RegisterLocator),
     /// Every object in the physical Logkeeper head namespace.
     AllHeadObjects,
     AllHeadAnnexes,
@@ -188,7 +240,7 @@ pub enum Resource {
 
 /// The condition of a statement.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Condition {
+enum Condition {
     /// The put creates: `s3:if-none-match = "*"`.
     CreateOnly,
     /// The put swaps under an observed ETag: `s3:if-match` is present.
@@ -208,7 +260,7 @@ pub enum Condition {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Effect {
+enum Effect {
     Allow,
     Deny,
 }
@@ -224,7 +276,7 @@ impl Effect {
 
 /// One rendered statement.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Statement {
+struct Statement {
     pub sid: String,
     pub effect: Effect,
     /// A bucket-policy statement names every principal (`Principal = "*"`); a role statement names none.
@@ -244,17 +296,17 @@ impl Statement {
     }
 }
 
-fn class_resource(class: GrantClass, reach: Reach, tail: String) -> Resource {
-    Resource::Scoped { kind: scope_kind(class), reach, tail }
+fn register_resource(namespace: RegisterNamespace, reach: Reach, selection: RegisterSelection) -> Resource {
+    Resource::Register(RegisterLocator::new(namespace, reach, selection))
 }
 
 /// The role statements of `principal`.
-pub fn role_statements(principal: Principal) -> Vec<Statement> {
+fn role_statements(principal: Principal) -> Vec<Statement> {
     let mut statements = Vec::new();
     for class in CLASSES {
         let grant = grant(principal, class);
         if let Some(reach) = grant.read {
-            let resource = class_resource(class, reach, format!("{}/*", class.as_str()));
+            let resource = register_resource(RegisterNamespace::Class(class), reach, RegisterSelection::Descendants);
             let (actions, resources) = match class {
                 GrantClass::SelfOwned => (vec!["s3:GetObject", "s3:ListBucket"], vec![Resource::Bucket, resource]),
                 _ => (vec!["s3:GetObject"], vec![resource]),
@@ -262,13 +314,14 @@ pub fn role_statements(principal: Principal) -> Vec<Statement> {
             statements.push(Statement::allow(format!("{}{}Read", principal.sid(), class_sid(class)), actions, resources, None));
         }
         if let Some((write, reach)) = grant.write {
-            let (actions, tail, condition) = match write {
-                Write::CreateOnly => (vec!["s3:PutObject"], format!("{}/*", class.as_str()), Some(Condition::CreateOnly)),
-                Write::Conditional => (vec!["s3:PutObject", "s3:DeleteObject"], format!("{}/*", class.as_str()), None),
-                Write::OwnKey => (vec!["s3:PutObject", "s3:DeleteObject"], format!("{}/*/{OWN_KEY}", class.as_str()), None),
+            let (actions, selection, condition) = match write {
+                Write::CreateOnly => (vec!["s3:PutObject"], RegisterSelection::Descendants, Some(Condition::CreateOnly)),
+                Write::Conditional => (vec!["s3:PutObject", "s3:DeleteObject"], RegisterSelection::Descendants, None),
+                Write::OwnKey => (vec!["s3:PutObject", "s3:DeleteObject"], RegisterSelection::OwnKey, None),
             };
             statements.push(Statement::allow(
-                format!("{}{}Write", principal.sid(), class_sid(class)), actions, vec![class_resource(class, reach, tail)], condition,
+                format!("{}{}Write", principal.sid(), class_sid(class)), actions,
+                vec![register_resource(RegisterNamespace::Class(class), reach, selection)], condition,
             ));
         }
     }
@@ -283,7 +336,7 @@ pub fn role_statements(principal: Principal) -> Vec<Statement> {
             format!("{}KeeperHeadsAndHints", principal.sid()), vec!["s3:GetObject"],
             vec![Resource::DomainHeads, Resource::DomainHeadAnnexes, Resource::Hints], None,
         ));
-        let every = |kind, reach| Resource::Scoped { kind, reach, tail: "*".into() };
+        let every = |kind, reach| register_resource(RegisterNamespace::Scope(kind), reach, RegisterSelection::Descendants);
         statements.push(Statement::allow(
             format!("{}BucketList", principal.sid()), vec!["s3:ListBucket"], vec![Resource::Bucket],
             Some(Condition::Prefixes(vec![
@@ -324,10 +377,7 @@ pub fn role_statements(principal: Principal) -> Vec<Statement> {
             "ControlFenceRecoveryList".into(), vec!["s3:ListBucket"], vec![Resource::Bucket],
             Some(Condition::Prefixes(vec![
                 Resource::Root(HeadCensus::PREFIX),
-                Resource::Scoped {
-                    kind: ScopeKind::Cell, reach: Reach::Scope,
-                    tail: "cell-create/rtdb-cell/fence-enrollment".into(),
-                },
+                register_resource(RegisterNamespace::Family(ControlFamily::FenceEnrollment.declaration()), Reach::Scope, RegisterSelection::Exact),
                 cell_fence_family(ControlFamily::FenceEnrollment),
             ])),
         ));
@@ -347,41 +397,37 @@ fn head_swap() -> Statement {
 
 fn pool_domain() -> Resource {
     let binding = ControlFamily::PoolDomain.declaration();
-    let tail = format!("{}/{}/{}/domain", binding.grant_class().as_str(), binding.owner().as_str(), binding.family());
-    Resource::Scoped { kind: binding.scope_kind(), reach: Reach::EveryPool, tail }
+    register_resource(RegisterNamespace::Family(binding), Reach::EveryPool, RegisterSelection::Child(PoolDomainRecord::KEY_SUFFIX))
 }
 
 fn cell_fence_family(family: ControlFamily) -> Resource {
-    let declaration = family.declaration();
-    let tail = format!("{}/{}/{}/*", declaration.grant_class().as_str(), declaration.owner().as_str(), declaration.family());
-    Resource::Scoped { kind: declaration.scope_kind(), reach: Reach::Scope, tail }
+    register_resource(RegisterNamespace::Family(family.declaration()), Reach::Scope, RegisterSelection::Descendants)
 }
 
 /// The break-glass statement letting the control role delete a pool's storage-domain binding, rendered only when the
 /// deployment enables it.
-pub fn control_break_glass() -> Vec<Statement> {
+fn control_break_glass() -> Vec<Statement> {
     vec![Statement::allow(
         "BreakGlassDomainRebind".into(), vec!["s3:DeleteObject"], vec![pool_domain()], None,
     )]
 }
 
 /// The classes a node may read but never overwrite, over every scope it reads them in.
-pub fn node_protected() -> Vec<Resource> {
+fn node_protected() -> Vec<Resource> {
     CLASSES.into_iter()
         .filter(|class| {
             let grant = grant(Principal::Node, *class);
             grant.read.is_some() && !matches!(grant.write, Some((Write::Conditional | Write::OwnKey, _)))
         })
         .map(|class| {
-            let reach = match scope_kind(class) { ScopeKind::Pool => Reach::EveryPool, ScopeKind::Cell | ScopeKind::Domain => Reach::Scope };
-            class_resource(class, reach, format!("{}/*", class.as_str()))
+            let reach = match class.scope_kind() { ScopeKind::Pool => Reach::EveryPool, ScopeKind::Cell | ScopeKind::Domain => Reach::Scope };
+            register_resource(RegisterNamespace::Class(class), reach, RegisterSelection::Descendants)
         })
         .collect()
 }
 
 fn cell_accounts() -> Resource {
-    let tail = format!("{}/{}/{}/*", CELL_ACCOUNTS.grant_class(), CELL_ACCOUNTS.owner(), CELL_ACCOUNTS.family());
-    Resource::Scoped { kind: CELL_ACCOUNTS.scope_kind(), reach: Reach::Scope, tail }
+    register_resource(RegisterNamespace::Family(CELL_ACCOUNTS), Reach::Scope, RegisterSelection::Descendants)
 }
 
 fn issuer_statements() -> Vec<Statement> {
@@ -396,7 +442,7 @@ fn issuer_statements() -> Vec<Statement> {
 }
 
 /// The registers bucket's own policy.
-pub fn bucket_statements() -> Vec<Statement> {
+fn bucket_statements() -> Vec<Statement> {
     let revocations = cell_fence_family(ControlFamily::TerminalPrincipalRevocation);
     vec![
         Statement::deny("DenyInsecureTransport", vec!["s3:*"], vec![Resource::Bucket, Resource::Root("*")], Condition::InsecureTransport),
@@ -464,7 +510,7 @@ impl Root {
 
 /// The sections `root` renders, in order: each of its roles' statements, then, for the cell, the control role's
 /// break-glass statement and the bucket policy.
-pub fn sections(root: Root) -> Vec<(&'static str, Vec<Statement>)> {
+fn sections(root: Root) -> Vec<(&'static str, Vec<Statement>)> {
     let mut sections = Principal::ALL.into_iter()
         .filter(|principal| Root::of(*principal) == root)
         .map(|principal| (principal.role(), role_statements(principal)))
@@ -497,10 +543,10 @@ const EVERY_POOL: &str = "*";
 pub struct Facts {
     /// The registers bucket's ARN.
     pub registers: String,
-    pub cell: String,
-    pub domain: String,
+    pub cell: CellName,
+    pub domain: DomainName,
     /// The pool whose root renders the statements; `None` for the cell root.
-    pub pool: Option<String>,
+    pub pool: Option<PoolName>,
     /// The ARN pattern every pool's node role matches, including cell accounts when present.
     pub node_roles: String,
     /// The one home role that may change cell account records.
@@ -508,23 +554,19 @@ pub struct Facts {
 }
 
 impl Resource {
-    fn paths(&self, facts: &Facts) -> Vec<String> {
-        let pools = |reach: Reach| match reach {
-            Reach::OwnPool => facts.pool.iter().cloned().collect::<Vec<_>>(),
-            Reach::EveryPool => vec![EVERY_POOL.to_owned()],
-            Reach::Scope => Vec::new(),
-        };
+    fn paths(&self, facts: &Facts, pool: Option<&str>) -> Vec<String> {
         match self {
             Self::Bucket => Vec::new(),
             Self::Root(path) => vec![(*path).to_owned()],
-            Self::TypedRegisters => vec![format!("{REGISTER_SPACE_PREFIX}/rtdb/*")],
-            Self::Scoped { kind, reach, tail } => {
-                let scopes = match kind {
-                    ScopeKind::Pool => pools(*reach),
-                    ScopeKind::Cell => vec![facts.cell.clone()],
-                    ScopeKind::Domain => vec![facts.domain.clone()],
+            Self::TypedRegisters => vec![typed_registers_path()],
+            Self::Register(locator) => {
+                let binding = match locator.scope {
+                    RegisterScope::Cell => facts.cell.as_str(),
+                    RegisterScope::Domain => facts.domain.as_str(),
+                    RegisterScope::OwnPool => pool.expect("pool scope was bound before rendering"),
+                    RegisterScope::EveryPool => EVERY_POOL,
                 };
-                scopes.into_iter().map(|scope| format!("{REGISTER_SPACE_PREFIX}/rtdb/{}/{scope}/{tail}", kind.as_str())).collect()
+                vec![locator.path(binding, str::to_owned)]
             }
             Self::AllHeadObjects => vec![format!("{}*", HeadCensus::PREFIX)],
             Self::AllHeadAnnexes => vec![format!("{HEAD_ANNEX_PREFIX}*")],
@@ -534,16 +576,16 @@ impl Resource {
         }
     }
 
-    fn arns(&self, facts: &Facts) -> Vec<String> {
+    fn arns(&self, facts: &Facts, pool: Option<&str>) -> Vec<String> {
         match self {
             Self::Bucket => vec![facts.registers.clone()],
-            _ => self.paths(facts).into_iter().map(|path| format!("{}/{path}", facts.registers)).collect(),
+            _ => self.paths(facts, pool).into_iter().map(|path| format!("{}/{path}", facts.registers)).collect(),
         }
     }
 }
 
 impl Condition {
-    fn concrete(&self, facts: &Facts) -> Value {
+    fn concrete(&self, facts: &Facts, pool: Option<&str>) -> Value {
         match self {
             Self::CreateOnly => json!({"StringEquals": {"s3:if-none-match": "*"}}),
             Self::CompareAndSwap => json!({"Null": {"s3:if-match": "false"}}),
@@ -553,7 +595,7 @@ impl Condition {
             Self::Node => json!({"ArnLike": {"aws:PrincipalArn": facts.node_roles}}),
             Self::OutsideControl => json!({"ArnNotEquals": {"aws:PrincipalArn": facts.control_role}}),
             Self::Prefixes(prefixes) => {
-                json!({"StringLike": {"s3:prefix": prefixes.iter().flat_map(|prefix| prefix.paths(facts)).collect::<Vec<_>>()}})
+                json!({"StringLike": {"s3:prefix": prefixes.iter().flat_map(|prefix| prefix.paths(facts, pool)).collect::<Vec<_>>()}})
             }
         }
     }
@@ -574,7 +616,7 @@ impl Condition {
 
 impl Statement {
     /// This statement over one deployment's facts.
-    pub fn concrete(&self, facts: &Facts) -> Value {
+    fn concrete(&self, facts: &Facts, pool: Option<&str>) -> Value {
         let mut statement = Map::new();
         statement.insert("Sid".into(), json!(self.sid));
         statement.insert("Effect".into(), json!(self.effect.as_str()));
@@ -582,9 +624,9 @@ impl Statement {
             statement.insert("Principal".into(), json!("*"));
         }
         statement.insert("Action".into(), json!(self.actions));
-        statement.insert("Resource".into(), json!(self.resources.iter().flat_map(|resource| resource.arns(facts)).collect::<Vec<_>>()));
+        statement.insert("Resource".into(), json!(self.resources.iter().flat_map(|resource| resource.arns(facts, pool)).collect::<Vec<_>>()));
         if let Some(condition) = &self.condition {
-            statement.insert("Condition".into(), condition.concrete(facts));
+            statement.insert("Condition".into(), condition.concrete(facts, pool));
         }
         Value::Object(statement)
     }
@@ -613,18 +655,19 @@ fn literal(text: &str) -> String {
 fn resource_expression(resource: &Resource, arn: bool) -> String {
     let front = if arn { "${registers}/" } else { "" };
     let one = |path: String| format!(r#"["{front}{path}"]"#);
-    let pooled = |reach: Reach, path: &dyn Fn(&str) -> String| match reach {
-        Reach::OwnPool => one(path("${pool}")),
-        Reach::EveryPool => one(path(EVERY_POOL)),
-        Reach::Scope => "[]".to_owned(),
-    };
     match resource {
         Resource::Bucket => "[registers]".into(),
         Resource::Root(path) => one(literal(path)),
-        Resource::TypedRegisters => one(format!("{REGISTER_SPACE_PREFIX}/rtdb/*")),
-        Resource::Scoped { kind: ScopeKind::Pool, reach, tail } => pooled(*reach, &|pool| format!("{REGISTER_SPACE_PREFIX}/rtdb/pool/{pool}/{}", literal(tail))),
-        Resource::Scoped { kind: ScopeKind::Cell, tail, .. } => one(format!("{REGISTER_SPACE_PREFIX}/rtdb/cell/${{cell}}/{}", literal(tail))),
-        Resource::Scoped { kind: ScopeKind::Domain, tail, .. } => one(format!("{REGISTER_SPACE_PREFIX}/rtdb/domain/${{domain}}/{}", literal(tail))),
+        Resource::TypedRegisters => one(typed_registers_path()),
+        Resource::Register(locator) => {
+            let binding = match locator.scope {
+                RegisterScope::Cell => "${cell}",
+                RegisterScope::Domain => "${domain}",
+                RegisterScope::OwnPool => "${pool}",
+                RegisterScope::EveryPool => EVERY_POOL,
+            };
+            one(locator.path(binding, literal))
+        }
         Resource::AllHeadObjects => one(format!("{}*", HeadCensus::PREFIX)),
         Resource::AllHeadAnnexes => one(format!("{HEAD_ANNEX_PREFIX}*")),
         Resource::DomainHeadAnnexes => one(format!("{HEAD_ANNEX_PREFIX}${{domain}}/*")),
@@ -654,12 +697,14 @@ pub fn terraform_template(root: Root) -> String {
 }
 
 /// `root`'s rendered statements over one deployment's facts, as the JSON object its template renders to.
-pub fn concrete(root: Root, facts: &Facts) -> Value {
-    let member_facts = Facts { pool: Some("${aws:PrincipalTag/rtdb_pool}".into()), ..facts.clone() };
-    Value::Object(sections(root).into_iter()
+pub fn concrete(root: Root, facts: &Facts) -> Result<Value> {
+    if root == Root::Pool && facts.pool.is_none() {
+        return Err(Anomaly::from_code(rtdb_value::errors::INVALID_POOL_NAME, "A pool policy requires a bound pool"));
+    }
+    Ok(Value::Object(sections(root).into_iter()
         .map(|(name, statements)| {
-            let facts = if name.starts_with("member_") { &member_facts } else { facts };
-            (name.to_owned(), Value::Array(statements.iter().map(|statement| statement.concrete(facts)).collect()))
+            let pool = if name.starts_with("member_") { Some(MEMBER_POOL) } else { facts.pool.as_ref().map(PoolName::as_str) };
+            (name.to_owned(), Value::Array(statements.iter().map(|statement| statement.concrete(facts, pool)).collect()))
         })
-        .collect())
+        .collect()))
 }
