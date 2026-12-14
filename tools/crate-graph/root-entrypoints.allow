@@ -277,6 +277,23 @@ rtdb-host	rust/crates/host/src/metric_export/mod.rs	impl MetricsExporter > fn ru
 rtdb-host	rust/crates/host/src/metric_export/mod.rs	struct MetricExportHandle	Connects a concrete metrics sink to the host exporter.
 rtdb-host	rust/crates/host/src/metric_export/mod.rs	struct MetricsExporter	Connects a concrete metrics sink to the host exporter.
 rtdb-host	rust/crates/host/src/metric_export/points.rs	impl Points > fn new	Connects a concrete metrics sink to the host exporter.
+rtdb-host	rust/crates/host/src/metrics/trace.rs	const OTLP_PROTOBUF_CONTENT_TYPE	Exposes OTLP trace test codecs for host tracing integration tests.
+rtdb-host	rust/crates/host/src/metrics/trace.rs	struct OtlpExportTraceRequest	Exposes OTLP trace test codecs for host tracing integration tests.
+rtdb-host	rust/crates/host/src/metrics/trace.rs	struct OtlpResourceSpans	Exposes OTLP trace test codecs for host tracing integration tests.
+rtdb-host	rust/crates/host/src/metrics/trace.rs	struct OtlpResource	Exposes OTLP trace test codecs for host tracing integration tests.
+rtdb-host	rust/crates/host/src/metrics/trace.rs	struct OtlpScopeSpans	Exposes OTLP trace test codecs for host tracing integration tests.
+rtdb-host	rust/crates/host/src/metrics/trace.rs	struct OtlpInstrumentationScope	Exposes OTLP trace test codecs for host tracing integration tests.
+rtdb-host	rust/crates/host/src/metrics/trace.rs	struct OtlpSpan	Exposes OTLP trace test codecs for host tracing integration tests.
+rtdb-host	rust/crates/host/src/metrics/trace.rs	struct OtlpKeyValue	Exposes OTLP trace test codecs for host tracing integration tests.
+rtdb-host	rust/crates/host/src/metrics/trace.rs	struct OtlpAnyValue	Exposes OTLP trace test codecs for host tracing integration tests.
+rtdb-host	rust/crates/host/src/metrics/trace.rs	enum OtlpValue	Exposes OTLP trace test codecs for host tracing integration tests.
+rtdb-host	rust/crates/host/src/metrics/trace.rs	struct OtlpExportTraceResponse	Exposes OTLP trace test codecs for host tracing integration tests.
+rtdb-host	rust/crates/host/src/metrics/trace.rs	struct OtlpExportTracePartialSuccess	Exposes OTLP trace test codecs for host tracing integration tests.
+rtdb-host	rust/crates/host/src/metrics/trace.rs	fn decode_trace_request	Exposes OTLP trace test codecs for host tracing integration tests.
+rtdb-host	rust/crates/host/src/metrics/trace.rs	fn encode_trace_response	Exposes OTLP trace test codecs for host tracing integration tests.
+rtdb-host	rust/crates/host/src/metrics/trace.rs	struct TraceRecorder	Reports the host tracing exporter's span totals to integration tests.
+rtdb-host	rust/crates/host/src/metrics/trace.rs	impl TraceRecorder > fn stats	Reports the host tracing exporter's span totals to integration tests.
+rtdb-host	rust/crates/host/src/metrics/trace.rs	struct TraceStats	Reports the host tracing exporter's span totals to integration tests.
 rtdb-host	rust/crates/host/src/node_assembly.rs	fn default_derived_kinds	Installs the signed projection derivation port for placed domains.
 rtdb-host	rust/crates/host/src/node_assembly.rs	fn default_function_catalog	Assembles built-in and side-index plug-in row-local scalars into FunctionCatalog.
 rtdb-host	rust/crates/host/src/node_assembly.rs	fn default_side_indexes	Installs the immutable side-index plug-in registry.
