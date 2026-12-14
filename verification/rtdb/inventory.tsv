@@ -341,6 +341,7 @@ verification/rtdb/shells/invisible-name.json	-	shell	keep	eg-w8-access	Pgwire ch
 verification/rtdb/shells/member-service-network.json	-	shell	keep	eg-w8-access	Job and cache endpoints require exact live member channels [rtdb-identity]	design	active
 verification/rtdb/shells/membership-gossip-network.json	-	shell	keep	r-w6-tenure	Membership gossip binds ALPN and the exact advertised live writer [rtdb-identity]	design	active
 verification/rtdb/shells/oidc-active-proof.json	-	shell	keep	eg-w8-access	Discovery binds the configured issuer and supplies the introspection endpoint [rtdb-auth]	design	active
+verification/rtdb/shells/oidc-issuer-exchange.json	-	shell	keep	eg-w8-access	The issuer exchange fixes the configured anchors for every OIDC request [rtdb-auth]	design	active
 verification/rtdb/shells/oidc-proof-lifetime.json	-	shell	keep	eg-w8-access	Configured account admission retains the verified OIDC proof lifetime [rtdb-auth]	design	active
 verification/rtdb/shells/oidc-validity.json	-	shell	keep	eg-w8-access	OIDC proves audience, issuer and validity before admission [rtdb-auth]	design	active
 verification/rtdb/shells/ordered-principal-revocations.json	-	shell	keep	eg-w8-access	Ready revocations fence later writer decisions [rtdb-writer]	design	active
@@ -1426,6 +1427,7 @@ verification/rtdb/shells/archive-floor-coordinates.json	-	shell	keep	r-w1-log-li
 verification/rtdb/shells/arm-observations.json	-	shell	keep	r-shard-xact	only the selected arm contributes observation dependencies [rtdb-tx, rtdb-typed, rtdb-typed-memory]	design	active
 verification/rtdb/shells/attemptless-freeze-never-matches.json	-	shell	keep	r-w2-fold	E.9.2 a standing freeze requires a present matching attempt [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/automatic-expiry.json	-	shell	keep	r-w2-fold	the expiry page seeks only the owner time index through the witnessed deadline (R69) [rtdb-fold-persisted, rtdb-writer]	design	active
+verification/rtdb/shells/aws-credential-composition.json	-	shell	keep	r-w0-infra	Every AWS use composes one bound credential source, with no ambient configuration loader [rtdb-identity-aws]	design	active
 verification/rtdb/shells/aws-sdk-https.json	-	shell	keep	r-w0-infra	AWS SDK clients use the RTDB-owned HTTPS connector [RTDB Cargo manifests]	design	active
 verification/rtdb/shells/binding-copy-vacancy.json	-	shell	keep	r-shard-xact	UB5 the owner faults before applying a create with an occupied predecessor [rtdb-tx]	design	active
 verification/rtdb/shells/binding-cross-owner.json	-	shell	keep	r-shard-xact	UB1 the predecessor evidence agrees with the granted cut and tenure [rtdb-tx, rtdb-typed]	design	active
