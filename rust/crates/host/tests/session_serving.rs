@@ -2210,10 +2210,13 @@ async fn a_pruned_total_rebuilds_surviving_slices_before_one_section_is_lost() {
     let (through, _) = writer.retained_root(None).await.unwrap();
     assert!(through >= middle.basis.position());
     clock.advance_by(10);
-    let floor = submit_typed!(&writer, epoch, 3, vec![put("current", 10)]);
+    let current = submit_typed!(&writer, epoch, 3, vec![put("current", 10)]);
+    // A replacement tied with the first retained time can leave earlier cuts at that time readable.
+    clock.advance_by(10);
+    let floor = submit_typed!(&writer, epoch, 4, vec![note_write(b"floor", Some("floor"))]);
     let (through, _) = writer.retained_root(None).await.unwrap();
     assert!(through >= floor.basis.position());
-    assert!(first.system_time < middle.system_time && middle.system_time < floor.system_time);
+    assert!(first.system_time < middle.system_time && middle.system_time < current.system_time && current.system_time < floor.system_time);
     writer.raise_floor(floor.basis.position()).await.unwrap();
 
     let seat = Seat::new(writer);
