@@ -386,7 +386,7 @@
         "rust/crates/maintenance/src/job.rs"
       ],
       "require": {
-        "the input digest comes from the data object named in the catalog descriptor": "let data_digest = descriptor\\.data\\.as_ref\\(\\)\\.and_then\\(\\|data\\| data\\.sha256\\.as_deref\\(\\)\\)\\.and_then\\(\\|bytes\\| bytes\\.try_into\\(\\)\\.ok\\(\\)\\)[\\s\\S]*?pub fn data_object\\(&self\\) -> ExpectedObject \\{\\s*ExpectedObject \\{ sha256: self\\.data_digest,"
+        "the input digest comes from the data object named in the catalog descriptor": "let data_digest = descriptor\\.data\\.as_ref\\(\\)\\.and_then\\(\\|data\\| data\\.sha256\\.as_deref\\(\\)\\)\\.and_then\\(\\|bytes\\| bytes\\.try_into\\(\\)\\.ok\\(\\)\\)[\\s\\S]*?pub\\(crate\\) fn data_digest\\(&self\\) -> \\[u8; 32\\] \\{\\s*self\\.data_digest\\s*\\}"
       }
     }
   ]
