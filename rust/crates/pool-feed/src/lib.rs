@@ -38,7 +38,6 @@ use rtdb_log::{feed_key::FeedInterval, head_annex::HeadAnnex};
 use rtdb_log::scoped_head::HeadObservation;
 use rtdb_log::segment_continuity::{ContinuityRefusal, SegmentContinuation};
 use rtdb_history::writer_evidence::{BatchEnd, VerifiedSeal};
-use rtdb_standing::{Service, Standing, TerminalDecision};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -338,21 +337,29 @@ pub enum FeedEndKind {
     Lost,
 }
 
-/// Pure head classifier (T28): inspects the committed `Head`, `HeadAnnex`, and `Standing` control section.
+/// The lifecycle state the control plane projects from the head's standing record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FeedStanding {
+    Serving,
+    Suspended,
+    Resuming,
+    Quarantined,
+    Ended(FeedEndKind),
+}
+
+/// Pure head classifier (T28): inspects the committed `Head`, `HeadAnnex`, and projected standing.
 pub fn classify_head(
     head: &Head,
     annex: &HeadAnnex,
-    standing: &Standing,
+    standing: &FeedStanding,
     previous_fired_root: Option<[u8; 32]>,
 ) -> FeedChangeKind {
-    if let Standing::Ended(decision) = standing {
-        return FeedChangeKind::Ended(match decision {
-            TerminalDecision::Dropped { .. } => FeedEndKind::Dropped,
-            TerminalDecision::Sealed { .. } => FeedEndKind::Continued,
-            TerminalDecision::Split { .. } => FeedEndKind::Split,
-            TerminalDecision::Lost { .. } => FeedEndKind::Lost,
-        });
-    }
+    let service_kind = match *standing {
+        FeedStanding::Ended(kind) => return FeedChangeKind::Ended(kind),
+        FeedStanding::Suspended => Some(FeedChangeKind::Suspended),
+        FeedStanding::Resuming => Some(FeedChangeKind::Resuming),
+        FeedStanding::Serving | FeedStanding::Quarantined => None,
+    };
     let active_kind = match head {
         Head::End { cause, .. } => return FeedChangeKind::Ended(match cause {
             EndCause::Terminal { .. } => FeedEndKind::Dropped,
@@ -362,7 +369,7 @@ pub fn classify_head(
         Head::Hot { .. } => FeedChangeKind::Hot { writer_epoch: head.recorded().0 },
         Head::Cold(_) => FeedChangeKind::Cold { through: head.recorded().0 },
     };
-    if standing.is_quarantined() {
+    if *standing == FeedStanding::Quarantined {
         return FeedChangeKind::Quarantined;
     }
     if let Some(fired_root) = annex.row_deadlines.fired
@@ -370,14 +377,7 @@ pub fn classify_head(
     {
         return FeedChangeKind::RowDue { fired_root };
     }
-    if let Standing::Live { service, .. } = standing {
-        match service {
-            Service::Suspending { .. } | Service::Suspended { .. } => return FeedChangeKind::Suspended,
-            Service::Resuming { .. } => return FeedChangeKind::Resuming,
-            Service::Serving { .. } => {}
-        }
-    }
-    active_kind
+    service_kind.unwrap_or(active_kind)
 }
 
 /// One classified head change delivered in a [`FeedPage`].
@@ -451,7 +451,8 @@ pub struct KeeperAdvance {
     pub head_version: u64,
     pub head: Head,
     pub annex_bytes: Bytes,
-    pub standing_bytes: Bytes,
+    /// The decoded control state, with any decode error retained until this entry is selected.
+    pub standing: Result<FeedStanding>,
     pub previous_fired_root: Option<[u8; 32]>,
     pub source_id: u64,
     pub source_seq: u64,
@@ -578,7 +579,7 @@ fn decode_advances(
         let annex = HeadAnnex::decode(&adv.annex_bytes).ok_or_else(|| {
             FeedPollError::MalformedFrame { detail: "Invalid HeadAnnex bytes on keeper advance".into() }
         })?;
-        let standing = Standing::decode(&adv.standing_bytes).map_err(|e| {
+        let standing = adv.standing.map_err(|e| {
             FeedPollError::MalformedFrame { detail: e.to_string() }
         })?;
         let kind = classify_head(&adv.head, &annex, &standing, adv.previous_fired_root);
@@ -1337,7 +1338,7 @@ mod tests {
                 basis: RootBasis::Empty,
             }),
             annex_bytes: Bytes::new(),
-            standing_bytes: Bytes::new(),
+            standing: Ok(FeedStanding::Serving),
             previous_fired_root: None,
             source_id,
             source_seq,
@@ -1726,14 +1727,14 @@ mod tests {
         let mut annex = HeadAnnex::default();
         annex.row_deadlines = RowDeadlineRoots { slots: None, fired: Some([9; 32]) };
         assert_eq!(
-            classify_head(&cold, &annex, &Standing::default(), None),
+            classify_head(&cold, &annex, &FeedStanding::Serving, None),
             FeedChangeKind::RowDue { fired_root: [9; 32] }
         );
         assert_eq!(
-            classify_head(&cold, &annex, &Standing::default(), Some([9; 32])),
+            classify_head(&cold, &annex, &FeedStanding::Serving, Some([9; 32])),
             FeedChangeKind::Cold { through: 5 }
         );
-        let ended = Standing::Ended(TerminalDecision::Dropped { end_position: 5 });
+        let ended = FeedStanding::Ended(FeedEndKind::Dropped);
         assert_eq!(
             classify_head(&cold, &HeadAnnex::default(), &ended, None),
             FeedChangeKind::Ended(FeedEndKind::Dropped)
@@ -1756,7 +1757,7 @@ mod tests {
         for memo in [Bytes::new(), Bytes::from_static(b"memo")] {
             let head = ended_head(EndCause::Terminal { last: None, memo });
             assert_eq!(
-                classify_head(&head, &HeadAnnex::default(), &Standing::default(), None),
+                classify_head(&head, &HeadAnnex::default(), &FeedStanding::Serving, None),
                 FeedChangeKind::Ended(FeedEndKind::Dropped)
             );
         }
@@ -1767,9 +1768,23 @@ mod tests {
         let successor = advance(b"child", 2, 1, 1).db;
         let head = ended_head(EndCause::Split { successors: vec![(successor, [7; 32])] });
         assert_eq!(
-            classify_head(&head, &HeadAnnex::default(), &Standing::default(), None),
+            classify_head(&head, &HeadAnnex::default(), &FeedStanding::Serving, None),
             FeedChangeKind::Ended(FeedEndKind::Split)
         );
+    }
+
+    #[test]
+    fn invalid_standing_is_refused_only_for_selected_advances() {
+        let mut malformed = advance(b"a", 1, 1, 1);
+        malformed.standing = Err(Anomaly::from_code(errors::POOL_FEED_CODEC, "Invalid standing"));
+        let mut changes = Vec::new();
+        decode_advances(&[interval(b"b", None)], vec![malformed.clone()], &mut changes).unwrap();
+        assert!(changes.is_empty());
+        assert!(matches!(
+            decode_advances(&[interval(b"a", None)], vec![malformed], &mut changes),
+            Err(FeedPollError::MalformedFrame { .. })
+        ));
+        assert!(changes.is_empty());
     }
 
     #[tokio::test]

@@ -139,7 +139,8 @@ Moving one of them would rename its persisted keys and the IAM prefixes rendered
 Two concepts build no control register key, and each is its own crate below `rtdb-cell`.
 `rtdb-standing` owns `Standing`, the head annex's total seal-gating state machine, with its events, refusals and codec.
 `rtdb-pool-feed` owns the pool change feed over Logkeeper's head-advance stream: `PoolFeed`, `FeedSubscription`, their positions and continuity checks, and `classify_head`.
-The pool feed reads `Standing` from the annex, so `rtdb-pool-feed` depends on `rtdb-standing`.
+The cell projects the lifecycle state the feed needs from the annex's `Standing` record.
+The host supplies that projection with each keeper advance, and the feed refuses a decode error when it selects the advance.
 `rtdb-cell` and `rtdb-adapter-server::cell` use both crates directly.
 `rtdb-adapter-server::protocol` decodes positions using `rtdb-pool-feed`.
 

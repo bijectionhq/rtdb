@@ -85,7 +85,6 @@ USES = {
     'resolve': 'sql tx',
     'edge': 'cell identity net',  # Net supervises edge listeners and owns their sockets and TLS.
     'cell': 'database pool-feed standing',
-    'pool-feed': 'standing',
     'auth': 'net outbound trust',
     'session': 'auth database keys log tx',
     'adapter-api': 'keys trust',  # Recovery receipts use the shared passive key-home verifier.

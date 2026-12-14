@@ -4930,7 +4930,6 @@ dependencies = [
  "parking_lot",
  "rtdb-history",
  "rtdb-log",
- "rtdb-standing",
  "rtdb-value",
  "serde",
  "serde_json",

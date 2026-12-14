@@ -665,6 +665,7 @@ entity PoolEnvelopeReader {
 entity PoolFeed {
     -- The feed classifies ended heads for lifecycle notifications and carries the keeper's head details, including split child digests.
     -- Terminal replay verifies the selected terminal evidence.
+    -- A selected advance with malformed standing data fails the feed read.
     position: FeedPosition
     keeper_floor: Integer
     replayed_without_skip: Boolean

@@ -10,7 +10,7 @@ use rtdb_cell::{
     feed_keys::BirthFeedKeys,
 };
 use rtdb_pool_feed::{
-    AdvanceWait, KeeperAdvance, KeeperAdvanceSource, RangeCursor, RangeId, RangePage, RangePageEnd,
+    AdvanceWait, FeedStanding, KeeperAdvance, KeeperAdvanceSource, RangeCursor, RangeId, RangePage, RangePageEnd,
     RangeRef, ReadRangeError, ReplayGap, ReplayOutcome, ReplaySpan,
 };
 use rtdb_fold_persisted::durable_roots::cold_root_time;
@@ -505,15 +505,16 @@ impl KeeperAdvanceSource for LogkeeperLogs {
                 .flatten()
                 .and_then(|b| b.encode().ok())
                 .map(bytes::Bytes::from);
-            let standing_bytes = if matches!(&observed.head.value, logkeeper_contract::Head::End { .. }) {
-                bytes::Bytes::new()
+            let standing = if matches!(&observed.head.value, logkeeper_contract::Head::End { .. }) {
+                Ok(FeedStanding::Serving)
             } else {
-                scoped_heads.read_control_record(&db, &observed.head.annex, ControlKind::Standing)
-                    .await.map_err(ReadRangeError::KeeperRefused)?
+                let bytes = scoped_heads.read_control_record(&db, &observed.head.annex, ControlKind::Standing)
+                    .await.map_err(ReadRangeError::KeeperRefused)?;
+                rtdb_cell::head_access::decode_feed_standing(&bytes)
             };
             entries.push(KeeperAdvance {
                 db,
-                standing_bytes,
+                standing,
                 feed_key: evidence.feed_key.into(),
                 head_version: observed.head.version.0,
                 head: observed.head.value.clone(),

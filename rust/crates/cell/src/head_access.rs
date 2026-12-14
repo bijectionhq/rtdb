@@ -16,7 +16,8 @@ use uuid::Uuid;
 use crate::PoolLogs;
 use rtdb_database::{DatabaseHandle, read_capture::CapturedHead, read_files::DatabaseFiles};
 use crate::head_evidence::{self, BindingRefusal, ConfirmedHead, NameGone};
-use rtdb_pool_feed::{PoolFeed, PoolFeedVerifier};
+use rtdb_pool_feed::{FeedEndKind, FeedStanding, PoolFeed, PoolFeedVerifier};
+use rtdb_standing::{Service, Standing, TerminalDecision};
 use crate::seal_history::{HistoryError, HistoryStart, SealHistory};
 
 mod remote_idle_beacon;
@@ -41,6 +42,24 @@ pub use crate::due_queue::{ArmedDeadlinePage, ArmedDeadlinePosition, ArmedRowDea
 pub use rtdb_store::register::{Db, Pool};
 pub use rtdb_fold_persisted::census::GroupTotals;
 pub use rtdb_row_deadlines::RowDeadlineTimer;
+
+/// Opens the control section and supplies the lifecycle state the pool feed needs.
+pub fn decode_feed_standing(bytes: &[u8]) -> Result<FeedStanding> {
+    Ok(match Standing::decode(bytes)? {
+        Standing::Ended(decision) => FeedStanding::Ended(match decision {
+            TerminalDecision::Dropped { .. } => FeedEndKind::Dropped,
+            TerminalDecision::Sealed { .. } => FeedEndKind::Continued,
+            TerminalDecision::Split { .. } => FeedEndKind::Split,
+            TerminalDecision::Lost { .. } => FeedEndKind::Lost,
+        }),
+        Standing::Live { quarantine: Some(_), .. } => FeedStanding::Quarantined,
+        Standing::Live { service, quarantine: None } => match service {
+            Service::Serving { .. } => FeedStanding::Serving,
+            Service::Suspending { .. } | Service::Suspended { .. } => FeedStanding::Suspended,
+            Service::Resuming { .. } => FeedStanding::Resuming,
+        },
+    })
+}
 
 pub struct HeadAccess {
     registers: Registers,
