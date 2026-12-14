@@ -1387,7 +1387,7 @@ mod tests {
     fn index_head_folds_a_restore_as_the_installed_fold_does_and_snapshots_every_register() {
         let inventory = crate::catalog::roots::base_inventory();
         let head = initial(()).fold(Cut::new([1; 16], 9), Some(Timestamp(900)), Some(Timestamp(800)), &Entry::default(), &inventory).unwrap();
-        let restored = Entry::single(&Restored {
+        let restore = Restored {
             cap: 300, marker_commit_micros: 1_000,
             position: rtdb_value::coord::Version(3),
             at: rtdb_value::coord::Lsn(9),
@@ -1395,7 +1395,8 @@ mod tests {
             kept: Some(rtdb_history::lineage::KeptFork { child: rtdb_value::coord::DatabaseId([2; 16]), name: "kept".into() }),
             scope_change: None,
             previous_marker: None,
-        }).unwrap();
+        };
+        let restored = Entry::single(&restore).unwrap();
         let folded = head.fold(Cut::new([1; 16], 10), None, None, &restored, &inventory).unwrap();
 
         let installed = DbHead::genesis([1; 16])
@@ -1417,8 +1418,13 @@ mod tests {
         assert_eq!(restored_head.index().witnessed_lo(), Some(Timestamp(800)));
         assert_eq!(restored_head.snapshots().unwrap(), snapshots);
 
-        let replayed = folded.fold(Cut::new([1; 16], 11), None, None, &restored, &inventory).unwrap_err();
-        assert_eq!(replayed.code.name, "rtdb/restore-chain", "a second restore must name the first as its predecessor");
+        let next = Restored { at: rtdb_value::coord::Lsn(10), marker_commit_micros: 1_100, kept: None, ..restore };
+        let cut = Cut::new([1; 16], 11);
+        let unlinked = Entry::single(&next).unwrap();
+        let replayed = folded.fold(cut, None, None, &unlinked, &inventory).unwrap_err();
+        assert_eq!(replayed.code, crate::errors::RESTORE_CHAIN, "a second restore must name the first as its predecessor");
+        let linked = Entry::single(&Restored { previous_marker: Some(Version(10)), ..next }).unwrap();
+        assert_eq!(folded.fold(cut, None, None, &linked, &inventory).unwrap().index().last_restore_marker(), Some(11));
     }
 
     #[test]

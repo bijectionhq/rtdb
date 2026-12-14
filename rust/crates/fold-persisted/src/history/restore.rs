@@ -511,7 +511,9 @@ mod tests {
         assert_eq!(restored.lineage().inherited_cap(rtdb_value::coord::Version(11)), None, "a file admitted after the restore is its own");
         assert_eq!(restored.lineage().restores(), &[restore::<[u8; 16]>(300)]);
         assert_eq!(restored.lineage().id(), rtdb_keys::names::LineageId([1; 16]), "a restore in place keeps its fork family");
-        assert_eq!(at(9, 900).restored(restore(900)).unwrap_err().code.name, "rtdb/restore-past-head");
+        let tied = at(9, 900).restored(restore(900))?;
+        assert_eq!(tied.lineage().restores()[0].position, 3);
+        assert_eq!(at(9, 900).restored(restore(901)).unwrap_err().code, crate::errors::RESTORE_PAST_HEAD);
         Ok(())
     }
 
