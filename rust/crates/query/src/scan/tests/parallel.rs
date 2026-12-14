@@ -89,7 +89,9 @@ async fn check_parallel_scan(refuse_parallel_once: bool) {
     for (bucket, event) in events[..2].iter().enumerate() {
         let page = build_event_batch(std::slice::from_ref(event), Some(put_fields.clone()), None).unwrap();
         let mut metadata = MetadataBuilder::new(false, false, rtdb_keys::memory::stats_seed());
-        metadata.write_leaf(&page).unwrap();
+        let mut children = [None; 4];
+        children[bucket] = Some(metadata.write_leaf(&page).unwrap());
+        metadata.write_iid_branch(children).unwrap();
         let (metadata, statistics) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let key = TrieKey::new(1, None, vec![bucket as u8], Version(1)).unwrap();
         let mut trie = published_fixture_trie(&key, 1, (bucket as u64 + 1) * 2);
@@ -114,7 +116,9 @@ async fn check_parallel_scan(refuse_parallel_once: bool) {
     for row in 0..keys.len { filters.insert_arrow(&build, &keys, row, &memory).unwrap(); }
     drop(keys);
     let pushdowns = filters.finish(&memory).unwrap().unwrap();
-    let mut read = bind_partition(snapshot, storage, scan, execution, TemporalBounds { valid_time: Interval::ALL, system_time: Interval::ALL }).unwrap();
+    let cut = snapshot.tx_basis().unwrap().system_time;
+    let system_time = Interval::new(Timestamp::MIN, cut.next().unwrap()).unwrap();
+    let mut read = bind_partition(snapshot, storage, scan, execution, TemporalBounds { valid_time: Interval::ALL, system_time }).unwrap();
     read.pushdowns = Some(crate::scan::PushdownFilters(pushdowns));
     let decodes = Arc::new(AtomicUsize::new(0));
     read.source = Arc::new(Source { pages, gate: Arc::new(Notify::new()), decodes: Arc::clone(&decodes), refuse_parallel_once });
