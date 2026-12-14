@@ -1574,6 +1574,10 @@ mod tests {
             ReadRequest { queries: vec![count], ..read() }
         }
 
+        fn basis_ahead_refusal() -> Option<Reason> {
+            Some(Reason::Busy(proto::refusal::Busy { code: rtdb_fold_persisted::errors::BASIS_AHEAD.name.into() }))
+        }
+
         fn typed_changes() -> crate::protocol::decode::data::DecodedChangesOpen {
             crate::protocol::decode::data::DecodedChangesOpen::try_from(&proto::ChangesOpen {
                 database_id: to_wire(TENANT), ..Default::default()
@@ -2432,8 +2436,7 @@ mod tests {
             assert!(answered >= defined, "answered at {answered}, below the min cut {defined}");
 
             let ahead = ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(answered + 1)), wait_millis: 0, ..typed_read() };
-            let refused = read_on(&ahead).await.err();
-            assert!(matches!(refused, Some(Reason::Unavailable(_))), "a follower behind the min cut refuses, to be retried");
+            assert_eq!(read_on(&ahead).await.err(), basis_ahead_refusal());
         }
 
         /// An exact read is served by a replica only once the replica has applied its position; a position it has not
@@ -2460,12 +2463,13 @@ mod tests {
             assert_eq!(page.cut.unwrap().position, defined);
 
             let ahead = ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(defined + 1)), wait_millis: 0, ..typed_read() };
-            let refused = read_on(&ahead).await.err();
-            assert!(matches!(refused, Some(Reason::Unavailable(_))), "a replica behind the exact position refuses, to be retried");
+            assert_eq!(read_on(&ahead).await.err(), basis_ahead_refusal());
         }
 
         #[tokio::test]
         async fn a_certified_replica_read_answers_the_certified_cut_even_with_a_newer_applied_head() {
+            use rtdb_typed::{model::TableName, submit as typed};
+
             let registers = Registers::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, seat) = writer(&cell, &registers).await;
@@ -2473,11 +2477,24 @@ mod tests {
             define(&writer).await;
             let scope = rtdb_typed::read::ReadIndexScope { epoch: WriterEpoch(epoch), pool: None };
             let basis = writer.handle().certify_read_index(Some(scope)).await.unwrap().basis();
-            seat.maintenance().set_history_window(Duration::from_secs(120)).await.unwrap();
+            let (newer, _) = writer.adapter_submit(epoch, [0; 32], typed::Submit {
+                database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: vec![4; 16],
+                guards: Vec::new(), alternative: None, within: None,
+                ops: vec![typed::Mutation::Put {
+                    table: TableName::new("app", "rows").unwrap(),
+                    row: typed::PutRow {
+                        id: b"newer".to_vec(), place: b"public".to_vec(), units: Default::default(),
+                        valid_from: None, valid_to: None, expires: None, columns: Default::default(),
+                        bound_debits: Default::default(),
+                    },
+                }],
+            }, typed::SubmitSeal::ReceiptOnly, None, ReaderScope::Unrestricted.for_decision(), &CancellationToken::new())
+                .await.unwrap();
+            assert!(matches!(newer.adapter, Some(typed::Evidence::Applied { .. })));
             let followed = rtdb_database::DatabaseHandle::follow(Arc::new(cell.reader(DATABASE).await)).await.unwrap();
             let follower = Arc::new(HostedDatabase::new(followed, Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open));
             let applied = follower.handle().follower_head().unwrap().cut().basis;
-            assert!(applied.position() > basis.position());
+            assert!(applied.position() >= newer.basis.position() && newer.basis.position() > basis.position());
 
             let read_on = |basis| {
                 let reading = Reading::Replica {
@@ -2489,9 +2506,11 @@ mod tests {
                 }
             };
             let mut chunks = read_on(basis).await.unwrap().chunks;
-            assert_eq!(chunks.next().await.unwrap().unwrap().cut.unwrap().position, basis.position());
+            let page = chunks.next().await.unwrap().unwrap();
+            assert_eq!(page.cut.unwrap().position, basis.position());
+            assert!(matches!(page.answers[0].answer, Some(proto::answer::Answer::Count(0))));
             let ahead = rtdb_value::coord::Cut::new(basis.database_id(), applied.position() + 1);
-            assert!(matches!(read_on(ahead).await.err(), Some(Reason::Unavailable(_))));
+            assert_eq!(read_on(ahead).await.err(), basis_ahead_refusal());
         }
 
         /// A followed replica never answers an uncertified head read, whatever seal evidence it requests.
