@@ -3879,7 +3879,7 @@ async fn a_fork_taken_before_or_after_a_root_erase_refuses_its_later_writes_of_t
     let (mut after, after_epoch) = forked_writer(&cell, &mut root, OTHER, ForkFrom::Head).await;
 
     assert!(put_refused(&cell, &mut before, before_epoch, 2, b"late", UNIT).await, "a fork taken before the erase refuses");
-    assert!(put_refused(&cell, &mut after, after_epoch, 1, b"late", UNIT).await, "a fork taken after the erase refuses");
+    assert!(put_refused(&cell, &mut after, after_epoch, 4, b"late", UNIT).await, "a fork taken after the erase refuses");
     assert!(put_refused(&cell, &mut root, root_epoch, 2, b"late", UNIT).await, "the root refuses");
     assert!(!put_refused(&cell, &mut before, before_epoch, 3, b"free", b"unit/other").await, "an unrelated unit writes");
     assert!(!put_refused(&cell, &mut after, after_epoch, 2, b"free", b"unit/other").await);
@@ -4103,7 +4103,7 @@ async fn a_later_fork_from_an_earlier_cut_masks_the_row_its_parent_wrote_and_res
     later.erasure_work().hold_family_closure().await.unwrap();
     assert!(!adapter_rows(&later).await.iter().any(|(id, _)| id == b"inherited"), "the parent's resolution masks the inherited row");
     assert!(resolution_of(&later, OTHER, DATABASE, position).await.is_some(), "the later fork resolves its own history");
-    assert!(put_refused(&cell, &mut later, later_epoch, 1, b"late", UNIT).await);
+    assert!(put_refused(&cell, &mut later, later_epoch, 3, b"late", UNIT).await);
     assert!(!put_refused(&cell, &mut later, later_epoch, 2, b"free", b"unit/other").await);
 }
 
