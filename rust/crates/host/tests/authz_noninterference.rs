@@ -6,6 +6,8 @@ mod fixtures;
 mod flight_support;
 #[path = "noninterference/observations.rs"]
 mod observations;
+#[path = "noninterference/admin.rs"]
+mod admin;
 #[path = "noninterference/health.rs"]
 mod health;
 #[allow(dead_code)]

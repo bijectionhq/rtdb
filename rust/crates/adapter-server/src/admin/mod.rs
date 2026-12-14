@@ -22,7 +22,7 @@ use std::{
 };
 
 use rtdb_auth::Principal;
-use crate::admin::installation::{InstallationAdminAction, InstallationAdminAuthority, InstallationLifecycle as _, database_id};
+use crate::admin::installation::{InstallationAdminAction, InstallationAdminAuthority, InstallationLifecycle, database_id};
 use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
 use rtdb_wire::admin::v1 as proto;
 use rtdb_adapter_api::admin_paths;
@@ -38,7 +38,6 @@ use crate::protocol::{
     RefusalEffect,
     status::{cancelled_status, status_from_anomaly, status_from_external, unsupported_status},
 };
-use crate::cell::lifecycle::PoolLifecycle;
 
 const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
 
@@ -48,7 +47,7 @@ type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 #[derive(Clone, Default)]
 pub struct AdminRoutes {
     /// The cell lifecycle route used to create and drop installations.
-    pub lifecycle: Option<Arc<PoolLifecycle>>,
+    pub lifecycle: Option<Arc<dyn InstallationLifecycle>>,
     /// The host's installation administration grant.
     pub authority: Option<Arc<dyn InstallationAdminAuthority<Principal>>>,
 }
@@ -64,7 +63,7 @@ impl AdminService {
     }
 
     /// The lifecycle route, once the host's grant admits `action` for the call's principal.
-    fn admit(&self, admitted: &Admitted, action: InstallationAdminAction<'_>) -> Result<Arc<PoolLifecycle>, Status> {
+    fn admit(&self, admitted: &Admitted, action: InstallationAdminAction<'_>) -> Result<Arc<dyn InstallationLifecycle>, Status> {
         let authority = self.0.authority.as_ref()
             .ok_or_else(|| unsupported_status("admin.installations", "Installation administration is not granted on this listener"))?;
         authority.authorize(admitted.principal(), action).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;

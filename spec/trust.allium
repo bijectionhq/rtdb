@@ -589,3 +589,7 @@ invariant ScopedCredentialEnforcesScope {
 -- Complete receipt absence at the authenticated original birth can establish a definite refusal after a name rebind.
 -- Unreadable original evidence preserves indeterminacy.
 -- A binding stays selected until its associated receipt retires.
+
+-- Installation administration evaluates the caller's grant on the requested effect before accessing the installation lifecycle.
+-- Denied Admin Create and Delete disclose the same refusal for an absent installation and a private installation.
+-- A denied Admin request performs its admission check and performs no installation lookup or effect.

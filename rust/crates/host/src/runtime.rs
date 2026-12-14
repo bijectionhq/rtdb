@@ -276,7 +276,9 @@ impl ServerDriver {
                     None => native,
                 };
                 let admin = rtdb_adapter_server::admin::AdminService::new(rtdb_adapter_server::admin::AdminRoutes {
-                    lifecycle: config.adapter_lifecycle.clone(),
+                    lifecycle: config.adapter_lifecycle.clone().map(|lifecycle| {
+                        lifecycle as Arc<dyn rtdb_adapter_server::admin::installation::InstallationLifecycle>
+                    }),
                     authority: config.installation_admin.clone(),
                 });
                 router.register_admitted(admission.admit(native));

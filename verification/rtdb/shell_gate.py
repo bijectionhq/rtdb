@@ -1989,6 +1989,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("terminal-principal-revocations", law, original, mutants)
 
+    def test_admin_work_classes_mutants(self):
+        for law, original, mutant in (
+            ("Admin checks the request principal before opening its installation lifecycle",
+             "authority.authorize(admitted.principal(), action).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;", ""),
+            ("Admin Create and Delete both obtain their lifecycle through admission",
+             "self.admit(&admitted, InstallationAdminAction::Delete { installation: &request.installation })?",
+             "self.0.lifecycle.clone().unwrap()"),
+            ("the Admin pair compares refused replies and all work classes",
+             "WorkSnapshot { admission: 2, lookup: 0, effect: 0 }", "WorkSnapshot { admission: 2, lookup: 1, effect: 0 }"),
+            ("the Admin pair compares refused replies and all work classes",
+             "assert_eq!(observe(false).await, observe(true).await);", "assert_eq!(observe(false).await, observe(false).await);"),
+        ):
+            self.check_rejected_replacements("authz-admin-work-classes", law, original, (mutant,))
+
     def test_receipt_namespace_encoding_mutants(self):
         for law, original, mutant in (
             ("an exact receipt namespace frames the original birth key",
