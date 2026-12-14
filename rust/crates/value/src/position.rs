@@ -49,7 +49,7 @@ impl ReplicaPosition {
 
 /// Identifies the provider namespace within which object versions are meaningful.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct S3ObjectNamespace {
+pub struct ObjectNamespace {
     pub bucket: String,
     pub endpoint: Option<String>,
     pub region: Option<String>,
@@ -58,8 +58,8 @@ pub struct S3ObjectNamespace {
 /// An observed version of a physical object. This carries no permission to erase it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PhysicalObjectVersion {
-    pub namespace: S3ObjectNamespace,
-    /// The exact object key as stored by S3, including provider path encoding.
+    pub namespace: ObjectNamespace,
+    /// The exact stored object key, including any provider path encoding.
     pub key: String,
     pub version: String,
 }
@@ -92,7 +92,7 @@ impl ServingPublication {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TerminalObjectPublication {
-    pub namespace: S3ObjectNamespace,
+    pub namespace: ObjectNamespace,
     pub key: String,
     pub allocation: uuid::Uuid,
     pub etag: String,

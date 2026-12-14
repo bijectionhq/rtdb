@@ -31,7 +31,7 @@ use rtdb_blob::{
 };
 use rtdb_outbound::{HttpClient, HttpStream, Infrastructure, NonZeroTimeout};
 use rtdb_value::{
-    position::{PhysicalObjectVersion, S3ObjectNamespace},
+    position::{PhysicalObjectVersion, ObjectNamespace},
     timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
@@ -75,7 +75,7 @@ pub struct AzureBlobStore {
     prefix: Option<ObjectKey>,
     credentials: Arc<dyn AzureCredentialPort>,
     namespace: NamespaceId,
-    azure_namespace: S3ObjectNamespace,
+    azure_namespace: ObjectNamespace,
     io: Arc<IoRegion>,
 }
 
@@ -486,7 +486,7 @@ async fn open_probed(
         "azure:{}:{}:{}",
         resolved.endpoint, resolved.account, config.container
     ));
-    let azure_namespace = S3ObjectNamespace {
+    let azure_namespace = ObjectNamespace {
         bucket: config.container.clone(),
         endpoint: Some(resolved.endpoint.to_string()),
         region: Some(resolved.account.clone()),

@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_value::{
-    position::{PhysicalObjectVersion, S3ObjectNamespace},
+    position::{ObjectNamespace, PhysicalObjectVersion},
     timestamp::Timestamp,
 };
 use uuid::Uuid;
@@ -140,6 +140,18 @@ impl MemoryBlobStore {
         self.state.lock().now = now_micros;
     }
 
+    fn physical_version(&self, key: &ObjectKey, version: &str) -> PhysicalObjectVersion {
+        PhysicalObjectVersion {
+            namespace: ObjectNamespace {
+                bucket: self.namespace.to_string(),
+                endpoint: Some("memory:".into()),
+                region: None,
+            },
+            key: key.to_string(),
+            version: version.to_owned(),
+        }
+    }
+
     fn mint_tag(&self) -> (Tag, String) {
         let seq = self.next_tag.fetch_add(1, Ordering::Relaxed);
         (Tag(format!("etag-{seq}")), format!("v-{seq}"))
@@ -151,7 +163,7 @@ impl MemoryBlobStore {
             size: entry.bytes.len() as u64,
             tag: entry.tag.clone(),
             sha256: self.report_sha256.then(|| sha256(&entry.bytes)),
-            version: Some(physical_version(key, &entry.version_id)),
+            version: Some(self.physical_version(key, &entry.version_id)),
         }
     }
 
@@ -301,20 +313,50 @@ impl BlobStore for MemoryBlobStore {
         }
         let max = NonZeroUsize::new(DEFAULT_LIST_PAGE_LIMIT).unwrap();
         let (limit, continuation) = request.provider_page(max, prefix)?;
-        let after = continuation.as_ref().map(ListContinuation::as_str);
+        let directory = format!("{prefix}/");
         let state = self.state.lock();
-        let mut remaining = state.listing(Some(prefix), after, false);
-        let names: Vec<_> = remaining.by_ref().take(limit.get()).map(|(key, _)| key).collect();
-        let tail = if remaining.next().is_some() {
-            names.last().map_or(ChildTail::Unknown, |key| ChildTail::More(ChildCursor::Provider(ListContinuation::new(key.as_str()))))
-        } else {
-            ChildTail::End
+        let lower_bound = |cursor: Option<&ListContinuation>| match cursor {
+            Some(cursor) if cursor.as_str().starts_with(&directory) => {
+                let name = cursor.as_str();
+                if let Some(base) = name.strip_suffix('/') {
+                    // The byte after '/' in key order skips the entire collapsed subtree.
+                    Bound::Included(format!("{base}0"))
+                } else {
+                    Bound::Excluded(name.to_owned())
+                }
+            }
+            _ => Bound::Included(directory.clone()),
         };
-        let directory = format!("{}/", prefix.as_str());
-        let keys = names.into_iter().filter(|key| {
-            key.as_str().strip_prefix(&directory).is_some_and(|name| !name.contains('/'))
-        }).cloned().collect();
-        Ok(ChildPage { keys, child_prefixes: Vec::new(), unreadable: 0, missing_names: false, tail })
+        let mut lower = lower_bound(continuation.as_ref());
+        let mut keys = Vec::new();
+        let mut child_prefixes = Vec::new();
+        let mut last = None;
+        for index in 0..=limit.get() {
+            let bound = match &lower {
+                Bound::Included(name) => Bound::Included(name.as_str()),
+                Bound::Excluded(name) => Bound::Excluded(name.as_str()),
+                Bound::Unbounded => Bound::Unbounded,
+            };
+            let Some((key, _)) = state.objects.range::<str, _>((bound, Bound::Unbounded)).next() else { break };
+            let Some(name) = key.as_str().strip_prefix(&directory) else { break };
+            if index == limit.get() {
+                let tail = ChildTail::More(ChildCursor::Provider(last.expect("nonzero page limit")));
+                return Ok(ChildPage { keys, child_prefixes, unreadable: 0, missing_names: false, tail });
+            }
+            let cursor = match name.split_once('/') {
+                Some((child, _)) => {
+                    child_prefixes.push(child.to_owned());
+                    ListContinuation::new(format!("{directory}{child}/"))
+                }
+                None => {
+                    keys.push(key.clone());
+                    ListContinuation::new(key.as_str())
+                }
+            };
+            lower = lower_bound(Some(&cursor));
+            last = Some(cursor);
+        }
+        Ok(ChildPage { keys, child_prefixes, unreadable: 0, missing_names: false, tail: ChildTail::End })
     }
 
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
@@ -471,7 +513,7 @@ impl VersionInventory for MemoryBlobStore {
                 entry.bytes.slice(range.start as usize..range.end as usize)
             }
         };
-        Ok((bytes, Some(physical_version(key, &entry.version_id))))
+        Ok((bytes, Some(self.physical_version(key, &entry.version_id))))
     }
 
     async fn list_versions(
@@ -486,7 +528,7 @@ impl VersionInventory for MemoryBlobStore {
                 .entries
                 .into_iter()
                 .map(|m| VersionEntry {
-                    version: m.version.unwrap_or_else(|| physical_version(&m.key, "v-0")),
+                    version: m.version.unwrap_or_else(|| self.physical_version(&m.key, "v-0")),
                     key: m.key,
                     size: m.size,
                     is_latest: true,
@@ -511,7 +553,7 @@ impl RetentionHolds for MemoryBlobStore {
             .objects
             .get_mut(key)
             .ok_or_else(|| Error::MissingObject(key.to_string()))?;
-        if entry.version_id != version.version {
+        if self.physical_version(key, &entry.version_id) != *version {
             return Err(Error::ConflictingObject(key.to_string()));
         }
         entry.hold_until = Some(retain_until);
@@ -519,11 +561,26 @@ impl RetentionHolds for MemoryBlobStore {
     }
 }
 
-/// The in-memory provider's observed version of `key`, in the fixed `memory` namespace.
-fn physical_version(key: &ObjectKey, version_id: &str) -> PhysicalObjectVersion {
-    PhysicalObjectVersion {
-        namespace: S3ObjectNamespace { bucket: "memory".into(), endpoint: None, region: None },
-        key: key.as_str().to_owned(),
-        version: version_id.to_owned(),
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn child_pages_count_common_prefixes_once_before_enforcing_the_limit() {
+        let store = MemoryBlobStore::new("children");
+        let prefix = ObjectKey::new("parent").unwrap();
+        for path in ["parent/a/one", "parent/a/two", "parent/b", "parent/b/one", "parent/c"] {
+            store.create(&ObjectKey::new(path).unwrap(), Bytes::new()).await.unwrap();
+        }
+        let context = ReadContext::foreground();
+        let request = |cursor| ChildRequest { limit: NonZeroUsize::new(2).unwrap(), cursor };
+        let first = store.list_children(&prefix, request(None), &context).await.unwrap();
+        assert_eq!(first.child_prefixes, ["a"]);
+        assert_eq!(first.keys, [ObjectKey::new("parent/b").unwrap()]);
+        let ChildTail::More(cursor) = first.tail else { panic!() };
+        let second = store.list_children(&prefix, request(Some(cursor)), &context).await.unwrap();
+        assert_eq!(second.child_prefixes, ["b"]);
+        assert_eq!(second.keys, [ObjectKey::new("parent/c").unwrap()]);
+        assert!(matches!(second.tail, ChildTail::End));
     }
 }

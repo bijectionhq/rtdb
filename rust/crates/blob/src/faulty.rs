@@ -7,6 +7,9 @@ use std::ops::Range;
 use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_effects::deterministic::{CallSite, Consultation, ProcessIdentity};
+use rtdb_value::error::{Anomaly, Code, Kind, UnavailableKind};
+
+const ACK_LOST: Code = Code::new("rtdb.blob/ack-lost", Kind::Unavailable(UnavailableKind::OutcomeUnknown));
 
 use crate::{
     error::{Error, Result},
@@ -37,21 +40,12 @@ impl<B> Faulty<B> {
     }
 
     async fn before(&self, operation: &'static str, detail: String) -> Result<bool> {
-        let site = CallSite::new("blob", operation, detail.clone());
-        self.consultation
-            .consult_call_async(&self.process, &site)
-            .await
-            .map_err(|anomaly| Error::Remote {
-                key: detail,
-                message: format!("{}: {}", anomaly.code, anomaly.message.unwrap_or_default()),
-            })
+        let site = CallSite::new("blob", operation, detail);
+        self.consultation.consult_call_async(&self.process, &site).await.map_err(Error::from)
     }
 
     fn lost_ack(operation: &'static str, detail: String) -> Error {
-        Error::Remote {
-            key: detail,
-            message: format!("rtdb.blob/ack-lost: deterministic fault lost {operation} reply"),
-        }
+        Anomaly::from_code(ACK_LOST, format!("Deterministic fault lost {operation} reply for {detail}")).into()
     }
 }
 
@@ -120,10 +114,10 @@ impl<B: BlobStore + Send + Sync> BlobStore for Faulty<B> {
     }
 
     async fn get_if_changed(&self, key: &ObjectKey, known: &Tag, ctx: &ReadContext) -> Result<TaggedObject> {
-        let lose_ack = self.before("get_tagged", key.to_string()).await?;
+        let lose_ack = self.before("get_if_changed", key.to_string()).await?;
         let out = self.inner.get_if_changed(key, known, ctx).await?;
         if lose_ack {
-            return Err(Self::lost_ack("get_tagged", key.to_string()));
+            return Err(Self::lost_ack("get_if_changed", key.to_string()));
         }
         Ok(out)
     }
@@ -148,10 +142,10 @@ impl<B: BlobStore + Send + Sync> BlobStore for Faulty<B> {
         &self, prefix: &ObjectKey, request: ChildRequest, ctx: &ReadContext,
     ) -> Result<ChildPage> {
         let detail = prefix.to_string();
-        let lose_ack = self.before("list_page", detail.clone()).await?;
+        let lose_ack = self.before("list_children", detail.clone()).await?;
         let out = self.inner.list_children(prefix, request, ctx).await?;
         if lose_ack {
-            return Err(Self::lost_ack("list_page", detail));
+            return Err(Self::lost_ack("list_children", detail));
         }
         Ok(out)
     }

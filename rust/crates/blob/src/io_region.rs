@@ -21,7 +21,7 @@ pub struct ReadContext {
     class: IoClass,
     lease: Option<Arc<ReadLease>>,
     held_view: Option<Arc<HeldView>>,
-    cancellation: Option<CancellationToken>,
+    cancellations: Vec<CancellationToken>,
     retained_owner: Option<Arc<dyn Send + Sync>>,
 }
 
@@ -31,7 +31,7 @@ impl ReadContext {
             class,
             lease: None,
             held_view: None,
-            cancellation: None,
+            cancellations: Vec::new(),
             retained_owner: None,
         }
     }
@@ -58,10 +58,6 @@ impl ReadContext {
 
     pub fn held_view(&self) -> Option<&Arc<HeldView>> {
         self.held_view.as_ref()
-    }
-
-    pub fn cancellation(&self) -> Option<&CancellationToken> {
-        self.cancellation.as_ref()
     }
 
     pub fn retained_owner(&self) -> Option<&Arc<dyn Send + Sync>> {
@@ -92,7 +88,7 @@ impl ReadContext {
     }
 
     pub fn with_cancellation(mut self, cancellation: CancellationToken) -> Self {
-        self.cancellation = Some(cancellation);
+        self.cancellations.push(cancellation);
         self
     }
 
@@ -111,15 +107,13 @@ impl ReadContext {
     }
 
     /// Combines `self` with `other`: keeps the stricter I/O class, earlier read lease,
-    /// nested held views, both retained owners, and `other`'s cancellation if present.
+    /// nested held views, both retained owners, and all cancellation signals.
     pub fn merged_with(&self, other: &Self) -> Self {
         let mut merged = self.clone().with_class(other.class).with_lease(other.lease.clone());
         if let Some(view) = &other.held_view {
             merged = merged.with_held_view(Arc::clone(view));
         }
-        if let Some(cancellation) = &other.cancellation {
-            merged = merged.with_cancellation(cancellation.clone());
-        }
+        merged.cancellations.extend(other.cancellations.iter().cloned());
         if let Some(owner) = &other.retained_owner {
             merged = merged.with_retained_owner(Arc::clone(owner));
         }
@@ -131,79 +125,100 @@ impl ReadContext {
 /// storage handles outlive any individual read turn, without creating reference cycles.
 #[derive(Clone)]
 pub struct ReadContextSlot {
-    stack: Arc<Mutex<Vec<ReadContext>>>,
+    state: Arc<Mutex<ReadContextState>>,
+}
+
+struct ReadContextState {
+    base: ReadContext,
+    entries: Vec<(u64, ReadContext)>,
+    next_id: u64,
 }
 
 impl ReadContextSlot {
     pub fn new(base: ReadContext) -> Self {
-        Self { stack: Arc::new(Mutex::new(vec![base])) }
+        Self { state: Arc::new(Mutex::new(ReadContextState { base, entries: Vec::new(), next_id: 0 })) }
     }
 
     pub fn current(&self) -> ReadContext {
-        let stack = self.stack.lock();
-        stack.last().expect("ReadContextSlot always retains its base context").clone()
+        let state = self.state.lock();
+        state.entries.iter().fold(state.base.clone(), |current, (_, ctx)| current.merged_with(ctx))
     }
 
-    /// Pushes `ctx` (merged onto the current slot context) and restores the previous context on drop.
+    /// Adds `ctx` until this guard is dropped, even if other guards are still live.
     pub fn enter(&self, ctx: ReadContext) -> ReadContextGuard<'_> {
-        let mut stack = self.stack.lock();
-        let next = stack
-            .last()
-            .expect("ReadContextSlot always retains its base context")
-            .merged_with(&ctx);
-        stack.push(next);
-        ReadContextGuard { slot: self }
+        let mut state = self.state.lock();
+        let id = state.next_id;
+        state.next_id = id.checked_add(1).expect("read context slot identity exhausted");
+        state.entries.push((id, ctx));
+        ReadContextGuard { slot: self, id }
     }
 }
 
 pub struct ReadContextGuard<'a> {
     slot: &'a ReadContextSlot,
+    id: u64,
 }
 
 impl Drop for ReadContextGuard<'_> {
     fn drop(&mut self) {
-        let mut stack = self.slot.stack.lock();
-        if stack.len() > 1 {
-            stack.pop();
-        }
+        let mut state = self.slot.state.lock();
+        let index = state.entries.iter().position(|(id, _)| *id == self.id)
+            .expect("read context guard has an active entry");
+        let entry = state.entries.remove(index);
+        drop(state);
+        drop(entry);
     }
 }
 
-/// Either a fixed [`ReadContext`] or a [`ReadContextSlot`] overlaid with fixed additions
-/// (such as per-read memory reservations).
+/// A fixed context with zero or more live per-execution slots.
 #[derive(Clone)]
-pub enum ReadContextSource {
-    Fixed(ReadContext),
-    Dynamic { base: ReadContext, slot: ReadContextSlot },
+pub struct ReadContextSource {
+    base: ReadContext,
+    slots: Vec<ReadContextSlot>,
 }
 
 impl ReadContextSource {
-    pub fn fixed(ctx: ReadContext) -> Self {
-        Self::Fixed(ctx)
+    pub fn fixed(base: ReadContext) -> Self {
+        Self { base, slots: Vec::new() }
     }
 
     pub fn dynamic(slot: ReadContextSlot) -> Self {
-        Self::Dynamic { base: ReadContext::foreground(), slot }
+        Self { base: ReadContext::foreground(), slots: vec![slot] }
     }
 
     pub fn current(&self) -> ReadContext {
-        match self {
-            Self::Fixed(ctx) => ctx.clone(),
-            Self::Dynamic { base, slot } => base.merged_with(&slot.current()),
-        }
+        self.slots.iter().fold(self.base.clone(), |ctx, slot| ctx.merged_with(&slot.current()))
     }
 
     pub fn overlay(&self, other: &Self) -> Self {
-        match (self, other) {
-            (Self::Fixed(a), Self::Fixed(b)) => Self::Fixed(a.merged_with(b)),
-            (Self::Fixed(a), Self::Dynamic { base, slot }) => {
-                Self::Dynamic { base: a.merged_with(base), slot: slot.clone() }
+        let mut slots = self.slots.clone();
+        for slot in &other.slots {
+            if !slots.iter().any(|existing| Arc::ptr_eq(&existing.state, &slot.state)) {
+                slots.push(slot.clone());
             }
-            (Self::Dynamic { base, slot }, Self::Fixed(b)) => {
-                Self::Dynamic { base: base.merged_with(b), slot: slot.clone() }
+        }
+        Self { base: self.base.merged_with(&other.base), slots }
+    }
+}
+
+async fn run_until_cancelled<F: std::future::Future>(
+    cancellations: &[CancellationToken], work: F,
+) -> Result<F::Output> {
+    match cancellations {
+        [] => Ok(work.await),
+        [only] => only.run_until_cancelled(work).await
+            .ok_or_else(|| Error::Closed("provider read has no subscribers".into())),
+        many => {
+            if many.iter().any(CancellationToken::is_cancelled) {
+                return Err(Error::Closed("provider read has no subscribers".into()));
             }
-            (Self::Dynamic { base: a, .. }, Self::Dynamic { base: b, slot }) => {
-                Self::Dynamic { base: a.merged_with(b), slot: slot.clone() }
+            let signal = futures::future::select_all(
+                many.iter().map(|token| Box::pin(token.cancelled())),
+            );
+            tokio::select! {
+                biased;
+                output = work => Ok(output),
+                _ = signal => Err(Error::Closed("provider read has no subscribers".into())),
             }
         }
     }
@@ -352,13 +367,7 @@ impl IoRegion {
         let mut operation = self.admit(ctx)?;
         if let Some(provider) = &self.lane {
             let queued = provider.lane.admit(ctx.class, bytes, provider.deployment.as_ref());
-            let admission = match &ctx.cancellation {
-                Some(cancellation) => cancellation
-                    .run_until_cancelled(queued)
-                    .await
-                    .ok_or_else(|| Error::Closed("provider read has no subscribers".into()))??,
-                None => queued.await?,
-            };
+            let admission = run_until_cancelled(&ctx.cancellations, queued).await??;
             if let Some(lease) = &operation.lease {
                 lease.check()?;
             }
@@ -486,17 +495,11 @@ impl IoRegion {
     {
         let selection = Arc::new((owner, target));
         let view = HeldView::new(selection.clone());
-        let cancellation = ctx.cancellation.clone();
+        let cancellations = ctx.cancellations.clone();
         let ctx = ctx.clone().with_held_view(view);
         self.run_async_sized(&ctx, bytes, async move {
             let read = work(selection.0.clone(), selection.1.clone());
-            match cancellation {
-                Some(cancellation) => cancellation
-                    .run_until_cancelled(read)
-                    .await
-                    .ok_or_else(|| Error::Closed("provider read has no subscribers".into()))?,
-                None => read.await,
-            }
+            run_until_cancelled(&cancellations, read).await?
         })
         .await
     }
@@ -848,5 +851,46 @@ mod tests {
         ));
         drop(uploads);
         region.close_and_wait().await;
+    }
+}
+
+#[cfg(test)]
+mod overlay_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn either_cancellation_signal_can_stop_the_operation() {
+        for cancel_parent in [true, false] {
+            let parent = CancellationToken::new();
+            let child = CancellationToken::new();
+            let ctx = ReadContext::foreground().with_cancellation(parent.clone()).merged_with(
+                &ReadContext::foreground().with_cancellation(child.clone()),
+            );
+            let work = run_until_cancelled(&ctx.cancellations, std::future::pending::<()>());
+            tokio::pin!(work);
+            assert!(futures::poll!(&mut work).is_pending());
+            if cancel_parent { parent.cancel(); } else { child.cancel(); }
+            assert!(matches!(work.await, Err(Error::Closed(_))));
+        }
+    }
+
+    #[test]
+    fn dropping_guards_out_of_order_removes_only_their_own_context() {
+        let left = ReadContextSlot::new(ReadContext::foreground());
+        let right = ReadContextSlot::new(ReadContext::foreground());
+        let source = ReadContextSource::dynamic(left.clone()).overlay(&ReadContextSource::dynamic(right.clone()));
+        let older = left.enter(ReadContext::background());
+        let newer = left.enter(ReadContext::replay());
+        let right_signal = CancellationToken::new();
+        let right_guard = right.enter(ReadContext::foreground().with_cancellation(right_signal.clone()));
+        assert_eq!(source.current().class(), IoClass::Background);
+        drop(older);
+        assert_eq!(source.current().class(), IoClass::Replay);
+        right_signal.cancel();
+        assert!(source.current().cancellations[0].is_cancelled());
+        drop(newer);
+        drop(right_guard);
+        assert_eq!(source.current().class(), IoClass::Foreground);
+        assert!(source.current().cancellations.is_empty());
     }
 }

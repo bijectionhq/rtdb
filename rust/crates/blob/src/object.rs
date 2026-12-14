@@ -144,7 +144,7 @@ impl ChildPage {
                     let component = raw.and_then(|name| name.strip_prefix(physical_prefix))
                         .and_then(|name| name.strip_suffix('/'));
                     missing_names |= !component.is_some_and(|name| {
-                        !name.is_empty() && !name.contains('/') && observed_prefixes.insert(name)
+                        ObjectKey::valid_component(name) && observed_prefixes.insert(name)
                     });
                 }
             }

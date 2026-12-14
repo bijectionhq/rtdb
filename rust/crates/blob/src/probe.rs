@@ -40,7 +40,7 @@ impl Probe {
         Arc::new(Probed { inner, probe: Arc::clone(self) })
     }
 
-    /// Fails the next write (create, replace or staged upload) of an object whose stored key contains `key_contains`,
+    /// Fails the next write (create, replace, tagged delete or upload publication) of an object whose stored key contains `key_contains`,
     /// once, with the store unchanged, as an unreachable provider would. A write that does not match passes, and leaves
     /// the fault armed.
     pub fn fail_next_write(&self, key_contains: &str) {
@@ -106,7 +106,10 @@ impl BlobStore for Probed {
         self.inner.replace(key, tag, bytes).await
     }
 
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> { self.inner.delete_tagged(key, tag).await }
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+        self.probe.write(key)?;
+        self.inner.delete_tagged(key, tag).await
+    }
 
     async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> Result<Bytes> {
         self.probe.read(key);
@@ -138,7 +141,9 @@ impl BlobStore for Probed {
     async fn list_children(
         &self, prefix: &ObjectKey, request: ChildRequest, ctx: &ReadContext,
     ) -> Result<ChildPage> {
-        *self.probe.lists.lock().entry(Some(prefix.clone())).or_default() += 1;
+        if request.cursor.is_none() {
+            *self.probe.lists.lock().entry(Some(prefix.clone())).or_default() += 1;
+        }
         self.inner.list_children(prefix, request, ctx).await
     }
 
@@ -147,7 +152,10 @@ impl BlobStore for Probed {
         self.inner.stage(key, payload).await
     }
 
-    async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> { self.inner.complete(token).await }
+    async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> {
+        self.probe.write(token.key())?;
+        self.inner.complete(token).await
+    }
 
     async fn abort(&self, token: &UploadToken) -> Result<()> { self.inner.abort(token).await }
 
@@ -174,6 +182,26 @@ impl BlobStore for Probed {
 mod tests {
     use super::*;
     use crate::{key::StorageRoot, memory::MemoryBlobStore};
+
+    #[tokio::test]
+    async fn probe_faults_cover_completion_and_tagged_delete() {
+        let leaf = MemoryBlobStore::new("probe-writes");
+        let probe = Probe::new();
+        let store = probe.decorate(leaf);
+        let key = ObjectKey::new("objects/a").unwrap();
+        let token = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"bytes"))).await.unwrap();
+
+        probe.fail_next_write("objects/");
+        assert!(store.complete(&token).await.is_err());
+        assert_eq!(store.completed(&token).await.unwrap(), None);
+        let CreateOutcome::Created(tag) = store.complete(&token).await.unwrap() else { panic!() };
+
+        probe.fail_next_write("objects/");
+        assert!(store.delete_tagged(&key, &tag).await.is_err());
+        assert!(store.get_tagged(&key, &ReadContext::foreground()).await.unwrap().is_some());
+        assert!(store.delete_tagged(&key, &tag).await.unwrap());
+        assert_eq!(probe.failures(), 2);
+    }
 
     #[tokio::test]
     async fn a_probe_fails_the_armed_write_once_and_counts_reads_and_listings_in_every_space() {

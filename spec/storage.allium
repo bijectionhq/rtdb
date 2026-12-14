@@ -45,6 +45,7 @@
 -- An Azure staged abort acknowledges cancellation only after the provider's uncommitted block inventory shows the token's IDs absent.
 -- Azure fork cancellation stays unconfirmed because an in-flight block upload can restore an uncommitted block.
 -- An unchanged conditional read carries no body and a lost precondition grants no write authority.
+-- Object version and hold evidence names the exact provider namespace, key and native version.
 -- A provider's opaque tag is the exact native precondition token, including the live generation on GCS.
 -- Storage subsystem: sealed unit publication, image publication, conditional directory registers,
 -- storage fencing, and read-tier access over the ObjectStore and KeyService premises.
@@ -144,6 +145,9 @@ entity PublicationReceipt {
 -- An uncertain attachment authorizes payload only after a fresh tagged read of that exact attachment in the open attempt.
 -- Closing admission prohibits late attachment, and an unarmed entry can account only for a payload-free allocation.
 -- The staging register is the only durable home of a fork upload's native handle.
+-- A staged upload token can be completed, aborted or checked only through its own namespace and space.
+-- Read admission checks every held cutoff against its own clock and preserves the cutoff kind on expiry.
+-- A read context preserves every active cancellation signal and releases each scoped overlay with its own guard.
 -- An attached upload keeps its custody during drain until the provider outcome is established.
 -- When attachment fails, the publisher requests cancellation of its native allocation before returning the attachment refusal.
 -- A failed upload-intent write is returned even if the subsequent abort fails.
@@ -151,6 +155,7 @@ entity PublicationReceipt {
 -- Activation of staging register format 5 requires stopping the old workers and accounting for their attempts under format 4 before enabling the new workers.
 -- Provider metadata and inventory carry exact nonnegative byte sizes for objects.
 -- An inventory page fails if an in-scope entry lacks a valid name, size, or required tag or version identity.
+-- Dot-prefixed path components are reserved for provider control files and never form object keys.
 -- A direct-child key listing reads names without requiring object inventory metadata.
 -- A common prefix counts toward the response bound and must identify one immediate subdirectory ending in the delimiter.
 -- A malformed or repeated common prefix leaves coverage unknown and preserves independently readable objects.

@@ -5,7 +5,7 @@ use tokio::sync::oneshot;
 
 use crate::error::{Error, Result};
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum IoClass {
     Foreground,
     Replay,

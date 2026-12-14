@@ -29,7 +29,7 @@ use rtdb_blob::{
 };
 use rtdb_outbound::{HttpClient, HttpStream, Infrastructure, NonZeroTimeout};
 use rtdb_value::{
-    position::{PhysicalObjectVersion, S3ObjectNamespace},
+    position::{PhysicalObjectVersion, ObjectNamespace},
     timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
@@ -62,7 +62,7 @@ pub struct GcsBlobStore {
     prefix: Option<ObjectKey>,
     credentials: Arc<dyn GcsCredentialPort>,
     namespace: NamespaceId,
-    gcs_namespace: S3ObjectNamespace,
+    gcs_namespace: ObjectNamespace,
     io: Arc<IoRegion>,
 }
 
@@ -321,7 +321,7 @@ async fn open_probed(
         "gcs:{}:{}:{}:{}",
         endpoint, config.project_id, location, config.bucket
     ));
-    let gcs_namespace = S3ObjectNamespace {
+    let gcs_namespace = ObjectNamespace {
         bucket: config.bucket.clone(),
         endpoint: Some(endpoint.to_string()),
         region: Some(location),

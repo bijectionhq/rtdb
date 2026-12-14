@@ -29,53 +29,178 @@ fn space_prefix(root: &StorageRoot, space: &str) -> Result<ObjectKey> {
     root.qualify(&segment)
 }
 
-fn qualify(prefix: &ObjectKey, key: &ObjectKey) -> Result<ObjectKey> {
-    prefix.join(key)
-}
-
 fn unqualify_meta(prefix: &ObjectKey, mut meta: BlobMeta) -> Option<BlobMeta> {
     meta.key = meta.key.strip_prefix(prefix)?;
     Some(meta)
 }
 
-/// Passive handle covering ONLY the `units/` prefix under [`StorageRoot`].
-/// Moved into `UnitStore` so no other component can write unsealed bytes into sealed families
-/// (Pass L §3.1, invariant 5).
-pub struct UnitSpace {
+#[derive(Clone)]
+struct MountedSpace {
     store: Arc<dyn BlobStore>,
     prefix: ObjectKey,
 }
 
-impl UnitSpace {
-    pub(crate) fn new(store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
-        Ok(Self { store, prefix: space_prefix(root, UNIT_SPACE_PREFIX)? })
+impl MountedSpace {
+    fn faulty(
+        self,
+        consultation: rtdb_effects::deterministic::Consultation,
+        process: rtdb_effects::deterministic::ProcessIdentity,
+    ) -> Self {
+        Self { store: Arc::new(crate::faulty::Faulty::new(self.store, consultation, process)), prefix: self.prefix }
     }
 
-    pub fn namespace(&self) -> &NamespaceId {
+    fn check_upload_token(&self, token: &UploadToken) -> Result<()> {
+        token.verify_namespace(self.namespace())?;
+        if token.key().strip_prefix(&self.prefix).is_none() {
+            return Err(Error::InvalidKey(token.key().to_string()));
+        }
+        Ok(())
+    }
+
+    fn list_prefix(&self, subprefix: Option<&ObjectKey>) -> Result<ObjectKey> {
+        subprefix.map_or_else(|| Ok(self.prefix.clone()), |key| self.qualify(key))
+    }
+
+    fn namespace(&self) -> &NamespaceId {
         self.store.namespace()
     }
 
-    pub fn prefix(&self) -> &ObjectKey {
+    fn prefix(&self) -> &ObjectKey {
         &self.prefix
     }
 
-    pub fn qualify(&self, key: &ObjectKey) -> Result<ObjectKey> {
-        qualify(&self.prefix, key)
+    fn qualify(&self, key: &ObjectKey) -> Result<ObjectKey> {
+        self.prefix.join(key)
     }
 
-    pub async fn publish(&self, key: &ObjectKey, bytes: Bytes) -> Result<Published> {
+    async fn publish(&self, key: &ObjectKey, bytes: Bytes) -> Result<Published> {
         let full = self.qualify(key)?;
         publish(self.store.as_ref(), &full, bytes).await
     }
 
-    pub async fn publish_file(&self, key: &ObjectKey, source: &Path) -> Result<Published> {
+    async fn publish_file(&self, key: &ObjectKey, source: &Path) -> Result<Published> {
         let full = self.qualify(key)?;
         publish_file(self.store.as_ref(), &full, source).await
     }
 
-    pub async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
+    async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
         let full = self.qualify(key)?;
         self.store.stage(&full, payload).await
+    }
+
+    async fn complete_staged(
+        &self,
+        token: &UploadToken,
+        expected_digest: [u8; 32],
+        expected_size: u64,
+    ) -> Result<Published> {
+        self.check_upload_token(token)?;
+        publish_staged(self.store.as_ref(), token, expected_digest, expected_size).await
+    }
+
+    async fn abort(&self, token: &UploadToken) -> Result<()> {
+        self.check_upload_token(token)?;
+        self.store.abort(token).await
+    }
+
+    async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
+        self.check_upload_token(token)?;
+        let Some(meta) = self.store.completed(token).await? else {
+            return Ok(None);
+        };
+        Ok(unqualify_meta(&self.prefix, meta))
+    }
+
+    async fn read(
+        &self,
+        key: &ObjectKey,
+        range: Option<Range<u64>>,
+        ctx: &ReadContext,
+    ) -> Result<Bytes> {
+        let full = self.qualify(key)?;
+        self.store.read(&full, range, ctx).await
+    }
+
+    async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
+        let full = self.qualify(key)?;
+        let mut meta = self.store.head(&full, ctx).await?;
+        meta.key = key.clone();
+        Ok(meta)
+    }
+
+    async fn list_page(
+        &self,
+        subprefix: Option<&ObjectKey>,
+        continuation: Option<&ListContinuation>,
+        limit: usize,
+        ctx: &ReadContext,
+    ) -> Result<ListPage> {
+        let full_prefix = self.list_prefix(subprefix)?;
+        let page = self.store.list_page(Some(&full_prefix), continuation, limit, ctx).await?;
+        Ok(ListPage {
+            entries: page.entries.into_iter().filter_map(|m| unqualify_meta(&self.prefix, m)).collect(),
+            next: page.next,
+        })
+    }
+
+    async fn list_all(
+        &self,
+        subprefix: Option<&ObjectKey>,
+        ctx: &ReadContext,
+    ) -> Result<Vec<BlobMeta>> {
+        let full_prefix = self.list_prefix(subprefix)?;
+        let entries =
+            list_all(self.store.as_ref(), Some(&full_prefix), DEFAULT_LIST_PAGE_LIMIT, ctx).await?;
+        Ok(entries.into_iter().filter_map(|m| unqualify_meta(&self.prefix, m)).collect())
+    }
+
+    async fn get_tagged(
+        &self,
+        key: &ObjectKey,
+        ctx: &ReadContext,
+    ) -> Result<Option<(Bytes, Tag)>> {
+        let full = self.qualify(key)?;
+        self.store.get_tagged(&full, ctx).await
+    }
+
+    async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
+        let full = self.qualify(key)?;
+        self.store.create(&full, bytes).await
+    }
+}
+
+/// Passive handle covering ONLY the `units/` prefix under [`StorageRoot`].
+/// Moved into `UnitStore` so no other component can write unsealed bytes into sealed families
+/// (Pass L §3.1, invariant 5).
+pub struct UnitSpace(MountedSpace);
+
+impl UnitSpace {
+    pub(crate) fn new(store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
+        Ok(Self(MountedSpace { store, prefix: space_prefix(root, UNIT_SPACE_PREFIX)? }))
+    }
+
+    pub fn namespace(&self) -> &NamespaceId {
+        self.0.namespace()
+    }
+
+    pub fn prefix(&self) -> &ObjectKey {
+        self.0.prefix()
+    }
+
+    pub fn qualify(&self, key: &ObjectKey) -> Result<ObjectKey> {
+        self.0.qualify(key)
+    }
+
+    pub async fn publish(&self, key: &ObjectKey, bytes: Bytes) -> Result<Published> {
+        self.0.publish(key, bytes).await
+    }
+
+    pub async fn publish_file(&self, key: &ObjectKey, source: &Path) -> Result<Published> {
+        self.0.publish_file(key, source).await
+    }
+
+    pub async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
+        self.0.stage(key, payload).await
     }
 
     pub async fn complete_staged(
@@ -84,23 +209,20 @@ impl UnitSpace {
         expected_digest: [u8; 32],
         expected_size: u64,
     ) -> Result<Published> {
-        publish_staged(self.store.as_ref(), token, expected_digest, expected_size).await
+        self.0.complete_staged(token, expected_digest, expected_size).await
     }
 
     pub async fn abort(&self, token: &UploadToken) -> Result<()> {
-        self.store.abort(token).await
+        self.0.abort(token).await
     }
 
     pub async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
-        let Some(meta) = self.store.completed(token).await? else {
-            return Ok(None);
-        };
-        Ok(unqualify_meta(&self.prefix, meta))
+        self.0.completed(token).await
     }
 
     pub async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, size: u64) -> Result<ForkUploadToken> {
         let full = self.qualify(key)?;
-        let token = self.store.allocate_fork(&full, id, size).await?;
+        let token = self.0.store.allocate_fork(&full, id, size).await?;
         self.check_fork_token(key, id, &token)?;
         Ok(token)
     }
@@ -111,20 +233,20 @@ impl UnitSpace {
     ) -> Result<Published> {
         self.check_fork_token(key, id, token)?;
         let expected = ExpectedObject { sha256: digest, length: Some(size) };
-        match self.store.transfer_fork(token, payload, expected).await? {
+        match self.0.store.transfer_fork(token, payload, expected).await? {
             CreateOutcome::Created(tag) => Ok(Published { digest, size, tag, version: None }),
             CreateOutcome::Occupied => {
-                if self.store.cancel_fork(token).await? != ForkCancellation::Fenced {
+                if self.0.store.cancel_fork(token).await? != ForkCancellation::Fenced {
                     return Err(Error::Closed("fork upload remains pending after a create conflict".into()));
                 }
-                verify_occupied(self.store.as_ref(), token.key(), digest, size).await
+                verify_occupied(self.0.store.as_ref(), token.key(), digest, size).await
             }
         }
     }
 
     pub async fn cancel_fork(&self, key: &ObjectKey, id: ForkUploadId, token: &ForkUploadToken) -> Result<ForkCancellation> {
         self.check_fork_token(key, id, token)?;
-        self.store.cancel_fork(token).await
+        self.0.store.cancel_fork(token).await
     }
 
     fn check_fork_token(&self, key: &ObjectKey, id: ForkUploadId, token: &ForkUploadToken) -> Result<()> {
@@ -144,15 +266,11 @@ impl UnitSpace {
         range: Option<Range<u64>>,
         ctx: &ReadContext,
     ) -> Result<Bytes> {
-        let full = self.qualify(key)?;
-        self.store.read(&full, range, ctx).await
+        self.0.read(key, range, ctx).await
     }
 
     pub async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
-        let full = self.qualify(key)?;
-        let mut meta = self.store.head(&full, ctx).await?;
-        meta.key = key.clone();
-        Ok(meta)
+        self.0.head(key, ctx).await
     }
 
     pub async fn list_page(
@@ -162,15 +280,7 @@ impl UnitSpace {
         limit: usize,
         ctx: &ReadContext,
     ) -> Result<ListPage> {
-        let full_prefix = match subprefix {
-            Some(sub) => self.qualify(sub)?,
-            None => self.prefix.clone(),
-        };
-        let page = self.store.list_page(Some(&full_prefix), continuation, limit, ctx).await?;
-        Ok(ListPage {
-            entries: page.entries.into_iter().filter_map(|m| unqualify_meta(&self.prefix, m)).collect(),
-            next: page.next,
-        })
+        self.0.list_page(subprefix, continuation, limit, ctx).await
     }
 
     pub async fn list_all(
@@ -178,13 +288,7 @@ impl UnitSpace {
         subprefix: Option<&ObjectKey>,
         ctx: &ReadContext,
     ) -> Result<Vec<BlobMeta>> {
-        let full_prefix = match subprefix {
-            Some(sub) => self.qualify(sub)?,
-            None => self.prefix.clone(),
-        };
-        let entries =
-            list_all(self.store.as_ref(), Some(&full_prefix), DEFAULT_LIST_PAGE_LIMIT, ctx).await?;
-        Ok(entries.into_iter().filter_map(|m| unqualify_meta(&self.prefix, m)).collect())
+        self.0.list_all(subprefix, ctx).await
     }
 }
 
@@ -192,48 +296,41 @@ impl UnitSpace {
 /// Create-only immutable objects (append-only evidence, `UploadIntent` records, plain objects);
 /// exposes no `replace` and no `erase`.
 #[derive(Clone)]
-pub struct ImmutableSpace {
-    store: Arc<dyn BlobStore>,
-    prefix: ObjectKey,
-}
+pub struct ImmutableSpace(MountedSpace);
 
 impl ImmutableSpace {
     pub(crate) fn new(store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
-        Ok(Self { store, prefix: space_prefix(root, IMMUTABLE_SPACE_PREFIX)? })
+        Ok(Self(MountedSpace { store, prefix: space_prefix(root, IMMUTABLE_SPACE_PREFIX)? }))
     }
 
     pub fn namespace(&self) -> &NamespaceId {
-        self.store.namespace()
+        self.0.namespace()
     }
 
     pub fn prefix(&self) -> &ObjectKey {
-        &self.prefix
+        self.0.prefix()
     }
 
     pub fn qualify(&self, key: &ObjectKey) -> Result<ObjectKey> {
-        qualify(&self.prefix, key)
+        self.0.qualify(key)
     }
 
     /// Strict create-only claim: fails with `CreateOutcome::Occupied` even for equal bytes.
     pub async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
-        let full = self.qualify(key)?;
-        self.store.create(&full, bytes).await
+        self.0.create(key, bytes).await
     }
 
     /// Immutable content-addressed publication: create-only + SHA-256 check on `Occupied`.
     pub async fn publish(&self, key: &ObjectKey, bytes: Bytes) -> Result<Published> {
-        let full = self.qualify(key)?;
-        publish(self.store.as_ref(), &full, bytes).await
+        self.0.publish(key, bytes).await
     }
 
     pub async fn publish_file(&self, key: &ObjectKey, source: &Path) -> Result<Published> {
-        let full = self.qualify(key)?;
-        publish_file(self.store.as_ref(), &full, source).await
+        self.0.publish_file(key, source).await
     }
 
     pub async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
-        let full = self.qualify(key)?;
-        self.store.stage(&full, payload).await
+        self.0.stage(key, payload).await
     }
 
     pub async fn complete_staged(
@@ -242,18 +339,15 @@ impl ImmutableSpace {
         expected_digest: [u8; 32],
         expected_size: u64,
     ) -> Result<Published> {
-        publish_staged(self.store.as_ref(), token, expected_digest, expected_size).await
+        self.0.complete_staged(token, expected_digest, expected_size).await
     }
 
     pub async fn abort(&self, token: &UploadToken) -> Result<()> {
-        self.store.abort(token).await
+        self.0.abort(token).await
     }
 
     pub async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
-        let Some(meta) = self.store.completed(token).await? else {
-            return Ok(None);
-        };
-        Ok(unqualify_meta(&self.prefix, meta))
+        self.0.completed(token).await
     }
 
     pub async fn read(
@@ -262,15 +356,11 @@ impl ImmutableSpace {
         range: Option<Range<u64>>,
         ctx: &ReadContext,
     ) -> Result<Bytes> {
-        let full = self.qualify(key)?;
-        self.store.read(&full, range, ctx).await
+        self.0.read(key, range, ctx).await
     }
 
     pub async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
-        let full = self.qualify(key)?;
-        let mut meta = self.store.head(&full, ctx).await?;
-        meta.key = key.clone();
-        Ok(meta)
+        self.0.head(key, ctx).await
     }
 
     pub async fn get_tagged(
@@ -278,8 +368,7 @@ impl ImmutableSpace {
         key: &ObjectKey,
         ctx: &ReadContext,
     ) -> Result<Option<(Bytes, Tag)>> {
-        let full = self.qualify(key)?;
-        self.store.get_tagged(&full, ctx).await
+        self.0.get_tagged(key, ctx).await
     }
 
     pub async fn list_page(
@@ -289,15 +378,7 @@ impl ImmutableSpace {
         limit: usize,
         ctx: &ReadContext,
     ) -> Result<ListPage> {
-        let full_prefix = match subprefix {
-            Some(sub) => self.qualify(sub)?,
-            None => self.prefix.clone(),
-        };
-        let page = self.store.list_page(Some(&full_prefix), continuation, limit, ctx).await?;
-        Ok(ListPage {
-            entries: page.entries.into_iter().filter_map(|m| unqualify_meta(&self.prefix, m)).collect(),
-            next: page.next,
-        })
+        self.0.list_page(subprefix, continuation, limit, ctx).await
     }
 
     pub async fn list_all(
@@ -305,27 +386,18 @@ impl ImmutableSpace {
         subprefix: Option<&ObjectKey>,
         ctx: &ReadContext,
     ) -> Result<Vec<BlobMeta>> {
-        let full_prefix = match subprefix {
-            Some(sub) => self.qualify(sub)?,
-            None => self.prefix.clone(),
-        };
-        let entries =
-            list_all(self.store.as_ref(), Some(&full_prefix), DEFAULT_LIST_PAGE_LIMIT, ctx).await?;
-        Ok(entries.into_iter().filter_map(|m| unqualify_meta(&self.prefix, m)).collect())
+        self.0.list_all(subprefix, ctx).await
     }
 }
 
 /// Passive handle covering ONLY the `registers/` prefix under [`StorageRoot`].
 /// Always permits tag-CAS replace and tagged delete, including for cells (Pass L §3.1).
 #[derive(Clone)]
-pub struct RegisterSpace {
-    store: Arc<dyn BlobStore>,
-    prefix: ObjectKey,
-}
+pub struct RegisterSpace(MountedSpace);
 
 impl RegisterSpace {
     pub(crate) fn new(store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
-        Ok(Self { store, prefix: Self::physical_prefix(root)? })
+        Ok(Self(MountedSpace { store, prefix: Self::physical_prefix(root)? }))
     }
 
     /// The provider prefix of the register mount under this storage root.
@@ -334,19 +406,19 @@ impl RegisterSpace {
     }
 
     pub fn namespace(&self) -> &NamespaceId {
-        self.store.namespace()
+        self.0.namespace()
     }
 
     pub fn certifies_tagged_absence(&self) -> bool {
-        self.store.certifies_tagged_absence()
+        self.0.store.certifies_tagged_absence()
     }
 
     pub fn prefix(&self) -> &ObjectKey {
-        &self.prefix
+        self.0.prefix()
     }
 
     pub fn qualify(&self, key: &ObjectKey) -> Result<ObjectKey> {
-        qualify(&self.prefix, key)
+        self.0.qualify(key)
     }
 
     /// Decorates the space's underlying [`BlobStore`] with a passive deterministic fault decorator.
@@ -355,22 +427,21 @@ impl RegisterSpace {
         consultation: rtdb_effects::deterministic::Consultation,
         process: rtdb_effects::deterministic::ProcessIdentity,
     ) -> Self {
-        Self { store: Arc::new(crate::faulty::Faulty::new(self.store, consultation, process)), prefix: self.prefix }
+        Self(self.0.faulty(consultation, process))
     }
 
     pub async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
-        let full = self.qualify(key)?;
-        self.store.create(&full, bytes).await
+        self.0.create(key, bytes).await
     }
 
     pub async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
         let full = self.qualify(key)?;
-        self.store.replace(&full, tag, bytes).await
+        self.0.store.replace(&full, tag, bytes).await
     }
 
     pub async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
         let full = self.qualify(key)?;
-        self.store.delete_tagged(&full, tag).await
+        self.0.store.delete_tagged(&full, tag).await
     }
 
     pub async fn get_tagged(
@@ -378,21 +449,20 @@ impl RegisterSpace {
         key: &ObjectKey,
         ctx: &ReadContext,
     ) -> Result<Option<(Bytes, Tag)>> {
-        let full = self.qualify(key)?;
-        self.store.get_tagged(&full, ctx).await
+        self.0.get_tagged(key, ctx).await
     }
 
     pub async fn get_if_changed(&self, key: &ObjectKey, known: &Tag, ctx: &ReadContext) -> Result<TaggedObject> {
-        self.store.get_if_changed(&self.qualify(key)?, known, ctx).await
+        self.0.store.get_if_changed(&self.qualify(key)?, known, ctx).await
     }
 
     pub async fn list_children(
         &self, prefix: &ObjectKey, request: ChildRequest, ctx: &ReadContext,
     ) -> Result<ChildPage> {
         let full = self.qualify(prefix)?;
-        let ChildPage { keys, child_prefixes, mut unreadable, missing_names, tail } = self.store.list_children(&full, request, ctx).await?;
+        let ChildPage { keys, child_prefixes, mut unreadable, missing_names, tail } = self.0.store.list_children(&full, request, ctx).await?;
         let keys = keys.into_iter().filter_map(|key| {
-            let logical = key.strip_prefix(&self.prefix);
+            let logical = key.strip_prefix(&self.0.prefix);
             unreadable += u64::from(logical.is_none());
             logical
         }).collect();
@@ -406,15 +476,7 @@ impl RegisterSpace {
         limit: usize,
         ctx: &ReadContext,
     ) -> Result<ListPage> {
-        let full_prefix = match subprefix {
-            Some(sub) => self.qualify(sub)?,
-            None => self.prefix.clone(),
-        };
-        let page = self.store.list_page(Some(&full_prefix), continuation, limit, ctx).await?;
-        Ok(ListPage {
-            entries: page.entries.into_iter().filter_map(|m| unqualify_meta(&self.prefix, m)).collect(),
-            next: page.next,
-        })
+        self.0.list_page(subprefix, continuation, limit, ctx).await
     }
 
     pub async fn list_all(
@@ -422,13 +484,7 @@ impl RegisterSpace {
         subprefix: Option<&ObjectKey>,
         ctx: &ReadContext,
     ) -> Result<Vec<BlobMeta>> {
-        let full_prefix = match subprefix {
-            Some(sub) => self.qualify(sub)?,
-            None => self.prefix.clone(),
-        };
-        let entries =
-            list_all(self.store.as_ref(), Some(&full_prefix), DEFAULT_LIST_PAGE_LIMIT, ctx).await?;
-        Ok(entries.into_iter().filter_map(|m| unqualify_meta(&self.prefix, m)).collect())
+        self.0.list_all(subprefix, ctx).await
     }
 }
 
@@ -457,31 +513,31 @@ impl RetirementHandle {
 
     /// Exact all-versions erasure of a unit key under `units/`.
     pub async fn erase_unit(&self, key: &ObjectKey) -> Result<EraseOutcome> {
-        let full = qualify(&self.units_prefix, key)?;
+        let full = self.units_prefix.join(key)?;
         self.retirement.erase(&full).await
     }
 
     /// Exact all-versions erasure of an immutable object under `immutable/`.
     pub async fn erase_immutable(&self, key: &ObjectKey) -> Result<EraseOutcome> {
-        let full = qualify(&self.immutable_prefix, key)?;
+        let full = self.immutable_prefix.join(key)?;
         self.retirement.erase(&full).await
     }
 
     /// Exact all-versions erasure of a register under `registers/`.
     pub async fn erase_register(&self, key: &ObjectKey) -> Result<EraseOutcome> {
-        let full = qualify(&self.registers_prefix, key)?;
+        let full = self.registers_prefix.join(key)?;
         self.retirement.erase(&full).await
     }
 
     /// Tagged removal of an immutable record (such as a settled `UploadIntent` or conclusion entry).
     pub async fn remove_immutable_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
-        let full = qualify(&self.immutable_prefix, key)?;
+        let full = self.immutable_prefix.join(key)?;
         self.retirement.delete_tagged(&full, tag).await
     }
 
     /// Tagged removal of a register entry.
     pub async fn remove_register_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
-        let full = qualify(&self.registers_prefix, key)?;
+        let full = self.registers_prefix.join(key)?;
         self.retirement.delete_tagged(&full, tag).await
     }
 }
@@ -534,14 +590,11 @@ impl OpenedProvider {
         consultation: rtdb_effects::deterministic::Consultation,
         process: rtdb_effects::deterministic::ProcessIdentity,
     ) -> Self {
-        let wrap = |store: Arc<dyn BlobStore>| -> Arc<dyn BlobStore> {
-            Arc::new(crate::faulty::Faulty::new(store, consultation.clone(), process.clone()))
-        };
         Self {
             profile: self.profile,
-            units: UnitSpace { store: wrap(self.units.store), prefix: self.units.prefix },
-            immutable: ImmutableSpace { store: wrap(self.immutable.store), prefix: self.immutable.prefix },
-            registers: RegisterSpace { store: wrap(self.registers.store), prefix: self.registers.prefix },
+            units: UnitSpace(self.units.0.faulty(consultation.clone(), process.clone())),
+            immutable: ImmutableSpace(self.immutable.0.faulty(consultation.clone(), process.clone())),
+            registers: self.registers.faulty(consultation, process),
         }
     }
 
@@ -560,5 +613,42 @@ impl OpenedProvider {
         };
         let opened = open_units(self.units, self.immutable, self.registers)?;
         Ok((opened, spaces))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{memory::MemoryBlobStore, object::sha256};
+
+    #[tokio::test]
+    async fn staged_operations_refuse_tokens_outside_the_mount() {
+        let store = MemoryBlobStore::new("shared");
+        let (opened, _) = store.open_with_retirement(&StorageRoot::root()).unwrap();
+        let other_root = StorageRoot::parse("other").unwrap();
+        let (other, _) = store.open_with_retirement(&other_root).unwrap();
+        let key = ObjectKey::new("object").unwrap();
+        let bytes = Bytes::from_static(b"content");
+        let unit = opened.units;
+        let immutable = opened.immutable;
+        let unit_token = unit.stage(&key, StagePayload::Bytes(bytes.clone())).await.unwrap();
+        let immutable_token = immutable.stage(&key, StagePayload::Bytes(bytes.clone())).await.unwrap();
+        let digest = sha256(&bytes);
+        let size = bytes.len() as u64;
+        for result in [
+            unit.complete_staged(&immutable_token, digest, size).await.map(|_| ()),
+            unit.abort(&immutable_token).await,
+            unit.completed(&immutable_token).await.map(|_| ()),
+            immutable.complete_staged(&unit_token, digest, size).await.map(|_| ()),
+            immutable.abort(&unit_token).await,
+            immutable.completed(&unit_token).await.map(|_| ()),
+            other.immutable.abort(&immutable_token).await,
+        ] {
+            assert!(matches!(result, Err(Error::InvalidKey(_))));
+        }
+        unit.complete_staged(&unit_token, digest, size).await.unwrap();
+        immutable.complete_staged(&immutable_token, digest, size).await.unwrap();
+        assert_eq!(unit.completed(&unit_token).await.unwrap().unwrap().key, key);
+        assert_eq!(immutable.completed(&immutable_token).await.unwrap().unwrap().key, key);
     }
 }

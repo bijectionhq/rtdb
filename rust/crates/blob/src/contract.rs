@@ -92,6 +92,39 @@ mod tests {
     }
 
     #[test]
+    fn faulty_dispatch_preserves_operation_and_typed_refusal() {
+        use std::num::NonZeroUsize;
+        use rtdb_value::error::{Code, ForbiddenKind, Kind};
+        use crate::ChildRequest;
+
+        const DENIED: Code = Code::new("rtdb.test/blob-denied", Kind::Forbidden(ForbiddenKind::PermissionDenied));
+        let failure = Anomaly::from_code(DENIED, "denied");
+        let fault = |operation: &str| CallRule {
+            process: None,
+            domain: "blob".into(),
+            operation: Some(operation.into()),
+            detail: None,
+            occurrence: Occurrence::At(0),
+            fault: CallFault::Refuse(failure.clone()),
+        };
+        let plan = FaultPlan::empty()
+            .with_call_rule(fault("get_if_changed"))
+            .with_call_rule(fault("list_children"));
+        let det = DeterministicEffects::new(Seed(12), plan).unwrap();
+        let consultation = det.consultation();
+        det.block_on(async move {
+            let store = Faulty::new(MemoryBlobStore::new("fault-op"), consultation, ProcessIdentity::new("n"));
+            let key = ObjectKey::new("objects/a").unwrap();
+            let context = ReadContext::foreground();
+            let error = store.get_if_changed(&key, &crate::Tag("old".into()), &context).await.unwrap_err();
+            assert_eq!(Anomaly::from(error).code, DENIED);
+            let request = ChildRequest { limit: NonZeroUsize::new(1).unwrap(), cursor: None };
+            let error = store.list_children(&key, request, &context).await.unwrap_err();
+            assert_eq!(Anomaly::from(error).code, DENIED);
+        });
+    }
+
+    #[test]
     fn faulty_blob_store_injects_refuse_and_lose_ack_with_trace() {
         let plan = FaultPlan::empty()
             .with_call_rule(CallRule {

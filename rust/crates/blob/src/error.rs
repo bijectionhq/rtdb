@@ -66,6 +66,8 @@ impl std::fmt::Display for LeaseCutoff {
 /// No variant reports a missing optional capability at call time: capability requirements are checked at open.
 #[derive(Clone, Debug, thiserror::Error)]
 pub enum Error {
+    #[error(transparent)]
+    Anomaly(#[from] rtdb_value::error::Anomaly),
     #[error("invalid object key: {0}")]
     InvalidKey(String),
     /// XTDB's local and in-memory object stores report a missing object in these words.
@@ -146,6 +148,7 @@ impl From<Error> for rtdb_value::error::Anomaly {
         use rtdb_value::error::Anomaly;
         let message = error.to_string();
         let (code, context) = match error {
+            Error::Anomaly(anomaly) => return anomaly,
             Error::InvalidKey(key) => (INVALID_KEY, serde_json::json!({"key": key})),
             Error::MissingObject(key) => (MISSING_OBJECT, serde_json::json!({"key": key})),
             Error::InvalidRange { key, start, end, length } => (INVALID_RANGE, serde_json::json!({"key": key, "start": start, "end": end, "length": length})),

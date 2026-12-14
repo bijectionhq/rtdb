@@ -29,7 +29,7 @@ impl proto::PublishedObjectVersion {
     pub fn physical_version(&self) -> Option<rtdb_value::position::PhysicalObjectVersion> {
         if self.terminal.is_some() { return None; }
         Some(rtdb_value::position::PhysicalObjectVersion {
-            namespace: rtdb_value::position::S3ObjectNamespace {
+            namespace: rtdb_value::position::ObjectNamespace {
                 bucket: self.bucket.clone()?, endpoint: self.endpoint.clone(), region: self.region.clone(),
             },
             key: self.key.clone()?, version: self.version.clone()?,
@@ -42,7 +42,7 @@ impl proto::PublishedObjectVersion {
         let allocation = uuid::Uuid::from_slice(terminal.allocation.as_deref()?).ok()?;
         if allocation.is_nil() { return None; }
         Some(rtdb_value::position::TerminalObjectPublication {
-            namespace: rtdb_value::position::S3ObjectNamespace {
+            namespace: rtdb_value::position::ObjectNamespace {
                 bucket: self.bucket.clone()?, endpoint: self.endpoint.clone(), region: self.region.clone(),
             },
             key: self.key.clone()?, allocation, etag: terminal.etag.clone()?,

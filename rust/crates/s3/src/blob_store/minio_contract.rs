@@ -15,7 +15,7 @@ use rtdb_net::TcpNetwork;
 use rtdb_outbound::{
     AwsHttpClient, HttpClient, Infrastructure, InfrastructureEndpoint, NonZeroTimeout, TrustAnchors,
 };
-use rtdb_value::position::S3ObjectNamespace;
+use rtdb_value::position::ObjectNamespace;
 use url::{Host, Url};
 
 use super::{S3BlobStore, build_sdk_client, describe_sdk_error, open_probed, validate_endpoint};
@@ -229,7 +229,7 @@ async fn blob_store_operations_over_minio_without_the_lifecycle_probe() {
         client,
         prefix: None,
         namespace: NamespaceId::from_probe(format!("s3:{endpoint}:{region}:{bucket}")),
-        s3_namespace: S3ObjectNamespace {
+        s3_namespace: ObjectNamespace {
             bucket: bucket.clone(),
             endpoint: Some(endpoint.to_string()),
             region: Some(region.to_owned()),

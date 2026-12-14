@@ -15,17 +15,20 @@ pub struct ObjectKey(String);
 impl ObjectKey {
     pub fn new(key: impl Into<String>) -> Result<Self> {
         let key = key.into();
-        if key.is_empty()
-            || key.contains('\\')
-            || key.contains('\0')
-            || key.split('/').any(|part| part.is_empty() || part == "." || part == "..")
+        if key.split('/').any(|part| !Self::valid_component(part))
             || Path::new(&key).components().any(|component| !matches!(component, Component::Normal(_)))
-            || key.split('/').any(|part| part == ".tmp")
             || key.split('/').next() == Some(KEY_HOME_PREFIX)
         {
             return Err(Error::InvalidKey(key));
         }
         Ok(Self(key))
+    }
+
+    /// One object path component. Dot-prefixed names belong to the provider's control files.
+    pub fn valid_component(component: &str) -> bool {
+        !component.is_empty()
+            && !component.starts_with('.')
+            && !component.contains(['/', '\\', '\0', ':'])
     }
 
     pub fn as_str(&self) -> &str {
@@ -160,7 +163,7 @@ mod tests {
 
     #[test]
     fn keys_are_relative_canonical_paths() {
-        for key in ["", "/absolute", "../outside", "a/../b", "a//b", "a/./b", "a\\b", ".tmp/a", "a\0b"] {
+        for key in ["", "/absolute", "../outside", "a/../b", "a//b", "a/./b", "a\\b", ".tmp/a", "a/.stage/b", "a/.config", "a/b:stream", "a\0b"] {
             assert!(ObjectKey::new(key).is_err(), "{key:?}");
         }
     }

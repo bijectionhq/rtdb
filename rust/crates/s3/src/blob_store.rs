@@ -46,7 +46,7 @@ use rtdb_blob::{
     sha256, strong_entity_tag,
 };
 use rtdb_value::{
-    position::{PhysicalObjectVersion, S3ObjectNamespace},
+    position::{PhysicalObjectVersion, ObjectNamespace},
     timestamp::Timestamp,
 };
 use rtdb_outbound::AwsHttpClient;
@@ -109,7 +109,7 @@ pub struct S3BlobStore {
     bucket: String,
     prefix: Option<ObjectKey>,
     namespace: NamespaceId,
-    s3_namespace: S3ObjectNamespace,
+    s3_namespace: ObjectNamespace,
     io: Arc<IoRegion>,
 }
 
@@ -418,7 +418,7 @@ async fn open_probed(
         None => format!("s3:aws:{probed_region}:{}", config.bucket),
     };
     let namespace = NamespaceId::from_probe(ns_text);
-    let s3_namespace = S3ObjectNamespace {
+    let s3_namespace = ObjectNamespace {
         bucket: config.bucket.clone(),
         endpoint: endpoint_str,
         region: Some(probed_region),
