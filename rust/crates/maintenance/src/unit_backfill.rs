@@ -223,7 +223,7 @@ mod tests {
         let data_name = names.next();
         let data = object(data_name, store.put_unit(&unit(data_name), &ARROW_FILE, data.into()).await.unwrap());
         let metadata_name = names.next();
-        let metadata = object(metadata_name, store.put_unit(&unit(metadata_name), &rtdb_seal::layout::FIXED, metadata.into()).await.unwrap());
+        let metadata = object(metadata_name, store.put_unit(&unit(metadata_name), &rtdb_layout::FIXED, metadata.into()).await.unwrap());
         let trie = CatalogTrie::published(&File {
             trie_key: Some(TrieKey::l0(Version(1)).unwrap().to_string()), data: Some(data), metadata: Some(metadata),
             run_index: Some(run_index.into()), ..File::default()

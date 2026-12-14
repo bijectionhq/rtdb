@@ -226,7 +226,8 @@ impl UnitKeys<'_> {
         let layout_digest = FrameHeader::layout_digest(layout).map_err(|error| Error::Task(error.to_string()))?;
         let page = self.page_key(ring, 0)?;
         let base = page.seal_key(&[0; 16]);
-        let salt_key = hkdf_sha256::<32>(&[], base.as_bytes(), &[b"rtdb/unit/frame-salt-key/v1"])
+        let locator = encode_locator(self.seal);
+        let salt_key = hkdf_sha256::<32>(&[], base.as_bytes(), &[b"rtdb/unit/frame-salt-key/v1", &locator])
             .map_err(|_| Error::Task("HKDF refused a unit salt key".into()))?;
         Ok(derive_unit_salt(&salt_key, self.object.as_str().as_bytes(), digest, &layout_digest))
     }
@@ -531,6 +532,13 @@ mod tests {
     }
 
     #[test]
+    fn units_refuse_a_column_ordinal_outside_the_frame_encoding() {
+        let (keys, name) = (keyring(), object("~objects/a/column"));
+        let layout = PageLayout::new(vec![vec![Chunk { length: 1, of: ChunkOf::Column(u16::MAX) }]]).unwrap();
+        assert!(matches!(seal(&BareKeyring(&keys), SEAL, &name, &layout, b"a"), Err(Error::Task(_))));
+    }
+
+    #[test]
     fn stored_unit_length_rejects_overflow_and_the_previous_unit_format() {
         let (keys, name) = (keyring(), object("~objects/a/overflow"));
         let mut bytes = sealed(&keys, &name, b"body").to_vec();
@@ -576,8 +584,12 @@ mod tests {
 
         let diff_body = seal(&BareKeyring(&keys), SEAL, &name, &layout, &altered).unwrap().unwrap();
         let diff_object = seal(&BareKeyring(&keys), SEAL, &other, &layout, &body).unwrap().unwrap();
-        assert_ne!(UnitHeader::parse(&name, &first).unwrap().frame.salt(), UnitHeader::parse(&name, &diff_body).unwrap().frame.salt());
-        assert_ne!(UnitHeader::parse(&name, &first).unwrap().frame.salt(), UnitHeader::parse(&other, &diff_object).unwrap().frame.salt());
+        let other_locator = UnitSeal { keyring: [5; 16], ..SEAL };
+        let diff_locator = seal(&BareKeyring(&keys), other_locator, &name, &layout, &body).unwrap().unwrap();
+        let salt = *UnitHeader::parse(&name, &first).unwrap().frame.salt();
+        assert_ne!(&salt, UnitHeader::parse(&name, &diff_body).unwrap().frame.salt());
+        assert_ne!(&salt, UnitHeader::parse(&other, &diff_object).unwrap().frame.salt());
+        assert_ne!(&salt, UnitHeader::parse(&name, &diff_locator).unwrap().frame.salt());
     }
 
     /// A plaintext source that moves the lease clock past `L_KEY` once `lapse_after` of its bytes have been read.

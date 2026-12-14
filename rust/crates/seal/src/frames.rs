@@ -6,7 +6,7 @@ use std::{
 
 use bytes::Bytes;
 use rtdb_layout::{Chunk, ChunkOf, PageLayout};
-use rtdb_crypto::symmetric::{Aes256Gcm, HmacSha256, hkdf_sha256};
+use rtdb_crypto::symmetric::{Aes256Gcm, GCM_NONCE_BYTES, GCM_TAG_BYTES, HmacSha256, hkdf_sha256};
 use rtdb_effects::Entropy;
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
@@ -20,7 +20,6 @@ pub const FRAME_FORMAT: u8 = 1;
 pub const FIXED_HEADER_BYTES: usize = MAGIC.len() + 1 + 8 + 16 + 4 + 4;
 /// Each chunk-table entry: length (4) + chunk-of code (2) + starts-page flag (1).
 const ENTRY_BYTES: usize = 4 + 2 + 1;
-
 /// Sealed bytes added by the fixed header and one chunk's table entry and authentication tag.
 pub const SINGLE_CHUNK_OVERHEAD: u64 = FIXED_HEADER_BYTES as u64 + ENTRY_BYTES as u64 + FRAME_TAG_BYTES;
 /// AES-256-GCM authentication tag length per chunk.
@@ -163,8 +162,10 @@ fn parse_counts(prefix: &[u8]) -> Result<(u64, u32, u64)> {
 
 /// Total header byte length (fixed header + chunk table) from at least [`FIXED_HEADER_BYTES`].
 pub fn frame_header_bytes(prefix: &[u8]) -> Result<usize> {
-    let (_, _, chunks) = parse_counts(prefix)?;
-    Ok(FIXED_HEADER_BYTES + chunks as usize * ENTRY_BYTES)
+    let (length, _, chunks) = parse_counts(prefix)?;
+    let header = FIXED_HEADER_BYTES + chunks as usize * ENTRY_BYTES;
+    stored_length(header as u64, length, chunks)?;
+    Ok(header)
 }
 
 /// Total stored byte length of a [`Frames`] object from at least [`FIXED_HEADER_BYTES`].
@@ -174,7 +175,7 @@ pub fn frame_stored_length(prefix: &[u8]) -> Result<u64> {
 }
 
 fn stored_length(header: u64, plaintext: u64, chunks: u64) -> Result<u64> {
-    chunks.checked_mul(FRAME_TAG_BYTES)
+    chunks.checked_mul(GCM_TAG_BYTES as u64)
         .and_then(|tags| header.checked_add(tags))
         .and_then(|overhead| overhead.checked_add(plaintext))
         .ok_or_else(|| invalid_frame("The stored frame length overflows"))
@@ -348,7 +349,7 @@ impl FrameHeader {
     pub fn physical(&self, chunks: &Range<usize>) -> Range<u64> {
         let offset = |chunk: usize| {
             let start = self.entries.get(chunk).map_or(self.length, |entry| entry.start);
-            self.header_bytes() as u64 + start + chunk as u64 * FRAME_TAG_BYTES
+            self.header_bytes() as u64 + start + chunk as u64 * GCM_TAG_BYTES as u64
         };
         offset(chunks.start)..offset(chunks.end)
     }
@@ -475,8 +476,8 @@ fn resolve_salt(mode: SaltMode<'_>) -> Result<[u8; 16]> {
     }
 }
 
-fn chunk_nonce(chunk: usize) -> [u8; 12] {
-    let mut nonce = [0u8; 12];
+fn chunk_nonce(chunk: usize) -> [u8; GCM_NONCE_BYTES] {
+    let mut nonce = [0u8; GCM_NONCE_BYTES];
     nonce[4..].copy_from_slice(&(chunk as u64).to_be_bytes());
     nonce
 }
@@ -514,7 +515,7 @@ fn open_chunks<S: KeySource, K: FrameKeyProvider<S>>(
     let mut rest = sealed_chunks;
     for chunk in chunks {
         let entry = &header.entries[chunk];
-        let length = u64::from(entry.length) + FRAME_TAG_BYTES;
+        let length = u64::from(entry.length) + GCM_TAG_BYTES as u64;
         let length = usize::try_from(length).map_err(|_| invalid_frame("Frame chunk length overflows"))?;
         let (bytes, tail) = rest
             .split_at_checked(length)
@@ -601,7 +602,9 @@ mod tests {
         let mut header = FrameHeader::build(&PageLayout::fixed(1), [0; 16]).unwrap();
         header.length = u64::MAX;
         let bytes = header.encode();
-        assert_eq!(frame_stored_length(&bytes[..FIXED_HEADER_BYTES]).unwrap_err().code, INVALID_ENVELOPE);
+        let prefix = &bytes[..FIXED_HEADER_BYTES];
+        assert_eq!(frame_header_bytes(prefix).unwrap_err().code, INVALID_ENVELOPE);
+        assert_eq!(frame_stored_length(prefix).unwrap_err().code, INVALID_ENVELOPE);
         assert_eq!(FrameHeader::parse(&bytes[..FIXED_HEADER_BYTES]).unwrap_err().code, INVALID_ENVELOPE);
         assert_eq!(header.sealed_length().unwrap_err().code, INVALID_ENVELOPE);
     }
