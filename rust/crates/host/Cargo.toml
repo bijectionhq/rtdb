@@ -33,6 +33,7 @@ logkeeper-contract = { workspace = true, optional = true }
 logkeeper-proto = { workspace = true, optional = true }
 rtdb-query.workspace = true
 rtdb-query-scan.workspace = true
+rtdb-sql-indexes.workspace = true
 rtdb-keys = { workspace = true, optional = true }
 rtdb-unit-store = { workspace = true, optional = true }
 parking_lot.workspace = true
@@ -134,7 +135,6 @@ rtdb-maintenance.workspace = true
 rtdb-native-api.workspace = true
 rtdb-plan.workspace = true
 rtdb-reclaim.workspace = true
-rtdb-sql-indexes.workspace = true
 rtdb-sql.workspace = true
 rtdb-store.workspace = true
 rtdb-text.workspace = true
