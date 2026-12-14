@@ -3233,23 +3233,24 @@ async fn a_pass_that_failed_before_its_punctures_punctures_the_deleted_objects_o
     let copy = cell.copy_of(std::slice::from_ref(&unit)).await;
     let opened = || open_leaf(&copy, Arc::new(UnitKeyrings::new(Arc::clone(keyrings.lineages()))), rtdb_unit_store::unit_store::PlaintextTier::Off);
     assert!(opened().read_object(&unit, ObjectRead::Whole).await.is_ok(), "the copy opens while its object is live");
-    let records = rtdb_blob::key::ObjectKey::new(format!("collection/retired/{}", DATABASE.simple())).unwrap();
+    let records = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref());
 
     let ended = cell.end(DATABASE).await;
     // Ending a hot database parks a second root that retires the pre-park catalog page; settle that pre-disposal
     // retirement while the key home is up so the outage hits the disposal record that retires `files`.
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     assert!(present(&cell, &files).await, "the pre-disposal pass keeps the live data files");
-    assert!(cell.store.list(Some(&records)).await.unwrap().is_empty(), "the pre-park catalog retirement settled");
+    assert!(records.retirements(DATABASE).await.unwrap().is_empty(), "the pre-park catalog retirement settled");
     failing.store(true, Ordering::SeqCst);
     assert!(Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(ended.db()), ended).await.is_err(), "the pass fails once the key home refuses its punctures");
     assert!(!present(&cell, &files).await, "the failed pass deleted what the record retires");
-    assert!(!cell.store.list(Some(&records)).await.unwrap().is_empty(), "the record stays until its punctures are done");
+    let retained = records.final_retirement(DATABASE).await.unwrap().expect("the record stays until its punctures are done");
+    assert!(retained.retired_keys().contains(&unit));
 
     failing.store(false, Ordering::SeqCst);
     settled_disposal(&cell, DATABASE).await;
     assert!(opened().read_object(&unit, ObjectRead::Whole).await.is_err(), "the rerun punctured the object the failed pass deleted");
-    assert!(cell.store.list(Some(&records)).await.unwrap().is_empty());
+    assert!(records.final_retirement(DATABASE).await.unwrap().is_none());
 }
 
 /// An orphan pass punctures an object before it deletes it, so one that fails at the puncture deletes nothing, and a
