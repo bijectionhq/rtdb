@@ -982,6 +982,7 @@ rule RouteIsTheAuthorityForAPool {
     -- A route is forgotten only at the stamp (claim incarnation and generation) its disposer observed.
     -- Every change of a route is journalled (RoutePageIsJournalledAfterTheSettledTip), so a client keeps a complete hint table from the route feed alone.
     -- A node or directory read refusing a database that left its pool answers Moved{pool, route_generation} read from the route, after checking that the route's pool binds the database; a database that ended after it left answers Gone.
+    -- A wake at the departed pool checks the published destination binding and the keeper head before answering Moved without opening a local attachment.
     -- A capability's footprint or census read of a covered database bound in another pool answers Moved{pool, route_generation} from that binding's route whether the database moved there or was born there, since a chain names no pool; an uncovered one is Unauthorized.
     -- The route read (`Cell.Route`) answers {pool, route_generation} from the route on any node of the cell, once the route's pool binds the database; between a move's adoption and its route rebinding it answers Unavailable, never the pool the database left.
     when: RouteGenerationObserved(db, generation)

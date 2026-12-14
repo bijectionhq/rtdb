@@ -980,11 +980,13 @@ async fn a_pool_move_rehomes_one_head_with_continuous_versions() {
     second.put(db, &[(2, "after the move")]).await.unwrap();
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "moved"), (2, "after the move")]));
 
+    let departed = first.wake(db).await.unwrap();
     assert!(
-        matches!(first.wake(db).await.unwrap(), Verdict::Moved { pool, route_generation }
-            if pool.as_str() == OTHER_POOL && route_generation == route.generation),
-        "the old pool answers Moved with the route's pool and generation",
+        matches!(&departed, Verdict::Moved { pool, route_generation }
+            if pool.as_str() == OTHER_POOL && *route_generation == route.generation),
+        "the old pool answers Moved with the route's pool and generation: {departed:?}",
     );
+    assert!(matches!(first.wake(Db(uuid::Uuid::new_v4())).await.unwrap(), Verdict::Gone));
     let written = second.head_version(db).await.unwrap();
     assert_eq!(cell.move_to(db, "orders", &second).await.unwrap().generation, route.generation);
     assert_eq!(second.head_version(db).await.unwrap(), written, "repeating the placement changes nothing");

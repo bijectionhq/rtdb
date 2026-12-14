@@ -323,9 +323,32 @@ impl Residency {
         if matches!(kind, WakeKind::Demand | WakeKind::Erasure)
             && self.reads.attachment_access(db).await?.is_hidden()
         {
-            return Ok((Verdict::Gone, None));
+            return Ok((self.departed_wake(db).await?, None));
         }
         self.wake_admitted(db_id, kind).await
+    }
+
+    /// A departed database has no local attachment. Its published binding can still answer a wake with a redirect.
+    async fn departed_wake(&self, db: Db) -> Result<Verdict> {
+        use crate::{head_evidence, records::Departure};
+
+        let registers = self.seats.registers();
+        let records = registers.control_records();
+        let (cell, source) = (self.seats.cell(), self.seats.pool());
+        if !records.has_move_from(cell, source, db).await? {
+            return Ok(Verdict::Gone);
+        }
+        let Ok(binding) = head_evidence::binding_for(registers, cell, db, |_| true, |_| Ok(true)).await? else {
+            return Ok(Verdict::Gone);
+        };
+        let Some(observed) = self.seats.observe(db).await? else { return Ok(Verdict::Gone) };
+        self.log().database(db.0).require_not_moving(&observed.head).await.map_err(log_error)?;
+        Ok(match head_evidence::checked_departure(&records, cell, source, db, &observed.head).await? {
+            Departure::Moved(route) if route.pool == binding.pool && route.generation == binding.route_generation =>
+                Verdict::Moved { pool: route.pool, route_generation: route.generation },
+            Departure::Moved(_) => return Err(Anomaly::from_code(crate::errors::MOVE_IN_FLIGHT, "The wake observed a change to the database's route")),
+            Departure::Gone => Verdict::Gone,
+        })
     }
 
     /// The wake of a database whose use the caller already admitted.
