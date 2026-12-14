@@ -2,7 +2,9 @@ syntax = "proto3";
 
 package rtdb.cell.v1;
 
+import "data/erasure_and_retention.proto";
 import "data/refusal.proto";
+import "data/types.proto";
 
 // GrantRoots. Public verification material, like a JWKS: answered to any
 // client of the node's listener, with no credential, chain or account, on the
@@ -182,6 +184,30 @@ message CellRecoveryView {
 message ReadCellRecoveryReply {
   CellRecoveryCertificate certificate = 1;
   CellRecoveryView view = 2;
+}
+
+message ReadSurvivingRecoveryCertificateRequest {
+  string source_cell = 1;
+  bytes source_database_id = 2;
+  bytes manifest_digest = 3;
+}
+
+// Accept the observation only on the authenticated surviving operator connection.
+// Import still reopens its own evidence and registers exposure.
+message SurvivingRecoveryCertificate {
+  ReadCellRecoveryReply cell_recovery = 1;
+  bytes sealed_certificate = 2;
+  rtdb.data.v1.RecoveryCertifiedHead certified_head = 3;
+  rtdb.data.v1.RecoveryFamilyHead checked_family_head = 4;
+  int64 witnessed_now_micros = 5;
+}
+
+message ReadSurvivingRecoveryCertificateReply {
+  oneof outcome {
+    SurvivingRecoveryCertificate certificate = 1;
+    rtdb.data.v1.Empty recovery_certificate_unavailable = 2;
+    rtdb.data.v1.Empty recovery_certificate_integrity = 3;
+  }
 }
 
 message RegionRecoveryImportRequest {

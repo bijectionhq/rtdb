@@ -5,9 +5,10 @@ use std::{
 };
 
 use rtdb_adapter_api::{cell::v1 as proto, cell_paths, data::v1 as data, status::invalid_request_status};
-use rtdb_adapter_api::evidence::recovery_certificate;
+use rtdb_adapter_api::evidence::{recovery_certificate, recovery_certificate_read};
 use rtdb_cell::control::ControlPlane;
-use rtdb_cell::lifecycle::region_recovery::{ImportRequest, OperatorRecovery};
+use rtdb_cell::lifecycle::region_recovery::{ImportRequest, OperatorRecovery, SurvivingCertificateRequest};
+use rtdb_keys::family_head::recovery::CertificateReadRefusal;
 use rtdb_value::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountState};
 use rtdb_value::error::{Anomaly, OutcomeEffect};
 use tonic::{
@@ -88,6 +89,40 @@ impl CellOperatorService {
             certificate: Some(recovery_certificate::encode(&certificate)),
             view: Some(recovery_certificate::encode_view(&view)),
         })
+    }
+
+    async fn read_surviving_certificate(
+        &self, body: proto::ReadSurvivingRecoveryCertificateRequest,
+    ) -> Result<proto::ReadSurvivingRecoveryCertificateReply, Status> {
+        use proto::read_surviving_recovery_certificate_reply::Outcome;
+
+        let source_cell = rtdb_value::names::CellName::try_from(body.source_cell)
+            .map_err(|_| invalid_request_status("A valid source Cell is required"))?;
+        let source_database = uuid::Uuid::from_slice(&body.source_database_id).ok().filter(|id| !id.is_nil())
+            .ok_or_else(|| invalid_request_status("A nonzero source database UUID is required"))?;
+        let manifest_digest = body.manifest_digest.as_ref().try_into()
+            .map_err(|_| invalid_request_status("A 32-byte manifest digest is required"))?;
+        let request = SurvivingCertificateRequest { source_cell, source_database, manifest_digest };
+
+        let checked = match self.recovery.service() {
+            Ok(port) => port.read_surviving_certificate(request).await,
+            Err(error) => Err(error.into()),
+        };
+        let outcome = match checked {
+            Ok(opened) => Outcome::Certificate(proto::SurvivingRecoveryCertificate {
+                cell_recovery: Some(proto::ReadCellRecoveryReply {
+                    certificate: Some(recovery_certificate::encode(&opened.certificate)),
+                    view: Some(recovery_certificate::encode_view(&opened.view)),
+                }),
+                sealed_certificate: bytes::Bytes::copy_from_slice(opened.database.sealed_certificate()),
+                certified_head: Some(recovery_certificate_read::encode_certified_head(&opened.database)),
+                checked_family_head: Some(recovery_certificate_read::encode_family_head(opened.database.checked_head())),
+                witnessed_now_micros: opened.database.witnessed_now().0,
+            }),
+            Err(CertificateReadRefusal::Unavailable(_)) => Outcome::RecoveryCertificateUnavailable(data::Empty {}),
+            Err(CertificateReadRefusal::Integrity(_)) => Outcome::RecoveryCertificateIntegrity(data::Empty {}),
+        };
+        Ok(proto::ReadSurvivingRecoveryCertificateReply { outcome: Some(outcome) })
     }
 
     async fn fence_recovery(&self, body: proto::FenceRegionLossRequest) -> Result<proto::RegionLossWriterFence, Status> {
@@ -190,6 +225,13 @@ impl CellOperatorService {
                 let service = self.clone();
                 streaming_route!(unary, request, move |request: Request<proto::ReadCellRecoveryRequest>| async move {
                     service.read_recovery(request.into_inner()).await.map(Response::new)
+                }, ProstCodec::default(), Some(1024), Some(crate::cell::service::MAX_MESSAGE_BYTES))
+            },
+            cell_paths::READ_SURVIVING_RECOVERY_CERTIFICATE =>
+                {
+                let service = self.clone();
+                streaming_route!(unary, request, move |request: Request<proto::ReadSurvivingRecoveryCertificateRequest>| async move {
+                    service.read_surviving_certificate(request.into_inner()).await.map(Response::new)
                 }, ProstCodec::default(), Some(1024), Some(crate::cell::service::MAX_MESSAGE_BYTES))
             },
             cell_paths::FENCE_REGION_LOSS =>

@@ -156,6 +156,13 @@ The committed receipt permanently retires the lost Cell's writer generation and 
 Enrolled writers read the same authority before sending and before returning an acknowledgement.
 A keeper acknowledgement received across a failed authority check has an indeterminate outcome.
 
+`ReadSurvivingRecoveryCertificate` opens the selected manifest and settled loss fence on the replacement Cell's operator listener.
+It checks the named database's sealed certificate and image through the partner-region reader and live key-home, then reopens the Cell witness.
+It can return this checked observation after the source writer is fenced.
+The response carries the sealed certificate and checked heads for that request on the authenticated operator connection.
+Import independently reopens its evidence and registers exposure.
+The operator read answers unavailable while E2 is disabled.
+
 `ImportRegionLoss` takes the fence, certificate and exact source-to-replacement database mapping.
 The reader grants only exact object reads under the manifest prefix in the partner bucket.
 The family witness and committed tenure evidence come from independent key-home ports.
@@ -178,7 +185,7 @@ Recovery certificate preparation and restore consume the exact bucket opening fr
 The opening carries the immutable class window, the signed restorable floor and the witnessed time used to check expiry before regional object I/O.
 An exact retry reads the original journal revision if the live head has advanced past it.
 The hosted provider interfaces mount the recovery journal, scoped opener, writer enrollment and checked image installation independently.
-The default deployment leaves these ports dormant pending the qualified witness, concrete regional media, destruction and exposure journal, and checked image installation.
+Deploy selects the explicit disabled state pending the qualified witness, concrete regional media, destruction and exposure journal, and checked image installation.
 The production activation remains closed until the owner completes the E2 qualification recorded in VERIFY-DEBT.
 
 Bucketed recovery prepares a certificate from the exact family revision, checked base and ordered suffix.

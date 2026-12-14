@@ -58,6 +58,7 @@ verbs! {
     LogicalCensus,
     Capabilities,
     ReadCellRecovery,
+    ReadSurvivingRecoveryCertificate,
     FenceRegionLoss,
     ImportRegionLoss,
     SetCellAccount,

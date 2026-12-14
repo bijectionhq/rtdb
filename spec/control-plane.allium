@@ -135,6 +135,8 @@
 -- This read checks the manifest, exact database and fence, verifies the regional image and live bucket and family authorities, and reopens the independent Cell view.
 -- A changed fence, manifest or witness head withholds the answer.
 -- Only import can register exposure, and it opens its own evidence before doing so.
+-- ReadSurvivingRecoveryCertificate is operator-only and requires the exact source Cell, database UUID and manifest digest.
+-- Its response is an observation on the authenticated operator connection.
 -- The replacement birth receipt authenticates the loss, fenced generation, source cut, sealed certificate digest and committed replacement birth digest.
 -- Installation and its receipt are idempotent on the exact loss and database mapping, and only the installed replacement may serve that birth.
 

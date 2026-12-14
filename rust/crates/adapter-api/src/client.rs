@@ -68,6 +68,7 @@ pub mod data_paths {
 pub mod cell_paths {
     pub const SERVICE: &str = "rtdb.cell.v1.Cell";
     pub const READ_CELL_RECOVERY: &str = "/rtdb.cell.v1.Cell/ReadCellRecovery";
+    pub const READ_SURVIVING_RECOVERY_CERTIFICATE: &str = "/rtdb.cell.v1.Cell/ReadSurvivingRecoveryCertificate";
     pub const FENCE_REGION_LOSS: &str = "/rtdb.cell.v1.Cell/FenceRegionLoss";
     pub const IMPORT_REGION_LOSS: &str = "/rtdb.cell.v1.Cell/ImportRegionLoss";
     pub const HEADS: &str = "/rtdb.cell.v1.Cell/Heads";
@@ -360,6 +361,8 @@ where
     unary!(read_suspension, cell_paths::READ_SUSPENSION, cell::ReadSuspensionRequest, cell::ReadSuspensionReply);
     unary!(resume, cell_paths::RESUME, cell::ResumeRequest, cell::ResumeReply);
     unary!(read_cell_recovery, cell_paths::READ_CELL_RECOVERY, cell::ReadCellRecoveryRequest, cell::ReadCellRecoveryReply);
+    unary!(read_surviving_recovery_certificate, cell_paths::READ_SURVIVING_RECOVERY_CERTIFICATE,
+        cell::ReadSurvivingRecoveryCertificateRequest, cell::ReadSurvivingRecoveryCertificateReply);
     unary!(fence_region_loss, cell_paths::FENCE_REGION_LOSS, cell::FenceRegionLossRequest, cell::RegionLossWriterFence);
     unary!(import_region_loss, cell_paths::IMPORT_REGION_LOSS, cell::RegionRecoveryImportRequest, cell::DeclaredLossBirth);
 }
@@ -501,6 +504,7 @@ mod tests {
         client.read_suspension(cell::ReadSuspensionRequest::default()).await.unwrap_err();
         client.resume(cell::ResumeRequest::default()).await.unwrap_err();
         client.read_cell_recovery(cell::ReadCellRecoveryRequest::default()).await.unwrap_err();
+        client.read_surviving_recovery_certificate(cell::ReadSurvivingRecoveryCertificateRequest::default()).await.unwrap_err();
         client.fence_region_loss(cell::FenceRegionLossRequest::default()).await.unwrap_err();
         client.import_region_loss(cell::RegionRecoveryImportRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
@@ -512,7 +516,8 @@ mod tests {
             cell_paths::CREATE,
             cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH, cell_paths::RESTORE,
             cell_paths::SEAL_TERMINAL, cell_paths::SUSPEND, cell_paths::READ_SUSPENSION, cell_paths::RESUME,
-            cell_paths::READ_CELL_RECOVERY, cell_paths::FENCE_REGION_LOSS, cell_paths::IMPORT_REGION_LOSS,
+            cell_paths::READ_CELL_RECOVERY, cell_paths::READ_SURVIVING_RECOVERY_CERTIFICATE,
+            cell_paths::FENCE_REGION_LOSS, cell_paths::IMPORT_REGION_LOSS,
         ]);
     }
 

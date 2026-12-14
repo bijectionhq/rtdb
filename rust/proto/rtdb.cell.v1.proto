@@ -38,6 +38,7 @@ import public "cell/routing.proto";
 service Cell {
   // Operator mTLS only. Exact retries recover the original decision.
   rpc ReadCellRecovery(ReadCellRecoveryRequest) returns (ReadCellRecoveryReply);
+  rpc ReadSurvivingRecoveryCertificate(ReadSurvivingRecoveryCertificateRequest) returns (ReadSurvivingRecoveryCertificateReply);
   rpc FenceRegionLoss(FenceRegionLossRequest) returns (RegionLossWriterFence);
   rpc ImportRegionLoss(RegionRecoveryImportRequest) returns (DeclaredLossBirth);
   rpc SetCellAccount(SetCellAccountRequest) returns (SetCellAccountReply);

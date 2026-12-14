@@ -81,7 +81,9 @@
       }
     },
     {
-      "paths": ["rust/crates/keys/src/family_head/recovery/cell.rs"],
+      "paths": [
+        "rust/crates/keys/src/family_head/recovery/cell.rs"
+      ],
       "require": {
         "certified database projections carry the live bucket end and witness time of the verifying view": "(?s)pub fn verify_cell_cut<'a>\\(.*?for cut in &manifest\\.databases \\{.*?check_live_bucket\\(&cut\\.bucket, &live\\.bucket, live\\.window, view\\.now\\)\\?;.*?bucket_ends\\.push\\(cut\\.bucket\\.end\\(live\\.window\\)\\?\\);\\s*\\}\\s*Ok\\(VerifiedCellCut \\{ manifest, digest, bucket_ends, witnessed_now: view\\.now \\}\\)"
       }
@@ -92,6 +94,22 @@
       ],
       "require": {
         "a fenced database cut opens the latest exact manifest and checks the settled generation and reader expiry": "(?s)pub fn verify_fenced_database_cut.*?let VerifiedCoverage\\(cut\\) = verify_latest_cell_cut\\(certificate, cell, view\\)\\?;\\s*if cut\\.digest\\(\\) != manifest_digest.*?let fence = view\\.fence\\.as_ref\\(\\).*?fence\\.verify\\(&cut, view\\).*?fence\\.admit_reader\\(view\\.now\\)\\?;\\s*let database = cut\\.database\\(database\\).*?Ok\\(FencedDatabaseCut"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/admin/cell_operator.rs"
+      ],
+      "require": {
+        "the operator certificate RPC validates the exact request and withholds evidence while disabled": "(?s)async fn read_surviving_certificate\\(.*?CellName::try_from\\(body\\.source_cell\\).*?Uuid::from_slice\\(&body\\.source_database_id\\)\\.ok\\(\\)\\.filter\\(\\|id\\| !id\\.is_nil\\(\\)\\).*?body\\.manifest_digest\\.as_ref\\(\\)\\.try_into\\(\\).*?match self\\.recovery\\.service\\(\\) \\{\\s*Ok\\(port\\) => port\\.read_surviving_certificate\\(request\\)\\.await,\\s*Err\\(error\\) => Err\\(error\\.into\\(\\)\\),.*?Err\\(CertificateReadRefusal::Unavailable\\(_\\)\\) => Outcome::RecoveryCertificateUnavailable"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/service.rs"
+      ],
+      "forbid": {
+        "the public Cell listener cannot serve the surviving recovery read": "READ_SURVIVING_RECOVERY_CERTIFICATE|read_surviving_certificate"
       }
     }
   ]

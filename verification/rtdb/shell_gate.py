@@ -2956,6 +2956,8 @@ class ShellTests(unittest.TestCase):
              "cut.digest() != manifest_digest", ("false",)),
             ("surviving image opening requires a checked loss cut in its exact partner region",
              "self.region() != selected.fence().loss.partner_region", ("false",)),
+            ("the operator certificate RPC validates the exact request and withholds evidence while disabled",
+             "Err(error) => Err(error.into()),", ("Err(_) => return Ok(proto::ReadSurvivingRecoveryCertificateReply::default()),",)),
             ("a changed Cell head, manifest or fence withholds the surviving evidence",
              "|| first.fence != current.fence", ("",)),
         ):

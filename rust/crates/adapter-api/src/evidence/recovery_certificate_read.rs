@@ -29,38 +29,43 @@ pub struct ReadContext<'a> {
 
 /// Project the checked certificate and sign it with the serving pool's current signer.
 pub fn seal(opened: &VerifiedCertificateRead, context: ReadContext<'_>, signer: &PoolSigner) -> Result<proto::RecoveryCertificateRead> {
-    let bucket = opened.bucket();
-    let cut = opened.cut();
     let mut read = proto::RecoveryCertificateRead {
         sealed_certificate: Bytes::copy_from_slice(opened.sealed_certificate()),
-        certified_head: Some(proto::RecoveryCertifiedHead {
-            cut: Some(proto::Cut {
-                database_id: Bytes::copy_from_slice(&cut.basis.database_id()),
-                position: cut.basis.position(),
-                time_micros: Some(cut.system_time.0),
-            }),
-            writer_epoch: opened.writer_epoch().get(),
-            storage_domain: bucket.domain.clone(),
-            founder_id: Bytes::copy_from_slice(bucket.founder.as_bytes()),
-            retention_class: bucket.class.clone(),
-            format_epoch: bucket.epoch.get(),
-            bucket_start_micros: bucket.start.0,
-            bucket_end_micros: opened.bucket_end().0,
-            bucket_expires_at_micros: bucket.expires_at.0,
-            regional_keys: bucket.regional_keys.iter().map(|key| proto::RecoveryCertificateRegionalKey {
-                region: key.region.clone(), generation: key.generation.number,
-            }).collect(),
-            escrow_generation: bucket.escrow.number,
-            certified_family_head: Some(to_family(opened.certified_head())),
-            covered_log_position: opened.covered_log_position().0,
-        }),
-        checked_family_head: Some(to_family(opened.checked_head())),
+        certified_head: Some(encode_certified_head(opened)),
+        checked_family_head: Some(encode_family_head(opened.checked_head())),
         witnessed_now_micros: opened.witnessed_now().0,
         route_generation: context.route_generation.get(),
         seal: Bytes::new(),
     };
     seal_projection(&mut read, context, signer)?;
     Ok(read)
+}
+
+/// Project the authenticated database and bucket coordinates shared by both recovery reads.
+pub fn encode_certified_head(opened: &VerifiedCertificateRead) -> proto::RecoveryCertifiedHead {
+    let bucket = opened.bucket();
+    let cut = opened.cut();
+    proto::RecoveryCertifiedHead {
+        cut: Some(proto::Cut {
+            database_id: Bytes::copy_from_slice(&cut.basis.database_id()),
+            position: cut.basis.position(),
+            time_micros: Some(cut.system_time.0),
+        }
+        writer_epoch: opened.writer_epoch().get(),
+        storage_domain: bucket.domain.clone(),
+        founder_id: Bytes::copy_from_slice(bucket.founder.as_bytes()),
+        retention_class: bucket.class.clone(),
+        format_epoch: bucket.epoch.get(),
+        bucket_start_micros: bucket.start.0,
+        bucket_end_micros: opened.bucket_end().0,
+        bucket_expires_at_micros: bucket.expires_at.0,
+        regional_keys: bucket.regional_keys.iter().map(|key| proto::RecoveryCertificateRegionalKey {
+            region: key.region.clone(), generation: key.generation.number,
+        }).collect(),
+        escrow_generation: bucket.escrow.number,
+        certified_family_head: Some(encode_family_head(opened.certified_head())),
+        covered_log_position: opened.covered_log_position().0,
+    }
 }
 
 fn seal_projection(read: &mut proto::RecoveryCertificateRead, context: ReadContext<'_>, signer: &PoolSigner) -> Result<()> {
@@ -270,7 +275,7 @@ fn from_family(head: &proto::RecoveryFamilyHead) -> Option<HeadIdentity> {
     Some(HeadIdentity { revision: NonZeroU64::new(head.revision)?.get(), digest: head.digest.as_ref().try_into().ok()? })
 }
 
-fn to_family(head: HeadIdentity) -> proto::RecoveryFamilyHead {
+pub fn encode_family_head(head: HeadIdentity) -> proto::RecoveryFamilyHead {
     proto::RecoveryFamilyHead { revision: head.revision, digest: Bytes::copy_from_slice(&head.digest) }
 }
 

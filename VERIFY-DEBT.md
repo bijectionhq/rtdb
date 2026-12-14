@@ -756,3 +756,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 - Written and unrun: the Lean family-head activation model, which replaces the retired `FamilyHead.tla` gate for E2 and E4.
   Run `lake build RTDB.Erase` in `verification/rtdb` and the thirteen `lean-family-head*` cases in `verification/cases/lean-FamilyHead.json` through `python3 verification/run.py`.
   The baseline must prove every theorem, and each negative control must fail exactly its listed theorems while the reachability witnesses still hold.
+
+## Erase B Wave 3 · surviving-witness public operator read
+
+- Updated and unrun: `cargo test --locked -p rtdb-adapter-api --lib every_cell_rpc_travels_on_its_own_path`.
+- Written and unrun: `cargo test --locked -p rtdb-host --features hosted --lib surviving_recovery_read_reaches_control_without_a_writer_and_reports_disabled`.
+- Verify the client against the relayed descriptor and direct operator connection before enabling it.
+- Run the descriptor inventory check with manifest-derived metadata and the active recovery assembly faults under the gate above.
