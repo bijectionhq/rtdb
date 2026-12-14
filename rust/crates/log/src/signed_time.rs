@@ -48,13 +48,15 @@ impl WitnessedTime {
     }
 
     /// Takes `witness` from the append its quorum acknowledged through `through`. The lower bound never falls: a keeper
-    /// whose clock lags a later quorum's cannot take back an instant an earlier quorum already witnessed.
+    /// whose clock lags a later quorum's cannot take back an instant an earlier quorum already witnessed. The upper
+    /// bound never falls below the lower, so a lagging quorum whose whole interval precedes the earlier lower bound
+    /// narrows the latest interval to that instant instead of inverting it.
     pub fn witnessed(&self, through: Lsn, stamps: Stamps) {
         let folded = FoldedWitness::from_stamps(through, &stamps);
         let witness = folded.interval();
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let lo = state.latest.as_ref().map_or(witness.lo, |latest| latest.lo.max(witness.lo));
-        state.latest = Some(TimeWitness { lo, ..witness.clone() });
+        state.latest = Some(TimeWitness { lo, hi: witness.hi.max(lo) });
         state.unfolded.push(Unfolded { folded, stamps, carried_at: None });
     }
 
@@ -121,6 +123,14 @@ mod tests {
 
         time.witnessed(Lsn(5), test_stamps(Lsn(5), 900, 1_300));
         assert_eq!(time.latest().map(|latest| (latest.lo, latest.hi)), Some((1_000, 1_300)));
+    }
+
+    #[test]
+    fn a_lagging_quorum_never_inverts_the_latest_interval() {
+        let time = WitnessedTime::new();
+        time.witnessed(Lsn(4), test_stamps(Lsn(4), 2_000, 2_200));
+        time.witnessed(Lsn(5), test_stamps(Lsn(5), 900, 1_300));
+        assert_eq!(time.latest().map(|latest| (latest.lo, latest.hi)), Some((2_000, 2_000)));
     }
 
     #[test]

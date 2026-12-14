@@ -1292,17 +1292,28 @@ fn cut_refusal(error: Anomaly) -> RegisterError {
     }
 }
 
-/// A Busy certificate step retains its progress in the borrowed prefix.
+/// Logkeeper's certified walk advances each keeper's suffix walk by at most this many seal pages per attempt.
+const CERTIFICATION_PAGES_PER_ATTEMPT: u64 = 4;
+
+/// The most attempts one certified opening needs: every Busy attempt advances a suffix walk by its pages, and no
+/// segment holds more than `MAX_SEGMENT_RECORDS` records.
+const MAX_CERTIFICATION_ATTEMPTS: u64 = logkeeper_contract::MAX_SEGMENT_RECORDS
+    .div_ceil(CERTIFICATION_PAGES_PER_ATTEMPT * logkeeper_contract::MAX_APPEND_RECORDS as u64) + 1;
+
+/// A Busy certificate step retains its progress in the borrowed prefix, so it is retried at once, never paused: a walk
+/// that stops advancing answers another refusal. The retry is bounded by the longest walk any segment admits, and
+/// dropping the future cancels it between attempts.
 async fn resume_certification<T, F>(mut step: impl FnMut() -> F) -> Result<T, Refusal>
 where
     F: std::future::Future<Output = Result<T, Refusal>> + Send,
 {
-    loop {
+    for _ in 1..MAX_CERTIFICATION_ATTEMPTS {
         match step().await {
             Err(Refusal::Busy) => tokio::task::yield_now().await,
             result => return result,
         }
     }
+    step().await
 }
 
 async fn recovered_cut(
@@ -1808,6 +1819,17 @@ mod tests {
         let recovered = resume_certification(|| std::future::ready(steps.next().unwrap())).await;
         assert!(matches!(recovered, Ok(Lsn(17))));
         assert!(steps.next().is_none());
+    }
+
+    #[tokio::test]
+    async fn busy_certification_ends_after_the_longest_admissible_walk() {
+        let mut attempts = 0u64;
+        let recovered = resume_certification(|| {
+            attempts += 1;
+            std::future::ready(Err::<Lsn, _>(Refusal::Busy))
+        }).await;
+        assert_eq!(recovered, Err(Refusal::Busy));
+        assert_eq!(attempts, MAX_CERTIFICATION_ATTEMPTS);
     }
 
     #[test]

@@ -89,6 +89,9 @@ pub struct Seat {
     /// A seat with this gate sends only after its current segment's registration is acknowledged.
     registration: Option<Mutex<SegmentRegistration>>,
     cell_write_fence: Option<Arc<dyn crate::database_scope::CellWriteFence>>,
+    /// The segments a capability-less recovery of the current segment sealed onward and has not yet installed, oldest
+    /// first: a recovery that is cancelled or spends its retry leaves them for the next, so the installed tail keeps them.
+    rolled_without_capability: Mutex<Vec<SegmentRef>>,
 }
 
 /// Where a seat's capability writes and the segments below it that its reads reach: one value, which a roll replaces
@@ -200,6 +203,7 @@ impl Seat {
             runtime_now: Box::new(runtime_now),
             registration: None,
             cell_write_fence: None,
+            rolled_without_capability: Mutex::default(),
         }
     }
 
@@ -579,6 +583,7 @@ impl Seat {
         if !stand.unknown_seen() {
             return Ok(None);
         }
+        let mut backoff = crate::retry::Backoff::new();
         while let Some(writer) = held.take() {
             let resealed = writer.reseal(None).await;
             match resealed {
@@ -586,7 +591,11 @@ impl Seat {
                 Err(failed) => {
                     *held = failed.writer;
                     match failed.error {
-                        WriteError::Definite(Refusal::Unreachable | Refusal::Busy) if held.is_some() => tokio::task::yield_now().await,
+                        error @ WriteError::Definite(Refusal::Unreachable | Refusal::Busy) if held.is_some() => {
+                            if !backoff.pause().await {
+                                return observed(&stand, Err(error));
+                            }
+                        }
                         error @ WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } }) => {
                             return observed(&stand, Err(error));
                         }
@@ -600,13 +609,15 @@ impl Seat {
             }
         }
         log.scoped_heads.as_ref().ok_or(Refusal::Fenced)?;
-        let mut sealed_without_capability = Vec::new();
+        let mut backoff = crate::retry::Backoff::new();
         loop {
             let observed = match log.observe_head().await {
                 Ok(observed) => observed,
-                Err(Refusal::Unreachable | Refusal::Busy) => {
-                    tokio::task::yield_now().await;
-                    continue;
+                Err(error @ (Refusal::Unreachable | Refusal::Busy)) => {
+                    if backoff.pause().await {
+                        continue;
+                    }
+                    return self.observed(Err(error.into()));
                 }
                 Err(error) => return self.observed(Err(error.into())),
             };
@@ -618,12 +629,17 @@ impl Seat {
                 stand.mark_fenced();
                 return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
             }
-            if *segment != from && sealed_without_capability.last().is_none_or(|prior: &SegmentRef| prior.id != *segment) {
-                sealed_without_capability.push(SegmentRef::new(genesis.clone()));
-            }
+            let first_roll = {
+                let mut rolled = lock(&self.rolled_without_capability);
+                if *segment != from && rolled.last().is_none_or(|prior: &SegmentRef| prior.id != *segment) {
+                    rolled.push(SegmentRef::new(genesis.clone()));
+                }
+                rolled.is_empty()
+            };
             match log.seal_roll(observed.head.version, *segment).await {
                 Ok(Sealed::Hot { writer, .. }) => {
-                    return self.install_rolled(&mut held, &stand, writer, sealed_without_capability).await.map(Some);
+                    let intervening = std::mem::take(&mut *lock(&self.rolled_without_capability));
+                    return self.install_rolled(&mut held, &stand, writer, intervening).await.map(Some);
                 }
                 Ok(Sealed::Settled(_)) => return Err(Refusal::Corrupted.into()),
                 Err(error @ WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } })) => {
@@ -632,13 +648,17 @@ impl Seat {
                 // No capability is held. When the keepers cannot settle the original segment, release
                 // this writer turn with its uncertainty intact so a later recovery or loss act can run.
                 Err(error @ WriteError::Unknown(Unknown { cause: UnknownCause::Keepers }))
-                    if sealed_without_capability.is_empty() => return self.observed(Err(error)),
+                    if first_roll => return self.observed(Err(error)),
                 // A definite judge refusal ends this roll. The seat has no capability to recover here.
                 Err(error @ WriteError::Definite(Refusal::JudgeRefused { .. })) => {
                     stand.mark_fenced();
                     return Err(error);
                 }
-                Err(WriteError::Unknown(_) | WriteError::Definite(Refusal::Unreachable | Refusal::Busy)) => tokio::task::yield_now().await,
+                Err(error @ (WriteError::Unknown(_) | WriteError::Definite(Refusal::Unreachable | Refusal::Busy))) => {
+                    if !backoff.pause().await {
+                        return self.observed(Err(error));
+                    }
+                }
                 Err(error) => return self.observed(Err(error)),
             }
         }

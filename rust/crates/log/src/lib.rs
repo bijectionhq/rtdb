@@ -12,6 +12,7 @@ pub mod limits;
 pub mod refusal;
 pub mod restorable_floor;
 pub mod recovery_history;
+mod retry;
 pub mod head_annex;
 pub mod version_ceiling;
 pub mod scoped_head;
