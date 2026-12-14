@@ -198,6 +198,7 @@ pub enum Expected {
         stage: Option<Stage>,
     },
     Changes(Vec<(Vec<u8>, Vec<u8>)>),
+    ChangeImages(Vec<Change>),
     Dues(Vec<Due>),
     FloorPinnedAt(Mark),
     Done,
@@ -427,9 +428,6 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 through,
                 selection,
             } => {
-                let Expected::Changes(expected) = expected else {
-                    panic!("expected change keys")
-                };
                 let rows = runner
                     .changes(
                         observed.position(after),
@@ -444,11 +442,14 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                         assert_eq!((&row.place, &row.id), (&change.place, &change.id));
                     }
                 }
-                let keys = rows
-                    .into_iter()
-                    .map(|change| (change.place, change.id))
-                    .collect::<Vec<_>>();
-                assert_eq!(&keys, expected);
+                match expected {
+                    Expected::Changes(expected) => {
+                        let keys = rows.into_iter().map(|change| (change.place, change.id)).collect::<Vec<_>>();
+                        assert_eq!(&keys, expected);
+                    }
+                    Expected::ChangeImages(images) => assert_eq!(&rows, images),
+                    _ => panic!("expected change keys or images"),
+                }
             }
             Operation::Dues {
                 table,

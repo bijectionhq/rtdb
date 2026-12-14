@@ -19,7 +19,7 @@ use rtdb_typed::{
 use rtdb_value::{place::row_key, timestamp::Timestamp};
 
 use crate::{
-    Batch, Check, Coverage, Database, Due, Expected, Mark, Operation, ReadAnswer, Stage, Vector,
+    Batch, Change, Check, Coverage, Database, Due, Expected, Mark, Operation, ReadAnswer, Stage, Vector,
 };
 
 const HERE: &[u8] = b"tenant\0here";
@@ -37,6 +37,8 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.extend(f.lifecycle());
     vectors.push(f.activation());
     vectors.push(f.place_closure());
+    vectors.push(f.delete_before_image());
+    vectors.push(f.unit_id_minimum());
     vectors.push(f.primary_and_speculative_rows());
     vectors.push(f.ranked_place_closure());
     vectors.push(f.bounded_add());
@@ -575,6 +577,73 @@ impl Fixture {
                         role: "run".into(),
                     }]),
                 },
+            ],
+        }
+    }
+
+    fn delete_before_image(&self) -> Vector {
+        let def = self.def("delete_before_image");
+        let delete = |place: &[u8]| Mutation::Delete {
+            table: def.table.clone(),
+            place: place.to_vec(),
+            id: vec![1],
+        };
+        Vector {
+            name: "A selected delete carries the last admitted before-image",
+            features: &["typed.delete-before-image"],
+            setup: vec![self.batch(1, vec![define(&def), put(&def, row(HERE, 1, "older"))])],
+            operation: vec![
+                applied(self.batch(2, vec![
+                    put(&def, row(HERE, 1, "latest")),
+                    put(&def, row(THERE, 1, "outside the selection")),
+                ]), "before"),
+                applied(self.batch(3, vec![delete(HERE), delete(THERE)]), "deleted"),
+                Check {
+                    operation: Operation::Changes {
+                        after: "before",
+                        through: "deleted",
+                        selection: Selection {
+                            table: def.table.clone(),
+                            places: BTreeSet::from([HERE.to_vec()]),
+                            families: BTreeSet::new(),
+                            filter: None,
+                            ids_only: false,
+                        },
+                    },
+                    expected: Expected::ChangeImages(vec![Change {
+                        place: HERE.to_vec(),
+                        id: vec![1],
+                        before: vec![Row {
+                            id: vec![1],
+                            place: HERE.to_vec(),
+                            units: BTreeSet::new(),
+                            valid: ValidTime::ALWAYS,
+                            expires: None,
+                            columns: BTreeMap::from([("body".into(), Value::Utf8("latest".into()))]),
+                        }],
+                        after: None,
+                    }]),
+                },
+            ],
+        }
+    }
+
+    fn unit_id_minimum(&self) -> Vector {
+        let def = self.def("unit_id_minimum");
+        let home = rtdb_value::unit_digest::HOME_UNIT_PREFIX.to_be_bytes();
+        let write = |unit: &[u8]| {
+            let mut row = row(HERE, 1, "valid unit");
+            row.units.insert(unit.to_vec());
+            Mutation::Put { table: def.table.clone(), row }
+        };
+        Vector {
+            name: "A unit needs all eight bytes of its anchor",
+            features: &["typed.unit-id-minimum"],
+            setup: vec![self.batch(1, vec![define(&def)])],
+            operation: vec![
+                submit(self.batch(2, vec![write(&home[..7])]), Expected::Refused(Refusal::UnitIdTooShort)),
+                applied(self.batch(3, vec![write(&home)]), "written"),
+                read(Some("written"), rows(&def), cells(HERE, 1, [("body", Value::Utf8("valid unit".into()))])),
             ],
         }
     }
