@@ -30,6 +30,7 @@ pub trait ExpressionContext: BatchWork + Send {
     fn monotonic(&self) -> Option<&dyn rtdb_effects::Monotonic> { None }
     fn catalog(&self) -> Option<&dyn PgCatalogLookup>;
     fn text_scores(&self) -> Option<&dyn rtdb_lang::context::TextScores> { None }
+    fn functions(&self) -> &rtdb_lang::FunctionCatalog { rtdb_lang::FunctionCatalog::shared_builtins() }
     fn snapshot_token(&self) -> Option<&str>;
     fn cancellation(&self) -> &CancellationToken;
     fn owner_cancellation(&self) -> &CancellationToken;
@@ -89,7 +90,7 @@ impl ExpressionExecution {
         };
         let ctx = self.lang_eval_context(&scope, &cancellation, &names);
         let inputs = ExpressionInputs { parameters: &self.parameters, outer: &self.outer };
-        let mut run = ProgramRun::with_builtins(program, &inputs);
+        let mut run = ProgramRun::new(program, self.context.functions(), &inputs);
         run.eval_predicate_selection(batch, &ctx)
     }
 
@@ -109,7 +110,7 @@ impl ExpressionExecution {
         };
         let ctx = self.lang_eval_context(&scope, &cancellation, &names);
         let inputs = ExpressionInputs { parameters: &self.parameters, outer: &self.outer };
-        let mut run = ProgramRun::with_builtins(program, &inputs);
+        let mut run = ProgramRun::new(program, self.context.functions(), &inputs);
         run.eval_truth(batch, &ctx)
     }
 
@@ -129,7 +130,7 @@ impl ExpressionExecution {
         };
         let ctx = self.lang_eval_context(&scope, &cancellation, &names);
         let inputs = ExpressionInputs { parameters: &self.parameters, outer: &self.outer };
-        let mut run = ProgramRun::with_builtins(program, &inputs);
+        let mut run = ProgramRun::new(program, self.context.functions(), &inputs);
         run.eval_column(batch, &ctx)
     }
 
@@ -204,7 +205,7 @@ impl ExpressionExecution {
         };
         let ctx = self.lang_eval_context(scope, &cancellation, &names);
         let inputs = ExpressionInputs { parameters: &self.parameters, outer: &self.outer };
-        let mut run = ProgramRun::with_builtins(program, &inputs);
+        let mut run = ProgramRun::new(program, self.context.functions(), &inputs);
         evaluate(&mut run, &ctx)
     }
 

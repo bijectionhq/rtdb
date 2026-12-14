@@ -39,7 +39,7 @@ pub fn default_side_indexes() -> Result<Arc<rtdb_query::SideIndexes>> {
         rtdb_vector::vector_plugin(Arc::new(VectorRouterRecords)),
         rtdb_spatial::spatial_plugin(),
         rtdb_ordered_index::ordered_index_plugin(),
-    ])?))
+    ])?.with_functions(default_function_catalog()?)))
 }
 
 /// Maintenance materializes the signed projections missing from files owned by the domain

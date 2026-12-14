@@ -1722,6 +1722,7 @@ fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota(
 }
 
 impl ExpressionContext for QueryContext {
+    fn functions(&self) -> &rtdb_lang::FunctionCatalog { self.side_indexes().functions() }
     fn text_scores(&self) -> Option<&dyn rtdb_lang::context::TextScores> {
         self.text_bindings.as_deref().map(|bindings| bindings as &dyn rtdb_lang::context::TextScores)
     }

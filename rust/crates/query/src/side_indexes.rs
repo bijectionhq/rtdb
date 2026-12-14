@@ -2,6 +2,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_catalog::derived::entity_history::DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR;
 use rtdb_format::derived::{IndexSpec, KindId};
+use rtdb_lang::FunctionCatalog;
 use rtdb_plan::ClaimProvider;
 use rtdb_query_scan::side_index::{IndexReader, SideIndexPlugin};
 use rtdb_value::error::{Anomaly, Result};
@@ -13,6 +14,7 @@ pub struct SideIndexes {
     /// Spec codecs kept even when scan acceleration for a kind is switched off, so DDL validation
     /// and `xt.indexes` rendering remain available.
     specs: Arc<BTreeMap<KindId, Arc<dyn IndexSpec>>>,
+    functions: Option<Arc<FunctionCatalog>>,
 }
 
 impl SideIndexes {
@@ -38,7 +40,17 @@ impl SideIndexes {
         Ok(Self {
             plugins: Arc::new(by_kind),
             specs: Arc::new(specs),
+            functions: None,
         })
+    }
+
+    pub fn with_functions(mut self, functions: Arc<FunctionCatalog>) -> Self {
+        self.functions = Some(functions);
+        self
+    }
+
+    pub fn functions(&self) -> &FunctionCatalog {
+        self.functions.as_deref().unwrap_or_else(|| FunctionCatalog::shared_builtins())
     }
 
     pub fn is_empty(&self) -> bool { self.plugins.is_empty() }
@@ -55,6 +67,7 @@ impl SideIndexes {
                     .collect(),
             ),
             specs: Arc::clone(&self.specs),
+            functions: self.functions.clone(),
         }
     }
 

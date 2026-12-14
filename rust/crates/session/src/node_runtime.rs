@@ -269,7 +269,8 @@ impl Node {
             .with_system_time_cap(Some(fragment.basis.system_time))?;
         let snapshots = BTreeMap::from([(database.name().to_owned(), DatabaseSnapshot::from_capture(read, rtdb_query::open_source))]);
         let catalog = CatalogSnapshot::new(database.name(), snapshots)?;
-        let host = QueryHost { side_indexes: Arc::new(rtdb_query::SideIndexes::empty()), ..self.query_host() };
+        let mut host = self.query_host();
+        host.side_indexes = Arc::new(host.side_indexes.without_acceleration());
         // A fragment is part of a statement its origin node observes.
         let context = QueryContext::hosted(catalog, host, Observation::unobserved(), ReadSettings::at(self.query_instant(), fragment.timezone.clone()), Arc::clone(&self.factory.memory), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
         rtdb_query::evaluate_fragment_retained(context, fragment).await

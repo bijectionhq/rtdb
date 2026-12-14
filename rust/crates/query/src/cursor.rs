@@ -620,13 +620,14 @@ fn project_bound_columns(
         if let Expr::Column { id, .. } = expr {
             return Ok(schema.position(*id).and_then(|pos| input.get(pos)).map(Column::duplicate));
         }
-        let program = rtdb_eval::Program::bind_builtin(expr, schema)?;
+        let functions = context.side_indexes().functions();
+        let program = rtdb_eval::Program::bind(expr, schema, functions)?;
         let batch = ColumnBatch::settled(
             input.iter().map(Column::duplicate).collect(),
             1,
             context.memory.reserve(0)?,
         )?;
-        let mut run = rtdb_eval::ProgramRun::with_builtins(&program, &bound_params);
+        let mut run = rtdb_eval::ProgramRun::new(&program, functions, &bound_params);
         let (col, _owner) = run.eval_column(&batch, &eval_ctx)?;
         Ok(Some(col))
     };
