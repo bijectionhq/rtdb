@@ -1113,6 +1113,37 @@ async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_ver
     second.kill().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delayed_handoff_cannot_seat_over_an_annex_revision() {
+    let cell = Cell::new();
+    let first = cell.start_node().await.unwrap();
+    let second = cell.start_node().await.unwrap();
+    let db = cell.create("orders", &first).await.unwrap();
+    first.put(db, &[(1, "before handoff")]).await.unwrap();
+    let handed = first.acts().move_writer(db).await.unwrap().unwrap();
+    let log = second.log().database(db.0);
+    let before = log.observe_head().await.unwrap();
+    assert_eq!(before.head.version.0, handed.version);
+
+    let standing = rtdb_standing::Standing::read_live(&log, &before.head).await.unwrap();
+    let revised = log.compare_control_annex(before.head, standing.encode().unwrap()).await.unwrap();
+    assert!(revised.version.0 > handed.version);
+    assert_eq!(log.observe_head().await.unwrap().writer_epoch, before.writer_epoch);
+
+    let expected = HeadVersion(handed.version);
+    let error = second.agent().residency().seal_handoff(
+        rtdb_value::coord::DatabaseId::from(db.0), expected, handed.last_writer,
+    ).await.err().unwrap();
+    assert!(error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::HeadMoved)));
+    assert!(matches!(log.seal_hot_at(expected).await,
+        Err(WriteError::Definite(Refusal::HeadMoved { current })) if *current == revised
+    ));
+    assert_eq!(log.head().await.unwrap(), revised);
+    assert!(second.seats().held(db).is_none());
+    first.kill().await;
+    second.kill().await;
+}
+
 // PinExpiry on a parked database.
 // Setup: one cell, one node A. A founder F and a fork family {F, C1, C2} pinned until expiry T.
 // Actions and assertions:

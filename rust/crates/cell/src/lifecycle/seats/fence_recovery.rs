@@ -41,7 +41,7 @@ impl Seats {
                 {
                     return Err(registers_unavailable());
                 }
-                let sealed = self.seal_hot(db, observed.head.version, None).await?.map_err(log_error)?.into_head();
+                let sealed = self.seal_hot(db, super::SeatPredecessor::Wake(observed.head.version), None).await?.map_err(log_error)?.into_head();
                 Ok(FenceRecoveryAnswer::Through(sealed.value.recorded()))
             }
             Ledger { database, namespace, through, after } => {

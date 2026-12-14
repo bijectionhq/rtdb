@@ -88,9 +88,6 @@ fn only_a_failover_gives_up_a_withdrawn_writer() {
 #[test]
 fn a_handoff_seals_only_the_head_it_was_handed() {
     assert!(!handed_off(&cold(4), HeadVersion(4), key(1)), "a parked head was not handed off");
-    assert!(handoff_follows(&Refusal::NotSilent { remaining_ms: 1 }));
-    assert!(handoff_follows(&Refusal::HeadMoved { current: Box::new(cold(5)) }));
-    assert!(!handoff_follows(&Refusal::Unreachable));
 }
 
 #[test]

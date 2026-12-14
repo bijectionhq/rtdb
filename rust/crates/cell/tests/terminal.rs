@@ -134,7 +134,7 @@ impl HeadAuthority for StubHeads {
     async fn run_hygiene(&self, _: Db) -> Result<()> { Ok(()) }
     async fn roll(&self, _: Db, _: Reopening) -> Result<Rolled> { Ok(Rolled::Kept) }
     async fn release(&self, _: Db) {}
-    async fn fence_for_move(&self, _: Db) -> Result<bool> { Ok(true) }
+    async fn fence_for_move(&self, _: Db) -> Result<Option<rtdb_cell::lifecycle::acts::Handed>> { Ok(None) }
 }
 
 struct Direct(Arc<LifecycleActs>);

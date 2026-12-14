@@ -9,8 +9,12 @@ Home writer lookup gives the idle time client a Membership projection bound to t
 It can inspect exact advertisements in the local pool and uses a joined publication for a different pool.
 The client checks the selected identity and the earlier of the lease expiry and any publication refresh deadline after TLS, before writing the owner opening.
 The idle requester shares its deadline across the Home route and head reads, membership, the owner opening, and all Mark attempts and retry waits.
-An adapter handoff uses the same membership evidence for its ranked successor, excludes the source node and sends the pinned predecessor only after that successor authenticates.
-Planned moves and maintenance carry the exact selected writer evidence into the framed dial, which checks the certificate and the earlier lease or publication cutoff before releasing the request.
+An adapter handoff uses the same membership evidence for its ranked successor and excludes the source node.
+A planned handoff stops the source, settles its admitted writes and waits for the keeper fence of its checked Hot segment before opening the same private `SealHandoff` as the adapter.
+The frame carries the database, checked head revision and source writer key.
+The receiver authenticates the same-pool source key and seats over that exact Hot revision.
+An intervening annex edit invalidates the selection at the keeper compare.
+Handoff and maintenance carry the exact selected writer evidence into the framed dial, which checks the certificate and the earlier lease or publication cutoff before releasing the request.
 A maintenance redirect must still name the Membership candidate for the writer in the current Home head.
 A writer adapter relay and a claimed scope job also carry that candidate through TLS and require its lease and any publication to remain fresh before sending.
 An admitted follower relay carries its selected rank entry through TLS and releases the adapter opening only to the same cell, pool, node and follower role while the lease and publication remain fresh.

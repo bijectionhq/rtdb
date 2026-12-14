@@ -220,16 +220,9 @@ pub fn wake_refused(error: &Refusal, place: &Place, me: KeyDigest) -> WakeRefuse
     }
 }
 
-/// Whether `current` is still the head an adapter handoff left: `Hot{last_writer}` at `handed`. Only then does the
-/// successor seal it with `handed` as the expected version; otherwise the request follows the head as a wake does.
+/// Whether `current` is still the Hot predecessor pinned by the source writer.
 pub fn handed_off(current: &Versioned<Head>, handed: HeadVersion, last_writer: KeyDigest) -> bool {
     current.version == handed && matches!(&current.value, Head::Hot { writer, .. } if *writer == last_writer)
-}
-
-/// Whether a handoff seal refused `error` follows the head as an ordinary wake does: someone else's CAS won, or the
-/// old writer's segment is not fenced and its keepers still hear it. Any other refusal fails the handoff.
-pub fn handoff_follows(error: &Refusal) -> bool {
-    matches!(error, Refusal::HeadMoved { .. } | Refusal::Ended { .. } | Refusal::NotWriter | Refusal::NotSilent { .. } | Refusal::Fenced)
 }
 
 /// What a seal whose outcome Logkeeper could not settle (`WriteError::Unknown`) leaves, by the head read after it

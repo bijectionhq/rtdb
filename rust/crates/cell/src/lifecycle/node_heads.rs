@@ -15,7 +15,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_format::census::CensusRegister;
 
-use super::acts::{BirthPlan, Born, HeadAuthority, PreparedFork, SealOp, SealOutcome, VerifiedDiscardBirth, WriterSeat};
+use super::acts::{BirthPlan, Born, Handed, HeadAuthority, PreparedFork, SealOp, SealOutcome, VerifiedDiscardBirth, WriterSeat};
 use super::desk::HeadView;
 use super::restore_points::RestorePoints;
 use rtdb_value::coord::{TerminalCut, Version, WriterEpoch};
@@ -93,6 +93,9 @@ impl HeadAuthority for NodeHeads {
             }
             SealOp::Seat { expected_version, writer_epoch, next_standing } => {
                 self.seats.seat(db, expected_version, writer_epoch, &next_standing).await
+            }
+            SealOp::SeatHandoff { handed, next_standing } => {
+                self.seats.seat_handoff(db, handed, &next_standing).await
             }
             SealOp::Park { expected_version, standing } => {
                 let parked = self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await?;
@@ -285,7 +288,7 @@ impl HeadAuthority for NodeHeads {
         self.seats.release(db).await;
     }
 
-    async fn fence_for_move(&self, db: Db) -> Result<bool> {
+    async fn fence_for_move(&self, db: Db) -> Result<Option<Handed>> {
         self.seats.fence_for_move(db).await
     }
 }

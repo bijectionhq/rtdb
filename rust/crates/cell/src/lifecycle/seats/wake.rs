@@ -8,6 +8,17 @@ impl Seats {
     /// writer already held here answers the committed head: a wake keeps it. The seat refuses an epoch below
     /// `writer_epoch`, the successor of every retired epoch: such a writer would serve nothing.
     pub async fn seat(&self, db: Db, expected_version: u64, writer_epoch: u64, next_standing: &Standing) -> Result<SealOutcome> {
+        self.seat_from(db, SeatPredecessor::Wake(HeadVersion(expected_version)), writer_epoch, next_standing).await
+    }
+
+    pub(in crate::lifecycle) async fn seat_handoff(&self, db: Db, handed: Handed, next_standing: &Standing) -> Result<SealOutcome> {
+        self.seat_from(db, SeatPredecessor::Handoff(handed), standing_floor(next_standing), next_standing).await
+    }
+
+    async fn seat_from(
+        &self, db: Db, predecessor: SeatPredecessor, writer_epoch: u64, next_standing: &Standing,
+    ) -> Result<SealOutcome> {
+        let expected = predecessor.version();
         let kind = seat_kind(next_standing);
         let grant = seat_grant(next_standing, kind)?;
         if let Some(held) = self.residency.get(db).and_then(|tenancy| tenancy.held()) {
@@ -16,7 +27,7 @@ impl Seats {
                 if matches!(next_standing, Standing::Live { service: Service::Resuming { .. }, .. })
                     && (held.kind != kind || held.grant != grant
                         || matches!(&committed, SealOutcome::Sealed { version, writer_epoch: actual, .. }
-                            if *version != expected_version || *actual < writer_epoch))
+                            if *version != expected.0 || *actual < writer_epoch))
                 {
                     return Err(log_error(Refusal::Busy));
                 }
@@ -34,8 +45,13 @@ impl Seats {
         } else {
             current_standing.require_not_resuming()?;
         }
-        if current.head.version.0 != expected_version {
-            return Err(head_moved(db, format!("expected version {expected_version}, found {}", current.head.version.0)));
+        if current.head.version != expected {
+            return Err(head_moved(db, format!("expected version {}, found {}", expected.0, current.head.version.0)));
+        }
+        if let SeatPredecessor::Handoff(handed) = predecessor
+            && !decide::handed_off(&current.head, expected, handed.last_writer)
+        {
+            return Err(head_moved(db, "the handed-off writer changed"));
         }
         if let Place::Ended { .. } = decide::place(&current.head, self.me, &self.pool) {
             return Err(ended(db));
@@ -62,7 +78,7 @@ impl Seats {
                 ResumeSeat::Replayed(_) => return Err(head_moved(db, "the recorded Resume epoch differs from its selection")),
             }
         } else {
-            match self.seal_hot(db, current.head.version, loss_predecessor).await? {
+            match self.seal_hot(db, predecessor, loss_predecessor).await? {
                 Ok(sealed) => sealed,
                 Err(refusal) => return Err(seat_refused(db, refusal)),
             }
@@ -126,18 +142,26 @@ impl Seats {
     /// `HeadMoved`, and the next wake seals onward from the observed version, fencing a segment this seal may
     /// have installed with no capability returned.
     pub(super) async fn seal_hot(
-        &self, db: Db, expected: HeadVersion, loss_predecessor: Option<DatabaseId>,
+        &self, db: Db, predecessor: SeatPredecessor, loss_predecessor: Option<DatabaseId>,
     ) -> Result<std::result::Result<Sealed, Refusal>> {
         let log = self.log(db);
+        let expected = predecessor.version();
         let next = Next::Hot { checkpoint: None, last_allowed: None };
         for _ in 0..SEAL_ATTEMPTS {
-            match rtdb_log::seat::Seat::seal_hot(&log, expected, loss_predecessor).await? {
+            let result = match predecessor {
+                SeatPredecessor::Wake(_) => rtdb_log::seat::Seat::seal_hot(&log, expected, loss_predecessor).await?,
+                SeatPredecessor::Handoff(_) => log.seal_hot_at(expected).await,
+            };
+            match result {
                 Ok(sealed) => return Ok(Ok(sealed)),
                 Err(WriteError::Definite(refusal)) => return Ok(Err(refusal)),
                 Err(WriteError::Unknown(unknown)) => {
                     let observed = log.observe_head().await.map_err(log_error)?;
                     rtdb_log::checked_head(&log, &observed.head.value)?;
-                    let attempted = if observed.last_seal <= expected { observed.head.version } else { expected };
+                    let attempted = match predecessor {
+                        SeatPredecessor::Wake(_) if observed.last_seal <= expected => observed.head.version,
+                        _ => expected,
+                    };
                     match decide::after_unknown_seal(&next, attempted, &observed.head) {
                         AfterUnknown::Retry => {
                             tracing::debug!(target: "rtdb_multi::cell", %db, cause = ?unknown.cause,

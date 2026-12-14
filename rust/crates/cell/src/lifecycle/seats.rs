@@ -52,7 +52,7 @@ mod movement;
 mod parking;
 mod restore;
 mod wake;
-use super::acts::{SealOutcome, VerifiedDiscardBirth, WriterSeat};
+use super::acts::{Handed, SealOutcome, VerifiedDiscardBirth, WriterSeat};
 use super::move_fence::{MoveFence, MoveStep};
 use super::restore_points::{ReadableFloor, RestorableRange, RestorePoints};
 use crate::seat::Seat;
@@ -84,6 +84,21 @@ enum ParkPurpose {
     Erase { writer_epoch: u64, standing: Standing },
     Suspend { identity: SuspensionId, standing: Standing },
     Move { destination: Pool, authority: MoveAuthority, writer_epoch: u64, standing: Standing },
+}
+
+#[derive(Clone, Copy)]
+enum SeatPredecessor {
+    Wake(HeadVersion),
+    Handoff(Handed),
+}
+
+impl SeatPredecessor {
+    fn version(self) -> HeadVersion {
+        match self {
+            Self::Wake(version) => version,
+            Self::Handoff(handed) => HeadVersion(handed.version),
+        }
+    }
 }
 
 /// What a seat is for.

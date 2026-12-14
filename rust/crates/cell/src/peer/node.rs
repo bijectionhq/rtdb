@@ -70,7 +70,7 @@ impl Handler for NodeHandler {
 
     async fn handle(&self, peer: Certified, request: Request, mut stream: NetStream) {
         let needs_member = match &request {
-            Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Maintain { .. } | Request::RunScopeJob { .. } => true,
+            Request::SealHandoff { .. } | Request::Maintain { .. } | Request::RunScopeJob { .. } => true,
             Request::Act(act) => !peer.scope.is_control() && act.follows_pool_writer(),
             Request::Read(_) => !peer.scope.is_control(),
             _ => false,
@@ -90,18 +90,6 @@ impl Handler for NodeHandler {
         let answer = match request {
             Request::Move { db_id, to: Some(to) } => done(self.node.mover().move_to(db_id, &to).await),
             Request::Move { db_id, to: None } => done(self.node.residency().park(db_id).await),
-            // Only a node of this pool hands a database over; the activation itself re-reads the head.
-            Request::Takeover { db_id } if live_member => {
-                match self.node.residency().wake(db_id, crate::agent::residency::WakeKind::Takeover).await {
-                    Ok((verdict, hold)) => {
-                        held = hold;
-                        Answer::Verdict(verdict)
-                    }
-                    Err(error) => Answer::refused(&error),
-                }
-            }
-            Request::Takeover { .. } => Answer::refused(&Anomaly::from_code(crate::errors::TAKEOVER_POOL, "Only a node of this pool hands a database over")),
-            // As a takeover: only a node of this pool seals over a handoff here; the seal itself re-reads the head.
             Request::SealHandoff { db_id, handed, last_writer } if live_member => {
                 let (handed, last_writer) = (HeadVersion(handed), last_writer);
                 match self.node.residency().seal_handoff(db_id, handed, last_writer).await {
@@ -275,7 +263,7 @@ impl Handler for FollowerHandler {
                 (self.roots_rotated)(version);
                 Answer::Done
             }
-            Request::Move { .. } | Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Drain
+            Request::Move { .. } | Request::SealHandoff { .. } | Request::Drain
             | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::Maintain { .. }
             | Request::RunScopeJob { .. } => {
                 Answer::refused(&Anomaly::from_code(crate::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))

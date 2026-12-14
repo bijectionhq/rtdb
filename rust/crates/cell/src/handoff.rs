@@ -145,6 +145,7 @@ mod tests {
         let pool = Pool::new("pool");
         let source = member(&old, "[::1]:1".into(), expires);
         let correct = member(&successor, addr.clone(), expires);
+        let last_writer = old.key().digest();
         let mut wrong_key = correct.clone();
         let MemberRole::Node { writer_key, .. } = &mut wrong_key.role else { unreachable!() };
         *writer_key = other.key().digest();
@@ -152,22 +153,22 @@ mod tests {
             let held = membership.pool(&pool);
             let view = crate::membership::PoolView::published(index as u64 + 1, now, expires, vec![source.clone(), wrong]);
             membership.replace(&pool, held.as_deref(), Some(view));
-            let error = hook.seal_successor(database, 7, [1; 32]).await.unwrap_err();
+            let error = hook.seal_successor(database, 7, last_writer).await.unwrap_err();
             assert_eq!(error.code, crate::errors::WRITER_MOVING);
             assert!(recorded.0.lock().is_empty());
         }
         let held = membership.pool(&pool);
         let view = crate::membership::PoolView::published(3, now, expires, vec![source, correct]);
         membership.replace(&pool, held.as_deref(), Some(view));
-        hook.seal_successor(database, 7, [1; 32]).await.unwrap();
-        assert_eq!(*recorded.0.lock(), vec![Request::SealHandoff { db_id: database, handed: 7, last_writer: [1; 32] }]);
+        hook.seal_successor(database, 7, last_writer).await.unwrap();
+        assert_eq!(*recorded.0.lock(), vec![Request::SealHandoff { db_id: database, handed: 7, last_writer }]);
 
         cancellation.cancel();
         server.await.unwrap().unwrap();
     }
 
     #[tokio::test]
-    async fn legacy_takeover_and_maintenance_frames_require_the_selected_live_writer() {
+    async fn handoff_and_maintenance_frames_require_the_selected_live_writer() {
         use crate::{due_runner::MaintenanceWork, registers::Registers};
 
         let wall = rtdb_effects::system::wall();
@@ -190,9 +191,10 @@ mod tests {
         let wrong = member(&other, addr, cutoff + 60_000);
         let wrong_node = wrong.node.clone();
         let db_id = DatabaseId::from_log_number(7);
-        let requests = [Request::Takeover { db_id }, Request::Maintain {
-            db: Db(db_id.uuid()), work: MaintenanceWork::Pass,
-        }];
+        let requests = [
+            Request::SealHandoff { db_id, handed: 1, last_writer: source.key().digest() },
+            Request::Maintain { db: Db(db_id.uuid()), work: MaintenanceWork::Pass },
+        ];
         membership.replace(&pool, None, Some(crate::membership::PoolView::published(1, now, cutoff, vec![good.clone(), wrong])));
         let wrong = membership.resolve_named_writer(&records, &cell, &pool, &wrong_node, wall.as_ref(), tokio::time::Instant::now() + SEAL_WITHIN).await.unwrap();
         let correct = membership.published_writer_peer(&cell, &pool, good.writer_key().unwrap(), now).unwrap();

@@ -55,7 +55,7 @@ impl Seat {
         self.writes.shutdown().await
     }
 
-    pub(crate) async fn fence_for_move(&self) -> Result<logkeeper_contract::Lsn> {
+    pub(crate) async fn fence_for_move(&self) -> Result<rtdb_writer::FencedForMove> {
         self.handle.stop_tasks();
         self.writes.fence_for_move().await
     }

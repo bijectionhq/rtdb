@@ -447,6 +447,32 @@ rule MoverWriterPeerDispatched {
         frame.destination = peer
 }
 
+rule PlannedHandoffPinsConfirmedFence {
+    -- The source stops serving and the writer settles admitted writes before requesting a fence.
+    -- Only a confirmed fence of the segment in the checked Hot head supplies a handoff.
+    when: PlannedHandoff(source, predecessor, keeper_fence, frame)
+    requires: predecessor.kind == Hot
+        and predecessor.writer_key == source.key
+        and keeper_fence.confirmed
+        and keeper_fence.segment == predecessor.segment
+
+    ensures:
+        frame.predecessor = predecessor
+}
+
+rule HandoffConsumesExactPredecessor {
+    -- The private handoff opening is admitted from the authenticated source writer in the same pool.
+    -- The keeper selection compares the handed revision, including annex edits.
+    when: HandoffSeat(source, frame, current, seal)
+    requires: source.pool == current.pool
+        and source.key == frame.predecessor.writer_key
+        and current.kind == Hot
+        and current == frame.predecessor
+
+    ensures:
+        seal.predecessor = current
+}
+
 rule LifecycleDispatchUsesCallerDeadline {
     -- The admitted caller carries one monotonic deadline through membership, dialing, frame exchange and retry waits.
     -- A lost mutation reply can reopen the exact original receipt after the deadline.

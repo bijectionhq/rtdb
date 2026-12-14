@@ -68,7 +68,6 @@ pub const MEMBER_DISPLACED: Code = Code::new("rtdb.multi/member-displaced", Kind
 pub const MOVE: Code = Code::new("rtdb.multi/move", Kind::Incorrect(IncorrectKind::Invalid));
 pub const MOVE_CONFLICT: Code = Code::new("rtdb.multi/move-conflict", Kind::Conflict(ConflictKind::Conflict));
 pub const MOVE_DOMAIN: Code = Code::new("rtdb.multi/move-domain", Kind::Incorrect(IncorrectKind::Invalid));
-pub const MOVE_SEGMENT: Code = Code::new("rtdb.multi/move-segment", Kind::Fault(FaultKind::Internal));
 /// A database left the addressed pool and its route does not name the destination yet: the move is between its
 /// source's end and its route write. Retry shortly; the answer then is `Moved`.
 pub const MOVE_IN_FLIGHT: Code = Code::new("rtdb.multi/move-in-flight", Kind::Unavailable(UnavailableKind::Unavailable));

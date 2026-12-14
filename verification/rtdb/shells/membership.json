@@ -207,11 +207,11 @@
         "rust/crates/cell/src/agent/mover.rs"
       ],
       "require": {
-        "planned moves send only to the selected authenticated writer": "async fn hand_over\\([\\s\\S]*?let to = candidate\\.writer\\(\\);[\\s\\S]*?self\\.dialer\\.request_writer_peer\\(candidate, &Request::Takeover \\{ db_id \\}, budget\\)\\.await\\?",
+        "planned moves send only to the selected authenticated writer": "async fn hand_over\\([\\s\\S]*?let Some\\(fenced\\) = self\\.residency\\.acts\\(\\)\\.move_writer\\(Db\\(db_id\\.uuid\\(\\)\\)\\)\\.await\\?[\\s\\S]*?let request = Request::SealHandoff \\{ db_id, handed: fenced\\.version, last_writer: fenced\\.last_writer \\};\\s*match self\\.dialer\\.request_writer_peer\\(candidate, &request, budget\\)\\.await\\?",
         "maintenance forwarding binds the current Home writer and redirect node before sending": "async fn remote_peer\\([\\s\\S]*?budget\\.run\\(self\\.residency\\.remote_writer\\(db\\)\\)[\\s\\S]*?self\\.presence\\.writer_peer\\(self\\.residency\\.seats\\(\\)\\.cell\\(\\), writer, budget\\.deadline\\(\\)\\)\\.await[\\s\\S]*?let Some\\(candidate\\) = self\\.remote_peer\\(db, budget\\)\\.await\\?\\s*\\.filter\\(\\|candidate\\| candidate\\.node\\(\\)\\.as_str\\(\\) == node\\.as_str\\(\\)\\)[\\s\\S]*?let request = Request::Maintain \\{ db, work: work\\.clone\\(\\) \\};\\s*match self\\.dialer\\.request_writer_peer\\(&candidate, &request, budget\\)\\.await\\?"
       },
       "forbid": {
-        "the Mover cannot release either framed operation to an address alone": "\\.request\\([^\\n]*Request::(?:Maintain|Takeover)"
+        "the Mover cannot release either framed operation to an address alone": "\\.request\\([^\\n]*Request::(?:Maintain|SealHandoff)"
       }
     },
     {
@@ -270,6 +270,41 @@
       },
       "forbid": {
         "redirects cannot rewrite rank candidates": "\\brings\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/peer.rs"
+      ],
+      "require": {
+        "handoff requires the authenticated source writer in the same pool": "Request::SealHandoff \\{ last_writer, \\.\\. \\} =>\\s*!own\\.is_control\\(\\) && peer\\.scope\\.same_pool\\(own\\) && peer\\.key == \\*last_writer,"
+      },
+      "forbid": {
+        "the Cell peer request enum cannot decode the retired handoff": "(?m)^    Takeover\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/park.rs"
+      ],
+      "require": {
+        "the source hands over its checked revision only after the keeper fence verifies": "fn fence_for_move\\([\\s\\S]*?let version = super::seat::seat_version\\(&seat\\)\\.await\\?;[\\s\\S]*?fenced_end\\(seat\\.log\\.verifier\\.as_ref\\(\\), &seat\\.segment\\(\\),\\s*seat\\.log\\.maintenance\\.fence\\(&seat\\.segment\\(\\)\\)\\.await\\.map_err\\(write_anomaly\\)\\?\\)\\?;\\s*Ok\\(FencedForMove \\{ version, writer: seat\\.segment\\(\\)\\.genesis\\.writer, end \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/wake.rs"
+      ],
+      "require": {
+        "a handed predecessor can only use the exact keeper seal": "if let SeatPredecessor::Handoff\\(handed\\) = predecessor\\s*&& !decide::handed_off\\(&current\\.head, expected, handed\\.last_writer\\)[\\s\\S]*?SeatPredecessor::Handoff\\(_\\) => log\\.seal_hot_at\\(expected\\)\\.await,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/database_scope.rs"
+      ],
+      "require": {
+        "the keeper handoff seal compares the pinned revision without rebasing over annex edits": "pub async fn seal_hot_at\\(&self, expected: HeadVersion\\)[\\s\\S]*?check_seal_predecessor\\(&observed\\.head, expected\\)\\?;[\\s\\S]*?self\\.heads\\.seal\\(self\\.seal_envelope\\(expected, next\\)\\)\\.await"
       }
     }
   ]

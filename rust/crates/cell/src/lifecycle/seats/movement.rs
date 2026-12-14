@@ -3,32 +3,13 @@
 use super::*;
 
 impl Seats {
-    /// The old writer's half of a planned move: the node stops answering for `db`, its writer stops, drains, fences
-    /// its own segment (a writer may fence it at any time, S1) and withdraws, and is released. The head stays
-    /// `Hot{me}` over a fenced segment: a seal installs only the sealer's own key, so the successor seals it to itself
-    /// (a takeover). A writer storage withdrew already (an append failed) is fenced through the head, if it still names
-    /// this node. Answers whether this node held a writer to fence.
-    pub async fn fence_for_move(&self, db: Db) -> Result<bool> {
-        let Some(serving) = self.held(db) else { return Ok(false) };
+    /// Stops serving and returns the held writer's checked predecessor only after its fence confirms.
+    pub async fn fence_for_move(&self, db: Db) -> Result<Option<Handed>> {
+        let Some(serving) = self.held(db) else { return Ok(None) };
         self.residency.stop_serving(db).await;
-        let fenced = match serving.fence_for_move().await {
-            Ok(_) => Ok(()),
-            Err(error) => match self.observe(db).await? {
-                Some(observed) if matches!(&observed.head.value, Head::Hot { writer, .. } if *writer == self.me) => {
-                    let segment = observed.head.value.segment()
-                        .ok_or_else(|| Anomaly::from_code(crate::errors::MOVE_SEGMENT, "A Hot head names no segment"))?;
-                    // Fencing is idempotent: an unknown outcome is this move's refusal, and its retry fences again.
-                    self.own.maintenance.fence(&segment).await.map(drop).map_err(|fenced| {
-                        tracing::debug!(target: "rtdb_multi::cell", %db, code = %error.code.name, "fence_for_move failed; fenced through the head");
-                        write_error(fenced)
-                    })
-                }
-                // The head moved away already: nothing of this node's is left to fence.
-                _ => Ok(()),
-            },
-        };
+        let fenced = serving.fence_for_move().await;
         self.release(db).await;
-        fenced.map(|()| true)
+        fenced.map(|fenced| Some(Handed { version: fenced.version().0, last_writer: fenced.writer() }))
     }
 
     /// Pulls a parked source head after staging the destination's due and owner records.

@@ -2349,11 +2349,16 @@ async fn scoped_validation_uses_the_serial_path_without_appending() {
 async fn the_actor_fences_a_move_at_its_settled_end() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let pipeline = crate::WriterHandle::new(cell.writer(DATABASE, 1).await);
+    let writer = cell.writer(DATABASE, 1).await;
+    let log = writer.db_log.clone();
+    let pipeline = crate::WriterHandle::new(writer);
     let receipt = pipeline.transact(put(1, 1, "before move")).await.unwrap();
+    let before = log.head().await.unwrap();
 
-    let end = pipeline.fence_for_move().await.unwrap();
-    assert!(end.0 >= receipt.basis.position());
+    let fenced = pipeline.fence_for_move().await.unwrap();
+    assert_eq!(fenced.version(), before.version);
+    assert_eq!(fenced.writer(), before.value.segment().unwrap().genesis.writer);
+    assert!(fenced.end().0 >= receipt.basis.position());
     assert_eq!(pipeline.status().role, Role::Follower);
     assert!(pipeline.transact(put(2, 2, "after fence")).await.is_err());
     let mut successor = cell.writer(DATABASE, 2).await;

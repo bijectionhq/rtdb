@@ -1038,15 +1038,12 @@ impl Node {
         Ok(read.cut.basis.position())
     }
 
-    /// A planned handoff of `db`, which this node writes, to `to` in the same pool: this node fences its segment and
-    /// withdraws (`LifecycleActs::move_writer`), then `to` takes the database over, as the `Takeover` peer request this
-    /// harness has no peer listener for would make it. Answers `to`'s verdict.
+    /// Fences the source writer and invokes the receiving half of the pinned handoff.
     pub async fn handoff(&self, db: Db, to: &Node) -> Result<Verdict> {
-        match self.acts().move_writer(db, to.writer_key()).await? {
-            Outcome::Redirect { writer } if writer == to.writer_key() => {}
-            other => return Err(unexpected("handoff", &other)),
-        }
-        let (verdict, _) = to.agent.residency().wake(DatabaseId::from(db.0), WakeKind::Takeover).await?;
+        let handed = self.acts().move_writer(db).await?.ok_or_else(|| unexpected("handoff", &Outcome::Done))?;
+        let (verdict, _) = to.agent.residency().seal_handoff(
+            DatabaseId::from(db.0), logkeeper_contract::HeadVersion(handed.version), handed.last_writer,
+        ).await?;
         Ok(verdict)
     }
 

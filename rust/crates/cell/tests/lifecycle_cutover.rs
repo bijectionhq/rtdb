@@ -151,6 +151,7 @@ impl HeadAuthority for FakeHeads {
                 self.hot_dbs.lock().insert(db);
                 self.wakes.lock().push(db);
             }
+            SealOp::SeatHandoff { .. } => unreachable!("fixture exercises lifecycle desk transitions"),
             SealOp::Drop { evidence, .. } => {
                 self.drop_evidence.lock().insert(db, evidence);
                 entry.0 += 1;
@@ -317,7 +318,7 @@ impl HeadAuthority for FakeHeads {
     async fn run_hygiene(&self, _db: Db) -> Result<()> { Ok(()) }
     async fn roll(&self, _db: Db, _reopening: rtdb_cell::lifecycle::seats::Reopening) -> Result<Rolled> { Ok(Rolled::Kept) }
     async fn release(&self, _db: Db) {}
-    async fn fence_for_move(&self, _db: Db) -> Result<bool> { Ok(true) }
+    async fn fence_for_move(&self, _db: Db) -> Result<Option<rtdb_cell::lifecycle::acts::Handed>> { Ok(None) }
 }
 
 struct DirectDispatcher {

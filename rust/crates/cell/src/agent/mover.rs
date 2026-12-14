@@ -5,7 +5,7 @@ use rtdb_store::register::{Db, NodeId};
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}}, rtdb_effects::WallClock};
 use tokio_util::sync::CancellationToken;
 
-use crate::{decide::Outcome, lifecycle::{DispatchBudget, dispatch_unavailable}, membership::WriterPeer, peer::{self, Answer, Dialer, NodeRef, Request, Verdict}};
+use crate::{lifecycle::{DispatchBudget, dispatch_unavailable}, membership::WriterPeer, peer::{self, Answer, Dialer, NodeRef, Request, Verdict}};
 
 use super::{NodePresence, residency::{InUse, NodeServing, WakeKind, not_held}};
 
@@ -135,6 +135,9 @@ impl Mover {
         let candidate = self.presence.member_named(self.residency.seats().cell(), &NodeId::new(node), budget.deadline()).await.ok_or_else(|| {
             Anomaly::from_code(crate::errors::MOVE_TO, format!("{node} advertises no member record"))
         })?;
+        if candidate.node() == self.presence.node() {
+            return Err(Anomaly::from_code(crate::errors::MOVE_TO, "A planned handoff requires another node"));
+        }
         self.hand_over(db_id, &candidate, budget).await
     }
 
@@ -217,12 +220,12 @@ impl Mover {
     /// A planned move to the selected member: this node stops, drains and fences its segment, then asks the peer to
     /// seal the head to itself. If `to` does not, the database waits for the `awake` timer's failover.
     async fn hand_over(&self, db_id: DatabaseId, candidate: &WriterPeer, budget: DispatchBudget) -> Result<()> {
-        let to = candidate.writer();
         if budget.expired() { return Err(dispatch_unavailable()); }
         self.residency.plan_jobs(db_id).await?;
         if budget.expired() { return Err(dispatch_unavailable()); }
-        if self.residency.acts().move_writer(Db(db_id.uuid()), to).await? != (Outcome::Redirect { writer: to }) { return Ok(()); }
-        match self.dialer.request_writer_peer(candidate, &Request::Takeover { db_id }, budget).await? {
+        let Some(fenced) = self.residency.acts().move_writer(Db(db_id.uuid())).await? else { return Ok(()) };
+        let request = Request::SealHandoff { db_id, handed: fenced.version, last_writer: fenced.last_writer };
+        match self.dialer.request_writer_peer(candidate, &request, budget).await? {
             Answer::Verdict(Verdict::Accept { .. }) => Ok(()),
             Answer::Refused(refusal) => Err(refusal),
             other => Err(Anomaly::from_code(crate::errors::TAKEOVER, format!("{} did not take {db_id} over ({other:?}); it fails over after q", candidate.addr()))),

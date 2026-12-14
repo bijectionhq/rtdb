@@ -541,6 +541,17 @@ impl DatabaseLog {
         self.seal_over_annex_changes(version, next, None).await
     }
 
+    /// Seats a successor at the handed-off Hot revision. An annex edit invalidates the selection.
+    pub async fn seal_hot_at(&self, expected: HeadVersion) -> WriteResult<Sealed> {
+        let observed = self.observe_head().await?;
+        check_seal_predecessor(&observed.head, expected)?;
+        if !matches!(&observed.head.value, Head::Hot { .. }) { return Err(Refusal::InvalidBasis.into()); }
+        self.require_open_seal(&observed.head).await?;
+        self.check_cell_writer().await?;
+        let next = Next::Hot { checkpoint: None, last_allowed: None };
+        self.heads.seal(self.seal_envelope(expected, next)).await
+    }
+
     pub(crate) async fn seal_roll(&self, version: HeadVersion, from: SegmentId) -> WriteResult<Sealed> {
         let next = Next::Hot { checkpoint: None, last_allowed: None };
         self.seal_over_annex_changes(version, next, Some(from)).await

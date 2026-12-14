@@ -52,7 +52,7 @@ impl Seats {
             if fence.admits(&segment, through, &held.chain, Admit::Fenced, self.own.verifier.as_ref()).is_err() {
                 return Err(outside_bound(db, through));
             }
-            let sealed = self.seal_hot(db, head.version, None).await?.map_err(log_error)?;
+            let sealed = self.seal_hot(db, super::SeatPredecessor::Wake(head.version), None).await?.map_err(log_error)?;
             sealed.head().value.segment().filter(continues).ok_or_else(|| outside_bound(db, through))?;
         } else {
             // A prior acceptance may have sealed the exact successor before its standing was cleared.

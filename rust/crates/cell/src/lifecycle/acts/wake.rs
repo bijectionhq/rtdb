@@ -10,7 +10,7 @@
 use logkeeper_contract::KeyDigest;
 use rtdb_store::register::Db;
 use rtdb_value::coord::Lsn;
-use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
+use rtdb_value::error::{Anomaly, ConflictKind, HEAD_MOVED, Kind, Result};
 
 use super::{LifecycleActs, SealOp, SealOutcome};
 use crate::decide::{self, Outcome, Place, Wake};
@@ -21,7 +21,7 @@ use crate::residency::Tenancy;
 /// How many times a wake reads the head again after another seal moved it.
 const WAKE_ATTEMPTS: usize = 4;
 
-/// The pinned head an adapter handoff left: `Hot{last_writer}` at `handed`.
+/// The pinned Hot head a handoff left after fencing its segment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Handed {
     pub version: u64,
@@ -29,8 +29,7 @@ pub struct Handed {
 }
 
 impl LifecycleActs {
-    /// Seats this node's writer of `db` for `kind`, or answers where the request goes instead. A `failover`
-    /// (a takeover, the `awake` timer) seals a head another node writes; otherwise that node is the answer.
+    /// Seats this node's writer of `db` for `kind`, or answers where the request goes instead.
     pub async fn wake(&self, db: Db, failover: bool, kind: SeatKind) -> Result<Outcome> {
         let tenancy = self.residency.tenancy(db);
         let _permit = self.residency.admit_wake(db)?;
@@ -38,9 +37,7 @@ impl LifecycleActs {
         self.wake_locked(db, &tenancy, failover, kind, None).await
     }
 
-    /// The successor's half of an adapter handoff: the old writer withdrew at `handed`, so this node seals the
-    /// head with `handed` as the expected version, and no other seal lands between the two. A head that is no
-    /// longer the handed-off one, or a seal another seal beat, follows the head as an ordinary wake does.
+    /// Seats this successor over the exact fenced predecessor the old writer handed off.
     pub async fn handoff(&self, db: Db, handed: Handed) -> Result<Outcome> {
         let tenancy = self.residency.tenancy(db);
         let _permit = self.residency.admit_wake(db)?;
@@ -56,17 +53,11 @@ impl LifecycleActs {
         self.heads.roll(db, reopening).await
     }
 
-    /// The old writer's half of a planned move to the node whose writer key is `to`, under the turn: this node's
-    /// writer fences its own segment and is released, and the request goes to `to`, which seals the head to itself.
-    /// A database this node does not write answers `Done`.
-    pub async fn move_writer(&self, db: Db, to: KeyDigest) -> Result<Outcome> {
+    /// Fences the local writer under the database turn and returns its predecessor for the planned handoff.
+    pub async fn move_writer(&self, db: Db) -> Result<Option<Handed>> {
         let tenancy = self.residency.tenancy(db);
-        let moved = {
-            let _turn = tenancy.lock_turn().await;
-            self.heads.fence_for_move(db).await
-        };
-
-        Ok(if moved? { Outcome::Redirect { writer: to } } else { Outcome::Done })
+        let _turn = tenancy.lock_turn().await;
+        self.heads.fence_for_move(db).await
     }
 
     /// Releases the writer this node holds of `db`, under the turn: a serving region that could not start leaves
@@ -86,21 +77,20 @@ impl LifecycleActs {
     }
 
     pub(super) async fn wake_locked(
-        &self, db: Db, tenancy: &Tenancy, failover: bool, kind: SeatKind, mut handed: Option<Handed>,
+        &self, db: Db, tenancy: &Tenancy, failover: bool, kind: SeatKind, handed: Option<Handed>,
     ) -> Result<Outcome> {
-        if keeps_writer(tenancy, failover) {
+        if keeps_writer(tenancy, failover || handed.is_some()) {
             let (_, _, standing) = self.heads.read_standing(db).await?;
             standing.require_not_resuming()?;
             return Ok(Outcome::Writing { db });
         }
         for _ in 0..WAKE_ATTEMPTS {
             let Some((version, place)) = self.heads.locate(db).await? else { return Ok(Outcome::Gone) };
-            let pinned = handed.take().filter(|handed| {
-                handed.version == version && matches!(place, Place::Writer(writer) if writer == handed.last_writer)
-            });
-            if pinned.is_none()
-                && let Wake::Answer(outcome) = decide::wake(&place, failover)
-            {
+            if let Some(handed) = handed {
+                if handed.version != version || !matches!(place, Place::Writer(writer) if writer == handed.last_writer) {
+                    return Err(Anomaly::from_code(HEAD_MOVED, "The handed-off Hot predecessor changed"));
+                }
+            } else if let Wake::Answer(outcome) = decide::wake(&place, failover) {
                 return Ok(outcome);
             }
             let (_, _, standing) = self.heads.read_standing(db).await?;
@@ -108,14 +98,17 @@ impl LifecycleActs {
             seat_grant(&standing, kind)?;
             // The seat opens what the standing admits: an erasure wake of a serving database seats a serving writer.
             let seated = seat_kind(&standing);
-            let seat = SealOp::Seat {
-                expected_version: version,
-                writer_epoch: standing_floor(&standing),
-                next_standing: standing,
+            let seat = match handed {
+                Some(handed) => SealOp::SeatHandoff { handed, next_standing: standing },
+                None => SealOp::Seat {
+                    expected_version: version,
+                    writer_epoch: standing_floor(&standing),
+                    next_standing: standing,
+                },
             };
             let outcome = match self.heads.apply_seal(db, seat).await {
                 Ok(outcome) => outcome,
-                Err(error) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => continue,
+                Err(error) if handed.is_none() && error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => continue,
                 Err(error) if error.is_not_here() => match place {
                     // The writer is alive (S1): its keepers refused the fence.
                     Place::Writer(writer) => return Ok(Outcome::Redirect { writer }),

@@ -137,7 +137,7 @@ impl HeadAuthority for QuietHeads {
     async fn run_hygiene(&self, _: Db) -> Result<()> { Ok(()) }
     async fn roll(&self, _: Db, _: Reopening) -> Result<Rolled> { Ok(Rolled::Kept) }
     async fn release(&self, _: Db) {}
-    async fn fence_for_move(&self, _: Db) -> Result<bool> { Ok(true) }
+    async fn fence_for_move(&self, _: Db) -> Result<Option<rtdb_cell::lifecycle::acts::Handed>> { Ok(None) }
 }
 
 fn deterministic<T>(f: impl FnOnce(rtdb_effects::Effects) -> std::pin::Pin<Box<dyn std::future::Future<Output = T>>>) -> T {

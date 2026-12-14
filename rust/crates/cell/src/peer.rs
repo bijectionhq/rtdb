@@ -108,12 +108,7 @@ pub fn advertised(bound: &NetAddress, host: Option<&str>) -> Result<String> {
 pub enum Request {
     /// Operator: a planned move of `db_id` to the node `to` (`Hot{me} → Hot{to}`), or without one a park.
     Move { db_id: DatabaseId, to: Option<String> },
-    /// A planned move's second half, from the old writer of the same pool once it stopped and fenced its segment:
-    /// seal the head to this node and serve. A seal installs only the sealer's own key, so the new writer seals.
-    Takeover { db_id: DatabaseId },
-    /// An adapter handoff's successor seal, from a node of the same pool: the old writer of `db_id` withdrew at head
-    /// version `handed` and replied `last_writer` and epoch `handed + 1`; seal the head to this node expecting `handed`
-    /// (`LifecycleActs::handoff`), and answer as an activation does.
+    /// Ask the successor to seal over the exact Hot head the source writer fenced.
     SealHandoff { db_id: DatabaseId, handed: u64, last_writer: [u8; 32] },
     /// Operator: drain this node, as `SIGTERM` does.
     Drain,
@@ -189,8 +184,8 @@ impl Answer {
 }
 
 /// Which pools may send which requests to a process of scope `own`, both of one cell. Operator tooling runs under a
-/// certificate of the cell's control pool, as the control process does. A takeover or handoff seal needs a peer of
-/// the receiver's own pool, which the receiver also finds in its pool's member registers.
+/// certificate of the cell's control pool, as the control process does.
+/// A handoff seal comes from the source writer in the receiver's own pool.
 /// Read followers send no cell acts.
 pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
     if peer.role == rtdb_identity::PoolRole::Follower {
@@ -200,7 +195,9 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
         return false;
     }
     match request {
-        Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Maintain { .. } | Request::RunScopeJob { .. } =>
+        Request::SealHandoff { last_writer, .. } =>
+            !own.is_control() && peer.scope.same_pool(own) && peer.key == *last_writer,
+        Request::Maintain { .. } | Request::RunScopeJob { .. } =>
             !own.is_control() && peer.scope.same_pool(own),
         Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)
         | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::CreateInstallation { .. }
@@ -679,10 +676,8 @@ mod tests {
     fn a_peer_certified_as_a_read_follower_sends_no_request() {
         let own = PoolAddress::new("cell-a", "pool-a").unwrap();
         let follower = Certified { role: rtdb_identity::PoolRole::Follower, ..certified("pool-a") };
-        let takeover = Request::Takeover { db_id: DatabaseId::from_log_number(7) };
-        assert!(admits(&own, &certified("pool-a"), &takeover));
-        assert!(!admits(&own, &follower, &takeover));
         let seal = Request::SealHandoff { db_id: DatabaseId::from_log_number(7), handed: 3, last_writer: [0; 32] };
+        assert!(admits(&own, &certified("pool-a"), &seal));
         assert!(!admits(&own, &follower, &seal));
         assert!(!admits(&own, &follower, &Request::RootsRotated { version: 1 }));
     }
@@ -706,14 +701,22 @@ mod tests {
     }
 
     #[test]
-    fn a_node_of_pool_a_is_refused_a_pool_b_takeover() {
+    fn a_handoff_requires_the_source_key_in_the_same_pool() {
         let pool_b = PoolAddress::new("cell-a", "pool-b").unwrap();
-        let takeover = Request::Takeover { db_id: DatabaseId::from_log_number(7) };
-        assert!(!admits(&pool_b, &certified("pool-a"), &takeover));
-        assert!(admits(&pool_b, &certified("pool-b"), &takeover));
         let seal = Request::SealHandoff { db_id: DatabaseId::from_log_number(7), handed: 3, last_writer: [0; 32] };
+        let other_writer = Certified { key: [1; 32], ..certified("pool-b") };
+        assert!(admits(&pool_b, &certified("pool-b"), &seal));
+        assert!(!admits(&pool_b, &other_writer, &seal));
         assert!(!admits(&pool_b, &certified("pool-a"), &seal));
         assert!(!admits(&pool_b, &certified(CONTROL_POOL), &seal), "the control plane writes no database");
+    }
+
+    #[tokio::test]
+    async fn a_retired_takeover_frame_is_malformed() {
+        let mut frame = Vec::new();
+        let retired = serde_json::json!({ "Takeover": { "db_id": DatabaseId::from_log_number(7) } });
+        write_frame(&mut frame, &retired).await.unwrap();
+        assert_eq!(read_frame::<Request>(&mut frame.as_slice()).await.unwrap_err().code, crate::errors::PEER_MALFORMED_FRAME);
     }
 
     #[test]

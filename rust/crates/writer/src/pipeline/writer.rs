@@ -86,7 +86,7 @@ enum Submission {
     #[cfg(test)]
     Inspect(Box<dyn FnOnce(&WriterCore) + Send>),
     Shutdown(Reply<()>),
-    FenceForMove(Reply<Lsn>),
+    FenceForMove(Reply<super::FencedForMove>),
     DrainFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<Lsn> },
     ResumeFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<()> },
     Flush(Reply<Option<LogPosition>>),
@@ -102,7 +102,7 @@ enum Submission {
 /// Bypasses the ordered queue so withdrawal runs before the next group is admitted.
 enum Control {
     Shutdown(Reply<()>),
-    FenceForMove(Reply<Lsn>),
+    FenceForMove(Reply<super::FencedForMove>),
     DrainFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<Lsn> },
 }
 
@@ -787,7 +787,7 @@ impl WriterHandle {
         self.control(Control::Shutdown).await
     }
 
-    pub async fn fence_for_move(&self) -> Result<Lsn> {
+    pub async fn fence_for_move(&self) -> Result<super::FencedForMove> {
         self.control(Control::FenceForMove).await
     }
 

@@ -102,9 +102,9 @@ impl HeadAuthority for Trace {
         self.events.lock().push("release".into());
     }
 
-    async fn fence_for_move(&self, _db: Db) -> Result<bool> {
+    async fn fence_for_move(&self, _db: Db) -> Result<Option<Handed>> {
         self.events.lock().push("fence-for-move".into());
-        Ok(true)
+        Ok(None)
     }
 
     async fn selected_drop(&self, _db: Db, version: u64) -> Result<DropEvidence> {
@@ -188,6 +188,7 @@ impl HeadAuthority for Trace {
                     return Err(resume_unsettled());
                 }
             }
+            SealOp::SeatHandoff { .. } => unreachable!("fixture exercises lifecycle desk transitions"),
             SealOp::Drop { expected_version, evidence } => {
                 assert_eq!(state.0, expected_version);
                 state.0 += 1;

@@ -13352,10 +13352,10 @@ class ShellTests(unittest.TestCase):
     def test_scoped_loss_and_fork_floors_read_the_destination_observation(self):
         for law, original, replacement in (
             ("waking a cold head passes its declared loss birth into seat acquisition",
-             "self.seal_hot(db, current.head.version, loss_predecessor).await", "self.seal_hot(db, current.head.version, None).await"),
+             "self.seal_hot(db, predecessor, loss_predecessor).await", "self.seal_hot(db, predecessor, None).await"),
             ("hot seal delegates directly to Seat::seal_hot",
-             "match rtdb_log::seat::Seat::seal_hot(&log, expected, loss_predecessor).await?",
-             "match log.seal(expected, next.clone()).await"),
+             "SeatPredecessor::Wake(_) => rtdb_log::seat::Seat::seal_hot(&log, expected, loss_predecessor).await?",
+             "SeatPredecessor::Wake(_) => log.seal(expected, next.clone()).await"),
             ("scoped Heads reads the signed fork or loss birth from the same observation",
              "head.fork_birth(&log.db).map_err(log_error)?", "None"),
             ("loss floor reads the signed SucceedsLoss birth for its recorded predecessor",
@@ -16681,6 +16681,23 @@ class ShellTests(unittest.TestCase):
              "}\n            yield first;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_private_handoff_fences_and_compares_the_same_predecessor(self):
+        for law, original, replacement in (
+            ("the source hands over its checked revision only after the keeper fence verifies",
+             "let version = super::seat::seat_version(&seat).await?;",
+             "let version = seat.log.head().await.map_err(rtdb_log::log_error)?.version;"),
+            ("handoff requires the authenticated source writer in the same pool",
+             "!own.is_control() && peer.scope.same_pool(own) && peer.key == *last_writer,",
+             "!own.is_control() && peer.scope.same_pool(own),"),
+            ("a handed predecessor can only use the exact keeper seal",
+             "SeatPredecessor::Handoff(_) => log.seal_hot_at(expected).await,",
+             "SeatPredecessor::Handoff(_) => log.seal(expected, next.clone()).await,"),
+            ("the keeper handoff seal compares the pinned revision without rebasing over annex edits",
+             "self.heads.seal(self.seal_envelope(expected, next)).await\n    }\n\n    pub(crate) async fn seal_roll",
+             "self.heads.seal(self.seal_envelope(observed.head.version, next)).await\n    }\n\n    pub(crate) async fn seal_roll"),
+        ):
+            self.check_rejected_replacements("membership", law, original, (replacement,))
 
     def test_declared_loss_waits_before_taking_either_turn_and_reuses_the_deadline(self):
         for law, original, replacement in (

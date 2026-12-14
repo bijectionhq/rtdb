@@ -5,7 +5,7 @@ use crate::due::{Disposition, DueSet};
 use rtdb_fold_persisted::durable_roots::{ColdImage, RootRef, publication::put_cold};
 use rtdb_log::{fenced_end, no_writer, scoped_head::RecordedCut};
 use rtdb_log::write_anomaly;
-use logkeeper_contract::{Digest32, Head, Lsn, Refusal, Versioned, WriteError};
+use logkeeper_contract::{Digest32, Head, HeadVersion, KeyDigest, Lsn, Refusal, Versioned, WriteError};
 use rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind};
 
 use super::{
@@ -29,6 +29,20 @@ pub struct ColdParked {
     pub due: DueSet,
     pub owes_maintenance: bool,
     pub(super) recorded: RecordedCut,
+}
+
+/// The checked Hot predecessor and recovered end of a confirmed voluntary fence.
+#[derive(Debug)]
+pub struct FencedForMove {
+    version: HeadVersion,
+    writer: KeyDigest,
+    end: Lsn,
+}
+
+impl FencedForMove {
+    pub fn version(&self) -> HeadVersion { self.version }
+    pub fn writer(&self) -> KeyDigest { self.writer }
+    pub fn end(&self) -> Lsn { self.end }
 }
 
 /// The control data selected by an exact writer Park.
@@ -122,17 +136,18 @@ impl SeatLifecycle<'_> {
     }
 
     /// Settles admitted writes and fences the segment.
-    /// The attachment withdraws on every outcome so the cell can recover the fence through the head.
-    pub async fn fence_for_move(&mut self) -> Result<Lsn> {
+    /// The attachment withdraws on every outcome.
+    pub async fn fence_for_move(&mut self) -> Result<FencedForMove> {
         let fenced = async {
             self.database.writes().settle_on_exit().await?;
             self.database.refresh().await?;
             self.database.authority()?;
             let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
+            let version = super::seat::seat_version(&seat).await?;
             seat.stand().mark_fenced();
             let (end, _) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
                 seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
-            Ok(end)
+            Ok(FencedForMove { version, writer: seat.segment().genesis.writer, end })
         }.await;
         self.database.seat.epoch = None;
         self.database.writes().withdraw_writer();

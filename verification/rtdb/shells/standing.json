@@ -52,7 +52,7 @@
         "rust/crates/cell/src/lifecycle/seats/wake.rs"
       ],
       "require": {
-        "Resume cannot complete using a different held grant or an old epoch": "matches!\\(next_standing, Standing::Live \\{ service: Service::Resuming \\{ \\.\\. \\}, \\.\\. \\}\\)\\s*&& \\(held\\.kind != kind \\|\\| held\\.grant != grant\\s*\\|\\| matches!\\(&committed, SealOutcome::Sealed \\{ version, writer_epoch: actual, \\.\\. \\}\\s*if \\*version != expected_version \\|\\| \\*actual < writer_epoch\\)\\)\\s*\\{\\s*return Err\\(log_error\\(Refusal::Busy\\)\\);"
+        "Resume cannot complete using a different held grant or an old epoch": "matches!\\(next_standing, Standing::Live \\{ service: Service::Resuming \\{ \\.\\. \\}, \\.\\. \\}\\)\\s*&& \\(held\\.kind != kind \\|\\| held\\.grant != grant\\s*\\|\\| matches!\\(&committed, SealOutcome::Sealed \\{ version, writer_epoch: actual, \\.\\. \\}\\s*if \\*version != expected\\.0 \\|\\| \\*actual < writer_epoch\\)\\)\\s*\\{\\s*return Err\\(log_error\\(Refusal::Busy\\)\\);"
       }
     }
   ]

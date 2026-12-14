@@ -42,7 +42,7 @@ pub mod restore;
 pub(crate) mod seat;
 pub use seat::Roll;
 mod park;
-pub use park::{ColdParked, ParkControl};
+pub use park::{ColdParked, FencedForMove, ParkControl};
 mod fresh;
 pub use fresh::ReadIndex;
 #[cfg(test)]

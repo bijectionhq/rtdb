@@ -1,4 +1,4 @@
-use std::{future::Future, sync::{Arc, Weak, atomic::{AtomicU64, Ordering}}, time::Duration};
+use std::{sync::{Arc, Weak, atomic::{AtomicU64, Ordering}}, time::Duration};
 
 use logkeeper_contract::{Head, HeadVersion, KeyDigest, Versioned};
 use rtdb_identity::Standing;
@@ -79,17 +79,7 @@ impl Drop for InUse {
 #[derive(Clone, Copy)]
 pub enum WakeKind {
     Demand,
-    Takeover,
     Erasure,
-}
-
-impl WakeKind {
-    async fn activation(self, writer_silent: impl Future<Output = bool>) -> Activation {
-        match self {
-            Self::Takeover => Activation::Failover,
-            Self::Demand | Self::Erasure => if writer_silent.await { Activation::Failover } else { Activation::Wake },
-        }
-    }
 }
 
 pub struct NodeServing {
@@ -173,9 +163,7 @@ impl NodeServing {
 
     pub(super) async fn wake_until(&self, db_id: DatabaseId, kind: WakeKind, budget: DispatchBudget) -> Result<(Verdict, Option<InUse>)> {
         let db = Db(db_id.uuid());
-        if matches!(kind, WakeKind::Demand | WakeKind::Erasure)
-            && budget.run(self.reads.attachment_access(db)).await.ok_or_else(dispatch_unavailable)??.is_hidden()
-        {
+        if budget.run(self.reads.attachment_access(db)).await.ok_or_else(dispatch_unavailable)??.is_hidden() {
             return Ok((self.departed_wake(db).await?, None));
         }
         self.wake_admitted(db_id, kind, budget).await
@@ -211,15 +199,15 @@ impl NodeServing {
         if self.presence.is_draining() || !self.standing.borrow().may_hold() { return Ok((Verdict::Redirect { to: None }, None)); }
         if let Some(verdict) = self.held_verdict(db_id, kind, budget).await { return verdict; }
 
-        let activation = kind.activation(self.writer_silent(db, budget)).await;
+        let failover = self.writer_silent(db, budget).await;
+        let activation = if failover { Activation::Failover } else { Activation::Wake };
         let admitted = match budget.run(self.admit(activation, db)).await.ok_or_else(dispatch_unavailable)? {
             Ok(admitted) => admitted,
             Err(cause) => return Ok((Verdict::Overloaded { dim: cause.dimension().into() }, None)),
         };
-        let failover = matches!(activation, Activation::Failover);
         let seat = match kind {
             WakeKind::Erasure => SeatKind::Erasure,
-            WakeKind::Demand | WakeKind::Takeover => SeatKind::Serving,
+            WakeKind::Demand => SeatKind::Serving,
         };
         if budget.expired() { return Err(dispatch_unavailable()); }
         let outcome = self.acts.wake(db, failover, seat).await;
@@ -228,23 +216,21 @@ impl NodeServing {
         answer
     }
 
-    /// An adapter handoff's successor seal (`LifecycleActs::handoff`): the old writer of `db_id` replied
-    /// `last_writer` and the epoch `handed + 1`, and withdrew; this node seals the head to itself expecting `handed`.
-    /// Admitted as a failover. A head that moved since the handoff answers as an activation would. A database held
-    /// here only for a transient erase answers `rtdb/suspended`.
+    /// Seats the successor at the predecessor pinned by the source writer.
+    /// A database held here for a transient erase answers `rtdb/suspended`.
     pub async fn seal_handoff(&self, db_id: DatabaseId, handed: HeadVersion, last_writer: KeyDigest) -> Result<(Verdict, Option<InUse>)> {
         let budget = DispatchBudget::standard();
         if self.presence.is_draining() || !self.standing.borrow().may_hold() { return Ok((Verdict::Redirect { to: None }, None)); }
         let db = Db(db_id.uuid());
-        if let Some(verdict) = self.held_verdict(db_id, WakeKind::Takeover, budget).await {
+        if let Some(verdict) = self.held_verdict(db_id, WakeKind::Demand, budget).await {
             return verdict;
         }
-        let admitted = match self.admit(Activation::Failover, db).await {
+        let admitted = match budget.run(self.admit(Activation::Failover, db)).await.ok_or_else(dispatch_unavailable)? {
             Ok(admitted) => admitted,
             Err(cause) => return Ok((Verdict::Overloaded { dim: cause.dimension().into() }, None)),
         };
         let outcome = self.acts.handoff(db, Handed { version: handed.0, last_writer }).await;
-        let answer = self.serving(db, WakeKind::Takeover, outcome, budget).await;
+        let answer = self.serving(db, WakeKind::Demand, outcome, budget).await;
         drop(admitted);
         answer
     }
@@ -794,15 +780,6 @@ async fn only_erases_can_hold_a_transient_seat_and_the_last_release_makes_it_due
     assert_eq!(holdings.next_due(), Some(deadline));
     assert!(holdings.leave(db, &second, now));
     assert_eq!(holdings.take_due(now), vec![db]);
-}
-
-#[cfg(test)]
-#[tokio::test]
-async fn planned_takeover_uses_recovery_admission_without_probing_the_writer() {
-    let do_not_probe = std::future::poll_fn(|_| panic!("a planned takeover already fenced the old writer"));
-    assert!(matches!(WakeKind::Takeover.activation(do_not_probe).await, Activation::Failover));
-    assert!(matches!(WakeKind::Demand.activation(std::future::ready(false)).await, Activation::Wake));
-    assert!(matches!(WakeKind::Demand.activation(std::future::ready(true)).await, Activation::Failover));
 }
 
 #[cfg(test)]

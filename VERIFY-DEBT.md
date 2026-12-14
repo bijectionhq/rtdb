@@ -7530,7 +7530,7 @@ Rust regressions and the new static mutation control are written and remain unru
   Run `cargo test --locked -p rtdb-cell --lib recovery_membership_reads_spend_the_same_caller_budget`.
   Qualify a timeout during the Home census, a timeout on an enrollment continuation after a settled first page, and retry under the original rebuild identity.
 - pc-d37 Mover dispatch.
-  Run `cargo test --locked -p rtdb-cell --lib legacy_takeover_and_maintenance_frames_require_the_selected_live_writer`.
+  Run `cargo test --locked -p rtdb-cell --lib handoff_and_maintenance_frames_require_the_selected_live_writer`.
   Qualify both Mover callers with a substituted same-pool member and equality at the selected lease and publication cutoffs after TLS.
 - pc-d37 cold dispatch and the caller deadline.
   Run `cargo test --locked -p rtdb-cell --lib admitted_dispatch_uses_an_exact_advertisement_before_publication`, `cargo test --locked -p rtdb-cell --lib a_late_dispatch_waiter_can_start_a_fresh_probe_within_its_own_budget`, `cargo test --locked -p rtdb-cell --lib a_first_create_probes_while_preserving_a_stalled_summary_read`, `cargo test --locked -p rtdb-cell --lib membership_and_successive_retry_delays_spend_the_same_dispatch_budget` and `cargo test --locked -p rtdb-cell --lib a_lost_dispatch_reply_reopens_the_matching_original_receipt`.
@@ -7709,3 +7709,9 @@ Rust regressions and the new static mutation control are written and remain unru
 - Run `cargo test --locked -p rtdb-maintenance a_buffered_job_checks_the_channel_before_dispatch_and_again_before_reply`, `cargo test --locked -p rtdb-read-tiers read_tiers_fills_verified_peer_copy_and_rejects_corrupt_peer_copy` and `cargo test --locked -p rtdb-unit-store --test read_tiers`.
 - Qualify worker and cache mutual TLS in the one-cell run, including a follower certificate, a shorter presented intermediate, certificate renewal across an idle cache connection, a worker address change while TLS waits, and a cache process change with the same cache lifetime and address before checkout and during a request.
 - Run `ShellTests.test_member_services_require_exact_live_channels` for the written wrong scope, wrong process or key, cutoff equality, cache checkout and buffered dispatch or release mutations.
+
+## PC-D37 Wave 4 · private handoff hard cut
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib a_retired_takeover_frame_is_malformed`, `cargo test --locked -p rtdb-cell --lib a_handoff_requires_the_source_key_in_the_same_pool` and `cargo test --locked -p rtdb-cell --lib handoff_and_maintenance_frames_require_the_selected_live_writer`.
+- Run `cargo test --locked -p rtdb-writer --lib the_actor_fences_a_move_at_its_settled_end`, `cargo test --locked -p rtdb-host --features hosted --test cell a_planned_handoff_fences_first` and `cargo test --locked -p rtdb-host --features hosted --test cell a_delayed_handoff_cannot_seat_over_an_annex_revision`.
+- Qualify a lost source fence reply, a lost successor reply, a head change between the successor's read and keeper compare, and the written exact-handoff source mutations.

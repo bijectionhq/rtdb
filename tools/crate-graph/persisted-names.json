@@ -1042,7 +1042,6 @@
    "rtdb.multi/move-domain",
    "rtdb.multi/move-in-flight",
    "rtdb.multi/move-owner-unended",
-   "rtdb.multi/move-segment",
    "rtdb.multi/move-to",
    "rtdb.multi/move-unbound",
    "rtdb.multi/no-node",
@@ -9731,7 +9730,6 @@
    "Request::RunScopeJob",
    "Request::SealHandoff",
    "Request::SucceedRoute",
-   "Request::Takeover",
    "Request::accept_quarantine",
    "Request::create",
    "Request::declare_loss",
@@ -16068,6 +16066,13 @@
     "key.prefix placed-reclaim/"
    ],
    "reason": "Fork staging moves to its typed domain register family after old workers and attempts drain."
+  },
+  {
+   "names": [
+    "error.code rtdb.multi/move-segment",
+    "serde.variant Request::Takeover"
+   ],
+   "reason": "PC-D37 owner-approved zero-user hard cut retires the private Cell JSON Takeover arm and removes the fallback fence error. Planned transfer uses the existing exact SealHandoff request."
   }
  ]
 }
