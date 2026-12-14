@@ -23,13 +23,8 @@ pub fn local_services(
         execution_observer: None,
         tracer: None,
         scan_fragmenter: None,
-        side_indexes: Arc::new(rtdb_query::SideIndexes::new([
-            rtdb_search::search_plugin(),
-            rtdb_host::node_assembly::default_side_indexes().unwrap()
-                .get(&rtdb_format::vector_index_spec::VECTOR_KIND).unwrap().clone(),
-            rtdb_ordered_index::ordered_index_plugin(),
-        ]).expect("built-in side-index plug-ins have distinct KindIds")
-            .with_functions(rtdb_host::node_assembly::default_function_catalog().unwrap())),
+        side_indexes: rtdb_host::node_assembly::default_side_indexes()
+            .expect("built-in side-index plug-ins have distinct KindIds"),
     }
 }
 

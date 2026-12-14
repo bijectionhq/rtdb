@@ -263,10 +263,9 @@ async fn query_ticket_keeps_an_empty_cut_and_the_original_clock() {
     let mut client = Client::connect(&running.server, Some(&basic)).await;
     let clock = client.info("SELECT CURRENT_TIMESTAMP(6) AS held_clock", None).await;
     let before = client.redeem(&clock).await;
-    let query = "SELECT count(*) AS n FROM information_schema.tables \
-        WHERE table_schema = 'public' AND table_name = 'docs'";
+    let query = "SELECT count(*) AS n FROM xt.indexes WHERE name = 'ticket_docs_n'";
     let empty = client.info(query, None).await;
-    client.update("INSERT INTO docs (_id,n) VALUES (1,10)", None).await;
+    client.update("CREATE INDEX ticket_docs_n ON docs (n)", None).await;
     let replayed = client.redeem(&clock).await;
     assert_eq!(before, replayed);
     assert_eq!(integer(&client.redeem(&empty).await[0], 0, 0), 0);
