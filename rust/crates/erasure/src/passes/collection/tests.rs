@@ -424,6 +424,7 @@ async fn a_child_disposal_can_resume_after_removing_its_lineage_and_birth() {
     let (cell, store) = fixture();
     let store = store.as_ref();
     let collection = CollectionRecords::new(store);
+    lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
     lineage::record_child(store, DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }, None).await.unwrap();
     lineage_secrets::write_birth(store, CHILD, DATABASE).await.unwrap();
     collection.write_tombstone(CHILD, Some(DATABASE), DisposalEnd::Unborn).await.unwrap();
