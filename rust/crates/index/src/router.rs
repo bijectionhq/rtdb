@@ -4,7 +4,12 @@ use std::{cmp::Ordering, collections::{BTreeMap, BinaryHeap}};
 
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, order::TotalF64};
 
-use super::projection::{MAX_DIMENSIONS, VectorRouting};
+use super::{
+    encoding::take,
+    generation::{RouterGeneration, RouterGenerationState},
+    projection::{MAX_DIMENSIONS, VectorRouting},
+    section::SectionKey,
+};
 
 const MAGIC: &[u8] = b"RTDBROUTER\x01";
 const MIN_LEAF: usize = 64;
@@ -50,7 +55,7 @@ impl RouterModel {
         points.sort_unstable_by(|left, right| compare_vector(left, right));
         let ratio = population.len() / MIN_LEAF;
         let depth = (ratio.ilog2() as usize).div_ceil(2).min(MAX_DEPTH);
-        let root = Node::train(points.clone(), depth);
+        let root = Node::train(points, depth);
         if matches!(root, Node::Leaf { .. }) { return Ok(None); }
         Ok(Some(Self { dimensions, root }))
     }
@@ -351,14 +356,42 @@ fn finite(bytes: &mut &[u8]) -> Option<f64> {
     value.is_finite().then_some(value)
 }
 
-fn take<const N: usize>(bytes: &mut &[u8]) -> Option<[u8; N]> {
-    let (part, rest) = bytes.split_at_checked(N)?;
-    *bytes = rest;
-    part.try_into().ok()
-}
-
 fn invalid_model() -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_PROJECTION, "The learned router model has invalid dimensions, samples or cells")
+}
+
+/// A learned model as signed section derivation sees it at one captured basis.
+#[derive(Clone)]
+pub struct CommittedRouter {
+    pub generation: RouterGeneration,
+    pub model: RouterModel,
+    pub calibration: Option<RouterCalibration>,
+    /// The database whose owner measured `calibration` on its own rows (SHARD-v2 R57 §3: calibration is per owner). A
+    /// calibration another database measured reached this one with a handoff's copy of the model row: it seeds this owner's
+    /// routing until the owner publishes its own, and never stands for it. `None` for a calibration recorded before the field,
+    /// which only the database that holds it measured.
+    pub calibrated_in: Option<[u8; 16]>,
+    pub lifecycle_time: rtdb_value::timestamp::Timestamp,
+    pub key: SectionKey,
+}
+
+impl CommittedRouter {
+    /// Whether this router's calibration is the one `database` measured itself: what its owner's maintenance looks for before
+    /// it measures, and what a seeded copy is not.
+    pub fn calibrated_by(&self, database: [u8; 16]) -> bool {
+        self.calibration.is_some() && self.calibrated_in.is_none_or(|measured| measured == database)
+    }
+
+    pub fn activation(&self) -> Option<Version> {
+        match self.generation.state() {
+            RouterGenerationState::Active { activated_at } => Some(activated_at),
+            RouterGenerationState::Staged | RouterGenerationState::Tainted { .. } | RouterGenerationState::Retired { .. } => None,
+        }
+    }
+}
+
+pub fn invalid_record() -> Anomaly {
+    Anomaly::from_code(crate::errors::CORRUPT_SECTION, "An index router has an invalid committed row")
 }
 
 #[cfg(test)]
@@ -437,39 +470,4 @@ mod tests {
             assert!(bound <= 1.0 - dot(&query, &normalized(&point).unwrap()));
         }
     }
-}
-
-use super::{generation::{RouterGeneration, RouterGenerationState}, section::SectionKey};
-/// A learned model as signed section derivation sees it at one captured basis.
-#[derive(Clone)]
-pub struct CommittedRouter {
-    pub generation: RouterGeneration,
-    pub model: RouterModel,
-    pub calibration: Option<RouterCalibration>,
-    /// The database whose owner measured `calibration` on its own rows (SHARD-v2 R57 §3: calibration is per owner). A
-    /// calibration another database measured reached this one with a handoff's copy of the model row: it seeds this owner's
-    /// routing until the owner publishes its own, and never stands for it. `None` for a calibration recorded before the field,
-    /// which only the database that holds it measured.
-    pub calibrated_in: Option<[u8; 16]>,
-    pub lifecycle_time: rtdb_value::timestamp::Timestamp,
-    pub key: SectionKey,
-}
-
-impl CommittedRouter {
-    /// Whether this router's calibration is the one `database` measured itself: what its owner's maintenance looks for before
-    /// it measures, and what a seeded copy is not.
-    pub fn calibrated_by(&self, database: [u8; 16]) -> bool {
-        self.calibration.is_some() && self.calibrated_in.is_none_or(|measured| measured == database)
-    }
-
-    pub fn activation(&self) -> Option<Version> {
-        match self.generation.state() {
-            RouterGenerationState::Active { activated_at } => Some(activated_at),
-            RouterGenerationState::Staged | RouterGenerationState::Tainted { .. } | RouterGenerationState::Retired { .. } => None,
-        }
-    }
-}
-
-pub fn invalid_record() -> Anomaly {
-    Anomaly::from_code(crate::errors::CORRUPT_SECTION, "An index router has an invalid committed row")
 }

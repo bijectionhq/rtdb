@@ -7,6 +7,7 @@ use rtdb_text::Analyzer;
 use rtdb_value::{error::{Anomaly, Result}, time::RowVersion};
 use sha2::{Digest as _, Sha256};
 
+use super::encoding::hash_field;
 use super::section::{Sign, SignedEntry, Summary};
 use super::spatial::SpatialImage;
 use serde::{Deserialize, Serialize};
@@ -273,10 +274,6 @@ impl Projection {
     /// The digest of the projection's identity: two projections with one digest derive the same entries from every row
     /// version. A generation is named by it.
     pub fn identity(&self) -> [u8; 32] {
-        fn text(digest: &mut Sha256, value: &str) {
-            digest.update((value.len() as u64).to_be_bytes());
-            digest.update(value.as_bytes());
-        }
         let mut digest = Sha256::new_with_prefix(b"rtdb.index.v1/projection\0");
         match &self.kind {
             Kind::Ordered(ordered) => {
@@ -292,23 +289,23 @@ impl Projection {
                 }]);
                 let columns = ordered.columns();
                 digest.update((columns.len() as u64).to_be_bytes());
-                for column in columns { text(&mut digest, column); }
-                if let Ordered::TotalClearance { column, .. } = ordered { text(&mut digest, column); }
+                for column in columns { hash_field(&mut digest, column); }
+                if let Ordered::TotalClearance { column, .. } = ordered { hash_field(&mut digest, column); }
             }
             Kind::Text { column, analyzer } | Kind::SqlText { column, analyzer } => {
                 digest.update([2]);
-                text(&mut digest, column);
-                text(&mut digest, analyzer.name());
+                hash_field(&mut digest, column);
+                hash_field(&mut digest, analyzer.name());
                 digest.update(rtdb_text::ANALYZER_VERSION.to_be_bytes());
             }
             Kind::Spatial { column, .. } => {
                 digest.update([3]);
-                text(&mut digest, column);
-                text(&mut digest, rtdb_geometry::cells::RECIPE);
+                hash_field(&mut digest, column);
+                hash_field(&mut digest, rtdb_geometry::cells::RECIPE);
             }
             Kind::Vector { column, dimensions, router, .. } => {
                 digest.update([4]);
-                text(&mut digest, column);
+                hash_field(&mut digest, column);
                 digest.update(dimensions.to_be_bytes());
                 let RouterScheme::LearnedPerPlace = router;
                 digest.update(VECTOR_RECIPE);
@@ -316,10 +313,10 @@ impl Projection {
         }
         for fields in [&self.filters, &self.partitions] {
             digest.update((fields.len() as u64).to_be_bytes());
-            for field in fields { text(&mut digest, field); }
+            for field in fields { hash_field(&mut digest, field); }
         }
         digest.update((self.sums.len() as u64).to_be_bytes());
-        for sum in &self.sums { text(&mut digest, sum.name()); }
+        for sum in &self.sums { hash_field(&mut digest, sum.name()); }
         if self.sums.iter().any(|sum| matches!(sum, SumColumn::Decimal { .. })) {
             digest.update(b"rtdb.index.v1/decimal-sums\0");
             for sum in &self.sums {
@@ -347,7 +344,7 @@ impl Projection {
             }
             Kind::Vector { encoding: VectorEncoding::Typed { model: Some(model) }, .. } => {
                 let mut named = Sha256::new_with_prefix(b"rtdb.index.v1/embedding-model\0").chain_update(declared);
-                text(&mut named, model);
+                hash_field(&mut named, model);
                 named.finalize().into()
             }
             Kind::Ordered(_) | Kind::Text { .. } | Kind::Spatial { encoding: SpatialEncoding::TypedPoint, .. }

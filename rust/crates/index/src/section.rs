@@ -20,7 +20,7 @@ use rtdb_value::index_key::{KeyRange, split_ordered_place};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use sha2::{Digest, Sha256};
 
-use super::projection::VersionId;
+use super::{encoding::take, projection::VersionId};
 
 /// Which head section and which segment sections hold an index's entries: the table, the projection's identity
 /// ([`super::projection::Projection::identity`]) and the generation of the table the entries were
@@ -332,23 +332,23 @@ impl Section {
     /// another format tag, a truncated or trailing entry, or entries out of order.
     pub fn decode(bytes: &[u8]) -> Result<Section> {
         let mut rest = bytes.strip_prefix(SECTION_FORMAT.as_slice()).ok_or_else(|| corrupt("An index section has another format"))?;
-        let count = u64::from_be_bytes(take::<8>(&mut rest)?);
+        let count = u64::from_be_bytes(take_entry::<8>(&mut rest)?);
         let mut entries = Vec::with_capacity(usize::try_from(count).unwrap_or(0).min(rest.len() / 64));
         for _ in 0..count {
             let key = take_bytes(&mut rest)?;
-            let version = VersionId::decode(&take::<{ VersionId::ENCODED }>(&mut rest)?);
-            let at = u64::from_be_bytes(take::<8>(&mut rest)?);
-            let time = i64::from_be_bytes(take::<8>(&mut rest)?);
-            let sign = match take::<1>(&mut rest)? {
+            let version = VersionId::decode(&take_entry::<{ VersionId::ENCODED }>(&mut rest)?);
+            let at = u64::from_be_bytes(take_entry::<8>(&mut rest)?);
+            let time = i64::from_be_bytes(take_entry::<8>(&mut rest)?);
+            let sign = match take_entry::<1>(&mut rest)? {
                 [0] => Sign::Minus,
                 [1] => Sign::Plus,
                 _ => return Err(corrupt("An index entry has no sign")),
             };
             let payload = take_bytes(&mut rest)?;
-            let rows = i64::from_be_bytes(take::<8>(&mut rest)?);
-            let length = i64::from_be_bytes(take::<8>(&mut rest)?);
-            let width = u32::from_be_bytes(take::<4>(&mut rest)?);
-            let sums = (0..width).map(|_| take::<16>(&mut rest).map(i128::from_be_bytes)).collect::<Result<Vec<_>>>()?;
+            let rows = i64::from_be_bytes(take_entry::<8>(&mut rest)?);
+            let length = i64::from_be_bytes(take_entry::<8>(&mut rest)?);
+            let width = u32::from_be_bytes(take_entry::<4>(&mut rest)?);
+            let sums = (0..width).map(|_| take_entry::<16>(&mut rest).map(i128::from_be_bytes)).collect::<Result<Vec<_>>>()?;
             entries.push(SignedEntry { key, version, at, time, sign, payload, summary: Summary { rows, length, sums } });
         }
         if !rest.is_empty() { return Err(corrupt("An index section has bytes past its last entry")); }
@@ -490,14 +490,12 @@ const SECTION_FORMAT: &[u8; 8] = b"rtdbix\x00\x02";
 
 fn corrupt(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::CORRUPT_SECTION, message) }
 
-fn take<const N: usize>(rest: &mut &[u8]) -> Result<[u8; N]> {
-    let (head, tail) = rest.split_at_checked(N).ok_or_else(|| corrupt("An index section ends inside an entry"))?;
-    *rest = tail;
-    Ok(head.try_into().unwrap_or([0; N]))
+fn take_entry<const N: usize>(rest: &mut &[u8]) -> Result<[u8; N]> {
+    take(rest).ok_or_else(|| corrupt("An index section ends inside an entry"))
 }
 
 fn take_bytes(rest: &mut &[u8]) -> Result<Vec<u8>> {
-    let length = usize::try_from(u32::from_be_bytes(take::<4>(rest)?)).map_err(|_| corrupt("An index field is too long"))?;
+    let length = usize::try_from(u32::from_be_bytes(take_entry::<4>(rest)?)).map_err(|_| corrupt("An index field is too long"))?;
     let (head, tail) = rest.split_at_checked(length).ok_or_else(|| corrupt("An index section ends inside an entry"))?;
     *rest = tail;
     Ok(head.to_vec())

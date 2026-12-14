@@ -6,7 +6,7 @@ use rtdb_value::index_key::{ordered_field, ordered_place};
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, id::TableRef};
 use serde::{Deserialize, Serialize};
 
-use super::{projection::{Kind as ProjectionKind, Ordered, Projection, RowImage, SumColumn}, section::Summary};
+use super::{encoding::hash_field, projection::{Kind as ProjectionKind, Ordered, Projection, RowImage, SumColumn}, section::Summary};
 
 /// What data the table's erasable units cover.
 /// A typed row with whole-row unit membership covers every application column.
@@ -155,17 +155,13 @@ impl KeptEvent {
     /// the ending's `ended_at` and `owner`.
     pub fn id(&self) -> [u8; 32] {
         use sha2::{Digest, Sha256};
-        fn field(digest: &mut Sha256, bytes: &[u8]) {
-            digest.update((bytes.len() as u64).to_be_bytes());
-            digest.update(bytes);
-        }
         let mut digest = Sha256::new_with_prefix(b"rtdb.kept/event/v2\0");
         digest.update(self.database);
-        field(&mut digest, self.table.schema.as_bytes());
-        field(&mut digest, self.table.table.as_bytes());
+        hash_field(&mut digest, &self.table.schema);
+        hash_field(&mut digest, &self.table.table);
         digest.update(self.generation.to_be_bytes());
         digest.update(self.projection);
-        field(&mut digest, &self.place);
+        hash_field(&mut digest, &self.place);
         digest.update(self.row);
         digest.update(self.version.0.to_be_bytes());
         digest.update(self.version.1.to_be_bytes());

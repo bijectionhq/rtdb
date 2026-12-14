@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 pub mod derive;
+mod encoding;
 pub mod errors;
 pub mod footprint;
 pub mod generation;
