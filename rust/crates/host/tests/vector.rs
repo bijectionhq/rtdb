@@ -102,18 +102,21 @@ async fn vector_index_definitions_require_their_options_and_show_in_the_catalog(
     placed.compact_all("rtdb").await;
     commit(&mut session, declaration).await;
     commit(&mut session, "CREATE VECTOR INDEX IF NOT EXISTS vecs_embedding ON vecs (embedding) WITH (dimensions = 2, method = 'ivf', recall = 0.5)").await;
-    let definition = rows(session.query_sql("SELECT table, name, kind, columns, partition_columns, options FROM xt.indexes WHERE name = 'vecs_embedding'", vec![]).await.unwrap()).await;
+    let definition = rows(session.query_sql("SELECT \"table\", name, kind, columns, partition_columns, options FROM xt.indexes WHERE name = 'vecs_embedding'", vec![]).await.unwrap()).await;
     assert_eq!(definition.len(), 1);
-    assert_eq!(definition[0][0], Value::Utf8("public.vecs".into()));
+    assert_eq!(definition[0][0], Value::Utf8("public/vecs".into()));
     assert_eq!(definition[0][1], Value::Utf8("vecs_embedding".into()));
     assert_eq!(definition[0][2], Value::Utf8("vector".into()));
     assert_eq!(definition[0][3], Value::list(vec![Value::Utf8("embedding".into())]));
     assert_eq!(definition[0][4], Value::list(vec![Value::Utf8("label".into())]));
-    assert_eq!(definition[0][5], Value::Struct(rtdb_value::ordered::StructFields::from([
-        ("dimensions".into(), Value::Utf8("2".into())),
-        ("method".into(), Value::Utf8("ivf".into())),
-        ("recall".into(), Value::Utf8("0.95".into())),
-    ])), "IF NOT EXISTS leaves the first definition");
+    assert_eq!(definition[0][5], Value::Map {
+        entries: vec![
+            (Value::Utf8("dimensions".into()), Value::Utf8("2".into())),
+            (Value::Utf8("method".into()), Value::Utf8("ivf".into())),
+            (Value::Utf8("recall".into()), Value::Utf8("0.95".into())),
+        ],
+        sorted: false,
+    }, "IF NOT EXISTS leaves the first definition");
     commit(&mut session, "DROP VECTOR INDEX vecs_embedding").await;
     assert!(rows(session.query_sql("SELECT name FROM xt.indexes WHERE kind = 'vector'", vec![]).await.unwrap()).await.is_empty());
     drop(session);

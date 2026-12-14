@@ -155,9 +155,9 @@ async fn search_index_definitions_are_catalog_declarations_in_xt_indexes() {
     let mut session = node.session("rtdb", authz::catalog_principal(node.memory()).await).unwrap();
     let created = session.state_mut().execute_tx(vec![sql("CREATE SEARCH INDEX docs_text ON docs (title, body)").into()], AutonomousTxOptions::default()).await.unwrap();
     assert!(created.committed());
-    let definitions = "SELECT table, name, kind, columns, generation FROM xt.indexes WHERE kind = 'search'";
+    let definitions = "SELECT \"table\", name, kind, columns, generation FROM xt.indexes WHERE kind = 'search'";
     assert_eq!(rows(session.query_sql(definitions, vec![]).await.unwrap()).await, [vec![
-        Value::Utf8("public.docs".into()),
+        Value::Utf8("public/docs".into()),
         Value::Utf8("docs_text".into()),
         Value::Utf8("search".into()),
         Value::list(vec![Value::Utf8("title".into()), Value::Utf8("body".into())]),
@@ -173,18 +173,24 @@ async fn search_index_definitions_are_catalog_declarations_in_xt_indexes() {
     let now_rows = rows(session.query_sql("SELECT name, options FROM xt.indexes WHERE name = 'docs_now'", vec![]).await.unwrap()).await;
     assert_eq!(now_rows.len(), 1);
     assert_eq!(now_rows[0][0], Value::Utf8("docs_now".into()));
-    assert_eq!(now_rows[0][1], Value::Struct(rtdb_value::ordered::StructFields::from([
-        ("analyzer".into(), Value::Utf8("simple".into())),
-        ("history".into(), Value::Utf8("false".into())),
-    ])));
+    assert_eq!(now_rows[0][1], Value::Map {
+        entries: vec![
+            (Value::Utf8("analyzer".into()), Value::Utf8("simple".into())),
+            (Value::Utf8("history".into()), Value::Utf8("false".into())),
+        ],
+        sorted: false,
+    });
     assert!(session.state_mut().execute_tx(vec![sql("CREATE SEARCH INDEX docs_stemmed ON docs (body) WITH (analyzer = 'english_stop', history = false)").into()], AutonomousTxOptions::default()).await.unwrap().committed());
     let stemmed = rows(session.query_sql("SELECT name, options FROM xt.indexes WHERE name = 'docs_stemmed'", vec![]).await.unwrap()).await;
     assert_eq!(stemmed.len(), 1);
     assert_eq!(stemmed[0][0], Value::Utf8("docs_stemmed".into()));
-    assert_eq!(stemmed[0][1], Value::Struct(rtdb_value::ordered::StructFields::from([
-        ("analyzer".into(), Value::Utf8("english_stop".into())),
-        ("history".into(), Value::Utf8("false".into())),
-    ])));
+    assert_eq!(stemmed[0][1], Value::Map {
+        entries: vec![
+            (Value::Utf8("analyzer".into()), Value::Utf8("english_stop".into())),
+            (Value::Utf8("history".into()), Value::Utf8("false".into())),
+        ],
+        sorted: false,
+    });
     for invalid in ["CREATE SEARCH INDEX docs_text ON docs ()",
         "CREATE SEARCH INDEX docs_text ON docs (body) WITH (analyzer = 'klingon')", "CREATE SEARCH INDEX docs_text ON docs (body) WITH (analyzer = english)",
         "CREATE SEARCH INDEX docs_text ON docs (body) WITH (analyzer = 'english', analyzer = 'french')", "CREATE SEARCH INDEX docs_text ON docs (_id)", "CREATE SEARCH INDEX docs_text ON docs (body, body)", "DROP SEARCH INDEX",
