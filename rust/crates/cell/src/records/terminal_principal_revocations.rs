@@ -1,7 +1,8 @@
 //! Cell Control's permanent trust facts, keyed by authenticated Submit principal.
 
-use std::{collections::BTreeSet, num::NonZeroUsize};
+use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, sync::Arc};
 
+use parking_lot::Mutex;
 use rtdb_blob::{ChildCursor, ChildRequest, ChildTail};
 use rtdb_value::{
     error::{Anomaly, Result}, hash::Digest, ordered_hex::hex_bytes,
@@ -12,6 +13,30 @@ use uuid::Uuid;
 use super::{CasOutcome, Cell, ControlFamily, ControlRecords, Register, RegisterKey, RegisterPrefix};
 
 const PAGE_LIMIT: NonZeroUsize = NonZeroUsize::new(1_000).unwrap();
+
+/// Passive observations held by one register assembly, separately for each cell.
+#[derive(Default)]
+pub(crate) struct AcceptedRevocations {
+    cells: Mutex<BTreeMap<String, Arc<PrincipalRevocations>>>,
+}
+
+impl AcceptedRevocations {
+    fn accept(&self, observed: PrincipalRevocations) -> Result<Arc<PrincipalRevocations>> {
+        let mut cells = self.cells.lock();
+        if let Some(accepted) = cells.get(observed.cell()) {
+            if !observed.covers(accepted) {
+                return Err(unavailable("The terminal revocation snapshot lost an accepted row"));
+            }
+            if accepted.rows().len() == observed.rows().len() {
+                return Ok(Arc::clone(accepted));
+            }
+        }
+        let cell = observed.cell().to_owned();
+        let observed = Arc::new(observed);
+        cells.insert(cell, Arc::clone(&observed));
+        Ok(observed)
+    }
+}
 
 impl ControlRecords {
     fn revocations(&self) -> Register<TerminalPrincipalRevocation> {
@@ -30,8 +55,8 @@ impl ControlRecords {
 
     /// Two complete strong scans of the create-only prefix agree at the boundary between the scans.
     /// The immutable rows may be read after that boundary.
-    pub async fn terminal_principal_revocations(&self, cell: &Cell) -> Result<PrincipalRevocations> {
-        tokio::time::timeout(crate::control::ACT_TIMEOUT, async {
+    pub async fn terminal_principal_revocations(&self, cell: &Cell) -> Result<Arc<PrincipalRevocations>> {
+        let rows: Result<PrincipalRevocations> = tokio::time::timeout(crate::control::ACT_TIMEOUT, async {
             let register = self.revocations();
             let prefix = register.prefix(cell.as_str(), &[])?;
             let keys = scan(&register, &prefix).await?;
@@ -44,7 +69,8 @@ impl ControlRecords {
                 rows.observe(read_revocation(&register, cell, &key).await?)?;
             }
             Ok(rows)
-        }).await.map_err(|_| unavailable("The terminal revocation snapshot exceeded its deadline"))?
+        }).await.map_err(|_| unavailable("The terminal revocation snapshot exceeded its deadline"))?;
+        self.revocation_observations.accept(rows?)
     }
 }
 
@@ -93,7 +119,7 @@ async fn read_revocation(
 
 #[async_trait::async_trait]
 impl rtdb_writer::PrincipalRevocationReader for ControlRecords {
-    async fn read_principal_revocations(&self, cell: &Cell) -> Result<PrincipalRevocations> {
+    async fn read_principal_revocations(&self, cell: &Cell) -> Result<Arc<PrincipalRevocations>> {
         self.terminal_principal_revocations(cell).await
     }
 }
@@ -108,8 +134,6 @@ fn unavailable(message: impl Into<String>) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use rtdb_blob::{StorageRoot, faulty::Faulty, memory::MemoryBlobStore};
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
     use rtdb_store::register::RegisterStore;
@@ -186,6 +210,29 @@ mod tests {
         let separate = control.revoke_principal(&other, [2; 32]).await.unwrap();
         assert!(control.terminal_principal_revocations(&cell).await.unwrap().rows().eq([&earlier, &first]));
         assert!(control.terminal_principal_revocations(&other).await.unwrap().rows().eq([&separate]));
+    }
+
+    #[test]
+    fn delayed_or_conflicting_terminal_snapshots_cannot_replace_the_latest_observation() {
+        let cell = "cell-one";
+        let snapshot = |rows: &[(u8, u128)]| {
+            let mut observed = PrincipalRevocations::empty(cell.into());
+            for &(principal, id) in rows {
+                observed.observe(TerminalPrincipalRevocation::new(cell.into(), [principal; 32], Uuid::from_u128(id)).unwrap())
+                    .unwrap();
+            }
+            observed
+        };
+        let snapshots = AcceptedRevocations::default();
+        let initial = snapshot(&[(1, 200)]);
+        snapshots.accept(initial.clone()).unwrap();
+
+        let advanced = snapshot(&[(1, 200), (2, 100)]);
+        let accepted = snapshots.accept(advanced.clone()).unwrap();
+        for invalid in [initial, snapshot(&[(2, 100), (3, 300)]), snapshot(&[(1, 200), (2, 999)])] {
+            assert_eq!(snapshots.accept(invalid).unwrap_err().code, rtdb_store::errors::STORE);
+        }
+        assert!(Arc::ptr_eq(&accepted, &snapshots.accept(advanced).unwrap()));
     }
 
     #[tokio::test]

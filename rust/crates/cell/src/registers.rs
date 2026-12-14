@@ -26,6 +26,7 @@ pub fn ring_position(key: &str) -> String {
 #[derive(Clone)]
 pub struct Registers {
     shared: SharedRegisters,
+    revocation_observations: Arc<crate::records::AcceptedRevocations>,
     timer_maps: Arc<crate::due_queue::DueBucketMaps>,
     timer_notices: Arc<crate::due_runner::LocalTimerNotices>,
     route_appender: Option<Arc<crate::records::RouteAppends>>,
@@ -38,7 +39,10 @@ impl Registers {
     pub fn in_memory() -> Self { Self::on(SharedRegisters::in_memory()) }
 
     fn on(shared: SharedRegisters) -> Self {
-        Self { shared, timer_maps: Arc::default(), timer_notices: Arc::default(), route_appender: None }
+        Self {
+            shared, revocation_observations: Arc::default(),
+            timer_maps: Arc::default(), timer_notices: Arc::default(), route_appender: None,
+        }
     }
 
     pub fn shared(&self) -> &SharedRegisters { &self.shared }
@@ -49,7 +53,8 @@ impl Registers {
     }
 
     pub fn control_records(&self) -> crate::records::ControlRecords {
-        let records = crate::records::ControlRecords::on(self.shared.objects().clone());
+        let records = crate::records::ControlRecords::on(self.shared.objects().clone())
+            .with_revocation_observations(Arc::clone(&self.revocation_observations));
         match &self.route_appender {
             Some(appender) => records.with_route_appender(appender.clone()),
             None => records,

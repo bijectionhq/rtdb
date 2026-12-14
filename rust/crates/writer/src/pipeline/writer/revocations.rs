@@ -72,7 +72,7 @@ impl WriterCore {
             if observation.cell() != cell.as_str() {
                 return Err(unavailable());
             }
-            Ok(Arc::new(observation))
+            Ok(observation)
         })
     }
 

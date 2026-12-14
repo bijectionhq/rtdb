@@ -22,6 +22,9 @@ The pool reuses a connection within its admitted grant, origin and TLS settings 
 Rotation, removal and supersession are visible at the positions of their respective registers, while freshness and leaf expiry limit the use of an observation.
 `rtdb-value::principal_revocation` owns the passive cell-scoped terminal principal fold shared by Control observations and ordered admission.
 The fold identifies new rows at the deciding predecessor in principal order and refuses conflicting row identities.
+Within one register assembly, each complete Control scan must preserve every identical row in the latest accepted snapshot for its cell.
+The assembly serializes the comparison and acceptance, so completion of an older scan cannot remove a tombstone accepted while it was waiting.
+Equal snapshots share the accepted value.
 The database ordering task owns discovery and append order.
 A passive Control read runs as a readiness input to the writer, which uses the next unassigned position for newly observed rows.
 The authenticated TxBatch either carries an application decision with its trust rows or carries trust rows alone.

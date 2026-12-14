@@ -46,6 +46,7 @@ pub use quarantine::{QuarantineBound, QuarantineEvidenceRecord, QuarantineRecord
 pub use restore::{RestoreReceipt, RestoredCut};
 mod routes;
 mod terminal_principal_revocations;
+pub(crate) use terminal_principal_revocations::AcceptedRevocations;
 mod terminal_evidence_cutover;
 pub use names::{Departure, RouteClaim};
 pub use routes::{
@@ -739,6 +740,7 @@ impl PoolDomainRecord {
 #[derive(Clone)]
 pub struct ControlRecords {
     store: RegisterStore,
+    revocation_observations: Arc<AcceptedRevocations>,
     route_control: Option<Arc<crate::control::ControlLifecycleClient>>,
     route_appender: Option<Arc<RouteAppends>>,
 }
@@ -749,7 +751,12 @@ impl ControlRecords {
     }
 
     pub fn on(store: RegisterStore) -> Self {
-        Self { store, route_control: None, route_appender: None }
+        Self { store, revocation_observations: Arc::default(), route_control: None, route_appender: None }
+    }
+
+    pub(crate) fn with_revocation_observations(mut self, observations: Arc<AcceptedRevocations>) -> Self {
+        self.revocation_observations = observations;
+        self
     }
 
     pub(crate) fn with_route_appender(mut self, route_appender: Arc<RouteAppends>) -> Self {

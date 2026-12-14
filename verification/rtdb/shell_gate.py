@@ -1935,6 +1935,21 @@ class ShellTests(unittest.TestCase):
                 ("self.rows.entry([0; 32])",),
             ),
             (
+                "a complete scan is accepted under the latest observation guard",
+                "if !observed.covers(accepted) {",
+                ("if false {", "if !accepted.covers(&observed) {"),
+            ),
+            (
+                "coverage preserves identical rows in the same cell",
+                "self.rows.get(principal) == Some(row)",
+                ("self.rows.contains_key(principal)",),
+            ),
+            (
+                "all Control facades from one register assembly share accepted observations",
+                ".with_revocation_observations(Arc::clone(&self.revocation_observations));",
+                ".with_revocation_observations(Arc::default());",
+            ),
+            (
                 "writers can read and only Control can conditionally create terminal rows",
                 "(Control, CellTrustCreateOnly) => Grant::write(Scope, Write::CreateOnly, Scope),",
                 ("(Control, CellTrustCreateOnly) => Grant::write(Scope, Write::Conditional, Scope),",),

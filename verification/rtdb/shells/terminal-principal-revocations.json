@@ -45,6 +45,30 @@
         "writers can read and only Control can conditionally create terminal rows": "\\(Node, CellAdmin \\| CellTrustCreateOnly\\) => Grant::read\\(Scope\\),[\\s\\S]+?\\(Control, CellTrustCreateOnly\\) => Grant::write\\(Scope, Write::CreateOnly, Scope\\),",
         "the bucket denies writes by other principals and all swaps and deletions at the revocation prefix": "let revocations = cell_fence_family\\(ControlFamily::TerminalPrincipalRevocation\\);[\\s\\S]+?Statement::deny\\(\"DenyForeignTerminalPrincipalRevocationWrites\", vec!\\[\"s3:PutObject\"\\], vec!\\[revocations\\.clone\\(\\)\\], Condition::OutsideControl\\),\\s*Statement::deny\\(\"DenyTerminalPrincipalRevocationSwap\", vec!\\[\"s3:PutObject\"\\], vec!\\[revocations\\.clone\\(\\)\\], Condition::CompareAndSwap\\),\\s*Statement::deny\\(\"DenyTerminalPrincipalRevocationDelete\", vec!\\[\"s3:DeleteObject\", \"s3:DeleteObjectVersion\"\\], vec!\\[revocations\\], None\\),"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/records/terminal_principal_revocations.rs"
+      ],
+      "require": {
+        "a complete scan is accepted under the latest observation guard": "let mut cells = self\\.cells\\.lock\\(\\);\\s*if let Some\\(accepted\\) = cells\\.get\\(observed\\.cell\\(\\)\\) \\{\\s*if !observed\\.covers\\(accepted\\) \\{\\s*return Err\\(unavailable\\([^\\n]+\\)\\);[\\s\\S]+?cells\\.insert\\(cell, Arc::clone\\(&observed\\)\\);[\\s\\S]+?self\\.revocation_observations\\.accept\\(rows\\?\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/principal_revocation.rs"
+      ],
+      "require": {
+        "coverage preserves identical rows in the same cell": "fn covers\\(&self, accepted: &Self\\) -> bool \\{\\s*self\\.cell == accepted\\.cell\\s*&& accepted\\.rows\\.iter\\(\\)\\.all\\(\\|\\(principal, row\\)\\| self\\.rows\\.get\\(principal\\) == Some\\(row\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/registers.rs"
+      ],
+      "require": {
+        "all Control facades from one register assembly share accepted observations": "fn control_records\\(&self\\) -> crate::records::ControlRecords \\{\\s*let records = crate::records::ControlRecords::on\\(self\\.shared\\.objects\\(\\)\\.clone\\(\\)\\)\\s*\\.with_revocation_observations\\(Arc::clone\\(&self\\.revocation_observations\\)\\);"
+      }
     }
   ]
 }

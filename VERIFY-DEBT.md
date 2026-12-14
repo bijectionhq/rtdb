@@ -6558,6 +6558,7 @@ Rust regressions and the new static mutation control are written and remain unru
 - Updated and unrun in `rtdb-trust`: `cargo test --locked -p rtdb-trust leafless_prefix_verifies_round_trips_and_extends_to_a_complete_chain`, `cargo test --locked -p rtdb-trust a_chain_under_a_cell_root_admits_in_every_pool_of_the_cell`, and `cargo test --locked -p rtdb-trust a_pool_signer_chain_admits_only_in_the_pool_it_names`.
 ## Authz noninterference qualification
 
+- Authz root Control observation regression, written and unrun. Run `cargo test --locked -p rtdb-cell terminal_principal_revocations` and the mutation controls in `ShellTests.test_terminal_principal_revocation_mutants`.
 - Run `cargo test --locked -p rtdb-host --test authz_noninterference` for the two-world SQL, Flight metadata, typed Data, and tenant admission harness.
 - Run `cargo test --locked -p rtdb-host --test wire pgwire_refuses_login_without_an_authentication_rule_even_with_a_grant` for the shared pgwire fixture path.
 - After the underlying findings close, run `cargo test --locked -p rtdb-host --test authz_noninterference -- --ignored` and remove each `OPEN` marker only after its contract passes.

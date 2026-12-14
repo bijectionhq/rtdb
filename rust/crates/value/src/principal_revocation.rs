@@ -55,6 +55,12 @@ impl PrincipalRevocations {
         self.rows.values()
     }
 
+    /// A complete observation covers an accepted snapshot when every accepted row is unchanged.
+    pub fn covers(&self, accepted: &Self) -> bool {
+        self.cell == accepted.cell
+            && accepted.rows.iter().all(|(principal, row)| self.rows.get(principal) == Some(row))
+    }
+
     pub fn observe(&mut self, row: TerminalPrincipalRevocation) -> Result<()> {
         if row.cell != self.cell || row.revocation_id.is_nil() {
             return Err(unavailable("The terminal revocation does not belong to this cell"));
