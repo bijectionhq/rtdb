@@ -320,18 +320,18 @@ async fn pgwire_timezone_controls_have_distinct_tags_and_rollback_together() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn cancelled_sleep_in_begin_options_does_not_publish_a_partial_transaction() {
+async fn an_effect_in_begin_options_is_refused_without_publishing_a_partial_transaction() {
     let placed = placed().await;
     let node = &placed.node;
     let mut session = node.session("rtdb", placed::principal()).unwrap();
-    let token = session.state().cancellation().child_token();
-    let statement = rtdb_sql::parse_control_in("BEGIN READ WRITE WITH (METADATA PG_SLEEP(60.0))", &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().unwrap();
-    let (result, ()) = tokio::join!(session.execute_control(&statement, &[], &token), async { tokio::task::yield_now().await; token.cancel(); });
-    assert!(result.is_err());
+    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 24);
+    let result = rtdb_sql::parse_control_in("BEGIN READ WRITE WITH (METADATA PG_SLEEP(60.0))", &Default::default(), &memory);
+    let error = result.err().expect("effect inside a scalar transaction option");
+    assert_eq!(error.code, rtdb_plan::errors::EFFECT_IN_EXPRESSION);
     assert_eq!(session.state().status(), TransactionStatus::Idle);
     assert!(!session.state().cancellation().is_cancelled());
     let token = session.state().cancellation().child_token();
-    let statement = rtdb_sql::parse_control_in("BEGIN", &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().unwrap();
+    let statement = rtdb_sql::parse_control_in("BEGIN", &Default::default(), &memory).unwrap().unwrap();
     drop(session.execute_control(&statement, &[], &token).await.unwrap());
     assert_eq!(session.state().status(), TransactionStatus::Pending);
     session.state_mut().rollback_tx().unwrap();
