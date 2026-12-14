@@ -239,8 +239,13 @@ fn principal_receipt_births_are_unlistable_by_pool_roles_and_immutable_in_contro
     }
 
     let prefix = format!("registers/{}", family.prefix("c1", &[]).unwrap());
-    for (name, sid) in [("node", "NodeBucketList"), ("follower", "FollowerBucketList")] {
-        let list = statement(&section(Some("p1"), name), sid);
+    for (pool, name, sid) in [
+        (Some("p1"), "node", "NodeBucketList"),
+        (Some("p1"), "follower", "FollowerBucketList"),
+        (Some("p1"), "worker", "WorkerBucketList"),
+        (None, "ingress", "IngressBucketList"),
+    ] {
+        let list = statement(&section(pool, name), sid);
         let prefixes = strings(&list["Condition"]["StringLike"]["s3:prefix"]);
         assert!(!prefixes.iter().any(|grant| covers(grant, &prefix)));
         assert!(!prefixes.iter().any(|grant| covers(grant, "registers/rtdb/cell/c1/")));
@@ -682,15 +687,21 @@ fn effective_control_list_distinguishes_the_census_grant_from_bucket_listing() {
     let scoped = family.prefix("c1", &["ns"]).unwrap();
     let exact = format!("registers/{exact}");
     let scoped = format!("registers/{scoped}");
-    for (prefix, scoped_grant) in [
-        ("head/", true), (exact.trim_end_matches('/'), true), (exact.as_str(), true), (scoped.as_str(), true),
-        ("head/d1/", false), ("head-annex/", false), ("registers/rtdb/cell/c12/", false), ("", false),
+    for (prefix, recovery_grant, bucket_grant) in [
+        ("head/", true, false),
+        (exact.trim_end_matches('/'), true, false),
+        (exact.as_str(), true, true),
+        (scoped.as_str(), true, true),
+        ("head/d1/", false, false),
+        ("head-annex/", false, false),
+        ("registers/rtdb/cell/c12/", false, false),
+        ("", false, false),
     ] {
         let context = [("aws:SecureTransport", "true"), ("s3:prefix", prefix)];
         let matches = s3_decisions(&control, "s3:ListBucket", REGISTERS, &context);
-        assert_eq!(matches.iter().any(|statement| statement["Sid"] == "ControlFenceRecoveryList"), scoped_grant, "{prefix}");
-        assert!(matches.iter().any(|statement| statement["Sid"] == "ControlPoolSelfRead"), "{prefix}");
-        assert!(s3_allowed(&control, "s3:ListBucket", REGISTERS, &context), "{prefix}");
+        assert_eq!(matches.iter().any(|statement| statement["Sid"] == "ControlFenceRecoveryList"), recovery_grant, "{prefix}");
+        assert_eq!(matches.iter().any(|statement| statement["Sid"] == "ControlBucketList"), bucket_grant, "{prefix}");
+        assert_eq!(s3_allowed(&control, "s3:ListBucket", REGISTERS, &context), recovery_grant || bucket_grant, "{prefix}");
     }
     assert!(!s3_allowed(&control, "s3:ListBucket", "arn:aws:s3:::foreign", &[("s3:prefix", "head/")]));
 }

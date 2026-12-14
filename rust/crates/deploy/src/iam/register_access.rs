@@ -2,9 +2,10 @@
 
 use rtdb_cell::records::ControlFamily;
 use rtdb_identity::issuer_records::{PoolDomainRecord, accounts::CELL_ACCOUNTS};
+use rtdb_log::scoped_head::HeadCensus;
 use rtdb_store::register::RegisterFamily;
 
-use super::{Condition, HeadCensus, Reach, RegisterNamespace, RegisterSelection, Resource, Statement, register_resource};
+use super::{Condition, Reach, RegisterNamespace, RegisterSelection, Resource, Statement, register_resource};
 
 struct RegisterAccess {
     family: RegisterFamily,

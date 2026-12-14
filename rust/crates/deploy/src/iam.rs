@@ -310,12 +310,9 @@ fn role_statements(principal: Principal) -> Vec<Statement> {
         let grant = grant(principal, class);
         if let Some(reach) = grant.read {
             let resource = register_resource(RegisterNamespace::Class(class), reach, RegisterSelection::Descendants);
-            let (actions, resources) = match class {
-                GrantClass::SelfOwned if !matches!(principal, Principal::Node | Principal::Follower) =>
-                    (vec!["s3:GetObject", "s3:ListBucket"], vec![Resource::Bucket, resource]),
-                _ => (vec!["s3:GetObject"], vec![resource]),
-            };
-            statements.push(Statement::allow(format!("{}{}Read", principal.sid(), class_sid(class)), actions, resources, None));
+            statements.push(Statement::allow(
+                format!("{}{}Read", principal.sid(), class_sid(class)), vec!["s3:GetObject"], vec![resource], None,
+            ));
         }
         if let Some((write, reach)) = grant.write {
             let resource = register_resource(RegisterNamespace::Class(class), reach, RegisterSelection::Descendants);
@@ -355,6 +352,18 @@ fn role_statements(principal: Principal) -> Vec<Statement> {
             format!("{}BucketList", principal.sid()), vec!["s3:ListBucket"], vec![Resource::Bucket],
             Some(Condition::Prefixes(prefixes)),
         ));
+    } else {
+        let prefixes: Vec<_> = CLASSES.into_iter()
+            .filter_map(|class| grant(principal, class).read.map(|reach| {
+                register_resource(RegisterNamespace::Class(class), reach, RegisterSelection::Descendants)
+            }))
+            .collect();
+        if !prefixes.is_empty() {
+            statements.push(Statement::allow(
+                format!("{}BucketList", principal.sid()), vec!["s3:ListBucket"], vec![Resource::Bucket],
+                Some(Condition::Prefixes(prefixes)),
+            ));
+        }
     }
     if principal == Principal::Node {
         statements.push(Statement::allow(

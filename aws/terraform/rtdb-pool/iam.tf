@@ -130,8 +130,7 @@ resource "aws_iam_role_policy" "node_pool" {
 }
 
 # The read follower's statements scoped to its own pool: it reads its pool's due signing keys and the session-state
-# key its pool's nodes staged, and creates neither. It publishes no metric: its pool's nodes publish the read demand its
-# service scales on (R13b).
+# key its pool's nodes staged, creates neither, and publishes metrics to the deployment's one CloudWatch namespace.
 resource "aws_iam_role_policy" "follower_pool" {
   name   = "rtdb-follower-pool"
   role   = aws_iam_role.unit["follower"].id
@@ -149,6 +148,30 @@ resource "aws_iam_role_policy" "follower_pool" {
         Effect   = "Allow"
         Action   = "s3:GetObject"
         Resource = [for home in var.cell.key_homes : "${home}/session-state/v1/${local.cell}/${var.pool}/*"]
+      },
+      {
+        Sid       = "PublishFollowerMetrics"
+        Effect    = "Allow"
+        Action    = "cloudwatch:PutMetricData"
+        Resource  = "*"
+        Condition = { StringEquals = { "cloudwatch:namespace" = local.metrics_namespace } }
+      },
+    ]
+  })
+}
+
+resource "aws_iam_role_policy" "worker_pool" {
+  name   = "rtdb-worker-pool"
+  role   = aws_iam_role.unit["worker"].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "PublishWorkerMetrics"
+        Effect    = "Allow"
+        Action    = "cloudwatch:PutMetricData"
+        Resource  = "*"
+        Condition = { StringEquals = { "cloudwatch:namespace" = local.metrics_namespace } }
       },
     ]
   })
