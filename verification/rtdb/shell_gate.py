@@ -2918,6 +2918,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("public-health", law, original, (mutant,))
 
+    def test_surviving_recovery_holds_after_a_changed_loss_view(self):
+        for law, original, mutants in (
+            ("surviving evidence checks the exact settled loss and reopens its Cell witness after checking the image",
+             "require_same_loss_view(&first, &view)?;", ("",)),
+            ("surviving evidence checks the exact settled loss and reopens its Cell witness after checking the image",
+             "cut.digest() != request.manifest_digest", ("false",)),
+            ("a changed Cell head, manifest or fence withholds the surviving evidence",
+             "|| first.fence != current.fence", ("",)),
+        ):
+            self.check_rejected_replacements("recovery-certificate", law, original, mutants)
+
     def test_founder_edits_use_the_verified_cas_predecessor(self):
         shell = "founder-authority"
         for law, original, mutants in (

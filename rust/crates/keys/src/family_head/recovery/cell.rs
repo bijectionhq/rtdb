@@ -192,7 +192,7 @@ pub struct CellRecoveryView {
 }
 
 #[async_trait]
-pub trait CellRecoveryRead: Send + Sync {
+pub trait CellRecoveryRead: CellCoverageRead {
     /// Return a fresh view for the exact source Cell and manifest, with only live generations.
     async fn read_index(&self, manifest: &CellManifest) -> Result<CellRecoveryView>;
 }

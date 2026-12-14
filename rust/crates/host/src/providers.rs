@@ -136,7 +136,7 @@ pub struct ControlProviders {
     /// Durable Logkeeper heads, for the fence recovery census.
     pub heads: rtdb_log::scoped_head::HeadCensus,
     /// Qualified surviving E2 ports, mounted independently of the local Store and keepers.
-    pub region_recovery: rtdb_adapter_server::admin::root_admin::OperatorRecovery,
+    pub region_recovery: rtdb_cell::lifecycle::region_recovery::OperatorRecovery,
     /// The network transport port.
     pub network: Arc<dyn Network>,
 }

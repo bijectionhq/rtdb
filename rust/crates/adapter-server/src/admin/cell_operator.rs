@@ -5,9 +5,9 @@ use std::{
 };
 
 use rtdb_adapter_api::{cell::v1 as proto, cell_paths, data::v1 as data, status::invalid_request_status};
-use rtdb_adapter_api::evidence::recovery_certificate::{self, CellCoverageRead};
+use rtdb_adapter_api::evidence::recovery_certificate;
 use rtdb_cell::control::ControlPlane;
-use rtdb_cell::lifecycle::region_recovery::{ImportRequest, RegionalRecovery};
+use rtdb_cell::lifecycle::region_recovery::{ImportRequest, OperatorRecovery};
 use rtdb_value::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountState};
 use rtdb_value::error::{Anomaly, OutcomeEffect};
 use tonic::{
@@ -25,12 +25,6 @@ use crate::protocol::{RefusalEffect, status::{status_from_anomaly, unsupported_s
 pub(super) struct CellOperatorService {
     pub accounts: Option<(Arc<ControlPlane>, Option<AccountId>)>,
     pub recovery: OperatorRecovery,
-}
-
-#[derive(Clone, Default)]
-pub struct OperatorRecovery {
-    pub coverage: Option<Arc<dyn CellCoverageRead>>,
-    pub lifecycle: Option<Arc<dyn RegionalRecovery>>,
 }
 
 impl CellOperatorService {
@@ -83,9 +77,8 @@ impl CellOperatorService {
     }
 
     async fn read_recovery(&self, body: proto::ReadCellRecoveryRequest) -> Result<proto::ReadCellRecoveryReply, Status> {
-        let port = self.recovery.coverage.as_ref()
-            .ok_or_else(|| unsupported_status("ReadCellRecovery", "This listener has no Cell recovery witness"))?;
         if body.source_cell.is_empty() { return Err(invalid_request_status("A source Cell is required")); }
+        let port = self.recovery.service().map_err(not_applied)?;
         let Some((certificate, view)) = port.latest(&body.source_cell).await.map_err(not_applied)? else {
             let kind = rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::IncompleteHistory);
             return Err(not_applied(Anomaly::from_code(kind.code(), "The source Cell has no certified recovery cut")));
@@ -98,8 +91,7 @@ impl CellOperatorService {
     }
 
     async fn fence_recovery(&self, body: proto::FenceRegionLossRequest) -> Result<proto::RegionLossWriterFence, Status> {
-        let port = self.recovery.lifecycle.as_ref()
-            .ok_or_else(|| unsupported_status("FenceRegionLoss", "This listener has no regional recovery authority"))?;
+        let port = self.recovery.service().map_err(not_applied)?;
         let loss = recovery_certificate::decode_loss(required(body.loss.as_ref())?).map_err(invalid_evidence)?;
         let certificate = recovery_certificate::decode(required(body.certificate.as_ref())?).map_err(invalid_evidence)?;
         let fence = port.fence(loss, certificate).await.map_err(edit_refusal)?;
@@ -107,8 +99,7 @@ impl CellOperatorService {
     }
 
     async fn import_recovery(&self, body: proto::RegionRecoveryImportRequest) -> Result<proto::DeclaredLossBirth, Status> {
-        let port = self.recovery.lifecycle.as_ref()
-            .ok_or_else(|| unsupported_status("ImportRegionLoss", "This listener has no regional recovery authority"))?;
+        let port = self.recovery.service().map_err(not_applied)?;
         let fence = recovery_certificate::decode_fence(required(body.fence.as_ref())?).map_err(invalid_evidence)?;
         let certificate = recovery_certificate::decode(required(body.certificate.as_ref())?).map_err(invalid_evidence)?;
         let source = uuid::Uuid::from_slice(&body.source_database_id)
@@ -117,6 +108,22 @@ impl CellOperatorService {
             .map_err(|_| invalid_request_status("A replacement database ID is required"))?;
         let receipt = port.import(ImportRequest { certificate, fence, source, replacement }).await.map_err(edit_refusal)?;
         Ok(recovery_certificate::encode_birth(&receipt))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn whole_cell_recovery_refuses_while_the_activation_gate_is_closed() {
+        let service = CellOperatorService { accounts: None, recovery: OperatorRecovery::Disabled };
+        let read = service.read_recovery(proto::ReadCellRecoveryRequest { source_cell: "source".into() }).await.unwrap_err();
+        let fence = service.fence_recovery(proto::FenceRegionLossRequest::default()).await.unwrap_err();
+        let import = service.import_recovery(proto::RegionRecoveryImportRequest::default()).await.unwrap_err();
+        for refusal in [read, fence, import] {
+            assert_eq!(refusal.code(), tonic::Code::Unavailable);
+        }
     }
 }
 

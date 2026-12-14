@@ -696,6 +696,10 @@ pub struct CertificateReadPorts<'a, B> {
 }
 
 impl RegionalFamilyRead {
+    pub fn region(&self) -> &str {
+        self.material.region()
+    }
+
     pub async fn read_certificate<B: RecoveryImageBuilder>(
         &self, active: &RecoveryActivation, database: Uuid, expected_writer: NonZeroU64, ports: CertificateReadPorts<'_, B>,
     ) -> std::result::Result<Option<VerifiedCertificateRead>, CertificateReadRefusal> {
@@ -712,7 +716,7 @@ impl RegionalFamilyRead {
                 return Ok(None);
             };
             if current == selected {
-                return checked.map(Some).map_err(classify_certificate_read);
+                return checked.map(Some).map_err(CertificateReadRefusal::from);
             }
             if current.revision == selected.revision {
                 return Err(CertificateReadRefusal::Integrity(fault("Recovery publication changed at its committed revision")));
@@ -723,15 +727,17 @@ impl RegionalFamilyRead {
     }
 }
 
-fn classify_certificate_read(error: Anomaly) -> CertificateReadRefusal {
-    match &error.kind {
-        Kind::Fault(_) | Kind::Incorrect(_) | Kind::NotFound(NotFoundKind::MissingObject) => CertificateReadRefusal::Integrity(error),
-        _ => CertificateReadRefusal::Unavailable(error),
+impl From<Anomaly> for CertificateReadRefusal {
+    fn from(error: Anomaly) -> Self {
+        match &error.kind {
+            Kind::Fault(_) | Kind::Incorrect(_) | Kind::NotFound(NotFoundKind::MissingObject) => Self::Integrity(error),
+            _ => Self::Unavailable(error),
+        }
     }
 }
 
-/// Check the exact selected committed publication in the regional custody that serves the read.
-async fn verify_certificate_read<B: RecoveryImageBuilder>(
+/// Check the exact committed cut selected by an authoritative publication or settled regional loss.
+pub async fn verify_certificate_read<B: RecoveryImageBuilder>(
     active: &RecoveryActivation, family: &RegionalFamilyRead, cut: &cell::DatabaseCut,
     reader: &dyn RecoveryRead, authority: &dyn RecoveryAuthority, builder: &B,
 ) -> Result<VerifiedCertificateRead> {

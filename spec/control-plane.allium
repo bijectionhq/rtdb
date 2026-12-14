@@ -120,6 +120,8 @@
 
 -- An E2 regional loss is declared by Control and binds a source Cell, a replacement Cell in the partner region, a certified manifest digest, and the expected Cell writer generation.
 -- The surviving operator listener authorizes the fence and import using Control mTLS.
+-- Whole-Cell recovery shares one qualified lifecycle and one independent coverage witness.
+-- With recovery activation closed, Control returns typed unavailability for those routes.
 -- An independent authority compares the admitted loss and generation and permanently retires the source Cell's writer authority for all databases.
 -- A matching fence retry returns the committed receipt, and an operation with changed coordinates cannot reuse it.
 -- Every enrolled writer checks its fixed Cell generation before sending and before acknowledging a batch.
@@ -129,6 +131,10 @@
 -- ServingScope and ConfirmScopes advertise the independently witnessed latest covered position and its manifest and database certificate digests when the source Cell is live and coverage verifies.
 -- An absent coverage advertisement authorizes no outbound effect, and a cause above the advertised covered position must wait for later coverage.
 -- A partner imports only the certified database cut selected by the settled loss into a distinct replacement database identity.
+-- Surviving Control can check the same image selected by the settled loss without contacting the source writer.
+-- This read checks the manifest, exact database and fence, verifies the regional image and live bucket and family authorities, and reopens the independent Cell view.
+-- A changed fence, manifest or witness head withholds the answer.
+-- Only import can register exposure, and it opens its own evidence before doing so.
 -- The replacement birth receipt authenticates the loss, fenced generation, source cut, sealed certificate digest and committed replacement birth digest.
 -- Installation and its receipt are idempotent on the exact loss and database mapping, and only the installed replacement may serve that birth.
 

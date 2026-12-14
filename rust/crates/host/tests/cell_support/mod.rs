@@ -404,7 +404,7 @@ impl Cell {
             certification: Certification::Fixed(certification),
             registers: self.register_store.space().clone(),
             heads: rtdb_log::scoped_head::HeadCensus::new(self.heads.clone()),
-            region_recovery: Default::default(),
+            region_recovery: rtdb_cell::lifecycle::region_recovery::OperatorRecovery::Disabled,
             network,
         });
         let (process, driver) = Box::pin(assemble(spec, providers)).await?;

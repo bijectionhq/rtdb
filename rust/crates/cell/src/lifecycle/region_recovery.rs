@@ -8,15 +8,17 @@ use rtdb_blob::ObjectKey;
 use rtdb_crypto::PublicKey;
 use rtdb_effects::WallClock;
 use rtdb_keys::family_head::recovery::{
-    RecoveryActivation, RecoveryAuthority, RecoveryImageBuilder, RecoveryRead, RegionalFamilyRead, RestoreRequest,
-    admit_restore,
+    CertificateReadRefusal, RecoveryActivation, RecoveryAuthority, RecoveryImageBuilder, RecoveryRead,
+    RegionalFamilyRead, RestoreRequest, VerifiedCertificateRead, admit_restore, verify_certificate_read,
     cell::{
-        BirthBinding, CellCertificate, CellCoverageRead, CellRecoveryRead, DeclaredLossBirth, RegionLoss,
-        VerifiedCellCut, WriterAuthority, WriterFence, WriterJournal, verify_cell_cut,
+        BirthBinding, CellCertificate, CellCoverageRead, CellRecoveryRead, CellRecoveryView, DatabaseCut,
+        DeclaredLossBirth, RegionLoss, VerifiedCellCut, WriterAuthority, WriterFence, WriterJournal,
+        verify_cell_cut, verify_latest_cell_cut,
     },
 };
 use rtdb_value::{
     error::{Anomaly, ForbiddenKind, Kind, NotFoundKind, Result},
+    names::CellName,
     timestamp::Timestamp,
 };
 use uuid::Uuid;
@@ -28,11 +30,52 @@ pub struct ImportRequest {
     pub replacement: Uuid,
 }
 
+pub struct SurvivingCertificateRequest {
+    pub source_cell: CellName,
+    pub source_database: Uuid,
+    pub manifest_digest: [u8; 32],
+}
+
+pub struct SurvivingCertificate {
+    pub certificate: CellCertificate,
+    pub view: CellRecoveryView,
+    pub database: VerifiedCertificateRead,
+}
+
 /// The view, fence and image installation come from mounted, surviving authorities.
 #[async_trait]
-pub trait RegionalRecovery: Send + Sync {
+pub trait RegionalRecovery: CellCoverageRead {
+    async fn read_surviving_certificate(
+        &self, request: SurvivingCertificateRequest,
+    ) -> std::result::Result<SurvivingCertificate, CertificateReadRefusal>;
     async fn fence(&self, loss: RegionLoss, certificate: CellCertificate) -> Result<WriterFence>;
     async fn import(&self, request: ImportRequest) -> Result<DeclaredLossBirth>;
+}
+
+/// Whole-Cell operator routes share one qualified lifecycle and one coverage witness.
+#[derive(Clone)]
+pub enum OperatorRecovery {
+    Disabled,
+    Qualified(QualifiedOperatorRecovery),
+}
+
+#[derive(Clone)]
+pub struct QualifiedOperatorRecovery(Arc<dyn RegionalRecovery>);
+
+impl OperatorRecovery {
+    pub fn qualified<B: RecoveryImageBuilder + 'static>(lifecycle: RecoveryLifecycle<B>) -> Self
+    where
+        B::Image: 'static,
+    {
+        Self::Qualified(QualifiedOperatorRecovery(Arc::new(lifecycle)))
+    }
+
+    pub fn service(&self) -> Result<&dyn RegionalRecovery> {
+        match self {
+            Self::Disabled => Err(recovery_unavailable("Bucketed family recovery has not passed the activation gate")),
+            Self::Qualified(qualified) => Ok(qualified.0.as_ref()),
+        }
+    }
 }
 
 /// Supplies only the named partner-region recovery prefix and independent family key-home.
@@ -148,6 +191,28 @@ impl<B: RecoveryImageBuilder> RecoveryLifecycle<B> {
         Ok(())
     }
 
+    async fn open_source(
+        &self, cut: &VerifiedCellCut<'_>, database: &DatabaseCut, fence: &WriterFence, witnessed_now: Timestamp,
+    ) -> Result<(RegionalOpening, ObjectKey, Timestamp)> {
+        fence.admit_reader(witnessed_now)?;
+        let expires_at = database.bucket.expires_at.min(fence.reader_expires_at);
+        let prefix = ObjectKey::new(cut.manifest().prefix.as_str())
+            .map_err(|_| out_of_scope("Invalid Cell recovery reader prefix"))?;
+        let opening = self.source.open(RegionalSourceCut {
+            source_cell: &cut.manifest().cell,
+            fence,
+            founder: database.bucket.founder,
+            domain: &database.bucket.domain,
+            region: &self.region,
+            prefix: &prefix,
+            expires_at,
+        }).await?;
+        if opening.family.region() != self.region {
+            return Err(out_of_scope("Family material is outside the admitted recovery region"));
+        }
+        Ok((opening, prefix, expires_at))
+    }
+
     fn check_installation(
         &self,
         receipt: InstalledBirth,
@@ -202,7 +267,44 @@ impl rtdb_log::database_scope::CellWriteFence for CellWriterEnrollment {
 }
 
 #[async_trait]
+impl<B: RecoveryImageBuilder> CellCoverageRead for RecoveryLifecycle<B> {
+    async fn latest(&self, cell: &str) -> Result<Option<(CellCertificate, CellRecoveryView)>> {
+        self.view.latest(cell).await
+    }
+}
+
+#[async_trait]
 impl<B: RecoveryImageBuilder> RegionalRecovery for RecoveryLifecycle<B> {
+    async fn read_surviving_certificate(
+        &self, request: SurvivingCertificateRequest,
+    ) -> std::result::Result<SurvivingCertificate, CertificateReadRefusal> {
+        let source = request.source_cell.as_str();
+        let (certificate, first) = self.latest(source).await?
+            .ok_or_else(|| recovery_unavailable("The source Cell has no current recovery certificate"))?;
+        let coverage = verify_latest_cell_cut(&certificate, source, &first)?;
+        let cut = coverage.cut();
+        if cut.digest() != request.manifest_digest {
+            return Err(recovery_unavailable("The requested recovery manifest is no longer selected").into());
+        }
+        let fence = first.fence.as_ref().ok_or_else(|| recovery_unavailable("The source writer is not fenced"))?;
+        fence.verify(cut, &first)?;
+        self.destination(&fence.loss)?;
+        let database = cut.database(request.source_database)
+            .map_err(|_| recovery_unavailable("The selected manifest has no cut for the requested database"))?;
+        let (opening, prefix, expires_at) = self.open_source(cut, database, fence, first.now).await?;
+        let reader = ScopedReader { prefix, expires_at, clock: self.clock.as_ref(), read: opening.read.as_ref() };
+        let checked = verify_certificate_read(
+            &self.active, &opening.family, database, &reader, opening.authority.as_ref(), &self.builder,
+        ).await?;
+        let view = self.view.read_index(&certificate.manifest).await?;
+        require_same_loss_view(&first, &view)?;
+        let coverage = verify_latest_cell_cut(&certificate, source, &view)?;
+        fence.verify(coverage.cut(), &view)?;
+        fence.admit_reader(view.now)?;
+        reader.check_time()?;
+        Ok(SurvivingCertificate { certificate, view, database: checked })
+    }
+
     async fn fence(&self, loss: RegionLoss, certificate: CellCertificate) -> Result<WriterFence> {
         self.destination(&loss)?;
         let view = self.view.read_index(&certificate.manifest).await?;
@@ -241,22 +343,7 @@ impl<B: RecoveryImageBuilder> RegionalRecovery for RecoveryLifecycle<B> {
             return self.check_installation(receipt, &cut, &intent);
         }
 
-        intent.fence.admit_reader(view.now)?;
-        let expires_at = database.bucket.expires_at.min(intent.fence.reader_expires_at);
-        let prefix = ObjectKey::new(cut.manifest().prefix.as_str())
-            .map_err(|_| out_of_scope("Invalid Cell recovery reader prefix"))?;
-        let opening = self
-            .source
-            .open(RegionalSourceCut {
-                source_cell: &cut.manifest().cell,
-                fence: &intent.fence,
-                founder: database.bucket.founder,
-                domain: &database.bucket.domain,
-                region: &self.region,
-                prefix: &prefix,
-                expires_at,
-            })
-            .await?;
+        let (opening, prefix, expires_at) = self.open_source(&cut, database, &intent.fence, view.now).await?;
         let reader = ScopedReader { prefix, expires_at, clock: self.clock.as_ref(), read: opening.read.as_ref() };
         let request = RestoreRequest { verified: &cut, source, fence: &intent.fence, member: replacement };
         let image =
@@ -265,6 +352,16 @@ impl<B: RecoveryImageBuilder> RegionalRecovery for RecoveryLifecycle<B> {
         let receipt = self.installer.install(&intent, &cut, image).await?;
         self.check_installation(receipt, &cut, &intent).map_err(Anomaly::with_prior_use_unknown)
     }
+}
+
+fn require_same_loss_view(first: &CellRecoveryView, current: &CellRecoveryView) -> Result<()> {
+    if first.head != current.head || first.latest != current.latest || first.fence != current.fence {
+        return Err(recovery_unavailable("The Cell recovery observation changed during the certificate read"));
+    }
+    if first.cell != current.cell || first.now > current.now {
+        return Err(Anomaly::from_code(rtdb_keys::errors::KEY_HOME_FAULT, "The Cell recovery observation regressed"));
+    }
+    Ok(())
 }
 
 struct ScopedReader<'a> {
@@ -304,10 +401,15 @@ fn out_of_scope(message: &'static str) -> Anomaly {
     Anomaly::from_code(Kind::Forbidden(ForbiddenKind::OutOfScope).code(), message)
 }
 
+fn recovery_unavailable(message: &'static str) -> Anomaly {
+    Anomaly::from_code(rtdb_keys::errors::KEY_HOME, message)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use rtdb_effects::WallTime;
+    use rtdb_keys::family_head::recovery::IssuerMark;
     use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
     struct Time(AtomicI64);
@@ -321,6 +423,41 @@ mod tests {
     struct BucketReader<'a> {
         reads: AtomicUsize,
         time: &'a Time,
+    }
+
+    #[test]
+    fn a_changed_manifest_or_fence_withholds_surviving_evidence() {
+        let view = || CellRecoveryView {
+            cell: "source".into(),
+            head: IssuerMark { issuer: Uuid::from_u128(1), position: 2, chain: [2; 32] },
+            now: Timestamp(10),
+            latest: Some([3; 32]),
+            live_buckets: Vec::new(),
+            fence: Some(WriterFence {
+                loss: RegionLoss {
+                    operation: Uuid::from_u128(4),
+                    source_cell: "source".into(),
+                    replacement_cell: "partner".into(),
+                    partner_region: "region-b".into(),
+                    manifest_digest: [3; 32],
+                    expected_writer_generation: std::num::NonZeroU64::MIN,
+                },
+                generation: std::num::NonZeroU64::new(2).unwrap(),
+                reader_expires_at: Timestamp(20),
+            }),
+        };
+        let first = view();
+        let mut current = view();
+        current.now = Timestamp(11);
+        assert!(require_same_loss_view(&first, &current).is_ok());
+        current.fence = None;
+        assert_eq!(require_same_loss_view(&first, &current).unwrap_err().code, rtdb_keys::errors::KEY_HOME);
+        let mut current = view();
+        current.latest = Some([5; 32]);
+        assert_eq!(require_same_loss_view(&first, &current).unwrap_err().code, rtdb_keys::errors::KEY_HOME);
+        let mut current = view();
+        current.now = Timestamp(9);
+        assert_eq!(require_same_loss_view(&first, &current).unwrap_err().code, rtdb_keys::errors::KEY_HOME_FAULT);
     }
 
     #[async_trait]

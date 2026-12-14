@@ -178,7 +178,7 @@ pub async fn control_providers(deployment: &Deployment, effects: Effects) -> Res
         certification,
         registers,
         heads: rtdb_log::scoped_head::HeadCensus::new(heads),
-        region_recovery: Default::default(),
+        region_recovery: rtdb_cell::lifecycle::region_recovery::OperatorRecovery::Disabled,
         network,
     }))
 }

@@ -7794,3 +7794,12 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib operator_create_accepts_an_initial_stale_work_bound`, `cargo test --locked -p rtdb-cell --lib a_create_claims_its_id_on_its_receipts_first_dispatch_only` and `cargo test --locked -p rtdb-cell --lib genesis_finishes_a_lost_reply_and_never_recreates_a_disposed_name`.
 - Updated and unrun: `cargo test --locked -p rtdb-host --features hosted --lib admin_create_provisions_the_kernel_only_on_the_commissioned_database`, `cargo test --locked -p rtdb-host --features hosted --lib control_genesis_commissions_the_configured_id_and_refuses_a_replacement` and `cargo test --locked -p rtdb-deploy --lib a_control_config_carries_the_exact_genesis_database_id_name_and_pool`.
 - Run the Terraform cell fixture `commissioned_databases_publish_the_ids_and_routes_passed_to_control` and the founder-authority and route-journal mutation controls in the final phase.
+
+## Erase B Wave 3 · surviving-witness recovery authority
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib a_changed_manifest_or_fence_withholds_surviving_evidence` and `cargo test --locked -p rtdb-adapter-server --lib whole_cell_recovery_refuses_while_the_activation_gate_is_closed`.
+- Qualify the same opened database certificate before and after the writer is fenced, rejection of a lost writer route as evidence, live Cell and family view movement, loss-fence or manifest mismatch, scoped reader expiry, bucket destruction and signed floor movement during the open.
+- Exercise the active Control assembly against real partner-region material, the qualified witness and the settled loss journal, including definitive missing committed objects and ambiguous reads.
+- The explicit deploy state is Disabled until final-phase `FamilyHead.tla` TLC and its controls, qualified durable two-of-three consensus with lease-free ReadIndex and fresh voter identity after disk loss, and former-leader and disk-loss runtime fault tests pass.
+- The qualified state also requires real regional material and key custody, the durable shipment and live destruction and issuance journals, keeper-derived tenure, the checked PC-D1 image builder and exposure and replacement installation, and per-class restart, restore and destruction qualification.
+- Run the surviving-witness source mutation controls during final-phase verification.

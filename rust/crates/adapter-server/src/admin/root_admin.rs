@@ -206,7 +206,7 @@ fn refusal(status: Status) -> rtdb_value::error::Anomaly {
         .unwrap_or_else(|| rtdb_value::error::Anomaly::from_code(crate::protocol::errors::ROOT_ADMIN, status.message().to_owned()))
 }
 
-pub use super::cell_operator::OperatorRecovery;
+use rtdb_cell::lifecycle::region_recovery::OperatorRecovery;
 
 /// Serves operator RPCs on the connections admitted by the control listener's mTLS boundary.
 pub async fn serve_operator(
@@ -267,7 +267,7 @@ mod tests {
         let address = listener.local_addr();
         let (admitted, incoming) = mpsc::channel::<NetStream>(1);
         let cancellation = CancellationToken::new();
-        let server = tokio::spawn(serve_operator(backend.clone(), None, OperatorRecovery::default(), incoming, cancellation.clone()));
+        let server = tokio::spawn(serve_operator(backend.clone(), None, OperatorRecovery::Disabled, incoming, cancellation.clone()));
         let acceptor = admitted.clone();
         let connection = tokio::spawn(async move {
             let stream = listener.accept().await.unwrap();
