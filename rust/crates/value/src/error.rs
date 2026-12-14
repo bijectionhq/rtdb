@@ -159,6 +159,8 @@ pub enum IncorrectKind {
     /// Application DDL names a stored system column reserved for the engine.
     ReservedColumn,
     PublicationWrongDatabase,
+    /// A founder's stale-work bound is declared and the requested replacement is smaller.
+    StaleWorkBoundLowered,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -683,6 +685,7 @@ impl Kind {
             Self::Incorrect(IncorrectKind::KeyColumnChanged) => "rtdb.reaction/key-column-changed",
             Self::Incorrect(IncorrectKind::ReservedColumn) => "rtdb.error/reserved-column",
             Self::Incorrect(IncorrectKind::PublicationWrongDatabase) => "rtdb.error/incorrect-publication-wrong-database",
+            Self::Incorrect(IncorrectKind::StaleWorkBoundLowered) => "rtdb.error/incorrect-stale-work-bound-lowered",
             Self::Incorrect(IncorrectKind::MemberIpv4) => "rtdb.net/member-ipv4",
             Self::Conflict(ConflictKind::RankedContinuationStale) => "rtdb.error/conflict-ranked-continuation-stale",
             Self::Conflict(ConflictKind::FusionImageConflict) => "rtdb.error/conflict-fusion-image",
@@ -1305,6 +1308,7 @@ mod tests {
             Kind::Incorrect(IncorrectKind::InvalidPredicate),
             Kind::Incorrect(IncorrectKind::PinConflict),
             Kind::Incorrect(IncorrectKind::OutOfWindow),
+            Kind::Incorrect(IncorrectKind::StaleWorkBoundLowered),
             Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowDeadlines)),
             Kind::NotFound(NotFoundKind::KeyExpired),
             Kind::NotFound(NotFoundKind::CutRetired),

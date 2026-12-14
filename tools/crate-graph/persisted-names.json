@@ -657,6 +657,7 @@
    "rtdb.error/incorrect-pin-conflict",
    "rtdb.error/incorrect-protocol-violation",
    "rtdb.error/incorrect-publication-wrong-database",
+   "rtdb.error/incorrect-stale-work-bound-lowered",
    "rtdb.error/incorrect-transaction-characteristics-fixed",
    "rtdb.error/incorrect-unindexed-tx",
    "rtdb.error/incorrect-unit-id-too-short",
@@ -2040,6 +2041,7 @@
    "rtdb/slice-bounds",
    "rtdb/split-filter",
    "rtdb/stale-root",
+   "rtdb/stale-work-bound-lowered",
    "rtdb/stream-misaligned",
    "rtdb/struct",
    "rtdb/suspended",
@@ -7956,6 +7958,7 @@
    "rtdb.error.v1.ErrorKind.ERROR_KIND_INCORRECT_PROTOCOL_VIOLATION=2",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_INCORRECT_PUBLICATION_WRONG_DATABASE=174",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_INCORRECT_RESERVED_COLUMN=173",
+   "rtdb.error.v1.ErrorKind.ERROR_KIND_INCORRECT_STALE_WORK_BOUND_LOWERED=183",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_INCORRECT_TRANSACTION_CHARACTERISTICS_FIXED=3",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_INCORRECT_UNINDEXED_TX=8",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_INCORRECT_UNIT_ID_TOO_SHORT=144",
@@ -9045,6 +9048,7 @@
    "IncorrectKind::protocol-violation",
    "IncorrectKind::publication-wrong-database",
    "IncorrectKind::reserved-column",
+   "IncorrectKind::stale-work-bound-lowered",
    "IncorrectKind::transaction-characteristics-fixed",
    "IncorrectKind::unindexed-tx",
    "IncorrectKind::unit-id-too-short",
@@ -14045,12 +14049,11 @@
   },
   {
    "names": [
-    "error.code rtdb/stale-work-bound-lowered",
     "key.prefix censuses/",
     "serde.variant PageAnchors::Placed",
     "serde.variant PageAnchors::Unpartitioned"
    ],
-   "reason": "Retire the unused R130 staging under the RTDB owner's 2026-12-12 N > 1 freeze and SHARD seam review C3. No production path emitted or read these names."
+   "reason": "Retire the unused R130 staging under the RTDB owner's 2026-12-12 N > 1 freeze and SHARD seam review C3. No production path emitted or read these names. The owner-approved Erase B E1 revision reactivates the staged error.code rtdb/stale-work-bound-lowered with the same meaning on the signed founder raise."
   },
   {
    "names": [

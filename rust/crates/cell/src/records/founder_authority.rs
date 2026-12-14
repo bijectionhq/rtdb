@@ -5,7 +5,7 @@ use std::num::NonZeroU64;
 use rtdb_identity::{NodeIdentity, PoolRole, Trust};
 use rtdb_tx::founder_authority::{FounderAuthority, FounderEdit, FounderEditOutcome, signing_bytes};
 use rtdb_unit_store::{crypt::lineage_secrets, unit_store::UnitStore};
-use rtdb_value::{error::{ConflictKind, IncorrectKind, Kind}, names::CellName};
+use rtdb_value::{error::{ConflictKind, Kind}, names::CellName};
 use serde::{Deserialize, Serialize};
 
 use rtdb_standing::ReceiptKey;
@@ -93,7 +93,7 @@ impl FounderOutcome {
             Self::Accepted(signed) => signed.verify(cell, db, trust),
             Self::RevisionConflict => Err(Anomaly::from_code(Kind::Conflict(ConflictKind::OptimisticConflict).code(),
                 "The founder entry no longer has the expected revision")),
-            Self::BoundLowered => Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+            Self::BoundLowered => Err(Anomaly::from_code(crate::errors::STALE_WORK_BOUND_LOWERED,
                 "A founder's declared stale-work bound cannot be lowered")),
         }
     }
@@ -363,6 +363,40 @@ mod tests {
             let key = register.key(cell.as_str(), &[&founder.to_string()]).unwrap();
             let retained = register.read(&key).await.unwrap().unwrap().value.decisions;
             assert!(retained.iter().map(|decision| &decision.key).eq([&second_key, &equal_key]));
+        });
+    }
+
+    #[test]
+    fn lowering_a_declared_bound_replays_its_typed_refusal_after_a_later_raise() {
+        let effects = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
+        let (opened, _) = MemoryBlobStore::new("founder-lowering")
+            .open_with_retirement(&StorageRoot::root()).unwrap();
+        let records = ControlRecords::new(opened.registers);
+        effects.block_on(async {
+            let control = control_identity(&effects).await;
+            let cell = Cell::new("c1");
+            let founder = Db(Uuid::from_u128(2));
+            let pool = Pool::new("commissioning");
+            records.create_founder_authority(&cell, founder, &pool, &control).await.unwrap();
+
+            let raise = |key: &'static str, expected_revision, bound_micros| {
+                let receipt = ReceiptKey { issued_at_millis: 100, principal: "operator".into(), key: key.into() };
+                let request = FounderRaise { expected_revision, bound_micros };
+                let records = &records;
+                let cell = &cell;
+                let control = &control;
+                async move {
+                    records.raise_stale_work_bound(cell, founder, request, &receipt, 102, 1_000, control).await
+                }
+            };
+            let initial = raise("declare", NonZeroU64::MIN, 20).await.unwrap();
+            let refuse = || raise("lower", initial.entry_revision(), 10);
+            assert_eq!(refuse().await.unwrap_err().code, crate::errors::STALE_WORK_BOUND_LOWERED);
+            assert_eq!(records.founder_authority(&cell, founder, control.trust()).await.unwrap(), initial);
+
+            let latest = raise("higher", initial.entry_revision(), 30).await.unwrap();
+            assert_eq!(refuse().await.unwrap_err().code, crate::errors::STALE_WORK_BOUND_LOWERED);
+            assert_eq!(records.founder_authority(&cell, founder, control.trust()).await.unwrap(), latest);
         });
     }
 }

@@ -36,6 +36,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | IncorrectKind::OutOfWindow
             | IncorrectKind::NotDisposed
             | IncorrectKind::NotEnded
+            | IncorrectKind::StaleWorkBoundLowered
             | IncorrectKind::PublicationWrongDatabase => SqlState("08P01"),
             IncorrectKind::TransactionCharacteristicsFixed => SqlState("25001"),
             IncorrectKind::NumericValueOutOfRange => SqlState("22003"),

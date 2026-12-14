@@ -60,6 +60,7 @@ pub const LOSS_REFUTED: Code = Code::new("rtdb.multi/loss-refuted", Kind::Confli
 /// The code of a loss whose prepared successor was ended before the seal: nothing was decided.
 pub const LOSS_SUCCESSOR_ENDED: Code = Code::new("rtdb.multi/loss-successor-ended", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const LOSS_UNCONFIRMED: Code = Code::new("rtdb.multi/loss-unconfirmed", Kind::Forbidden(ForbiddenKind::PermissionDenied));
+pub const STALE_WORK_BOUND_LOWERED: Code = Code::new("rtdb/stale-work-bound-lowered", Kind::Incorrect(IncorrectKind::StaleWorkBoundLowered));
 pub const MALFORMED_POSITION: Code = Code::new("rtdb.pool_feed/malformed-position", Kind::Incorrect(IncorrectKind::Invalid));
 pub const MASKS_CHANGED: Code = Code::new("rtdb.census/masks-changed", Kind::Busy(BusyKind::Busy));
 pub const MEMBERSHIP_CONFIG: Code = Code::new("rtdb.multi/membership-config", Kind::Incorrect(IncorrectKind::Invalid));

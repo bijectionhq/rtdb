@@ -211,6 +211,7 @@ enum ErrorKind {
   ERROR_KIND_CONFLICT_STAGED_ERASED = 176;
   ERROR_KIND_CONFLICT_STAGED_RESTORED = 177;
   ERROR_KIND_CONFLICT_RETRY_UNVERIFIABLE = 178;
+  ERROR_KIND_INCORRECT_STALE_WORK_BOUND_LOWERED = 183;
 }
 
 // The dimension of an overload refusal (Logkeeper endgame SPEC §11.1); carried only when Error.kind is

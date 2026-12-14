@@ -32,6 +32,7 @@
 -- A key at or below that watermark cannot be admitted again, and an expiry refusal leaves prior use indeterminate.
 -- An admitted raise returns the outcome saved by its successful CAS even if the watermark overtakes the key before reply.
 -- An equal stale-work bound keeps the entry revision.
+-- An attempted decrease returns the typed StaleWorkBoundLowered outcome without changing the declaration or its revision.
 -- Each change advances the entry revision by exactly one.
 -- Control conditionally creates a terminal principal revocation in its own cell on an admitted mTLS operator request.
 -- Repeats return the first committed row identity.

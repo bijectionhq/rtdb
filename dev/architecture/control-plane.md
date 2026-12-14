@@ -20,6 +20,7 @@ One tagged replacement stores the signed authority and the exact keyed outcome, 
 A replacement may collect decisions at or below the confirmed watermark, which also refuses those keys at admission.
 A raise whose CAS applied returns the decision it installed, including when the watermark advances before reply.
 An expiry refusal says that fresh admission is closed and leaves prior use indeterminate.
+A request to lower the declared bound records a typed refusal and leaves the signed declaration and its revision intact.
 The Move desk carries the selected source route stamp through peer preparation, destination adoption, and source marking.
 The acting pool verifies the selected phase after observing its keeper predecessor.
 The source marker removes only the invitation generations, fired entry tags, and name tag observed under that published move.

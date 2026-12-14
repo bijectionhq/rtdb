@@ -411,6 +411,7 @@ The SWB1–SWB2 rows retire the staged helper and its checks.
 | Committed founder identity and authorized signer | `founder-authority` checks the same-cell Control member certificate against the regional trust, binds its exact key to the signature and checks the signed founder identity against the register key. The controls remove the cell or signing-key binding. |
 | SWB2 family inheritance | **REDESIGNED** for the E1 family policy read. The member's immutable birth record addresses the same live signed founder declaration. The control substitutes the member's ID for the inherited founder. |
 | SWB1 founder initialization | The Control dispatcher creates the signed entry before a hosted Create goes to the pool. The control removes the create-time write. |
+| SWB1 raise-only declaration | **REDESIGNED** for the E1 Control register. `founder-authority` binds a lowering to its typed retained refusal and an equal raise to the unchanged signed revision. The former R130 helper remains retired. |
 
 ## Governed live pending dues
 

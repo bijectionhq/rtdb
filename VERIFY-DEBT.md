@@ -7161,3 +7161,4 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-adapter-server --lib positioned_page_counts_a_fragmented_before_and_put_projection_once_at_byte_equality`.
 - Written and unrun: `cargo test --locked -p rtdb-adapter-server --lib positioned_change_reply_checks_delivery_count_and_shared_image_bytes`.
 - Rerun `cargo test --locked -p rtdb-adapter-server --lib hosted_changes_bound_count_and_bytes_inside_one_commit` and qualify the updated `test_hosted_change_pages_check_fragment_limits_and_same_commit_progress` source controls.
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib lowering_a_declared_bound_replays_its_typed_refusal_after_a_later_raise`, `cargo test --locked -p rtdb-wire --lib every_decision_leaf_round_trips_on_its_own_error_kind`, and `cargo test --locked -p rtdb-value --lib decision_leaves_keep_their_family_category_and_take_no_automatic_retry`.
