@@ -6,8 +6,8 @@
         "rust/crates/trust/src/access.rs"
       ],
       "require": {
-        "assigned database erasure needs both explicit right and access": "if self\\.contains\\(Self::ERASE\\) \\{\\s*kept = kept\\.with\\(Right::Erase\\);\\s*\\}\\s*rights\\.iter\\(\\)\\.filter\\(\\|right\\| kept\\.contains\\(\\*right\\)\\)\\.collect\\(\\)",
-        "erasure occupies ordinal nine outside the aggregate rights": "(?s)Erase = 9,.*?pub const ALL: Self = Self\\(0x7f\\);\\s*const KNOWN_BITS: Self = Self::ALL\\.with\\(Right::Erase\\);",
+        "assigned database erasure needs both explicit right and access": "if self\\.contains\\(Self::ERASE\\) \\{\\s*kept = kept\\.with\\(Right::Erase\\);\\s*\\}\\s*if self\\.contains\\(Self::EXPORT\\) \\{\\s*kept = kept\\.with\\(Right::Export\\);\\s*\\}\\s*rights\\.iter\\(\\)\\.filter\\(\\|right\\| kept\\.contains\\(\\*right\\)\\)\\.collect\\(\\)",
+        "erasure occupies ordinal nine outside the aggregate rights": "(?s)Erase = 9,.*?pub const ALL: Self = Self\\(0x7f\\);\\s*const KNOWN_BITS: Self = Self::ALL\\.with\\(Right::Erase\\)\\.with\\(Right::Export\\);",
         "erasure uses its own assignment bit outside the default ceiling": "(?s)pub fn ceiling\\(\\) -> RootCeiling \\{\\s*let rights = RightSet::only\\(Right::Read\\)\\.with\\(Right::Write\\)\\.with\\(Right::HandoffWriter\\)\\s*\\.with\\(Right::ReadFootprint\\)\\.with\\(Right::ReadProtected\\)\\.with\\(Right::Span\\)\\.with\\(Right::RetirePool\\);.*?pub const ERASE: Self = Self\\(0x10\\);"
       }
     },

@@ -377,6 +377,20 @@ impl AdmittedCapability {
         })
     }
 
+    /// Admits export of a complete source birth under the same signed assignment as the inherited-history effects.
+    pub fn authorize_copy_export(
+        &self, pool: &str, id: [u8; 16], birth_key: &[u8], now: WallTime,
+    ) -> Result<Authorized<DatabaseTarget>> {
+        use crate::{capability::LabelCoverage, rights::Right};
+
+        let current = self.observed_roots(now)?;
+        if !self.access().is_some_and(Access::admits_copy_export) || self.label_coverage() != &LabelCoverage::All {
+            return Err(invalid_grant());
+        }
+        let needed = RightSet::only(Right::Read).with(Right::ReadProtected).with(Right::Export);
+        authorization::authorize(current, pool, id, birth_key, needed)
+    }
+
     /// Admits the exact database birth in its current logical pool under the verified chain.
     pub fn authorize_database(
         &self, pool: &str, id: [u8; 16], birth_key: &[u8], needed: RightSet, now: WallTime,
@@ -641,6 +655,50 @@ mod tests {
         assert!(roots.admit(&chain, subject_key, now).is_err());
         let renewed = second.issue(&cell(), &pool(), db, birth_key, subject_key, Timestamp(now.as_micros())).unwrap();
         assert!(roots.admit(&renewed, subject_key, now).is_ok());
+    }
+
+    #[test]
+    fn export_admission_needs_the_whole_exact_source_and_explicit_assignment() {
+        use crate::access::ASSIGNMENT_ROOT;
+        let effects = DeterministicEffects::new(Seed(73), FaultPlan::empty()).unwrap();
+        let monotonic = Arc::clone(effects.effects().monotonic());
+        let signer = PoolSigner::new(1, &[19; 32]);
+        let root = RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap();
+        let rights: RightSet = [Right::Read, Right::ReadProtected, Right::Export].into_iter().collect();
+        let roots = RootSet::genesis().apply(RootTransition::Register {
+            id: root.clone(), ceiling: RootCeiling { coverage: Coverage::Cell, rights },
+            rule: RootRule::Single { key: signer.slot().key().clone() },
+        }).unwrap();
+        let fresh = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+        fresh.install(PoolRoots::new(pool(), roots, None), monotonic.now());
+        let now = WallTime::from_micros(1);
+        let source = [7; 16];
+        let access = Access::READ.union(Access::SHAPE).union(Access::RECOVER).union(Access::EXPORT);
+        let admit = |labels, rights, access| {
+            let leaf = Leaf {
+                cell: cell(), root: RootRef::Operator(root.clone()), root_version: 1,
+                parent_digest: [0; 32], subject_key: [8; 32], rights, access: Some(access),
+                coverage: Coverage::Database { id: source, birth_key: vec![9], labels }, expires_at: Timestamp(10),
+            };
+            let chain = Chain::single_leaf(cell(), leaf.root.clone(), 1, Signed::sign(&leaf, &signer).unwrap()).unwrap();
+            fresh.admit(&chain, leaf.subject_key, now).unwrap()
+        };
+        let whole = admit(LabelCoverage::All, rights, access);
+        assert!(whole.authorize_copy_export("pool", source, &[9], now).is_ok());
+        assert!(whole.authorize_copy_export("other", source, &[9], now).is_err());
+        assert!(whole.authorize_copy_export("pool", source, &[8], now).is_err());
+        assert!(whole.authorize_copy_export("pool", source, &[9], WallTime::from_micros(10)).is_err());
+        let no_export = RightSet::only(Right::Read).with(Right::ReadProtected);
+        let no_protected = RightSet::only(Right::Read).with(Right::Export);
+        let scoped = LabelCoverage::Only(rtdb_value::labels::LabelScope { read: [b"one".to_vec()].into(), write: Default::default() });
+        for refused in [
+            admit(LabelCoverage::All, no_export, access),
+            admit(LabelCoverage::All, no_protected, access),
+            admit(scoped, rights, access),
+            admit(LabelCoverage::All, rights, Access::READ.union(Access::SHAPE).union(Access::RECOVER)),
+        ] {
+            assert!(refused.authorize_copy_export("pool", source, &[9], now).is_err());
+        }
     }
 
     #[test]

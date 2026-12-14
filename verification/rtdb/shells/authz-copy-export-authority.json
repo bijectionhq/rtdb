@@ -1,0 +1,29 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/trust/src/rights.rs"
+      ],
+      "require": {
+        "Export is explicit and aggregate rights exclude it": "(?s)Export = 10,.*?pub const ALL: Self = Self\\(0x7f\\);\\s*const KNOWN_BITS: Self = Self::ALL.with\\(Right::Erase\\).with\\(Right::Export\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/access.rs"
+      ],
+      "require": {
+        "Copy export checks every required assignment bit": "(?s)pub const EXPORT: Self = Self\\(0x20\\);.*?fn admits_copy_export\\(self\\) -> bool \\{\\s*self.contains\\(Self::READ.union\\(Self::SHAPE\\).union\\(Self::RECOVER\\).union\\(Self::EXPORT\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/trust_roots.rs"
+      ],
+      "require": {
+        "Export requires unrestricted raw scope and signed access": "(?s)fn authorize_copy_export\\(.*?let current = self.observed_roots\\(now\\)\\?;\\s*if !self.access\\(\\).is_some_and\\(Access::admits_copy_export\\) \\|\\| self.label_coverage\\(\\) != &LabelCoverage::All \\{\\s*return Err\\(invalid_grant\\(\\)\\);",
+        "Export uses exact birth admission and both full-read rights": "(?s)fn authorize_copy_export\\(.*?let needed = RightSet::only\\(Right::Read\\).with\\(Right::ReadProtected\\).with\\(Right::Export\\);\\s*authorization::authorize\\(current, pool, id, birth_key, needed\\)"
+      }
+    }
+  ]
+}

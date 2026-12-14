@@ -68,7 +68,7 @@ impl TryFrom<String> for AssignmentRoot {
     }
 }
 
-/// Access bits: Read 1, Write 2, Shape 4, Recover 8, Erase 16.
+/// Access bits: Read 1, Write 2, Shape 4, Recover 8, Erase 16, Export 32.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Access(u8);
 
@@ -99,7 +99,8 @@ impl Access {
     pub const SHAPE: Self = Self(4);
     pub const RECOVER: Self = Self(8);
     pub const ERASE: Self = Self(0x10);
-    const KNOWN_BITS: u8 = 0x1f;
+    pub const EXPORT: Self = Self(0x20);
+    const KNOWN_BITS: u8 = 0x3f;
 
     /// The access whose bits are `bits`, nonempty and within the known vocabulary.
     pub const fn from_bits(bits: u8) -> Option<Self> {
@@ -138,6 +139,11 @@ impl Access {
         self.0 & needed != 0
     }
 
+    /// A fresh audience uses source Read and the inherited-history shape and recovery entitlement.
+    pub const fn admits_copy_export(self) -> bool {
+        self.contains(Self::READ.union(Self::SHAPE).union(Self::RECOVER).union(Self::EXPORT))
+    }
+
     /// Data rights are limited by the matching signed access bit.
     pub fn database_rights(self, rights: RightSet) -> RightSet {
         let mut kept = RightSet::NONE;
@@ -152,6 +158,9 @@ impl Access {
         }
         if self.contains(Self::ERASE) {
             kept = kept.with(Right::Erase);
+        }
+        if self.contains(Self::EXPORT) {
+            kept = kept.with(Right::Export);
         }
         rights.iter().filter(|right| kept.contains(*right)).collect()
     }
@@ -188,7 +197,8 @@ mod tests {
     #[test]
     fn access_bits_are_closed_nonempty_and_admit_their_verbs() {
         assert_eq!(Access::from_bits(0), None);
-        assert_eq!(Access::from_bits(0x20), None);
+        assert_eq!(Access::from_bits(0x40), None);
+        assert_eq!(Access::from_bits(0x20), Some(Access::EXPORT));
         assert_eq!(Access::from_bits(0x10), Some(Access::ERASE));
         assert_eq!(Access::from_bits(15).map(Access::bits), Some(15));
         assert!(Access::READ.admits(AccessVerb::Feed));
@@ -214,6 +224,20 @@ mod tests {
         assert!(Access::SHAPE.database_rights(all).is_empty());
         assert!(Access::SHAPE.feed_rights(all).contains(Right::Read));
         assert!(Access::RECOVER.feed_rights(all).is_empty());
+    }
+
+    #[test]
+    fn copy_export_requires_each_of_its_assignment_bits() {
+        let export = RightSet::only(Right::Export);
+        let copy = Access::READ.union(Access::SHAPE).union(Access::RECOVER).union(Access::EXPORT);
+        let bits = copy.bits();
+        assert!(copy.admits_copy_export());
+        for missing in [Access::READ, Access::SHAPE, Access::RECOVER, Access::EXPORT] {
+            assert!(!Access::from_bits(bits & !missing.bits()).unwrap().admits_copy_export());
+        }
+        assert_eq!(Access::EXPORT.database_rights(export), export);
+        assert!(Access::EXPORT.database_rights(RightSet::ALL).is_empty());
+        assert!(Access::READ.union(Access::SHAPE).union(Access::RECOVER).database_rights(export).is_empty());
     }
 
     #[test]

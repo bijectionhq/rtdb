@@ -9762,6 +9762,7 @@
    "RetryKey::Client",
    "RetryKey::Session",
    "Right::erase",
+   "Right::export",
    "Right::handoff-writer",
    "Right::read",
    "Right::read-footprint",

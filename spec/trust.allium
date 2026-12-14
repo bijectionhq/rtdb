@@ -661,3 +661,9 @@ invariant ScopedCredentialEnforcesScope {
 -- The certificate must be strictly live and the current accepted Control snapshot must show no tombstone at dispatch and release.
 -- Loss of release authority after a mutating request preserves indeterminacy about the applied effect.
 -- Framed Create includes the certified proof key in its restricted audience and preserves the explicit supplied audience.
+
+-- A fresh-audience Copy needs an explicit Export right over the exact source birth and logical pool.
+-- The same assignment carries Read, ReadProtected and unrestricted raw label scope over that source.
+-- Signed assignment access contains Read, Shape, Recover and Export together.
+-- Aggregate grants and the bootstrap assignment ceiling exclude Export.
+-- The admitting authority is live against the same observed roots as the exact birth decision.

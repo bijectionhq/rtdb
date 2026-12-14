@@ -2274,6 +2274,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("framed-admin-authority", law, original, (mutant,))
 
+    def test_copy_export_authority_mutants(self):
+        for law, original, mutant in (
+            ("Export is explicit and aggregate rights exclude it", "pub const ALL: Self = Self(0x7f);", "pub const ALL: Self = Self(0x47f);"),
+            ("Copy export checks every required assignment bit", "self.contains(Self::READ.union(Self::SHAPE).union(Self::RECOVER).union(Self::EXPORT))",
+             "self.contains(Self::READ.union(Self::SHAPE).union(Self::RECOVER))"),
+            ("Export requires unrestricted raw scope and signed access", " || self.label_coverage() != &LabelCoverage::All", ""),
+            ("Export requires unrestricted raw scope and signed access", "!self.access().is_some_and(Access::admits_copy_export) || ", ""),
+            ("Export uses exact birth admission and both full-read rights", "RightSet::only(Right::Read).with(Right::ReadProtected).with(Right::Export);",
+             "RightSet::only(Right::Read).with(Right::Export);"),
+            ("Export uses exact birth admission and both full-read rights", "authorization::authorize(current, pool, id, birth_key, needed)",
+             "authorization::authorize(current, pool, id, &[0], needed)"),
+        ):
+            self.check_rejected_replacements("authz-copy-export-authority", law, original, (mutant,))
+
     def test_receipt_namespace_encoding_mutants(self):
         for law, original, mutant in (
             ("an exact receipt namespace frames the original birth key",

@@ -13,10 +13,11 @@ pub enum Right {
     RetirePool = 6,
     // Ordinals 7 and 8 are reserved.
     Erase = 9,
+    Export = 10,
 }
 
 impl Right {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Read,
         Self::Write,
         Self::HandoffWriter,
@@ -25,6 +26,7 @@ impl Right {
         Self::Span,
         Self::RetirePool,
         Self::Erase,
+        Self::Export,
     ];
 }
 
@@ -34,7 +36,7 @@ pub struct RightSet(u16);
 impl RightSet {
     pub const NONE: Self = Self(0);
     pub const ALL: Self = Self(0x7f);
-    const KNOWN_BITS: Self = Self::ALL.with(Right::Erase);
+    const KNOWN_BITS: Self = Self::ALL.with(Right::Erase).with(Right::Export);
     pub const DATABASE_ALL: Self = Self::only(Right::Read)
         .with(Right::Write)
         .with(Right::ReadFootprint)
@@ -135,12 +137,24 @@ mod tests {
 
     #[test]
     fn retired_rights_are_rejected_in_masks_and_names() {
-        for mask in [0x080, 0x100, 0x17f, 0x400] {
+        for mask in [0x080, 0x100, 0x17f, 0x800] {
             assert_eq!(RightSet::from_bits(mask), None);
         }
         for names in [r#"["escrow-hold"]"#, r#"["assert-reader-scope"]"#] {
             assert!(serde_json::from_str::<RightSet>(names).is_err());
         }
+    }
+
+    #[test]
+    fn export_stays_outside_bootstrap_and_does_not_follow_read_write_or_erase() {
+        let export = RightSet::only(Right::Export);
+        assert_eq!(RightSet::from_bits(0x0400), Some(export));
+        assert_eq!(serde_json::from_str::<RightSet>(r#"["export"]"#).unwrap(), export);
+        let reads_writes_erases = RightSet::DATABASE_ALL.with(Right::Erase);
+        for grant in [RightSet::ALL, RightSet::DATABASE_ALL, reads_writes_erases] {
+            assert!(!grant.contains(Right::Export));
+        }
+        assert!(!crate::access::AssignmentRoot::ceiling().rights.contains(Right::Export));
     }
 
     #[test]
