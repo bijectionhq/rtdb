@@ -1534,7 +1534,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     use rtdb_grpc::admission::AdmissionLayer;
     use rtdb_store::register::{Cell as CellId, NodeId, Pool, RegisterStore};
     use rtdb_trust::{
-        access::{ASSIGNMENT_ROOT, AssignmentRoot},
+        access::{ASSIGNMENT_ROOT, Access, AssignmentRoot},
         capability::{Chain, Coverage, Leaf, PoolSigner, RootRef, RootRule, RootTransition, RootVersions, SignerCustody, ThresholdRule},
         rights::{Right, RightSet},
         rotation::Rotation,
@@ -1697,7 +1697,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     let leaf = Leaf {
         cell: own.cell, root: RootRef::Operator(root_id.clone()), root_version: 2, parent_digest: [0; 32],
         subject_key: [4; 32], coverage: Coverage::Cell, rights: RightSet::only(Right::Read),
-        expires_at: Timestamp(60_000_000), access: None,
+        expires_at: Timestamp(60_000_000), access: Some(Access::READ),
     };
     let chain = Chain::single_leaf(leaf.cell.clone(), leaf.root.clone(), 2, Signed::sign(&leaf, &next).unwrap()).unwrap();
     for (pool, observation, _) in &serving_pools {
