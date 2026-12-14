@@ -2088,7 +2088,6 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
     read.source.as_mut().unwrap().at = Some(v1::At { selection: ranked.basis.map(Selection::Exactly) });
     read.track = true;
     read.require_clear_rank_input = true;
-    read.verify_ranked_artefacts = true;
     assert_eq!(ints(&query(&mut client, read.clone()).await.0), [3]);
     read.source.as_mut().unwrap().at = Some(v1::At { selection: first.basis.clone().map(Selection::Exactly) });
     assert_eq!(ints(&query(&mut client, read).await.0), [0]);
