@@ -3,7 +3,8 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use rtdb_value::coord::SpaceId;
-use rtdb_format::table_keys::TrieKey;
+use rtdb_format::table_keys::{BUILT_IN_ARTEFACT_ORDINAL, TrieKey};
+use rtdb_catalog::derived::entity_history::DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR;
 use rtdb_fold_persisted::{PartitionState, PartitionValue, history::DbHead, catalog::{BoundedCatalog, PageCache}};
 use rtdb_catalog::{derived::DerivedPublisher, CatalogTrie, TrieCatalog, Decision, TableCatalog};
 use rtdb_format::trie::TrieConfig;
@@ -45,9 +46,17 @@ async fn derived_lane_retires_sql_pack_records_when_idle() {
         format_generation: Some(17),
         ..Default::default()
     };
+    let history = ArtefactRecord {
+        kind: Some(ENTITY_HISTORY_DESCRIPTOR.id.to_string()),
+        definition_ordinal: Some(BUILT_IN_ARTEFACT_ORDINAL),
+        encoding: Some(ENTITY_HISTORY_DESCRIPTOR.format.to_string()),
+        definition_version: Some(i64::from(ENTITY_HISTORY_DESCRIPTOR.format.get())),
+        format_generation: Some(ENTITY_HISTORY_DESCRIPTOR.format.get()),
+        ..Default::default()
+    };
     let catalog = TrieCatalog::new(100).unwrap()
         .with_tries(table(), [CatalogTrie::notification(live.clone(), 100, None).unwrap()], Timestamp(100)).unwrap()
-        .with_artefacts(&table(), [(live, stale.clone())]);
+        .with_artefacts(&table(), [(live.clone(), history), (live, stale.clone())]);
     let tables = TableCatalog::default().with_seeded_table(table(), Vec::new()).unwrap();
     let state = headed(PartitionValue::loaded(catalog, tables, None, TrieConfig::default(), rtdb_keys::memory::lineage_keys()));
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
