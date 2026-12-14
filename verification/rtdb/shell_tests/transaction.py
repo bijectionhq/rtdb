@@ -2948,12 +2948,12 @@ class TransactionShellTests(ShellCase):
     def test_sql_activation_uses_guarded_coverage_and_preparation(self):
         guarded = "!preparation.allows_activation(coverage[&target.key].counts())"
         self.check_rejected_replacements(
-            "sql-stage-shares", "SQL activation checks complete coverage and a matching lease on populated generations",
+            "section-coverage", "SQL activation checks complete coverage and a matching lease on populated generations",
             guarded,
             ("!staged && coverage[&target.key].held != 0", "!coverage[&target.key].complete()"),
         )
         self.check_forbidden_replacements(
-            "sql-stage-shares", "covered placed SQL declarations activate through the same decision as home (wave 46 I5/I9)",
+            "section-coverage", "covered placed SQL declarations activate through the same decision as home (wave 46 I5/I9)",
             guarded,
             (f"placed_activation || {guarded}",),
         )

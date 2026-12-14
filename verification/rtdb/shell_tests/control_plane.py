@@ -3518,7 +3518,6 @@ class ControlPlaneShellTests(ShellCase):
              "if evidence.retain_for > self.policy.max_window.as_secs() {",
              ("if false {", "if evidence.retain_for >= self.policy.max_window.as_secs() {")),
         ):
-            self.check_rejected_replacements("terminal-retention", law, original, changes)
             self.check_rejected_replacements("terminal-disposal", law, original, changes)
 
     def test_shard_tenure_grants_carry_the_current_fold_gate(self):

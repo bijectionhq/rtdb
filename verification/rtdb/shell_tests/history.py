@@ -2989,13 +2989,6 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("edep-xact-share", law, original, mutants)
 
-    def test_r123_ordinary_handoff_mutants(self):
-        for law, original, mutants in (
-            ('PO-1 unenrolled owner checkpoints omit the register',
-             'if !self.custody_edep.is_empty() {\n            sections.push(Framed::encode(&self.custody_edep)?.into_untyped());', ('if true {\n            sections.push(Framed::encode(&self.custody_edep)?.into_untyped());',)),
-        ):
-            self.check_rejected_replacements("edep-merge-final-register", law, original, mutants)
-
     def test_r123_pinned_cover_mutants(self):
         for law, original, mutants in (
             ('CO-EDEP inherited masks carry the original commitments',
