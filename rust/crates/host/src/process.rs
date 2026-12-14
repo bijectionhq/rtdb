@@ -43,7 +43,7 @@ use rtdb_adapter_server::cell::{
 };
 use rtdb_cell::routing::CellRouter;
 use rtdb_cell::membership::{Membership, MembershipClient};
-use rtdb_edge::front::{FlightIngress, Front, PgwireIngress};
+use rtdb_edge::front::{Front, GrpcIngress, PgwireIngress};
 use rtdb_edge::ingress::Splice;
 use rtdb_cell::head_access::{RemoteIdleBeacon, SealedChangesReader};
 use rtdb_cell::peer::{Dialer, advertised, idle_owner::IdleOwnerProtocol};
@@ -522,18 +522,18 @@ impl PgwireIngress for PoolPgwire {
     }
 }
 
-pub(crate) struct PoolFlight(pub(crate) rtdb_flight_sql::ServerHandle);
+/// The node's gRPC listener, as its client front, its peer relay and the cell ingress reach it.
+pub(crate) struct PoolGrpc(pub(crate) rtdb_grpc::server::ServerHandle);
 
-impl FlightIngress for PoolFlight {
+impl GrpcIngress for PoolGrpc {
     fn client(&self, stream: NetStream) -> Result<()> {
         let peer = stream.peer_addr().as_tcp();
         let proof = stream.connection_proof()?;
         self.0.serve_connection(stream, peer, proof)
     }
-
 }
 
-impl AdapterIngress for PoolFlight {
+impl AdapterIngress for PoolGrpc {
     fn peer(&self, stream: rtdb_net::NetStream, proof: rtdb_crypto::ConnectionProof, remote: Option<SocketAddr>) -> Result<()> {
         self.0.accept_pool_relay(stream, proof, remote)
     }
@@ -628,7 +628,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let storage_configuration = settings.configuration.clone();
     // The node's own listeners are reached only through its client front, which terminates client TLS.
     if let Some(server) = settings.configuration.server.as_mut() { server.host = std::net::Ipv6Addr::LOCALHOST.to_string(); server.ssl = None; }
-    if let Some(flight) = settings.configuration.flight_sql.as_mut() { flight.host = std::net::Ipv6Addr::LOCALHOST.to_string(); }
+    if let Some(grpc) = settings.configuration.grpc.as_mut() { grpc.host = std::net::Ipv6Addr::LOCALHOST.to_string(); }
     if settings.configuration.disk_cache.is_none() {
         settings.configuration.disk_cache = Some(crate::config::DiskCacheSettings { path: settings.cache_dir.clone(), maximum_bytes: Some(1 << 30), maximum_ratio: 0.5 });
     }
@@ -737,7 +737,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
             },
         )).await?;
     let pgwire = server.primary_pgwire().map(|handle| Arc::new(PoolPgwire(handle.clone())) as Arc<dyn PgwireIngress>);
-    let flight = server.flight().map(|handle| Arc::new(PoolFlight(handle.clone())));
+    let grpc = server.grpc().map(|handle| Arc::new(PoolGrpc(handle.clone())));
     let peer = settings.network.bind(settings.peer.into()).await?;
     let peer_address = peer.local_addr();
     let client_bind = match peer_address.as_memory() {
@@ -803,7 +803,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     {
         let (registers, pool, node) = (registers.clone(), agent.pool().clone(), rtdb_store::register::NodeId::new(agent.node_id()));
         let addresses = Addresses {
-            peer: Some(peer_address), client: Some(client_address), flight: server.addresses().flight_sql.clone(),
+            peer: Some(peer_address), client: Some(client_address), grpc: server.addresses().grpc.clone(),
             listen: Vec::new(), node: Some(agent.node_id().to_owned()),
         };
         let monotonic = Arc::clone(effects.monotonic());
@@ -822,14 +822,14 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     driver.exit_on(agent.exit());
     driver.spawn(server_driver.run());
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); driver.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
-    let front = Arc::new(Front { pool: pool.as_str().to_owned(), tls: settings.client_tls, pgwire, flight: flight.clone().map(|flight| flight as Arc<dyn FlightIngress>) });
+    let front = Arc::new(Front { pool: pool.as_str().to_owned(), tls: settings.client_tls, pgwire, grpc: grpc.clone().map(|grpc| grpc as Arc<dyn GrpcIngress>) });
     driver.spawn(rtdb_edge::front::serve(client, front, effects.monotonic().clone(), cancellation.clone()));
     let heads = Arc::clone(&heads);
     let roots_rotated = Arc::new(move |version| heads.roots_rotated(version));
     let handler = Arc::new(NodeHandler {
         node: agent.clone(), records: registers.control_records(), wall: Arc::clone(effects.wall()),
         extension_protocols: vec![Arc::new(IdleOwnerProtocol::new(Arc::clone(&agent)))],
-        flight: flight.map(|flight| flight as Arc<dyn AdapterIngress>), roots_rotated, membership,
+        grpc: grpc.map(|grpc| grpc as Arc<dyn AdapterIngress>), roots_rotated, membership,
     });
     driver.spawn(rtdb_cell::peer::serve(peer, effects.monotonic().clone(), settings.identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
     {

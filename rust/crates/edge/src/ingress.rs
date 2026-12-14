@@ -141,7 +141,7 @@ impl Splice {
     pub fn http2_listener(
         &self, listener: Box<dyn BoundListener>, mut tls: rustls::ServerConfig, cancellation: CancellationToken,
     ) -> Listening {
-        let protocols = vec![crate::front::FLIGHT_ALPN.to_vec()];
+        let protocols = vec![crate::front::GRPC_ALPN.to_vec()];
         tls.alpn_protocols = protocols.clone();
         Listening::new(
             listener,

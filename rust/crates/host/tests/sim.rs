@@ -30,7 +30,7 @@ use support::CellMedia;
 
 fn minimal_node_spec(cell: &CellMedia, cache_dir: std::path::PathBuf) -> ProcessSpec {
     let configuration = rtdb_host::config::NodeConfiguration::from_engine(
-        rtdb_host::config::yaml::parse_yaml("server: null\nflightSql: null\nhealthz: null\ncompactor: {threads: 0}")
+        rtdb_host::config::yaml::parse_yaml("server: null\ngrpc: null\nhealthz: null\ncompactor: {threads: 0}")
             .unwrap(),
         std::time::UNIX_EPOCH,
     )

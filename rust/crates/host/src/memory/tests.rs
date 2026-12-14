@@ -27,7 +27,7 @@ async fn embedded_node_spec_uses_memory_limits_and_disables_client_services() {
     assert_eq!(node.limits.quiet_ms(), media.limits().quiet_ms());
     assert_eq!(node.cache_dir, cache_dir);
     assert!(node.configuration.server.is_none());
-    assert!(node.configuration.flight_sql.is_none());
+    assert!(node.configuration.grpc.is_none());
     assert!(node.configuration.health.is_none());
     assert_eq!(node.peer, std::net::SocketAddr::from(([127, 0, 0, 1], 0)));
     assert_eq!(node.client, node.peer);
@@ -35,7 +35,7 @@ async fn embedded_node_spec_uses_memory_limits_and_disables_client_services() {
 
 fn minimal_configuration() -> crate::config::NodeConfiguration {
     crate::config::NodeConfiguration::from_yaml_with_environment(
-        "server: {port: 0}\nflightSql: null\nhealthz: null\ncompactor: {threads: 0}\nauthn: !UserList {users: {}, rules: [], grants: {}}",
+        "server: {port: 0}\ngrpc: null\nhealthz: null\ncompactor: {threads: 0}\nauthn: !UserList {users: {}, rules: [], grants: {}}",
         &|_| None, false, std::time::UNIX_EPOCH,
     ).unwrap()
 }
@@ -91,7 +91,7 @@ fn node_spec(media: &MemoryMedia, cache: &std::path::Path) -> ProcessSpec {
 fn hosted_node_spec(media: &MemoryMedia, cache: &std::path::Path, class: &str) -> ProcessSpec {
     let mut spec = node_spec(media, cache);
     let Role::Node(node) = &mut spec.role else { unreachable!() };
-    node.configuration.flight_sql = Some(crate::config::FlightSettings::default());
+    node.configuration.grpc = Some(crate::config::GrpcSettings::default());
     node.configuration.auth = rtdb_auth::AuthConfig::SingleRootUser {
         password: rtdb_auth::Secret::new("secret"),
     };
@@ -1144,7 +1144,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     let mut node = node_spec(&media, cache.path());
     let Role::Node(sections) = &mut node.role else { unreachable!() };
     sections.configuration = crate::config::NodeConfiguration::from_yaml_with_environment(
-        "server: {port: 0}\nflightSql: null\nhealthz: null\ncompactor: {threads: 0}",
+        "server: {port: 0}\ngrpc: null\nhealthz: null\ncompactor: {threads: 0}",
         &|key| (key == "RTDB_PASSWORD").then(|| "secret".to_owned()), false, std::time::UNIX_EPOCH,
     ).unwrap();
     let (node_handle, node_driver) = assemble(node, media.providers(pool.as_str()).await.unwrap()).await.unwrap();

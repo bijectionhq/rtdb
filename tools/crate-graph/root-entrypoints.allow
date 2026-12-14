@@ -161,6 +161,7 @@ rtdb-host	rust/crates/host/src/config/mod.rs	struct DefaultErasureSettings	Parse
 rtdb-host	rust/crates/host/src/config/mod.rs	struct DiskCacheSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct FlightSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct GarbageSettings	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/host/src/config/mod.rs	struct GrpcSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct HealthSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct IndexerSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct KeyVaultSettings	Parses or carries typed host startup configuration.
@@ -322,6 +323,7 @@ rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn addresses	Confi
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn authenticator	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn disk_cache	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn flight	Configures or drives the shared server lifecycle and listeners.
+rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn grpc	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn metrics	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn node	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerHandle > fn primary_pgwire	Configures or drives the shared server lifecycle and listeners.

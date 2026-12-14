@@ -91,7 +91,9 @@ fn embedded_node_defaults_are_the_server_defaults() {
 fn startup_defaults_match_the_pinned_factories() {
     let config = decode("{}").unwrap();
     assert_eq!(config.server.unwrap().port, 0);
-    assert_eq!(config.flight_sql.unwrap().transaction_idle_timeout, Duration::from_secs(1800));
+    let grpc = config.grpc.unwrap();
+    assert_eq!(grpc.port, 0);
+    assert_eq!(grpc.flight_sql.unwrap().transaction_idle_timeout, Duration::from_secs(1800));
     assert_eq!(config.indexer.log_limit, 64);
     assert_eq!(config.indexer.page_limit, 1024);
     assert_eq!(config.indexer.flush_duration, Duration::from_secs(900));
@@ -101,11 +103,24 @@ fn startup_defaults_match_the_pinned_factories() {
 }
 
 #[test]
-fn flight_page_token_ttl_defaults_to_fifteen_minutes_and_must_be_positive() {
-    assert_eq!(decode("{}").unwrap().flight_sql.unwrap().page_token_ttl, Duration::from_secs(900));
-    assert_eq!(decode("flightSql: {pageTokenTtl: PT2M30S}").unwrap().flight_sql.unwrap().page_token_ttl, Duration::from_secs(150));
-    assert!(decode("flightSql: {pageTokenTtl: PT0S}").is_err());
-    assert!(decode("flightSql: {pageTokenTtl: -PT1M}").is_err());
+fn grpc_page_token_ttl_defaults_to_fifteen_minutes_and_must_be_positive() {
+    assert_eq!(decode("{}").unwrap().grpc.unwrap().page_token_ttl, Duration::from_secs(900));
+    assert_eq!(decode("grpc: {pageTokenTtl: PT2M30S}").unwrap().grpc.unwrap().page_token_ttl, Duration::from_secs(150));
+    assert!(decode("grpc: {pageTokenTtl: PT0S}").is_err());
+    assert!(decode("grpc: {pageTokenTtl: -PT1M}").is_err());
+    assert!(decode("flightSql: {pageTokenTtl: PT2M30S}").is_err(), "the page token lifetime is the listener's");
+}
+
+#[test]
+fn the_grpc_listener_serves_without_flight_sql_and_flight_sql_needs_the_listener() {
+    let grpc = decode("grpc: {host: 127.0.0.1, port: 0}\nflightSql: null").unwrap().grpc.unwrap();
+    assert!(grpc.flight_sql.is_none());
+    let mounted = decode("flightSql: {sessionIdleTimeout: PT1M}").unwrap().grpc.unwrap().flight_sql.unwrap();
+    assert_eq!(mounted.session_idle_timeout, Duration::from_secs(60));
+    assert!(decode("grpc: null").unwrap().grpc.is_none());
+    assert!(decode("grpc: null\nflightSql: null").unwrap().grpc.is_none());
+    assert!(decode("grpc: null\nflightSql: {sessionIdleTimeout: PT1M}").is_err());
+    assert!(decode("flightSql: {port: 0}").is_err(), "the listener's address is grpc's");
 }
 
 #[test]
@@ -182,9 +197,9 @@ fn nonpositive_compactor_threads_disable_the_compactor() {
 #[test]
 fn startup_environment_resolves_inside_provider_properties_and_numeric_fields() {
     let environment = |name: &str| match name { "ACCESS_KEY" => Some("access".into()), "PORT" => Some("8081".into()), "RTDB_PASSWORD" => Some("secret".into()), "RTDB_SKIP_TXS" => Some("9, 2".into()), _ => None };
-    let config = NodeConfiguration::from_yaml_with_environment("remotes:\n  objects: !S3\n    accessKey: !Env ACCESS_KEY\n    secretKey: 'secret-config'\nhealthz:\n  port: !Env PORT\nserver: null\nflightSql: null", &environment, false, std::time::UNIX_EPOCH).unwrap();
+    let config = NodeConfiguration::from_yaml_with_environment("remotes:\n  objects: !S3\n    accessKey: !Env ACCESS_KEY\n    secretKey: 'secret-config'\nhealthz:\n  port: !Env PORT\nserver: null\ngrpc: null", &environment, false, std::time::UNIX_EPOCH).unwrap();
     assert!(config.server.is_none());
-    assert!(config.flight_sql.is_none());
+    assert!(config.grpc.is_none());
     assert_eq!(config.health.as_ref().unwrap().port, 8081);
     assert_eq!(config.indexer.skip_transactions.iter().map(|position| position.0).collect::<Vec<_>>(), vec![2, 9]);
     assert!(matches!(config.remotes.get("objects"), Some(RemoteConfig::S3 { access_key, .. }) if access_key.expose() == "access"));
@@ -214,16 +229,17 @@ fn the_retired_reader_scope_grant_field_is_refused() {
 }
 
 #[test]
-fn installation_administration_grants_require_explicit_principals_and_flight() {
+fn installation_administration_grants_require_explicit_principals_and_grpc() {
     let local = "installationAdminPrincipals: [{kind: local, realm: cell, subject: automation}]";
     let issuer = "installationCreatePrincipals: [{kind: oidc, issuer: 'https://issuer.example/team/', subject: automation}]";
     assert!(decode(local).is_ok());
-    assert!(decode(&format!("{local}\nflightSql: null")).is_err());
+    assert!(decode(&format!("{local}\nflightSql: null")).is_ok());
+    assert!(decode(&format!("{local}\ngrpc: null")).is_err());
     assert!(decode("installationAdminPrincipals: [automation]").is_err());
     assert!(decode("installationAdminPrincipals: [123]").is_err());
     assert!(decode("installationAdminPrincipals: [' ']").is_err());
     assert!(decode(issuer).is_ok());
-    assert!(decode(&format!("{issuer}\nflightSql: null")).is_err());
+    assert!(decode(&format!("{issuer}\ngrpc: null")).is_err());
     assert!(decode("installationCreatePrincipals: [{kind: oidc, subject: automation}]").is_err());
     assert!(decode("installationCreatePrincipals: [123]").is_err());
 }
@@ -364,7 +380,7 @@ fn startup_rejects_postgres_remote_configuration() {
 fn ingest_configuration_serves_no_listener_and_names_no_database_media() {
     let config = NodeConfiguration::from_yaml_with_environment("healthz: {port: 0}", &|_| None, true, std::time::UNIX_EPOCH).unwrap();
     assert!(config.server.is_none());
-    assert!(config.flight_sql.is_none());
+    assert!(config.grpc.is_none());
     for yaml in ["databases:\n  ingest: {log: !InMemory {}, storage: !InMemory {}}", "log: !Local {path: /log}", "storage: !Local {path: /objects}"] {
         assert!(NodeConfiguration::from_yaml_with_environment(yaml, &|_| None, true, std::time::UNIX_EPOCH).is_err(), "{yaml}");
         assert!(decode(yaml).is_err(), "the deployment names a database's media: {yaml}");
@@ -508,7 +524,7 @@ fn search_settings_reject_removed_write_format_key() {
 
 #[test]
 fn an_out_of_range_listener_port_is_the_reference_illegal_argument() {
-    for (yaml, port) in [("server: {port: 99999}", 99999), ("flightSql: {port: -2}", -2), ("healthz: {port: 65536}", 65536)] {
+    for (yaml, port) in [("server: {port: 99999}", 99999), ("grpc: {port: -2}", -2), ("healthz: {port: 65536}", 65536)] {
         let error = decode(yaml).unwrap_err();
         assert_eq!((error.code.name, error.message), ("rtdb.host/illegal-arg", Some(format!("Port value out of range: {port}"))), "{yaml}");
     }
@@ -558,8 +574,8 @@ fn apple_sync_is_validated_from_the_startup_environment() {
     let weaker = |name: &str| (name == rtdb_host::config::APPLE_SYNC_SETTING).then(|| "fsync".to_owned());
     assert_eq!(rtdb_host::config::apple_sync(&weaker).unwrap(), rtdb_store_fs::AppleSync::Fsync);
 
-    let full_config = NodeConfiguration::from_yaml_with_environment("server: null\nflightSql: null", &|_| None, false, std::time::UNIX_EPOCH).unwrap();
-    let fsync_config = NodeConfiguration::from_yaml_with_environment("server: null\nflightSql: null", &weaker, false, std::time::UNIX_EPOCH).unwrap();
+    let full_config = NodeConfiguration::from_yaml_with_environment("server: null\ngrpc: null", &|_| None, false, std::time::UNIX_EPOCH).unwrap();
+    let fsync_config = NodeConfiguration::from_yaml_with_environment("server: null\ngrpc: null", &weaker, false, std::time::UNIX_EPOCH).unwrap();
     assert_eq!(full_config.apple_sync, rtdb_store_fs::AppleSync::Full);
     assert_eq!(fsync_config.apple_sync, rtdb_store_fs::AppleSync::Fsync);
 
@@ -571,7 +587,7 @@ fn startup_does_not_read_the_retired_checkpoint_segments_setting() {
         assert_ne!(name, "RTDB_CHECKPOINT_SEGMENTS");
         None
     };
-    NodeConfiguration::from_yaml_with_environment("server: null\nflightSql: null", &environment, false, std::time::UNIX_EPOCH).unwrap();
+    NodeConfiguration::from_yaml_with_environment("server: null\ngrpc: null", &environment, false, std::time::UNIX_EPOCH).unwrap();
 }
 
 #[tokio::test]

@@ -311,8 +311,10 @@ The concrete resolver and side-index plug-ins are supplied at assembly.
 
 **Crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-grpc`, `rtdb-native-api`, `rtdb-pgwire`.
 
-**Owns.** `rtdb-grpc` owns listener admission, header login, request origin, the shared gRPC Status rendering helpers, the gRPC path router, Arrow Flight framing and HTTP/2 serving over the network listener.
-The host assembles the router from the services it serves.
+**Owns.** `rtdb-grpc` owns listener admission, header login, request origin, the shared gRPC Status rendering helpers, the gRPC path router, Arrow Flight framing and the node's one HTTP/2 gRPC listener (`server::{ServerHandle, ServerDriver}`).
+That listener accepts connections from its own socket, a pool member's relay or the cell ingress, fences each one's answer egress, and dispatches every call through the router.
+The host assembles the router from the services it serves: `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell`, `rtdb.admin.v1.Admin` and, when configured, Flight SQL.
+`rtdb-flight-sql` is a protocol service (its `FlightService`, sessions and tickets) that registers itself on that router and owns no listener.
 Request origin and the per-connection answer-egress fence travel as separate request extensions.
 Data, Native and Flight SQL require the fence before dispatch.
 `rtdb-wire` owns the conversion between a typed anomaly and its gRPC status metadata.
@@ -344,6 +346,7 @@ The servers use auth for admission and the relevant session, database serving or
 Flight SQL reports the server version from `rtdb-lang`.
 Flight SQL and pgwire obtain SQL control classifications, result schemas and cursors through session ports.
 `rtdb-adapter-server` uses `rtdb-net::NetStream` to relay data and operator connections.
+`rtdb-grpc` uses `rtdb-net` for the streams its HTTP/2 listener accepts and `rtdb-database` for their answer-egress fence.
 `rtdb-pgwire` uses `rtdb-pg-codec` for PostgreSQL values and `rtdb-net` for streams and SSLRequest TLS upgrades.
 
 ## 10. Roots

@@ -820,15 +820,15 @@ class ShellTests(unittest.TestCase):
              ".filter(|address| address.to_canonical().is_loopback())",
              (".filter(|_| true)",)),
             ("disabled authentication refuses startup with any client listener",
-             "&& (pgwire.is_some() || flight.is_some())",
-             ("&& (pgwire.is_some() && flight.is_some())",)),
+             "&& (pgwire.is_some() || grpc.is_some())",
+             ("&& (pgwire.is_some() && grpc.is_some())",)),
             ("a passwordless listener requires a literal loopback address",
              "!address.is_some_and(|address| address.to_canonical().is_loopback())",
              ("address.is_some_and(|address| !address.to_canonical().is_loopback())",)),
             ("node and follower relays validate client authentication and loopback addresses",
              "sections.configuration.require_bound_local_root_loopback(Some(sections.client))?;",
              ("",)),
-            ("both pgwire and Flight check the actual listener bind",
+            ("both pgwire and gRPC check the actual listener bind",
              "config.require_bound_local_root_loopback(bound.as_tcp())?;",
              ("",)),
             ("listeners validate authentication and log the explicit insecure root mode",
@@ -946,7 +946,7 @@ class ShellTests(unittest.TestCase):
              "if !source.access.contains_audience(audience) {",
              ("if false {",)),
         ):
-            occurrences = 2 if law == "both pgwire and Flight check the actual listener bind" else 1
+            occurrences = 2 if law == "both pgwire and gRPC check the actual listener bind" else 1
             self.check_rejected_replacements("authz-deny-by-default", law, original, mutants, occurrences=occurrences)
         self.check_forbidden_replacements(
             "authz-deny-by-default", "the retired global attachment policy is absent from configuration",

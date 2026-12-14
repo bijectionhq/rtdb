@@ -546,7 +546,7 @@ impl Cell {
             .with_frame_facts(rtdb_host::database_runtime::install().frame_facts());
         let logs: Arc<dyn PoolLogs> = Arc::new(TierLogs { tier, cell, verifier: self.keepers.identities() });
 
-        let yaml = format!("server: {{port: 0}}\nflightSql: null\nhealthz: null\ncompactor: {{threads: 0}}\nauthn: !SingleRootUser {{password: {PGWIRE_PASSWORD}}}");
+        let yaml = format!("server: {{port: 0}}\ngrpc: null\nhealthz: null\ncompactor: {{threads: 0}}\nauthn: !SingleRootUser {{password: {PGWIRE_PASSWORD}}}");
         let mut configuration = NodeConfiguration::from_yaml_with_environment(&yaml, &|_| None, false, std::time::UNIX_EPOCH)?;
         let keys = rcgen::generate_simple_self_signed(vec![PGWIRE_TLS_NAME.to_owned()]).expect("a pgwire fixture identity");
         let mut roots = rustls::RootCertStore::empty();
@@ -614,7 +614,7 @@ impl Cell {
             records: self.registers.control_records(),
             wall: Arc::clone(effects.wall()),
             extension_protocols: vec![Arc::new(peer::idle_owner::IdleOwnerProtocol::new(Arc::clone(&agent)))],
-            flight: None,
+            grpc: None,
             roots_rotated: Arc::new(|_| {}),
             membership,
         });

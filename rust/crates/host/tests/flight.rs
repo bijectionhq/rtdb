@@ -10,7 +10,7 @@ use futures::{StreamExt, TryStreamExt};
 use prost::Message;
 use rtdb_auth::{AuthConfig, Authenticator, Secret};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_flight_sql::{FlightPorts, FlightTransport, ServerHandle};
+use rtdb_flight_sql::{FlightPorts, FlightTransport};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use tonic::{Request, Status, metadata::MetadataMap, transport::Channel};
 
@@ -21,25 +21,25 @@ mod adapter;
 
 #[path = "flight_support/multi.rs"]
 mod support;
-use support::{DEFAULT_DATABASE, ManualClock, Metrics, Running, pool_sessions};
+use support::{DEFAULT_DATABASE, FlightServer, ManualClock, Metrics, Running, pool_sessions};
 
 #[path = "flight_support/client.rs"]
 mod flight_client;
 use flight_client::Client;
 
 impl Client {
-    async fn connect(server: &ServerHandle, basic: Option<&str>) -> Self {
+    async fn connect(server: &FlightServer, basic: Option<&str>) -> Self {
         Self::connect_with_database(server, basic, None).await
     }
-    async fn connect_with_database(server: &ServerHandle, basic: Option<&str>, database: Option<&str>) -> Self {
+    async fn connect_with_database(server: &FlightServer, basic: Option<&str>, database: Option<&str>) -> Self {
         Self::connect_with_peer(server, basic, database, None).await
     }
 
-    async fn connect_with_peer(server: &ServerHandle, basic: Option<&str>, database: Option<&str>, proof: Option<&str>) -> Self {
+    async fn connect_with_peer(server: &FlightServer, basic: Option<&str>, database: Option<&str>, proof: Option<&str>) -> Self {
         Self::handshake(server, basic, database, proof).await
     }
 
-    async fn handshake(server: &ServerHandle, basic: Option<&str>, database: Option<&str>, proof: Option<&str>) -> Self {
+    async fn handshake(server: &FlightServer, basic: Option<&str>, database: Option<&str>, proof: Option<&str>) -> Self {
         let channel = Channel::from_shared(format!("http://{}", server.address())).unwrap().connect().await.unwrap();
         let client = FlightServiceClient::new(channel); let mut this = Self { client, headers: MetadataMap::new() };
         if let Some(basic) = basic { use base64::Engine; this.headers.insert("authorization", format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(basic)).parse().unwrap()); }
@@ -1337,7 +1337,7 @@ async fn run_tickets_redeem_on_a_restarted_server_at_their_basis_while_inspectio
 
     // A second server on the node has no sessions, as a restarted one does, and seals under the pool's one key.
     let auth = Authenticator::open(AuthConfig::InsecureLocalRoot, MemoryBudget::new(64 << 20), rtdb_effects::system::monotonic(), None).await.unwrap();
-    let config = FlightTransport { address: "127.0.0.1:0".parse().unwrap(), ..Default::default() };
+    let config = FlightTransport::default();
     let (restarted, driver, listener) = support::bind_flight(config, FlightPorts::default(), pool_sessions(&running.node), auth, Arc::new(ManualClock(AtomicI64::new(0))), None).await.unwrap();
     let restarted_task = tokio::spawn(support::run_flight(restarted.clone(), driver, listener, Default::default()));
     let mut later = Client::connect(&restarted, None).await;

@@ -1,5 +1,4 @@
-use std::{net::{IpAddr, Ipv4Addr}, sync::Arc, time::Duration};
-use rtdb_net::NetAddress;
+use std::{net::IpAddr, sync::Arc, time::Duration};
 use rtdb_session::node_runtime::Database;
 use rtdb_value::error::{Anomaly, Result};
 
@@ -10,11 +9,10 @@ pub trait FlightPeerVerifier: std::fmt::Debug + Send + Sync {
     fn verify(&self, proof: &str, attachment: &Database) -> Result<IpAddr>;
 }
 
-/// Pure transport and session-lease tunables for a Flight SQL listener (Pass N §3.3).
+/// Pure transport and session-lease tunables for the Flight SQL service a gRPC listener mounts (Pass N §3.3).
 /// Collaborator ports are supplied separately via [`FlightPorts`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FlightTransport {
-    pub address: NetAddress,
     pub transaction_idle_timeout: Duration,
     pub prepared_statement_idle_timeout: Duration,
     pub session_idle_timeout: Duration,
@@ -28,7 +26,6 @@ pub struct FlightTransport {
 impl Default for FlightTransport {
     fn default() -> Self {
         Self {
-            address: NetAddress::Tcp((Ipv4Addr::UNSPECIFIED, 9839).into()),
             transaction_idle_timeout: Duration::from_secs(1800),
             prepared_statement_idle_timeout: Duration::from_secs(1800),
             session_idle_timeout: Duration::from_secs(1800),
@@ -42,15 +39,6 @@ impl Default for FlightTransport {
 }
 
 impl FlightTransport {
-    /// Development TLS is confined to loopback.
-    pub fn validate_development_tls_address(&self) -> Result<()> {
-        if self.address.as_tcp().is_some_and(|address| address.ip().is_loopback()) {
-            Ok(())
-        } else {
-            Err(Anomaly::from_code(crate::errors::DEVELOPMENT_TLS, "Development Flight TLS requires a loopback address"))
-        }
-    }
-
     pub(crate) fn validate(&self) -> Result<()> {
         if [
             self.transaction_idle_timeout,
@@ -85,22 +73,5 @@ impl std::fmt::Debug for FlightPorts {
             .field("forwarded_peer", &self.forwarded_peer)
             .field("chains", &self.chains.is_some())
             .finish()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn development_flight_tls_requires_a_loopback_address() {
-        for address in ["0.0.0.0:0", "[::]:0", "192.0.2.1:0"] {
-            let transport = FlightTransport { address: address.parse().unwrap(), ..Default::default() };
-            assert_eq!(transport.validate_development_tls_address().unwrap_err().code, crate::errors::DEVELOPMENT_TLS);
-        }
-        for address in ["127.0.0.1:0", "[::1]:0"] {
-            let transport = FlightTransport { address: address.parse().unwrap(), ..Default::default() };
-            assert!(transport.validate_development_tls_address().is_ok());
-        }
     }
 }

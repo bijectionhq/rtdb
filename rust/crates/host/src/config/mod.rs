@@ -24,13 +24,22 @@ impl Default for PgwireSettings { fn default() -> Self { Self { host: "127.0.0.1
 #[derive(Clone, Debug)]
 pub struct PemIdentitySettings { pub certificate: PathBuf, pub private_key: PathBuf }
 
+/// `grpc`: the node's one HTTP/2 gRPC listener, serving `rtdb.v1`, `rtdb.data.v1`, `rtdb.cell.v1`, `rtdb.admin.v1` and,
+/// unless `flightSql` is null, Flight SQL. A negative port binds no listener.
+/// `pageTokenTtl` bounds the continuation tokens its services issue, Native and Flight SQL alike.
+#[derive(Clone, Debug)]
+pub struct GrpcSettings { pub host: String, pub port: i32, pub page_token_ttl: Duration, pub flight_sql: Option<FlightSettings> }
+impl Default for GrpcSettings {
+    fn default() -> Self { Self { host: "127.0.0.1".into(), port: 0, page_token_ttl: Duration::from_secs(900), flight_sql: Some(FlightSettings::default()) } }
+}
+/// `flightSql`: the session leases of the Flight SQL service mounted on the gRPC listener.
 #[derive(Clone, Debug)]
 pub struct FlightSettings {
-    pub host: String, pub port: i32, pub transaction_idle_timeout: Duration, pub prepared_statement_idle_timeout: Duration,
-    pub session_idle_timeout: Duration, pub session_unclaimed_timeout: Duration, pub page_token_ttl: Duration,
+    pub transaction_idle_timeout: Duration, pub prepared_statement_idle_timeout: Duration,
+    pub session_idle_timeout: Duration, pub session_unclaimed_timeout: Duration,
 }
 impl Default for FlightSettings {
-    fn default() -> Self { Self { host: "127.0.0.1".into(), port: 0, transaction_idle_timeout: Duration::from_secs(1800), prepared_statement_idle_timeout: Duration::from_secs(1800), session_idle_timeout: Duration::from_secs(1800), session_unclaimed_timeout: Duration::from_secs(60), page_token_ttl: Duration::from_secs(900) } }
+    fn default() -> Self { Self { transaction_idle_timeout: Duration::from_secs(1800), prepared_statement_idle_timeout: Duration::from_secs(1800), session_idle_timeout: Duration::from_secs(1800), session_unclaimed_timeout: Duration::from_secs(60) } }
 }
 #[derive(Clone, Debug)]
 pub struct HealthSettings { pub host: String, pub port: i32 }
@@ -85,7 +94,7 @@ pub enum ModuleSettings { CloudWatch { namespace: String } }
 pub struct NodeConfiguration {
     pub playground: bool,
     pub server: Option<PgwireSettings>,
-    pub flight_sql: Option<FlightSettings>,
+    pub grpc: Option<GrpcSettings>,
     pub(crate) installation_admin: Option<std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority>>,
     pub(crate) adapter_lifecycle: Option<std::sync::Arc<rtdb_adapter_server::cell::lifecycle::PoolLifecycle>>,
     pub(crate) adapter_heads: Option<std::sync::Arc<rtdb_adapter_server::cell::heads::route::NodeHeads>>,
@@ -185,7 +194,7 @@ impl NodeConfiguration {
         let domain_storage = fields.take_nullable("domainStorage").map(DomainSettings::decode).transpose()?.unwrap_or_default();
         let apple_sync = apple_sync(environment)?;
         let configuration = if ingest {
-            Self { playground: false, server: None, flight_sql: None,
+            Self { playground: false, server: None, grpc: None,
                 installation_admin: None,
                 adapter_lifecycle: None,
                 adapter_heads: None,
@@ -199,7 +208,7 @@ impl NodeConfiguration {
             }
         } else {
             let server = match fields.take("server") { None => Some(PgwireSettings::default()), Some(Yaml::Null) => None, Some(value) => Some(pgwire(value)?) };
-            let flight_sql = match fields.take("flightSql") { None => Some(FlightSettings::default()), Some(Yaml::Null) => None, Some(value) => Some(flight(value)?) };
+            let grpc = grpc(fields.take("grpc"), fields.take("flightSql"))?;
             let default_timezone = fields.string("defaultTz")?.as_deref().map(rtdb_lang::normalize_timezone).transpose()?;
             let statement_timeout = fields.string("statementTimeout")?.as_deref().map(parse_duration).transpose()?.filter(|timeout| !timeout.is_zero());
             let compactor = compactor(fields.take("compactor"), environment)?;
@@ -209,8 +218,8 @@ impl NodeConfiguration {
             let installation_admin = authentication::installation_administrators(
                 fields.sequence("installationAdminPrincipals")?, fields.sequence("installationCreatePrincipals")?,
             )?;
-            if installation_admin.is_some() && !flight_sql.as_ref().is_some_and(|flight| flight.port >= 0) {
-                return Err(invalid("Installation administration grants require an ordinary Flight SQL listener"));
+            if installation_admin.is_some() && !grpc.as_ref().is_some_and(|grpc| grpc.port >= 0) {
+                return Err(invalid("Installation administration grants require an ordinary gRPC listener"));
             }
             let tracing = tracing(fields.take("tracer"))?;
             let modules = fields.sequence("modules")?.unwrap_or_default().into_iter().map(module).collect::<Result<_>>()?;
@@ -220,7 +229,7 @@ impl NodeConfiguration {
                 Some(values) => values.iter().map(|value| scalar_string(value, "skipDbs")).collect::<Result<_>>()?,
                 None => environment("RTDB_SKIP_DBS").into_iter().flat_map(|value| value.split(',').map(str::trim).filter(|value| !value.is_empty()).map(str::to_owned).collect::<Vec<_>>()).collect(),
             };
-            Self { playground: false, server, flight_sql,
+            Self { playground: false, server, grpc,
                 installation_admin,
                 adapter_lifecycle: None,
                 adapter_heads: None,
@@ -311,15 +320,36 @@ fn pgwire(value: Yaml) -> Result<PgwireSettings> {
     fields.finish()?;
     Ok(PgwireSettings { host, port, read_only_port, connections, ssl })
 }
+/// Decodes `grpc` and the `flightSql` service it mounts; either absent takes its default, and null turns it off.
+/// - Errors: a `flightSql` section beside a null `grpc`, which has no listener to mount it on.
+fn grpc(listener: Option<Yaml>, flight_sql: Option<Yaml>) -> Result<Option<GrpcSettings>> {
+    // The outer option is the section's presence, the inner whether it turns Flight SQL on.
+    let flight_sql = match flight_sql { None => None, Some(Yaml::Null) => Some(None), Some(value) => Some(Some(flight(value)?)) };
+    let (host, port, page_token_ttl) = match listener {
+        Some(Yaml::Null) if matches!(flight_sql, Some(Some(_))) => {
+            return Err(invalid("flightSql requires the gRPC listener, which grpc: null turns off"));
+        }
+        Some(Yaml::Null) => return Ok(None),
+        None => ("127.0.0.1".to_owned(), 0, GrpcSettings::default().page_token_ttl),
+        Some(value) => {
+            let mut fields = YamlFields::new(value, "grpc")?;
+            let host = fields.string("host")?.map(normalize_bind_host).unwrap_or_else(|| "127.0.0.1".into());
+            let port = decode_port(&mut fields, "port", 0)?;
+            let page_token_ttl = duration(&mut fields, "pageTokenTtl", 900)?;
+            if page_token_ttl.is_zero() {
+                return Err(invalid("grpc.pageTokenTtl must be positive"));
+            }
+            fields.finish()?;
+            (host, port, page_token_ttl)
+        }
+    };
+    Ok(Some(GrpcSettings { host, port, page_token_ttl, flight_sql: flight_sql.unwrap_or_else(|| Some(FlightSettings::default())) }))
+}
 fn flight(value: Yaml) -> Result<FlightSettings> {
     let mut fields = YamlFields::new(value, "flightSql")?;
-    let page_token_ttl = duration(&mut fields, "pageTokenTtl", 900)?;
-    if page_token_ttl.is_zero() {
-        return Err(invalid("flightSql.pageTokenTtl must be positive"));
-    }
-    let config = FlightSettings { host: fields.string("host")?.map(normalize_bind_host).unwrap_or_else(|| "127.0.0.1".into()), port: decode_port(&mut fields, "port", 0)?,
+    let config = FlightSettings {
         transaction_idle_timeout: duration(&mut fields, "transactionIdleTimeout", 1800)?, prepared_statement_idle_timeout: duration(&mut fields, "preparedStatementIdleTimeout", 1800)?,
-        session_idle_timeout: duration(&mut fields, "sessionIdleTimeout", 1800)?, session_unclaimed_timeout: duration(&mut fields, "sessionUnclaimedTimeout", 60)?, page_token_ttl };
+        session_idle_timeout: duration(&mut fields, "sessionIdleTimeout", 1800)?, session_unclaimed_timeout: duration(&mut fields, "sessionUnclaimedTimeout", 60)? };
     fields.finish()?;
     Ok(config)
 }

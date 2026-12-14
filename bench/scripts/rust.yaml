@@ -8,7 +8,7 @@ storage: !Local
 healthz:
   host: 127.0.0.1
   port: 8080
-flightSql:
+grpc:
   host: 127.0.0.1
   port: 3000
 authn: !SingleRootUser {insecureLocal: true}

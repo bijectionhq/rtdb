@@ -13,7 +13,7 @@ use std::{
 use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_database::read_tokens::ReadTokens;
-use rtdb_flight_sql::{FlightPorts, FlightTransport, ServerDriver, ServerHandle};
+use rtdb_flight_sql::{FlightPorts, FlightTransport};
 use rtdb_adapter_server::cell::service::{CellRoutes, CellService};
 use rtdb_adapter_server::data::service::{DataRoutes, DataService};
 use rtdb_native_api::grpc::{ExactReplicaResolver, NativeService};
@@ -97,7 +97,7 @@ pub fn pool_sessions(node: &Node) -> rtdb_session::host::SessionHost {
 pub struct Running {
     pub node: Node,
     node_task: JoinHandle<Result<()>>,
-    pub server: ServerHandle,
+    pub server: FlightServer,
     server_task: JoinHandle<Result<()>>,
     pub clock: Arc<ManualClock>,
     pub cell: Arc<HostedCell>,
@@ -178,7 +178,7 @@ impl Running {
         let services = NodeServices { clock: node_clock.clone(), tracer: setup.tracer.clone(),
             ..crate::fixtures::node::local_services(Arc::new(Metrics)) };
         let (node, driver) = crate::fixtures::node::open(setup.options.clone(), services).await.unwrap(); let node_task = tokio::spawn(driver.run());
-        let transport = FlightTransport { address: "127.0.0.1:0".parse().unwrap(), ..setup.transport };
+        let transport = setup.transport.clone();
         let maximum_concurrent_calls = transport.maximum_concurrent_calls;
         let page_token_ttl = transport.page_token_ttl;
         let clock = Arc::new(ManualClock(AtomicI64::new(0)));
@@ -189,8 +189,8 @@ impl Running {
         let sessions = pool_sessions(&node);
         let tls = setup.grpc.as_ref().and_then(|grpc| grpc.tls.clone());
         let (server, driver, listener) = bind_flight(transport, ports, sessions.clone(), auth.clone(), clock.clone(), tls).await.unwrap();
-        // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell` and `rtdb.admin.v1.Admin` share the Flight SQL
-        // listener, routed by path, behind the shared gRPC admission.
+        // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell` and `rtdb.admin.v1.Admin` share the gRPC listener
+        // with Flight SQL, routed by path, behind the shared gRPC admission.
         let mut router = rtdb_grpc::router::GrpcPathRouter::default();
         if let Some(grpc) = setup.grpc.clone() {
             let admission = AdmissionLayer::new(
@@ -317,17 +317,41 @@ impl Running {
     }
 }
 
+/// The node's gRPC listener with the Flight SQL service mounted on it.
+#[derive(Clone)]
+pub struct FlightServer {
+    pub grpc: rtdb_grpc::server::ServerHandle,
+    pub flight: rtdb_flight_sql::ServerHandle,
+}
+
+impl FlightServer {
+    pub fn address(&self) -> &rtdb_net::NetAddress { self.grpc.address() }
+    pub fn status(&self) -> rtdb_flight_sql::ServerStatus { self.flight.status() }
+    pub fn shutdown(&self) { self.grpc.shutdown(); self.flight.shutdown(); }
+    pub fn accept_pool_relay(
+        &self, stream: rtdb_net::NetStream, proof: rtdb_crypto::ConnectionProof, remote: Option<std::net::SocketAddr>,
+    ) -> Result<()> {
+        self.grpc.accept_pool_relay(stream, proof, remote)
+    }
+}
+
+/// The unstarted drivers of a [`FlightServer`].
+pub struct FlightDriver {
+    grpc: rtdb_grpc::server::ServerDriver,
+    flight: rtdb_flight_sql::ServerDriver,
+}
+
+/// Binds a loopback gRPC listener, plain or under development `tls`, with Flight SQL ready to mount on its router.
 pub async fn bind_flight(
-    mut transport: FlightTransport,
+    transport: FlightTransport,
     ports: FlightPorts,
     sessions: rtdb_session::host::SessionHost,
     auth: Arc<Authenticator>,
     wall: Arc<dyn rtdb_effects::WallClock>,
     tls: Option<rustls::ServerConfig>,
-) -> Result<(ServerHandle, ServerDriver, rtdb_net::listen::Listening)> {
+) -> Result<(FlightServer, FlightDriver, rtdb_net::listen::Listening)> {
     use rtdb_net::{Acceptance, Network, TcpNetwork, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};
     let mode = if let Some(mut tls) = tls {
-        transport.validate_development_tls_address()?;
         tls.alpn_protocols = vec![b"h2".to_vec()];
         ListenerMode::Tls { acceptance: Acceptance::Tls(Arc::new(tls)), alpn_protocols: vec![b"h2".to_vec()] }
     } else {
@@ -335,18 +359,27 @@ pub async fn bind_flight(
     };
     let clock = sessions.monotonic();
     let network = TcpNetwork::new(clock.clone());
-    let bound = network.bind(transport.address.clone()).await?;
-    transport.address = bound.local_addr();
-    let (server, driver) = ServerDriver::without_listener_with_clock(transport, ports, sessions, auth, wall)?;
+    let bound = network.bind("127.0.0.1:0".parse().unwrap()).await?;
+    let cancellation = sessions.node().cancellation().child_token();
+    let (grpc, grpc_driver) = rtdb_grpc::server::ServerDriver::new(bound.local_addr(), cancellation);
+    let (flight, flight_driver) = rtdb_flight_sql::ServerDriver::with_clock(transport, ports, sessions, auth, wall)?;
     let config = AcceptConfig { handshake_timeout: std::time::Duration::from_secs(5), ..Default::default() };
     let listener = Listening::new(bound, mode, config, Arc::new(AcceptMetrics::default()), clock, tokio_util::sync::CancellationToken::new());
-    Ok((server, driver, listener))
+    Ok((FlightServer { grpc, flight }, FlightDriver { grpc: grpc_driver, flight: flight_driver }, listener))
 }
 
-pub async fn run_flight(server: ServerHandle, driver: ServerDriver, listener: rtdb_net::listen::Listening, mut router: rtdb_grpc::router::GrpcPathRouter) -> Result<()> {
-    driver.register_flight(&mut router);
-    tokio::select! {
-        result = driver.run(router) => result,
-        result = server.listen(listener) => result,
-    }
+/// Serves `router`, with Flight SQL mounted on it, until the server shuts down, then waits for Flight SQL to drain.
+pub async fn run_flight(server: FlightServer, driver: FlightDriver, listener: rtdb_net::listen::Listening, mut router: rtdb_grpc::router::GrpcPathRouter) -> Result<()> {
+    let FlightDriver { grpc, flight } = driver;
+    flight.register_flight(&mut router);
+    let serving = async {
+        let served = tokio::select! {
+            result = grpc.run(router) => result,
+            result = server.grpc.listen(listener) => result,
+        };
+        server.flight.shutdown();
+        served
+    };
+    let (served, drained) = tokio::join!(serving, flight.run());
+    served.and(drained)
 }

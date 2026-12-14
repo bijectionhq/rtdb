@@ -33,7 +33,7 @@ use crate::database_runtime;
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::HostHandle;
 use crate::logkeeper_logs::LogkeeperLogs;
-use crate::process::{PoolFlight, PoolSeat, followed_attachment, follower_opener, staged_session_state_keyring};
+use crate::process::{PoolGrpc, PoolSeat, followed_attachment, follower_opener, staged_session_state_keyring};
 use crate::providers::FollowerProviders;
 use crate::spec::FollowerSections;
 use crate::{HostedOptions, ServerDriver};
@@ -156,7 +156,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let storage_configuration = configuration.clone();
     // The serving engine is reached only through the peer relay.
     if let Some(server) = configuration.server.as_mut() { server.host = std::net::Ipv6Addr::LOCALHOST.to_string(); server.ssl = None; }
-    if let Some(flight) = configuration.flight_sql.as_mut() { flight.host = std::net::Ipv6Addr::LOCALHOST.to_string(); }
+    if let Some(grpc) = configuration.grpc.as_mut() { grpc.host = std::net::Ipv6Addr::LOCALHOST.to_string(); }
     if configuration.disk_cache.is_none() {
         configuration.disk_cache = Some(crate::config::DiskCacheSettings { path: cache_dir, maximum_bytes: Some(1 << 30), maximum_ratio: 0.5 });
     }
@@ -194,7 +194,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let _ = adapter.reads.set(PoolReads::new(PoolReadsParts {
         cell: cell.clone(), pool: pool.clone(), registers: registers.clone(), log: own_log, opener, max_followed,
     }));
-    let flight = server.flight().map(|handle| Arc::new(PoolFlight(handle.clone())) as Arc<dyn AdapterIngress>);
+    let grpc = server.grpc().map(|handle| Arc::new(PoolGrpc(handle.clone())) as Arc<dyn AdapterIngress>);
     let listener = network.bind(peer.into()).await?;
     let peer_address = listener.local_addr();
     let addr = rtdb_cell::peer::advertised(&peer_address, advertise_host.as_deref())?;
@@ -251,7 +251,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         Arc::new(move |version| heads.roots_rotated(version)) as Arc<dyn Fn(u64) + Send + Sync>
     };
     let pool_nodes = Arc::new(MemberNodes { cell: cell.clone(), pool: pool.clone(), records: registers.control_records(), wall: Arc::clone(effects.wall()) });
-    let handler = Arc::new(FollowerHandler { pool_nodes, flight, roots_rotated, relays });
+    let handler = Arc::new(FollowerHandler { pool_nodes, grpc, roots_rotated, relays });
     driver.spawn(rtdb_cell::peer::serve(listener, effects.monotonic().clone(), identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
     {
         let server = server.clone();

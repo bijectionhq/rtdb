@@ -26,11 +26,11 @@
     "plaintextCache": {"memoryBytes": true, "spillPath": true, "spillBytes": true, "swapEncrypted": true}
   },
   "flightSql": {
-    "host": true, "port": true,
     "transactionIdleTimeout": true, "preparedStatementIdleTimeout": true,
-    "sessionIdleTimeout": true, "sessionUnclaimedTimeout": true, "pageTokenTtl": true
+    "sessionIdleTimeout": true, "sessionUnclaimedTimeout": true
   },
   "garbageCollector": {"enabled": true},
+  "grpc": {"host": true, "port": true, "pageTokenTtl": true},
   "healthz": {"host": true, "port": true},
   "indexer": {
     "logLimit": true, "pageLimit": true, "flushDuration": true,

@@ -280,7 +280,7 @@ def native_deployment(binary, data, logs):
             deadline = time.monotonic() + 45
             while process.poll() is None and time.monotonic() < deadline:
                 status = logfile.read_text(errors="replace")
-                bound = re.search(r"^RTDB listeners bound: .*?\bflight_sql: Some\((127\.0\.0\.1:[0-9]+)\)",
+                bound = re.search(r"^RTDB listeners bound: .*?\bgrpc: Some\((127\.0\.0\.1:[0-9]+)\)",
                                   status, re.MULTILINE)
                 if bound:
                     break

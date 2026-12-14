@@ -9,10 +9,8 @@ publish.workspace = true
 [dependencies]
 http.workspace = true
 rtdb-lang.workspace = true
-rtdb-net.workspace = true
 rtdb-database.workspace = true
 rtdb-budget.workspace = true
-rtdb-crypto.workspace = true
 rtdb-effects.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-wire = { workspace = true, features = ["grpc"] }

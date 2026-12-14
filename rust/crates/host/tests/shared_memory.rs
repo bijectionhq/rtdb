@@ -6,7 +6,7 @@ use rtdb_host::{HostedOptions, ServerDriver, config::NodeConfiguration};
 
 #[tokio::test]
 async fn embedded_startup_keeps_the_supplied_execution_budget() {
-    let config = NodeConfiguration::from_yaml("server: null\nflightSql: null\nnodeId: shared-memory-test\n", std::time::UNIX_EPOCH).unwrap();
+    let config = NodeConfiguration::from_yaml("server: null\ngrpc: null\nnodeId: shared-memory-test\n", std::time::UNIX_EPOCH).unwrap();
     let total = 128 * 1024 * 1024;
     let memory = MemoryBudget::new(config.node_options(total).unwrap().execution_memory_bytes);
     let retained_config = memory.reserve(65_536).unwrap();
@@ -20,7 +20,7 @@ async fn embedded_startup_keeps_the_supplied_execution_budget() {
 
 #[tokio::test]
 async fn supplied_execution_budget_must_match_the_process_cache_split() {
-    let config = NodeConfiguration::from_yaml("server: null\nflightSql: null\n", std::time::UNIX_EPOCH).unwrap();
+    let config = NodeConfiguration::from_yaml("server: null\ngrpc: null\n", std::time::UNIX_EPOCH).unwrap();
     let result = ServerDriver::open_hosted_application(config, 128 * 1024 * 1024, MemoryBudget::new(128 * 1024 * 1024), HostedOptions::default(), rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x53; 32])), rtdb_effects::system::effects(), Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()))).await;
     assert!(matches!(result, Err(error) if error.code.name == "rtdb.server/invalid-memory-budget"));
 }

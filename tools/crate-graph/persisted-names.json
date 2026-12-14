@@ -737,7 +737,6 @@
    "rtdb.ffi/tempdir",
    "rtdb.ffi/tx-control-as-sql",
    "rtdb.flight-sql/configuration",
-   "rtdb.flight-sql/development-tls",
    "rtdb.flight-sql/duplicate-handle",
    "rtdb.flight-sql/invalid-ticket",
    "rtdb.flight-sql/lease-size",
@@ -16345,6 +16344,12 @@
     "error.code rtdb.seal/io"
    ],
    "reason": "Move page-layout errors to rtdb-layout, name seal envelope errors under rtdb.seal, and preserve native I/O errors for frame callers."
+  },
+  {
+   "names": [
+    "error.code rtdb.flight-sql/development-tls"
+   ],
+   "reason": "The gRPC listener owns its address; Flight SQL no longer validates a development TLS listener address."
   }
  ]
 }

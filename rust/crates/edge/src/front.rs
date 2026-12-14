@@ -1,4 +1,4 @@
-//! The node terminates client TLS for its pool and hands the accepted stream to pgwire or Flight SQL in-process.
+//! The node terminates client TLS for its pool and hands the accepted stream to pgwire or its gRPC listener in-process.
 
 use std::{sync::Arc, time::Duration};
 
@@ -11,23 +11,23 @@ use tokio_util::sync::CancellationToken;
 
 /// ALPN of pgwire over direct TLS (PostgreSQL 17 `sslnegotiation=direct`).
 pub const PGWIRE_ALPN: &[u8] = b"postgresql";
-/// ALPN of Flight SQL's HTTP/2.
-pub const FLIGHT_ALPN: &[u8] = b"h2";
+/// ALPN of the gRPC listener's HTTP/2, which serves Flight SQL and RTDB's gRPC services.
+pub const GRPC_ALPN: &[u8] = b"h2";
 
 /// How long a client may take to send its ClientHello.
 const HELLO_WITHIN: Duration = Duration::from_secs(10);
 
 /// The client protocol a connection speaks, holding the node's ingress for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Served<P, F> { Pgwire(P), FlightSql(F) }
+enum Served<P, G> { Pgwire(P), Grpc(G) }
 
-impl<P, F> Served<P, F> {
+impl<P, G> Served<P, G> {
     /// The protocol the client's ALPN offers that the node serves, pgwire first. A node that serves no pgwire (its
-    /// `process.node.pgwire` is off) never chooses it, so a client offering both speaks Flight SQL.
-    fn chosen(offered: &[&[u8]], pgwire: Option<P>, flight: Option<F>) -> Option<Self> {
-        match (pgwire, flight) {
+    /// `process.node.pgwire` is off) never chooses it, so a client offering both speaks gRPC.
+    fn chosen(offered: &[&[u8]], pgwire: Option<P>, grpc: Option<G>) -> Option<Self> {
+        match (pgwire, grpc) {
             (Some(pgwire), _) if offered.contains(&PGWIRE_ALPN) => Some(Served::Pgwire(pgwire)),
-            (_, Some(flight)) if offered.contains(&FLIGHT_ALPN) => Some(Served::FlightSql(flight)),
+            (_, Some(grpc)) if offered.contains(&GRPC_ALPN) => Some(Served::Grpc(grpc)),
             _ => None,
         }
     }
@@ -35,7 +35,7 @@ impl<P, F> Served<P, F> {
     fn alpn(&self) -> &'static [u8] {
         match self {
             Served::Pgwire(_) => PGWIRE_ALPN,
-            Served::FlightSql(_) => FLIGHT_ALPN,
+            Served::Grpc(_) => GRPC_ALPN,
         }
     }
 }
@@ -44,9 +44,8 @@ pub trait PgwireIngress: Send + Sync {
     fn client(&self, stream: NetStream) -> Result<()>;
 }
 
-pub trait FlightIngress: Send + Sync {
+pub trait GrpcIngress: Send + Sync {
     fn client(&self, stream: NetStream) -> Result<()>;
-
 }
 
 pub struct Front {
@@ -54,7 +53,7 @@ pub struct Front {
     /// The certificate for the pool hostname.
     pub tls: Arc<ServerConfig>,
     pub pgwire: Option<Arc<dyn PgwireIngress>>,
-    pub flight: Option<Arc<dyn FlightIngress>>,
+    pub grpc: Option<Arc<dyn GrpcIngress>>,
 }
 
 /// Serves client connections on `listener` until cancelled.
@@ -68,7 +67,7 @@ pub async fn serve(
         listener,
         ListenerMode::Tls {
             acceptance: Acceptance::ByHello(front.clone()),
-            alpn_protocols: vec![PGWIRE_ALPN.to_vec(), FLIGHT_ALPN.to_vec()],
+            alpn_protocols: vec![PGWIRE_ALPN.to_vec(), GRPC_ALPN.to_vec()],
         },
         AcceptConfig { handshake_timeout: HELLO_WITHIN, ..Default::default() },
         Arc::new(AcceptMetrics::default()),
@@ -90,7 +89,7 @@ impl HelloPolicy for Front {
         if hello.server_name.and_then(crate::ingress::sni_pool).as_deref() != Some(self.pool.as_str()) {
             return Err(refused("The client must name this node's pool by SNI"));
         }
-        let served = Served::chosen(&hello.alpn, self.pgwire.as_ref(), self.flight.as_ref())
+        let served = Served::chosen(&hello.alpn, self.pgwire.as_ref(), self.grpc.as_ref())
             .ok_or_else(|| refused("The client offered no ALPN this node serves (postgresql or h2)"))?;
         let mut config = (*self.tls).clone();
         config.alpn_protocols = vec![served.alpn().to_vec()];
@@ -101,9 +100,9 @@ impl HelloPolicy for Front {
 impl Front {
     fn dispatch(&self, stream: NetStream) -> Result<()> {
         let Some(alpn) = stream.alpn_protocol() else { return Err(refused("No ALPN was negotiated")) };
-        match Served::chosen(&[alpn], self.pgwire.as_ref(), self.flight.as_ref()) {
+        match Served::chosen(&[alpn], self.pgwire.as_ref(), self.grpc.as_ref()) {
             Some(Served::Pgwire(pgwire)) => pgwire.client(stream),
-            Some(Served::FlightSql(flight)) => flight.client(stream),
+            Some(Served::Grpc(grpc)) => grpc.client(stream),
             None => Err(refused("The negotiated ALPN is unavailable")),
         }
     }
@@ -117,13 +116,13 @@ mod tests {
 
     #[test]
     fn alpn_chooses_a_served_protocol_pgwire_first() {
-        let chosen = |alpn: &[&'static [u8]], pgwire: bool, flight: bool| {
-            Served::chosen(alpn, pgwire.then_some("pgwire"), flight.then_some("flight"))
+        let chosen = |alpn: &[&'static [u8]], pgwire: bool, grpc: bool| {
+            Served::chosen(alpn, pgwire.then_some("pgwire"), grpc.then_some("grpc"))
         };
         assert_eq!(chosen(&[b"h2", b"postgresql"], true, true), Some(Served::Pgwire("pgwire")));
-        assert_eq!(chosen(&[b"h2"], true, true), Some(Served::FlightSql("flight")));
+        assert_eq!(chosen(&[b"h2"], true, true), Some(Served::Grpc("grpc")));
         assert_eq!(chosen(&[b"http/1.1"], true, true), None);
-        assert_eq!(chosen(&[b"h2", b"postgresql"], false, true), Some(Served::FlightSql("flight")), "pgwire off");
+        assert_eq!(chosen(&[b"h2", b"postgresql"], false, true), Some(Served::Grpc("grpc")), "pgwire off");
         assert_eq!(chosen(&[b"postgresql"], false, true), None, "a node with pgwire off never speaks it");
     }
     struct UnexpectedPgwire;
@@ -143,7 +142,7 @@ mod tests {
         let tls = ServerConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions().unwrap()
             .with_no_client_auth().with_cert_resolver(Arc::new(rustls::server::ResolvesServerCertUsingSni::new()));
         let front = Arc::new(Front {
-            pool: "pool-a".into(), tls: Arc::new(tls), pgwire: Some(Arc::new(UnexpectedPgwire)), flight: None,
+            pool: "pool-a".into(), tls: Arc::new(tls), pgwire: Some(Arc::new(UnexpectedPgwire)), grpc: None,
         });
         let mut client = rustls::ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().unwrap()
             .with_root_certificates(rustls::RootCertStore::empty()).with_no_client_auth();

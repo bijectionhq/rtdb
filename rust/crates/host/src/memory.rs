@@ -120,7 +120,7 @@ impl MemoryMedia {
         &self, cache_dir: &Path, allocation_limit_bytes: usize, now: SystemTime,
     ) -> Result<ProcessSpec> {
         let mut configuration = crate::config::NodeConfiguration::from_engine(
-            crate::config::yaml::parse_yaml("server: null\nflightSql: null\nhealthz: null\ncompactor: {threads: 0}")?,
+            crate::config::yaml::parse_yaml("server: null\ngrpc: null\nhealthz: null\ncompactor: {threads: 0}")?,
             now,
         )?;
         configuration.auth = rtdb_auth::AuthConfig::InsecureLocalRoot;

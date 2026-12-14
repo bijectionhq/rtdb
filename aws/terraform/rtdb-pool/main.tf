@@ -123,7 +123,7 @@ locals {
     diskCache:
       path: ${local.cache}
       maxSizeBytes: ${local.cache_bytes.node}
-    ${local.pgwire_server}flightSql:
+    ${local.pgwire_server}grpc:
       host: '::1'
       port: 0
     authn: !UserList

@@ -1063,12 +1063,12 @@ unsafe extern "C" fn database_auth_method(
 unsafe extern "C" fn database_flight_sql_port(database: u64, out: *mut i32, error: *mut u64) -> i32 {
     unsafe {
         call(error, || {
-            let port = handles::database(database)?
-                .0
-                .server
-                .addresses()
-                .flight_sql
-                .as_ref()
+            let database = handles::database(database)?;
+            let server = &database.0.server;
+            // Flight SQL is served on the gRPC listener when it is mounted there.
+            let port = server
+                .flight()
+                .and(server.addresses().grpc.as_ref())
                 .and_then(|address| address.as_tcp())
                 .map_or(-1, |address| i32::from(address.port()));
             *output(out)? = port;

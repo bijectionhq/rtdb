@@ -15,13 +15,13 @@ use rtdb_adapter_server::data::adapter::{AdapterIngress, FollowerFanout, ReadInd
 use rtdb_grpc::origin::RequestOrigin;
 use rtdb_auth::Principal;
 use rtdb_adapter_server::data::service::DataRoutes;
-use rtdb_flight_sql::{FlightPorts, FlightTransport, ServerHandle};
+use rtdb_flight_sql::{FlightPorts, FlightTransport};
 use rtdb_history::frame_facts::AlignedFacts;
 use rtdb_wire::admin::v1 as admin;
 use rtdb_value::coord::{DatabaseId, WriterEpoch};
 use tonic::{Code, Request, Status, transport::Channel};
 
-use super::{Client, Running, support::Grpc};
+use super::{Client, Running, support::{FlightServer, Grpc}};
 const POOL_LOG: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/pool-log", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
 
 const TENANT: DatabaseId = DatabaseId([17; 16]);
@@ -36,7 +36,7 @@ struct Data {
 
 impl Data {
     /// `credentials` is `user:secret`, sent as Basic credentials; `None` sends none.
-    async fn connect(server: &ServerHandle, credentials: Option<&str>) -> Self {
+    async fn connect(server: &FlightServer, credentials: Option<&str>) -> Self {
         use base64::Engine as _;
         let channel = Channel::from_shared(format!("http://{}", server.address())).unwrap().connect().await.unwrap();
         let authorization = credentials.map(|credentials| {
@@ -82,7 +82,7 @@ struct Cell {
 
 impl Cell {
     /// `credentials` is `user:secret`, sent as Basic credentials; `None` sends none.
-    async fn connect(server: &ServerHandle, credentials: Option<&str>) -> Self {
+    async fn connect(server: &FlightServer, credentials: Option<&str>) -> Self {
         use base64::Engine as _;
         let channel = Channel::from_shared(format!("http://{}", server.address())).unwrap().connect().await.unwrap();
         let authorization = credentials.map(|credentials| {
@@ -331,7 +331,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
 }
 
 /// A Flight SQL handshake on `server` naming `tenant`, carrying `chain` and, when given, `authorization`.
-async fn chain_handshake(server: &ServerHandle, chain: &str, authorization: Option<&str>) -> Status {
+async fn chain_handshake(server: &FlightServer, chain: &str, authorization: Option<&str>) -> Status {
     let channel = Channel::from_shared(format!("http://{}", server.address())).unwrap().connect().await.unwrap();
     let mut client = arrow_flight::flight_service_client::FlightServiceClient::new(channel);
     let mut request = Request::new(stream::iter([arrow_flight::HandshakeRequest::default()]));
@@ -613,7 +613,7 @@ async fn adapter_submit_binds_one_database_per_session_on_its_authenticated_plac
 }
 
 struct PoolRoute {
-    writer: rtdb_flight_sql::ServerHandle,
+    writer: FlightServer,
     readers: Arc<crate::fixtures::hosted_cell::HostedCell>,
 }
 
@@ -887,7 +887,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerRoute {
 
 /// A node's pool ingress whose pool places every database's reads on one follower: it relays each read there.
 struct RelayToFollower {
-    follower: rtdb_flight_sql::ServerHandle,
+    follower: FlightServer,
 }
 
 impl std::fmt::Debug for RelayToFollower {
@@ -960,15 +960,15 @@ async fn a_pool_read_is_relayed_to_its_follower_which_refuses_a_min_cut_it_has_n
 /// A node's pool ingress that writes no database: it counts each read handed to its replica, and relays every writer
 /// call to the database's writer.
 struct CountingNode {
-    writer: rtdb_flight_sql::ServerHandle,
+    writer: FlightServer,
     replica_reads: std::sync::atomic::AtomicUsize,
     writer_calls: std::sync::atomic::AtomicUsize,
 }
 
 #[derive(Default)]
 struct CertifiedRoute {
-    writer: Option<ServerHandle>,
-    follower: Option<ServerHandle>,
+    writer: Option<FlightServer>,
+    follower: Option<FlightServer>,
     advance: Option<Arc<Seat>>,
     counted: std::sync::atomic::AtomicU32,
 }
@@ -979,7 +979,7 @@ impl std::fmt::Debug for CertifiedRoute {
     }
 }
 
-fn test_read_relay(server: &ServerHandle, origin: RequestOrigin) -> rtdb_value::error::Result<rtdb_net::NetStream> {
+fn test_read_relay(server: &FlightServer, origin: RequestOrigin) -> rtdb_value::error::Result<rtdb_net::NetStream> {
     let (near, far) = tokio::io::duplex(16 << 10);
     let endpoint = |stream| rtdb_net::NetStream::plain(stream, rtdb_net::NetAddress::memory("read-index"), rtdb_effects::system::monotonic());
     server.accept_pool_relay(endpoint(far), origin.proof, origin.remote)?;
@@ -1736,7 +1736,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     let node_dialer = Dialer::new(network.clone(), node.clone(), Duration::from_secs(2), Arc::clone(wall)).unwrap();
     let front = Arc::new(ControlLifecycleClient::new(records, node_dialer, Arc::clone(wall)));
     let (server, driver, listener) = super::support::bind_flight(
-        FlightTransport { address: "127.0.0.1:0".parse().unwrap(), ..FlightTransport::default() },
+        FlightTransport::default(),
         FlightPorts::default(), super::pool_sessions(&local.node), Arc::clone(&auth), wall.clone(), Some(node.client_listener_config().unwrap()),
     ).await.unwrap();
     let admission = AdmissionLayer::new(
@@ -2563,7 +2563,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
     /// Each count owns the connection fenced by its answer window. The
     /// publication channel remains available across the writes and retries.
-    async fn publication_count(server: &rtdb_flight_sql::ServerHandle, at: Option<u64>) -> u64 {
+    async fn publication_count(server: &FlightServer, at: Option<u64>) -> u64 {
         let mut reader = Data::connect(server, Some("rtdb:secret")).await;
         count(&mut reader, at).await
     }

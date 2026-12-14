@@ -46,7 +46,8 @@ pub struct NodeHandler {
     pub records: crate::records::ControlRecords,
     pub wall: Arc<dyn rtdb_effects::WallClock>,
     pub extension_protocols: Vec<Arc<dyn peer::ExtensionProtocol>>,
-    pub flight: Option<Arc<dyn AdapterIngress>>,
+    /// The node's gRPC listener, which serves relayed and cell-ingress connections.
+    pub grpc: Option<Arc<dyn AdapterIngress>>,
     pub roots_rotated: Arc<dyn Fn(u64) + Send + Sync>,
     pub membership: Arc<crate::membership::Membership>,
 }
@@ -55,15 +56,15 @@ pub struct NodeHandler {
 impl Handler for NodeHandler {
     fn pool_membership(&self) -> Option<&crate::membership::Membership> { Some(&self.membership) }
 
-    fn ingress_http2(&self) -> Option<&dyn AdapterIngress> { self.flight.as_deref() }
+    fn ingress_http2(&self) -> Option<&dyn AdapterIngress> { self.grpc.as_deref() }
 
-    fn serves_adapter(&self) -> bool { self.flight.is_some() }
+    fn serves_adapter(&self) -> bool { self.grpc.is_some() }
 
     async fn admit_adapter(&self, peer: &Certified) -> Result<AdapterSession> {
-        if self.node.admits_pool_node(peer).await? && let Some(ingress) = self.flight.clone() {
+        if self.node.admits_pool_node(peer).await? && let Some(ingress) = self.grpc.clone() {
             return Ok(AdapterSession { ingress, relay: None });
         }
-        Err(Anomaly::from_code(crate::errors::ADAPTER_RELAY, "This member cannot relay Flight"))
+        Err(Anomaly::from_code(crate::errors::ADAPTER_RELAY, "This member cannot relay gRPC"))
     }
 
     fn extension_protocols(&self) -> &[Arc<dyn peer::ExtensionProtocol>] { &self.extension_protocols }
@@ -164,7 +165,8 @@ impl Handler for NodeHandler {
 pub struct FollowerHandler {
     /// Admits the follower's pool's current nodes.
     pub pool_nodes: Arc<dyn PoolNodes>,
-    pub flight: Option<Arc<dyn AdapterIngress>>,
+    /// The node's gRPC listener, which serves relayed and cell-ingress connections.
+    pub grpc: Option<Arc<dyn AdapterIngress>>,
     pub roots_rotated: Arc<dyn Fn(u64) + Send + Sync>,
     /// The relayed reads in flight, and whether the follower still takes new ones.
     pub relays: Arc<FollowerRelays>,
@@ -246,10 +248,10 @@ pub trait PoolNodes: Send + Sync {
 
 #[async_trait::async_trait]
 impl Handler for FollowerHandler {
-    fn serves_adapter(&self) -> bool { self.flight.is_some() }
+    fn serves_adapter(&self) -> bool { self.grpc.is_some() }
 
     async fn admit_adapter(&self, peer: &Certified) -> Result<AdapterSession> {
-        if self.pool_nodes.admits_pool_node(peer).await? && let Some(ingress) = self.flight.clone() {
+        if self.pool_nodes.admits_pool_node(peer).await? && let Some(ingress) = self.grpc.clone() {
             let permit = self.relays.admit().ok_or_else(|| {
                 Anomaly::from_code(crate::errors::FOLLOWER_DRAINING, "This read follower is draining; relay the read to another")
             })?;

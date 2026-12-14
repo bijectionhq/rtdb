@@ -36,24 +36,24 @@ enum Frame<T> {
 }
 
 impl V1 {
-    async fn connect(server: &ServerHandle, basic: Option<&str>) -> Self {
+    async fn connect(server: &FlightServer, basic: Option<&str>) -> Self {
         Self::connect_with_database(server, basic, None).await
     }
 
     /// rtdb.v1 calls on `database`, beside a Flight SQL session on it.
-    async fn connect_with_database(server: &ServerHandle, basic: Option<&str>, database: Option<&str>) -> Self {
+    async fn connect_with_database(server: &FlightServer, basic: Option<&str>, database: Option<&str>) -> Self {
         let flight = Client::connect_with_database(server, basic, database).await;
         Self::beside(server, flight, basic, database.unwrap_or(DEFAULT_DATABASE)).await
     }
 
     /// rtdb.v1 calls on `database`, which this node's catalog need not hold, beside a Flight SQL session on the default
     /// database.
-    async fn naming(server: &ServerHandle, basic: Option<&str>, database: &str) -> Self {
+    async fn naming(server: &FlightServer, basic: Option<&str>, database: &str) -> Self {
         let flight = Client::connect(server, basic).await;
         Self::beside(server, flight, basic, database).await
     }
 
-    async fn beside(server: &ServerHandle, flight: Client, basic: Option<&str>, database: &str) -> Self {
+    async fn beside(server: &FlightServer, flight: Client, basic: Option<&str>, database: &str) -> Self {
         use base64::Engine;
         let channel = Channel::from_shared(format!("http://{}", server.address())).unwrap().connect().await.unwrap();
         let mut headers = MetadataMap::new();

@@ -15,7 +15,7 @@ fn empty() -> Environment { Environment(BTreeMap::new()) }
 #[test]
 fn bounded_yaml_preserves_provider_tags_aliases_and_environment_defaults() {
     let memory = MemoryBudget::new(8 * 1024 * 1024);
-    let yaml = "nodeId: &name shared-host\nserver: {host: *name, port: 0}\nflightSql: null\ndiskCache: {path: !Env RTDB_CACHE_PATH}\n";
+    let yaml = "nodeId: &name shared-host\nserver: {host: *name, port: 0}\ngrpc: null\ndiskCache: {path: !Env RTDB_CACHE_PATH}\n";
     let environment = Environment(BTreeMap::from([("RTDB_CACHE_PATH".into(), "/tmp/native-cache".into()), ("RTDB_PASSWORD".into(), "password".into())]));
     let parsed = ParsedConfiguration::from_yaml(yaml, &environment, &memory, false, std::time::UNIX_EPOCH).unwrap();
     let expected = NodeConfiguration::from_yaml_with_environment(yaml, &|name| environment.0.get(name).cloned(), false, std::time::UNIX_EPOCH).unwrap();
@@ -61,7 +61,7 @@ fn environment_expansion_fails_before_copying_an_oversized_explicit_or_default_v
 #[test]
 fn configuration_charge_transfers_before_execution_region_initialization() {
     let bootstrap = MemoryBudget::new(8 * 1024 * 1024);
-    let parsed = ParsedConfiguration::from_yaml("server: null\nflightSql: null\n", &empty(), &bootstrap, false, std::time::UNIX_EPOCH).unwrap();
+    let parsed = ParsedConfiguration::from_yaml("server: null\ngrpc: null\n", &empty(), &bootstrap, false, std::time::UNIX_EPOCH).unwrap();
     let bound = bootstrap.used_bytes();
     let (configuration, execution, lease) = parsed.into_execution(8 * 1024 * 1024).unwrap();
     assert_eq!(bootstrap.used_bytes(), 0);

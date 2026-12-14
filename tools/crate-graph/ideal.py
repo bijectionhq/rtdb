@@ -87,9 +87,9 @@ USES = {
     'session': 'auth database keys log tx',
     'adapter-api': 'keys trust',  # Recovery receipts use the shared passive key-home verifier.
     'adapter-server': 'grpc keys log net pool-feed standing trust tx',  # Peer relays carry NetStream.
-    'flight-sql': 'grpc lang net outbound trust',
+    'flight-sql': 'grpc lang outbound trust',
     'pgwire': 'net',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades.
-    'grpc': 'tx',
+    'grpc': 'net tx',  # The HTTP/2 listener serves NetStream connections.
     'native-api': 'grpc keys tx',
     'deploy': 'host',
     'ffi': 'deploy host',

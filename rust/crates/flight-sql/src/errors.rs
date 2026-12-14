@@ -14,10 +14,6 @@ pub const CONFIGURATION: Code = Code::new(
     "rtdb.flight-sql/configuration",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const DEVELOPMENT_TLS: Code = Code::new(
-    "rtdb.flight-sql/development-tls",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const FLIGHT_SQL_TX_CONTROL_AS_SQL: Code = Code::new(
     "rtdb.flight-sql/tx-control-as-sql",
     Kind::Incorrect(IncorrectKind::Invalid),

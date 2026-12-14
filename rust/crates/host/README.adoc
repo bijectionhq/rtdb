@@ -26,7 +26,8 @@ The Prometheus renderer exports counters, gauges and timer observations from the
 Rendered byte slices keep their memory reservation alive.
 Each family is written once under Micrometer's `# HELP` and `# TYPE` lines, with a timer or distribution summary's maximum as its own `_max` gauge family.
 
-`ServerDriver::open` decodes passive settings into a node, authenticator, provider registry, shared metrics registry, pgwire listeners, Flight SQL listener and health listener.
+`ServerDriver::open` decodes passive settings into a node, authenticator, provider registry, shared metrics registry, pgwire listeners, the gRPC listener and health listener.
+The gRPC listener (`grpc`, served by `rtdb-grpc::server`) carries `rtdb.v1`, `rtdb.data.v1`, `rtdb.cell.v1` and `rtdb.admin.v1`, and Flight SQL unless `flightSql` is null; `grpc: null` binds no gRPC listener, and a `flightSql` section beside it is refused.
 Every bind completes before a driver starts.
 Ordinary listener-setup failures close the unstarted node and drain its resource region.
 Inspection-only callers use `ServerDriver::close_without_run` to release bound listeners and drain resources without starting database workers.
@@ -65,7 +66,7 @@ Declare additional tenant selectors at birth in `process.control.genesisDatabase
 Cell Attach records the admitted audience when it publishes a prepared fork.
 A capability-key selector names the cell and the SHA-256 digest of the first delegated key's canonical SPKI.
 For a direct operator-root leaf, the selector uses the TLS-proved leaf key.
-Ordinary Pgwire and Flight SQL listeners default to loopback and accept `host: '*'` to bind all IPv4 interfaces.
+Ordinary pgwire and gRPC listeners default to loopback and accept `host: '*'` to bind all IPv4 interfaces.
 The EDN adapter preserves configured backend tags, aliases, numeric millisecond timeouts, `#env`, explicit authentication rules and ignored top-level keys.
 JVM object-valued configuration hooks require native replacements; the EDN reader accepts data and never evaluates code.
 The process listens for interrupt and termination signals and reports shutdowns that take longer than ten seconds.

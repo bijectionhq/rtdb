@@ -1,23 +1,106 @@
-//! HTTP/2 carriage for accepted streams, from either a listener or a peer relay.
+//! The node's one HTTP/2 gRPC listener: streams accepted from its own socket, a pool member's relay or the cell
+//! ingress, each with its answer-egress fence, served through the assembled [`GrpcPathRouter`].
 
 use std::{
-    future::Future, io, pin::Pin,
+    future::Future, io, net::SocketAddr, pin::Pin, sync::Arc,
     task::{Context, Poll},
 };
 
 use futures::StreamExt as _;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_crypto::ConnectionProof;
+use rtdb_database::delivery::egress::{ConnectionEgress, EgressIo};
+use rtdb_net::{NetAddress, NetStream, listen::Listening};
+use rtdb_value::{error::{Anomaly, Result}, names::PoolName};
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, sync::mpsc};
 use tokio_stream::wrappers::ReceiverStream;
 use tokio_util::sync::CancellationToken;
 use tonic::{service::Routes, transport::server::Connected};
 
-use crate::{origin::RequestOrigin, router::GrpcPathRouter};
+use crate::{origin::{CellIngressConnection, RequestOrigin}, router::GrpcPathRouter};
 
 #[derive(Clone)]
 pub(crate) struct ConnectionExtensions(pub http::Extensions);
 
-pub struct ConnectionIngress<S> {
+/// The guarded transport every accepted connection is served over: the answer-egress fence wraps the stream.
+type GuardedTransport = EgressIo<NetStream>;
+
+/// The calls one gRPC listener admits at once across every service it serves.
+pub const MAXIMUM_CONCURRENT_CALLS: usize = 256;
+
+/// The node's one HTTP/2 gRPC listener: it accepts streams from its own socket, from a pool member's relay or from the
+/// cell ingress, fences each one's answer egress, and hands it to the serving loop its [`ServerDriver`] runs.
+#[derive(Clone)]
+pub struct ServerHandle {
+    address: NetAddress,
+    cancellation: CancellationToken,
+    ingress: ConnectionIngress<GuardedTransport>,
+}
+
+impl ServerHandle {
+    pub fn address(&self) -> &NetAddress { &self.address }
+    pub fn shutdown(&self) { self.cancellation.cancel(); }
+
+    /// Serves a connection a pool member relayed on behalf of its client.
+    pub fn accept_pool_relay(&self, stream: NetStream, proof: ConnectionProof, remote: Option<SocketAddr>) -> Result<()> {
+        self.serve_with_extensions(stream, RequestOrigin { proof, remote, relayed: true, authorized_pool: None }, http::Extensions::new())
+    }
+
+    /// Serves a client connection this node accepted itself.
+    pub fn serve_connection(&self, stream: NetStream, remote: Option<SocketAddr>, proof: ConnectionProof) -> Result<()> {
+        self.serve_with_extensions(stream, RequestOrigin { proof, remote, relayed: false, authorized_pool: None }, http::Extensions::new())
+    }
+
+    /// Serves a connection the cell ingress opened for `pool` over its private ALPN.
+    pub fn accept_cell_ingress(&self, stream: NetStream, pool: PoolName) -> Result<()> {
+        let mut extensions = http::Extensions::new();
+        extensions.insert(CellIngressConnection(pool));
+        self.serve_with_extensions(stream, RequestOrigin::default(), extensions)
+    }
+
+    fn serve_with_extensions(&self, stream: NetStream, origin: RequestOrigin, mut extensions: http::Extensions) -> Result<()> {
+        let fence = Arc::new(ConnectionEgress::default());
+        let stream = EgressIo::new(stream, Arc::clone(&fence));
+        extensions.insert(fence);
+        self.ingress.serve(stream, origin, extensions)
+    }
+
+    /// Accepts connections on `listener` until it stops, serving each one that proves its transport.
+    pub async fn listen(&self, listener: Listening) -> Result<()> {
+        let handle = self.clone();
+        listener.run(
+            move |stream| {
+                let handle = handle.clone();
+                async move {
+                    if let Ok(proof) = stream.connection_proof() {
+                        let remote = stream.peer_addr().as_tcp();
+                        let _ = handle.serve_connection(stream, remote, proof);
+                    }
+                }
+            },
+            |_| async {},
+        ).await
+    }
+}
+
+/// Runs the HTTP/2 serving loop for one [`ServerHandle`] over the services its router holds.
+pub struct ServerDriver {
+    incoming: Incoming<GuardedTransport>,
+}
+
+impl ServerDriver {
+    /// A listener at `address` that stops when `cancellation` fires or its handle shuts it down.
+    pub fn new(address: NetAddress, cancellation: CancellationToken) -> (ServerHandle, Self) {
+        let (ingress, incoming) = Incoming::channel(cancellation.clone());
+        (ServerHandle { address, cancellation, ingress }, Self { incoming })
+    }
+
+    /// Serves every accepted connection through `router` until the listener stops.
+    pub async fn run(self, router: GrpcPathRouter) -> Result<()> {
+        self.incoming.serve(router).await
+    }
+}
+
+struct ConnectionIngress<S> {
     connections: mpsc::Sender<ConnectionIo<S>>,
     cancellation: CancellationToken,
 }
@@ -29,17 +112,17 @@ impl<S> Clone for ConnectionIngress<S> {
 }
 
 impl<S> ConnectionIngress<S> {
-    pub fn serve(&self, stream: S, origin: RequestOrigin, mut extensions: http::Extensions) -> Result<()> {
+    fn serve(&self, stream: S, origin: RequestOrigin, mut extensions: http::Extensions) -> Result<()> {
         extensions.insert(origin);
         self.connections.try_send(ConnectionIo {
             stream,
             cancellation: Box::pin(self.cancellation.clone().cancelled_owned()),
             extensions: ConnectionExtensions(extensions),
-        }).map_err(|_| network("The pool Flight listener cannot accept this connection"))
+        }).map_err(|_| network("The gRPC listener cannot accept this connection"))
     }
 }
 
-pub struct Incoming<S> {
+struct Incoming<S> {
     connections: mpsc::Receiver<ConnectionIo<S>>,
     cancellation: CancellationToken,
 }
@@ -48,7 +131,7 @@ impl<S> Incoming<S>
 where
     S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
 {
-    pub fn channel(cancellation: CancellationToken) -> (ConnectionIngress<S>, Self) {
+    fn channel(cancellation: CancellationToken) -> (ConnectionIngress<S>, Self) {
         let (send, receive) = mpsc::channel(32);
         (
             ConnectionIngress { connections: send, cancellation: cancellation.clone() },
@@ -56,7 +139,7 @@ where
         )
     }
 
-    pub async fn serve(self, router: GrpcPathRouter) -> Result<()> {
+    async fn serve(self, router: GrpcPathRouter) -> Result<()> {
         let mut http = tonic::transport::Server::builder().http2_max_header_list_size(8192);
         // Every path reaches the assembled router.
         let routes = Routes::default().into_axum_router().fallback_service(router);
@@ -85,7 +168,7 @@ impl<S> Connected for ConnectionIo<S> {
 impl<S> ConnectionIo<S> {
     fn check(&mut self, cx: &mut Context<'_>) -> io::Result<()> {
         if self.cancellation.as_mut().poll(cx).is_ready() {
-            return Err(io::Error::new(io::ErrorKind::ConnectionAborted, "Flight server stopped"));
+            return Err(io::Error::new(io::ErrorKind::ConnectionAborted, "gRPC listener stopped"));
         }
         Ok(())
     }
