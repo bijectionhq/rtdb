@@ -53,6 +53,7 @@
 -- read basis, typed RowEffect and CatalogEffect write resolution, HistoryWindow checks,
 -- generic Guard::{Unchanged, Absent}, keyed retry receipts, and definite apply-status outcomes
 -- (NOT_APPLIED | MAY_HAVE_APPLIED).
+-- A native document Put or Insert with inverted validity bounds reports the target table with the bounds.
 -- SQL PATCH accumulates admitted documents in the input's order and omits absent fields while retaining explicit nulls.
 -- The builder funds each selected cell before decoding, and funds retained row and field storage before allocation.
 -- The row and Arrow representations both remain funded while the normalized argument is built.

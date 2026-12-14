@@ -59,7 +59,10 @@ impl<'t, 'a> TransactionDocuments<'t, 'a> {
         let header = |row| {
             let iid = documents.with_entity_id(row, id.as_ref(), &memory,
                 |id| super::transaction_writes::document_iid(&rows, id, |column| documents.value_at(row, column, &memory)))??;
-            let valid_time = interval(row_time(&row_from, row, from.unwrap_or(system_from))?, row_time(&row_to, row, to.unwrap_or(Timestamp::MAX))?)?;
+            let from = row_time(&row_from, row, from.unwrap_or(system_from))?;
+            let to = row_time(&row_to, row, to.unwrap_or(Timestamp::MAX))?;
+            let valid_time = interval(from, to)
+                .map_err(|error| error.with_context("table", table_ref_context(table)))?;
             Ok(EventHeader { position: None, commit_position: 0, iid, system_from, valid_time, op: EventOp::Put })
         };
         let (fields, columns): (Vec<_>, Vec<_>) = array.fields().iter().zip(array.columns())
