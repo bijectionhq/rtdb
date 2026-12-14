@@ -13,6 +13,11 @@ A unit publisher supplies the pager to `UnitStore`.
 `rtdb-read-tiers` owns the sealed-byte disk cache and peer read tiers with no keys or plaintext; `rtdb-scratch` owns always-sealed local spill storage.
 A `UnitStore` opened with a disk cache keeps the sealed pages a scan reads of its units, so a merge or range scan reads a large unit in windows through the cache rather than spilling a second copy.
 `rtdb-store` owns conditional directory registers: a `RegisterStore` holds one provider `RegisterSpace` (create-only `create`, tag-CAS `replace`, tagged delete), opened from a leaf provider (`rtdb-store-fs`, `rtdb-s3`, `rtdb-gcs`, `rtdb-azure`) wired only at Roots.
+GCS object access uses the configured origin and its own HTTPS anchors.
+The deployment's `objects.gcs.credentials.source` selects `managedMetadata` for the platform service account or `tokenFile` with `path` and optional `userProject` for supplied bearer material.
+The managed-account path uses the bounded Google metadata token exchange, including for refresh.
+Token files are read locally and the object client has no credential-exchange transport.
+Omitting the source fails startup.
 S3 data, register and key-bucket exchanges and KMS calls use the Smithy adapter in `rtdb-outbound`, with streaming bodies, the process's network port and pinned trust anchors for the exact granted HTTPS origins.
 The checked-in cell IAM template grants fence recovery `ListBucket` at the `head/` census prefix and `GetObject` under that physical Logkeeper namespace.
 RTDB supplies Logkeeper's register and object ports and constructs the key home's regional AWS clients over that same adapter before handing them to `keyhome::AwsKms` for segment keys.

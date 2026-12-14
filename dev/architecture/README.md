@@ -148,7 +148,7 @@ It also owns the Logkeeper subject codec and reserved keeper pool.
 - `rtdb-outbound -> rtdb-net` for address resolution, admitted-address dialing and TLS handshakes.
 - `rtdb-outbound -> rtdb-tls` for verified rustls certificate path validation.
 - `rtdb-identity -> rtdb-tls` validates certificate chains and supplies TLS verifiers.
-- `rtdb-identity -> rtdb-net` and `rtdb-identity -> rtdb-outbound` bind the server's named telemetry uses to the injected transport and configured endpoints.
+- `rtdb-identity -> rtdb-net` and `rtdb-identity -> rtdb-outbound` bind telemetry and Google object and credential uses to injected transport and configured endpoints.
 - `rtdb-identity -> rtdb-store` shares the cell account register declaration and codec between Control and the issuer.
 - The AWS issuer uses the physical register namespace from `rtdb-blob` for read-only membership and pool-domain views.
 - `rtdb-identity-aws -> rtdb-identity` implements certificate issuance and `rtdb-identity-aws -> rtdb-outbound` sends signed function URL and AWS credential-provider requests.
@@ -342,7 +342,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 **Owns.** Roots select concrete implementations, assemble processes and provide operator and compatibility tools.
 
 - `rtdb-acceptance` drives the RTDB binary black-box across RTDB-owned SQL/XTQL, client-driver, bitemporal history and recovery acceptance tiers.
-- `rtdb-cloud-identity` implements production cloud credential sources (AWS default chain, Azure managed identity and workload federation, GCP ADC, static) and developer token-file sources for `rtdb-s3`, `rtdb-gcs` and `rtdb-azure`.
+- `rtdb-cloud-identity` implements production cloud credential sources (AWS default chain, Azure managed identity and workload federation, explicitly bound Google metadata, static) and developer token-file sources for `rtdb-s3`, `rtdb-gcs` and `rtdb-azure`.
 - `rtdb-conformance` owns the portable typed data conformance vectors exercised through the memory engine and live Data adapter.
 - `rtdb-deploy` owns the configuration document `Config { deployment, process }` and the sealed `Deployment::{Cloud, Local}`.
   It selects and opens the real storage providers, `rtdb-cloud-identity` supplies their cloud credential implementations, and `rtdb-host` uses the filesystem provider's `AppleSync` setting in process configuration.

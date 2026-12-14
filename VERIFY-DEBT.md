@@ -7353,3 +7353,10 @@ Rust regressions and the new static mutation control are written and remain unru
 - Exercise the written cutoff, bounded-window, rank comparator, complete-groups and cut-intent source mutants at qualification.
 - The observation cut still owes both calibrated omission witnesses through serve and replay and the authenticated legacy held-body and whole-query recipe byte and logical-frontier parity matrix.
 - The ranked wire cut still owes authorized local and follower admission and release races, fixed-key reply goldens, the full selector/carrier matrix, and the coordinated old-issuer fence and Bijection repin.
+
+## PC-D29 Google storage credential cut
+
+- Run `cargo test --locked -p rtdb-cloud-identity --lib managed_google_refresh_uses_only_the_bound_metadata_target` and `cargo test --locked -p rtdb-cloud-identity --lib developer_token_file_sources_load_and_refuse_empty_files`.
+  Run `cargo test --locked -p rtdb-deploy --lib gcs_credential_sources` and `cargo test --locked -p rtdb-gcs --lib`.
+  Qualify the managed account's initial exchange and renewal, failed metadata with no fallback, object TLS trust, and configured token-file replacement.
+  Verify dependency resolution with both lockfiles after removal of the implicit Google credential SDK.

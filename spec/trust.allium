@@ -116,6 +116,8 @@ rule RetireTokenKeyGeneration {
 -- An External policy with no allowed hosts admits none.
 -- Infrastructure grants admit only their configured origins.
 -- A configured instance metadata service has a typed Infrastructure target that URL admission cannot produce.
+-- Only the explicitly selected Google managed-account credential port admits the platform token path.
+-- The Google object client admits no metadata, and the managed-account port admits no object origins.
 -- Every HTTPS exchange verifies the server under explicitly configured trust anchors.
 -- The transport admits the entire DNS resolution before dialing any address and dials only addresses from that resolution.
 -- Outbound HTTP response bytes are bounded and requests do not follow redirects.

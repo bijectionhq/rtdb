@@ -20,7 +20,7 @@ use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::watch;
 
 use crate::config::{FollowerProcess, NodeProcess, Process};
-use crate::deployment::{CertificateFiles, CloudObjects, Deployment, IdentitySource};
+use crate::deployment::{CertificateFiles, CloudObjects, Deployment, GcsCredentials, IdentitySource};
 
 mod key_home;
 mod keepers;
@@ -395,11 +395,35 @@ async fn cloud_objects(
             Ok(OpenedObjects { opened, retirement })
         }
         CloudObjects::Gcs(gcs) => {
+            use rtdb_identity::network::{GoogleCredentials, GoogleStorage, GoogleStoragePorts, bind};
+
+            let credentials = match gcs.credentials.as_ref() {
+                Some(GcsCredentials::ManagedMetadata) => GoogleCredentials::Managed(()),
+                Some(GcsCredentials::TokenFile { path, user_project }) => {
+                    GoogleCredentials::Supplied((path.clone(), user_project.clone()))
+                }
+                None => return Err(Anomaly::from_code(
+                    rtdb_cloud_identity::errors::GCP_CREDENTIALS, "GCS requires a configured credential source",
+                )),
+            };
             let mut config = rtdb_gcs::GcsConfig::new(gcs.project_id.clone(), gcs.bucket.clone());
             config.prefix = gcs.prefix.clone();
             config.endpoint = gcs.endpoint.clone();
-            let http = cloud_object_http(config.endpoint()?.as_str(), gcs.ca_certificate.as_deref(), effects)?;
-            let creds: Arc<dyn rtdb_gcs::credential_port::GcsCredentialPort> = Arc::new(rtdb_cloud_identity::GcpAdcSource::default_adc(wall)?);
+            let anchors = gcs.ca_certificate.as_ref()
+                .map(|pem| rtdb_outbound::TrustAnchors::from_pem(pem.as_bytes())).transpose()?;
+            let network: Arc<dyn Network> = Arc::new(TcpNetwork::new(Arc::clone(effects.monotonic())));
+            let memory = rtdb_budget::memory::MemoryBudget::new(1 << 30);
+            let GoogleStoragePorts { objects: http, credentials } = bind(
+                GoogleStorage { object_origin: config.endpoint()?.to_string(), anchors, credentials },
+                &network,
+                &memory,
+            )?;
+            let creds: Arc<dyn rtdb_gcs::credential_port::GcsCredentialPort> = match credentials {
+                GoogleCredentials::Managed(metadata) => Arc::new(rtdb_cloud_identity::GcpMetadataSource::new(metadata, wall)),
+                GoogleCredentials::Supplied((path, project)) => Arc::new(rtdb_cloud_identity::GcpTokenFileSource::new(
+                    path, project, wall, Duration::from_secs(30),
+                )),
+            };
             let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), root).await?;
             let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, root).await?)) } else { None };
             Ok(OpenedObjects { opened, retirement })

@@ -153,11 +153,24 @@ pub struct GcsObjects {
     pub project_id: String,
     pub bucket: String,
     #[serde(default)]
+    pub credentials: Option<GcsCredentials>,
+    #[serde(default)]
     pub endpoint: Option<String>,
     #[serde(default)]
     pub ca_certificate: Option<String>,
     #[serde(default)]
     pub prefix: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "source", rename_all = "camelCase", deny_unknown_fields)]
+pub enum GcsCredentials {
+    ManagedMetadata,
+    TokenFile {
+        path: PathBuf,
+        #[serde(rename = "userProject", default)]
+        user_project: Option<String>,
+    },
 }
 
 /// A cloud key home: two key buckets, each beside a replica of the domain's multi-Region KMS key; each medium's S3 and

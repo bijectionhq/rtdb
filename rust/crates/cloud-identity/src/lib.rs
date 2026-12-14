@@ -1,7 +1,7 @@
 //! Root-only cloud credential implementations for `rtdb-s3`, `rtdb-gcs`, and `rtdb-azure` (Pass L §3.5).
 //!
 //! Provider adapters hold no identity logic, read no environment, run no subprocesses, and contact no IMDS.
-//! Production credential sources (AWS default chain, Azure managed identity & workload federation, GCP ADC, static)
+//! Production credential sources (AWS default chain, Azure managed identity & workload federation, Google metadata, static)
 //! and developer token-file sources live here, using an injected [`rtdb_effects::WallClock`].
 
 mod aws;
@@ -15,7 +15,7 @@ pub use azure::{
     AzureManagedIdentitySource, AzureTokenFileSource, AzureWorkloadFederationSource,
     StaticAzureCredentials,
 };
-pub use gcp::{GcpAdcSource, GcpTokenFileSource, StaticGcsCredentials};
+pub use gcp::{GcpMetadataSource, GcpTokenFileSource, StaticGcsCredentials};
 
 #[cfg(test)]
 mod tests {

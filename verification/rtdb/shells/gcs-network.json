@@ -1,0 +1,29 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/identity/src/network.rs"],
+      "require": {
+        "object scope cannot mint a metadata destination": "let objects = Infrastructure::new\\(Arc::clone\\(network\\), vec!\\[origin\\], None\\)\\?;",
+        "only the managed branch binds the fixed metadata token path": "GoogleCredentials::Managed\\(\\(\\)\\) => \\{\\s*let grant = Infrastructure::new\\(Arc::clone\\(network\\), vec!\\[\\], Some\\(MetadataService::Google\\)\\)\\?;\\s*let target = grant\\.metadata\\(PathAndQuery::from_static\\(\"/computeMetadata/v1/instance/service-accounts/default/token\"\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/cloud-identity/src/gcp.rs"],
+      "require": {
+        "initial acquisition and refresh both consume the bound metadata port": "self\\.cache\\s*\\.get_or_refresh\\(\\|\\| async \\{\\s*let requested_at = self\\.wall\\.now\\(\\);\\s*let response = self\\.metadata\\.token_response\\(\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/cloud-identity/Cargo.toml"],
+      "forbid": {
+        "the Google credential library cannot select ambient transport": "google-cloud-auth"
+      }
+    },
+    {
+      "paths": ["rust/crates/deploy/src/providers.rs"],
+      "require": {
+        "deploy refuses an absent credential source before opening the object client": "match gcs\\.credentials\\.as_ref\\(\\)[\\s\\S]*?None => return Err\\(Anomaly::from_code\\(\\s*rtdb_cloud_identity::errors::GCP_CREDENTIALS[\\s\\S]*?let GoogleStoragePorts \\{ objects: http, credentials \\} = bind\\("
+      }
+    }
+  ]
+}
