@@ -106,7 +106,7 @@ pub enum SealOp {
     /// Amendment 8 resume, before `CompleteResume` transitions to `Serving`).
     Seat { expected_version: u64, writer_epoch: u64, next_standing: Standing },
     /// Park a seated database into `Cold` carrying `next_standing`.
-    Park { expected_version: u64 },
+    Park { expected_version: u64, standing: Standing },
     /// Ends the specified serving epoch and publishes its suspension at the Park seal.
     Suspend { expected_version: u64, identity: SuspensionId },
     /// Seal a Drop using the evidence admitted for this database.
@@ -864,8 +864,9 @@ mod tests {
                     state.2 = state.2.step(StandingEvent::RecordQuarantine(mark)).map_err(|error| error.into_anomaly())?;
                     self.events.lock().push(format!("seal:v{}", state.0));
                 }
-                SealOp::Park { expected_version } => {
+                SealOp::Park { expected_version, standing } => {
                     assert_eq!(state.0, expected_version);
+                    assert_eq!(state.2, standing);
                     state.0 += 1;
                     self.events.lock().push(format!("seal:v{}", state.0));
                 }

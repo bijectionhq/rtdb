@@ -94,14 +94,8 @@ impl HeadAuthority for NodeHeads {
             SealOp::Seat { expected_version, writer_epoch, next_standing } => {
                 self.seats.seat(db, expected_version, writer_epoch, &next_standing).await
             }
-            SealOp::Park { expected_version } => {
-                let parked = match self.seats.locate(db).await? {
-                    Some((version, Place::Here)) if version == expected_version => self.seats.park(db).await?,
-                    Some((version, _)) => {
-                        return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}: a park expected version {expected_version} of a head this node writes, found {version}")));
-                    }
-                    None => return Err(Anomaly::from_code(crate::errors::UNKNOWN_DATABASE, format!("{db} does not exist"))),
-                };
+            SealOp::Park { expected_version, standing } => {
+                let parked = self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await?;
                 Ok(SealOutcome::Sealed {
                     version: parked.version.0,
                     lsn: parked.value.recorded().0,

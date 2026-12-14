@@ -44,6 +44,7 @@
 -- A cold park archives Exact evidence through the proposed cut while the seated segment is still readable.
 -- The park invalidates the segment lease before asking the keepers to fence and returns a parked root only if the fence recovers the archived end.
 -- A park that flushes pending writes reports maintenance debt before installing the cold head.
+-- An idle park tolerates annex edits after its expected version while the selected local writer seal and Standing still hold.
 -- A reader's demand at the end of the Home owner page can enter the ordered writer queue and reserve one existing Beacon.
 -- A one-second idle interval must elapse after seating, committing a write or appending the previous idle Beacon.
 -- The writer samples the seated segment with a fresh Stamp round when processing idle demand.

@@ -974,7 +974,7 @@ impl LifecycleActs {
         }
         current.require_not_resuming()?;
         let parked = self.heads.derive(db, Disposition::Parked).await?;
-        let plan = SealPlan::for_park(parked, SealOp::Park { expected_version: version }, version + 1);
+        let plan = SealPlan::for_park(parked, SealOp::Park { expected_version: version, standing: current }, version + 1);
         self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await
     }
 
