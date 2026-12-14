@@ -496,12 +496,37 @@ impl Drop for Native {
 
 #[test]
 fn adbc_system_table_endpoints_keep_declared_schema_and_conformed_null_buffers() {
+    use rtdb_auth::{AuthConfig, Authenticator, PolicyGrant, Right, RightSet};
+
     let mut native = Native::open();
+    let sql = "SELECT _valid_from,_valid_time FROM pg_catalog.pg_namespace LIMIT 1";
     let operation = native.operation();
     let session = handles::session(native.session).unwrap();
     let token = handles::cancellation(operation, &session).unwrap();
-    let statement = native.statement("SELECT _valid_from,_valid_time FROM pg_catalog.pg_namespace LIMIT 1");
-    let statement = handles::statement(statement).unwrap();
+    let restricted = handles::statement(native.statement(sql)).unwrap();
+    let error = restricted.prepare(&token).unwrap_err();
+    assert_eq!(error.kind, rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied));
+
+    let region = Arc::clone(&session.region);
+    let memory = Arc::clone(region.memory());
+    let principal = region.run(move || async move {
+        let user = "catalog-reader";
+        let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
+        let authenticator = Authenticator::open(AuthConfig::UserList {
+            users: Default::default(),
+            rules: Vec::new(),
+            grants: [(user.into(), [("*".into(), PolicyGrant::rights(rights))].into())].into(),
+        }, memory, rtdb_effects::system::monotonic(), None).await?;
+        authenticator.authenticate_trusted(user)
+    }).unwrap();
+    let catalog_session = region.server.node().session(native.catalog(), principal).unwrap();
+    let catalog_session = crate::statement::SessionHandle::new(region, catalog_session, &native.name, "ffi-test").unwrap();
+    native.retained.push(native.session);
+    native.session = handles::insert(Handle::Session(catalog_session)).unwrap();
+    let operation = native.operation();
+    let session = handles::session(native.session).unwrap();
+    let token = handles::cancellation(operation, &session).unwrap();
+    let statement = handles::statement(native.statement(sql)).unwrap();
     statement.prepare(&token).unwrap();
     let prepared = statement.schema(false, &token).unwrap();
     assert!(!prepared.schema.field(0).is_nullable());
