@@ -38,7 +38,7 @@ impl Data {
     /// `credentials` is `user:secret`, sent as Basic credentials; `None` sends none.
     async fn connect(server: &FlightServer, credentials: Option<&str>) -> Self {
         use base64::Engine as _;
-        let channel = Channel::from_shared(format!("http://{}", server.address())).unwrap().connect().await.unwrap();
+        let channel = server.channel().await;
         let authorization = credentials.map(|credentials| {
             format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(credentials)).parse().unwrap()
         });
@@ -84,7 +84,7 @@ impl Cell {
     /// `credentials` is `user:secret`, sent as Basic credentials; `None` sends none.
     async fn connect(server: &FlightServer, credentials: Option<&str>) -> Self {
         use base64::Engine as _;
-        let channel = Channel::from_shared(format!("http://{}", server.address())).unwrap().connect().await.unwrap();
+        let channel = server.channel().await;
         let authorization = credentials.map(|credentials| {
             format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(credentials)).parse().unwrap()
         });
@@ -342,7 +342,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
 
 /// A Flight SQL handshake on `server` naming `tenant`, carrying `chain` and, when given, `authorization`.
 async fn chain_handshake(server: &FlightServer, chain: &str, authorization: Option<&str>) -> Status {
-    let channel = Channel::from_shared(format!("http://{}", server.address())).unwrap().connect().await.unwrap();
+    let channel = server.channel().await;
     let mut client = arrow_flight::flight_service_client::FlightServiceClient::new(channel);
     let mut request = Request::new(stream::iter([arrow_flight::HandshakeRequest::default()]));
     request.metadata_mut().insert("x-rtdb-database", "tenant".parse().unwrap());
@@ -1469,7 +1469,7 @@ async fn installations_are_administered_through_the_lifecycle_desk_over_admin_gr
         Grpc { auth: Some(auth), admin: Some(admin_routes), ..Grpc::default() }, &["tenant"],
     ).await;
     let cell = Cell::connect(&running.server, Some("rtdb:fixture-password")).await;
-    let channel = Channel::from_shared(format!("http://{}", running.server.address())).unwrap().connect().await.unwrap();
+    let channel = running.server.channel().await;
     let mut client = AdminClient::new(channel);
 
     let create = admin::CreateInstallationRequest { installation: "ledger".into(), database_id: Some(TENANT.0.to_vec()) };
@@ -1548,7 +1548,7 @@ async fn installation_administration_without_a_grant_is_unimplemented_and_is_not
         Grpc { admin: Some(AdminRoutes::default()), ..Grpc::default() }, &["tenant"],
     ).await;
     let cell = Cell::connect(&running.server, Some("rtdb:secret")).await;
-    let channel = Channel::from_shared(format!("http://{}", running.server.address())).unwrap().connect().await.unwrap();
+    let channel = running.server.channel().await;
     let mut client = AdminClient::new(channel);
     let create = admin::CreateInstallationRequest { installation: "ledger".into(), database_id: None };
     assert_eq!(client.create_installation(cell.request(create.clone())).await.unwrap_err().code(), Code::Unimplemented);

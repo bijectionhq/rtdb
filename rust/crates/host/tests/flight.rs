@@ -12,7 +12,7 @@ use rtdb_auth::{AuthConfig, Authenticator, Secret};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_flight_sql::{FlightPorts, FlightTransport};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
-use tonic::{Request, Status, metadata::MetadataMap, transport::Channel};
+use tonic::{Request, Status, metadata::MetadataMap};
 
 mod fixtures;
 
@@ -40,7 +40,7 @@ impl Client {
     }
 
     async fn handshake(server: &FlightServer, basic: Option<&str>, database: Option<&str>, proof: Option<&str>) -> Self {
-        let channel = Channel::from_shared(format!("http://{}", server.address())).unwrap().connect().await.unwrap();
+        let channel = server.channel().await;
         let client = FlightServiceClient::new(channel); let mut this = Self { client, headers: MetadataMap::new() };
         if let Some(basic) = basic { use base64::Engine; this.headers.insert("authorization", format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(basic)).parse().unwrap()); }
         this.headers.insert("x-rtdb-database", database.unwrap_or(DEFAULT_DATABASE).parse().unwrap());

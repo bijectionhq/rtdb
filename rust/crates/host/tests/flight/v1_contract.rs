@@ -55,7 +55,7 @@ impl V1 {
 
     async fn beside(server: &FlightServer, flight: Client, basic: Option<&str>, database: &str) -> Self {
         use base64::Engine;
-        let channel = Channel::from_shared(format!("http://{}", server.address())).unwrap().connect().await.unwrap();
+        let channel = server.channel().await;
         let mut headers = MetadataMap::new();
         let basic = base64::engine::general_purpose::STANDARD.encode(basic.unwrap_or("rtdb:"));
         headers.insert("authorization", format!("Basic {basic}").parse().unwrap());
@@ -157,8 +157,7 @@ async fn forwarded_handshakes_refuse_unverified_placements_and_native_refuses_th
 
     let ports = FlightPorts { forwarded_peer: Some(Arc::new(WriterPeer)), ..Default::default() };
     let running = Running::start_with_ports(Some("secret"), FlightTransport::default(), ports, &["application"]).await;
-    let channel = Channel::from_shared(format!("http://{}", running.server.address())).unwrap()
-        .connect().await.unwrap();
+    let channel = running.server.channel().await;
     let mut raw = FlightServiceClient::new(channel);
     let handshake = |database: &'static str| {
         let mut request = Request::new(futures::stream::iter([arrow_flight::HandshakeRequest::default()]));
@@ -377,7 +376,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     let hidden = writer.transact(hidden).await.unwrap();
     assert!(matches!(hidden.outcome, Some(v1::receipt::Outcome::Then(_))));
 
-    let channel = Channel::from_shared(format!("http://{}", running.server.address())).unwrap().connect().await.unwrap();
+    let channel = running.server.channel().await;
     let mut native = NativeClient::new(channel);
     for user in ["label-a", "empty-labels", "public-only"] {
         use base64::Engine;

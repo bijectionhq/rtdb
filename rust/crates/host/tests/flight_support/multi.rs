@@ -174,6 +174,15 @@ impl Running {
             },
             None => AuthConfig::InsecureLocalRoot,
         });
+        let configured_tls = setup.grpc.as_ref().and_then(|grpc| grpc.tls.clone());
+        let (tls, client_tls) = match configured_tls {
+            Some(tls) => (Some(tls), None),
+            None if matches!(&auth_config, AuthConfig::SingleRootUser { .. } | AuthConfig::UserList { .. } | AuthConfig::OpenIdConnect(_)) => {
+                let (server, client) = fixture_tls();
+                (Some(server), Some(client))
+            }
+            None => (None, None),
+        };
         let auth = Authenticator::open(auth_config, MemoryBudget::new(64 << 20), rtdb_effects::system::monotonic(), None).await.unwrap();
         let services = NodeServices { clock: node_clock.clone(), tracer: setup.tracer.clone(),
             ..crate::fixtures::node::local_services(Arc::new(Metrics)) };
@@ -187,8 +196,8 @@ impl Running {
             ports.chains = Some(rtdb_auth::chain::ChainAdmission::new(auth.clone(), roots));
         }
         let sessions = pool_sessions(&node);
-        let tls = setup.grpc.as_ref().and_then(|grpc| grpc.tls.clone());
-        let (server, driver, listener) = bind_flight(transport, ports, sessions.clone(), auth.clone(), clock.clone(), tls).await.unwrap();
+        let (mut server, driver, listener) = bind_flight(transport, ports, sessions.clone(), auth.clone(), clock.clone(), tls).await.unwrap();
+        server.client_tls = client_tls;
         // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell` and `rtdb.admin.v1.Admin` share the gRPC listener
         // with Flight SQL, routed by path, behind the shared gRPC admission.
         let mut router = rtdb_grpc::router::GrpcPathRouter::default();
@@ -322,10 +331,32 @@ impl Running {
 pub struct FlightServer {
     pub grpc: rtdb_grpc::server::ServerHandle,
     pub flight: rtdb_flight_sql::ServerHandle,
+    client_tls: Option<Arc<rustls::ClientConfig>>,
 }
 
 impl FlightServer {
     pub fn address(&self) -> &rtdb_net::NetAddress { self.grpc.address() }
+    /// Opens a fixture channel over the listener's selected transport.
+    pub async fn channel(&self) -> tonic::transport::Channel {
+        use rtdb_net::{Network, TcpNetwork};
+        use tonic::transport::Channel;
+
+        let endpoint = Channel::from_shared(format!("http://{}", self.address())).unwrap();
+        let Some(tls) = self.client_tls.clone() else { return endpoint.connect().await.unwrap() };
+        let address = self.address().clone();
+        endpoint.connect_with_connector(tower::service_fn(move |_: http::Uri| {
+            let address = address.clone();
+            let tls = Arc::clone(&tls);
+            async move {
+                let timeout = Duration::from_secs(5);
+                let network = TcpNetwork::new(rtdb_effects::system::monotonic());
+                let stream = network.dial(&address, timeout).await.map_err(std::io::Error::other)?;
+                let name = FLIGHT_TLS_NAME.try_into().expect("the fixture DNS name");
+                let stream = stream.secure_client(name, tls, timeout).await.map_err(std::io::Error::other)?;
+                Ok::<_, std::io::Error>(hyper_util::rt::TokioIo::new(stream))
+            }
+        })).await.unwrap()
+    }
     pub fn status(&self) -> rtdb_flight_sql::ServerStatus { self.flight.status() }
     pub fn shutdown(&self) { self.grpc.shutdown(); self.flight.shutdown(); }
     pub fn accept_pool_relay(
@@ -333,6 +364,26 @@ impl FlightServer {
     ) -> Result<()> {
         self.grpc.accept_pool_relay(stream, proof, remote)
     }
+}
+
+const FLIGHT_TLS_NAME: &str = "flight.fixture";
+
+fn fixture_tls() -> (rustls::ServerConfig, Arc<rustls::ClientConfig>) {
+    use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+
+    let keys = rcgen::generate_simple_self_signed(vec![FLIGHT_TLS_NAME.to_owned()]).unwrap();
+    let cert = keys.cert.der().clone();
+    let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(keys.signing_key.serialize_der()));
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let server = rustls::ServerConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions().unwrap().with_no_client_auth()
+        .with_single_cert(vec![cert.clone()], key).unwrap();
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(cert).unwrap();
+    let mut client = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions().unwrap().with_root_certificates(roots).with_no_client_auth();
+    client.alpn_protocols = vec![b"h2".to_vec()];
+    (server, Arc::new(client))
 }
 
 /// The unstarted drivers of a [`FlightServer`].
@@ -365,7 +416,7 @@ pub async fn bind_flight(
     let (flight, flight_driver) = rtdb_flight_sql::ServerDriver::with_clock(transport, ports, sessions, auth, wall)?;
     let config = AcceptConfig { handshake_timeout: std::time::Duration::from_secs(5), ..Default::default() };
     let listener = Listening::new(bound, mode, config, Arc::new(AcceptMetrics::default()), clock, tokio_util::sync::CancellationToken::new());
-    Ok((FlightServer { grpc, flight }, FlightDriver { grpc: grpc_driver, flight: flight_driver }, listener))
+    Ok((FlightServer { grpc, flight, client_tls: None }, FlightDriver { grpc: grpc_driver, flight: flight_driver }, listener))
 }
 
 /// Serves `router`, with Flight SQL mounted on it, until the server shuts down, then waits for Flight SQL to drain.
