@@ -1184,8 +1184,8 @@ impl HostedDatabase {
         }).await
     }
 
-    /// The exact seal of the batch holding `position`, from the writer, keepers or retained evidence. A position
-    /// without a committed frame is refused `CUT_UNSEALABLE`.
+    /// The original seal authenticating the frame at `position`, read from the log or its archive.
+    /// A position without a committed frame is refused `CUT_UNSEALABLE`.
     pub async fn adapter_exact_seal(&self, position: u64, cancellation: &CancellationToken) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
         self.serve(async {
             cancellation.run_until_cancelled(self.handle.adapter_exact_seal(position)).await.ok_or_else(interrupted)?

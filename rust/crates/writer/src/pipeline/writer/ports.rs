@@ -68,7 +68,6 @@ pub(super) enum WriterControl {
     AdapterTipSeal(Reply<Option<WriterSeal>>),
     ReopenAdapterFrame { receipt: Receipt, reply: Reply<Option<rtdb_log::sealed_frame::SealedFrame>> },
     ExactSeal { position: u64, reply: Reply<Option<WriterSeal>> },
-    AdapterExactSeal { position: u64, reply: Reply<Option<WriterSeal>> },
     AdapterFrameDigest { position: u64, reply: Reply<[u8; 32]> },
     AdapterCutEvidence { position: u64, reply: Reply<Option<rtdb_log::sealed_frame::SealedFrame>> },
     RequireScopeInPool { writer_epoch: u64, pool: Option<String>, reply: Reply<()> },
@@ -320,17 +319,6 @@ impl WriterControl {
             }
             Self::ExactSeal { position, reply } => {
                 let result = db.write_view().exact_seal(position).await;
-                finish(db, status, reply, result);
-            }
-            Self::AdapterExactSeal { position, reply } => {
-                let result = async {
-                    let view = db.write_view();
-                    if let Some(seal) = view.exact_seal(position).await? {
-                        return Ok(Some(seal));
-                    }
-                    Ok(view.adapter_cut_evidence(position).await?.map(|cut| cut.witness))
-                }
-                .await;
                 finish(db, status, reply, result);
             }
             Self::AdapterFrameDigest { position, reply } => {
@@ -864,7 +852,7 @@ impl WriterHandle {
     }
 
     pub async fn adapter_exact_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
-        self.call_control(|reply| WriterControl::AdapterExactSeal { position, reply }).await
+        Ok(self.adapter_cut_evidence(position).await?.map(|frame| frame.witness))
     }
 
     pub async fn adapter_frame_digest(&self, position: u64) -> Result<[u8; 32]> {
