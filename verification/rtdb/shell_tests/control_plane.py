@@ -101,14 +101,14 @@ class ControlPlaneShellTests(ShellCase):
              "return Err(unknown_birth());", "return Ok(None);"),
             ("the protected peer checks the live data node before reading or binding",
              "async fn receipt_birth(&self, peer: Certified, owner: ReceiptBirthOwner) -> Result<Option<ReceiptBirth>> {\n"
-             "        let pool = peer::data_pool(peer.scope.pool())?;\n        self.plane.require_live_node(&peer, &pool).await?;",
+             "        let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;\n        self.plane.require_live_node(&peer, &pool).await?;",
              "async fn receipt_birth(&self, peer: Certified, owner: ReceiptBirthOwner) -> Result<Option<ReceiptBirth>> {\n"
-             "        let pool = peer::data_pool(peer.scope.pool())?;"),
+             "        let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;"),
             ("the protected peer checks the live data node before reading or binding",
              "async fn bind_receipt_birth(&self, peer: Certified, owner: ReceiptBirthOwner, birth: ReceiptBirth) -> Result<ReceiptBirth> {\n"
-             "        let pool = peer::data_pool(peer.scope.pool())?;\n        self.plane.require_live_node(&peer, &pool).await?;",
+             "        let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;\n        self.plane.require_live_node(&peer, &pool).await?;",
              "async fn bind_receipt_birth(&self, peer: Certified, owner: ReceiptBirthOwner, birth: ReceiptBirth) -> Result<ReceiptBirth> {\n"
-             "        let pool = peer::data_pool(peer.scope.pool())?;"),
+             "        let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;"),
             ("only Control has direct access to private cell registers",
              "(Node | Follower | Worker | Ingress, CellControlOnly) => Grant::NONE,",
              "(Node | Follower | Worker | Ingress, CellControlOnly) => Grant::read(Scope),"),
@@ -188,7 +188,7 @@ class ControlPlaneShellTests(ShellCase):
              'let parking = self.acts.park(issuer).await;\n            let left = ran?;',
              ('let parking = Ok(());\n            let left = ran?;',)),
             ('hold-close-due', 'A hold-close visit reparks a transient seat and retries only an unreachable Home',
-             'Ok(FireOutcome::Later { at: crate::due_queue::pacing_millis(now.0.saturating_add(5_000_000)) })',
+             'Ok(FireOutcome::Later { at: rtdb_cell_due::due_queue::pacing_millis(now.0.saturating_add(5_000_000)) })',
              ('Ok(FireOutcome::Done)',)),
             ('hold-close-due', 'The base hold-close reply decodes only the existing Nothing and Elsewhere results',
              '    /// The visit needs a later attempt to reach Home.\n    Elsewhere,\n}',
@@ -206,8 +206,8 @@ class ControlPlaneShellTests(ShellCase):
              'marker.db() != Some(db) || !seats.registers().timers().holds_job_claim(&marker, claimant, now).await?',
              ('!seats.registers().timers().holds_job_claim(&marker, claimant, now).await?', 'marker.db() != Some(db)')),
             ('hold-close-due', "H.2.5 forwarded hold-close dispatch settles at the held Home",
-             'Ok(crate::due_runner::node_executor::HoldCloseOutcome::Nothing)',
-             ('Ok(crate::due_runner::node_executor::HoldCloseOutcome::Elsewhere)',)),
+             'Ok(crate::node_dues::HoldCloseOutcome::Nothing)',
+             ('Ok(crate::node_dues::HoldCloseOutcome::Elsewhere)',)),
             ('hold-close-due', "H.2.5 the hold close uses the existing scope-job payload with fixed owner and erase",
              'Self { job: ScopeJobKind::HoldFenceClose, owner: HOME_OWNER, database: issuer, erase: 0 }',
              ('Self { job: ScopeJobKind::HoldFenceClose, owner: 1, database: issuer, erase: 0 }',)),
@@ -264,8 +264,8 @@ class ControlPlaneShellTests(ShellCase):
              "self.owner.is_none_or(|owner| owner == HOME_OWNER)",
              ("true",)),
             ("never-placed deadline reads open no shard roots",
-             "if let Some(roots) = home_roots {\n            let index = RowDeadlineIndex::new(access.registers.shared().objects(), memory, &reader.pool, Db(database));",
-             ("if let Some(roots) = home_roots {\n            let index = RowDeadlineIndex::new(access.registers.shared().objects(), memory, &reader.pool, Db(other));",)),
+             "if let Some(roots) = home_roots {\n            let index = RowDeadlineIndex::new(access.registers.directory().shared().objects(), memory, &reader.pool, Db(database));",
+             ("if let Some(roots) = home_roots {\n            let index = RowDeadlineIndex::new(access.registers.directory().shared().objects(), memory, &reader.pool, Db(other));",)),
             ("a snapshot checks the visibility of each pending home slot before keeping it",
              "scope.admits_coordinate(due_coordinate(head, &row.row)?) && self.row_visible(&row.row).await?",
              ("true", "scope.admits_coordinate(due_coordinate(head, &row.row)?)")),
@@ -365,7 +365,7 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "one deadline covers both scans and every verification read",
-                "tokio::time::timeout(crate::control::ACT_TIMEOUT, async {\n            let register = self.revocations();",
+                "tokio::time::timeout(crate::timing::ACT_TIMEOUT, async {\n            let register = self.revocations();",
                 ("(async {\n            let register = self.revocations();",),
             ),
             (
@@ -781,8 +781,8 @@ class ControlPlaneShellTests(ShellCase):
     def test_a_pool_move_never_completes_with_a_source_only_due(self):
         for law, original, mutants in (
             ("an owner database is ended or gone and anything else waits",
-             "Ok(_) => Err(Anomaly::from_code(\n            crate::errors::MOVE_OWNER_UNENDED",
-             ("Ok(_) => Ok(()),\n        Err(Anomaly::from_code(\n            crate::errors::MOVE_OWNER_UNENDED",)),
+             "Ok(_) => Err(Anomaly::from_code(\n            rtdb_cell_records::errors::MOVE_OWNER_UNENDED",
+             ("Ok(_) => Ok(()),\n        Err(Anomaly::from_code(\n            rtdb_cell_records::errors::MOVE_OWNER_UNENDED",)),
             ("the writer park uses the same merge and home-history certification as the Cold park",
              "let writer_epoch = self.database.prepare_park().await?;",
              ("let writer_epoch = self.database.authority()?;",)),
@@ -790,7 +790,7 @@ class ControlPlaneShellTests(ShellCase):
              "log.adopt_move_at(&old, fence.id()?).await",
              ("from_log.adopt_move_at(&old, fence.id()?).await",)),
             ("publication and cleanup follow successful adoption",
-             '_ => return Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "Pool adopt did not confirm the prepared source")),\n        };\n        Ok(LifecycleOutcome::PoolMoved',
+             '_ => return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "Pool adopt did not confirm the prepared source")),\n        };\n        Ok(LifecycleOutcome::PoolMoved',
              ("_ => 0,\n        };\n        Ok(LifecycleOutcome::PoolMoved",)),
             ("stage keeps exact database and row subjects",
              'let prefix = format!("{root}{subject}-");', ('let prefix = format!("{root}{subject}/");',)),
@@ -959,7 +959,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_one_route_appender_per_pool_orders_under_its_tenure(self):
         for law, original, mutants in (
             ("the pool rendezvous winner fences the previous appender before ordering",
-             "if !self.is_own(&self.leader(pool).await?) {", ("if false {",)),
+             "if !self.authority.owns(pool).await? {", ("if false {",)),
             ("the pool rendezvous winner fences the previous appender before ordering",
              "bounds.tag = journal.cas(&key, Some(&bounds.tag), &bounds.value)",
              ("bounds.tag = journal.cas(&key, None, &bounds.value)",)),
@@ -1154,7 +1154,7 @@ class ControlPlaneShellTests(ShellCase):
              "let destination = self.records.reserve_birth_pool(&self.cell, placement, child).await?;",
              ("let destination = placement.clone();",)),
             ("a fork reserves and adopts its destination before publication",
-             'return Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "The prepared fork was not adopted"));',
+             'return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The prepared fork was not adopted"));',
              ("let _ = moved;",)),
             ("a fork reserves and adopts its destination before publication",
              "self.dispatcher.dispatch(&destination, LifecycleAct::Attach { name, db: child }, budget).await?",
@@ -1236,8 +1236,8 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "fired-row-dues", "a page examines at most its scan of the selection's fired index",
-            "let want = (FIRED_DEADLINE_SCAN - examined).min(crate::fired_dues::LIST_PAGE);",
-            ("let want = crate::fired_dues::LIST_PAGE;",),
+            "let want = (FIRED_DEADLINE_SCAN - examined).min(rtdb_cell_due::fired_dues::LIST_PAGE);",
+            ("let want = rtdb_cell_due::fired_dues::LIST_PAGE;",),
         )
 
     def test_cell_account_edits_require_control_and_compare_the_revision(self):
@@ -1474,8 +1474,8 @@ class ControlPlaneShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_rejected_replacements(
             "membership", "data peer admission checks the authenticated scope and tests the lease after the exact key read",
-            "let advertisement = records.read_member(pool, &node).await?;\n        let now = crate::wall_millis(wall);",
-            ("let now = crate::wall_millis(wall);\n        let advertisement = records.read_member(pool, &node).await?;",),
+            "let advertisement = records.read_member(pool, &node).await?;\n        let now = rtdb_cell_records::timing::wall_millis(wall);",
+            ("let now = rtdb_cell_records::timing::wall_millis(wall);\n        let advertisement = records.read_member(pool, &node).await?;",),
         )
         self.check_rejected_replacements(
             shell, "each deployed role runs on the member network",
@@ -2123,10 +2123,10 @@ class ControlPlaneShellTests(ShellCase):
             shell, "control checks the exact invitation and retained drop record before cleanup",
             armed, ("Invitation::Absent => return Ok(()),",),
         )
-        retained = "if self.control_records().dropped(pool, db).await?.is_some() {"
+        retained = "if self.0.control_records().dropped(pool, db).await?.is_some() {"
         self.check_rejected_replacements(
             shell, "control checks the exact invitation and retained drop record before cleanup",
-            retained, ("if self.control_records().dropped(pool, db).await?.is_none() {",),
+            retained, ("if self.0.control_records().dropped(pool, db).await?.is_none() {",),
         )
         owner = "if !claim.is_some_and(|claim| claim.node == *node && owners.ranks_first(pool, node, &claim.shard.rank_key(pool), now)) {"
         self.check_rejected_replacements(
@@ -2428,7 +2428,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a failing item escalates at the required non-zero ceiling",
              "(state, self.config.escalation_ceiling)", "(state, self.config.initial_backoff)"),
             ("a tenure asks whether it still ranks first before every fire of a batch, and ends when it does not",
-             "                        if !self.ownership.owns(&rank_key, crate::wall_millis(self.wall.as_ref())) {\n                            ranks_first = false;\n                            break;\n                        }\n", ""),
+             "                        if !self.ownership.owns(&rank_key, rtdb_cell_records::timing::wall_millis(self.wall.as_ref())) {\n                            ranks_first = false;\n                            break;\n                        }\n", ""),
             ("a tenure asks whether it still ranks first before every fire of a batch, and ends when it does not",
              "                    if !ranks_first {\n                        break;\n                    }\n", ""),
             ("only a failed act counts toward escalation: a timed act re-fires when it asked, a deferred or not-yet one at the ceiling, and a re-routed one after a shard review",
@@ -2730,8 +2730,8 @@ class ControlPlaneShellTests(ShellCase):
              "!self.authorizer.admits(caller.principal(), LifecycleTarget::Name(&name), LifecycleVerb::MovePool).await?",
              "false"),
             ("the losing route reservation records a typed conflict through its receipt",
-             "MoveReservation::Lost => Ok(LifecycleOutcome::Refused {\n                        code: crate::errors::MOVE_CONFLICT.name.to_owned(),",
-             "MoveReservation::Lost => Ok(LifecycleOutcome::Refused {\n                        code: crate::errors::ACT_ANSWER.name.to_owned(),"),
+             "MoveReservation::Lost => Ok(LifecycleOutcome::Refused {\n                        code: rtdb_cell_records::errors::MOVE_CONFLICT.name.to_owned(),",
+             "MoveReservation::Lost => Ok(LifecycleOutcome::Refused {\n                        code: rtdb_cell_records::errors::ACT_ANSWER.name.to_owned(),"),
             ("an expired pending move can only resume its exact selected route",
              "database, generation, relocation, MoveAdmission::Resume,",
              "database, generation, relocation, MoveAdmission::Order { name: None },"),
@@ -2749,11 +2749,11 @@ class ControlPlaneShellTests(ShellCase):
             ("lifecycle-receipts", "an expired lifecycle key carries indeterminate prior use",
              '\n        .with_prior_use_unknown()\n}', '\n}'),
             ("lifecycle-receipts", "a receipt the refused admission created is cleaned up after the confirming read",
-             "return Err(crate::errors::receipt_expired());",
-             'return Err(Anomaly::from_code(crate::errors::RECEIPT_EXPIRED, "Expired"));'),
+             "return Err(rtdb_cell_records::errors::receipt_expired());",
+             'return Err(Anomaly::from_code(rtdb_cell_records::errors::RECEIPT_EXPIRED, "Expired"));'),
             ("lifecycle-receipts", "an expired fork reservation leaves prior use indeterminate",
-             "return Err(crate::errors::receipt_expired());",
-             'return Err(Anomaly::from_code(crate::errors::FORK_NEVER_ADMITTED, "Expired"));'),
+             "return Err(rtdb_cell_records::errors::receipt_expired());",
+             'return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "Expired"));'),
             ("route-journal", move_law,
              "Ok(Some(outcome)) => outcome,", "Ok(Some(_)) => return Err(error),"),
             ("route-journal", move_law,
@@ -3197,10 +3197,10 @@ class ControlPlaneShellTests(ShellCase):
              "|| next(Lsn(recorded.restore.through)).map_err(|_| invalid_restore())? != at",
              "|| next(Lsn(recorded.restore.at)).map_err(|_| invalid_restore())? != at"),
             ("initial restore and its retry report the authenticated marker LSN",
-             "let pos = receipt.restored.as_ref().map(crate::records::RestoredCut::marker_lsn)",
+             "let pos = receipt.restored.as_ref().map(rtdb_cell_records::records::RestoredCut::marker_lsn)",
              "let pos = receipt.restored.as_ref().map(|cut| Ok(logkeeper_contract::Lsn(cut.mark.at)))"),
             ("initial restore and its retry report the authenticated marker LSN",
-             "let marker_position = receipt.restored.as_ref().map(crate::records::RestoredCut::marker_lsn)",
+             "let marker_position = receipt.restored.as_ref().map(rtdb_cell_records::records::RestoredCut::marker_lsn)",
              "let marker_position = receipt.restored.as_ref().map(|cut| Ok(logkeeper_contract::Lsn(cut.mark.at)))"),
             ("the restored cut carries the checkpoint LSN to the adapter",
              "pub source_through: Lsn,", "pub source_through: u64,"),
@@ -3585,10 +3585,10 @@ class ControlPlaneShellTests(ShellCase):
             ("a named writer's absence settles only from its own advertisement key strictly before both deadlines (PC-D37 R1)",
              "if tokio::time::Instant::now() >= settle_by { return NamedWriter::Unknown; }", ""),
             ("a named writer's absence settles only from its own advertisement key strictly before both deadlines (PC-D37 R1)",
-             "let settle_by = deadline.min(issued + crate::records::MEMBER_READ_WITHIN);",
-             "let settle_by = issued + crate::records::MEMBER_READ_WITHIN;"),
+             "let settle_by = deadline.min(issued + rtdb_cell_records::records::MEMBER_READ_WITHIN);",
+             "let settle_by = issued + rtdb_cell_records::records::MEMBER_READ_WITHIN;"),
             ("a matching lease live at read start defeats the negative and an unsettled read is unknown (PC-D37 R1)",
-             "record.expires_at_millis > read_start", "record.expires_at_millis > crate::wall_millis(wall)"),
+             "record.expires_at_millis > read_start", "record.expires_at_millis > rtdb_cell_records::timing::wall_millis(wall)"),
             ("an exact member miss counts only under the provider's tagged-absence guarantee",
              "None if self.store.space().certifies_tagged_absence() => Ok(SettledMember::CertifiedMiss),",
              "None => Ok(SettledMember::CertifiedMiss),"),

@@ -53,6 +53,8 @@
     {
       "paths": [
         "rust/crates/cell/src/lib.rs",
+        "rust/crates/cell-due/src/lib.rs",
+        "rust/crates/cell-due/src/due_store.rs",
         "rust/crates/cell-records/src/records/due_reports.rs",
         "rust/crates/cell-records/src/records.rs",
         "rust/crates/cell-records/src/registers.rs",

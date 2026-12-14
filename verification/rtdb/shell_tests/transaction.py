@@ -2758,7 +2758,7 @@ class TransactionShellTests(ShellCase):
             ("an unchanged guard's expiring inputs are live at its basis",
              "row.expires.is_some() && row.live_at(live_at.0)", "row.expires.is_some()"),
             ("an unchanged guard's expiring inputs are live at its basis",
-             "!event_after(event, basis)).collect();", "event.system_from <= live_at).collect();"),
+             ".filter(|event| !event_after(event, basis));", ".filter(|event| event.system_from <= live_at);"),
             ("a typed change read drops a row expired at its batch's time",
              "if visible && matches(after) {", "if visible && selection.matches(after) {"),
             ("the hosted change projection takes its batch time from the touch position",

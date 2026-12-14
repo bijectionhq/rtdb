@@ -6111,3 +6111,22 @@ New laws only; no prior law changes.
 | `fence-actor` · the data listener never builds a fence actor from request bytes | ADDED (forbid). | `FenceActor::new(` with a non-literal argument in `data/service/fences.rs`; an actor parsed from the request is killed. |
 
 `test_fence_actor_read_mutants` carries every mutant.
+
+## Gate debt 3: cell crate split and register boundaries
+
+The selftest controls follow `4534a75bb7` (records, membership and due move into `rtdb-cell-records`, `rtdb-cell-membership` and `rtdb-cell-due`), `065c92ab38` (register and timer orchestration split), `e407df6769` (typed row seeks from event pages) and `f9cece9350` (conflicting progress writes propagate).
+Every failure was a stale control; no law was loosened and none was a code regression.
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| Cell refusal codes, record constants, `RestoredCut`, `DropOrigin`, `seal_history` and `pool_name::data_pool` named through `crate::` (`pool-due-move`, `route-journal`, `restore-receipt-coordinates`, `lifecycle-receipts`, `tenure-fences`, `drop-deadline`, `restore-scales`, `disposal-tombstone`, `inherited-restore`, `terminal-split`, `terminal-successor`, `s3e-typed-refusals`, `suspension`, `authz-receipt-birth`). | MOVED to `rtdb_cell_records::`. | Existing mutants re-pointed. |
+| `crate::wall_millis` in due ranking, member admission, named-writer settlement, idle-owner opening and founder installation. | MOVED to `rtdb_cell_records::timing::wall_millis`. | Existing mutants re-pointed. |
+| `terminal-principal-revocations`: one deadline covers both scans. | MOVED to `crate::timing::ACT_TIMEOUT` inside `rtdb-cell-records`. | Existing mutant re-pointed. |
+| `hold-close-due`, `fired-row-dues`, `s3e-typed-refusals`: pacing, the fired index page and the home-target refusal. | MOVED to `rtdb_cell_due::`; the forwarded hold-close outcome to `crate::node_dues::HoldCloseOutcome`. | Existing mutants re-pointed. |
+| `n1-idle-floor`: the shared listener writes the typed opening result. | MOVED to `rtdb_cell_membership::peer_protocol::write_frame`. | Existing mutant re-pointed. |
+| `route-journal`: the pool rendezvous winner fences the previous appender. | MOVED to `self.authority.owns(pool)` in `cell-records/src/records/routes/appender.rs`. | The mutant skips the ownership check. |
+| `drop-deadline`: control checks the retained drop record before cleanup. | MOVED to the `self.0.control_records()` receiver. | Existing mutant re-pointed. |
+| `pending-dues-scope`, `authz-deny-by-default`: deadline reads and the node and follower cell heads take the registers. | MOVED to `registers.directory().shared()` and `DueStore::new(store.clone())`. | Existing mutants re-pointed. |
+| `shard-due-route`: the shard-home register and the owning resolver are gone. | STRENGTHENED. The forbid now also covers `cell-due/src/lib.rs` and `cell-due/src/due_store.rs`, where the due modules and the timer-notice accessor moved. | The planted `shard_homes` module and accessor land in the new files. |
+| `row-expiry`: an unchanged guard's expiring inputs are live at its basis. | MOVED to the event-page filter `.filter(\|event\| !event_after(event, basis))`. | The mutant filters by `live_at` instead. |
+| `placed-erase-receipt`: an erase-job progress fact is create only under its value digest and preserves a racing winner. | REBOUND by `f9cece9350`, which propagates `ConflictingObject` instead of swallowing it. An identical racing winner still succeeds, because the unit store compares the opened plaintext of an occupied unit; only divergent content at a digest-named key now refuses. | Mutants discard the write's result, restore the swallowing `match`, or write under another digest. |

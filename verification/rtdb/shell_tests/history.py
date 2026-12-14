@@ -755,8 +755,8 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "drop-deadline", "a scoped Drop reuses its recorded deadline or stamps the keeper lower bound (K11)",
-            "self.drop_record(lo_micros, crate::records::DropOrigin::default()).unreadable_by_micros",
-            ("self.drop_record(0, crate::records::DropOrigin::default()).unreadable_by_micros",),
+            "self.drop_record(lo_micros, rtdb_cell_records::records::DropOrigin::default()).unreadable_by_micros",
+            ("self.drop_record(0, rtdb_cell_records::records::DropOrigin::default()).unreadable_by_micros",),
         )
 
     def test_admitted_rows_keep_history_time_and_the_row_fold_boundary(self):
@@ -3182,7 +3182,7 @@ class HistoryShellTests(ShellCase):
             ("The authenticated opening keeps the original ALPN and JSON fields",
              "OwnerOpen { db_id, owner: None }", "OwnerOpen { db_id, owner: Some(0) }"),
             ("The authenticated opening keeps the original ALPN and JSON fields",
-             "if !member.authenticates(channel.peer(), crate::wall_millis(self.wall())) {", "if false {"),
+             "if !member.authenticates(channel.peer(), rtdb_cell_records::timing::wall_millis(self.wall())) {", "if false {"),
             ("The authenticated opening keeps the original ALPN and JSON fields",
              '#[serde(rename = "shard")]', '#[serde(rename = "owner")]'),
             ("An unseated same-pool caller must find a held seat after the live member check",
@@ -3205,7 +3205,7 @@ class HistoryShellTests(ShellCase):
             ("The listener verifies the presented chain and installs its certificate expiry",
              "let peer = self.identity.peer(chain, now, usage)?;", "let peer = unchecked_certificate(chain);"),
             ("The shared listener writes the typed opening result before returning the admission",
-             "crate::peer_protocol::write_frame(stream, alpn, &reply).await?;", ""),
+             "rtdb_cell_membership::peer_protocol::write_frame(stream, alpn, &reply).await?;", ""),
             ("The Mark session opens only after the typed admission reply",
              "let session = super::answer_open(&mut channel, self.alpn(), admitted).await?;",
              "let session = admitted?;"),

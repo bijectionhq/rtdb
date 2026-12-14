@@ -329,7 +329,7 @@ class SystemShellTests(ShellCase):
             ("Retired erase jobs refuse during queue selection",
              "        if marker.kind == DueKind::AfterErase && !marker.is_after_erase() { return None; }\n", ""),
             ("Rebuild conditionally removes retired time-index entries and continues",
-             "code = %crate::errors::EXTENSION_UNSUPPORTED, %key", "code = %crate::errors::DUE_KEY, %key"),
+             "code = %rtdb_cell_records::errors::EXTENSION_UNSUPPORTED, %key", "code = %crate::errors::DUE_KEY, %key"),
             ("Rebuild conditionally removes retired time-index entries and continues",
              "&& self.store.delete_tagged(key, &tag).await?", "&& true"),
             ("Rebuild conditionally removes retired time-index entries and continues",
@@ -361,7 +361,7 @@ class SystemShellTests(ShellCase):
             ("Direct row fire refuses the target before publishing a fire",
              "    require_home_target(due.target)?;\n    if due.at_micros", "    if due.at_micros"),
             ("Fired-index verification refuses a retired target before standing or forgetting",
-             "        crate::due_runner::row_deadlines::require_home_target(due.timer.target)?;\n", ""),
+             "        rtdb_cell_due::due_runner::row_deadlines::require_home_target(due.timer.target)?;\n", ""),
             ("Only Home router retirement and condemned rewrites decode as executable erase invitations",
              "if !owner.is_unsharded() || placed != 0 {", "if placed != 0 {"),
         ):

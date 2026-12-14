@@ -843,8 +843,12 @@ class WriterShellTests(ShellCase):
         self.check_rejected_replacements(
             "placed-erase-receipt",
             "an erase-job progress fact is create only under its value digest and preserves a racing winner",
-            "Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),",
-            ("Ok(()) => Ok(()),",),
+            "erase_ledger::put_unit(self.store, key, Bytes::from(bytes)).await?;\n        Ok(())",
+            ("let _ = erase_ledger::put_unit(self.store, key, Bytes::from(bytes)).await;\n        Ok(())",
+             "match erase_ledger::put_unit(self.store, key, Bytes::from(bytes)).await {\n"
+             "            Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),\n"
+             "            Err(error) => Err(error.into()),\n        }",
+             "erase_ledger::put_unit(self.store, self.record_key(issuer, position, &[0; 32])?, Bytes::from(bytes)).await?;\n        Ok(())"),
         )
 
     def test_shard_records_are_refused_before_reserving_and_fold_only_the_global_set(self):
@@ -1984,7 +1988,7 @@ class WriterShellTests(ShellCase):
         parent = (
             "        let parent_log = self.log(parent);\n"
             "        let observed = self.observe(parent).await?.ok_or_else(|| {\n"
-            '            Anomaly::from_code(crate::errors::UNKNOWN_DATABASE, format!("{parent} does not exist"))\n'
+            '            Anomaly::from_code(rtdb_cell_records::errors::UNKNOWN_DATABASE, format!("{parent} does not exist"))\n'
             "        })?;\n"
             "        let moving = self.require_fork_parent(&parent_log, &observed, version).await?;"
         )
