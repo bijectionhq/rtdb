@@ -36,10 +36,11 @@ async fn shared_preparation_exposes_explain_schema_and_analyze_executes_during_o
 #[tokio::test]
 async fn explain_description_and_open_check_aggregate_factory_types() {
     let context = context();
-    let invalid = PreparedSql::prepare("EXPLAIN SELECT MIN(v) FROM (VALUES (1), ('a')) AS t(v)", &context, Default::default()).unwrap();
-    let error = invalid.result_schema(&context, &[]).err().unwrap();
+    let invalid = PreparedSql::prepare("EXPLAIN SELECT MIN(v) FROM (VALUES (1), ($1)) AS t(v)", &context, Default::default()).unwrap();
+    let text = Value::Utf8("a".into());
+    let error = invalid.result_schema(&context, &[text.logical_type()]).err().unwrap();
     assert_eq!(error.code.name, "rtdb.query-operators/incomparable-min-max-types");
-    assert_eq!(invalid.open_query(Arc::clone(&context), vec![]).await.err().unwrap(), error);
+    assert_eq!(invalid.open_query(Arc::clone(&context), vec![text]).await.err().unwrap(), error);
 
     let valid = PreparedSql::prepare("EXPLAIN SELECT MIN(v) FROM (VALUES (1)) AS t(v)", &context, Default::default()).unwrap();
     let described = valid.result_schema(&context, &[]).unwrap();
@@ -95,8 +96,8 @@ async fn prepared_explain_keeps_bound_character_length_forms_across_rebinds() {
         PreparedSql::prepare(&source, &context, Default::default()).unwrap()
     };
     let expected = Value::Utf8(
-        "[{nchars (character-length ?_0)} {explicit_chars (character-length ?_0)} \
-         {nbytes (octet-length ?_1)} {generic (octet_length ?_1)}]".into(),
+        "[{nchars (character_length ?_0)} {explicit_chars (character_length ?_0)} \
+         {nbytes (octet_length ?_1)} {generic (octet_length ?_1)}]".into(),
     );
 
     for second in [Value::Utf8("é😀".into()), Value::Binary(vec![0, 255]), Value::Null] {
