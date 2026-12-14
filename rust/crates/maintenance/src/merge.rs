@@ -12,7 +12,6 @@ use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
-use async_trait::async_trait;
 use arrow_schema::{DataType, SchemaRef};
 use bytes::Bytes;
 use rtdb_value::calendar::CivilDate;
@@ -29,7 +28,7 @@ use rtdb_blob::read_reservation::{ReadReservation, RetainedBytes};
 use rtdb_unit_store::{HeldView, ReadContext};
 use rtdb_value::{error::{BusyKind, Kind, Result}, time::EventOp, id::{Iid, StatsSeed, TableRef}, logical::{LogicalType, RunEndWidth, ScalarType}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
-use crate::{CompactionExecutor, CompactionJob, RecencyMode};
+use crate::{CompactionJob, RecencyMode};
 use crate::SnapshotSource;
 use rtdb_catalog::io::{open_input, read_page};
 use rtdb_unit_store::artefact_io::{download_to, read_input_bytes, try_reserve_input_read};
@@ -523,9 +522,9 @@ fn merged_put_schema(inputs: &[InputSegment]) -> Result<Option<StructFields<Logi
     Ok(Some(fields))
 }
 
-#[async_trait]
-impl CompactionExecutor for SegmentCompactor {
-    async fn execute(&self, job: &CompactionJob, cancellation: &CancellationToken) -> Result<PublishRecord> {
+impl SegmentCompactor {
+    /// Cooperatively cancels the merge, allowing a started upload to complete before returning.
+    pub async fn execute(&self, job: &CompactionJob, cancellation: &CancellationToken) -> Result<PublishRecord> {
         let snapshot = self.snapshots.snapshot();
         let view = HeldView::new(snapshot.clone());
         let read_ctx = ReadContext::foreground().with_held_view(view);
@@ -542,9 +541,7 @@ impl CompactionExecutor for SegmentCompactor {
             rtdb_value::error::Anomaly::from_code(crate::errors::COMPACTION_WORKER, format!("Compaction worker failed: {error}"))
         })?
     }
-}
 
-impl SegmentCompactor {
     async fn execute_job(&self, job: &CompactionJob, snapshot: Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<PublishRecord> {
         let entry = snapshot.table_catalog().entry(&job.table).cloned().ok_or_else(|| crate::invalid("Compaction table has no recorded slug"))?;
         if job.horizon.is_some() && job.carries_sections() && self.projections.is_none() {

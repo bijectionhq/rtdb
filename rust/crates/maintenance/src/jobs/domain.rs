@@ -41,7 +41,7 @@ use super::{JobBuilder, JobKind, JobRequest, JobRoot, offered_compaction};
 
 mod index_planning;
 use crate::unit_purge::{UnitHits, UnitPurge};
-use crate::{CompactionExecutor, MergeConfig, SegmentCompactor, SnapshotSource, available_jobs_purging, build_derived_job,
+use crate::{MergeConfig, SegmentCompactor, SnapshotSource, available_jobs_purging, build_derived_job,
     plan_derived_jobs, uncovered_records};
 
 /// The successors a database's files are read through, as its erase jobs recorded them: the port the domain's

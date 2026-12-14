@@ -9,14 +9,13 @@ pub mod jobs;
 mod key_tables;
 mod merge;
 pub mod page_values;
-mod publication;
 pub mod unit_backfill;
 pub mod unit_purge;
 
 pub use derived_lane::{
     DerivedJob, DerivedLane, DerivedLaneHandle, build_derived_job, plan_derived_jobs, uncovered_records,
 };
-pub use driver::{CompactionDriver, CompactionHandle, CompactionExecutor, CycleDriver, CycleHandle, CycleWorker};
+pub use driver::{CycleDriver, CycleHandle, CycleWorker};
 pub use failure::{CompactionFailure, CompactionObserver, LoggingCompactionObserver};
 pub use job::{
     CapRewrite, CompactionInput, CompactionJob, FORK_CAP_REWRITES_PER_PLAN, JobRank, MASK_REWRITES_PER_PLAN, RecencyMode,
@@ -24,7 +23,6 @@ pub use job::{
     masked_files_remain, plan_compaction_jobs, plan_fork_cap_jobs, plan_mask_jobs, plan_purge_jobs,
 };
 pub use merge::{MergeConfig, RecencyPartition, SegmentCompactor, recency_partition};
-pub use publication::{CatalogSource, CompactionPublisher};
 
 /// Where a maintenance task reads its database: the newest partition each time it asks, or one fixed root.
 pub trait SnapshotSource: Send + Sync {
