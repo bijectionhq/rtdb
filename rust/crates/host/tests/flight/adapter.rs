@@ -2257,7 +2257,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             let request = denied.request(census(Some(Start::Continuation(Bytes::from_static(b"invalid")))));
             let status = denied.client.place_census(request).await.unwrap_err();
             let refusal = decode_status_refusal(&status).unwrap();
-            assert!(matches!(refusal.reason.as_ref(), Some(Reason::Forbidden(_))));
+            assert!(matches!(refusal.reason.as_ref(), Some(Reason::Unauthorized(_))), "{refusal:?}");
             assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
             assert!(refusal.work.is_empty());
             assert!(refusal.edep_evidence.is_none());
@@ -2755,8 +2755,12 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert_eq!(replayed.cut, applied.cut);
         assert_eq!(replayed.erasures, applied.erasures);
         let changed = client.request(proto::PublishRequest { terminal: None, ..publish });
-        let failed = client.client.publish(changed).await.unwrap_err();
-        assert!(matches!(decode_status_refusal(&failed).unwrap().reason, Some(Reason::KeyConflict(_))));
+        let failed = client.client.publish(changed).await.unwrap().into_inner();
+        let Some(submit_reply::Outcome::Refusal(refusal)) = failed.outcome else {
+            panic!("the changed publication must be refused: {failed:?}");
+        };
+        assert!(matches!(refusal.reason, Some(Reason::KeyConflict(_))), "{refusal:?}");
+        assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
 
         let request = client.request(stage(4, b"d", unprotected(b"d")));
         let held = client.client.admit_publication_part(request).await.unwrap().into_inner();
