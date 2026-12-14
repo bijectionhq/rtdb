@@ -1310,11 +1310,13 @@ impl ControlRecords {
         }
         let mut listing_error = None;
         let limit = tokio::time::sleep_until(deadline);
+        let expired = || Anomaly::from_code(crate::errors::MEMBERSHIP_LOG, "The member lookup exceeded its deadline");
         tokio::pin!(limit);
         loop {
-            if listing_finished && (!coverage.exhaustive || coverage.unreadable_names != 0)
-                && let Some(known) = known.take()
-            {
+            if lookup && tokio::time::Instant::now() >= deadline {
+                return Err(expired());
+            }
+            if listing_finished && let Some(known) = known.take() {
                 let remaining: Vec<_> = known.into_iter().filter(|node| claimed.insert(node.clone())).collect();
                 outstanding.extend(remaining.iter().cloned());
                 known_keys = remaining.into_iter();
@@ -1341,9 +1343,7 @@ impl ControlRecords {
             }
             let (node, read) = tokio::select! {
                 biased;
-                _ = &mut limit, if lookup => {
-                    return Err(Anomaly::from_code(crate::errors::MEMBERSHIP_LOG, "The member lookup exceeded its deadline"));
-                }
+                _ = &mut limit, if lookup => return Err(expired()),
                 Some(read) = known_reads.next(), if !known_reads.is_empty() => read,
                 Some(read) = reads.next(), if !reads.is_empty() => read,
                 page = pages.next(), if !listing_finished => {
@@ -1360,8 +1360,15 @@ impl ControlRecords {
                                 Err(error) => { listing_error = Some(error); }
                             }
                             let nodes: Vec<_> = page.keys.into_iter().filter_map(|key| {
-                                let node = NodeId::new(key.as_str().strip_prefix(prefix.as_str())?);
-                                if claimed.insert(node.clone()) {
+                                let Some(tail) = key.as_str().strip_prefix(prefix.as_str()) else {
+                                    coverage.missing_names = true;
+                                    coverage.exhaustive = false;
+                                    return None;
+                                };
+                                let node = NodeId::new(tail);
+                                if self.member_key(pool, &node).is_ok_and(|canonical| canonical == key)
+                                    && claimed.insert(node.clone())
+                                {
                                     Some(node)
                                 } else {
                                     coverage.missing_names = true;
@@ -1378,6 +1385,9 @@ impl ControlRecords {
                     continue;
                 }
             };
+            if lookup && tokio::time::Instant::now() >= deadline {
+                return Err(expired());
+            }
             match read {
                 Ok(member) => {
                     coverage.settled = true;

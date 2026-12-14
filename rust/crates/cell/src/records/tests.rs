@@ -460,7 +460,37 @@ fn a_later_name_page_progresses_while_earlier_point_reads_stall() {
         let census = delayed.list_members(&pool, MemberCensusRequest::Enumerate(vec![NodeId::new("withdrawn")]))
             .await.unwrap();
         assert_eq!(census.members.into_iter().map(|member| member.node).collect::<Vec<_>>(), [node_at(last)]);
-        assert_eq!(census.coverage, CensusCoverage::Enumerated(last as u64));
+        assert_eq!(census.coverage, CensusCoverage::Enumerated(last as u64 + 1));
+    });
+}
+
+#[test]
+fn a_complete_listing_does_not_withdraw_an_unresolved_previously_known_member() {
+    use rtdb_blob::{StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
+    use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
+
+    let (opened, _) = MemoryBlobStore::new("membership-known-point-read")
+        .open_with_retirement(&StorageRoot::root()).unwrap();
+    let pool = Pool::new("membership");
+    let known = NodeId::new("retained");
+    let records = ControlRecords::new(opened.registers.clone());
+    let key = records.member_key(&pool, &known).unwrap();
+    let qualified = opened.registers.qualify(&ObjectKey::new(key.as_str()).unwrap()).unwrap();
+    let effects = DeterministicEffects::new(Seed(22), FaultPlan::empty().with_call_rule(CallRule {
+        process: None, domain: "blob".into(), operation: Some("get_tagged".into()),
+        detail: Some(qualified.to_string()), occurrence: Occurrence::Every,
+        fault: CallFault::Delay(crate::control::ACT_TIMEOUT),
+    })).unwrap();
+
+    effects.block_on(async {
+        let request = || MemberCensusRequest::Enumerate(vec![known.clone()]);
+        let unsettled = ControlRecords::new(opened.registers.faulty(effects.consultation(), ProcessIdentity::new("reader")));
+        let unresolved = unsettled.list_members(&pool, request()).await.unwrap();
+        assert_eq!(unresolved.coverage, CensusCoverage::Enumerated(1));
+        assert_eq!(unresolved.unresolved, BTreeSet::from([known.clone()]));
+        let settled = records.list_members(&pool, request()).await.unwrap();
+        assert!(settled.coverage.is_complete());
+        assert!(settled.unresolved.is_empty());
     });
 }
 

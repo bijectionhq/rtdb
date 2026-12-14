@@ -7265,3 +7265,6 @@ Rust regressions and the new static mutation control are written and remain unru
 ## PC-D5 Wave 4 · census exclusion from index stage gates
 
 - Extended and unrun: `ShellTests.test_index_stage_time_excludes_process_time_and_raw_deadlines` now substitutes census time into the derivation, invitation and expiry replay gates. The mandatory static shell checks the live sources.
+- pc-d37 exact reads for retained census keys and direct lookup cutoff.
+  Run `cargo test --locked -p rtdb-cell --lib a_complete_listing_does_not_withdraw_an_unresolved_previously_known_member`, `cargo test --locked -p rtdb-cell --lib a_later_name_page_progresses_while_earlier_point_reads_stall`, and `cargo test --locked -p rtdb-cell --lib a_listing_timeout_preserves_exact_withdrawal_evidence`.
+  Qualify the membership source mutants and malformed-page cases, and exercise exact provider misses and an exact key read that settles at the caller or key deadline.
