@@ -4,18 +4,17 @@
 //! assembles with `rtdb_host::process::node_domain`. A writer's seat comes from its own CAS on the head register
 //! (`SeatLifecycle::open_writer(Won)`), never from a keeper grant.
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use rtdb_fold_persisted::durable_roots::{ColdImage};
 use rtdb_maintenance::jobs::{DomainJobs, JobReply, JobRequest, JobWorkers, request_job};
-use rtdb_net::{Network, dial_name, timeout};
 use rtdb_writer::{DatabaseOpener, PoolPorts, WriterHandle};
 use rtdb_store::register::{Cell, Pool};
 use {rtdb_keys::StorageDomain, rtdb_unit_store::keyrings::LeaseClock};
 use crate::erasure_bridge::DomainCollection;
 use crate::registers::Registers;
 use crate::membership::{Membership, WorkerPeer};
-use rtdb_identity::{NodeIdentity, PeerPolicy, PoolAddress};
+use rtdb_identity::network::{Job, MemberDialer};
 use rtdb_value::{error::{Anomaly, Result}, names::NodeId};
 
 use rtdb_value::coord::DatabaseId;
@@ -125,48 +124,34 @@ impl WriterDatabases for DomainDatabases {
     fn membership(&self) -> Option<Arc<Membership>> { Some(self.membership.clone()) }
 }
 
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-
 /// Jobs reach live workers of the writer's pool under mutual TLS.
 pub struct MemberWorkers {
-    network: Arc<dyn Network>,
+    dialer: MemberDialer<Job>,
     membership: Arc<Membership>,
-    scope: PoolAddress,
     wall: Arc<dyn rtdb_effects::WallClock>,
-    tls: Arc<rustls::ClientConfig>,
-    trust: rtdb_identity::Trust,
 }
 
 impl MemberWorkers {
     pub fn new(
-        network: Arc<dyn Network>,
+        dialer: MemberDialer<Job>,
         membership: Arc<Membership>,
-        identity: &NodeIdentity,
         wall: Arc<dyn rtdb_effects::WallClock>,
-    ) -> Result<Self> {
-        let scope = identity.scope();
-        crate::peer::own_pool(&scope)?;
-        let tls = identity.client_config(PeerPolicy::Pool(scope.clone()))?;
-        Ok(Self { network, membership, scope, wall, tls, trust: identity.trust().clone() })
+    ) -> Self {
+        Self { dialer, membership, wall }
     }
 
     fn worker_peers(&self) -> Vec<WorkerPeer> {
-        self.membership.resolve_workers(&self.scope, crate::wall_millis(self.wall.as_ref()))
+        self.membership.resolve_workers(&self.dialer.scope(), crate::wall_millis(self.wall.as_ref()))
     }
 
     async fn request_to(&self, worker: &WorkerPeer, request: &JobRequest) -> Result<JobReply> {
-        let address = worker.addr();
-        let (mut stream, peer) = timeout(self.network.monotonic().as_ref(), CONNECT_TIMEOUT, async {
-            let stream = dial_name(self.network.as_ref(), address, CONNECT_TIMEOUT).await?;
-            let name = rustls::pki_types::ServerName::try_from("rtdb-peer").expect("valid peer name");
-            let stream = stream.secure_client(name, self.tls.clone(), CONNECT_TIMEOUT).await?;
-            crate::peer::admit_tls_peer(stream, &self.trust, Arc::clone(&self.wall), rtdb_identity::Usage::Server)
-        }).await.ok_or_else(|| worker_unreachable(format!("Connecting to {address} timed out")))?
-            .map_err(worker_unreachable)?;
-        if !worker.authenticates(&peer, crate::wall_millis(self.wall.as_ref())) {
+        let mut channel = self.dialer.open(worker.target()).await.map_err(worker_unreachable)?;
+        if !self.membership.still_routes_worker(worker, crate::wall_millis(self.wall.as_ref())) {
             return Err(worker_unreachable(format!("Worker {} no longer matches the published membership", worker.node())));
         }
-        request_job(&mut stream, request).await
+        let reply = request_job(&mut channel, request).await;
+        channel.check_live().map_err(worker_unreachable)?;
+        reply
     }
 }
 
@@ -190,19 +175,22 @@ fn worker_unreachable(message: impl std::fmt::Display) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicI64, Ordering};
-    use rtdb_identity::{NodeSubject, UrnSubjectCodec, local::LocalAuthority};
+    use std::{sync::atomic::{AtomicI64, AtomicUsize, Ordering}, time::Duration};
+    use rtdb_identity::{
+        NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority,
+        network::{self, JobClient, JobServer, MemberContext},
+    };
     use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobRoot, serve_connection};
-    use rtdb_net::{Acceptance, MemoryNetwork, NetAddress};
+    use rtdb_net::{MemoryNetwork, NetAddress, Network};
     use rtdb_value::{id::TableRef, timestamp::Timestamp};
-    use tokio::io::AsyncReadExt;
     use tokio_util::sync::CancellationToken;
 
-    struct Unoffered;
+    struct Unoffered<'a>(&'a AtomicUsize);
 
     #[async_trait::async_trait]
-    impl JobBuilder for Unoffered {
+    impl JobBuilder for Unoffered<'_> {
         async fn build(&self, _: &JobRequest, _: &CancellationToken) -> Result<Option<rtdb_catalog::PublishRecord>> {
+            self.0.fetch_add(1, Ordering::SeqCst);
             Ok(None)
         }
     }
@@ -221,19 +209,24 @@ mod tests {
         let now = wall.now().to_system_time().unwrap();
         let writer = NodeIdentity::obtain(&issue(writer_id), authority.trust(), now).await.unwrap();
         let worker = NodeIdentity::obtain(&issue(worker_id), authority.trust(), now).await.unwrap();
-        let net = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));
+        let net: Arc<dyn Network> = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));
         let address = "worker.test:7000";
-        let mut listener = net.bind(NetAddress::memory(address)).await.unwrap();
-        let tls = Acceptance::Tls(worker.server_config(PeerPolicy::Pool(scope.clone())).unwrap());
-        let serving = tokio::spawn(async move {
-            for _ in 0..2 {
-                let mut stream = listener.accept().await.unwrap().secure_server(&tls, CONNECT_TIMEOUT).await.unwrap();
-                let mut byte = [0];
-                assert_eq!(stream.read(&mut byte).await.unwrap_or(0), 0);
+        let listener = net.bind(NetAddress::memory(address)).await.unwrap();
+        let jobs = network::bind(JobServer, &net, &MemberContext { identity: worker, wall: wall.clone() }).unwrap();
+        let cancel = CancellationToken::new();
+        let dispatched = Arc::new(AtomicUsize::new(0));
+        let serving = tokio::spawn(jobs.run(listener, cancel.clone(), {
+            let dispatched = Arc::clone(&dispatched);
+            let cancel = cancel.clone();
+            move |mut channel| {
+                let dispatched = Arc::clone(&dispatched);
+                let cancel = cancel.clone();
+                async move {
+                    let builder = Unoffered(&dispatched);
+                    serve_connection(&mut channel, |channel| channel.check_live(), &builder, &cancel).await.unwrap();
+                }
             }
-            let mut stream = listener.accept().await.unwrap().secure_server(&tls, CONNECT_TIMEOUT).await.unwrap();
-            serve_connection(&mut stream, &Unoffered, &CancellationToken::new()).await.unwrap();
-        });
+        }));
 
         let pool = Pool::new("pool");
         let now = wall.now().as_millis();
@@ -253,7 +246,8 @@ mod tests {
                 version, updated, refresh, vec![advertised(member)],
             )));
         };
-        let workers = MemberWorkers::new(net, membership.clone(), &writer, wall).unwrap();
+        let dialer = network::bind(JobClient, &net, &MemberContext { identity: writer, wall: wall.clone() }).unwrap();
+        let workers = MemberWorkers::new(dialer, membership.clone(), wall);
         let request = JobRequest {
             database_id: [1; 16],
             root: JobRoot::covering(1, 1, [0; 32], Timestamp::MIN, 1),
@@ -268,12 +262,13 @@ mod tests {
         assert_eq!(selected.node(), worker_id);
         micros.store(refresh_by * 1_000, Ordering::SeqCst);
         assert!(workers.worker_peers().is_empty());
-        assert_eq!(workers.request_to(&selected, &request).await.unwrap_err().code, crate::errors::WORKER_UNREACHABLE);
-
         publish(3, refresh_by, now + 60_000, worker_id);
+        assert_eq!(workers.request_to(&selected, &request).await.unwrap_err().code, crate::errors::WORKER_UNREACHABLE);
         let domain = StorageDomain::new("pool").unwrap();
         assert_eq!(workers.workers(&domain).await.unwrap(), [worker_id]);
         assert!(matches!(workers.request(worker_id, &request).await.unwrap(), JobReply::NotOffered));
-        serving.await.unwrap();
+        cancel.cancel();
+        serving.await.unwrap().unwrap();
+        assert_eq!(dispatched.load(Ordering::SeqCst), 1);
     }
 }

@@ -18,16 +18,16 @@ pub const PEER_CACHE_DOMAIN: &[u8] = b"rtdb.unit-store.peer-cache.v1\0";
 /// The largest range one peer request may ask for.
 pub const MAX_PEER_RANGE_BYTES: usize = 8 << 20;
 
-/// Passive port: the zone's peers that serve their caches, as the control plane knows them now.
+/// Passive port: the stable cache identities currently serving in this zone.
 pub trait ZonePeers: Send + Sync {
-    fn peers(&self) -> Vec<(NodeId, String)>;
+    fn peers(&self) -> Vec<NodeId>;
 }
 
-/// Passive port: one range request to one peer.
+/// Passive port: one authenticated request to the current process serving a cache.
 #[async_trait]
 pub trait PeerTransport: Send + Sync {
-    async fn fetch(&self, peer: &str, key: &ObjectKey, range: Range<u64>) -> Result<Option<Bytes>>;
-    async fn fetch_object(&self, peer: &str, key: &ObjectKey) -> Result<Option<Bytes>>;
+    async fn fetch(&self, peer: NodeId, key: &ObjectKey, range: Range<u64>) -> Result<Option<Bytes>>;
+    async fn fetch_object(&self, peer: NodeId, key: &ObjectKey) -> Result<Option<Bytes>>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,24 +81,24 @@ impl PeerFetch {
         }
     }
 
-    fn preferred(&self, key: &ObjectKey) -> Option<String> {
-        let peers: Vec<(String, String)> = self
+    fn preferred(&self, key: &ObjectKey) -> Option<NodeId> {
+        let peers: Vec<(String, NodeId)> = self
             .peers
             .peers()
             .into_iter()
-            .filter(|(node, _)| *node != self.this)
-            .map(|(node, address)| (peer_rank_id(node), address))
+            .filter(|node| *node != self.this)
+            .map(|node| (peer_rank_id(node), node))
             .collect();
         rtdb_value::rendezvous::rank(PEER_CACHE_DOMAIN, key.as_str(), &peers, |(node, _)| node.as_str())
             .first()
-            .map(|(_, address)| address.clone())
+            .map(|(_, node)| *node)
     }
 
     pub async fn fetch_object(&self, key: &ObjectKey) -> Option<PeerBytes> {
         let peer = self.preferred(key)?;
         let _request = self.requests.try_acquire().ok()?;
         let _bytes = self.bytes.try_acquire_many(u32::try_from(MAX_PEER_RANGE_BYTES).ok()?).ok()?;
-        let answer = tokio::time::timeout(self.config.timeout, self.transport.fetch_object(&peer, key)).await;
+        let answer = tokio::time::timeout(self.config.timeout, self.transport.fetch_object(peer, key)).await;
         match answer {
             Ok(Ok(Some(bytes))) if bytes.len() <= MAX_PEER_RANGE_BYTES => {
                 let charge = self.memory.reserve(bytes.len()).ok()?;
@@ -125,7 +125,7 @@ impl PeerFetch {
         let _request = self.requests.try_acquire().ok()?;
         let _bytes = self.bytes.try_acquire_many(u32::try_from(length).ok()?).ok()?;
         let charge = self.memory.reserve(length).ok()?;
-        let answer = tokio::time::timeout(self.config.timeout, self.transport.fetch(&peer, key, range)).await;
+        let answer = tokio::time::timeout(self.config.timeout, self.transport.fetch(peer, key, range)).await;
         match answer {
             Ok(Ok(Some(bytes))) if bytes.len() == length => Some(PeerBytes { bytes, _charge: charge }),
             Ok(Ok(_)) => None,

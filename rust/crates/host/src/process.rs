@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::registers::Registers;
-use rtdb_identity::{NodeIdentity, Standing, PeerPolicy};
+use rtdb_identity::{NodeIdentity, Standing, network::{self, CachePeer, JobClient, MemberContext}};
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::{HostHandle, NodeParts};
 use crate::providers::{DomainMedia, IngressProviders, Keys, NodeProviders, OpenedObjects, StorageMedia};
@@ -770,6 +770,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let read_clock = Arc::clone(effects.monotonic());
     let agent = Agent::new(AgentParts {
         network: settings.network.clone(),
+        job_client: network::bind(JobClient, &settings.network, &MemberContext {
+            identity: settings.identity.clone(), wall: Arc::clone(effects.wall()),
+        })?,
         monotonic: Arc::clone(effects.monotonic()),
         wall: Arc::clone(effects.wall()),
         identity: settings.identity.clone(), registers: settings.registers.clone(),
@@ -895,13 +898,14 @@ pub(crate) struct PeerCache<'a> {
 }
 
 /// Joins the zone's peer cache unless `peerCache.enabled` is false: `cache` asks the zone's peers before its provider,
-/// and serves them on `bind` until `cancellation`. Both directions use the job protocol's mTLS with this process's
-/// certificate, admitting only certificates of its own pool, whose zone's members are its roster. Answers the address to advertise as
-/// the member record's `peer_cache`.
+/// and serves them on `bind` until `cancellation`. The cache endpoint uses mutual TLS
+/// and the roster selects processes in its zone. Returns the address for the member advertisement.
 pub(crate) async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: &mut JoinSet<Result<()>>) -> Result<Option<String>> {
     if !peer.settings.enabled { return Ok(None); }
     let pool = rtdb_cell::peer::own_pool(&peer.identity.scope())?;
-    let admitted = || PeerPolicy::Pool(peer.identity.scope());
+    let endpoint = network::bind(CachePeer(peer.settings.timeout), &peer.network, &MemberContext {
+        identity: peer.identity.clone(), wall: Arc::clone(&peer.wall),
+    })?;
     let membership = if let Some(membership) = peer.membership {
         membership
     } else {
@@ -920,16 +924,13 @@ pub(crate) async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, t
         membership
     };
     let peers = zone_peers::RosterPeers::new(membership, pool, peer.zone, Arc::clone(&peer.wall));
-    let server = peer.identity.server_config(admitted())?;
-    let client = peer.identity.client_config(admitted())?;
     let listener = peer.network.bind(peer.bind.into()).await?;
     let advertised = advertised(&listener.local_addr(), peer.advertise_host)?;
     crate::peer_cache_server::attach_peer_cache(
-        peer.network.clone(), peer.settings.timeout, &peer.cache,
-        peer.lifetime, peers, client, peer.identity.trust().clone(), Arc::clone(&peer.wall), peer.memory,
+        endpoint.dialer, peer.settings.timeout, &peer.cache, peer.lifetime, peers, peer.memory,
     )?;
     tasks.spawn(crate::peer_cache_server::serve_peer_cache(
-        listener, server, peer.identity.trust().clone(), peer.cache, peer.network.monotonic().clone(), peer.wall, cancellation,
+        listener, endpoint.listener, peer.cache, cancellation,
     ));
     Ok(Some(advertised))
 }

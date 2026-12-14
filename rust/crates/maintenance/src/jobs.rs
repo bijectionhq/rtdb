@@ -189,7 +189,8 @@ pub async fn offered_compaction(
 
 /// Serves one worker connection until its peer closes it or `cancellation`.
 pub async fn serve_connection<S: AsyncRead + AsyncWrite + Unpin>(
-    stream: &mut S, builder: &dyn JobBuilder, cancellation: &CancellationToken,
+    stream: &mut S, check_live: impl Fn(&mut S) -> Result<()>, builder: &dyn JobBuilder,
+    cancellation: &CancellationToken,
 ) -> Result<()> {
     loop {
         let request = tokio::select! {
@@ -199,6 +200,7 @@ pub async fn serve_connection<S: AsyncRead + AsyncWrite + Unpin>(
                 None => return Ok(()),
             },
         };
+        check_live(stream)?;
         let reply = match builder.build(&request, cancellation).await {
             Ok(Some(record)) => WireReply::Built(
                 rtdb_fold_persisted::sections::CatalogPublish(record.planned_under(&request.ledger.0)?).encode()?,
@@ -206,7 +208,9 @@ pub async fn serve_connection<S: AsyncRead + AsyncWrite + Unpin>(
             Ok(None) => WireReply::NotOffered,
             Err(error) => WireReply::Failed(error),
         };
-        write_frame(stream, &serde_json::to_vec(&reply).map_err(malformed)?).await?;
+        let frame = serde_json::to_vec(&reply).map_err(malformed)?;
+        check_live(stream)?;
+        write_frame(stream, &frame).await?;
     }
 }
 
@@ -344,7 +348,7 @@ use std::sync::Mutex;
         let (mut db_writer, mut worker) = tokio::io::duplex(1 << 16);
         let cancellation = CancellationToken::new();
         let served = async {
-            serve_connection(&mut worker, &builder, &cancellation).await.unwrap();
+            serve_connection(&mut worker, |_| Ok(()), &builder, &cancellation).await.unwrap();
         };
         let asked = async {
             let JobReply::Built(built) = request_job(&mut db_writer, &request("a")).await.unwrap() else { panic!("built") };
@@ -363,7 +367,28 @@ use std::sync::Mutex;
         let (mut db_writer, mut worker) = tokio::io::duplex(64);
         db_writer.write_all(&(MAX_FRAME_BYTES + 1).to_be_bytes()).await.unwrap();
         let builder = Scripted(Mutex::default(), Mutex::default());
-        let refused = serve_connection(&mut worker, &builder, &CancellationToken::new()).await.unwrap_err();
+        let refused = serve_connection(&mut worker, |_| Ok(()), &builder, &CancellationToken::new()).await.unwrap_err();
         assert_eq!(refused.code.name, "rtdb.jobs/malformed");
+    }
+
+    #[tokio::test]
+    async fn a_buffered_job_checks_the_channel_before_dispatch_and_again_before_reply() {
+        let request = request("buffered");
+        for refuse_at in [0, 1] {
+            let (mut db_writer, mut worker) = tokio::io::duplex(1 << 16);
+            write_frame(&mut db_writer, &serde_json::to_vec(&request).unwrap()).await.unwrap();
+            let builder = Scripted(Mutex::new(vec![Ok(None)]), Mutex::default());
+            let gates = std::cell::Cell::new(0);
+            let refused = serve_connection(&mut worker, |_| {
+                let reached = gates.get();
+                gates.set(reached + 1);
+                if reached == refuse_at { return Err(lost("Worker connection expired")); }
+                Ok(())
+            }, &builder, &CancellationToken::new()).await.unwrap_err();
+            assert_eq!(refused.code, crate::errors::CONNECTION_LOST);
+            assert_eq!(builder.1.lock().unwrap().len(), refuse_at);
+            drop(worker);
+            assert!(read_frame(&mut db_writer).await.unwrap().is_none());
+        }
     }
 }

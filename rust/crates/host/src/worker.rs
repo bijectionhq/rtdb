@@ -14,7 +14,7 @@ use rtdb_cell::membership::agent::{MembershipAgent, MembershipConfig, StatelessD
 use rtdb_cell::records::{ControlRecords, MemberRole};
 use rtdb_cell::registers::Registers;
 use rtdb_cell::zone_peers;
-use rtdb_identity::PeerPolicy;
+use rtdb_identity::network::{self, JobServer, MemberContext};
 use rtdb_read_tiers::DiskCache;
 use rtdb_store::register::NodeId;
 use rtdb_value::error::Result;
@@ -34,6 +34,9 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
     let WorkerSections { configuration, memory, listen, advertise_host, zone, peer_cache: peer_cache_bind, member_ttl } = sections;
     let WorkerProviders { effects, identity, certification, registers: store, storage, network } = providers;
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
+    let job_endpoint = network::bind(JobServer, &network, &MemberContext {
+        identity: identity.clone(), wall: Arc::clone(effects.wall()),
+    })?;
     let node_id = identity.node().to_string();
     let node = NodeId::new(node_id.clone());
     let registers = Registers::new(store.clone());
@@ -113,9 +116,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
             Ok(())
         });
     }
-    // Only `node` certificates of the worker's own pool may send jobs (OD-SP14).
-    let tls = identity.server_config(PeerPolicy::Pool(identity.scope()))?;
-    driver.spawn(crate::jobs::serve(listener, tls, identity.trust().clone(), jobs, effects.monotonic().clone(), effects.wall().clone(), cancellation));
+    driver.spawn(crate::jobs::serve(listener, job_endpoint, jobs, cancellation));
     if let Some(disk) = disk {
         driver.after_stop_with(Box::pin(async move {
             disk.close_and_wait().await;

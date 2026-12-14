@@ -127,14 +127,8 @@ pub(crate) struct WorkerPeer {
 impl WorkerPeer {
     pub(crate) fn node(&self) -> names::NodeId { self.node }
 
-    pub(crate) fn addr(&self) -> &str { &self.addr }
-
-    pub(crate) fn authenticates(&self, peer: &rtdb_identity::Certified, now: Millis) -> bool {
-        now < self.valid_before
-            && peer.scope.is_data()
-            && peer.scope.same_pool(&self.scope)
-            && peer.role == rtdb_identity::PoolRole::Member
-            && peer.node == self.node
+    pub(crate) fn target(&self) -> rtdb_identity::network::NamedMember<'_> {
+        rtdb_identity::network::NamedMember { scope: &self.scope, node: self.node, address: &self.addr, key: None }
     }
 }
 
@@ -308,7 +302,14 @@ pub struct PoolView {
     cache_zones: BTreeMap<String, CachePeers>,
 }
 
-type CachePeers = BTreeMap<names::NodeId, (String, Millis)>;
+type CachePeers = BTreeMap<names::NodeId, (CacheRoute, Millis)>;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CacheRoute {
+    pub node: names::NodeId,
+    pub address: String,
+    pub key: Option<rtdb_crypto::KeyDigest>,
+}
 
 // The maximum expiry in each subtree lets a node find its predecessor through expired runs.
 struct RingExpiry {
@@ -385,13 +386,13 @@ impl PoolView {
         for record in &records {
             if record.draining() { continue; }
             let Some(addr) = record.peer_cache() else { continue; };
-            let Ok(id) = uuid::Uuid::try_parse(record.rank_id()) else { continue; };
-            let Ok(id) = names::NodeId::new(id) else { continue; };
+            let Some(id) = node_uuid(record.rank_id()) else { continue; };
+            let Some(node) = node_uuid(record.node.as_str()) else { continue; };
+            let route = CacheRoute { node, address: addr.to_owned(), key: record.writer_key() };
             let expires_at = record.expires_at_millis;
             let peers = cache_zones.entry(record.zone.clone()).or_default();
-            peers.entry(id).and_modify(|entry| {
-                if entry.1 < expires_at { *entry = (addr.to_owned(), expires_at); }
-            }).or_insert_with(|| (addr.to_owned(), expires_at));
+            let entry = peers.entry(id).or_insert_with(|| (route.clone(), expires_at));
+            if entry.1 < expires_at { *entry = (route, expires_at); }
         }
         let mut nodes = Vec::new();
         let mut workers = Vec::new();
@@ -564,10 +565,18 @@ impl PoolView {
             .take(REFRESHERS).cloned().collect()
     }
 
-    pub(crate) fn cache_peers(&self, zone: &str, now: Millis) -> Vec<(names::NodeId, String)> {
-        if !self.is_fresh(now) { return Vec::new(); }
-        self.cache_zones.get(zone).into_iter().flatten()
-            .filter(|(_, (_, expires_at))| *expires_at > now).map(|(id, (addr, _))| (*id, addr.clone())).collect()
+    fn zone_cache(&self, zone: &str, now: Millis) -> Option<&CachePeers> {
+        self.is_fresh(now).then(|| self.cache_zones.get(zone)).flatten()
+    }
+
+    pub(crate) fn cache_peers(&self, zone: &str, now: Millis) -> Vec<names::NodeId> {
+        self.zone_cache(zone, now).into_iter().flatten()
+            .filter(|(_, (_, expires_at))| *expires_at > now).map(|(id, _)| *id).collect()
+    }
+
+    pub(crate) fn cache_route(&self, zone: &str, id: names::NodeId, now: Millis) -> Option<CacheRoute> {
+        let (route, expires_at) = self.zone_cache(zone, now)?.get(&id)?;
+        (*expires_at > now).then(|| route.clone())
     }
 
     pub(crate) fn schema_eligible(
@@ -626,6 +635,10 @@ impl PoolView {
         let start = (mine + len - prior_live.max(K.min(len))) % len;
         Some((self.nodes[start].key.ring.as_str(), current.key.ring.as_str()))
     }
+}
+
+fn node_uuid(value: &str) -> Option<names::NodeId> {
+    names::NodeId::new(uuid::Uuid::try_parse(value).ok()?).ok()
 }
 
 impl Membership {
@@ -758,7 +771,7 @@ impl Membership {
         let Some(view) = self.pool(&Pool::new(scope.pool())) else { return Vec::new() };
         if !view.is_fresh(now) { return Vec::new(); }
         view.workers.iter().filter(|record| record.is_worker(now)).filter_map(|record| {
-            let node = uuid::Uuid::parse_str(record.node.as_str()).ok().and_then(|id| names::NodeId::new(id).ok())?;
+            let node = node_uuid(record.node.as_str())?;
             Some(WorkerPeer {
                 scope: scope.clone(),
                 node,
@@ -766,6 +779,14 @@ impl Membership {
                 valid_before: view.refresh_by().min(record.expires_at_millis),
             })
         }).collect()
+    }
+
+    pub(crate) fn still_routes_worker(&self, worker: &WorkerPeer, now: Millis) -> bool {
+        now < worker.valid_before && self.pool(&Pool::new(worker.scope.pool())).is_some_and(|view| {
+            view.is_fresh(now) && view.workers.iter().any(|record| {
+                record.is_worker(now) && record.addr() == worker.addr && node_uuid(record.node.as_str()) == Some(worker.node)
+            })
+        })
     }
 
     /// Admit a TLS-authenticated data peer against its exact advertisement after the read settles.
@@ -1822,13 +1843,45 @@ mod tests {
         };
         let draining = view(10, vec![worker(true)]);
         assert!(draining.cache_peers("a", 5).is_empty());
-        let active = view(10, vec![worker(false)]);
-        assert_eq!(active.cache_peers("a", 5), vec![(names::NodeId::new(id).unwrap(), "mem://worker-cache".to_owned())]);
+        let active = view(30, vec![worker(false)]);
+        let cache = names::NodeId::new(id).unwrap();
+        assert_eq!(active.cache_peers("a", 5), vec![cache]);
         assert!(active.cache_peers("b", 5).is_empty());
         assert!(active.cache_peers("a", 20).is_empty());
+        assert_eq!(active.cache_route("a", cache, 20), None);
+        assert_eq!(view(5, vec![worker(false)]).cache_route("a", cache, 5), None);
 
         let nil = MemberRecord { node: NodeId::new(uuid::Uuid::nil().to_string()), ..worker(false) };
         assert!(view(10, vec![nil]).cache_peers("a", 5).is_empty());
+    }
+
+    #[test]
+    fn a_reused_cache_lifetime_keeps_its_rank_and_changes_its_exact_process_route() {
+        let id = |n| names::NodeId::new(uuid::Uuid::from_u128(n)).unwrap();
+        let node = |n, expires_at_millis| MemberRecord {
+            node: NodeId::new(id(n).to_string()),
+            instance: Default::default(),
+            zone: "a".into(),
+            role: MemberRole::Node {
+                writer_key: [n as u8; 32],
+                addr: "mem://writer".into(),
+                peer_cache: Some("mem://cache".into()),
+                cache: Some(id(1).to_string()),
+                schemas: Default::default(),
+                draining: false,
+            },
+            expires_at_millis,
+            utilization: 0.0,
+            writer_append_capacity: None,
+            placement_load: None,
+        };
+        let first = view(30, vec![node(2, 20)]);
+        let replaced = view(30, vec![node(2, 20), node(3, 25)]);
+        assert_eq!(first.cache_peers("a", 5), replaced.cache_peers("a", 5));
+        assert_eq!(first.cache_route("a", id(1), 5).unwrap().node, id(2));
+        assert_eq!(replaced.cache_route("a", id(1), 5), Some(CacheRoute {
+            node: id(3), address: "mem://cache".into(), key: Some([3; 32]),
+        }));
     }
 
     #[test]

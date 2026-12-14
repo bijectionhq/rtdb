@@ -42,6 +42,8 @@
 -- Storage subsystem: sealed unit publication, image publication, conditional directory registers,
 -- storage fencing, and read-tier access over the ObjectStore and KeyService premises.
 -- Peer-cache affinity uses nonzero UUID cache lifetimes and skips invalid roster entries.
+-- Affinity chooses a cache identity; the host resolves its current process and applies the authenticated fetch.
+-- Returned bytes reach the cache only after verification against the object's published digest.
 
 use "./rtdb.allium" as rtdb
 use "./history.allium" as history

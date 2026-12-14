@@ -15,8 +15,13 @@ use rtdb_value::error::{Anomaly, Result};
 
 mod azure;
 mod gossip;
+mod members;
 pub use azure::{AzureCredentialEndpoint, AzureCredentialTransport, AzureStorage, AzureStoragePorts};
 pub use gossip::{GOSSIP_ALPN, GossipChannel, GossipDial, GossipDialer, GossipListener, GossipServing, GossipTarget};
+pub use members::{
+    Cache, CachePeer, CachePorts, Job, JobClient, JobServer, MemberChannel, MemberContext,
+    MemberDialer, MemberListener, NamedMember,
+};
 
 pub const MAX_EXPORT_RESPONSE: NonZeroUsize = NonZeroUsize::new(65_536).unwrap();
 

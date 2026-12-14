@@ -7682,3 +7682,11 @@ Rust regressions and the new static mutation control are written and remain unru
 - Qualify with the source Store directory and keepers unreachable, a partitioned or revived source writer, destruction during both inventory opening and import, a dropped fence or import reply, and commits above the coverage position while outbound effects wait.
 - Rust regressions written and unrun in the implementation-only phase are `cargo test --locked -p rtdb-adapter-api wire_recovery`, `cargo test --locked -p rtdb-keys recovery`, `cargo test --locked -p rtdb-cell a_regional_reader_refuses_neighbouring_prefixes_and_discards_a_reply_at_expiry` and `cargo test --locked -p rtdb-log a_cell_writer_fence_refuses_revived_sends_and_withholds_in_flight_acknowledgements`.
 - Regenerate and exercise the Bijection adapter against the three Cell recovery RPCs and the typed DeclaredLossBirth wire arm once the deployment is qualified.
+
+## PC-D29 exact worker and cache channels
+
+- Run `cargo test --locked -p rtdb-identity cache_dial_refuses_a_replaced_process_and_a_mismatched_writer_key` and `cargo test --locked -p rtdb-host --features hosted --lib a_writer_reaches_a_worker_over_mutual_tls_and_a_peer_of_another_cell_is_refused`.
+- Run `cargo test --locked -p rtdb-cell a_job_frame_requires_the_selected_worker_and_fresh_membership`, `cargo test --locked -p rtdb-cell membership_cache_peers_filter_by_zone_drain_and_expiry` and `cargo test --locked -p rtdb-cell a_reused_cache_lifetime_keeps_its_rank_and_changes_its_exact_process_route`.
+- Run `cargo test --locked -p rtdb-maintenance a_buffered_job_checks_the_channel_before_dispatch_and_again_before_reply`, `cargo test --locked -p rtdb-read-tiers read_tiers_fills_verified_peer_copy_and_rejects_corrupt_peer_copy` and `cargo test --locked -p rtdb-unit-store --test read_tiers`.
+- Qualify worker and cache mutual TLS in the one-cell run, including a follower certificate, a shorter presented intermediate, certificate renewal across an idle cache connection, a worker address change while TLS waits, and a cache process change with the same cache lifetime and address before checkout and during a request.
+- Run `ShellTests.test_member_services_require_exact_live_channels` for the written wrong scope, wrong process or key, cutoff equality, cache checkout and buffered dispatch or release mutations.

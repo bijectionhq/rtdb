@@ -93,6 +93,11 @@ RTDB mutual TLS peers reauthenticate on every connection and stop using the chan
 The transport pairs the wall sample with ticks on both sides and derives the deadline from the earlier tick.
 Once a protected read, write, flush or shutdown observes a terminal clock sample, every subsequent I/O poll on that handshake refuses.
 Terminal closure wakes the other I/O direction even if its monotonic timer has yet to reach the deadline.
+Identity issues separate job and cache capabilities over the existing dedicated mutual TLS endpoints.
+Each listener admits the data pool's certified member class, which covers both nodes and workers.
+Each dial proves the membership-selected process and any advertised writer key at the same paired verification sample.
+The job and cache dispatchers recheck the channel before acting on a decoded frame and use protected I/O for the reply.
+A decoded reply must still pass the channel's lifetime check at the requester.
 The resolver presents the installed chain, and the process hands off before the installed identity expires.
 A node presents that same identity to its clients: `NodeIdentity::client_listener_config` resolves the current chain at each handshake, with optional possession-only client authentication and no session resumption.
 AWS IAM attests the caller's task role and account.

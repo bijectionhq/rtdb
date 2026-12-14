@@ -578,8 +578,15 @@ impl Cell {
             .ok_or_else(|| Anomaly::from_code(PGWIRE, "The node has no TCP pgwire listener"))?;
         let (_standing, standing) = watch::channel(Standing::Serving { not_after: identity.not_after() });
         let installation = rtdb_host::database_runtime::install();
+        let job_network: Arc<dyn rtdb_net::Network> = network.clone();
         let agent = Agent::new(AgentParts {
             network,
+            job_client: rtdb_identity::network::bind(
+                rtdb_identity::network::JobClient, &job_network,
+                &rtdb_identity::network::MemberContext {
+                    identity: identity.clone(), wall: Arc::clone(effects.wall()),
+                },
+            )?,
             monotonic: Arc::clone(effects.monotonic()),
             wall: Arc::clone(effects.wall()),
             identity: identity.clone(),

@@ -15,7 +15,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use logkeeper_contract::KeyDigest;
 use rtdb_effects::WallClock;
-use rtdb_identity::{NodeIdentity, Standing};
+use rtdb_identity::{NodeIdentity, Standing, network::{Job, MemberDialer}};
 use rtdb_log::append_capacity::AppendCapacity;
 use rtdb_store::register::{Cell, Db, Domain, NodeId as MemberNode, Pool};
 use rtdb_value::coord::DatabaseId;
@@ -331,6 +331,7 @@ pub struct Agent {
 
 pub struct AgentParts {
     pub network: Arc<dyn rtdb_net::Network>,
+    pub job_client: MemberDialer<Job>,
     pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
     pub wall: Arc<dyn rtdb_effects::WallClock>,
     pub identity: NodeIdentity,
@@ -347,7 +348,7 @@ pub struct AgentParts {
 impl Agent {
     pub async fn new(parts: AgentParts) -> Result<Arc<Self>> {
         let AgentParts {
-            network, monotonic, wall, identity, registers, logs, databases,
+            network, job_client, monotonic, wall, identity, registers, logs, databases,
             attachments, addr, standing, options, read_placement,
         } = parts;
         let pool = crate::peer::own_pool(&identity.scope())?;
@@ -355,7 +356,7 @@ impl Agent {
         let member = MemberNode::new(identity.node().to_string());
         let membership = databases.membership().unwrap_or_default();
         let ownership = crate::due_runner::MemberShardOwnership::new(Arc::clone(&membership), pool.clone(), member.clone());
-        let workers = MemberWorkers::new(network.clone(), membership.clone(), &identity, Arc::clone(&wall))?;
+        let workers = MemberWorkers::new(job_client, membership.clone(), Arc::clone(&wall));
         let jobs = Arc::new(JobDispatcher::new(Arc::clone(databases.jobs()), Arc::new(workers)));
         let cell_id = rtdb_store::register::Cell::new(identity.scope().cell.to_string());
         // A node's role cannot delete a disposed database's cell-scope registers; the control process disposes them.

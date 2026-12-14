@@ -156,7 +156,7 @@
       ],
       "require": {
         "job dispatch receives only live workers with the earlier lease and summary cutoff": "fn resolve_workers\\([\\s\\S]*?if !view\\.is_fresh\\(now\\) \\{ return Vec::new\\(\\); \\}[\\s\\S]*?record\\.is_worker\\(now\\)[\\s\\S]*?valid_before: view\\.refresh_by\\(\\)\\.min\\(record\\.expires_at_millis\\)",
-        "worker evidence compares freshness and the exact authenticated member": "impl WorkerPeer \\{[\\s\\S]*?fn authenticates\\([\\s\\S]*?now < self\\.valid_before\\s*&& peer\\.scope\\.is_data\\(\\)\\s*&& peer\\.scope\\.same_pool\\(&self\\.scope\\)\\s*&& peer\\.role == rtdb_identity::PoolRole::Member\\s*&& peer\\.node == self\\.node"
+        "the selected cutoff and exact current worker must both remain live": "fn still_routes_worker\\([\\s\\S]*?now < worker\\.valid_before[\\s\\S]*?view\\.is_fresh\\(now\\) && view\\.workers\\.iter\\(\\)\\.any\\(\\|record\\| \\{\\s*record\\.is_worker\\(now\\) && record\\.addr\\(\\) == worker\\.addr && node_uuid\\(record\\.node\\.as_str\\(\\)\\) == Some\\(worker\\.node\\)"
       }
     },
     {
@@ -164,7 +164,7 @@
         "rust/crates/cell/src/databases.rs"
       ],
       "require": {
-        "the exact published worker authenticates after TLS and before job frame release": "self\\.membership\\.resolve_workers\\(&self\\.scope, crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)[\\s\\S]*?crate::peer::admit_tls_peer\\([\\s\\S]*?if !worker\\.authenticates\\(&peer, crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)\\s*\\{[\\s\\S]*?return Err\\(worker_unreachable\\([\\s\\S]*?request_job\\(&mut stream, request\\)\\.await"
+        "the exact published worker authenticates after TLS and before job frame release": "self\\.membership\\.resolve_workers\\(&self\\.dialer\\.scope\\(\\), crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)[\\s\\S]*?self\\.dialer\\.open\\(worker\\.target\\(\\)\\)\\.await[\\s\\S]*?if !self\\.membership\\.still_routes_worker\\(worker, crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)\\s*\\{[\\s\\S]*?return Err\\(worker_unreachable\\([\\s\\S]*?request_job\\(&mut channel, request\\)\\.await"
       }
     },
     {

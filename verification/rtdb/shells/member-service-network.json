@@ -1,0 +1,49 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/identity/src/network/members.rs"],
+      "require": {
+        "job and cache listeners consume the member stream inside the identity owner": "ListenerMode::Tls \\{ acceptance: Acceptance::Tls\\(self\\.tls\\)[\\s\\S]*?self\\.peer\\.admit\\(stream, Usage::Client, None\\)",
+        "a dedicated endpoint checks the address and absence of an ALPN before admission": "stream\\.peer_addr\\(\\)\\.require_member_family\\(\\)\\?;[\\s\\S]*?if stream\\.alpn_protocol\\(\\)\\.is_some\\(\\)[\\s\\S]*?stream\\.admit_peer_lifetime",
+        "the dial checks the selected scope before opening a socket": "fn open\\([\\s\\S]*?if target\\.scope != &self\\.scope\\(\\)[\\s\\S]*?return Err\\(invalid\\([\\s\\S]*?dial_name",
+        "the exact dial verifies the cell, pool, class, process and published key before publishing the channel": "stream\\.admit_peer_lifetime[\\s\\S]*?peer\\.scope != self\\.identity\\.scope\\(\\) \\|\\| peer\\.role != PoolRole::Member[\\s\\S]*?peer\\.node != target\\.node \\|\\| target\\.key\\.is_some_and\\(\\|key\\| peer\\.key != key\\)[\\s\\S]*?Ok\\(\\(peer, cutoff\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/databases.rs"],
+      "require": {
+        "a job matches the selected worker before it writes and gates the decoded reply": "self\\.dialer\\.open\\(worker\\.target\\(\\)\\)\\.await[\\s\\S]*?self\\.membership\\.still_routes_worker\\(worker, crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)[\\s\\S]*?request_job\\(&mut channel, request\\)\\.await;\\s*channel\\.check_live\\(\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/host/src/jobs.rs"],
+      "require": {
+        "the job decoder is served only through the admitted listener": "endpoint\\.run\\(listener, cancel\\.clone\\(\\), move \\|mut channel\\|[\\s\\S]*?serve_connection\\(&mut channel, \\|channel\\| channel\\.check_live\\(\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/maintenance/src/jobs.rs"],
+      "require": {
+        "the worker checks the channel after decoding and again before sending": "serde_json::from_slice::<JobRequest>[\\s\\S]*?check_live\\(stream\\)\\?;\\s*let reply = match builder\\.build[\\s\\S]*?check_live\\(stream\\)\\?;\\s*write_frame"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/membership.rs"],
+      "require": {
+        "a cache lifetime ranks separately from the membership-selected process and writer key": "let Some\\(id\\) = node_uuid\\(record\\.rank_id\\(\\)\\)[\\s\\S]*?let Some\\(node\\) = node_uuid\\(record\\.node\\.as_str\\(\\)\\)[\\s\\S]*?CacheRoute \\{ node, address: addr\\.to_owned\\(\\), key: record\\.writer_key\\(\\) \\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/host/src/peer_cache_server.rs"],
+      "require": {
+        "checkout matches the current route and checks the pooled handshake": "if &pool\\.route == route \\{\\s*while let Some\\(mut channel\\) = pool\\.channels\\.pop\\(\\) \\{\\s*if channel\\.check_live\\(\\)\\.is_ok\\(\\)",
+        "cache fetch checks the roster around the exchange": "self\\.roster\\.route\\(cache\\)[\\s\\S]*?self\\.checkout\\(cache, &route\\)\\.await\\?;\\s*if self\\.roster\\.route\\(cache\\)\\.as_ref\\(\\) != Some\\(&route\\)[\\s\\S]*?request\\(&mut channel, key, range\\)\\.await\\?;\\s*if self\\.roster\\.route\\(cache\\)\\.as_ref\\(\\) != Some\\(&route\\)",
+        "a decoded reply can leave the cache fetch only if the channel is live at release": "fn release\\([\\s\\S]*?channel\\.check_live\\(\\)[\\s\\S]*?pool\\.channels\\.push\\(channel\\)[\\s\\S]*?self\\.release\\(cache, route, channel\\)\\?;\\s*Ok\\(answer\\)",
+        "the cache server gates a buffered request before the cache read": "let key = String::from_utf8\\(key\\)[\\s\\S]*?stream\\.check_live\\(\\)[\\s\\S]*?cache\\.cached_object"
+      },
+      "forbid": {
+        "cache consumers cannot construct their own TLS policy or admit a raw stream": "PeerPolicy|NetStream|\\.secure_client\\(|admit_tls_peer"
+      }
+    }
+  ]
+}

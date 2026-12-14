@@ -150,6 +150,11 @@ rule RetireTokenKeyGeneration {
 -- Server-authenticated membership gossip negotiates only its named protocol and does not issue client authority.
 -- The gossip client admits only the selected advertised member and rechecks the exact handshake at the reply boundary.
 -- Its next connection proves the renewed identity in a full handshake.
+-- Identity issues distinct mutual TLS job and cache channels for the existing dedicated endpoints.
+-- Each end requires a data-pool member certificate for its own cell and pool.
+-- A dial binds the selected process node and any published key to the presented server certificate.
+-- Both protocols check the admitted handshake after reading a buffered request and before acting on it.
+-- Job and cache replies are released only through a fresh check of the same handshake.
 -- A user-list or OIDC login without a capability requires an explicit authentication rule matching the request.
 -- Omitted or empty authentication rules match no login.
 -- A key-only capability still requires proof of its holder key and admission under a registered root.

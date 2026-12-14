@@ -366,7 +366,8 @@ rule FenceRecoveryPeerDispatched {
 rule WorkerJobPeerDispatched {
     -- Membership selects an undrained worker from a publication under its exact cell and pool.
     -- The worker's advertisement and publication must remain fresh after the peer authenticates.
-    when: WorkerJobPeerWrite(candidate, peer, frame, now)
+    -- The current publication must still select that worker and endpoint.
+    when: WorkerJobPeerWrite(candidate, peer, frame, current_worker_matches, now)
     requires: candidate.role == Worker
         and not candidate.draining
         and peer.cell == candidate.cell
@@ -375,6 +376,7 @@ rule WorkerJobPeerDispatched {
         and peer.node == candidate.node
         and now < candidate.expires_at
         and now < candidate.refresh_by
+        and current_worker_matches
 
     ensures:
         frame.destination = peer
@@ -730,7 +732,9 @@ rule CellIngressDispatchesEachAuthorizedRpc {
         pool_authorized and same_cell
 }
 
--- A zone's peer-cache roster carries the live member's advertised address on the same transport as the other node listeners.
+-- A zone's peer-cache roster joins each stable cache identity with the live member's process, advertised address and any published writer key.
+-- A cached channel is checked out only for the current route of that cache identity.
+-- The requester checks the same roster route before sending and before releasing a decoded reply.
 
 -- The peer listener offers adapter relay and owner time through distinct ALPN protocols, each with a separate opening frame.
 -- Every writer node offers the idle-owner Mark on rtdb-shard/1, including a one-log installation.

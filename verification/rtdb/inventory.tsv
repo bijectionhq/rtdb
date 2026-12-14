@@ -595,6 +595,7 @@ verification/rtdb/shells/head-annex-budget.json	-	shell	keep	r-w1-log-link	The h
 verification/rtdb/shells/head-decisions.json	-	shell	keep	s3e	Home keeps owner ordinal zero and uses the selected head decisions [rtdb-value, rtdb-log]	design	active
 verification/rtdb/shells/host-maintenance-authority.json	-	shell	keep	eg-w8-access	Expiry authority is exact to the nominated database and request [rtdb-writer]	design	active
 verification/rtdb/shells/hosted-history-basis.json	-	shell	keep	r-w4-temporal	Hosted history admits the first inclusive version in the surviving span [rtdb-history]	design	active
+verification/rtdb/shells/member-service-network.json	-	shell	keep	eg-w8-access	Job and cache endpoints require exact live member channels [rtdb-identity]	design	active
 verification/rtdb/shells/membership-gossip-network.json	-	shell	keep	r-w6-tenure	Membership gossip binds ALPN and the exact advertised live writer [rtdb-identity]	design	active
 verification/rtdb/shells/oidc-proof-lifetime.json	-	shell	keep	eg-w8-access	Configured account admission retains the verified OIDC proof lifetime [rtdb-auth]	design	active
 verification/rtdb/shells/oidc-validity.json	-	shell	keep	eg-w8-access	OIDC proves audience, issuer and validity before admission [rtdb-auth]	design	active

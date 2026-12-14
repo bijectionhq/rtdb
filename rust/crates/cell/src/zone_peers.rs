@@ -14,7 +14,7 @@ use rtdb_store::register::Pool;
 use rtdb_value::{error::{Anomaly, Result}, names::NodeId};
 use uuid::Uuid;
 
-use crate::membership::Membership;
+use crate::membership::{CacheRoute, Membership};
 
 /// The default `--peer-cache-port` of nodes and workers: after the peer listener (3001) and the jobs listener (3002).
 pub const PEER_CACHE_PORT: u16 = 3003;
@@ -65,10 +65,14 @@ impl RosterPeers {
     pub fn new(membership: Arc<Membership>, pool: Pool, zone: String, wall: Arc<dyn rtdb_effects::WallClock>) -> Arc<Self> {
         Arc::new(Self { membership, pool, zone, wall })
     }
+
+    pub fn route(&self, cache: NodeId) -> Option<CacheRoute> {
+        self.membership.pool(&self.pool)?.cache_route(&self.zone, cache, crate::wall_millis(self.wall.as_ref()))
+    }
 }
 
 impl ZonePeers for RosterPeers {
-    fn peers(&self) -> Vec<(NodeId, String)> {
+    fn peers(&self) -> Vec<NodeId> {
         self.membership.pool(&self.pool).map_or_else(Vec::new, |snapshot| {
             snapshot.cache_peers(&self.zone, crate::wall_millis(self.wall.as_ref()))
         })

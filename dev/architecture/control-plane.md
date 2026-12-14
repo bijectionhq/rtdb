@@ -157,6 +157,7 @@ A usable publication conveys a live lease only while its expiry is strictly afte
 A pool envelope requires a fresh, complete publication and reads it from memory.
 Membership supplies job dispatch with live, undrained workers from the pool's current publication.
 After TLS the job sender rechecks the worker's lease and publication and requires the certificate to name the selected cell, pool and node.
+It also checks that the current publication still identifies the same worker and endpoint.
 The certificate's member role authenticates the node identity, and the worker role comes from that node's advertisement.
 Membership projects Control discovery, ranking and exact peer admission from the dedicated roster CAS.
 The certificate authenticates the Control node.
@@ -768,6 +769,8 @@ The only IPv4 rule on RTDB task groups is TCP 443 egress for AWS HTTPS endpoints
 Home and member ingress rules reference the trusted IPv6 list once per transit-reachable role and TCP port.
 The Cell validates that the list contains exactly the gateway ranges, including the Home ranges on the home gateway.
 Jobs, follower reads and peer cache use same-VPC role groups.
+The cache roster keeps the ranked disk lifetime separate from its current process, address and optional writer key.
+Cache checkout and reply admission use that exact current route, including when a replacement process retains the disk and binds the same address.
 Peer operations still use their existing cell, pool and role authentication, and gossip authenticates the serving node whose published membership it reads.
 Customer code runs in each member's separate sandbox VPC, from an address pool absent from the trusted list and transit.
 The process deployment still names the home cell's registers, storage domain, issuer and keepers.

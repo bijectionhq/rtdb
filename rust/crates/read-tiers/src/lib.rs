@@ -48,9 +48,9 @@ mod tests {
         NodeId::new(format!("00000000-0000-0000-0000-{id:012x}").parse().unwrap()).unwrap()
     }
 
-    struct StaticPeers(Vec<(NodeId, String)>);
+    struct StaticPeers(Vec<NodeId>);
     impl ZonePeers for StaticPeers {
-        fn peers(&self) -> Vec<(NodeId, String)> {
+        fn peers(&self) -> Vec<NodeId> {
             self.0.clone()
         }
     }
@@ -60,14 +60,14 @@ mod tests {
     }
     #[async_trait]
     impl PeerTransport for MapTransport {
-        async fn fetch(&self, _peer: &str, key: &ObjectKey, range: Range<u64>) -> Result<Option<Bytes>> {
+        async fn fetch(&self, _peer: NodeId, key: &ObjectKey, range: Range<u64>) -> Result<Option<Bytes>> {
             Ok(self.objects.get(key).and_then(|b| {
                 let s = range.start as usize;
                 let e = range.end as usize;
                 (s <= e && e <= b.len()).then(|| b.slice(s..e))
             }))
         }
-        async fn fetch_object(&self, _peer: &str, key: &ObjectKey) -> Result<Option<Bytes>> {
+        async fn fetch_object(&self, _peer: NodeId, key: &ObjectKey) -> Result<Option<Bytes>> {
             Ok(self.objects.get(key).cloned())
         }
     }
@@ -93,7 +93,7 @@ mod tests {
 
         let peer = PeerFetch::new(
             node_id(1),
-            Arc::new(StaticPeers(vec![(node_id(2), "127.0.0.1:3003".to_owned())])),
+            Arc::new(StaticPeers(vec![node_id(2)])),
             Arc::new(MapTransport { objects: map }),
             PeerCacheConfig { timeout: Duration::from_secs(1), ..PeerCacheConfig::default() },
             Arc::clone(&memory),

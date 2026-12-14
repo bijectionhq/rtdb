@@ -4689,6 +4689,31 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("typed-register-namespace", law, original, (mutant,))
 
+    def test_member_services_require_exact_live_channels(self):
+        shell = "member-service-network"
+        for law, original, mutant in (
+            ("the dial checks the selected scope before opening a socket",
+             "if target.scope != &self.scope() {", "if false {"),
+            ("the exact dial verifies the cell, pool, class, process and published key before publishing the channel",
+             "peer.node != target.node || target.key.is_some_and(|key| peer.key != key)",
+             "target.key.is_some_and(|key| peer.key != key)"),
+            ("the exact dial verifies the cell, pool, class, process and published key before publishing the channel",
+             " || target.key.is_some_and(|key| peer.key != key)", ""),
+            ("checkout matches the current route and checks the pooled handshake",
+             "if &pool.route == route {", "if true {"),
+            ("the worker checks the channel after decoding and again before sending",
+             "        check_live(stream)?;\n        let reply = match builder.build",
+             "        let reply = match builder.build"),
+            ("a decoded reply can leave the cache fetch only if the channel is live at release",
+             "        channel.check_live().map_err(|error| Error::Task(error.to_string()))?;\n        let pool = idle.entry",
+             "        let pool = idle.entry"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+        self.check_rejected_replacements(
+            "membership", "the selected cutoff and exact current worker must both remain live",
+            "now < worker.valid_before", ("now <= worker.valid_before",),
+        )
+
     def test_member_transit_routes_only_ipv6_aggregates(self):
         shell = "member-network-ipv6"
         for law, original, mutant in (

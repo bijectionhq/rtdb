@@ -7,16 +7,15 @@ use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_blob::{error::{Error, Result as BlobResult}, key::ObjectKey};
 use rtdb_budget::memory::MemoryBudget;
+use rtdb_cell::{membership::CacheRoute, zone_peers::RosterPeers};
 use rtdb_read_tiers::peer_cache::{
-    MAX_PEER_RANGE_BYTES, PeerCacheConfig, PeerFetch, PeerTransport, ZonePeers,
+    MAX_PEER_RANGE_BYTES, PeerCacheConfig, PeerFetch, PeerTransport,
 };
 use rtdb_read_tiers::DiskCache;
 use rtdb_value::{error::Result, names::NodeId};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use rtdb_effects::{Monotonic, WallClock};
-use rtdb_identity::{Trust, Usage};
-use rtdb_net::{Acceptance, BoundListener, NetStream, Network, dial_name, timeout};
-use rtdb_net::listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use rtdb_identity::network::{Cache, MemberChannel, MemberDialer, MemberListener, NamedMember};
+use rtdb_net::BoundListener;
 use tokio_util::sync::CancellationToken;
 
 const MAX_KEY_BYTES: usize = 1024;
@@ -26,54 +25,63 @@ const MISS: u8 = 0;
 const HIT: u8 = 1;
 
 struct PeerCacheTransport {
-    network: Arc<dyn Network>,
-    tls: Arc<rustls::ClientConfig>,
-    trust: Trust,
-    wall: Arc<dyn WallClock>,
-    within: Duration,
-    idle: Mutex<HashMap<String, Vec<NetStream>>>,
+    dialer: MemberDialer<Cache>,
+    roster: Arc<RosterPeers>,
+    idle: Mutex<HashMap<NodeId, IdlePeer>>,
+}
+
+struct IdlePeer {
+    route: CacheRoute,
+    channels: Vec<MemberChannel<Cache>>,
 }
 
 impl PeerCacheTransport {
-    async fn stream(&self, peer: &str) -> BlobResult<NetStream> {
-        if let Some(stream) = self.idle.lock().get_mut(peer).and_then(Vec::pop) {
-            return Ok(stream);
+    async fn checkout(&self, cache: NodeId, route: &CacheRoute) -> BlobResult<MemberChannel<Cache>> {
+        if let Some(pool) = self.idle.lock().get_mut(&cache) {
+            if &pool.route == route {
+                while let Some(mut channel) = pool.channels.pop() {
+                    if channel.check_live().is_ok() { return Ok(channel); }
+                }
+            } else {
+                pool.channels.clear();
+            }
         }
-        let failed = |error| Error::Task(format!("Connecting to peer {peer} failed: {error}"));
-        let connect = async {
-            let stream = dial_name(self.network.as_ref(), peer, self.within).await?;
-            let name = rustls::pki_types::ServerName::try_from("rtdb-peer").expect("valid peer name");
-            let stream = stream.secure_client(name, self.tls.clone(), self.within).await?;
-            rtdb_cell::peer::admit_tls_peer(stream, &self.trust, Arc::clone(&self.wall), Usage::Server).map(|(stream, _)| stream)
-        };
-        timeout(self.network.monotonic().as_ref(), self.within, connect).await
-            .ok_or_else(|| failed("timed out".to_owned()))?
-            .map_err(|error| failed(error.to_string()))
+        self.dialer.open(NamedMember {
+            scope: &self.dialer.scope(), node: route.node, address: &route.address, key: route.key,
+        }).await
+            .map_err(|error| Error::Task(format!("Connecting to cache process {} failed: {error}", route.node)))
     }
 
-    fn release(&self, peer: &str, stream: NetStream) {
+    fn release(&self, cache: NodeId, route: CacheRoute, mut channel: MemberChannel<Cache>) -> BlobResult<()> {
         let mut idle = self.idle.lock();
-        let pooled = idle.entry(peer.to_owned()).or_default();
-        if pooled.len() < IDLE_PER_PEER {
-            pooled.push(stream);
+        channel.check_live().map_err(|error| Error::Task(error.to_string()))?;
+        let pool = idle.entry(cache).or_insert_with(|| IdlePeer { route: route.clone(), channels: Vec::new() });
+        if pool.route != route {
+            *pool = IdlePeer { route, channels: Vec::new() };
         }
+        if pool.channels.len() < IDLE_PER_PEER { pool.channels.push(channel); }
+        Ok(())
+    }
+
+    async fn fetch_range(&self, cache: NodeId, key: &ObjectKey, range: Range<u64>) -> BlobResult<Option<Bytes>> {
+        let Some(route) = self.roster.route(cache) else { return Ok(None); };
+        let mut channel = self.checkout(cache, &route).await?;
+        if self.roster.route(cache).as_ref() != Some(&route) { return Ok(None); }
+        let answer = request(&mut channel, key, range).await?;
+        if self.roster.route(cache).as_ref() != Some(&route) { return Ok(None); }
+        self.release(cache, route, channel)?;
+        Ok(answer)
     }
 }
 
 #[async_trait]
 impl PeerTransport for PeerCacheTransport {
-    async fn fetch(&self, peer: &str, key: &ObjectKey, range: Range<u64>) -> BlobResult<Option<Bytes>> {
-        let mut stream = self.stream(peer).await?;
-        let answer = request(&mut stream, key, range).await?;
-        self.release(peer, stream);
-        Ok(answer)
+    async fn fetch(&self, peer: NodeId, key: &ObjectKey, range: Range<u64>) -> BlobResult<Option<Bytes>> {
+        self.fetch_range(peer, key, range).await
     }
 
-    async fn fetch_object(&self, peer: &str, key: &ObjectKey) -> BlobResult<Option<Bytes>> {
-        let mut stream = self.stream(peer).await?;
-        let answer = request(&mut stream, key, 0..WHOLE_OBJECT).await?;
-        self.release(peer, stream);
-        Ok(answer)
+    async fn fetch_object(&self, peer: NodeId, key: &ObjectKey) -> BlobResult<Option<Bytes>> {
+        self.fetch_range(peer, key, 0..WHOLE_OBJECT).await
     }
 }
 
@@ -82,7 +90,7 @@ fn wire_error(error: std::io::Error) -> Error {
 }
 
 async fn request(
-    stream: &mut NetStream,
+    stream: &mut MemberChannel<Cache>,
     key: &ObjectKey,
     range: Range<u64>,
 ) -> BlobResult<Option<Bytes>> {
@@ -117,8 +125,8 @@ async fn request(
     }
 }
 
-pub(crate) async fn serve_peer_connection<S: AsyncRead + AsyncWrite + Unpin>(
-    stream: &mut S,
+async fn serve_peer_connection(
+    stream: &mut MemberChannel<Cache>,
     cache: &Arc<DiskCache>,
 ) -> BlobResult<()> {
     loop {
@@ -138,6 +146,7 @@ pub(crate) async fn serve_peer_connection<S: AsyncRead + AsyncWrite + Unpin>(
             .ok()
             .and_then(|key| ObjectKey::new(key).ok())
             .ok_or_else(|| Error::Task("A peer cache request named an invalid key".into()))?;
+        stream.check_live().map_err(|error| Error::Task(error.to_string()))?;
         let cache = Arc::clone(cache);
         let cached = if start == 0 && end == WHOLE_OBJECT {
             tokio::task::spawn_blocking(move || cache.cached_object(&key))
@@ -166,47 +175,31 @@ pub(crate) async fn serve_peer_connection<S: AsyncRead + AsyncWrite + Unpin>(
 }
 
 pub(crate) fn attach_peer_cache(
-    network: Arc<dyn Network>,
+    dialer: MemberDialer<Cache>,
     timeout: Duration,
     cache: &DiskCache,
     this: NodeId,
-    peers: Arc<dyn ZonePeers>,
-    tls: Arc<rustls::ClientConfig>,
-    trust: Trust,
-    wall: Arc<dyn WallClock>,
+    peers: Arc<RosterPeers>,
     memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
     let config = PeerCacheConfig { timeout, ..PeerCacheConfig::default() };
-    let transport = Arc::new(PeerCacheTransport { network, tls, trust, wall, within: timeout, idle: Mutex::default() });
+    let transport = Arc::new(PeerCacheTransport { dialer, roster: Arc::clone(&peers), idle: Mutex::default() });
     cache.consult_peers(Arc::new(PeerFetch::new(this, peers, transport, config, Arc::clone(memory))))?;
     Ok(())
 }
 
 pub(crate) async fn serve_peer_cache(
     listener: Box<dyn BoundListener>,
-    tls: Arc<rustls::ServerConfig>,
-    trust: Trust,
+    endpoint: MemberListener<Cache>,
     cache: Arc<DiskCache>,
-    monotonic: Arc<dyn Monotonic>,
-    wall: Arc<dyn WallClock>,
     cancel: CancellationToken,
 ) -> Result<()> {
-    let listening = Listening::new(
-        listener,
-        ListenerMode::Tls { acceptance: Acceptance::Tls(tls), alpn_protocols: Vec::new() },
-        AcceptConfig::default(),
-        Arc::new(AcceptMetrics::default()),
-        monotonic,
-        cancel,
-    );
-    listening.run(move |stream| {
+    endpoint.run(listener, cancel, move |mut stream| {
         let cache = cache.clone();
-        let (trust, wall) = (trust.clone(), Arc::clone(&wall));
         async move {
-            let Ok((mut stream, _)) = rtdb_cell::peer::admit_tls_peer(stream, &trust, wall, Usage::Client) else { return; };
             if let Err(error) = serve_peer_connection(&mut stream, &cache).await {
                 tracing::debug!(peer = %stream.peer_addr(), %error, "A peer cache connection ended in error");
             }
         }
-    }, |_| async {}).await
+    }).await
 }
