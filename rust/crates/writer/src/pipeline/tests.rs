@@ -2071,6 +2071,27 @@ async fn roots_with_equal_images_at_different_positions_both_replay() {
 }
 
 #[tokio::test]
+async fn an_exact_fork_covers_an_untimed_position_after_an_equal_catalog_image() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let written = writer.apply_transaction(&put(1, 1, "kept")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let writer_epoch = writer.authority().unwrap();
+    writer.writes().append_control(writer_epoch, Record::Beacon).await.unwrap();
+    let version = writer.state().stream.version(writer.state().head).unwrap();
+    let previous = writer.state().root_publishes.clone().unwrap().1.root_publish;
+    assert!(!previous.covers_version(version));
+
+    let from = rtdb_fold_persisted::persisted::history::ForkFrom::Position(version.0);
+    let fork = writer.forks().fork_root(CHILD, from).await.unwrap();
+    assert_eq!(fork.exact, Some((version, written.system_time)));
+    let registered = writer.state().root_publishes.clone().unwrap().1.root_publish;
+    assert!(registered.covers_version(version));
+    assert_eq!(fork.point.root, registered.root);
+}
+
+#[tokio::test]
 async fn a_fork_from_a_catalog_only_root_inherits_the_definition_since_the_last_flush() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

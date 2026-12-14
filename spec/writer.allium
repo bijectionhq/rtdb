@@ -527,6 +527,7 @@ invariant SpeculativeReadObservesDecided {
 -- The runtime factory is selected only through authenticated catalog admission.
 -- The hosted installation provides only the aligned writer and refuses retired catalog admission, including admission inherited at birth.
 -- Fork registration compares the source root and observed parent floor before adopting the child.
+-- An awake fork or restore pins a registered catalog root covering its observed version, including untimed records on an otherwise unchanged image.
 -- A fork compares its signed log proof with the position supplied by the checked aligned lifecycle.
 -- The fork of a parked parent uses the witnessed birth time acquired for that operation.
 -- A certified fork request requiring a retired interpreter refuses typed.

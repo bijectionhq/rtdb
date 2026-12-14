@@ -184,14 +184,12 @@ impl Forks<'_> {
     async fn flushed_point(&mut self, target: Version, recorded: Option<Timestamp>, asked: Timestamp) -> Result<Undo> {
         let unchanged = self.database.fork_history().at_restore_head(target);
         let observed = self.database.state().stream.version(self.database.state().head)?;
-        let (registered, publication) = self.local_retained_root(None).await?;
-        let (at, root) = registered.identity();
         if unchanged {
+            let (registered, _) = self.local_retained_root(None).await?;
+            let (at, root) = registered.identity();
             return Ok(Undo::Nothing(Restored { cap: asked, at: at.0, root, kept: None }));
         }
-        if !publication.covers_version(observed) {
-            return Err(Anomaly::from_code(crate::errors::FORK_ROOT_BEHIND, "The restore's registered root does not cover its observed tip"));
-        }
+        let (registered, _) = self.local_retained_root_covering(observed).await?;
         let cap = recorded.unwrap_or(Timestamp::MIN);
         let head = self.database.state().transactions.head().clone();
         if !head.live().last_writes().is_empty() {

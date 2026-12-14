@@ -273,6 +273,26 @@ impl Forks<'_> {
         Ok((registered, publish))
     }
 
+    /// An exact history selection needs a registered root through the observed frontier.
+    /// Untimed records can advance it while leaving the catalog image equal to its newest root.
+    pub(super) async fn local_retained_root_covering(&mut self, frontier: Version) -> Result<(RegisteredRetainedRoot, RootPublish)> {
+        let (registered, publish) = self.local_retained_root(None).await?;
+        if publish.covers_version(frontier) {
+            return Ok((registered, publish));
+        }
+
+        let writer_epoch = self.database.authority()?;
+        let mut flush = self.database.flush_writer();
+        let at = flush.publish_current_root(writer_epoch).await?;
+        flush.drop_covered_segments(writer_epoch).await?;
+        self.database.flush_read().register_roots(writer_epoch, None).await?;
+        let (_, publish) = self.database.fork_history().newest_retained(None)
+            .filter(|(record, publish)| *record == at && publish.covers_version(frontier))
+            .ok_or_else(|| Anomaly::from_code(crate::errors::FORK_ROOT_BEHIND, "The registered root does not cover the observed frontier"))?;
+        let registered = self.registered_root(publish.through, publish.root).await?;
+        Ok((registered, publish))
+    }
+
     async fn registered_root(&self, through: rtdb_value::coord::Lsn, root: [u8; 32]) -> Result<RegisteredRetainedRoot> {
         RegisteredRetainedRoot::require(self.database.store.as_ref(), self.database.options.database, Lsn(through.0), root).await
     }
@@ -296,7 +316,7 @@ impl Forks<'_> {
         self.database.refresh().await?;
         let state = self.database.state();
         let frontier = state.stream.version(state.head)?;
-        let (root, _) = self.local_retained_root(None).await?;
+        let (root, _) = self.local_retained_root_covering(frontier).await?;
         let (cap, _, _) = self.fork_cut(root, ForkFrom::AsOf(time), Some(frontier)).await?;
         Ok((root, cap))
     }
@@ -512,7 +532,7 @@ impl Forks<'_> {
                 .filter(|(_, root_publish)| root_publish.covers_version(frontier));
             let registered = match reaching {
                 Some((_, publish)) => self.registered_root(publish.through, publish.root).await?,
-                None => self.local_retained_root(None).await?.0,
+                None => self.local_retained_root_covering(frontier).await?.0,
             };
             let (at, root) = registered.identity();
             let (parent, cap, exact, window) = self.open_pinned_fork(registered, child, from, Some(frontier)).await?;
