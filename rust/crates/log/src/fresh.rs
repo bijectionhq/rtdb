@@ -6,14 +6,14 @@
 //!
 //! Concurrent reads of one database share rounds ([`FreshProbe`]). A read joins the round not yet sent, or sends one
 //! when none is in flight; a round already in flight was sent before the read was invoked, so the read waits for the
-//! next one rather than joining it.
+//! next one rather than joining it. Only waiting reads keep rounds alive.
 //!
 //! A fenced segment sends the round back to the head, never to a cached `Cold` one: nothing tells a reader holding a
 //! cached `Cold` head that the database woke.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
-use futures::future::{BoxFuture, FutureExt, Shared};
+use futures::future::{BoxFuture, FutureExt, Shared, WeakShared};
 use logkeeper_contract::{Fresh, Head, Lsn, Refusal, SegmentId};
 use crate::DatabaseLog;
 use uuid::Uuid;
@@ -39,21 +39,20 @@ impl FreshCut {
     }
 }
 
-type Round = Shared<BoxFuture<'static, std::result::Result<Fresh, Refusal>>>;
+type RoundRead = BoxFuture<'static, std::result::Result<Fresh, Refusal>>;
+type Round = Shared<RoundRead>;
 
-/// One round and its identity: a round that finishes clears `sent` only while `sent` is still itself.
-#[derive(Clone)]
-struct Sent {
+struct RegisteredRound {
     id: Arc<()>,
-    round: Round,
+    read: WeakShared<RoundRead>,
 }
 
 /// The rounds of one database. `sent` is in flight and closed to joiners; `next` is open to joiners and is sent once
 /// `sent` finishes.
 #[derive(Default)]
 struct Rounds {
-    sent: Option<Sent>,
-    next: Option<Sent>,
+    sent: Option<RegisteredRound>,
+    next: Option<RegisteredRound>,
 }
 
 struct Inner {
@@ -69,37 +68,50 @@ impl Inner {
     /// The round a read invoked now answers from: the one open to joiners, or a new one.
     fn join(self: &Arc<Self>) -> Round {
         let mut rounds = self.rounds();
-        if let Some(next) = &rounds.next {
-            return next.round.clone();
+        if let Some(next) = rounds.next.as_ref().and_then(|next| next.read.upgrade()) {
+            return next;
         }
-        let after = rounds.sent.as_ref().map(|sent| sent.round.clone());
+        let after = rounds.sent.as_ref().and_then(|sent| sent.read.upgrade());
         let id = Arc::new(());
         let inner = Arc::clone(self);
-        let own = Arc::clone(&id);
+        let landing = Landing { inner: Arc::downgrade(self), id: Arc::clone(&id) };
         let opened = after.is_some();
         let round = async move {
+            let _landing = landing;
             if let Some(after) = after {
                 let _ = after.await;
                 // Closed to joiners from here: a read that arrives now waits for the round after this one.
                 let mut rounds = inner.rounds();
-                if rounds.next.as_ref().is_some_and(|next| Arc::ptr_eq(&next.id, &own)) {
-                    rounds.sent = rounds.next.take();
-                }
+                rounds.sent = rounds.next.take();
             }
-            let answered = inner.log.head_reads.fresh(&inner.log.db).await;
-            let mut rounds = inner.rounds();
-            if rounds.sent.as_ref().is_some_and(|sent| Arc::ptr_eq(&sent.id, &own)) {
-                rounds.sent = None;
-            }
-            answered
+            inner.log.head_reads.fresh(&inner.log.db).await
         }.boxed().shared();
-        let sent = Sent { id, round: round.clone() };
-        if opened { rounds.next = Some(sent) } else { rounds.sent = Some(sent) }
+        let registered = RegisteredRound { id, read: round.downgrade().expect("an unpolled round is pending") };
+        if opened { rounds.next = Some(registered) } else { rounds.sent = Some(registered) }
         round
     }
 }
 
-/// Passive, shared by clones: one database's head register, read through `HeadReads::fresh` rounds its readers share.
+/// Removes a round on completion or cancellation, even if it never reached its first poll.
+struct Landing {
+    inner: Weak<Inner>,
+    id: Arc<()>,
+}
+
+impl Drop for Landing {
+    fn drop(&mut self) {
+        let Some(inner) = self.inner.upgrade() else { return };
+        let mut rounds = inner.rounds();
+        if rounds.sent.as_ref().is_some_and(|sent| Arc::ptr_eq(&sent.id, &self.id)) {
+            rounds.sent = None;
+        }
+        if rounds.next.as_ref().is_some_and(|next| Arc::ptr_eq(&next.id, &self.id)) {
+            rounds.next = None;
+        }
+    }
+}
+
+/// One database's head-register round monitor, shared by its readers.
 #[derive(Clone)]
 pub struct FreshProbe(Arc<Inner>);
 
@@ -321,6 +333,71 @@ mod tests {
 
     async fn settle() {
         for _ in 0..16 { tokio::task::yield_now().await; }
+    }
+
+    #[test]
+    fn dropping_the_last_read_evicts_its_sent_round() {
+        run(FaultPlan::empty(), |keepers| async move {
+            let (writer, _) = awake(&log_of(&keepers, None)).await;
+            let gated = gated(&keepers);
+            let probe = FreshProbe::new(log_of(&keepers, Some(gated.clone())));
+            let mut first = Box::pin(probe.cut());
+            assert!(futures::poll!(&mut first).is_pending());
+            drop(first);
+            assert!(probe.0.rounds().sent.is_none());
+
+            writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"after"), [0; 32])]).unwrap().await.unwrap();
+            gated.gate.add_permits(1);
+            assert_eq!(probe.cut().await.unwrap().position(), Lsn(1));
+            assert_eq!(gated.rounds.load(std::sync::atomic::Ordering::SeqCst), 2);
+        });
+    }
+
+    #[test]
+    fn dropping_the_queued_reads_evicts_their_round_and_releases_the_sent_round() {
+        run(FaultPlan::empty(), |keepers| async move {
+            awake(&log_of(&keepers, None)).await;
+            let gated = gated(&keepers);
+            let probe = FreshProbe::new(log_of(&keepers, Some(gated.clone())));
+            let mut first = Box::pin(probe.cut());
+            let mut later = Box::pin(probe.cut());
+            assert!(futures::poll!(&mut first).is_pending());
+            assert!(futures::poll!(&mut later).is_pending());
+            drop(first);
+            {
+                let rounds = probe.0.rounds();
+                assert!(rounds.sent.is_some());
+                assert!(rounds.next.is_some());
+            }
+            drop(later);
+            let rounds = probe.0.rounds();
+            assert!(rounds.sent.is_none());
+            assert!(rounds.next.is_none());
+            assert_eq!(gated.rounds.load(std::sync::atomic::Ordering::SeqCst), 1);
+        });
+    }
+
+    #[test]
+    fn dropping_a_queued_round_leaves_the_sent_round_closed_to_new_reads() {
+        run(FaultPlan::empty(), |keepers| async move {
+            awake(&log_of(&keepers, None)).await;
+            let gated = gated(&keepers);
+            let probe = FreshProbe::new(log_of(&keepers, Some(gated.clone())));
+            let mut first = Box::pin(probe.cut());
+            assert!(futures::poll!(&mut first).is_pending());
+            let queued = probe.0.join();
+            drop(queued);
+            assert!(probe.0.rounds().next.is_none());
+
+            let mut later = Box::pin(probe.cut());
+            assert!(futures::poll!(&mut later).is_pending());
+            gated.gate.add_permits(1);
+            first.await.unwrap();
+            assert!(futures::poll!(&mut later).is_pending());
+            assert_eq!(gated.rounds.load(std::sync::atomic::Ordering::SeqCst), 2);
+            gated.gate.add_permits(1);
+            later.await.unwrap();
+        });
     }
 
     #[test]
