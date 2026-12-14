@@ -2015,8 +2015,8 @@ mod tests {
         async fn a_hosted_count_redeems_its_held_recipe_at_the_exact_cut() {
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, seat) = writer(&cell, &Registers::in_memory()).await;
-            define(&writer).await;
             seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
+            define(&writer).await;
             let original = typed_read();
             let initial = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&original).unwrap()).await.unwrap()
                 .chunks.next().await.unwrap().unwrap();
