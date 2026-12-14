@@ -164,6 +164,7 @@ fn unavailable(error: impl std::fmt::Display) -> Anomaly {
 mod tests {
     use rtdb_identity::{Certified, NodeIdentity, PoolAddress, NodeSubject};
     use rtdb_identity::local::LocalAuthority;
+    use rtdb_net::NetStream;
     use tokio_util::sync::CancellationToken;
 
     use super::*;
