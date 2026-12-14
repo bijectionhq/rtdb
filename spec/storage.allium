@@ -22,6 +22,7 @@
 -- Certificate preparation and restore open the exact bucket key and immutable class window from the recovery authority before regional object I/O.
 -- The authority checks the live destruction journal before it issues the key.
 -- A bucket opening refuses an absent witness, a witness before bucket start, and a witness at or after the fixed expiry.
+-- Restore opens the applied issuer marks from the checked base image and requires the exact signed set before replaying closure intervals.
 -- The restore verifies each issuer chain interval and applies its closures before the exact family revision registers exposure.
 -- An uncovered retirement refuses recovery, and a competing family advance requires a fresh admission.
 -- A witness voter that loses its durable state rejoins through a committed membership replacement with a fresh identity.

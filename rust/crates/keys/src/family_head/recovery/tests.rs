@@ -252,6 +252,21 @@ fn the_issuer_target_requires_the_entire_committed_chain_after_the_base() {
 }
 
 #[test]
+fn the_checked_base_must_reproduce_every_certified_issuer_mark() {
+    let first = IssuerMark { issuer: Uuid::from_u128(42), position: 100, chain: [7; 32] };
+    let second = IssuerMark { issuer: Uuid::from_u128(43), position: 200, chain: [8; 32] };
+    let body = CertificateBody {
+        bucket: bucket(), writer_epoch: NonZeroU64::MIN, through: 7, through_time: Timestamp(19),
+        base: object("recovery/family/window/base", 7, 7, b"base"), base_marks: vec![first, second], suffix: vec![],
+        certified: HeadIdentity { revision: 3, digest: [3; 32] },
+    };
+    assert_eq!(body.open_base_marks(&[first, second]).unwrap(), BTreeMap::from([(first.issuer, first), (second.issuer, second)]));
+    assert!(body.open_base_marks(&[first]).is_err());
+    assert!(body.open_base_marks(&[first, IssuerMark { chain: [9; 32], ..second }]).is_err());
+    assert!(body.open_base_marks(&[first, IssuerMark { position: 201, ..second }]).is_err());
+}
+
+#[test]
 fn replica_reports_unavailable_regions_and_waits_for_escrow_and_material() {
     use RegionalSettlement::{Pending, TombstoneAndIssuedMaterialSettled, UnavailableSince};
 

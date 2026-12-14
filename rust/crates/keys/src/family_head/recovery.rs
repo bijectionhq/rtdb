@@ -199,6 +199,13 @@ impl CertificateBody {
         }
         Ok(())
     }
+
+    fn open_base_marks(&self, applied: &[IssuerMark]) -> Result<BTreeMap<Uuid, IssuerMark>> {
+        if applied != self.base_marks.as_slice() {
+            return Err(fault("The checked recovery base disagrees with the certified issuer marks"));
+        }
+        Ok(applied.iter().map(|mark| (mark.issuer, *mark)).collect())
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -489,6 +496,8 @@ pub struct ClosureReplay {
 
 pub trait RecoveryImage: Send {
     fn cut_time(&self) -> Timestamp;
+    /// Applied issuer marks authenticated by the base image, sorted by issuer before any suffix replay.
+    fn base_issuer_marks(&self) -> &[IssuerMark];
     fn apply_closure(&mut self, issuer: Uuid, position: u64, bytes: &[u8]) -> Result<()>;
     /// Coverage of the original authenticated basis, independent of any later applied changes.
     fn certified_basis_covers_retirement(&self, effect: [u8; 32]) -> Result<bool>;
@@ -531,8 +540,11 @@ pub struct RecoveryExposure<'a> {
 pub trait RecoveryImageBuilder: Send + Sync {
     type Image: RecoveryImage;
 
-    /// Build the checked PC-D1 image from the validated base and contiguous suffix at the requested cut.
-    async fn build(&self, body: &CertificateBody, through: u64, objects: Vec<Zeroizing<Vec<u8>>>) -> Result<Self::Image>;
+    /// Build the checked PC-D1 image and derive the applied marks from the base independently.
+    /// The opened objects are in inventory order, with the base first and the contiguous suffix after it.
+    async fn build(
+        &self, bucket: &Bucket, base: &Object, suffix: &[Object], objects: Vec<Zeroizing<Vec<u8>>>,
+    ) -> Result<Self::Image>;
 }
 
 pub struct RestoreRequest<'a> {
@@ -588,11 +600,11 @@ pub async fn admit_restore<B: RecoveryImageBuilder>(
             current.check(bucket)?;
             objects.push(open_object(active, bucket, object, &current.key, &sealed)?);
         }
-        let mut image = builder.build(&body, through, objects).await?;
+        let mut image = builder.build(bucket, &body.base, &body.suffix, objects).await?;
         if image.cut_time() != body.through_time {
             return Err(fault("The checked recovery image disagrees with the certified cut time"));
         }
-        let mut marks = body.base_marks.iter().map(|mark| (mark.issuer, *mark)).collect::<BTreeMap<_, _>>();
+        let mut marks = body.open_base_marks(image.base_issuer_marks())?;
         for (index, header) in chain.iter().enumerate() {
             let state = authority.committed_state(header).await?;
             if index != 0 {

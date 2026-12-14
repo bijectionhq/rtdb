@@ -131,6 +131,7 @@ A retry authenticates that durable winner against the same certificate body and 
 A witness barrier selects the complete database census and a dependency-closed vector of cuts.
 The Cell manifest binds that barrier, the region pair and a common grant prefix with one certificate locator and digest per database.
 The manifest link and its successor chain reach a fresh key-home issuer mark.
+The checked recovery builder supplies the base image's own applied issuer marks, and admission matches them against the certificate before applying closure intervals.
 The independent view supplies the current generation journal, restorable floors and witnessed time.
 A missing or destroyed generation or an expired bucket refuses the entire manifest.
 
