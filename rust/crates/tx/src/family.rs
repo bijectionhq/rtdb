@@ -3,7 +3,7 @@
 //! vocabulary of an adapter submission (`typed`).
 //!
 //! A decoder refuses bytes that leave out a field its value needs, or that hold a value its type does not admit, with
-//! [`INVALID`]: a family is schema-first, so nothing it reads is defaulted.
+//! [`INVALID_FAMILY_RECORD`](crate::errors::INVALID_FAMILY_RECORD): a family is schema-first, so nothing it reads is defaulted.
 
 use rtdb_value::{
     calendar::{CalendarDate, CivilDate, DateUnit},
@@ -26,10 +26,6 @@ pub(crate) mod proto {
 pub(crate) mod request;
 pub(crate) mod fences;
 pub(crate) mod typed;
-
-/// The code a record of the family that does not decode, or that holds a value its type does not admit, is refused
-/// with.
-pub const INVALID: &str = "rtdb.tx/invalid-family-record";
 
 pub(crate) fn invalid(message: impl Into<String>) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_FAMILY_RECORD, message.into())
@@ -385,13 +381,13 @@ mod tests {
     #[test]
     fn a_value_out_of_its_type_s_range_or_without_its_kind_is_refused() {
         use proto::value::Kind;
-        assert_eq!(value(Some(proto::Value { kind: Some(Kind::I8(300)) })).unwrap_err().code.name, INVALID);
-        assert_eq!(value(Some(proto::Value { kind: None })).unwrap_err().code.name, INVALID);
-        assert_eq!(value(Some(proto::Value { kind: Some(Kind::Uuid(vec![1; 15])) })).unwrap_err().code.name, INVALID);
+        assert_eq!(value(Some(proto::Value { kind: Some(Kind::I8(300)) })).unwrap_err().code, crate::errors::INVALID_FAMILY_RECORD);
+        assert_eq!(value(Some(proto::Value { kind: None })).unwrap_err().code, crate::errors::INVALID_FAMILY_RECORD);
+        assert_eq!(value(Some(proto::Value { kind: Some(Kind::Uuid(vec![1; 15])) })).unwrap_err().code, crate::errors::INVALID_FAMILY_RECORD);
         let twice = proto::Fields { fields: vec![
             proto::Field { name: Some("a".into()), value: Some(value_of(&Value::Null)) },
             proto::Field { name: Some("a".into()), value: Some(value_of(&Value::Null)) },
         ] };
-        assert_eq!(fields_of(Some(twice)).unwrap_err().code.name, INVALID);
+        assert_eq!(fields_of(Some(twice)).unwrap_err().code, crate::errors::INVALID_FAMILY_RECORD);
     }
 }

@@ -28,15 +28,6 @@ use crate::transact::{Lookup, Receipt, TxKey, db_writer::ReceiptRow};
 /// Default upper bound on `not_after - witnessed_lower` when a deployment names none (1 hour).
 pub const DEFAULT_MAX_RETRY_WINDOW: Duration = Duration::from_secs(3_600);
 
-/// Anomaly code for a retry key whose `not_after` has been reached by keeper-witnessed lower time.
-pub const KEY_EXPIRED: &str = "rtdb/key-expired";
-
-/// Anomaly code for a retry key whose `not_after` exceeds the configured window (refused, never clamped).
-pub const KEY_WINDOW_TOO_LONG: &str = "rtdb/key-window-too-long";
-
-/// Anomaly code for a different body submitted under an already-decided `(Principal, RetryKey)`.
-pub const KEY_CONFLICT: &str = "rtdb/idempotency-key";
-
 const CLIENT_KEY_TAG: u8 = 0x00;
 const SESSION_KEY_TAG: u8 = 0x01;
 const MIN_CLIENT_KEY_BYTES: usize = 16;
@@ -419,7 +410,7 @@ mod tests {
         let receipt = sample_receipt(Some(Timestamp(9_000)));
         let anomaly: Anomaly = SubmitRefusal::KeyConflict { receipt: ProjectedReceipt(receipt) }.into();
         assert_eq!(anomaly.category(), AnomalyCategory::Conflict);
-        assert_eq!(anomaly.code.name, KEY_CONFLICT);
+        assert_eq!(anomaly.code, crate::errors::IDEMPOTENCY_KEY);
         assert_eq!(anomaly.context.get("receipt-position").and_then(|v| v.as_u64()), Some(7));
         assert_eq!(
             anomaly.context.get("receipt-system-time-micros").and_then(|v| v.as_i64()),

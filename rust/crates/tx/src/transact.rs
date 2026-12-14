@@ -118,20 +118,6 @@ impl GuardRound {
     }
 }
 
-/// Access to guarded evidence for a request whose ordered reader opens its seals.
-#[derive(Clone)]
-pub(crate) struct GuardOpening {
-    database: uuid::Uuid,
-    keys: Arc<dyn rtdb_keys::tokens::TokenKeyRing>,
-    answers: Arc<dyn AnswerHolds>,
-}
-
-impl std::fmt::Debug for GuardOpening {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("GuardOpening").field("database", &self.database).finish_non_exhaustive()
-    }
-}
-
 #[derive(Clone, Debug)]
 pub(crate) enum OpenedWitness {
     Derived(rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>),
@@ -174,7 +160,6 @@ pub struct AdapterSubmission {
     pub(crate) visibility: rtdb_value::labels::DecisionVisibility,
     /// Opened by the writer's token key port. Canonical request bytes contain
     /// the received seals and exclude this request-local evidence.
-    pub(crate) guard_opening: Option<GuardOpening>,
     pub(crate) witnesses: std::collections::BTreeMap<Vec<u8>, Result<OpenedWitness>>,
     pub(crate) answers: std::collections::BTreeMap<(Vec<u8>, [u8; 32]), Result<rtdb_typed::recorded_answer::RecordedAnswer>>,
     /// Witnessed guards already judged over every owner's part at the ordered predecessor (SHARD-v2 R43), which the
@@ -385,9 +370,6 @@ impl ClientAdmission {
         }
     }
 }
-
-/// The code an anchored request is refused with where only an ordinary transaction may anchor its receipt.
-pub const ANCHOR_UNSUPPORTED: &str = "rtdb.place/anchor-unsupported";
 
 /// Precedes an anchored request's canonical encoding, followed by its anchor place's 4 bytes. Its first byte, `0xff`,
 /// names wire type 7, which no protobuf key takes, so no `rtdb.tx.GuardedWrite` encoding begins with it.
@@ -637,7 +619,7 @@ impl GuardedWrite {
                 fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None,
                 publication_live_until: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
-                guard_opening: None, witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None,
+                witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None,
                 turn: Default::default(), unique_claims: None, closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None,
             }),
             request_digest: None,
@@ -1243,7 +1225,7 @@ pub const LINEARIZABLE: &str = "linearizable";
 pub const RELATIVE_VALID_TIME: &str = "transact.relative-valid-time";
 pub const COUNT_RANGE_CONSTRAINT: &str = "declare.constraint.count-range";
 pub const GROUPED_COUNT_CONSTRAINT: &str = "declare.constraint.grouped-count";
-use crate::transaction_api::{REQUIREMENT_FAILED, TIMED_TRANSACT, TRANSACT_REQUIRES};
+use crate::transaction_api::{TIMED_TRANSACT, TRANSACT_REQUIRES};
 
 #[derive(Clone, Copy)]
 pub struct WriteAuthority<'a> {

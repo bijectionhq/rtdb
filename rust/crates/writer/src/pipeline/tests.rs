@@ -4505,7 +4505,7 @@ async fn writer_handle_exposes_metadata_progress_callback_and_lifecycle_controls
 
 #[tokio::test]
 async fn retry_not_after_refuses_key_window_too_long_without_clamping_and_key_expired_unreceipted() {
-    use rtdb_tx::ledger::{KEY_EXPIRED, KEY_WINDOW_TOO_LONG};
+    use rtdb_tx::errors::{KEY_EXPIRED, KEY_WINDOW_TOO_LONG};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -4521,7 +4521,7 @@ async fn retry_not_after_refuses_key_window_too_long_without_clamping_and_key_ex
         not_after: Some(Timestamp(1_000_000 + 60_000_001)),
     };
     let err = writer.apply_transaction(&too_long).await.unwrap_err();
-    assert_eq!(err.code.name, KEY_WINDOW_TOO_LONG);
+    assert_eq!(err.code, KEY_WINDOW_TOO_LONG);
     assert_eq!(writer.db_log.head().await.unwrap(), head_before);
     assert!(writer.writes().tx_status(&too_long.key).await.is_err());
 
@@ -4532,7 +4532,7 @@ async fn retry_not_after_refuses_key_window_too_long_without_clamping_and_key_ex
         not_after: Some(Timestamp(1_000_000)),
     };
     let err = writer.apply_transaction(&expired).await.unwrap_err();
-    assert_eq!(err.code.name, KEY_EXPIRED);
+    assert_eq!(err.code, KEY_EXPIRED);
     assert_eq!(writer.db_log.head().await.unwrap(), head_before);
     assert!(writer.writes().tx_status(&expired.key).await.is_err());
 
@@ -4548,7 +4548,7 @@ async fn retry_not_after_refuses_key_window_too_long_without_clamping_and_key_ex
 
 #[tokio::test]
 async fn retry_ledger_checks_receipt_before_not_after_and_key_conflict_carries_durable_receipt() {
-    use rtdb_tx::ledger::KEY_CONFLICT;
+    use rtdb_tx::errors::IDEMPOTENCY_KEY;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -4582,7 +4582,7 @@ async fn retry_ledger_checks_receipt_before_not_after_and_key_conflict_carries_d
     let mut different = put(1, 1, "different-body");
     different.window.not_after = Some(Timestamp(4_000_000));
     let conflict = writer.apply_transaction(&different).await.unwrap_err();
-    assert_eq!(conflict.code.name, KEY_CONFLICT);
+    assert_eq!(conflict.code, IDEMPOTENCY_KEY);
     assert_eq!(conflict.context.get("receipt-position").and_then(|v| v.as_u64()), Some(decided.basis.position()));
     assert_eq!(
         conflict.context.get("receipt-system-time-micros").and_then(|v| v.as_i64()),

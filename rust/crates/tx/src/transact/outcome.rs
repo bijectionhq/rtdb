@@ -1119,7 +1119,7 @@ mod tests {
 
         let mut message = proto::TransactionRecord::decode(TransactionRecord::Tx(record(Vec::new(), Metadata::default())).encode().unwrap()).unwrap();
         message.request = None;
-        assert_eq!(TransactionRecord::decode(&message.encode_to_vec(), &rtdb_format::log_record::AlignedRecordFacts).unwrap_err().code.name, family::INVALID);
+        assert_eq!(TransactionRecord::decode(&message.encode_to_vec(), &rtdb_format::log_record::AlignedRecordFacts).unwrap_err().code, crate::errors::INVALID_FAMILY_RECORD);
     }
 
     #[test]

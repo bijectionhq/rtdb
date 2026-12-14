@@ -111,8 +111,9 @@ pub const RESERVATION_INVALID: Code = Code::new("rtdb.tx/reservation-invalid", K
 /// across failover, so a second redemption of the same conflict is refused and issues no turn. The first grant stands.
 pub const RESERVATION_REDEEMED: Code = Code::new("rtdb.tx/reservation-redeemed", Kind::Conflict(ConflictKind::Conflict));
 /// A reservation ticket, turn or deciding conflict from an incarnation an in-place restore ended (SHARD-v2 R60 §3, "Reservation
-/// book"): refused naming the restore's marker and cut, at every number of shards, before any receipt is replayed. A new
-/// conflict of the restored incarnation redeems fresh. Of the `CutUndone` kind, so the adapter answers it `Undone`.
+/// book"): refused naming the restore's marker and cut, at every number of shards, once no retained receipt of the same request
+/// replays; a surviving receipt replays first, spending no turn. A new conflict of the restored incarnation redeems fresh. Of the
+/// `CutUndone` kind, so the adapter answers it `Undone`.
 pub const RESERVATION_RESTORED: Code = Code::new("rtdb/reservation-restored", Kind::Conflict(ConflictKind::CutUndone));
 /// A reservation ticket or deciding conflict of a database a new database succeeded, a fork child or a home-loss successor
 /// (SHARD-v2 R60 §3): refused at the successor naming it and the cut it was born at. Of the `CutUndone` kind.

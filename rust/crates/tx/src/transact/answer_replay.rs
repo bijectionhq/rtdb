@@ -6,7 +6,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::Admission;
 use rtdb_fold_persisted::{head::HeadState, index::{IndexSections, Repair, SectionDerivation, repaired_sections_at}};
 use rtdb_index::section::SectionKey;
-use rtdb_typed::{model::Defined, read::AggregateReplay, recorded_answer::RecordedAnswer, submit::Branch};
+use rtdb_typed::{model::Defined, read::AggregateReplay, recorded_answer::RecordedAnswer};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::Result, hash::Digest, index_key::KeyRange, labels::ReaderScope, timestamp::Timestamp};
 
@@ -21,14 +21,6 @@ mod ranked;
 pub struct AnswerReplays {
     memory: Arc<MemoryBudget>,
     reads: Mutex<BTreeMap<(Vec<u8>, Digest), Read>>,
-    arm: Option<Mutex<ArmRead>>,
-}
-
-#[derive(Clone, Copy)]
-enum ArmRead {
-    Selecting,
-    Requested(Branch),
-    Loaded(Branch),
 }
 
 enum Read {
@@ -52,20 +44,7 @@ pub(super) struct Observation {
 
 impl AnswerReplays {
     pub fn new(memory: &Arc<MemoryBudget>) -> Self {
-        Self { memory: Arc::clone(memory), reads: Mutex::default(), arm: None }
-    }
-
-    pub(super) fn require_arm(&self, branch: Branch) -> Result<()> {
-        let Some(arm) = &self.arm else { return Ok(()) };
-        let mut arm = arm.lock().expect("decision arm read");
-        match *arm {
-            ArmRead::Selecting => *arm = ArmRead::Requested(branch),
-            ArmRead::Requested(requested) if requested == branch => {}
-            ArmRead::Loaded(loaded) if loaded == branch => return Ok(()),
-            ArmRead::Requested(_) | ArmRead::Loaded(_) =>
-                return Err(super::frame::order_error("The selected arm changed at the ordered predecessor")),
-        }
-        Err(super::db_writer::need_reads())
+        Self { memory: Arc::clone(memory), reads: Mutex::default() }
     }
 
     pub(super) fn request(&self, key: &(Vec<u8>, Digest), replay: impl FnOnce() -> Observation) -> Result<bool> {

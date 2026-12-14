@@ -119,7 +119,6 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             Some(Version(position)), adapter.work.as_ref(), adapter.generation_lease.as_ref().and_then(|lease| lease.at(census_moment?)),
             || fence_gate.judge(view.meta(), &adapter.fences.claims)) {
             Err(Refusal::ArmObservationsUnread(branch)) => {
-                if let Some(replays) = answer_replays { replays.require_arm(branch)?; }
                 predecessor.read_guards(adapter, submit.arm_observations(branch), assigned, answer_replays, BTreeSet::new())?;
                 predecessor.observed_arm = Some(branch);
             }

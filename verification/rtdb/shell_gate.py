@@ -2182,8 +2182,8 @@ class ShellTests(unittest.TestCase):
              ".filter(|branch| round.is_none_or(|round| round == GuardRound::Arm(*branch)))",
              (".filter(|_| true)",)),
             ("the judge waits for the selected arm's ordered evidence round (SHARD-v2 X2, R43)",
-             "ArmRead::Selecting => *arm = ArmRead::Requested(branch),",
-             ("ArmRead::Selecting => return Ok(()),",)),
+             "Read::Requested(_) => Err(super::db_writer::need_reads()),",
+             ("Read::Requested(_) => Ok(true),",)),
         ):
             self.check_rejected_replacements("shard-arm-observations", law, original, mutants)
 

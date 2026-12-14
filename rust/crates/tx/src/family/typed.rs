@@ -3,7 +3,7 @@
 //! writes and recorded results a submit frame carries.
 //!
 //! Every set travels ascending and every map in key order, so a value has one encoding; a decoder refuses a repeated
-//! member of a set or key of a map, and a value its type does not admit, with [`super::INVALID`].
+//! member of a set or key of a map, and a value its type does not admit, with [`INVALID_FAMILY_RECORD`](crate::errors::INVALID_FAMILY_RECORD).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -2033,7 +2033,7 @@ mod tests {
             place: Some(b"p".to_vec()), id: Some(b"a".to_vec()),
         })) }];
         for refused in [empty_window, twice, unknown_schema] {
-            assert_eq!(submit_of(Some(refused)).unwrap_err().code.name, super::super::INVALID);
+            assert_eq!(submit_of(Some(refused)).unwrap_err().code, crate::errors::INVALID_FAMILY_RECORD);
         }
     }
 
@@ -2049,7 +2049,7 @@ mod tests {
         let proto::Write { kind: Some(proto::write::Kind::EndExpiries(entries)) } = write(&ended) else { panic!("ended entries") };
         for expiries in [vec![7, -3], vec![7, 7], Vec::new()] {
             let refused = proto::Write { kind: Some(proto::write::Kind::EndExpiries(proto::write::EndExpiries { expiries, ..entries.clone() })) };
-            assert_eq!(write_of(refused).unwrap_err().code.name, super::super::INVALID);
+            assert_eq!(write_of(refused).unwrap_err().code, crate::errors::INVALID_FAMILY_RECORD);
         }
     }
 

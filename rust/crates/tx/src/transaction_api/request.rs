@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use {
     rtdb_value::{id::{EntityId, TableRef}, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
     rtdb_value::error::{Anomaly, Result},
-    crate::{transact::ValidTime, transaction_api::DEFINITION_AFTER_ROWS},
+    crate::{errors::DEFINITION_AFTER_ROWS, transact::ValidTime},
     rtdb_keys::claims::Claim,
 };
 
@@ -79,7 +79,7 @@ impl Branch {
     /// declarations apply before rows, so applying it would reorder the client's branch.
     pub fn declare(&mut self, table: TableRef, change: Declaration) -> Result<()> {
         if self.rows.iter().any(|row| row.table() == &table) {
-            return Err(Anomaly::from_code(crate::errors::DEFINITION_AFTER_ROWS, format!("Table {table} is declared after rows it was written")));
+            return Err(Anomaly::from_code(DEFINITION_AFTER_ROWS, format!("Table {table} is declared after rows it was written")));
         }
         self.declarations.push(Declare { table, change });
         Ok(())
@@ -172,7 +172,7 @@ mod tests {
         branch.declare(events.clone(), Declaration::Erasable).unwrap();
         branch.write(put(&events));
         branch.declare(other.clone(), Declaration::Erasable).unwrap();
-        assert_eq!(branch.declare(events.clone(), Declaration::Drop).unwrap_err().code.name, DEFINITION_AFTER_ROWS);
+        assert_eq!(branch.declare(events.clone(), Declaration::Drop).unwrap_err().code, DEFINITION_AFTER_ROWS);
         let (declarations, rows) = branch.into_parts();
         assert_eq!(declarations.iter().map(|declare| declare.table.clone()).collect::<Vec<_>>(), [events.clone(), other]);
         assert!(matches!(&rows[..], [RowWrite::Put { table, .. }] if *table == events));
