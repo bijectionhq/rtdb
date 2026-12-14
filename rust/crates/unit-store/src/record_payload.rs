@@ -145,17 +145,30 @@ impl RecordKeys {
 
     pub async fn seal(&self, address: FrameAddress, payload: &RecordPayload) -> Result<Bytes> {
         let name = record_object(self.database, address)?;
-        let publication = {
-            let mut active = self.publication.lock();
-            if active.assignments == RECORDS_PER_KEYRING {
-                active.keys = std::sync::Arc::new(crate::keyrings::PublicationKeys::new(self.keys.clone(), self.lineage));
-                active.assignments = 0;
+        for attempt in 0..2 {
+            let publication = {
+                let mut active = self.publication.lock();
+                if active.assignments == RECORDS_PER_KEYRING {
+                    active.keys = std::sync::Arc::new(crate::keyrings::PublicationKeys::new(self.keys.clone(), self.lineage));
+                    active.assignments = 0;
+                }
+                active.assignments += 1;
+                active.keys.clone()
+            };
+            let assigned = publication.assign(&name).await?;
+            match payload.seal(&assigned, assigned.seal, &name) {
+                Ok(bytes) => return Ok(bytes),
+                Err(error) if attempt == 0 && error.code == crate::errors::RECORD_KEY_LEASE => {
+                    let mut active = self.publication.lock();
+                    if std::sync::Arc::ptr_eq(&active.keys, &publication) {
+                        active.keys = std::sync::Arc::new(crate::keyrings::PublicationKeys::new(self.keys.clone(), self.lineage));
+                        active.assignments = 0;
+                    }
+                }
+                Err(error) => return Err(error),
             }
-            active.assignments += 1;
-            active.keys.clone()
-        };
-        let assigned = publication.assign(&name).await?;
-        payload.seal(&assigned, assigned.seal, &name)
+        }
+        unreachable!("record seal loop returns on the second attempt")
     }
 
     pub async fn stage_fork_filter(&self, address: FrameAddress, filter: &ForkFilter) -> Result<([u8; 32], Bytes)> {

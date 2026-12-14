@@ -287,6 +287,9 @@ fn inventory_kind(root: &Path, prefix: &ObjectKey) -> Result<Option<fs::FileType
         if components.peek().is_none() {
             return Ok(Some(kind));
         }
+        if kind.is_file() {
+            return Ok(None);
+        }
         if !kind.is_dir() {
             return Err(Error::InvalidKey(prefix.to_string()));
         }
@@ -461,16 +464,13 @@ impl BlobStore for FsBlobStore {
     ) -> Result<Bytes> {
         let root = Arc::clone(&self.root);
         let key = key.clone();
+        let caller = Arc::new(());
+        let worker = Arc::downgrade(&caller);
         self.io
             .run(ctx, move || {
                 let path = root.join(key.as_str());
-                let mut file = match File::open(&path) {
-                    Ok(file) => file,
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                        return Err(Error::MissingObject(key.to_string()));
-                    }
-                    Err(error) => return Err(Error::io(&path, error)),
-                };
+                let mut file = crate::member_directory::open_regular(&root, &key, &worker)?
+                    .ok_or_else(|| Error::MissingObject(key.to_string()))?;
                 let length = file.metadata().map_err(|error| Error::io(&path, error))?.len();
                 let Some(range) = range else {
                     let mut buf = Vec::with_capacity(usize::try_from(length).unwrap_or(0));

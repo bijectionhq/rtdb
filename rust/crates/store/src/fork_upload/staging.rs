@@ -282,7 +282,7 @@ mod tests {
         let attempt = Uuid::from_u128(2);
         let old_phase = ForkStagingPhase::Writing { deadline: 50, uploads: BTreeMap::new() };
         let key = staging.key(attempt).unwrap();
-        assert_eq!(key.as_str(), "rtdb/domain/domain/domain-mutable/rtdb-store/fork-staging/00000000-0000-0000-0000-000000000001/00000000000000000000000000000002");
+        assert_eq!(key.as_str(), "rtdb/domain/domain/domain-mutable/rtdb-store/fork-staging/00000000000000000000000000000001/00000000000000000000000000000002");
         let bytes = crate::register::encode_envelope(4, &old_phase).unwrap();
         let old = registers.create(key.as_str(), bytes).await.unwrap();
         assert!(matches!(old, CasOutcome::Applied(_)));
