@@ -42,9 +42,9 @@ async fn two_wakes_from_one_head_install_one_writer() {
 
     let rival = Arc::clone(&x.acts);
     hooked.before_seal(move || Box::pin(async move {
-        assert_eq!(rival.wake(db, false, SeatKind::Serving).await.expect("x wakes"), Outcome::Writing { db });
+        assert_eq!(rival.wake(db, rtdb_cell::lifecycle::acts::WakeBasis::Ordinary, SeatKind::Serving).await.expect("x wakes"), Outcome::Writing { db });
     }));
-    assert_eq!(y.wake(db, false).await.expect("y wakes"), Outcome::Redirect { writer: key(1) });
+    assert_eq!(y.wake(db).await.expect("y wakes"), Outcome::Redirect { writer: key(1) });
     let current = head(&x.log, db).await;
     assert!(matches!(current.value, Head::Hot { writer, .. } if writer == key(1)));
     assert_eq!(current.version, HeadVersion(2), "exactly one seal won");
@@ -119,7 +119,7 @@ async fn a_pool_move_rehomes_the_same_parked_head() {
     let y = logs.node(&registers, &storage, vec![b.clone(), a.clone()], "y", key(2));
     let name = DatabaseName::parse("n").unwrap();
     let db = created(&registers, &x, "n").await;
-    assert_eq!(x.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
 
     let (outcome, parked) = run_move(&registers, &x, &y, name, db, |_| {}).await.expect("move");
     assert!(matches!(
@@ -140,8 +140,8 @@ async fn a_pool_move_rehomes_the_same_parked_head() {
         registers.control_records().name(&b, "n").await.expect("name").and_then(|n| n.value.serving()),
         Some(db)
     );
-    assert_eq!(x.wake(db, false).await.expect("wake in A"), Outcome::Elsewhere { pool: b.clone() });
-    assert_eq!(y.wake(db, false).await.expect("wake in B"), Outcome::Writing { db });
+    assert_eq!(x.wake(db).await.expect("wake in A"), Outcome::Elsewhere { pool: b.clone() });
+    assert_eq!(y.wake(db).await.expect("wake in B"), Outcome::Writing { db });
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -157,7 +157,7 @@ async fn a_parked_move_with_a_forged_certificate_is_refused_before_adoption() {
     let x = logs.node(&registers, &storage, vec![a.clone(), b.clone()], "x", key(1));
     let y = logs.node_with_registers(&registers, &storage, vec![b.clone(), a.clone()], "y", key(2), forged.clone());
     let db = created(&registers, &x, "n").await;
-    assert_eq!(x.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
     x.seats.append_history_window(db, Duration::from_secs(60 * 60)).await.unwrap();
     let name = DatabaseName::parse("n").unwrap();
     let prepared = Arc::new(Mutex::new(None));
@@ -187,12 +187,12 @@ async fn a_wake_from_a_cold_head_with_a_forged_certificate_is_refused_before_its
     let forged = shared.as_writer(key(2));
     let y = node(&registers, &storage, vec![(p, forged.clone())], "y", key(2));
     let db = created(&registers, &x, "n").await;
-    assert_eq!(x.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
     x.acts.park(db).await.expect("park");
     let parked = head(&x.log, db).await;
     forged.forge(forged_minority);
 
-    assert_eq!(y.wake(db, false).await.unwrap_err().code.name, "rtdb/fence-certificate");
+    assert_eq!(y.wake(db).await.unwrap_err().code.name, "rtdb/fence-certificate");
     assert_eq!(head(&x.log, db).await, parked, "no CAS");
     assert!(y.seats.held(db).is_none());
 }
@@ -207,7 +207,7 @@ async fn a_drop_seals_end_and_reports_disposal() {
     let p = pool("p");
     let x = ScopedLogs::new().node(&registers, &storage, vec![p.clone()], "x", key(1));
     let db = created(&registers, &x, "n").await;
-    assert_eq!(x.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
 
     let name = DatabaseName::parse("n").unwrap();
     let record = DropRecord { unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, origin: Default::default() };
@@ -235,7 +235,7 @@ async fn a_drop_waits_while_an_instance_its_database_issued_stands() {
     let p = pool("p");
     let x = ScopedLogs::new().node(&registers, &storage, vec![p.clone()], "x", key(1));
     let db = created(&registers, &x, "n").await;
-    assert_eq!(x.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
     let store = storage.unit_store();
     let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
     let hold = HoldFence::hold(db.0, db.0, [2; 32], attempt, Default::default());
@@ -287,8 +287,8 @@ async fn a_redirect_uses_the_writer_without_modifying_the_membership_rank() {
     assert_eq!(resolved.candidates.iter().map(|candidate| candidate.key.node.as_str()).collect::<Vec<_>>(), vec!["x"]);
 
     advertise(&registers, &p, "y", key(2)).await;
-    assert_eq!(y.wake(db, false).await.expect("y wakes"), Outcome::Writing { db });
-    let answer = x.wake(db, false).await.expect("x answers");
+    assert_eq!(y.wake(db).await.expect("y wakes"), Outcome::Writing { db });
+    let answer = x.wake(db).await.expect("x answers");
     assert_eq!(answer, Outcome::Redirect { writer: key(2) });
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     let EdgeNext::To(writer) = edge.follow("n", &p, db, &answer, deadline).await.expect("follow") else {
@@ -315,6 +315,6 @@ async fn before_seal_hook_runs_once_per_seal() {
     hooked.before_seal(move || Box::pin(async move {
         flag.store(true, Ordering::SeqCst);
     }));
-    assert_eq!(x.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
     assert!(observed.load(Ordering::SeqCst));
 }

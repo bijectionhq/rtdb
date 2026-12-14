@@ -346,7 +346,7 @@ entity MembershipLog {
     -- An elected refresher with a current publication follows all listing pages independently of point reads.
     -- The listing has a deadline, and the census then settles each discovered key and every unlisted previously known key under its independent point-read deadline.
     -- A terminal list page cannot withdraw a previously admitted advertisement without settling the advertisement's exact key.
-    -- Writer silence for failover requires established absence.
+    -- A publication, cache or scan negative never establishes a named writer's absence; it only triggers the exact read of that writer's own advertisement key (rule NamedWriterAbsenceSettled).
     through: Integer
     checkpoint: Integer
     log_floor: Integer
@@ -397,6 +397,35 @@ rule FenceRecoveryPeerDispatched {
 
     ensures:
         frame.destination = peer
+}
+
+rule NamedWriterAbsenceSettled {
+    -- Only a settled read of the named writer's own advertisement key nominates a fence of another node's Hot writer.
+    -- The key is the node that the Hot genesis's CA-certified writer binding names, verified offline at the genesis issue time.
+    -- Without a verified binding the standing is Unknown: the genesis node alone is a redirect hint and decides nothing.
+    -- A publication, cache, scan or gossip negative only triggers the exact read, which is issued after it.
+    -- read_start is sampled on the membership lease clock as the read is issued.
+    -- The read settles strictly before both its key-read deadline and the caller deadline.
+    -- A certified miss, the matching writer's lease ending at or before read_start, or another writer key at that node is absence.
+    -- A matching lease live at read_start defeats the negative even if it ends while the read is in flight.
+    -- A failed, uncertified, malformed, denied or late read is Unknown, and Unknown nominates no fence.
+    -- The nomination names the database, Hot head version, segment, writer key and node.
+    -- A wake that locates a different head version or writer discards it and redirects, and the keeper seal compares the same version.
+    -- Demand wake, the awake timer and the receiving SealAbsent each resolve their own exact read.
+    -- The awake timer reevaluates this node's own head, redirects to a live writer and leaves an unresolved writer to its retry.
+    when: WriterAbsenceNominated(predecessor, binding_verified, read, settled_at, nomination)
+    requires: binding_verified
+        and read.node == predecessor.writer_node
+        and read.issued_after_candidate
+        and settled_at < read.key_deadline
+        and settled_at < read.caller_deadline
+        and (read.certified_miss
+            or read.writer_key != predecessor.writer
+            or read.expires_at <= read.read_start)
+
+    ensures:
+        nomination.version = predecessor.version
+        nomination.writer = predecessor.writer
 }
 
 rule WorkerJobPeerDispatched {

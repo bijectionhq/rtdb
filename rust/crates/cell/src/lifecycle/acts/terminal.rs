@@ -328,7 +328,7 @@ impl LifecycleActs {
         if let SealOutcome::Equivocated(_) = self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await? {
             return Err(quarantined_during("quarantine clearance"));
         }
-        self.wake_locked(db, tenancy, false, SeatKind::Serving, None).await?;
+        self.wake_locked(db, tenancy, &super::WakeBasis::Ordinary, SeatKind::Serving, None).await?;
         Ok(LifecycleOutcome::QuarantineCleared { database: db })
     }
 

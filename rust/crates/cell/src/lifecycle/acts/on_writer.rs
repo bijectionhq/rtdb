@@ -86,7 +86,7 @@ impl LifecycleActs {
             return Err(not_writing_here(db, Outcome::Gone));
         }
         let _permit = self.residency.admit_wake(db)?;
-        match self.wake_locked(db, tenancy, false, SeatKind::Serving, None).await? {
+        match self.wake_locked(db, tenancy, &super::WakeBasis::Ordinary, SeatKind::Serving, None).await? {
             Outcome::Writing { .. } => {}
             other => return Err(not_writing_here(db, other)),
         }

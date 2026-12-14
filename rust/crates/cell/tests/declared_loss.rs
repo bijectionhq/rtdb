@@ -233,7 +233,7 @@ fn a_declared_loss_leaves_the_database_turn_available_to_wake_while_waiting_quie
             let step = Duration::from_millis(20);
             assert!(tokio::time::timeout(step, &mut loss).await.is_err());
             assert_eq!(
-                tokio::time::timeout(step, acts.wake(db, false, SeatKind::Serving)).await.unwrap().unwrap(),
+                tokio::time::timeout(step, acts.wake(db, rtdb_cell::lifecycle::acts::WakeBasis::Ordinary, SeatKind::Serving)).await.unwrap().unwrap(),
                 Outcome::Redirect { writer: [1; 32] }
             );
             assert!(matches!(loss.await.unwrap(), LifecycleOutcome::Lost { successor: s, .. } if s == successor));

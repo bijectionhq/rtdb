@@ -463,7 +463,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     put_birth_root(objects.as_ref(), db.0, &birth, None).await.unwrap();
     from_db.create(birth.root).await.unwrap();
 
-    source.wake(db, false, SeatKind::Serving).await.unwrap();
+    source.wake(db, crate::lifecycle::acts::WakeBasis::Ordinary, SeatKind::Serving).await.unwrap();
     let seat = source_seats.held(db).unwrap();
     seat.writer().transact(put(1, 1, "first")).await.unwrap();
     seat.writer().transact(put(2, 2, "second")).await.unwrap();
@@ -474,7 +474,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let LifecycleOutcome::Suspended { cut, .. } = source.suspend(db, first, crate::due::DueSet::empty()).await.unwrap()
         else { panic!("expected a suspension"); };
     assert!(source_seats.held(db).is_none());
-    assert_eq!(source.wake(db, false, SeatKind::Serving).await.unwrap_err().code.name, rtdb_value::error::SUSPENDED);
+    assert_eq!(source.wake(db, crate::lifecycle::acts::WakeBasis::Ordinary, SeatKind::Serving).await.unwrap_err().code.name, rtdb_value::error::SUSPENDED);
     let expected = TerminalCut { position: cut.head_position, time_micros: cut.time_micros };
     let resume_order = rtdb_standing::ResumeOrder {
         key: rtdb_standing::ReceiptKey { issued_at_millis: 1, principal: "fixture".into(), key: "resume".into() },
@@ -517,12 +517,12 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let in_flight = access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap_err();
     assert_eq!(in_flight.code, rtdb_log::errors::MOVING);
     assert_eq!(in_flight.context.get("move-id").and_then(|value| value.as_str()), Some(stamp.destination.to_string().as_str()));
-    assert_eq!(source.wake(db, false, SeatKind::Erasure).await.unwrap_err().code, rtdb_log::errors::MOVING);
+    assert_eq!(source.wake(db, crate::lifecycle::acts::WakeBasis::Ordinary, SeatKind::Erasure).await.unwrap_err().code, rtdb_log::errors::MOVING);
     assert_eq!(access.serving_epoch(from.as_str(), db.0).await.err().unwrap().code, rtdb_log::errors::MOVING);
     assert_eq!(access.read(from.as_str(), db.0, None, None).await.err().unwrap().code, rtdb_log::errors::MOVING);
 
     assert!(matches!(destination.adopt(db, Some(&DatabaseName::parse("orders").unwrap()), from.clone(), &authority).await.unwrap(), LifecycleOutcome::Moved { .. }));
-    assert_eq!(destination.wake(db, false, SeatKind::Serving).await.unwrap_err().code, rtdb_log::errors::MOVING);
+    assert_eq!(destination.wake(db, crate::lifecycle::acts::WakeBasis::Ordinary, SeatKind::Serving).await.unwrap_err().code, rtdb_log::errors::MOVING);
     assert_eq!(records.publish_route_move(&cell_name, &from, db, &order).await.unwrap(), Some(stamp));
     source.mark_moved(db, Some(&DatabaseName::parse("orders").unwrap()), to.clone(), &authority).await.unwrap();
     let route = records.read_route(&cell_name, db).await.unwrap().unwrap().value;
@@ -533,7 +533,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     assert!(matches!(adopted.value, Head::Cold(..)));
     assert!(adopted.version > parked.version);
 
-    assert_eq!(destination.wake(db, false, SeatKind::Serving).await.unwrap_err().code.name, rtdb_value::error::SUSPENDED);
+    assert_eq!(destination.wake(db, crate::lifecycle::acts::WakeBasis::Ordinary, SeatKind::Serving).await.unwrap_err().code.name, rtdb_value::error::SUSPENDED);
     assert_eq!(to_db.head().await.unwrap(), adopted);
 
     assert!(matches!(

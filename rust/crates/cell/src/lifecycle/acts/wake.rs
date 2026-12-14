@@ -15,6 +15,7 @@ use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 
 use super::{LifecycleActs, SealOp, SealOutcome};
 use crate::decide::{self, Outcome, Place, Wake};
+use crate::membership::WriterAbsence;
 use crate::due::{Disposition, ReportPosition};
 use crate::lifecycle::{DispatchBudget, dispatch_unavailable};
 use crate::lifecycle::seats::{Reopening, Rolled, SeatKind, Seats, seat_grant, seat_kind, standing_floor};
@@ -30,13 +31,42 @@ pub struct Handed {
     pub last_writer: KeyDigest,
 }
 
+/// What a wake may seal over besides a parked head or this node's own `Hot` head.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WakeBasis {
+    /// Demand or maintenance: another node's `Hot` writer answers a redirect, and this node keeps the writer it holds.
+    Ordinary,
+    /// The awake timer's reevaluation: this node's writer that storage withdrew (a handoff whose successor never
+    /// sealed) is dropped and its `Hot` head sealed onward. Another node's `Hot` writer answers a redirect.
+    Reevaluate,
+    /// The prepared fork child's birth seat. No route publishes the child yet, so no client reaches an earlier
+    /// preparation's writer, and the seat seals onward over it.
+    UnpublishedChild,
+    /// A settled exact-key absence of the writer the checked `Hot` predecessor names. It seals over that exact
+    /// predecessor only: a changed head version or writer discards it, and the keeper compares the same version.
+    Absent(WriterAbsence),
+}
+
+impl WakeBasis {
+    fn drops_withdrawn(&self) -> bool { !matches!(self, Self::Ordinary) }
+
+    /// Whether this basis seals over the head at `version`, which `place` leaves to another node's writer.
+    fn takes_over(&self, version: u64, place: &Place) -> bool {
+        match (self, place) {
+            (Self::UnpublishedChild, _) => true,
+            (Self::Absent(absence), Place::Writer(writer)) => absence.names(version, *writer),
+            _ => false,
+        }
+    }
+}
+
 impl LifecycleActs {
     /// Seats this node's writer of `db` for `kind`, or answers where the request goes instead.
-    pub async fn wake(&self, db: Db, failover: bool, kind: SeatKind) -> Result<Outcome> {
+    pub async fn wake(&self, db: Db, basis: WakeBasis, kind: SeatKind) -> Result<Outcome> {
         let tenancy = self.residency.tenancy(db);
         let _permit = self.residency.admit_wake(db)?;
         let _turn = tenancy.lock_turn().await;
-        self.wake_locked(db, &tenancy, failover, kind, None).await
+        self.wake_locked(db, &tenancy, &basis, kind, None).await
     }
 
     /// Seats this successor over the exact fenced predecessor the old writer handed off.
@@ -44,7 +74,7 @@ impl LifecycleActs {
         let tenancy = self.residency.tenancy(db);
         let _permit = self.residency.admit_wake(db)?;
         let _turn = tenancy.lock_turn().await;
-        self.wake_locked(db, &tenancy, false, SeatKind::Serving, Some(handed)).await
+        self.wake_locked(db, &tenancy, &WakeBasis::Ordinary, SeatKind::Serving, Some(handed)).await
     }
 
     /// The writer's roll, under the turn: checked on every writer tick and after an append error. A teardown holds
@@ -79,9 +109,9 @@ impl LifecycleActs {
     }
 
     pub(super) async fn wake_locked(
-        &self, db: Db, tenancy: &Tenancy, failover: bool, kind: SeatKind, handed: Option<Handed>,
+        &self, db: Db, tenancy: &Tenancy, basis: &WakeBasis, kind: SeatKind, handed: Option<Handed>,
     ) -> Result<Outcome> {
-        if keeps_writer(tenancy, failover || handed.is_some()) {
+        if keeps_writer(tenancy, basis.drops_withdrawn() || handed.is_some()) {
             let (_, _, standing) = self.heads.read_standing(db).await?;
             standing.require_not_resuming()?;
             return Ok(Outcome::Writing { db });
@@ -94,7 +124,7 @@ impl LifecycleActs {
                 if handed.version != version || !hot {
                     return Err(Anomaly::from_code(HEAD_MOVED, "The handed-off Hot predecessor changed"));
                 }
-            } else if let Wake::Answer(outcome) = decide::wake(&place, failover) {
+            } else if let Wake::Answer(outcome) = decide::wake(&place, basis.takes_over(version, &place)) {
                 return Ok(outcome);
             }
             let (_, _, standing) = self.heads.read_standing(db).await?;
@@ -152,8 +182,8 @@ impl LifecycleActs {
     }
 }
 
-/// Whether a wake keeps the writer this node holds: a `failover` drops one storage withdrew on its own (an
-/// adapter handoff whose successor never sealed) and seals the head onward.
-fn keeps_writer(tenancy: &Tenancy, failover: bool) -> bool {
-    tenancy.held().is_some_and(|seated| decide::keeps_writer(failover, seated.seat.writer().status().handed_off))
+/// Whether a wake keeps the writer this node holds: one that `drops_withdrawn` drops a writer storage withdrew on
+/// its own (an adapter handoff whose successor never sealed) and seals the head onward.
+fn keeps_writer(tenancy: &Tenancy, drops_withdrawn: bool) -> bool {
+    tenancy.held().is_some_and(|seated| decide::keeps_writer(drops_withdrawn, seated.seat.writer().status().handed_off))
 }

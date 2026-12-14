@@ -25,7 +25,9 @@ use rtdb_writer::reclaim::DomainReclaim as _;
 use crate::decide::{Outcome, Place};
 use crate::due::{AfterErase, AppDue, DuePurpose, HoldFenceClose, RowDeadlineDue, ScopeJobDue};
 use crate::due_queue::SegmentSubject;
-use crate::lifecycle::acts::{Handed, LifecycleActs};
+use crate::lifecycle::DispatchBudget;
+use crate::lifecycle::acts::{Handed, LifecycleActs, WakeBasis};
+use crate::membership::{HotWriter, Membership, NamedWriter};
 use crate::lifecycle::seats::SeatKind;
 use crate::registers::Registers;
 use crate::residency::TenancyState;
@@ -478,6 +480,8 @@ pub struct NodeDueParts {
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
     pub log: PoolLog,
     pub work: Arc<dyn PoolDueWork>,
+    /// The membership lease clock the awake timer's exact writer read samples.
+    pub wall: Arc<dyn WallClock>,
     /// Where a claimed `register_disposal` invitation's registers are disposed: the control process
     /// ([`super::ControlRegisterDisposal`]), whose role holds the cell-scope deletes a node's does not.
     pub disposal: Arc<dyn RegisterDisposal>,
@@ -492,6 +496,7 @@ pub struct NodeDueExecutor {
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
     log: PoolLog,
     work: Arc<dyn PoolDueWork>,
+    wall: Arc<dyn WallClock>,
     disposal: Arc<dyn RegisterDisposal>,
 }
 
@@ -505,6 +510,7 @@ impl NodeDueExecutor {
             memory: parts.memory,
             log: parts.log,
             work: parts.work,
+            wall: parts.wall,
             disposal: parts.disposal,
         }
     }
@@ -535,6 +541,26 @@ impl NodeDueExecutor {
                 }
             }
         }
+    }
+
+    /// The awake timer's basis for `db`'s `Hot` head. This node's own head is reevaluated. Another node's writer is
+    /// fenced only after its exact advertisement, chosen by the genesis's verified writer binding, settles absent. A
+    /// live writer is reevaluated and its wake redirects. An unresolved writer leaves the due to its retry.
+    async fn awake_basis(&self, db: Db) -> Result<Option<WakeBasis>> {
+        let Some((_, Place::Writer(_))) = self.acts.heads().locate(db).await? else { return Ok(Some(WakeBasis::Reevaluate)) };
+        let log = self.log.database(db.0);
+        let head = log.head().await.map_err(log_error)?;
+        let Some(subject) = HotWriter::bound(&log, &head) else { return Ok(None) };
+        let records = self.registers.control_records();
+        let deadline = DispatchBudget::standard().deadline();
+        Ok(match Membership::exact_writer_standing(&records, &self.cell, &self.pool, subject, self.wall.as_ref(), deadline).await {
+            NamedWriter::Absent(absence) => {
+                absence.trace_nomination();
+                Some(WakeBasis::Absent(absence))
+            }
+            NamedWriter::Live => Some(WakeBasis::Reevaluate),
+            NamedWriter::Unknown => None,
+        })
     }
 
     async fn park_if_held(&self, db: Db) -> Result<bool> {
@@ -573,7 +599,7 @@ impl NodeDueExecutor {
             HeadFireState::Hot | HeadFireState::Cold | HeadFireState::Suspended => {}
         }
         if self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_none() {
-            let _ = self.acts.wake(issuer, false, SeatKind::Erasure).await?;
+            let _ = self.acts.wake(issuer, WakeBasis::Ordinary, SeatKind::Erasure).await?;
         }
         let ran = self.work.after_erase(issuer, after).await;
         let transient = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_some_and(|seated| seated.transient_erase());
@@ -601,7 +627,7 @@ impl NodeDueExecutor {
         }
         let acts = &self.acts;
         if acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_none() {
-            acts.wake(issuer, false, SeatKind::Erasure).await?;
+            acts.wake(issuer, WakeBasis::Ordinary, SeatKind::Erasure).await?;
         }
         let ran = self.work.hold_fence_close(due).await;
         let transient = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_some_and(|seated| seated.transient_erase());
@@ -687,7 +713,7 @@ impl DueExecutor for NodeDueExecutor {
             return Ok(());
         }
         if self.park_if_held(db).await? {
-            let _ = self.acts.wake(db, false, SeatKind::Serving).await?;
+            let _ = self.acts.wake(db, WakeBasis::Ordinary, SeatKind::Serving).await?;
         }
         Ok(())
     }
@@ -792,12 +818,15 @@ impl DueExecutor for NodeDueExecutor {
                 }
             }
             DuePurpose::Awake { .. } => match self.classify_head(db).await? {
-                HeadFireState::Hot => match self.acts.wake(db, true, SeatKind::Serving).await? {
-                    Outcome::Writing { .. } | Outcome::Redirect { .. } | Outcome::Done | Outcome::Created { .. } => {
-                        Ok(FireOutcome::Done)
+                HeadFireState::Hot => {
+                    let Some(basis) = self.awake_basis(db).await? else { return Ok(FireOutcome::NotYet) };
+                    match self.acts.wake(db, basis, SeatKind::Serving).await? {
+                        Outcome::Writing { .. } | Outcome::Redirect { .. } | Outcome::Done | Outcome::Created { .. } => {
+                            Ok(FireOutcome::Done)
+                        }
+                        Outcome::Gone | Outcome::Elsewhere { .. } => Ok(FireOutcome::Superseded),
                     }
-                    Outcome::Gone | Outcome::Elsewhere { .. } => Ok(FireOutcome::Superseded),
-                },
+                }
                 HeadFireState::Cold
                 | HeadFireState::Suspended
                 | HeadFireState::EndDropped
@@ -806,7 +835,7 @@ impl DueExecutor for NodeDueExecutor {
             },
             DuePurpose::Sweep { .. } => match self.classify_head(db).await? {
                 HeadFireState::Hot | HeadFireState::Cold => {
-                    match self.acts.wake(db, false, SeatKind::Serving).await? {
+                    match self.acts.wake(db, WakeBasis::Ordinary, SeatKind::Serving).await? {
                         Outcome::Writing { db } => {
                             self.work.reclaim(db).await?;
                             Ok(FireOutcome::Done)
@@ -822,7 +851,7 @@ impl DueExecutor for NodeDueExecutor {
                 }
             },
             DuePurpose::RowExpiry { .. } => match self.classify_head(db).await? {
-                HeadFireState::Cold => match self.acts.wake(db, false, SeatKind::Serving).await? {
+                HeadFireState::Cold => match self.acts.wake(db, WakeBasis::Ordinary, SeatKind::Serving).await? {
                     Outcome::Writing { .. } | Outcome::Redirect { .. } => Ok(FireOutcome::Done),
                     Outcome::Done | Outcome::Created { .. } | Outcome::Gone | Outcome::Elsewhere { .. } => Ok(FireOutcome::Superseded),
                 },

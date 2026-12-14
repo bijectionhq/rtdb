@@ -18,6 +18,14 @@ The receiver authenticates the same-pool source key and seats over that exact Ho
 An intervening annex edit invalidates the selection at the keeper compare.
 Handoff and maintenance carry the exact selected writer evidence into the framed dial, which checks the certificate and the earlier lease or publication cutoff before releasing the request.
 A maintenance redirect must still name the Membership candidate for the writer in the current Home head.
+Recovery fences another node's Hot writer only on `Membership`'s settled named-writer absence.
+`HotWriter::bound` takes the writer's node from the Hot genesis only after its CA-certified writer binding verifies, and that node names the one advertisement key that decides.
+A publication or scan negative only triggers that exact read, which samples its start on the lease clock and must settle strictly before the key-read and caller deadlines.
+A certified miss, a matching lease that ended at or before the read start, or another writer key at that node yields the sealed `WriterAbsence`, naming the database, head version, segment, writer and node.
+A failed, uncertified or late read is `Unknown`, and `Unknown` never nominates a fence.
+A demand wake passes the absence as `WakeBasis::Absent`, which seals only over the exact head version and writer it names; the keeper seal compares the same version.
+The awake timer reevaluates this node's own head, redirects to a live writer, and leaves an unresolved writer to its retry.
+The pool-side `SealAbsent` receiver resolves the same exact read for its observed predecessor before sealing.
 A writer adapter relay and a claimed scope job also carry that candidate through TLS and require its lease and any publication to remain fresh before sending.
 An admitted follower relay carries its selected rank entry through TLS and releases the adapter opening only to the same cell, pool, node and follower role while the lease and publication remain fresh.
 Fence recovery sends pool-ranked and writer-specific requests using the selected publication's writer evidence, whose lease and refresh deadline are checked after TLS.

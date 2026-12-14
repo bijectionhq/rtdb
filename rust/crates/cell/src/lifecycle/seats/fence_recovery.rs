@@ -5,7 +5,8 @@ use rtdb_typed::fence::{FenceNamespace, FenceRegister};
 
 use crate::fences::registers_unavailable;
 use crate::fences::rebuild::peer::{FenceRecoveryAnswer, FenceRecoveryRequest, LedgerScan, SCAN_PAGE, StampScan};
-use crate::membership::{MemberStatus, Membership};
+use crate::lifecycle::DispatchBudget;
+use crate::membership::{HotWriter, Membership, NamedWriter};
 
 use super::*;
 
@@ -34,14 +35,17 @@ impl Seats {
             SealAbsent { database, epoch } => {
                 let db = Db(database.uuid());
                 let observed = self.observe(db).await?.ok_or_else(registers_unavailable)?;
-                let Head::Hot { genesis, .. } = &observed.head.value else { return Err(registers_unavailable()) };
-                let view = Membership::published(&self.records, self.pool()).await?.ok_or_else(registers_unavailable)?;
-                if observed.writer_epoch != epoch
-                    || !matches!(view.by_writer_key(genesis.writer, crate::wall_millis(wall)), MemberStatus::Absent)
-                {
+                if observed.writer_epoch != epoch { return Err(registers_unavailable()); }
+                let subject = HotWriter::bound(&self.log(db), &observed.head).ok_or_else(registers_unavailable)?;
+                let deadline = DispatchBudget::standard().deadline();
+                let NamedWriter::Absent(absence) =
+                    Membership::exact_writer_standing(&self.records, &self.cell, self.pool(), subject, wall, deadline).await
+                else {
                     return Err(registers_unavailable());
-                }
-                let sealed = self.seal_hot(db, super::SeatPredecessor::Wake(observed.head.version), None).await?.map_err(log_error)?.into_head();
+                };
+                absence.trace_nomination();
+                let predecessor = HeadVersion(absence.subject().version());
+                let sealed = self.seal_hot(db, super::SeatPredecessor::Wake(predecessor), None).await?.map_err(log_error)?.into_head();
                 Ok(FenceRecoveryAnswer::Through(sealed.value.recorded()))
             }
             Ledger { database, namespace, through, after } => {

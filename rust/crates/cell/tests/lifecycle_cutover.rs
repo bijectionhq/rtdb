@@ -1230,6 +1230,7 @@ fn due_harness_on(registers: rtdb_cell::registers::Registers) -> DueHarness {
         memory: rtdb_budget::memory::MemoryBudget::new(1 << 20),
         log: test_pool_log(),
         work: work.clone(),
+        wall: rtdb_effects::system::wall(),
         disposal: Arc::new(NoControlProcess),
     }));
     let runner = Arc::new(rtdb_cell::due_runner::DueRunner::new(rtdb_cell::due_runner::DueRunnerParts {

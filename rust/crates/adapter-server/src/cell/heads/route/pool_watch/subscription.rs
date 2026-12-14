@@ -386,7 +386,7 @@ mod tests {
         let control = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap();
         registers.control_records().create_founder_authority(cell, db, &pool, StaleWorkBound::Undeclared, &control).await.unwrap();
         assert_eq!(host.create(db, "orders", rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap(), db);
-        assert!(matches!(host.wake(db, false).await.unwrap(), Outcome::Writing { .. }));
+        assert!(matches!(host.wake(db).await.unwrap(), Outcome::Writing { .. }));
         let database_id = Bytes::copy_from_slice(db.0.as_bytes());
         let LifecycleReadAnswer::Head(Some(view)) = host.acts.read(LifecycleRead::Head { db }).await.unwrap()
             else { panic!("expected head view") };

@@ -177,23 +177,24 @@ pub fn unbound(current: Option<&Versioned<Head>>) -> Unbound {
 pub enum Wake {
     /// Nothing to seal: answer this.
     Answer(Outcome),
-    /// Seal the head to `Hot{me}`: a wake of a parked head, a takeover with `failover`, or a self-seal.
+    /// Seal the head to `Hot{me}`: a wake of a parked head, a takeover the wake's basis admits, or a self-seal.
     Seal,
 }
 
-pub fn wake(place: &Place, failover: bool) -> Wake {
+/// `takes_over` is whether the wake's basis admits sealing over this exact head of another node's writer.
+pub fn wake(place: &Place, takes_over: bool) -> Wake {
     match place {
         Place::Ended { moved: Some(pool) } => Wake::Answer(Outcome::Elsewhere { pool: pool.clone() }),
         // Dropped, or a declared loss, whose successor is a new database of this pool that the name binds.
         Place::Ended { moved: None } => Wake::Answer(Outcome::Gone),
-        Place::Writer(writer) if !failover => Wake::Answer(Outcome::Redirect { writer: *writer }),
+        Place::Writer(writer) if !takes_over => Wake::Answer(Outcome::Redirect { writer: *writer }),
         _ => Wake::Seal,
     }
 }
 
 /// Whether a wake keeps the writer this node holds. A takeover or the `awake` timer drops one storage withdrew on its
 /// own (an adapter handoff whose successor never sealed), and seals the head onward like any `Hot{me}` with no writer.
-pub fn keeps_writer(failover: bool, withdrawn: bool) -> bool { !(failover && withdrawn) }
+pub fn keeps_writer(drops_withdrawn: bool, withdrawn: bool) -> bool { !(drops_withdrawn && withdrawn) }
 
 /// What a wake does after the log refused its seal.
 #[derive(Clone, Debug, PartialEq, Eq)]

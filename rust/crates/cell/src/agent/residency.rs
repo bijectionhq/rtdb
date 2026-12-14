@@ -1,6 +1,6 @@
 use std::{sync::{Arc, Weak, atomic::{AtomicU64, Ordering}}, time::Duration};
 
-use logkeeper_contract::{Head, HeadVersion, KeyDigest, Versioned};
+use logkeeper_contract::{Head, HeadVersion, KeyDigest};
 use rtdb_identity::Standing;
 use rtdb_log::{PoolLog, log_error};
 use rtdb_store::register::Db;
@@ -21,9 +21,10 @@ use crate::{
     due_runner::MIN_TICK,
     lifecycle::{
         DispatchBudget, dispatch_unavailable,
-        acts::{Handed, LifecycleActs},
+        acts::{Handed, LifecycleActs, WakeBasis},
         seats::{Reopening, Rolled, SeatKind, Seats, erase_only_refusal},
     },
+    membership::{HotWriter, NamedWriter},
     peer::{Verdict, catalog_name},
     seat::Seat,
 };
@@ -199,8 +200,8 @@ impl NodeServing {
         if self.presence.is_draining() || !self.standing.borrow().may_hold() { return Ok((Verdict::Redirect { to: None }, None)); }
         if let Some(verdict) = self.held_verdict(db_id, kind, budget).await { return verdict; }
 
-        let failover = self.writer_silent(db, budget).await;
-        let activation = if failover { Activation::Failover } else { Activation::Wake };
+        let basis = self.wake_basis(db, budget).await;
+        let activation = if matches!(basis, WakeBasis::Absent(_)) { Activation::Failover } else { Activation::Wake };
         let admitted = match budget.run(self.admit(activation, db)).await.ok_or_else(dispatch_unavailable)? {
             Ok(admitted) => admitted,
             Err(cause) => return Ok((Verdict::Overloaded { dim: cause.dimension().into() }, None)),
@@ -210,7 +211,7 @@ impl NodeServing {
             WakeKind::Demand => SeatKind::Serving,
         };
         if budget.expired() { return Err(dispatch_unavailable()); }
-        let outcome = self.acts.wake(db, failover, seat).await;
+        let outcome = self.acts.wake(db, basis, seat).await;
         let answer = self.serving(db, kind, outcome, budget).await;
         drop(admitted);
         answer
@@ -329,14 +330,23 @@ impl NodeServing {
         })
     }
 
-    /// Whether `db`'s head names a writer that no unexpired member of the pool advertises: a failover candidate. The
-    /// keepers decide (S1): a writer that is in fact alive refuses the fence, and the wake answers a redirect.
-    async fn writer_silent(&self, db: Db, budget: DispatchBudget) -> bool {
-        let writer = match budget.run(async { self.log().database(db.0).head().await }).await {
-            Some(Ok(Versioned { value: Head::Hot { writer, .. }, .. })) if writer != self.seats.me() => writer,
-            _ => return false,
+    /// The wake's basis. When `db`'s checked head is `Hot` for another node's writer, Membership resolves that exact
+    /// writer, bound to its node by the genesis's verified writer binding, and only its settled absence lets the wake
+    /// fence it. The keepers then compare the same head version. A live or unresolved writer gets a redirect.
+    async fn wake_basis(&self, db: Db, budget: DispatchBudget) -> WakeBasis {
+        let log = self.log().database(db.0);
+        let head = match budget.run(log.head()).await {
+            Some(Ok(head)) if matches!(&head.value, Head::Hot { writer, .. } if *writer != self.seats.me()) => head,
+            _ => return WakeBasis::Ordinary,
         };
-        self.presence.writer_absent(writer, budget).await
+        let Some(subject) = HotWriter::bound(&log, &head) else { return WakeBasis::Ordinary };
+        match self.presence.writer_standing(self.seats.cell(), subject, budget).await {
+            NamedWriter::Absent(absence) => {
+                absence.trace_nomination();
+                WakeBasis::Absent(absence)
+            }
+            NamedWriter::Live | NamedWriter::Unknown => WakeBasis::Ordinary,
+        }
     }
 
     /// Node admission over the node's budgets (`admission::decide`): a recovery queues where a wake refuses.

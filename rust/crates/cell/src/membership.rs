@@ -55,6 +55,97 @@ pub enum HomeWriter {
     Unknown,
 }
 
+/// The writer a checked `Hot` head names at its exact version, with the node its own CA-certified writer binding
+/// (Logkeeper `WriterBinding`, verified offline) binds its key to: the one authenticated way to choose the
+/// writer's advertisement key. The genesis node is otherwise only a redirect hint.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HotWriter {
+    db: logkeeper_contract::DbRef,
+    version: u64,
+    segment: logkeeper_contract::SegmentId,
+    writer: logkeeper_contract::KeyDigest,
+    node: NodeId,
+}
+
+impl HotWriter {
+    /// `None` unless `head` is `log`'s database `Hot` in its own pool and its genesis's writer binding verifies.
+    pub(crate) fn bound(log: &rtdb_log::DatabaseLog, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>) -> Option<Self> {
+        let logkeeper_contract::Head::Hot { segment, writer, genesis } = &head.value else { return None };
+        if head.pool != log.db.pool || genesis.db != log.db || genesis.writer != *writer
+            || !genesis.verify_writer_binding(log.verifier.as_ref())
+        {
+            return None;
+        }
+        let node = names::NodeId::new(uuid::Uuid::from_u128(genesis.writer_node.0)).ok()?;
+        Some(Self { db: log.db.clone(), version: head.version.0, segment: *segment, writer: *writer, node: NodeId::new(node.to_string()) })
+    }
+
+    pub(crate) fn version(&self) -> u64 { self.version }
+
+    #[cfg(test)]
+    pub(crate) fn named(
+        db: logkeeper_contract::DbRef, version: u64, segment: logkeeper_contract::SegmentId,
+        writer: logkeeper_contract::KeyDigest, node: NodeId,
+    ) -> Self {
+        Self { db, version, segment, writer, node }
+    }
+}
+
+/// The standing of the exact writer a checked `Hot` predecessor names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NamedWriter {
+    /// Its advertisement shows it live: no recovery consequence.
+    Live,
+    /// A settled read of its own advertisement key rules it out.
+    Absent(WriterAbsence),
+    /// Neither. Never nominates a fence.
+    Unknown,
+}
+
+/// A settled negative for the writer of one exact `Hot` predecessor, from a read of that writer's own advertisement
+/// key issued after the candidate negative and settled strictly before the key-read and caller deadlines. Only
+/// [`Membership`] constructs it, and it names the database, head version, segment, writer key and node it covers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WriterAbsence {
+    subject: HotWriter,
+    read_start: Millis,
+    settled: ExactNegative,
+}
+
+/// What the exact advertisement read returned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ExactNegative {
+    /// A miss the provider's tagged-absence guarantee certifies.
+    CertifiedMiss,
+    /// The writer's advertisement, whose lease ended at or before the read started.
+    Expired,
+    /// The node advertises another writer key.
+    OtherWriter,
+}
+
+impl WriterAbsence {
+    /// Whether this evidence covers the `Hot` predecessor at `version` written by `writer`.
+    pub(crate) fn names(&self, version: u64, writer: logkeeper_contract::KeyDigest) -> bool {
+        self.subject.version == version && self.subject.writer == writer
+    }
+
+    pub(crate) fn subject(&self) -> &HotWriter { &self.subject }
+
+    /// Records the nomination this evidence supports, before the keeper transition decides it.
+    pub(crate) fn trace_nomination(&self) {
+        tracing::info!(
+            db = %self.subject.db.db.0, version = self.subject.version, segment = %self.subject.segment.0,
+            node = self.subject.node.as_str(), read_start = self.read_start, settled = ?self.settled,
+            "The exact writer advertisement settled absent; nominating its fence",
+        );
+    }
+
+    #[cfg(test)]
+    pub(crate) fn certified_miss(subject: HotWriter, read_start: Millis) -> Self {
+        Self { subject, read_start, settled: ExactNegative::CertifiedMiss }
+    }
+}
+
 /// A checked advertisement for a writer in an exact cell and pool.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WriterPeer {
@@ -661,6 +752,50 @@ impl Membership {
             return None;
         }
         WriterPeer::observed(cell, pool, &record, valid_before)
+    }
+
+    /// The standing of the writer `subject` names: a live candidate in the installed publication answers at once,
+    /// and any candidate negative goes to the writer's own advertisement key ([`Self::exact_writer_standing`]).
+    pub(crate) async fn writer_standing(
+        &self, records: &ControlRecords, cell: &Cell, pool: &Pool, subject: HotWriter, wall: &dyn WallClock,
+        deadline: tokio::time::Instant,
+    ) -> NamedWriter {
+        if let Some(view) = self.pool(pool)
+            && matches!(view.by_writer_key(subject.writer, crate::wall_millis(wall)), MemberStatus::Live(_))
+        {
+            return NamedWriter::Live;
+        }
+        Self::exact_writer_standing(records, cell, pool, subject, wall, deadline).await
+    }
+
+    /// The standing of the writer `subject` names, decided by one exact read of its own advertisement key, the key
+    /// its verified writer binding names. `read_start` is sampled on the lease clock as the read is issued. A
+    /// certified miss, a matching advertisement whose lease ended at or before `read_start`, or another writer
+    /// key at that node is absence. A matching lease live at `read_start` is live even if it ends during the read.
+    /// A failed, uncertified, malformed or late read, or one at or past either deadline, is unknown.
+    pub(crate) async fn exact_writer_standing(
+        records: &ControlRecords, cell: &Cell, pool: &Pool, subject: HotWriter, wall: &dyn WallClock,
+        deadline: tokio::time::Instant,
+    ) -> NamedWriter {
+        if subject.db.pool.name.as_str() != pool.as_str() || subject.db.cell.as_str() != cell.as_str() {
+            return NamedWriter::Unknown;
+        }
+        let issued = tokio::time::Instant::now();
+        let settle_by = deadline.min(issued + crate::records::MEMBER_READ_WITHIN);
+        if issued >= settle_by { return NamedWriter::Unknown; }
+        let read_start = crate::wall_millis(wall);
+        let read = tokio::time::timeout_at(settle_by, records.read_member_settled(pool, &subject.node)).await;
+        if tokio::time::Instant::now() >= settle_by { return NamedWriter::Unknown; }
+        let settled = match read {
+            Ok(Ok(crate::records::SettledMember::CertifiedMiss)) => ExactNegative::CertifiedMiss,
+            Ok(Ok(crate::records::SettledMember::Advertised(record))) => match record.writer_key() {
+                Some(key) if key == subject.writer && record.expires_at_millis > read_start => return NamedWriter::Live,
+                Some(key) if key == subject.writer => ExactNegative::Expired,
+                _ => ExactNegative::OtherWriter,
+            },
+            Ok(Err(_)) | Err(_) => return NamedWriter::Unknown,
+        };
+        NamedWriter::Absent(WriterAbsence { subject, read_start, settled })
     }
 
     pub(crate) fn published_writer_peer(
@@ -1517,6 +1652,69 @@ mod tests {
                 .await.unwrap(),
             HomeWriter::Unknown,
         ));
+    }
+
+    fn hot_writer(cell: &str, pool: &str, version: u64, writer: logkeeper_contract::KeyDigest, node: &NodeId) -> HotWriter {
+        let db = logkeeper_contract::DbRef {
+            cell: logkeeper_contract::CellId::new(cell).unwrap(),
+            pool: logkeeper_contract::PoolId::new(
+                logkeeper_contract::DomainId::new("domain").unwrap(), logkeeper_contract::PoolName::new(pool).unwrap(),
+            ),
+            db: logkeeper_contract::DbId(7),
+        };
+        HotWriter::named(db, version, logkeeper_contract::SegmentId(3), writer, node.clone())
+    }
+
+    #[tokio::test]
+    async fn the_writers_own_advertisement_key_settles_its_named_absence() {
+        let records = Registers::in_memory().control_records();
+        let (cell, pool) = (Cell::new("cell-a"), Pool::new("pool-a"));
+        let node = NodeId::new(names::NodeId::new(uuid::Uuid::from_u128(5)).unwrap().to_string());
+        let writer = [0xaa; 32];
+        let wall = rtdb_effects::manual::FixedWall::at_micros(150_000);
+        let deadline = || tokio::time::Instant::now() + HEARTBEAT;
+        let standing = |subject| Membership::exact_writer_standing(&records, &cell, &pool, subject, wall.as_ref(), deadline());
+        let subject = hot_writer("cell-a", "pool-a", 4, writer, &node);
+
+        let NamedWriter::Absent(miss) = standing(subject.clone()).await else { panic!("a certified miss is absence") };
+        assert!(miss.names(4, writer));
+        assert!(!miss.names(5, writer) && !miss.names(4, [0xbb; 32]));
+
+        advertise(&records, &pool, &node_record(node.as_str(), 151)).await;
+        assert_eq!(standing(subject.clone()).await, NamedWriter::Live);
+        advertise(&records, &pool, &node_record(node.as_str(), 150)).await;
+        assert!(matches!(standing(subject.clone()).await, NamedWriter::Absent(_)), "a lease ending at read start is expired");
+        let mut other = node_record(node.as_str(), 10_000);
+        let MemberRole::Node { writer_key, .. } = &mut other.role else { unreachable!() };
+        *writer_key = [0xbb; 32];
+        advertise(&records, &pool, &other).await;
+        assert!(matches!(standing(subject.clone()).await, NamedWriter::Absent(_)), "the node advertises another writer");
+
+        for foreign in [hot_writer("cell-b", "pool-a", 4, writer, &node), hot_writer("cell-a", "pool-b", 4, writer, &node)] {
+            assert_eq!(standing(foreign).await, NamedWriter::Unknown);
+        }
+        let expired = Membership::exact_writer_standing(
+            &records, &cell, &pool, subject, wall.as_ref(), tokio::time::Instant::now(),
+        ).await;
+        assert_eq!(expired, NamedWriter::Unknown, "a read at its caller cutoff settles nothing");
+    }
+
+    #[tokio::test]
+    async fn a_renewal_after_the_listed_lease_defeats_the_summary_negative() {
+        let records = Registers::in_memory().control_records();
+        let (cell, pool) = (Cell::new("cell-a"), Pool::new("pool-a"));
+        let node = NodeId::new(names::NodeId::new(uuid::Uuid::from_u128(5)).unwrap().to_string());
+        let listed = node_record(node.as_str(), 100);
+        let writer = listed.writer_key().unwrap();
+        let membership = Membership::default();
+        membership.replace(&pool, None, Some(view(2000, vec![listed])));
+        advertise(&records, &pool, &node_record(node.as_str(), 3050)).await;
+        let wall = rtdb_effects::manual::FixedWall::at_micros(150_000);
+        let deadline = tokio::time::Instant::now() + HEARTBEAT;
+
+        assert_eq!(membership.pool(&pool).unwrap().by_writer_key(writer, 150), MemberStatus::Absent);
+        let subject = hot_writer("cell-a", "pool-a", 4, writer, &node);
+        assert_eq!(membership.writer_standing(&records, &cell, &pool, subject, wall.as_ref(), deadline).await, NamedWriter::Live);
     }
 
     #[test]

@@ -363,7 +363,7 @@ mod verbs;
 mod wake;
 
 pub use birth::Created;
-pub use wake::Handed;
+pub use wake::{Handed, WakeBasis};
 
 pub struct LifecycleActs {
     cell: Cell,

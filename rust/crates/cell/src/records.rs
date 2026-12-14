@@ -71,7 +71,8 @@ pub const MAX_CURSOR_FIELD_BYTES: usize = rtdb_store::register::MAX_REGISTER_KEY
 
 /// Most member-record reads in flight at once while listing a pool's members.
 pub const MEMBER_READS: usize = 32;
-const MEMBER_READ_WITHIN: Duration = Duration::from_secs(5);
+/// How long one exact member-key read may take before it settles nothing.
+pub(crate) const MEMBER_READ_WITHIN: Duration = Duration::from_secs(5);
 
 /// An initial Create inspects at most this many member keys before waiting for a published view.
 const MEMBER_PAGE_LIMIT: NonZeroUsize = NonZeroUsize::new(128).unwrap();
@@ -730,6 +731,14 @@ impl MemberScanCoverage {
     }
 }
 
+/// One exact member-key read that settled.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum SettledMember {
+    Advertised(MemberRecord),
+    /// The provider certified that no advertisement is stored at the key.
+    CertifiedMiss,
+}
+
 pub(crate) enum MemberCensusRequest {
     Enumerate(Vec<NodeId>),
     Recover { owner: NodeId, prior: Vec<NodeId> },
@@ -1225,6 +1234,18 @@ impl ControlRecords {
             }
         }
         Ok(member)
+    }
+
+    /// Reads the data member's advertisement at its exact key. A miss counts only under the provider's
+    /// tagged-absence guarantee; an uncertified miss is an error, never an absence.
+    pub(crate) async fn read_member_settled(&self, pool: &Pool, node: &NodeId) -> Result<SettledMember> {
+        match self.read_member(pool, node).await? {
+            Some(tagged) => Ok(SettledMember::Advertised(tagged.value)),
+            None if self.store.space().certifies_tagged_absence() => Ok(SettledMember::CertifiedMiss),
+            None => Err(Anomaly::from_code(
+                crate::errors::MEMBERSHIP_LOG, "The register provider cannot establish the member's absence",
+            )),
+        }
     }
 
     async fn read_scanned_member(&self, pool: &Pool, node: NodeId) -> (NodeId, Result<Option<MemberRecord>>) {

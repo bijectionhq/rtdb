@@ -11546,8 +11546,8 @@ class ShellTests(unittest.TestCase):
              "if !self.work.after_erase_owed(issuer, after).await? {\n            return Ok(FireOutcome::Done);",
              ("if false {\n            return Ok(FireOutcome::Done);",)),
             ("a follow-up's own due wakes a cold or suspended owner, under a transient erase-only seat (SHARD-v2 R52, R53)",
-             "let _ = self.acts.wake(issuer, false, SeatKind::Erasure).await?;",
-             ("let _ = self.acts.wake(issuer, false, SeatKind::Serving).await?;", "")),
+             "let _ = self.acts.wake(issuer, WakeBasis::Ordinary, SeatKind::Erasure).await?;",
+             ("let _ = self.acts.wake(issuer, WakeBasis::Ordinary, SeatKind::Serving).await?;", "")),
             ("the due settles on the addressed issuer witness",
              "evidence.retired_routers(*after.database.as_bytes(),",
              ("evidence.retired_routers([0u8; 16],",)),
@@ -16534,17 +16534,47 @@ class ShellTests(unittest.TestCase):
     def test_fence_recovery_peer_rechecks_absence_and_ledger_marks(self):
         for law, original, mutant in (
             ("the pool seals only a positively absent observed writer epoch (R84 Appendix F R1)",
-             "view.by_writer_key(genesis.writer, crate::wall_millis(wall)), MemberStatus::Absent",
-             "view.by_writer_key(genesis.writer, crate::wall_millis(wall)), MemberStatus::Absent | MemberStatus::Unknown"),
+             "let NamedWriter::Absent(absence) =",
+             "let (NamedWriter::Absent(absence) | NamedWriter::Unknown) ="),
             ("the pool seals only a positively absent observed writer epoch (R84 Appendix F R1)",
-             "if observed.writer_epoch != epoch\n                    || !matches!",
-             "if !matches!"),
+             "if observed.writer_epoch != epoch { return Err(registers_unavailable()); }",
+             ""),
+            ("the pool seals only a positively absent observed writer epoch (R84 Appendix F R1)",
+             "let predecessor = HeadVersion(absence.subject().version());\n                let sealed = self.seal_hot(db, super::SeatPredecessor::Wake(predecessor)",
+             "let sealed = self.seal_hot(db, super::SeatPredecessor::Wake(observed.head.version)"),
             ("the pool opens a recovery ledger only after checking its namespace mark (R84 Appendix F R2)",
              "if !annex.lineage_stamps.contains(&namespace.0) { return Err(registers_unavailable()); }",
              ""),
             ("only cell control can relay recovery work to a pool (R84 Appendix F R1)",
              "Request::FenceRecovery(_) => !own.is_control() && peer.scope.is_control(),",
              "Request::FenceRecovery(_) => !own.is_control(),"),
+        ):
+            self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
+
+    def test_named_writer_absence_needs_its_bound_exact_key(self):
+        for law, original, mutant in (
+            ("a named writer's advertisement key comes only from its verified writer binding (PC-D37 N1)",
+             "|| !genesis.verify_writer_binding(log.verifier.as_ref())", ""),
+            ("a named writer's absence settles only from its own advertisement key strictly before both deadlines (PC-D37 R1)",
+             "if tokio::time::Instant::now() >= settle_by { return NamedWriter::Unknown; }", ""),
+            ("a named writer's absence settles only from its own advertisement key strictly before both deadlines (PC-D37 R1)",
+             "let settle_by = deadline.min(issued + crate::records::MEMBER_READ_WITHIN);",
+             "let settle_by = issued + crate::records::MEMBER_READ_WITHIN;"),
+            ("a matching lease live at read start defeats the negative and an unsettled read is unknown (PC-D37 R1)",
+             "record.expires_at_millis > read_start", "record.expires_at_millis > crate::wall_millis(wall)"),
+            ("an exact member miss counts only under the provider's tagged-absence guarantee",
+             "None if self.store.space().certifies_tagged_absence() => Ok(SettledMember::CertifiedMiss),",
+             "None => Ok(SettledMember::CertifiedMiss),"),
+            ("a wake seals over another node's writer only for the exact predecessor its absence names (PC-D37 slice 3)",
+             "(Self::Absent(absence), Place::Writer(writer)) => absence.names(version, *writer),",
+             "(Self::Absent(_), Place::Writer(_)) => true,"),
+            ("the wake compares the absence against the head version it located",
+             "basis.takes_over(version, &place)", "!matches!(basis, WakeBasis::Ordinary)"),
+            ("a demand wake fences another node's writer only on its settled exact absence (PC-D37 slice 3)",
+             "NamedWriter::Live | NamedWriter::Unknown => WakeBasis::Ordinary,",
+             "NamedWriter::Live => WakeBasis::Ordinary,\n            NamedWriter::Unknown => WakeBasis::Reevaluate,"),
+            ("the awake timer fences another node's writer only on its settled exact absence and retries an unresolved one (PC-D37 slice 3)",
+             "NamedWriter::Unknown => None,", "NamedWriter::Unknown => Some(WakeBasis::Reevaluate),"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 

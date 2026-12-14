@@ -820,4 +820,239 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - Qualify signed SQL apply and repair with `cargo test --locked -p rtdb-fold-persisted --lib index::sql::tests` and the existing embedded signed section controls with `cargo test --locked -p rtdb-typed-memory --lib memory::tests` in the qualification lane.
 
+## PC-D17 Wave 4 · historical keeper replay custody
+
+- Written and unrun: `cargo test --locked -p rtdb-host --lib keeper_owner_feed_replay_cannot_substitute_a_current_head_for_a_selected_transition`.
+- Rerun `cargo test --locked -p rtdb-pool-feed --lib continuous_changes_before_gap_are_delivered_first_then_reset` and `cargo test --locked -p rtdb-adapter-cell --lib pool_head_replay_delivers_the_changes_before_a_gap_as_more_then_refuses_only_the_lost_range`.
+- Qualify the `pool-feed` source controls for current-head substitution, selected history loss, bounded examination of excluded coordinates and original ceiling preservation.
+
+## PC-D5 Wave 4 · shared live and overlay source selection
+
+- Extended and unrun: `cargo test --locked -p rtdb-fold-persisted --lib a_staged_index_cannot_publish_or_activate_over_an_uncovered_live_prefix`.
+- At qualification, run `cargo test --locked -p rtdb-fold-persisted --lib a_partially_indexed_live_segment_repairs_before_the_read_nets_it`.
+- Written and unrun: the rebound `section-coverage` mutations for inclusive source boundaries, shared coverage and repair selection, and missing overlay evidence.
+## Erase B Wave 3 · founder declaration commissioning
+
+- Updated and unrun: `cargo test --locked -p rtdb-host --lib control_genesis_commissions_the_configured_id_and_refuses_a_replacement` asserts the selected birth has its signed undeclared bound, an exact commissioning replay keeps the declaration, and a conflicting identity has none.
+- Rerun the founder-authority commissioning source mutation in the final phase.
+
+## PC-D25 Wave 4 · typed transaction batches
+
+- Written and unrun: `cargo test --locked -p rtdb-tx --lib a_trust_batch_opens_its_exact_singleton_bytes_as_an_untimed_observation` and `cargo test --locked -p rtdb-tx --lib a_trust_batch_folds_the_scoped_observation_without_an_application_receipt`.
+- Updated and unrun: `cargo test --locked -p rtdb-tx --lib transaction_entries_use_one_schema_and_refuse_a_retired_descriptor`, `cargo test --locked -p rtdb-tx --lib transact::tests`, and `cargo test --locked -p rtdb-tx --lib decide::tests`.
+- Hosted qualification owes the writer's queue, deadline, append and recovery regressions around a trust observation next to application writes.
+
+## PC-D25 Wave 4 · current-only named pin framing
+
+- Written and unrun: `cargo test --locked -p rtdb-value --lib a_matching_identity_under_another_family_is_refused_before_the_schema_check` and `cargo test --locked -p rtdb-fold-persisted --lib a_cursorless_history_pin_requires_its_exact_current_descriptor`.
+- The named-pin replacement requirement still needs the witness-selected replacement qualification, including a signed pin held at the old exact cut and an unresolved original opening that blocks activation.
+## PC-D17 Wave 4 · indivisible row and Cell deliveries
+
+- Round 3 oversized-item regressions are written and unrun. Run `cargo test --locked -p rtdb-adapter-protocol --lib positioned_page_counts_a_fragmented_before_and_put_projection_once_at_byte_equality`, `cargo test --locked -p rtdb-adapter-protocol --lib hosted_changes_bound_count_and_bytes_inside_one_commit`, `cargo test --locked -p rtdb-adapter-server --lib positioned_change_reply_checks_delivery_count_and_shared_image_bytes`, and `cargo test --locked -p rtdb-adapter-cell --lib oversized_first_cell_change_is_alone_or_refused_at_its_keeper_position`.
+- Qualify exact-framed Data Changes with and without seals, unary PoolWatch, PoolHeadReplay and both WatchSession commands with an oversized first item and a following item.
+- Run the written change-feed and pool-feed packing and definite-refusal source mutations in qualification.
+- The new positioned refusal payloads are included in the unrun `cargo test --locked -p rtdb-adapter-protocol --lib every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_status`.
+
+- Qualify the updated `test_hosted_change_pages_check_fragment_limits_and_same_commit_progress` source controls.
+
+## Erase B Wave 3 · operator declaration entry
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib lowering_a_declared_bound_replays_its_typed_refusal_after_a_later_raise`, `cargo test --locked -p rtdb-wire --lib every_decision_leaf_round_trips_on_its_own_error_kind`, and `cargo test --locked -p rtdb-value --lib decision_leaves_keep_their_family_category_and_take_no_automatic_retry`.
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib founder_raise_requires_the_exact_revision_and_stamped_key_shape`.
+- Updated and unrun: `cargo test --locked -p rtdb-host --lib admin_create_provisions_the_kernel_only_on_the_commissioned_database` checks the same-cell mTLS operator read, exact repeat, successful raise and typed lowering over the peer channel.
+
+## PC-D5 Wave 4 · Watch diagnostic label
+
+- Written and unrun: `cargo test --locked -p rtdb-adapter-server --lib watch_selector_`.
+- Written and unrun: the Watch selector mutations in `section-coverage` for the label bounds, exact matching, cursor binding and validation before routing.
+- Qualify an empty-label Prepare and Watch on the hosted Data route across a same-cut publication, a stale cursor, and cancellation of the watched stage.
+
+## PC-D17 Wave 4 · filtered keeper prefix
+
+- Written and unrun: `cargo test --locked -p rtdb-pool-feed --lib filtered_keeper_prefix_advances_before_the_next_ranges_gap`.
+- Rerun the rebound `pool-feed` controls for publishing a settled empty prefix, distinguishing an idle watermark from progress, and leaving the lost range at its original cursor.
+
+## PC-D17 Wave 4 · pending keeper page cancellation
+
+- Written and unrun: `cargo test --locked -p rtdb-pool-feed --lib cancellation_releases_a_pending_keeper_page_read`.
+- Qualify cancellation during route discovery, Keeper page reads and expiry repair, and rerun the source controls for cancellation precedence and the held-wait resumption behavior.
+
+## PC-D17 Wave 4 · keeper rollover and keyed Repartition
+
+- Written and unrun: `cargo test --locked -p rtdb-pool-feed --lib sampled_keeper_split_or_merge_without_rollover_evidence_keeps_the_gap` and `cargo test --locked -p rtdb-row-deadlines --lib a_keyed_feed_guard_requires_resampling_after_a_repartition_split_or_merge`.
+- Qualify the adapter projection to `PoolHeadReplayHistoryLoss` over the authorized intersection, and the keyed Data interest refusal before releasing an old-layout page.
+
+## PC-D17 Wave 4 · stationary keeper page
+
+- Written and unrun: `cargo test --locked -p rtdb-pool-feed --lib examined_keeper_page_with_an_unchanged_cursor_refuses_once`.
+- Qualify the source control that rejects publishing examined-but-stationary work as More.
+
+## PC-D17 Wave 4 · ordered cursor pin
+
+- Extended and unrun after the SHARD round 3 ruling. Run `cargo test --locked -p rtdb-writer --lib a_cursor_pin_clamps_retention_at_its_acknowledged_commit_after_reseat` for retries below and at the raised floor, unchanged keeper position and fixed deadline, and lapse of both retries.
+
+- Qualify the `change-feed` source controls for refusing above-head acknowledgements and settling older eligible acknowledgements without a record after an intervening forward acknowledgement.
+
+## PC-D5 Wave 4 · catalog file section references
+
+- Extended and unrun: `cargo test --locked -p rtdb-maintenance --lib a_sidecar_publishes_all_runs_once_and_clears_the_file_failure` checks both advertised runs, wrong-projection and wrong-generation decoys, and equality at the generation boundary.
+- Updated and unrun: the hosted search fixtures open the same run selection as serving and compaction. Qualify `cargo test --locked -p rtdb-host --test search compaction_publishes_each_trie_with_its_signed_search_section` and `cargo test --locked -p rtdb-host --test search a_missing_signed_search_section_is_repaired_inside_the_capture`.
+- Written and unrun: the `ordered-packs` mutations for loss of either component of the run key, the `section-coverage` partial compaction input mutant, and the `pin-floor` generation equality and rebound missing-run controls.
+## Erase B Wave 3 · ordered binding references
+
+- Extended and unrun: `cargo test --locked -p rtdb-tx --lib a_publication_part_checks_condition_and_fallback_rows_against_its_cell` compares Submit, Stage descriptor and Stage custody over every binding intent in both arms and condition-created units.
+- Run `ShellTests.test_stage_registration_keeps_the_subject_and_cell_of_each_eligible_row` in the final mutation pass, including the missing descriptor reference and truncated carrier controls.
+## S3-R11 Q1 Wave 3 · typed row prefixes
+
+- Written and unrun in `fix(read): derive row visibility from the admitted prefix`: `cargo test --locked -p rtdb-fold-persisted --lib empty_applied_head_and_exact_read_the_whole_row_fold` and `cargo test --locked -p rtdb-fold-persisted --lib exact_prefix_on_a_timed_fold_only_caps_a_recorded_time`.
+- Qualify `cargo test --locked -p rtdb-cell --lib the_placed_handle_reports_the_writer_epoch_and_confirmed_basis` and the five existing Q1 Flight regressions in the `rtdb-host` `flight` target, including `cargo test --locked -p rtdb-host --test flight query_ticket_keeps_an_empty_cut_and_the_original_clock`.
+- Also qualify the reopened Session read, scoped Native read, and SQL side-index consumers of the typed selected cut alongside the Fold Persisted regressions. Run the `test_admitted_rows_keep_history_time_and_the_row_fold_boundary` source mutants in the shell selftest during qualification.
+
+## PC-D34 Wave 3 · original-key settlement after a speculative generation ends
+
+- Written and unrun: `cargo test --locked -p rtdb-writer --lib a_queued_` covers retained replay in a queued group and joining the pending decision before its append publishes.
+- Written and unrun: `cargo test --locked -p rtdb-writer --lib a_serial_submit_replays_an_applied_receipt_after_its_basis_ends`, `cargo test --locked -p rtdb-writer --lib a_basis_from_another_incarnation_takes_no_position_and_emits_no_decided`, and `cargo test --locked -p rtdb-writer --lib a_shared_writer_refuses_dedicated_turn_admission_only_after_receipt_comparison`.
+- Written or updated and unrun: `cargo test --locked -p rtdb-host --test flight a_data_submit_replays_an_ended_basis_without_a_published_snapshot`, `cargo test --locked -p rtdb-host --test flight a_speculative_submit_streams_decided_and_refuses_a_basis_from_before_erasure`, and `cargo test --locked -p rtdb-host --test flight a_speculative_erase_on_an_open_scoped_submit_stream_rechecks_suspension`.
+- Updated and unrun: `cargo test --locked -p rtdb-adapter-protocol --lib every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_status`.
+- Run `ShellTests.test_an_ended_submit_basis_cannot_preempt_original_key_settlement` and the rebound `adapter-erase`, `reservation-order`, `staged-publication` and `suspension` mutation controls in final qualification.
+
+## PC-D34 Wave 4 · private write candidates
+
+- Written and unrun. Run `cargo test --locked -p rtdb-writer --lib an_expired_reservation_leaves_the_published_prefix_and_footprints_intact` for lapse equality, no reserved key or footprint and same-generation reuse of the unallocated position.
+- Updated and unrun. Run `cargo test --locked -p rtdb-writer --lib withdrawing_an_observed_suffix_ends_its_generation`, `cargo test --locked -p rtdb-writer --lib witnessed_write_grant_advances_only_after_position_validation` and `cargo test --locked -p rtdb-writer --lib a_planned_entry_carries_its_grants_version_and_the_append_checks_its_position_holds_it`.
+- Run the written mutation controls in `group-commit`, `reservation-order`, `scoped-erase`, `window-pending`, `witnessed-assignment`, `funded-clock-range` and `timed-global` in the authorized qualification lane.
+
+## Erase B Wave 3 · founder declaration at birth
+
+- Written and unrun: `cargo test --locked -p rtdb-tx --lib a_declared_founder_bound_is_signed_at_the_initial_revision`.
+- Updated and unrun: `cargo test --locked -p rtdb-adapter-protocol --lib create_decodes_placement_and_preserves_wire_and_verb_refusals`, `cargo test --locked -p rtdb-host --lib hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read_its_birth`, `cargo test --locked -p rtdb-cell --lib birth_placement_peers_require_the_canonical_tenant_audience`, and `cargo test --locked -p rtdb-cell --lib a_loss_successor_reads_the_live_founder_bound_after_its_parent_is_disposed`.
+- Run the founder-authority mutation controls in the final phase and verify the Bijection hosted Create repin sends the original Store bound, including exact retry after a raise.
+
+## Land4 Wave 3 · Flight upload regressions
+
+- Updated and unrun: `cargo test --locked -p rtdb-grpc --lib flight_upload_` checks the independent LZ4 wire length and the nested descriptor-budget refusal.
+- Run `ShellTests.test_flight_upload_fixture_mutants` in the final source-mutation pass.
+## PC-D5 Wave 4 · maintenance stage time
+
+- Written and unrun: `cargo test --locked -p rtdb-tx --lib maintenance_stage_time_uses_the_folded_witness_and_the_ordered_successor` covers both operands of the R127 maximum, a regressing witness, exact expiry equality, and exhausted time.
+- Rerun `cargo test --locked -p rtdb-tx --lib only_a_detached_stage_without_a_retained_active_definition_can_retire` for legacy retirement using the shared deadline edge. Qualify planning and job construction against the same root after a Beacon and restore.
+- Written and unrun: `ShellTests.test_index_stage_time_excludes_process_time_and_raw_deadlines` covers wall time, both directions of raw deadline comparison, and the missing ordered successor.
+
+## PC-D5 Wave 4 · census moment name
+
+- Updated and unrun: `cargo test --locked -p rtdb-tx --lib an_aligned_record_round_trips_its_effects_receipt_and_admission` checks that the original field 7 preserves a census moment distinct from the receipt's system time.
+- Rerun the rebound admission, exact-before, funded-range and staged publication source controls during qualification.
+
+## Land4 Wave 3 · COPY FROM opening
+
+- Written and unrun: `cargo test --locked -p rtdb-host --test wire arrow_copy_` checks low decoder credit and structural truncation before submission, budget versus footer-error precedence, and bad UTF-8 settlement in autocommit and explicit transactions.
+- Updated and unrun: `cargo test --locked -p rtdb-pgwire --lib copy::tests` covers both file and stream opening, clean EOF, ignored post-EOS bytes and the optional spool header cache.
+- Rerun `cargo test --locked -p rtdb-format --lib complete_stream` and `ShellTests.test_copy_opening_mutants` at qualification.
+- pc-d37 pre-send fence-recovery authentication.
+  Run `cargo test --locked -p rtdb-cell --lib a_wrong_authenticated_member_receives_no_fence_recovery_frame` and qualify the wrong-peer mutation through the Control dispatcher.
+
+## Land4 Wave 3 · persisted-carrier freeze
+
+- Written and unrun: `cargo test --locked -p rtdb-tx --lib frozen_` checks the fence ID pins, standalone Stage clock, reaction withdrawal and redacted receipt bytes and refusals.
+- Updated and unrun: `cargo test --locked -p rtdb-tx --lib a_transaction_and_its_dedicated_turn_end_share_one_continuing_entry` and `cargo test --locked -p rtdb-tx --lib a_trust_batch_opens_its_exact_singleton_bytes_as_an_untimed_observation`.
+- The source-derived fixtures still need frozen-release execution and comparison with the future dispatch result. Run `ShellTests.test_persisted_carrier_freeze_mutants` in the final source-mutation pass.
+## Erase B Wave 3 · installation Create authority
+
+- Updated and unrun: `cargo test --locked -p rtdb-host installations_are_administered_through_the_lifecycle_desk_over_admin_grpc` checks the Admin lifecycle uses the Control placement port for Create while the pool desk still handles Delete.
+- Qualify installation Create on separate hosted Control and pool processes, including that Control choice of pool follows the member certificate and its committed founder entry opens at the birth writer.
+- pc-d37 Control roster projections and peer release.
+  Run `cargo test --locked -p rtdb-cell --lib control_resolution_reopens_the_exact_live_registration_at_expiry` and `cargo test --locked -p rtdb-cell --lib one_pool_commits_one_page_for_queued_intents_and_fences_the_old_incarnation`.
+  Qualify exact registration replay through the TLS handshake, the old and new Control contenders at the journal and class claim, and the corrupt roster and refresh-equality controls.
+
+## PC-D5 Wave 4 · census exclusion from index stage gates
+
+- Extended and unrun: `ShellTests.test_index_stage_time_excludes_process_time_and_raw_deadlines` now substitutes census time into the derivation, invitation and expiry replay gates. The mandatory static shell checks the live sources.
+- pc-d37 exact reads for retained census keys and direct lookup cutoff.
+  Run `cargo test --locked -p rtdb-cell --lib a_complete_listing_does_not_withdraw_an_unresolved_previously_known_member`, `cargo test --locked -p rtdb-cell --lib a_later_name_page_progresses_while_earlier_point_reads_stall`, and `cargo test --locked -p rtdb-cell --lib a_listing_timeout_preserves_exact_withdrawal_evidence`.
+  Qualify the membership source mutants and malformed-page cases, and exercise exact provider misses and an exact key read that settles at the caller or key deadline.
+
+- pc-d37 pool placement and balancing capacity.
+  Run `cargo test --locked -p rtdb-cell --lib placement_excludes_stale_and_saturated_views_and_weights_the_rest_by_free_capacity`, `cargo test --locked -p rtdb-cell --lib an_interrupted_census_still_supplies_positive_member_evidence`, and `cargo test --locked -p rtdb-cell --lib an_unreadable_advertisement_does_not_block_the_first_membership_view`.
+  Qualify the route-journal placement mutants, a pool crossing refresh equality between admission I/O and selection, and balancing against an enumerated partial census.
+- pc-d37 worker membership projection.
+  Run `cargo test --locked -p rtdb-cell --lib a_job_frame_requires_the_selected_worker_and_fresh_membership`.
+  Qualify the DNS endpoint with a substituted same-pool member and equality at the earlier lease or publication cutoff after TLS.
+- pc-d37 redirect and changed-address projection.
+  Run `cargo test --locked -p rtdb-cell --lib a_failed_dispatch_dial_reopens_the_same_live_writer_at_its_changed_address` and `cargo test --locked -p rtdb-cell --test lifecycle a_redirect_uses_the_writer_without_modifying_the_membership_rank`.
+
+## Land4 Wave 3 · retained trust admission
+
+- Written and unrun: `cargo test --locked -p rtdb-tx --lib schema_admission_tests` covers uncovered first use, the covered first-use versus exact-repeat counterexample with equal end maps, the adjacent floor, and rollback of a failed last fold.
+- Recheck `cargo test --locked -p rtdb-tx --lib log_entry::tests`, `cargo test --locked -p rtdb-log --lib segment_log::tests`, and `cargo test --locked -p rtdb-writer --lib record_protection::tests` after the replay-only opening change.
+- Qualify real keeper histories at physical floors 9 and 11. Check root publication, same-cell scope, unavailable basis refusal, cancellation during residency, and exact retry after a candidate failure.
+- Qualify crash and retry across an active floor advance and Park or Resume. For existing rolled boundaries without an exact protected checkpoint, the writer retains the segment. The full dispatch cut still needs a qualified way to prepare an exact checkpoint at those boundaries or replay an authenticated original interval from an earlier basis.
+- Run `ShellTests.test_retained_trust_predecessor_mutants` and the rebound frame, retention, suspension and ordered revocation controls in the final source-mutation pass.
+- pc-d37 exact authenticated data-peer admission.
+  Run `cargo test --locked -p rtdb-cell --lib data_peer_admission_rechecks_the_lease_when_the_exact_read_settles` and `cargo test --locked -p rtdb-host --test edge_ingress the_cell_resolves_local_names_and_admits_live_peer_nodes`.
+  Qualify the Node, Follower and Control ingress paths with a peer whose lease expires while its exact advertisement read is in flight.
+- pc-d37 publication refresh boundary.
+  Run `cargo test --locked -p rtdb-cell --lib snapshot_step_enforces_monotonicity_freshness_and_three_valued_lookups`, `cargo test --locked -p rtdb-cell --lib refresh_equality_expires_each_publication_projection_before_the_member_lease`, and `cargo test --locked -p rtdb-cell --lib the_envelope_is_unavailable_at_refresh_equality_until_the_next_publication`.
+  Qualify the membership source mutants, the Lean and Verus freshness bindings, the adapter PoolEnvelope Unavailable reply, and concurrent publication replacement.
+- pc-d37 exact Home writer peer admission.
+  Run `cargo test --locked -p rtdb-cell --lib home_writer_evidence_checks_the_exact_peer_and_expires_before_frame_release`, `cargo test --locked -p rtdb-cell --lib a_later_name_page_progresses_while_earlier_point_reads_stall` and `cargo test --locked -p rtdb-host --test cell idle_owner`.
+  Run `cargo test --locked -p rtdb-host --test cell a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner`.
+  Qualify the wrong-node, wrong-writer and refresh-equality controls at the owner opening and the local-advertisement versus remote-publication access boundary.
+- pc-d37 exact adapter handoff successor.
+  Run `cargo test --locked -p rtdb-cell --lib handoff_releases_the_pinned_frame_only_to_the_authenticated_rank_successor`.
+  Qualify the wrong-node, wrong-writer and refresh-equality controls for the outbound `SealHandoff` frame.
+- pc-d37 exact follower relay admission.
+  Run `cargo test --locked -p rtdb-cell --lib follower_relay_keeps_the_rank_prefix_and_refuses_expired_or_different_peers` and `cargo test --locked -p rtdb-host --test flight a_pool_read_is_relayed_to_its_follower_which_refuses_a_min_cut_it_has_not_applied`.
+  Run `cargo test --locked -p rtdb-host --test flight a_pool_head_read_obtains_a_remote_read_index_and_the_follower_answers_that_exact_cut`.
+  Qualify the post-TLS expiry and wrong follower role, node, cell and pool controls before adapter release.
+- pc-d37 recovery dispatch freshness.
+  Run `cargo test --locked -p rtdb-cell --lib ranked_recovery_peers_hold_the_original_publication_deadline`, `cargo test --locked -p rtdb-cell --lib home_writer_evidence_checks_the_exact_peer_and_expires_before_frame_release` and `cargo test --locked -p rtdb-cell --lib a_wrong_authenticated_member_receives_no_fence_recovery_frame`.
+  Qualify both outbound recovery paths with a delayed TLS handshake at publication and lease equality. The named-writer absence decision owes its own exact-advertisement controls when its authenticated binding is available.
+- pc-d37 recovery observation cutoff.
+  Run `cargo test --locked -p rtdb-cell --lib recovery_membership_reads_spend_the_same_caller_budget`.
+  Qualify a timeout during the Home census, a timeout on an enrollment continuation after a settled first page, and retry under the original rebuild identity.
+- pc-d37 Mover dispatch.
+  Run `cargo test --locked -p rtdb-cell --lib handoff_and_maintenance_frames_require_the_selected_live_writer`.
+  Qualify both Mover callers with a substituted same-pool member and equality at the selected lease and publication cutoffs after TLS.
+- pc-d37 cold dispatch and the caller deadline.
+  Run `cargo test --locked -p rtdb-cell --lib admitted_dispatch_uses_an_exact_advertisement_before_publication`, `cargo test --locked -p rtdb-cell --lib a_late_dispatch_waiter_can_start_a_fresh_probe_within_its_own_budget`, `cargo test --locked -p rtdb-cell --lib a_first_create_probes_while_preserving_a_stalled_summary_read`, `cargo test --locked -p rtdb-cell --lib membership_and_successive_retry_delays_spend_the_same_dispatch_budget` and `cargo test --locked -p rtdb-cell --lib a_lost_dispatch_reply_reopens_the_matching_original_receipt`.
+  Run `cargo test --locked -p rtdb-cell --test lifecycle a_redirect_uses_the_writer_without_modifying_the_membership_rank` and qualify mixed-schema waiters, cancellation of the last waiter, delayed authenticated handshakes and repeated retry replies under a partial remaining budget.
+- pc-d37 Control retirement admission order.
+  Run `cargo test --locked -p rtdb-host --lib control_retirement_refuses_the_same_unauthorized_order_before_membership` and `cargo test --locked -p rtdb-host --lib hosted_pool_retirement_orders_drain_and_close_through_control`.
+  Qualify root rotation and lease expiry during the live-member check before dispatching an authorized retirement.
+- pc-d37 remaining writer relay and idle-owner deadline.
+  Run `cargo test --locked -p rtdb-cell --lib a_wrong_authenticated_member_receives_no_fence_recovery_frame`, which also covers adapter opening substitution and publication expiry.
+  Run `cargo test --locked -p rtdb-host --test cell a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner` and `cargo test --locked -p rtdb-host --test cell the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings`.
+  Qualify repeated idle reconnects after slow Home I/O and claimed scope jobs with a substituted or expired writer candidate.
+- pc-d37 named-writer absence and exact recovery basis (slice 3).
+  Run `cargo test --locked -p rtdb-cell --lib the_writers_own_advertisement_key_settles_its_named_absence`, `cargo test --locked -p rtdb-cell --lib a_renewal_after_the_listed_lease_defeats_the_summary_negative`, `cargo test --locked -p rtdb-cell --lib a_wake_of_a_head_another_node_writes_redirects_unless_the_exact_writer_is_absent` and `cargo test --locked -p rtdb-cell --lib an_absence_of_another_predecessor_or_writer_seals_nothing`.
+  Run `cargo test --locked -p rtdb-cell --test lifecycle`, `cargo test --locked -p rtdb-cell --test declared_loss`, `cargo test --locked -p rtdb-cell --test lifecycle_cutover` and `cargo test --locked -p rtdb-host --features hosted --test cell a_killed_writers_acknowledged_write_is_served_by_the_node_that_fails_it_over` (the failover now settles on the expired exact advertisement of the bound writer node).
+  Qualify SHARD's millisecond renewal trace (failed renewals at -1900 and -900, list at -10, publication at 0 with expiry 100 and refresh 2000, renewal at 50 to 3050, lookup at 150), an uncertified-miss provider, a read settling at its key or caller deadline, a lease live at read start that expires in flight, a writer added after enumeration, a head revision change between nomination and seal, ABA with the same writer key at a new epoch, a lost keeper response, and an unverifiable writer binding.
+  Qualify the awake timer on a live remote writer (Done without a fence), an unresolved writer (NotYet), and this node's withdrawn handoff writer (reseal), and the receiving `SealAbsent` with a sibling provider failure. Run the `tenure-fences` source mutation controls for the new and rebound laws.
+## Erase B Wave 3 · founder opening, CAS predecessor and recorded anchor rotation
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib founder_authority`, `cargo test --locked -p rtdb-cell --lib founder_trust_rotation_preserves_historical_openings_and_requires_the_recorded_successor` and `cargo test --locked -p rtdb-cell --lib a_hosted_create_with_no_committed_founder_cannot_birth_a_database`.
+- Updated and unrun: `cargo test --locked -p rtdb-cell --test terminal`, `cargo test --locked -p rtdb-deploy --lib only_control_can_write_route_state_and_name_bindings_remain_cell_create_only` and the hosted Admin Create, declared Create and genesis controls above.
+- Qualify the exact refusal round trips for `rtdb-wire` and `rtdb-adapter-protocol`, the concurrent rotation and old-founder replay faults, and the pre-rule open without backfill. Run the founder source mutations in the final phase.
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib founder_trust_rotation_names_the_predecessor_and_the_exact_anchors`, `cargo test --locked -p rtdb-adapter-protocol --lib founder_opening_status_round_trips_keep_the_definite_refusal` and `cargo test --locked -p rtdb-host --lib admin_create_provisions_the_kernel_only_on_the_commissioned_database` cover the operator rotation codec, definite refusal wire and certified receipt isolation.
+
+## Erase B Wave 3 · selected binding label precedence
+
+- Unrun ordered binding regressions for a stale proposal paired with a protected label in one carrier or two carriers, and for a protected label in the unused arm.
+  `cargo test --locked -p rtdb-tx --lib ordered_binding_`
+- Unrun source mutations for bypassing the selected arm's binding write grants in `test_unit_binding_retirement_mutants` and `test_selected_binding_is_atomic_at_its_owner`.
+
+## Erase B Wave 3 · founder rotation data
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib founder_opening_accepts_the_control_certificate_subject_declared_by_issuance` binds the founder verifier to the declared Control certificate names using independently issued subject URIs.
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib founder_trust_` exercises exact historical openings, a removed anchor and an accepted successor while the two running identities retain the original bundle.
+- During qualification, exercise actual Control peers on both sides of rotation and config reload. The committed revision must govern fresh founder checks as soon as the rotation is recorded.
+## PC-D29 telemetry network projections
+
+- pc-d29 composed OTLP and Azure Monitor network projections.
+  Run `cargo test --locked -p rtdb-identity --lib telemetry_requires_anchors_and_refuses_metadata_urls`, `cargo test --locked -p rtdb-host --test tracing`, and `cargo test --locked -p rtdb-host --lib metric_export::`.
+  Qualify configured HTTPS exporters against their pinned anchors, exact endpoint paths and response bounds, alongside the isolated plaintext development fixtures.
+## PC-D27 Wave 4
+
+- Written and unrun in `rtdb-typed` via `cargo test --locked -p rtdb-typed --lib <filter>` with `typed_page_plan_captures_each_fusion_component_and_its_registry`, `primary_progress_requires_a_bound_to_continue_and_proof_to_witness`, `rank_page_and_exact_resume_share_the_operator_tie_order`, and `cursor_cuts_check_batch_agreement_before_exact_staleness`.
+- Recheck existing ingress controls with `cargo test --locked -p rtdb-adapter-api --lib typed::` and `cargo test --locked -p rtdb-adapter-protocol --lib decode::data::`.
 - Recheck the hosted and embedded parity fixtures with `cargo test --locked -p rtdb-host --test session_serving primary_rows`, `cargo test --locked -p rtdb-host --test session_serving fuse` and `cargo test --locked -p rtdb-typed-memory --lib primary_rows`.

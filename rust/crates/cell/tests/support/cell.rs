@@ -650,8 +650,8 @@ impl<L> Node<L> {
     }
 
     /// Wakes `db` as a serving writer on this node.
-    pub async fn wake(&self, db: Db, failover: bool) -> Result<Outcome> {
-        self.acts.wake(db, failover, SeatKind::Serving).await
+    pub async fn wake(&self, db: Db) -> Result<Outcome> {
+        self.acts.wake(db, rtdb_cell::lifecycle::acts::WakeBasis::Ordinary, SeatKind::Serving).await
     }
 }
 
@@ -823,6 +823,7 @@ fn node_with_logs<L>(
         memory: due_memory,
         log: log.clone(),
         work: pool_work,
+        wall: Arc::clone(effects.wall()),
         disposal: Arc::new(NoControlProcess),
     }));
     let due_runner = Arc::new(DueRunner::new(DueRunnerParts {
@@ -852,7 +853,7 @@ pub async fn head(log: &PoolLog, db: Db) -> Versioned<Head> {
 
 /// Wakes and parks `db` on `node`, returning the checkpoint its parked head now carries.
 pub async fn parked_checkpoint(node: &Node, db: Db) -> Checkpoint {
-    assert_eq!(node.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    assert_eq!(node.wake(db).await.expect("wake"), Outcome::Writing { db });
     node.acts.park(db).await.expect("park");
     head(&node.log, db)
         .await

@@ -34,7 +34,7 @@ use crate::{
         seats::{Seats, SeatsParts},
     },
     membership::{
-        self, HomeWriter, MemberStatus, Membership, MembershipClient, WriterPeer,
+        self, HomeWriter, HotWriter, Membership, MembershipClient, NamedWriter, WriterPeer,
         agent::{DisplacedDrain, MembershipAgent, MembershipConfig, MembershipExit, PresenceState},
     },
     peer::NodeRef,
@@ -177,14 +177,12 @@ impl NodePresence {
         }
     }
 
-    pub(super) async fn writer_absent(&self, writer: KeyDigest, budget: DispatchBudget) -> bool {
-        let now = crate::wall_millis(self.wall.as_ref());
-        if budget.expired() || self.membership.pool(&self.pool)
-            .is_some_and(|view| matches!(view.by_writer_key(writer, now), MemberStatus::Live(_)))
-        {
-            return false;
-        }
-        matches!(self.registers.control_records().member_by_writer(&self.pool, writer, || now, budget.deadline()).await, Ok(None))
+    /// The standing of the writer a checked `Hot` predecessor of this pool names, within the caller's budget.
+    pub(super) async fn writer_standing(&self, cell: &Cell, subject: HotWriter, budget: DispatchBudget) -> NamedWriter {
+        if budget.expired() { return NamedWriter::Unknown; }
+        self.membership.writer_standing(
+            &self.registers.control_records(), cell, &self.pool, subject, self.wall.as_ref(), budget.deadline(),
+        ).await
     }
 
     /// The member advertising writer key `writer`, as a redirect names it.
@@ -418,6 +416,7 @@ impl Agent {
             memory: due_memory,
             log,
             work: pool_work,
+            wall: Arc::clone(&wall),
             disposal: register_disposal,
         }));
         let due_runner = Arc::new(DueRunner::new(DueRunnerParts {
