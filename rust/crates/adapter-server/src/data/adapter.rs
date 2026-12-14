@@ -2284,28 +2284,24 @@ mod tests {
             assert!(matches!(reason, Reason::Suspended(_)), "{reason:?}");
         }
 
-        #[test]
-        fn a_successor_fencing_after_a_captured_typed_change_page_refuses_it() {
-            let det = deterministic();
-            let monotonic = Arc::clone(det.effects().monotonic());
-            det.block_on(async move {
-                let registers = Registers::in_memory();
-                let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
-                let (writer, epoch, seat) = writer(&cell, &registers).await;
-                define(&writer).await;
-                seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
-                let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
-                let pause = Arc::new(Pause::default());
-                let pending = paused_poll(&writer, epoch, &pause).await;
-                monotonic.sleep(Duration::from_millis(log.limits.quiet_ms())).await;
-                let successor = suspension::successor(&cell, DATABASE, 2, epoch).await;
-                let successor_epoch = log.head().await.unwrap().version.0;
-                pause.release.notify_one();
-                let (id, reason) = lapsed(pending.await.unwrap());
-                assert_eq!(id, 1);
-                assert!(fenced_by(&reason, successor_epoch), "{reason:?}");
-                drop(successor);
-            });
+        #[tokio::test]
+        async fn a_successor_fencing_after_a_captured_typed_change_page_refuses_it() {
+            let registers = Registers::in_memory();
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+            let (writer, epoch, seat) = writer(&cell, &registers).await;
+            define(&writer).await;
+            seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
+            let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
+            let pause = Arc::new(Pause::default());
+            let pending = paused_poll(&writer, epoch, &pause).await;
+            tokio::time::sleep(Duration::from_millis(log.limits.quiet_ms())).await;
+            let successor = suspension::successor(&cell, DATABASE, 2, epoch).await;
+            let successor_epoch = log.head().await.unwrap().version.0;
+            pause.release.notify_one();
+            let (id, reason) = lapsed(pending.await.unwrap());
+            assert_eq!(id, 1);
+            assert!(fenced_by(&reason, successor_epoch), "{reason:?}");
+            drop(successor);
         }
 
         #[tokio::test]
