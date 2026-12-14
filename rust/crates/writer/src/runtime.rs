@@ -404,9 +404,8 @@ async fn search_floor_frame(
 ) -> Result<Option<SignedHomeBoundary>> {
     let value = &head.head.value;
     let mut through = value.recorded();
-    if let Head::Hot { genesis, .. } = value {
-        let segment = logkeeper_contract::SegmentRef::new(genesis.clone());
-        if let Some(seal) = log.segments.latest_seal(&segment).await.map_err(log_error)? {
+    if matches!(value, Head::Hot { .. }) {
+        if let Some(seal) = log.latest_seal_from(head).await.map_err(log_error)? {
             through = seal.last;
         }
         if let Some(frame) = rtdb_log::sealed_frame::find_home_frame(log.database().into(), version, Lsn(1), through, log.facts(), |at| {

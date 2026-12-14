@@ -281,6 +281,18 @@ impl crate::DatabaseLog {
         self.open_frame_batch(segment, at).await.map_err(FrameBatchError::anomaly)
     }
 
+    /// Opens a frame using only the segment chain and keeper bound selected by `observed`.
+    pub async fn observed_frame_batch(
+        &self, observed: &crate::scoped_head::HeadObservation, at: Lsn,
+    ) -> Result<Option<crate::sealed_frame::SealedFrames>> {
+        observed.with_seal_read(self.scoped_heads.as_deref(), async {
+            let Some(segment) = self.segment_holding_from(&observed.head.value, at).await.map_err(crate::log_error)? else {
+                return Ok(None);
+            };
+            self.retained_frame_batch(&segment, at).await
+        }).await
+    }
+
     /// Reads the original frame batch while the segment still retains it.
     pub async fn retained_frame_batch(&self, segment: &SegmentRef, at: Lsn) -> Result<Option<crate::sealed_frame::SealedFrames>> {
         use logkeeper_contract::Refusal;

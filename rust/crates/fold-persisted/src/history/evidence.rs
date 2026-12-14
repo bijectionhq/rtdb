@@ -2,7 +2,7 @@
 
 use logkeeper_contract::{Lsn, SegmentRef};
 use rtdb_log::{
-    DatabaseLog, log_error,
+    DatabaseLog,
     scoped_head::HeadObservation,
     sealed_frame::{SealedBirth, SealedFrame},
 };
@@ -22,10 +22,11 @@ pub async fn segment_frame(log: &DatabaseLog, segment: &SegmentRef, at: Lsn) -> 
 
 /// Read the seal from the segment chain of the checked head.
 pub async fn live_frame(log: &DatabaseLog, head: &HeadObservation, at: Lsn) -> Result<Option<SealedFrame>> {
-    let Some(segment) = log.segment_holding_from(&head.head.value, at).await.map_err(log_error)? else {
-        return Ok(None);
-    };
-    segment_frame(log, &segment, at).await
+    match log.observed_frame_batch(head, at).await {
+        Ok(batch) => batch.map(|batch| batch.take(at)).transpose(),
+        Err(error) if matches!(error.category(), AnomalyCategory::NotFound | AnomalyCategory::Unavailable) => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 pub async fn archived_frame(store: &UnitStore, domain: &str, database: Uuid, at: Lsn) -> Result<Option<SealedFrame>> {

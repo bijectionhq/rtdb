@@ -835,6 +835,12 @@ impl DatabaseLog {
         }
     }
 
+    /// Reads the latest batch seal in the Hot segment selected by `observed`.
+    pub async fn latest_seal_from(&self, observed: &HeadObservation) -> ReadResult<Option<BatchSeal>> {
+        let Some(segment) = observed.head.value.segment() else { return Ok(None) };
+        observed.with_seal_read(self.scoped_heads.as_deref(), self.segments.latest_seal(&segment)).await
+    }
+
     /// The segment responsible for `at` on the current predecessor chain, including below the replay tail.
     pub async fn segment_holding(&self, at: Lsn) -> ReadResult<Option<SegmentRef>> {
         self.segment_holding_from(&self.head().await?.value, at).await

@@ -1,7 +1,7 @@
 mod annex_records;
 pub use annex_records::{HEAD_ANNEX_PREFIX, checked_control_body, control_record_key};
 
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::{future::Future, sync::{Arc, Mutex, OnceLock, Weak}};
 
 use bytes::Bytes;
 use logkeeper::{Condition, FencedPrefix, Log, RegisterError, Objects, Tag, head_key};
@@ -72,7 +72,6 @@ impl RestoreTurn {
 struct ActiveScopes {
     next_id: u64,
     fork_row_deadlines: Vec<(u64, DbRef, Digest32, RowDeadlineRoots)>,
-    seal_read_heads: Vec<(u64, ObservedRegister)>,
 }
 
 enum HeadWrite<'a> {
@@ -80,25 +79,16 @@ enum HeadWrite<'a> {
     Seal(&'a SealEnvelope),
 }
 
-enum ScopeKind {
-    ForkRowDeadlines,
-    SealReadHead,
-}
-
 /// Releases an explicit scoped-head operation binding when dropped.
 pub struct ScopedHeadGuard {
     scopes: Arc<Mutex<ActiveScopes>>,
-    kind: ScopeKind,
     id: u64,
 }
 
 impl Drop for ScopedHeadGuard {
     fn drop(&mut self) {
         let mut scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        match self.kind {
-            ScopeKind::ForkRowDeadlines => scopes.fork_row_deadlines.retain(|(id, _, _, _)| *id != self.id),
-            ScopeKind::SealReadHead => scopes.seal_read_heads.retain(|(id, _)| *id != self.id),
-        }
+        scopes.fork_row_deadlines.retain(|(id, _, _, _)| *id != self.id);
     }
 }
 
@@ -239,6 +229,10 @@ struct ObservedRegister {
     tag: Tag,
 }
 
+tokio::task_local! {
+    static OBSERVED_SEAL_HEAD: (Arc<Mutex<ActiveScopes>>, ObservedRegister);
+}
+
 #[derive(Clone, Copy)]
 pub enum BirthOrigin {
     Fork(Uuid),
@@ -356,10 +350,17 @@ impl HeadObservation {
     pub(crate) async fn read_seal(
         &self, reads: &dyn SegmentReads, registers: Option<&ScopedHeadRegisters>, segment: &SegmentRef, at: Lsn,
     ) -> ReadResult<BatchSeal> {
-        // Logkeeper reads the head to bound the seal lookup at a fenced segment's recorded end.
-        let _head = registers.zip(self.register.as_ref())
-            .map(|(registers, register)| registers.scope_seal_read_head(register.clone()));
-        reads.seal_holding(segment, at).await
+        self.with_seal_read(registers, reads.seal_holding(segment, at)).await
+    }
+
+    /// Bounds a keeper evidence read by the head selected by this operation.
+    pub(crate) async fn with_seal_read<T>(
+        &self, registers: Option<&ScopedHeadRegisters>, read: impl Future<Output = T>,
+    ) -> T {
+        match registers.zip(self.register.as_ref()) {
+            Some((registers, head)) => OBSERVED_SEAL_HEAD.scope((Arc::clone(&registers.scopes), head.clone()), read).await,
+            None => read.await,
+        }
     }
 }
 
@@ -539,7 +540,7 @@ impl ScopedHeadRegisters {
         let mut scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let id = Self::alloc_scope_id(&mut scopes);
         scopes.fork_row_deadlines.push((id, db, birth, roots));
-        ScopedHeadGuard { scopes: Arc::clone(&self.scopes), kind: ScopeKind::ForkRowDeadlines, id }
+        ScopedHeadGuard { scopes: Arc::clone(&self.scopes), id }
     }
 
     fn fork_head_evidence(&self, db: &DbRef, birth: Digest32) -> Option<RowDeadlineRoots> {
@@ -548,18 +549,10 @@ impl ScopedHeadRegisters {
             .map(|(_, _, _, roots)| *roots)
     }
 
-    fn scope_seal_read_head(&self, head: ObservedRegister) -> ScopedHeadGuard {
-        let mut scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let id = Self::alloc_scope_id(&mut scopes);
-        scopes.seal_read_heads.push((id, head));
-        ScopedHeadGuard { scopes: Arc::clone(&self.scopes), kind: ScopeKind::SealReadHead, id }
-    }
-
     fn seal_read_head(&self, key: &str) -> Option<(Bytes, Tag)> {
-        let scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        scopes.seal_read_heads.iter().rev().find_map(|(_, head)| {
-            (head.key == key).then(|| (head.raw.clone(), head.tag.clone()))
-        })
+        OBSERVED_SEAL_HEAD.try_with(|(scopes, head)| {
+            (Arc::ptr_eq(scopes, &self.scopes) && head.key == key).then(|| (head.raw.clone(), head.tag.clone()))
+        }).ok().flatten()
     }
 
     pub(crate) fn feed_keys(&self) -> Option<&Arc<dyn FeedKeyLookup>> {

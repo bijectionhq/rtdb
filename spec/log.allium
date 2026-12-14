@@ -420,6 +420,8 @@ invariant DeclaredLossCoversSuffix {
 
 -- The aligned line has owner ordinal zero and keeps the original frame and segment encodings.
 -- The ordinary head annex writes no placed version ceiling.
+-- Keeper seal and frame reads for a selected head reuse that observation when bounding the evidence.
+-- The selection is local to the read operation, so another read keeps its own observation.
 
 -- A seal commits a digest-bound SealEnvelope for one database, exact head revision, transition and annex choice.
 -- A lost CAS returns the observed HeadMoved or Ended verdict after readback and does not try a newer predecessor.
