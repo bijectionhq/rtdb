@@ -109,6 +109,8 @@ Erased rows are no longer visible, as in the reference, and a cut that cannot be
 The SQL is re-prepared against the current catalog, so a table or column created after issue can make the redeemed schema differ from the published one, as in the reference.
 A `SHOW` inspection executes again on each redemption, as the reference executes every ticket again, so it reports its values and errors at redemption rather than at GetFlightInfo.
 The reference redeems on the session's connection for the ticket's database; a native inspection issued in a transaction redeems on that transaction's connection, and fails as not found once the transaction has ended.
+A query issued with a Flight SQL transaction handle carries a ticket sealed to the issuing session.
+It reads the open transaction's snapshot and any staged writes at redemption. Once the transaction ends, redemption returns not found.
 RTDB accepts the reference's run tickets for session `SHOW` commands and evaluates them on the redeeming connection.
 The reference's run tickets for `SHOW CLOCK_TIME`, `SHOW SNAPSHOT_TOKEN`, `SHOW TIME ZONE`, and `SHOW TRANSACTION ISOLATION LEVEL` evaluate against the captured basis.
 The ticket names that transaction only through its handle masked with a keystream derived from the ticket key, the session and a per-ticket nonce.

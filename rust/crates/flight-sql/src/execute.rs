@@ -13,7 +13,7 @@ use tonic::{Response, Status};
 use rtdb_grpc::status::{cancelled, invalid};
 use rtdb_wire::grpc::anomaly as status;
 use rtdb_grpc::arrow as wire;
-use crate::{service::{Call, Output, Service, query_ticket}, state::ConnectionResource, ticket::{Cut, Inspection, QueryRun, Ticket, TicketBasis, invalid_ticket}};
+use crate::{service::{Call, Output, Service, query_ticket}, state::ConnectionResource, ticket::{Cut, Inspection, QueryRun, Ticket, TicketBasis, TransactionQuery, invalid_ticket}};
 
 pub(crate) struct Shape { pub schema: Option<wire::OwnedSchema>, pub parameters: usize, pub plan: Option<PreparedSql> }
 
@@ -163,17 +163,21 @@ impl Service {
             let schema = self.parameterized_schema(&prepared, context.binding(), types)?;
             drop(native);
             context.check_reading().await.map_err(status)?;
-            let cut = match &basis.resume_token {
-                Some(token) => Cut::Snapshot(token.clone()),
-                None => Cut::Exact(context.visible_cut(&database).map_err(status)?.ok_or_else(invalid_ticket)?),
-            };
             let params = params.filter(|params| params.batch().num_columns() != 0)
                 .map(|params| wire::parameter_ipc(params.batch(), self.memory())).transpose()?.flatten();
-            let basis = TicketBasis {
-                current_time: basis.current_time, timezone: basis.timezone, snapshot_time: basis.snapshot_time,
-                cut,
+            let search_path = options.into_search_path();
+            let sql = source.to_owned();
+            let ticket = if let Some(transaction) = transaction {
+                Ticket::Transaction(TransactionQuery { transaction: transaction.clone(), sql, search_path, params })
+            } else {
+                let cut = match basis.resume_token {
+                    Some(token) => Cut::Snapshot(token),
+                    None => Cut::Exact(context.visible_cut(&database).map_err(status)?.ok_or_else(invalid_ticket)?),
+                };
+                let basis = TicketBasis { current_time: basis.current_time, timezone: basis.timezone, snapshot_time: basis.snapshot_time, cut };
+                Ticket::Run(QueryRun { database, sql, search_path, basis, params })
             };
-            (schema, Ticket::Run(QueryRun { database, sql: source.to_owned(), search_path: options.into_search_path(), basis, params }))
+            (schema, ticket)
         };
         let fields = self.memory().reserve(ticket.fields_bound()?).map_err(status)?;
         let encoded = ticket.encode(&self.ticket_binding(call), self.memory())?;
@@ -195,6 +199,7 @@ impl Service {
                 Some(handle) => Arc::clone(&self.transaction(call, handle)?.connection),
                 None => self.connection(call, &inspection.database).await?,
             }),
+            Ticket::Transaction(query) => (&query.sql, &query.search_path, Arc::clone(&self.transaction(call, &query.transaction)?.connection)),
         };
         let mut native = connection.borrow().await?;
         let token = native.state().cancellation().child_token();
@@ -213,6 +218,19 @@ impl Service {
                 let cursor = execute_inspection(&mut native, statement, &token).await?;
                 drop(native);
                 cursor
+            }
+            (Ticket::Transaction(query), None) => {
+                self.transaction(call, &query.transaction)?;
+                let context = Box::pin(native.admit_statement_read(&token)).await.map_err(status)?
+                    .under_trace_parent(call.trace_parent);
+                let plans = native.shared_plans().cloned();
+                drop(native);
+                let prepared = context.binding().prepare(options, sql, plans.as_ref()).map_err(status)?;
+                if prepared.is_dml() { return Err(invalid_ticket()); }
+                let params = query.params.as_ref()
+                    .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, self.memory())?, self.memory())).transpose()?;
+                let deadline = context.retention_deadline().map(rtdb_effects::Tick::into_tokio);
+                within(deadline, Box::pin(open_query(&prepared, context, params.as_deref(), self.memory()))).await?
             }
             (Ticket::Run(run), statement) => {
                 let source = match statement.map(SessionControl::kind) {

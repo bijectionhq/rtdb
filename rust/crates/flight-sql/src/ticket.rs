@@ -2,7 +2,7 @@
 //! the pool-scoped `SessionStateKeyring` (Pass N §3.4, I09-16).
 //!
 //! Run tickets are unbound and redeemed under the redeemer's principal and live access check;
-//! inspection tickets are session-bound; binding is structural in the ticket variant.
+//! inspection and transaction tickets are session-bound; binding is structural in the ticket variant.
 //! Replaces XTDB JSON tickets, the `params` placeholder, and `XTDB_BASE64`.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,7 +13,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::{connection::CallerOwner, session::QueryBasis};
 use rtdb_session::portable::{PortableBinding, Sealed, SessionStateKeyring};
 use rtdb_value::{coord::Cut as LogCut, error::{Anomaly, Code, IncorrectKind, Kind}, instant_text::Instant, position::TimeBasis, timestamp::Timestamp};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tonic::Status;
 
 use rtdb_wire::grpc::anomaly as status;
@@ -25,10 +25,11 @@ const INVALID_TICKET_CODE: Code = Code::new(
 );
 
 /// A Flight SQL query ticket.
-/// `Run` tickets are unbound across sessions/nodes in the pool; `Inspect` tickets are session-bound.
+/// `Run` tickets are unbound across sessions/nodes in the pool. `Inspect` and `Transaction` tickets are session-bound.
 pub(crate) enum Ticket {
     Run(QueryRun),
     Inspect(Inspection),
+    Transaction(TransactionQuery),
     Empty,
 }
 
@@ -49,6 +50,15 @@ pub(crate) struct Inspection {
     pub transaction: Option<Bytes>,
     pub sql: String,
     pub search_path: Vec<String>,
+}
+
+/// A query over the issuing transaction's live read basis and staged writes.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct TransactionQuery {
+    pub transaction: Bytes,
+    pub sql: String,
+    pub search_path: Vec<String>,
+    pub params: Option<Bytes>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,12 +127,12 @@ pub(crate) struct Binding<'a> {
 }
 
 impl Binding<'_> {
-    fn inspect_binding(&self) -> PortableBinding {
+    fn session_binding(&self, purpose: &'static str) -> PortableBinding {
         let owner_tag = match self.owner {
             CallerOwner::Anonymous => format!("anon:{}", self.session),
             CallerOwner::Authenticated(id) => format!("auth:{id}:{}", self.session),
         };
-        PortableBinding::new("flight-ticket-inspect").for_principal(owner_tag)
+        PortableBinding::new(purpose).for_principal(owner_tag)
     }
 
     fn run_binding() -> PortableBinding {
@@ -137,6 +147,7 @@ impl Binding<'_> {
 const TAG_EMPTY: u8 = 0;
 const TAG_RUN: u8 = 1;
 const TAG_INSPECT: u8 = 2;
+const TAG_TRANSACTION: u8 = 3;
 
 #[derive(Serialize, Deserialize)]
 struct EmptyPayload;
@@ -165,6 +176,13 @@ impl Ticket {
             ]
             .into_iter()
             .try_fold(0usize, wire::add)?,
+            Self::Transaction(query) => [
+                text(query.sql.len())?,
+                strings(&query.search_path)?,
+                query.transaction.len(),
+            ]
+            .into_iter()
+            .try_fold(0usize, wire::add)?,
             Self::Run(run) => {
                 let cut = match &run.basis.cut {
                     Cut::Snapshot(token) => text(token.len())?,
@@ -188,30 +206,25 @@ impl Ticket {
     }
 
     pub fn encode(&self, binding: &Binding<'_>, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
-        match self {
-            Self::Empty => Self::empty(binding.keyring, memory),
-            Self::Run(run) => {
-                let sealed = Sealed::seal(run, binding.keyring, &Binding::run_binding(), None).map_err(status)?;
-                let mut out = Vec::with_capacity(1 + sealed.as_bytes().len());
-                out.push(TAG_RUN);
-                out.extend_from_slice(sealed.as_bytes());
-                let charge = memory.reserve(wire::add(out.capacity(), 128)?).map_err(status)?;
-                Ok(wire::retain(out, charge))
-            }
-            Self::Inspect(inspection) => {
-                let sealed =
-                    Sealed::seal(inspection, binding.keyring, &binding.inspect_binding(), None).map_err(status)?;
-                let mut out = Vec::with_capacity(1 + sealed.as_bytes().len());
-                out.push(TAG_INSPECT);
-                out.extend_from_slice(sealed.as_bytes());
-                let charge = memory.reserve(wire::add(out.capacity(), 128)?).map_err(status)?;
-                Ok(wire::retain(out, charge))
-            }
-        }
+        let (tag, body) = match self {
+            Self::Empty => return Self::empty(binding.keyring, memory),
+            Self::Run(run) => (TAG_RUN, Self::seal_payload(run, binding, &Binding::run_binding())?),
+            Self::Inspect(inspection) => (TAG_INSPECT, Self::seal_payload(inspection, binding, &binding.session_binding("flight-ticket-inspect"))?),
+            Self::Transaction(query) => (TAG_TRANSACTION, Self::seal_payload(query, binding, &binding.session_binding("flight-ticket-transaction"))?),
+        };
+        let mut out = Vec::with_capacity(1 + body.len());
+        out.push(tag);
+        out.extend_from_slice(&body);
+        let charge = memory.reserve(wire::add(out.capacity(), 128)?).map_err(status)?;
+        Ok(wire::retain(out, charge))
+    }
+
+    fn seal_payload<T: Serialize + DeserializeOwned>(payload: &T, binding: &Binding<'_>, scope: &PortableBinding) -> Result<Vec<u8>, Status> {
+        Ok(Sealed::seal(payload, binding.keyring, scope, None).map_err(status)?.into_bytes())
     }
 
     /// Decodes a sealed ticket. `Run` tickets are unbound across sessions in the pool;
-    /// `Inspect` tickets are bound to the issuing session and owner.
+    /// `Inspect` and `Transaction` tickets are bound to the issuing session and owner.
     pub fn decode(bytes: &Bytes, binding: &Binding<'_>) -> Result<Self, Status> {
         let (&tag, body) = bytes.split_first().ok_or_else(invalid_ticket)?;
         match tag {
@@ -229,9 +242,15 @@ impl Ticket {
             TAG_INSPECT => {
                 let sealed = Sealed::<Inspection>::from_bytes(body.to_vec());
                 let inspection = sealed
-                    .open(binding.keyring, &binding.inspect_binding())
+                    .open(binding.keyring, &binding.session_binding("flight-ticket-inspect"))
                     .map_err(|_| Status::not_found("unknown query ticket"))?;
                 Ok(Self::Inspect(inspection))
+            }
+            TAG_TRANSACTION => {
+                let query = Sealed::<TransactionQuery>::from_bytes(body.to_vec())
+                    .open(binding.keyring, &binding.session_binding("flight-ticket-transaction"))
+                    .map_err(|_| Status::not_found("unknown query ticket"))?;
+                Ok(Self::Transaction(query))
             }
             _ => Err(invalid_ticket()),
         }

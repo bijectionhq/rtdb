@@ -449,7 +449,7 @@ impl FlightService for Service {
         let command = command(&request.into_inner().cmd).map_err(|error| call.error(error))?;
         let work = async {
             let schema = match command {
-                Command::CommandStatementQuery(command) => { let connection = self.connection(&call, &call.database).await?; self.describe(connection, &command.query).await?.0 }
+                Command::CommandStatementQuery(command) => { let connection = self.tx_or_session(&call, command.transaction_id.as_ref()).await?; self.describe(connection, &command.query).await?.0 }
                 Command::CommandPreparedStatementQuery(command) => { let prepared = self.prepared(&call, &command.prepared_statement_handle)?; let connection = self.scoped(&call, &prepared.scope).await?; self.describe_prepared(connection, &prepared.sql).await? }
                 command => self.metadata_schema(&command)?,
             };

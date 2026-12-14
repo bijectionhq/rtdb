@@ -1086,13 +1086,17 @@ async fn commented_controls_set_and_report_the_flight_session_timezone() {
 async fn write_transaction_reads_its_writes_and_sql_transaction_control_names_the_api() {
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
+    let mut other = Client::connect(&running.server, None).await;
     client.update("INSERT INTO docs (_id, n) VALUES (0, 0)", None).await;
     let tx = client.begin().await;
     client.update("INSERT INTO docs (_id, n) VALUES (1, 42)", Some(tx.clone())).await;
     let query = "SELECT n::BIGINT FROM docs WHERE _id = 1";
     let info = client.info(query, Some(tx.clone())).await;
     assert_eq!(integer(&client.redeem(&info).await[0], 0, 0), 42);
+    let ticket = info.endpoint[0].ticket.clone().unwrap();
+    assert_eq!(other.client.do_get(other.request(ticket.clone())).await.unwrap_err().code(), tonic::Code::NotFound);
     client.end(tx, false).await.unwrap();
+    assert_eq!(client.client.do_get(client.request(ticket)).await.unwrap_err().code(), tonic::Code::NotFound);
     assert_eq!(client.query(query).await.iter().map(RecordBatch::num_rows).sum::<usize>(), 0);
 
     let descriptor = FlightDescriptor::new_cmd(CommandStatementQuery {
@@ -1132,8 +1136,8 @@ async fn end_transaction_returns_a_typed_error_for_a_refused_commit() {
     client.update("INSERT INTO docs (_id, n) VALUES (1, 10), (2, 20)", None).await;
     let tx = client.begin().await;
     client.update("INSERT INTO docs (_id, n) VALUES (3, 30)", Some(tx.clone())).await;
-    let snapshot = client.info("SELECT n::BIGINT FROM docs WHERE _id = 2", Some(tx.clone())).await;
-    assert_eq!(integer(&client.redeem(&snapshot).await[0], 0, 0), 20);
+    let snapshot = client.info("SELECT n::BIGINT FROM docs WHERE _id = 1", Some(tx.clone())).await;
+    assert_eq!(integer(&client.redeem(&snapshot).await[0], 0, 0), 10);
     other.update("UPDATE docs SET n = 100 WHERE _id = 1", None).await;
     client.update("UPDATE docs SET n = 11 WHERE _id = 1", Some(tx.clone())).await;
 
