@@ -285,8 +285,11 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
     assert_eq!(wrong_grant.sealed_changes(request.clone().try_into().unwrap()).await.err(), Some(Reason::Unauthorized(Default::default())));
 
     let public = configured_reader(&["sealed"], rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read))).await;
-    let authorized = fixture.heads.bind(public, None);
-    assert_eq!(authorized.sealed_changes(request.clone().try_into().unwrap()).await.err(), Some(Reason::Unavailable(Empty {})));
+    let public = fixture.heads.bind(public, None);
+    let restricted = Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_auth::ROW_VISIBILITY.into() });
+    assert_eq!(public.sealed_changes(request.clone().try_into().unwrap()).await.err(), Some(restricted.clone()));
+    let unrestricted = fixture.heads.bind(reader(&["sealed"]).await, None);
+    assert_eq!(unrestricted.sealed_changes(request.clone().try_into().unwrap()).await.err(), Some(Reason::Unavailable(Empty {})));
     let Some(proto::interest::Target::Selection(selection)) = &request.interests[0].target else { unreachable!() };
     let every_place = proto::SealedChangesRequest {
         interests: vec![proto::Interest {
@@ -295,13 +298,11 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
         }],
         ..request.clone()
     };
-    assert_eq!(authorized.sealed_changes(every_place.clone().try_into().unwrap()).await.err(), Some(Reason::Unauthorized(Default::default())));
-    let principal = reader(&["sealed"]).await;
-    let unrestricted = fixture.heads.bind(principal, None);
+    assert_eq!(public.sealed_changes(every_place.clone().try_into().unwrap()).await.err(), Some(restricted));
     assert_eq!(unrestricted.sealed_changes(every_place.try_into().unwrap()).await.err(), Some(Reason::Unavailable(Empty {})));
 
     let bad_id = proto::SealedChangesRequest { database_id: Bytes::from_static(b"short"), ..request };
-    let status = crate::verbs::sealed_changes(&authorized, bad_id).await.unwrap_err();
+    let status = crate::verbs::sealed_changes(&unrestricted, bad_id).await.unwrap_err();
     assert_eq!(status.code(), tonic::Code::InvalidArgument);
 }
 

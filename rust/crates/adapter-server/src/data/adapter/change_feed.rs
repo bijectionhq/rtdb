@@ -534,7 +534,7 @@ mod tenant_admission_tests {
     }
 
     #[tokio::test]
-    async fn scoped_tls_chain_can_open_an_interest_only_for_its_verified_tenant_member() {
+    async fn a_raw_tls_interest_requires_unrestricted_visibility_and_its_verified_tenant_member() {
         let effects = rtdb_effects::system::effects();
         let now = effects.wall().now();
         let media = crate::cell::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
@@ -551,20 +551,24 @@ mod tenant_admission_tests {
         let root = RootRef::Operator(root_id.clone());
         let rights = rtdb_auth::RightSet::only(Right::Read).with(Right::ReadProtected);
         let scope = LabelScope { read: [b"orders".to_vec()].into(), write: Default::default() };
-        let coverage = Coverage::Database { id: *db.as_bytes(), birth_key: birth_key.clone(), labels: LabelCoverage::Only(scope.clone()) };
         let expires_at = Timestamp(now.as_micros() + 10_000_000);
         let first = Delegation {
             pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
             cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest: [0; 32],
             delegate: member.slot().key().clone(), coverage: Coverage::Cell, rights, expires_at, access: None,
         };
-        let leaf = Leaf {
-            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
-            cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest: Chain::link_digest(&first),
-            subject_key: connection_key, coverage, rights, expires_at, access: None,
+        let issued = |labels| {
+            let leaf = Leaf {
+                pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
+                cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest: Chain::link_digest(&first),
+                subject_key: connection_key, rights, expires_at, access: None,
+                coverage: Coverage::Database { id: *db.as_bytes(), birth_key: birth_key.clone(), labels },
+            };
+            Chain::delegated(cell.clone(), root.clone(), 1, Signed::sign(&first, &issuer).unwrap(), Vec::new(),
+                Signed::sign(&leaf, &member).unwrap()).unwrap().encode_cbor()
         };
-        let chain = Chain::delegated(cell.clone(), root, 1, Signed::sign(&first, &issuer).unwrap(), Vec::new(),
-            Signed::sign(&leaf, &member).unwrap()).unwrap().encode_cbor();
+        let chain = issued(LabelCoverage::All);
+        let scoped = issued(LabelCoverage::Only(scope.clone()));
         let roots = RootSet::genesis().apply(RootTransition::Register {
             id: root_id, ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights },
             rule: RootRule::Single { key: issuer.slot().key().clone() },
@@ -577,6 +581,8 @@ mod tenant_admission_tests {
         let proof = ConnectionProof::Keyed(connection_key);
         let principal = chains.admit(&chain, proof, ChainBearer::KeyOnly, now).await.unwrap();
         assert!(principal.user_id().is_none());
+        let scoped_principal = chains.admit(&scoped, proof, ChainBearer::KeyOnly, now).await.unwrap();
+        assert_eq!(scoped_principal.reader_scope("orders"), ReaderScope::scoped(scope));
 
         let port = |access, proof, birth_key| {
             let attachment = Arc::new(HostedDatabase::new(Arc::clone(&handle), Arc::clone(&media.memory))
@@ -596,8 +602,12 @@ mod tenant_admission_tests {
         });
         let interest = proto::InterestAuthority { capability_chain: chain.into(), writer_epoch: None };
         let granted = restricted(member.slot().key().digest());
-        let admitted = port(granted.clone(), proof, birth_key.clone()).unwrap().admit_authority(&interest).await.unwrap();
-        assert_eq!(admitted.scope, ReaderScope::scoped(scope));
+        let opened = port(granted.clone(), proof, birth_key.clone()).unwrap();
+        let admitted = opened.admit_authority(&interest).await.unwrap();
+        assert_eq!(admitted.scope, ReaderScope::Unrestricted);
+        let scoped = proto::InterestAuthority { capability_chain: scoped.into(), writer_epoch: None };
+        assert!(matches!(opened.admit_authority(&scoped).await, Err(Reason::Unsupported(unsupported))
+            if unsupported.feature == rtdb_auth::ROW_VISIBILITY));
         for access in [
             AttachmentAccess::default(),
             AttachmentAccess::from_birth(cell.clone(), TenantAccess::Hidden),
