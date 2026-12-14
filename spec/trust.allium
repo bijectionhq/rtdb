@@ -145,6 +145,8 @@ rule RetireTokenKeyGeneration {
 -- Peer I/O derives its monotonic stop from the tick preceding the wall sample and checks a fresh pair before publishing the stream.
 -- A peer stream that observes expiry at either bound, an invalid wall sample or a regressed monotonic sample stays closed.
 -- That closure wakes pending reads and writes and prevents flush or shutdown from publishing buffered bytes.
+-- Server-authenticated membership gossip negotiates only its named protocol and does not issue client authority.
+-- The gossip client admits only the selected advertised member and rechecks the exact handshake at the reply boundary.
 -- Its next connection proves the renewed identity in a full handshake.
 -- A user-list or OIDC login without a capability requires an explicit authentication rule matching the request.
 -- Omitted or empty authentication rules match no login.

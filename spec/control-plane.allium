@@ -285,6 +285,9 @@ entity MembershipLog {
     -- A failed read cannot withdraw a previously observed advertisement.
     -- A view may retain that advertisement without renewing its lease while the refresher settles the exact key.
     -- A summary can serve a lease only alongside its valid matching advertisement.
+    -- Gossip dials the selected advertisement and authenticates the exact cell, data pool, member role, node and writer key before its first frame.
+    -- The gossip listener has no client authority and serves only its published membership view.
+    -- An already buffered gossip reply is admitted only after the same server handshake passes a fresh lifetime check.
     -- A missing or invalid advertisement leaves the coverage incomplete and preserves independently joined leases.
     -- A node consults the published authority before recovering a missing or expired view.
     -- Recovery reads only the caller's key, preserves every other retained advertisement, and may publish the verified lease with incomplete coverage.

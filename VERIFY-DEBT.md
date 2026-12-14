@@ -7384,3 +7384,9 @@ Rust regressions and the new static mutation control are written and remain unru
   Qualify the paired deadline under monotonic regression, wall rollback, a blocked read or flush, and a fresh handshake after renewal.
   Run the source mutation cases in `ShellTests.test_peer_io_lifetime_is_terminal` and the existing IPv6 and certificate admission controls.
   The composed peer-channel and final relay handoff controls are still owed.
+
+## PC-D29 server-authenticated membership gossip
+
+- Run `cargo test --locked -p rtdb-cell --lib membership_gossips_log_entries_not_the_membership_to_a_keyless_client` and `cargo test --locked -p rtdb-cell --lib only_gossip_negotiates_without_a_client_certificate`.
+  Qualify exact server identity mismatch before frame release, a presented intermediate that expires first, buffered expiry followed by a wall rollback, and a fresh handshake after renewal.
+  Check existing gossip reply bytes and keyless client compatibility against the source controls in `membership-gossip-network`.

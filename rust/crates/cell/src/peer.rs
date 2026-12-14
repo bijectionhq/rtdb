@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_identity::subject::logkeeper::KEEPERS_POOL;
+use rtdb_identity::network::{GOSSIP_ALPN, GossipListener};
 use rtdb_effects::WallClock;
 use rtdb_identity::{CONTROL_POOL, INGRESS_POOL, Certified, NodeIdentity, PoolAddress, Trust, Usage, PeerPolicy, PoolRole};
 use rtdb_value::error::{Anomaly, Result};
@@ -503,14 +504,13 @@ pub async fn serve(
             protocols.push(INGRESS_ALPN.as_bytes().to_vec());
         }
     }
-    let gossip_tls = if handler.pool_membership().is_some() {
-        let mut config = identity.server_only_config()?;
-        config.alpn_protocols.push(crate::membership::gossip::ALPN.to_vec());
-        Some(Arc::new(config))
+    let gossip = if handler.pool_membership().is_some() {
+        Some(GossipListener::bind(&identity)?)
     } else { None };
+    let gossip_tls = gossip.clone();
     let choose = move |hello: &Hello<'_>| {
         let config = match &gossip_tls {
-            Some(config) if hello.alpn.contains(&crate::membership::gossip::ALPN) => config,
+            Some(listener) if hello.alpn.contains(&GOSSIP_ALPN) => listener.config(),
             _ => &tls,
         };
         Ok(config.clone())
@@ -527,13 +527,14 @@ pub async fn serve(
     let pool = Pool::new(identity.scope().pool());
     listening.run(move |stream| {
         let (identity, wall, handler) = (identity.clone(), wall.clone(), handler.clone());
-        let (pool, gossip_slots, monotonic) = (pool.clone(), gossip_slots.clone(), monotonic.clone());
+        let (pool, gossip_slots, monotonic, gossip) = (pool.clone(), gossip_slots.clone(), monotonic.clone(), gossip.clone());
         async move {
-            if stream.alpn_protocol() == Some(crate::membership::gossip::ALPN) {
-                if let Some(membership) = handler.pool_membership()
+            if stream.alpn_protocol() == Some(GOSSIP_ALPN) {
+                if let (Some(listener), Some(membership)) = (gossip, handler.pool_membership())
                     && let Ok(_slot) = gossip_slots.try_acquire()
+                    && let Ok(channel) = listener.accept(stream)
                 {
-                    crate::membership::gossip::serve(membership, &pool, stream, wall.as_ref(), monotonic.as_ref()).await;
+                    crate::membership::gossip::serve(membership, &pool, channel, wall.as_ref(), monotonic.as_ref()).await;
                 }
                 return;
             }
@@ -942,11 +943,11 @@ mod tests {
         let cancel = CancellationToken::new();
         let server = tokio::spawn(serve(bound, clock, identity, wall, Arc::new(GossipOnly::default()), cancel.clone()));
         let mut client = authority.trust().server_client_config(PeerPolicy::Cell(cell.cell)).unwrap();
-        client.alpn_protocols = vec![b"h2".to_vec(), crate::membership::gossip::ALPN.to_vec()];
+        client.alpn_protocols = vec![b"h2".to_vec(), GOSSIP_ALPN.to_vec()];
         let name = ServerName::try_from(PEER_SERVER_NAME).unwrap();
         let stream = net.dial(&addr, REQUEST_WITHIN).await.unwrap()
             .secure_client(name.clone(), Arc::new(client.clone()), REQUEST_WITHIN).await.unwrap();
-        assert_eq!(stream.alpn_protocol(), Some(crate::membership::gossip::ALPN));
+        assert_eq!(stream.alpn_protocol(), Some(GOSSIP_ALPN));
 
         client.alpn_protocols.clear();
         let attempted = net.dial(&addr, REQUEST_WITHIN).await.unwrap()

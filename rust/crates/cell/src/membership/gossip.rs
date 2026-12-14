@@ -6,14 +6,16 @@ use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use rtdb_effects::{Monotonic, WallClock};
-use rtdb_net::{NetStream, Network, dial_name, timeout};
-use rtdb_identity::{Trust, Usage, PeerPolicy};
+use rtdb_net::{Network, timeout};
+use rtdb_identity::{
+    Trust,
+    network::{GossipDial, GossipDialer, GossipServing, GossipTarget, bind},
+};
 use rtdb_blob::Tag;
 use rtdb_store::register::{Pool, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use rustls::{ClientConfig, pki_types::ServerName};
 
 use super::{Membership, PoolView};
 use crate::{
@@ -22,7 +24,6 @@ use crate::{
     records::{ControlRecords, MembershipSummaryRecord},
 };
 
-pub(crate) const ALPN: &[u8] = b"rtdb-membership/4";
 const GOSSIP_PROTOCOL_ID: &str = "rtdb.peer.gossip.v4";
 const EXCHANGE_WITHIN: Duration = Duration::from_secs(2);
 /// Most bytes one body of an exchange (the summary, or the log entries) may carry.
@@ -55,45 +56,37 @@ pub(super) enum Followed {
     Behind(Tagged<MembershipSummaryRecord>),
 }
 
-pub struct MembershipClient {
-    network: Arc<dyn Network>,
-    tls: Arc<ClientConfig>,
-    trust: Trust,
-}
+pub struct MembershipClient(GossipDialer);
 
 impl MembershipClient {
-    pub fn new(network: Arc<dyn Network>, cell: &str, trust: Trust) -> Result<Self> {
-        let mut tls = trust.server_client_config(PeerPolicy::Cell(rtdb_value::names::CellName::try_from(cell.to_owned())?))?;
-        tls.alpn_protocols.push(ALPN.to_vec());
-        Ok(Self { network, tls: Arc::new(tls), trust })
+    pub fn new(network: Arc<dyn Network>, cell: &str, trust: Trust, wall: &Arc<dyn WallClock>) -> Result<Self> {
+        let cell = rtdb_value::names::CellName::try_from(cell.to_owned())?;
+        bind(GossipDial { cell, trust, within: EXCHANGE_WITHIN }, &network, wall).map(Self)
     }
 
     pub(super) async fn follow(
         &self, pool: &Pool, target: &Candidate, current: Option<&PoolView>, wall: &dyn WallClock,
     ) -> Result<Followed> {
-        timeout(self.network.monotonic().as_ref(), EXCHANGE_WITHIN, self.exchange(pool, target, current, wall)).await
+        timeout(self.0.monotonic(), EXCHANGE_WITHIN, self.exchange(pool, target, current, wall)).await
             .ok_or_else(|| unavailable("Membership exchange timed out"))?
     }
 
     async fn exchange(
         &self, pool: &Pool, target: &Candidate, current: Option<&PoolView>, wall: &dyn WallClock,
     ) -> Result<Followed> {
-        let stream = dial_name(self.network.as_ref(), target.record.addr(), EXCHANGE_WITHIN).await?;
-        let name = ServerName::try_from("rtdb-peer").expect("valid peer name");
-        let mut stream = stream.secure_client(name, self.tls.clone(), EXCHANGE_WITHIN).await.map_err(unavailable)?;
-        if stream.alpn_protocol() != Some(ALPN) { return Err(unavailable("Peer did not negotiate membership gossip")); }
-        let chain = stream.peer_chain().ok_or_else(|| unavailable("Peer certificate is missing"))?;
+        let key = target.record.writer_key().ok_or_else(|| unavailable("The advertised gossip member has no writer key"))?;
+        let mut channel = self.0.open(GossipTarget {
+            pool: pool.as_str(), node: target.key.node.as_str(), address: target.record.addr(), key,
+        }).await?;
+        let stream = channel.io();
         let now = wall.now().as_millis().max(0);
-        let peer = self.trust.verify(chain, wall.now().to_system_time().unwrap_or(std::time::UNIX_EPOCH), Usage::Server)?;
-        if peer.scope.pool() != pool.as_str() || peer.node.to_string() != target.key.node.as_str()
-            || target.record.writer_key() != Some(peer.key)
-        {
-            return Err(unavailable("Peer certificate does not match the advertised pool member"));
-        }
         let held = current.map(|view| Held { summary: view.version, through: view.through() });
-        write_frame(&mut stream, GOSSIP_PROTOCOL_ID, &held).await?;
-        let (version, summary, log) = match read_frame(&mut stream, GOSSIP_PROTOCOL_ID).await? {
-            MembershipReply::Unchanged if current.is_some_and(|view| view.is_fresh(now)) => return Ok(Followed::Unchanged),
+        write_frame(stream, GOSSIP_PROTOCOL_ID, &held).await?;
+        let (version, summary, log) = match read_frame(stream, GOSSIP_PROTOCOL_ID).await? {
+            MembershipReply::Unchanged if current.is_some_and(|view| view.is_fresh(now)) => {
+                channel.check_live()?;
+                return Ok(Followed::Unchanged);
+            }
             MembershipReply::Advanced { version, summary, log } => (version, summary, Some(log)),
             MembershipReply::Behind { version, summary } => (version, summary, None),
             _ => return Err(unavailable("Peer has no current membership version")),
@@ -102,20 +95,22 @@ impl MembershipClient {
             return Err(unavailable("Membership tag is missing"));
         }
         let tag = Tag(version);
-        let summary = ControlRecords::decode_summary(&read_body(&mut stream, summary).await?)?;
+        let summary = ControlRecords::decode_summary(&read_body(stream, summary).await?)?;
         if summary.refresh_by_millis <= now || current.is_some_and(|view| summary.version <= view.version) {
             return Err(unavailable("Peer membership is stale"));
         }
-        match (current, log) {
+        let followed = match (current, log) {
             (Some(view), Some(log)) => {
-                let deltas = ControlRecords::decode_deltas(&read_body(&mut stream, log).await?)?;
+                let deltas = ControlRecords::decode_deltas(&read_body(stream, log).await?)?;
                 if deltas.first().is_some_and(|delta| delta.version != view.through() + 1) {
                     return Err(unavailable("Peer log does not follow the held membership"));
                 }
-                Ok(Followed::Advanced(view.advanced(tag, summary, deltas)?))
+                Followed::Advanced(view.advanced(tag, summary, deltas)?)
             }
-            _ => Ok(Followed::Behind(Tagged { value: summary, tag })),
-        }
+            _ => Followed::Behind(Tagged { value: summary, tag }),
+        };
+        channel.check_live()?;
+        Ok(followed)
     }
 }
 
@@ -126,14 +121,15 @@ async fn read_body(stream: &mut (impl tokio::io::AsyncRead + Unpin), bytes: u32)
     Ok(Bytes::from(body))
 }
 
-pub(crate) async fn serve(membership: &Membership, pool: &Pool, mut stream: NetStream, wall: &dyn WallClock, monotonic: &dyn Monotonic) {
+pub(crate) async fn serve(membership: &Membership, pool: &Pool, mut channel: GossipServing, wall: &dyn WallClock, monotonic: &dyn Monotonic) {
     let _ = timeout(monotonic, EXCHANGE_WITHIN, async {
-        let held: Option<Held> = read_frame(&mut stream, GOSSIP_PROTOCOL_ID).await?;
+        let stream = channel.io();
+        let held: Option<Held> = read_frame(stream, GOSSIP_PROTOCOL_ID).await?;
         let Some(view) = membership.pool(pool).filter(|view| view.is_fresh(wall.now().as_millis().max(0))) else {
-            return write_frame(&mut stream, GOSSIP_PROTOCOL_ID, &MembershipReply::Unavailable).await;
+            return write_frame(stream, GOSSIP_PROTOCOL_ID, &MembershipReply::Unavailable).await;
         };
         if held.as_ref().is_some_and(|held| held.summary == view.version) {
-            return write_frame(&mut stream, GOSSIP_PROTOCOL_ID, &MembershipReply::Unchanged).await;
+            return write_frame(stream, GOSSIP_PROTOCOL_ID, &MembershipReply::Unchanged).await;
         }
         let version = view.tag.0.clone();
         let summary = ControlRecords::encode_summary(&view.summary)?;
@@ -146,7 +142,7 @@ pub(crate) async fn serve(membership: &Membership, pool: &Pool, mut stream: NetS
             Some(log) => MembershipReply::Advanced { version, summary: summary_bytes, log: body_size(log.len())? },
             None => MembershipReply::Behind { version, summary: summary_bytes },
         };
-        write_frame(&mut stream, GOSSIP_PROTOCOL_ID, &reply).await?;
+        write_frame(stream, GOSSIP_PROTOCOL_ID, &reply).await?;
         stream.write_all(&summary).await.map_err(unavailable)?;
         if let Some(log) = log {
             stream.write_all(&log).await.map_err(unavailable)?;
@@ -228,7 +224,7 @@ mod tests {
         };
         let target = Candidate::of(target_record.clone());
         let registers = Registers::in_memory();
-        let client = MembershipClient::new(network.clone(), "cell", authority.trust()).unwrap();
+        let client = MembershipClient::new(network.clone(), "cell", authority.trust(), &wall).unwrap();
         advertise(&registers, &pool, &target_record).await;
         for id in 0..512 {
             let other = MemberRecord { node: rtdb_store::register::NodeId::new(format!("other-{id}")), ..target_record.clone() };
@@ -259,6 +255,15 @@ mod tests {
         assert_eq!(second.records().len(), 514);
 
         assert!(client.follow(&Pool::new("wrong-pool"), &target, None, wall.as_ref()).await.is_err());
+        let mut wrong_key = target_record.clone();
+        let MemberRole::Node { writer_key, .. } = &mut wrong_key.role else { unreachable!() };
+        writer_key[0] ^= 1;
+        let wrong_key = Candidate::of(wrong_key);
+        assert!(client.follow(&pool, &wrong_key, None, wall.as_ref()).await.is_err());
+        let wrong_node = Candidate::of(MemberRecord {
+            node: rtdb_store::register::NodeId::new("different"), ..target_record
+        });
+        assert!(client.follow(&pool, &wrong_node, None, wall.as_ref()).await.is_err());
         cancel.cancel();
         serving.await.unwrap().unwrap();
 

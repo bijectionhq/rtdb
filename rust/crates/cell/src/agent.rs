@@ -379,7 +379,7 @@ impl Agent {
         let register_disposal = Arc::new(ControlRegisterDisposal::new(
             registers.clone(), crate::peer::Dialer::new(network.clone(), identity.clone(), CONTROL_DIAL, Arc::clone(&wall))?, Arc::clone(&wall),
         ));
-        let membership_client = crate::membership::MembershipClient::new(network.clone(), cell_id.as_str(), identity.trust().clone())?;
+        let membership_client = crate::membership::MembershipClient::new(network.clone(), cell_id.as_str(), identity.trust().clone(), &wall)?;
         let log = logs.pools.of(&pool).await?;
         let domain = Domain::new(databases.opener().domain_name());
         let presence = Arc::new(NodePresence::new(

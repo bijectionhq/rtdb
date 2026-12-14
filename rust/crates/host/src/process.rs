@@ -829,7 +829,7 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
     let IngressProviders { effects, trust, http2: routed, registers: store, network } = providers;
     let wall = Arc::clone(effects.wall());
     let registers = Registers::new(store);
-    let membership_client = MembershipClient::new(network.clone(), cell.as_str(), trust)?;
+    let membership_client = MembershipClient::new(network.clone(), cell.as_str(), trust, &wall)?;
     let router = Arc::new(CellRouter::new(registers.clone(), cell.clone(), options.route_ttl, None, Arc::clone(&wall)));
     let membership = Arc::clone(router.membership());
     let splice = Splice::new(network.clone(), router.clone(), options.clone())?;
@@ -902,7 +902,7 @@ pub(crate) async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, t
         let reader = Arc::clone(&membership);
         let registers = peer.registers;
         let pool = pool.clone();
-        let client = MembershipClient::new(peer.network.clone(), &peer.identity.scope().cell, peer.identity.trust().clone())?;
+        let client = MembershipClient::new(peer.network.clone(), &peer.identity.scope().cell, peer.identity.trust().clone(), &peer.wall)?;
         let id = peer.identity.node().to_string();
         let wall = Arc::clone(&peer.wall);
         let cancellation = cancellation.clone();

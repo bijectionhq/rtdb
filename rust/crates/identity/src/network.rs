@@ -14,7 +14,9 @@ use rtdb_outbound::{
 use rtdb_value::error::{Anomaly, Result};
 
 mod azure;
+mod gossip;
 pub use azure::{AzureCredentialEndpoint, AzureCredentialTransport, AzureStorage, AzureStoragePorts};
+pub use gossip::{GOSSIP_ALPN, GossipChannel, GossipDial, GossipDialer, GossipListener, GossipServing, GossipTarget};
 
 pub const MAX_EXPORT_RESPONSE: NonZeroUsize = NonZeroUsize::new(65_536).unwrap();
 
@@ -39,6 +41,7 @@ pub struct TelemetryPorts<T> {
 /// A process role's closed description of the network uses it requires.
 pub trait Role: sealed::Role {
     type Ports;
+    type Context;
 }
 
 mod sealed {
@@ -48,7 +51,7 @@ mod sealed {
         fn issue(
             self,
             network: &Arc<dyn Network>,
-            memory: &Arc<MemoryBudget>,
+            context: &<Self as super::Role>::Context,
         ) -> Result<<Self as super::Role>::Ports>
         where
             Self: super::Role;
@@ -58,13 +61,14 @@ mod sealed {
 pub fn bind<R: Role>(
     settings: R,
     network: &Arc<dyn Network>,
-    memory: &Arc<MemoryBudget>,
+    context: &R::Context,
 ) -> Result<R::Ports> {
-    sealed::Role::issue(settings, network, memory)
+    sealed::Role::issue(settings, network, context)
 }
 
 impl<T> Role for ServerTelemetry<T> {
     type Ports = TelemetryPorts<T>;
+    type Context = Arc<MemoryBudget>;
 }
 
 impl<T> sealed::Role for ServerTelemetry<T> {
@@ -96,6 +100,7 @@ pub struct GoogleStoragePorts<T> {
 
 impl<T> Role for GoogleStorage<T> {
     type Ports = GoogleStoragePorts<T>;
+    type Context = Arc<MemoryBudget>;
 }
 
 impl<T> sealed::Role for GoogleStorage<T> {

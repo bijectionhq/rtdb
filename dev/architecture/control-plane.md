@@ -161,6 +161,9 @@ A member record splits into its advertisement (`MemberAdvert`: node, instance, z
 Every `COMPACT_EVERY` entries the refresher writes a checkpoint at the summary's log version, then retires log entries at or below the previous checkpoint and checkpoints older than it, so a reader of the previous summary still finds what it names.
 A reader whose log version is at or above the summary's log floor catches up from the log; an older one reads the checkpoint and the entries after it.
 Gossip ships a follower the summary and the log entries after the log version it holds; a follower older than its peer's retained log reads the checkpoint from storage, so no exchange carries a whole membership.
+Identity issues the gossip channel for the advertised member after authenticating the exact cell, pool, member class, node and writer key.
+The listener dispatches this ALPN only to the passive membership view and does not authenticate a client.
+The client checks the same handshake after decoding a complete reply before handing the result to membership.
 Member records are read concurrently.
 A failed advertisement read leaves the census incomplete while readable members remain eligible for placement.
 The refresher retains the last readable advertisement without renewing its lease until an exact read establishes withdrawal or a replacement.

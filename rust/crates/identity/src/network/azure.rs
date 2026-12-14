@@ -34,6 +34,7 @@ pub struct AzureStoragePorts {
 
 impl Role for AzureStorage {
     type Ports = AzureStoragePorts;
+    type Context = Arc<MemoryBudget>;
 }
 
 impl sealed::Role for AzureStorage {

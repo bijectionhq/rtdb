@@ -264,6 +264,15 @@ impl NetStream {
         self.expiry.as_ref().map(|expiry| expiry.deadline)
     }
 
+    pub fn check_peer_lifetime(&mut self) -> Result<()> {
+        let clock = self.monotonic.as_ref();
+        if self.expiry.as_mut().is_some_and(|expiry| expiry.sample_live(clock)) {
+            Ok(())
+        } else {
+            Err(Anomaly::from_code(errors::TLS_PEER_EXPIRED, "The stream has no live peer certificate"))
+        }
+    }
+
     fn poll_peer_expiry(&mut self, cx: &mut Context<'_>, writing: bool) -> io::Result<()> {
         if let Some(expiry) = &mut self.expiry {
             expiry.poll(self.monotonic.as_ref(), cx, writing)?;
