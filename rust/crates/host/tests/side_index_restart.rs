@@ -68,7 +68,8 @@ async fn a_query_whose_side_index_file_is_collected_mid_read_restarts_and_return
         rtdb_spatial::spatial_plugin(),
         rtdb_ordered_index::ordered_index_plugin(),
     ])
-    .unwrap();
+    .unwrap()
+    .with_functions(rtdb_host::node_assembly::default_function_catalog().unwrap());
     let running = Running::start_with_services(ServerConfig::default(), AuthConfig::InsecureLocalRoot, move |services| {
         services.side_indexes = Arc::new(side_indexes);
     })
@@ -79,7 +80,9 @@ async fn a_query_whose_side_index_file_is_collected_mid_read_restarts_and_return
     running.flush().await;
     let query = "SELECT title FROM notes WHERE MATCH(title, 'note') ORDER BY _id";
     let expected = [vec![Some(b"note one".to_vec())], vec![Some(b"note two".to_vec())]];
-    assert_eq!(rows(&client.query(query).await), expected, "unarmed");
+    let unarmed = client.query(query).await;
+    assert!(!tags(&unarmed).contains(&b'E'), "the unarmed query failed: {unarmed:?}");
+    assert_eq!(rows(&unarmed), expected, "unarmed");
     assert_eq!(files.lost.load(Ordering::SeqCst), 0);
 
     files.arm();
