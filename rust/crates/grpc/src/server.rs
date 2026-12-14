@@ -7,6 +7,7 @@ use std::{
 };
 
 use futures::StreamExt as _;
+use rtdb_auth::ListenerAuth;
 use rtdb_crypto::ConnectionProof;
 use rtdb_database::delivery::egress::{ConnectionEgress, EgressIo};
 use rtdb_net::{NetAddress, NetStream, listen::Listening};
@@ -42,12 +43,12 @@ impl ServerHandle {
 
     /// Serves a connection a pool member relayed on behalf of its client.
     pub fn accept_pool_relay(&self, stream: NetStream, proof: ConnectionProof, remote: Option<SocketAddr>) -> Result<()> {
-        self.serve_with_extensions(stream, RequestOrigin { proof, remote, relayed: true, authorized_pool: None }, http::Extensions::new())
+        self.serve_with_extensions(stream, RequestOrigin { proof, remote, relayed: true, ..Default::default() }, http::Extensions::new())
     }
 
     /// Serves a client connection this node accepted itself.
     pub fn serve_connection(&self, stream: NetStream, remote: Option<SocketAddr>, proof: ConnectionProof) -> Result<()> {
-        self.serve_with_extensions(stream, RequestOrigin { proof, remote, relayed: false, authorized_pool: None }, http::Extensions::new())
+        self.serve_with_extensions(stream, RequestOrigin { proof, remote, ..Default::default() }, http::Extensions::new())
     }
 
     /// Serves a connection the cell ingress opened for `pool` over its private ALPN.
@@ -57,7 +58,8 @@ impl ServerHandle {
         self.serve_with_extensions(stream, RequestOrigin::default(), extensions)
     }
 
-    fn serve_with_extensions(&self, stream: NetStream, origin: RequestOrigin, mut extensions: http::Extensions) -> Result<()> {
+    fn serve_with_extensions(&self, stream: NetStream, mut origin: RequestOrigin, mut extensions: http::Extensions) -> Result<()> {
+        origin.listener = ListenerAuth::from_tls(stream.is_tls());
         let fence = Arc::new(ConnectionEgress::default());
         let stream = EgressIo::new(stream, Arc::clone(&fence));
         extensions.insert(fence);

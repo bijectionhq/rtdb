@@ -15,7 +15,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use logkeeper_contract::KeyDigest;
 use rtdb_effects::WallClock;
-use rtdb_identity::{NodeIdentity, Standing, network::{Job, MemberDialer}};
+use rtdb_identity::{NodeIdentity, Standing, network_caps::{Job, MemberDialer}};
 use rtdb_log::append_capacity::AppendCapacity;
 use rtdb_store::register::{Cell, Db, Domain, NodeId as MemberNode, Pool};
 use rtdb_value::coord::DatabaseId;

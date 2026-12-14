@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::registers::Registers;
-use rtdb_identity::{NodeIdentity, Standing, network::{self, CachePeer, JobClient, MemberContext}};
+use rtdb_identity::{NodeIdentity, Standing, network_caps::{self, CachePeer, JobClient, MemberContext}};
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::{HostHandle, NodeParts};
 use crate::providers::{DomainMedia, IngressProviders, Keys, NodeProviders, OpenedObjects, StorageMedia};
@@ -787,7 +787,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let read_clock = Arc::clone(effects.monotonic());
     let agent = Agent::new(AgentParts {
         network: settings.network.clone(),
-        job_client: network::bind(JobClient, &settings.network, &MemberContext {
+        job_client: network_caps::bind(JobClient, &settings.network, &MemberContext {
             identity: settings.identity.clone(), wall: Arc::clone(effects.wall()),
         })?,
         monotonic: Arc::clone(effects.monotonic()),
@@ -919,7 +919,7 @@ pub(crate) struct PeerCache<'a> {
 pub(crate) async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: &mut JoinSet<Result<()>>) -> Result<Option<String>> {
     if !peer.settings.enabled { return Ok(None); }
     let pool = rtdb_cell::peer::own_pool(&peer.identity.scope())?;
-    let endpoint = network::bind(CachePeer(peer.settings.timeout), &peer.network, &MemberContext {
+    let endpoint = network_caps::bind(CachePeer(peer.settings.timeout), &peer.network, &MemberContext {
         identity: peer.identity.clone(), wall: Arc::clone(&peer.wall),
     })?;
     let membership = if let Some(membership) = peer.membership {
