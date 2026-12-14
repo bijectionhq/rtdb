@@ -173,7 +173,8 @@ async fn pool_retirement_retries_share_one_receipt_and_event() {
     let dispatcher = Arc::new(CountingDispatcher(AtomicUsize::new(0)));
     let desk = LifecycleDesk::new(cell.clone(), records.clone(), HistoryPolicy::default(), 30_000,
         Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
-    let key = ReceiptKey { issued_at_millis: 1_000, principal: "retire-pool:caller".into(), key: "one".into() };
+    let id = crate::records::RetryId::new("retire-pool:caller", b"one");
+    let key = ReceiptKey { issued_at_millis: 1_000, principal: id.principal, key: id.key };
 
     let expected = LifecycleOutcome::PoolRetired { pool: pool.clone(), position: crate::records::RoutePosition(1) };
     let (first, retry) = tokio::join!(
