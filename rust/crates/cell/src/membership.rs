@@ -67,7 +67,7 @@ pub struct WriterPeer {
 }
 
 impl WriterPeer {
-    pub(crate) fn observed(cell: &Cell, pool: &Pool, record: &MemberRecord, valid_before: Millis) -> Option<Self> {
+    fn observed(cell: &Cell, pool: &Pool, record: &MemberRecord, valid_before: Millis) -> Option<Self> {
         Some(Self {
             cell: cell.clone(), pool: pool.clone(), node: record.node.clone(),
             writer: record.writer_key()?, addr: record.addr().to_owned(), valid_before,
@@ -657,6 +657,34 @@ impl Membership {
         let MemberStatus::Live(record) = view.by_writer_key(writer, now) else { return None };
         let valid_before = view.refresh_by().min(record.expires_at_millis);
         WriterPeer::observed(cell, pool, &record, valid_before)
+    }
+
+    pub(crate) async fn resolve_local_writer(
+        &self, records: &ControlRecords, cell: &Cell, pool: &Pool, writer: logkeeper_contract::KeyDigest,
+        wall: &dyn WallClock, deadline: tokio::time::Instant,
+    ) -> Result<HomeWriter> {
+        if tokio::time::Instant::now() >= deadline { return Ok(HomeWriter::Unknown); }
+        if let Some(peer) = self.published_writer_peer(cell, pool, writer, crate::wall_millis(wall)) {
+            return Ok(HomeWriter::Live(peer));
+        }
+        Self::resolve_home_writer(records, cell, pool, pool, writer, wall, deadline).await
+    }
+
+    /// Reopen the selected writer's exact advertisement after a failed dial.
+    pub(crate) async fn reopen_writer_address(
+        records: &ControlRecords, target: &WriterPeer, schemas: Option<&AdmittedSchemas>,
+        wall: &dyn WallClock, budget: DispatchBudget,
+    ) -> Result<Option<WriterPeer>> {
+        let Some(member) = budget.run(records.read_member(&target.pool, &target.node)).await.transpose()?.flatten() else {
+            return Ok(None);
+        };
+        let member = member.value;
+        if member.writer_key() != Some(target.writer) || member.addr() == target.addr()
+            || !member.is_candidate(crate::wall_millis(wall), schemas)
+        {
+            return Ok(None);
+        }
+        Ok(WriterPeer::observed(&target.cell, &target.pool, &member, member.expires_at_millis))
     }
 
     /// Resolve the Home writer within the caller's existing register scope.
@@ -1380,6 +1408,32 @@ mod tests {
         let key = records.member_key(pool, &record.node).unwrap();
         let current = records.members().read(&key).await.unwrap().map(|tagged| tagged.tag);
         records.members().cas(&key, current.as_ref(), record).await.unwrap().applied().unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_failed_dispatch_dial_reopens_the_same_live_writer_at_its_changed_address() {
+        let records = Registers::in_memory().control_records();
+        let cell = Cell::new("cell");
+        let pool = Pool::new("pool");
+        let mut advert = node_record("node", 100);
+        let initial = WriterPeer::observed(&cell, &pool, &advert, 50).unwrap();
+        let wall = rtdb_effects::manual::FixedWall::at_micros(10_000);
+        let budget = DispatchBudget::until(tokio::time::Instant::now() + HEARTBEAT);
+        let reopen = || Membership::reopen_writer_address(&records, &initial, None, wall.as_ref(), budget);
+
+        advertise(&records, &pool, &advert).await;
+        assert!(reopen().await.unwrap().is_none());
+        let MemberRole::Node { addr, .. } = &mut advert.role else { unreachable!() };
+        *addr = "[::1]:8000".into();
+        advertise(&records, &pool, &advert).await;
+        let current = reopen().await.unwrap().unwrap();
+        assert_eq!((current.node(), current.writer(), current.addr(), current.valid_before),
+            (initial.node(), initial.writer(), "[::1]:8000", 100));
+
+        let MemberRole::Node { writer_key, .. } = &mut advert.role else { unreachable!() };
+        *writer_key = [0xbb; 32];
+        advertise(&records, &pool, &advert).await;
+        assert!(reopen().await.unwrap().is_none());
     }
 
     #[tokio::test]

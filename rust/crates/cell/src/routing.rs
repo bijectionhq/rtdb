@@ -4,7 +4,6 @@
 
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_contract::KeyDigest;
 use parking_lot::Mutex;
 use rtdb_budget::lru::Lru;
 use rtdb_effects::WallClock;
@@ -152,37 +151,17 @@ impl CellRouter {
 
     /// Reopen a ranked writer's exact advertisement after its advertised address could not be reached.
     pub(crate) async fn changed_dispatch_address(&self, target: &WriterPeer, budget: DispatchBudget) -> Result<Option<WriterPeer>> {
-        let pool = target.pool();
-        let records = self.registers.control_records();
-        let Some(member) = budget.run(records.read_member(pool, target.node())).await.transpose()?.flatten() else {
-            return Ok(None);
-        };
-        let member = member.value;
-        let now = crate::wall_millis(self.wall.as_ref());
-        if member.writer_key() != Some(target.writer()) || member.addr() == target.addr()
-            || !member.is_candidate(now, self.schemas.as_ref())
-        {
-            return Ok(None);
-        }
-        Ok(WriterPeer::observed(&self.cell, pool, &member, member.expires_at_millis))
-    }
-
-    /// The member whose writer key is `writer`.
-    async fn writer(&self, pool: &Pool, writer: KeyDigest, deadline: tokio::time::Instant) -> Result<HomeWriter> {
-        if tokio::time::Instant::now() >= deadline { return Ok(HomeWriter::Unknown); }
-        let now = crate::wall_millis(self.wall.as_ref());
-        if let Some(peer) = self.membership.published_writer_peer(&self.cell, pool, writer, now) {
-            return Ok(HomeWriter::Live(peer));
-        }
-        Membership::resolve_home_writer(
-            &self.registers.control_records(), &self.cell, pool, pool, writer, self.wall.as_ref(), deadline,
+        Membership::reopen_writer_address(
+            &self.registers.control_records(), target, self.schemas.as_ref(), self.wall.as_ref(), budget,
         ).await
     }
 
     /// Follows a node's answer for `name`, whose database is `db` in `pool`.
     pub async fn follow(&self, name: &str, pool: &Pool, db: Db, outcome: &Outcome, deadline: tokio::time::Instant) -> Result<Next> {
         match outcome {
-            Outcome::Redirect { writer } => match self.writer(pool, *writer, deadline).await? {
+            Outcome::Redirect { writer } => match self.membership.resolve_local_writer(
+                &self.registers.control_records(), &self.cell, pool, *writer, self.wall.as_ref(), deadline,
+            ).await? {
                 HomeWriter::Live(candidate) => Ok(Next::To(candidate)),
                 HomeWriter::Unknown => Err(Anomaly::from_code(crate::errors::WRITER_UNLISTED, format!("{db}'s writer advertises no member record yet; retry"))),
             },

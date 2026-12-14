@@ -196,13 +196,8 @@ impl NodePresence {
     pub(super) async fn writer_peer(
         &self, cell: &Cell, writer: KeyDigest, deadline: tokio::time::Instant,
     ) -> Option<WriterPeer> {
-        if tokio::time::Instant::now() >= deadline { return None; }
-        let now = crate::wall_millis(self.wall.as_ref());
-        if let Some(member) = self.membership.published_writer_peer(cell, &self.pool, writer, now) {
-            return Some(member);
-        }
-        match Membership::resolve_home_writer(
-            &self.registers.control_records(), cell, &self.pool, &self.pool, writer, self.wall.as_ref(), deadline,
+        match self.membership.resolve_local_writer(
+            &self.registers.control_records(), cell, &self.pool, writer, self.wall.as_ref(), deadline,
         ).await.ok()? {
             HomeWriter::Live(member) => Some(member),
             HomeWriter::Unknown => None,

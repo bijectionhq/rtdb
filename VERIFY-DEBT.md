@@ -7494,6 +7494,8 @@ Rust regressions and the new static mutation control are written and remain unru
 - pc-d37 worker membership projection.
   Run `cargo test --locked -p rtdb-cell --lib a_job_frame_requires_the_selected_worker_and_fresh_membership`.
   Qualify the DNS endpoint with a substituted same-pool member and equality at the earlier lease or publication cutoff after TLS.
+- pc-d37 redirect and changed-address projection.
+  Run `cargo test --locked -p rtdb-cell --lib a_failed_dispatch_dial_reopens_the_same_live_writer_at_its_changed_address` and `cargo test --locked -p rtdb-cell --test lifecycle a_redirect_uses_the_writer_without_modifying_the_membership_rank`.
 
 ## Land4 Wave 3 · retained trust admission
 
