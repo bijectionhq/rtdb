@@ -365,6 +365,33 @@ fn harness() -> (ControlRecords, Arc<FakeHeads>, Arc<LifecycleActs>, Arc<DirectD
 }
 
 #[tokio::test]
+async fn a_named_fork_keeps_its_parents_tenant_access() {
+    use rtdb_database::attached::TenantAccess;
+    use rtdb_value::names::CellName;
+    use rtdb_value::tenant::TenantMember;
+
+    let (records, heads, acts, _, _) = harness();
+    let cell = Cell::new("c1");
+    let realm = CellName::try_from("c1".to_owned()).unwrap();
+    let parent = Db(Uuid::from_u128(100));
+    let child = Db(Uuid::from_u128(101));
+    let named = NamedRecord {
+        birth_access: Some(TenantAccess::for_local(realm, "alice").unwrap()),
+        ..NamedRecord::new("orders")
+    };
+    records.create_named(&cell, parent, &named).await.unwrap();
+    heads.insert_live(parent, 3, 12, 1);
+
+    let name = DatabaseName::parse("orders-fork").unwrap();
+    acts.fork(parent, child, &name, 12, None, Duration::from_secs(3600), None).await.unwrap();
+    let source = records.binding(&cell, parent).await.unwrap().unwrap();
+    let fork = records.binding(&cell, child).await.unwrap().unwrap();
+    assert_eq!(fork.access, source.access);
+    assert!(fork.access.admits(Some(TenantMember::Local("alice"))));
+    assert!(!fork.access.admits(Some(TenantMember::Local("bob"))));
+}
+
+#[tokio::test]
 async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_disposition() {
     let (records, heads, _, dispatcher, desk) = harness();
     let parent = Db(Uuid::from_u128(100));

@@ -16,6 +16,7 @@ use rtdb_value::coord::{Lsn, Version};
 use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_database::attached::TenantAccess;
+use rtdb_database::serving::AttachmentAccess;
 use rtdb_format::census::CensusRegister;
 
 use super::{
@@ -290,7 +291,14 @@ impl LifecycleActs {
             admit_fork_filter(filter)?;
         }
         self.records.require_rebuildable(&self.cell, parent).await?;
+        let source = self.records.binding(&self.cell, parent).await?;
+        let access = match source.map(|binding| binding.access) {
+            Some(AttachmentAccess::Open) => TenantAccess::Open,
+            Some(AttachmentAccess::Restricted { identities, .. }) => TenantAccess::restricted(identities),
+            Some(AttachmentAccess::Closed) | None => TenantAccess::Hidden,
+        };
         let named = NamedRecord {
+            birth_access: Some(access),
             fork_source: Some(ForkSource {
                 parent,
                 cut: rtdb_value::coord::TerminalCut { position: cut_position, time_micros: None },
