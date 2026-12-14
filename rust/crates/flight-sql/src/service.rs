@@ -261,8 +261,9 @@ impl Service {
                 let verifier = self.0.forwarded_peer.as_ref()
                     .ok_or_else(|| login::unauthenticated("This listener does not accept forwarded peers"))?;
                 let proof = proof.to_str().map_err(|_| login::unauthenticated("Invalid forwarded peer proof"))?;
-                let attachment = catalog.database(placed_name()?).map_err(|_| crate::state::placement_changed())?;
-                let peer = verifier.verify(proof, &attachment).map_err(login::auth_error)?;
+                let invalid_peer = || login::unauthenticated("Invalid forwarded peer proof");
+                let attachment = catalog.database(placed_name()?).map_err(|_| invalid_peer())?;
+                let peer = verifier.verify(proof, &attachment).map_err(|_| invalid_peer())?;
                 (Some(peer.to_string()), Some(attachment))
             } else {
                 (transport.and_then(|transport| transport.remote).or_else(|| request.remote_addr()).map(|address| address.ip().to_string()), None)
@@ -275,15 +276,12 @@ impl Service {
             };
             let placement = {
                 let name = placed_name()?;
-                let attachment = if caller.principal.capability().is_some() {
-                    // A capability covers database identities, so it is authorized against the database the name resolves.
-                    ServiceAdmission::new(self.0.node.clone())
-                        .resolve_and_check(&caller.principal, name, Right::Read, &self.0.cancellation)
-                        .map_err(status)?
-                } else {
-                    caller.principal.authorize_scoped(name, Right::Read).map_err(status)?;
-                    match verified_attachment { Some(attachment) => attachment, None => catalog.database(name).map_err(status)? }
-                };
+                let attachment = ServiceAdmission::new(self.0.node.clone())
+                    .resolve_and_check(&caller.principal, name, Right::Read, &self.0.cancellation)
+                    .map_err(status)?;
+                if verified_attachment.is_some_and(|verified| !Arc::ptr_eq(&verified, &attachment)) {
+                    return Err(login::unauthenticated("Invalid forwarded peer proof"));
+                }
                 Some(SessionPlacement::catalog(attachment.name().into(), &attachment))
             };
             let capacity = 1024 + placement.as_ref().map_or(0, |placement| placement.name().len());

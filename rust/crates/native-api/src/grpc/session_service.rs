@@ -239,7 +239,7 @@ impl NativeService {
         } else {
             Right::Write
         };
-        let database = self.wire_attachment(call, right).await?;
+        let database = self.wire_attachment(call, right)?;
         let admitted = self.admit_attached(call, &database, right)?;
         let request = transact::request(
             request,
@@ -260,38 +260,30 @@ impl NativeService {
     ) -> Result<proto::Receipt, Status> {
         check_key(&request.key)?;
         let anchor = transact::status_anchor(&mut request, call.memory())?;
-        let database = self.wire_attachment(call, Right::Write).await?;
+        let database = self.wire_attachment(call, Right::Write)?;
         let admitted = self.admit_attached(call, &database, Right::Write)?;
         let receipt = admitted.tx_status(request.key, anchor).await.map_err(rtdb_wire::grpc::anomaly)?;
         Ok(transact::receipt(receipt))
     }
 
-    pub(crate) async fn wire_database(
+    pub(crate) fn wire_database(
         &self,
         call: &NativeCall,
         layer: proto::Layer,
         right: Right,
     ) -> Result<Arc<Database>, Status> {
         require_main_source(layer)?;
-        let database = self.wire_attachment(call, right).await?;
-        self.admit_attached(call, &database, right)?;
-        Ok(database)
+        self.wire_attachment(call, right)
     }
 
-    /// The database `call` names on this node's catalog, admitted for `right`. A configured principal must hold the
-    /// right on the name before the name is resolved; a capability is authorized against the resolved database's
-    /// identity by the session admission.
-    pub(crate) async fn wire_attachment(
+    /// Resolves the name through the same admission used by sessions, before returning an attachment.
+    pub(crate) fn wire_attachment(
         &self,
         call: &NativeCall,
         right: Right,
     ) -> Result<Arc<Database>, Status> {
-        if call.caller.principal.capability().is_none() {
-            call.caller.principal.authorize_scoped(&call.database, right).map_err(rtdb_wire::grpc::anomaly)?;
-        }
-        let database = self.node().catalog().database(&call.database).map_err(rtdb_wire::grpc::anomaly)?;
-        self.admit_attached(call, &database, right)?;
-        Ok(database)
+        self.admission.resolve_and_check(&call.caller.principal, &call.database, right, &call.cancellation)
+            .map_err(rtdb_wire::grpc::anomaly)
     }
 
     pub(crate) fn admit_attached<'a>(
@@ -320,14 +312,17 @@ impl NativeService {
         &self, call: &NativeCall, replica: &ExactReplicaAttachment,
     ) -> Result<ReaderScope, Status> {
         let target = &replica.target;
-        if target.database != call.database || target.id != replica.read.database_id() || target.birth_key.is_empty()
+        if target.database != call.database {
+            return Err(rtdb_wire::grpc::anomaly(rtdb_session::admission::catalog_not_admitted()));
+        }
+        let scope = self.admission.admit_exact_replica(&call.caller.principal, target, &call.cancellation)
+            .map_err(rtdb_wire::grpc::anomaly)?;
+        if target.id != replica.read.database_id() || target.birth_key.is_empty()
             || replica.read.capability_scope() != Some((target.pool.as_str(), target.birth_key.as_slice()))
             || self.node().catalog().database(&call.database).is_ok()
         {
             return Err(status::map_status(placement_changed()));
         }
-        let scope = self.admission.admit_exact_replica(&call.caller.principal, target, &call.cancellation)
-            .map_err(rtdb_wire::grpc::anomaly)?;
         if !matches!(call.caller.principal.labels_on(&target.database), rtdb_auth::LabelCoverage::All)
             || require_unrestricted_read(&scope).is_err()
         {

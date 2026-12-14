@@ -10,7 +10,7 @@
     {
       "paths": ["rust/crates/native-api/src/grpc/session_service.rs"],
       "require": {
-        "native compares the replica to the exact target before opening it": "target\\.id != replica\\.read\\.database_id\\(\\)[\\s\\S]+?\\|\\| replica\\.read\\.capability_scope\\(\\) != Some\\(\\(target\\.pool\\.as_str\\(\\), target\\.birth_key\\.as_slice\\(\\)\\)\\)[\\s\\S]+?self\\.admission\\.admit_exact_replica"
+        "native compares the replica to the exact target before opening it": "self\\.admission\\.admit_exact_replica\\([\\s\\S]+?target\\.id != replica\\.read\\.database_id\\(\\)[\\s\\S]+?\\|\\| replica\\.read\\.capability_scope\\(\\) != Some\\(\\(target\\.pool\\.as_str\\(\\), target\\.birth_key\\.as_slice\\(\\)\\)\\)[\\s\\S]+?Ok\\(scope\\)"
       }
     },
     {

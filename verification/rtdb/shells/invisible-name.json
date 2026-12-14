@@ -1,0 +1,31 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/pgwire/src/connection.rs"],
+      "require": {
+        "pgwire checks installation through the admitted session": "auth\\.admit_login\\(outcome, chain, proof, roots, host\\.node\\(\\)\\.now\\(\\)\\)\\.await\\?,\\s*\\};\\s*let mut session = host\\.node\\(\\)\\.session\\(database, principal\\)\\?;\\s*if let Some\\(required\\) = &parsed\\.require_installation \\{\\s*if required != &uuid::Uuid::from_bytes\\(session\\.database_id\\(\\)\\?\\)\\.to_string\\(\\)"
+      },
+      "forbid": {
+        "pgwire startup has no pre-admission database lookup": "host\\.node\\(\\)\\.(reopen_settled|database_id)\\(database\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/flight-sql/src/service.rs"],
+      "require": {
+        "flight resolves a new session through its authenticated principal and matching peer placement": "let placement = \\{\\s*let name = placed_name\\(\\)\\?;\\s*let attachment = ServiceAdmission::new\\(self\\.0\\.node\\.clone\\(\\)\\)\\s*\\.resolve_and_check\\(&caller\\.principal, name, Right::Read, &self\\.0\\.cancellation\\)\\s*\\.map_err\\(status\\)\\?;\\s*if verified_attachment\\.is_some_and\\(\\|verified\\| !Arc::ptr_eq\\(&verified, &attachment\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/native-api/src/grpc/session_service.rs"],
+      "require": {
+        "native uses the session admission resolver for names": "fn wire_attachment[\\s\\S]+?self\\.admission\\.resolve_and_check\\(&call\\.caller\\.principal, &call\\.database, right, &call\\.cancellation\\)\\s*\\.map_err\\(rtdb_wire::grpc::anomaly\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/data/service.rs"],
+      "require": {
+        "Data catalog uses the same missing binding reply for absence and tenant denial": "let unavailable = \\|\\| pre\\(Anomaly::gone\\(\"The pool has no binding for this database\"\\)\\);\\s*let database = self\\.0\\.catalog\\.serving\\(name\\)\\.map_err\\(\\|_\\| unavailable\\(\\)\\)\\?;\\s*database\\.placed\\(\\)\\.authorize_provisioned\\(admitted\\.principal\\(\\)\\.tenant_member\\(\\)\\)\\.map_err\\(\\|_\\| unavailable\\(\\)\\)\\?;"
+      }
+    }
+  ]
+}

@@ -69,6 +69,9 @@ Data and Session retain the bound decision and re-admit the same use before subs
 This capability decision currently covers root registers and credential expiry.
 The terminal Control snapshot and ordered predecessor evidence remain separate cutover work.
 Exact-replica enrollment provides the authenticated cell, logical pool, database birth and immutable publication audience.
+Pgwire authenticates and admits the database before it checks the requested installation.
+Flight's initial placement and Native's named catalog lookup use Session's admitted name resolver.
+The hosted Data catalog and the Cell pool resolver return the same missing-binding response whether a database is absent or its tenant policy excludes the caller.
 Native compares the enrollment with the read attachment's database id, birth key and logical pool before opening a read.
 Session checks the publication audience for every exact replica reader, and a chain requires the enrolled cell as well as the shared exact database check.
 Cell-heads reads and pool attachments use the same policy for a database birth.

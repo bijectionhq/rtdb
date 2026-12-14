@@ -93,7 +93,7 @@ fn auth_config() -> AuthConfig {
                             },
                         ),
                     ),
-                    (TENANT.into(), grant(read)),
+                    (TENANT.into(), grant(read.with(Right::ReadProtected))),
                 ]
                 .into(),
             ),
@@ -905,7 +905,6 @@ async fn flight_bound_session_tenant_refusals_match_an_absent_database() {
 }
 
 #[tokio::test]
-#[ignore = "OPEN C7: native attachment lookup and tenant refusal must have one invisible-target result"]
 async fn native_tenant_refusal_matches_an_absent_database() {
     let absent = World::start(Difference::TenantExists, false).await;
     let present = World::start(Difference::TenantExists, true).await;
@@ -919,7 +918,6 @@ async fn native_tenant_refusal_matches_an_absent_database() {
 }
 
 #[tokio::test]
-#[ignore = "OPEN C7: direct Data.Read must have one absent or unauthorized tenant refusal"]
 async fn data_tenant_refusal_matches_an_absent_database() {
     let absent = World::start(Difference::TenantExists, false).await;
     let present = World::start(Difference::TenantExists, true).await;
@@ -931,14 +929,9 @@ async fn data_tenant_refusal_matches_an_absent_database() {
         panic!("tenant owner must read its rows")
     };
     assert_eq!(page.answers[0].answer, Some(data::answer::Answer::Count(2)));
-    for observed in [&left, &right] {
-        if let Ok(replies) = observed {
-            assert!(
-                replies.iter().all(|reply| matches!(&reply.outcome, Some(data::read_reply::Outcome::Refusal(_))))
-            );
-        }
-    }
-    assert_eq!(left, right);
+    let refused = left.unwrap_err();
+    refused.assert_no_data_work();
+    assert_eq!(refused, right.unwrap_err());
     present.stop().await;
     absent.stop().await;
 }

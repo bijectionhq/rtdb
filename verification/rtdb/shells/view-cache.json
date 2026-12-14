@@ -200,7 +200,7 @@
         "rust/crates/native-api/src/grpc/session_service.rs"
       ],
       "require": {
-        "rtdb.v1 passes transactions and receipt reads through session admission": "(?s)let database = self\\.wire_attachment\\(call, right\\)\\.await\\?;\\s*let admitted = self\\.admit_attached\\(call, &database, right\\)\\?;.*?let receipt = admitted\\.transact\\(transaction\\)\\.await\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;.*?let database = self\\.wire_attachment\\(call, Right::Write\\)\\.await\\?;\\s*let admitted = self\\.admit_attached\\(call, &database, Right::Write\\)\\?;\\s*let receipt = admitted\\.tx_status\\(request\\.key, anchor\\)\\.await"
+        "rtdb.v1 passes transactions and receipt reads through session admission": "(?s)let database = self\\.wire_attachment\\(call, right\\)\\?;\\s*let admitted = self\\.admit_attached\\(call, &database, right\\)\\?;.*?let receipt = admitted\\.transact\\(transaction\\)\\.await\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;.*?let database = self\\.wire_attachment\\(call, Right::Write\\)\\?;\\s*let admitted = self\\.admit_attached\\(call, &database, Right::Write\\)\\?;\\s*let receipt = admitted\\.tx_status\\(request\\.key, anchor\\)\\.await"
       }
     },
     {
@@ -234,7 +234,7 @@
         "rust/crates/native-api/src/grpc/session_service.rs"
       ],
       "require": {
-        "an anchored receipt read decodes its anchor, then is admitted, then reads through the admitted session": "check_key\\(\\&request\\.key\\)\\?;\\s*let\\s+anchor\\s*=\\s*transact::status_anchor\\(\\&mut\\s+request,\\s*call\\.memory\\(\\)\\)\\?;\\s*let\\s+database\\s*=\\s*self\\.wire_attachment\\(call,\\s*Right::Write\\)\\.await\\?;\\s*let\\s+admitted\\s*=\\s*self\\.admit_attached\\(call,\\s*\\&database,\\s*Right::Write\\)\\?;\\s*let receipt = admitted\\.tx_status\\(request\\.key,\\s*anchor\\)\\.await\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;\\s*Ok\\(transact::receipt\\(receipt\\)\\)"
+        "an anchored receipt read decodes its anchor, then is admitted, then reads through the admitted session": "check_key\\(\\&request\\.key\\)\\?;\\s*let\\s+anchor\\s*=\\s*transact::status_anchor\\(\\&mut\\s+request,\\s*call\\.memory\\(\\)\\)\\?;\\s*let\\s+database\\s*=\\s*self\\.wire_attachment\\(call,\\s*Right::Write\\)\\?;\\s*let\\s+admitted\\s*=\\s*self\\.admit_attached\\(call,\\s*\\&database,\\s*Right::Write\\)\\?;\\s*let receipt = admitted\\.tx_status\\(request\\.key,\\s*anchor\\)\\.await\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;\\s*Ok\\(transact::receipt\\(receipt\\)\\)"
       }
     },
     {

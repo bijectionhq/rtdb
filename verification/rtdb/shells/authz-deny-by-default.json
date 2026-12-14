@@ -92,10 +92,10 @@
     },
     {
       "paths": [
-        "rust/crates/native-api/src/grpc/session_service.rs"
+        "rust/crates/session/src/admission.rs"
       ],
       "require": {
-        "native wire preselection permits scoped admission to enforce labels": "call\\.caller\\.principal\\.authorize_scoped\\(\\&call\\.database,\\s+right\\)\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;[\\s\\S]*?self\\.admit_attached\\(call,\\s+\\&database,\\s+right\\)\\?;"
+        "native wire preselection permits scoped admission to enforce labels": "fn authorize_database_request\\([\\s\\S]+?principal\\.authorize_scoped\\(name, right\\)\\.map\\(\\|_\\| \\(\\)\\)"
       }
     },
     {

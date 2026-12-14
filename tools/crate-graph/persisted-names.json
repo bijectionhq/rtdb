@@ -1210,7 +1210,6 @@
    "rtdb.pgwire/invalid-arg-binary",
    "rtdb.pgwire/invalid-arg-text",
    "rtdb.pgwire/invalid-auth-spec",
-   "rtdb.pgwire/invalid-catalog",
    "rtdb.pgwire/invalid-result-format",
    "rtdb.pgwire/missing-arg-types",
    "rtdb.pgwire/pool-capacity",
@@ -16078,6 +16077,12 @@
     "serde.variant Ddl::GrantRole"
    ],
    "reason": "Retire inert SQL role editing and its internal diagnostic codes; role statements refuse before execution and authorization relations no longer read stored membership"
+  },
+  {
+   "names": [
+    "error.code rtdb.pgwire/invalid-catalog"
+   ],
+   "reason": "Retire the pre-admission pgwire catalog refusal with invisible name resolution"
   }
  ]
 }

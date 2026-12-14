@@ -38,6 +38,9 @@ impl Session {
 
     pub fn shared_plans(&self) -> Option<&Arc<crate::SharedPlans>> { Some(self.service.shared_plans()) }
 
+    /// The database id of the attachment admitted for this session.
+    pub fn database_id(&self) -> Result<[u8; 16]> { self.service.database_id() }
+
     /// Ends the session (see [`SessionState::close`]).
     pub fn close(self) { self.state.close(); }
 

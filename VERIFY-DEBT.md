@@ -6837,6 +6837,7 @@ Rust regressions and the new static mutation control are written and remain unru
   The Pgwire fixture checks the same named account against an open attachment and a restricted audience, with a successful password login as the restricted attachment's control.
 
 - Receipt namespace byte-preservation regression, written and unrun. Run `cargo test --locked -p rtdb-trust existing_receipt_namespace_bytes_are_preserved` and the controls in `ShellTests.test_receipt_namespace_encoding_mutants`.
+- Initial tenant name noninterference, written and unrun. Run `cargo test --locked -p rtdb-host --test authz_noninterference tenant_` and the controls in `ShellTests.test_initial_name_admission_mutants`.
 - OIDC proof lifetime across login outcomes and account capabilities, written and unrun. Run `cargo test --locked -p rtdb-auth --test oidc login_outcomes_and_account_capabilities_keep_the_oidc_proof` and the controls in `ShellTests.test_oidc_proof_is_preserved_in_login_and_chain_mutants`.
 - Delegated creator lockout, updated and unrun. Run `cargo test --locked -p rtdb-host --features hosted --lib hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read_its_birth` and the creator member controls in `ShellTests.test_authz_deny_by_default_mutants`.
 - Bound capability decision, written and unrun. Run `cargo test --locked -p rtdb-trust a_bound_database_decision_advances_only_for_the_original_live_use` and `BIJECTION_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/run_area.py capability_admission` with its named controls.
@@ -6855,7 +6856,7 @@ Rust regressions and the new static mutation control are written and remain unru
 - Run `cargo test --locked -p rtdb-host --test authz_noninterference` for the two-world SQL, Flight metadata, typed Data, and tenant admission harness.
 - Run `cargo test --locked -p rtdb-host --test wire pgwire_refuses_login_without_an_authentication_rule_even_with_a_grant` for the shared pgwire fixture path.
 - After the underlying findings close, run `cargo test --locked -p rtdb-host --test authz_noninterference -- --ignored` and remove each `OPEN` marker only after its contract passes.
-  The remaining ignored cases track S1 catalog projection, S2 roster isolation, S3 numeric metrics, C3 identity proof, C7 direct refusals on all four protocols, C8 erasure authority and OIDC audience binding.
+  The remaining ignored cases track S1 catalog projection, S2 roster isolation, S3 numeric metrics, C3 identity proof, C8 erasure authority and OIDC audience binding.
 - Run the Cargo-dependent advisory `dev/lint-vocabulary.sh` during final qualification.
 - The Rust tests were written and remain unrun under resume brief items 31 and 33.
 

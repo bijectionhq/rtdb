@@ -790,8 +790,8 @@ class ShellTests(unittest.TestCase):
              "decoded.interests.admit(scope.clone())",
              ("decoded.interests.admit(ReaderScope::Unrestricted)",)),
             ("native wire preselection permits scoped admission to enforce labels",
-             "call.caller.principal.authorize_scoped(&call.database, right)",
-             ("call.caller.principal.authorize_whole(&call.database, right)",)),
+             "principal.authorize_scoped(name, right).map(|_| ())",
+             ("principal.authorize_whole(name, right)",)),
             ("missing and hidden attachment facts both deny any tenant member",
              "Self::Closed => false,\n            Self::Restricted { realm, identities } => principal.is_some_and",
              ("Self::Closed => true,\n            Self::Restricted { realm, identities } => principal.is_some_and",)),
@@ -2140,6 +2140,31 @@ class ShellTests(unittest.TestCase):
              "for label in &scope.write {", "for label in &scope.read {"),
         ):
             self.check_rejected_replacements("receipt-namespace-encoding", law, original, (mutant,))
+
+    def test_initial_name_admission_mutants(self):
+        for law, original, mutant in (
+            ("pgwire checks installation through the admitted session",
+             "uuid::Uuid::from_bytes(session.database_id()?).to_string()",
+             "uuid::Uuid::from_bytes(host.node().database_id(database)?).to_string()"),
+            ("flight resolves a new session through its authenticated principal and matching peer placement",
+             ".resolve_and_check(&caller.principal, name, Right::Read, &self.0.cancellation)",
+             ".catalog().database(name)"),
+            ("flight resolves a new session through its authenticated principal and matching peer placement",
+             "if verified_attachment.is_some_and(|verified| !Arc::ptr_eq(&verified, &attachment)) {",
+             "if false {"),
+            ("native uses the session admission resolver for names",
+             "self.admission.resolve_and_check(&call.caller.principal, &call.database, right, &call.cancellation)",
+             "self.node().catalog().database(&call.database)"),
+            ("Data catalog uses the same missing binding reply for absence and tenant denial",
+             "database.placed().authorize_provisioned(admitted.principal().tenant_member()).map_err(|_| unavailable())?;",
+             "database.placed().authorize_provisioned(admitted.principal().tenant_member()).map_err(pre)?;"),
+        ):
+            self.check_rejected_replacements("invisible-name", law, original, (mutant,))
+        self.check_forbidden_replacements(
+            "invisible-name", "pgwire startup has no pre-admission database lookup",
+            "let database = parsed.database.as_str();",
+            ("let database = parsed.database.as_str();\n                host.node().reopen_settled(database).await;",),
+        )
 
     def test_oidc_proof_is_preserved_in_login_and_chain_mutants(self):
         for law, original, mutant in (

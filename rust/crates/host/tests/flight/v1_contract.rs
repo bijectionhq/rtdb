@@ -437,16 +437,16 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     let mut tracked = exact_request(first.clone());
     tracked.track = true;
     assert_eq!(get::<_, v1::QueryTrailer>(&mut replica, tracked).await.unwrap_err().code(), tonic::Code::Unimplemented);
-    assert_eq!(replica.tx_status(v1::TxStatusRequest { key: vec![1; 16], ..Default::default() }).await.unwrap_err().code(), tonic::Code::InvalidArgument);
-    assert_eq!(replica.transact(v1::TransactRequest { key: vec![9; 16], ..Default::default() }).await.unwrap_err().code(), tonic::Code::InvalidArgument);
+    assert_eq!(replica.tx_status(v1::TxStatusRequest { key: vec![1; 16], ..Default::default() }).await.unwrap_err().code(), tonic::Code::PermissionDenied);
+    assert_eq!(replica.transact(v1::TransactRequest { key: vec![9; 16], ..Default::default() }).await.unwrap_err().code(), tonic::Code::PermissionDenied);
 
     *resolver.0.lock().unwrap() = None;
     let error = get::<_, v1::QueryTrailer>(
         &mut replica, at_least_request(first.clone(), Some(v1::Page { limit: 1, after: next.clone() })),
     ).await.unwrap_err();
-    assert_eq!(error.code(), tonic::Code::InvalidArgument);
+    assert_eq!(error.code(), tonic::Code::PermissionDenied);
     let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error).unwrap();
-    assert_eq!(anomaly.kind, rtdb_database::errors::UNKNOWN_DB.kind);
+    assert_eq!(anomaly.kind, rtdb_auth::errors::DATABASE_NOT_GRANTED.kind);
 
     let mut db_writer = V1::connect_with_database(&running.server, Some("rtdb:secret"), Some("writer-db")).await;
     let (batches, resumed): (Vec<RecordBatch>, v1::QueryTrailer) = get(

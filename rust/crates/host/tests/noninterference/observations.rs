@@ -31,6 +31,11 @@ impl Refusal {
         let refusal = data::Refusal::decode(self.details.as_slice()).unwrap();
         assert!(matches!(refusal.reason, Some(data::refusal::Reason::Unsupported(reason))
             if reason.feature == rtdb_auth::ROW_VISIBILITY));
+        self.assert_no_data_work();
+    }
+
+    pub fn assert_no_data_work(&self) {
+        let refusal = data::Refusal::decode(self.details.as_slice()).unwrap();
         assert_eq!(refusal.effect, data::refusal::Effect::NotApplied as i32);
         assert!(refusal.edep_evidence.is_none());
         assert!(refusal.registry_owners.is_empty());

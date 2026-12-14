@@ -650,9 +650,9 @@ impl DataService {
 
     /// The database this node's catalog serves under `name`, held for the call and checked attached.
     fn attachment(&self, admitted: &Admitted, name: &str, ingress: Option<Box<dyn Send + Sync>>) -> Result<(Arc<dyn ServingAttachment>, Held), Status> {
-        // A name with no open database here was dropped or moved: the caller re-resolves it (SPEC §9.2).
-        let database = self.0.catalog.serving(name)
-            .map_err(|_| pre(Anomaly::gone(format!("No open database is named {name} here"))))?;
+        let unavailable = || pre(Anomaly::gone("The pool has no binding for this database"));
+        let database = self.0.catalog.serving(name).map_err(|_| unavailable())?;
+        database.placed().authorize_provisioned(admitted.principal().tenant_member()).map_err(|_| unavailable())?;
         let held = Held { _ingress: ingress };
         self.check(admitted, &database, RefusalEffect::NotApplied)?;
         Ok((database, held))

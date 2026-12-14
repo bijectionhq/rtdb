@@ -253,7 +253,6 @@ async fn oidc_login_requires_the_configured_resource_binding() {
 }
 
 #[tokio::test]
-#[ignore = "OPEN C7: pgwire startup resolves the database before authenticating the caller"]
 async fn pgwire_tenant_startup_refusal_matches_an_absent_database() {
     let absent = World::start(Difference::TenantExists, false).await;
     let present = World::start(Difference::TenantExists, true).await;
@@ -268,7 +267,6 @@ async fn pgwire_tenant_startup_refusal_matches_an_absent_database() {
 }
 
 #[tokio::test]
-#[ignore = "OPEN C7: Flight handshake lookup and attachment denial must share one invisible-target result"]
 async fn flight_tenant_handshake_refusal_matches_an_absent_database() {
     let absent = World::start(Difference::TenantExists, false).await;
     let present = World::start(Difference::TenantExists, true).await;

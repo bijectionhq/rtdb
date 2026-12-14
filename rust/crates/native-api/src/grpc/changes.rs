@@ -40,7 +40,7 @@ impl NativeService {
         call: NativeCall,
         request: proto::ChangesRequest,
     ) -> Result<Response<Output<proto::ChangesFrame>>, Status> {
-        let database = self.wire_database(&call, proto::Layer::Merged, Right::Read).await?;
+        let database = self.wire_database(&call, proto::Layer::Merged, Right::Read)?;
         self.applied_changes(call, database, request).await
     }
 

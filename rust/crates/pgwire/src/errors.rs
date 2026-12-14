@@ -46,10 +46,6 @@ pub const INVALID_AUTH_SPEC: Code = Code::new(
     "rtdb.pgwire/invalid-auth-spec",
     Kind::Forbidden(ForbiddenKind::NoMatchingRule),
 );
-pub const INVALID_CATALOG: Code = Code::new(
-    "rtdb.pgwire/invalid-catalog",
-    Kind::NotFound(NotFoundKind::Database),
-);
 pub const INVALID_RESULT_FORMAT: Code = Code::new(
     "rtdb.pgwire/invalid-result-format",
     Kind::Incorrect(IncorrectKind::Invalid),

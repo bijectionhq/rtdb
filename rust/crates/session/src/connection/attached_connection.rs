@@ -256,6 +256,10 @@ impl SessionPlacement {
         self.node.attached_database(&self.database, Some(&self.placement()))
     }
 
+    pub(crate) fn database_id(&self) -> Result<[u8; 16]> {
+        self.database().map(|database| database.database_id())
+    }
+
     pub(crate) async fn query_admission_at_cut(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, selector: Option<ReadSelector>,
         application_name: &str, cancellation: &CancellationToken,
     ) -> Result<QueryAdmission> {

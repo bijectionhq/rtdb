@@ -413,7 +413,7 @@ impl NativeService {
         if request.scoped_hold.is_some() {
             return Err(status::unsupported("row-visibility.exact-hold"));
         }
-        let database = self.wire_database(call, layer, Right::Read).await?;
+        let database = self.wire_database(call, layer, Right::Read)?;
         let admitted = self.admit_attached(call, &database, Right::Read)?;
         let disclose_progress = *admitted.reader_scope() == ReaderScope::Unrestricted;
         if !disclose_progress && (request.track || request.page.is_some() || request.observe_applied_position

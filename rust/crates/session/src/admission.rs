@@ -154,7 +154,7 @@ impl ServiceAdmission {
     }
 }
 
-pub(crate) fn catalog_not_admitted() -> Anomaly {
+pub fn catalog_not_admitted() -> Anomaly {
     Anomaly::from_code(rtdb_auth::errors::DATABASE_NOT_GRANTED, "The database is not available to this reader")
 }
 

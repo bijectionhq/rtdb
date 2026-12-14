@@ -248,19 +248,6 @@ async fn startup(
                 input.end()?;
                 let parsed = PgStartup::parse(&raw)?;
                 let database = parsed.database.as_str();
-                host.node().reopen_settled(database).await;
-                let database_id = host.node().database_id(database).map_err(|_| {
-                    Anomaly::from_code(
-                        crate::errors::INVALID_CATALOG,
-                        format!("database '{database}' does not exist"),
-                    )
-                })?;
-                if let Some(required) = &parsed.require_installation {
-                    let actual = uuid::Uuid::from_bytes(database_id).to_string();
-                    if required != &actual {
-                        return Err(installation_changed());
-                    }
-                }
                 let user = parsed.user.as_deref();
                 let remote = stream.peer_addr().as_tcp().map(|address| address.ip().to_string());
                 let matched_method = auth.method_for(user, remote.as_deref());
@@ -336,6 +323,11 @@ async fn startup(
                     (chain, _) => auth.admit_login(outcome, chain, proof, roots, host.node().now()).await?,
                 };
                 let mut session = host.node().session(database, principal)?;
+                if let Some(required) = &parsed.require_installation {
+                    if required != &uuid::Uuid::from_bytes(session.database_id()?).to_string() {
+                        return Err(installation_changed());
+                    }
+                }
                 let mut startup_params = parsed.opaque_gucs;
                 if let Some(app_name) = parsed.application_name {
                     startup_params.insert("application_name".into(), app_name);
