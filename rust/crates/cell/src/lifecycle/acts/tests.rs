@@ -189,7 +189,15 @@ impl HeadAuthority for Trace {
                     return Err(resume_unsettled());
                 }
             }
-            SealOp::SeatHandoff { .. } => unreachable!("fixture exercises lifecycle desk transitions"),
+            SealOp::SeatHandoff { handed, next_standing } => {
+                assert_eq!(state.0, handed.version);
+                assert_eq!(*self.place.lock(), Some(Place::Writer(handed.last_writer)));
+                let writer_epoch = crate::lifecycle::seats::standing_floor(&next_standing);
+                state.0 += 1;
+                state.2 = next_standing;
+                *self.epoch.lock() = writer_epoch;
+                self.events.lock().push(format!("seat:v{}:e{writer_epoch}", state.0));
+            }
             SealOp::Drop { expected_version, evidence, .. } => {
                 assert_eq!(state.0, expected_version);
                 state.0 += 1;
@@ -1293,14 +1301,14 @@ async fn a_wake_whose_seat_report_fails_releases_the_writer_it_seated() {
 }
 
 #[tokio::test]
-async fn a_handoff_seals_only_the_pinned_head_and_otherwise_follows_it() {
+async fn a_handoff_seals_only_the_pinned_head_and_refuses_a_moved_predecessor() {
     let (trace, acts, _, _) = harness((4, 10, Standing::default()));
     let db = Db(Uuid::from_u128(104));
     let last_writer = logkeeper_contract::KeyDigest::from([9; 32]);
     *trace.place.lock() = Some(Place::Writer(last_writer));
 
-    let moved_on = acts.handoff(db, Handed { version: 3, last_writer }).await.unwrap();
-    assert_eq!(moved_on, crate::decide::Outcome::Redirect { writer: last_writer });
+    let moved_on = acts.handoff(db, Handed { version: 3, last_writer }).await.unwrap_err();
+    assert_eq!(moved_on.code, rtdb_log::errors::HEAD_MOVED);
     assert!(trace.events.lock().is_empty());
 
     let sealed = acts.handoff(db, Handed { version: 4, last_writer }).await.unwrap();
