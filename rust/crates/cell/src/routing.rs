@@ -150,6 +150,23 @@ impl CellRouter {
         self.membership.resolve_dispatch(&self.registers, &self.wall, query, budget).await
     }
 
+    /// Reopen a ranked writer's exact advertisement after its advertised address could not be reached.
+    pub(crate) async fn changed_dispatch_address(&self, target: &WriterPeer, budget: DispatchBudget) -> Result<Option<WriterPeer>> {
+        let pool = target.pool();
+        let records = self.registers.control_records();
+        let Some(member) = budget.run(records.read_member(pool, target.node())).await.transpose()?.flatten() else {
+            return Ok(None);
+        };
+        let member = member.value;
+        let now = crate::wall_millis(self.wall.as_ref());
+        if member.writer_key() != Some(target.writer()) || member.addr() == target.addr()
+            || !member.is_candidate(now, self.schemas.as_ref())
+        {
+            return Ok(None);
+        }
+        Ok(WriterPeer::observed(&self.cell, pool, &member, member.expires_at_millis))
+    }
+
     /// The member whose writer key is `writer`.
     async fn writer(&self, pool: &Pool, writer: KeyDigest, deadline: tokio::time::Instant) -> Result<HomeWriter> {
         if tokio::time::Instant::now() >= deadline { return Ok(HomeWriter::Unknown); }

@@ -189,7 +189,7 @@ impl ActDispatcher for ControlDispatcher {
         let mut failure = None;
         for target in targets.into_iter().take(CANDIDATES) {
             if budget.expired() { return Err(dispatch_unavailable()); }
-            let answer = match self.dialer.request_writer_peer(&target, &request, budget).await {
+            let answer = match self.request_target(&target, &request, budget).await {
                 Ok(answer) => answer,
                 Err(error) if error.prior_use_unknown() => return Err(error),
                 Err(error) => {
@@ -225,7 +225,7 @@ impl ActDispatcher for ControlDispatcher {
         let mut failure = None;
         for target in self.targets(pool, &key, budget).await.into_iter().take(CANDIDATES) {
             if budget.expired() { return Err(dispatch_unavailable()); }
-            match self.dialer.request_writer_peer(&target, &request, budget).await {
+            match self.request_target(&target, &request, budget).await {
                 Ok(Answer::Read(answer)) => return Ok(answer),
                 Ok(Answer::Refused(refusal)) if matches!(refusal.retry(), rtdb_value::error::Retry::Never) => {
                     return Err(refusal);
@@ -242,6 +242,20 @@ impl ActDispatcher for ControlDispatcher {
 }
 
 impl ControlDispatcher {
+    async fn request_target(&self, target: &WriterPeer, request: &peer::Request, budget: DispatchBudget) -> Result<Answer> {
+        match self.dialer.request_writer_peer(target, request, budget).await {
+            Err(error) if error.code == rtdb_net::errors::DIAL_FAILED && !error.prior_use_unknown() => {
+                // The exchange has not started. A running member can have republished its address
+                // since the ranked view was read, so try its new authenticated address once.
+                match self.edge.changed_dispatch_address(target, budget).await? {
+                    Some(current) => self.dialer.request_writer_peer(&current, request, budget).await,
+                    None => Err(error),
+                }
+            },
+            settled => settled,
+        }
+    }
+
     async fn targets(&self, pool: &Pool, key: &str, budget: DispatchBudget) -> Vec<WriterPeer> {
         match self.edge.resolve_dispatch(pool, key, budget).await {
             DispatchResolution::Live(targets) => targets,

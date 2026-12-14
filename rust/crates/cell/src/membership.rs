@@ -67,7 +67,7 @@ pub struct WriterPeer {
 }
 
 impl WriterPeer {
-    fn observed(cell: &Cell, pool: &Pool, record: &MemberRecord, valid_before: Millis) -> Option<Self> {
+    pub(crate) fn observed(cell: &Cell, pool: &Pool, record: &MemberRecord, valid_before: Millis) -> Option<Self> {
         Some(Self {
             cell: cell.clone(), pool: pool.clone(), node: record.node.clone(),
             writer: record.writer_key()?, addr: record.addr().to_owned(), valid_before,
