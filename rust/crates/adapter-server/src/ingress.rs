@@ -17,10 +17,15 @@ use rtdb_net::{NetStream, listen::Listening};
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::PoolName};
 use rtdb_adapter_api::pool_relay::{FAMILY_RELAY_FEATURE, authorized_pool_feature, ingress_only_path};
-use rtdb_wire::grpc::{anomaly, pool::take_target};
+use rtdb_wire::grpc::pool::take_target;
 use tokio::sync::OnceCell;
 use tonic::{Status, body::Body, codegen::Service, metadata::MetadataMap, transport::{Channel, Endpoint}};
 use tower::ServiceExt;
+
+use crate::protocol::{Verb, status::{
+    RefusalEffect, forbidden_status, has_terminal_status, status_from_anomaly, status_from_external,
+    unavailable_status, unknown_transport_status,
+}};
 
 mod family;
 
@@ -106,7 +111,7 @@ impl RoutedIngress {
         remote: Option<SocketAddr>, fence: Arc<ConnectionEgress>,
     ) -> BoxFuture<'static, std::result::Result<http::Response<Body>, Status>> {
         Box::pin(async move {
-            let now = self.effects.wall().now().to_system_time().ok_or_else(|| Status::unavailable("The cell clock is outside the certificate time range"))?;
+            let now = self.effects.wall().now().to_system_time().ok_or_else(|| unavailable_status("The cell clock is outside the certificate time range", RefusalEffect::NotApplied))?;
             let pool = admit_route(&mut request, &client, now, remote)?;
             let watch = request.uri().path() == WATCH_SESSION;
             let read = request.uri().path() == DATA_READ;
@@ -123,8 +128,9 @@ impl RoutedIngress {
                 return Ok(self.forward_member_exchange(request.map(Body::new), pool, hint, fence, report_deadline).await);
             }
             let mut channel = Arc::clone(&self).channel(pool, hint, watch).await?;
-            let mut response = Self::send(&mut channel, request.map(Body::new)).await?;
-            self.admit_answer(&response, read, &fence)?;
+            let after_handoff = forwarded_effect(request.uri().path());
+            let mut response = Self::send(&mut channel, request.map(Body::new), after_handoff).await?;
+            self.admit_answer(&response, read, &fence, after_handoff)?;
             if !report_deadline {
                 response.headers_mut().remove(GATEWAY_ANSWER_DEADLINE_HEADER);
             }
@@ -132,17 +138,23 @@ impl RoutedIngress {
         })
     }
 
-    fn send(channel: &mut Channel, request: http::Request<Body>) -> BoxFuture<'_, std::result::Result<http::Response<Body>, Status>> {
+    fn send(
+        channel: &mut Channel, request: http::Request<Body>, after_handoff: RefusalEffect,
+    ) -> BoxFuture<'_, std::result::Result<http::Response<Body>, Status>> {
         Box::pin(async move {
-            let ready = channel.ready().await.map_err(|_| Status::unavailable("The target pool connection is unavailable"))?;
-            ready.call(request).await.map_err(|_| Status::unknown("The routed RPC lost its pool connection"))
+            let ready = channel.ready().await.map_err(|_| {
+                unavailable_status("The target pool connection is unavailable", RefusalEffect::NotApplied)
+            })?;
+            ready.call(request).await.map_err(|_| unknown_transport_status("The routed RPC lost its pool connection", after_handoff))
         })
     }
 
-    fn admit_answer(&self, response: &http::Response<Body>, read: bool, fence: &ConnectionEgress) -> std::result::Result<(), Status> {
-        let refused = || Status::unknown("The pool did not supply a usable answer cutoff");
+    fn admit_answer(
+        &self, response: &http::Response<Body>, read: bool, fence: &ConnectionEgress, after_handoff: RefusalEffect,
+    ) -> std::result::Result<(), Status> {
+        let refused = || unknown_transport_status("The pool did not supply a usable answer cutoff", after_handoff);
         let Some(value) = response.headers().get(GATEWAY_ANSWER_DEADLINE_HEADER) else {
-            if read && Status::from_header_map(response.headers()).is_none() {
+            if read && !has_terminal_status(response.headers()) {
                 return Err(refused());
             }
             return Ok(());
@@ -172,7 +184,8 @@ impl RoutedIngress {
                     return Ok(channel.clone());
                 }
             }
-            Err(anomaly(Anomaly::from_code(rtdb_cell::edge::errors::NO_NODE, "The target pool has no reachable serving node")))
+            let error = Anomaly::from_code(rtdb_cell::edge::errors::NO_NODE, "The target pool has no reachable serving node");
+            Err(status_from_anomaly(error, RefusalEffect::NotApplied))
         })
     }
 
@@ -203,21 +216,28 @@ impl RoutedIngress {
     }
 }
 
+fn forwarded_effect(path: &str) -> RefusalEffect {
+    match path.rsplit_once('/').and_then(|(_, method)| Verb::from_method(method)) {
+        Some(verb) if !verb.is_mutating() => RefusalEffect::NotApplied,
+        _ => RefusalEffect::MayHaveApplied,
+    }
+}
+
 fn admit_route<B>(
     request: &mut http::Request<B>, client: &IngressClient, now: SystemTime, remote: Option<SocketAddr>,
 ) -> std::result::Result<PoolName, Status> {
     let mut metadata = MetadataMap::from_headers(std::mem::take(request.headers_mut()));
-    let target = take_target(&mut metadata)?;
+    let target = take_target(&mut metadata).map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?;
     if ingress_only_path(request.uri().path()) {
-        return Err(Status::permission_denied("The family scan exchange is private to cell ingress"));
+        return Err(forbidden_status("The family scan exchange is private to cell ingress"));
     }
     let feature = authorized_pool_feature(request.uri().path());
     let authorized_pool = match target.authorized_pool.as_ref() {
         Some(home) if feature.is_some() => home,
-        Some(_) => return Err(Status::permission_denied("This RPC does not allow an authorized pool")),
+        Some(_) => return Err(forbidden_status("This RPC does not allow an authorized pool")),
         None => &target.pool,
     };
-    let key = client.authorize(authorized_pool, now).map_err(anomaly)?;
+    let key = client.authorize(authorized_pool, now).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
     *request.headers_mut() = metadata.into_headers();
     if authorized_pool != &target.pool && let Some(feature) = feature {
         request.headers_mut().append("x-rtdb-require", http::HeaderValue::from_static(feature));
@@ -235,6 +255,21 @@ mod tests {
     use rtdb_adapter_api::pool_relay::OWNER_RELAY_FEATURE;
     use rtdb_wire::{gateway::v1::RoutedClient, grpc::pool::{POOL_TARGET_HEADER, target, target_owner_feed}};
     use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn a_lost_forwarded_exchange_keeps_its_transport_code_and_typed_effect() {
+        use rtdb_adapter_api::data::v1::refusal::{Effect, Reason};
+
+        for (path, expected) in [(DATA_READ, Effect::NotApplied), (WATCH_SESSION, Effect::NotApplied),
+            (rtdb_adapter_api::data_paths::SUBMIT, Effect::MayHaveApplied)]
+        {
+            let status = unknown_transport_status("lost exchange", forwarded_effect(path));
+            assert_eq!(status.code(), tonic::Code::Unknown);
+            let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
+            assert_eq!(refusal.effect, expected as i32);
+            assert!(matches!(refusal.reason, Some(Reason::Unavailable(_))));
+        }
+    }
 
     #[test]
     fn the_ingress_authorizes_the_root_pool_and_forwards_only_supported_cross_pool_routes() {
@@ -298,7 +333,11 @@ mod tests {
         }
         for private in [rtdb_adapter_api::data_paths::FAMILY_SCAN, rtdb_adapter_api::data_paths::FAMILY_RELAY_CAPABILITIES] {
             let mut attempted = request(private, &home, None);
-            assert_eq!(admit_route(&mut attempted, &client, now, None).unwrap_err().code(), tonic::Code::PermissionDenied);
+            let status = admit_route(&mut attempted, &client, now, None).unwrap_err();
+            assert_eq!(status.code(), tonic::Code::PermissionDenied);
+            let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
+            assert_eq!(refusal.effect, rtdb_adapter_api::data::v1::refusal::Effect::NotApplied as i32);
+            assert!(matches!(refusal.reason, Some(rtdb_adapter_api::data::v1::refusal::Reason::Forbidden(_))));
         }
         for path in [DATA_READ, "/rtdb.data.v1.Data/Submit", WATCH_SESSION, "/rtdb.data.v1.Data/ChangesOther"] {
             let mut refused = request(path, &owner, Some(&home));

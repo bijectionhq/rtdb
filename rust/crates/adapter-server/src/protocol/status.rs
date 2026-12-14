@@ -543,6 +543,14 @@ pub fn unavailable_status(message: impl Into<String>, effect: RefusalEffect) -> 
     status_from_refusal(Refusal::new(Reason::Unavailable(Empty {}), effect), message)
 }
 
+pub(crate) fn unknown_transport_status(message: impl Into<String>, effect: RefusalEffect) -> Status {
+    status_with_metadata(Code::Unknown, message, Refusal::new(Reason::Unavailable(Empty {}), effect), MetadataMap::new())
+}
+
+pub(crate) fn has_terminal_status(headers: &http::HeaderMap) -> bool {
+    Status::from_header_map(headers).is_some()
+}
+
 pub fn cancelled_status(effect: RefusalEffect) -> Status {
     status_from_refusal(
         Refusal::new(Reason::Cancelled(Empty {}), effect),

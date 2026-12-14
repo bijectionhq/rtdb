@@ -7,6 +7,12 @@ macro_rules! verbs {
             $($name),+
         }
 
+        impl Verb {
+            pub(crate) fn from_method(method: &str) -> Option<Self> {
+                match method { $(stringify!($name) => Some(Self::$name),)+ _ => None }
+            }
+        }
+
         #[cfg(test)]
         impl Verb {
             pub(super) const ALL: &[Self] = &[$(Self::$name),+];

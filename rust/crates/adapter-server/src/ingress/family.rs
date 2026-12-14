@@ -24,7 +24,7 @@ pub(super) fn requires_family_hits(headers: &http::HeaderMap) -> bool {
 }
 
 fn unavailable() -> Status {
-    anomaly(rtdb_database::errors::incomplete_family_member("The family scan exchange is incomplete"))
+    status_from_anomaly(rtdb_database::errors::incomplete_family_member("The family scan exchange is incomplete"), RefusalEffect::NotApplied)
 }
 
 fn negotiated(status: Status) -> Status {
@@ -239,7 +239,7 @@ impl RoutedIngress {
                 .as_ref()
                 .is_none_or(|route| route.authorized_pool != home.as_str())
         {
-            return Err(Status::permission_denied(
+            return Err(forbidden_status(
                 "Invalid remote family member step",
             ));
         }
@@ -326,7 +326,7 @@ fn require_client_member(
     routed: Option<&proto::RoutedFamilyMember>,
 ) -> Result<(), Status> {
     if delegation.is_some() || routed.is_none() {
-        return Err(Status::permission_denied(
+        return Err(forbidden_status(
             "Cell ingress requires a client-authenticated family member request",
         ));
     }
