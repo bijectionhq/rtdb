@@ -353,7 +353,7 @@ impl TransactState {
             }
             stored.require_comparable_body()?;
             if stored.fingerprint != request.retry_fingerprint(&request.canonical_request()?) {
-                return Err(conflicting_key());
+                return Err(crate::ledger::conflicting_key_with(&stored.receipt));
             }
             Ok(Some(replay(&stored.receipt)))
         })
