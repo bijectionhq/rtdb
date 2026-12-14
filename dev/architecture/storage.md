@@ -177,6 +177,7 @@ The source Cell's recovery key bucket and domain-key replica continue to settle 
 `rtdb-keys` supplies the passive family-head protocol over a quorum witness port and two independent regional material ports.
 The material ports prepare the candidate and keep its referenced content in custody while its compare can still win.
 Fresh reads open only the digest selected by witness ReadIndex.
+The regional header bytes use the existing commitment preimage. The passive protocol decodes that exact stored content against the witness-selected founder, scope, revision and digest.
 Recovery certificate preparation and restore consume the exact bucket opening from the live authority.
 The opening carries the immutable class window, the signed restorable floor and the witnessed time used to check expiry before regional object I/O.
 An exact retry reads the original journal revision if the live head has advanced past it.

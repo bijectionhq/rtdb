@@ -6,6 +6,8 @@
 
 -- The passive family-head protocol prepares identical digest-addressed contents and all referenced material in both regions before the witness compares the predecessor and appends the successor.
 -- A family-header digest binds the storage domain, founder, revision, predecessor, operation and state root.
+-- The canonical regional header bytes are the committed digest preimage.
+-- A regional read must open those bytes under the exact witness-selected scope, revision and digest before returning the header.
 -- A fresh protocol read uses a quorum-confirmed witness ReadIndex and opens only the selected identity from a region that can verify its contents.
 -- Retry recovers the exact candidate revision even after a later advance.
 -- The live family transition and its provider wiring arrive in a separate activation.

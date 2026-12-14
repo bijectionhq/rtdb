@@ -59,6 +59,35 @@ impl FamilyHeader {
         Ok(Self { family, predecessor, identity, operation, state_root })
     }
 
+    /// The immutable bytes stored under this header's digest in both regions.
+    pub fn encode(&self) -> Vec<u8> {
+        header_bytes(&self.family, self.identity.revision, self.predecessor, self.operation, self.state_root)
+    }
+
+    /// Open an exact header named by the witness or durable preparation custody.
+    pub fn open(family: &FamilyAddress, expected: HeadIdentity, bytes: &[u8]) -> Result<Self> {
+        let prefix = header_prefix(family);
+        let tail = bytes.strip_prefix(prefix.as_slice()).ok_or_else(invalid_header)?;
+        let (revision, tail) = tail.split_first_chunk::<8>().ok_or_else(invalid_header)?;
+        let revision = u64::from_be_bytes(*revision);
+        if revision != expected.revision || revision == 0 {
+            return Err(invalid_header());
+        }
+        let (predecessor, tail) = if revision == 1 {
+            (None, tail)
+        } else {
+            let (digest, tail) = tail.split_first_chunk::<32>().ok_or_else(invalid_header)?;
+            (Some(HeadIdentity { revision: revision - 1, digest: *digest }), tail)
+        };
+        let (operation, state_root) = tail.split_first_chunk::<32>().ok_or_else(invalid_header)?;
+        let state_root = state_root.try_into().map_err(|_| invalid_header())?;
+        let header = Self::successor(family.clone(), predecessor, *operation, state_root)?;
+        if header.identity() != expected {
+            return Err(invalid_header());
+        }
+        Ok(header)
+    }
+
     pub fn family(&self) -> &FamilyAddress { &self.family }
     pub fn predecessor(&self) -> Option<HeadIdentity> { self.predecessor }
     pub fn identity(&self) -> HeadIdentity { self.identity }
@@ -89,6 +118,10 @@ fn header_bytes(
     bytes
 }
 
+fn invalid_header() -> Anomaly {
+    Anomaly::from_code(KEY_HOME_FAULT, "Regional material disagrees with the witnessed family header")
+}
+
 /// The quorum journal lives outside key-home media and escrow.
 /// A fresh tip read confirms current leadership by quorum.
 #[async_trait]
@@ -113,13 +146,15 @@ pub trait FamilyWitness: FamilyWitnessRead {
 pub trait FamilyMaterialRead: Send + Sync {
     fn region(&self) -> &str;
 
-    /// Fetch by exact digest and verify all material required to open the selected state.
-    async fn open(&self, family: &FamilyAddress, head: HeadIdentity) -> Result<FamilyHeader>;
+    /// Read the stored header bytes by exact digest and verify referenced state custody.
+    /// The protocol opens the raw header against the requested family and witness digest.
+    async fn read_header(&self, family: &FamilyAddress, head: HeadIdentity) -> Result<Vec<u8>>;
 }
 
 #[async_trait]
 pub trait FamilyMaterial: FamilyMaterialRead {
-    /// Create by digest and verify the header and its complete referenced state,
+    /// Create the canonical `FamilyHeader::encode` bytes by digest and verify
+    /// the exact header and its complete referenced state,
     /// including reused material. Durably register custody before writing or
     /// acquiring material. The registration retains the exact header so the
     /// regional custody owner can request settlement after an interrupted caller.
@@ -245,11 +280,8 @@ impl FamilyHead {
 }
 
 async fn open_checked(region: &dyn FamilyMaterialRead, family: &FamilyAddress, head: HeadIdentity) -> Result<FamilyHeader> {
-    let header = region.open(family, head).await?;
-    if header.family() != family || header.identity() != head {
-        return Err(Anomaly::from_code(KEY_HOME_FAULT, "Regional material disagrees with the witnessed family head"));
-    }
-    Ok(header)
+    let bytes = region.read_header(family, head).await?;
+    FamilyHeader::open(family, head, &bytes)
 }
 
 #[cfg(test)]

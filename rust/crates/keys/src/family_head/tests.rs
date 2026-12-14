@@ -108,7 +108,7 @@ impl FamilyMaterial for Region {
 impl FamilyMaterialRead for Region {
     fn region(&self) -> &str { self.name }
 
-    async fn open(&self, family: &FamilyAddress, head: HeadIdentity) -> Result<FamilyHeader> {
+    async fn read_header(&self, family: &FamilyAddress, head: HeadIdentity) -> Result<Vec<u8>> {
         self.opened.fetch_add(1, SeqCst);
         if self.unavailable.load(SeqCst) {
             return Err(Anomaly::from_code(KEY_HOME, "Unavailable region"));
@@ -116,7 +116,7 @@ impl FamilyMaterialRead for Region {
         let return_other_header = self.return_other_header.load(SeqCst);
         self.material.lock().headers.iter()
             .find(|header| return_other_header || (header.family() == family && header.identity() == head))
-            .cloned()
+            .map(FamilyHeader::encode)
             .ok_or_else(|| Anomaly::from_code(KEY_HOME, "Unknown family head"))
     }
 }
@@ -488,6 +488,35 @@ fn family_header_binds_scope_predecessor_operation_and_root() {
     assert!(FamilyHeader::successor(home.family.clone(), Some(HeadIdentity {
         revision: u64::MAX, digest: [0; 32],
     }), [2; 32], [9; 32]).is_err());
+}
+
+#[test]
+fn regional_header_bytes_must_match_the_exact_witness_commitment() {
+    let (home, _, _, _) = family_head();
+    let genesis = successor(&home, None, 1);
+    let head = successor(&home, Some(genesis.identity()), 2);
+    for header in [&genesis, &head] {
+        let exact = header.encode();
+        let identity = header.identity();
+        assert_eq!(<[u8; 32]>::from(Sha256::digest(&exact)), identity.digest);
+        assert_eq!(FamilyHeader::open(&home.family, identity, &exact).unwrap(), *header);
+        assert!(FamilyHeader::open(&home.family, identity, &exact[..exact.len() - 1]).is_err());
+        let mut extended = exact.clone();
+        extended.push(0);
+        assert!(FamilyHeader::open(&home.family, identity, &extended).is_err());
+        let mut wrong_scope = home.family.clone();
+        wrong_scope.founder = Uuid::from_u128(43);
+        assert!(FamilyHeader::open(&wrong_scope, identity, &exact).is_err());
+        for at in [0, exact.len() - 1] {
+            let mut corrupted = exact.clone();
+            corrupted[at] ^= 1;
+            assert!(FamilyHeader::open(&home.family, identity, &corrupted).is_err());
+        }
+    }
+    assert!(FamilyHeader::open(&home.family, head.identity(), &genesis.encode()).is_err());
+    let other_genesis = successor(&home, None, 3);
+    let other_parent = successor(&home, Some(other_genesis.identity()), 2);
+    assert!(FamilyHeader::open(&home.family, head.identity(), &other_parent.encode()).is_err());
 }
 
 #[tokio::test]
