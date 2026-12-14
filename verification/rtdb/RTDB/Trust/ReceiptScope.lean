@@ -29,26 +29,43 @@ inductive Decision where
   | indeterminate
   deriving DecidableEq, Repr
 
-abbrev ControlIndex := Actor → Entry Birth
+structure Binding where
+  birth : Birth
+  horizon : Option Int
+  deriving DecidableEq, Repr
+
+structure RetirementEvidence where
+  birth : Birth
+  witnessedLower : Int
+  receiptRetired : Bool
+
+abbrev ControlIndex := Actor → Entry Binding
 abbrev BirthHistory := Birth → Entry OriginalSlot
 abbrev Receipts := OriginalSlot → Entry Disposition
 
-def installBirth (index : ControlIndex) (actor : Actor) (birth : Birth) : ControlIndex :=
+def installBirth (index : ControlIndex) (actor : Actor) (binding : Binding) : ControlIndex :=
   fun each =>
     if each = actor then
       match index actor with
-      | .absent => .present birth
+      | .absent => .present binding
       | current => current
     else index each
 
-def retireBirth (index : ControlIndex) (actor : Actor) (receiptRetired : Bool) : ControlIndex :=
-  fun each => if each = actor ∧ receiptRetired = true then .absent else index each
+def retireBirth (index : ControlIndex) (actor : Actor) (evidence : RetirementEvidence) : ControlIndex :=
+  fun each =>
+    if each = actor then
+      match index actor with
+      | .present ⟨birth, some cutoff⟩ =>
+        if evidence.birth = birth ∧ evidence.receiptRetired = true ∧ cutoff < evidence.witnessedLower
+        then .absent else index actor
+      | current => current
+    else index each
 
 def settle (index : ControlIndex) (actor : Actor) (named : Birth) (candidate : Namespace)
     (history : BirthHistory) (receipts : Receipts) (disclose : Birth → Bool) : Decision :=
   match index actor with
   | .absent | .unreadable => .indeterminate
-  | .present original =>
+  | .present ⟨original, _⟩ =>
     if !disclose original then .indeterminate else
     match history original with
     | .unreadable => .indeterminate
@@ -64,25 +81,45 @@ def settle (index : ControlIndex) (actor : Actor) (named : Birth) (candidate : N
       | .present found => .resolve slot found
       | .absent | .unreadable => .indeterminate
 
-theorem first_claim_selects_birth (index : ControlIndex) (actor : Actor) (birth : Birth)
+theorem first_claim_selects_birth (index : ControlIndex) (actor : Actor) (binding : Binding)
     (empty : index actor = .absent) :
-    installBirth index actor birth actor = .present birth := by
+    installBirth index actor binding actor = .present binding := by
   simp [installBirth, empty]
 
-theorem original_birth_is_immutable (index : ControlIndex) (actor : Actor) (first replacement : Birth)
+theorem original_birth_is_immutable (index : ControlIndex) (actor : Actor) (first replacement : Binding)
     (held : index actor = .present first) :
     installBirth index actor replacement actor = .present first := by
   simp [installBirth, held]
 
-theorem only_receipt_retirement_clears_the_binding (index : ControlIndex) (actor : Actor) :
-    retireBirth index actor false actor = index actor ∧
-    retireBirth index actor true actor = .absent := by
-  simp [retireBirth]
+theorem only_receipt_retirement_clears_the_binding (index : ControlIndex) (actor : Actor)
+    (birth : Birth) (cutoff lower : Int) (held : index actor = .present ⟨birth, some cutoff⟩)
+    (later : cutoff < lower) :
+    retireBirth index actor ⟨birth, lower, false⟩ actor = index actor ∧
+    retireBirth index actor ⟨birth, lower, true⟩ actor = .absent := by
+  simp [retireBirth, held, later, Int.le_of_lt later]
+
+theorem retirement_cannot_use_another_birth (index : ControlIndex) (actor : Actor)
+    (birth other : Birth) (cutoff lower : Int) (held : index actor = .present ⟨birth, some cutoff⟩)
+    (foreign : other ≠ birth) :
+    retireBirth index actor ⟨other, lower, true⟩ actor = index actor := by
+  simp [retireBirth, held, foreign]
+
+theorem retirement_requires_strictly_later_ordered_time (index : ControlIndex) (actor : Actor)
+    (birth : Birth) (cutoff lower : Int) (held : index actor = .present ⟨birth, some cutoff⟩)
+    (tooEarly : lower ≤ cutoff) :
+    retireBirth index actor ⟨birth, lower, true⟩ actor = index actor := by
+  have notLater : ¬ cutoff < lower := Int.not_lt.mpr tooEarly
+  simp [retireBirth, held, notLater]
+
+theorem an_unbounded_key_never_retires_by_time (index : ControlIndex) (actor : Actor)
+    (birth : Birth) (held : index actor = .present ⟨birth, none⟩) (evidence : RetirementEvidence) :
+    retireBirth index actor evidence actor = index actor := by
+  simp [retireBirth, held]
 
 theorem another_actor_cannot_change_lookup (index : ControlIndex) (actor other : Actor)
-    (different : actor ≠ other) (named : Birth) (candidate : Namespace)
+    (different : actor ≠ other) (binding : Binding) (named : Birth) (candidate : Namespace)
     (history : BirthHistory) (receipts : Receipts) (disclose : Birth → Bool) :
-    settle (installBirth index other named) actor named candidate history receipts disclose =
+    settle (installBirth index other binding) actor named candidate history receipts disclose =
     settle index actor named candidate history receipts disclose := by
   simp [settle, installBirth, different]
 
@@ -95,7 +132,7 @@ theorem first_claim_precedes_order (index : ControlIndex) (actor : Actor)
 theorem lost_reply_stays_at_the_original_slot (index : ControlIndex) (actor : Actor)
     (named : Birth) (candidate : Namespace) (history : BirthHistory)
     (receipts : Receipts) (disclose : Birth → Bool) (slot : OriginalSlot)
-    (bound : index actor = .present slot.birth) (known : history slot.birth = .present slot)
+    (horizon : Option Int) (bound : index actor = .present ⟨slot.birth, horizon⟩) (known : history slot.birth = .present slot)
     (found : receipts slot = .present .recorded) (allowed : disclose slot.birth = true) :
     settle index actor named candidate history receipts disclose = .resolve slot .recorded := by
   simp [settle, bound, known, found, allowed]
@@ -103,7 +140,7 @@ theorem lost_reply_stays_at_the_original_slot (index : ControlIndex) (actor : Ac
 theorem rebind_with_proved_original_absence_releases_the_key (index : ControlIndex)
     (actor : Actor) (named original : Birth) (candidate : Namespace) (history : BirthHistory)
     (receipts : Receipts) (disclose : Birth → Bool)
-    (bound : index actor = .present original) (different : original ≠ named)
+    (horizon : Option Int) (bound : index actor = .present ⟨original, horizon⟩) (different : original ≠ named)
     (unbound : history original = .absent) (allowed : disclose original = true) :
     settle index actor named candidate history receipts disclose = .rebound := by
   simp [settle, bound, different, unbound, allowed]
@@ -111,7 +148,7 @@ theorem rebind_with_proved_original_absence_releases_the_key (index : ControlInd
 theorem unreadable_original_history_preserves_indeterminacy (index : ControlIndex)
     (actor : Actor) (named original : Birth) (candidate : Namespace) (history : BirthHistory)
     (receipts : Receipts) (disclose : Birth → Bool)
-    (bound : index actor = .present original) (unknown : history original = .unreadable) :
+    (horizon : Option Int) (bound : index actor = .present ⟨original, horizon⟩) (unknown : history original = .unreadable) :
     settle index actor named candidate history receipts disclose = .indeterminate := by
   simp [settle, bound, unknown]
 
@@ -120,6 +157,9 @@ end RTDB.Trust.ReceiptScope
 #print axioms RTDB.Trust.ReceiptScope.first_claim_selects_birth
 #print axioms RTDB.Trust.ReceiptScope.original_birth_is_immutable
 #print axioms RTDB.Trust.ReceiptScope.only_receipt_retirement_clears_the_binding
+#print axioms RTDB.Trust.ReceiptScope.retirement_cannot_use_another_birth
+#print axioms RTDB.Trust.ReceiptScope.retirement_requires_strictly_later_ordered_time
+#print axioms RTDB.Trust.ReceiptScope.an_unbounded_key_never_retires_by_time
 #print axioms RTDB.Trust.ReceiptScope.another_actor_cannot_change_lookup
 #print axioms RTDB.Trust.ReceiptScope.first_claim_precedes_order
 #print axioms RTDB.Trust.ReceiptScope.lost_reply_stays_at_the_original_slot

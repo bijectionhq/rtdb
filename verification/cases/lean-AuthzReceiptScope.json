@@ -12,7 +12,7 @@
     {
       "name": "lean-authz-receipt-scope-baseline",
       "expect": {
-        "axiom_reports": 8
+        "axiom_reports": 11
       }
     },
     {
@@ -55,8 +55,8 @@
       "mutations": [
         {
           "file": "verification/rtdb/RTDB/Trust/ReceiptScope.lean",
-          "find": "      | current => current",
-          "replace": "      | .present _ => .present birth\n      | .unreadable => .unreadable"
+          "find": "      | .absent => .present binding\n      | current => current",
+          "replace": "      | .absent => .present binding\n      | .present _ => .present binding\n      | .unreadable => .unreadable"
         }
       ]
     },
@@ -70,8 +70,53 @@
       "mutations": [
         {
           "file": "verification/rtdb/RTDB/Trust/ReceiptScope.lean",
-          "find": "each = actor ∧ receiptRetired = true",
-          "replace": "each = actor"
+          "find": "evidence.birth = birth ∧ evidence.receiptRetired = true ∧ cutoff < evidence.witnessedLower",
+          "replace": "evidence.birth = birth ∧ cutoff < evidence.witnessedLower"
+        }
+      ]
+    },
+    {
+      "name": "lean-authz-receipt-scope-retire-with-foreign-birth-time",
+      "expect": {
+        "failed_theorems": [
+          "retirement_cannot_use_another_birth"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Trust/ReceiptScope.lean",
+          "find": "evidence.birth = birth ∧ evidence.receiptRetired = true ∧ cutoff < evidence.witnessedLower",
+          "replace": "evidence.receiptRetired = true ∧ cutoff < evidence.witnessedLower"
+        }
+      ]
+    },
+    {
+      "name": "lean-authz-receipt-scope-retire-at-equality",
+      "expect": {
+        "failed_theorems": [
+          "retirement_requires_strictly_later_ordered_time"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Trust/ReceiptScope.lean",
+          "find": "cutoff < evidence.witnessedLower",
+          "replace": "cutoff ≤ evidence.witnessedLower"
+        }
+      ]
+    },
+    {
+      "name": "lean-authz-receipt-scope-retire-unbounded",
+      "expect": {
+        "failed_theorems": [
+          "an_unbounded_key_never_retires_by_time"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Trust/ReceiptScope.lean",
+          "find": "      | current => current\n    else index each\n\ndef settle",
+          "replace": "      | .present ⟨_, none⟩ => .absent\n      | current => current\n    else index each\n\ndef settle"
         }
       ]
     },

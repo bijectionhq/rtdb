@@ -711,6 +711,7 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | --- | --- | --- |
 | NEW | The first CAS records the exact birth together with the bounded Native cutoff or its omission. The controls discard the cutoff and reuse the prior private format. | `authz-receipt-birth` on `ReceiptBirth` and the Control family declaration |
 | REBOUND | A concurrent or later proposal returns the original birth and horizon together. The controls substitute the requested binding for either an existing binding or the CAS winner. | `authz-receipt-birth` on `bind_receipt_birth` |
+| NEW | The retirement model requires the original birth's authenticated receipt retirement and ordered lower bound strictly beyond its immutable cutoff. The controls omit retirement, substitute a foreign birth, retire at equality, or retire an unbounded key. | `lean-AuthzReceiptScope.json` on `retireBirth` |
 
 ## Cell head tenant non-disclosure
 

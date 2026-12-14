@@ -6,6 +6,7 @@ Spec: [trust.allium](../../spec/trust.allium) · Lean namespace: `RTDB.Trust` ·
 
 The [authorization deployment premises](authz-premises.md) record the external trust assumptions and the consequences of violating them.
 The [receipt-scope model](../../verification/rtdb/RTDB/Trust/ReceiptScope.lean) describes the root authorization cut's original-birth selection and exact retry rules.
+The model holds the first Native horizon with the birth and requires ordered time strictly beyond that horizon from the original owner before clearing a retired receipt binding.
 The [authorization call graph](../../verification/authz/README.md) checks compiled constructor sites alongside authority consumption and protected effects.
 Client entrypoints can reach only reviewed client Permit constructors, and host maintenance minting is reachable only from host entrypoints.
 Session and held-delivery waits pass the previously admitted placement into the catalog's reopen monitor.
