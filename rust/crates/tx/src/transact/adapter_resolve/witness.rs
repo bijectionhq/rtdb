@@ -1,6 +1,7 @@
 //! Projects and judges witness evidence at the transaction cut.
 
 use super::*;
+use rtdb_index::witness::KeptCount as KeptSummaryCount;
 
 /// Which places of a witness one evaluation reads: the places a shard owns at the observation cut (SHARD-v2 ix-guard).
 /// `None` reads every place, the unsharded evaluation.
@@ -21,6 +22,8 @@ pub struct WitnessPart {
     pub(super) epoch: Option<Version>,
     pub(super) expiry: Option<Timestamp>,
     pub(super) summary_slices: Vec<SignedEntry>,
+    pub(super) summary_kept: Vec<KeptSummaryCount>,
+    pub(super) kept_commits: BTreeMap<u64, Vec<KeptSummaryCount>>,
     /// A change the part observed that is not a signed commit (a definition, an erase, a restore): the witness is stale.
     pub(super) conflict: Option<Version>,
 }
@@ -429,7 +432,7 @@ fn witness_part_at(
         };
         let place_census::Judgment::Checked { conflict } = judgment else { return Ok(None); };
         return Ok(Some(WitnessPart {
-            commits: BTreeMap::new(), router: None, epoch: None, expiry: None, summary_slices: Vec::new(), conflict,
+            commits: BTreeMap::new(), router: None, epoch: None, expiry: None, summary_slices: Vec::new(), summary_kept: Vec::new(), kept_commits: BTreeMap::new(), conflict,
         }));
     }
     let predicate = witness.selection().predicate();
@@ -443,7 +446,7 @@ fn witness_part_at(
     let registry = cells::definitions();
     let definition_id = view.reads.entity_iid(&registry, &entity_id(&cells::definition_id(&predicate.table)))?;
     let stale = |conflict: Version| Ok(Some(WitnessPart {
-        commits: BTreeMap::new(), router: None, epoch: None, expiry: None, summary_slices: Vec::new(), conflict: Some(conflict),
+        commits: BTreeMap::new(), router: None, epoch: None, expiry: None, summary_slices: Vec::new(), summary_kept: Vec::new(), kept_commits: BTreeMap::new(), conflict: Some(conflict),
     }));
     let conflict = Version(latest);
     let Some(defined) = definitions.get(&predicate.table) else { return stale(conflict); };
@@ -535,14 +538,14 @@ fn witness_part_at(
         }
         commits
     };
-    if matches!(use_as, Use::Live) {
-        for writes in commits.values_mut() {
-            if let Cow::Owned(with_carries) = witness.footprint().with_kept_counts(writes, predicate.valid.section_window(), |section, place, time, version| {
+    let mut kept_commits = BTreeMap::new();
+    if use_as == Use::Live {
+        for (&position, writes) in &commits {
+            let kept = witness.footprint().kept_counts(writes, predicate.valid.section_window(), |section, place, time, version| {
                 if !owned(place) || !rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place) { return None; }
                 meta.kept_count_at(section, place, (time, version))
-            })? {
-                *writes = with_carries;
-            }
+            });
+            if !kept.is_empty() { kept_commits.insert(position, kept); }
         }
     }
     if part {
@@ -597,6 +600,7 @@ fn witness_part_at(
     });
     let summary = (use_as == Use::Live).then(|| witness.footprint().summary_section()).flatten();
     let mut summary_slices = Vec::new();
+    let mut summary_kept = Vec::new();
     let expiry = if let Some(section) = summary {
         let mut grouped_admission = None;
         if !data_empty && let Some(target) = rtdb_typed::index_projection::index_targets(defined, generation, at.system_time.0).find(|target| target.key == *section) {
@@ -632,7 +636,7 @@ fn witness_part_at(
                 let places: BTreeSet<_> = witness.footprint().summary_places().collect();
                 for place in places.iter().filter(|place| owned(place) && rtdb_index::total::admits_carry(access, label == Some(typed::PLACE), place)) {
                     for (time, count) in meta.kept_count_timeline(section, place, (at.system_time, at.basis.position())) {
-                        summary_slices.extend(witness.footprint().kept_summary_entries(place, at.basis.version(), time, count));
+                        summary_kept.push(KeptSummaryCount::new(place, time, count));
                     }
                 }
             }
@@ -655,7 +659,7 @@ fn witness_part_at(
         None
     };
     let expiry = expiry.into_iter().chain(corpus_expiry).min();
-    Ok(Some(WitnessPart { commits, router, epoch, expiry, summary_slices, conflict: None }))
+    Ok(Some(WitnessPart { commits, router, epoch, expiry, summary_slices, summary_kept, kept_commits, conflict: None }))
 }
 
 pub(super) fn ledger_erase_after(
@@ -789,6 +793,8 @@ fn merge_witness_parts(parts: Vec<WitnessPart>, through: Version) -> WitnessPart
     let mut merged: BTreeMap<u64, (rtdb_index::section::IndexDelta, bool)> = BTreeMap::new();
     let (mut router, mut epoch, mut expiry, mut conflict) = (None, None, None, None);
     let mut summary_slices = Vec::new();
+    let mut summary_kept = Vec::new();
+    let mut kept_commits = BTreeMap::<_, Vec<_>>::new();
     for part in parts {
         for (position, (writes, new_member)) in part.commits.into_iter().filter(|(position, _)| *position <= through.0) {
             let slot = merged.entry(position).or_default();
@@ -801,9 +807,13 @@ fn merge_witness_parts(parts: Vec<WitnessPart>, through: Version) -> WitnessPart
         epoch = epoch.into_iter().chain(part.epoch.filter(|version| *version <= through)).min();
         expiry = expiry.into_iter().chain(part.expiry).min();
         summary_slices.extend(part.summary_slices);
+        summary_kept.extend(part.summary_kept);
+        for (position, counts) in part.kept_commits.into_iter().take_while(|(at, _)| *at <= through.0) {
+            kept_commits.entry(position).or_default().extend(counts);
+        }
         conflict = conflict.into_iter().chain(part.conflict).min();
     }
-    WitnessPart { commits: merged, router, epoch, expiry, summary_slices, conflict }
+    WitnessPart { commits: merged, router, epoch, expiry, summary_slices, summary_kept, kept_commits, conflict }
 }
 
 /// The first conflict of a witnessed guard over the owners at its ordered predecessor.
@@ -822,15 +832,15 @@ pub fn judge_witness_parts(
     witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, parts: Vec<WitnessPart>, through: Version, now: Timestamp,
 ) -> Result<super::LiveWitness> {
     require_witness_through(witness, through)?;
-    let WitnessPart { commits: merged, router, epoch, expiry, summary_slices, conflict } = merge_witness_parts(parts, through);
+    let WitnessPart { commits: merged, router, epoch, expiry, summary_slices, summary_kept, mut kept_commits, conflict } = merge_witness_parts(parts, through);
     if conflict.is_some() {
         return Ok(super::LiveWitness::Invalidated);
     }
-    if let Some(mut clock) = witness.footprint().summary_clock(witness.cut(), witness.selection().valid.section_window(), summary_slices) {
+    if let Some(mut clock) = witness.footprint().summary_clock(witness.cut(), witness.selection().valid.section_window(), summary_slices, summary_kept) {
         let mut matcher = witness.footprint().matcher(Use::Live);
-        for (_, (writes, new_member)) in merged {
+        for (position, (writes, new_member)) in merged {
             if let Some(time) = writes.values().flatten().next().map(|entry| Timestamp(entry.time))
-                && clock.commit(time, writes, new_member, &mut matcher) == Matched::Recheck
+                && clock.commit(time, writes, kept_commits.remove(&position).unwrap_or_default(), new_member, &mut matcher) == Matched::Recheck
             {
                 return Ok(super::LiveWitness::Invalidated);
             }

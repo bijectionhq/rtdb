@@ -52,7 +52,7 @@ use rtdb_index::{
     projection::VersionId,
     read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, DerivedReadToken, TokenPayload, TokenSealer},
     section::{IndexDelta, Section, SectionKey},
-    witness::{SummaryClock, WitnessEvidence},
+    witness::{KeptCount, SummaryClock, WitnessEvidence},
 };
 
 mod deadlines;
@@ -896,11 +896,11 @@ impl MemoryDatabase {
                 for (section, entries) in writes.to_mut() {
                     entries.retain(|entry| admitted(section, entry));
                 }
-                let writes = witness.footprint().with_kept_counts(&writes, selection.valid.section_window(), |section, place, time, _| {
+                let kept = witness.footprint().kept_counts(&writes, selection.valid.section_window(), |section, place, time, _| {
                     if !rtdb_index::total::admits_carry(access, label.is_some_and(|label| label.column == rtdb_typed::model::PLACE), place) { return None; }
                     entry.state.carries.kept_counts.get(&(section.clone(), place.to_vec(), time)).copied()
-                })?.into_owned();
-                clock.commit(self.timed_cut(at, &entry.state).system_time, writes, invalidated, &mut matcher)
+                });
+                clock.commit(self.timed_cut(at, &entry.state).system_time, writes.into_owned(), kept, invalidated, &mut matcher)
             } else {
                 matcher.commit(&writes, invalidated, admitted, |_| true)
             };
@@ -955,17 +955,18 @@ impl MemoryDatabase {
                 }
             }
         }
+        let mut kept = Vec::new();
         if moving {
             let places: BTreeSet<_> = footprint.summary_places().collect();
             for place in places.into_iter().filter(|place| rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place)) {
                 let lo = (section.clone(), place.clone(), Timestamp::MIN);
                 let hi = (section.clone(), place.clone(), cut.system_time);
                 for ((_, _, time), count) in basis.carries.kept_counts.range(lo..=hi) {
-                    slices.extend(footprint.kept_summary_entries(&place, cut.basis.version(), *time, *count));
+                    kept.push(KeptCount::new(&place, *time, *count));
                 }
             }
         }
-        footprint.summary_clock(cut, selection.valid.section_window(), slices)
+        footprint.summary_clock(cut, selection.valid.section_window(), slices, kept)
     }
 }
 

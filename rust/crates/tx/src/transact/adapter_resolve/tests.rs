@@ -71,7 +71,7 @@ fn a_membership_owner_can_invalidate_a_witness_without_a_data_write() {
         at: 6, time: 60, sign: Sign::Plus, payload: Vec::new(), summary: Summary { rows: 1, ..Summary::default() },
     };
     let part = |commits| WitnessPart {
-        commits, router: None, epoch: None, expiry: None, summary_slices: Vec::new(), conflict: None,
+        commits, router: None, epoch: None, expiry: None, summary_slices: Vec::new(), summary_kept: Vec::new(), kept_commits: BTreeMap::new(), conflict: None,
     };
     let owners = || vec![part(BTreeMap::new()), part(BTreeMap::from([
         (6, (IndexDelta::from([(section.clone(), vec![grant.clone()])]), false)),
@@ -116,7 +116,7 @@ fn membership_selectors_are_judged_independently_in_one_commit() {
     };
     let parts = |entries| vec![WitnessPart {
         commits: BTreeMap::from([(6, (IndexDelta::from([(registry.clone(), entries)]), false))]),
-        router: None, epoch: None, expiry: None, summary_slices: Vec::new(), conflict: None,
+        router: None, epoch: None, expiry: None, summary_slices: Vec::new(), summary_kept: Vec::new(), kept_commits: BTreeMap::new(), conflict: None,
     }];
     assert_eq!(judge_unchanged_witness_parts(&witness, parts(vec![signed(2, Sign::Plus)]), Version(6)).unwrap(), None);
     let transferred = vec![signed(1, Sign::Minus), signed(3, Sign::Plus)];
@@ -155,7 +155,7 @@ fn a_witness_spanning_two_owners_is_judged_by_one_matcher_at_one_cut() {
         (at, (BTreeMap::from([(key.clone(), vec![entry])]), false))
     };
     let part = |commits: Vec<(u64, (IndexDelta, bool))>| WitnessPart {
-        commits: commits.into_iter().collect(), router: None, epoch: None, expiry: None, summary_slices: Vec::new(), conflict: None,
+        commits: commits.into_iter().collect(), router: None, epoch: None, expiry: None, summary_slices: Vec::new(), summary_kept: Vec::new(), kept_commits: BTreeMap::new(), conflict: None,
     };
     let judge = |parts: Vec<WitnessPart>, through: u64| judge_witness_parts(&witness, parts, Version(through), Timestamp(70));
     let invalidated = |judged: Result<crate::transact::LiveWitness>| matches!(judged, Ok(crate::transact::LiveWitness::Invalidated));

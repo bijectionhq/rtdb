@@ -172,6 +172,7 @@ rule ReadTotal {
 }
 
 -- A summary witness fingerprints each contributor using its full row version, including the transaction version.
+-- A retained count contributes to summary arithmetic as of its admission time and carries no row contributor.
 -- A witnessed guard consumes both signs of each complete commit before the matcher decides.
 -- A live interest redeems the same sealed witness and evaluates both signs of each complete commit in the live matcher.
 -- An ordered membership interval contributes both signs of each admitted entry over the captured valid window.

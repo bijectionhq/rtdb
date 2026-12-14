@@ -105,7 +105,7 @@ impl SummaryWitness {
 impl SummaryMatch for SummaryWitness {
     fn receives_kept_counts(&self) -> bool { matches!(self, Self::Total(_)) }
 
-    fn commit<'a>(&mut self, entries: impl Iterator<Item = &'a SignedEntry>) -> Effect {
+    fn commit<'a>(&mut self, entries: impl Iterator<Item = &'a SignedEntry>, kept_rows: i128) -> Effect {
         let changed = match self {
             Self::Count { covered, count, contributors } => {
                 let mut delta = 0i128;
@@ -147,7 +147,7 @@ impl SummaryMatch for SummaryWitness {
                 inputs.retain(|_, rows| *rows > 0);
                 answer(inputs) != before || after != *contributors
             }
-            Self::Total(total) => return total.commit(entries),
+            Self::Total(total) => return total.commit(entries, kept_rows),
             Self::Minimum(minimum) => minimum.changed(entries),
             Self::EmptyRange { .. } => entries.map(|entry| i128::from(entry.signed_summary().rows)).sum::<i128>() != 0,
         };

@@ -3355,7 +3355,7 @@ class ShellTests(unittest.TestCase):
              ("delta += i128::from(entry.signed_summary().rows);\n                    after = *contributors;",)),
             (count, "(i128::from(*count) + delta, after) != (i128::from(*count), *contributors)", ("delta != 0", "after != *contributors")),
             (groups, "answer(inputs) != before", ("true",)),
-            (groups, "Self::Total(total) => return total.commit(entries)", ("Self::Total(_) => return Effect::Stable",)),
+            (groups, "Self::Total(total) => return total.commit(entries, kept_rows)", ("Self::Total(_) => return Effect::Stable",)),
             (totals, "crate::total::observed_sum(before, *overflow) != crate::total::observed_sum(after, *overflow)", ("before != after",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
@@ -3368,8 +3368,8 @@ class ShellTests(unittest.TestCase):
             (groups, "return if after == *contributors { Effect::Stable } else { Effect::Recheck };",
              ("return Effect::Stable;", "return Effect::Recheck;")),
             (groups, "answer(inputs) != before || after != *contributors", ("answer(inputs) != before",)),
-            (totals, "let mut changed = delta.rows != 0 || after_contributors != *contributors;",
-             ("let mut changed = true;", "let mut changed = delta.rows != 0;")),
+            (totals, "let mut changed = i128::from(delta.rows) + kept_rows != 0 || after_contributors != *contributors;",
+             ("let mut changed = true;", "let mut changed = i128::from(delta.rows) + kept_rows != 0;")),
             (seed, "let image = Image { row, version };", ("let image = Image { row, version: synthetic };",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
@@ -3501,13 +3501,13 @@ class ShellTests(unittest.TestCase):
         selected = "a selected kept count joins its own commit once inside the valid window"
         ordered = "the live ordered judge combines retained kept counts under the same place authority"
         for law, original, mutants in (
-            (selected, "entry.time >= valid_until || !projection.keys.contains_candidate(&key)", ("false",)),
+            (selected, "entry.time >= valid_until || !keys.contains_candidate(&key)", ("false",)),
             (selected, "!observed.insert((place.clone(), entry.time, entry.at))", ("false",)),
-            (selected, "kept_at(section, &place, Timestamp(entry.time), entry.at)", ("kept_at(section, &place, Timestamp::MAX)",)),
+            (selected, "kept_at(section, &place, at, entry.at)", ("kept_at(section, &place, Timestamp::MAX)",)),
             (ordered, "!owned(place) || !rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place)",
              ("!owned(place)", "!rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place)")),
             (ordered, "meta.kept_count_at(section, place, (time, version))", ("None",)),
-            (ordered, "*writes = with_carries;", ("drop(with_carries);",)),
+            (ordered, "kept_commits.insert(position, kept);", ("drop(kept);",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
 
@@ -3649,9 +3649,9 @@ class ShellTests(unittest.TestCase):
             (seed, "meta.kept_count_timeline(section, place, (at.system_time, at.basis.position()))", ("meta.kept_count_timeline(section, place, view.cut.system_time)",)),
             (fixed, "end <= time || admission.is_some_and(|from| end <= from)", ("end < time || admission.is_some_and(|from| end <= from)",)),
             (fixed, "inverse.sign = match entry.sign { Sign::Plus => Sign::Minus, Sign::Minus => Sign::Plus };", ("inverse.sign = entry.sign;",)),
-            (fixed, "entries.extend(self.pending.remove(&time).into_iter().flatten());", ("self.pending.remove(&time);",)),
+            (fixed, "self.due(time, entries);", ("0;",)),
             (merged, "summary_slices.extend(part.summary_slices);", ("drop(part.summary_slices);",)),
-            (merged, "clock.commit(time, writes, new_member, &mut matcher) == Matched::Recheck", ("false",)),
+            (merged, "clock.commit(time, writes, kept_commits.remove(&position).unwrap_or_default(), new_member, &mut matcher) == Matched::Recheck", ("false",)),
             (merged, "clock.advance(now, &mut matcher) == Matched::Recheck", ("false",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
