@@ -2053,55 +2053,47 @@ mod tests {
             assert_eq!((work.rows_examined, work.rows_returned), (0, 0));
         }
 
-        #[test]
-        fn a_successor_fencing_before_the_final_scope_check_refuses_the_captured_read() {
-            let det = deterministic();
-            let monotonic = Arc::clone(det.effects().monotonic());
-            det.block_on(async move {
-                let registers = Registers::in_memory();
-                let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
-                let (writer, epoch, seat) = writer(&cell, &registers).await;
-                define(&writer).await;
-                seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
-                let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
-                let request = ReadRequest { report_work: true, ..typed_read() };
-                let decoded = DecodedRead::try_from(&request).unwrap();
-                let work = decoded.work.clone();
-                let read = reading(&writer, epoch).await.checked_read(decoded).await.unwrap();
-                monotonic.sleep(Duration::from_millis(log.limits.quiet_ms())).await;
-                let successor = suspension::successor(&cell, DATABASE, 2, epoch).await;
-                let successor_epoch = log.head().await.unwrap().version.0;
-                let mut chunks = read.chunks;
-                let delivered = chunks.next().await.expect("the captured page is answered");
-                assert!(matches!(&delivered, Err(reason) if fenced_by(reason, successor_epoch)), "{:?}", delivered.err());
-                assert!(work.refused().is_empty());
-                drop(successor);
-            });
+        #[tokio::test]
+        async fn a_successor_fencing_before_the_final_scope_check_refuses_the_captured_read() {
+            let registers = Registers::in_memory();
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+            let (writer, epoch, seat) = writer(&cell, &registers).await;
+            define(&writer).await;
+            seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
+            let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
+            let request = ReadRequest { report_work: true, ..typed_read() };
+            let decoded = DecodedRead::try_from(&request).unwrap();
+            let work = decoded.work.clone();
+            let read = reading(&writer, epoch).await.checked_read(decoded).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(log.limits.quiet_ms())).await;
+            let successor = suspension::successor(&cell, DATABASE, 2, epoch).await;
+            let successor_epoch = log.head().await.unwrap().version.0;
+            let mut chunks = read.chunks;
+            let delivered = chunks.next().await.expect("the captured page is answered");
+            assert!(matches!(&delivered, Err(reason) if fenced_by(reason, successor_epoch)), "{:?}", delivered.err());
+            assert!(work.refused().is_empty());
+            drop(successor);
         }
 
-        #[test]
-        fn a_read_valid_at_its_final_scope_check_hands_off_after_a_successor_fence() {
-            let det = deterministic();
-            let monotonic = Arc::clone(det.effects().monotonic());
-            det.block_on(async move {
-                let registers = Registers::in_memory();
-                let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
-                let (writer, epoch, seat) = writer(&cell, &registers).await;
-                define(&writer).await;
-                seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
-                let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
-                let read = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&typed_read()).unwrap()).await.unwrap();
-                let mut chunks = read.chunks;
-                let page = chunks.next().await.expect("the captured page is answered").expect("its scope is current");
-                assert_eq!(page.answers.len(), 1);
-                monotonic.sleep(Duration::from_millis(log.limits.quiet_ms())).await;
-                let successor = cell.writer(DATABASE, 2).await;
-                assert!(log.head().await.unwrap().version.0 > epoch);
-                assert!(writer.handle().adapter_scope(epoch, None).await.is_err(), "the successor fenced the read's epoch");
-                let grant = read.delivery.grant(&CancellationToken::new()).await.expect("the checked page's delivery is granted");
-                assert!(grant.is_bounded());
-                drop(successor);
-            });
+        #[tokio::test]
+        async fn a_read_valid_at_its_final_scope_check_hands_off_after_a_successor_fence() {
+            let registers = Registers::in_memory();
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+            let (writer, epoch, seat) = writer(&cell, &registers).await;
+            define(&writer).await;
+            seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
+            let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
+            let read = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&typed_read()).unwrap()).await.unwrap();
+            let mut chunks = read.chunks;
+            let page = chunks.next().await.expect("the captured page is answered").expect("its scope is current");
+            assert_eq!(page.answers.len(), 1);
+            tokio::time::sleep(Duration::from_millis(log.limits.quiet_ms())).await;
+            let successor = cell.writer(DATABASE, 2).await;
+            assert!(log.head().await.unwrap().version.0 > epoch);
+            assert!(writer.handle().adapter_scope(epoch, None).await.is_err(), "the successor fenced the read's epoch");
+            let grant = read.delivery.grant(&CancellationToken::new()).await.expect("the checked page's delivery is granted");
+            assert!(grant.is_bounded());
+            drop(successor);
         }
 
         #[tokio::test]
