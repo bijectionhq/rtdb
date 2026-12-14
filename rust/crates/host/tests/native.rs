@@ -125,7 +125,7 @@ async fn prepared_read_cache_metrics_count_repeat_preparations_and_charge_bytes(
         let mut session = node.session("rtdb", placed::principal().await).unwrap();
         let cancellation = session.state().cancellation().child_token();
         let context = session.prepare_statement_read(None, &cancellation).await.unwrap();
-        context.binding().prepare(rtdb_session::StatementOptions::default(), source, None).unwrap();
+        context.binding().prepare(rtdb_session::StatementOptions::default(), source, session.shared_plans()).unwrap();
     }
     let snapshot = provider.metrics().unwrap();
     let counter = |expected| snapshot.rows().iter().find_map(|metric| match metric {
