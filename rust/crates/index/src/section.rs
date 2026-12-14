@@ -214,7 +214,8 @@ impl ValidSlice {
 
     pub fn width(self) -> i128 { (i128::from(self.to) - i128::from(self.from)).max(0) }
 
-    pub(crate) fn within(self, window: Self) -> i128 {
+    /// The width of this valid slice inside the requested window.
+    pub fn within(self, window: Self) -> i128 {
         Self { from: self.from.max(window.from), to: self.to.min(window.to) }.width()
     }
 }
