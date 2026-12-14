@@ -245,11 +245,11 @@ async fn seal_terminal_split_preserves_ordered_child_digests_and_retain_for() {
     let db = Db(parent);
     let cell = Cell::new("cell-1");
     let orphan_key = records.terminal_evidence_key(&cell, db, 4).unwrap();
-    let mut orphan = decoded.evidence().clone();
+    let mut orphan = decoded.evidence.clone();
     orphan.capture_digest = [0; 32];
     records.terminal_evidence().create(&orphan_key, &orphan).await.unwrap();
     let winner_key = records.terminal_evidence_key(&cell, db, 5).unwrap();
-    records.terminal_evidence().create(&winner_key, decoded.evidence()).await.unwrap();
+    records.terminal_evidence().create(&winner_key, &decoded.evidence).await.unwrap();
     let Done::TerminalSealed(sealed) = api.dispatch(&caller, None, Request::SealTerminal(decoded)).await.unwrap() else {
         panic!("expected TerminalSealed");
     };
