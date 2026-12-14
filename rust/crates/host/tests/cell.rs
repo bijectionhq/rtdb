@@ -2418,7 +2418,7 @@ async fn a_fork_of_an_awake_parent_at_a_cut_inside_its_history_carries_the_exact
 
 #[tokio::test(flavor = "multi_thread")]
 async fn discard_of_an_unsigned_fork_fences_the_child_root_lsn() {
-    use rtdb_cell::lifecycle::acts::{BirthPlan, VerifiedDiscardBirth};
+    use rtdb_cell::lifecycle::acts::{BirthAdmission, BirthPlan, VerifiedDiscardBirth};
     use rtdb_cell_records::records::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget};
     use rtdb_value::coord::TerminalCut;
 
@@ -2433,7 +2433,7 @@ async fn discard_of_an_unsigned_fork_fences_the_child_root_lsn() {
     let born = node.seats().birth(child, &BirthPlan::Forked {
         custody_edep: None,
         parent, cut_position: version, filter: None, window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
-    }).await.unwrap();
+    }, BirthAdmission::Fresh).await.unwrap();
     assert!(born.birth_bytes.is_empty());
     assert!(born.lsn > version);
 

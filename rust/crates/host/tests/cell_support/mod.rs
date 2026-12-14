@@ -436,6 +436,7 @@ impl Cell {
             name: name.to_owned(),
             pool: pool.clone(),
             window_secs: Some(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW.as_secs()),
+            stale_work_bound_micros: None,
             tenant_grants: Some(tenant_grants),
         }).await?;
         match reply {
@@ -775,7 +776,7 @@ impl Cell {
             erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
             adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
-            legal_erasure_bound: rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
+            legal_erasure_bound: rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND,
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
             hold_lease: rtdb_lineage::lineage::hold_fence::HOLD_LEASE,
         };
