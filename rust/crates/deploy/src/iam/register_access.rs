@@ -20,7 +20,7 @@ impl RegisterAccess {
 }
 
 const POOL_BINDING: RegisterAccess = RegisterAccess {
-    family: ControlFamily::PoolDomain.declaration(),
+    family: PoolDomainRecord::FAMILY,
     reach: Reach::EveryPool,
     selection: RegisterSelection::Child(PoolDomainRecord::KEY_SUFFIX),
 };
