@@ -252,12 +252,9 @@ impl CellLogs {
         self.open_writer(node, self.default_log(node, db_id), Some(grant)).await
     }
 
-    /// [`Self::writer`], with node `node` calling the register through `log`: its own handle, or one that wraps it.
-    pub async fn writer_on<L>(&self, db_id: Uuid, node: u8, log: Arc<L>) -> Result<WriterHandle>
-    where
-        L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
-    {
-        self.open_writer(node, self.database_log(log, db_id), None).await
+    /// Opens a writer for an already assembled database log, with that log's scope and keeper identities.
+    pub async fn writer_on(&self, node: u8, log: DatabaseLog) -> Result<WriterHandle> {
+        self.open_writer(node, log, None).await
     }
 
     async fn open_writer(&self, node: u8, log: DatabaseLog, grant: Option<rtdb_writer::SeatGrant>) -> Result<WriterHandle> {

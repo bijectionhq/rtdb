@@ -606,12 +606,10 @@ mod tests {
                 Placement::Static(keepers.members()), cell_id.clone(), scope.pool.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
                 keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
             ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
-            let handle = tier.log().unwrap();
-            let log = PoolLog::new(handle.clone(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope).with_scoped_heads(tier.scoped_heads());
-            (handle, log)
+            PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope).with_scoped_heads(tier.scoped_heads())
         };
-        let (writer_log, from_log) = open(&from);
-        let (_, to_log) = open(&to);
+        let from_log = open(&from);
+        let to_log = open(&to);
         let logs = Arc::new(MoveLogs(BTreeMap::from([(from.clone(), from_log.clone()), (to.clone(), to_log.clone())])));
         let databases: Arc<dyn WriterDatabases> = Arc::new(TestDatabases::of(&cell));
         let lifecycle = |pool: &Pool| {
@@ -647,7 +645,7 @@ mod tests {
         let cold = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
         put_birth_root(objects.as_ref(), db.0, &cold, None).await.unwrap();
         from_db.create(cold.root).await.unwrap();
-        let writer = cell.logs().writer_on(db.0, 1, writer_log).await.unwrap();
+        let writer = cell.logs().writer_on(1, from_db.clone()).await.unwrap();
         let epoch = writer.adapter_writer().await.unwrap().epoch;
         let table = TableName::new("app", "bytes").unwrap();
         let row_key = rtdb_value::place::row_key(b"home", b"seat");
@@ -889,8 +887,7 @@ mod tests {
             Placement::Static(keepers.members()), cell_id.clone(), scope.pool.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
             keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
         ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
-        let writer_log = tier.log().unwrap();
-        let pool_log = PoolLog::new(writer_log.clone(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone())
+        let pool_log = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone())
             .with_scoped_heads(tier.scoped_heads());
         let logs = Arc::new(SinglePool(pool_log.clone()));
         let _ = wall;
@@ -900,7 +897,7 @@ mod tests {
         let birth = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
         put_birth_root(objects.as_ref(), db.0, &birth, None).await.unwrap();
         log.create(birth.root).await.unwrap();
-        let writer = cell.logs().writer_on(db.0, 1, writer_log).await.unwrap();
+        let writer = cell.logs().writer_on(1, pool_log.database(db.0)).await.unwrap();
         let epoch = writer.adapter_writer().await.unwrap().epoch;
         let table = TableName::new("app", "bytes").unwrap();
         let row_key = rtdb_value::place::row_key(b"home", b"seat");
@@ -1101,8 +1098,7 @@ mod tests {
             Placement::Static(keepers.members()), cell_id.clone(), scope.pool.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
             keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
         ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
-        let writer_log = tier.log().unwrap();
-        let pool_log = PoolLog::new(writer_log.clone(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone())
+        let pool_log = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone())
             .with_scoped_heads(tier.scoped_heads());
         let logs = Arc::new(SinglePool(pool_log.clone()));
         let _ = wall;
@@ -1119,7 +1115,7 @@ mod tests {
         let birth = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
         put_birth_root(objects.as_ref(), db.0, &birth, None).await.unwrap();
         log.create(birth.root).await.unwrap();
-        let writer = writer_logs.writer_on(db.0, 1, writer_log).await.unwrap();
+        let writer = writer_logs.writer_on(1, pool_log.database(db.0)).await.unwrap();
         let epoch = writer.adapter_writer().await.unwrap().epoch;
         let table = TableName::new("app", "bytes").unwrap();
         let row_key = rtdb_value::place::row_key(b"home", b"seat");
