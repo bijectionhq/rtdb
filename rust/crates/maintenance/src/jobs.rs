@@ -189,8 +189,8 @@ pub async fn offered_compaction(
     mask: Option<std::sync::Arc<LineageErasures>>, table: &TableRef, output: &str,
     horizon: Option<Timestamp>, hits: &crate::unit_purge::UnitHits,
 ) -> Result<Option<CompactionJob>> {
-    Ok(crate::available_jobs_purging(catalog, codec, mask, horizon, hits, false).await?.into_iter()
-        .find(|job| &job.table == table && job.output.to_string() == output))
+    Ok(crate::job::plan_catalog_tables(catalog, codec, mask, horizon, hits, false, std::iter::once(table)).await?
+        .into_iter().find(|job| job.output.to_string() == output))
 }
 
 /// Serves one worker connection until its peer closes it or `cancellation`.

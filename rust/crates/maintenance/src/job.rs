@@ -252,6 +252,14 @@ pub async fn available_jobs_purging(
     catalog: &BoundedCatalog, codec: &dyn rtdb_fold_persisted::HeadExtension,
     mask: Option<Arc<LineageErasures>>, horizon: Option<Timestamp>, hits: &UnitHits, exclusive: bool,
 ) -> Result<Vec<CompactionJob>> {
+    plan_catalog_tables(catalog, codec, mask, horizon, hits, exclusive, catalog.tables()).await
+}
+
+pub(crate) async fn plan_catalog_tables<'a>(
+    catalog: &BoundedCatalog, codec: &dyn rtdb_fold_persisted::HeadExtension,
+    mask: Option<Arc<LineageErasures>>, horizon: Option<Timestamp>, hits: &UnitHits, exclusive: bool,
+    tables: impl Iterator<Item = &'a TableRef>,
+) -> Result<Vec<CompactionJob>> {
     let base = catalog.at();
     // Completeness compares versions: the image's frontier, never the catalog position a job is planned at.
     let horizon = horizon.filter(|_| catalog.image_complete(catalog.frontier()));
@@ -269,7 +277,7 @@ pub async fn available_jobs_purging(
         .map(|floor| floor.time);
     let mut jobs = Vec::new();
     let mut indexed = BTreeSet::new();
-    for table in catalog.tables() {
+    for table in tables {
         let tries = catalog.tries(table).await?;
         if meta.as_ref().is_some_and(|meta| meta.declares_accelerators(table)) { indexed.insert(table.clone()); }
         let witness = match (tries.last_erase(), oldest_tainted(&tries)) {

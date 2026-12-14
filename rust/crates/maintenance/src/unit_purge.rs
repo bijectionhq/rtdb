@@ -129,7 +129,7 @@ impl UnitPurge {
         &self, catalog: &BoundedCatalog, tables: impl Iterator<Item = &'a TableRef>, due: &[Due],
         store: &UnitStore, memory: &Arc<MemoryBudget>, now: Option<Timestamp>,
     ) -> Result<UnitHits> {
-        let (window, key) = (now.map_or(i64::MIN, |now| self.window_of(now)), due_key(due));
+        let window = now.map(|now| (self.window_of(now), due_key(due)));
         let mut hits = BTreeMap::new();
         let mut live = BTreeSet::new();
         for table in tables {
@@ -137,7 +137,7 @@ impl UnitPurge {
             for file in tries.files() {
                 let name = file.meta.object.name;
                 let descriptor = &file.descriptor;
-                let held = now.and_then(|_| {
+                let held = window.and_then(|(window, key)| {
                     live.insert(name);
                     self.verdicts().get(&catalog.database_id()).and_then(|verdicts| verdicts.get(&name))
                         .filter(|held| held.window == window && held.due == key).cloned()
@@ -147,7 +147,7 @@ impl UnitPurge {
                     None => {
                         descriptor.require_held_unit_evidence(table)?;
                         let hit = file_hit(descriptor, due, store, memory).await?;
-                        if now.is_some() {
+                        if let Some((window, key)) = window {
                             self.verdicts().entry(catalog.database_id()).or_default().insert(name, Verdict { window, due: key, hit });
                         }
                         hit
