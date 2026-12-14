@@ -347,17 +347,18 @@ mod tests {
         let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
         let db = Db(Uuid::from_u128(7));
         let fail_publication = Arc::new(AtomicBool::new(false));
+        let raw = Arc::new(FireStore {
+            inner: logkeeper::MemoryRegisters::new(),
+            fail_publication: fail_publication.clone(),
+            fail_adoption: None,
+        });
+        let keys = Arc::new(MemorySegmentKeys::new());
         let fresh_owner = || {
             let registers = Registers::new(objects.clone());
-            let raw = Arc::new(FireStore {
-                inner: logkeeper::MemoryRegisters::new(),
-                fail_publication: fail_publication.clone(),
-                fail_adoption: None,
-            });
             let tier = LogTier::new(
                 keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), raw.clone(),
                 Placement::Static(keepers.members()), cell_id.clone(), pool_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
-                keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+                keepers.identities(), keys.clone(), Arc::new(NoRoots),
             ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
             let log = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id.clone() })
                 .with_scoped_heads(tier.scoped_heads());
@@ -395,6 +396,7 @@ mod tests {
         fail_publication.store(false, Ordering::SeqCst);
         let (registers, logs) = fresh_owner();
         let log = logs.database(db.0);
+        assert!(matches!(log.head().await.unwrap().value, Head::Cold(_)));
         assert!(fire(&registers, &logs, &marker).await.unwrap());
         let head = log.head().await.unwrap();
         let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&head).unwrap() else { panic!("expected an open head"); };
