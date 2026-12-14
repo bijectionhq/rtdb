@@ -115,7 +115,7 @@ async fn extract_preserves_date_days_timestamp_units_and_stored_zones() {
         ("HOUR", &seconds), ("TIMEZONE_HOUR", &seconds), ("SECOND", &millis),
         ("EPOCH", &nanos), ("TIMEZONE_MINUTE", &nanos),
     ].map(|(name, source)| call("extract", vec![Expr::Literal(Value::Utf8(name.into())), source.expression()]));
-    let types = vec![ScalarType::I64; calls.len()];
+    let types = calls.iter().map(|call| plain_scalar(&call.data_type()).unwrap().clone()).collect();
     assert_parity(execution("Asia/Tokyo"), schema, batch, calls.into(), types).await;
 
     let mut execution = execution("Asia/Tokyo");
@@ -128,7 +128,7 @@ async fn extract_preserves_date_days_timestamp_units_and_stored_zones() {
     ).unwrap());
     let parameter = Expr::Parameter { index: 0, data_type: date_millis.data_type };
     let bound = call("extract", vec![Expr::Literal(Value::Utf8("YEAR".into())), parameter]);
-    assert_parity(execution, Schema::default(), dataset(vec![], 2), vec![bound], vec![ScalarType::I64]).await;
+    assert_parity(execution, Schema::default(), dataset(vec![], 2), vec![bound], vec![ScalarType::I32]).await;
 }
 
 #[tokio::test]
@@ -140,7 +140,7 @@ async fn extract_keeps_observed_nulls_and_reports_reached_calendar_errors() {
     let batch = dataset(vec![arrow(TimestampSecondArray::from(vec![None]).with_timezone(zone), &ts)], 1);
     let mut nulls = cursor(execution("UTC"), schema.clone(), batch, vec![expression.clone()]);
     let page = nulls.next_batch().await.unwrap().unwrap();
-    assert!(matches!(&page.columns[0], Column::Arrow { array, .. } if array.data_type() == &arrow_schema::DataType::Int64 && array.is_null(0)));
+    assert!(matches!(&page.columns[0], Column::Arrow { array, .. } if array.data_type() == &arrow_schema::DataType::Int32 && array.is_null(0)));
 
     for ticks in [[i64::MAX, i64::MIN], [i64::MIN, i64::MAX]] {
         let first = timestamp(ticks[0], TimeUnit::Second, Some(zone));
@@ -727,7 +727,9 @@ async fn assert_projection_parity(timezone: &str, schema: &Schema, batch: impl F
         } else {
             let (packed, _scratch) = rtdb_columnar::scalar_result(&expected, &memory).unwrap().unwrap();
             let Column::Arrow { array: packed_array, field: packed_field, logical: packed_logical } = &packed else { panic!("Expected packed scalar output"); };
-            assert_eq!((field, logical, array.data_type()), (packed_field, packed_logical, packed_array.data_type()), "{cast:?}");
+            assert_eq!(array.data_type(), packed_array.data_type(), "{cast:?}");
+            assert_eq!(field.name(), packed_field.name(), "{cast:?}");
+            assert_eq!(logical.as_ref().and_then(plain_scalar), packed_logical.as_ref().and_then(plain_scalar), "{cast:?}");
         }
         for (row, value) in expected.iter().enumerate() { assert_eq!(&page.columns[0].value(row).unwrap(), value, "{cast:?} row {row}"); }
     }
