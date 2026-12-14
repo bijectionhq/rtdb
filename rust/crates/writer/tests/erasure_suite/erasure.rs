@@ -720,6 +720,7 @@ async fn image_digest(db: &WriterHandle) -> [u8; 32] {
 #[tokio::test]
 async fn a_writer_and_followers_that_saw_the_erase_job_at_different_times_publish_one_image() {
     let (cell, _parent, mut child) = erased_in_a_family().await;
+    let (previous, _) = child.retained_root(None).await.unwrap();
     let mut before = cell.reader(CHILD).await;
     assert!(sketched(&child).await && sketched(&before).await, "both read the child's stats page before the job");
 
@@ -731,7 +732,8 @@ async fn a_writer_and_followers_that_saw_the_erase_job_at_different_times_publis
 
     cell.at(4_000);
     child.transact(put(6, 7, "unrelated")).await.unwrap();
-    child.flush().await.unwrap().expect("live rows are due");
+    let (published, _) = child.retained_root(None).await.unwrap();
+    assert!(published > previous);
     let dropped = child.applied_head().await.unwrap().catalog().table_catalog().metadata(&table()).and_then(|meta| meta.sketches_dropped);
     assert!(dropped.is_some(), "the writer dropped the inherited erase's sketches before it published");
     assert!(!sketched(&child).await, "the root holds no sketch from before the drop");
@@ -745,11 +747,14 @@ async fn a_writer_and_followers_that_saw_the_erase_job_at_different_times_publis
 #[tokio::test]
 async fn a_replica_replaying_the_log_from_a_punctured_root_reaches_the_writers_image() {
     let (cell, _parent, mut child) = erased_in_a_family().await;
+    let (mut previous, _) = child.retained_root(None).await.unwrap();
     Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     cell.at(4_000);
     for key in 6..9u8 {
         child.transact(put(key, i64::from(key) + 1, "after the job")).await.unwrap();
-        child.flush().await.unwrap().expect("live rows are due");
+        let (published, _) = child.retained_root(None).await.unwrap();
+        assert!(published > previous);
+        previous = published;
     }
     let opened = cell.reader(CHILD).await;
     assert_eq!(image_digest(&opened).await, image_digest(&child).await);
@@ -773,7 +778,8 @@ async fn a_parked_descendants_sketch_page_is_punctured_and_its_first_root_after_
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(2_000);
     child.transact(put(3, 1, "the child's own, before the erase")).await.unwrap();
-    child.park().await.unwrap();
+    let parked = child.park_cold().await.unwrap();
+    let parked_head = child.seal_parked(parked).await.unwrap();
     drop(child);
     cell.at(3_000);
     parent.transact(erase(4, 1)).await.unwrap();
@@ -787,7 +793,8 @@ async fn a_parked_descendants_sketch_page_is_punctured_and_its_first_root_after_
     assert!(!sketched(&woken).await, "the woken writer cannot read the punctured sketch page");
     cell.at(4_000);
     woken.transact(put(6, 7, "after waking")).await.unwrap();
-    woken.flush().await.unwrap().expect("live rows are due");
+    let (published, _) = woken.retained_root(None).await.unwrap();
+    assert!(published > parked_head.value.recorded().0);
     let meta = woken.applied_head().await.unwrap().catalog().table_catalog().metadata(&table()).cloned().expect("the child counts the table");
     assert!(meta.sketches_dropped.is_some(), "the first root after waking follows the drop");
     assert!(meta.hlls.is_empty(), "a tail that began before the drop adds no sketch");
