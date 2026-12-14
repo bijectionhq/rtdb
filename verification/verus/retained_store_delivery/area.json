@@ -6,7 +6,6 @@
     "silent",
     "--crate-type=lib"
   ],
-  "min_verified_functions": 4,
   "required_functions": {
     "proof::egress_gate::admits_egress": "rust/crates/database/src/delivery/egress/gate.rs",
     "proof::egress_gate::admits_restrict": "rust/crates/database/src/delivery/egress/gate.rs",
@@ -28,8 +27,7 @@
           "function": "admits_egress",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 3
+      ]
     },
     "restrict_ignores_expired_prior_cutoff": {
       "mutate": [
@@ -45,8 +43,7 @@
           "function": "admits_restrict",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 3
+      ]
     }
   }
 }

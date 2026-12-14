@@ -1,8 +1,10 @@
 """Check, without running Verus, that every Verus area's bindings to source still resolve.
 
-For each `verification/verus/*/area.json`: every source file the harness includes through `#[path]` or `mod`
-exists; every `required_functions` entry and every control's `expect` entry names a file that still defines that
-function; and every control's `find` string occurs exactly once in its file, as `run.py`'s `replace_once` requires.
+For each `verification/verus/*/area.json`: the area names at least one `required_functions` entry (the solver
+evidence `run.py` gates on) and at least one mutation control, and carries no retired `min_verified_functions`
+count; every source file the harness includes through `#[path]` or `mod` exists; every `required_functions` entry
+and every control's `expect` entry names a file that still defines that function; and every control's `find` string
+occurs exactly once in its file, as `run.py`'s `replace_once` requires.
 """
 
 import argparse
@@ -58,6 +60,14 @@ def area_problems(root, manifest):
     area = manifest.parent
     config = json.loads(manifest.read_text())
     problems = harness_problems(root, area)
+    if not config.get("required_functions"):
+        problems.append(f"{area.name}: names no required function, so its baseline gates on no solver evidence")
+    if not config.get("controls"):
+        problems.append(f"{area.name}: has no mutation control")
+    if "min_verified_functions" in config or any(
+        "min_verified_functions" in spec for spec in config.get("controls", {}).values()
+    ):
+        problems.append(f"{area.name}: carries the retired min_verified_functions count; name required_functions")
     for qualified, relative in config.get("required_functions", {}).items():
         name = qualified.rpartition("::")[2]
         text = read(root, relative, problems, f"{area.name} required {qualified}")
@@ -146,6 +156,35 @@ class BindingTests(unittest.TestCase):
             problems = check(root)
             self.assertTrue(any("includes missing" in p for p in problems), problems)
             self.assertTrue(any("step.rs does not exist" in p for p in problems), problems)
+
+    def rewrite_manifest(self, area, change):
+        manifest = json.loads((area / "area.json").read_text())
+        change(manifest)
+        (area / "area.json").write_text(json.dumps(manifest))
+
+    def test_area_without_required_functions_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, area, _ = self.fixture(directory)
+            self.rewrite_manifest(area, lambda manifest: manifest.pop("required_functions"))
+            self.assertTrue(any("names no required function" in p for p in check(root)))
+            self.rewrite_manifest(area, lambda manifest: manifest.update(required_functions={}))
+            self.assertTrue(any("names no required function" in p for p in check(root)))
+
+    def test_area_without_controls_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, area, _ = self.fixture(directory)
+            self.rewrite_manifest(area, lambda manifest: manifest.update(controls={}))
+            self.assertTrue(any("has no mutation control" in p for p in check(root)))
+
+    def test_retired_verified_count_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, area, _ = self.fixture(directory)
+            self.rewrite_manifest(area, lambda manifest: manifest.update(min_verified_functions=2))
+            self.assertTrue(any("retired min_verified_functions" in p for p in check(root)))
+            self.rewrite_manifest(area, lambda manifest: (
+                manifest.pop("min_verified_functions"), manifest["controls"]["flip"].update(min_verified_functions=1),
+            ))
+            self.assertTrue(any("retired min_verified_functions" in p for p in check(root)))
 
     def test_missing_local_module_fails(self):
         with tempfile.TemporaryDirectory() as directory:

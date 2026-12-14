@@ -7,7 +7,13 @@
     "--verify-module", "acknowledged",
     "--verify-root"
   ],
-  "min_verified_functions": 7,
+  "required_functions": {
+    "proof::acknowledged::admits_entry": "rust/crates/writer/src/acknowledged.rs",
+    "proof::acknowledged::bind": "rust/crates/writer/src/acknowledged.rs",
+    "proof::acknowledged::belongs_to": "rust/crates/writer/src/acknowledged.rs",
+    "proof::an_acknowledged_group_preserves_the_original_batch_only": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::input_entries_use_one_writer_epoch_and_contiguous_positions": "verification/verus/retained_watch_ack/proof.rs"
+  },
   "controls": {
     "accept_a_different_group_head": {
       "mutate": [{
@@ -19,8 +25,7 @@
         "file": "rust/crates/writer/src/acknowledged.rs",
         "function": "bind",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 6
+      }]
     },
     "allow_unpaired_charges": {
       "mutate": [{
@@ -32,8 +37,7 @@
         "file": "rust/crates/writer/src/acknowledged.rs",
         "function": "bind",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 6
+      }]
     },
     "accept_an_empty_ack": {
       "mutate": [{
@@ -45,8 +49,7 @@
         "file": "rust/crates/writer/src/acknowledged.rs",
         "function": "bind",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 6
+      }]
     },
     "substitute_tail_digest": {
       "mutate": [{
@@ -58,8 +61,7 @@
         "file": "rust/crates/writer/src/acknowledged.rs",
         "function": "bind",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 6
+      }]
     },
     "apply_an_ack_from_another_log": {
       "mutate": [{
@@ -71,8 +73,7 @@
         "file": "rust/crates/writer/src/acknowledged.rs",
         "function": "belongs_to",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 6
+      }]
     },
     "apply_an_ack_from_another_epoch": {
       "mutate": [{
@@ -84,8 +85,7 @@
         "file": "rust/crates/writer/src/acknowledged.rs",
         "function": "belongs_to",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 6
+      }]
     },
     "reuse_the_first_append_position": {
       "mutate": [{
@@ -97,8 +97,7 @@
         "file": "rust/crates/writer/src/acknowledged.rs",
         "function": "admits_entry",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 6
+      }]
     },
     "admit_a_mixed_epoch_group": {
       "mutate": [{
@@ -110,8 +109,7 @@
         "file": "rust/crates/writer/src/acknowledged.rs",
         "function": "admits_entry",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 6
+      }]
     }
   }
 }
