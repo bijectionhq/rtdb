@@ -112,11 +112,20 @@ pub enum DueKind {
     ScopeJob,
 }
 
+const _: () = {
+    let mut index = 0;
+    while index < DueKind::ALL.len() {
+        assert!(DueKind::ALL[index] as usize == index);
+        index += 1;
+    }
+    assert!(DueKind::ScopeJob as usize + 1 == DueKind::ALL.len());
+};
+
 impl DueKind {
     pub const ALL: [Self; 20] = [
         Self::Orphan, Self::Awake, Self::Unbound, Self::Fork, Self::ForkStaging, Self::ForkEdge, Self::Dispose, Self::Fence, Self::Erasure,
-        Self::Collect, Self::Maintenance, Self::Sweep, Self::PinExpiry, Self::RegisterDisposal, Self::RowDeadline,
-        Self::RowExpiry, Self::AfterErase, Self::ScopeJob, Self::IndexExpiry, Self::ReactionConversion,
+        Self::Collect, Self::Maintenance, Self::IndexExpiry, Self::Sweep, Self::PinExpiry, Self::RegisterDisposal,
+        Self::RowDeadline, Self::ReactionConversion, Self::RowExpiry, Self::AfterErase, Self::ScopeJob,
     ];
 
     pub fn as_str(self) -> &'static str {

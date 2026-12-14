@@ -829,3 +829,19 @@ fn retired_scope_and_router_markers_refuse_at_queue_selection() {
         assert_eq!(DueMarker::parse(&marker.key()).unwrap_err().code, crate::errors::DUE_KEY);
     }
 }
+
+#[test]
+fn timer_failures_report_under_the_recorded_kind_and_phase() {
+    use crate::due_queue::{CAPPED_ATTEMPT, DueKind};
+
+    for kind in DueKind::ALL {
+        let counters = TimerFailureCounters::default();
+        counters.record(kind, 0);
+        counters.record(kind, CAPPED_ATTEMPT);
+        counters.record(kind, CAPPED_ATTEMPT);
+        assert_eq!(
+            counters.totals().filter(|(_, _, count)| *count != 0).collect::<Vec<_>>(),
+            [(kind.as_str(), "backoff", 1), (kind.as_str(), "capped", 2)],
+        );
+    }
+}
