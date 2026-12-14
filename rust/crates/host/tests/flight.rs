@@ -1139,21 +1139,22 @@ async fn end_transaction_returns_a_typed_error_for_a_refused_commit() {
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let mut other = Client::connect(&running.server, None).await;
-    client.update("INSERT INTO docs (_id, n) VALUES (1, 10), (2, 20)", None).await;
+    client.update("INSERT INTO docs (_id, n) VALUES (1, 10)", None).await;
     let tx = client.begin().await;
     client.update("INSERT INTO docs (_id, n) VALUES (3, 30)", Some(tx.clone())).await;
-    let snapshot = client.info("SELECT n::BIGINT FROM docs WHERE _id = 1", Some(tx.clone())).await;
-    assert_eq!(integer(&client.redeem(&snapshot).await[0], 0, 0), 10);
-    other.update("UPDATE docs SET n = 100 WHERE _id = 1", None).await;
-    client.update("UPDATE docs SET n = 11 WHERE _id = 1", Some(tx.clone())).await;
+    let query = "SELECT n::BIGINT FROM docs WHERE _id = 2";
+    let snapshot = client.info(query, Some(tx.clone())).await;
+    assert_eq!(client.redeem(&snapshot).await.iter().map(RecordBatch::num_rows).sum::<usize>(), 0);
+    other.update("INSERT INTO docs (_id, n) VALUES (2, 100)", None).await;
+    assert_eq!(integer(&other.query(query).await[0], 0, 0), 100);
 
     let error = client.end(tx.clone(), true).await.unwrap_err();
     assert_eq!(error.code(), tonic::Code::Aborted);
     let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error).unwrap();
     assert_eq!(anomaly.kind, Kind::Conflict(ConflictKind::SerializationFailure));
     assert_eq!(client.end(tx, false).await.unwrap_err().code(), tonic::Code::NotFound);
-    let rows = client.query("SELECT n::BIGINT FROM docs WHERE _id = 1").await;
-    assert_eq!(integer(&rows[0], 0, 0), 100);
+    assert_eq!(integer(&client.query(query).await[0], 0, 0), 100);
+    assert_eq!(client.query("SELECT n::BIGINT FROM docs WHERE _id = 3").await.iter().map(RecordBatch::num_rows).sum::<usize>(), 0);
     running.stop().await;
 }
 
