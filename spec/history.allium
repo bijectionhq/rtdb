@@ -48,6 +48,8 @@
 -- The restore cap and marker remain eligible.
 -- A time floor compares against the selected recorded time, using the minimum timestamp for a known untimed cut.
 -- A surviving AsOf request strictly below the time floor is refused before its selected version is checked.
+-- An authenticated parked frame supplies its recorded data time, including a known absence.
+-- A parked observation without that frame uses the data time from the admitted fold.
 -- Exact evidence for a surviving restore cut opens a frame at its signed batch position.
 -- Its authenticated frame coordinates yield the cut version, and its hiding digest matches the receipt's digest.
 -- An Exact floor carries the same signed position-to-version binding for a Home frame.

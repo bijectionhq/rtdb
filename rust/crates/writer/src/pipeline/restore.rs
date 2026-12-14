@@ -1251,7 +1251,10 @@ impl ForkHistory<'_> {
         let state = self.database.state();
         let head = state.transactions.head();
         let frontier = self.unwoken_version().map_or_else(|| state.stream.version(state.head), Ok)?;
-        let basis = if matches!(observed.head.value, Head::Cold(..)) && self.unwoken_version().is_none() {
+        let basis = if matches!(observed.head.value, Head::Cold(..))
+            && observed.cut.frame_digest.is_some()
+            && self.unwoken_version().is_none()
+        {
             BasisHead::Recorded { version: frontier, time: observed.cut.time_micros.map(Timestamp) }
         } else {
             BasisHead::Applied(frontier)
