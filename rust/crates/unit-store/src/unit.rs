@@ -382,6 +382,18 @@ pub(crate) fn open_with_header(keyring: &Keyring, object: &ObjectKey, header: &U
         .map_err(|error| open_error(object, error))
 }
 
+impl UnitHeader {
+    pub(crate) fn chunk_count(&self) -> usize { self.frame.chunk_count() }
+
+    pub(crate) fn open_chunks(
+        &self, keyring: &Keyring, object: &ObjectKey, chunks: Range<usize>, sealed: &[u8],
+    ) -> Result<Vec<u8>> {
+        let keys = UnitKeys { keyring: UnitKeyring::Read(keyring), object, seal: self.seal };
+        Frames::open_chunks(&keys, &binding(object, &encode_locator(self.seal)), &self.frame, chunks, sealed)
+            .map_err(|error| open_error(object, error))
+    }
+}
+
 /// Opens `range` from the sealed bytes at `header.physical(header.covering(range))`.
 pub fn open_range(
     keyring: &Keyring, object: &ObjectKey, header: &UnitHeader, range: Range<u64>, sealed: &[u8],

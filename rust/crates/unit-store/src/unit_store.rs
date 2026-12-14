@@ -498,12 +498,16 @@ impl UnitStore {
 
     /// A stored unit's header and chunk table: its fixed header, then the table it sizes.
     async fn header(source: ByteSource<'_>, key: &ObjectKey) -> Result<UnitHeader> {
+        Self::read_header(source, key).await.map(|(header, _)| header)
+    }
+
+    async fn read_header(source: ByteSource<'_>, key: &ObjectKey) -> Result<(UnitHeader, Bytes)> {
         let fixed = source.read_range(key, 0..FIXED_BYTES as u64).await?;
         let table = unit::header_bytes(key, &fixed)?;
-        if table == FIXED_BYTES { return UnitHeader::parse(key, &fixed); }
+        if table == FIXED_BYTES { return Ok((UnitHeader::parse(key, &fixed)?, fixed)); }
         let mut bytes = fixed.to_vec();
         bytes.extend_from_slice(&source.read_range(key, FIXED_BYTES as u64..table as u64).await?);
-        UnitHeader::parse(key, &bytes)
+        Ok((UnitHeader::parse(key, &bytes)?, bytes.into()))
     }
 
     /// The stored unit `source`'s header, read at the provider: its seal, its pages and the plaintext each covers.
@@ -1001,7 +1005,7 @@ impl UnitStore {
         const TRANSFER_TARGET: u64 = 1 << 20;
         let ctx = self.read_ctx.current();
         let source = ByteSource::Direct(&self.inner, &self.read_ctx);
-        let header = Self::header(source, key).await?;
+        let (header, bytes) = Self::read_header(source, key).await?;
         if header.plaintext_length() != length {
             return Err(Error::ConflictingObject(key.to_string()));
         }
@@ -1009,32 +1013,22 @@ impl UnitStore {
             return Err(Error::CorruptUnit { key: key.to_string(), reason: "The unit's length differs from its header's".into() });
         }
         let keyring = self.keyring(key, header.seal).await?;
-        let mut sealed_digest = Sha256::new();
+        let mut sealed_digest = Sha256::new_with_prefix(bytes);
         let mut plaintext_digest = Sha256::new();
-        let mut position = 0;
-        let mut page = 0;
-        while page < header.page_count() {
-            let start = page_range(&header, key, page)?.start;
-            let mut end = page_range(&header, key, page)?.end;
-            page += 1;
-            while page < header.page_count() && end - start < TRANSFER_TARGET {
-                end = page_range(&header, key, page)?.end;
-                page += 1;
+        let mut start = 0;
+        while start < header.chunk_count() {
+            let mut end = start + 1;
+            let physical_start = header.physical(&(start..start)).start;
+            while end < header.chunk_count() && header.physical(&(end..end + 1)).end - physical_start <= TRANSFER_TARGET {
+                end += 1;
             }
-            let plaintext_range = start..end;
-            let physical = header.physical(&header.covering(key, &plaintext_range)?);
-            if physical.start > position {
-                sealed_digest.update(&source.read_range(key, position..physical.start).await?);
-            }
-            let sealed = source.read_range(key, physical.clone()).await?;
-            let mut plaintext = Vec::from(unit::open_range(&keyring, key, &header, plaintext_range, &sealed)?);
+            let chunks = start..end;
+            let sealed = source.read_range(key, header.physical(&chunks)).await?;
+            let mut plaintext = header.open_chunks(&keyring, key, chunks, &sealed)?;
             sealed_digest.update(&sealed);
             plaintext_digest.update(&plaintext);
             zeroize::Zeroize::zeroize(&mut plaintext);
-            position = physical.end;
-        }
-        if position < header.sealed_length() {
-            sealed_digest.update(&source.read_range(key, position..header.sealed_length()).await?);
+            start = end;
         }
         let observed: [u8; 32] = plaintext_digest.finalize().into();
         if observed != expected {
@@ -1824,6 +1818,40 @@ mod tests {
             retry.put_unit_file(&name, &rtdb_layout::FIXED, source.path()).await,
             Err(Error::ConflictingObject(_))
         ));
+    }
+
+    #[tokio::test]
+    async fn an_upload_retry_authenticates_empty_chunks_as_well_as_plaintext() {
+        use rtdb_layout::{Chunk, ChunkOf, PageLayout, ReadSeek};
+
+        struct TrailingChunk;
+        impl Paging for TrailingChunk {
+            fn layout(&self, _: &mut dyn ReadSeek, length: u64) -> rtdb_value::error::Result<PageLayout> {
+                PageLayout::new(vec![vec![
+                    Chunk { length: u32::try_from(length).unwrap(), of: ChunkOf::Page },
+                    Chunk { length: 0, of: ChunkOf::Column(0) },
+                ]])
+            }
+        }
+
+        let (raw, store, _) = store().await;
+        let cases: [(&str, &'static dyn Paging, Bytes); 2] = [
+            ("~objects/a/empty-retry", &rtdb_layout::FIXED, Bytes::new()),
+            ("~objects/a/trailing-chunk-retry", &TrailingChunk, Bytes::from_static(b"one nonempty chunk")),
+        ];
+        for (key, pager, plaintext) in cases {
+            let key = ObjectKey::new(key).unwrap();
+            let name = name(&key);
+            let first = store.untagged_publication(LINEAGE).put_unit(&name, pager, plaintext.clone()).await.unwrap();
+            let retry = store.untagged_publication(LINEAGE);
+            assert_eq!(retry.put_unit(&name, pager, plaintext.clone()).await.unwrap().sha256, first.sha256);
+
+            let mut sealed = raw.read_object(&key, ObjectRead::Whole).await.unwrap().to_vec();
+            *sealed.last_mut().unwrap() ^= 1;
+            raw.delete(&key).await.unwrap();
+            raw.put(&key, Bytes::from(sealed)).await.unwrap();
+            assert!(matches!(retry.put_unit(&name, pager, plaintext).await, Err(Error::CorruptUnit { .. })));
+        }
     }
 
     #[tokio::test]

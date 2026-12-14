@@ -252,6 +252,7 @@ entity PublicationReceipt {
 -- A spill read authenticates into zeroized, charged memory and rechecks the original lease and cache revocation before delivery.
 -- A unit rejects column ordinals that cannot be represented distinctly in its chunk table.
 -- Unit upload retries authenticate the existing ciphertext incrementally before accepting its plaintext digest.
+-- Upload verification covers every stored chunk in order, including chunks with no plaintext bytes.
 -- A reader of an immutable unit may reuse its parsed header across authenticated ranges.
 -- A record writer batches its assignments across a bounded number of frames per keyring.
 -- Fresh unit metadata bypasses all read tiers.

@@ -446,6 +446,20 @@ impl Frames {
         open_chunks(keys, binding, header, 0..header.entries.len(), sealed_chunks).map(Bytes::from)
     }
 
+    /// Opens exactly the stored chunks in `chunks`, including any with zero plaintext bytes.
+    pub fn open_chunks<S: KeySource, K: FrameKeyProvider<S>>(
+        keys: &K,
+        binding: &Binding,
+        header: &FrameHeader,
+        chunks: Range<usize>,
+        sealed_chunks: &[u8],
+    ) -> std::result::Result<Vec<u8>, FrameError<K::Error>> {
+        if chunks.start >= chunks.end || chunks.end > header.chunk_count() {
+            return Err(invalid_frame("The frame chunk range is outside its header").into());
+        }
+        open_chunks(keys, binding, header, chunks, sealed_chunks)
+    }
+
     pub fn open_range<S: KeySource, K: FrameKeyProvider<S>>(
         keys: &K,
         binding: &Binding,
