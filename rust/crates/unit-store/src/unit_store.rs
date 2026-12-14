@@ -866,7 +866,7 @@ impl UnitStore {
         if let Some(view) = PageView::parse(key)? {
             return Ok(StoredObject { key: key.clone(), size: self.view_length(&view).await? });
         }
-        let length = self.tiered(key, move |store| async move { Ok(Self::header(store, key).await?.length) }).await?;
+        let length = self.tiered(key, move |store| async move { Ok(Self::header(store, key).await?.plaintext_length()) }).await?;
         Ok(StoredObject { key: key.clone(), size: length })
     }
 
@@ -1002,24 +1002,39 @@ impl UnitStore {
         let ctx = self.read_ctx.current();
         let source = ByteSource::Direct(&self.inner, &self.read_ctx);
         let header = Self::header(source, key).await?;
-        if header.length != length {
+        if header.plaintext_length() != length {
             return Err(Error::ConflictingObject(key.to_string()));
         }
         if self.inner.head_fresh(key, &ctx).await?.size != header.sealed_length() {
             return Err(Error::CorruptUnit { key: key.to_string(), reason: "The unit's length differs from its header's".into() });
         }
+        let keyring = self.keyring(key, header.seal).await?;
         let mut sealed_digest = Sha256::new();
         let mut plaintext_digest = Sha256::new();
-        sealed_digest.update(header.encode());
-        let mut first = 0;
-        while let Some(chunks) = header.chunk_batch(first, TRANSFER_TARGET) {
-            first = chunks.end;
-            let keyring = self.keyring(key, header.seal).await?;
-            let sealed = source.read_range(key, header.physical(&chunks)).await?;
-            let mut plaintext = unit::open_chunks(&keyring, key, &header, chunks, &sealed)?;
+        let mut position = 0;
+        let mut page = 0;
+        while page < header.page_count() {
+            let start = page_range(&header, key, page)?.start;
+            let mut end = page_range(&header, key, page)?.end;
+            page += 1;
+            while page < header.page_count() && end - start < TRANSFER_TARGET {
+                end = page_range(&header, key, page)?.end;
+                page += 1;
+            }
+            let plaintext_range = start..end;
+            let physical = header.physical(&header.covering(key, &plaintext_range)?);
+            if physical.start > position {
+                sealed_digest.update(&source.read_range(key, position..physical.start).await?);
+            }
+            let sealed = source.read_range(key, physical.clone()).await?;
+            let mut plaintext = Vec::from(unit::open_range(&keyring, key, &header, plaintext_range, &sealed)?);
             sealed_digest.update(&sealed);
             plaintext_digest.update(&plaintext);
             zeroize::Zeroize::zeroize(&mut plaintext);
+            position = physical.end;
+        }
+        if position < header.sealed_length() {
+            sealed_digest.update(&source.read_range(key, position..header.sealed_length()).await?);
         }
         let observed: [u8; 32] = plaintext_digest.finalize().into();
         if observed != expected {
@@ -1189,7 +1204,7 @@ fn page_at(header: &UnitHeader, key: &ObjectKey, offset: u64) -> Result<u32> {
         if page_range(header, key, middle)?.end <= offset { low = middle + 1 } else { high = middle }
     }
     if low == header.page_count() {
-        return Err(Error::InvalidRange { key: key.to_string(), start: offset, end: offset.saturating_add(1), length: header.length });
+        return Err(Error::InvalidRange { key: key.to_string(), start: offset, end: offset.saturating_add(1), length: header.plaintext_length() });
     }
     Ok(low)
 }

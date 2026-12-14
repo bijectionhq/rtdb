@@ -489,9 +489,10 @@ mod tests {
         let (keys, name) = (keyring(), object("~objects/a/1"));
         let body = plaintext(FIXED_PAGE_BYTES as usize + 9);
         let mut sealed = Vec::new();
-        let (digest, length) = seal_stream(&BareKeyring(&keys), SEAL, &name, &PageLayout::fixed(body.len() as u64), &mut &body[..], &mut sealed).unwrap().unwrap();
+        let streamed = seal_stream(&BareKeyring(&keys), SEAL, &name, &PageLayout::fixed(body.len() as u64), &mut &body[..], &mut sealed).unwrap().unwrap();
         let expected: [u8; 32] = Sha256::digest(&sealed).into();
-        assert_eq!((digest, length), (expected, sealed.len() as u64));
+        let plaintext: [u8; 32] = Sha256::digest(&body).into();
+        assert_eq!((streamed.sealed_digest, streamed.sealed_length, streamed.plaintext_digest), (expected, sealed.len() as u64, plaintext));
         assert_eq!(&open(&keys, &name, &sealed).unwrap()[..], &body[..]);
     }
 
