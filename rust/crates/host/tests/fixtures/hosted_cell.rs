@@ -81,7 +81,8 @@ impl HostedCell {
             flush_max_age: Duration::from_secs(60),
             cache_bytes: 1 << 20,
             memory: Arc::clone(&memory),
-            buffer_bytes: 1 << 20,
+            // The durable serving cases can hold several Arrow sections in one read.
+            buffer_bytes: 8 << 20,
             lineage_secrets: Arc::new(rtdb_keys::memory::FixedLineageSecret),
             erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
