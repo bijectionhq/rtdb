@@ -34,6 +34,7 @@ pub(in crate::passes) async fn verdict(
 fn recorded(end: DisposalEnd) -> RecordedEnding {
     match end {
         DisposalEnd::Dropped { end } => RecordedEnding::Terminal { end },
+        DisposalEnd::UnsealedFork { end } => RecordedEnding::UnsealedFork { end },
         DisposalEnd::Unborn => RecordedEnding::Unborn,
         DisposalEnd::DeclaredLoss => RecordedEnding::DeclaredLoss,
     }

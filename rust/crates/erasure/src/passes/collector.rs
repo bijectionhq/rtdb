@@ -107,7 +107,8 @@ impl Collector {
             DisposalVerdict::Retire(plan) => {
                 let log_end = match ended.kind() {
                     EndKind::Unborn => DisposalEnd::Unborn,
-                    EndKind::Dropped | EndKind::UnsealedFork => DisposalEnd::Dropped { end: ended.end().0 },
+                    EndKind::Dropped => DisposalEnd::Dropped { end: ended.end().0 },
+                    EndKind::UnsealedFork => DisposalEnd::UnsealedFork { end: ended.end().0 },
                 };
                 reclamation.record_disposal(plan.database, log_end, plan.include_root_objects).await?;
                 if let Some(parent) = plan.parent_for_tombstone {

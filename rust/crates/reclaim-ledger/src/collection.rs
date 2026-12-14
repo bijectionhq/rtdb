@@ -521,6 +521,8 @@ pub struct Tombstone {
 pub enum DisposalEnd {
     /// An admitted, checked drop at this final log position.
     Dropped { end: u64 },
+    /// A checked fork ended at its inherited cut before sealing birth.
+    UnsealedFork { end: u64 },
     /// A checked unborn fence precludes any local log.
     Unborn,
     /// Object collection after a checked loss does not certify its volatile tail.
@@ -1232,7 +1234,10 @@ impl<'a> CollectionRecords<'a> {
 
     /// Retires only the exact local extents reached from a checked dropped ending.
     pub async fn retire_terminal_segments(&self, log: &DatabaseLog, ending: &Tombstone) -> Result<bool> {
-        let DisposalEnd::Dropped { end } = ending.ending() else { return Ok(false) };
+        let end = match ending.ending() {
+            DisposalEnd::Dropped { end } | DisposalEnd::UnsealedFork { end } => end,
+            DisposalEnd::Unborn | DisposalEnd::DeclaredLoss => return Ok(false),
+        };
         if ending.database != log.database() {
             return Err(malformed_retirement());
         }
@@ -1444,7 +1449,7 @@ impl<'a> CollectionRecords<'a> {
     pub async fn prepare_disposal_completion(&self, tombstone: &Tombstone, empty_log: bool) -> Result<bool> {
         let database = tombstone.database;
         let end = match tombstone.ending() {
-            DisposalEnd::Dropped { end } => end,
+            DisposalEnd::Dropped { end } | DisposalEnd::UnsealedFork { end } => end,
             DisposalEnd::Unborn => 0,
             DisposalEnd::DeclaredLoss => return Ok(false),
         };

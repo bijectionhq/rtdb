@@ -1605,8 +1605,10 @@ impl Reclamation<'_> {
         if tombstone.ending() != DisposalEnd::DeclaredLoss {
             let empty_log = match (tombstone.ending(), log) {
                 (DisposalEnd::Unborn, _) => true,
-                (DisposalEnd::Dropped { .. }, Some(log)) => disposed_log::retire(&collection, log, tombstone).await?,
-                (DisposalEnd::Dropped { .. } | DisposalEnd::DeclaredLoss, _) => false,
+                (DisposalEnd::Dropped { .. } | DisposalEnd::UnsealedFork { .. }, Some(log)) => {
+                    disposed_log::retire(&collection, log, tombstone).await?
+                }
+                _ => false,
             };
             if !collection.prepare_disposal_completion(tombstone, empty_log).await? {
                 return Ok((deleted, DisposalProgress::Remaining { until: self.next_disposal_pass() }));

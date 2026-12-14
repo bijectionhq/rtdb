@@ -58,10 +58,11 @@ pub enum DisposalVerdict {
 }
 
 /// The ending preserved in a durable final retirement or disposal tombstone.
-/// A terminal record covers drops and forks that ended before sealing birth.
+/// An unsealed fork records its verified inherited cut as its end.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RecordedEnding {
     Terminal { end: u64 },
+    UnsealedFork { end: u64 },
     Unborn,
     DeclaredLoss,
 }
@@ -137,6 +138,9 @@ fn ending_step(admission: &DisposalAdmission) -> kernel_step::EndingStep<Option<
         },
         DisposalAdmission::Retired(ending) | DisposalAdmission::Tombstoned { ending, .. } => match ending {
             RecordedEnding::Terminal { .. } => kernel_step::EndingStep::Dropped,
+            RecordedEnding::UnsealedFork { end } => kernel_step::EndingStep::UnsealedFork {
+                end_position: end, inherited_cut: end,
+            },
             RecordedEnding::Unborn => kernel_step::EndingStep::Unborn,
             RecordedEnding::DeclaredLoss => kernel_step::EndingStep::Lost(None),
         },
@@ -275,7 +279,17 @@ mod tests {
         assert!(CheckedEnding::unsealed_fork(DB, 8, 7).is_none());
         assert!(CheckedEnding::unsealed_fork(DB, 6, 7).is_none());
         let fork = CheckedEnding::unsealed_fork(DB, 7, 7).unwrap();
-        assert!(matches!(verdict(&store(fork)), DisposalVerdict::Retire(_)));
+        let mut fork_store = store(fork);
+        assert!(matches!(verdict(&fork_store), DisposalVerdict::Retire(_)));
+        let ending = RecordedEnding::UnsealedFork { end: 7 };
+        fork_store.0.admission = DisposalAdmission::Retired(ending);
+        assert!(matches!(verdict(&fork_store), DisposalVerdict::Retire(_)));
+        fork_store.0.admission = DisposalAdmission::Tombstoned {
+            ending,
+            key: ObjectKey::new("collection/tombstone/observed").unwrap(),
+            has_final_retirement: false,
+        };
+        assert!(matches!(verdict(&fork_store), DisposalVerdict::Gone(_)));
         assert_eq!(verdict(&store(CheckedEnding::dropped(DB, 7, None))),
             DisposalVerdict::Await(AwaitReason::UncertifiedCoverage));
     }

@@ -8918,6 +8918,7 @@
    "DisposalEnd::declared_loss",
    "DisposalEnd::dropped",
    "DisposalEnd::unborn",
+   "DisposalEnd::unsealed_fork",
    "Disposition::fenced",
    "Disposition::imported",
    "Disposition::quarantined",
