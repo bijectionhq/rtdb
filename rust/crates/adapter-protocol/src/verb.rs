@@ -1,48 +1,87 @@
-//! The adapter verbs, named: which RPC of `rtdb.data.v1.Data` or `rtdb.cell.v1.Cell` answered, so that a refusal's
-//! effect follows from its verb ([`super::status::effect_for`]).
+//! Every RPC served by the Data, Cell and Admin bindings.
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Verb {
+macro_rules! verbs {
+    ($($name:ident),+ $(,)?) => {
+        #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+        pub enum Verb {
+            $($name),+
+        }
+
+        #[cfg(test)]
+        impl Verb {
+            pub(super) const ALL: &[Self] = &[$(Self::$name),+];
+
+            pub(super) const fn name(self) -> &'static str {
+                match self { $(Self::$name => stringify!($name)),+ }
+            }
+        }
+    };
+}
+
+verbs! {
+    ReadFences,
+    OwnerCounterPage,
+    ReadGlobalGenerations,
+    SubscribeGlobalChanges,
+    ListFenceEnrollments,
+    SwapFenceLineage,
+    Read,
+    ReadIndex,
+    FamilyRelayCapabilities,
+    FamilyScan,
+    FamilyMemberPage,
+    DescendantBindingProbe,
+    WatchIndexCoverage,
+    Place,
+    PlaceCensus,
     Submit,
     AdmitPublicationPart,
     Publish,
+    PublishPages,
     Abandon,
-    Read,
     Changes,
     SealedChanges,
     SealedRead,
+    LookupReactionLane,
+    LookupReactionLayout,
     PendingRowDues,
     ReactionDebt,
     PinFeed,
     ReleaseFeedPin,
     Handoff,
     EraseStatus,
-    Heads,
     RetainedFootprint,
     RestorableFloors,
     RetainedFloor,
     RaiseFloor,
     LogicalCensus,
-    PoolWatch,
-    PoolHeadReplay,
-    ArmedDeadlines,
-    FiredDeadlines,
-    PendingOwnerCounterWakes,
-    FeedPosition,
+    Capabilities,
+    ReadCellRecovery,
+    FenceRegionLoss,
+    ImportRegionLoss,
+    SetCellAccount,
+    GetCellAccount,
+    ListCellAccounts,
+    WatchSession,
+    Heads,
     SealsAfter,
     RestoreChain,
     ForkFilterOpening,
     GrantRoots,
     RotateGrantRoot,
-    Capabilities,
+    FeedPosition,
+    PoolWatch,
+    PoolHeadReplay,
+    ArmedDeadlines,
+    PendingOwnerCounterWakes,
+    FiredDeadlines,
     ServingScope,
     Route,
+    RetirePool,
     RouteChanges,
     RouteSnapshot,
     PoolEnvelope,
-    RetirePool,
     ConfirmScopes,
-    WatchSession,
     Create,
     Drop,
     Fork,
@@ -53,6 +92,13 @@ pub enum Verb {
     Suspend,
     ReadSuspension,
     Resume,
+    CreateInstallation,
+    DeleteInstallation,
+    ReadGrantRoots,
+    RegisterGrantRoot,
+    RemoveGrantRoot,
+    WidenGrantRoot,
+    RevokePrincipal,
 }
 
 impl Verb {
@@ -78,6 +124,17 @@ impl Verb {
                 | Self::Restore
                 | Self::SealTerminal
                 | Self::Suspend
+                | Self::PublishPages
+                | Self::SwapFenceLineage
+                | Self::FenceRegionLoss
+                | Self::ImportRegionLoss
+                | Self::SetCellAccount
+                | Self::CreateInstallation
+                | Self::DeleteInstallation
+                | Self::RegisterGrantRoot
+                | Self::RemoveGrantRoot
+                | Self::WidenGrantRoot
+                | Self::RevokePrincipal
                 | Self::Resume
         )
     }

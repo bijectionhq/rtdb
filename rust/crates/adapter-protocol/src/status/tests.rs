@@ -5,55 +5,20 @@ use crate::{
 };
 const ROW_DEADLINE_LIMIT: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.adapter/row-deadline-limit", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::RowDeadlines)));
 
-fn all_verbs() -> Vec<Verb> {
-    vec![
-        Verb::Submit,
-        Verb::Read,
-        Verb::Changes,
-        Verb::SealedChanges,
-        Verb::SealedRead,
-        Verb::PendingRowDues,
-        Verb::ReactionDebt,
-        Verb::PinFeed,
-        Verb::ReleaseFeedPin,
-        Verb::Handoff,
-        Verb::EraseStatus,
-        Verb::Heads,
-        Verb::RetainedFootprint,
-        Verb::RestorableFloors,
-        Verb::RetainedFloor,
-        Verb::RaiseFloor,
-        Verb::LogicalCensus,
-        Verb::PoolWatch,
-        Verb::PoolHeadReplay,
-        Verb::ArmedDeadlines,
-        Verb::FiredDeadlines,
-        Verb::FeedPosition,
-        Verb::SealsAfter,
-        Verb::RestoreChain,
-        Verb::ForkFilterOpening,
-        Verb::GrantRoots,
-        Verb::RotateGrantRoot,
-        Verb::Capabilities,
-        Verb::ServingScope,
-        Verb::Route,
-        Verb::RouteChanges,
-        Verb::RouteSnapshot,
-        Verb::PoolEnvelope,
-        Verb::RetirePool,
-        Verb::ConfirmScopes,
-        Verb::WatchSession,
-        Verb::Create,
-        Verb::Drop,
-        Verb::Fork,
-        Verb::DiscardFork,
-        Verb::Attach,
-        Verb::Restore,
-        Verb::SealTerminal,
-        Verb::Suspend,
-        Verb::ReadSuspension,
-        Verb::Resume,
-    ]
+#[test]
+fn refusal_verbs_cover_every_adapter_rpc() {
+    use std::collections::BTreeSet;
+
+    let declared: BTreeSet<_> = [
+        include_str!("../../../../proto/rtdb.data.v1.proto"),
+        include_str!("../../../../proto/rtdb.cell.v1.proto"),
+        include_str!("../../../../proto/rtdb.admin.v1.proto"),
+    ].into_iter().flat_map(|source| {
+        source.lines().filter_map(|line| line.trim_start().strip_prefix("rpc "))
+            .filter_map(|line| line.split_once('(').map(|(name, _)| name))
+    }).collect();
+    let classified: BTreeSet<_> = Verb::ALL.iter().map(|verb| verb.name()).collect();
+    assert_eq!(declared, classified);
 }
 
 fn all_reasons() -> Vec<Reason> {
@@ -330,10 +295,10 @@ fn erasure_refusals_keep_their_reason_effect_and_error_kind_through_hosted_statu
 
 #[test]
 fn every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_status() {
-    let verbs = all_verbs();
+    let verbs = Verb::ALL;
     let reasons = all_reasons();
 
-    for verb in &verbs {
+    for verb in verbs {
         for reason in &reasons {
             let ended_submit = *verb == Verb::Submit && matches!(reason, Reason::GenerationEnded(_));
             let pre = Refusal::for_verb(*verb, reason.clone(), false);
