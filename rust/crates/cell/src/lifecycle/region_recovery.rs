@@ -9,11 +9,11 @@ use rtdb_crypto::PublicKey;
 use rtdb_effects::WallClock;
 use rtdb_keys::family_head::recovery::{
     CertificateReadRefusal, RecoveryActivation, RecoveryAuthority, RecoveryImageBuilder, RecoveryRead,
-    RegionalFamilyRead, RestoreRequest, VerifiedCertificateRead, admit_restore, verify_certificate_read,
+    RegionalFamilyRead, RestoreRequest, VerifiedCertificateRead, admit_restore,
     cell::{
         BirthBinding, CellCertificate, CellCoverageRead, CellRecoveryRead, CellRecoveryView, DatabaseCut,
         DeclaredLossBirth, RegionLoss, VerifiedCellCut, WriterAuthority, WriterFence, WriterJournal,
-        verify_cell_cut, verify_latest_cell_cut,
+        verify_cell_cut, verify_fenced_database_cut,
     },
 };
 use rtdb_value::{
@@ -281,26 +281,18 @@ impl<B: RecoveryImageBuilder> RegionalRecovery for RecoveryLifecycle<B> {
         let source = request.source_cell.as_str();
         let (certificate, first) = self.latest(source).await?
             .ok_or_else(|| recovery_unavailable("The source Cell has no current recovery certificate"))?;
-        let coverage = verify_latest_cell_cut(&certificate, source, &first)?;
-        let cut = coverage.cut();
-        if cut.digest() != request.manifest_digest {
-            return Err(recovery_unavailable("The requested recovery manifest is no longer selected").into());
-        }
-        let fence = first.fence.as_ref().ok_or_else(|| recovery_unavailable("The source writer is not fenced"))?;
-        fence.verify(cut, &first)?;
-        self.destination(&fence.loss)?;
-        let database = cut.database(request.source_database)
-            .map_err(|_| recovery_unavailable("The selected manifest has no cut for the requested database"))?;
-        let (opening, prefix, expires_at) = self.open_source(cut, database, fence, first.now).await?;
+        let selected = verify_fenced_database_cut(&certificate, source, request.manifest_digest, request.source_database, &first)?;
+        self.destination(&selected.fence().loss)?;
+        let (opening, prefix, expires_at) = self.open_source(
+            selected.cell_cut(), selected.database(), selected.fence(), first.now,
+        ).await?;
         let reader = ScopedReader { prefix, expires_at, clock: self.clock.as_ref(), read: opening.read.as_ref() };
-        let checked = verify_certificate_read(
-            &self.active, &opening.family, database, &reader, opening.authority.as_ref(), &self.builder,
+        let checked = opening.family.read_fenced_certificate(
+            &self.active, &selected, &reader, opening.authority.as_ref(), &self.builder,
         ).await?;
         let view = self.view.read_index(&certificate.manifest).await?;
         require_same_loss_view(&first, &view)?;
-        let coverage = verify_latest_cell_cut(&certificate, source, &view)?;
-        fence.verify(coverage.cut(), &view)?;
-        fence.admit_reader(view.now)?;
+        verify_fenced_database_cut(&certificate, source, request.manifest_digest, request.source_database, &view)?;
         reader.check_time()?;
         Ok(SurvivingCertificate { certificate, view, database: checked })
     }

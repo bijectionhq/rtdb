@@ -2951,8 +2951,10 @@ class ShellTests(unittest.TestCase):
         for law, original, mutants in (
             ("surviving evidence checks the exact settled loss and reopens its Cell witness after checking the image",
              "require_same_loss_view(&first, &view)?;", ("",)),
-            ("surviving evidence checks the exact settled loss and reopens its Cell witness after checking the image",
-             "cut.digest() != request.manifest_digest", ("false",)),
+            ("a fenced database cut opens the latest exact manifest and checks the settled generation and reader expiry",
+             "cut.digest() != manifest_digest", ("false",)),
+            ("surviving image opening requires a checked loss cut in its exact partner region",
+             "self.region() != selected.fence().loss.partner_region", ("false",)),
             ("a changed Cell head, manifest or fence withholds the surviving evidence",
              "|| first.fence != current.fence", ("",)),
         ):

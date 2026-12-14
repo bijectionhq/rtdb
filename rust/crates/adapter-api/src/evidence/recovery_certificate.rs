@@ -419,6 +419,38 @@ mod tests {
     }
 
     #[test]
+    fn fenced_database_evidence_requires_the_exact_settled_loss_and_live_reader() {
+        use rtdb_keys::family_head::recovery::cell::verify_fenced_database_cut;
+
+        let (certificate, mut view) = observed();
+        let manifest = certificate.manifest.digest().unwrap();
+        let database = Uuid::from_u128(1);
+        assert!(verify_fenced_database_cut(&certificate, "source", manifest, database, &view).is_err());
+        let fence = WriterFence {
+            loss: RegionLoss {
+                operation: Uuid::from_u128(3),
+                source_cell: "source".into(),
+                replacement_cell: "partner".into(),
+                partner_region: "west".into(),
+                manifest_digest: manifest,
+                expected_writer_generation: NonZeroU64::MIN,
+            },
+            generation: NonZeroU64::new(2).unwrap(),
+            reader_expires_at: Timestamp(25),
+        };
+        view.fence = Some(fence.clone());
+        let opened = verify_fenced_database_cut(&certificate, "source", manifest, database, &view).unwrap();
+        assert_eq!(opened.database().bucket.database, database);
+        assert_eq!(opened.fence(), &fence);
+        assert!(verify_fenced_database_cut(&certificate, "source", [0; 32], database, &view).is_err());
+        view.fence.as_mut().unwrap().generation = NonZeroU64::new(3).unwrap();
+        assert!(verify_fenced_database_cut(&certificate, "source", manifest, database, &view).is_err());
+        view.fence = Some(fence);
+        view.now = Timestamp(25);
+        assert!(verify_fenced_database_cut(&certificate, "source", manifest, database, &view).is_err());
+    }
+
+    #[test]
     fn wire_recovery_rejects_an_omitted_database_stale_chain_and_destroyed_or_expired_generation() {
         let (certificate, view) = observed();
         let wire = encode(&certificate);

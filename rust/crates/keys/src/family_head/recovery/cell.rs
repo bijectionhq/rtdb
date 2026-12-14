@@ -326,6 +326,36 @@ impl<'a> VerifiedCoverage<'a> {
     }
 }
 
+/// One database selected by the current Cell manifest and its independently witnessed loss fence.
+pub struct FencedDatabaseCut<'a> {
+    cut: VerifiedCellCut<'a>,
+    database: &'a DatabaseCut,
+    fence: &'a WriterFence,
+}
+
+impl<'a> FencedDatabaseCut<'a> {
+    pub fn cell_cut(&self) -> &VerifiedCellCut<'a> { &self.cut }
+    pub fn database(&self) -> &'a DatabaseCut { self.database }
+    pub fn fence(&self) -> &'a WriterFence { self.fence }
+}
+
+pub fn verify_fenced_database_cut<'a>(
+    certificate: &'a CellCertificate, cell: &str, manifest_digest: [u8; 32], database: Uuid, view: &'a CellRecoveryView,
+) -> Result<FencedDatabaseCut<'a>> {
+    let VerifiedCoverage(cut) = verify_latest_cell_cut(certificate, cell, view)?;
+    if cut.digest() != manifest_digest {
+        return Err(Anomaly::from_code(super::KEY_HOME, "The requested recovery manifest is no longer selected"));
+    }
+    let fence = view.fence.as_ref()
+        .ok_or_else(|| Anomaly::from_code(super::KEY_HOME, "The source writer is not fenced"))?;
+    fence.verify(&cut, view).map_err(|_| fault("Witnessed writer fence disagrees with the settled loss"))?;
+    fence.admit_reader(view.now)?;
+    let database = cut.database(database).map_err(|_| Anomaly::from_code(
+        Kind::NotFound(NotFoundKind::IncompleteHistory).code(), "The selected manifest has no cut for the requested database",
+    ))?;
+    Ok(FencedDatabaseCut { cut, database, fence })
+}
+
 /// One declared loss, bound to the independent writer authority, selected certified cut and replacement Cell.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

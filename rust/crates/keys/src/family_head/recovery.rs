@@ -700,6 +700,16 @@ impl RegionalFamilyRead {
         self.material.region()
     }
 
+    pub async fn read_fenced_certificate<B: RecoveryImageBuilder>(
+        &self, active: &RecoveryActivation, selected: &cell::FencedDatabaseCut<'_>,
+        reader: &dyn RecoveryRead, authority: &dyn RecoveryAuthority, builder: &B,
+    ) -> Result<VerifiedCertificateRead> {
+        if self.region() != selected.fence().loss.partner_region {
+            return Err(fault("Family material is outside the admitted recovery region"));
+        }
+        verify_certificate_read(active, self, selected.database(), reader, authority, builder).await
+    }
+
     pub async fn read_certificate<B: RecoveryImageBuilder>(
         &self, active: &RecoveryActivation, database: Uuid, expected_writer: NonZeroU64, ports: CertificateReadPorts<'_, B>,
     ) -> std::result::Result<Option<VerifiedCertificateRead>, CertificateReadRefusal> {
@@ -737,7 +747,7 @@ impl From<Anomaly> for CertificateReadRefusal {
 }
 
 /// Check the exact committed cut selected by an authoritative publication or settled regional loss.
-pub async fn verify_certificate_read<B: RecoveryImageBuilder>(
+async fn verify_certificate_read<B: RecoveryImageBuilder>(
     active: &RecoveryActivation, family: &RegionalFamilyRead, cut: &cell::DatabaseCut,
     reader: &dyn RecoveryRead, authority: &dyn RecoveryAuthority, builder: &B,
 ) -> Result<VerifiedCertificateRead> {
