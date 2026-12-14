@@ -132,7 +132,8 @@ pub const RETRY_CONFLICT: Code = Code::new("rtdb.multi/retry-conflict", Kind::Co
 pub const ROUTE: Code = Code::new("rtdb.multi/route", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const ROW_DEADLINE_EARLY: Code = Code::new("rtdb.cell/row-deadline-early", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const ROW_DEADLINE_PAYLOAD: Code = Code::new("rtdb.cell/row-deadline-payload", Kind::Fault(FaultKind::Internal));
-/// A row deadline armed by a shard waits for home's writer to resolve the row's owner (SHARD-v2 R4); the due fires again.
+/// Reserved for persisted failures from the retired deadline owner lookup.
+pub const ROW_DEADLINE_UNRESOLVED: Code = Code::new("rtdb.cell/row-deadline-unresolved", Kind::Unavailable(UnavailableKind::Unavailable));
 /// A row deadline fired at the owner of its row's place, whose database holds no slot of the row, though the place moved to
 /// it after the deadline was armed and its slots move with it (SHARD-v2 R12, SHARD-v1 V8): the deadline would never be
 /// enforced, so the fire fails loudly and the cell raises an incident. A row genuinely removed ends its slot first, and
