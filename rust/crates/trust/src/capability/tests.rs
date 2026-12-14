@@ -667,7 +667,7 @@ fn a_fresh_capability_admission_cannot_widen_the_signed_pool_ceiling() {
     let rights = RightSet::only(Right::Read);
     let home = in_pool(&register_root(single(&operator), Coverage::Cell, rights));
     let remote_pool = PoolName::try_from("remote".to_owned()).unwrap();
-    let remote = PoolRoots::new(remote_pool.clone(), home.roots().clone(), None);
+    let remote = PoolRoots::new(home.cell().clone(), remote_pool.clone(), home.roots().clone(), None);
     let allowed_pool = PoolCeiling::only(pool());
     let root = RootRef::Operator(root_id("custodian"));
     let signed = |parent_pool: PoolCeiling, leaf_pool| {

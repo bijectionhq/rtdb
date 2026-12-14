@@ -667,16 +667,17 @@ mod tests {
         let root = RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap();
         let rights: RightSet = [Right::Read, Right::ReadProtected, Right::Export].into_iter().collect();
         let roots = RootSet::genesis().apply(RootTransition::Register {
-            id: root.clone(), ceiling: RootCeiling { coverage: Coverage::Cell, rights },
+            id: root.clone(), ceiling: RootCeiling { pool_ceiling: crate::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights },
             rule: RootRule::Single { key: signer.slot().key().clone() },
         }).unwrap();
         let fresh = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-        fresh.install(PoolRoots::new(pool(), roots, None), monotonic.now());
+        fresh.install(PoolRoots::new(cell(), pool(), roots, None), monotonic.now());
         let now = WallTime::from_micros(1);
         let source = [7; 16];
         let access = Access::READ.union(Access::SHAPE).union(Access::RECOVER).union(Access::EXPORT);
         let admit = |labels, rights, access| {
             let leaf = Leaf {
+                pool_ceiling: crate::capability::PoolCeiling::CellWide,
                 cell: cell(), root: RootRef::Operator(root.clone()), root_version: 1,
                 parent_digest: [0; 32], subject_key: [8; 32], rights, access: Some(access),
                 coverage: Coverage::Database { id: source, birth_key: vec![9], labels }, expires_at: Timestamp(10),

@@ -10,7 +10,7 @@ use rtdb_effects::{WallClock, WallTime};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_trust::{
     capability::{
-        Chain, Coverage, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootSet, RootTransition,
+        Chain, Coverage, Leaf, PoolCeiling, PoolRoots, PoolSigner, RootCeiling, RootRef, RootSet, RootTransition,
     },
     trust_roots::TrustRootFreshness,
 };
@@ -40,6 +40,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
         .apply(RootTransition::Register {
             id: root.clone(),
             ceiling: RootCeiling {
+                pool_ceiling: PoolCeiling::CellWide,
                 coverage: Coverage::Cell,
                 rights,
             },
@@ -49,7 +50,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     let monotonic = rtdb_effects::system::monotonic();
     let current = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
     current.install(
-        PoolRoots::new(PoolName::try_from("pool".to_owned()).unwrap(), roots, None),
+        PoolRoots::new(realm.clone(), PoolName::try_from("pool".to_owned()).unwrap(), roots, None),
         monotonic.now(),
     );
     let wall: Arc<dyn WallClock> = Arc::new(flight_support::ManualClock(500_000_000.into()));
@@ -64,6 +65,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     .unwrap();
     let principal = |subject_key| {
         let leaf = Leaf {
+            pool_ceiling: PoolCeiling::CellWide,
             cell: realm.clone(),
             root: RootRef::Operator(root.clone()),
             root_version: 1,

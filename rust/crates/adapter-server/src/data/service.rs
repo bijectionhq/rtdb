@@ -35,7 +35,7 @@ use std::{
 use futures::{Stream, StreamExt, stream::BoxStream};
 use prost::Message;
 use rtdb_adapter_api::{DataClient, data_paths};
-use rtdb_auth::{Right, RightSet};
+use rtdb_auth::Right;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_database::ReadConsistency;
 use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, egress::{ConnectionEgress, routed_answer_cutoff}};
