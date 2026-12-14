@@ -7234,3 +7234,9 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Updated and unrun: `cargo test --locked -p rtdb-tx --lib an_aligned_record_round_trips_its_effects_receipt_and_admission` checks that the original field 7 preserves a census moment distinct from the receipt's system time.
 - Rerun the rebound admission, exact-before, funded-range and staged publication source controls during qualification.
+
+## Land4 Wave 3 · COPY FROM opening
+
+- Written and unrun: `cargo test --locked -p rtdb-host --test wire arrow_copy_` checks low decoder credit and structural truncation before submission, budget versus footer-error precedence, and bad UTF-8 settlement in autocommit and explicit transactions.
+- Updated and unrun: `cargo test --locked -p rtdb-pgwire --lib copy::tests` covers both file and stream opening, clean EOF, ignored post-EOS bytes and the optional spool header cache.
+- Rerun `cargo test --locked -p rtdb-format --lib complete_stream` and `ShellTests.test_copy_opening_mutants` at qualification.

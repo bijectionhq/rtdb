@@ -18,7 +18,7 @@ use super::{
     read::{
         OwnedStream, StreamSource, align_ipc_block, decode_schema_message, decode_stream_batch,
         revalidate_normalized_message, schema_message_metadata,
-        stream_batch_header, stream_batch_needs_normalization, validate_decimal_metadata,
+        slice_message_prefix, stream_batch_header, stream_batch_needs_normalization, validate_decimal_metadata,
     },
 };
 
@@ -65,47 +65,77 @@ pub fn inspect_file_reserved<R: Read + Seek + ?Sized, G>(reader: &mut R, mut res
     reader.read_exact(&mut bytes).map_err(read_error)?;
     let footer = arrow_ipc::root_as_footer(&bytes).map_err(invalid)?;
     validate_decimal_metadata(footer.schema().ok_or_else(|| invalid("Arrow footer has no schema"))?)?;
-    let size = |block: &arrow_ipc::Block| -> Result<usize> {
-        let metadata = usize::try_from(block.metaDataLength()).map_err(invalid)?;
-        let body = usize::try_from(block.bodyLength()).map_err(invalid)?;
-        metadata.checked_add(body).ok_or_else(|| invalid("Arrow page length overflow"))
-    };
-    let mut layout = FileLayout { footer_encoded_bytes: footer_length + 10, dictionary_encoded_bytes: 0, page_encoded_bytes: Vec::new(), dictionary_decoding_bound: 0, page_decoding_bounds: Vec::new(), uncompressed: true };
-    for (block, dictionary) in footer.dictionaries().into_iter().flat_map(|blocks| blocks.iter().map(|block| (block, true))).chain(footer.recordBatches().into_iter().flat_map(|blocks| blocks.iter().map(|block| (block, false)))) {
-        let offset = u64::try_from(block.offset()).map_err(invalid)?;
-        let block_size = size(block)?;
-        if offset.checked_add(block_size as u64).is_none_or(|end| end > footer_start) { return Err(invalid("Arrow block exceeds data region")); }
-        let metadata_length = usize::try_from(block.metaDataLength()).map_err(invalid)?;
-        let _message = reserve(metadata_length)?;
-        let mut metadata = vec![0; metadata_length];
-        reader.seek(SeekFrom::Start(offset)).map_err(read_error)?;
+    let mut layout = FileLayout::empty(footer_length);
+    for (block, dictionary) in footer_blocks(&footer) {
+        let extent = file_block_extent(block, footer_start)?;
+        let _message = reserve(extent.metadata_length)?;
+        let mut metadata = vec![0; extent.metadata_length];
+        reader.seek(SeekFrom::Start(extent.offset)).map_err(read_error)?;
         reader.read_exact(&mut metadata).map_err(read_error)?;
         let mut prefix = 0;
-        let mut length = inspection_i32(&metadata, &mut prefix)?;
-        if length == -1 { length = inspection_i32(&metadata, &mut prefix)?; }
+        let length = slice_message_prefix(&metadata, &mut prefix)?.metadata_length;
         let header_end = allocation_add(prefix, usize::try_from(length).map_err(invalid)?)?;
         let header = metadata.get(prefix..header_end).ok_or_else(|| invalid("Arrow block header exceeds its metadata"))?;
         let message = arrow_ipc::root_as_message(header).map_err(invalid)?;
+        layout.add_block(reader, extent, header_end, dictionary, &message)?;
+    }
+    Ok(layout)
+}
+
+pub(super) fn footer_blocks<'a>(footer: &arrow_ipc::Footer<'a>) -> impl Iterator<Item = (&'a arrow_ipc::Block, bool)> {
+    footer.dictionaries().into_iter().flatten().map(|block| (block, true))
+        .chain(footer.recordBatches().into_iter().flatten().map(|block| (block, false)))
+}
+
+pub(super) struct FileBlockExtent {
+    offset: u64,
+    metadata_length: usize,
+    body_length: usize,
+}
+
+pub(super) fn file_block_extent(block: &arrow_ipc::Block, footer_start: u64) -> Result<FileBlockExtent> {
+    let offset = u64::try_from(block.offset()).map_err(invalid)?;
+    let metadata_length = usize::try_from(block.metaDataLength()).map_err(invalid)?;
+    let body_length = usize::try_from(block.bodyLength()).map_err(invalid)?;
+    let block_size = metadata_length.checked_add(body_length).ok_or_else(|| invalid("Arrow page length overflow"))?;
+    if offset.checked_add(block_size as u64).is_none_or(|end| end > footer_start) {
+        return Err(invalid("Arrow block exceeds data region"));
+    }
+    Ok(FileBlockExtent { offset, metadata_length, body_length })
+}
+
+impl FileLayout {
+    pub(super) fn empty(footer_length: usize) -> Self {
+        Self { footer_encoded_bytes: footer_length + 10, dictionary_encoded_bytes: 0, page_encoded_bytes: Vec::new(),
+            dictionary_decoding_bound: 0, page_decoding_bounds: Vec::new(), uncompressed: true }
+    }
+
+    pub(super) fn add_block(
+        &mut self, reader: &mut (impl Read + Seek + ?Sized), extent: FileBlockExtent, header_end: usize,
+        dictionary: bool, message: &arrow_ipc::Message<'_>,
+    ) -> Result<()> {
+        let FileBlockExtent { offset, metadata_length, body_length } = extent;
+        if header_end > metadata_length { return Err(invalid("Arrow block header exceeds its metadata")); }
         if dictionary != message.header_as_dictionary_batch().is_some() { return Err(invalid("Arrow block type differs from its footer inventory")); }
-        let body_length = usize::try_from(block.bodyLength()).map_err(invalid)?;
         if usize::try_from(message.bodyLength()).map_err(invalid)? != body_length { return Err(invalid("Arrow block and message body lengths differ")); }
         let body_start = offset.checked_add(metadata_length as u64).ok_or_else(|| invalid("Arrow body offset overflow"))?;
-        let bound = message_bound(&message, metadata_length, body_length, arrow_descriptors, |start| {
+        let bound = message_bound(message, metadata_length, body_length, arrow_descriptors, |start| {
             reader.seek(SeekFrom::Start(body_start.checked_add(start as u64).ok_or_else(|| invalid("Arrow buffer offset overflow"))?)).map_err(read_error)?;
             let mut bytes = [0; 8]; reader.read_exact(&mut bytes).map_err(read_error)?;
             Ok(i64::from_le_bytes(bytes))
         })?;
+        let block_size = metadata_length + body_length;
         if let Some(batch) = message.header_as_record_batch() {
-            layout.uncompressed &= batch.compression().is_none();
-            layout.page_encoded_bytes.push(block_size);
-            layout.page_decoding_bounds.push(bound);
+            self.uncompressed &= batch.compression().is_none();
+            self.page_encoded_bytes.push(block_size);
+            self.page_decoding_bounds.push(bound);
         } else if let Some(dictionary) = message.header_as_dictionary_batch() {
-            layout.uncompressed &= dictionary.data().ok_or_else(|| invalid("Arrow dictionary has no batch"))?.compression().is_none();
-            layout.dictionary_encoded_bytes = allocation_add(layout.dictionary_encoded_bytes, block_size)?;
-            layout.dictionary_decoding_bound = allocation_add(layout.dictionary_decoding_bound, bound)?;
+            self.uncompressed &= dictionary.data().ok_or_else(|| invalid("Arrow dictionary has no batch"))?.compression().is_none();
+            self.dictionary_encoded_bytes = allocation_add(self.dictionary_encoded_bytes, block_size)?;
+            self.dictionary_decoding_bound = allocation_add(self.dictionary_decoding_bound, bound)?;
         } else { return Err(invalid("Arrow data block has no record batch")); }
+        Ok(())
     }
-    Ok(layout)
 }
 
 struct AdmittedFrame<'a> {
@@ -546,8 +576,7 @@ pub(super) struct StreamFrame<'a> {
 }
 
 pub(super) fn stream_message<'a>(bytes: &'a [u8], position: &mut usize) -> Result<Option<StreamFrame<'a>>> {
-    let mut length = inspection_i32(bytes, position)?;
-    if length == -1 { length = inspection_i32(bytes, position)?; }
+    let length = slice_message_prefix(bytes, position)?.metadata_length;
     if length == 0 { return Ok(None); }
     let end = allocation_add(*position, usize::try_from(length).map_err(invalid)?)?;
     let header = bytes.get(*position..end).ok_or_else(|| invalid("Arrow stream metadata is truncated"))?;

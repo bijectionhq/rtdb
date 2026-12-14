@@ -1152,6 +1152,114 @@ async fn arrow_stream_copy_preflights_the_tail_before_any_commit_and_keeps_decod
     running.stop().await;
 }
 
+fn arrow_copy_string_pages(file: bool, second: &str) -> Vec<u8> {
+    use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
+
+    let batch = |id, text| RecordBatch::try_from_iter([
+        ("_id", Arc::new(Int64Array::from(vec![id])) as ArrayRef),
+        ("text", Arc::new(StringArray::from(vec![text])) as ArrayRef),
+    ]).unwrap();
+    let first = batch(1i64, "first");
+    let last = batch(2i64, second);
+    if file {
+        let mut writer = arrow_ipc::writer::FileWriter::try_new(Vec::new(), first.schema_ref()).unwrap();
+        writer.write(&first).unwrap();
+        writer.write(&last).unwrap();
+        writer.into_inner().unwrap()
+    } else {
+        let mut writer = arrow_ipc::writer::StreamWriter::try_new(Vec::new(), first.schema_ref()).unwrap();
+        writer.write(&first).unwrap();
+        writer.write(&last).unwrap();
+        writer.into_inner().unwrap()
+    }
+}
+
+async fn start_arrow_copy(client: &mut Client, table: &str, format: &str) {
+    client.send(b'Q', &cstring(&format!("COPY {table} FROM STDIN WITH (FORMAT '{format}')"))).await;
+    assert_eq!(client.receive().await.0, b'G');
+}
+
+async fn finish_arrow_copy(client: &mut Client, bytes: &[u8]) -> Vec<(u8, Vec<u8>)> {
+    for chunk in bytes.chunks(32 * 1024) { client.send(b'd', chunk).await; }
+    client.send(b'c', &[]).await;
+    client.through(b'Z').await
+}
+
+#[tokio::test]
+async fn arrow_copy_reserves_before_submission_and_before_footer_agreement() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let payload = "x".repeat(512 * 1024);
+    let stream = arrow_copy_string_pages(false, &payload);
+    let mut file = arrow_copy_string_pages(true, &payload);
+    let footer_end = file.len() - 10;
+    let footer_len = i32::from_le_bytes(file[footer_end..footer_end + 4].try_into().unwrap()) as usize;
+    let footer = arrow_ipc::root_as_footer(&file[footer_end - footer_len..footer_end]).unwrap();
+    let block = footer.recordBatches().unwrap().get(1);
+    let length_offset = block.0.as_ptr() as usize - file.as_ptr() as usize + 16;
+    let short = (block.bodyLength() - 1).to_le_bytes();
+    file[length_offset..length_offset + 8].copy_from_slice(&short);
+
+    assert_eq!(tags(&client.query("INSERT INTO docs (_id) VALUES (0)").await), b"CZ");
+    let applied = running.copy_applied_position();
+    for (format, bytes, low_credit, expected) in [
+        ("arrow-stream", stream.as_slice(), true, "53000"),
+        ("arrow-file", file.as_slice(), true, "53000"),
+        ("arrow-file", file.as_slice(), false, "Arrow block and message body lengths differ"),
+        ("arrow-stream", &stream[..stream.len() - 9], false, "IPC body exceeds file"),
+    ] {
+        start_arrow_copy(&mut client, "docs", format).await;
+        let memory = running.node.memory();
+        let held = low_credit.then(|| memory.reserve(memory.limit_bytes() - memory.used_bytes() - (1 << 20)).unwrap());
+        let reply = finish_arrow_copy(&mut client, bytes).await;
+        drop(held);
+
+        assert_eq!(tags(&reply), b"EZ");
+        let (state, message, _) = error_fields(&reply[0].1);
+        if low_credit { assert_eq!(state, expected, "{format}: {message}"); }
+        else { assert_eq!(message, expected, "{format}: {state}"); }
+        assert_eq!(running.copy_applied_position(), applied);
+        assert_eq!(rows(&client.query("SELECT _id FROM docs ORDER BY _id").await), [vec![Some(b"0".to_vec())]]);
+    }
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn arrow_copy_bad_second_utf8_keeps_autocommit_prefix_and_fails_explicit_transaction() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let payload = "second".repeat(64 * 1024);
+    let mut bytes = arrow_copy_string_pages(false, &payload);
+    let offset = bytes.windows(b"secondsecond".len()).position(|value| value == b"secondsecond").unwrap();
+    bytes[offset] = 0xff;
+
+    start_arrow_copy(&mut client, "autocommit_docs", "arrow-stream").await;
+    let reply = finish_arrow_copy(&mut client, &bytes).await;
+    assert_eq!(tags(&reply), b"EZ");
+    assert_eq!(reply[1].1, b"I");
+    assert_eq!(rows(&client.query("SELECT _id FROM autocommit_docs ORDER BY _id").await), [vec![Some(b"1".to_vec())]]);
+
+    assert_eq!(tags(&client.query("INSERT INTO explicit_docs (_id) VALUES (0)").await), b"CZ");
+    let applied = running.copy_applied_position();
+    assert_eq!(tags(&client.query("BEGIN READ WRITE").await), b"CZ");
+    assert_eq!(tags(&client.query("INSERT INTO explicit_docs (_id) VALUES (3)").await), b"CZ");
+    start_arrow_copy(&mut client, "explicit_docs", "arrow-stream").await;
+    let reply = finish_arrow_copy(&mut client, &bytes).await;
+    assert_eq!(tags(&reply), b"EZ");
+    assert_eq!(reply[1].1, b"E");
+    assert_eq!(tags(&client.query("INSERT INTO explicit_docs (_id) VALUES (4)").await), b"EZ");
+    let commit = client.query("COMMIT").await;
+    assert_eq!(tags(&commit), b"EZ");
+    assert_eq!(error_fields(&commit[0].1).2["code"], "rtdb.session/tx-failed");
+    assert_eq!(tags(&client.query("ROLLBACK").await), b"CZ");
+    assert_eq!(running.copy_applied_position(), applied);
+    assert_eq!(rows(&client.query("SELECT _id FROM explicit_docs ORDER BY _id").await), [vec![Some(b"0".to_vec())]]);
+
+    drop(client);
+    running.stop().await;
+}
+
 #[derive(Debug)]
 struct PinnedCertificate(rustls::pki_types::CertificateDer<'static>);
 impl rustls::client::danger::ServerCertVerifier for PinnedCertificate {

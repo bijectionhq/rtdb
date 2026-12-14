@@ -112,6 +112,10 @@ impl Running {
         Self { node, node_task, server, server_task, multi, seat, extra_seats, clock, _cell: cell }
     }
 
+    pub fn copy_applied_position(&self) -> rtdb_value::coord::Lsn {
+        self.seat.handle().watch_applied().position()
+    }
+
     /// Moves the clock past the cell's flush age and cuts a flush of everything written so far.
     pub async fn flush(&self) {
         self.clock.0.fetch_add(FLUSH_AGE_MICROS, Ordering::Relaxed);

@@ -212,7 +212,25 @@ impl ArrowFile {
         reader.seek(SeekFrom::End(-10 - i64::try_from(length).map_err(invalid)?)).map_err(read_error)?;
         let mut bytes = vec![0; length]; reader.read_exact(&mut bytes).map_err(read_error)?;
         let data_end = reader.stream_position().map_err(read_error)?.checked_sub(length as u64).ok_or_else(|| invalid("Arrow footer exceeds its file"))?;
-        let mut pages = PageDecoder::from_footer(&bytes, data_end, projection)?;
+        let pages = PageDecoder::from_footer(&bytes, data_end, projection)?;
+        Self::open_pages(reader, pages, layout)
+    }
+
+    pub(super) fn from_copy_file<R: Read + Seek + Send + 'static>(
+        reader: R, footer: arrow_ipc::Footer<'_>, data_end: u64, layout: FileLayout,
+        retain: Option<impl FnMut(Range<u64>) -> Option<Bytes> + Send + 'static>,
+    ) -> Result<Self> {
+        let pages = PageDecoder::from_parsed_footer(footer, data_end, None)?;
+        let reader = StreamReader(reader);
+        match retain {
+            Some(mut retain) => Self::open_pages(
+                Box::new(RangeReader { reader, retain: move |_: &mut R, range| Ok(retain(range)) }), pages, layout,
+            ),
+            None => Self::open_pages(Box::new(reader), pages, layout),
+        }
+    }
+
+    fn open_pages(mut reader: Box<dyn RetainedReader>, mut pages: PageDecoder, layout: FileLayout) -> Result<Self> {
         for index in 0..pages.dictionary_count() {
             let block = pages.dictionaries[index];
             let bytes = read_block(reader.as_mut(), &block, false)?;
@@ -374,7 +392,10 @@ impl ProjectionFallback {
 
 impl PageDecoder {
     pub fn from_footer(bytes: &[u8], data_end: u64, projection: Option<Vec<usize>>) -> Result<Self> {
-        let footer = arrow_ipc::root_as_footer(bytes).map_err(invalid)?;
+        Self::from_parsed_footer(arrow_ipc::root_as_footer(bytes).map_err(invalid)?, data_end, projection)
+    }
+
+    fn from_parsed_footer(footer: arrow_ipc::Footer<'_>, data_end: u64, projection: Option<Vec<usize>>) -> Result<Self> {
         let ipc_schema = footer.schema().ok_or_else(|| invalid("Arrow footer has no schema"))?;
         if !ipc_schema.endianness().equals_to_target_endianness() { return Err(invalid("Arrow file endianness differs from the host")); }
         let source_schema = Arc::new(crate::ipc_decimal::decode(ipc_schema)?);
@@ -892,28 +913,32 @@ impl MessagePrefix {
     pub(super) fn bytes(&self) -> &[u8] { &self.bytes[..self.extent] }
 }
 
-pub(super) fn read_message_prefix(
-    reader: &mut (impl Read + ?Sized),
-    first_word: [u8; 4],
-) -> std::io::Result<MessagePrefix> {
+pub(super) fn read_message_prefix(reader: &mut (impl Read + ?Sized)) -> std::io::Result<Option<MessagePrefix>> {
+    let Some(first) = (&mut *reader).bytes().next().transpose()? else { return Ok(None); };
     let mut bytes = [0; 8];
-    bytes[..4].copy_from_slice(&first_word);
-    let mut metadata_length = i32::from_le_bytes(first_word);
+    bytes[0] = first;
+    reader.read_exact(&mut bytes[1..4])?;
+    let mut metadata_length = i32::from_le_bytes(bytes[..4].try_into().unwrap());
     let mut extent = 4;
     if metadata_length == -1 {
         reader.read_exact(&mut bytes[4..])?;
         metadata_length = i32::from_le_bytes(bytes[4..].try_into().unwrap());
         extent = 8;
     }
-    Ok(MessagePrefix { bytes, extent, metadata_length })
+    Ok(Some(MessagePrefix { bytes, extent, metadata_length }))
+}
+
+pub(super) fn slice_message_prefix(bytes: &[u8], position: &mut usize) -> Result<MessagePrefix> {
+    let mut input = &bytes[*position..];
+    let truncated = || invalid("Arrow IPC prefix is truncated");
+    let prefix = read_message_prefix(&mut input).map_err(|_| truncated())?.ok_or_else(truncated)?;
+    *position += prefix.bytes().len();
+    Ok(prefix)
 }
 
 fn read_message_header(reader: &mut (impl Read + ?Sized)) -> Result<Option<(Vec<u8>, usize, bool)>> {
-    let Some(first) = (&mut *reader).bytes().next().transpose().map_err(invalid)? else { return Ok(None); };
-    let mut word = [0; 4];
-    word[0] = first;
-    reader.read_exact(&mut word[1..]).map_err(invalid)?;
-    let length = read_message_prefix(reader, word).map_err(invalid)?.metadata_length;
+    let Some(prefix) = read_message_prefix(reader).map_err(invalid)? else { return Ok(None); };
+    let length = prefix.metadata_length;
     if length == 0 { return Ok(None); }
     let mut metadata = vec![0; usize::try_from(length).map_err(invalid)?]; reader.read_exact(&mut metadata).map_err(invalid)?;
     let message = arrow_ipc::root_as_message(&metadata).map_err(invalid)?;

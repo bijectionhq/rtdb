@@ -1,14 +1,16 @@
 //! Structural preflight and whole-input decoder bounds for Arrow COPY FROM.
 
 use std::io::{self, Read, Seek, SeekFrom};
+use std::ops::Range;
 use std::sync::Arc;
 
-use rtdb_budget::memory::MemoryBudget;
+use bytes::Bytes;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::Anomaly;
 
 use super::{
-    admission::{BufferLayoutError, checked_buffer_layout, record_batch_descriptor_bound},
-    read::{read_message_prefix, stream_batch_header, validate_decimal_metadata},
+    admission::{BufferLayoutError, FileLayout, checked_buffer_layout, file_block_extent, footer_blocks, record_batch_descriptor_bound},
+    read::{ArrowFile, MessagePrefix, read_message_prefix, stream_batch_header, validate_decimal_metadata},
 };
 
 const BASE: usize = 65_536;
@@ -48,12 +50,19 @@ impl DecoderBound {
     fn total(&self) -> Result<usize> { add(self.permanent, self.largest_record) }
 }
 
-/// Calculates the file-route decoder entitlement without decoding values.
-pub fn file_decoder_bound(
-    file: &mut (impl Read + Seek),
-    length: u64,
-    memory: &Arc<MemoryBudget>,
-) -> Result<usize> {
+/// Opens a completed file and reserves the full COPY decoder entitlement before reporting
+/// footer/message agreement errors. The preflight and the reader use the same parsed blocks.
+///
+/// # Safety
+/// Every retained range must expose the same immutable bytes as the completed file.
+pub unsafe fn open_file<R, F>(
+    mut file: R, length: u64, memory: &Arc<MemoryBudget>,
+    retained_ranges: impl FnOnce(&R, &Arc<MemoryReservation>) -> Option<F>,
+) -> Result<(ArrowFile, Arc<MemoryReservation>)>
+where
+    R: Read + Seek + Send + 'static,
+    F: FnMut(Range<u64>) -> Option<Bytes> + Send + 'static,
+{
     let mut bound = DecoderBound::new();
     if length < 10 { return Err(CopyInputError::Framing("Arrow file has no footer")); }
     file.seek(SeekFrom::End(-10)).map_err(read_error)?;
@@ -62,23 +71,34 @@ pub fn file_decoder_bound(
     let size = arrow_ipc::reader::read_footer_length(tail).map_err(read_error)?;
     let start = length.checked_sub(size as u64 + 10)
         .ok_or(CopyInputError::Framing("Arrow footer exceeds file"))?;
-    let _footer = memory.reserve(scaled(size, 64, BASE, "Arrow footer allocation overflow")?)?;
+    let mut decoder = memory.reserve(scaled(size, 64, BASE, "Arrow footer allocation overflow")?)?;
     let mut bytes = vec![0; size];
     file.seek(SeekFrom::Start(start)).map_err(read_error)?;
     file.read_exact(&mut bytes).map_err(read_error)?;
     let footer = arrow_ipc::root_as_footer(&bytes).map_err(read_error)?;
     bound.permanent = add(bound.permanent, scaled(size, 64, 0, "Arrow footer overflow")?)?;
     validate_decimal_metadata(footer.schema().ok_or(CopyInputError::Framing("Arrow footer has no schema"))?)?;
-    for (record, blocks) in [(false, footer.dictionaries()), (true, footer.recordBatches())] {
-        for block in blocks.into_iter().flatten() {
-            let offset = u64::try_from(block.offset()).map_err(read_error)?;
-            file.seek(SeekFrom::Start(offset)).map_err(read_error)?;
-            let (_, bytes) = message_allocation(file, start, memory, &mut |_, _, _| {})?
-                .ok_or(CopyInputError::Framing("Missing Arrow file message"))?;
-            bound.add_message(bytes, record)?;
-        }
+    let mut layout = Ok(FileLayout::empty(size));
+    for (block, dictionary) in footer_blocks(&footer) {
+        let offset = u64::try_from(block.offset()).map_err(read_error)?;
+        file.seek(SeekFrom::Start(offset)).map_err(read_error)?;
+        let (_, bytes) = message_allocation(&mut file, start, memory, &mut |file, prefix, header, message| {
+            if let (Ok(checked), Some(message)) = (&mut layout, message) {
+                let header_end = prefix.bytes().len() + header.len();
+                if let Err(error) = file_block_extent(block, start)
+                    .and_then(|extent| checked.add_block(file, extent, header_end, dictionary, message))
+                {
+                    layout = Err(error);
+                }
+            }
+        })?.ok_or(CopyInputError::Framing("Missing Arrow file message"))?;
+        bound.add_message(bytes, !dictionary)?;
     }
-    bound.total()
+    Arc::get_mut(&mut decoder).expect("COPY owns its decoder grant").grow_to(bound.total()?)?;
+    let layout = layout?;
+    let ranges = retained_ranges(&file, &decoder);
+    let reader = ArrowFile::from_copy_file(file, footer, start, layout, ranges)?;
+    Ok((reader, decoder))
 }
 
 /// Calculates the stream-route decoder entitlement. Clean EOF and an EOS
@@ -92,25 +112,28 @@ pub fn stream_decoder_bound(
 ) -> Result<usize> {
     let mut bound = DecoderBound::new();
     reader.seek(SeekFrom::Start(0)).map_err(read_error)?;
-    while let Some((record, bytes)) = message_allocation(reader, length, memory, &mut retain_header)? {
+    loop {
+        let offset = reader.stream_position().map_err(read_error)?;
+        let Some((record, bytes)) = message_allocation(reader, length, memory, &mut |_, prefix, metadata, _| {
+            retain_header(offset, prefix.bytes(), metadata);
+        })? else { break; };
         bound.add_message(bytes, record)?;
     }
     bound.total()
 }
 
-fn message_allocation(
-    reader: &mut (impl Read + Seek),
+fn message_allocation<R: Read + Seek>(
+    reader: &mut R,
     end: u64,
     memory: &Arc<MemoryBudget>,
-    retain_header: &mut impl FnMut(u64, &[u8], &[u8]),
+    inspect: &mut impl FnMut(&mut R, &MessagePrefix, &[u8], Option<&arrow_ipc::Message<'_>>),
 ) -> Result<Option<(bool, usize)>> {
     let offset = reader.stream_position().map_err(read_error)?;
     if offset == end { return Ok(None); }
-    let mut word = [0; 4];
-    reader.read_exact(&mut word).map_err(read_error)?;
-    let prefix = read_message_prefix(reader, word).map_err(read_error)?;
+    let prefix = read_message_prefix(reader).map_err(read_error)?
+        .ok_or_else(|| read_error(io::Error::from(io::ErrorKind::UnexpectedEof)))?;
     if prefix.metadata_length == 0 {
-        retain_header(offset, prefix.bytes(), &[]);
+        inspect(reader, &prefix, &[], None);
         return Ok(None);
     }
     let length = usize::try_from(prefix.metadata_length).map_err(read_error)?;
@@ -159,7 +182,7 @@ fn message_allocation(
         }
     }
     reader.seek(SeekFrom::Start(next)).map_err(read_error)?;
-    retain_header(offset, prefix.bytes(), &metadata);
+    inspect(reader, &prefix, &metadata, Some(&message));
     Ok(Some((record, bound)))
 }
 

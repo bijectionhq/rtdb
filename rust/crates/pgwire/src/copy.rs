@@ -5,7 +5,7 @@ use arrow_array::RecordBatch;
 use bytes::Bytes;
 use rtdb_columnar::{DeclaredSchema, FundedBatch};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::ipc::copy_input::{CopyInputError, file_decoder_bound, stream_decoder_bound};
+use rtdb_format::ipc::copy_input::{CopyInputError, open_file, stream_decoder_bound};
 use rtdb_format::ipc::copy_stream::{COPY_STREAM_END, CopyStreamEncoder, CopyStreamMessage};
 use rtdb_session::session::Session;
 use rtdb_session::host::SessionHost;
@@ -296,34 +296,49 @@ impl CopyInput {
 
     fn arrow_reader(self, memory: &Arc<MemoryBudget>, autocommit: bool) -> Result<ArrowCopy> {
         let Self { storage, format, table, length, _reservation: input, .. } = self;
-        let is_file = format == CopyFormat::ArrowFile;
+        if format == CopyFormat::ArrowFile {
+            let file = match storage {
+                CopyStorage::Retained(retained) => {
+                    let bytes = Bytes::from_owner(retained);
+                    let reader = Cursor::new(bytes.clone());
+                    let ranges = move |_: &Cursor<Bytes>, _: &Arc<MemoryReservation>| {
+                        autocommit.then_some(move |range: std::ops::Range<u64>| {
+                            let range = range.start as usize..range.end as usize;
+                            (range.end <= bytes.len()).then(|| bytes.slice(range))
+                        })
+                    };
+                    // SAFETY: the cursor and callback share this immutable input allocation.
+                    let (batches, decoder) = unsafe { open_file(reader, length, memory, ranges) }
+                        .map_err(copy_preflight_error)?;
+                    return Ok(ArrowCopy { table, batches: Box::new(batches), _decoder: decoder, _input: input });
+                }
+                CopyStorage::Spool(file) => file,
+                CopyStorage::Empty => tempfile::tempfile().map_err(io_error)?,
+            };
+            let spooled_length = file.metadata().map_err(io_error)?.len();
+            // SAFETY: the completed spool and any mapping expose the same immutable file.
+            let (batches, decoder) = unsafe { open_file(file, spooled_length, memory, |file, decoder| {
+                #[cfg(unix)]
+                { autocommit.then(|| spool::retained_ranges(file, length, &input, decoder)).flatten() }
+                #[cfg(not(unix))]
+                { let _ = (file, decoder); None::<fn(std::ops::Range<u64>) -> Option<Bytes>> }
+            }) }.map_err(copy_preflight_error)?;
+            return Ok(ArrowCopy { table, batches: Box::new(batches), _decoder: decoder, _input: input });
+        }
         let mut file = match storage {
             CopyStorage::Retained(retained) => {
                 let extended = retained.is_extended();
                 if autocommit || !extended {
                     let mut cursor = Cursor::new(retained.as_ref());
-                    let admission = if is_file {
-                        file_decoder_bound(&mut cursor, length, memory)
-                    } else {
-                        stream_decoder_bound(&mut cursor, length, memory, |_, _, _| {})
-                    }.map_err(copy_preflight_error).and_then(|bound| memory.reserve(bound));
+                    let admission = stream_decoder_bound(&mut cursor, length, memory, |_, _, _| {})
+                        .map_err(copy_preflight_error).and_then(|bound| memory.reserve(bound));
                     match admission {
                         Ok(decoder) => {
                             // Explicit transactions can retain decoded batches after COPY releases its input scratch.
-                            let batches: ArrowCopyReader = match (is_file, autocommit) {
-                                (true, true) => {
-                                    let bytes = Bytes::from_owner(retained);
-                                    let reader = Cursor::new(bytes.clone());
-                                    let retain = move |range: std::ops::Range<u64>| {
-                                        let range = range.start as usize..range.end as usize;
-                                        (range.end <= bytes.len()).then(|| bytes.slice(range))
-                                    };
-                                    // SAFETY: the cursor and callback share this immutable input allocation.
-                                    Box::new(unsafe { rtdb_format::ipc::ArrowFile::from_reader_with_retained_ranges(reader, None, retain) }?)
-                                }
-                                (true, false) => Box::new(rtdb_format::ipc::ArrowFile::from_reader(Cursor::new(retained.bytes), None)?),
-                                (false, true) => Box::new(rtdb_format::ipc::ArrowStream::from_bytes(Bytes::from_owner(retained), None)?),
-                                (false, false) => Box::new(rtdb_format::ipc::ArrowStream::from_reader(Cursor::new(retained.bytes), None)?),
+                            let batches: ArrowCopyReader = if autocommit {
+                                Box::new(rtdb_format::ipc::ArrowStream::from_bytes(Bytes::from_owner(retained), None)?)
+                            } else {
+                                Box::new(rtdb_format::ipc::ArrowStream::from_reader(Cursor::new(retained.bytes), None)?)
                             };
                             return Ok(ArrowCopy { table, batches, _decoder: decoder, _input: input });
                         }
@@ -340,36 +355,21 @@ impl CopyInput {
         };
         let mut headers = StreamHeaders::default();
         let spooled_length = file.metadata().map_err(io_error)?.len();
-        let bound = if is_file {
-            file_decoder_bound(&mut file, spooled_length, memory)
-        } else {
-            stream_decoder_bound(&mut file, spooled_length, memory, |offset, prefix, metadata| {
-                headers.retain(offset, prefix, metadata);
-            })
-        }.map_err(copy_preflight_error)?;
+        let bound = stream_decoder_bound(&mut file, spooled_length, memory, |offset, prefix, metadata| {
+            headers.retain(offset, prefix, metadata);
+        }).map_err(copy_preflight_error)?;
         let decoder = memory.reserve(bound)?;
         file.seek(SeekFrom::Start(0)).map_err(io_error)?;
         #[cfg(unix)]
-        let ranges = if autocommit {
+        if autocommit {
             // SAFETY: this method consumed the only writer and will use its descriptor only for reads and seeks.
-            unsafe { spool::retained_ranges(&file, length, &input, &decoder) }
-        } else { None };
-        #[cfg(unix)]
-        if let Some(retain) = ranges {
-            let batches: ArrowCopyReader = if is_file {
-                // SAFETY: both views come from the same completed, immutable spool descriptor.
-                Box::new(unsafe { rtdb_format::ipc::ArrowFile::from_reader_with_retained_ranges(file, None, retain) }?)
-            } else {
-                Box::new(rtdb_format::ipc::ArrowStream::from_reader_with_retained_ranges(headers.replay(file), None, retain)?)
-            };
-            return Ok(ArrowCopy { table, batches, _decoder: decoder, _input: input });
+            if let Some(retain) = unsafe { spool::retained_ranges(&file, length, &input, &decoder) } {
+                let batches = rtdb_format::ipc::ArrowStream::from_reader_with_retained_ranges(headers.replay(file), None, retain)?;
+                return Ok(ArrowCopy { table, batches: Box::new(batches), _decoder: decoder, _input: input });
+            }
         }
-        let batches: ArrowCopyReader = if is_file {
-            Box::new(rtdb_format::ipc::ArrowFile::from_reader(file, None)?)
-        } else {
-            Box::new(rtdb_format::ipc::ArrowStream::from_reader(headers.replay(file), None)?)
-        };
-        Ok(ArrowCopy { table, batches, _decoder: decoder, _input: input })
+        let batches = rtdb_format::ipc::ArrowStream::from_reader(headers.replay(file), None)?;
+        Ok(ArrowCopy { table, batches: Box::new(batches), _decoder: decoder, _input: input })
     }
 
     async fn submit(operation: impl FnOnce() -> Result<PutDocuments>, session: &mut Session, host: &SessionHost, cancellation: &CancellationToken) -> Result<()> {
@@ -408,8 +408,8 @@ mod tests {
     use super::{
         COPY_STREAM_END, COPY_CHUNK_BYTES, COPY_INPUT_SCRATCH_BYTES, COPY_RETAINED_STREAM_BYTES,
         CopyStreamEncoder, CopyFormat, CopyInput, CopyStorage, Cursor, Frame, MemoryBudget,
-        RecordBatch, Seek, SeekFrom, StreamHeaders, Write, Writer,
-        arrow_output_error, copy_output_size, file_decoder_bound, send_copy_arrow, stream_decoder_bound,
+        RecordBatch, Seek, SeekFrom, Write, Writer,
+        arrow_output_error, copy_output_size, send_copy_arrow, stream_decoder_bound,
     };
     use rtdb_value::value::Value;
     use std::io::Read;
@@ -463,18 +463,14 @@ mod tests {
             let page = RecordBatch::try_new(schema.clone(), vec![rtdb_columnar::copy_array(&ty, std::slice::from_ref(&value)).unwrap()]).unwrap();
             for is_file in [false, true] {
                 let bytes = if is_file { rtdb_format::ipc::write_file(&schema, std::slice::from_ref(&page)).unwrap() } else { rtdb_format::ipc::write_stream(&schema, std::slice::from_ref(&page)).unwrap() };
-                let mut file = NamedTempFile::new().unwrap(); file.write_all(&bytes).unwrap();
-                let mut input = file.reopen().unwrap();
-                let mut headers = StreamHeaders::default();
-                let bound = if is_file { file_decoder_bound(&mut input, bytes.len() as u64, &memory) }
-                    else { stream_decoder_bound(&mut input, bytes.len() as u64, &memory, |offset, prefix, metadata| {
-                        headers.retain(offset, prefix, metadata);
-                    }) }.unwrap();
-                let reservation = memory.reserve(bound).unwrap(); input.seek(SeekFrom::Start(0)).unwrap();
-                let page = if is_file { rtdb_format::ipc::ArrowFile::from_reader(input, None).unwrap().next().unwrap().unwrap() }
-                    else { rtdb_format::ipc::ArrowStream::from_reader(headers.replay(input), None).unwrap().next().unwrap().unwrap() };
+                let format = if is_file { CopyFormat::ArrowFile } else { CopyFormat::ArrowStream };
+                let table = rtdb_value::id::TableRef::new("public", "docs");
+                let mut copy = CopyInput::new(table, format, &memory, bytes.len() as u64, false).unwrap();
+                append(&mut copy, &bytes).unwrap();
+                let mut opened = copy.arrow_reader(&memory, false).unwrap();
+                let page = opened.batches.next().unwrap().unwrap();
                 assert_eq!(rtdb_columnar::read_value(page.schema().field(0), page.column(0).as_ref(), 0).unwrap(), value);
-                drop(page); drop(reservation); assert_eq!(memory.used_bytes(), 0);
+                drop(page); drop(opened); assert_eq!(memory.used_bytes(), 0);
             }
         }
     }

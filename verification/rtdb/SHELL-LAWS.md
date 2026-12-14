@@ -5623,3 +5623,12 @@ No shared descriptor source changed in S3E.
 | --- | --- | --- |
 | `exact-before-fence`, `funded-clock-range`, `witnessed-assignment`, `window-pending`, `erased-units`, `hosted-history-basis` | MOVED BINDING | Existing gate controls follow the renamed census value and preserve their original operands and refusal ordering. |
 | `stage-leases`, `staged-publication` | MOVED BINDING | Lease, staging settlement and erase controls follow the renamed value at their existing decision and replay anchors. The private transaction field 7 remains byte-compatible. |
+
+## Land4 Wave 3 · COPY FROM opening
+
+| Shell and law | Disposition | Binding |
+| --- | --- | --- |
+| `copy-opening` · COPY file reserves before refusing footer disagreement | ADDED BINDING | A tight decoder budget refuses before a mismatched second footer block. The control moves footer agreement ahead of the grant. |
+| `copy-opening` · COPY file layout consumes the same parsed message as preflight | ADDED BINDING | Footer inventory is checked against the parsed continuation and header. The control changes the block classification. |
+| `copy-opening` · COPY completion opens the whole Arrow input before submitting any batch | ADDED BINDING | Structural and budget refusals occur before the page loop. The control bypasses whole-input opening. |
+| `copy-opening` · serving refuses further writes in a failed COPY transaction | ADDED BINDING | The COPY error marks the explicit transaction failed before reporting ReadyForQuery. The control drops that transition. |

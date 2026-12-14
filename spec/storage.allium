@@ -146,6 +146,11 @@ entity PublicationReceipt {
 -- The event reader refuses pages with a standalone ordinal column.
 -- Event-page operation unions use delete, erase, then put when declared, then redacted when declared, in live, flushed and compacted pages.
 -- A malformed Arrow IPC file is refused before publication.
+-- COPY FROM preflights message framing across the completed backing and reserves the full decoder entitlement before the first submit.
+-- For an Arrow file, a footer and message extent disagreement found during opening refuses after that reservation.
+-- COPY streams accept clean EOF and ignore bytes after EOS.
+-- The native completed stream requires EOS at the exact end.
+-- A later value decode refusal keeps the autocommitted page prefix and fails an explicit transaction, whose staged writes cannot commit.
 -- Opaque byte streams use fixed pages.
 rule PublishSealedUnit {
     -- UnitStore seals plaintext with a fresh salt and publishes immutably through its private UnitSpace before returning a PublicationReceipt.

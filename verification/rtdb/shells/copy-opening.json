@@ -1,0 +1,29 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/format/src/ipc/copy_input.rs"
+      ],
+      "require": {
+        "COPY file reserves before refusing footer disagreement": "\\.grow_to\\(bound\\.total\\(\\)\\?\\)\\?;\\s*let layout = layout\\?;\\s*let ranges = retained_ranges\\(&file, &decoder\\);\\s*let reader = ArrowFile::from_copy_file\\(file, footer, start, layout, ranges\\)\\?;",
+        "COPY file layout consumes the same parsed message as preflight": "message_allocation\\(&mut file, start, memory,[\\s\\S]*?checked\\.add_block\\(file, extent, header_end, dictionary, message\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/pgwire/src/copy.rs"
+      ],
+      "require": {
+        "COPY completion opens the whole Arrow input before submitting any batch": "let ArrowCopy \\{ table, batches, _decoder, _input \\} = self\\.arrow_reader\\(host\\.memory\\(\\), autocommit\\)\\?;\\s*let mut count = 0u64;\\s*for batch in batches \\{[\\s\\S]*?Self::submit\\(\\|\\| Ok\\(operation\\), session, host, cancellation\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/pgwire/src/protocol.rs"
+      ],
+      "require": {
+        "serving refuses further writes in a failed COPY transaction": "Err\\(Failure::Refused\\(error\\)\\) => \\{\\s*if self\\.extended \\{ self\\.skip_until_sync = true; \\}\\s*self\\.session\\.state_mut\\(\\)\\.fail_transaction\\(\\);\\s*if copying \\{"
+      }
+    }
+  ]
+}

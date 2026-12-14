@@ -366,6 +366,23 @@ OWNER_CODES = (
 
 
 class ShellTests(unittest.TestCase):
+    def test_copy_opening_mutants(self):
+        for law, original, mutant in (
+            ("COPY file reserves before refusing footer disagreement",
+             'Arc::get_mut(&mut decoder).expect("COPY owns its decoder grant").grow_to(bound.total()?)?;\n    let layout = layout?;',
+             'let layout = layout?;\n    Arc::get_mut(&mut decoder).expect("COPY owns its decoder grant").grow_to(bound.total()?)?;'),
+            ("COPY file layout consumes the same parsed message as preflight",
+             "checked.add_block(file, extent, header_end, dictionary, message)",
+             "checked.add_block(file, extent, header_end, !dictionary, message)"),
+            ("COPY completion opens the whole Arrow input before submitting any batch",
+             "self.arrow_reader(host.memory(), autocommit)?",
+             "self.page_local_reader(host.memory(), autocommit)?"),
+            ("serving refuses further writes in a failed COPY transaction",
+             "self.session.state_mut().fail_transaction();\n                if copying {",
+             "if copying {"),
+        ):
+            self.check_rejected_replacements("copy-opening", law, original, (mutant,))
+
     def test_flight_upload_fixture_mutants(self):
         for law, original, mutant in (
             ("the LZ4 fixture reads the wire length independently",
