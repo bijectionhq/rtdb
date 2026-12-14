@@ -64,7 +64,7 @@
         "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
-        "the loss witness comes from the checked head": "crate::checked_head\\(&log,\\s+&head\\)\\?;\\s+Ok\\(crate::lost_end::LostEnd::checked\\(db,\\s+&head\\)\\.ok\\(\\)\\)"
+        "the loss witness comes from the checked head": "crate::checked_head\\(&log, &head\\.value\\)\\?;\\s*let Ok\\(lost\\) = crate::lost_end::LostEnd::checked\\(db, &head\\.value\\) else \\{ return Ok\\(None\\); \\};\\s*log\\.require_end_envelope\\(&head\\)\\.await\\.map_err\\(crate::log_error\\)\\?;\\s*Ok\\(Some\\(lost\\)\\)"
       }
     },
     {

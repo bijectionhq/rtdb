@@ -196,6 +196,15 @@ impl ReceiptKey {
     }
 }
 
+/// The original name, database and witnessed terms of a pending Drop.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DropPlan {
+    pub database: Db,
+    pub name: crate::name::DatabaseName,
+    pub record: DropRecord,
+}
+
 /// One persisted idempotent lifecycle receipt (`ControlFamily::Receipt`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -206,7 +215,7 @@ pub struct ReceiptRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fork_expires_at: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub drop_plan: Option<DropRecord>,
+    pub drop_plan: Option<DropPlan>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<LifecycleOutcome>,
     pub issued_at_millis: i64,

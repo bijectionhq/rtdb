@@ -333,6 +333,7 @@ rule RecordDeclaredLoss {
     -- Before the first seat, the successor's checked cold basis must match the predecessor's declared durable basis and successor identity.
     -- The predecessor's declared-loss End selects the prepared evidence digest at the exact Hot predecessor.
     -- The keeper's non-quorum recovery law still decides loss, and a winning fence quorum refuses it.
+    -- Custody release and the successor's first seat reopen the selected End envelope.
     -- A newer annex revision cannot inherit the prepared loss attempt.
     -- Logical start versions are signed by genesis after the exact physical basis is admitted.
     when: LossDeclared(log, certified_lost_end)

@@ -498,21 +498,15 @@ impl NodeDueExecutor {
     }
 
     async fn classify_head(&self, db: Db) -> Result<HeadFireState> {
-        let log = self.log.database(db.0);
-        match log.head().await {
-            Ok(head) => {
-                log.require_not_moving(&head).await.map_err(log_error)?;
-                if head.pool != self.log.scope.pool { return Ok(HeadFireState::EndMoved); }
-            }
-            Err(Refusal::NotFound) => return Ok(HeadFireState::OtherEnd),
-            Err(error) => return Err(log_error(error)),
+        let place = self.acts.heads().locate(db).await?;
+        if matches!(&place, Some((_, Place::Ended { moved: Some(_) }))) {
+            return Ok(HeadFireState::EndMoved);
         }
         let Some(view) = self.acts.heads().head_view(db).await? else {
             return Ok(HeadFireState::OtherEnd);
         };
         match &view.standing {
             Standing::Ended(TerminalDecision::Dropped { .. }) => Ok(HeadFireState::EndDropped),
-            Standing::Ended(TerminalDecision::Moved { .. }) => Ok(HeadFireState::EndMoved),
             Standing::Ended(
                 TerminalDecision::Sealed { .. }
                 | TerminalDecision::Split { .. }
@@ -522,7 +516,7 @@ impl NodeDueExecutor {
                 Ok(HeadFireState::Suspended)
             }
             Standing::Live { service: Service::Serving { .. } | Service::Resuming { .. }, .. } => {
-                match self.acts.heads().locate(db).await? {
+                match place {
                     Some((_, Place::Here | Place::Writer(_))) => Ok(HeadFireState::Hot),
                     Some((_, Place::Parked { .. })) => Ok(HeadFireState::Cold),
                     Some((_, Place::Ended { .. })) | None => Ok(HeadFireState::OtherEnd),

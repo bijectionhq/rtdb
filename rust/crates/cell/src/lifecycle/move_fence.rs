@@ -22,6 +22,8 @@ pub(crate) struct MoveFence {
     pub predecessor: u64,
     pub cut: SuspensionCut,
     pub standing: Standing,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_digest: Option<[u8; 32]>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -58,6 +60,20 @@ impl MoveFence {
         Err(rtdb_log::moving(self.id()?))
     }
 
+    pub fn same_selection(&self, other: &Self) -> bool {
+        self.database == other.database && self.source == other.source && self.destination == other.destination
+            && self.authority == other.authority && self.predecessor == other.predecessor && self.cut == other.cut
+    }
+
+    pub fn selected_digest(&self, head: &logkeeper_contract::Versioned<Head>) -> Result<[u8; 32]> {
+        self.original_digest.or_else(|| {
+            rtdb_log::head_annex::HeadAnnex::decode(&head.annex)
+                .and_then(|annex| annex.control_digest)
+                .filter(|control| control.kind == rtdb_log::head_annex::ControlKind::Move)
+                .map(|control| control.digest)
+        }).ok_or_else(|| log_error(Refusal::Corrupted))
+    }
+
     pub async fn open(log: &DatabaseLog, observed: &HeadObservation) -> Result<Option<(Self, MoveStep)>> {
         let Some((id, bytes)) = log.move_control(&observed.head).await.map_err(log_error)? else { return Ok(None); };
         let fence: Self = serde_json::from_slice(&bytes).map_err(codec)?;
@@ -79,6 +95,15 @@ impl MoveFence {
         } else {
             return Err(log_error(Refusal::Corrupted));
         };
+        if let Some(digest) = fence.original_digest {
+            if phase != MoveStep::Adopted { return Err(log_error(Refusal::Corrupted)); }
+            let registers = log.scoped_heads.as_ref().ok_or_else(|| log_error(Refusal::Corrupted))?;
+            let (original_id, bytes) = registers.move_control_by_digest(&log.db, digest).await.map_err(log_error)?;
+            let original: Self = serde_json::from_slice(&bytes).map_err(codec)?;
+            if original_id != id || original.original_digest.is_some() || !original.same_selection(&fence) {
+                return Err(log_error(Refusal::Corrupted));
+            }
+        }
         Ok(Some((fence, phase)))
     }
 }

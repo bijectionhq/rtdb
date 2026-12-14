@@ -55,6 +55,7 @@ struct FakeHeads {
     events: Mutex<Vec<String>>,
     heads: Mutex<std::collections::BTreeMap<Db, (u64, u64, u64, Standing)>>,
     hot_dbs: Mutex<BTreeSet<Db>>,
+    moved_dbs: Mutex<BTreeSet<Db>>,
     births: Mutex<std::collections::BTreeMap<Db, Vec<u8>>>,
     end_on_second_head_view: Mutex<Option<Db>>,
     restores: Mutex<std::collections::BTreeMap<(Db, [u8; 32]), (Option<Db>, RestoreReceipt)>>,
@@ -99,6 +100,9 @@ impl HeadAuthority for FakeHeads {
     }
 
     async fn locate(&self, db: Db) -> Result<Option<(u64, Place)>> {
+        if self.moved_dbs.lock().contains(&db) {
+            return Ok(Some((3, Place::Ended { moved: Some(Pool::new("p2")) })));
+        }
         let hot = self.hot_dbs.lock().contains(&db);
         Ok(self.heads.lock().get(&db).map(|(v, _, _, s)| {
             let place = match s {
@@ -1243,7 +1247,7 @@ async fn node_due_executor_classifies_heads_and_defers_suspended_rows() {
     heads.heads.lock().insert(susp_db, (2, 10, 1, suspended));
 
     heads.heads.lock().insert(dropped_db, (3, 10, 1, Standing::Ended(TerminalDecision::Dropped { end_position: 10 })));
-    heads.heads.lock().insert(moved_db, (3, 10, 1, Standing::Ended(TerminalDecision::Moved { to_pool: "p2".into(), end_position: 10 })));
+    heads.moved_dbs.lock().insert(moved_db);
     heads.heads.lock().insert(
         split_db,
         (3, 10, 1, Standing::Ended(TerminalDecision::Split { children: vec![(Uuid::from_u128(1), [1; 32])], end_position: 10, evidence_digest: [2; 32] })),

@@ -10022,7 +10022,6 @@
    "TerminalCause::Successor",
    "TerminalDecision::Dropped",
    "TerminalDecision::Lost",
-   "TerminalDecision::Moved",
    "TerminalDecision::Sealed",
    "TerminalDecision::Split",
    "TerminalEvidence::Exact",

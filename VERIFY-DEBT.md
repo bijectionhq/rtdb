@@ -6944,3 +6944,12 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Recheck `cargo test --locked -p rtdb-cell --lib logical_census_preserves_suspension_identity_totals_and_census_register_across_a_pool_move`. The updated regression also asserts typed refusal for scoped Heads and serving-epoch inspection at the source fence.
 - Qualification owes source-departure disclosure after route trimming, late covered answers through the shared release permit, and due claim handoff while the route publishes.
+
+### PC-D18 Wave 3 · original Drop intake and custody
+
+- Written and unrun: `cargo test --locked -p rtdb-adapter-server --lib drop_reopens_the_original_plan_after_the_binding_is_gone`.
+- Recheck `cargo test --locked -p rtdb-cell --lib completed_storage_disposal_retires_timers_and_marks`, `cargo test --locked -p rtdb-cell --lib register_disposal_refuses_a_database_whose_head_does_not_prove_its_drop`, and `cargo test --locked -p rtdb-log --lib seal_hot_verifies_declared_loss_against_predecessor_end_before_becoming_hot`.
+- Record reachability and disposal with missing or corrupted selected control evidence remain runtime qualification obligations.
+
+- Updated and unrun: `cargo test --locked -p rtdb-cell --lib a_keeper_move_fence_refuses_fresh_terminal_seal_before_staging_evidence`.
+- The serialized synthetic `TerminalDecision::Moved` variant is gone by design. Recheck the new route-proven departure control and adoption replay after a quarantine amendment.

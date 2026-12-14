@@ -13,7 +13,16 @@
         "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
-        "drop records the caller label and admitted writer epoch": "Request::Drop\\(req\\) => \\{\\s*let scope = req\\.scope;[\\s\\S]*?caller_label: req\\.caller_label\\.to_vec\\(\\),\\s*retry: None,\\s*scope_epoch: Some\\(scope\\.writer_epoch\\)"
+        "drop records the caller label and admitted writer epoch": "Request::Drop\\(req\\) => \\{[\\s\\S]*?self\\.desk\\.admit_scoped_drop\\(\\s*caller, &key, now, self\\.pool\\.clone\\(\\), req\\.scope\\.database_id,\\s*req\\.scope\\.writer_epoch, req\\.caller_label\\.to_vec\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk/admission.rs"
+      ],
+      "require": {
+        "scope determines the Drop writer epoch": "origin: crate::records::DropOrigin \\{ caller_label, retry: None, scope_epoch: Some\\(writer_epoch\\) \\}",
+        "a scoped Drop opens its original plan before reading keeper time": "let original = self\\.records\\.receipts\\(\\)\\.read\\(&key\\)\\.await\\?\\.and_then\\(\\|record\\| record\\.value\\.drop_plan\\);\\s*let \\(name, deadline\\) = match original \\{\\s*Some\\(plan\\) if plan\\.database == database => \\(plan\\.name, plan\\.record\\.unreadable_by_micros\\),[\\s\\S]*?None => \\{[\\s\\S]*?self\\.dispatcher\\.read\\(&pool, LifecycleRead::ForkTime\\)\\.await\\?"
       }
     }
   ]

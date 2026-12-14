@@ -7,14 +7,23 @@ use crate::head_annex::{ControlDigest, ControlKind, NeutralDigest};
 
 const NEUTRAL: &[u8] = b"rtdb/annex-neutral/v1\0";
 
-fn record_key(db: &DbRef, digest: Digest32) -> String {
+pub fn control_record_key(db: &DbRef, digest: Digest32) -> String {
     format!("{}/annex/{}", head_key(db), rtdb_value::ordered_hex::hex_bytes(&digest))
+}
+
+/// Opens the exact content-addressed body selected by a head.
+pub fn checked_control_body(bytes: Bytes, control: ControlDigest) -> ReadResult<Bytes> {
+    let found: Digest32 = Sha256::digest(&bytes).into();
+    if found != control.digest || bytes.first() != Some(&(control.kind as u8)) {
+        return Err(Refusal::Corrupted);
+    }
+    Ok(bytes.slice(1..))
 }
 
 impl ScopedHeadRegisters {
     async fn create_annex_record(&self, db: &DbRef, bytes: Bytes) -> Result<Digest32, RegisterError> {
         let digest = Sha256::digest(&bytes).into();
-        let key = record_key(db, digest);
+        let key = control_record_key(db, digest);
         match self.store.put_if(&key, bytes.clone(), Condition::Absent).await {
             Ok(_) => Ok(digest),
             Err(RegisterError::Lost | RegisterError::Ambiguous) => {
@@ -29,7 +38,7 @@ impl ScopedHeadRegisters {
     }
 
     async fn open_annex_record(&self, db: &DbRef, digest: Digest32) -> Result<Bytes, RegisterError> {
-        let (bytes, _) = self.store.get(&record_key(db, digest)).await?.ok_or(RegisterError::Busy)?;
+        let (bytes, _) = self.store.get(&control_record_key(db, digest)).await?.ok_or(RegisterError::Busy)?;
         let found: Digest32 = Sha256::digest(&bytes).into();
         if found != digest { return Err(malformed()); }
         Ok(bytes)
@@ -47,8 +56,7 @@ impl ScopedHeadRegisters {
 
     pub(crate) async fn open_control(&self, db: &DbRef, control: ControlDigest) -> Result<Bytes, RegisterError> {
         let bytes = self.open_annex_record(db, control.digest).await?;
-        if bytes.first() != Some(&(control.kind as u8)) { return Err(malformed()); }
-        Ok(bytes.slice(1..))
+        checked_control_body(bytes, control).map_err(|_| malformed())
     }
 
     pub async fn read_control_record(&self, db: &DbRef, annex: &[u8], kind: ControlKind) -> ReadResult<Bytes> {

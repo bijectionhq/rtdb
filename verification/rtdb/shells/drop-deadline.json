@@ -266,7 +266,7 @@
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
-        "the desk dispatches the original Drop plan": "let record = self\\.records\\.receipts\\(\\)\\.read\\(&key\\)\\.await\\?\\s*\\.filter\\(\\|record\\| record\\.value\\.request_fingerprint == fingerprint\\)\\s*\\.and_then\\(\\|record\\| record\\.value\\.drop_plan\\)[\\s\\S]*?self\\.dispatch\\(pool_ref, LifecycleAct::Drop \\{ name: name\\.clone\\(\\), db: \\*db, record, scope: \\*scope \\}\\)\\.await"
+        "the desk dispatches the original Drop plan": "let plan = self\\.records\\.receipts\\(\\)\\.read\\(&key\\)\\.await\\?\\s*\\.filter\\(\\|record\\| record\\.value\\.request_fingerprint == fingerprint\\)\\s*\\.and_then\\(\\|record\\| record\\.value\\.drop_plan\\)[\\s\\S]*?self\\.dispatch\\(pool_ref, LifecycleAct::Drop \\{\\s*name: plan\\.name, db: plan\\.database, record: plan\\.record, scope: \\*scope,\\s*\\}\\)\\.await"
       }
     }
   ]

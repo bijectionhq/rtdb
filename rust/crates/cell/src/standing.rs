@@ -224,7 +224,6 @@ pub enum TerminalDecision {
     Dropped { end_position: u64 },
     Sealed { successor: Uuid, capture_digest: [u8; 32], end_position: u64, evidence_digest: [u8; 32] },
     Split { children: Vec<(Uuid, [u8; 32])>, end_position: u64, evidence_digest: [u8; 32] },
-    Moved { to_pool: String, end_position: u64 },
     Lost { successor: Uuid, end_position: u64 },
 }
 

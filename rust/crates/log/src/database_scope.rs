@@ -114,12 +114,14 @@ impl PoolLog {
     pub async fn lost_end(&self, db: Uuid) -> Result<Option<crate::lost_end::LostEnd>> {
         let log = self.database(db);
         let head = match log.head().await {
-            Ok(versioned) => versioned.value,
+            Ok(head) => head,
             Err(Refusal::NotFound) => return Ok(None),
             Err(error) => return Err(crate::log_error(error)),
         };
-        crate::checked_head(&log, &head)?;
-        Ok(crate::lost_end::LostEnd::checked(db, &head).ok())
+        crate::checked_head(&log, &head.value)?;
+        let Ok(lost) = crate::lost_end::LostEnd::checked(db, &head.value) else { return Ok(None); };
+        log.require_end_envelope(&head).await.map_err(crate::log_error)?;
+        Ok(Some(lost))
     }
 
     /// The log of the pool's database `db`: where a database's address is built.
@@ -537,6 +539,14 @@ impl DatabaseLog {
             return Err(WriteError::unknown(logkeeper_contract::UnknownCause::Register));
         }
         Ok(Sealed::Settled(stored))
+    }
+
+    /// Reopens selected custody evidence before a checked End releases keys or serves its successor.
+    pub async fn require_end_envelope(&self, head: &Versioned<Head>) -> ReadResult<()> {
+        if let Some(registers) = &self.scoped_heads {
+            registers.read_control_record(&self.db, &head.annex, crate::head_annex::ControlKind::Terminal).await?;
+        }
+        Ok(())
     }
 
     pub async fn read_annex(&self, observed: &Versioned<Head>) -> ReadResult<crate::head_annex::HeadAnnex> {

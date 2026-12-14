@@ -603,7 +603,6 @@ fn wire_change_kind(kind: &FeedChangeKind, forked: bool) -> proto::pool_watch_li
         FeedChangeKind::Resuming => Kind::Resumed,
         FeedChangeKind::Quarantined => Kind::Parked,
         FeedChangeKind::RowDue { .. } => Kind::Unspecified,
-        FeedChangeKind::Ended(TerminalDecision::Moved { .. }) => Kind::Moved,
         FeedChangeKind::Ended(TerminalDecision::Lost { .. }) => Kind::Lost,
         FeedChangeKind::Ended(TerminalDecision::Dropped { .. }) => Kind::Dropped,
         FeedChangeKind::Ended(TerminalDecision::Sealed { .. }) => Kind::Continued,

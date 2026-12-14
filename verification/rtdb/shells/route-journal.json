@@ -65,7 +65,7 @@
         "rust/crates/cell/src/lifecycle/desk.rs"
       ],
       "require": {
-        "a moved source is still eligible for adoption on retry": "matches!\\(head\\.standing, Standing::Ended\\(decision\\) if !matches!\\(decision, TerminalDecision::Moved \\{ \\.\\. \\}\\)\\)"
+        "a moved source is still eligible for adoption on retry": "head\\.standing\\.is_quarantined\\(\\) \\|\\| head\\.standing\\.is_ended\\(\\)"
       }
     },
     {

@@ -8,7 +8,7 @@ const FORK_RESERVATION_MILLIS: i64 = 5 * 60 * 1_000;
 pub(super) enum ReceiptClaim {
     Ordinary(Option<Db>),
     Move(Db),
-    Drop(DropRecord),
+    Drop(crate::records::DropPlan),
 }
 
 impl ReceiptClaim {
@@ -38,6 +38,40 @@ impl LifecycleDesk {
 
     pub(crate) fn local_audience(&self, creator: &str, additional: Option<TenantSelectors>) -> Result<TenantSelectors> {
         TenantSelectors::for_local(CellName::try_from(self.cell.to_string())?, creator, additional)
+    }
+
+    /// Opens an authenticated scope's original Drop before resolving a fresh name or deadline.
+    pub async fn admit_scoped_drop(
+        &self, caller: &CallerScope, receipt_key: &ReceiptKey, now_millis: i64,
+        pool: Pool, database: Db, writer_epoch: u64, caller_label: Vec<u8>,
+    ) -> Result<LifecycleOutcome> {
+        if receipt_key.principal != caller.principal() || !caller.admits_pool(&pool) {
+            return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller does not own this Drop receipt"));
+        }
+        let key = self.records.receipt_key(&pool, receipt_key)?;
+        let original = self.records.receipts().read(&key).await?.and_then(|record| record.value.drop_plan);
+        let (name, deadline) = match original {
+            Some(plan) if plan.database == database => (plan.name, plan.record.unreadable_by_micros),
+            Some(_) => return Err(Anomaly::from_code(crate::errors::RETRY_CONFLICT, "The original Drop names another database")),
+            None => {
+                let name = self.records.binding(&self.cell, database).await?
+                    .and_then(|binding| binding.birth.name).unwrap_or_else(|| database.to_string());
+                let name = DatabaseName::parse(&name)?;
+                if !self.authorizer.admits(caller.principal(), LifecycleTarget::Name(&name), LifecycleVerb::Drop).await? {
+                    return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller is not authorized to Drop this database"));
+                }
+                let LifecycleReadAnswer::ForkTime { lo_micros, .. } = self.dispatcher.read(&pool, LifecycleRead::ForkTime).await?
+                    else { return Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "The pool did not answer the keeper time for Drop")); };
+                (name, self.drop_record(lo_micros, crate::records::DropOrigin::default()).unreadable_by_micros)
+            }
+        };
+        let record = DropRecord {
+            unreadable_by_micros: deadline,
+            origin: crate::records::DropOrigin { caller_label, retry: None, scope_epoch: Some(writer_epoch) },
+        };
+        self.admit(caller, receipt_key, now_millis, LifecycleRequest::Drop {
+            name, pool, db: database, record, scope: DropScope::Ordinary,
+        }).await
     }
 
     /// Admits `request` under `caller` and `receipt_key`, returning its idempotent
@@ -137,14 +171,18 @@ impl LifecycleDesk {
             selected.origin.retry = Some(crate::records::RetryId::new(
                 caller.principal(), receipt_key.key.as_bytes(),
             ));
-            return self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Drop(selected),
+            let plan = crate::records::DropPlan { database: *db, name: name.clone(), record: selected };
+            return self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Drop(plan),
                 |_, _, _| async move {
                     let key = self.records.receipt_key(pool_ref, receipt_key)?;
-                    let record = self.records.receipts().read(&key).await?
+                    let plan = self.records.receipts().read(&key).await?
                         .filter(|record| record.value.request_fingerprint == fingerprint)
                         .and_then(|record| record.value.drop_plan)
+                        .filter(|plan| plan.database == *db && &plan.name == name)
                         .ok_or_else(|| Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "The original Drop plan is unavailable"))?;
-                    self.dispatch(pool_ref, LifecycleAct::Drop { name: name.clone(), db: *db, record, scope: *scope }).await
+                    self.dispatch(pool_ref, LifecycleAct::Drop {
+                        name: plan.name, db: plan.database, record: plan.record, scope: *scope,
+                    }).await
                 },
             ).await;
         }
@@ -363,7 +401,9 @@ impl LifecycleDesk {
         // A concurrent retry may win completion, in which case return the recorded outcome.
         let selected = existing.as_ref().map_or(initial.planned, |record| record.planned);
         let outcome = work(created_fresh, confirmed_watermark, selected).await.map_err(|error| {
-            if !created_fresh && [rtdb_log::errors::MOVING, rtdb_log::errors::RESUMING].contains(&error.code) {
+            if !created_fresh && ([rtdb_log::errors::MOVING, rtdb_log::errors::RESUMING].contains(&error.code)
+                || error.moved_to().is_some())
+            {
                 error.with_prior_use_unknown()
             } else {
                 error

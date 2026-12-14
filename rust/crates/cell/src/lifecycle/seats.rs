@@ -253,8 +253,18 @@ impl Seats {
     /// `db`'s head version and where it leaves an act of this node.
     pub async fn locate(&self, db: Db) -> Result<Option<(u64, Place)>> {
         let Some(observed) = self.observe(db).await? else { return Ok(None); };
-        self.log(db).require_not_moving(&observed.head).await.map_err(log_error)?;
-        Ok(Some((observed.head.version.0, decide::place(&observed.head, self.me, &self.pool))))
+        let log = self.log(db);
+        log.require_not_moving(&observed.head).await.map_err(log_error)?;
+        let place = if observed.head.pool == log.db.pool {
+            decide::place(&observed.head, self.me, &self.pool)
+        } else {
+            let departure = crate::head_evidence::checked_departure(&self.records, &self.cell, &self.pool, db, &observed.head).await?;
+            Place::Ended { moved: match departure {
+                crate::records::Departure::Moved(route) => Some(route.pool),
+                crate::records::Departure::Gone => None,
+            } }
+        };
+        Ok(Some((observed.head.version.0, place)))
     }
 
     /// The writer this node holds for `db`, if it is seated here.
@@ -687,7 +697,7 @@ impl Seats {
                     }.check().await?;
                     let fence = MoveFence {
                         database: db, source: self.pool.clone(), destination, authority,
-                        predecessor: current.head.version.0, cut, standing,
+                        predecessor: current.head.version.0, cut, standing, original_digest: None,
                     };
                     Ok(Some(rtdb_writer::ParkControl::Move {
                         expected: current.head.version, id: fence.id()?, envelope: fence.encode()?,
@@ -1102,7 +1112,8 @@ impl Seats {
         let adopted = log.observe_head().await.map_err(log_error)?;
         guard.check().await?;
         let selected = MoveFence::open(&log, &adopted).await?;
-        if !matches!(selected, Some((ref opened, MoveStep::Adopted)) if opened == &fence)
+        if !matches!(selected, Some((ref opened, MoveStep::Adopted)) if opened.same_selection(&fence)
+            && opened.selected_digest(&adopted.head)? == fence.selected_digest(&old.head)?)
             || adopted.last_seal.0 != adopted_version
         {
             return Err(head_moved(db, "this move's destination seal could not be opened"));
@@ -1202,7 +1213,7 @@ impl Seats {
                         head_position: observed.head.value.recorded().0, time_micros: observed.cut.time_micros,
                         frame_digest: observed.cut.frame_digest,
                     },
-                    standing,
+                    standing, original_digest: None,
                 };
                 log.fence_parked_for_move(&observed, fence.id()?, fence.encode()?).await.map_err(write_error)?
             }

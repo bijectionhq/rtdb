@@ -194,23 +194,11 @@ impl LifecycleApi {
                 }
             }
             Request::Drop(req) => {
-                let scope = req.scope;
-                let name = self.resolve_name_for_db(scope.database_id).await.map_err(|e| refusal(&e))?;
-                let lo_micros = self.fork_time_lower(caller, &name).await.map_err(|e| refusal(&e))?;
-                let record = self.desk.drop_record(lo_micros, DropOrigin {
-                    caller_label: req.caller_label.to_vec(),
-                    retry: None,
-                    scope_epoch: Some(scope.writer_epoch),
-                });
                 let (now, key) = self.receipt_key(caller, &req.retry_key);
-                let cell_req = LifecycleRequest::Drop {
-                    name,
-                    pool: self.pool.clone(),
-                    db: scope.database_id,
-                    record,
-                    scope: DropScope::Ordinary,
-                };
-                match self.desk.admit(caller, &key, now, cell_req).await {
+                match self.desk.admit_scoped_drop(
+                    caller, &key, now, self.pool.clone(), req.scope.database_id,
+                    req.scope.writer_epoch, req.caller_label.to_vec(),
+                ).await {
                     Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
                 }

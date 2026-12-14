@@ -187,21 +187,27 @@ async fn resume_replays_without_a_fresh_head_read_and_binds_the_original_scope_a
 }
 
 #[tokio::test]
-async fn drop_returns_the_recorded_erasure_deadline_and_caller_label() {
-    let (api, _, _) = api_harness();
+async fn drop_reopens_the_original_plan_after_the_binding_is_gone() {
+    let (api, dispatcher, records) = api_harness();
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };
+    let cell = Cell::new("cell-1");
     let db = Db(Uuid::from_u128(99));
-    let req = proto::DropRequest {
+    records.create_named(&cell, db, &rtdb_cell::records::NamedRecord::new("orders")).await.unwrap();
+    let req = DecodedDrop::try_from(proto::DropRequest {
         scope: Some(proto::ScopeRef { database_id: Bytes::copy_from_slice(db.0.as_bytes()), writer_epoch: 2 }),
         retry_key: Bytes::from(vec![8; 16]),
         caller_label: Bytes::from_static(b"tenant-request"),
-    };
-    let Done::Dropped(dropped) = api.dispatch(&caller, None, Request::Drop(DecodedDrop::try_from(req).unwrap())).await.unwrap() else {
-        panic!("expected Dropped");
-    };
+    }).unwrap();
+    let first = api.dispatch(&caller, None, Request::Drop(req.clone())).await.unwrap();
+    records.forget_named(&cell, db).await.unwrap();
+    let replayed = api.dispatch(&caller, None, Request::Drop(req)).await.unwrap();
+    assert_eq!(first, replayed);
+    let Done::Dropped(dropped) = replayed else { panic!("expected Dropped"); };
     let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
     assert_eq!(dropped.unreadable_by_micros, 1_000 + bound);
     assert_eq!(dropped.caller_label, Some(Bytes::from_static(b"tenant-request")));
+    assert_eq!(*dispatcher.reads.lock(), vec![LifecycleRead::ForkTime]);
+    assert_eq!(dispatcher.acts.lock().len(), 1);
 }
 
 #[tokio::test]

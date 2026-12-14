@@ -105,7 +105,6 @@ pub fn ending_for(db: Db, decision: &TerminalDecision, through: Lsn) -> Result<N
             expected_end: through,
             memo: TerminalMemo { successor: *successor, capture_digest: *capture_digest }.encode().into_bytes(),
         },
-        TerminalDecision::Moved { .. } => return Err(log_error(Refusal::InvalidBasis)),
         TerminalDecision::Lost { .. } => {
             return Err(Anomaly::from_code(crate::errors::LOSS_EVIDENCE_REQUIRED, format!("{db}: a declared loss seals only a Hot head, over operator evidence of a lost quorum")));
         }
@@ -120,7 +119,6 @@ const fn decision_end(decision: &TerminalDecision) -> u64 {
         TerminalDecision::Dropped { end_position }
         | TerminalDecision::Sealed { end_position, .. }
         | TerminalDecision::Split { end_position, .. }
-        | TerminalDecision::Moved { end_position, .. }
         | TerminalDecision::Lost { end_position, .. } => *end_position,
     }
 }
@@ -153,6 +151,22 @@ pub(super) enum PreparedTerminal {
 pub(super) fn encode_terminal(prepared: &PreparedTerminal) -> Result<Bytes> {
     serde_json::to_vec(prepared).map(Bytes::from)
         .map_err(|error| Anomaly::from_code(rtdb_store::errors::CODEC, error.to_string()))
+}
+
+pub(crate) fn decode_drop_envelope(db: Db, head: &Versioned<Head>, bytes: &[u8]) -> Result<super::acts::DropEvidence> {
+    let Head::End { end, cause: EndCause::Terminal { memo, .. }, .. } = &head.value else {
+        return Err(terminal_unsettled());
+    };
+    if !memo.is_empty() { return Err(terminal_unsettled()); }
+    let PreparedTerminal::Drop { predecessor, database, cut, evidence } =
+        serde_json::from_slice(bytes).map_err(|_| terminal_unsettled())?
+    else {
+        return Err(terminal_unsettled());
+    };
+    if database != db || predecessor.checked_add(1) != Some(head.version.0) || cut != end.0 {
+        return Err(terminal_unsettled());
+    }
+    Ok(evidence)
 }
 
 fn terminal_unsettled() -> Anomaly {
@@ -245,23 +259,11 @@ impl PoolHeads {
     }
 
     async fn open_drop(&self, db: Db, head: &Versioned<Head>) -> Result<super::acts::DropEvidence> {
-        let Head::End { end, cause: EndCause::Terminal { memo, .. }, .. } = &head.value else {
-            return Err(terminal_unsettled());
-        };
-        if !memo.is_empty() { return Err(terminal_unsettled()); }
         let log = self.log(db);
         let scope = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
         let bytes = scope.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
             .await.map_err(|_| terminal_unsettled())?;
-        let PreparedTerminal::Drop { predecessor, database, cut, evidence } =
-            serde_json::from_slice(&bytes).map_err(|_| terminal_unsettled())?
-        else {
-            return Err(terminal_unsettled());
-        };
-        if database != db || predecessor.checked_add(1) != Some(head.version.0) || cut != end.0 {
-            return Err(terminal_unsettled());
-        }
-        Ok(evidence)
+        decode_drop_envelope(db, head, &bytes)
     }
 
     async fn open_loss(&self, db: Db, head: &Versioned<Head>) -> Result<super::acts::LossOrder> {
@@ -393,7 +395,7 @@ impl PoolHeads {
                     .ok_or_else(terminal_unsettled)?;
                 encode_terminal(&PreparedTerminal::Successor { predecessor, evidence })?
             }
-            TerminalDecision::Dropped { .. } | TerminalDecision::Moved { .. } | TerminalDecision::Lost { .. } => {
+            TerminalDecision::Dropped { .. } | TerminalDecision::Lost { .. } => {
                 return Err(log_error(Refusal::InvalidBasis));
             }
         };
@@ -505,7 +507,10 @@ impl PoolHeads {
                 .map_err(crate::standing::StandingRefusal::into_anomaly)?;
             let changed = match phase {
                 MoveStep::Fenced => owner.finish_move(&observed, id, fence.standing.encode()?).await,
-                MoveStep::Adopted => owner.revise_move(&observed, id, fence.encode()?).await,
+                MoveStep::Adopted => {
+                    fence.original_digest = Some(fence.selected_digest(&observed.head)?);
+                    owner.revise_move(&observed, id, fence.encode()?).await
+                }
             }.map_err(rtdb_log::write_error)?;
             return Ok(SealOutcome::Sealed {
                 version: changed.version.0, lsn: changed.value.recorded().0, writer_epoch: observed.writer_epoch,
@@ -698,7 +703,6 @@ mod tests {
             panic!("a terminal seal ends Terminal");
         };
         assert_eq!(TerminalMemo::decode(&memo), Some(TerminalMemo { successor: uuid::Uuid::from_u128(8), capture_digest: [6; 32] }));
-        assert!(ending_for(db, &TerminalDecision::Moved { to_pool: "p2".into(), end_position: 9 }, Lsn(9)).is_err());
 
         assert_eq!(ending_for(db, &TerminalDecision::Dropped { end_position: 8 }, Lsn(9)).unwrap_err().code.name, HEAD_MOVED);
         assert_eq!(

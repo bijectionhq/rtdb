@@ -30,6 +30,15 @@ impl DisposalRunner {
     /// `Some(at)` asks the timer to fire again at `at` (milliseconds).
     pub(crate) async fn dispose_until(&self, ended: LogEnded) -> Result<Option<Millis>> {
         let db = Db(ended.db());
+        if ended.kind() != rtdb_log::ended::EndKind::Unborn {
+            let log = self.log.database(db.0);
+            let head = log.head().await.map_err(log_error)?;
+            rtdb_log::checked_head(&log, &head.value)?;
+            if head.pool != log.db.pool || head.value.recorded() != ended.end() || !matches!(&head.value, Head::End { .. }) {
+                return Err(rtdb_value::error::Anomaly::from_code(crate::errors::REGISTER_DISPOSAL, "The selected disposal head changed"));
+            }
+            log.require_end_envelope(&head).await.map_err(log_error)?;
+        }
         if self.registers.control_records().quarantine(&self.cell, db).await?.is_some_and(|record| record.active())
             && matches!(self.log.database(db.0).head().await.map_err(log_error)?.value, Head::End { root: None, .. })
         {
@@ -166,7 +175,6 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
         parks.keep_parked_seal(&cell, db, &ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] })
             .await.unwrap().applied().unwrap();
         marks.advance_masking_mark(domain.as_str(), db, MaskingMark { erase: Some(1) }).await.unwrap();
-        objects.create(parks.suspension_key(&cell, db).unwrap().as_str(), Vec::new()).await.unwrap();
         objects.create(&TerminalRegisters::terminal_seal_key(&cell, db).unwrap(), Vec::new()).await.unwrap();
         parks.record_quarantine(&cell, db, &QuarantineRecord {
             genesis: vec![1], held: None, sent: vec![2], status: QuarantineStatus::Pending,
@@ -185,13 +193,11 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
     assert!(parks.parked_seal(&cell, other).await.unwrap().is_some());
     assert!(marks.masking_mark(domain.as_str(), db).await.unwrap().is_none());
     assert!(marks.masking_mark(domain.as_str(), other).await.unwrap().is_some());
-    assert!(parks.suspension(&cell, db).await.unwrap().is_none());
     assert!(parks.quarantine(&cell, db).await.unwrap().is_none());
     assert!(parks.quarantine(&cell, other).await.unwrap().is_some());
     for (db, retained) in [(db, false), (other, true)] {
-        for key in [parks.suspension_key(&cell, db).unwrap().into_string(), TerminalRegisters::terminal_seal_key(&cell, db).unwrap()] {
-            assert_eq!(objects.get_tagged(&key).await.unwrap().is_some(), retained);
-        }
+        let key = TerminalRegisters::terminal_seal_key(&cell, db).unwrap();
+        assert_eq!(objects.get_tagged(&key).await.unwrap().is_some(), retained);
     }
     let timers = registers.timers();
     assert_eq!(timers.markers_of(&pool, &db.to_string()).await.unwrap(), vec![dispose.clone()]);
@@ -244,7 +250,21 @@ impl DatabaseHeads for HeadRegisters {
         let Some((bytes, _)) = self.objects.get_tagged(&logkeeper::head_key(&address)).await? else { return Ok(None) };
         let record = rtdb_log::scoped_head::decode_head_record(&bytes).filter(|record| record.db.same_database(&address))
             .ok_or_else(|| unreadable(format!("{db}'s head register in {pool} is not a settled head")))?;
-        Ok((record.db.pool == address.pool).then(|| record.into()))
+        if record.db.pool != address.pool { return Ok(None); }
+        let head: Versioned<Head> = record.into();
+        if matches!(&head.value, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty()) {
+            use rtdb_log::head_annex::{ControlKind, HeadAnnex};
+            let control = HeadAnnex::decode(&head.annex).and_then(|annex| annex.control_digest)
+                .filter(|control| control.kind == ControlKind::Terminal)
+                .ok_or_else(|| unreadable(format!("{db}'s Drop has no selected envelope")))?;
+            let key = rtdb_log::scoped_head::control_record_key(&address, control.digest);
+            let Some((bytes, _)) = self.objects.get_tagged(&key).await? else {
+                return Err(unreadable(format!("{db}'s selected Drop envelope is unavailable")));
+            };
+            let bytes = rtdb_log::scoped_head::checked_control_body(bytes, control).map_err(log_error)?;
+            crate::lifecycle::pool_heads::decode_drop_envelope(db, &head, &bytes)?;
+        }
+        Ok(Some(head))
     }
 }
 

@@ -715,6 +715,7 @@ async fn verify_loss_link(log: &DatabaseLog, lost: DatabaseId, child_basis: &Roo
         return Err(loss_undeclared(log.database()));
     }
     crate::head_annex::HeadAnnex::decode(&head.annex).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
+    predecessor.require_end_envelope(&head).await.map_err(crate::log_error)?;
     Ok(())
 }
 

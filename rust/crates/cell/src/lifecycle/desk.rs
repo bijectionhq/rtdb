@@ -762,10 +762,9 @@ impl LifecycleDesk {
     }
 
     pub(crate) async fn move_source_ended_without_moving(&self, pool: &Pool, db: Db) -> Result<bool> {
-        use crate::standing::{Standing, TerminalDecision};
         match self.dispatcher.read(pool, LifecycleRead::Head { db }).await? {
             LifecycleReadAnswer::Head(head) => Ok(head.is_some_and(|head| {
-                head.standing.is_quarantined() || matches!(head.standing, Standing::Ended(decision) if !matches!(decision, TerminalDecision::Moved { .. }))
+                head.standing.is_quarantined() || head.standing.is_ended()
             })),
             _ => Err(Anomaly::from_code(crate::errors::READ_ANSWER, "A pool balance probe did not answer with a head")),
         }

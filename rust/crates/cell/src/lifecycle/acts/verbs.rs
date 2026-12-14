@@ -63,7 +63,6 @@ fn terminal_outcome(db: Db, end_version: u64, decision: &TerminalDecision) -> Re
             end_version,
         })),
         TerminalDecision::Dropped { .. } | TerminalDecision::Lost { .. } => Err(ended(db)),
-        TerminalDecision::Moved { .. } => Err(terminal_unsettled(db)),
     }
 }
 

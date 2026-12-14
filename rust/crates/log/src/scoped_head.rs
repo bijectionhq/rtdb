@@ -1,4 +1,5 @@
 mod annex_records;
+pub use annex_records::{checked_control_body, control_record_key};
 
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
@@ -638,6 +639,11 @@ impl ScopedHeadRegisters {
         let Some(control) = annex.control_digest.filter(|control| control.kind == crate::head_annex::ControlKind::Move)
             else { return Ok(None); };
         self.open_move_control(db, control).await.map(Some).map_err(read_error)
+    }
+
+    pub async fn move_control_by_digest(&self, db: &DbRef, digest: Digest32) -> ReadResult<(Uuid, Bytes)> {
+        self.open_move_control(db, ControlDigest { kind: crate::head_annex::ControlKind::Move, digest })
+            .await.map_err(read_error)
     }
 
     async fn open_move_control(&self, db: &DbRef, control: ControlDigest) -> Result<(Uuid, Bytes), RegisterError> {

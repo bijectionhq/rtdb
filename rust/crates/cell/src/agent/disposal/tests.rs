@@ -151,7 +151,6 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     registers.control_records().record_quarantine(&cell, db, &quarantine).await.unwrap();
     registers.control_records().record_quarantine(&cell, neighbour, &quarantine).await.unwrap();
     for key in [
-        registers.control_records().suspension_key(&cell, db).unwrap().into_string(),
         TerminalRegisters::terminal_seal_key(&cell, db).unwrap(),
         TerminalRegisters::terminal_key(&cell, db).unwrap(),
     ] {

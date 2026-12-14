@@ -718,6 +718,7 @@ mod tests {
 
     #[derive(Default)]
     struct Trace {
+        standing_refusal: Mutex<Option<Anomaly>>,
         events: Mutex<Vec<String>>,
         reports: Mutex<Vec<ReportPosition>>,
         standing: Mutex<(u64, u64, Standing)>,
@@ -771,6 +772,7 @@ mod tests {
     #[async_trait]
     impl HeadAuthority for Trace {
         async fn read_standing(&self, _db: Db) -> Result<(u64, u64, Standing)> {
+            if let Some(error) = self.standing_refusal.lock().clone() { return Err(error); }
             Ok(self.standing.lock().clone())
         }
 
@@ -1704,12 +1706,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_moved_projection_is_indeterminate_for_terminal_seal() {
-        let moved = Standing::Ended(TerminalDecision::Moved { to_pool: "p2".into(), end_position: 10 });
-        let (_, acts, _, _) = harness((4, 10, moved));
+    async fn a_keeper_move_fence_refuses_fresh_terminal_seal_before_staging_evidence() {
+        let (trace, acts, records, _) = harness((4, 10, Standing::default()));
         let db = Db(Uuid::from_u128(50));
-
-        assert_eq!(acts.seal_terminal(db, terminal_evidence(db)).await.unwrap_err().code, rtdb_log::errors::LOG_UNKNOWN);
+        let id = Uuid::from_u128(62);
+        *trace.standing_refusal.lock() = Some(rtdb_log::moving(id));
+        let refused = acts.seal_terminal(db, terminal_evidence(db)).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_log::errors::MOVING);
+        let key = records.terminal_evidence_key(&Cell::new("c1"), db, 4).unwrap();
+        assert!(records.terminal_evidence().read(&key).await.unwrap().is_none());
     }
 
     #[tokio::test]
@@ -1750,7 +1755,6 @@ mod tests {
         assert_eq!(source_records.name(&to, "orders").await.unwrap().unwrap().value.serving(), Some(db));
         assert_eq!(source_records.read_named_route(&cell, "orders").await.unwrap().unwrap().value.pool, from);
         assert_eq!(source_records.publish_route_move(&cell, &from, db, &relocation).await.unwrap(), Some(stamp));
-        source_trace.standing.lock().2 = Standing::Ended(TerminalDecision::Moved { to_pool: "p2".into(), end_position: 10 });
         let marked = source.act(LifecycleAct::MarkMoved { name: Some(name("orders")), db, to_pool: to.clone(), authority: authority.clone() }).await.unwrap();
         assert_eq!(marked, LifecycleOutcome::MoveMarked { database: db, to_pool: to.clone() });
         assert_eq!(
