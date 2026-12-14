@@ -497,7 +497,7 @@ class ShellTests(unittest.TestCase):
     def test_oidc_validity_mutants(self):
         for law, original, mutants in (
             ("OIDC validates a nonempty audience before discovery",
-             'let audience = config.audience.filter(|audience| !audience.trim().is_empty())\n'
+             'let audience = config.audience.as_ref().filter(|audience| !audience.trim().is_empty()).cloned()\n'
              '            .ok_or_else(|| Anomaly::from_code(crate::errors::OIDC_CONFIGURATION, "OIDC requires an audience"))?;',
              ('let audience = config.audience.unwrap_or_default();',)),
             ("UserInfo must contain the configured audience",
