@@ -458,7 +458,7 @@ fn scalar(value: ArrayRef) -> native::Cell {
 }
 
 fn table(name: &str) -> data::Table {
-    data::Table { schema: "public".into(), name: name.into() }
+    data::Table { schema: "app".into(), name: name.into() }
 }
 
 #[derive(Clone, Copy)]
@@ -474,7 +474,7 @@ fn typed_definition(name: &str, visibility: TypedVisibility) -> TableDef {
         columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
     }
     TableDef {
-        table: TableName::new("public", name).unwrap(),
+        table: TableName::new("app", name).unwrap(),
         columns,
         indexes: (!matches!(visibility, TypedVisibility::Public)).then(|| IndexDef {
             name: TYPED_TEXT_INDEX.into(),
