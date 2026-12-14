@@ -301,7 +301,10 @@ impl Retirement {
     /// Whether this retirement drops `file`.
     pub fn matches(&self, file: &publication::DerivedFile) -> bool {
         match self {
-            Self::Version { .. } => file.metadata.as_ref().is_some_and(|record| Self::of(record).as_ref() == Some(self)),
+            Self::Version { kind, definition, version } => file.metadata.as_ref().is_some_and(|record| {
+                record.kind() == kind && record.artefact_id() == *definition
+                    && u64::try_from(record.definition_version()).ok() == Some(*version)
+            }),
             Self::File(name) => file.object.as_ref().and_then(|object| object.name.clone())
                 .and_then(|held| ObjectName::try_from(held).ok()) == Some(*name),
         }
