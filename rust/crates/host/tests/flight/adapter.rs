@@ -214,7 +214,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
     }).unwrap();
     let monotonic = rtdb_effects::system::monotonic();
     let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-    roots.install(PoolRoots::new(PoolName::try_from("pool".to_owned()).unwrap(), root_set, None), monotonic.now());
+    roots.install(PoolRoots::new(CellName::try_from("cell".to_owned()).unwrap(), PoolName::try_from("pool".to_owned()).unwrap(), root_set, None), monotonic.now());
     let running = Running::start_with_grpc(
         None, FlightTransport::default(), FlightPorts::default(),
         Grpc { data: Some(DataRoutes::Catalog), trust_roots: Some(Arc::new(ChangesTrustRoots(roots))), tls: Some(server_tls), ..Grpc::default() },

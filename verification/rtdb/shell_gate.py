@@ -2003,6 +2003,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("authz-admin-work-classes", law, original, (mutant,))
 
+    def test_root_observation_cell_mutants(self):
+        for law, original, mutant in (
+            ("observations use the authenticated source cell and signer pool",
+             "CellName::try_from(self.cell.as_str().to_owned())?,\n            PoolName::try_from(self.pool.as_str().to_owned())?,",
+             "CellName::try_from(self.pool.as_str().to_owned())?,\n            PoolName::try_from(self.pool.as_str().to_owned())?,"),
+            ("the shared chain and prefix verifier refuses foreign cells before looking up roots",
+             "if self.cell != *roots.cell() {", "if false {"),
+            ("advancing one cell's observation cannot use another cell's higher version",
+             "last.cell() != roots.cell() || last.pool() != roots.pool()", "last.pool() != roots.pool()"),
+            ("issuing a due ticket takes the signer from the fresh exact cell and pool",
+             "set.cell() == cell && set.pool() == pool && self.monotonic.now() < *until",
+             "set.pool() == pool && self.monotonic.now() < *until"),
+        ):
+            self.check_rejected_replacements("authz-root-observation-cell", law, original, (mutant,))
+
     def test_receipt_namespace_encoding_mutants(self):
         for law, original, mutant in (
             ("an exact receipt namespace frames the original birth key",

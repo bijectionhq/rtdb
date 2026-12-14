@@ -13,7 +13,7 @@ fn pool() -> PoolName {
 
 /// The roots a node of `pool()` admits under: `set` as the cell's grant roots, and no pool signer.
 fn in_pool(set: &RootSet) -> PoolRoots {
-    PoolRoots::new(pool(), set.clone(), None)
+    PoolRoots::new(cell(), pool(), set.clone(), None)
 }
 
 fn root_id(name: &str) -> RootId {
@@ -832,7 +832,7 @@ fn a_chain_under_a_cell_root_admits_in_every_pool_of_the_cell() {
     for name in ["pool-a", "pool-b", "pool-c"] {
         let pool = PoolName::try_from(name.to_owned()).unwrap();
         assert_eq!(
-            chain.verify_member(&PoolRoots::new(pool, set.clone(), None), SUBJECT_KEY, Timestamp(10)).unwrap(),
+            chain.verify_member(&PoolRoots::new(cell(), pool, set.clone(), None), SUBJECT_KEY, Timestamp(10)).unwrap(),
             (leaf.clone(), Some(SUBJECT_KEY)),
         );
     }
@@ -844,11 +844,28 @@ fn a_pool_signer_chain_admits_only_in_the_pool_it_names() {
     let issuer = PoolSigner::new(1, &[5; 32]);
     let chain = issuer.issue(&cell(), &pool(), DB, vec![1], SUBJECT_KEY, Timestamp(10)).unwrap();
     assert_eq!(chain.root(), &RootRef::PoolSigner { pool: pool() });
-    let own = PoolRoots::new(pool(), RootSet::genesis(), Some(issuer.slot()));
+    let own = PoolRoots::new(cell(), pool(), RootSet::genesis(), Some(issuer.slot()));
     assert_eq!(chain.verify_member(&own, SUBJECT_KEY, Timestamp(10)).unwrap().1, None);
-    let other = PoolRoots::new(PoolName::try_from("other".to_owned()).unwrap(), RootSet::genesis(), Some(issuer.slot()));
+    let other = PoolRoots::new(cell(), PoolName::try_from("other".to_owned()).unwrap(), RootSet::genesis(), Some(issuer.slot()));
     assert!(chain.verify(&other, SUBJECT_KEY, Timestamp(10)).is_err());
     assert_eq!(Chain::decode_cbor(&chain.encode_cbor()).unwrap(), chain);
+}
+
+#[test]
+fn equal_root_names_versions_and_signing_keys_do_not_cross_cells() {
+    let operator = signer(1);
+    let pool_signer = signer(2);
+    let read = RightSet::only(Right::Read);
+    let roots = register_root(single(&operator), Coverage::Cell, read);
+    let foreign = PoolRoots::new(CellName::try_from("elsewhere".to_owned()).unwrap(), pool(), roots.clone(), Some(pool_signer.slot()));
+    let local = PoolRoots::new(cell(), pool(), roots, Some(pool_signer.slot()));
+
+    let named_root = root_signed_leaf(&custodian_leaf(read), &[&operator]).unwrap();
+    let pool_root = pool_signer.issue(&cell(), &pool(), DB, vec![1], SUBJECT_KEY, Timestamp(10)).unwrap();
+    for chain in [named_root, pool_root] {
+        assert!(chain.verify(&local, SUBJECT_KEY, Timestamp(10)).is_ok());
+        assert!(chain.verify(&foreign, SUBJECT_KEY, Timestamp(10)).is_err());
+    }
 }
 
 #[test]

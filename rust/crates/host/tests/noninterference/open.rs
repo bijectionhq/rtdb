@@ -118,7 +118,7 @@ async fn database_read_permit_checks_full_capability_target() {
     {
         let current = Arc::new(TrustRootFreshness::new(node.monotonic().clone()));
         current.install(
-            PoolRoots::new(PoolName::try_from(verifying_pool.to_owned()).unwrap(), roots.clone(), None),
+            PoolRoots::new(cell.clone(), PoolName::try_from(verifying_pool.to_owned()).unwrap(), roots.clone(), None),
             node.monotonic().now(),
         );
         let leaf = Leaf {

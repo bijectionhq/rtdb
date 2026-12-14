@@ -219,6 +219,7 @@ impl RootRegisterRead for GrantSource {
         let registers = GrantRootRegisters::new(self.registers.objects());
         let (roots, signer) = tokio::try_join!(registers.current(&self.cell), registers.signer(&self.pool))?;
         Ok(PoolRoots::new(
+            CellName::try_from(self.cell.as_str().to_owned())?,
             PoolName::try_from(self.pool.as_str().to_owned())?,
             roots.map_or_else(RootSet::genesis, |held| held.value),
             signer.map(|held| held.value),

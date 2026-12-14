@@ -1516,7 +1516,7 @@ mod tests {
             let monotonic = rtdb_effects::system::monotonic();
             let wall = rtdb_effects::system::wall();
             let roots = Arc::new(TrustRootFreshness::new(monotonic.clone()));
-            roots.install(PoolRoots::new(signed_pool.clone(), RootSet::genesis(), Some(signer.slot())), monotonic.now());
+            roots.install(PoolRoots::new(cell_name.clone(), signed_pool.clone(), RootSet::genesis(), Some(signer.slot())), monotonic.now());
             let now = wall.now();
             let chain = signer.issue(&cell_name, &signed_pool, TENANT.0, vec![1], [9; 32], Timestamp(now.as_micros())).unwrap();
             let capability = roots.admit(&chain, [9; 32], now).unwrap();

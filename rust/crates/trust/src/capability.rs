@@ -672,14 +672,19 @@ impl RootVersions {
 /// signer slot, which only this pool trusts.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PoolRoots {
+    cell: CellName,
     pool: PoolName,
     roots: RootSet,
     signer: Option<PoolSignerSlot>,
 }
 
 impl PoolRoots {
-    pub fn new(pool: PoolName, roots: RootSet, signer: Option<PoolSignerSlot>) -> Self {
-        Self { pool, roots, signer }
+    pub fn new(cell: CellName, pool: PoolName, roots: RootSet, signer: Option<PoolSignerSlot>) -> Self {
+        Self { cell, pool, roots, signer }
+    }
+
+    pub fn cell(&self) -> &CellName {
+        &self.cell
     }
 
     pub fn pool(&self) -> &PoolName {
@@ -888,6 +893,9 @@ impl Coordinates {
     fn verify_at_root<T>(
         &self, roots: &PoolRoots, verify: impl FnOnce(RootCeiling, RootRule) -> Result<T>,
     ) -> Result<T> {
+        if self.cell != *roots.cell() {
+            return Err(self.root.refused(invalid_capability(), self.root_version, None));
+        }
         let (observed_version, ceiling, root_rule) = roots.resolve(&self.root)
             .ok_or_else(|| self.root.refused(invalid_capability(), self.root_version, None))?;
         let verified = if self.root_version == observed_version {
@@ -1096,7 +1104,6 @@ impl Prefix {
     }
 
     /// Verifies the prefix against the current roots and returns its last delegation.
-    /// The caller checks that the prefix names its expected cell.
     pub fn verify(&self, roots: &PoolRoots, now: Timestamp) -> Result<Delegation> {
         self.coordinates.verify_at_root(roots, |ceiling, root_rule| {
             self.coordinates.verify_delegations(&self.delegations, &ceiling, &root_rule, now)

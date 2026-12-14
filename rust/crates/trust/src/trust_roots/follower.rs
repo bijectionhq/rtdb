@@ -165,7 +165,7 @@ mod tests {
             let allow_open = Arc::new(Semaphore::new(0));
             let cell = CellName::try_from("cell".to_owned()).unwrap();
             let pool = PoolName::try_from("pool".to_owned()).unwrap();
-            let current = PoolRoots::new(pool.clone(), RootSet::genesis(), Some(signer.slot()));
+            let current = PoolRoots::new(cell.clone(), pool.clone(), RootSet::genesis(), Some(signer.slot()));
             let (database, birth_key, subject_key, now) = ([2; 16], vec![0], [3; 32], WallTime::from_micros(1));
             let chain = signer.issue(&cell, &pool, database, birth_key.clone(), subject_key, Timestamp(now.as_micros())).unwrap();
             let custody = Custody { allow_open: Arc::clone(&allow_open), signer: Mutex::new(Some(signer)) };
@@ -190,7 +190,11 @@ mod tests {
                 } => {}
                 _ = monotonic.sleep_until(deadline) => panic!("timed out waiting for signer"),
             }
-            assert_eq!(monitor.issue_database_chain(&cell, &pool, database, birth_key, subject_key, now).unwrap(), chain);
+            assert_eq!(monitor.issue_database_chain(&cell, &pool, database, birth_key.clone(), subject_key, now).unwrap(), chain);
+            let other_cell = CellName::try_from("elsewhere".to_owned()).unwrap();
+            let other_pool = PoolName::try_from("elsewhere".to_owned()).unwrap();
+            assert!(monitor.issue_database_chain(&other_cell, &pool, database, birth_key.clone(), subject_key, now).is_err());
+            assert!(monitor.issue_database_chain(&cell, &other_pool, database, birth_key, subject_key, now).is_err());
 
             cancellation.cancel();
             task.await.unwrap();

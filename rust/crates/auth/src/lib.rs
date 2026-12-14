@@ -1261,7 +1261,7 @@ mod tests {
     impl MemRegister {
         fn observed(&self) -> PoolRoots {
             let (roots, signer) = self.0.lock().unwrap().clone();
-            PoolRoots::new(PoolName::try_from("pool".to_owned()).unwrap(), roots, signer)
+            PoolRoots::new(CellName::try_from("cell".to_owned()).unwrap(), PoolName::try_from("pool".to_owned()).unwrap(), roots, signer)
         }
     }
     impl RootRegisterWrite for MemRegister {

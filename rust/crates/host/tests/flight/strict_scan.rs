@@ -73,7 +73,7 @@ impl ScanFixture {
         let monotonic = rtdb_effects::system::monotonic();
         let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
         let pool = PoolName::try_from("pool".to_owned()).unwrap();
-        roots.install(PoolRoots::new(pool, root_set, Some(slot.clone())), monotonic.now());
+        roots.install(PoolRoots::new(CellName::try_from("cell".to_owned()).unwrap(), pool, root_set, Some(slot.clone())), monotonic.now());
         let running = Running::start_with_grpc(
             None, FlightTransport::default(), FlightPorts::default(),
             Grpc {

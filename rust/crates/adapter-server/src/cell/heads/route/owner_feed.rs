@@ -459,6 +459,7 @@ mod tests {
 
     fn roots(pool: PoolName, signer: &PoolSigner) -> Arc<TrustRootFreshness> {
         let operator = PoolSigner::new(1, &[19; 32]);
+        let cell = CellName::try_from("cell".to_owned()).unwrap();
         let roots = RootSet::genesis().apply(RootTransition::Register {
             id: RootId::try_from("operator".to_owned()).unwrap(),
             ceiling: RootCeiling { coverage: Coverage::Cell, rights: RightSet::only(Right::Read) },
@@ -467,7 +468,7 @@ mod tests {
         let monotonic = rtdb_effects::system::monotonic();
         let now = monotonic.now();
         let freshness = Arc::new(TrustRootFreshness::new(monotonic));
-        freshness.install(PoolRoots::new(pool, roots, Some(signer.slot())), now);
+        freshness.install(PoolRoots::new(cell, pool, roots, Some(signer.slot())), now);
         freshness
     }
 

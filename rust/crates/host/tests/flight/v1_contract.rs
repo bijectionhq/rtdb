@@ -526,7 +526,7 @@ async fn narrowed_replica_capability_is_refused(
     }).unwrap();
     let monotonic = rtdb_effects::system::monotonic();
     let freshness = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-    freshness.install(PoolRoots::new(PoolName::try_from("pool".to_owned()).unwrap(), roots, None), monotonic.now());
+    freshness.install(PoolRoots::new(CellName::try_from("cell".to_owned()).unwrap(), PoolName::try_from("pool".to_owned()).unwrap(), roots, None), monotonic.now());
     let running = Running::start_with_grpc(
         None, FlightTransport::default(), FlightPorts::default(),
         support::Grpc {
@@ -2432,7 +2432,7 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
     let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
     let cell = CellName::try_from("cell".to_owned()).unwrap();
     let pool = PoolName::try_from("pool".to_owned()).unwrap();
-    roots.install(PoolRoots::new(pool, shared.lock().unwrap().clone(), None), monotonic.now());
+    roots.install(PoolRoots::new(cell.clone(), pool, shared.lock().unwrap().clone(), None), monotonic.now());
     let key: KeyDigest = [9u8; 32];
     let now = running.node.now();
     let leaf = Leaf {
@@ -2673,7 +2673,7 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
     }).unwrap();
     let monotonic = node.monotonic();
     let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-    roots.install(PoolRoots::new(pool, root_set, None), monotonic.now());
+    roots.install(PoolRoots::new(cell.clone(), pool, root_set, None), monotonic.now());
 
     let database = node.catalog().database("rtdb").unwrap();
     let subject = [13; 32];

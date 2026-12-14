@@ -1,0 +1,23 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/cell/src/grant_roots.rs"],
+      "require": {
+        "observations use the authenticated source cell and signer pool": "(?s)impl RootRegisterRead for GrantSource.*?registers\\.current\\(&self\\.cell\\), registers\\.signer\\(&self\\.pool\\).*?PoolRoots::new\\(\\s*CellName::try_from\\(self\\.cell\\.as_str\\(\\)\\.to_owned\\(\\)\\)\\?,\\s*PoolName::try_from\\(self\\.pool\\.as_str\\(\\)\\.to_owned\\(\\)\\)\\?"
+      }
+    },
+    {
+      "paths": ["rust/crates/trust/src/capability.rs"],
+      "require": {
+        "the shared chain and prefix verifier refuses foreign cells before looking up roots": "(?s)fn verify_at_root<T>.*?if self\\.cell != \\*roots\\.cell\\(\\) \\{\\s*return Err\\(self\\.root\\.refused\\(invalid_capability\\(\\), self\\.root_version, None\\)\\);\\s*\\}\\s*let \\(observed_version, ceiling, root_rule\\) = roots\\.resolve\\(&self\\.root\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/trust/src/trust_roots.rs"],
+      "require": {
+        "advancing one cell's observation cannot use another cell's higher version": "observation\\.last\\(\\)\\.is_some_and\\(\\|last\\| last\\.cell\\(\\) != roots\\.cell\\(\\) \\|\\| last\\.pool\\(\\) != roots\\.pool\\(\\)\\)",
+        "issuing a due ticket takes the signer from the fresh exact cell and pool": "(?s)pub fn issue_database_chain\\(.*?match &\\*self\\.observation\\.borrow\\(\\) \\{\\s*Observation::Fresh \\{ set, until, signer: Some\\(signer\\) \\}\\s*if set\\.cell\\(\\) == cell && set\\.pool\\(\\) == pool && self\\.monotonic\\.now\\(\\) < \\*until => Arc::clone\\(signer\\),.*?signer\\.issue\\(cell, pool, database, birth_key, subject_key,"
+      }
+    }
+  ]
+}

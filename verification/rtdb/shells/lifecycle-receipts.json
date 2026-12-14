@@ -31,7 +31,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "control verifies the live forwarding node and current client grant before pool retirement": "async fn retire_pool\\([\\s\\S]*?self\\.require_live_node\\(&peer, &Pool::new\\(source_pool\\.as_str\\(\\)\\)\\)\\.await\\?;\\s*let chain = Chain::decode_base64url\\(&chain\\)\\?;\\s*let roots = PoolRoots::new\\(source_pool, self\\.grant_root_set\\(\\)\\.await\\?, None\\);[\\s\\S]*?let leaf = chain\\.verify\\(&roots, proved_key, Timestamp\\(now\\.as_micros\\(\\)\\)\\)\\?;\\s*if leaf\\.cell\\.as_str\\(\\) != self\\.control\\.cell\\.as_str\\(\\) \\|\\| !leaf\\.admits_pool_retirement\\(\\) \\{[\\s\\S]*?self\\.desk\\.retire_pool\\(pool, mode, &key, now\\.as_millis\\(\\)\\)\\.await"
+        "control verifies the live forwarding node and current client grant before pool retirement": "async fn retire_pool\\([\\s\\S]*?self\\.require_live_node\\(&peer, &Pool::new\\(source_pool\\.as_str\\(\\)\\)\\)\\.await\\?;\\s*let chain = Chain::decode_base64url\\(&chain\\)\\?;\\s*let cell = CellName::try_from\\(self\\.control\\.cell\\.as_str\\(\\)\\.to_owned\\(\\)\\)\\?;\\s*let roots = PoolRoots::new\\(cell, source_pool, self\\.grant_root_set\\(\\)\\.await\\?, None\\);[\\s\\S]*?let leaf = chain\\.verify\\(&roots, proved_key, Timestamp\\(now\\.as_micros\\(\\)\\)\\)\\?;\\s*if !leaf\\.admits_pool_retirement\\(\\) \\{[\\s\\S]*?self\\.desk\\.retire_pool\\(pool, mode, &key, now\\.as_millis\\(\\)\\)\\.await"
       }
     },
     {

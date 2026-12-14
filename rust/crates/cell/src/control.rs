@@ -549,17 +549,18 @@ impl ControlPlane {
         &self, peer: Certified, pool: Pool, mode: PoolRetirement, retry_key: Vec<u8>, chain: Vec<u8>, proved_key: rtdb_crypto::KeyDigest,
     ) -> Result<LifecycleOutcome> {
         use rtdb_trust::capability::{Chain, PoolRoots};
-        use rtdb_value::{names::PoolName, timestamp::Timestamp};
+        use rtdb_value::{names::{CellName, PoolName}, timestamp::Timestamp};
 
         let pool = peer::data_pool(pool.as_str())?;
         PoolName::try_from(pool.as_str().to_owned())?;
         let source_pool = PoolName::try_from(peer.scope.pool().to_owned())?;
         self.require_live_node(&peer, &Pool::new(source_pool.as_str())).await?;
         let chain = Chain::decode_base64url(&chain)?;
-        let roots = PoolRoots::new(source_pool, self.grant_root_set().await?, None);
+        let cell = CellName::try_from(self.control.cell.as_str().to_owned())?;
+        let roots = PoolRoots::new(cell, source_pool, self.grant_root_set().await?, None);
         let now = self.wall.now();
         let leaf = chain.verify(&roots, proved_key, Timestamp(now.as_micros()))?;
-        if leaf.cell.as_str() != self.control.cell.as_str() || !leaf.admits_pool_retirement() {
+        if !leaf.admits_pool_retirement() {
             return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "A pool retirement needs its own cell grant"));
         }
         let issued_at_millis = retry_key.get(..8)

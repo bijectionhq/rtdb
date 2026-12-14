@@ -2627,7 +2627,7 @@ async fn start_chain_server(registered: &PoolSigner) -> (Running, CertificateDer
     let authentication = AuthConfig::UserList { users: Default::default(), rules: Vec::new(), grants: Default::default() };
     let monotonic = rtdb_effects::system::monotonic();
     let freshness = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-    freshness.install(PoolRoots::new(PoolName::try_from("pool".to_owned()).unwrap(), set, None), monotonic.now());
+    freshness.install(PoolRoots::new(CellName::try_from("cell".to_owned()).unwrap(), PoolName::try_from("pool".to_owned()).unwrap(), set, None), monotonic.now());
     let running = Running::start_with_roots(
         ServerConfig { transport: rtdb_pgwire::ListenerTransport::Tls(Arc::new(tls)), ..Default::default() },
         authentication, Some(Arc::new(FixedRoots(freshness))), |_| {},

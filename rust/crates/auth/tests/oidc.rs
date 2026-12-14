@@ -301,7 +301,7 @@ async fn login_outcomes_and_account_capabilities_keep_the_oidc_proof() {
     let cell = CellName::try_from("cell".to_owned()).unwrap();
     let signer = PoolSigner::new(1, &[7; 32]);
     let roots = Arc::new(TrustRootFreshness::new(clock.clone()));
-    roots.install(PoolRoots::new(pool.clone(), RootSet::genesis(), Some(signer.slot())), clock.now());
+    roots.install(PoolRoots::new(cell.clone(), pool.clone(), RootSet::genesis(), Some(signer.slot())), clock.now());
     let key = [8; 32];
     let chain = signer.issue(&cell, &pool, [1; 16], vec![7], key, Timestamp(1)).unwrap();
     let capability = auth.admit_capability_chain(

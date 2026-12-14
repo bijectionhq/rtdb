@@ -151,6 +151,10 @@ rule RetireTokenKeyGeneration {
 -- Exact replica admission intersects the enrolled audience with the configured grant or the capability's exact cell, logical pool, database birth and Read right.
 -- An exact database capability decision binds the verified chain, target pool, database and birth, required rights, projection and the sampled root positions.
 -- Re-admitting the same decision requires the same target, chain and root observation source, fresh roots, and current positions at least as high as each corresponding admitted position.
+-- Every root observation binds the cell from the authenticated source and the signer pool.
+-- An observation of a different cell or pool cannot replace an already accepted observation.
+-- Trust checks the chain or delegation prefix's cell before resolving its root, including when another cell uses the same root name, version and signing key.
+-- Issuing a pool-signed due ticket uses the signer from a single fresh observation of that exact cell and pool.
 -- The current root version must equal the signed root version and the wall time must strictly precede the leaf expiry.
 -- An account's database grant can assert reader scope when it explicitly grants that right, write access and all labels.
 -- OIDC grants match the subject only under the configured issuer.
