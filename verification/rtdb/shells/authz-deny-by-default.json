@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/trust/src/capability.rs"],
+      "require": {
+        "creator membership stays pinned to the first verified delegator": "fn verify_delegations\\([\\s\\S]+?let mut link = root_rule\\.verify\\(&delegations\\.first\\)\\.ok_or_else\\(invalid_capability\\)\\?;\\s*self\\.admit_delegation\\(&link, Parent::root\\(ceiling\\), now\\)\\?;\\s*let member = link\\.delegate\\.digest\\(\\);[\\s\\S]+?Ok\\(\\(member, link\\)\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/host/src/config/authentication.rs"
       ],

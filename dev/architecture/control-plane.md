@@ -322,6 +322,8 @@ The Terraform cell root keeps one UUID per declared role and pool class in its s
 Each name pins its exact deployment-supplied UUID, initial data pool and creator access in a permanent cell-admin declaration.
 Pool nodes receive the control-only create through the lifecycle peer protocol, write an empty data database at that UUID with the default history window, and bind it through the ordinary route journal.
 An ordinary create and genesis both record the creator access in the immutable birth binding before the pool name and route publish.
+For delegated key-only Create, this is the stable key named by the first verified delegation.
+A fresh read leaf in the destination pool can prove a different connection key under that same stable member and still read the birth.
 The control listener and membership run while commissioning waits for independently deployed pools to join, and control reports ready after commissioning succeeds.
 A restart recognizes an exact existing binding without dispatching another create.
 Completion survives receipt expiry and register disposal, so a dropped database is never recreated by genesis.

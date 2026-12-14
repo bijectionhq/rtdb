@@ -730,6 +730,8 @@ rule CreateRecordsClass {
     -- A fork remains hidden until first publication.
     -- Explicit Open publication requires separate authority, so it refuses on this provisioning surface.
     -- Its receipt belongs to the creator and a replay cannot replace the birth grant.
+    -- For a delegated key-only Create the audience records the chain's authenticated stable member.
+    -- It remains readable by that member using a fresh read leaf and proof of possession in the serving pool, including after a change of connection key.
     -- A fork child, a restore's kept fork, and a declared loss's successor are data databases.
     -- A retry of the create under the same key with another class is a key conflict.
     when: DatabaseCreated(db, requested_class)

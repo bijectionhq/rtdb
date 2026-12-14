@@ -270,8 +270,8 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     use rtdb_crypto::signed::Signed;
     use rtdb_store::register::Db;
     use rtdb_trust::{
-        access::{Access, AssignmentRoot},
-        capability::{Chain, Coverage, LabelCoverage, Leaf, PoolSigner, RootCeiling, RootRef, RootTransition},
+        access::{ASSIGNMENT_ROOT, Access, AssignmentRoot},
+        capability::{Chain, Coverage, Delegation, LabelCoverage, Leaf, PoolSigner, RootCeiling, RootRef, RootTransition},
         rights::{Right, RightSet},
     };
     use rtdb_value::{names::{CellName, RootId}, timestamp::Timestamp};
@@ -315,7 +315,31 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
 
     let now = rtdb_effects::system::effects().wall().now();
     let shape = assignment_chain(&signer, holder, Coverage::Cell, rights, Access::SHAPE, now);
-    let recover = assignment_chain(&signer, holder, Coverage::Cell, rights, Access::RECOVER, now);
+    let delegate = PoolSigner::new(1, &[39; 32]);
+    let membership = Delegation {
+        cell: CellName::try_from(MEMORY_CELL.to_owned()).unwrap(),
+        root: RootRef::Operator(RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap()),
+        root_version: 1,
+        parent_digest: [0; 32],
+        delegate: delegate.slot().key().clone(),
+        coverage: Coverage::Cell,
+        rights,
+        access: Some(Access::RECOVER.union(Access::READ)),
+        expires_at: Timestamp(now.as_micros() + 180_000_000),
+    };
+    let signed_membership = Signed::sign(&membership, &signer).unwrap();
+    let delegated = |subject_key, coverage, access| {
+        let leaf = Leaf {
+            cell: membership.cell.clone(), root: membership.root.clone(), root_version: membership.root_version,
+            parent_digest: Chain::link_digest(&membership), subject_key, coverage, rights,
+            access: Some(access), expires_at: Timestamp(now.as_micros() + 120_000_000),
+        };
+        Chain::delegated(
+            leaf.cell.clone(), leaf.root.clone(), leaf.root_version, signed_membership.clone(),
+            Vec::new(), Signed::sign(&leaf, &delegate).unwrap(),
+        ).unwrap()
+    };
+    let recover = delegated(holder, Coverage::Cell, Access::RECOVER);
     let database = Db(uuid::Uuid::from_u128(13));
     let narrowed = assignment_chain(&signer, holder, Coverage::Database {
         id: *database.0.as_bytes(), birth_key: database.0.as_bytes().to_vec(), labels: LabelCoverage::All,
@@ -398,17 +422,15 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     assert_eq!(published.pool.as_str(), "pool-b");
     let realm = CellName::try_from(MEMORY_CELL.to_owned()).unwrap();
     let binding = records.binding(&cell, database).await.unwrap().unwrap();
-    assert!(binding.access.admits(Some(rtdb_value::tenant::TenantMember::CapabilityKey { cell: &realm, key_digest: holder })));
-    let admitted = Leaf {
-        coverage: Coverage::Database {
-            id: *database.0.as_bytes(),
-            birth_key: rtdb_log::feed_key::at_birth(&[], database.0),
-            labels: LabelCoverage::All,
-        },
-        ..leaf
+    let stable_key = membership.delegate.digest();
+    assert!(binding.access.admits(Some(rtdb_value::tenant::TenantMember::CapabilityKey { cell: &realm, key_digest: stable_key })));
+    assert!(!binding.access.admits(Some(rtdb_value::tenant::TenantMember::CapabilityKey { cell: &realm, key_digest: holder })));
+    let birth = Coverage::Database {
+        id: *database.0.as_bytes(),
+        birth_key: rtdb_log::feed_key::at_birth(&[], database.0),
+        labels: LabelCoverage::All,
     };
-    let grant = Chain::single_leaf(admitted.cell.clone(), admitted.root.clone(), admitted.root_version,
-        Signed::sign(&admitted, &operator).unwrap()).unwrap();
+    let grant = delegated(holder, birth.clone(), Access::READ);
     let mut data = rtdb_adapter_api::DataClient::new(hosted_channel(
         &media, target_serving.client.as_ref().unwrap(), "pool-b", tls,
     ).await);
@@ -419,12 +441,34 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
         wait_millis: 10_000,
         ..Default::default()
     };
-    let reply = data.read(with_chain(read, &grant)).await.unwrap().into_inner().message().await.unwrap().unwrap();
+    assert!(data.read(with_chain(read.clone(), &other_root)).await.is_err());
+    let reply = data.read(with_chain(read.clone(), &grant)).await.unwrap().into_inner().message().await.unwrap().unwrap();
     let page = match reply.outcome {
         Some(ReadOutcome::Page(page)) => page,
         outcome => panic!("expected the creator's read page: {outcome:?}"),
     };
     assert_eq!(page.cut.unwrap().database_id, create.database_id);
+    let address = target_serving.client.as_ref().unwrap();
+    let (_, rotated_holder, rotated_tls) = hosted_cell_client(&media, address, "pool-b").await;
+    assert_ne!(rotated_holder, holder);
+    let mut rotated = rtdb_adapter_api::DataClient::new(hosted_channel(&media, address, "pool-b", rotated_tls).await);
+    let rotated_signer = PoolSigner::new(1, &[49; 32]);
+    let narrower = Delegation {
+        parent_digest: Chain::link_digest(&membership), delegate: rotated_signer.slot().key().clone(),
+        coverage: birth.clone(), access: Some(Access::READ), ..membership.clone()
+    };
+    let replacement_leaf = Leaf {
+        cell: membership.cell.clone(), root: membership.root.clone(), root_version: membership.root_version,
+        parent_digest: Chain::link_digest(&narrower), subject_key: rotated_holder, coverage: birth, rights,
+        access: Some(Access::READ), expires_at: Timestamp(now.as_micros() + 120_000_000),
+    };
+    let replacement = Chain::delegated(
+        membership.cell.clone(), membership.root.clone(), membership.root_version, signed_membership.clone(),
+        vec![Signed::sign(&narrower, &delegate).unwrap()], Signed::sign(&replacement_leaf, &rotated_signer).unwrap(),
+    ).unwrap();
+    let renewed = rotated.read(with_chain(read, &replacement)).await.unwrap().into_inner().message().await.unwrap().unwrap();
+    assert!(matches!(renewed.outcome, Some(ReadOutcome::Page(page))
+        if page.cut.is_some_and(|cut| cut.database_id == create.database_id)));
     let replayed = client.create(with_chain(create, &recover)).await.unwrap().into_inner();
     assert_eq!(replayed.outcome, Some(proto::create_reply::Outcome::Created(created)));
 
