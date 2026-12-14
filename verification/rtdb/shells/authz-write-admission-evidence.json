@@ -1,0 +1,19 @@
+{
+  "requires": ["authz-client-admission", "authz-member-actor"],
+  "checks": [
+    {
+      "paths": ["rust/crates/value/src/admission.rs"],
+      "require": {
+        "every recorded position has a positive epoch and exact nonzero coordinates": "(?s)pub fn from_coordinates\\(epoch: u64, source: Coordinate, incarnation: \\[u8; 16\\], version: u64\\).*?NonZeroU64::new\\(epoch\\)\\.ok_or_else\\(invalid_provenance\\)\\?;\\s*if source == \\[0; 32\\] \\|\\| incarnation == \\[0; 16\\]",
+        "an opaque tag is distinct from typed authority provenance": "pub struct WriteAdmission \\{\\s*pub provenance: PermitProvenance,\\s*pub client_tag: Option<ClientAdmissionTag>,\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/wire/src/admission.rs"],
+      "require": {
+        "proved and named origins keep their own authority evidence": "(?s)PermitOrigin::Configured \\{ actor, grant \\} => \\{.*?encode_actor\\(actor\\.clone\\(\\), v1::Proof::Proved\\), Kind::ConfiguredGrantId.*?PermitOrigin::Capability \\{ actor, member \\} => \\{.*?encode_actor\\(actor\\.clone\\(\\), v1::Proof::Proved\\), Kind::ChainMemberDigest.*?PermitOrigin::Development \\{ realm, name, rule \\} => \\{.*?encode_actor\\(local, v1::Proof::Named\\), Kind::DevelopmentRuleId",
+        "the recorded evidence decoder checks each coordinate and retains the opaque tag": "(?s)let position = AuthorityPosition::from_coordinates\\(\\s*position\\.epoch, fixed\\(&position\\.source\\)\\?, fixed\\(&position\\.incarnation\\)\\?, position\\.version,\\s*\\)\\?;.*?let provenance = PermitProvenance::recorded\\(realm, provenance\\.version, position, origin\\)\\?;\\s*let client_tag = wire\\.client_tag\\.as_ref\\(\\)\\.map\\(ClientAdmissionTag::try_from\\)\\.transpose\\(\\)\\?;\\s*Ok\\(WriteAdmission \\{ provenance, client_tag \\}\\)"
+      }
+    }
+  ]
+}

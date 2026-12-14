@@ -1044,6 +1044,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("authz-client-admission-commitment", law, original, (mutant,))
 
+    def test_write_admission_evidence_mutants(self):
+        for law, original, mutant in (
+            ("every recorded position has a positive epoch and exact nonzero coordinates",
+             "source == [0; 32] || incarnation == [0; 16]", "incarnation == [0; 16]"),
+            ("an opaque tag is distinct from typed authority provenance",
+             "pub client_tag: Option<ClientAdmissionTag>,", "pub client_tag: Option<PermitProvenance>,"),
+            ("proved and named origins keep their own authority evidence",
+             "encode_actor(local, v1::Proof::Named), Kind::DevelopmentRuleId", "encode_actor(local, v1::Proof::Proved), Kind::DevelopmentRuleId"),
+            ("the recorded evidence decoder checks each coordinate and retains the opaque tag",
+             "fixed(&position.incarnation)?", "[1; 16]"),
+            ("the recorded evidence decoder checks each coordinate and retains the opaque tag",
+             "wire.client_tag.as_ref().map(ClientAdmissionTag::try_from).transpose()?", "None"),
+        ):
+            self.check_rejected_replacements("authz-write-admission-evidence", law, original, (mutant,))
+
     def test_client_admission_contract_mutants(self):
         for law, original, mutant in (
             ("reject unsupported tag versions", "if version != Self::VERSION {", "if false {"),

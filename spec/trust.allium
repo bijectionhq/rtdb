@@ -690,5 +690,7 @@ invariant ScopedCredentialEnforcesScope {
 -- A submitted client admission tag carries version one and at most 1024 opaque payload bytes.
 -- An unsupported version or oversized payload receives a definite refusal before any write effect.
 -- A committed tag retains its exact payload, separately from the actor, grant identity and authority position of the admitting Permit.
+-- Typed version-one provenance binds the authority epoch, exact source and incarnation, and the authority's observed version.
+-- Configured and capability provenance carry a proved actor, while development authority records the named local identity and explicit rule.
 -- A client tag grants no authority and changes no admission, revocation or reaction decision.
 -- A rebind refusal established by authenticated original-birth absence and a reaction revocation refusal are definite.
