@@ -44,7 +44,19 @@ pub fn compatible_document_metadata(field: &arrow_schema::Field) -> bool {
         .is_ok_and(|canonical| canonical.metadata() == metadata)
 }
 
+fn document_needs_normalization(data_type: &DataType) -> bool {
+    match data_type {
+        DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64
+        | DataType::RunEndEncoded(..) | DataType::Union(_, arrow_schema::UnionMode::Dense) => true,
+        DataType::Struct(fields) => fields.iter().any(|field| document_needs_normalization(field.data_type())),
+        DataType::List(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _) =>
+            document_needs_normalization(field.data_type()),
+        _ => false,
+    }
+}
+
 pub fn normalized_document_array(array: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<Option<ArrayRef>> {
+    if !document_needs_normalization(array.data_type()) { return Ok(Some(Arc::clone(array))); }
     Ok(Some(match array.data_type() {
         DataType::UInt8 => signed_column::<UInt8Type, Int8Type>(array.as_ref()),
         DataType::UInt16 => signed_column::<UInt16Type, Int16Type>(array.as_ref()),

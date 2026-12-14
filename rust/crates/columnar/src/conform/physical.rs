@@ -187,6 +187,9 @@ pub(super) fn relayout(array: ArrayRef, source: &Field, target: &Field, event: b
 }
 
 fn relayout_in(array: ArrayRef, source: &Field, target: &Field, event: bool, result: Option<&dyn Fn(usize) -> Result<()>>) -> RelayoutResult<(Field, ArrayRef)> {
+    if super::unchanged_leaf(array.as_ref(), source, target) {
+        return Ok((super::leaf_field(source, target), array));
+    }
     if let Some(reserve) = result
         && let Some((leg, field)) = collapse_union(&array, source, target, reserve)?
     {

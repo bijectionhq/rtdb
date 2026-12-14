@@ -418,3 +418,36 @@ fn many_document_layouts_release_translation_scratch_before_the_next_layout() ->
     assert_eq!(memory.used_bytes(), 0);
     Ok(())
 }
+
+#[test]
+fn ingest_keeps_canonical_signed_buffers_and_clears_dirty_null_payloads() {
+    use arrow_array::Int64Array;
+
+    let memory = MemoryBudget::new(1 << 24);
+    let clean = Arc::new(Int64Array::new(vec![7, 0].into(), Some(NullBuffer::from(vec![true, false])))) as ArrayRef;
+    let dirty = Arc::new(Int64Array::new(vec![7, 99].into(), Some(NullBuffer::from(vec![true, false])))) as ArrayRef;
+    let page = |amount: ArrayRef| RecordBatch::try_from_iter([
+        ("_id", Arc::new(Int64Array::from(vec![1, 2])) as ArrayRef),
+        ("amount", amount),
+    ]).unwrap();
+    let clean_page = page(Arc::clone(&clean));
+    let dirty_page = page(dirty);
+    let clean_doc = ArrowDocuments::from_external_pages(&[&clean_page], &memory).unwrap().unwrap();
+    let dirty_doc = ArrowDocuments::from_external_pages(&[&dirty_page], &memory).unwrap().unwrap();
+    assert_eq!(clean_doc.array().fields(), dirty_doc.array().fields());
+    assert_eq!(clean_doc.array().to_data(), dirty_doc.array().to_data());
+    assert!(Arc::ptr_eq(clean_doc.array().column(1), &clean));
+    assert_eq!(dirty_doc.array().column(1).as_primitive::<arrow_array::types::Int64Type>().values()[1], 0);
+}
+
+#[test]
+fn nested_monomorphic_document_normalization_reuses_the_array_with_no_budget() {
+    let source = RecordBatch::try_from_iter([(
+        "amount", Arc::new(arrow_array::Int64Array::from(vec![Some(0), None])) as ArrayRef,
+    )]).unwrap();
+    let array = Arc::new(StructArray::from(source)) as ArrayRef;
+    let memory = MemoryBudget::new(0);
+    let normalized = crate::documents::normalized_document_array(&array, &memory).unwrap().unwrap();
+    assert!(Arc::ptr_eq(&normalized, &array));
+    assert_eq!(memory.peak_bytes(), 0);
+}

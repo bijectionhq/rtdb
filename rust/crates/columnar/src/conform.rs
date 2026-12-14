@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use arrow_array::{ArrayRef, RecordBatch, cast::AsArray, make_array};
+use arrow_array::{Array, ArrayRef, RecordBatch, cast::AsArray, make_array};
 use arrow_buffer::Buffer;
-use arrow_schema::{DataType, FieldRef, Schema, SchemaRef, UnionMode};
+use arrow_schema::{DataType, Field, FieldRef, Schema, SchemaRef, UnionMode};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType as L};
 
 use crate::{FundedBatch, FundedColumn, from_field, leg_name};
@@ -82,6 +82,17 @@ fn invalid_union_layout(message: impl Into<String>) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_UNION_LAYOUT, message)
 }
 
+// Nested fields still need physical conformance even when their Arrow types compare equal.
+fn unchanged_leaf(array: &dyn Array, source: &Field, target: &Field) -> bool {
+    let ty = target.data_type();
+    array.data_type() == ty && source.data_type() == ty && !ty.is_nested()
+        && !matches!(ty, DataType::RunEndEncoded(..) | DataType::Dictionary(..))
+}
+
+fn leaf_field(source: &Field, target: &Field) -> Field {
+    target.clone().with_nullable(source.is_nullable() || target.is_nullable())
+}
+
 /// Adapts compatible physical layouts, sharing value buffers when the target can use them.
 /// The caller reserves the space reported by `arrow_relayout_bound`.
 /// The returned field carries the actual nullability, including nested fields.
@@ -94,7 +105,7 @@ pub fn relayout_arrow_column(array: ArrayRef, source: &arrow_schema::Field, targ
 
 /// Bounds the temporary and new allocations needed to relayout an already owned array.
 pub fn arrow_relayout_bound(array: &dyn arrow_array::Array, source: &arrow_schema::Field, target: &arrow_schema::Field) -> Result<usize> {
-    add(multiply(target.size(), 8)?, physical::additional_bytes(&array.to_data(), source, target, false)?)
+    relayout_bound(array, source, target, false)
 }
 
 /// Adapts persisted event layouts while preserving undefined cells in fields of bottom type.
@@ -107,7 +118,13 @@ pub fn relayout_event_column(array: ArrayRef, source: &arrow_schema::Field, targ
 }
 
 pub fn event_relayout_bound(array: &dyn arrow_array::Array, source: &arrow_schema::Field, target: &arrow_schema::Field) -> Result<usize> {
-    add(multiply(target.size(), 8)?, physical::additional_bytes(&array.to_data(), source, target, true)?)
+    relayout_bound(array, source, target, true)
+}
+
+fn relayout_bound(array: &dyn Array, source: &Field, target: &Field, event: bool) -> Result<usize> {
+    let schema = multiply(target.size(), 8)?;
+    if unchanged_leaf(array, source, target) { return Ok(schema); }
+    add(schema, physical::additional_bytes(&array.to_data(), source, target, event)?)
 }
 
 /// A page in a declared wire layout, retaining its schema and allocation charges.
@@ -192,6 +209,13 @@ fn adapt_batch(batch: FundedBatch, declaration: DeclaredSchema, memory: &Arc<Mem
         let source_type = input.map(|(field, _)| from_field(field)).transpose()?.unwrap_or(L::Null);
         if input.is_none() && !target.nullable() { return Err(fault(crate::errors::PAGE_MISSING_NON_NULLABLE, "Page lacks a required declared field")); }
         layout(&target, &source_type)?;
+        if let Some((source_field, column)) = input
+            && unchanged_leaf(column.array().as_ref(), source_field, field)
+        {
+            fields.push(leaf_field(source_field, field));
+            columns.push(column.clone());
+            continue;
+        }
         let absent;
         let nulls;
         let (source_field, source_array, source_owners) = match input {

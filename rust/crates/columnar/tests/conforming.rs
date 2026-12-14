@@ -749,3 +749,26 @@ fn arrow_surface_conformance_reuses_contiguous_union_children_inside_lists() {
     let values = list.values().as_any().downcast_ref::<Int64Array>().unwrap();
     assert_eq!(values.values().as_ptr(), address);
 }
+
+#[test]
+fn monomorphic_conformance_reuses_the_owner_and_keeps_source_nullability() {
+    let source_memory = MemoryBudget::new(1 << 20);
+    let output_memory = MemoryBudget::new(1 << 20);
+    let values = Arc::new(Int64Array::from(vec![Some(-2), None, Some(11)])) as ArrayRef;
+    let input = RecordBatch::try_from_iter([("v", values)]).unwrap();
+    let input = FundedBatch::admit_raw(input, &source_memory).unwrap();
+    let original = input.columns()[0].clone();
+    let target = Field::new("v", DataType::Int64, false)
+        .with_metadata([("label".into(), "amount".into())].into());
+    let declared = Schema::new(vec![target.clone()]);
+    let conformed = conform_batch(input, &declared, &output_memory).unwrap();
+    let column = &conformed.funded().columns()[0];
+
+    let actual = Schema::new(vec![target.with_nullable(true)]);
+    let expected = RecordBatch::try_new(Arc::new(actual), vec![Arc::clone(original.array())]).unwrap();
+    assert_eq!(conformed.declared_schema().as_ref(), &declared);
+    assert_eq!(conformed.batch(), &expected);
+    assert!(Arc::ptr_eq(column.array(), original.array()));
+    assert!(Arc::ptr_eq(&column.owners()[0], &original.owners()[0]));
+    assert_eq!(output_memory.peak_bytes(), output_memory.used_bytes());
+}

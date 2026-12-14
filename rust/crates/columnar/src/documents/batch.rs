@@ -813,7 +813,9 @@ fn canonical_argument_column(pages: &[&RecordBatch], index: usize, memory: &Arc<
     if let [page] = pages {
         let array = page.column(index);
         let nulls = array.logical_null_count();
-        if nulls == array.len() || (nulls == 0 && !matches!(array.data_type(), DataType::Boolean | DataType::Struct(_) | DataType::List(_) | DataType::FixedSizeList(..))) {
+        let canonical_signed = matches!(array.data_type(), DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64)
+            && canonical_mutation_scalar(array.as_ref());
+        if canonical_signed || nulls == array.len() || (nulls == 0 && !matches!(array.data_type(), DataType::Boolean | DataType::Struct(_) | DataType::List(_) | DataType::FixedSizeList(..))) {
             return Ok(Arc::clone(array));
         }
     }
