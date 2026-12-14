@@ -2718,9 +2718,9 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
             rtdb_database::read_selector::ReadSelector::linearizable(),
             "SELECT n FROM protected_rows", false, node.now(),
         ).await.unwrap();
-        let context = rtdb_session::StatementAdmission::admitted(
+        let context = node.admit_cell_statement(
             "rtdb", database.storage(), view.read, Arc::clone(node.memory()), node.now(), view.reader_scope,
-            node.wire_observation(None), &cancel,
+            None, &cancel,
         ).unwrap();
         let statement = context.binding().prepare(rtdb_session::StatementOptions::default(), "SELECT n FROM protected_rows", None).unwrap();
         let mut rows = context.execute(&statement, Vec::new()).await.unwrap();

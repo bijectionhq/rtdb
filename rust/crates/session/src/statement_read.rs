@@ -9,7 +9,6 @@ use arrow_schema::{DataType, Field, Schema as ArrowSchema};
 use rtdb_budget::allocation::{checked_add as add, checked_mul as mul};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_database::read_files::DatabaseFiles;
-use rtdb_database::held_read::HeldRead;
 use rtdb_database::delivery::DeliveryGrant;
 use rtdb_columnar::{
     ArrowCell, FundedBatch,
@@ -27,7 +26,6 @@ use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, Ti
 use tokio_util::sync::CancellationToken;
 
 use crate::{BoundSqlArguments, QueryCapture, node_runtime::Database, session::{Session, QueryBasis}, PreparedSql, SharedPlans, StatementOptions};
-use rtdb_value::labels::ReaderScope;
 
 /// An opened read used to inspect its catalog or enforce delivery.
 #[derive(Clone)]
@@ -64,18 +62,6 @@ pub struct StatementAdmission {
 impl StatementAdmission {
     pub(crate) fn over(read: QueryAdmission) -> Self {
         Self { read, claims: None }
-    }
-
-    /// A read over the cell's admitted `read` for a reader in `reader_scope`, whose statements each open the stored
-    /// tables they scan (Pass J §3.1), observed through `observation`.
-    #[allow(clippy::too_many_arguments)]
-    pub fn admitted(
-        database: &str, storage: &DatabaseFiles, read: HeldRead, memory: Arc<MemoryBudget>, clock: Timestamp,
-        reader_scope: ReaderScope, observation: Observation, cancellation: &CancellationToken,
-    ) -> Result<Self> {
-        let settings = ReadSettings { reader_scope, ..ReadSettings::at(clock, "UTC") };
-        detached_admission(database, crate::admitted_snapshot(read, storage)?, memory, settings, observation, cancellation)
-            .map(Self::over)
     }
 
     pub fn binding(&self) -> StatementBinding<'_> {

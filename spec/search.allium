@@ -39,6 +39,7 @@ entity SearchIndex {
 -- A signed term intersection nominates candidates for conjunctions and phrases.
 -- The SQL scalar validates each candidate against the full grammar.
 -- Statement execution uses the host-installed row-local scalars even when a scan cannot use index acceleration.
+-- A Native Query over a cell-admitted cut uses these same scalars under its admitted reader scope.
 -- A signed document section includes rows whose score is zero or null.
 -- Historical and current SQL search share the same signed projection regardless of the declaration's history option.
 -- CREATE SEARCH INDEX applies the reserved-schema write restriction to its target before staging an index declaration.

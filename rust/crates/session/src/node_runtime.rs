@@ -10,11 +10,11 @@ use rtdb_auth::AuthUsers;
 use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryAdmission, QueryContext, QueryHost, ReadSettings};
 use rtdb_tx::transaction_api::TransactionAuthorization;
-use rtdb_database::read_selector::ReadSelector;
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_database::{held_read::HeldRead, read_files::DatabaseFiles, read_selector::ReadSelector};
+use rtdb_value::{error::{Anomaly, Result}, labels::ReaderScope, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
-use crate::{connection::{REOPEN_WAIT, SessionPlacement}, session::Session};
+use crate::{ReadCpuAllowance, StatementAdmission, connection::{REOPEN_WAIT, SessionPlacement}, session::Session};
 
 mod config;
 mod database;
@@ -208,7 +208,23 @@ impl Node {
         QueryAdmission::new(catalog, self.query_host(), self.observation(held, application_name), settings, Arc::clone(&self.factory.query_memory), self.factory.options.query.clone(), cancellation, self.run.query_owner())
     }
 
-    /// The ports this node's statements execute with: its effects, wall clock and side indexes.
+    /// Opens a statement over a cell-admitted read with its existing row authority, the wire
+    /// request's budget and the node's execution services.
+    #[allow(clippy::too_many_arguments)]
+    pub fn admit_cell_statement(
+        &self, database: &str, storage: &DatabaseFiles, read: HeldRead, memory: Arc<MemoryBudget>,
+        clock: Timestamp, reader_scope: ReaderScope, cpu: Option<&ReadCpuAllowance>,
+        cancellation: &CancellationToken,
+    ) -> Result<StatementAdmission> {
+        let snapshot = crate::admitted_snapshot(read, storage)?;
+        let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into())?;
+        let settings = ReadSettings { reader_scope, ..ReadSettings::at(clock, "UTC") };
+        QueryAdmission::new(
+            catalog, self.query_host(), self.wire_observation(cpu), settings, memory,
+            Default::default(), cancellation, self.run.query_owner(),
+        ).map(StatementAdmission::over)
+    }
+
     /// How a statement on `held` is observed: through the node's configured observer and tracer, against the
     /// database's CPU budget, named by its session's `application_name` when a session issued it.
     pub(crate) fn observation(&self, held: &Database, application_name: Option<&str>) -> Observation {
@@ -233,6 +249,7 @@ impl Node {
         }
     }
 
+    /// The ports this node's statements execute with: its effects, wall clock and side indexes.
     fn query_host(&self) -> QueryHost {
         QueryHost {
             entropy: self.factory.entropy.clone(),

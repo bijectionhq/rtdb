@@ -13,7 +13,7 @@ use rtdb_columnar::{FundedBatch, arguments::{ArgumentBatch, ArgumentLimits}};
 use rtdb_database::read_selector::ReadSelector;
 use rtdb_keys::claims::ClaimEvidence;
 use rtdb_session::{
-    Admitted, AdmittedQuery, ResultCursor, StatementAdmission,
+    Admitted, AdmittedQuery, ResultCursor,
     node_runtime::Database,
     restart::{ReadRestarts, after_delivery},
 };
@@ -338,14 +338,14 @@ impl NativeService {
         let cut = read_cut.recorded_time.unwrap_or(Timestamp::MIN);
         let clock = if exact { cut } else { clock };
         let inflight = InflightBasis::of(&read);
-        let context = StatementAdmission::admitted(
+        let context = self.node().admit_cell_statement(
             &call.database,
             &replica.storage,
             read,
             Arc::clone(&replica.memory),
             clock,
             reader_scope,
-            self.node().wire_observation(replica.cpu.as_ref()),
+            replica.cpu.as_ref(),
             &call.cancellation,
         )
         .map_err(rtdb_wire::grpc::anomaly)?;
@@ -480,14 +480,14 @@ impl NativeService {
         let mut shared_plans = None;
         let (context, clock) = if admitted.scope().is_some() {
             let clock = continuation.map_or(now, |page| page.clock);
-            let context = StatementAdmission::admitted(
+            let context = self.node().admit_cell_statement(
                 &call.database,
                 database.storage(),
                 read,
                 Arc::clone(call.memory()),
                 clock,
                 reader_scope,
-                self.node().wire_observation(None),
+                None,
                 &call.cancellation,
             )
             .map_err(rtdb_wire::grpc::anomaly)?;
