@@ -10,13 +10,12 @@ use rtdb_seal::layout::{FIXED, Paging};
 use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_catalog::CatalogTrie;
 use rtdb_fold_core::erasure::ErasedSubjects;
-use rtdb_blob::key::ObjectKey;
+use rtdb_blob::{ExpectedObject, key::ObjectKey};
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::page_view::PatchPage;
 use rtdb_unit_store::{keyrings::Successor, unit::UnitHeader};
 use {rtdb_value::{error::Result, id::{StatsSeed, TableRef}, timestamp::Timestamp, value::Value}, rtdb_keys::names::UnitSeal};
 use serde::{Deserialize, Serialize};
-use sha2::Digest as _;
 use uuid::Uuid;
 
 use super::{ErasureIncident, corrupt, sealed_object, swap::successors_over, unsealed};
@@ -223,16 +222,16 @@ impl<'a> Patcher<'a> {
         let mut sections = Vec::with_capacity(site.descriptor.sections.len());
         let mut replaced_sections = Vec::new();
         for held in &site.descriptor.sections {
-            let (key, seal, _) = sealed_object(held.object.as_ref())?.ok_or_else(|| corrupt("a patched file's index section is unsealed"))?;
+            let object = held.object.as_ref().ok_or_else(|| corrupt("a patched file has no index section object"))?;
+            let (key, seal, _) = sealed_object(Some(object))?.ok_or_else(|| corrupt("a patched file's index section is unsealed"))?;
             if super::plan::retired_router_section(held, routers) {
                 replaced_sections.push((key, seal));
                 continue;
             }
-            let bytes = store.read_object(&key, ObjectRead::Whole).await?;
-            let expected = held.object.as_ref().and_then(|object| object.sha256.as_deref());
-            if expected != Some(<[u8; 32]>::from(sha2::Sha256::digest(&bytes)).as_slice()) {
-                return Err(corrupt(format!("An index section of {} does not match its digest", site.table)));
-            }
+            let sha256 = object.sha256.as_deref().and_then(|digest| digest.try_into().ok())
+                .ok_or_else(|| corrupt(format!("An index section of {} has no valid digest", site.table)))?;
+            let expected = ExpectedObject { sha256, length: object.length };
+            let bytes = store.read_object(&key, ObjectRead::Sealed(&expected)).await?;
             let section = rtdb_index::section::Section::decode(&bytes)?;
             let kept = section.retaining(|entry| {
                 subjects.slot(site.table, rtdb_value::id::Iid(entry.version.iid), Timestamp(entry.version.system_from), entry.version.version, entry.version.ordinal).is_none()
