@@ -323,8 +323,9 @@ async fn startup(
                     (chain, _) => auth.admit_login(outcome, chain, proof, roots, host.node().now()).await?,
                 };
                 let mut session = host.node().session(database, principal)?;
+                let database_id = session.database_id()?;
                 if let Some(required) = &parsed.require_installation {
-                    if required != &uuid::Uuid::from_bytes(session.database_id()?).to_string() {
+                    if required != &uuid::Uuid::from_bytes(database_id).to_string() {
                         return Err(installation_changed());
                     }
                 }

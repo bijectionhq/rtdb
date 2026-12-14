@@ -2720,8 +2720,11 @@ class ShellTests(unittest.TestCase):
     def test_initial_name_admission_mutants(self):
         for law, original, mutant in (
             ("pgwire checks installation through the admitted session",
-             "uuid::Uuid::from_bytes(session.database_id()?).to_string()",
-             "uuid::Uuid::from_bytes(host.node().database_id(database)?).to_string()"),
+             "let database_id = session.database_id()?;",
+             "let database_id = host.node().database_id(database)?;"),
+            ("pgwire checks installation through the admitted session",
+             "uuid::Uuid::from_bytes(database_id).to_string()",
+             "uuid::Uuid::from_bytes([0; 16]).to_string()"),
             ("flight resolves a new session through its authenticated principal and matching peer placement",
              ".resolve_and_check(&caller.principal, name, Right::Read, &self.0.cancellation)",
              ".catalog().database(name)"),
