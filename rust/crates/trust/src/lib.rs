@@ -1,4 +1,5 @@
 pub mod access;
+pub mod actor;
 pub mod admin;
 pub mod authorization;
 pub mod capability;

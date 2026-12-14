@@ -49,7 +49,7 @@ impl ReceiptBirthOwner {
             return Err(not_admitted());
         }
         rtdb_tx::ledger::RetryKey::validate_client(&self.issued_key)?;
-        let owner = rtdb_trust::receipt_namespace::key_owner(&self.actor);
+        let owner = rtdb_trust::actor::digest(rtdb_trust::actor::Purpose::ReceiptOwner, &self.actor);
         ControlFamily::PrincipalReceiptBirth.key(cell.as_str(), &[&hex_bytes(&owner), &hex_bytes(&self.issued_key)])
     }
 }

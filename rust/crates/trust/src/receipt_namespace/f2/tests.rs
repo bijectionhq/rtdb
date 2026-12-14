@@ -16,7 +16,7 @@ fn configured_candidate_binds_authority_and_original_birth() {
         ExactBirth { cell: &realm, pool: &pool, database, key },
     );
     let first = f2(ConfiguredSource::Grant([3; 32]), epoch, [1; 16], &[0xff, 0]).unwrap();
-    assert_eq!(hex_bytes(first.as_bytes()), "c488d1d2e8b4427230cf56454d363af8b7d221277595dbc672ec4cf809f675ab");
+    assert_eq!(hex_bytes(first.as_bytes()), "b7c85746ceda57d8f23d2315cb3f2b5ad7d6ecae0596cfa1314a1ea880f409e7");
     assert_ne!(first, f2(ConfiguredSource::Grant([4; 32]), epoch, [1; 16], &[0xff, 0]).unwrap());
     assert_ne!(first, f2(ConfiguredSource::DevelopmentRule([3; 32]), epoch, [1; 16], &[0xff, 0]).unwrap());
     assert_ne!(first, f2(ConfiguredSource::Grant([3; 32]), NonZeroU64::new(3).unwrap(), [1; 16], &[0xff, 0]).unwrap());

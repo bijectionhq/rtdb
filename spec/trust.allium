@@ -210,6 +210,8 @@ rule RetireTokenKeyGeneration {
 -- The successor F2 candidate commits the authority epoch, deployment realm, exact authority lineage, stable actor, exact database and birth, and canonical raw grant coverage.
 -- A configured grant and a development rule use distinct authority tags, and a chain includes the issuing root and its authenticated stable member key.
 -- Local realm and exact OIDC issuer distinguish accounts with the same subject, including accounts carried by a capability.
+-- Receipt ownership, F2 candidates and terminal revocations share one canonical actor encoding and use distinct purpose prefixes.
+-- Local, OIDC and key identities keep their independent type tags and bind the local realm, exact issuer or key cell.
 -- A different raw write label set produces a different candidate, while verb, demanded rights, and reader projection are absent from its derivation.
 -- The settlement owner uses a candidate only after establishing complete absence of a stable original binding, and the candidate supplies no permission to order.
 -- The configured single-root mode grants its built-in local account access independently of user-list and OIDC grants.

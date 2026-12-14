@@ -1,23 +1,38 @@
 {
-  "requires": ["receipt-namespace-encoding"],
+  "requires": [
+    "receipt-namespace-encoding"
+  ],
   "checks": [
     {
-      "paths": ["rust/crates/trust/src/receipt_namespace/f2.rs"],
+      "paths": [
+        "rust/crates/trust/src/receipt_namespace/f2.rs"
+      ],
       "require": {
         "the capability candidate checks the exact birth and both pool facts": "(?s)let target = AccessTarget::Database \\{\\s*id: birth\\.database, birth_key: birth\\.key, labels: capability\\.label_coverage\\(\\),\\s*\\};\\s*if capability\\.cell\\(\\) != birth\\.cell \\|\\| capability\\.pool\\(\\) != birth\\.pool\\s*\\|\\| !capability\\.leaf\\(\\)\\.pool_ceiling\\.admits\\(birth\\.pool\\) \\|\\| !capability\\.coverage\\(\\)\\.admits\\(target\\)",
         "F2 capability authority binds the stable key and the full signed root coordinate": "(?s)let stable_key = capability\\.tenant_member_key\\(\\)\\.unwrap_or_else\\(\\|\\| capability\\.subject_key\\(\\)\\);.*?source\\.array\\(3\\).*?e\\.bytes\\(&stable_key\\).*?encode_root_ref\\(&mut source, capability\\.root\\(\\)\\)",
         "F2 candidates use raw grant coverage": "(?s)encode_pool_ceiling\\(&mut coverage, &capability\\.leaf\\(\\)\\.pool_ceiling\\).*?encode_coverage\\(&mut coverage, capability\\.coverage\\(\\)\\).*?candidate_for_configured\\(.*?encode_label_coverage\\(&mut coverage, raw_labels\\)",
-        "the account encoding distinguishes local realm and exact OIDC issuer": "(?s)fn account_digest.*?Account::Local \\{ realm, subject \\} => \\(0, realm\\.as_str\\(\\), \\*subject\\),.*?Account::Oidc \\{ issuer, subject \\} => \\(1, \\*issuer, \\*subject\\),.*?e\\.str\\(authority\\).*?e\\.str\\(subject\\)",
-        "the hashed address uses the compiled epoch and exact birth preimage": "(?s)let realm = digest\\(b\"realm\", birth\\.cell\\.as_str\\(\\)\\.as_bytes\\(\\)\\);.*?let authority = digest\\(b\"authority\", &source\\);.*?let raw = digest\\(b\"coverage\", &coverage\\);.*?let encoded = preimage::encode\\(epoch\\.get\\(\\), &realm, &authority, &actor, &birth\\.database, &raw, birth\\.key\\);\\s*ReceiptNamespace\\(Sha256::digest\\(encoded\\)\\.into\\(\\)\\)"
+        "the hashed address uses the compiled epoch and exact birth preimage": "(?s)let realm = digest\\(b\"realm\", birth\\.cell\\.as_str\\(\\)\\.as_bytes\\(\\)\\);.*?let authority = digest\\(b\"authority\", &source\\);.*?let raw = digest\\(b\"coverage\", &coverage\\);.*?let encoded = preimage::encode\\(epoch\\.get\\(\\), &realm, &authority, &actor, &birth\\.database, &raw, birth\\.key\\);\\s*ReceiptNamespace\\(Sha256::digest\\(encoded\\)\\.into\\(\\)\\)",
+        "both candidate sources use the common canonical actor digest": "(?s)let actor = actor::digest\\(Purpose::ReceiptCandidate, &actor\\);.*?let actor = actor::digest\\(Purpose::ReceiptCandidate, &account\\.selector\\(\\)\\);"
       },
       "forbid": {
         "candidate derivation cannot take a verb or use projected authority": "RightSet|ReaderScope|reader_scope\\(|DecisionVisibility|\\bVerb\\b"
       }
     },
     {
-      "paths": ["rust/crates/trust/src/capability.rs"],
+      "paths": [
+        "rust/crates/trust/src/capability.rs"
+      ],
       "require": {
         "the canonical coverage encoder commits raw write labels separately": "(?s)fn encode_label_coverage.*?encoder\\.array\\(scope\\.read\\.len\\(\\) as u64\\)\\?;\\s*for label in &scope\\.read \\{\\s*encoder\\.bytes\\(label\\)\\?;\\s*\\}\\s*encoder\\.array\\(scope\\.write\\.len\\(\\) as u64\\)\\?;\\s*for label in &scope\\.write \\{\\s*encoder\\.bytes\\(label\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/actor.rs"
+      ],
+      "require": {
+        "the account encoding distinguishes local realm and exact OIDC issuer": "(?s)TenantSelector::Local \\{ realm, subject \\} => \\{\\s*hash\\.update\\(\\[0\\]\\);\\s*text\\(&mut hash, realm\\.as_str\\(\\)\\);\\s*text\\(&mut hash, subject\\);\\s*\\}.*?TenantSelector::Oidc \\{ issuer, subject \\} => \\{\\s*hash\\.update\\(\\[1\\]\\);\\s*text\\(&mut hash, issuer\\);\\s*text\\(&mut hash, subject\\);\\s*\\}.*?TenantSelector::CapabilityKey \\{ cell, key_digest \\} => \\{\\s*hash\\.update\\(\\[2\\]\\);\\s*text\\(&mut hash, cell\\.as_str\\(\\)\\);\\s*hash\\.update\\(key_digest\\);",
+        "actor digest purposes have distinct domain prefixes": "(?s)Purpose::ReceiptOwner => b\"rtdb\\.auth/receipt-key-owner/v1\\\\0\",\\s*Purpose::ReceiptCandidate => b\"rtdb\\.authz/receipt-actor/v1\\\\0\",\\s*Purpose::TerminalRevocation => b\"rtdb\\.authz/terminal-actor/v1\\\\0\",\\s*\\};\\s*let mut hash = Sha256::new_with_prefix\\(domain\\);"
       }
     }
   ]

@@ -1,10 +1,11 @@
 use std::num::NonZeroU64;
 
 use minicbor::Encoder;
-use rtdb_value::{error::Result, names::{CellName, PoolName}};
+use rtdb_value::{error::Result, names::{CellName, PoolName}, tenant::TenantSelector};
 use sha2::{Digest, Sha256};
 
 use crate::{
+    actor::{self, Purpose},
     capability::{AccessTarget, LabelCoverage, encode_coverage, encode_label_coverage, encode_pool_ceiling, encode_root_ref},
     trust_roots::{AdmittedCapability, invalid_grant},
 };
@@ -60,7 +61,11 @@ pub fn candidate_for_capability(
     build(encode_pool_ceiling(&mut coverage, &capability.leaf().pool_ceiling));
     build(encode_coverage(&mut coverage, capability.coverage()));
 
-    let actor = account.map_or_else(|| digest(b"key", &stable_key), |account| account_digest(&account));
+    let actor = account.map_or_else(
+        || TenantSelector::CapabilityKey { cell: capability.cell().clone(), key_digest: stable_key },
+        Account::selector,
+    );
+    let actor = actor::digest(Purpose::ReceiptCandidate, &actor);
     Ok(address(epoch, birth, actor, source.into_writer(), coverage.into_writer()))
 }
 
@@ -80,7 +85,8 @@ pub fn candidate_for_configured(
     let mut coverage = Encoder::new(Vec::new());
     build(coverage.array(2).and_then(|e| e.u8(0)));
     build(encode_label_coverage(&mut coverage, raw_labels));
-    Ok(address(epoch, birth, account_digest(&account), origin.into_writer(), coverage.into_writer()))
+    let actor = actor::digest(Purpose::ReceiptCandidate, &account.selector());
+    Ok(address(epoch, birth, actor, origin.into_writer(), coverage.into_writer()))
 }
 
 fn check_birth(birth: &ExactBirth<'_>, account: Option<&Account<'_>>) -> Result<()> {
@@ -95,14 +101,13 @@ fn check_birth(birth: &ExactBirth<'_>, account: Option<&Account<'_>>) -> Result<
     Ok(())
 }
 
-fn account_digest(account: &Account<'_>) -> [u8; 32] {
-    let mut encoded = Encoder::new(Vec::new());
-    let (kind, authority, subject) = match account {
-        Account::Local { realm, subject } => (0, realm.as_str(), *subject),
-        Account::Oidc { issuer, subject } => (1, *issuer, *subject),
-    };
-    build(encoded.array(3).and_then(|e| e.u8(kind)).and_then(|e| e.str(authority)).and_then(|e| e.str(subject)));
-    digest(b"account", &encoded.into_writer())
+impl Account<'_> {
+    fn selector(self) -> TenantSelector {
+        match self {
+            Self::Local { realm, subject } => TenantSelector::Local { realm: realm.clone(), subject: subject.to_owned() },
+            Self::Oidc { issuer, subject } => TenantSelector::Oidc { issuer: issuer.to_owned(), subject: subject.to_owned() },
+        }
+    }
 }
 
 fn address(epoch: NonZeroU64, birth: ExactBirth<'_>, actor: [u8; 32], source: Vec<u8>, coverage: Vec<u8>) -> ReceiptNamespace {
