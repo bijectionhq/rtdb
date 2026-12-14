@@ -168,8 +168,13 @@ impl SegmentCompactor {
                 // Older Arrow metadata descriptors can omit the length.
                 None => self.store.head(&meta_key).await?.size,
             };
-            let data = PrimaryData::cached(&self.store, &data_key, data_object.as_ref(), spill,
-                data_size, &self.memory, retained_data, cancellation).await?;
+            let data = if tokio::runtime::Handle::current().runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
+                PrimaryData::stored(&self.store, &data_key, data_object.as_ref(), spill,
+                    data_size, &self.memory, retained_data, cancellation).await?
+            } else {
+                PrimaryData::cached(&self.store, &data_key, data_object.as_ref(), spill,
+                    data_size, &self.memory, retained_data, cancellation).await?
+            };
             metadata.push(open_metadata(&self.store, &meta_key, Some(&metadata_object), spill,
                 metadata_size, &self.memory, retained_metadata, cancellation, None).await?);
             let data = data.read(&self.memory, cancellation, Ok)?;

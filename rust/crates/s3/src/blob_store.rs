@@ -79,7 +79,7 @@ impl ProvideCredentials for PortCredentialsProvider {
             let resolved = port
                 .credential()
                 .await
-                .map_err(|error| CredentialsError::provider_error(error.to_string()))?;
+                .map_err(CredentialsError::provider_error)?;
             let expiry = resolved.expires_at.map(|wt| {
                 UNIX_EPOCH + Duration::from_micros(wt.as_micros().max(0) as u64)
             });
@@ -311,106 +311,118 @@ async fn open_probed(
         .as_deref()
         .filter(|r| !r.is_empty())
         .ok_or_else(|| Error::probe_refused("s3", "S3 region must be explicitly configured (no us-east-1 default)"))?;
-    let client = build_sdk_client(config, http.clone(), initial_region, endpoint.as_ref(), Arc::clone(&credentials));
+    let config_owned = config.clone();
+    let initial_region_owned = initial_region.to_owned();
+    let endpoint_for_probe = endpoint.clone();
+    let io_probe = Arc::clone(&io);
+    let (client, probed_region, is_versioned, versioning_observed, has_retention, holds_observed, stage_expiry) =
+        io_probe
+            .run_async(&ReadContext::foreground(), async move {
+                let config = &config_owned;
+                let initial_region = initial_region_owned.as_str();
+                let client = build_sdk_client(config, http.clone(), initial_region, endpoint_for_probe.as_ref(), Arc::clone(&credentials));
 
-    // Probe 1: HeadBucket — confirm bucket exists and discover exact bucket region.
-    let head = client.head_bucket().bucket(&config.bucket).send().await.map_err(|error| {
-        Error::probe_refused("s3", format!("HeadBucket failed for {}: {}", config.bucket, describe_sdk_error(&error)))
-    })?;
-    let probed_region = head
-        .bucket_region()
-        .filter(|r| !r.is_empty())
-        .unwrap_or(initial_region)
-        .to_owned();
-    let client = if probed_region != initial_region {
-        build_sdk_client(config, http, &probed_region, endpoint.as_ref(), credentials)
-    } else {
-        client
-    };
+                // Probe 1: HeadBucket — confirm bucket exists and discover exact bucket region.
+                let head = client.head_bucket().bucket(&config.bucket).send().await.map_err(|error| {
+                    Error::probe_refused("s3", format!("HeadBucket failed for {}: {}", config.bucket, describe_sdk_error(&error)))
+                })?;
+                let probed_region = head
+                    .bucket_region()
+                    .filter(|r| !r.is_empty())
+                    .unwrap_or(initial_region)
+                    .to_owned();
+                let client = if probed_region != initial_region {
+                    build_sdk_client(config, http, &probed_region, endpoint_for_probe.as_ref(), credentials)
+                } else {
+                    client
+                };
 
-    // Probe 2: GetBucketVersioning — establish Versioning dimension.
-    let versioning_out = client
-        .get_bucket_versioning()
-        .bucket(&config.bucket)
-        .send()
-        .await
-        .map_err(|error| {
-            Error::probe_refused(
-                "s3",
-                format!("GetBucketVersioning failed for {}: {}", config.bucket, describe_sdk_error(&error)),
-            )
-        })?;
-    let is_versioned = versioning_out.status() == Some(&BucketVersioningStatus::Enabled);
-    let versioning_observed = match versioning_out.status() {
-        Some(status) => format!("s3:versioning:{}", status.as_str()),
-        None => "s3:versioning:never-enabled".to_owned(),
-    };
+                // Probe 2: GetBucketVersioning — establish Versioning dimension.
+                let versioning_out = client
+                    .get_bucket_versioning()
+                    .bucket(&config.bucket)
+                    .send()
+                    .await
+                    .map_err(|error| {
+                        Error::probe_refused(
+                            "s3",
+                            format!("GetBucketVersioning failed for {}: {}", config.bucket, describe_sdk_error(&error)),
+                        )
+                    })?;
+                let is_versioned = versioning_out.status() == Some(&BucketVersioningStatus::Enabled);
+                let versioning_observed = match versioning_out.status() {
+                    Some(status) => format!("s3:versioning:{}", status.as_str()),
+                    None => "s3:versioning:never-enabled".to_owned(),
+                };
 
-    // Probe 3: GetObjectLockConfiguration — establish Holds dimension.
-    let (has_retention, holds_observed) = match client
-        .get_object_lock_configuration()
-        .bucket(&config.bucket)
-        .send()
-        .await
-    {
-        Ok(out) => {
-            let enabled = out
-                .object_lock_configuration()
-                .and_then(|c| c.object_lock_enabled())
-                == Some(&ObjectLockEnabled::Enabled);
-            (enabled, if enabled { "s3:object-lock:enabled".into() } else { "s3:object-lock:disabled".into() })
-        }
-        Err(error)
-            if error.as_service_error().and_then(ProvideErrorMetadata::code)
-                == Some("ObjectLockConfigurationNotFoundError")
-                || error.raw_response().map(|r| r.status().as_u16()) == Some(404) =>
-        {
-            (false, "s3:object-lock:not-configured".into())
-        }
-        Err(error) => {
-            return Err(Error::probe_refused(
-                "s3",
-                format!("GetObjectLockConfiguration failed for {}: {}", config.bucket, describe_sdk_error(&error)),
-            ));
-        }
-    };
+                // Probe 3: GetObjectLockConfiguration — establish Holds dimension.
+                let (has_retention, holds_observed) = match client
+                    .get_object_lock_configuration()
+                    .bucket(&config.bucket)
+                    .send()
+                    .await
+                {
+                    Ok(out) => {
+                        let enabled = out
+                            .object_lock_configuration()
+                            .and_then(|c| c.object_lock_enabled())
+                            == Some(&ObjectLockEnabled::Enabled);
+                        (enabled, if enabled { "s3:object-lock:enabled".into() } else { "s3:object-lock:disabled".into() })
+                    }
+                    Err(error)
+                        if error.as_service_error().and_then(ProvideErrorMetadata::code)
+                            == Some("ObjectLockConfigurationNotFoundError")
+                            || error.raw_response().map(|r| r.status().as_u16()) == Some(404) =>
+                    {
+                        (false, "s3:object-lock:not-configured".into())
+                    }
+                    Err(error) => {
+                        return Err(Error::probe_refused(
+                            "s3",
+                            format!("GetObjectLockConfiguration failed for {}: {}", config.bucket, describe_sdk_error(&error)),
+                        ));
+                    }
+                };
 
-    // Probe 4: GetBucketLifecycleConfiguration — require AbortIncompleteMultipartUpload expiry (Pass L §3.1).
-    let lifecycle = client
-        .get_bucket_lifecycle_configuration()
-        .bucket(&config.bucket)
-        .send()
-        .await
-        .map_err(|error| {
-            Error::probe_refused(
-                "s3",
-                format!(
-                    "GetBucketLifecycleConfiguration failed (AbortIncompleteMultipartUpload rule required): {}",
-                    describe_sdk_error(&error)
-                ),
-            )
-        })?;
-    let max_abort_days = lifecycle
-        .rules()
-        .iter()
-        .filter(|rule| rule.status() == &ExpirationStatus::Enabled)
-        .filter_map(|rule| rule.abort_incomplete_multipart_upload())
-        .filter_map(|abort| abort.days_after_initiation())
-        .filter(|days| *days > 0)
-        .max()
-        .ok_or_else(|| {
-            Error::probe_refused(
-                "s3",
-                format!(
-                    "bucket {} has no enabled AbortIncompleteMultipartUpload lifecycle rule",
-                    config.bucket
-                ),
-            )
-        })?;
-    let stage_expiry = StageExpiry {
-        observed: format!("s3:abort-incomplete-multipart:{max_abort_days}d"),
-        max_age: Duration::from_secs(max_abort_days as u64 * 86_400),
-    };
+                // Probe 4: GetBucketLifecycleConfiguration — require AbortIncompleteMultipartUpload expiry (Pass L §3.1).
+                let lifecycle = client
+                    .get_bucket_lifecycle_configuration()
+                    .bucket(&config.bucket)
+                    .send()
+                    .await
+                    .map_err(|error| {
+                        Error::probe_refused(
+                            "s3",
+                            format!(
+                                "GetBucketLifecycleConfiguration failed (AbortIncompleteMultipartUpload rule required): {}",
+                                describe_sdk_error(&error)
+                            ),
+                        )
+                    })?;
+                let max_abort_days = lifecycle
+                    .rules()
+                    .iter()
+                    .filter(|rule| rule.status() == &ExpirationStatus::Enabled)
+                    .filter_map(|rule| rule.abort_incomplete_multipart_upload())
+                    .filter_map(|abort| abort.days_after_initiation())
+                    .filter(|days| *days > 0)
+                    .max()
+                    .ok_or_else(|| {
+                        Error::probe_refused(
+                            "s3",
+                            format!(
+                                "bucket {} has no enabled AbortIncompleteMultipartUpload lifecycle rule",
+                                config.bucket
+                            ),
+                        )
+                    })?;
+                let stage_expiry = StageExpiry {
+                    observed: format!("s3:abort-incomplete-multipart:{max_abort_days}d"),
+                    max_age: Duration::from_secs(max_abort_days as u64 * 86_400),
+                };
+                Ok((client, probed_region, is_versioned, versioning_observed, has_retention, holds_observed, stage_expiry))
+            })
+            .await?;
 
     let endpoint_str = endpoint.map(|u| u.to_string());
     let ns_text = match &endpoint_str {
@@ -467,14 +479,35 @@ fn map_sdk_error<E: ProvideErrorMetadata + StdError + 'static>(key: &ObjectKey, 
     let status = sdk_status(&error);
     let code = error.as_service_error().and_then(ProvideErrorMetadata::code);
     let mut source = error.source();
+    let mut saw_credentials = None;
     while let Some(cause) = source {
-        if cause.is::<CredentialsError>() {
-            return Error::PermissionDenied {
-                key: key.to_string(),
-                message: "S3 credential resolution failed".into(),
+        if let Some(anomaly) = cause.downcast_ref::<rtdb_value::error::Anomaly>() {
+            return match anomaly.category() {
+                rtdb_value::error::AnomalyCategory::Unavailable
+                | rtdb_value::error::AnomalyCategory::Busy
+                | rtdb_value::error::AnomalyCategory::Interrupted => Error::Remote {
+                    key: key.to_string(),
+                    message: anomaly.to_string(),
+                },
+                _ => Error::PermissionDenied {
+                    key: key.to_string(),
+                    message: anomaly.to_string(),
+                },
             };
         }
+        if let Some(credentials) = cause.downcast_ref::<CredentialsError>() {
+            if matches!(credentials, CredentialsError::ProviderTimedOut(_)) {
+                return Error::Remote {
+                    key: key.to_string(),
+                    message: describe_sdk_error(&error),
+                };
+            }
+            saw_credentials = Some(credentials.to_string());
+        }
         source = cause.source();
+    }
+    if let Some(message) = saw_credentials {
+        return Error::PermissionDenied { key: key.to_string(), message };
     }
     match (status, code) {
         (Some(401 | 403), _)

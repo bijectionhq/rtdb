@@ -292,7 +292,7 @@ pub struct PlaintextCache {
 
 impl PlaintextCache {
     /// The cache `config` describes, or `None` with a warning where it may not run: core dumps cannot be turned off,
-    /// or its budget cannot be locked against paging and the swap is not declared encrypted. A spill directory is
+    /// or a page cannot be locked against paging and the swap is not declared encrypted. A spill directory is
     /// emptied, since whatever a previous process left there is sealed under a key that died with it.
     pub(crate) fn enable(config: &PlaintextCacheConfig, memory: Arc<MemoryBudget>, lock: Arc<dyn PageLock>) -> Result<Option<Arc<Self>>> {
         if let Err(error) = disable_core_dumps() {
