@@ -87,7 +87,8 @@ async fn a_parent_read_grant_cannot_open_the_childs_fork_filter() {
 
 #[tokio::test]
 async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasure() {
-    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, durable_roots::{ColdImage, put_birth_root, recovery::Won}};
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, durable_roots::{ColdImage, put_birth_root}};
+    use rtdb_writer::recovery::Won;
     use crate::cell::test_support::hosted_cell::HostedCell;
     use {rtdb_history::fork_filter::ForkFilter, rtdb_value::{coord::TimedCut as Cut, timestamp::Timestamp}};
 
@@ -288,7 +289,8 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
 async fn private_restore_retry() {
     use logkeeper::{Condition, RegisterError, Objects, Tag};
     use logkeeper_contract::{BoxFuture, HeadVersion, Refusal};
-    use rtdb_fold_persisted::durable_roots::{ColdImage, recovery::Won};
+    use rtdb_fold_persisted::durable_roots::ColdImage;
+    use rtdb_writer::recovery::Won;
     use rtdb_log::{DatabaseLog, scoped_head::decode_head_record};
     use rtdb_value::coord::TerminalCut;
     use crate::cell::test_support::hosted_cell::HostedCell;

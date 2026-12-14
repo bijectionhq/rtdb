@@ -4477,7 +4477,8 @@ async fn a_renewed_feed_hold_survives_floor_advancement_past_its_original_expiry
 async fn writer_handle_exposes_metadata_progress_callback_and_lifecycle_controls() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use logkeeper_contract::{Head, Heads as _, Next, Sealed};
-    use rtdb_fold_persisted::durable_roots::{ColdImage, recovery::Won};
+    use rtdb_fold_persisted::durable_roots::ColdImage;
+    use crate::recovery::Won;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;

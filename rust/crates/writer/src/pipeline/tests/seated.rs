@@ -16,7 +16,7 @@ use rtdb_log::log_address::db_ref;
 use rtdb_value::error::{AnomalyCategory, Kind};
 
 use super::*;
-use rtdb_fold_persisted::durable_roots::recovery::Won;
+use crate::recovery::Won;
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use crate::pipeline::ColdParked;
 

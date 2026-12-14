@@ -13,7 +13,8 @@ use rtdb_log::{CellLimits, DatabaseLog, checked_head, log_anomaly, memory::Keepe
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, recovery::Won};
+use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot};
+use crate::recovery::Won;
 use crate::{DatabaseOpener, pipeline::WriterCore};
 
 /// The node that only reads the register: it seals nothing, so its key is never a segment's writer.

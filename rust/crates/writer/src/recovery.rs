@@ -8,7 +8,7 @@ use logkeeper_contract::{
 use rtdb_log::{DatabaseLog, log_anomaly, write_anomaly, segment_continuity::SegmentContinuation};
 use rtdb_value::error::{Anomaly, Result};
 
-use super::ColdImage;
+use rtdb_fold_persisted::durable_roots::{ColdImage, newest_checkpoint_in, newest_object_through};
 
 /// A `Hot` head this node's CAS installed, with the capability to write its segment that the seal returned: the one
 /// writer that appends to it.
@@ -61,7 +61,7 @@ pub async fn walk_through(
 ) -> Result<(ColdImage, Vec<SegmentRef>)> {
     let reads = log.segments.as_ref();
     let verifier = log.verifier.as_ref();
-    let newest = super::newest_object_through(store, log.database(), through).await?;
+    let newest = newest_object_through(store, log.database(), through).await?;
     let mut tail = Vec::new();
     let mut segment = current.clone();
     let root = loop {
@@ -69,7 +69,7 @@ pub async fn walk_through(
         match (&segment.genesis.predecessor, covering) {
             (predecessor, Some(image)) => {
                 if names(predecessor, image).is_some_and(|named| !named) {
-                    return Err(Anomaly::from_code(crate::errors::ROOT_MISMATCH, "The root object is not the root the genesis continues"));
+                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The root object is not the root the genesis continues"));
                 }
                 // The segments below the one this walk stops at are covered by the root but still in the head
                 // chain. Each an earlier writer has not dropped (its K_S live, so its genesis and records still read)
@@ -132,7 +132,7 @@ impl Withdrawn {
     /// capability, handing over `checkpoint`, the newest one a root object carries in that segment, and returns the
     /// `Won` a fresh database opens with.
     pub async fn reseal(self, store: &UnitStore) -> std::result::Result<Won, ResealRefused> {
-        let checkpoint = match super::newest_checkpoint_in(store, self.log.database(), self.writer.segment().id).await {
+        let checkpoint = match newest_checkpoint_in(store, self.log.database(), self.writer.segment().id).await {
             Ok(checkpoint) => checkpoint,
             Err(anomaly) => return Err(ResealRefused { anomaly, withdrawn: Some(self) }),
         };
@@ -179,68 +179,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn offset_head_and_loss_births_record_the_checkpoint_version() {
-        use crate::durable_roots::{ColdRoot, ForkCut, ForkRoot, RootBasis, RootRef, publication, put_birth_root};
-        use rtdb_lineage::lineage;
-        use rtdb_reclaim_ledger::collection::CollectionRecords;
-        use rtdb_value::{coord::Version, timestamp::Timestamp};
-
-        let [parent, child, successor] = [1, 2, 3].map(Uuid::from_u128);
-        let world = MemoryLog::world(Duration::from_millis(50));
-        let verifier = world.lock().unwrap().identities();
-        let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
-        let handle = Arc::new(MemoryLog::handle(
-            &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
-        ));
-        let log = PoolLog::over(handle, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(parent);
-        let store = rtdb_unit_store::memory::writer();
-        let window = crate::meta::DEFAULT_HISTORY_WINDOW;
-        let empty = ColdImage::empty(window).unwrap();
-        put_birth_root(store.as_ref(), parent, &empty, None).await.unwrap();
-        let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, empty.root)).await.unwrap();
-        let (_, writer) = wake_as(&log, created.version).await;
-        let physical = Lsn(7);
-        let version = Version(47);
-        writer.send(Lsn(1), (0..physical.0).map(|_| Record::plain(Bytes::from_static(b"record"), [0; 32])).collect())
-            .unwrap().await.unwrap();
-        let published = rtdb_catalog::publish::RootPublish {
-            frontier: version, through: rtdb_value::coord::Lsn(physical.0), root: [3; 32],
-            codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
-            reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
-        };
-        let root = RootRef { root_publish: published, through: physical, last_masking: Lsn(0), depth: 0 };
-        let bytes = ColdRoot::Root(root.clone()).encode().unwrap();
-        let checkpoint = writer.checkpoint(physical, logkeeper_contract::root_digest(&bytes), Lsn(0)).unwrap();
-        publication::put_root(store.as_ref(), parent, 1, &root, checkpoint.clone()).await.unwrap();
-        CollectionRecords::new(store.as_ref()).write_root_register(parent, 1, [(physical.0, [3; 32])], None).await.unwrap();
-        let registered = crate::durable_roots::retained::RegisteredRetainedRoot::require(
-            store.as_ref(), parent, physical, [3; 32],
-        ).await.unwrap();
-        let mut wrong = checkpoint.clone();
-        wrong.root = [4; 32];
-        assert_eq!(registered.open_checkpoint_basis(store.as_ref(), &wrong).await.unwrap_err().code, crate::errors::BASIS_RETIRED);
-        let fork = ForkRoot {
-            parent, at: physical.0, root: [3; 32], cut: ForkCut::Head,
-            depth: 1, window, birth_time: Timestamp(120), filtered: None, shared: None,
-            custody_edep: None,
-        };
-        let basis = RootBasis::Fork { parent: Box::new(checkpoint), cap: physical };
-        let head = ColdImage::of(&ColdRoot::Fork(fork.clone()), basis.clone()).unwrap();
-        put_birth_root(store.as_ref(), child, &head, None).await.unwrap();
-        assert_eq!(lineage::child_birth(store.as_ref(), parent, child).await.unwrap(),
-            lineage::ChildBirth::Forked { at: version.0, as_of: None });
-        let loss = ColdImage::of(&ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost: parent }, ..fork }), basis).unwrap();
-        put_birth_root(store.as_ref(), successor, &loss, None).await.unwrap();
-        assert_eq!(lineage::lineage(store.as_ref(), successor).await.unwrap().born_of.unwrap().source_through, version.0);
-
-        CollectionRecords::new(store.as_ref()).write_root_register(parent, 1, [(8, [4; 32])], None).await.unwrap();
-        put_birth_root(store.as_ref(), child, &head, None).await.unwrap();
-        put_birth_root(store.as_ref(), successor, &loss, None).await.unwrap();
-        let fresh = Uuid::from_u128(4);
-        assert_eq!(put_birth_root(store.as_ref(), fresh, &head, None).await.unwrap_err().code, crate::errors::BASIS_RETIRED);
-    }
-
-    #[tokio::test]
     async fn fold_recovery_refuses_a_continuation_without_a_quorum_fence() {
         let db = Uuid::from_u128(1);
         let world = MemoryLog::world(Duration::from_millis(50));
@@ -251,8 +189,8 @@ mod tests {
         ));
         let log = PoolLog::over(handle, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(db);
         let store = rtdb_unit_store::memory::writer();
-        let birth = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW).unwrap();
-        crate::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
+        let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+        rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
         let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
         let (previous, writer) = wake_as(&log, created.version).await;
         writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"record"), [0; 32])]).unwrap().await.unwrap();

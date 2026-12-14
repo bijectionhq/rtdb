@@ -32,7 +32,6 @@ pub const FORK_PAST_PIN: Code = Code::new("rtdb/fork-past-pin", Kind::Fault(Faul
 pub const FORK_PAST_ROOT: Code = Code::new("rtdb/fork-past-root", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FORK_POSITION: Code = Code::new("rtdb/fork-position", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FUTURE_READ_BASIS: Code = Code::new("rtdb.index/future-read-basis", Kind::Incorrect(IncorrectKind::Invalid));
-pub const GENESIS_MISSING: Code = Code::new("rtdb/genesis-missing", Kind::Fault(FaultKind::Internal));
 pub const GROUP_COUNT: Code = Code::new("rtdb/group-count", Kind::Fault(FaultKind::Internal));
 pub const GROUP_COUNT_FULL: Code = Code::new("rtdb/group-count-full", Kind::Busy(BusyKind::Busy));
 pub const GROUP_COUNT_ROW: Code = Code::new("rtdb/group-count-row", Kind::Fault(FaultKind::Internal));
@@ -72,7 +71,6 @@ pub const PLACEMENT_INVALID: Code = Code::new("rtdb.shard/placement-invalid", Ki
 pub const FOLD_MISMATCH: Code = Code::new("rtdb.shard/fold-mismatch", Kind::Fault(FaultKind::Internal));
 pub const PLACEMENT_LOCALITY: Code =
     Code::new(rtdb_value::id::PLACEMENT_LOCALITY, Kind::Incorrect(IncorrectKind::Invalid));
-pub const PREDECESSOR_UNSIGNED: Code = Code::new("rtdb/predecessor-unsigned", Kind::Fault(FaultKind::Internal));
 pub const PUBLISH_BEFORE_RESTORE: Code =
     Code::new("rtdb/publish-before-restore", Kind::Incorrect(IncorrectKind::Invalid));
 pub const PURGE_RETENTION: Code = Code::new("rtdb.store/purge-retention", Kind::Conflict(ConflictKind::Conflict));
@@ -104,7 +102,6 @@ pub const ROOT_FETCH_UNAVAILABLE: Code =
 pub const ROOT_FORMAT: Code = Code::new("rtdb/root-format", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const ROOT_MALFORMED: Code = Code::new("rtdb/root-malformed", Kind::Fault(FaultKind::Internal));
 pub const ROOT_MISMATCH: Code = Code::new("rtdb/root-mismatch", Kind::Fault(FaultKind::Internal));
-pub const ROOT_MISSING: Code = Code::new("rtdb/root-missing", Kind::Fault(FaultKind::Internal));
 pub const ROOT_NAME: Code = Code::new("rtdb.catalog/root-name", Kind::Incorrect(IncorrectKind::Invalid));
 pub const RTDB_HISTORY_WINDOW: Code = Code::new("rtdb/history-window", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SCAN_LIMIT: Code = Code::new("rtdb/scan-limit", Kind::Fault(FaultKind::Internal));

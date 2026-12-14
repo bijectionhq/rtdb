@@ -13,7 +13,8 @@ use rtdb_log::{CellLimits, DatabaseLog, checked_head, log_anomaly, memory::Keepe
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, recovery::Won};
+use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot};
+use rtdb_writer::recovery::Won;
 use rtdb_writer::{DatabaseOpener, WriterHandle};
 use tokio::sync::Notify;
 

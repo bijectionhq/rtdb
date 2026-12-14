@@ -35,3 +35,4 @@ pub use pipeline::restore::{BIRTH_EVIDENCE_MISSING, RecordedHeadRestore, Recorde
 pub mod record_protection;
 pub use record_protection::DomainRecordKeys;
 pub mod reclaim;
+pub mod recovery;

@@ -2,7 +2,8 @@
 //! CAS it won, and appends only to that head's segment.
 
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, recovery::{Withdrawn, Won, walk, walk_recorded}};
+use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot};
+use crate::recovery::{Withdrawn, Won, walk, walk_recorded};
 use std::sync::Arc;
 
 use logkeeper_contract::{
@@ -353,7 +354,7 @@ impl SeatLifecycle<'_> {
         let incomplete = || Anomaly::from_code(crate::errors::INCOMPLETE, "The ended member has no settled readable suffix");
         let segment = log.segment_holding_from(&head.value, through).await.map_err(rtdb_log::log_error)?
             .ok_or_else(incomplete)?;
-        let (image, tail) = rtdb_fold_persisted::durable_roots::recovery::walk_through(&log, store, &segment, Some(through)).await?;
+        let (image, tail) = crate::recovery::walk_through(&log, store, &segment, Some(through)).await?;
         let database = &mut *self.database;
         let root = image.decode()?;
         let state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;

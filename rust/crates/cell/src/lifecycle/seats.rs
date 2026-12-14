@@ -26,7 +26,8 @@ use logkeeper_contract::{
 };
 use crate::standing::errors::STANDING_STATE;
 use rtdb_fold_persisted::persisted::history::ForkFrom;
-use rtdb_fold_persisted::durable_roots::{ColdImage as RootImage, ColdRoot, recovery::{ResealRefused, Won}};
+use rtdb_fold_persisted::durable_roots::{ColdImage as RootImage, ColdRoot};
+use rtdb_writer::recovery::{ResealRefused, Won};
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_history::lineage::restore::RestoreScopeChange;
 use rtdb_log::fence_backed::FenceBacked;

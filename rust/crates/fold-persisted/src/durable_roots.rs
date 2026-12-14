@@ -19,7 +19,6 @@
 use rtdb_unit_store::unit_store::UnitStore;
 pub mod fetch;
 pub mod publication;
-pub mod recovery;
 pub mod retained;
 pub use fetch::{ParentLogs, ParentRoots, RootFetchOutcome, STORE_BOUND, SyncFetchFallback, fetch_from_store, fetched_cold_head};
 
@@ -672,7 +671,8 @@ pub async fn newest_object(store: &UnitStore, db: Uuid) -> Result<Option<ColdIma
     newest_object_through(store, db, None).await
 }
 
-async fn newest_object_through(store: &UnitStore, db: Uuid, through: Option<Lsn>) -> Result<Option<ColdImage>> {
+/// The newest root object of `db` at or below the log position `through`, or the newest of all without one.
+pub async fn newest_object_through(store: &UnitStore, db: Uuid, through: Option<Lsn>) -> Result<Option<ColdImage>> {
     let upper = through.map(|through| root_key(db, through)).transpose()?;
     let listed = store.list(Some(&ObjectKey::new(roots_prefix(db))?)).await?;
     let Some(newest) = listed.into_iter().map(|object| object.key)
@@ -1123,5 +1123,87 @@ mod tests {
             root_object(db, image.through).unwrap().write(store.as_ref(), image.object().encode().unwrap()).await.unwrap();
         }
         assert_eq!(newest_root(store.as_ref(), db).await.unwrap().map(|root| root.through), Some(Lsn(100)));
+    }
+
+    mod births {
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        use bytes::Bytes;
+        use logkeeper_contract::{CellId, Head, HeadVersion, Lsn, Next, NodeId, NoRoots, Record, Scope, Sealed, Versioned, Writer as LogWriter};
+        use logkeeper_testkit::MemoryLog;
+        use rtdb_log::{CellLimits, DatabaseLog, PoolLog};
+        use uuid::Uuid;
+
+        use super::*;
+
+        async fn wake_as(log: &DatabaseLog, expected: HeadVersion) -> (Versioned<Head>, Box<dyn LogWriter>) {
+            match log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, expected, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap() {
+                Sealed::Hot { head, writer } => (head, writer),
+                Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
+            }
+        }
+
+        #[tokio::test]
+        async fn offset_head_and_loss_births_record_the_checkpoint_version() {
+            use crate::durable_roots::{ColdRoot, ForkCut, ForkRoot, RootBasis, RootRef, publication, put_birth_root};
+            use rtdb_lineage::lineage;
+            use rtdb_reclaim_ledger::collection::CollectionRecords;
+            use rtdb_value::{coord::Version, timestamp::Timestamp};
+
+            let [parent, child, successor] = [1, 2, 3].map(Uuid::from_u128);
+            let world = MemoryLog::world(Duration::from_millis(50));
+            let verifier = world.lock().unwrap().identities();
+            let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+            let handle = Arc::new(MemoryLog::handle(
+                &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+            ));
+            let log = PoolLog::over(handle, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(parent);
+            let store = rtdb_unit_store::memory::writer();
+            let window = crate::meta::DEFAULT_HISTORY_WINDOW;
+            let empty = ColdImage::empty(window).unwrap();
+            put_birth_root(store.as_ref(), parent, &empty, None).await.unwrap();
+            let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, empty.root)).await.unwrap();
+            let (_, writer) = wake_as(&log, created.version).await;
+            let physical = Lsn(7);
+            let version = Version(47);
+            writer.send(Lsn(1), (0..physical.0).map(|_| Record::plain(Bytes::from_static(b"record"), [0; 32])).collect())
+                .unwrap().await.unwrap();
+            let published = rtdb_catalog::publish::RootPublish {
+                frontier: version, through: rtdb_value::coord::Lsn(physical.0), root: [3; 32],
+                codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
+                reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
+            };
+            let root = RootRef { root_publish: published, through: physical, last_masking: Lsn(0), depth: 0 };
+            let bytes = ColdRoot::Root(root.clone()).encode().unwrap();
+            let checkpoint = writer.checkpoint(physical, logkeeper_contract::root_digest(&bytes), Lsn(0)).unwrap();
+            publication::put_root(store.as_ref(), parent, 1, &root, checkpoint.clone()).await.unwrap();
+            CollectionRecords::new(store.as_ref()).write_root_register(parent, 1, [(physical.0, [3; 32])], None).await.unwrap();
+            let registered = crate::durable_roots::retained::RegisteredRetainedRoot::require(
+                store.as_ref(), parent, physical, [3; 32],
+            ).await.unwrap();
+            let mut wrong = checkpoint.clone();
+            wrong.root = [4; 32];
+            assert_eq!(registered.open_checkpoint_basis(store.as_ref(), &wrong).await.unwrap_err().code, crate::errors::BASIS_RETIRED);
+            let fork = ForkRoot {
+                parent, at: physical.0, root: [3; 32], cut: ForkCut::Head,
+                depth: 1, window, birth_time: Timestamp(120), filtered: None, shared: None,
+                custody_edep: None,
+            };
+            let basis = RootBasis::Fork { parent: Box::new(checkpoint), cap: physical };
+            let head = ColdImage::of(&ColdRoot::Fork(fork.clone()), basis.clone()).unwrap();
+            put_birth_root(store.as_ref(), child, &head, None).await.unwrap();
+            assert_eq!(lineage::child_birth(store.as_ref(), parent, child).await.unwrap(),
+                lineage::ChildBirth::Forked { at: version.0, as_of: None });
+            let loss = ColdImage::of(&ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost: parent }, ..fork }), basis).unwrap();
+            put_birth_root(store.as_ref(), successor, &loss, None).await.unwrap();
+            assert_eq!(lineage::lineage(store.as_ref(), successor).await.unwrap().born_of.unwrap().source_through, version.0);
+
+            CollectionRecords::new(store.as_ref()).write_root_register(parent, 1, [(8, [4; 32])], None).await.unwrap();
+            put_birth_root(store.as_ref(), child, &head, None).await.unwrap();
+            put_birth_root(store.as_ref(), successor, &loss, None).await.unwrap();
+            let fresh = Uuid::from_u128(4);
+            assert_eq!(put_birth_root(store.as_ref(), fresh, &head, None).await.unwrap_err().code, crate::errors::BASIS_RETIRED);
+        }
     }
 }

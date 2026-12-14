@@ -3,7 +3,7 @@ use rtdb_value::labels::DecisionVisibility;
 use bytes::Bytes;
 use logkeeper_contract::{HeadVersion, Heads, Next, SegmentReads, Sealed};
 use rtdb_fold_persisted::census::Totals;
-use rtdb_fold_persisted::durable_roots::recovery::Won;
+use crate::recovery::Won;
 use rtdb_format::census::COUNTER_FIELD;
 use rtdb_typed::submit::{self as adapter, AddResult, Branch, Evidence, Guard, Key, Refusal};
 use rtdb_index::total::Overflow;

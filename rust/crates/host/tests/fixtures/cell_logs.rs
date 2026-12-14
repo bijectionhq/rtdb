@@ -13,7 +13,8 @@ use rtdb_log::{CellLimits, DatabaseLog, checked_head, log_anomaly, memory::Keepe
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, recovery::Won};
+use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot};
+use rtdb_writer::recovery::Won;
 use rtdb_writer::{DatabaseOpener, WriterHandle};
 const BELOW_ROOT: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.cell-logs/below-root", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
 const FORK_AT: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.cell-logs/fork-at", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));

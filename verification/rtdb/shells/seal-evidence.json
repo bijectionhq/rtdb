@@ -170,7 +170,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/durable_roots/recovery.rs"
+        "rust/crates/writer/src/recovery.rs"
       ],
       "require": {
         "recovery checks a certified direct predecessor before walking the tail above a root": "while\\s+let\\s+Predecessor::Segment\\s+\\{\\s+\\.\\.\\s+\\}\\s+=\\s+\\&above\\.genesis\\.predecessor\\s+\\&\\&\\s+let\\s+Ok\\(Some\\(older\\)\\)\\s+=\\s+reads\\.predecessor\\(\\&above\\)\\.await\\s+\\&\\&\\s+above\\.genesis\\.continuation_of\\(\\&older\\.genesis,\\s+None,\\s+Some\\(verifier\\)\\)\\.is_ok\\(\\)\\s+\\&\\&\\s+!matches!\\(reads\\.read\\(\\&older,\\s+older\\.genesis\\.base,\\s+1\\)\\.await,\\s+Err\\(Refusal::Punctured\\s+\\|\\s+Refusal::NotFound\\)\\)\\s+\\{\\s+tail\\.push\\(older\\.clone\\(\\)\\);",
@@ -410,7 +410,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/errors.rs"
+        "rust/crates/writer/src/errors.rs"
       ],
       "require": {
         "PREDECESSOR_UNSIGNED is declared rtdb/predecessor-unsigned with kind Kind::Fault(FaultKind::Internal)": "pub\\s+const\\s+PREDECESSOR_UNSIGNED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/predecessor\\-unsigned\",\\s*Kind::Fault\\(FaultKind::Internal\\),?\\s*\\);"
