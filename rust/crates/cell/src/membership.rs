@@ -1290,6 +1290,7 @@ mod tests {
             let node_name = node.to_string();
             let selected = full.iter().find(|peer| peer.node.as_str() == node_name).unwrap();
             let peer = Certified {
+                placement: None,
                 scope: scope.clone(), role: PoolRole::Follower, node, key: [0; 32],
                 not_after: std::time::SystemTime::UNIX_EPOCH,
             };
@@ -1481,6 +1482,7 @@ mod tests {
             Membership::resolve_home_writer(&records, &cell, &remote, &remote, writer, wall.as_ref(), deadline).await.unwrap()
         else { panic!("Local advertisement was unresolved") };
         let peer = Certified {
+            placement: None,
             scope: PoolAddress::new("cell-a", "pool-b").unwrap(),
             role: PoolRole::Member,
             node,
@@ -1594,6 +1596,7 @@ mod tests {
         let node = names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
         let advert = node_record(&node.to_string(), 50);
         let peer = Certified {
+            placement: None,
             scope: PoolAddress::new("cell", "pool").unwrap(), role: PoolRole::Member, node,
             key: advert.writer_key().unwrap(), not_after: std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(60),
         };

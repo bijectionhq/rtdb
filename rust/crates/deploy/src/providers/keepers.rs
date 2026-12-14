@@ -39,10 +39,10 @@ impl KeeperTransport {
 pub(super) fn open(
     identity: &NodeIdentity, domain: &StorageDomain, hints: Arc<dyn Objects>, scale: Scale, zones: Zones,
 ) -> Result<(KeeperBoundary, KeeperTransport)> {
-    let transport_identity = transport_identity(identity).map_err(tier_error)?;
-    if transport_identity.caller().pool().map(|pool| &pool.domain).map(|name| name.as_str()) != Some(domain.as_str()) {
+    if identity.certified().domain().map(rtdb_value::names::DomainName::as_str) != Some(domain.as_str()) {
         return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "The certificate's storage domain differs from the pool's key home"));
     }
+    let transport_identity = transport_identity(identity).map_err(tier_error)?;
     let cell = CellId::new(identity.scope().cell)
         .ok_or_else(|| Anomaly::from_code(crate::errors::CELL, "The node certificate names no valid cell"))?;
     let directory = Arc::new(KeeperDirectory::new(
@@ -92,28 +92,16 @@ mod tests {
 
     #[tokio::test]
     async fn the_keeper_transport_renews_in_place_under_the_same_domain() {
-        use rtdb_identity::{NodeSubject, SubjectCodec, subject::logkeeper::LogkeeperSubjectCodec};
+        use rtdb_identity::{NodeSubject, UrnSubjectCodec};
+        use rtdb_value::names::DomainName;
 
-        struct TestSubjects;
-        impl SubjectCodec for TestSubjects {
-            fn encode(&self, subject: &NodeSubject) -> Vec<String> {
-                let mut names = LogkeeperSubjectCodec.encode(subject);
-                names.push("urn:logkeeper:domain:bound".into());
-                names
-            }
-
-            fn decode<'a>(&self, names: &mut dyn Iterator<Item = &'a str>) -> Result<NodeSubject> {
-                LogkeeperSubjectCodec.decode(names)
-            }
-        }
         let authority = rtdb_identity::local::LocalAuthority::new(
-            rtdb_effects::system::wall(), std::time::Duration::from_secs(3600), TestSubjects,
+            rtdb_effects::system::wall(), std::time::Duration::from_secs(3600), UrnSubjectCodec::logkeeper(),
         ).unwrap();
-        let subject = rtdb_identity::NodeSubject {
-            node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
-            scope: rtdb_identity::PoolAddress::new("cell", "pool").unwrap(),
-            role: rtdb_identity::PoolRole::Follower,
-        };
+        let subject = NodeSubject::follower(
+            rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
+            rtdb_identity::PoolAddress::new("cell", "pool").unwrap(),
+        ).unwrap().with_domain(DomainName::try_from("bound".to_owned()).unwrap()).unwrap();
         let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap();
         let hints: Arc<dyn Objects> = Arc::new(logkeeper::MemoryRegisters::new());
         let zones = keeper_zones(["euw1-az1", "euw1-az2", "euw1-az3"].map(str::to_owned)).unwrap();

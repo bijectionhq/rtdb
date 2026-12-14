@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_blob::StorageRoot;
 use rtdb_cell::records::{ControlRecords, Pool};
 use rtdb_effects::Effects;
-use rtdb_identity::subject::logkeeper::KEEPERS_POOL;
+use rtdb_identity::KEEPERS_POOL;
 use rtdb_store::register::Domain;
 use rtdb_value::{error::{Anomaly, Result}, names::{DomainName, PoolName}};
 

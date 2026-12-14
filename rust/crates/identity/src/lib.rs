@@ -11,8 +11,8 @@
 //! - [`issuance::Issuance`] is the stateless issuance function.
 //! - [`NodeIdentity`] is the process's chain and key, with rustls client and
 //!   server configurations that follow renewals, including the listener a node
-//!   presents to clients: a data pool's certificate also names its
-//!   [`ClientDomain`] hostname.
+//!   presents to clients. A data-pool certificate names its [`ClientDomain`]
+//!   hostname, and a [`NodePool::Ingress`] certificate names the cell's client DNS wildcard.
 //! - [`Renewal`] renews at `T_cert/3` and tells the agent to hand off its
 //!   holdings before expiry.
 //! - Process keys implement the signing port in `rtdb-crypto`.
@@ -39,5 +39,5 @@ pub use key::NodeKey;
 pub use node::{NodeIdentity, PeerPolicy};
 pub use port::IdentityPort;
 pub use renewal::{InstallHook, Policy, Renewal, Standing};
-pub use subject::{CONTROL_POOL, INGRESS_POOL, Certified, ClientDomain, NodePool, NodeSubject, PoolAddress, PoolRole, SubjectCodec, UrnSubjectCodec};
+pub use subject::{CONTROL_POOL, INGRESS_POOL, KEEPERS_POOL, CertificatePlacement, Certified, ClientDomain, NodePool, NodeSubject, PoolAddress, PoolRole, SubjectCodec, UrnSubjectCodec};
 pub use trust::{Trust, Usage};

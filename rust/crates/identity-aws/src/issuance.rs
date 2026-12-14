@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::SystemTime};
+use std::sync::Arc;
 
 use base64::Engine;
 use rtdb_value::cell_account::{AccountId, CellAccountState};
@@ -6,7 +6,7 @@ use rtdb_identity::{
     CONTROL_POOL, INGRESS_POOL, Certificate, NodeSubject, PoolAddress, PoolRole,
     accounts::CellAccountSource,
     issuance::{CertificateAuthority, IssuableSubject, Issuance, PlatformAttestation},
-    subject::logkeeper::KEEPERS_POOL,
+    KEEPERS_POOL,
 };
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, names::{AvailabilityZoneId, NodeId}};
 use sha2::{Digest, Sha256};
@@ -233,6 +233,7 @@ fn forbidden(message: &str) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::SystemTime;
     use rtdb_identity::accounts::AccountRecords;
     use rtdb_store::register::{Cell, RegisterStore};
 
@@ -415,7 +416,7 @@ mod tests {
     #[async_trait::async_trait]
     impl CertificateAuthority for Ca {
         async fn issue(&self, _: &[u8], subject: &IssuableSubject, _: SystemTime) -> Result<Certificate> {
-            let uris = subject.uris(&rtdb_identity::subject::logkeeper::LogkeeperSubjectCodec)?;
+            let uris = subject.uris(&rtdb_identity::UrnSubjectCodec::logkeeper());
             let mut params = rcgen::CertificateParams::default();
             params.subject_alt_names = uris.iter().map(|uri| rcgen::SanType::URI(uri.as_str().try_into().unwrap())).collect();
             self.0.lock().unwrap().push(uris);

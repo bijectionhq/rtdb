@@ -18,11 +18,11 @@
 //! - `RTDB_ISSUER_CELL`: the cell this instance serves;
 //! - `RTDB_ISSUER_STORAGE_DOMAIN`: the storage domain of this deployment. A data-pool binding must agree.
 //! - `RTDB_ISSUER_CA_ARN`: the cell's private CA.
-//! - `RTDB_ISSUER_SUBJECT_CODEC`: `rtdb` by default, or `logkeeper` for a cell backed by Logkeeper.
 //! - `RTDB_ISSUER_KEEPER_ROLE` and `RTDB_ISSUER_EC2_ENDPOINT`: the keeper's home-account EC2 instance role and
 //!   the pinned regional EC2 endpoint from which to attest its placement.
 //! - `RTDB_ISSUER_CLIENT_DOMAIN`: optional, the domain the cell's pools serve clients under. Every certificate of a
-//!   data pool `p` then also names `p.<domain>`, which its nodes present to clients; the control pool's names none.
+//!   data pool `p` then names `p.<domain>`, and the ingress certificate names `*.<domain>`.
+//!   The control pool carries no DNS SAN.
 //!
 //! Each issuance reads current membership for a member-account caller and the create-only binding for a data pool.
 
@@ -136,8 +136,7 @@ async fn configure(wall: Arc<dyn WallClock>) -> Result<(Issuance<AwsAttestation>
     if PoolAddress::control(&cell).is_err() {
         return Err("RTDB_ISSUER_CELL is not a cell name".into());
     }
-    use rtdb_identity::{SubjectCodec, UrnSubjectCodec};
-    use rtdb_identity::subject::logkeeper::LogkeeperSubjectCodec;
+    use rtdb_identity::UrnSubjectCodec;
     use std::env::VarError;
 
     let network = Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()));
@@ -145,11 +144,7 @@ async fn configure(wall: Arc<dyn WallClock>) -> Result<(Issuance<AwsAttestation>
     let http = rtdb_outbound::AwsHttpClient::from_environment(network, memory).map_err(|error| error.to_string())?;
     let config = aws_config::defaults(aws_config::BehaviorVersion::latest()).http_client(http.clone()).load().await;
 
-    let codec: Arc<dyn SubjectCodec> = match std::env::var("RTDB_ISSUER_SUBJECT_CODEC").as_deref() {
-        Ok("rtdb") | Err(VarError::NotPresent) => Arc::new(UrnSubjectCodec::rtdb()),
-        Ok("logkeeper") => Arc::new(LogkeeperSubjectCodec),
-        _ => return Err("RTDB_ISSUER_SUBJECT_CODEC must be rtdb or logkeeper".into()),
-    };
+    let codec = Arc::new(UrnSubjectCodec::logkeeper());
     let clients = match std::env::var("RTDB_ISSUER_CLIENT_DOMAIN") {
         Ok(domain) => Some(rtdb_identity::ClientDomain::new(domain).map_err(|error| format!("RTDB_ISSUER_CLIENT_DOMAIN: {error}"))?),
         Err(VarError::NotPresent) => None,

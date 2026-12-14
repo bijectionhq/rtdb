@@ -184,7 +184,7 @@ pub async fn control_providers(deployment: &Deployment, effects: Effects) -> Res
 
 /// The cell CA's trust anchors, parsed for membership gossip on a process that holds no identity of its own (the edge).
 pub fn trust(deployment: &Deployment) -> Result<Trust> {
-    Trust::from_pem(&trust_pem(deployment)?, Arc::new(rtdb_identity::subject::logkeeper::LogkeeperSubjectCodec))
+    Trust::from_pem(&trust_pem(deployment)?, Arc::new(rtdb_identity::UrnSubjectCodec::logkeeper()))
 }
 
 /// The cell CA's anchors, PEM, for a process that holds no identity of its own (the edge).
@@ -203,7 +203,7 @@ pub async fn identity(deployment: &Deployment, effects: &Effects) -> Result<(Nod
 
 /// An identity from `source`, under the anchors at `trust`: a deployment's, or an operator's own.
 pub async fn open_identity(trust: &Path, source: &IdentitySource, effects: &Effects) -> Result<(NodeIdentity, Certification)> {
-    let trust = Trust::from_pem(&read(trust)?, Arc::new(rtdb_identity::subject::logkeeper::LogkeeperSubjectCodec))?;
+    let trust = Trust::from_pem(&read(trust)?, Arc::new(rtdb_identity::UrnSubjectCodec::logkeeper()))?;
     let wall = Arc::clone(effects.wall());
     let monotonic = Arc::clone(effects.monotonic());
     match source {

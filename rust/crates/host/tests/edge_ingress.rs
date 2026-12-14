@@ -175,6 +175,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     assert_eq!(serving("missing").await.unwrap(), None);
 
     let peer = Certified {
+        placement: None,
         node: CertifiedNode::new(uuid::Uuid::from_u128(2)).unwrap(),
         scope: PoolAddress::new("c", "pool-a").unwrap(),
         role: rtdb_identity::PoolRole::Member,

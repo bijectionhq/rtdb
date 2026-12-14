@@ -351,6 +351,7 @@ mod policy_tests {
         let other_pool = PoolAddress::new("cell", "other").unwrap();
         let other_cell = PoolAddress::new("other", "data").unwrap();
         let make_peer = |scope| Certified {
+            placement: None,
             scope, key: [0; 32], node: NodeId::new(uuid::Uuid::from_u128(1)).unwrap(), role: crate::PoolRole::Member,
             not_after: SystemTime::UNIX_EPOCH,
         };

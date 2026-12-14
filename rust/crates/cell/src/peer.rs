@@ -2,8 +2,9 @@
 //!
 //! Every message is a request the receiver may refuse (R3). There is no shared secret and no token: a receiver
 //! authorizes by the `{node, cell, pool}` its peer's certificate names and by the registers, never by a field the peer
-//! chose. A certificate names no role: a node acts only for its own pool, and only the cell's control pool
-//! ([`CONTROL_POOL`]) sends operator requests and lifecycle acts.
+//! chose. A certificate can name [`rtdb_identity::PoolRole::Follower`], which admits relayed reads.
+//! A node acts only for its own pool, and only the cell's control pool ([`CONTROL_POOL`]) sends
+//! operator requests and lifecycle acts.
 //!
 //! A framed peer connection carries one request, answered once. `Move` and `Drain` are operator requests to a node, `Act` the
 //! control process's lifecycle act on a node of a pool, and `Admin` an operator's request to the control process.
@@ -14,7 +15,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_identity::subject::logkeeper::KEEPERS_POOL;
+use rtdb_identity::KEEPERS_POOL;
 use rtdb_identity::network::{GOSSIP_ALPN, GossipListener};
 use rtdb_effects::WallClock;
 use rtdb_identity::{CONTROL_POOL, INGRESS_POOL, Certified, NodeIdentity, PoolAddress, Trust, Usage, PeerPolicy, PoolRole};
@@ -639,6 +640,7 @@ mod tests {
 
     fn certified(pool: &str) -> Certified {
         Certified {
+            placement: None,
             node: NodeId::new(uuid::Uuid::from_u128(1)).unwrap(),
             scope: PoolAddress::new("cell-a", pool).unwrap(),
             role: rtdb_identity::PoolRole::Member,

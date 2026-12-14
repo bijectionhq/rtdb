@@ -144,7 +144,6 @@ resource "aws_lambda_function" "issuer" {
       RTDB_ISSUER_CELL             = var.cell
       RTDB_ISSUER_STORAGE_DOMAIN   = local.domain
       RTDB_ISSUER_CA_ARN           = aws_acmpca_certificate_authority.cell[0].arn
-      RTDB_ISSUER_SUBJECT_CODEC    = "logkeeper"
       RTDB_ISSUER_KEEPER_ROLE      = "${var.name}-keeper"
       RTDB_ISSUER_EC2_ENDPOINT     = local.issuer_ec2_endpoint
       RTDB_AWS_HTTPS_CA_PEM        = var.aws_https_ca_pem

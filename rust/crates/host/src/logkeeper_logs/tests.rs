@@ -173,11 +173,10 @@ async fn test_key_home() -> Arc<keyhome::KeyHome> {
 }
 
 async fn certified(authority: &Arc<rtdb_identity::local::LocalAuthority>, pool: &str) -> rtdb_identity::NodeIdentity {
-    let subject = rtdb_identity::NodeSubject {
-        node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
-        scope: rtdb_identity::PoolAddress::new("cell", pool).unwrap(),
-        role: rtdb_identity::PoolRole::Member,
-    };
+    let subject = rtdb_identity::NodeSubject::member(
+            rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
+            rtdb_identity::PoolAddress::new("cell", pool).unwrap(),
+        );
     rtdb_identity::NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
 }
 
@@ -300,7 +299,7 @@ async fn logs_for_pool_with_port(
     keys: Arc<dyn SegmentKeys>,
     port: impl FnOnce(KeyDigest, LogNode, CellId, PoolId) -> Arc<dyn logkeeper::KeeperPort>,
 ) -> (Arc<super::LogkeeperLogs>, KeyDigest) {
-    let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_identity::subject::logkeeper::LogkeeperSubjectCodec).unwrap();
+    let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::logkeeper()).unwrap();
     let identity = certified(&authority, pool).await;
     let me = identity.key().digest();
     let cell = CellId::new("cell").unwrap();
@@ -424,7 +423,7 @@ async fn pool_adoption_keeps_the_feed_key_and_advances_the_source_version() {
 async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup() {
     use logkeeper::KeeperPort;
     use logkeeper_testkit::MemoryKeepers;
-    let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_identity::subject::logkeeper::LogkeeperSubjectCodec).unwrap();
+    let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::logkeeper()).unwrap();
     let identity = certified(&authority, "pool").await;
     let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms());
     let cell = CellId::new("cell").unwrap();

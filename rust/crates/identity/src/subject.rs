@@ -1,11 +1,9 @@
 //! The node name and isolation address established by a node certificate.
 
-pub mod logkeeper;
-
 use std::{fmt, ops::Deref, time::SystemTime};
 
 use rtdb_crypto::KeyDigest;
-use rtdb_value::{error::{Anomaly, Result}, names::{CellName, NodeId, PoolName}};
+use rtdb_value::{error::{Anomaly, Result}, names::{AvailabilityZoneId, CellName, DomainName, NodeId, PoolName}};
 use uuid::Uuid;
 
 /// The pool of a cell's control plane: the only writer of `route/<cell>/`, and the only sender of lifecycle acts and
@@ -13,6 +11,8 @@ use uuid::Uuid;
 pub const CONTROL_POOL: &str = "control";
 /// The cell's HTTPS ingress relay, with no database or storage domain.
 pub const INGRESS_POOL: &str = "ingress";
+/// The cell's Logkeeper processes.
+pub const KEEPERS_POOL: &str = "keepers";
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -28,7 +28,7 @@ impl NodePool {
         match self {
             Self::Control => CONTROL_POOL,
             Self::Ingress => INGRESS_POOL,
-            Self::Keeper => logkeeper::KEEPERS_POOL,
+            Self::Keeper => KEEPERS_POOL,
             Self::Data(name) => name.as_str(),
         }
     }
@@ -41,7 +41,7 @@ impl TryFrom<String> for NodePool {
         match name.as_str() {
             CONTROL_POOL => Ok(Self::Control),
             INGRESS_POOL => Ok(Self::Ingress),
-            logkeeper::KEEPERS_POOL => Ok(Self::Keeper),
+            KEEPERS_POOL => Ok(Self::Keeper),
             _ => PoolName::try_from(name).map(Self::Data),
         }
     }
@@ -52,7 +52,7 @@ impl From<NodePool> for String {
         match pool {
             NodePool::Control => CONTROL_POOL.into(),
             NodePool::Ingress => INGRESS_POOL.into(),
-            NodePool::Keeper => logkeeper::KEEPERS_POOL.into(),
+            NodePool::Keeper => KEEPERS_POOL.into(),
             NodePool::Data(name) => name.into(),
         }
     }
@@ -165,18 +165,42 @@ pub enum PoolRole {
 /// The value a follower certificate's role URI carries.
 const FOLLOWER_ROLE: &str = "follower";
 
+/// The placement asserted by a certificate's subject.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum CertificatePlacement {
+    StorageDomain(DomainName),
+    KeeperZone(AvailabilityZoneId),
+}
+
+impl CertificatePlacement {
+    fn domain(&self) -> Option<&DomainName> {
+        match self {
+            Self::StorageDomain(domain) => Some(domain),
+            Self::KeeperZone(_) => None,
+        }
+    }
+
+    fn zone(&self) -> Option<&AvailabilityZoneId> {
+        match self {
+            Self::KeeperZone(zone) => Some(zone),
+            Self::StorageDomain(_) => None,
+        }
+    }
+}
+
 /// The names a certificate carries.
-#[derive(Clone, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NodeSubject {
     pub node: NodeId,
     pub scope: PoolAddress,
     pub role: PoolRole,
+    placement: Option<CertificatePlacement>,
 }
 
 impl NodeSubject {
     /// A member of `scope`'s pool, or of the control pool.
     pub fn member(node: NodeId, scope: PoolAddress) -> Self {
-        Self { node, scope, role: PoolRole::Member }
+        Self { node, scope, role: PoolRole::Member, placement: None }
     }
 
     /// A read follower of `scope`'s data pool; the control pool has none.
@@ -184,27 +208,55 @@ impl NodeSubject {
         if !scope.is_data() {
             return Err(invalid("Only a data pool has read followers"));
         }
-        Ok(Self { node, scope, role: PoolRole::Follower })
+        Ok(Self { node, scope, role: PoolRole::Follower, placement: None })
+    }
+
+    pub(crate) fn keeper(node: NodeId, cell: impl Into<String>, zone: AvailabilityZoneId) -> Result<Self> {
+        let scope = PoolAddress::new(cell, KEEPERS_POOL)?;
+        let placement = Some(CertificatePlacement::KeeperZone(zone));
+        Ok(Self { node, scope, role: PoolRole::Member, placement })
+    }
+
+    pub fn with_domain(mut self, domain: DomainName) -> Result<Self> {
+        if !self.scope.is_data() {
+            return Err(invalid("Only a data-pool certificate names a storage domain"));
+        }
+        self.placement = Some(CertificatePlacement::StorageDomain(domain));
+        Ok(self)
+    }
+
+    pub fn domain(&self) -> Option<&DomainName> {
+        self.placement.as_ref().and_then(CertificatePlacement::domain)
+    }
+
+    pub fn zone(&self) -> Option<&AvailabilityZoneId> {
+        self.placement.as_ref().and_then(CertificatePlacement::zone)
     }
 }
 
 pub trait SubjectCodec: Send + Sync {
-    /// The certificate's URIs: node, cell and pool, and the role of a follower.
+    /// The certificate's URIs for identity, pool role and placement.
     fn encode(&self, subject: &NodeSubject) -> Vec<String>;
     fn decode<'a>(&self, names: &mut dyn Iterator<Item = &'a str>) -> Result<NodeSubject>;
 }
 
 pub struct UrnSubjectCodec {
     prefix: &'static str,
+    role_prefix: &'static str,
 }
 
 impl UrnSubjectCodec {
     pub const fn new(prefix: &'static str) -> Self {
-        Self { prefix }
+        Self { prefix, role_prefix: prefix }
     }
 
     pub const fn rtdb() -> Self {
         Self::new("urn:rtdb:")
+    }
+
+    /// The deployed certificate namespace. RTDB's follower role is outside Logkeeper's subject URIs.
+    pub const fn logkeeper() -> Self {
+        Self { prefix: "urn:logkeeper:", role_prefix: "urn:rtdb:" }
     }
 }
 
@@ -217,15 +269,28 @@ impl SubjectCodec for UrnSubjectCodec {
             format!("{prefix}pool:{}", subject.scope.pool),
         ];
         if subject.role == PoolRole::Follower {
-            names.push(format!("{prefix}role:{FOLLOWER_ROLE}"));
+            names.push(format!("{}role:{FOLLOWER_ROLE}", self.role_prefix));
+        }
+        match &subject.placement {
+            Some(CertificatePlacement::StorageDomain(domain)) => names.push(format!("{prefix}domain:{domain}")),
+            Some(CertificatePlacement::KeeperZone(zone)) => names.push(format!("{prefix}zone:{}", zone.as_str())),
+            None => {}
         }
         names
     }
 
     fn decode<'a>(&self, names: &mut dyn Iterator<Item = &'a str>) -> Result<NodeSubject> {
-        let (mut node, mut cell, mut pool, mut role) = (None, None, None, None);
-        for name in names {
-            let Some(name) = name.strip_prefix(self.prefix) else { continue; };
+        let (mut node, mut cell, mut pool, mut domain, mut zone) = (None, None, None, None, None);
+        let mut role = PoolRole::Member;
+        for uri in names {
+            if let Some(value) = uri.strip_prefix(self.role_prefix).and_then(|name| name.strip_prefix("role:")) {
+                if value != FOLLOWER_ROLE || role == PoolRole::Follower {
+                    return Err(invalid("The certificate must name a follower role at most once"));
+                }
+                role = PoolRole::Follower;
+                continue;
+            }
+            let Some(name) = uri.strip_prefix(self.prefix) else { continue; };
             let repeated = if let Some(value) = name.strip_prefix("node:") {
                 let id = Uuid::parse_str(value)
                     .ok()
@@ -237,11 +302,10 @@ impl SubjectCodec for UrnSubjectCodec {
                 cell.replace(value).is_some()
             } else if let Some(value) = name.strip_prefix("pool:") {
                 pool.replace(value).is_some()
-            } else if let Some(value) = name.strip_prefix("role:") {
-                if value != FOLLOWER_ROLE {
-                    return Err(invalid("The certificate names a role other than follower"));
-                }
-                role.replace(PoolRole::Follower).is_some()
+            } else if let Some(value) = name.strip_prefix("domain:") {
+                domain.replace(value).is_some()
+            } else if let Some(value) = name.strip_prefix("zone:") {
+                zone.replace(value).is_some()
             } else {
                 return Err(invalid("The certificate carries an unknown subject URI"));
             };
@@ -249,15 +313,26 @@ impl SubjectCodec for UrnSubjectCodec {
                 return Err(invalid("The certificate repeats a URI kind"));
             }
         }
-        match (node, cell, pool) {
-            (Some(node), Some(cell), Some(pool)) => {
-                let scope = PoolAddress::new(cell, pool)?;
-                match role {
-                    None => Ok(NodeSubject::member(node, scope)),
-                    Some(_) => NodeSubject::follower(node, scope),
-                }
-            }
-            _ => Err(invalid("The certificate lacks a node, cell or pool URI")),
+        let (Some(node), Some(cell), Some(pool)) = (node, cell, pool) else {
+            return Err(invalid("The certificate lacks a node, cell or pool URI"));
+        };
+        let scope = PoolAddress::new(cell, pool)?;
+        if scope.pool == NodePool::Keeper {
+            let zone = zone.and_then(AvailabilityZoneId::parse)
+                .filter(|_| role == PoolRole::Member && domain.is_none())
+                .ok_or_else(|| invalid("A keeper certificate needs exactly one AWS Availability Zone ID"))?;
+            return NodeSubject::keeper(node, cell, zone);
+        }
+        if zone.is_some() {
+            return Err(invalid("Only a keeper certificate names an Availability Zone"));
+        }
+        let subject = match role {
+            PoolRole::Member => NodeSubject::member(node, scope),
+            PoolRole::Follower => NodeSubject::follower(node, scope)?,
+        };
+        match domain {
+            Some(domain) => subject.with_domain(DomainName::try_from(domain.to_owned())?),
+            None => Ok(subject),
         }
     }
 }
@@ -269,17 +344,32 @@ pub struct Certified {
     pub scope: PoolAddress,
     /// Whether the peer is a member of its pool or a read follower, as its certificate names it.
     pub role: PoolRole,
+    pub placement: Option<CertificatePlacement>,
     pub not_after: SystemTime,
     /// The peer's key digest: the identity key keepers record.
     pub key: KeyDigest,
 }
 
 impl Certified {
+    pub(crate) fn new(subject: NodeSubject, not_after: SystemTime, key: KeyDigest) -> Self {
+        let NodeSubject { node, scope, role, placement } = subject;
+        Self { node, scope, role, placement, not_after, key }
+    }
+
+    pub fn domain(&self) -> Option<&DomainName> {
+        self.placement.as_ref().and_then(CertificatePlacement::domain)
+    }
+
+    pub fn zone(&self) -> Option<&AvailabilityZoneId> {
+        self.placement.as_ref().and_then(CertificatePlacement::zone)
+    }
+
     pub fn subject(&self) -> NodeSubject {
         NodeSubject {
             node: self.node,
             scope: self.scope.clone(),
             role: self.role,
+            placement: self.placement.clone(),
         }
     }
 }
@@ -335,6 +425,49 @@ mod tests {
         let mut duplicate = uris.clone();
         duplicate.push(uris[1].clone());
         assert!(codec.decode(&mut duplicate.iter().map(String::as_str)).is_err());
+    }
+
+    #[test]
+    fn both_namespaces_round_trip_their_placement_and_follower_san() {
+        let member = subject("orders");
+        let domain = DomainName::try_from("blue".to_owned()).unwrap();
+        let data = NodeSubject::follower(member.node, member.scope).unwrap().with_domain(domain.clone()).unwrap();
+        let zone = AvailabilityZoneId::parse("euw1-az1").unwrap();
+        let keeper = NodeSubject::keeper(member.node, "cell-a", zone.clone()).unwrap();
+        for (codec, prefix) in [(UrnSubjectCodec::rtdb(), "urn:rtdb:"), (UrnSubjectCodec::logkeeper(), "urn:logkeeper:")] {
+            let uris = codec.encode(&data);
+            assert!(uris.contains(&"urn:rtdb:role:follower".to_owned()));
+            assert!(uris.contains(&format!("{prefix}domain:blue")));
+            let certified = codec.decode(&mut uris.iter().map(String::as_str)).unwrap();
+            assert_eq!(certified.domain(), Some(&domain));
+            assert_eq!(certified, data);
+
+            let uris = codec.encode(&keeper);
+            assert!(uris.contains(&format!("{prefix}zone:euw1-az1")));
+            let certified = codec.decode(&mut uris.iter().map(String::as_str)).unwrap();
+            assert_eq!(certified.zone(), Some(&zone));
+            assert_eq!(certified, keeper);
+        }
+    }
+
+    #[test]
+    fn the_logkeeper_namespace_refuses_invalid_or_misplaced_placement_sans() {
+        let codec = UrnSubjectCodec::logkeeper();
+        for (pool, extra) in [
+            ("orders", &["urn:logkeeper:zone:euw1-az1"][..]),
+            ("orders", &["urn:logkeeper:domain:/invalid"][..]),
+            ("orders", &["urn:logkeeper:domain:one", "urn:logkeeper:domain:two"][..]),
+            ("orders", &["urn:logkeeper:role:worker"][..]),
+            ("ingress", &["urn:logkeeper:domain:blue"][..]),
+            ("control", &["urn:logkeeper:domain:blue"][..]),
+            (KEEPERS_POOL, &[][..]),
+            (KEEPERS_POOL, &["urn:logkeeper:zone:eu-west-1a"][..]),
+            (KEEPERS_POOL, &["urn:logkeeper:zone:euw1-az1", "urn:logkeeper:zone:euw1-az1"][..]),
+            (KEEPERS_POOL, &["urn:logkeeper:zone:euw1-az1", "urn:logkeeper:domain:blue"][..]),
+        ] {
+            let uris = codec.encode(&subject(pool));
+            assert!(codec.decode(&mut uris.iter().map(String::as_str).chain(extra.iter().copied())).is_err());
+        }
     }
 
     #[test]

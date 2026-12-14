@@ -7,7 +7,9 @@ use rtdb_value::{error::{Anomaly, Result}, names::{AvailabilityZoneId, NodeId}};
 use rustls::pki_types::CertificateSigningRequestDer;
 use x509_parser::{certification_request::X509CertificationRequest, prelude::FromDer};
 
-use crate::{Certificate, NodeSubject, PoolAddress, SubjectCodec, subject::logkeeper::{KEEPERS_POOL, LogkeeperSubjectCodec, ZONE_SAN_PREFIX}};
+use crate::{Certificate, KEEPERS_POOL, NodeSubject, SubjectCodec};
+
+const KEEPER_ZONE_CSR_PREFIX: &str = "urn:logkeeper:zone:";
 
 pub const T_CERT: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -24,41 +26,25 @@ pub trait CertificateAuthority: Send + Sync {
 }
 
 /// The platform-established subject that a CA is allowed to sign.
-pub struct IssuableSubject {
-    subject: NodeSubject,
-    keeper_zone: Option<AvailabilityZoneId>,
-}
+#[derive(Clone)]
+pub struct IssuableSubject(NodeSubject);
 
 impl IssuableSubject {
     pub fn task(subject: NodeSubject) -> Result<Self> {
         if subject.scope.pool() == KEEPERS_POOL {
             return Err(forbidden("A keeper certificate requires exactly one attested AWS Availability Zone ID"));
         }
-        Ok(Self { subject, keeper_zone: None })
+        Ok(Self(subject))
     }
 
     pub fn keeper(node: NodeId, cell: &str, zone: AvailabilityZoneId) -> Result<Self> {
-        let scope = PoolAddress::new(cell, KEEPERS_POOL)?;
-        Ok(Self { subject: NodeSubject::member(node, scope), keeper_zone: Some(zone) })
+        Ok(Self(NodeSubject::keeper(node, cell, zone)?))
     }
 
-    pub fn subject(&self) -> &NodeSubject { &self.subject }
+    pub fn subject(&self) -> &NodeSubject { &self.0 }
 
-    pub fn uris(&self, codec: &dyn SubjectCodec) -> Result<Vec<String>> {
-        match &self.keeper_zone {
-            None => {
-                let uris = codec.encode(&self.subject);
-                if uris.iter().any(|uri| uri.starts_with(ZONE_SAN_PREFIX)) {
-                    return Err(forbidden("Only keeper certificates may carry a zone URI"));
-                }
-                Ok(uris)
-            }
-            Some(zone) => {
-                let mut uris = LogkeeperSubjectCodec.encode(&self.subject);
-                uris.push(format!("{ZONE_SAN_PREFIX}{}", zone.as_str()));
-                Ok(uris)
-            }
-        }
+    pub fn uris(&self, codec: &dyn SubjectCodec) -> Vec<String> {
+        codec.encode(self.subject())
     }
 }
 
@@ -86,7 +72,7 @@ impl<A: PlatformAttestation> Issuance<A> {
         let zone = requested_zone(&request.params.subject_alt_names)?;
         let expires_at = now.checked_add(T_CERT).ok_or_else(|| forbidden("Certificate validity is outside the clock range"))?;
         let subject = self.attestation.attest(identity, zone.as_ref()).await?;
-        if subject.keeper_zone != zone {
+        if subject.subject().zone() != zone.as_ref() {
             return Err(forbidden("Only a keeper may request exactly one zone, and it must equal its attested zone"));
         }
         ca.issue(csr, &subject, expires_at).await
@@ -95,7 +81,7 @@ impl<A: PlatformAttestation> Issuance<A> {
 
 fn requested_zone(names: &[SanType]) -> Result<Option<AvailabilityZoneId>> {
     let mut zones = names.iter().filter_map(|name| match name {
-        SanType::URI(uri) => uri.as_str().strip_prefix(ZONE_SAN_PREFIX),
+        SanType::URI(uri) => uri.as_str().strip_prefix(KEEPER_ZONE_CSR_PREFIX),
         _ => None,
     });
     let Some(zone) = zones.next() else { return Ok(None); };

@@ -363,7 +363,7 @@ mod tests {
         use rtdb_cell::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer};
 
         use rtdb_cell::PoolLogs;
-        use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, local::LocalAuthority, subject::logkeeper::LogkeeperSubjectCodec};
+        use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, local::LocalAuthority, UrnSubjectCodec};
         use rtdb_store::register::{Db, Pool};
         use rtdb_tx::founder_authority::StaleWorkBound;
 
@@ -380,7 +380,7 @@ mod tests {
         let db = Db(uuid::Uuid::new_v4());
         let cell = host.acts.cell();
         let wall = rtdb_effects::system::wall();
-        let authority = LocalAuthority::new(Arc::clone(&wall), std::time::Duration::from_secs(60), LogkeeperSubjectCodec).unwrap();
+        let authority = LocalAuthority::new(Arc::clone(&wall), std::time::Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
         let node = rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap();
         let subject = NodeSubject::member(node, PoolAddress::control(cell.as_str()).unwrap());
         let control = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap();

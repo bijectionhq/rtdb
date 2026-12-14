@@ -324,7 +324,7 @@ impl Cell {
             register_store,
             heads: Arc::new(keyhome::MemoryKeyBucket::new("logkeeper")),
             control: tokio::sync::OnceCell::new(),
-            authority: LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_identity::subject::logkeeper::LogkeeperSubjectCodec).expect("a fake cell CA"),
+            authority: LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::logkeeper()).expect("a fake cell CA"),
             objects: rtdb_blob::memory::MemoryBlobStore::new("objects"),
             key_files: tempdir::Dir::new(),
             witness_ahead: std::sync::Mutex::new(0),
@@ -385,11 +385,7 @@ impl Cell {
     async fn start_control(&self) -> Result<TestControl> {
         let pool = Pool::new(rtdb_identity::CONTROL_POOL);
         let node = rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap();
-        let subject = NodeSubject {
-            node,
-            scope: PoolAddress::new(CELL, pool.as_str())?,
-            role: rtdb_identity::PoolRole::Member,
-        };
+        let subject = NodeSubject::member(node, PoolAddress::new(CELL, pool.as_str())?);
         let identity = NodeIdentity::obtain(&self.authority.caller(subject), self.authority.trust(), SystemTime::now()).await?;
         let (standing, certification) = watch::channel(Standing::Serving { not_after: identity.not_after() });
         let effects = rtdb_effects::system::effects();
@@ -520,11 +516,10 @@ impl Cell {
     /// Starts one node as `options` says.
     pub async fn start_node_with(&self, options: NodeOptions) -> Result<Node> {
         self.control.get_or_try_init(|| Box::pin(self.start_control())).await?;
-        let subject = NodeSubject {
-            node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
-            scope: PoolAddress::new(CELL, options.pool.as_str())?,
-            role: rtdb_identity::PoolRole::Member,
-        };
+        let subject = NodeSubject::member(
+            rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
+            PoolAddress::new(CELL, options.pool.as_str())?,
+        );
         let identity = NodeIdentity::obtain(&self.authority.caller(subject), self.authority.trust(), SystemTime::now()).await?;
         let me = identity.key().digest();
         let cell = CellId::new(CELL).expect("a valid cell name");
@@ -712,7 +707,7 @@ impl Cell {
     /// A node certificate for `{CELL, pool}` and a fresh node id over `key`, as the cell's CA issues it, and what a
     /// keeper derives from it: the names it carries and the key's digest.
     pub async fn certificate(&self, pool: &str, key: &NodeKey) -> Result<Certified> {
-        let port = self.authority.caller(NodeSubject { node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), scope: PoolAddress::new(CELL, pool)?, role: rtdb_identity::PoolRole::Member });
+        let port = self.authority.caller(NodeSubject::member(rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), PoolAddress::new(CELL, pool)?));
         let certificate = port.obtain(key).await?;
         port.verify(certificate.chain(), SystemTime::now())
     }

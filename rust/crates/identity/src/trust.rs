@@ -93,13 +93,7 @@ impl Trust {
 
 fn certified(leaf: &CertificateDer<'_>, codec: &dyn SubjectCodec) -> Result<Certified> {
     let leaf = parse_leaf(leaf, codec)?;
-    Ok(Certified {
-        node: leaf.subject.node,
-        scope: leaf.subject.scope,
-        role: leaf.subject.role,
-        not_after: leaf.not_after,
-        key: leaf.key,
-    })
+    Ok(Certified::new(leaf.subject, leaf.not_after, leaf.key))
 }
 
 fn peer_admission(admit: PeerPolicy, codec: Arc<dyn SubjectCodec>) -> PeerAdmission {

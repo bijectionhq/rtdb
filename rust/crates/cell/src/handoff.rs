@@ -97,11 +97,10 @@ mod tests {
     }
 
     async fn certified(authority: &Arc<rtdb_identity::local::LocalAuthority>) -> NodeIdentity {
-        let subject = rtdb_identity::NodeSubject {
-            node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
-            scope: rtdb_identity::PoolAddress::new("cell", "pool").unwrap(),
-            role: rtdb_identity::PoolRole::Member,
-        };
+        let subject = rtdb_identity::NodeSubject::member(
+            rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
+            rtdb_identity::PoolAddress::new("cell", "pool").unwrap(),
+        );
         NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
     }
 

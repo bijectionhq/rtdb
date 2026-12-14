@@ -1,6 +1,7 @@
 = rtdb-identity-issuer
 
 Runs the cell's AWS certificate issuance function.
+The issuer emits subjects in the deployed Logkeeper namespace.
 The issuer reads the authenticated data pool's create-only PoolDomain and requires it to match `RTDB_ISSUER_STORAGE_DOMAIN` on every issuance and renewal.
 The signed certificate carries `urn:logkeeper:domain:<d>`.
 Deploy the issuer with Logkeeper R88, which admits the domain SAN in the Logkeeper certificate namespace.

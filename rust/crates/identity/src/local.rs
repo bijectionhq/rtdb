@@ -122,7 +122,7 @@ impl LocalAuthority {
         params
             .distinguished_name
             .push(DnType::CommonName, subject.node.to_string());
-        params.subject_alt_names = identity.uris(self.codec.as_ref())?
+        params.subject_alt_names = identity.uris(self.codec.as_ref())
             .into_iter()
             .map(|uri| Ia5String::try_from(uri).map(SanType::URI).map_err(fault))
             .chain(
@@ -216,6 +216,25 @@ mod tests {
 
     fn subject(pool: PoolAddress) -> NodeSubject {
         NodeSubject::member(rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), pool)
+    }
+
+    #[tokio::test]
+    async fn verified_domain_survives_renewal_and_cannot_change() {
+        let wall = rtdb_effects::system::wall();
+        let now = wall.now().to_system_time().unwrap();
+        let ca = LocalAuthority::new(wall, Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+        let subject = subject(PoolAddress::new("cell", "orders").unwrap());
+        let domain = |s: &str| rtdb_value::names::DomainName::try_from(s.to_owned()).unwrap();
+        let bound = ca.caller(subject.clone().with_domain(domain("blue")).unwrap());
+        let identity = NodeIdentity::obtain(&bound, ca.trust(), now).await.unwrap();
+        assert_eq!(identity.certified().domain(), Some(&domain("blue")));
+        let renewed = bound.renew(identity.key()).await.unwrap();
+        assert!(identity.install(renewed, now).is_ok());
+
+        let changed = ca.caller(subject.with_domain(domain("green")).unwrap());
+        let renewed = changed.renew(identity.key()).await.unwrap();
+        assert!(identity.install(renewed, now).is_err());
+        assert_eq!(identity.certified().domain(), Some(&domain("blue")));
     }
 
     #[tokio::test]

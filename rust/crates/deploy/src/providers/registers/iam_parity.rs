@@ -9,7 +9,7 @@ use logkeeper_proto::{RangeId, ViewChanges, ViewFollower, ViewLink, ViewUpdate};
 use rtdb_blob::{ObjectKey, ReadContext};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::records::ControlFamily;
-use rtdb_identity::{ClientDomain, NodeIdentity, NodeKey, NodeSubject, PoolAddress, PoolRole, issuance::{CertificateAuthority, IssuableSubject}, local::LocalAuthority, subject::logkeeper::LogkeeperSubjectCodec};
+use rtdb_identity::{ClientDomain, NodeIdentity, NodeKey, NodeSubject, PoolAddress, UrnSubjectCodec, issuance::{CertificateAuthority, IssuableSubject}, local::LocalAuthority};
 use rtdb_log::scoped_head::{HeadCensus, control_record_key};
 use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};
 use rtdb_outbound::{AwsHttpClient, HttpClient, Infrastructure, InfrastructureEndpoint, NonZeroTimeout, TrustAnchors};
@@ -171,14 +171,13 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str, sdk_regi
     let timeout = Duration::from_secs(10);
     let effects = rtdb_effects::system::effects();
     let authority = LocalAuthority::serving(
-        Arc::clone(effects.wall()), timeout * 60, LogkeeperSubjectCodec,
+        Arc::clone(effects.wall()), timeout * 60, UrnSubjectCodec::logkeeper(),
         ClientDomain::new("example.test").unwrap(),
     ).unwrap();
-    let subject = NodeSubject {
-        node: NodeId::new(uuid::Uuid::new_v4()).unwrap(),
-        scope: PoolAddress::new("c1", "s3").unwrap(),
-        role: PoolRole::Member,
-    };
+    let subject = NodeSubject::member(
+        NodeId::new(uuid::Uuid::new_v4()).unwrap(),
+        PoolAddress::new("c1", "s3").unwrap(),
+    );
     let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), SystemTime::now()).await.unwrap();
     let acceptance = Acceptance::Tls(Arc::new(identity.server_only_config().unwrap()));
     let network = Arc::new(MemoryNetwork::new(Arc::clone(effects.monotonic())));

@@ -2130,9 +2130,9 @@ async fn a_writer_key_under_another_pools_certificate_is_refused_not_in_scope() 
         assert!(matches!(reader.call(member.keeper, read).await.unwrap(), SegReply::Records { .. }));
     }
 
-    let subject = rtdb_identity::NodeSubject { node: foreign.node, scope: foreign.scope.clone(), role: foreign.role };
-    let names = rtdb_identity::SubjectCodec::encode(&rtdb_identity::subject::logkeeper::LogkeeperSubjectCodec, &subject);
-    assert!(!names.iter().any(|uri| uri.starts_with("urn:logkeeper:role:")), "a member's certificate carries no role SAN");
+    let subject = foreign.subject();
+    let names = rtdb_identity::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::logkeeper(), &subject);
+    assert!(!names.iter().any(|uri| uri.starts_with("urn:rtdb:role:")), "a member's certificate carries no role SAN");
 
     let (head, version) = writer.head_version(db).await.unwrap();
     assert!(matches!(head, Head::Hot { segment: now, .. } if now == segment) && version == HeadVersion(2), "the head is unchanged");

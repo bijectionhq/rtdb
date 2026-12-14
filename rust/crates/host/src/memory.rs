@@ -17,7 +17,7 @@ use rtdb_identity::{CONTROL_POOL, ClientDomain, NodeIdentity, NodeSubject, PoolA
 use rtdb_identity::local::LocalAuthority;
 use rtdb_keys::memory::LocalKeyService;
 use rtdb_log::CellLimits;
-use rtdb_identity::subject::logkeeper::LogkeeperSubjectCodec;
+use rtdb_identity::UrnSubjectCodec;
 use rtdb_log::memory::{KeeperPorts, KeeperSet};
 use rtdb_net::{MemoryNetwork, Network};
 use rtdb_keys::StorageDomain;
@@ -71,7 +71,7 @@ impl MemoryMedia {
         let network = Arc::new(MemoryNetwork::new(Arc::clone(effects.monotonic())));
         // Every node of pool `p` presents its own identity to clients as `p.memory.localhost`.
         let authority = LocalAuthority::serving(
-            Arc::clone(effects.wall()), CERTIFICATE_LIFETIME, LogkeeperSubjectCodec, ClientDomain::new(format!("{MEMORY_CELL}.localhost"))?,
+            Arc::clone(effects.wall()), CERTIFICATE_LIFETIME, UrnSubjectCodec::logkeeper(), ClientDomain::new(format!("{MEMORY_CELL}.localhost"))?,
         )?;
         let mut kms_key = [0; 32];
         effects.entropy().fill_bytes(&mut kms_key)?;

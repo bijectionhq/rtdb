@@ -2,7 +2,7 @@
 
 use std::{num::NonZeroU64, sync::Arc};
 
-use rtdb_identity::{NodeIdentity, PoolRole, Trust, subject::logkeeper::LogkeeperSubjectCodec};
+use rtdb_identity::{NodeIdentity, PoolRole, Trust, UrnSubjectCodec};
 use rtdb_tx::founder_authority::{FounderAuthority, FounderEdit, FounderEditOutcome, StaleWorkBound, signing_bytes};
 use rtdb_lineage::lineage_secrets;
 use rtdb_unit_store::unit_store::UnitStore;
@@ -78,7 +78,7 @@ struct TrustRevision {
 impl TrustRevision {
     fn trust(&self) -> Result<Trust> {
         let roots: Vec<_> = self.roots.iter().map(|der| CertificateDer::from(der.as_slice())).collect();
-        Trust::new(&roots, Arc::new(LogkeeperSubjectCodec))
+        Trust::new(&roots, Arc::new(UrnSubjectCodec::logkeeper()))
             .map_err(|_| integrity("Invalid founder trust anchors"))
     }
 
@@ -433,7 +433,7 @@ mod tests {
 
     use rtdb_blob::{StorageRoot, faulty::Faulty, memory::MemoryBlobStore};
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
-    use rtdb_identity::{NodeSubject, PoolAddress, SubjectCodec, UrnSubjectCodec, local::LocalAuthority};
+    use rtdb_identity::{NodeSubject, PoolAddress, SubjectCodec, local::LocalAuthority};
     use rtdb_store::register::RegisterStore;
     use rtdb_value::{error::{OutcomeEffect, Retry}, names::NodeId};
     use uuid::Uuid;
@@ -444,7 +444,7 @@ mod tests {
     async fn control_identity(effects: &DeterministicEffects) -> NodeIdentity {
         let ports = effects.effects();
         let wall = ports.wall();
-        let authority = LocalAuthority::new(Arc::clone(wall), Duration::from_secs(60), LogkeeperSubjectCodec).unwrap();
+        let authority = LocalAuthority::new(Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
         let subject = NodeSubject::member(NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::control("c1").unwrap());
         NodeIdentity::obtain(&authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap()
     }
@@ -457,13 +457,13 @@ mod tests {
             let wall = ports.wall();
             let node = NodeId::new(Uuid::from_u128(1)).unwrap();
             let subject = NodeSubject::member(node, PoolAddress::control("c1").unwrap());
-            assert_eq!(LogkeeperSubjectCodec.encode(&subject), [
+            assert_eq!(UrnSubjectCodec::logkeeper().encode(&subject), [
                 format!("urn:logkeeper:node:{}", node.as_uuid().hyphenated()),
                 "urn:logkeeper:cell:c1".to_owned(),
                 "urn:logkeeper:pool:control".to_owned(),
             ]);
             let issuer = LocalAuthority::new(
-                Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::new("urn:logkeeper:"),
+                Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper(),
             ).unwrap();
             let control = NodeIdentity::obtain(
                 &issuer.caller(subject), issuer.trust(), wall.now().to_system_time().unwrap(),
@@ -483,10 +483,10 @@ mod tests {
         effects.block_on(async {
             let ports = effects.effects();
             let wall = ports.wall();
-            let old = LocalAuthority::new(Arc::clone(wall), Duration::from_secs(60), LogkeeperSubjectCodec).unwrap();
-            let new = LocalAuthority::new(Arc::clone(wall), Duration::from_secs(60), LogkeeperSubjectCodec).unwrap();
+            let old = LocalAuthority::new(Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+            let new = LocalAuthority::new(Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
             let roots = [old.root().clone(), new.root().clone()];
-            let configured = Trust::new(&roots, Arc::new(LogkeeperSubjectCodec)).unwrap();
+            let configured = Trust::new(&roots, Arc::new(UrnSubjectCodec::logkeeper())).unwrap();
             let subject = NodeSubject::member(NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::control("c1").unwrap());
             let now = wall.now().to_system_time().unwrap();
             let old_control = NodeIdentity::obtain(&old.caller(subject.clone()), configured.clone(), now).await.unwrap();

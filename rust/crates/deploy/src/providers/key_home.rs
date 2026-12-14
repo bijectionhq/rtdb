@@ -118,7 +118,7 @@ mod key_home_bucket_tests {
 
     use logkeeper_proto::Versioning;
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_identity::{ClientDomain, NodeIdentity, NodeSubject, PoolAddress, PoolRole, local::LocalAuthority, subject::logkeeper::LogkeeperSubjectCodec};
+    use rtdb_identity::{ClientDomain, NodeIdentity, NodeSubject, PoolAddress, local::LocalAuthority, UrnSubjectCodec};
     use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};
     use rtdb_outbound::{AwsHttpClient, HttpClient, Infrastructure, InfrastructureEndpoint, NonZeroTimeout, TrustAnchors};
     use rtdb_value::names::NodeId;
@@ -138,14 +138,13 @@ mod key_home_bucket_tests {
     async fn logkeeper_key_wrap_uses_the_injected_pinned_transport() {
         let timeout = Duration::from_secs(5);
         let authority = LocalAuthority::serving(
-            rtdb_effects::system::wall(), Duration::from_secs(3600), LogkeeperSubjectCodec,
+            rtdb_effects::system::wall(), Duration::from_secs(3600), UrnSubjectCodec::logkeeper(),
             ClientDomain::new("example.test").unwrap(),
         ).unwrap();
-        let subject = NodeSubject {
-            node: NodeId::new(uuid::Uuid::new_v4()).unwrap(),
-            scope: PoolAddress::new("cell", "kms").unwrap(),
-            role: PoolRole::Member,
-        };
+        let subject = NodeSubject::member(
+            NodeId::new(uuid::Uuid::new_v4()).unwrap(),
+            PoolAddress::new("cell", "kms").unwrap(),
+        );
         let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), SystemTime::now()).await.unwrap();
         let acceptance = Acceptance::Tls(Arc::new(identity.server_only_config().unwrap()));
         let network = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));
