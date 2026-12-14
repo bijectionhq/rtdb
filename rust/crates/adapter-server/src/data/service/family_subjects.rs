@@ -30,15 +30,15 @@ use sha2::{Digest, Sha256};
 use super::*;
 use crate::data::adapter::{FamilyMemberRouting, FamilyMemberTarget};
 
+mod cursor;
 mod descendant;
 mod ingress;
 pub(super) use ingress::FamilyRelay;
+use cursor::{Cursor, MAX_MEMBERS, Progress};
 
 pub(super) const FEATURE: &str = "typed.family-subject-hits";
 const MAX_TIME: Duration = Duration::from_secs(30);
 const DEFAULT_SKEW_CEIL: Duration = Duration::from_secs(5);
-const COORDINATE_BYTES: usize = 24;
-const MAX_MEMBERS: usize = ((1 << 20) - 6 * MAX_KEY_BYTES) / COORDINATE_BYTES;
 
 fn invalid_cursor() -> Status {
     invalid_request_status("Invalid family subject cursor")
@@ -53,111 +53,6 @@ fn require_hit_support(metadata: &MetadataMap) -> Result<(), Status> {
         return Err(unsupported_status(FEATURE, "Family reads require a client that accepts binding hits"));
     }
     Ok(())
-}
-
-struct Cursor {
-    members: Vec<(DatabaseId, u64)>,
-    intaken: usize,
-    current: usize,
-    position: Option<proto::FamilyMemberPosition>,
-}
-
-enum Progress {
-    Discover(FamilyRoster),
-    Read(Cursor),
-}
-
-impl Progress {
-    fn encode(&self, context: &[u8; 32]) -> Result<Vec<u8>, Status> {
-        let mut bytes = context.to_vec();
-        match self {
-            Self::Discover(roster) => {
-                bytes.push(0);
-                bytes.extend(roster.encode().map_err(member_error)?);
-            }
-            Self::Read(cursor) => {
-                bytes.push(1);
-                cursor.encode(&mut bytes);
-            }
-        }
-        Ok(bytes)
-    }
-
-    fn decode(bytes: &[u8], context: &[u8; 32], root: DatabaseId) -> Option<Self> {
-        let (found, bytes) = bytes.split_first_chunk::<32>()?;
-        if found != context { return None; }
-        let (phase, payload) = bytes.split_first()?;
-        match phase {
-            0 => FamilyRoster::decode(payload, root).map(Self::Discover),
-            1 => Cursor::decode(payload).map(Self::Read),
-            _ => None,
-        }
-    }
-}
-
-impl Cursor {
-    fn encode(&self, bytes: &mut Vec<u8>) {
-        bytes.extend_from_slice(&(self.members.len() as u32).to_be_bytes());
-        bytes.extend_from_slice(&(self.intaken as u32).to_be_bytes());
-        bytes.extend_from_slice(&(self.current as u32).to_be_bytes());
-        for (database, position) in &self.members {
-            bytes.extend_from_slice(&database.0);
-            bytes.extend_from_slice(&position.to_be_bytes());
-        }
-        if let Some(position) = &self.position {
-            position
-                .encode(bytes)
-                .expect("a Vec has capacity for a member position");
-        }
-    }
-
-    fn decode(bytes: &[u8]) -> Option<Self> {
-        let (count, bytes) = bytes.split_first_chunk::<4>()?;
-        let (intaken, bytes) = bytes.split_first_chunk::<4>()?;
-        let (current, bytes) = bytes.split_first_chunk::<4>()?;
-        let count = u32::from_be_bytes(*count) as usize;
-        let intaken = u32::from_be_bytes(*intaken) as usize;
-        let current = u32::from_be_bytes(*current) as usize;
-        if count > MAX_MEMBERS || intaken > count || current > count
-            || intaken < count && current != 0
-        {
-            return None;
-        }
-        let (entries, position) = bytes.split_at_checked(count.checked_mul(COORDINATE_BYTES)?)?;
-        let members = entries
-            .chunks_exact(COORDINATE_BYTES)
-            .map(|entry| {
-                (
-                    DatabaseId(entry[..16].try_into().unwrap()),
-                    u64::from_be_bytes(entry[16..].try_into().unwrap()),
-                )
-            })
-            .collect::<Vec<_>>();
-        if !members.windows(2).all(|pair| pair[0].0 < pair[1].0) {
-            return None;
-        }
-        let position = if position.is_empty() {
-            None
-        } else {
-            if intaken != count || current == count { return None; }
-            let position = proto::FamilyMemberPosition::decode(position).ok()?;
-            member_position(position.clone()).ok()?;
-            Some(position)
-        };
-        Some(Self {
-            members,
-            intaken,
-            current,
-            position,
-        })
-    }
-
-    fn advance(&mut self, position: Option<proto::FamilyMemberPosition>) {
-        if position.is_none() {
-            self.current += 1;
-        }
-        self.position = position;
-    }
 }
 
 struct Selection {
@@ -1007,26 +902,4 @@ mod tests {
         assert!(check(&outside_family).is_err());
     }
 
-    #[test]
-    fn cursor_keeps_every_intake_ceiling_and_exclusive_candidate() {
-        let members = vec![(DatabaseId([1; 16]), 20), (DatabaseId([2; 16]), 5)];
-        let mut cursor = Cursor {
-            members: members.clone(),
-            intaken: members.len(),
-            current: 0,
-            position: None,
-        };
-        cursor.advance(None);
-        let after = proto::FamilyMemberPosition {
-            table: 1, part: 0, suffix: Bytes::from_static(&[1]), place: Bytes::from_static(b"place"),
-        };
-        cursor.advance(Some(after.clone()));
-        let sealed = Progress::Read(cursor).encode(&[3; 32]).unwrap();
-        let root = DatabaseId([1; 16]);
-        let Progress::Read(cursor) = Progress::decode(&sealed, &[3; 32], root).unwrap() else { unreachable!() };
-        assert_eq!(cursor.current, 1);
-        assert_eq!(cursor.members, members);
-        assert_eq!(cursor.position, Some(after));
-        assert!(Progress::decode(&sealed, &[4; 32], root).is_none());
-    }
 }
