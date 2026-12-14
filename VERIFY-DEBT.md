@@ -7409,7 +7409,7 @@ Rust regressions and the new static mutation control are written and remain unru
 - Updated and unrun: `cargo test --locked -p rtdb-host --features hosted --lib one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_the_sni_pool` and `cargo test --locked -p rtdb-adapter-protocol --lib founder_opening_status_round_trips_keep_the_definite_refusal`.
 ## Erase B Wave 3 · original dated-work carrier
 
-- Written and unrun: `cargo test --locked -p rtdb-tx --lib a_dated_unit_keeps_its_ordered_stamp_and_fixed_expiry_in_the_transaction_batch`.
+- Written and unrun: `cargo test --locked -p rtdb-tx --lib a_dated_unit_keeps_its_ordered_stamp_and_fixed_expiry_in_the_transaction_batch`. It also refuses a dated batch copied across databases or positioned under a different aligned version or signed frame time.
 - At the format cut, recapture the authenticated TxBatch schema pin and affected record and receipt goldens. Run the pre-cut format refusal, exact committed retry and embedded/hosted carrier parity tests after the verified first-mint and class-policy ports mount.
 - Verify that both Submit arms and condition-created work, staged custody and Publish, native writes, imports and inherited fresh uses share the admitted expiry. Verify that raising the founder bound or policy does not move an expiry, and that replay of a committed decision does not re-admit it.
 

@@ -1,0 +1,18 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/tx/src/log_entry.rs"],
+      "require": {
+        "framing checks the mint origin in the exact database and aligned version": "(?s)async fn encode\\(.*?let basis = Basis::new\\(self\\.database\\.into_bytes\\(\\), coordinates\\.version\\(lsn\\)\\?\\.0\\);\\s*sections_time\\(&entry\\.sections, self\\.record_facts\\(\\), basis\\)\\?",
+        "section time refuses a dated receipt that names another frame origin": "(?s)fn sections_time\\(.*?if !tx\\.dated_units\\(\\)\\.is_empty\\(\\) && tx\\.receipt\\(\\)\\.basis != frame_basis \\{\\s*return Err\\(crate::transact::invalid_record\\(\\)\\);\\s*\\}\\s*return Ok\\(ContinuingTime::Committed\\(tx\\.receipt\\(\\)\\.system_time\\)\\);",
+        "authenticated opening checks the origin and committed header time together": "(?s)OpenedBody::Sections\\(sections\\), FrameHeader::Continuing\\(next\\).*?let basis = Basis::new\\(database\\.into_bytes\\(\\), next\\.coordinates\\.version\\(Lsn\\(at\\)\\)\\?\\.0\\);\\s*if next\\.time != sections_time\\(sections, &AlignedRecordFacts, basis\\)\\? \\{ return Ok\\(false\\); \\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/dated_work.rs"],
+      "require": {
+        "the encoded mint time agrees with the receipt's ordered system time": "admission\\.origin\\.system_time != self\\.receipt\\.system_time"
+      }
+    }
+  ]
+}

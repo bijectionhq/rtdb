@@ -1,7 +1,7 @@
 //! The transaction's records as its log carries them: each [`Record`] encoded into a log entry, and classified masking or not.
 //! The log band frames the bytes (`SegmentLog::frame`); what a record means is the writer's.
 
-use rtdb_value::coord::HOME_OWNER;
+use rtdb_value::coord::{Basis, HOME_OWNER};
 use rtdb_format::log_record::{AlignedRecordFacts, Record as Operation, RecordFacts, RecordProjection, ContinuingRecord as Record, record_projection, reservation::ReservationRecord, TransactionPayloadRef};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, PreparedFrame, commitment::StoredFrame, opened_charge}};
 use logkeeper_contract::Lsn;
@@ -122,7 +122,10 @@ impl RecordLog for SegmentLog {
     ) -> Result<PreparedFrame> {
         let coordinates = stream.require_aligned()?;
         let time = match &entry.record {
-            Record::Beacon | Record::Reservation(_) => sections_time(&entry.sections, self.record_facts())?,
+            Record::Beacon | Record::Reservation(_) => {
+                let basis = Basis::new(self.database.into_bytes(), coordinates.version(lsn)?.0);
+                sections_time(&entry.sections, self.record_facts(), basis)?
+            }
             Record::Extension(_) => return Err(rtdb_format::log_record::extension_unsupported()),
         };
         let PreparedContinuing { payload, folds_witness, masks } = prepare_continuing_payload(&entry.record, &entry.sections, &AlignedRecordFacts)?;
@@ -267,8 +270,11 @@ pub fn prepare_continuing_payload(
     Ok(PreparedContinuing { payload, folds_witness, masks })
 }
 
-pub fn sections_time(sections: &HistoryEntry, facts: &dyn RecordFacts) -> Result<ContinuingTime> {
+pub(crate) fn sections_time(sections: &HistoryEntry, facts: &dyn RecordFacts, frame_basis: Basis) -> Result<ContinuingTime> {
     if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, facts)? {
+        if !tx.dated_units().is_empty() && tx.receipt().basis != frame_basis {
+            return Err(crate::transact::invalid_record());
+        }
         return Ok(ContinuingTime::Committed(tx.receipt().system_time));
     }
     Ok(ContinuingTime::Untimed)
@@ -410,14 +416,17 @@ pub fn agrees_with_header(
             {
                 return Ok(next.time == ContinuingTime::Untimed && next.commitment.is_none());
             }
-            if next.time != sections_time(sections, &AlignedRecordFacts)? { return Ok(false); }
+            let basis = Basis::new(database.into_bytes(), next.coordinates.version(Lsn(at))?.0);
+            if next.time != sections_time(sections, &AlignedRecordFacts, basis)? { return Ok(false); }
             if let Some(fields) = restored_control_fields(Lsn(at), next.coordinates, sections)? {
                 return Ok(next.restore_digest() == Some(restore_digest(&fields)?));
             }
             Ok(next.commitment.is_none())
         }
-        (OpenedBody::Reservation(_, sections), FrameHeader::Continuing(next)) =>
-            Ok(next.time == sections_time(sections, &AlignedRecordFacts)? && next.commitment.is_none()),
+        (OpenedBody::Reservation(_, sections), FrameHeader::Continuing(next)) => {
+            let basis = Basis::new(database.into_bytes(), next.coordinates.version(Lsn(at))?.0);
+            Ok(next.time == sections_time(sections, &AlignedRecordFacts, basis)? && next.commitment.is_none())
+        }
         _ => Ok(false),
     }
 }
@@ -896,7 +905,7 @@ mod tests {
         use rtdb_log::segment_log::commitment::frame_digest;
 
         let beacon = Record::Beacon;
-        let time = sections_time(&HistoryEntry::default(), &AlignedRecordFacts).unwrap();
+        let time = sections_time(&HistoryEntry::default(), &AlignedRecordFacts, Basis::new([1; 16], 1)).unwrap();
         let header = FrameHeader::Continuing(rtdb_history::frame_header::ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(), time, coordinates: Default::default(), digest: [3; 32], commitment: None });
         let opening = FrameOpening { header, record_leaf: [7; 32] };
         let frame = StoredFrame { opening, ciphertext: b"ciphertext" }.encode().unwrap();

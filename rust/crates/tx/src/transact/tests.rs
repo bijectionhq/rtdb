@@ -191,7 +191,7 @@ fn a_trust_batch_opens_its_exact_singleton_bytes_as_an_untimed_observation() -> 
     assert_eq!(EntryBatch::read(&wrong, &AlignedRecordFacts).unwrap_err().code, rtdb_value::errors::BEHIND_SCHEMA);
     assert!(matches!(EntryBatch::read(&entry, &AlignedRecordFacts)?, Some(EntryBatch::Trust(observed)) if observed == edit));
     assert!(is_trust_only_entry(&entry)?);
-    assert!(matches!(crate::log_entry::sections_time(&entry, &AlignedRecordFacts)?, ContinuingTime::Untimed));
+    assert!(matches!(crate::log_entry::sections_time(&entry, &AlignedRecordFacts, Basis::new([1; 16], 1))?, ContinuingTime::Untimed));
 
     let extra = Entry::single(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 })?;
     let mixed = Entry::new(entry.sections().iter().chain(extra.sections()).cloned().collect())?;

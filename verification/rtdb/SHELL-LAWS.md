@@ -479,6 +479,7 @@ The SWB1–SWB2 rows retire the staged helper and its checks.
 | K11 exact view inspection | **MOVED** within `page-successors` to the shared file-content reader and both callers. Source scope and physical view still key routed matches, and the audit reads exact pages through the footer on metadata key loss. Controls remove the unrouted audit, treat every fault as puncture, drop examined pages from accounting, or lose source scope in the planner cache. |
 | PC-D15 ordered reachability proof preparation | The shared `FamilyHead` model stages the verified catalog under existing custody. One witness advance publishes its root and inventory. The controls cover an unchecked diff, split visibility, net-only deltas, allocation gaps, missing grant fences, equality at the segment floor, direct retirement from log intent, and physical key reuse. |
 | PC-D10 ordered binding proof preparation | The shared model rejects target-only closure, stale keeper witness, ignored retirement floor, a re-signed extended expiry, acceptance at expiry, out-of-cut source evidence, off-head registration and historical reliance on the live source. Strict D1 and the R97 admission bindings remain active pending E1 and E4. |
+| E1 dated unit mint origin | `dated-unit-frame` binds the receipt's database, aligned version and R127 system time to the frame at seal and authenticated open. The written controls change the database, position, wire mint stamp or signed header time. |
 
 ## R74 fixed fan-out
 

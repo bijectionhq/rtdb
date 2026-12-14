@@ -829,7 +829,12 @@ mod tests {
     #[test]
     fn a_dated_unit_keeps_its_ordered_stamp_and_fixed_expiry_in_the_transaction_batch() {
         use std::{collections::BTreeSet, num::NonZeroU64};
+        use rtdb_format::log_record::AlignedRecordFacts;
+        use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader};
+        use rtdb_log::segment_log::commitment::OpeningPurpose;
+        use rtdb_value::coord::WriterEpoch;
         use rtdb_value::{list_value::ListValue, unit_digest::UnitDigest};
+        use crate::log_entry::{OpenedBody, agrees_with_header};
 
         let unit_bytes = b"unit-incarnation".to_vec();
         let units = ListValue::try_from_cells([Ok(Value::Binary(unit_bytes.clone()))].into_iter()).unwrap();
@@ -847,7 +852,7 @@ mod tests {
         assert!(tx.record_unit_mints(founder, BTreeSet::from([unit]), NonZeroU64::new(100).unwrap()).is_err());
         let record = TransactionRecord::Tx(tx);
         let entry = record.entry(&MetadataSections::default()).unwrap();
-        let Some(EntryBatch::Application(opened)) = EntryBatch::read(&entry, &rtdb_format::log_record::AlignedRecordFacts).unwrap() else {
+        let Some(EntryBatch::Application(opened)) = EntryBatch::read(&entry, &AlignedRecordFacts).unwrap() else {
             panic!("expected application batch");
         };
         let [admission] = opened.dated_units() else { panic!("expected one admission"); };
@@ -861,6 +866,24 @@ mod tests {
         assert_eq!(admission.eligibility(Timestamp(90), Some(Timestamp(55))), DatedWorkEligibility::Expired);
         assert_eq!(admission.eligibility(Timestamp(90), None), DatedWorkEligibility::WitnessUnavailable);
 
+        let body = OpenedBody::Sections(entry);
+        let header = ContinuingHeader {
+            segment: logkeeper_contract::SegmentId(0),
+            idle_rounds: Vec::new(),
+            time: ContinuingTime::Committed(Timestamp(30)),
+            coordinates: FrameCoordinates::aligned(1),
+            digest: [3; 32],
+            commitment: None,
+        };
+        let agrees = |database, position, header| agrees_with_header(
+            uuid::Uuid::from_bytes(database), position, WriterEpoch(2), &body,
+            &FrameHeader::Continuing(header), OpeningPurpose::OrderedReplay, || unreachable!(), |_| unreachable!(),
+        );
+        assert!(agrees([7; 16], 2, header.clone()).unwrap());
+        assert!(agrees([8; 16], 2, header.clone()).is_err());
+        assert!(agrees([7; 16], 3, header.clone()).is_err());
+        assert!(!agrees([7; 16], 2, ContinuingHeader { time: ContinuingTime::Committed(Timestamp(31)), ..header }).unwrap());
+
         let bytes = record.encode().unwrap();
         let mutations: [fn(&mut proto::TransactionRecord); 4] = [
             |wire: &mut proto::TransactionRecord| wire.dated_units[0].mint_micros = Some(99),
@@ -871,7 +894,7 @@ mod tests {
         for mutate in mutations {
             let mut wire = proto::TransactionRecord::decode(bytes.as_ref()).unwrap();
             mutate(&mut wire);
-            assert!(TransactionRecord::decode(&wire.encode_to_vec(), &rtdb_format::log_record::AlignedRecordFacts).is_err());
+            assert!(TransactionRecord::decode(&wire.encode_to_vec(), &AlignedRecordFacts).is_err());
         }
     }
 

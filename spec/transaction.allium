@@ -29,6 +29,8 @@
 -- Only an authenticated contradictory owner row or segment range is an acknowledgement integrity contradiction.
 -- Applied tag 14 is reserved; a reply carrying the retired evidence arm is refused before advancing a client floor.
 -- A retained receipt names its signed Home frame at the receipt basis.
+-- Dated unit mint evidence opens only in the database and aligned version named by its authenticated Home frame.
+-- Its mint stamp equals that frame's ordered system time and replay keeps the originally recorded expiry.
 -- Retired critical receipt openings refuse with RECORD_EXTENSION_UNSUPPORTED.
 -- The database's runtime judges receipt ownership on the single local route.
 -- Replay rechecks the binding predecessor before staging a binding creation.
