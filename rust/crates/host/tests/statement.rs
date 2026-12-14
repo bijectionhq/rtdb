@@ -479,7 +479,7 @@ fn write(state: &PartitionState, tx: i64, value: Value, memory: &Arc<MemoryBudge
 }
 
 #[tokio::test]
-async fn minmax_type_errors_are_emitted_without_reading_input_rows() {
+async fn minmax_type_errors_are_bound_without_reading_input_rows() {
     let context = context(None, &MemoryBudget::new(1 << 26));
     for (values, category, code) in [
         ("(12), ('twelve')", rtdb_value::error::AnomalyCategory::Incorrect, "rtdb.query-operators/incomparable-min-max-types"),
@@ -487,12 +487,10 @@ async fn minmax_type_errors_are_emitted_without_reading_input_rows() {
         ("(ARRAY[12])", rtdb_value::error::AnomalyCategory::Unsupported, "rtdb.query-operators/unsupported-min-max-type"),
     ] {
         let sql = format!("SELECT MIN(v) AS m FROM (VALUES {values}) AS t(v) WHERE FALSE");
-        let statement = PreparedSql::prepare(&sql, &context, PrepareOptions::default()).unwrap();
-        assert_eq!(statement.prepared_schema().unwrap().fields()[0].name, "m");
-        let description_error = statement.result_schema(&context, &[]).err().unwrap();
-        assert_eq!(description_error.category(), category);
-        assert_eq!(description_error.code.name, code);
-        let json = serde_json::to_value(rtdb_value::diagnostics::JsonAnomaly::from(&description_error)).unwrap();
+        let binding_error = PreparedSql::prepare(&sql, &context, PrepareOptions::default()).err().unwrap();
+        assert_eq!(binding_error.category(), category);
+        assert_eq!(binding_error.code.name, code);
+        let json = serde_json::to_value(rtdb_value::diagnostics::JsonAnomaly::from(&binding_error)).unwrap();
         if values == "(true)" {
             assert_eq!(json["message"], "Unsupported type in min/max aggregate: :bool");
             assert_eq!(json["data"]["unsupported-type"], "bool");
@@ -501,8 +499,6 @@ async fn minmax_type_errors_are_emitted_without_reading_input_rows() {
             assert_eq!(json["message"], "Unsupported type in min/max aggregate: [:list :i64]");
             assert_eq!(json["data"]["unsupported-type"], serde_json::json!(["list", "i64"]));
         }
-        let opening_error = statement.open_query(Arc::clone(&context), vec![]).await.err().unwrap();
-        assert_eq!(description_error, opening_error);
     }
 
     let statement = PreparedSql::prepare("SELECT MAX(v) AS m FROM (VALUES (1)) AS t(v) WHERE FALSE", &context, PrepareOptions::default()).unwrap();
@@ -528,11 +524,13 @@ async fn emitted_array_aggregate_fields_agree_for_description_and_open() {
 #[tokio::test]
 async fn aggregate_factory_errors_precede_sql_setting_values() {
     let context = context(None, &MemoryBudget::new(1 << 26));
-    let sql = "SETTING CLOCK_TIME=? SELECT MIN(v) FROM (VALUES (1), ('a')) AS t(v)";
+    let sql = "SETTING CLOCK_TIME=? SELECT MIN(v) FROM (VALUES (1), (?)) AS t(v)";
     let statement = PreparedSql::prepare(sql, &context, PrepareOptions::default()).unwrap();
-    let description_error = statement.result_schema(&context, &[LogicalType::Scalar(ScalarType::Utf8)]).err().unwrap();
+    let text = LogicalType::Scalar(ScalarType::Utf8);
+    let types = [text.clone(), text];
+    let description_error = statement.result_schema(&context, &types).err().unwrap();
     assert_eq!(description_error.code.name, "rtdb.query-operators/incomparable-min-max-types");
-    let opening_error = statement.open_query(context, vec![Value::Utf8("bad".into())]).await.err().unwrap();
+    let opening_error = statement.open_query(context, vec![Value::Utf8("bad".into()), Value::Utf8("a".into())]).await.err().unwrap();
     assert_eq!(opening_error, description_error);
 }
 
