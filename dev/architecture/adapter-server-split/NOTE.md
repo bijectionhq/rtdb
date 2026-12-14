@@ -40,9 +40,9 @@ The real order is vocabulary, then routes, then verbs, then services, and the ba
 | routes → `verbs` | `WATCH_SESSION_BYTES`, `MAX_WATCH_COMMAND_BYTES`, `watch_resume_bytes`, `watch_memory`, `watch_bytes_refusal`, `watch_subscription_refusal` | Down to a `watch` module of the vocabulary. |
 | routes → `verbs` | `owner_row_interest` | Down to `interests`. |
 | `interests` ↔ `verbs::fields` | `interest`, `require`, `require_limit` / `InterestIndex` | Both in the vocabulary: no cut. |
-| routes → `data::adapter` | `submit_principal`, `principal_pin_name` | Phase 2: down to the vocabulary. |
-| routes → `admin::grant_roots` | `POOL_SIGNER_ROOT` | Phase 2: down to the vocabulary. |
-| `cell::lifecycle` → `admin::installation` | `impl InstallationLifecycle for PoolLifecycle` | Phase 2: the impl stays with its trait in the server. |
+| routes → `data::adapter` | `submit_principal`, `principal_pin_name` | Phase 2: down to a `principal` module of the vocabulary. |
+| routes → `admin::grant_roots` | `POOL_SIGNER_ROOT` | Phase 2: down to `heads::route`, its only reader. |
+| `cell::lifecycle` → `admin::installation` | `InstallationLifecycle` | Phase 2: the trait moves down to `lifecycle`. The impl for `PoolLifecycle` reads private fields, and the host's tests implement the trait again, so the trait goes to the implementer, not the impl to the trait. |
 
 A tests module that uses a higher module moves up with it.
 
@@ -73,8 +73,20 @@ The cut takes two commits:
 `rust/crates/adapter-cell`: the cell's adapter routes, which answer requests from cell state.
 These are `NodeHeads`/`BoundHeads` with their route modules, `PoolLifecycle`/`BoundLifecycle` with `hosted`, and `row_due`.
 The host constructs them directly, and the verbs drive them.
-This phase is decided only after phase 1 lands, from the graph as it then stands.
-It goes ahead only if the route set's remaining upward edges are the three phase-2 rows above, plus tests that move up.
+After phase 1 landed, the route set's only upward edges were the three phase-2 rows above and the route tests that drive verbs.
+Those tests moved up to the server's `cell_verb_tests`, and the fixtures they share moved to `heads::route::test_fixtures` and `test_support` behind the `test-fixtures` feature.
+
+## Landed
+
+| Commit | Change | adapter-server | adapter-protocol | adapter-cell |
+| --- | --- | ---: | ---: | ---: |
+| `fd12a05be7` | This note | 38,877 | — | — |
+| `bf4af7e7f2` | Phase 1, commit 1 | 38,879 | — | — |
+| `999b4f2191` | Phase 1, commit 2 | 28,697 | 10,500 | — |
+| `ebb9eff780` | Phase 2, the cuts | 28,716 | 10,570 | — |
+| `55628f4bca` | Phase 2, the crate | 18,034 | 10,570 | 10,735 |
+
+The split is complete: what remains in `rtdb-adapter-server` is one concept, the adapter's served surface, and the rejected cuts below cover every further seam.
 
 ## Rejected cuts
 
