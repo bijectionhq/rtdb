@@ -835,8 +835,7 @@ unsafe extern "C" fn cursor_schema(handle: u64, out: *mut FFI_ArrowSchema, error
             }
             let cursor = handles::cursor(handle)?;
             let _admitted = cursor.region.enter()?;
-            *out = arrow::export_schema(cursor.schema(), cursor.region.memory())?;
-            Ok(())
+            cursor.deliver_schema(|schema| arrow::export_schema(schema, cursor.region.memory()), |schema| *out = schema)
         })
     }
 }

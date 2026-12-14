@@ -1042,6 +1042,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("authz-embedded-work-classes", law, original, (mutant,))
 
+    def test_ffi_retained_release_mutants(self):
+        for law, original, mutant in (
+            ("C row and schema publication claim retained delivery after preparing the output",
+             "grant.check()?;\n        let accepted = accept", "let accepted = accept"),
+            ("cursor schema cannot write Arrow output outside the cursor claim",
+             "cursor.deliver_schema(|schema| arrow::export_schema(schema, cursor.region.memory()), |schema| *out = schema)",
+             "*out = arrow::export_schema(cursor.schema(), cursor.region.memory())?; Ok(())"),
+            ("the C delivery claim re-admits the original statement before taking current custody",
+             "self.service.admit_retained_statement(read, cancellation).await?;", ""),
+        ):
+            self.check_rejected_replacements("authz-embedded-work-classes", law, original, (mutant,))
+
     def test_explicit_erasure_mutants(self):
         for law, original, mutant in (
             ("erasure occupies ordinal nine outside the aggregate rights",

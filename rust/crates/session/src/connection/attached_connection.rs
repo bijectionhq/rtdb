@@ -417,6 +417,12 @@ impl SessionPlacement {
         }
     }
     pub(crate) async fn revalidate(&self) -> Result<()> { self.check_open()?; self.identity.revalidate(self.node.now()).await }
+
+    pub(crate) async fn admit_retained_statement(&self, read: &crate::StatementRead, cancellation: &CancellationToken) -> Result<()> {
+        self.revalidate().await?;
+        self.node.admit_retained_statement(read, &self.identity, cancellation).await
+    }
+
     pub(crate) fn query_instant(&self) -> rtdb_value::instant_text::Instant { self.node.query_instant() }
     /// An uncapped basis: a fresh read of a writer-decided database captures its writer's head.
     pub(crate) fn snapshot_basis(&self) -> Result<TimeBasis> {

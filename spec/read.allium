@@ -24,6 +24,8 @@
 -- A change to the captured inventory or lineage mask requires a fresh census.
 -- The final page mints the whole selection's publication witness under the derived read-token key, even for an empty selection.
 -- Hosted and embedded Data serving share capture and plaintext delivery admission.
+-- The C cursor re-admits the producing session and held statement after preparing each schema or row batch, before assigning the C output.
+-- Losing the producing attachment before that claim withholds both cached schema and prepared row buffers.
 -- rtdb-typed-memory supplies MemoryDatabase's retained state and admitted reader scope to the shared typed paging and token evidence logic.
 -- A fork's census covers inherited puts through the fork cut under its inheritance filter and its own puts through the census cut.
 -- The census page carries the maximum cover observed across the retained Home register and the admitted mask.

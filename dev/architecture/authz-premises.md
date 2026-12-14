@@ -91,6 +91,7 @@ Unresolved dynamic calls, escapes to external code and unknown destructor effect
 The embedded FFI pair invokes the actual ABI in the FFI crate, which depends on Host.
 Its catalog lookup counter checks work before the attached database can be opened.
 The configured embedded owner opening the same name exercises that counter.
+The C cursor tests also compare release of the prepared Arrow batch and cached schema with and without the producing attachment at final delivery.
 
 The host integration tests compare client-visible outcomes with the same caller and request in two worlds that differ only in hidden rows or an invisible tenant attachment.
 They compare schemas, values, counts, logical work, protocol refusals, and plain EXPLAIN.

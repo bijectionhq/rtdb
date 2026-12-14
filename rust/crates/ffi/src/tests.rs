@@ -691,6 +691,49 @@ fn c_cursor_close_orders_with_publication_of_prepared_arrow_owners() {
 }
 
 #[test]
+fn c_cursor_rechecks_the_producing_attachment_before_arrow_release() {
+    for detached in [false, true] {
+        let mut native = Native::open_ephemeral();
+        let operation = native.operation();
+        let statement = handles::statement(native.statement("SELECT 1 AS visible_value")).unwrap();
+        let token = handles::cancellation(operation, &statement.session).unwrap();
+        let cursor = statement.query(&token).unwrap();
+        let batch = cursor.deliver(
+            |batch| {
+                let owners = arrow::export_declared_batch(batch, cursor.region.memory())?;
+                if detached {
+                    let node = cursor.region.server.node().clone();
+                    let database = native.catalog();
+                    cursor.region.run(move || async move { node.detach_local(database).await })?;
+                }
+                Ok(owners)
+            },
+            std::convert::identity,
+        );
+        if detached {
+            assert!(batch.is_err());
+        } else {
+            let (array, schema) = batch.unwrap().unwrap();
+            assert_eq!(array.len(), 1);
+            assert_eq!(Schema::try_from(&schema).unwrap().field(0).name(), "visible_value");
+        }
+
+        let handle = handles::insert(Handle::Cursor(cursor)).unwrap();
+        native.retained.push(handle);
+        let mut schema = FFI_ArrowSchema::empty();
+        let mut error = 0;
+        let status = unsafe { (abi().cursor_schema)(handle, &mut schema, &mut error) };
+        if detached {
+            diagnostic(status, error);
+            assert!(schema.release.is_none());
+        } else {
+            ok(status, error);
+            assert_eq!(Schema::try_from(&schema).unwrap().field(0).name(), "visible_value");
+        }
+    }
+}
+
+#[test]
 fn adbc_session_show_survives_failed_transaction_while_queries_and_pgwire_show_reject() {
     let mut native = Native::open();
     let operation = native.operation();

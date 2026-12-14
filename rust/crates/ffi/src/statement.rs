@@ -1,10 +1,10 @@
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use arrow_schema::SchemaRef;
-use rtdb_columnar::{DeclaredBatch, DeclaredSchema, FundedBatch};
+use rtdb_columnar::{DeclaredBatch, DeclaredSchema};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::{
-    AdmittedSqlControl, IngestDocuments, PreparedSql, PutDocuments, ResultCursor, StatementOptions,
+    AdmittedSqlControl, IngestDocuments, PreparedSql, PutDocuments, ResultCursor, StatementOptions, StatementRead,
     connection::{ControlExecutionOptions, ControlKind, ControlResult}, session::Session,
 };
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::TableRef};
@@ -231,7 +231,7 @@ impl StatementHandle {
                 Source::Bulk { .. } => Err(Anomaly::from_code(crate::errors::BULK_INGEST_NO_QUERY, "Bulk ingest does not support queries")),
             }
         })?;
-        CursorHandle::new(Arc::clone(&self.session.region), cursor, result_token)
+        CursorHandle::new(Arc::clone(&self.session), cursor, result_token)
     }
     pub(crate) fn update(self: &Arc<Self>, token: &CancellationToken) -> Result<i64> {
         let statement = Arc::clone(self);
@@ -288,84 +288,98 @@ fn not_prepared() -> Anomaly { Anomaly::from_code(crate::errors::NOT_PREPARED, "
 
 pub(crate) struct CursorHandle {
     pub region: Arc<EmbeddedRegion>,
+    session: Arc<SessionHandle>,
     token: CancellationToken,
     schema: DeclaredSchema,
     pull: parking_lot::Mutex<()>,
-    state: parking_lot::Mutex<Option<CursorInput>>,
+    state: parking_lot::Mutex<Option<CursorState>>,
 }
-enum CursorInput { Query(ResultCursor), Batch(FundedBatch) }
+struct CursorState {
+    read: StatementRead,
+    positioned: Option<ResultCursor>,
+}
 impl CursorHandle {
-    pub(crate) fn new(region: Arc<EmbeddedRegion>, cursor: ResultCursor, token: CancellationToken) -> Result<Arc<Self>> {
+    pub(crate) fn new(session: Arc<SessionHandle>, cursor: ResultCursor, token: CancellationToken) -> Result<Arc<Self>> {
+        let region = Arc::clone(&session.region);
         let mut bound = 4096;
         for field in cursor.schema().fields() { bound = super::add(bound, super::add(super::mul(field.data_type.retained_bytes()?, 8)?, super::mul(field.name.len(), 4)?)?)?; }
         let reservation = region.memory().reserve(bound)?;
         let schema = DeclaredSchema::with_reservation(crate::arrow::logical_schema(cursor.schema())?, reservation);
-        Ok(Arc::new(Self { region, token, schema, pull: Default::default(), state: parking_lot::Mutex::new(Some(CursorInput::Query(cursor))) }))
-    }
-    pub(crate) fn from_batch(region: Arc<EmbeddedRegion>, batch: FundedBatch, token: CancellationToken) -> Result<Arc<Self>> {
-        let schema = batch.as_record_batch().schema_ref().as_ref();
-        let reservation = region.memory().reserve(crate::arrow::schema_bound(schema)?)?;
-        let schema = DeclaredSchema::with_reservation(schema.clone(), reservation);
-        Ok(Arc::new(Self { region, token: token.child_token(), schema, pull: Default::default(), state: parking_lot::Mutex::new(Some(CursorInput::Batch(batch))) }))
+        let state = CursorState { read: cursor.statement_read(), positioned: Some(cursor) };
+        Ok(Arc::new(Self { region, session, token, schema, pull: Default::default(), state: parking_lot::Mutex::new(Some(state)) }))
     }
     pub(crate) fn schema(&self) -> &SchemaRef { self.schema.schema() }
+
+    pub(crate) fn deliver_schema<T>(&self, prepare: impl FnOnce(&SchemaRef) -> Result<T>, accept: impl FnOnce(T)) -> Result<()> {
+        let _pull = self.pull.lock();
+        let output = prepare(self.schema())?;
+        self.claim_delivery(|_| accept(output))
+    }
+
     pub(crate) fn deliver<T, U>(
         self: &Arc<Self>,
         prepare: impl FnOnce(DeclaredBatch) -> Result<T>,
         accept: impl FnOnce(T) -> U,
     ) -> Result<Option<U>> {
         let _pull = self.pull.lock();
-        let input = {
+        let positioned = {
             let mut state = self.state.lock();
             if self.token.is_cancelled() {
                 state.take();
                 return Err(super::cancelled());
             }
-            state.take()
+            state.as_mut().ok_or_else(super::cancelled)?.positioned.take()
         };
-        let Some(input) = input else { return Ok(None); };
+        let Some(mut cursor) = positioned else { return Ok(None); };
         let cursor_handle = Arc::clone(self);
         let page = self.region.run(move || async move {
-            if cursor_handle.token.is_cancelled() { return Err(super::cancelled()); }
-            let memory = cursor_handle.region.memory();
-            match input {
-                CursorInput::Query(mut cursor) => {
-                    let batch = cursor_handle.token.run_until_cancelled(cursor.next_batch()).await.ok_or_else(super::cancelled)??;
-                    let Some(batch) = batch else { return Ok(None); };
-                    let batch = cursor_handle.schema.conform(batch, memory).inspect_err(|_| cursor.record_consumer_error())?;
-                    Ok(Some((batch, Some(cursor))))
-                }
-                CursorInput::Batch(batch) => cursor_handle.schema.conform(batch, memory).map(|batch| Some((batch, None))),
-            }
+            let batch = cursor_handle.token.run_until_cancelled(cursor.next_batch()).await.ok_or_else(super::cancelled)??;
+            let Some(batch) = batch else { return Ok(None); };
+            let batch = cursor_handle.schema.conform(batch, cursor_handle.region.memory()).inspect_err(|_| cursor.record_consumer_error())?;
+            Ok(Some((batch, cursor)))
         })?;
         let Some((batch, positioned)) = page else {
-            return if self.token.is_cancelled() { Err(super::cancelled()) } else { Ok(None) };
+            return self.claim_delivery(|_| None);
         };
-        let output = prepare(batch).inspect_err(|_| {
-            if let Some(cursor) = &positioned { cursor.record_consumer_error(); }
-        })?;
+        let output = prepare(batch).inspect_err(|_| positioned.record_consumer_error())?;
+        self.claim_delivery(|state| {
+            let accepted = accept(output);
+            state.positioned = Some(positioned);
+            Some(accepted)
+        })
+    }
 
+    fn claim_delivery<T>(&self, accept: impl FnOnce(&mut CursorState) -> T) -> Result<T> {
+        let read = self.state.lock().as_ref().ok_or_else(super::cancelled)?.read.clone();
+        let token = self.token.clone();
+        let session = Arc::clone(&self.session);
+        let grant = self.region.run(move || async move {
+            token.run_until_cancelled(async {
+                session.session().await?.grant_retained_delivery(&read, &token).await
+            }).await.ok_or_else(super::cancelled)?
+        })?;
         let mut state = self.state.lock();
         if self.token.is_cancelled() { return Err(super::cancelled()); }
-        let accepted = accept(output);
-        *state = positioned.map(CursorInput::Query);
-        Ok(Some(accepted))
+        grant.check()?;
+        let accepted = accept(state.as_mut().ok_or_else(super::cancelled)?);
+        grant.observe_answer();
+        Ok(accepted)
     }
 
     pub(crate) fn consumer_error(&self) {
         let _pull = self.pull.lock();
-        if let Some(CursorInput::Query(cursor)) = self.state.lock().as_ref() { cursor.record_consumer_error(); }
+        if let Some(cursor) = self.state.lock().as_ref().and_then(|state| state.positioned.as_ref()) { cursor.record_consumer_error(); }
     }
 
     pub(crate) fn close(&self) {
         let mut state = self.state.lock();
         self.token.cancel();
-        if let Some(CursorInput::Query(mut cursor)) = state.take() { cursor.cancel(); }
+        if let Some(mut cursor) = state.take().and_then(|state| state.positioned) { cursor.cancel(); }
     }
 }
 impl Drop for CursorHandle {
     fn drop(&mut self) {
         self.token.cancel();
-        if let Some(CursorInput::Query(mut cursor)) = self.state.get_mut().take() { cursor.cancel(); }
+        if let Some(mut cursor) = self.state.get_mut().take().and_then(|state| state.positioned) { cursor.cancel(); }
     }
 }

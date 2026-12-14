@@ -12,6 +12,24 @@
         "both denied sessions leave their own catalog lookup baseline fixed": "for world in \\[&absent, &present\\] \\{[\\s\\S]+?let before = region\\.catalog_lookup_count\\(\\);[\\s\\S]+?\\(abi\\(\\)\\.session_open\\)\\(world\\.database,[\\s\\S]+?assert_eq!\\(region\\.catalog_lookup_count\\(\\), before\\);",
         "opening the same database as the configured owner exercises the counted port": "\\(abi\\(\\)\\.session_open\\)\\(present\\.database, name\\.as_ptr\\(\\), name\\.len\\(\\), app\\.as_ptr\\(\\), app\\.len\\(\\), 0,[\\s\\S]+?assert_eq!\\(region\\.catalog_lookup_count\\(\\), before \\+ 1\\);"
       }
+    },
+    {
+      "paths": ["rust/crates/ffi/src/statement.rs"],
+      "require": {
+        "C row and schema publication claim retained delivery after preparing the output": "(?s)fn deliver_schema.*?let output = prepare\\(self\\.schema\\(\\)\\)\\?;\\s*self\\.claim_delivery\\(\\|_\\| accept\\(output\\)\\).*?let output = prepare\\(batch\\).*?self\\.claim_delivery\\(\\|state\\| \\{\\s*let accepted = accept\\(output\\);.*?fn claim_delivery.*?session\\.session\\(\\)\\.await\\?\\.grant_retained_delivery\\(&read, &token\\)\\.await.*?grant\\.check\\(\\)\\?;\\s*let accepted = accept\\(state\\.as_mut\\(\\)\\.ok_or_else\\(super::cancelled\\)\\?\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/ffi/src/lib.rs"],
+      "require": {
+        "cursor schema cannot write Arrow output outside the cursor claim": "(?s)fn cursor_schema.*?cursor\\.deliver_schema\\(\\|schema\\| arrow::export_schema\\(schema, cursor\\.region\\.memory\\(\\)\\), \\|schema\\| \\*out = schema\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/session/src/session.rs"],
+      "require": {
+        "the C delivery claim re-admits the original statement before taking current custody": "(?s)fn grant_retained_delivery.*?self\\.service\\.admit_retained_statement\\(read, cancellation\\)\\.await\\?;\\s*read\\.delivery_grant\\(\\)\\.await"
+      }
     }
   ]
 }

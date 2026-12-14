@@ -735,6 +735,12 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | REBOUND | Append, replay and retained feed release verify the complete typed body after checking canonical encoding. The controls omit canonical encoding or accept protobuf fields without opening the actor, grant, coordinates and tag. | `authz-feed-admission` and `authz-write-admission-evidence` on `decode_write_admission` |
 | NEW | The typed body does not authorize use in a foreign realm. The controls bypass the realm check at exact open or reaction re-authorization. | `authz-write-admission-evidence` and `authz-reaction-authority` on `open_write_admission` and `authorize_keyed_reaction` |
 
+## C cursor egress
+
+| Classification | Law and control | Binding |
+| --- | --- | --- |
+| NEW | A prepared Arrow schema or batch is written to the caller only after the producing session and read are re-admitted and custody is checked. The controls bypass the schema claim, skip read admission or omit the final cutoff check. | `authz-embedded-work-classes` on `deliver_schema`, `claim_delivery` and `grant_retained_delivery` |
+
 ## Native receipt birth binding
 
 | Classification | Law and control | Binding |

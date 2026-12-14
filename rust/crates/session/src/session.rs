@@ -47,6 +47,14 @@ impl Session {
     pub fn state(&self) -> &SessionState { &self.state }
     pub fn state_mut(&mut self) -> &mut SessionState { &mut self.state }
 
+    /// Re-admits a captured result for release by the session that produced it.
+    pub async fn grant_retained_delivery(
+        &self, read: &crate::StatementRead, cancellation: &CancellationToken,
+    ) -> Result<rtdb_database::delivery::DeliveryGrant> {
+        self.service.admit_retained_statement(read, cancellation).await?;
+        read.delivery_grant().await
+    }
+
     /// Reserves a fresh system time by awaiting an ordered, fact-free source transaction.
     /// The key is durable in this database's history. Later transactions in that history have strictly greater system times.
     pub async fn reserve_ordered_present(&mut self) -> Result<TransactionKey> {

@@ -36,6 +36,11 @@ impl StatementRead {
         Self(context)
     }
 
+    pub fn delivery_grant(&self) -> impl Future<Output = Result<DeliveryGrant>> + Send + use<> {
+        let context = Arc::clone(&self.0);
+        async move { context.delivery_grant().await.map(DeliveryGrant::from) }
+    }
+
     pub(crate) async fn materialize<T>(
         self, work: impl Future<Output = Result<T>>,
     ) -> Result<(T, MaterializedDelivery)> {
