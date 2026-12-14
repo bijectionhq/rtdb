@@ -840,7 +840,8 @@ async fn private_restore_retry() {
     };
     store.refuse.store(true, Ordering::SeqCst);
     let restorer = storage.reader_database(db).await.unwrap();
-    assert!(restorer.restore_cold_cut(&log, to, predecessor.version, change.clone(), None).await.is_err());
+    let failed = restorer.restore_cold_cut(&log, to, predecessor.version, change.clone(), None).await.unwrap_err();
+    assert!(!store.refuse.load(Ordering::SeqCst), "the restore failed before publication: {failed:?}");
     drop(restorer);
     assert_eq!(log.head_with_epoch().await, Err(Refusal::Busy));
     let (_, prepared) = registers.restore_state(&log.db, retry, change.predecessor_epoch).await.unwrap().unwrap();
