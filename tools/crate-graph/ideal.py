@@ -57,7 +57,7 @@ USES = {
     'erase-ledger': 'fold-core',
     'fold-persisted': 'fold-core cow-tree erase-ledger row-deadlines',
     'row-deadlines': 'cow-tree fold-core',
-    'identity': 'store tls',
+    'identity': 'net outbound store tls',
     'identity-aws': 'blob identity net outbound store',
     'log': 'blob store',
     'outbound': 'net tls',

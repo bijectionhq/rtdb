@@ -17,6 +17,10 @@ OIDC discovery and issuer-advertised endpoints use an HTTPS External grant scope
 The configured issuer supplies the anchors for every exchange.
 The outbound transport admits the entire resolution before dialing, bounds response bytes and leaves redirects to the caller.
 The pool reuses a connection within its admitted grant, origin and TLS settings once its response body is consumed.
+Server composition passes the configured OTLP path and Azure Monitor ingestion endpoints to `rtdb_identity::network::bind`.
+The exporter tasks receive only their purpose-specific POST ports, with the endpoint, media type, transport trust, timeout and response limit already bound.
+Each exporter has its own connection pool, including when a plaintext development endpoint is explicitly configured.
+An invalid Azure Monitor binding fails startup, while an invalid optional OTLP binding disables tracing.
 
 `rtdb-crypto` owns canonical SPKI public keys, deterministic signed envelopes, AES-GCM, and HKDF-SHA256 over AWS-LC.
 `rtdb-trust` owns `Right`/`RightSet`, capability proofs, root observations, and signing custody ports.

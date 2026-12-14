@@ -120,8 +120,20 @@ impl ServerDriver {
         let options = config.node_options(allocation_limit_bytes)?;
         if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::from_code(crate::errors::INVALID_MEMORY_BUDGET, "Supplied execution budget differs from the configured allocation split")); }
         let metrics = Registry::new(&config.node_id, Arc::clone(&memory), Arc::clone(effects.monotonic()))?;
+        let telemetry = rtdb_identity::network::bind(
+            rtdb_identity::network::ServerTelemetry {
+                otlp: config.tracing.enabled.then(|| rtdb_identity::network::ExportEndpoint {
+                    url: config.tracing.endpoint.clone(),
+                    anchors: config.tracing.ca_anchors.clone(),
+                }),
+                azure_monitor: crate::metric_export::azure_settings(&config.modules, &memory)?,
+            },
+            &network,
+            &memory,
+        )?;
         let metric_export = crate::metric_export::MetricsExporter::open(
             &config.modules,
+            telemetry.azure_monitor,
             metrics.clone(),
             Arc::clone(&memory),
             Arc::clone(effects.monotonic()),
@@ -129,15 +141,15 @@ impl ServerDriver {
             Arc::clone(effects.entropy()),
             Arc::clone(&network),
         ).await?;
-        let tracing = if config.tracing.enabled {
-            match crate::tracing::TraceExporter::open(
+        let tracing = if let Some(export) = telemetry.otlp {
+            match export.and_then(|export| crate::tracing::TraceExporter::open(
                 &config.tracing,
                 Arc::clone(&memory),
                 Arc::clone(effects.monotonic()),
                 Arc::clone(effects.wall()),
                 Arc::clone(effects.entropy()),
-                Arc::clone(&network),
-            ) { Ok(tracing) => Some(tracing), Err(error) => { ::tracing::warn!("Failed to create tracer; tracing is disabled: {error}"); None } }
+                export,
+            )) { Ok(tracing) => Some(tracing), Err(error) => { ::tracing::warn!("Failed to create tracer; tracing is disabled: {error}"); None } }
         } else { None };
         let tracer = tracing.as_ref().map(|(handle, _)| handle.recorder().clone() as Arc<dyn rtdb_observe::Tracer>);
         let oidc: Option<Arc<dyn rtdb_outbound::HttpExchange>> = match &config.auth {

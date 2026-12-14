@@ -1,9 +1,23 @@
 use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
+use rtdb_identity::network::{ExportEndpoint, Otlp, ServerTelemetry, bind};
 use rtdb_metrics::{OTLP_PROTOBUF_CONTENT_TYPE, OtlpExportTracePartialSuccess, OtlpExportTraceRequest, OtlpExportTraceResponse, OtlpValue, decode_trace_request, encode_trace_response};
 use rtdb_observe::{TraceValue, Tracer};
 use rtdb_host::{config::TracingSettings, tracing::TraceExporter};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+fn bind_otlp(settings: &TracingSettings, memory: &Arc<MemoryBudget>) -> Otlp {
+    let network: Arc<dyn rtdb_net::Network> =
+        Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()));
+    bind(
+        ServerTelemetry::<()> {
+            otlp: Some(ExportEndpoint { url: settings.endpoint.clone(), anchors: settings.ca_anchors.clone() }),
+            azure_monitor: Vec::new(),
+        },
+        &network,
+        memory,
+    ).unwrap().otlp.unwrap().unwrap()
+}
 
 async fn capture(response_body: Vec<u8>) -> (std::net::SocketAddr, tokio::task::JoinHandle<OtlpExportTraceRequest>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -38,7 +52,7 @@ async fn configured_otlp_endpoint_receives_charged_spans_before_shutdown_returns
     let (handle, exporter) = TraceExporter::open(
         &settings, Arc::clone(&memory),
         Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), Arc::clone(effects.entropy()),
-        Arc::new(rtdb_net::TcpNetwork::new(Arc::clone(effects.monotonic()))),
+        bind_otlp(&settings, &memory),
     ).unwrap();
     drop(handle.recorder().start(None, "rtdb.query", &[("query.text", TraceValue::Text("SELECT 42"))]).unwrap());
     handle.close(); exporter.run().await;
@@ -64,9 +78,9 @@ async fn otlp_partial_rejection_is_counted_without_retrying_accepted_http_reques
     let settings = TracingSettings { enabled: true, endpoint: format!("http://{address}/v1/traces"), ca_anchors: None, service_name: "test".into(), query_tracing: true, transaction_tracing: true };
     let effects = rtdb_effects::system::effects();
     let (handle, exporter) = TraceExporter::open(
-        &settings, memory,
+        &settings, Arc::clone(&memory),
         Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), Arc::clone(effects.entropy()),
-        Arc::new(rtdb_net::TcpNetwork::new(Arc::clone(effects.monotonic()))),
+        bind_otlp(&settings, &memory),
     ).unwrap();
     drop(handle.recorder().start(None, "rejected", &[]).unwrap()); handle.close(); exporter.run().await; server.await.unwrap();
     assert_eq!(handle.recorder().stats().failed, 1); assert_eq!(handle.recorder().stats().exported, 0);

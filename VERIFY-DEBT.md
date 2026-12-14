@@ -7340,3 +7340,8 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib founder_opening_accepts_the_control_certificate_subject_declared_by_issuance` binds the founder verifier to the declared Control certificate names using independently issued subject URIs.
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib founder_trust_` exercises exact historical openings, a removed anchor and an accepted successor while the two running identities retain the original bundle.
 - During qualification, exercise actual Control peers on both sides of rotation and config reload. The committed revision must govern fresh founder checks as soon as the rotation is recorded.
+## PC-D29 telemetry network projections
+
+- pc-d29 composed OTLP and Azure Monitor network projections.
+  Run `cargo test --locked -p rtdb-identity --lib telemetry_requires_anchors_and_refuses_metadata_urls`, `cargo test --locked -p rtdb-host --test tracing`, and `cargo test --locked -p rtdb-host --lib metric_export::`.
+  Qualify configured HTTPS exporters against their pinned anchors, exact endpoint paths and response bounds, alongside the isolated plaintext development fixtures.

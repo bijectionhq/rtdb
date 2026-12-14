@@ -1,0 +1,27 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/identity/src/network.rs"],
+      "require": {
+        "each export uses an exact origin without metadata": "let endpoint = InfrastructureEndpoint::new\\(&settings\\.url, settings\\.anchors\\)\\?;\\s*let scope = Infrastructure::new\\(Arc::clone\\(network\\), vec!\\[endpoint\\], None\\)\\?;",
+        "the posted URI and limits come from the binding": "\\*request\\.uri_mut\\(\\) = self\\.uri\\.clone\\(\\);[\\s\\S]*?self\\.client\\.stream\\(request, self\\.timeout, MAX_EXPORT_RESPONSE\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/host/src/runtime.rs"],
+      "require": {
+        "server composition binds configured exports before opening them": "let telemetry = rtdb_identity::network::bind\\([\\s\\S]*?azure_monitor: crate::metric_export::azure_settings[\\s\\S]*?MetricsExporter::open\\(\\s*&config\\.modules,\\s*telemetry\\.azure_monitor"
+      }
+    },
+    {
+      "paths": ["rust/crates/host/src/tracing.rs", "rust/crates/host/src/metric_export/azure.rs"],
+      "forbid": {
+        "exporters cannot build transports": "\\b(?:HttpClient|InfrastructureEndpoint|Infrastructure)::new\\("
+      },
+      "require": {
+        "exporters send only payloads through their projections": "self\\.export\\.post\\(payload\\)\\.await",
+        "OTLP uses the same bound port for each retry": "self\\.export\\.post\\(payload\\.clone\\(\\)\\)\\.await"
+      }
+    }
+  ]
+}

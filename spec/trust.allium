@@ -120,6 +120,10 @@ rule RetireTokenKeyGeneration {
 -- The transport admits the entire DNS resolution before dialing any address and dials only addresses from that resolution.
 -- Outbound HTTP response bytes are bounded and requests do not follow redirects.
 -- An HTTP connection may be reused within its original grant, origin and TLS settings after its response body is consumed.
+-- Server composition binds the selected OTLP and Azure Monitor exports to separate exact endpoints and connection pools before either exporter starts.
+-- Each exporter can POST its own content type to its bound endpoint with fixed response and exchange bounds.
+-- HTTPS uses the configured anchors and endpoint hostname, while an explicitly selected HTTP development endpoint has its own plaintext grant.
+-- Neither export grant admits instance metadata or follows redirects.
 -- A follower certificate carries its role under urn:rtdb:role:follower, alongside the Logkeeper identity SANs.
 -- The AWS issuer admits a keeper through the cell's configured EC2 instance role and uses the instance ID from the IAM-authenticated role session.
 -- A keeper's signed CSR carries exactly one urn:logkeeper:zone:<id>, read from IMDS placement/availability-zone-id.

@@ -1,32 +1,35 @@
-use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, sync::Arc, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_identity::network::{AzureMonitor, ExportEndpoint, MAX_EXPORT_RESPONSE};
 use rtdb_observe::CatalogMetric;
-use rtdb_net::Network;
-use rtdb_outbound::{HttpClient, HttpStream, Infrastructure, InfrastructureEndpoint, NonZeroTimeout, TrustAnchors};
+use rtdb_outbound::{HttpStream, TrustAnchors};
 use rtdb_value::error::{Anomaly, Result};
 use serde_json::{Value, json};
 use super::{MetricPublisher, points::{Destination, Point, Points}};
 
-const MAX_RESPONSE: NonZeroUsize = NonZeroUsize::new(65_536).unwrap();
+pub(crate) struct Settings { key: String, _reservation: Arc<MemoryReservation> }
 
-pub(super) struct Azure { client: HttpClient<Infrastructure>, endpoint: url::Url, key: String, memory: Arc<MemoryBudget>, _reservation: Arc<MemoryReservation> }
-impl Azure {
-    pub fn open(connection: &str, memory: Arc<MemoryBudget>, network: Arc<dyn Network>, anchors: Option<TrustAnchors>) -> Result<Self> {
+impl Settings {
+    pub(super) fn decode(connection: &str, memory: &Arc<MemoryBudget>, anchors: Option<TrustAnchors>) -> Result<(ExportEndpoint, Self)> {
         if connection.encode_utf16().count() > 4096 { return Err(invalid("Application Insights connection string exceeds 4096 characters")); }
         let reservation = memory.reserve(65_536 + connection.len() * 32)?;
         let (key, endpoint) = connection_parts(connection)?;
-        let origin = InfrastructureEndpoint::new(endpoint.as_str(), anchors)?;
-        let client = HttpClient::new(Infrastructure::new(network, vec![origin], None)?, Arc::clone(&memory));
-        Ok(Self { client, key, endpoint, memory, _reservation: reservation })
+        let endpoint = ExportEndpoint { url: endpoint.to_string(), anchors };
+        Ok((endpoint, Self { key, _reservation: reservation }))
+    }
+}
+
+pub(super) struct Azure { export: AzureMonitor, settings: Settings, memory: Arc<MemoryBudget> }
+impl Azure {
+    pub(super) fn new(export: AzureMonitor, settings: Settings, memory: Arc<MemoryBudget>) -> Self {
+        Self { export, settings, memory }
     }
     async fn send(&self, points: &[Point], timestamp: i64) -> Result<()> {
         let mut selected = (0..points.len()).collect::<Vec<_>>();
         let mut rejected = 0usize;
         for attempt in 0..4 {
-            let payload = payload(points, &selected, &self.key, timestamp, &self.memory)?;
-            let request = http::Request::post(self.endpoint.as_str()).header("content-type", "application/x-json-stream")
-                .body(payload).map_err(|_| invalid("Azure Monitor request could not be constructed"))?;
-            let response = self.client.stream(request, NonZeroTimeout::from_secs(10)?, MAX_RESPONSE).await;
+            let payload = payload(points, &selected, &self.settings.key, timestamp, &self.memory)?;
+            let response = self.export.post(payload).await;
             let mut delay = Duration::from_millis(1000u64 << attempt);
             match response {
                 Ok(response) => {
@@ -117,7 +120,7 @@ fn payload(points: &[Point], selected: &[usize], key: &str, timestamp: i64, memo
     Ok(bytes::Bytes::from_owner(Payload { bytes, _reservation: reservation }))
 }
 async fn read_response(response: HttpStream, memory: &Arc<MemoryBudget>) -> Result<(Value, Arc<MemoryReservation>)> {
-    let reservation = memory.reserve(MAX_RESPONSE.get() * 32)?;
+    let reservation = memory.reserve(MAX_EXPORT_RESPONSE.get() * 32)?;
     let value = response.json().await.map_err(|_| invalid("Azure Monitor returned invalid JSON"))?;
     Ok((value, reservation))
 }
@@ -156,7 +159,18 @@ mod tests {
             assert_eq!(retried[0]["data"]["baseData"]["metrics"][0]["name"], "second");
         };
         let memory = MemoryBudget::new(1 << 24);
-        let publisher = Azure::open(&endpoint, Arc::clone(&memory), Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic())), None).unwrap();
+        let network: Arc<dyn rtdb_net::Network> =
+            Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()));
+        let mut bound = rtdb_identity::network::bind(
+            rtdb_identity::network::ServerTelemetry {
+                otlp: None,
+                azure_monitor: vec![Settings::decode(&endpoint, &memory, None).unwrap()],
+            },
+            &network,
+            &memory,
+        ).unwrap();
+        let (export, settings) = bound.azure_monitor.pop().unwrap();
+        let publisher = Azure::new(export, settings, Arc::clone(&memory));
         let metrics = [CatalogMetric::Gauge { name: "first".into(), tags: BTreeMap::new(), unit: None, value: 1.0 }, CatalogMetric::Gauge { name: "second".into(), tags: BTreeMap::new(), unit: None, value: 2.0 }];
         let (result, ()) = tokio::join!(publisher.publish(&metrics, 0), server); result.unwrap();
         drop(publisher); assert_eq!(memory.used_bytes(), 0);
