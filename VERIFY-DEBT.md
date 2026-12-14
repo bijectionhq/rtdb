@@ -6618,7 +6618,7 @@ Rust regressions and the new static mutation control are written and remain unru
   The independent format-27 immediate-input comparison passed as recorded under Revision R A1 above.
   Both Writer captures were deterministic across the four workloads.
   The requests, all 21 encoded native transaction replies, all frame metadata and keyring unit names, and all 25 Store unit names were byte-identical.
-  Of 37 normalized frame payloads, 24 differ only at schema IDs.
+  Of 37 normalized frame payloads, 25 differ only at schema IDs.
   Four of 25 stored catalog objects differ at the same schema IDs and the SHA-256 reference to the affected register page.
   Recompiling the five descriptor closures at `c5a9606b11`, S3E output `5dc3964398`, and `e8181989b8` attributes every observed change to the independently landed History marker format `414dcd99ee` and ordered staging lease `39918c1c8a`.
   Substituting exactly the five source-derived IDs and the recomputed register-page digest left zero byte differences.
