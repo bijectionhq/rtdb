@@ -3736,6 +3736,7 @@ dependencies = [
  "rtdb-standing",
  "rtdb-store",
  "rtdb-trust",
+ "rtdb-tx",
  "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",

@@ -359,7 +359,9 @@ mod tests {
         use rtdb_cell::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer};
 
         use rtdb_cell::PoolLogs;
-        use rtdb_store::register::Pool;
+        use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, local::LocalAuthority, subject::logkeeper::LogkeeperSubjectCodec};
+        use rtdb_store::register::{Db, Pool};
+        use rtdb_tx::founder_authority::StaleWorkBound;
 
         struct TestLogs(rtdb_log::PoolLog);
         #[async_trait::async_trait]
@@ -371,7 +373,15 @@ mod tests {
         let storage = Arc::new(FakeStorage::default());
         let pool = Pool::new("pool");
         let host = node(&registers, &storage, vec![(pool.clone(), SharedLog::default().as_writer(key(1)))], "host", key(1));
-        let db = host.create("orders", rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        let db = Db(uuid::Uuid::new_v4());
+        let cell = host.acts.cell();
+        let wall = rtdb_effects::system::wall();
+        let authority = LocalAuthority::new(Arc::clone(&wall), std::time::Duration::from_secs(60), LogkeeperSubjectCodec).unwrap();
+        let node = rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap();
+        let subject = NodeSubject::member(node, PoolAddress::control(cell.as_str()).unwrap());
+        let control = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap();
+        registers.control_records().create_founder_authority(cell, db, &pool, StaleWorkBound::Undeclared, &control).await.unwrap();
+        assert_eq!(host.create(db, "orders", rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap(), db);
         assert!(matches!(host.wake(db, false).await.unwrap(), Outcome::Writing { .. }));
         let database_id = Bytes::copy_from_slice(db.0.as_bytes());
         let LifecycleReadAnswer::Head(Some(view)) = host.acts.read(LifecycleRead::Head { db }).await.unwrap()

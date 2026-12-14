@@ -96,6 +96,7 @@ rtdb-net.workspace = true
 rtdb-observe.workspace = true
 rtdb-row-deadlines.workspace = true
 rtdb-store.workspace = true
+rtdb-tx.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-writer.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

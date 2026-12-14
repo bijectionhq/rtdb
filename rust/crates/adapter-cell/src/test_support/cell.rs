@@ -631,8 +631,7 @@ impl Node {
     }
 
     /// Creates a new database named `name` with `window`, born parked.
-    pub async fn create(&self, name: &str, window: Duration) -> Result<Db> {
-        let db = Db(uuid::Uuid::new_v4());
+    pub async fn create(&self, db: Db, name: &str, window: Duration) -> Result<Db> {
         let name = DatabaseName::parse(name)?;
         let created = Created {
             window,
