@@ -3,6 +3,7 @@
 mod pressure;
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use rtdb_store::register::{Register, Tagged};
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,8 @@ use super::*;
 use crate::records::{MemberRecord, MoveAuthority, Relocation, RouteGeneration, RouteRecord};
 
 use pressure::{JournalWindow, PoolPressure};
+
+const MOVE_RECOVERY_INTERVAL: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -40,16 +43,32 @@ struct BalanceMove {
 }
 
 impl ControlPlane {
-    /// Active Object driven by published membership.
+    /// Active Object driven by published membership and the due time for Move recovery.
     pub async fn run_balancer(&self, cancellation: CancellationToken) {
         let mut changes = self.membership().changes();
         let mut journals = BTreeMap::new();
+        let mut recovery = tokio::time::interval(MOVE_RECOVERY_INTERVAL);
+        recovery.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut after = None;
         cancellation.run_until_cancelled(async {
             loop {
                 if let Err(error) = self.balance_cell(&mut journals).await {
                     tracing::debug!(code = %error.code, "The balance view was unavailable");
                 }
-                if changes.changed().await.is_err() { break; }
+                loop {
+                    tokio::select! {
+                        change = changes.changed() => {
+                            if change.is_err() { return; }
+                            break;
+                        }
+                        _ = recovery.tick() => {
+                            match self.desk.records().recover_refused_moves_page(self.desk.cell(), after.as_deref()).await {
+                                Ok(next) => after = next,
+                                Err(error) => tracing::warn!(code = %error.code, "Could not scan for refused Moves"),
+                            }
+                        }
+                    }
+                }
             }
         }).await;
     }

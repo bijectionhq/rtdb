@@ -4086,7 +4086,7 @@ class ShellTests(unittest.TestCase):
     def test_pool_pressure_moves_only_into_measured_spare_capacity(self):
         for law, original, mutants in (
             ("class balancing wakes on membership changes",
-             "changes.changed().await.is_err()", ("changes.has_changed().is_err()",)),
+             "change = changes.changed() =>", ("change = std::future::pending() =>",)),
             ("a hot database selects an open destination with spare headroom in the domain",
              "candidate_domain == domain && pressure[pool].accepts(source_load, database)",
              ("pressure[pool].accepts(source_load, database)", "candidate_domain == domain")),
@@ -4098,6 +4098,19 @@ class ShellTests(unittest.TestCase):
              "None => incoming == 0,", ("None => true,",)),
         ):
             self.check_rejected_replacements("route-journal", law, original, mutants)
+
+    def test_move_recovery_requires_the_durable_loser_and_its_due(self):
+        for law, original, mutant in (
+            ("due recovery proceeds independently of client replay or membership changes",
+             "_ = recovery.tick() =>", "_ = std::future::pending::<()>() =>"),
+            ("due recovery releases only an admitted Move with a matching durable loser receipt",
+             "record.value.planned == Some(db) && matches!(record.value.outcome,",
+             "matches!(record.value.outcome,"),
+            ("due recovery releases only an admitted Move with a matching durable loser receipt",
+             "Some(LifecycleOutcome::Refused { code, .. }) if code == crate::errors::MOVE_CONFLICT.name)\n        })",
+             "Some(LifecycleOutcome::Refused { .. }))\n        })"),
+        ):
+            self.check_rejected_replacements("route-journal", law, original, (mutant,))
 
     def test_an_unnamed_fork_publishes_only_for_its_reservation_owner(self):
         for law, original, mutants in (

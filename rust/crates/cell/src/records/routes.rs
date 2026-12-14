@@ -7,7 +7,7 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{ControlFamily, ControlRecords, ForkDisposition, ReceiptKey, RouteGeneration, RouteRecord, RouteStamp};
+use super::{ControlFamily, ControlRecords, ForkDisposition, LifecycleOutcome, ReceiptKey, RouteGeneration, RouteRecord, RouteStamp};
 
 mod feed;
 pub(crate) mod appender;
@@ -636,6 +636,37 @@ impl ControlRecords {
                 return Ok(false);
             }
         }
+    }
+
+    /// Releases admitted lifecycle Moves whose original receipts have already recorded a loss.
+    pub(crate) async fn recover_refused_moves_page(&self, cell: &Cell, after: Option<&str>) -> Result<Option<String>> {
+        let prefix = ControlFamily::Route.prefix(cell.as_str(), &[])?;
+        let keys = self.store.list(prefix.as_str(), after, SCAN_PAGE).await?;
+        let next = if keys.len() == SCAN_PAGE { keys.last().cloned() } else { None };
+        stream::iter(&keys).for_each_concurrent(ROUTE_READS, |key| async move {
+            if let Err(error) = self.recover_refused_move(cell, key).await {
+                tracing::warn!(code = %error.code, "Could not release a refused Move reservation");
+            }
+        }).await;
+        Ok(next)
+    }
+
+    async fn recover_refused_move(&self, cell: &Cell, key: &str) -> Result<()> {
+        let Some(slot) = self.listed::<RouteSlot>(ControlFamily::Route, key).await? else { return Ok(()) };
+        let RouteState::Moving {
+            source, relocation: Relocation::Lifecycle(retry), admission: Admission::DestinationAdmitted { .. }, ..
+        } = slot.state() else { return Ok(()) };
+        let db = source.route.database;
+        let from = &source.route.pool;
+        if self.route_key(cell, db)?.as_str() != key { return Err(unavailable("Route slot names another database")); }
+        let receipt = self.receipt_key(from, retry)?;
+        if self.receipts().read(&receipt).await?.is_some_and(|record| {
+            record.value.planned == Some(db) && matches!(record.value.outcome,
+                Some(LifecycleOutcome::Refused { code, .. }) if code == crate::errors::MOVE_CONFLICT.name)
+        }) {
+            self.abort_admitted_move(cell, db, from, &Relocation::Lifecycle(retry.clone())).await?;
+        }
+        Ok(())
     }
 
     async fn trim_route_journal(&self, cell: &Cell, pool: &Pool, floor: RoutePosition) -> Result<()> {

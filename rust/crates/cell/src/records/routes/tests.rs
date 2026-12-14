@@ -11,6 +11,44 @@ fn records() -> (ControlRecords, Cell) {
 
 fn db(n: u128) -> Db { Db(Uuid::from_u128(n)) }
 
+#[tokio::test]
+async fn due_recovery_releases_a_recorded_move_loser_without_a_client_retry() {
+    let (records, cell) = records();
+    let (source, destination) = (Pool::new("p1"), Pool::new("p2"));
+    let domain = rtdb_store::register::Domain::new("storage");
+    records.bind_pool_domain(&source, &domain).await.unwrap();
+    records.bind_pool_domain(&destination, &domain).await.unwrap();
+    let database = db(79);
+    records.publish_unnamed_route(&cell, &source, database).await.unwrap();
+    let retry = ReceiptKey { issued_at_millis: 10, principal: "operator".into(), key: "terminal-race".into() };
+    let order = Relocation::Lifecycle(retry.clone());
+    let fingerprint = [7; 32];
+    records.begin_receipt(&source, &retry, &crate::records::ReceiptRecord {
+        request_fingerprint: fingerprint, planned: Some(database), fork_expires_at: None, drop_plan: None,
+        outcome: None, issued_at_millis: retry.issued_at_millis,
+    }).await.unwrap().unwrap();
+    assert!(matches!(records.reserve_route_move(
+        &cell, &source, &destination, database, RouteGeneration::FIRST, &order, MoveAdmission::Order { name: None },
+    ).await.unwrap(), MoveReservation::Selected(_)));
+    records.recover_refused_moves_page(&cell, None).await.unwrap();
+    assert!(records.holds_move_reservation(&cell, database, &order).await.unwrap());
+    assert_eq!(records.retire_route_pool(&cell, &destination).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
+
+    let refused = LifecycleOutcome::Refused { code: crate::errors::MOVE_CONFLICT.name.into(), message: "Source ended".into() };
+    records.finish_receipt(&source, &retry, fingerprint, refused.clone()).await.unwrap();
+    records.advance_receipt_watermark(&source, retry.issued_at_millis).await.unwrap();
+    assert!(records.holds_move_reservation(&cell, database, &order).await.unwrap());
+
+    records.recover_refused_moves_page(&cell, None).await.unwrap();
+    records.recover_refused_moves_page(&cell, None).await.unwrap();
+    assert!(!records.holds_move_reservation(&cell, database, &order).await.unwrap());
+    let route = records.read_route(&cell, database).await.unwrap().unwrap().value;
+    assert_eq!((route.pool, route.generation), (source.clone(), RouteGeneration::FIRST.next()));
+    let key = records.receipt_key(&source, &retry).unwrap();
+    assert_eq!(records.receipts().read(&key).await.unwrap().unwrap().value.outcome, Some(refused));
+    records.retire_route_pool(&cell, &destination).await.unwrap();
+}
+
 async fn page(records: &ControlRecords, cell: &Cell, pool: &Pool, after: RoutePosition, limit: usize) -> Vec<RouteEntry> {
     match records.route_changes(cell, pool, after, limit).await.unwrap() {
         RouteChanges::Page(changes) => changes,

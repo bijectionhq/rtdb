@@ -7012,3 +7012,8 @@ Rust regressions and the new static mutation control are written and remain unru
 ## PC-D18 Wave 3 review · explicit Move adoption
 
 - Updated and unrun: `cargo test --locked -p rtdb-log --lib keeper_move_freezes_head_writes_at_both_pools_and_preserves_the_cut` and the rebound Move predecessor, carried cut and birth-evidence source mutants.
+
+## PC-D18 Wave 3 review · losing Move recovery
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib due_recovery_releases_a_recorded_move_loser_without_a_client_retry` and the `test_move_recovery_requires_the_durable_loser_and_its_due` source mutants.
+- Qualify timed recovery from an open reservation with a recorded refusal, including control failover with a pending journal abort and release after the receipt expires for the caller.
