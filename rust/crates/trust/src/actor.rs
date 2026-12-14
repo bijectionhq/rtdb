@@ -29,17 +29,17 @@ fn actor_fields(hash: &mut Sha256, actor: &TenantSelector) {
     match actor {
         TenantSelector::Local { realm, subject } => {
             hash.update([0]);
-            text(&mut hash, realm.as_str());
-            text(&mut hash, subject);
+            text(hash, realm.as_str());
+            text(hash, subject);
         }
         TenantSelector::Oidc { issuer, subject } => {
             hash.update([1]);
-            text(&mut hash, issuer);
-            text(&mut hash, subject);
+            text(hash, issuer);
+            text(hash, subject);
         }
         TenantSelector::CapabilityKey { cell, key_digest } => {
             hash.update([2]);
-            text(&mut hash, cell.as_str());
+            text(hash, cell.as_str());
             hash.update(key_digest);
         }
     }

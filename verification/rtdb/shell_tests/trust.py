@@ -465,7 +465,7 @@ class TrustShellTests(ShellCase):
             ("F2 candidates use raw grant coverage",
              "encode_label_coverage(&mut coverage, raw_labels)", "encode_label_coverage(&mut coverage, &LabelCoverage::All)"),
             ("the account encoding distinguishes local realm and exact OIDC issuer",
-             "text(&mut hash, issuer);", "text(&mut hash, subject);"),
+             "text(hash, issuer);", "text(hash, subject);"),
             ("both candidate sources use the common canonical actor digest",
              "actor::digest(Purpose::ReceiptCandidate, &account.selector())", "actor::digest(Purpose::ReceiptOwner, &account.selector())"),
             ("actor digest purposes have distinct domain prefixes",
