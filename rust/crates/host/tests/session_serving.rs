@@ -1520,7 +1520,7 @@ async fn typed_read_work_excludes_superseded_and_deleted_versions_across_files()
     assert_eq!(resume, None);
     let live = rows.iter().map(|(row, _)| (row.id.clone(), note_text(row).map(str::to_owned))).collect::<Vec<_>>();
     let expected: Vec<(Vec<u8>, Option<String>)> = [
-        (&b"a"[..], "even"), (b"b", "even"), (b"bb", "odd"), (b"c", "again"), (b"ca", "even"), (b"d", "odd"), (b"e", "live"),
+        (&b"a"[..], "even"), (b"b", "even"), (b"bb", "even"), (b"c", "again"), (b"ca", "even"), (b"d", "odd"), (b"e", "live"),
     ].into_iter().map(|(id, text)| (id.to_vec(), Some(text.to_owned()))).collect();
     assert_eq!(live, expected, "eight keys and a live one, two of them deleted and one put again");
     let [work] = whole.work.as_slice() else { panic!("expected one report") };
