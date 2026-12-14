@@ -3342,7 +3342,7 @@ async fn a_dropped_databases_unfinished_disposal_pages_only_within_the_margin_of
 #[tokio::test]
 async fn a_dropped_databases_unfinished_disposal_whose_drop_register_is_unreadable_pages_whatever_the_time() {
     let cell = Cell::new();
-    cell.set_keeper_interval(0, 1);
+    cell.set_keeper_interval(10, 11);
     let before = cell.incidents.count(rtdb_erasure::incidents::DROP_UNREADABLE_LATE_TOTAL);
     assert!(Collector::over(&cell.passes, cell.keeper_time(DATABASE)).page_unfinished_drop(DATABASE, None).await);
     assert!(cell.incidents.count(rtdb_erasure::incidents::DROP_UNREADABLE_LATE_TOTAL) > before, "an unread deadline cannot be judged clear of the margin");

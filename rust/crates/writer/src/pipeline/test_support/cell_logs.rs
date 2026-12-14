@@ -60,6 +60,10 @@ impl CellLogs {
         self.keepers.set_time(micros);
     }
 
+    pub fn reach_time(&self, micros: i64) {
+        self.keepers.reach_time(micros);
+    }
+
     /// Replaces `keeper` with one that lost its media and whose clock reads `micros`, which may lie before the cell's.
     pub fn replace_keeper(&self, keeper: logkeeper_contract::KeeperId, micros: i64) {
         self.keepers.replace_keeper(keeper, micros);

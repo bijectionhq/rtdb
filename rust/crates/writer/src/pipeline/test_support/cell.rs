@@ -393,7 +393,8 @@ impl Cell {
 
     /// Moves the clock to `micros` unless it already stands past it, so a write requested then lies within no lead.
     pub fn reach(&self, micros: i64) {
-        self.at(micros.max(self.time.load(Ordering::SeqCst)));
+        let previous = self.time.fetch_max(micros, Ordering::SeqCst);
+        self.logs.reach_time(micros.max(previous));
     }
 }
 

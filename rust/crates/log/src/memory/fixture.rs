@@ -188,6 +188,18 @@ impl KeeperCell {
     pub fn set_interval(&self, lower: i64, upper: i64) {
         assert!(lower <= upper, "keeper interval lower bound must not exceed upper bound");
         let mut clocks = self.shared.clocks.lock();
+        self.set_interval_locked(&mut clocks, lower, upper);
+    }
+
+    /// Advances the witnessed interval to at least `micros`, preserving any later clock readings.
+    pub fn reach_time(&self, micros: i64) {
+        let mut clocks = self.shared.clocks.lock();
+        let lower = clocks.lower.max(micros);
+        let upper = clocks.upper.max(micros);
+        self.set_interval_locked(&mut clocks, lower, upper);
+    }
+
+    fn set_interval_locked(&self, clocks: &mut CellClocks, lower: i64, upper: i64) {
         assert!(
             lower >= clocks.lower && upper >= clocks.upper,
             "keeper time never runs backward: [{lower}, {upper}] lies before [{}, {}]",
