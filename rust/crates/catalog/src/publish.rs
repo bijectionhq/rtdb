@@ -1090,6 +1090,29 @@ mod tests {
     }
 
     #[test]
+    fn an_index_backfill_replaces_its_failure_and_preserves_every_run_on_replay() {
+        use publication::index_backfill::Outcome;
+        let object = |seq| publication::PhysicalObject {
+            name: Some(name(seq).into()), sha256: Some(vec![1; 32]), length: Some(4), ..Default::default()
+        };
+        let build = |base, outcome| crate::index_backfill(TABLE, Version(base), name(1), [1; 32], 2, outcome).unwrap();
+        let marker = build(6, Outcome::Failure(publication::IndexBuildFailure {
+            marker: Some(object(50)), error_code: Some(crate::errors::ADMISSION.name.into()),
+        }));
+        let runs = build(7, Outcome::Runs(publication::IndexRuns { objects: vec![object(51), object(52)] }));
+        let initial = TableCat::default().publish(Version(6), PRODUCER, PRODUCER, &record(flush(0, 5, 1)), MergeFence::NONE).unwrap();
+        let failed = initial.publish(Version(7), PRODUCER, PRODUCER, &marker, MergeFence::NONE).unwrap();
+        let ready = failed.publish(Version(8), PRODUCER, PRODUCER, &runs, MergeFence::NONE).unwrap();
+
+        let file = ready.live_entry(&name(1)).unwrap().descriptor();
+        assert_eq!(file.index_objects().collect::<Vec<_>>(), [([1; 32], name(51)), ([1; 32], name(52))]);
+        assert!(file.artefacts.is_empty());
+        assert_eq!(ready.decide(Version(9), PRODUCER, &runs, MergeFence::NONE), Decision::AlreadyApplied);
+        assert_eq!(ready.decide(Version(9), PRODUCER, &marker, MergeFence::NONE), Decision::AlreadyApplied);
+        assert_eq!(ready.life_of(&name(1)), initial.life_of(&name(1)));
+    }
+
+    #[test]
     fn a_derived_publication_records_its_files_on_the_live_trie_and_a_replay_is_already_applied() {
         let catalog = TableCat::default().publish(Version(6), PRODUCER, PRODUCER, &record(flush(0, 5, 1)), MergeFence::NONE).unwrap();
         let publication = derive(6, &[(1, derived(1, 50, 1))]);
