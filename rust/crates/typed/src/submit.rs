@@ -1011,6 +1011,7 @@ impl Submit {
             digest.update(entry.expires.to_be_bytes());
         }
         Self {
+            fence_lineage: None,
             database_id, retry_key: digest.finalize().to_vec(), guards: Vec::new(),
             ops: vec![Mutation::SweepExpired(entries)], alternative: None, within: None,
         }
@@ -1032,6 +1033,7 @@ impl Submit {
         // The exact stage check makes retries idempotent even after the first receipt has retired.
         let retry_key = [expiry.stamp, attempt].concat();
         Self {
+            fence_lineage: None,
             database_id, retry_key, guards: Vec::new(), alternative: None, within: None,
             ops: vec![Mutation::ExpireIndexStage(expiry)],
         }
