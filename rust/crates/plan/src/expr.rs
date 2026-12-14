@@ -629,10 +629,6 @@ fn equality_nullable(left: &LogicalType, right: &LogicalType) -> bool {
     }))
 }
 
-pub fn arithmetic_type(op: BinaryOp, left: &LogicalType, right: &LogicalType) -> LogicalType {
-    arithmetic_type_with(&BuiltinTypes::default(), op, left, right)
-}
-
 fn arithmetic_type_with(builtins: &BuiltinTypes, op: BinaryOp, left: &LogicalType, right: &LogicalType) -> LogicalType {
     if let Some(id) = bitwise_scalar_id(op) {
         return builtins.catalog()

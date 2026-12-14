@@ -462,13 +462,6 @@ pub enum Body {
     Effect(Vec<EffectOverload>),
 }
 
-/// Conceptual per-overload evaluation view (`Compute { kernel, volatility } | Effect(EffectSignature)`).
-#[derive(Clone, Debug)]
-pub enum Evaluation<'a> {
-    Compute { kernel: Kernel, volatility: Volatility },
-    Effect(&'a EffectSignature),
-}
-
 /// Single definition of a scalar callable (names + body of overloads).
 #[derive(Clone, Debug)]
 pub struct FunctionDef {

@@ -1,4 +1,4 @@
-use rtdb_value::{error::Result, value::Value};
+use rtdb_value::error::Result;
 use crate::errors::{invalid, temporal_overflow};
 
 pub(crate) fn parse(text: &str) -> Result<(i32, i32, i64)> {
@@ -10,13 +10,6 @@ pub(crate) fn parse(text: &str) -> Result<(i32, i32, i64)> {
     let (seconds, fraction) = duration_parts(time, 0, negative, false)?;
     let nanos = duration_nanos(seconds, fraction)?;
     Ok((months, days, nanos))
-}
-
-pub(crate) fn matches_interval(text: &str) -> bool {
-    let Some(text) = text.strip_prefix('-').unwrap_or(text).strip_prefix('P') else { return false; };
-    let (period, time) = text.split_once('T').map_or((text, ""), |parts| parts);
-    period.bytes().all(|byte| byte.is_ascii_digit() || b"-YMWD".contains(&byte))
-        && time.bytes().all(|byte| byte.is_ascii_digit() || b"-HMS.".contains(&byte))
 }
 
 fn period_parts(period: &str, negative: bool, period_syntax: bool) -> Result<(i64, i32)> {
@@ -43,29 +36,6 @@ pub(crate) fn duration_micros(text: &str) -> Result<i64> {
         .checked_mul(1_000_000)
         .and_then(|micros| micros.checked_add(i64::from(nanos / 1000)))
         .ok_or_else(|| temporal_overflow("Duration microseconds overflow"))
-}
-
-pub(crate) fn period_duration(period: &str, text: &str) -> Result<Value> {
-    let (negative, period) = period.strip_prefix('-').map_or((false, period.strip_prefix('+').unwrap_or(period)), |period| (true, period));
-    let period = period.strip_prefix(['P', 'p']).filter(|period| !period.is_empty()).ok_or_else(|| invalid("Period requires an ISO component"))?;
-    let (months, days) = period_parts(period, negative, true)?;
-    let (seconds, nanos) = duration(text)?;
-    // Parity with XTDB IntervalVector.kt (0b9fa440f2): Long.toInt() truncates months and
-    // normalized days when PeriodDuration components exceed i32.
-    if days == 0 && seconds == 0 && nanos == 0 { return Ok(Value::IntervalYearMonth(months as i32)); }
-    if months == 0 {
-        let nanoseconds = duration_nanos(seconds, nanos)?;
-        return Ok(if nanoseconds % 1_000_000 == 0 { Value::IntervalMonthDayMicro { months: 0, days, nanoseconds } }
-            else { Value::IntervalMonthDayNano { months: 0, days, nanoseconds } });
-    }
-    let (days, nanoseconds) = match duration_nanos(seconds, nanos) {
-        Ok(nanoseconds) => (days, nanoseconds),
-        Err(_) => {
-            let extra_days = seconds / 86_400;
-            ((i64::from(days) + extra_days) as i32, duration_nanos(seconds % 86_400, nanos)?)
-        }
-    };
-    Ok(Value::IntervalMonthDayNano { months: months as i32, days, nanoseconds })
 }
 
 fn duration_nanos(seconds: i64, fraction: u32) -> Result<i64> {

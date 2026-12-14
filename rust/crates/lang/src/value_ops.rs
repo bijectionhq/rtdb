@@ -561,22 +561,6 @@ pub(crate) fn decimal_add_sub(left: &Value, right: &Value, subtract: bool) -> Op
     })())
 }
 
-/// Infers 32/128 or 64/256 precision/width from decimal coefficient digits.
-pub fn infer_decimal(value: &DecimalValue) -> Result<DecimalValue> {
-    physical_digits(value.bit_width)?;
-    if value.unscaled.len() != usize::from(value.bit_width / 8) {
-        return Err(overflow());
-    }
-    let coeff = coefficient(value);
-    let count = digits(&coeff);
-    let (precision, bit_width) = match count {
-        0..=32 => (32, 128),
-        33..=64 => (64, 256),
-        _ => return Err(Anomaly::from_code(crate::errors::DECIMAL_PRECISION_UNSUPPORTED, format!("Unsupported precision: {count}"))),
-    };
-    store_coefficient(coeff, precision, value.scale, bit_width)
-}
-
 /// Accumulates one decimal cell into an aggregate sum without losing precision.
 pub fn decimal_sum(
     previous: Option<&DecimalValue>,
@@ -680,102 +664,5 @@ pub fn is_true(value: &Value) -> Result<bool> {
         Value::Bool(value) => Ok(*value),
         Value::Null | Value::Undefined => Ok(false),
         _ => Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Boolean predicate requires a boolean value")),
-    }
-}
-
-/// Pre-normalized vector for repeated cosine-distance scoring across batch rows.
-pub struct CosineVector {
-    components: Vec<f64>,
-    squared: f64,
-}
-
-impl CosineVector {
-    pub fn prepare<'a>(
-        values: impl Iterator<Item = &'a Value> + Clone,
-        dimensions: usize,
-    ) -> Result<Self> {
-        Self::prepare_components(
-            values.map(|v| {
-                rtdb_value::numeric::number(v)
-                    .filter(|n| n.is_finite())
-                    .ok_or_else(|| {
-                        Anomaly::from_code(crate::errors::COMPONENT, "Vector components must be finite numbers")
-                    })
-            }),
-            dimensions,
-        )
-    }
-
-    pub fn prepare_value(value: &Value) -> Result<Self> {
-        let view = match value {
-            Value::List(_) | Value::FixedSizeList(_) => value.list_view().unwrap(),
-            _ => {
-                return Err(Anomaly::from_code(crate::errors::TYPE, "Cosine distance requires numeric lists"));
-            }
-        };
-        Self::prepare_components(
-            (0..view.len()).map(|index| {
-                let item = view.get(index).unwrap();
-                rtdb_value::numeric::number(item.as_ref())
-                    .filter(|n| n.is_finite())
-                    .ok_or_else(|| {
-                        Anomaly::from_code(crate::errors::COMPONENT, "Vector components must be finite numbers")
-                    })
-            }),
-            view.len(),
-        )
-    }
-
-    pub fn prepare_components(
-        values: impl Iterator<Item = Result<f64>>,
-        dimensions: usize,
-    ) -> Result<Self> {
-        let mut scale = 0.0_f64;
-        let mut components = Vec::with_capacity(dimensions);
-        for value in values {
-            let value = value?;
-            if !value.is_finite() {
-                return Err(Anomaly::from_code(crate::errors::COMPONENT, "Vector components must be finite numbers"));
-            }
-            scale = scale.max(value.abs());
-            components.push(value);
-        }
-        if scale == 0.0 {
-            return Err(Anomaly::from_code(crate::errors::ZERO_NORM, "Cosine distance requires a nonzero vector"));
-        }
-        let mut squared = 0.0;
-        for value in &mut components {
-            *value /= scale;
-            squared += *value * *value;
-        }
-        Ok(Self {
-            components,
-            squared,
-        })
-    }
-
-    pub fn dimensions(&self) -> usize {
-        self.components.len()
-    }
-
-    pub fn score(&self, values: impl ExactSizeIterator<Item = f64> + Clone) -> Option<f64> {
-        if values.len() != self.dimensions() {
-            return None;
-        }
-        let scale = values.clone().try_fold(0.0_f64, |scale, value| {
-            value.is_finite().then(|| scale.max(value.abs()))
-        })?;
-        if scale == 0.0 {
-            return None;
-        }
-        let mut dot = 0.0;
-        let mut squared = 0.0;
-        for (value, prepared) in values.zip(&self.components) {
-            let value = value / scale;
-            dot += value * prepared;
-            squared += value * value;
-        }
-        let similarity = dot / (squared * self.squared).sqrt();
-        Some(1.0 - similarity.clamp(-1.0, 1.0))
     }
 }

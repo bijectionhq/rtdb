@@ -730,23 +730,6 @@ pub fn unify_temporal(left: &ScalarType, right: &ScalarType) -> Option<ScalarTyp
     }
 }
 
-/// Numeric promotion over two logical types (handles `Maybe` and `Union` legs).
-pub fn numeric_promotion(left: &LogicalType, right: &LogicalType) -> Option<LogicalType> {
-    let mut results = Vec::new();
-    for l in left.legs() {
-        for r in right.legs() {
-            match (&l, &r) {
-                (LogicalType::Null, _) | (_, LogicalType::Null) => results.push(LogicalType::Null),
-                (LogicalType::Scalar(ls), LogicalType::Scalar(rs)) => {
-                    results.push(LogicalType::Scalar(promote_numeric_scalar(ls, rs)?));
-                }
-                _ => return None,
-            }
-        }
-    }
-    Some(LogicalType::join_all(&results))
-}
-
 /// Computes the least upper bound across a slice of logical types (Pass I §3.4, M17).
 pub fn least_upper_bound(types: &[LogicalType]) -> Option<LogicalType> {
     let mut nullable = false;

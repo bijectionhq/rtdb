@@ -35,7 +35,7 @@ pub use aggregate::{AggregateDef, Reducer};
 pub use cast::CastPlan;
 pub use catalog::{
     AggregateId, Body, BuiltinEffect, ComputeDispatch, ComputeHandle, ComputeOverload,
-    EffectDispatch, EffectHandle, EffectId, EffectOverload, EffectSignature, Evaluation,
+    EffectDispatch, EffectHandle, EffectId, EffectOverload, EffectSignature,
     ExtensionFnId, FunctionCatalog, FunctionCatalogBuilder, FunctionDef, Nameable, OverloadIndex,
     Params, Resolved, ResultRule, ScalarId, Selected, TableFnDef, TableFnId, TypePattern,
     WindowDef, WindowId,
@@ -50,18 +50,18 @@ pub use functions::string::str_values;
 pub use functions::temporal::{
     TemporalArithOp, clock_unit, range_bin_element_type, temporal_arithmetic_type, truncation_zone,
 };
-pub use kernel::{ColumnFn, ColumnForm, Kernel, Operand, RowFn, RowForm};
+pub use kernel::{ColumnFn, Kernel, Operand, RowFn};
 pub use pg_catalog::{CatalogNamesAdapter, PgCatalogLookup, format_relation_name};
 pub use types::{
     CastTarget, CastTimezone, DecimalRounding, IntervalField, IntervalQualifier,
     TemporalField, boolean_type,
     default_decimal_type, fractional_precision, is_float_scalar, is_integer_scalar, is_null_only,
-    is_numeric_scalar, is_temporal_scalar, least_upper_bound, numeric_promotion, promote_scalar,
+    is_numeric_scalar, is_temporal_scalar, least_upper_bound, promote_scalar,
     unify_temporal, validate_comparison_types, validate_equality_types, validate_predicate_comparison_types, validate_sort_key_types,
 };
 pub use value_ops::{
-    CosineVector, arrow_text, cast, cast_bound_float_list, cast_bound_timestamp,
-    cast_date_timestamp_ticks, cast_target, decimal_sum, decimal_to_f64, infer_decimal, is_true,
+    arrow_text, cast, cast_bound_float_list, cast_bound_timestamp,
+    cast_date_timestamp_ticks, cast_target, decimal_sum, decimal_to_f64, is_true,
     normalize_timezone, null_eq, null_eq_in_timezone, query_clock_instant,
     sql_eq, sql_eq_in_timezone, timestamp_micros,
 };

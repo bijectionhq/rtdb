@@ -11,7 +11,7 @@ pub use observation::{DiscardingScanObservation, JoinFilterBuild, JoinFilterHead
 pub use heap_key::{Head, OrderedHead};
 pub use scan_tasks::{PageRange, SCAN_LOOK_AHEAD_TASKS, ScanTask, ScanTaskPlan};
 pub use page_metadata::{PageTest, may_satisfy_not_null, page_temporal, summarize_headers};
-pub use projection::{gather, gather_with_funded_columns, history_column, resolved_text};
+pub use projection::{gather, gather_with_funded_columns, history_column};
 
 mod source;
 pub use source::{POINT_READ_AHEAD_WORKSPACE, PointEvent, PointPages, PointRead, PointRowRead, PointVisitor, ScanSource, check_page_order, visit_buffered_pages};
@@ -26,7 +26,7 @@ pub use iid_path::file_iid_range;
 
 mod candidates;
 
-pub use candidates::{CandidateIids, IidScope, OrderedIidBuffer};
+pub use candidates::{CandidateIids, IidScope};
 
 pub mod visibility;
 pub use visibility::RowVisibility;

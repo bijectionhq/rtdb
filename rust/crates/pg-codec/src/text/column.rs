@@ -1,15 +1,13 @@
-use std::{mem::size_of, sync::Arc};
+use std::sync::Arc;
 
 use arrow_array::{
-    Array, ArrayRef, FixedSizeListArray, ListArray, NullArray, UnionArray,
+    Array, ArrayRef, ListArray, NullArray, UnionArray,
     builder::{ArrayBuilder, BooleanBuilder, PrimitiveBuilder, StringBuilder},
     types::{ArrowPrimitiveType, DurationMicrosecondType, Float32Type, Float64Type, Int16Type, Int32Type, Int64Type, Time64NanosecondType},
 };
 use arrow_buffer::{NullBuffer, OffsetBuffer};
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
-use rtdb_budget::memory::MemoryBudget;
-use rtdb_columnar::FundedColumn;
-use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType};
+use rtdb_value::{error::Result, logical::LogicalType};
 use crate::PgType;
 
 use super::{float, float32, invalid, parse_boolean, visit_array};
@@ -167,104 +165,14 @@ fn list<'a, B: ArrayBuilder>(
     Ok(Arc::new(list))
 }
 
-fn fund_column(bound: usize, memory: &Arc<MemoryBudget>, build: impl FnOnce() -> Result<ArrayRef>) -> Result<FundedColumn> {
-    let mut charge = memory.reserve(bound)?;
-    let array = build()?;
-    let retained = array.get_array_memory_size();
-    let grant = Arc::get_mut(&mut charge).expect("pg text column owns its reservation");
-    if retained <= grant.bytes() { grant.shrink_to(retained)?; } else { grant.grow_to(retained)?; }
-    FundedColumn::admit_transport(array, charge, None)
-}
-
 fn source_field(name: &str, array: &ArrayRef) -> Field {
     Field::new(name, array.data_type().clone(), !array.is_empty()
         && (array.null_count() != 0 || array.data_type() == &DataType::Null))
 }
 
-fn text_lengths<'a>(count: usize, cell: &mut impl FnMut(usize) -> Result<Option<&'a str>>) -> Result<(usize, usize)> {
-    // Validate the full column before parsing its first value.
-    (0..count).try_fold((0usize, 0usize), |(total, largest), row| {
-        let len = cell(row)?.map_or(0, str::len);
-        Ok((total.checked_add(len).ok_or_else(text_allocation_overflow)?, largest.max(len)))
-    })
-}
-
-fn text_allocation_overflow() -> Anomaly {
-    Anomaly::from_code(crate::errors::PROTOCOL_ERROR, "PostgreSQL Arrow batch allocation overflow")
-}
-
-fn column_scratch(count: usize, row_bytes: usize, payload: usize, payload_factor: usize) -> Result<usize> {
-    count.checked_mul(row_bytes)
-        .and_then(|bytes| bytes.checked_add(payload.checked_mul(payload_factor)?))
-        .and_then(|bytes| bytes.checked_add(4096))
-        .ok_or_else(text_allocation_overflow)
-}
-
-fn component_limit(text: &str) -> Result<usize> {
-    text.bytes().filter(|&byte| byte == b',').count().checked_add(1).ok_or_else(text_allocation_overflow)
-}
-
-/// Decodes the text output shared by pgvector vector and halfvec.
-/// The cell provider may be called more than once for a row.
-pub fn read_vector_column<'a>(
-    name: &str, typmod: i32, count: usize, mut cell: impl FnMut(usize) -> Result<Option<&'a str>>,
-    memory: &Arc<MemoryBudget>,
-) -> Result<(Field, FundedColumn)> {
-    if typmod == -1 {
-        let components = (0..count).try_fold(0usize, |total, row| {
-            let elements = cell(row)?.map(component_limit).transpose()?.unwrap_or_default();
-            total.checked_add(elements).ok_or_else(text_allocation_overflow)
-        })?;
-        let bound = column_scratch(count, 8, components, 4 * size_of::<f32>())?;
-        let column = fund_column(bound, memory, || {
-            list(count, cell, true, PrimitiveBuilder::<Float32Type>::with_capacity(0), |builder, text| {
-                for component in vector_components(text, None)? { builder.append_value(component?); }
-                Ok(())
-            })
-        })?;
-        return Ok((source_field(name, column.array()), column));
-    }
-
-    text_lengths(count, &mut cell)?;
-    let width = vector_width(typmod)?;
-    let total = count.checked_mul(width).ok_or_else(|| invalid("pgvector column length overflow"))?;
-    let scratch = total.checked_mul(8)
-        .and_then(|size| size.checked_add(count.checked_mul(2)?))
-        .and_then(|size| size.checked_add(4096))
-        .ok_or_else(|| invalid("pgvector column allocation overflow"))?;
-    let column = fund_column(scratch, memory, || {
-        let mut builder = PrimitiveBuilder::<Float32Type>::with_capacity(total);
-        let mut present = Vec::with_capacity(count);
-        for row in 0..count {
-            let text = cell(row)?;
-            present.push(text.is_some());
-            if let Some(text) = text {
-                for component in vector_components(text, Some(width))? { builder.append_value(component?); }
-            } else {
-                builder.append_nulls(width);
-            }
-        }
-        let child = Arc::new(Field::new("$data$", DataType::Float32, false));
-        let validity = present.contains(&false).then(|| NullBuffer::from(present));
-        Ok(Arc::new(FixedSizeListArray::try_new(child, typmod, Arc::new(builder.finish()), validity).map_err(invalid)?))
-    })?;
-    let field = Field::new(name, column.data_type().clone(), column.array().null_count() != 0);
-    Ok((field, column))
-}
-
 pub(super) fn vector_width(typmod: i32) -> Result<usize> {
     usize::try_from(typmod).ok().filter(|width| *width > 0)
         .ok_or_else(|| invalid("Invalid pgvector dimension"))
-}
-
-pub(super) fn vector_components(text: &str, width: Option<usize>) -> Result<impl Iterator<Item = Result<f32>> + '_> {
-    let elements = text.strip_prefix('[').and_then(|text| text.strip_suffix(']'))
-        .filter(|text| !text.is_empty()).ok_or_else(|| invalid("Invalid pgvector text value"))?;
-    let components = elements.split(',');
-    if width.is_some_and(|width| components.clone().count() != width) {
-        return Err(invalid("pgvector value does not match its declared dimension"));
-    }
-    Ok(components.map(vector_component))
 }
 
 fn vector_component(text: &str) -> Result<f32> {

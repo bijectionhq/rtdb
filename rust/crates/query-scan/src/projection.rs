@@ -4,7 +4,6 @@ use arrow_array::{Array, StructArray, UnionArray, builder::BinaryBuilder};
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_columnar::from_field;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::event::PutText;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_plan::Field;
 use rtdb_columnar::{Column, ColumnBatch, SelectedColumn, StoredVector, gather_cells, nested_layout, times};
@@ -179,15 +178,6 @@ fn history_vector<A: Array + 'static>(name: &str, len: usize, cell_bytes: usize,
     let lease = Arc::get_mut(&mut charge).expect("The history column owns its reservation");
     if bytes <= lease.bytes() { lease.shrink_to(bytes)?; } else { lease.grow_to(bytes)?; }
     Ok((Column::Arrow { array, field, logical: Some(logical) }, charge))
-}
-
-pub fn resolved_text<'a>(name: &str, row: &ResolvedRow<(u32, u32)>, batches: &'a [Arc<IndexBatch>]) -> Result<PutText<'a>> {
-    Ok(match name {
-        "_valid_to" if row.valid_time.upper() == Timestamp::MAX => PutText::Missing,
-        "_system_to" if row.system_time.upper() == Timestamp::MAX => PutText::Missing,
-        "_iid" | "_valid_from" | "_valid_to" | "_system_from" | "_system_to" => PutText::Other,
-        _ => batches[row.source.0 as usize].view().borrow_event(row.source.1 as usize)?.put_text(name)?,
-    })
 }
 
 #[cfg(test)]
