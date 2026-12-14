@@ -75,6 +75,29 @@ fn a_cloud_document_names_its_media_and_its_node() {
 }
 
 #[test]
+fn cloud_worker_and_follower_specs_take_the_deployment_metrics_namespace() {
+    let (deployment, _) = CLOUD.split_once("process:\n").unwrap();
+    let cases = [
+        ("worker", "listen", 3002),
+        ("follower", "peer", 3006),
+    ];
+    for (role, listener, port) in cases {
+        let config = Config::decode(&format!(
+            "{deployment}process:\n  {role}: {{{listener}: '[::]:{port}', cache: /var/lib/rtdb/cache}}\n",
+        )).unwrap();
+        let configuration = match config.spec(UNIX_EPOCH).unwrap().role {
+            Role::Worker(sections) => sections.configuration,
+            Role::Follower(sections) => sections.configuration,
+            _ => panic!("expected {role}"),
+        };
+        assert!(matches!(
+            configuration.modules.as_slice(),
+            [ModuleSettings::CloudWatch { namespace }] if namespace == "rtdb.test.metrics"
+        ));
+    }
+}
+
+#[test]
 fn a_cloud_document_requires_a_valid_cloudwatch_destination() {
     for metrics in ["", "    metrics: {}\n", "    metrics: null\n"] {
         let document = CLOUD.replace(CLOUD_METRICS, metrics);
