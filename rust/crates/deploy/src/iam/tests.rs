@@ -258,6 +258,25 @@ fn principal_receipt_births_are_unlistable_by_pool_roles_and_immutable_in_contro
 }
 
 #[test]
+fn the_authority_cut_rejects_all_deletions_and_limits_observation_and_order_to_control() {
+    let family = ControlFamily::AuthorityCut.declaration();
+    assert_eq!(family.write_discipline(), WriteDiscipline::Cas);
+    let resource = format!("{REGISTERS}/registers/{}*", family.prefix("c1", &[]).unwrap());
+    let bucket = section(None, "bucket");
+    let foreign = statement(&bucket, "DenyForeignAuthorityCutAccess");
+    let removal = statement(&bucket, "DenyAuthorityCutRemoval");
+    for deny in [&foreign, &removal] {
+        assert_eq!(deny["Effect"], "Deny");
+        assert_eq!(deny["Principal"], "*");
+        assert_eq!(strings(&deny["Resource"]), [resource.clone()]);
+    }
+    assert_eq!(strings(&foreign["Action"]), ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"]);
+    assert_eq!(foreign["Condition"]["ArnNotEquals"]["aws:PrincipalArn"], CONTROL_ROLE);
+    assert_eq!(strings(&removal["Action"]), ["s3:DeleteObject", "s3:DeleteObjectVersion"]);
+    assert!(removal.get("Condition").is_none());
+}
+
+#[test]
 fn the_issuer_can_read_cell_accounts_and_control_cannot_delete_them() {
     use rtdb_identity::accounts::account_key;
     use rtdb_value::cell_account::AccountId;

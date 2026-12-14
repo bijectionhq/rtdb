@@ -727,5 +727,7 @@ invariant ScopedCredentialEnforcesScope {
 -- Each terminal revocation and prior fold is imported or quarantined.
 -- Each successor owner installs the authenticated predecessor containing the required imports and quarantines before activation.
 -- A conditional update advances Closing to Active on the same recorded plan and the complete matching evidence.
+-- The managed register provider denies deletion of the cut object and its versions, including for Control.
+-- Only Control can read or advance the managed cut record.
 -- An owner reopening the active authority must prove the same cell, incarnation and installed predecessor.
 -- A different plan cannot reopen or replace the active cut.

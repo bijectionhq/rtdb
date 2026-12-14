@@ -49,6 +49,7 @@ Each closure attestation identifies that inventory's exact predecessor and is is
 Each successor owner attests the exact installed predecessor with the required terminal and receipt imports.
 Opening the active cut after restore requires authenticated replay evidence through that installed predecessor.
 The provider's conditional write orders the cell's activation record across Control replicas.
+The managed bucket policy grants only Control access to the cut record and denies deletion of the record and its versions for every runtime role.
 
 For F2, the owner supplies the exact birth, authority epoch and configured grant identity through its authenticated boundary.
 The compiled preimage proof covers field separation after encoding canonical authority, actor and coverage inputs.
