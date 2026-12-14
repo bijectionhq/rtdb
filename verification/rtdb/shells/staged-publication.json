@@ -501,7 +501,8 @@
       ],
       "require": {
         "staging release retirement scans a bounded prefix strictly below the History floor": "(?s)cow_tree::visit\\(self\\.pages, ledger, vec!\\[RELEASE_RETIREMENT\\]\\.\\.release_retirement_key\\(floor, &\\[\\]\\),.*?Ok\\(candidates\\.len\\(\\) < limit\\)",
-        "retirement preserves a release retained under its retry window and deletes both exact ledger entries": "(?s)let \\(primary, release\\) = self\\.retirement_release\\(ledger, &row\\)\\.await\\?;.*?require_retained_staging_release\\(release, retention, head\\.witnessed_lo\\(\\)\\) \\{\\s*Ok\\(\\(\\)\\) => break,.*?edits\\.push\\(Edit::Delete\\(primary\\)\\);\\s*edits\\.push\\(Edit::Delete\\(row\\.key\\)\\);"
+        "release records and their retirement index are written in one sorted edit": "(?s)async fn record_releases\\(.*?Row \\{ key: release_retirement_key\\(release\\.position, &key\\), value: Vec::new\\(\\) \\},\\s*Row \\{ key, value: release\\.encode\\(\\) \\},.*?rows\\.sort_unstable_by\\(\\|left, right\\| left\\.key\\.cmp\\(&right\\.key\\)\\);\\s*let edits = rows\\.into_iter\\(\\)\\.map\\(Edit::Put\\)\\.collect\\(\\);\\s*cow_tree::apply",
+        "retirement preserves a release retained under its retry window and deletes both exact ledger entries": "(?s)let \\(primary, release\\) = self\\.retirement_release\\(ledger, &row\\)\\.await\\?;.*?require_retained_staging_release\\(release, retention, head\\.witnessed_lo\\(\\)\\) \\{\\s*Ok\\(\\(\\)\\) => break,.*?retired_keys\\.push\\(primary\\);\\s*retired_keys\\.push\\(row\\.key\\);.*?retired_keys\\.sort_unstable\\(\\);\\s*let edits = retired_keys\\.into_iter\\(\\)\\.map\\(Edit::Delete\\)\\.collect\\(\\);\\s*let ledger = cow_tree::apply"
       }
     },
     {

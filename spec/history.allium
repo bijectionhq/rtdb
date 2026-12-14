@@ -677,6 +677,7 @@ rule RootImageRecordsTheHeadsRegisterSnapshots {
     -- Each ordered retirement pass removes a bounded prefix strictly below the durable History floor.
     -- Retirement stops at a release still inside its retry window.
     -- The ordered position index and the exact release fact change in the same root edit.
+    -- One root edit orders all affected release and index keys together, including when a pass handles several releases.
     -- Checkpoints preserve retained abandonment receipts with the staged directory and its charge.
     -- Replay and recovery open staged-directory edits, snapshots and transaction batches only at their current schema identities.
     -- Replay hands the original transaction record bytes from a current batch to the transaction decoder.

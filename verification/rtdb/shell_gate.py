@@ -9148,6 +9148,14 @@ class ShellTests(unittest.TestCase):
             "staged-publication", "retirement preserves a release retained under its retry window and deletes both exact ledger entries",
             "Ok(()) => break,", ("Ok(()) => {},",),
         )
+        self.check_rejected_replacements(
+            "staged-publication", "retirement preserves a release retained under its retry window and deletes both exact ledger entries",
+            "retired_keys.sort_unstable();", ("",),
+        )
+        self.check_rejected_replacements(
+            "staged-publication", "release records and their retirement index are written in one sorted edit",
+            "rows.sort_unstable_by(|left, right| left.key.cmp(&right.key));", ("",),
+        )
 
     def test_control_writer_laws(self):
         for law, original, replacement in (

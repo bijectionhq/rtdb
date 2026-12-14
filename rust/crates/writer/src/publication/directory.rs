@@ -198,13 +198,15 @@ impl<'a> Directory<'a> {
     async fn record_releases(
         &self, root: &StagingRoot, records: impl IntoIterator<Item = (Vec<u8>, StagingRelease)>,
     ) -> Result<Option<RootRef>> {
-        let edits = records.into_iter().flat_map(|(key, release)| {
+        let mut rows: Vec<_> = records.into_iter().flat_map(|(key, release)| {
             let key = release_key(&key, release);
             [
-                Edit::Put(Row { key: release_retirement_key(release.position, &key), value: Vec::new() }),
-                Edit::Put(Row { key, value: release.encode() }),
+                Row { key: release_retirement_key(release.position, &key), value: Vec::new() },
+                Row { key, value: release.encode() },
             ]
         }).collect();
+        rows.sort_unstable_by(|left, right| left.key.cmp(&right.key));
+        let edits = rows.into_iter().map(Edit::Put).collect();
         cow_tree::apply(self.pages, root.release_ledger(), edits, &NoSummary, self.memory).await
     }
 
@@ -222,7 +224,7 @@ impl<'a> Directory<'a> {
                 candidates.push(row);
                 Ok(candidates.len() < limit)
             }).await?;
-        let mut edits = Vec::new();
+        let mut retired_keys = Vec::new();
         for row in candidates {
             let (primary, release) = self.retirement_release(ledger, &row).await?;
             match rtdb_tx::transact::require_retained_staging_release(release, retention, head.witnessed_lo()) {
@@ -230,10 +232,12 @@ impl<'a> Directory<'a> {
                 Err(error) if error.kind == Kind::NotFound(rtdb_value::error::NotFoundKind::KeyExpired) => {}
                 Err(error) => return Err(error),
             }
-            edits.push(Edit::Delete(primary));
-            edits.push(Edit::Delete(row.key));
+            retired_keys.push(primary);
+            retired_keys.push(row.key);
         }
-        if edits.is_empty() { return Ok(None); }
+        if retired_keys.is_empty() { return Ok(None); }
+        retired_keys.sort_unstable();
+        let edits = retired_keys.into_iter().map(Edit::Delete).collect();
         let ledger = cow_tree::apply(self.pages, Some(ledger), edits, &NoSummary, self.memory).await?;
         Ok(Some(StagingRootEdit::new(root.clone(), root.clone().with_releases(ledger))))
     }
@@ -647,6 +651,10 @@ mod tests {
         check(last.clone(), vec![4]).await;
         let head = with_staging(&last).witnessed(Timestamp(100));
         assert!(directory.retire_releases_before(&head, 4, retention, 8).await.unwrap().is_none());
+
+        let head = with_staging(&root).witnessed(Timestamp(100));
+        let batch = directory.retire_releases_before(&head, 4, retention, 8).await.unwrap().unwrap();
+        check(batch.apply(&root).unwrap(), vec![4]).await;
     }
 
     #[tokio::test]
