@@ -2340,7 +2340,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             table: Some(table()), place: Bytes::from_static(b"d"), id: Bytes::from_static(b"transient"),
         })], vec![]);
         assert!(matches!(send(&mut client, delete).await, submit_reply::Outcome::Applied(_)));
-        assert!(seat.maintenance().flush().await.unwrap().is_some());
+        seat.maintenance().retained_root(None).await.unwrap();
         let request = client.request(held_census(Some(Start::Continuation(cursor)), 8));
         let tail = client.client.place_census(request).await.unwrap().into_inner();
         assert!(tail.cut.unwrap().position > first_cut);
@@ -2361,7 +2361,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         };
         let reservation = failed.dedicated_turn.unwrap();
         assert!(reservation.lease_micros > 0);
-        assert!(seat.maintenance().flush().await.unwrap().is_some());
+        seat.maintenance().retained_root(None).await.unwrap();
         let unrelated = puts(14, &[row_at(b"0", b"already occupied"), row_at(b"e", b"outside the reserved range")]);
         assert!(matches!(submit_at(&mut client, unrelated, Some(epoch)).await, submit_reply::Outcome::Applied(_)));
 

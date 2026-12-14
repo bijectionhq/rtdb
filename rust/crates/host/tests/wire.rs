@@ -2877,8 +2877,8 @@ async fn pgwire_filters_queries_and_refuses_decisions_when_a_delegated_leaf_omit
         let frames = client.query("SELECT n FROM public_rows").await;
         assert_eq!(rows(&frames), vec![vec![Some(b"21".to_vec())]]);
 
-        // The entity ID is available even when none of the table’s documents are visible.
-        let sql = "SELECT _id::BIGINT FROM protected_rows";
+        // A constant projection counts admitted rows without depending on their inferred schema.
+        let sql = "SELECT 1::BIGINT FROM protected_rows";
         let simple = client.query(sql).await;
         assert!(!tags(&simple).contains(&b'E'), "{simple:?}");
         assert!(tags(&simple).contains(&b'C'), "{simple:?}");

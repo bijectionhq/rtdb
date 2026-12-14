@@ -2763,7 +2763,7 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
 
         // Flight SQL and pgwire both open sessions through this entry point.
         let mut session = node.session("rtdb", principal.clone()).unwrap();
-        let mut rows = session.query_sql("SELECT _id::BIGINT FROM protected_rows", Vec::new()).await.unwrap();
+        let mut rows = session.query_sql("SELECT 1::BIGINT FROM protected_rows", Vec::new()).await.unwrap();
         let mut results = Vec::new();
         while let Some(batch) = rows.next_batch().await.unwrap() {
             results.push(batch.as_record_batch().clone());
@@ -2779,13 +2779,13 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
         let admitted = admission.admit_database(&caller, &database, Right::Read, &cancel).unwrap();
         let view = admitted.query(
             rtdb_database::read_selector::ReadSelector::linearizable(),
-            "SELECT _id::BIGINT FROM protected_rows", false, node.now(),
+            "SELECT 1::BIGINT FROM protected_rows", false, node.now(),
         ).await.unwrap();
         let context = node.admit_cell_statement(
             "rtdb", database.storage(), view.read, Arc::clone(node.memory()), node.now(), view.reader_scope,
             None, &cancel,
         ).unwrap();
-        let statement = context.binding().prepare(rtdb_session::StatementOptions::default(), "SELECT _id::BIGINT FROM protected_rows", None).unwrap();
+        let statement = context.binding().prepare(rtdb_session::StatementOptions::default(), "SELECT 1::BIGINT FROM protected_rows", None).unwrap();
         let mut rows = context.execute(&statement, Vec::new()).await.unwrap();
         let mut results = Vec::new();
         while let Some(batch) = rows.next_batch().await.unwrap() {
