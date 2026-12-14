@@ -129,8 +129,10 @@ async fn bound(registers: &Registers, pool: &Pool, name: &str) -> Result<Option<
 /// Creates `name` in the node's pool. A create another process won first answers the database it bound.
 async fn create(node: &NodeParts, name: &str) -> Result<DatabaseId> {
     let request = admin::CreateInstallationRequest { installation: name.to_owned(), database_id: None };
-    let operator = rtdb_auth::ROOT_USERNAME;
-    match node.lifecycle.create_installation(request, operator, rtdb_value::tenant::TenantMember::Local(operator)).await {
+    let operator = rtdb_value::tenant::TenantSelector::Local {
+        realm: node.lifecycle.realm()?, subject: rtdb_auth::ROOT_USERNAME.into(),
+    };
+    match node.lifecycle.create_installation(request, &operator).await {
         Ok(installation) => uuid::Uuid::from_slice(&installation.database_id).map(DatabaseId::from)
             .map_err(|_| Anomaly::from_code(rtdb_adapter_protocol::errors::CREATED_DATABASE_ID, "The pool answered a malformed database id")),
         Err(error) if error.is(&Kind::Conflict(ConflictKind::NameTaken)) => bound(&node.registers, node.agent.pool(), name).await?

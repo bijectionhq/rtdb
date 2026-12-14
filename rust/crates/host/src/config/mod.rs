@@ -90,7 +90,7 @@ pub struct NodeConfiguration {
     pub server: Option<PgwireSettings>,
     pub flight_sql: Option<FlightSettings>,
     #[cfg(feature = "multi")]
-    pub(crate) installation_admin: Option<std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority<rtdb_auth::Principal>>>,
+    pub(crate) installation_admin: Option<std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority>>,
     #[cfg(feature = "multi")]
     pub(crate) adapter_lifecycle: Option<std::sync::Arc<rtdb_adapter_cell::lifecycle::PoolLifecycle>>,
     #[cfg(feature = "multi")]
@@ -137,7 +137,7 @@ impl std::fmt::Debug for NodeConfiguration {
 impl NodeConfiguration {
     /// Mounts the host's installation authority on the ordinary Flight listener.
     #[cfg(feature = "multi")]
-    pub fn with_installation_admin(mut self, authority: std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority<rtdb_auth::Principal>>) -> Self {
+    pub fn with_installation_admin(mut self, authority: std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority>) -> Self {
         self.installation_admin = Some(authority);
         self
     }

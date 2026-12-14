@@ -5,8 +5,20 @@
         "rust/crates/adapter-server/src/admin/mod.rs"
       ],
       "require": {
-        "Admin checks the request principal before opening its installation lifecycle": "(?s)fn admit\\(.*?authority\\.authorize\\(admitted\\.principal\\(\\), action\\)\\.map_err\\(\\|error\\| status_from_anomaly\\(error, RefusalEffect::NotApplied\\)\\)\\?;\\s*self\\.0\\.lifecycle\\.clone\\(\\)",
-        "Admin Create and Delete both obtain their lifecycle through admission": "(?s)let lifecycle = self\\.admit\\(&admitted, InstallationAdminAction::Create \\{ installation: &request\\.installation \\}\\)\\?;.*?lifecycle\\.create_installation\\(.*?let lifecycle = self\\.admit\\(&admitted, InstallationAdminAction::Delete \\{ installation: &request\\.installation \\}\\)\\?;.*?lifecycle\\.delete_installation\\("
+        "Admin checks the exact proved actor and erasure before dispatch": "(?s)fn admit\\(.*?if principal\\.capability\\(\\)\\.is_some\\(\\) \\|\\| principal\\.proved_account\\(\\)\\.is_none\\(\\) \\{\\s*return Err\\(deny\\(\\)\\);\\s*\\}.*?let realm = lifecycle\\.realm\\(\\).*?let actor = TenantSelector::from_member\\(&realm, principal\\.tenant_member\\(\\)\\.ok_or_else\\(deny\\)\\?\\).*?authority\\.authorize\\(&actor, action\\)\\.map_err\\(\\|error\\| status_from_anomaly\\(error, RefusalEffect::NotApplied\\)\\)\\?;\\s*if let InstallationAdminAction::Delete \\{ installation \\} = action \\{\\s*principal\\.require_erasure\\(installation\\).*?Ok\\(\\(lifecycle, actor\\)\\)",
+        "Admin Create and Delete both obtain their lifecycle and actor through admission": "(?s)let \\(lifecycle, actor\\) = self\\.admit\\(&admitted, InstallationAdminAction::Create \\{ installation: &request\\.installation \\}\\)\\?;.*?lifecycle\\.create_installation\\(request, &actor\\).*?let \\(lifecycle, actor\\) = self\\.admit\\(&admitted, InstallationAdminAction::Delete \\{ installation: &request\\.installation \\}\\)\\?;.*?lifecycle\\.delete_installation\\(request, &actor\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/cell/lifecycle.rs"],
+      "require": {
+        "both lifecycle verbs settle under the same current exact actor": "(?s)impl InstallationLifecycle for PoolLifecycle.*?async fn create_installation.*?self\\.api\\.require_current_installation_actor\\(actor\\)\\.await\\?;.*?principal: rtdb_trust::actor::installation_principal\\(actor\\).*?match self\\.api\\.create_installation.*?self\\.api\\.require_current_installation_actor\\(actor\\)\\.await\\?;\\s*response.*?async fn delete_installation.*?self\\.api\\.require_current_installation_actor\\(actor\\)\\.await\\?;.*?principal: rtdb_trust::actor::installation_principal\\(actor\\).*?match self\\.api\\.delete_installation.*?self\\.api\\.require_current_installation_actor\\(actor\\)\\.await\\?;\\s*response"
+      }
+    },
+    {
+      "paths": ["rust/crates/host/src/config/authentication.rs"],
+      "require": {
+        "installation authority compares typed actors and keeps the creator verb separate": "(?s)struct InstallationAdministrators \\{\\s*administrators: BTreeSet<rtdb_value::tenant::TenantSelector>,\\s*creators: BTreeSet<rtdb_value::tenant::TenantSelector>,.*?if self\\.administrators\\.contains\\(actor\\)\\s*\\|\\| matches!\\(action, rtdb_adapter_server::admin::installation::InstallationAdminAction::Create \\{ \\.\\. \\}\\) && self\\.creators\\.contains\\(actor\\)"
       }
     },
     {
@@ -14,7 +26,7 @@
         "rust/crates/host/tests/noninterference/admin.rs"
       ],
       "require": {
-        "the Admin pair compares refused replies and all work classes": "(?s)async fn denied_admin_requests_observe_the_same_reply_and_work_with_a_private_installation.*?assert_eq!\\(denied, WorkSnapshot \\{ admission: 2, lookup: 0, effect: 0 \\}\\);.*?assert_eq!\\(work\\.snapshot\\(\\), WorkSnapshot \\{ admission: 3, lookup: 1, effect: usize::from\\(present\\) \\}\\);.*?assert_eq!\\(observe\\(false\\)\\.await, observe\\(true\\)\\.await\\);"
+        "the Admin pair compares refused replies and all work classes": "(?s)async fn denied_admin_requests_observe_the_same_reply_and_work_with_a_private_installation.*?let missing_erase = client\\.delete_installation\\(authenticated\\(OWNER, write_only\\)\\)\\.await\\.unwrap_err\\(\\);.*?assert_eq!\\(denied, WorkSnapshot \\{ admission: 3, lookup: 0, effect: 0 \\}\\);.*?assert_eq!\\(work\\.snapshot\\(\\), WorkSnapshot \\{ admission: 4, lookup: 1, effect: usize::from\\(present\\) \\}\\);.*?assert_eq!\\(observe\\(false\\)\\.await, observe\\(true\\)\\.await\\);"
       }
     }
   ]

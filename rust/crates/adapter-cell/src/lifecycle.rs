@@ -263,11 +263,15 @@ impl PoolLifecycle {
 /// decides under retry keys derived from the request.
 #[async_trait::async_trait]
 pub trait InstallationLifecycle: Send + Sync {
+    fn realm(&self) -> Result<rtdb_value::names::CellName>;
+
     async fn create_installation(
-        &self, request: admin::CreateInstallationRequest, creator: &str, member: rtdb_value::tenant::TenantMember<'_>,
+        &self, request: admin::CreateInstallationRequest, actor: &rtdb_value::tenant::TenantSelector,
     ) -> rtdb_value::error::Result<admin::Installation>;
 
-    async fn delete_installation(&self, request: admin::DeleteInstallationRequest) -> rtdb_value::error::Result<admin::ErasureProof>;
+    async fn delete_installation(
+        &self, request: admin::DeleteInstallationRequest, actor: &rtdb_value::tenant::TenantSelector,
+    ) -> rtdb_value::error::Result<admin::ErasureProof>;
 }
 
 impl fmt::Debug for dyn InstallationLifecycle {
@@ -278,24 +282,36 @@ impl fmt::Debug for dyn InstallationLifecycle {
 
 #[async_trait::async_trait]
 impl InstallationLifecycle for PoolLifecycle {
+    fn realm(&self) -> Result<rtdb_value::names::CellName> {
+        self.api.installation_realm()
+    }
+
     async fn create_installation(
-        &self, request: admin::CreateInstallationRequest, creator: &str, member: rtdb_value::tenant::TenantMember<'_>,
+        &self, request: admin::CreateInstallationRequest, actor: &rtdb_value::tenant::TenantSelector,
     ) -> Result<admin::Installation> {
-        let caller = CallerScope::Pool { principal: creator.to_owned(), pool: self.pool.clone() };
-        match self.api.create_installation(&caller, &request, member).await {
+        self.api.require_current_installation_actor(actor).await?;
+        let realm = self.realm()?;
+        let member = actor.member_in(&realm).ok_or_else(|| Anomaly::from_code(rtdb_cell::errors::ACCESS_DENIED, "The installation authority is unavailable"))?;
+        let caller = CallerScope::Pool { principal: rtdb_trust::actor::installation_principal(actor), pool: self.pool.clone() };
+        let response = match self.api.create_installation(&caller, &request, member).await {
             Ok(Done::Created(created)) => installation(request, created),
             Ok(_) => Err(admin_refusal(&unavailable())),
             Err(reason) => Err(admin_refusal(&reason)),
-        }
+        };
+        self.api.require_current_installation_actor(actor).await?;
+        response
     }
 
-    async fn delete_installation(&self, request: admin::DeleteInstallationRequest) -> Result<admin::ErasureProof> {
-        let caller = CallerScope::Pool { principal: "deployment".into(), pool: self.pool.clone() };
-        match self.api.delete_installation(&caller, &request).await {
+    async fn delete_installation(&self, request: admin::DeleteInstallationRequest, actor: &rtdb_value::tenant::TenantSelector) -> Result<admin::ErasureProof> {
+        self.api.require_current_installation_actor(actor).await?;
+        let caller = CallerScope::Pool { principal: rtdb_trust::actor::installation_principal(actor), pool: self.pool.clone() };
+        let response = match self.api.delete_installation(&caller, &request).await {
             Ok(Done::Dropped(dropped)) => Ok(erasure_proof(request.installation, &dropped)),
             Ok(_) => Err(admin_refusal(&unavailable())),
             Err(reason) => Err(admin_refusal(&reason)),
-        }
+        };
+        self.api.require_current_installation_actor(actor).await?;
+        response
     }
 }
 

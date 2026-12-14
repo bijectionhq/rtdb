@@ -19,7 +19,7 @@ use std::{
     sync::Arc,
 };
 
-use rtdb_auth::Principal;
+use rtdb_value::tenant::TenantSelector;
 use crate::admin::installation::{InstallationAdminAction, InstallationAdminAuthority, database_id};
 use rtdb_adapter_cell::lifecycle::InstallationLifecycle;
 use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
@@ -47,7 +47,7 @@ pub struct AdminRoutes {
     /// The cell lifecycle route used to create and drop installations.
     pub lifecycle: Option<Arc<dyn InstallationLifecycle>>,
     /// The host's installation administration grant.
-    pub authority: Option<Arc<dyn InstallationAdminAuthority<Principal>>>,
+    pub authority: Option<Arc<dyn InstallationAdminAuthority>>,
 }
 
 /// The passive tonic service of `rtdb.admin.v1.Admin`. The listener serves it only behind its admission
@@ -61,24 +61,31 @@ impl AdminService {
     }
 
     /// The lifecycle route, once the host's grant admits `action` for the call's principal.
-    fn admit(&self, admitted: &Admitted, action: InstallationAdminAction<'_>) -> Result<Arc<dyn InstallationLifecycle>, Status> {
+    fn admit(&self, admitted: &Admitted, action: InstallationAdminAction<'_>) -> Result<(Arc<dyn InstallationLifecycle>, TenantSelector), Status> {
         let authority = self.0.authority.as_ref()
             .ok_or_else(|| unsupported_status("admin.installations", "Installation administration is not granted on this listener"))?;
-        authority.authorize(admitted.principal(), action).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
-        self.0.lifecycle.clone()
-            .ok_or_else(|| unsupported_status("admin.installations", "The cell lifecycle is not served on this listener"))
+        let lifecycle = self.0.lifecycle.clone()
+            .ok_or_else(|| unsupported_status("admin.installations", "The cell lifecycle is not served on this listener"))?;
+        let principal = admitted.principal();
+        let deny = || rtdb_adapter_protocol::status::forbidden_status("Installation administration requires proved configured authority");
+        if principal.capability().is_some() || principal.proved_account().is_none() {
+            return Err(deny());
+        }
+        let realm = lifecycle.realm().map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
+        let actor = TenantSelector::from_member(&realm, principal.tenant_member().ok_or_else(deny)?).ok_or_else(deny)?;
+        authority.authorize(&actor, action).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
+        if let InstallationAdminAction::Delete { installation } = action {
+            principal.require_erasure(installation).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
+        }
+        Ok((lifecycle, actor))
     }
 
     async fn create_installation(&self, request: Request<proto::CreateInstallationRequest>) -> Result<Response<proto::Installation>, Status> {
         let admitted = Admitted::of(&request)?;
         let request = request.into_inner();
-        let lifecycle = self.admit(&admitted, InstallationAdminAction::Create { installation: &request.installation })?;
+        let (lifecycle, actor) = self.admit(&admitted, InstallationAdminAction::Create { installation: &request.installation })?;
         request.database_id.as_deref().map(database_id).transpose()?;
-        let creator = admitted.principal().user_id()
-            .ok_or_else(|| rtdb_adapter_protocol::status::forbidden_status("Installation creation requires an account"))?;
-        let member = admitted.principal().tenant_member()
-            .ok_or_else(|| rtdb_adapter_protocol::status::forbidden_status("Installation creation requires a proved account"))?;
-        let created = admitted.cancellation().run_until_cancelled(lifecycle.create_installation(request, creator, member)).await
+        let created = admitted.cancellation().run_until_cancelled(lifecycle.create_installation(request, &actor)).await
             .ok_or_else(|| cancelled_status(RefusalEffect::MayHaveApplied))?
             .map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;
         Ok(Response::new(created))
@@ -87,8 +94,8 @@ impl AdminService {
     async fn delete_installation(&self, request: Request<proto::DeleteInstallationRequest>) -> Result<Response<proto::ErasureProof>, Status> {
         let admitted = Admitted::of(&request)?;
         let request = request.into_inner();
-        let lifecycle = self.admit(&admitted, InstallationAdminAction::Delete { installation: &request.installation })?;
-        let proof = admitted.cancellation().run_until_cancelled(lifecycle.delete_installation(request)).await
+        let (lifecycle, actor) = self.admit(&admitted, InstallationAdminAction::Delete { installation: &request.installation })?;
+        let proof = admitted.cancellation().run_until_cancelled(lifecycle.delete_installation(request, &actor)).await
             .ok_or_else(|| cancelled_status(RefusalEffect::MayHaveApplied))?
             .map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;
         Ok(Response::new(proof))

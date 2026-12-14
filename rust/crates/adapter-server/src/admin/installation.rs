@@ -2,6 +2,7 @@ use rtdb_grpc::status;
 
 use bytes::Bytes;
 use prost::Message;
+use rtdb_value::tenant::TenantSelector;
 use tonic::Status;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,10 +16,10 @@ pub enum InstallationAdminAction<'a> {
 }
 
 /// Installation authorization supplied by the host that serves `rtdb.admin.v1.Admin`.
-pub trait InstallationAdminAuthority<P: ?Sized>: std::fmt::Debug + Send + Sync {
+pub trait InstallationAdminAuthority: std::fmt::Debug + Send + Sync {
     fn authorize(
         &self,
-        principal: &P,
+        actor: &TenantSelector,
         action: InstallationAdminAction<'_>,
     ) -> rtdb_value::error::Result<()>;
 }

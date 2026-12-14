@@ -38,6 +38,8 @@ Carried folds preserve their predecessor's revocations and receipt bindings.
 The original-scope model additionally assumes each observed binding and slot is authenticated and owned by the principal and issued key for the call.
 Control accepts a receipt birth request only from a live certified data node, whose authenticated ingress supplies the exact actor and issued key over the protected peer channel.
 The register provider supplies authoritative point reads and atomic create-if-absent, including across simultaneous Control replicas.
+Installation configuration binds Local identities to the desk's actual realm and OIDC identities to their exact proved issuers.
+The host assembly protects the installation lifecycle port and does not expose it independently of proved administrative admission.
 Deployment grants this directory's object access to Control and excludes it from pool-role listings.
 
 Each old owner authenticates the complete inventory of its authority, including empty scopes and recoverable backups.

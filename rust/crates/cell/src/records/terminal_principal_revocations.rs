@@ -87,6 +87,19 @@ impl ControlRecords {
         let observed = self.terminal_principal_revocations(cell).await?;
         self.revocation_observations.claim(&observed, use_current)
     }
+
+    /// Claims the current terminal observation for this exact, already authenticated application actor.
+    pub async fn require_current_actor(&self, cell: &Cell, actor: &rtdb_value::tenant::TenantSelector) -> Result<()> {
+        use rtdb_trust::actor::{Purpose, digest};
+        let realm = rtdb_value::names::CellName::try_from(cell.as_str().to_owned())?;
+        let denied = || Anomaly::from_code(crate::errors::ACCESS_DENIED, "The installation authority is unavailable");
+        if actor.member_in(&realm).is_none() { return Err(denied()); }
+        let principal = digest(Purpose::TerminalRevocation, actor);
+        self.claim_with_terminal_revocations(cell, |snapshot| match snapshot.get(&principal) {
+            Some(_) => Err(denied()),
+            None => Ok(()),
+        }).await
+    }
 }
 
 async fn scan(

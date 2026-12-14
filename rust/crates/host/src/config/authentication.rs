@@ -176,19 +176,18 @@ fn rules(values: Option<Vec<Yaml>>) -> Result<Vec<MethodRule>> {
 #[cfg(feature = "multi")]
 #[derive(Debug)]
 struct InstallationAdministrators {
-    administrators: std::collections::BTreeSet<String>,
-    creators: std::collections::BTreeSet<String>,
+    administrators: BTreeSet<rtdb_value::tenant::TenantSelector>,
+    creators: BTreeSet<rtdb_value::tenant::TenantSelector>,
 }
 
 #[cfg(feature = "multi")]
-impl rtdb_adapter_server::admin::installation::InstallationAdminAuthority<rtdb_auth::Principal> for InstallationAdministrators {
+impl rtdb_adapter_server::admin::installation::InstallationAdminAuthority for InstallationAdministrators {
     fn authorize(
-        &self, principal: &rtdb_auth::Principal, action: rtdb_adapter_server::admin::installation::InstallationAdminAction<'_>,
+        &self, actor: &rtdb_value::tenant::TenantSelector, action: rtdb_adapter_server::admin::installation::InstallationAdminAction<'_>,
     ) -> Result<()> {
-        if principal.user_id().is_some_and(|user| {
-            self.administrators.contains(user)
-                || matches!(action, rtdb_adapter_server::admin::installation::InstallationAdminAction::Create { .. }) && self.creators.contains(user)
-        }) {
+        if self.administrators.contains(actor)
+            || matches!(action, rtdb_adapter_server::admin::installation::InstallationAdminAction::Create { .. }) && self.creators.contains(actor)
+        {
             return Ok(());
         }
         Err(Anomaly::from_code(crate::errors::INSTALLATION_ADMIN_PRINCIPAL, "The authenticated principal has no installation administration grant"))
@@ -200,27 +199,59 @@ impl rtdb_adapter_server::admin::installation::InstallationAdminAuthority<rtdb_a
 pub(super) fn installation_administrators(
     administrators: Option<Vec<Yaml>>,
     creators: Option<Vec<Yaml>>,
-) -> Result<Option<std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority<rtdb_auth::Principal>>>> {
-    let administrators = installation_principal_names("installationAdminPrincipals", administrators)?;
-    let creators = installation_principal_names("installationCreatePrincipals", creators)?;
+) -> Result<Option<std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority>>> {
+    let administrators = installation_selectors("installationAdminPrincipals", administrators)?;
+    let creators = installation_selectors("installationCreatePrincipals", creators)?;
     Ok((!administrators.is_empty() || !creators.is_empty()).then(|| {
-        std::sync::Arc::new(InstallationAdministrators { administrators, creators }) as std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority<rtdb_auth::Principal>>
+        std::sync::Arc::new(InstallationAdministrators { administrators, creators }) as std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority>
     }))
 }
 
 #[cfg(feature = "multi")]
-fn installation_principal_names(
+fn installation_selectors(
     field: &str, values: Option<Vec<Yaml>>,
-) -> Result<std::collections::BTreeSet<String>> {
-    let mut principals = std::collections::BTreeSet::new();
+) -> Result<BTreeSet<rtdb_value::tenant::TenantSelector>> {
+    use rtdb_value::{names::CellName, tenant::{TenantSelector, TenantSelectors}};
+
+    let mut principals = BTreeSet::new();
     for value in values.into_iter().flatten() {
-        let Yaml::String(principal) = value else {
-            return Err(invalid(format!("{field} requires a sequence of principal names")));
+        let mut selector = YamlFields::new(value, field)?;
+        let mut text = |name| match selector.require(name)? {
+            Yaml::String(value) => Ok(value),
+            _ => Err(invalid(format!("'{name}' in {field} must be a string"))),
         };
-        if principal.is_empty() || principal.trim() != principal || principal.chars().any(char::is_control) {
-            return Err(invalid("An administrator name must be a nonempty authenticated principal name"));
-        }
+        let subject = text("subject")?;
+        let principal = match text("kind")?.as_str() {
+            "local" => TenantSelector::Local { realm: CellName::try_from(text("realm")?)?, subject },
+            "oidc" => TenantSelector::Oidc { issuer: text("issuer")?, subject },
+            _ => return Err(invalid(format!("{field} requires a local or oidc identity selector"))),
+        };
+        selector.finish()?;
         principals.insert(principal);
     }
-    Ok(principals)
+    if principals.is_empty() { return Ok(principals); }
+    TenantSelectors::try_from(principals).map(BTreeSet::from)
+}
+
+#[cfg(all(test, feature = "multi"))]
+mod installation_tests {
+    use super::*;
+    use rtdb_adapter_server::admin::installation::InstallationAdminAction::{Create, Delete};
+    use rtdb_value::tenant::TenantSelector;
+
+    #[test]
+    fn installation_grants_distinguish_issuer_realm_and_action() {
+        let issuer = |issuer: &str| TenantSelector::Oidc { issuer: issuer.into(), subject: "operator".into() };
+        let local = |realm: &str| TenantSelector::Local { realm: realm.to_owned().try_into().unwrap(), subject: "operator".into() };
+        let Yaml::Sequence(admins) = serde_yaml::from_str("[{kind: oidc, issuer: 'https://one.example', subject: operator}]").unwrap() else { panic!() };
+        let Yaml::Sequence(creators) = serde_yaml::from_str("[{kind: local, realm: one, subject: operator}]").unwrap() else { panic!() };
+        let authority = installation_administrators(Some(admins), Some(creators)).unwrap().unwrap();
+        let create = Create { installation: "ledger" };
+        let delete = Delete { installation: "ledger" };
+        assert!(authority.authorize(&issuer("https://one.example"), delete).is_ok());
+        assert!(authority.authorize(&issuer("https://two.example"), create).is_err());
+        assert!(authority.authorize(&local("one"), create).is_ok());
+        assert!(authority.authorize(&local("one"), delete).is_err());
+        assert!(authority.authorize(&local("two"), create).is_err());
+    }
 }

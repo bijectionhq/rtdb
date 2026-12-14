@@ -6,8 +6,7 @@ use rtdb_adapter_server::admin::{
     installation::{InstallationAdminAction, InstallationAdminAuthority},
 };
 use rtdb_adapter_cell::lifecycle::InstallationLifecycle;
-use rtdb_auth::Principal;
-use rtdb_value::{error::{Anomaly, ForbiddenKind, Kind, NotFoundKind, Result}, tenant::TenantMember};
+use rtdb_value::{error::{Anomaly, ForbiddenKind, Kind, NotFoundKind, Result}, names::CellName, tenant::TenantSelector};
 use rtdb_wire::admin::v1 as proto;
 
 use super::*;
@@ -39,10 +38,10 @@ impl InstallationWork {
 #[derive(Debug)]
 struct InstallationGrant(Arc<InstallationWork>);
 
-impl InstallationAdminAuthority<Principal> for InstallationGrant {
-    fn authorize(&self, principal: &Principal, _: InstallationAdminAction<'_>) -> Result<()> {
+impl InstallationAdminAuthority for InstallationGrant {
+    fn authorize(&self, actor: &TenantSelector, _: InstallationAdminAction<'_>) -> Result<()> {
         self.0.admission.fetch_add(1, Ordering::Relaxed);
-        if principal.user_id() != Some(OWNER) {
+        if !matches!(actor, TenantSelector::Local { realm, subject } if realm.as_str() == "cell" && subject == OWNER) {
             return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
                 "Installation administration is unavailable to this account"));
         }
@@ -57,13 +56,16 @@ struct Installation {
 
 #[async_trait::async_trait]
 impl InstallationLifecycle for Installation {
-    async fn create_installation(&self, request: proto::CreateInstallationRequest, _: &str, _: TenantMember<'_>) -> Result<proto::Installation> {
+    fn realm(&self) -> Result<CellName> { CellName::try_from("cell".to_owned()) }
+
+    async fn create_installation(&self, request: proto::CreateInstallationRequest, _: &TenantSelector) -> Result<proto::Installation> {
         self.work.lookup.fetch_add(1, Ordering::Relaxed);
         self.work.effect.fetch_add(1, Ordering::Relaxed);
         Ok(proto::Installation { installation: request.installation, ..Default::default() })
     }
 
-    async fn delete_installation(&self, request: proto::DeleteInstallationRequest) -> Result<proto::ErasureProof> {
+    async fn delete_installation(&self, request: proto::DeleteInstallationRequest, actor: &TenantSelector) -> Result<proto::ErasureProof> {
+        assert!(matches!(actor, TenantSelector::Local { realm, subject } if realm.as_str() == "cell" && subject == OWNER));
         self.work.lookup.fetch_add(1, Ordering::Relaxed);
         if !self.present {
             return Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::Database).code(), "The installation is absent"));
@@ -75,14 +77,16 @@ impl InstallationLifecycle for Installation {
 
 #[tokio::test]
 async fn denied_admin_requests_observe_the_same_reply_and_work_with_a_private_installation() {
-    async fn observe(present: bool) -> (Refusal, Refusal, WorkSnapshot) {
+    async fn observe(present: bool) -> (Refusal, Refusal, Refusal, WorkSnapshot) {
         let work = Arc::new(InstallationWork::default());
         let routes = AdminRoutes {
             lifecycle: Some(Arc::new(Installation { present, work: Arc::clone(&work) })),
             authority: Some(Arc::new(InstallationGrant(Arc::clone(&work)))),
         };
+        let AuthConfig::UserList { users, mut grants, rules } = auth_config() else { unreachable!() };
+        grants.get_mut(OWNER).unwrap().insert(TENANT.into(), PolicyGrant::rights(RightSet::only(Right::Erase)));
         let running = Running::start_with_grpc(None, Default::default(), Default::default(), Grpc {
-            auth: Some(auth_config()), admin: Some(routes), ..Default::default()
+            auth: Some(AuthConfig::UserList { users, grants, rules }), admin: Some(routes), ..Default::default()
         }, &[]).await;
         let channel = Channel::from_shared(format!("http://{}", running.server.address())).unwrap().connect().await.unwrap();
         let mut client = AdminClient::new(channel);
@@ -90,10 +94,13 @@ async fn denied_admin_requests_observe_the_same_reply_and_work_with_a_private_in
         let delete = proto::DeleteInstallationRequest { installation: TENANT.into() };
         let denied_create = client.create_installation(authenticated(READER, create)).await.unwrap_err();
         let denied_delete = client.delete_installation(authenticated(READER, delete.clone())).await.unwrap_err();
+        let write_only = proto::DeleteInstallationRequest { installation: MAIN.into() };
+        let missing_erase = client.delete_installation(authenticated(OWNER, write_only)).await.unwrap_err();
         assert_eq!(denied_create.code(), tonic::Code::PermissionDenied);
         assert_eq!(denied_delete.code(), tonic::Code::PermissionDenied);
+        assert_eq!(missing_erase.code(), tonic::Code::PermissionDenied);
         let denied = work.snapshot();
-        assert_eq!(denied, WorkSnapshot { admission: 2, lookup: 0, effect: 0 });
+        assert_eq!(denied, WorkSnapshot { admission: 3, lookup: 0, effect: 0 });
 
         let owner = client.delete_installation(authenticated(OWNER, delete)).await;
         if present {
@@ -101,9 +108,9 @@ async fn denied_admin_requests_observe_the_same_reply_and_work_with_a_private_in
         } else {
             assert_eq!(owner.unwrap_err().code(), tonic::Code::NotFound);
         }
-        assert_eq!(work.snapshot(), WorkSnapshot { admission: 3, lookup: 1, effect: usize::from(present) });
+        assert_eq!(work.snapshot(), WorkSnapshot { admission: 4, lookup: 1, effect: usize::from(present) });
         running.stop().await;
-        (denied_create.into(), denied_delete.into(), denied)
+        (denied_create.into(), denied_delete.into(), missing_erase.into(), denied)
     }
 
     assert_eq!(observe(false).await, observe(true).await);

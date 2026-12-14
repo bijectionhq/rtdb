@@ -65,6 +65,12 @@ pub fn lifecycle_principal(member: ActorDigest, actor: &TenantSelector) -> Strin
     format!("assigned:{}", rtdb_value::ordered_hex::hex_bytes(&digest))
 }
 
+pub fn installation_principal(actor: &TenantSelector) -> String {
+    let digest: ActorDigest = Sha256::new_with_prefix(b"rtdb.authz/installed-administrator/v1\0")
+        .chain_update(digest(Purpose::ReceiptOwner, actor)).finalize().into();
+    format!("installed-admin.{}", rtdb_value::ordered_hex::hex_bytes(&digest))
+}
+
 #[cfg(test)]
 mod tests {
     use rtdb_value::names::CellName;

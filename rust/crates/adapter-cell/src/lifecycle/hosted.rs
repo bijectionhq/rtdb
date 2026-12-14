@@ -116,6 +116,14 @@ impl LifecycleApi {
         }
     }
 
+    pub(super) fn installation_realm(&self) -> Result<rtdb_value::names::CellName> {
+        rtdb_value::names::CellName::try_from(self.desk.cell().as_str().to_owned())
+    }
+
+    pub(super) async fn require_current_installation_actor(&self, actor: &rtdb_value::tenant::TenantSelector) -> Result<()> {
+        self.desk.records().require_current_actor(self.desk.cell(), actor).await
+    }
+
     pub(super) async fn create_installation(
         &self,
         caller: &CallerScope,
@@ -153,7 +161,9 @@ impl LifecycleApi {
             None => return Err(gone(GoneCause::Unspecified)),
         };
         let lo_micros = self.fork_time_lower(caller, &name).await.map_err(|e| refusal(&e))?;
-        let record = self.desk.drop_record(lo_micros, DropOrigin::default());
+        let record = self.desk.drop_record(lo_micros, DropOrigin {
+            caller_label: caller.principal().as_bytes().to_vec(), retry: None, scope_epoch: None,
+        });
         let (now, key) = self.receipt_key(caller, &[]);
         let req = LifecycleRequest::Drop {
             name,

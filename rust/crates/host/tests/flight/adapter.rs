@@ -1342,9 +1342,9 @@ mod pool_desk {
 #[derive(Debug)]
 struct Administrators;
 
-impl rtdb_adapter_server::admin::installation::InstallationAdminAuthority<rtdb_auth::Principal> for Administrators {
-    fn authorize(&self, principal: &rtdb_auth::Principal, action: rtdb_adapter_server::admin::installation::InstallationAdminAction<'_>) -> rtdb_value::error::Result<()> {
-        assert_eq!(principal.user_id(), Some("rtdb"));
+impl rtdb_adapter_server::admin::installation::InstallationAdminAuthority for Administrators {
+    fn authorize(&self, actor: &rtdb_value::tenant::TenantSelector, action: rtdb_adapter_server::admin::installation::InstallationAdminAction<'_>) -> rtdb_value::error::Result<()> {
+        assert!(matches!(actor, rtdb_value::tenant::TenantSelector::Local { realm, subject } if realm.as_str() == "c" && subject == "rtdb"));
         assert!(matches!(action,
             rtdb_adapter_server::admin::installation::InstallationAdminAction::Create { installation: "ledger" } | rtdb_adapter_server::admin::installation::InstallationAdminAction::Delete { installation: "ledger" }));
         Ok(())
@@ -1359,11 +1359,18 @@ async fn installations_are_administered_through_the_lifecycle_desk_over_admin_gr
 
     let (lifecycle, access, pool) = pool_desk::lifecycle();
     let admin_routes = AdminRoutes { lifecycle: Some(lifecycle), authority: Some(Arc::new(Administrators)) };
+    let auth = rtdb_auth::AuthConfig::UserList {
+        users: [("rtdb".into(), rtdb_auth::PasswordHash::BCrypt("$2y$04$bZE2x3EFl5/PyaiWqtN86.5/DQFsDWoUnWAyEPpiT6oJDUpWxzhq.".into()))].into(),
+        rules: vec![rtdb_auth::MethodRule::any(rtdb_auth::Method::Password)],
+        grants: [("rtdb".into(), [("*".into(), rtdb_auth::PolicyGrant::rights(
+            rtdb_auth::RightSet::only(rtdb_auth::Right::Read).with(rtdb_auth::Right::Erase),
+        ))].into())].into(),
+    };
     let running = Running::start_with_grpc(
-        Some("secret"), FlightTransport::default(), FlightPorts::default(),
-        Grpc { admin: Some(admin_routes), ..Grpc::default() }, &["tenant"],
+        None, FlightTransport::default(), FlightPorts::default(),
+        Grpc { auth: Some(auth), admin: Some(admin_routes), ..Grpc::default() }, &["tenant"],
     ).await;
-    let cell = Cell::connect(&running.server, Some("rtdb:secret")).await;
+    let cell = Cell::connect(&running.server, Some("rtdb:fixture-password")).await;
     let channel = Channel::from_shared(format!("http://{}", running.server.address())).unwrap().connect().await.unwrap();
     let mut client = AdminClient::new(channel);
 
@@ -1388,10 +1395,12 @@ async fn installations_are_administered_through_the_lifecycle_desk_over_admin_gr
     let acts = pool.acts.lock().unwrap().clone();
     assert!(matches!(acts.as_slice(), [LifecycleAct::Create { .. }, LifecycleAct::Drop { .. }]), "{acts:?}");
     let asked: Vec<_> = access.0.lock().unwrap().iter().map(|(principal, name, verb)| (principal.clone(), name.clone(), *verb)).collect();
+    let actor = rtdb_value::tenant::TenantSelector::Local { realm: "c".to_owned().try_into().unwrap(), subject: "rtdb".into() };
+    let operator = rtdb_trust::actor::installation_principal(&actor);
     assert_eq!(asked, vec![
-        ("rtdb".into(), "ledger".into(), LifecycleVerb::Create),
-        ("deployment".into(), "ledger".into(), LifecycleVerb::Read),
-        ("deployment".into(), "ledger".into(), LifecycleVerb::Drop),
+        (operator.clone(), "ledger".into(), LifecycleVerb::Create),
+        (operator.clone(), "ledger".into(), LifecycleVerb::Read),
+        (operator, "ledger".into(), LifecycleVerb::Drop),
     ]);
 
     let nil = admin::CreateInstallationRequest { database_id: Some(vec![0; 16]), ..create.clone() };
@@ -1399,7 +1408,7 @@ async fn installations_are_administered_through_the_lifecycle_desk_over_admin_gr
     let anonymous = Cell::connect(&running.server, None).await;
     assert_eq!(client.create_installation(anonymous.request(create.clone())).await.unwrap_err().code(), Code::Unauthenticated);
 
-    let mut flight = Client::connect_with_database(&running.server, Some("rtdb:secret"), Some("tenant")).await;
+    let mut flight = Client::connect_with_database(&running.server, Some("rtdb:fixture-password"), Some("tenant")).await;
     let refused = flight.action("rtdb.admin.v1.CreateInstallation", create.encode_to_vec().into()).await.unwrap_err();
     assert_eq!(refused.code(), Code::Unimplemented);
     assert_eq!(pool.acts.lock().unwrap().len(), 2, "no refused call reached the pool");

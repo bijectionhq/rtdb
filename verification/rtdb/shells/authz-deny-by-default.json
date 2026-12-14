@@ -221,7 +221,7 @@
         "rust/crates/adapter-server/src/admin/mod.rs"
       ],
       "require": {
-        "installation creation carries the receipt owner and the authenticated tenant member": "(?s)let creator = admitted\\.principal\\(\\)\\.user_id\\(\\).*?let member = admitted\\.principal\\(\\)\\.tenant_member\\(\\)\\s*\\.ok_or_else\\(.*?\\)\\?;.*?lifecycle\\.create_installation\\(request, creator, member\\)"
+        "installation creation carries the receipt owner and the authenticated tenant member": "(?s)let actor = TenantSelector::from_member\\(&realm, principal\\.tenant_member\\(\\)\\.ok_or_else\\(deny\\)\\?\\).*?Ok\\(\\(lifecycle, actor\\)\\).*?let \\(lifecycle, actor\\) = self\\.admit\\(&admitted, InstallationAdminAction::Create.*?lifecycle\\.create_installation\\(request, &actor\\)"
       }
     },
     {
