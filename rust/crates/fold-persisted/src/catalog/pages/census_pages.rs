@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, HashSet}, sync::Arc};
 use bytes::Bytes;
 use imbl::{OrdMap, ordmap::DiffItem};
 use {rtdb_value::object::{ObjectName, ObjectRef, ObjectSpace}, rtdb_value::coord::SpaceId};
-use rtdb_seal::layout::FIXED;
+use rtdb_layout::FIXED;
 use rtdb_value::hash::Digest;
 use rtdb_keys::lineage::ObjectNameKey;
 use rtdb_blob::{key::ObjectKey};

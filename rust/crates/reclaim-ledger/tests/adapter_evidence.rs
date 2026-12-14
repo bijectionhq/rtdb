@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use rtdb_seal::layout::FIXED;
+use rtdb_layout::FIXED;
 use rtdb_unit_store::{unit_name::UnitName, keyrings::PublicationKeys};
 use rtdb_unit_store::{publication::claims::Claimant, publication::UploadTag, publication::WriterEpoch, unit_store::UnitStore};
 use rtdb_reclaim_ledger::{collection::CollectionRecords, receipt_seals};

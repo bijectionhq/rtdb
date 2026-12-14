@@ -22,7 +22,7 @@ use uuid::Uuid;
 
 use crate::catalog::{PageCache, database_id};
 use rtdb_catalog::Successors;
-use rtdb_seal::layout::FIXED;
+use rtdb_layout::FIXED;
 use rtdb_unit_store::unit_name::UnitName;
 
 /// Where replay reads the catalog root it opens from.

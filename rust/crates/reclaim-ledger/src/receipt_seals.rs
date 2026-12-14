@@ -72,7 +72,7 @@ pub async fn record_restore_opening(
 
 pub(super) async fn keep(sealing: &UnitStore, key: ObjectKey, bytes: Bytes) -> Result<()> {
     let name = rtdb_unit_store::unit_name::UnitName::new(key)?;
-    sealing.put_unit(&name, &rtdb_seal::layout::FIXED, bytes).await?;
+    sealing.put_unit(&name, &rtdb_layout::FIXED, bytes).await?;
     Ok(())
 }
 

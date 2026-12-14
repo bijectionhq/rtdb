@@ -1,7 +1,7 @@
 use std::{ops::Range, sync::atomic::{AtomicUsize, Ordering}, time::Duration};
 
 use async_trait::async_trait;
-use rtdb_seal::layout::FIXED;
+use rtdb_layout::FIXED;
 use rtdb_budget::memory::MemoryBudget;
 
 use std::sync::Arc;

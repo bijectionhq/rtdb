@@ -18,7 +18,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_seal::layout::FIXED;
+use rtdb_layout::FIXED;
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
 use rtdb_value::{error::{Anomaly, Result}, object::PhysicalObjectName, unit_digest::UnitDigest};

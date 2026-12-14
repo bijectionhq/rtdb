@@ -134,7 +134,7 @@ impl PublicationPages {
                 self.database, StagedPayloadKey { address, epoch: self.epoch, seal, units: units.clone() },
             ).await?;
         }
-        self.output.store.put_unit(&UnitName::new(key)?, &rtdb_seal::layout::FIXED, bytes).await?;
+        self.output.store.put_unit(&UnitName::new(key)?, &rtdb_layout::FIXED, bytes).await?;
         Ok(address)
     }
 }

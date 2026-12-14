@@ -10,7 +10,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::allocation::ObjectAllocator;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_format::catalog::entry::TableEntry;
-use rtdb_seal::layout::FIXED;
+use rtdb_layout::FIXED;
 use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 use crate::derived::StagedDerived;
 

@@ -38,6 +38,7 @@ rtdb-columnar = { path = "rust/crates/columnar" }
 rtdb-format = { path = "rust/crates/format" }
 rtdb-geometry = { path = "rust/crates/geometry" }
 rtdb-history = { path = "rust/crates/history" }
+rtdb-layout = { path = "rust/crates/layout" }
 rtdb-seal = { path = "rust/crates/seal" }
 rtdb-blob = { path = "rust/crates/blob" }
 rtdb-read-tiers = { path = "rust/crates/read-tiers" }

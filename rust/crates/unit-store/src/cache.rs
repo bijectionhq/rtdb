@@ -334,7 +334,7 @@ mod pool_tests {
     use super::*;
     use bytes::Bytes;
     use crate::unit_name::UnitName;
-    use rtdb_seal::layout::FIXED;
+    use rtdb_layout::FIXED;
 
     /// `bytes` published as the unit `~objects/pool/<name>` of `store`, and its key.
     pub(super) async fn unit(store: &crate::unit_store::UnitStore, name: &str, bytes: &'static [u8]) -> ObjectKey {

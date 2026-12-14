@@ -12,7 +12,7 @@ use rtdb_format::trie::proto::TemporalMetadata;
 use rtdb_catalog::{PublishRecord, SegmentUnits, proto::publication};
 use rtdb_format::table_keys::TrieKey;
 use rtdb_value::object::{PhysicalObjectName, published_object_key};
-use rtdb_seal::layout::FIXED;
+use rtdb_layout::FIXED;
 use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_format::event::{StoredEvent, StoredOperation};

@@ -593,7 +593,7 @@ async fn collection_keeps_an_erase_upload_until_its_pass_names_it_whatever_the_w
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let uploads = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&raw), DATABASE, position);
     let (_keys, sealing) = cell.storage.units().clone().confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(uploads.clone());
-    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), &rtdb_seal::layout::FIXED, bytes::Bytes::from_static(b"patch")).await.unwrap();
+    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), &rtdb_layout::FIXED, bytes::Bytes::from_static(b"patch")).await.unwrap();
     // The interleaving the pass has to survive: a later writer epoch registers and collection runs between the upload and the
     // keyring compare-and-swap that would name it.
     let _later = cell.writer(DATABASE, 2).await;
@@ -1562,7 +1562,7 @@ async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
     let units = store.with_fork_staging(writer.clone());
     let uploads = UploadTag::writer(Arc::new(units.clone()), CHILD, WriterEpoch::GENESIS);
     let (keys, sealing) = units.confined_to(rtdb_keys::names::LineageId(CHILD.into_bytes())).publication(uploads);
-    sealing.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_seal::layout::FIXED,
+    sealing.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_layout::FIXED,
         bytes::Bytes::from_static(b"delayed staging object")).await.unwrap();
     keys.publish().await.unwrap();
     assert!(matches!(reclamation.collect_disposed(&cell.logs.observer(CHILD)).await.unwrap(), DisposalProgress::Remaining { .. }));
@@ -2671,7 +2671,7 @@ async fn disposal_collects_retired_objects_for_a_dropped_database() {
     let domain = cell.storage.units().clone().confined_to(rtdb_keys::names::LineageId(CHILD.into_bytes()));
     let (keys, sealing) = domain.publication(uploads);
     let name = rtdb_unit_store::unit_name::UnitName::new(object.clone()).unwrap();
-    sealing.put_unit(&name, &rtdb_seal::layout::FIXED, bytes::Bytes::from_static(b"pending")).await.unwrap();
+    sealing.put_unit(&name, &rtdb_layout::FIXED, bytes::Bytes::from_static(b"pending")).await.unwrap();
     keys.publish().await.unwrap();
     let record = Retirement::from_keys(1, [0; 32], [object.clone()], []).unwrap();
     collection.write_retirement(CHILD, &record).await.unwrap();

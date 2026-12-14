@@ -7,7 +7,7 @@ use rtdb_history::lineage::{ForkFilterOpening, fork_filter_digest, fork_filter_s
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_history::frame_header::{FrameAddress, FrameHeader, RestoredControlFields, RestoredRecordOpening, hiding_digest, record_leaf, restore_digest, restore_open_salt};
 use rtdb_keys::names::UnitSeal;
-use rtdb_seal::layout::{Chunk, ChunkOf, PageLayout};
+use rtdb_layout::{Chunk, ChunkOf, PageLayout};
 use rtdb_blob::{error::Error, key::ObjectKey};
 use zeroize::Zeroizing;
 

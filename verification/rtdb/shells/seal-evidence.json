@@ -210,7 +210,7 @@
         "rust/crates/reclaim-ledger/src/receipt_seals.rs"
       ],
       "require": {
-        "a restore retry receipt remains create only": "keep\\(store,\\s*restore_key\\(domain,\\s*database,\\s*retry\\)\\?,\\s*receipt\\)\\.await[\\s\\S]*?let name = rtdb_unit_store::unit_name::UnitName::new\\(key\\)\\?;\\s*sealing\\.put_unit\\(&name, &rtdb_seal::layout::FIXED, bytes\\)\\.await\\?;\\s*Ok\\(\\(\\)\\)"
+        "a restore retry receipt remains create only": "keep\\(store,\\s*restore_key\\(domain,\\s*database,\\s*retry\\)\\?,\\s*receipt\\)\\.await[\\s\\S]*?let name = rtdb_unit_store::unit_name::UnitName::new\\(key\\)\\?;\\s*sealing\\.put_unit\\(&name, &rtdb_layout::FIXED, bytes\\)\\.await\\?;\\s*Ok\\(\\(\\)\\)"
       }
     },
     {

@@ -150,7 +150,7 @@ impl Fixture {
 
         let tag = UploadTag::erase_job(Arc::clone(&self.store), database, 1);
         let (keys, writer) = self.store.as_ref().clone().confined_to(LineageId(*founder.as_bytes())).publication(tag.clone());
-        writer.put_unit(&UnitName::new(key.clone()).unwrap(), &rtdb_seal::layout::FIXED, bytes).await.unwrap();
+        writer.put_unit(&UnitName::new(key.clone()).unwrap(), &rtdb_layout::FIXED, bytes).await.unwrap();
         keys.publish().await.unwrap();
         tag.release_all().await.unwrap();
     }

@@ -1,7 +1,7 @@
 use rtdb_catalog::{Admission, PublishRecord, proto::publication};
 use rtdb_format::catalog::entry::TableEntry;
 use rtdb_format::table_keys::TrieKey;
-use rtdb_seal::layout::FIXED;
+use rtdb_layout::FIXED;
 use rtdb_format::ipc::pages::ARROW_FILE;
 use {rtdb_value::error::Result, rtdb_value::object::ObjectRef, rtdb_catalog::publish::Publication};
 use tokio_util::sync::CancellationToken;

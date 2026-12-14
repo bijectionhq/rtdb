@@ -15,7 +15,7 @@ use rtdb_blob::{
     sha256,
 };
 use rtdb_keys::names::LineageId;
-use rtdb_seal::layout::FIXED;
+use rtdb_layout::FIXED;
 use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
 use rtdb_store::{
     ObjectRead, fork_upload::{

@@ -13,7 +13,7 @@ use arrow_schema::{ArrowError, DataType, Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::ipc::schema_translation_bound;
-use rtdb_seal::layout::Paging;
+use rtdb_layout::Paging;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{

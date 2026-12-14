@@ -680,7 +680,7 @@ mod tests {
         let flush = async |catalog: BoundedCatalog, sequence: u64, tail: (Version, Version),
             pages: &[arrow_array::RecordBatch], metadata: Vec<u8>| -> Result<(BoundedCatalog, [u8; 32])> {
             let data = store.put_unit(&unit(name(sequence))?, &ARROW_FILE, write_file(pages[0].schema_ref(), pages)?.into()).await?;
-            let meta = store.put_unit(&unit(name(sequence + 1))?, &rtdb_seal::layout::FIXED, metadata.into()).await?;
+            let meta = store.put_unit(&unit(name(sequence + 1))?, &rtdb_layout::FIXED, metadata.into()).await?;
             let file = publication::File {
                 data: Some(object(name(sequence), data)), metadata: Some(object(name(sequence + 1), meta)),
                 trie_key: Some(TrieKey::l0(tail.1)?.to_string()), ..Default::default()

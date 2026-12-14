@@ -6,7 +6,7 @@ use bytes::Bytes;
 use rtdb_catalog::proto::publication;
 use rtdb_maintenance::page_values::{blooming_blocks, patch_block_slots, patch_metadata};
 use rtdb_value::object::PhysicalObjectName;
-use rtdb_seal::layout::{FIXED, Paging};
+use rtdb_layout::{FIXED, Paging};
 use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_catalog::CatalogTrie;
 use rtdb_fold_core::erasure::ErasedSubjects;

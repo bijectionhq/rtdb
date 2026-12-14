@@ -27,7 +27,7 @@ use super::masking_mark::MaskingMarkRegisters;
 use super::retirement;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::keyrings::{L_KEY, LeaseClock};
-use rtdb_seal::layout::FIXED;
+use rtdb_layout::FIXED;
 use rtdb_fold_core::erasure::{
     EraseInflight, EraseMark, ErasedSubjects, LedgerMark, LineageErasures,
     PublicationAdmission, admit_publication,

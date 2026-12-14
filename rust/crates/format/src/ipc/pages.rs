@@ -8,7 +8,7 @@
 use std::io::SeekFrom;
 
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_seal::layout::{Chunk, ChunkOf, PageLayout, Paging, ReadSeek};
+use rtdb_layout::{Chunk, ChunkOf, PageLayout, Paging, ReadSeek, errors::PAGE_LAYOUT};
 use rtdb_value::error::{Anomaly, Result};
 
 const ARROW_MAGIC: &[u8; 6] = b"ARROW1";
@@ -27,7 +27,7 @@ impl Paging for ArrowFile {
 }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(rtdb_seal::errors::PAGE_LAYOUT, message.to_string())
+    Anomaly::from_code(PAGE_LAYOUT, message.to_string())
 }
 
 /// Splits `[start, end)` into chunks of at most `u32::MAX` bytes of `of`.
@@ -168,7 +168,7 @@ mod tests {
     use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
     use arrow_schema::Schema;
 
-    use rtdb_seal::layout::FIXED;
+    use rtdb_layout::FIXED;
 
     use super::*;
 

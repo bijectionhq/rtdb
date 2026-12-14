@@ -18,10 +18,10 @@ use rtdb_keys::{
     keyrings::{Keyring, Leaf, PAGE_BITS, key_error},
     names::{LineageId, UnitSeal},
 };
+use rtdb_layout::{ChunkOf, PageLayout};
 use rtdb_seal::{
     Binding, FrameError, FrameHeader, FrameKeyProvider, Frames, KeyMaterial, KeySource, LeaseStopped, SaltMode,
     derive_unit_salt, frame_header_bytes, frame_stored_length,
-    layout::{ChunkOf, PageLayout},
 };
 use rtdb_value::error::Anomaly;
 use sha2::{Digest, Sha256};
@@ -393,7 +393,7 @@ pub fn open_range(
 
 #[cfg(test)]
 mod tests {
-    use rtdb_seal::layout::{Chunk, FIXED_PAGE_BYTES};
+    use rtdb_layout::{Chunk, FIXED_PAGE_BYTES};
 
     use super::*;
 

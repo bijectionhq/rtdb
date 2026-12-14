@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use rtdb_blob::error::Result;
-use rtdb_seal::layout::Paging;
+use rtdb_layout::Paging;
 
 use rtdb_blob::{BlobStore, RetirementHandle, StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
 use rtdb_keys::names::LineageId;
@@ -104,7 +104,7 @@ fn publisher_for(units: &UnitStore, lineage: LineageId, database: uuid::Uuid) ->
 
 #[cfg(test)]
 mod tests {
-    use rtdb_seal::layout::FIXED;
+    use rtdb_layout::FIXED;
     use rtdb_store::ObjectRead;
 
     use super::*;

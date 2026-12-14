@@ -1,7 +1,7 @@
 use rtdb_format::log_record::scope::PlaceRange;
 use rtdb_store::ObjectRead;
 
-use rtdb_seal::layout::FIXED;
+use rtdb_layout::FIXED;
 use {rtdb_budget::memory::MemoryBudget, rtdb_catalog::publish::Publication};
 
 use super::*;

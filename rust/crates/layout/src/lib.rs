@@ -1,4 +1,8 @@
-//! The page and chunk descriptors passed to the unit sealer.
+//! Page and chunk descriptors for stored plaintext.
+
+#![forbid(unsafe_code)]
+
+pub mod errors;
 
 use std::io::{Cursor, Read, Seek};
 
