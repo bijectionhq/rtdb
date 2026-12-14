@@ -77,13 +77,14 @@ impl Family {
     }
 
     /// The Control register families whose authenticated emptiness proves this family holds no legacy item.
-    /// Data-host resources, ordered folds and serving holders exist only under a routed birth, a published grant
-    /// root or an activated pool signer, so their evidence is those Control registers.
+    /// Data-host resources, ordered folds and serving holders exist only under a routed birth or a published grant
+    /// root, so their evidence is those Control registers. A pool signer provisioned before the first Control start
+    /// is issuance material with no use: nothing it signs can reach a database before a routed birth.
     fn evidence(self) -> &'static [ControlFamily] {
         use ControlFamily as C;
         const BORN: &[ControlFamily] = &[C::Route, C::NameBinding, C::GenesisDatabase];
         match self {
-            Self::Issuance => &[C::PoolSigner, C::GrantRoots],
+            Self::Issuance => &[C::GrantRoots, C::Route, C::NameBinding],
             Self::Grants => &[C::GrantRoots, C::FounderAuthority, C::FounderTrust],
             Self::Births => &[C::GenesisDatabase, C::Name, C::NameBinding, C::NameIndex, C::RouteName],
             Self::Publications => &[C::ForkDisposition],
@@ -91,7 +92,7 @@ impl Family {
             Self::Receipts => &[C::Receipt, C::ReceiptWatermark, C::PrincipalReceiptBirth, C::LifecycleRetry],
             Self::RevocationFolds | Self::Staging | Self::Pins | Self::Tickets | Self::HeldAnswers | Self::Logs
             | Self::Checkpoints | Self::Backups => BORN,
-            Self::Ingress | Self::Egress | Self::Relays => &[C::GrantRoots, C::PoolSigner, C::Route, C::NameBinding],
+            Self::Ingress | Self::Egress | Self::Relays => &[C::GrantRoots, C::Route, C::NameBinding],
             Self::Writers | Self::Homes => &[C::Route, C::RoutePoolReference, C::Quarantine],
             Self::Lifecycle => &[
                 C::RouteJournal, C::RoutePoolClosure, C::RoutePoolDrain, C::DropEvidence, C::TerminalSealEvidence,
@@ -409,9 +410,10 @@ mod tests {
         let store = RegisterStore::in_memory();
         let cell = Cell::new("home");
         seed(&store, ControlFamily::Member, "data").await;
+        seed(&store, ControlFamily::PoolSigner, "data").await;
         let records = ControlRecords::on(store.clone());
         let AuthorityEpoch::Active(incarnation) = records.open_authority_epoch(&cell).await.unwrap() else {
-            panic!("a cell with only membership records is fresh");
+            panic!("a cell with only membership and provisioned signer records is fresh");
         };
         records.require_active_authority_cut(&cell).await.unwrap();
         assert_eq!(records.active_authority_incarnation(&cell).await.unwrap(), incarnation);
@@ -430,8 +432,8 @@ mod tests {
             (ControlFamily::NameBinding, "home"),
             (ControlFamily::Receipt, "data"),
             (ControlFamily::TerminalPrincipalRevocation, "home"),
-            (ControlFamily::PoolSigner, "data"),
             (ControlFamily::GrantRoots, "home"),
+            (ControlFamily::Route, "home"),
         ] {
             let store = RegisterStore::in_memory();
             seed(&store, family, scope).await;
