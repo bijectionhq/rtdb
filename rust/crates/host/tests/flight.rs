@@ -386,14 +386,34 @@ async fn ticket_carries_its_arrow_parameters_across_rebind() {
 }
 
 #[tokio::test]
-async fn upstream_show_tickets_use_the_redeeming_session_or_the_captured_clock() {
+async fn show_tickets_use_the_issuing_session_and_refuse_unsigned_handles() {
     use arrow_array::cast::AsArray;
     use arrow_flight::{Ticket, sql::TicketStatementQuery};
 
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
+    client.update("SET application_name = 'ticket-issuer'", None).await;
+    let application = client.info("SHOW application_name", None).await;
     client.update("SET application_name = 'ticket-redeemer'", None).await;
-    let info = |sql: &str| {
+    let result = client.redeem(&application).await;
+    assert_eq!(result[0].column(0).as_string::<i32>().value(0), "ticket-redeemer");
+
+    let mut other = Client::connect(&running.server, None).await;
+    let ticket = application.endpoint[0].ticket.clone().unwrap();
+    let error = other.client.do_get(other.request(ticket)).await.unwrap_err();
+    assert_eq!(error.code(), tonic::Code::NotFound);
+
+    client.update("SET TIME ZONE 'Europe/Paris'", None).await;
+    let clock = client.info("SHOW CLOCK_TIME", None).await;
+    let result = client.redeem(&clock).await;
+    assert_eq!(result[0].schema().field(0).name(), "clock_time");
+    assert_eq!(result[0].schema().field(0).data_type(),
+        &DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, Some("Europe/Paris".into())));
+    let timezone = client.info("SHOW TIME ZONE", None).await;
+    let result = client.redeem(&timezone).await;
+    assert_eq!(result[0].column(0).as_string::<i32>().value(0), "Europe/Paris");
+
+    for sql in ["SHOW application_name", "SET application_name = 'changed'", "INSERT INTO docs (_id) VALUES (1)"] {
         let handle = serde_json::to_vec(&serde_json::json!({
             "type": "run", "dbName": "rtdb", "sql": sql, "params": null,
             "basis": {
@@ -402,27 +422,10 @@ async fn upstream_show_tickets_use_the_redeeming_session_or_the_captured_clock()
             },
         })).unwrap();
         let ticket = TicketStatementQuery { statement_handle: handle.into() }.as_any().encode_to_vec();
-        FlightInfo { endpoint: vec![arrow_flight::FlightEndpoint {
-            ticket: Some(Ticket { ticket: ticket.into() }), ..Default::default()
-        }], ..Default::default() }
-    };
-
-    let result = client.redeem(&info("SHOW application_name")).await;
-    assert_eq!(result[0].column(0).as_string::<i32>().value(0), "ticket-redeemer");
-    let result = client.redeem(&info("SHOW CLOCK_TIME")).await;
-    assert_eq!(result[0].schema().field(0).name(), "clock_time");
-    assert_eq!(result[0].schema().field(0).data_type(), &DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, Some("Europe/Paris".into())));
-    let clock = result[0].column(0).as_any().downcast_ref::<arrow_array::TimestampMicrosecondArray>().unwrap();
-    assert_eq!(clock.value(0), 42_123_000);
-    let result = client.redeem(&info("SHOW TIME ZONE")).await;
-    assert_eq!(result[0].column(0).as_string::<i32>().value(0), "Europe/Paris");
-
-    for sql in ["SET application_name = 'changed'", "INSERT INTO docs (_id) VALUES (1)"] {
-        let ticket = info(sql).endpoint.pop().unwrap().ticket.unwrap();
-        let error = client.client.do_get(client.request(ticket)).await.unwrap_err();
+        let error = client.client.do_get(client.request(Ticket { ticket: ticket.into() })).await.unwrap_err();
         assert_eq!((error.code(), error.message()), (tonic::Code::InvalidArgument, "invalid ticket"));
     }
-    let result = client.redeem(&info("SHOW application_name")).await;
+    let result = client.redeem(&application).await;
     assert_eq!(result[0].column(0).as_string::<i32>().value(0), "ticket-redeemer");
     running.stop().await;
 }
