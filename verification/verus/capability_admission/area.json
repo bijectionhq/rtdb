@@ -16,7 +16,10 @@
     "proof::laws::one_bit_of_a_compound_demand_is_insufficient": "verification/verus/capability_admission/laws.rs",
     "proof::laws::deny_rollback_even_during_an_unrelated_advance": "verification/verus/capability_admission/laws.rs",
     "proof::laws::changed_use_refuses_at_even_a_newer_position": "verification/verus/capability_admission/laws.rs",
-    "proof::laws::unsigned_pool_refuses": "verification/verus/capability_admission/laws.rs"
+    "proof::laws::unsigned_pool_refuses": "verification/verus/capability_admission/laws.rs",
+    "proof::production::reaction_live": "rust/crates/trust/src/authorization/decision.rs",
+    "proof::laws::reaction_refuses_each_terminal_tombstone_at_the_accepted_position": "verification/verus/capability_admission/laws.rs",
+    "proof::laws::reaction_needs_the_same_exact_event_and_current_authority": "verification/verus/capability_admission/laws.rs"
   },
   "controls": {
     "use_foreign_pool": {
@@ -202,6 +205,91 @@
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
           "function": "authorize",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fire_other_event": {
+      "defect": "A firing checks no exact event.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    exact_event && same_authority && accepted >= admitted && !actor_revoked && !grant_revoked\n}",
+          "replace": "    same_authority && accepted >= admitted && !actor_revoked && !grant_revoked\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "reaction_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fire_other_authority": {
+      "defect": "A firing checks no exact authority.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    exact_event && same_authority && accepted >= admitted && !actor_revoked && !grant_revoked\n}",
+          "replace": "    exact_event && accepted >= admitted && !actor_revoked && !grant_revoked\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "reaction_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fire_after_rollback": {
+      "defect": "A firing relies on rolled-back evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    exact_event && same_authority && accepted >= admitted && !actor_revoked && !grant_revoked\n}",
+          "replace": "    exact_event && same_authority && accepted <= admitted && !actor_revoked && !grant_revoked\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "reaction_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fire_after_actor_revoke": {
+      "defect": "A firing ignores the actor tombstone.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    exact_event && same_authority && accepted >= admitted && !actor_revoked && !grant_revoked\n}",
+          "replace": "    exact_event && same_authority && accepted >= admitted && !grant_revoked\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "reaction_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fire_after_grant_revoke": {
+      "defect": "A firing ignores the admitting grant tombstone.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    exact_event && same_authority && accepted >= admitted && !actor_revoked && !grant_revoked\n}",
+          "replace": "    exact_event && same_authority && accepted >= admitted && !actor_revoked\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "reaction_live",
           "category": "postcondition not satisfied"
         }
       ]

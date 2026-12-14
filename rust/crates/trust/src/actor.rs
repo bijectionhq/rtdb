@@ -1,6 +1,6 @@
 //! Canonical coordinates of a verified principal, with distinct digest purposes.
 
-use rtdb_value::{hash::Digest as ActorDigest, tenant::TenantSelector};
+use rtdb_value::{admission::PermitOrigin, hash::Digest as ActorDigest, names::CellName, tenant::TenantSelector};
 use sha2::{Digest, Sha256};
 
 /// A durable purpose selects a prefix before the same canonical actor fields.
@@ -42,6 +42,20 @@ pub fn digest(purpose: Purpose, actor: &TenantSelector) -> ActorDigest {
 fn text(hash: &mut Sha256, value: &str) {
     hash.update((value.len() as u64).to_be_bytes());
     hash.update(value.as_bytes());
+}
+
+/// A terminal Control key for the credential or grant committed with an event.
+pub fn authority_revocation(cell: &CellName, origin: &PermitOrigin) -> ActorDigest {
+    let (kind, id) = match origin {
+        PermitOrigin::Configured { grant, .. } => (0, grant),
+        PermitOrigin::Capability { member, .. } => (1, member),
+        PermitOrigin::Development { rule, .. } => (2, rule),
+    };
+    let mut hash = Sha256::new_with_prefix(b"rtdb.authz/terminal-authority/v1\0");
+    hash.update([kind]);
+    text(&mut hash, cell.as_str());
+    hash.update(id);
+    hash.finalize().into()
 }
 
 #[cfg(test)]

@@ -1044,6 +1044,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("authz-client-admission-commitment", law, original, (mutant,))
 
+    def test_reaction_authority_mutants(self):
+        for law, original, mutant in (
+            ("reaction authority is bound to the exact authenticated event and birth",
+             "requested.birth_key.as_slice() == event_birth.key", "true"),
+            ("reaction advancement uses one authority stream and incarnation",
+             "current.incarnation() == admitted.incarnation() && ", ""),
+            ("the recorded actor and grant both reach the compiled reaction decision",
+             "current.version(), actor_revoked, grant_revoked)", "current.version(), actor_revoked, false)"),
+        ):
+            self.check_rejected_replacements("authz-reaction-authority", law, original, (mutant,))
+        self.check_forbidden_replacements(
+            "authz-reaction-authority", "reaction authorization reads no client tag",
+            "provenance: &PermitProvenance,", ("provenance: &PermitProvenance, client_tag: &ClientAdmissionTag,",),
+        )
+
     def test_write_admission_evidence_mutants(self):
         for law, original, mutant in (
             ("every recorded position has a positive epoch and exact nonzero coordinates",

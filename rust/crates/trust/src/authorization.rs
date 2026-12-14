@@ -12,6 +12,9 @@ use crate::{
 };
 
 pub(crate) mod decision;
+mod reaction;
+
+pub use reaction::{ReactionTarget, authorize_keyed_reaction};
 
 /// Exact database scope and requested rights of an admitted capability use.
 pub struct DatabaseTarget {

@@ -40,3 +40,12 @@ pub(crate) fn advance(same_use: bool, accepted: (u64, u64), observed: (u64, u64)
 pub(crate) fn root_live(current: u64, issued: u64, now: i64, expires_at: i64) -> bool {
     current == issued && expires_at > now
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (exact_event && same_authority && admitted <= accepted && !actor_revoked && !grant_revoked),
+))]
+pub(crate) fn reaction_live(
+    exact_event: bool, same_authority: bool, admitted: u64, accepted: u64, actor_revoked: bool, grant_revoked: bool,
+) -> bool {
+    exact_event && same_authority && accepted >= admitted && !actor_revoked && !grant_revoked
+}

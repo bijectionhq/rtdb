@@ -693,4 +693,7 @@ invariant ScopedCredentialEnforcesScope {
 -- Typed version-one provenance binds the authority epoch, exact source and incarnation, and the authority's observed version.
 -- Configured and capability provenance carry a proved actor, while development authority records the named local identity and explicit rule.
 -- A client tag grants no authority and changes no admission, revocation or reaction decision.
+-- Trust re-admits a keyed reaction for the exact event, birth, enrollment, firing and selected effect.
+-- The current authority observation must cover the recorded position in the same authority stream and incarnation.
+-- Either a matching actor tombstone or a matching admitting-authority tombstone refuses the reaction with its definite typed revocation outcome.
 -- A rebind refusal established by authenticated original-birth absence and a reaction revocation refusal are definite.

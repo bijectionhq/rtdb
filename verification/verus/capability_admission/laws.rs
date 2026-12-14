@@ -34,4 +34,17 @@ verus! {
     )
         ensures !covers(false, admitted, observed),
     {}
+
+    fn reaction_refuses_each_terminal_tombstone_at_the_accepted_position(position: u64) {
+        let actor = crate::production::reaction_live(true, true, position, position, true, false);
+        let grant = crate::production::reaction_live(true, true, position, position, false, true);
+        assert(!actor && !grant);
+    }
+
+    fn reaction_needs_the_same_exact_event_and_current_authority() {
+        let different_event = crate::production::reaction_live(false, true, 2, 3, false, false);
+        let different_authority = crate::production::reaction_live(true, false, 2, 3, false, false);
+        let rolled_back = crate::production::reaction_live(true, true, 3, 2, false, false);
+        assert(!different_event && !different_authority && !rolled_back);
+    }
 }
