@@ -2222,7 +2222,8 @@ async fn a_pruned_total_rebuilds_surviving_slices_before_one_section_is_lost() {
     for key in &sections {
         let lease = files.engine_files().get(key).await.unwrap();
         let section = rtdb_index::section::Section::decode(lease.as_slice()).unwrap();
-        assert!(section.entries().iter().all(|entry| entry.time != middle.system_time.0));
+        assert!(section.entries().iter().all(|entry| entry.version.system_from != middle.system_time.0),
+            "the discarded version contributes no signed entry");
     }
     let lost = sections.into_iter().last().unwrap();
     cell.lose_units(&BTreeSet::from([lost])).await;
