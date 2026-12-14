@@ -10,10 +10,8 @@ use rtdb_typed::{
 use rtdb_value::{coord::Version, error::Result, hash::Digest};
 use uuid::Uuid;
 
-use super::{DueTarget, RowDeadlineIndex, RowDeadlineTimer, invalid, prefix_keys, strictly_after};
+use super::{KeyNamespace, DueTarget, RowDeadlineIndex, RowDeadlineTimer, invalid, prefix_keys, strictly_after};
 
-const REACTION_LANES: u8 = 11;
-const REACTION_LANE_ORIGIN: u8 = 13;
 const ORIGIN_FORMAT: u32 = 1;
 const PROGRESS_FORMAT: u32 = 2;
 
@@ -260,7 +258,7 @@ impl RowDeadlineIndex<'_> {
 
     async fn lane_origin(&self, roots: RowDeadlineRoots) -> Result<LaneOrigin> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(LaneOrigin::default()); };
-        let rows = rtdb_cow_tree::scan(&self.pages, &root, prefix_keys(vec![REACTION_LANE_ORIGIN]), self.memory).await?;
+        let rows = rtdb_cow_tree::scan(&self.pages, &root, prefix_keys(KeyNamespace::ReactionLaneOrigin.key()), self.memory).await?;
         rows.first().map(|row| decode_envelope(ORIGIN_FORMAT, &row.value)).transpose()
             .map(Option::unwrap_or_default)
     }
@@ -269,7 +267,7 @@ impl RowDeadlineIndex<'_> {
         if self.reaction_enrollments(child).await?.iter().all(|entry| entry.layout().is_none()) { return Ok(child); }
         let base = self.pages.root(child.slots).await?;
         let edits = BTreeMap::from([
-            (vec![REACTION_LANE_ORIGIN], Some(encode_envelope(ORIGIN_FORMAT, &LaneOrigin::at_birth(at))?)),
+            (KeyNamespace::ReactionLaneOrigin.key(), Some(encode_envelope(ORIGIN_FORMAT, &LaneOrigin::at_birth(at))?)),
         ]);
         let slots = self.apply(child.slots, base.as_ref(), edits).await?;
         Ok(RowDeadlineRoots { slots, ..child })
@@ -278,7 +276,7 @@ impl RowDeadlineIndex<'_> {
     pub(super) async fn restore_reaction_lanes(
         &self, roots: RowDeadlineRoots, historical: RowDeadlineRoots, marker: Version,
     ) -> Result<RowDeadlineRoots> {
-        let range = prefix_keys(vec![REACTION_LANES]);
+        let range = prefix_keys(KeyNamespace::ReactionLaneProgress.key());
         let current = self.pages.root(roots.slots).await?;
         let mut edits = BTreeMap::new();
         if let Some(root) = &current {
@@ -304,7 +302,7 @@ impl RowDeadlineIndex<'_> {
 }
 
 fn progress_prefix(id: Uuid) -> Vec<u8> {
-    let mut key = vec![REACTION_LANES];
+    let mut key = KeyNamespace::ReactionLaneProgress.key();
     key.extend_from_slice(id.as_bytes());
     key
 }

@@ -395,8 +395,42 @@ impl FiredPosition {
     }
 }
 
-/// The leading byte of every fired key: every key sorts below `[FIRED_TAG + 1]`.
-const FIRED_TAG: u8 = 1;
+/// Persisted leading bytes for the deadline slot tree.
+/// The fired tree uses only the row namespace.
+#[repr(u8)]
+#[derive(Clone, Copy)]
+pub enum KeyNamespace {
+    Row = 1,
+    AutomaticByTime = 2,
+    AutomaticByRow = 3,
+    AutomaticCoverage = 4,
+    EnrollmentById = 5,
+    EnrollmentByTable = 6,
+    OwnerStock = 7,
+    DatabaseStock = 8,
+    ReactionCut = 9,
+    // 10 was assigned to a row restore marker. It and 12 are reserved.
+    ReactionLaneProgress = 11,
+    ReactionLaneOrigin = 13,
+    ReactionDebt = 14,
+    MaskedArming = 255,
+}
+
+impl KeyNamespace {
+    pub fn byte(self) -> u8 { self as u8 }
+
+    pub fn key(self) -> Vec<u8> { vec![self.byte()] }
+
+    pub fn retag(self, mut row_key: Vec<u8>) -> Vec<u8> {
+        row_key[0] = self.byte();
+        row_key
+    }
+
+    /// The exclusive end of a namespace with a following tag.
+    pub fn end(self) -> Vec<u8> {
+        self.byte().checked_add(1).map_or_else(Vec::new, |next| vec![next])
+    }
+}
 
 /// A fired slot's place in the fired index: its row's table (schema, then name), its row key, then when and under
 /// which event it fired, in an encoding whose byte order is that order. One table's key range is one contiguous
@@ -431,7 +465,7 @@ fn escape_into(key: &mut Vec<u8>, bytes: &[u8]) {
 }
 
 pub fn table_prefix(table: &TableRef) -> Vec<u8> {
-    let mut key = vec![FIRED_TAG];
+    let mut key = KeyNamespace::Row.key();
     for part in [table.schema.as_bytes(), table.table.as_bytes()] {
         escape_into(&mut key, part);
         key.extend_from_slice(&[0, 0]);
@@ -467,7 +501,7 @@ impl RowRange<'_> {
     /// The fired keys this range's rows can hold. Named a table, exactly that table's `[start, end)`; with no table,
     /// every fired key, as its rows span every table.
     pub fn fired_keys(&self) -> Range<Vec<u8>> {
-        let Some(table) = self.table else { return vec![FIRED_TAG]..vec![FIRED_TAG + 1] };
+        let Some(table) = self.table else { return KeyNamespace::Row.key()..KeyNamespace::Row.end() };
         let prefix = table_prefix(table);
         let mut start = prefix.clone();
         escape_into(&mut start, self.start);

@@ -6,9 +6,8 @@ use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_store::register::{decode_envelope, encode_envelope};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
-use super::{RowDeadlineIndex, invalid, prefix_keys};
+use super::{KeyNamespace, RowDeadlineIndex, invalid, prefix_keys};
 
-const REACTION_CUT: u8 = 9;
 const FORMAT: u32 = 8;
 
 impl RowDeadlineIndex<'_> {
@@ -26,7 +25,7 @@ impl RowDeadlineIndex<'_> {
     pub async fn reaction_cut(&self, roots: RowDeadlineRoots, at: Version) -> Result<Option<(Version, RowDeadlineRoots)>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None); };
         let mut selected = None;
-        rtdb_cow_tree::visit(&self.pages, &root, cut_key(at)..vec![REACTION_CUT + 1], self.memory, |row| {
+        rtdb_cow_tree::visit(&self.pages, &root, cut_key(at)..KeyNamespace::ReactionCut.end(), self.memory, |row| {
             let at = cut_version(&row.key)?;
             let slots = decode_envelope(FORMAT, &row.value)?;
             selected = Some((at, RowDeadlineRoots { slots, fired: None }));
@@ -38,7 +37,7 @@ impl RowDeadlineIndex<'_> {
     pub(super) async fn reaction_cut_roots(&self, roots: RowDeadlineRoots) -> Result<BTreeSet<[u8; 32]>> {
         let mut checkpoints = BTreeSet::new();
         if let Some(root) = self.pages.root(roots.slots).await? {
-            rtdb_cow_tree::visit(&self.pages, &root, prefix_keys(vec![REACTION_CUT]), self.memory, |row| {
+            rtdb_cow_tree::visit(&self.pages, &root, prefix_keys(KeyNamespace::ReactionCut.key()), self.memory, |row| {
                 let _ = cut_version(&row.key)?;
                 let slots: Option<[u8; 32]> = decode_envelope(FORMAT, &row.value)?;
                 checkpoints.extend(slots);
@@ -117,13 +116,13 @@ impl RowDeadlineIndex<'_> {
 }
 
 fn cut_key(at: Version) -> Vec<u8> {
-    let mut key = vec![REACTION_CUT];
+    let mut key = KeyNamespace::ReactionCut.key();
     key.extend_from_slice(&(!at.0).to_be_bytes());
     key
 }
 
 fn cut_version(key: &[u8]) -> Result<Version> {
-    let Some((&REACTION_CUT, bytes)) = key.split_first() else { return Err(invalid("Invalid reaction checkpoint key")); };
+    let Some(bytes) = key.strip_prefix(&[KeyNamespace::ReactionCut.byte()]) else { return Err(invalid("Invalid reaction checkpoint key")); };
     let bytes = bytes.try_into().map_err(|_| invalid("Invalid reaction checkpoint version"))?;
     Ok(Version(!u64::from_be_bytes(bytes)))
 }

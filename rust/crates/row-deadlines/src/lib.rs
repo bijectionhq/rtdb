@@ -16,7 +16,7 @@ use rtdb_value::object::PhysicalObjectName;
 use rtdb_format::cow_page::{PageDescriptor, PageDigest, RootRef, Row, digest};
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_typed::submit::reaction::ReactionDebtChange;
-use rtdb_history::row_deadline::{Armed, FiredKey, FiredRow, RowAddress, RowRange, Slots, armings::{Armings, FoldedRowDeadline}, reconcile_restored_slots, row_prefix, table_prefix};
+use rtdb_history::row_deadline::{Armed, FiredKey, FiredRow, KeyNamespace, RowAddress, RowRange, Slots, armings::{Armings, FoldedRowDeadline}, reconcile_restored_slots, row_prefix, table_prefix};
 use rtdb_store::register::{Db, Pool, RegisterStore, decode_envelope, encode_envelope};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, index_key::ordered_instant, ordered::StructFields, timestamp::Timestamp, value::Value};
 use serde::{Deserialize, Serialize};
@@ -27,13 +27,6 @@ use rtdb_cow_tree::{AllocatedPageStore, Edit, PageReader};
 const ROW_DEADLINE_INDEX_FORMAT: u32 = 4;
 const ROW_DEADLINE_SLOT_FORMAT: u32 = 5;
 const EXPIRY_DEADLINE_FORMAT: u32 = 6;
-
-// Each key space in the slot tree is disjoint. The fired tree continues to contain only application deadlines.
-const AUTOMATIC_BY_TIME: u8 = 2;
-const AUTOMATIC_BY_ROW: u8 = 3;
-const AUTOMATIC_COVERAGE: u8 = 4;
-const ROW_RESTORE_MARKER: u8 = 10;
-// Slot key namespace 12 is reserved.
 
 /// One automatic expiry of a typed row. Multiple valid-time slices can share a deadline.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
@@ -49,7 +42,7 @@ impl ExpiryDeadline {
     }
 
     pub fn time_key(&self) -> Vec<u8> {
-        let mut key = vec![AUTOMATIC_BY_TIME];
+        let mut key = KeyNamespace::AutomaticByTime.key();
         key.extend_from_slice(&ordered_instant(self.at_micros));
         key.extend_from_slice(&row_prefix(&self.row));
         key
@@ -62,9 +55,8 @@ impl ExpiryDeadline {
     }
 }
 
-fn automatic_prefix(mut key: Vec<u8>) -> Vec<u8> {
-    key[0] = AUTOMATIC_BY_ROW;
-    key
+fn automatic_prefix(key: Vec<u8>) -> Vec<u8> {
+    KeyNamespace::AutomaticByRow.retag(key)
 }
 
 fn prefix_keys(prefix: Vec<u8>) -> Range<Vec<u8>> {
@@ -622,10 +614,10 @@ impl<'a> RowDeadlineIndex<'a> {
         &self, roots: RowDeadlineRoots, through: i64, limit: NonZeroUsize, after: Option<&ExpiryDeadline>,
     ) -> Result<Vec<ExpiryDeadline>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(Vec::new()); };
-        let start = after.map_or_else(|| vec![AUTOMATIC_BY_TIME], |entry| strictly_after(entry.time_key()));
-        let mut end = vec![AUTOMATIC_BY_TIME + 1];
+        let start = after.map_or_else(|| KeyNamespace::AutomaticByTime.key(), |entry| strictly_after(entry.time_key()));
+        let mut end = KeyNamespace::AutomaticByTime.end();
         if let Some(next) = through.checked_add(1) {
-            end = vec![AUTOMATIC_BY_TIME];
+            end = KeyNamespace::AutomaticByTime.key();
             end.extend_from_slice(&ordered_instant(next));
         }
         if start >= end { return Ok(Vec::new()); }
@@ -645,7 +637,7 @@ impl<'a> RowDeadlineIndex<'a> {
     ) -> Result<BTreeSet<ExpiryDeadline>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(BTreeSet::new()); };
         let mut deadlines = BTreeSet::new();
-        rtdb_cow_tree::visit(&self.pages, &root, prefix_keys(vec![AUTOMATIC_BY_ROW]), self.memory, |row| {
+        rtdb_cow_tree::visit(&self.pages, &root, prefix_keys(KeyNamespace::AutomaticByRow.key()), self.memory, |row| {
             let deadline: ExpiryDeadline = decode_envelope(EXPIRY_DEADLINE_FORMAT, &row.value)?;
             if deadline.row_key() != row.key { return Err(invalid("The expiry address differs from its row key")); }
             if moved(&deadline) { deadlines.insert(deadline); }
@@ -658,7 +650,7 @@ impl<'a> RowDeadlineIndex<'a> {
     /// An absent marker means the owner still needs its initial projection.
     pub async fn automatic_expiry_coverage(&self, roots: RowDeadlineRoots) -> Result<Option<u64>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None); };
-        let rows = rtdb_cow_tree::scan(&self.pages, &root, prefix_keys(vec![AUTOMATIC_COVERAGE]), self.memory).await?;
+        let rows = rtdb_cow_tree::scan(&self.pages, &root, prefix_keys(KeyNamespace::AutomaticCoverage.key()), self.memory).await?;
         rows.first().map(|row| decode_envelope(EXPIRY_DEADLINE_FORMAT, &row.value)).transpose()
     }
 
@@ -666,7 +658,7 @@ impl<'a> RowDeadlineIndex<'a> {
     pub async fn cover_automatic_expiry(&self, roots: RowDeadlineRoots, restore: u64) -> Result<RowDeadlineRoots> {
         let base = self.pages.root(roots.slots).await?;
         let value = encode_envelope(EXPIRY_DEADLINE_FORMAT, &restore)?;
-        let slots = self.apply(roots.slots, base.as_ref(), BTreeMap::from([(vec![AUTOMATIC_COVERAGE], Some(value))])).await?;
+        let slots = self.apply(roots.slots, base.as_ref(), BTreeMap::from([(KeyNamespace::AutomaticCoverage.key(), Some(value))])).await?;
         Ok(RowDeadlineRoots { slots, ..roots })
     }
 
@@ -705,8 +697,7 @@ fn slot_key(row: &RowAddress) -> Vec<u8> { row_prefix(row) }
 
 /// Outside every row range. Mask evidence stays with the slot root through restore and pool transfer.
 fn masked_arming_key(event: Uuid) -> Vec<u8> {
-    let mut key = Vec::with_capacity(17);
-    key.push(u8::MAX);
+    let mut key = KeyNamespace::MaskedArming.key();
     key.extend_from_slice(event.as_bytes());
     key
 }

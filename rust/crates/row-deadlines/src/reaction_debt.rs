@@ -11,9 +11,8 @@ use rtdb_value::{
     index_key::ordered_instant,
 };
 
-use super::{ROW_DEADLINE_SLOT_FORMAT, RootRef, RowDeadlineIndex, invalid, prefix_keys, strictly_after};
+use super::{KeyNamespace, ROW_DEADLINE_SLOT_FORMAT, RootRef, RowDeadlineIndex, invalid, prefix_keys, strictly_after};
 
-const REACTION_DEBT: u8 = 14;
 const COUNTS_FORMAT: u32 = 1;
 
 impl RowDeadlineIndex<'_> {
@@ -40,7 +39,7 @@ impl RowDeadlineIndex<'_> {
     }
 
     async fn debt_covered(&self, root: &RootRef) -> Result<bool> {
-        let key = vec![REACTION_DEBT];
+        let key = KeyNamespace::ReactionDebt.key();
         let rows = rtdb_cow_tree::scan(&self.pages, root, key.clone()..strictly_after(key), self.memory).await?;
         Ok(!rows.is_empty())
     }
@@ -125,7 +124,7 @@ impl RowDeadlineIndex<'_> {
 }
 
 pub(super) fn mark_debt_covered(edits: &mut BTreeMap<Vec<u8>, Option<Vec<u8>>>) {
-    edits.insert(vec![REACTION_DEBT], Some(Vec::new()));
+    edits.insert(KeyNamespace::ReactionDebt.key(), Some(Vec::new()));
 }
 
 fn apply_change(
@@ -152,9 +151,7 @@ fn write_counts(
 }
 
 fn place_key(place: &ReactionDebtSelection) -> Vec<u8> {
-    let mut key = row_prefix(place.ordinary());
-    key[0] = REACTION_DEBT;
-    key
+    KeyNamespace::ReactionDebt.retag(row_prefix(place.ordinary()))
 }
 
 fn counts_key(place: &ReactionDebtSelection) -> Vec<u8> {
@@ -262,7 +259,7 @@ mod tests {
         let row = place.ordinary();
         let root = index.pages.root(enrolled.slots).await.unwrap().unwrap();
         let slots = index.apply(enrolled.slots, Some(&root), BTreeMap::from([
-            (vec![REACTION_DEBT], None),
+            (KeyNamespace::ReactionDebt.key(), None),
             (row_prefix(row), Some(encode_envelope(ROW_DEADLINE_SLOT_FORMAT, &(row, armed(5, 10))).unwrap())),
         ])).await.unwrap();
         let legacy = RowDeadlineRoots { slots, ..enrolled };

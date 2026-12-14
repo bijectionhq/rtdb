@@ -12,12 +12,8 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-use super::{RowDeadlineIndex, invalid, prefix_keys, strictly_after};
+use super::{KeyNamespace, RowDeadlineIndex, invalid, prefix_keys, strictly_after};
 
-const BY_ID: u8 = 5;
-const BY_TABLE: u8 = 6;
-const OWNER_STOCK: u8 = 7;
-const DATABASE_STOCK: u8 = 8;
 const STOCK_FORMAT: u32 = 7;
 const ENROLLMENT_FORMAT: u32 = 9;
 
@@ -62,7 +58,7 @@ impl RowDeadlineIndex<'_> {
     pub async fn reaction_enrollments(&self, roots: RowDeadlineRoots) -> Result<Vec<ReactionEnrollment>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(Vec::new()); };
         let mut enrollments = Vec::new();
-        rtdb_cow_tree::visit(&self.pages, &root, prefix_keys(vec![BY_ID]), self.memory, |row| {
+        rtdb_cow_tree::visit(&self.pages, &root, prefix_keys(KeyNamespace::EnrollmentById.key()), self.memory, |row| {
             let enrollment: ReactionEnrollment = decode_envelope(ENROLLMENT_FORMAT, &row.value)?;
             if row.key != id_key(enrollment.interest.id) || enrollments.len() >= MAX_DATABASE_INTERESTS as usize {
                 return Err(invalid("The reaction registry differs from its admitted stock"));
@@ -180,7 +176,7 @@ impl RowDeadlineIndex<'_> {
     pub(super) async fn stage_reaction_registry(&self, roots: RowDeadlineRoots, historical: RowDeadlineRoots) -> Result<RowDeadlineRoots> {
         let base = self.pages.root(roots.slots).await?;
         let at = self.pages.root(historical.slots).await?;
-        let stock_range = vec![BY_ID]..vec![DATABASE_STOCK + 1];
+        let stock_range = KeyNamespace::EnrollmentById.key()..KeyNamespace::DatabaseStock.end();
         let mut edits = BTreeMap::new();
         if let Some(base) = &base {
             rtdb_cow_tree::visit(&self.pages, base, stock_range.clone(), self.memory, |row| {
@@ -216,7 +212,7 @@ impl RowDeadlineIndex<'_> {
     async fn reaction_stock(&self, root: Option<&RootRef>, principal: [u8; 32]) -> Result<Stock> {
         Ok(Stock {
             owner: self.reaction_value(root, owner_key(principal), STOCK_FORMAT).await?.unwrap_or(0),
-            database: self.reaction_value(root, vec![DATABASE_STOCK], STOCK_FORMAT).await?.unwrap_or(0),
+            database: self.reaction_value(root, KeyNamespace::DatabaseStock.key(), STOCK_FORMAT).await?.unwrap_or(0),
         })
     }
 
@@ -232,7 +228,7 @@ impl RowDeadlineIndex<'_> {
             (id_key(id), value),
             (selection_key(&table, id), selected),
             (owner_key(old_or_new.principal), stock_value(stock.owner)?),
-            (vec![DATABASE_STOCK], stock_value(stock.database)?),
+            (KeyNamespace::DatabaseStock.key(), stock_value(stock.database)?),
         ]);
         if admit && stock.database == 1 {
             super::reaction_debt::mark_debt_covered(&mut edits);
@@ -256,15 +252,13 @@ fn stock_value(count: u32) -> Result<Option<Vec<u8>>> {
 }
 
 fn id_key(id: Uuid) -> Vec<u8> {
-    let mut key = vec![BY_ID];
+    let mut key = KeyNamespace::EnrollmentById.key();
     key.extend_from_slice(id.as_bytes());
     key
 }
 
 fn table_key(table: &TableRef) -> Vec<u8> {
-    let mut key = table_prefix(table);
-    key[0] = BY_TABLE;
-    key
+    KeyNamespace::EnrollmentByTable.retag(table_prefix(table))
 }
 
 fn selection_key(table: &TableRef, id: Uuid) -> Vec<u8> {
@@ -274,7 +268,7 @@ fn selection_key(table: &TableRef, id: Uuid) -> Vec<u8> {
 }
 
 fn owner_key(principal: [u8; 32]) -> Vec<u8> {
-    let mut key = vec![OWNER_STOCK];
+    let mut key = KeyNamespace::OwnerStock.key();
     key.extend_from_slice(&principal);
     key
 }
