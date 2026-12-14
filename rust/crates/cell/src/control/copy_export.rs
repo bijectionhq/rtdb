@@ -148,7 +148,7 @@ mod tests {
         let records = registers.control_records();
         let cell = Cell::new("cell");
         let pool = Pool::new("pool");
-        let roots = GrantSource::new(registers.clone(), cell.clone(), pool.clone());
+        let roots = GrantSource::new(registers.shared().clone(), cell.clone(), pool.clone());
         let root_snapshot = Arc::new(roots.current().await.unwrap());
         let child = Db(Uuid::from_u128(31));
         let name = DatabaseName::parse("copy").unwrap();
@@ -165,7 +165,7 @@ mod tests {
             child, child_birth_key: vec![28], name: Some(name.clone()), reservation: reservation.clone(), audience: audience.clone(),
             source: source.clone(), wall: Arc::clone(&wall), monotonic: Arc::clone(&monotonic),
             expires_at: WallTime::from_micros(wall.now().as_micros() + 1_000_000), fresh_until: monotonic.now().saturating_add(Duration::from_secs(1)),
-            revocations: [[4; 32], [5; 32]], roots: GrantSource::new(registers.clone(), cell.clone(), source.pool.clone()),
+            revocations: [[4; 32], [5; 32]], roots: GrantSource::new(registers.shared().clone(), cell.clone(), source.pool.clone()),
             root_snapshot: Arc::clone(&root_snapshot),
         };
         let permit = create();
