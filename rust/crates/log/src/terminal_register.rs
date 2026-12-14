@@ -1,6 +1,6 @@
 //! Shared register access and the retained records of the original terminal protocol.
 //!
-//! The head register's `ScopedHeadRegisters::seal_terminal_at` is the sole writer of terminal Ends.
+//! `DatabaseLog::seal_terminal_at` selects the evidence for terminal Ends.
 //! It applies Logkeeper's seal law at the exact predecessor and retains its quorum judgment for Hot loss.
 //! `terminal/<cell>/<db>` and `terminal-seal/<cell>/<db>` supply historical evidence to retained reads and disposal.
 //! The terminal register port opens those records and forgets them after proven disposal.
