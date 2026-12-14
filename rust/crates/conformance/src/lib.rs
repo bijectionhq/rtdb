@@ -34,14 +34,18 @@ pub type Mark = &'static str;
 #[derive(Clone, Copy, Debug)]
 pub enum HostedCase {
     OwnerCounter,
+    ReadRequestBytes,
+    ByteBudgetedSelectors,
 }
 
 impl HostedCase {
-    pub const ALL: [Self; 1] = [Self::OwnerCounter];
+    pub const ALL: [Self; 3] = [Self::OwnerCounter, Self::ReadRequestBytes, Self::ByteBudgetedSelectors];
 
     pub const fn feature(self) -> &'static str {
         match self {
             Self::OwnerCounter => rtdb_typed::owner_counter::FEATURE,
+            Self::ReadRequestBytes => "typed.read-request-bytes",
+            Self::ByteBudgetedSelectors => "typed.byte-budgeted-selectors",
         }
     }
 }
