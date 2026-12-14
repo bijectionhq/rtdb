@@ -612,6 +612,8 @@ pub(crate) struct RecordBody<'a> {
     pub(crate) metadata: &'a super::Metadata,
     pub(crate) effects: &'a [Effect],
     pub(crate) write_admission: Option<&'a rtdb_format::event::EventAdmission>,
+    // Authored rows are indexed by their exact effect in the durable record.
+    pub(crate) typed_puts: Option<&'a BTreeMap<usize, rtdb_typed::model::Row>>,
     pub(crate) text_erase: Option<&'a TextEraseCorrections>,
     pub(crate) text_writes: RecordTextWrites<'a>,
     pub(crate) row_addresses: RecordRowAddresses<'a>,
@@ -733,7 +735,7 @@ fn stage_over(
     base: &HeadState, catalog: &TableCatalog, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: Option<ReceiptRow>,
     floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
-    let RecordBody { metadata, effects, write_admission, text_erase, text_writes, row_addresses: address_source, foreign_deadlines, kept_owner, erase_by } = record;
+    let RecordBody { metadata, effects, write_admission, typed_puts, text_erase, text_writes, row_addresses: address_source, foreign_deadlines, kept_owner, erase_by } = record;
     let erase_by = || erase_by.ok_or_else(super::invalid_record);
     let adapter_batch = adapter_frame.is_some();
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
@@ -765,7 +767,7 @@ fn stage_over(
     let mut labels = Vec::new();
     let mut counts_declared = false;
     let mut reindexed = Vec::new();
-    for effect in effects {
+    for (index, effect) in effects.iter().enumerate() {
         if !metadata.defines().is_empty()
             && crate::typed::bound_places::definition_delete(base, effect).is_some_and(|owner| owner != kept_owner)
         {
@@ -783,7 +785,16 @@ fn stage_over(
                 if let Some(label) = meta.visibility(table).and_then(|visibility| visibility.label(cells)) {
                     labels.push(label.to_vec());
                 }
-                if adapter_batch && *table != crate::typed::routers::router_generations_table() {
+                if let Some(row) = typed_puts.and_then(|rows| rows.get(&index)) {
+                    let Some(Value::Binary(key)) = cells.get("_id") else { return Err(super::invalid_record()); };
+                    let iid = buffer.row_iid(table, &EntityId::Binary(key.clone()), Some(cells))?;
+                    let document = crate::typed::cells::document(row, key, cut.basis, memory)?;
+                    let header = rtdb_value::time::EventHeader {
+                        iid, system_from: cut.system_time, valid_time: *valid, op: rtdb_value::time::EventOp::Put,
+                        position: None, commit_position: 0,
+                    };
+                    buffer.append_funded_put_documents(table, document, vec![header])?;
+                } else if adapter_batch && *table != crate::typed::routers::router_generations_table() {
                     buffer.put_byte_key(table.clone(), cells.clone(), *valid)?;
                 } else {
                     buffer.put(table.clone(), cells.clone(), *valid)?;

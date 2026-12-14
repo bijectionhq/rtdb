@@ -95,7 +95,7 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "an expiry fold authenticates the exact predecessor event before authoring an effect": "(?s)LoweredOp::FoldExpired \\{ table, place, projection, events \\} => \\{\\s*if !super::adapter_resolve::verify_expiry_transfers\\(self\\.view, table, \\*projection, events, cut\\.system_time\\)\\?.*?return Err\\(super::db_writer::kept_event_forged.*?self\\.effects\\.push\\(Effect::FoldExpired"
+        "an expiry fold authenticates the exact predecessor event before authoring an effect": "(?s)LoweredOp::FoldExpired \\{ table, place, projection, events \\} => \\{\\s*if !super::adapter_resolve::verify_expiry_transfers\\(self\\.view, &table, projection, &events, cut\\.system_time\\)\\?.*?return Err\\(super::db_writer::kept_event_forged.*?self\\.effects\\.push\\(Effect::FoldExpired"
       }
     },
     {
@@ -103,7 +103,7 @@
         "rust/crates/tx/src/transact/decide/resolve.rs"
       ],
       "require": {
-        "the family resolution applies the carry at the assigned erase cut": "let ops = super::super::adapter_resolve::erasure::resolution_ops\\(view, &resolution\\.erase\\.units, cut\\.system_time\\)\\?;\\s*candidate\\.execute_adapter\\(&ops\\)\\?;\\s*candidate\\.resolve_family\\(&resolution\\.erase\\);"
+        "the family resolution applies the carry at the assigned erase cut": "let ops = super::super::adapter_resolve::erasure::resolution_ops\\(view, &resolution\\.erase\\.units, cut\\.system_time\\)\\?;\\s*candidate\\.execute_adapter\\(ops\\)\\?;\\s*candidate\\.resolve_family\\(&resolution\\.erase\\);"
       }
     },
     {

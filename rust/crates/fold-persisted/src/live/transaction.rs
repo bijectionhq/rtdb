@@ -433,6 +433,15 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         self.append_written_puts(table, headers, |headers, budget| rtdb_format::batch::owned_put_batch(documents, headers, source_bytes, budget))
     }
 
+    /// Stages put documents whose Arrow buffers already carry memory grants.
+    pub fn append_funded_put_documents(
+        &mut self, table: &TableRef, documents: rtdb_columnar::FundedColumn, headers: Vec<EventHeader>,
+    ) -> Result<()> {
+        self.append_written_puts(table, headers, |headers, budget| {
+            rtdb_format::batch::funded_put_batch(Arc::clone(documents.array()), headers, budget)
+        })
+    }
+
     fn append_unpositioned_batch(
         &mut self, table: &TableRef, batch: FundedBatch, assembled_declarations: Option<&StructFields<LogicalType>>,
     ) -> Result<()> {

@@ -278,7 +278,7 @@ fn written(ops: &[LoweredOp]) -> BTreeSet<(TableRef, Vec<u8>, u8)> {
         other => panic!("a binary key: {other:?}"),
     };
     ops.iter().flat_map(|op| match op {
-        LoweredOp::Row(RowEffect::Put { table, rows, .. }) => rows.iter().map(|row| (table.clone(), key(&row.id), 0)).collect::<Vec<_>>(),
+        LoweredOp::Put { table, id, .. } => vec![(table.clone(), key(id), 0)],
         LoweredOp::CloseUnits(units) => units.iter().map(|unit| (erased_units::marker_table(), key(&erased_units::marker_id(unit)), 0)).collect(),
         LoweredOp::Row(RowEffect::Delete { table, ids, .. }) => ids.iter().map(|id| (table.clone(), key(id), 1)).collect(),
         LoweredOp::Row(RowEffect::Erase { table, ids, .. }) => ids.iter().map(|id| (table.clone(), key(id), 2)).collect(),
@@ -293,9 +293,7 @@ fn a_put_writes_its_place_change_unit_and_expiry_entries_beside_the_row() {
     let ops = lower(&[adapter::Write::Put { table: table(), row: put.clone() }], &BTreeSet::new(), 7, Timestamp(20), &|_| false).unwrap();
     let place = put.place.clone();
     let interval = ops.iter().find_map(|op| match op {
-        LoweredOp::Row(RowEffect::Put { table: written, rows, .. }) if *written == table().table_ref() => {
-            rows[0].valid.as_ref()
-        }
+        LoweredOp::Put { table: written, valid, .. } if *written == table().table_ref() => valid.as_ref(),
         _ => None,
     });
     assert!(matches!(interval, Some(ValidTime::Literal(valid)) if *valid == rtdb_value::time::Interval::ALL));
@@ -399,10 +397,10 @@ fn a_placed_table_keys_its_rows_and_entries_at_the_place_its_key_carries() {
         expires: Some(900), columns: BTreeMap::new(),
     };
     let ops = lower(&[adapter::Write::Put { table: table.clone(), row: put.clone() }], &BTreeSet::new(), 7, Timestamp(20), &placed).unwrap();
-    let rows: Vec<_> = ops.iter().filter_map(|op| match op { LoweredOp::Row(RowEffect::Put { table, rows, .. }) => Some((table.clone(), &rows[0])), _ => None }).collect();
+    let rows: Vec<_> = ops.iter().filter_map(|op| match op { LoweredOp::Put { table, cells, .. } => Some((table, cells)), _ => None }).collect();
     assert_eq!(rows.len(), 5, "the row and its four index entries");
-    for (written, row) in &rows {
-        let has_place = matches!(row.cells.get(typed::PLACE), Some(Cell::Value(Value::Binary(place))) if place == b"tenant");
+    for (written, cells) in &rows {
+        let has_place = matches!(cells.get(typed::PLACE), Some(Value::Binary(place)) if place == b"tenant");
         assert!(has_place, "{written}: every row and entry carries the place cell its locality is read from");
     }
     let key = put.key();
@@ -616,10 +614,7 @@ fn an_evolving_definition_records_the_position_of_the_define_that_added_each_col
     let lineage = adapter::Lineage::Evolves { added: BTreeMap::from([("a".to_owned(), 2)]), adds: BTreeSet::from(["b".to_owned()]), staged: Vec::new() };
     let registry = cells::definitions();
     let stored = lower(&[adapter::Write::Define { def: def.clone(), lineage, visibility: None, uncovered_fields: Default::default() }], &BTreeSet::new(), 4, Timestamp(20), &|_| false).unwrap().into_iter().find_map(|op| match op {
-        LoweredOp::Row(RowEffect::Put { table, rows, .. }) if table == registry => Some(rows[0].cells.iter().map(|(name, cell)| match cell {
-            Cell::Value(value) => (name.clone(), value.clone()),
-            _ => panic!("a definition is a plain value"),
-        }).collect::<StructFields<Value>>()),
+        LoweredOp::Put { table, cells, .. } if table == registry => Some(cells),
         _ => None,
     }).unwrap();
     assert_eq!(cells::decode_definition(&stored).unwrap(), Defined { def, added: BTreeMap::from([("a".to_owned(), 2), ("b".to_owned(), 4)]), staged: Vec::new(), uncovered_fields: Default::default() });

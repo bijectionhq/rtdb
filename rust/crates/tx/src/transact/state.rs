@@ -670,7 +670,7 @@ impl TransactState {
         // the metadata sections that entry carries: the same definitions and hold address.
         let floor = tx.appended.as_ref().and_then(super::MetadataSections::floor).unwrap_or_else(|| self.head.catalog().fold().read_floor());
         let record = RecordBody {
-            metadata: &tx.metadata, effects: &effects, text_erase: tx.text_erase(),
+            metadata: &tx.metadata, effects: &effects, typed_puts: None, text_erase: tx.text_erase(),
             write_admission: tx.write_admission.as_ref(),
             text_writes: RecordTextWrites::Carried(tx.text_writes()), foreign_deadlines: &tx.foreign_deadlines, kept_owner: tx.kept_owner(),
             row_addresses: RecordRowAddresses::Replay(tx.appended.as_ref().and_then(|sections| sections.row_addresses.as_ref())),
@@ -819,7 +819,7 @@ pub(crate) fn prepare(
     match result? {
         super::decide::Decision::Answer(receipt) => Ok(Resolved::Answered(receipt)),
         super::decide::Decision::NotYet { retry_after } => Ok(Resolved::NotYet { retry_after }),
-        super::decide::Decision::Append { position, mut tx, cut } => {
+        super::decide::Decision::Append { position, mut tx, cut, typed_puts } => {
             if tx.adapter_frame.is_none() {
                 let cancelled = super::adapter_resolve::cancelled_deadlines(&view, &tx.row_removals());
                 let misses = reads.misses();
@@ -863,7 +863,7 @@ pub(crate) fn prepare(
                 None
             };
             let record = RecordBody {
-                metadata: &tx.metadata, effects: &tx.effects, text_erase: None,
+                metadata: &tx.metadata, effects: &tx.effects, typed_puts: Some(&typed_puts), text_erase: None,
                 write_admission: tx.write_admission.as_ref(),
                 text_writes: RecordTextWrites::Author, foreign_deadlines: &tx.foreign_deadlines, kept_owner: tx.kept_owner(),
                 row_addresses: RecordRowAddresses::Author(receipt_keys.as_ref()), erase_by: tx.receipt.erasure,

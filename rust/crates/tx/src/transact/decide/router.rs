@@ -189,7 +189,7 @@ fn append_router(view: &View<'_>, key: TxKey, effects: Vec<Effect>, frame: Frame
         admitted_at: now, census_moment, request: Some(CanonicalRequest([ADMISSION_DOMAIN, &canonical].concat())),
         adapter_frame: None, write_admission: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
-    Ok(Decision::Append { position: at.0, tx, cut })
+    Ok(Decision::Append { position: at.0, tx, cut, typed_puts: BTreeMap::new() })
 }
 
 /// Include each affected learned model in the same version-exact erase and taint its lifecycle row.

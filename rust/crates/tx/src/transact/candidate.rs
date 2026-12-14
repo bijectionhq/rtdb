@@ -289,55 +289,71 @@ impl<'a> Candidate<'a> {
         self.fold_tallies()
     }
 
-    pub(super) fn execute_adapter(&mut self, ops: &[super::adapter_resolve::LoweredOp]) -> Result<()> {
+    pub(super) fn execute_adapter(&mut self, ops: Vec<super::adapter_resolve::LoweredOp>) -> Result<BTreeMap<usize, usize>> {
         let cut = self.terms();
+        let mut typed_puts = BTreeMap::new();
         for op in ops {
             match op {
-                super::adapter_resolve::LoweredOp::Catalog(effect) => self.execute_catalog(effect, true)?,
-                super::adapter_resolve::LoweredOp::TypedStorage { table, columns } => self.define_typed_storage(table, columns)?,
-                super::adapter_resolve::LoweredOp::Row(effect) => {
-                    if let RowEffect::Put { table, rows, .. } = effect
-                        && let Some(name) = rtdb_typed::model::TableName::new(&table.schema, &table.table)
+                super::adapter_resolve::LoweredOp::Catalog(effect) => self.execute_catalog(&effect, true)?,
+                super::adapter_resolve::LoweredOp::TypedStorage { table, columns } => self.define_typed_storage(&table, &columns)?,
+                super::adapter_resolve::LoweredOp::Put { table, id, valid, mut cells, source } => {
+                    if let Some(name) = rtdb_typed::model::TableName::new(&table.schema, &table.table)
                         && let Some(def) = rtdb_typed::erase::binding::system_definition(&name)
                     {
                         let def = rtdb_typed::model::Defined::fresh(def);
-                        for row in rows {
-                            super::adapter_resolve::require_vacant_unit_binding(self.view, &def, &row.id, cut.system_time)?;
-                        }
+                        super::adapter_resolve::require_vacant_unit_binding(self.view, &def, &id, cut.system_time)?;
                     }
-                    self.execute_row(effect, cut, &DecisionVisibility::unrestricted())?;
+                    let definition = self.write_definition(&table)?;
+                    if let Some(visibility) = &definition.visibility {
+                        if !cells.contains_key(&visibility.column) { return Err(invalid_label()); }
+                        if !valid.is_some_and(ValidTime::is_literal) { return Err(labelled_time_error()); }
+                    }
+                    let valid = effective_valid(valid, cut.system_time)?;
+                    cells.sort_keys();
+                    let expires_at = self.admit_put_cells(&table, &id, valid, &definition, &mut cells)?;
+                    self.key_placed(&table, &id, Some(&cells))?;
+                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));
+                    rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
+                    let effect = self.effects.len();
+                    self.write(&table, id, valid, Some((cells, expires_at)))?;
+                    if let Some(source) = source && matches!(self.effects.get(effect), Some(Effect::Put { .. })) {
+                        typed_puts.insert(source, effect);
+                    }
                 }
+                super::adapter_resolve::LoweredOp::Row(effect) =>
+                    self.execute_row(&effect, cut, &DecisionVisibility::unrestricted())?,
                 super::adapter_resolve::LoweredOp::EraseVersions { table, id, versions, ends_visible, .. } => {
-                    self.erase_definition(table)?;
-                    self.remember(table, id)?;
-                    let iid = self.view.reads.entity_iid(table, id)?;
-                    let kept_counts = if *ends_visible { self.kept_counts(table, id, iid, versions)? } else { BTreeSet::new() };
+                    self.erase_definition(&table)?;
+                    self.remember(&table, &id)?;
+                    let iid = self.view.reads.entity_iid(&table, &id)?;
+                    let kept_counts = if ends_visible { self.kept_counts(&table, &id, iid, &versions)? } else { BTreeSet::new() };
                     self.effects.push(Effect::EraseVersions {
                         table: table.clone(),
-                        id: id.clone(),
+                        id,
                         iid,
-                        versions: versions.clone(),
-                        ends_visible: *ends_visible,
+                        versions,
+                        ends_visible,
                         kept_counts,
                     });
                     self.touched.insert(table.clone());
                 }
                 super::adapter_resolve::LoweredOp::CloseUnits(units) => {
                     for unit in units {
-                        self.close_unit(unit)?;
+                        self.close_unit(&unit)?;
                     }
                 }
                 super::adapter_resolve::LoweredOp::FoldExpired { table, place, projection, events } => {
-                    if !super::adapter_resolve::verify_expiry_transfers(self.view, table, *projection, events, cut.system_time)? {
+                    if !super::adapter_resolve::verify_expiry_transfers(self.view, &table, projection, &events, cut.system_time)? {
                         return Err(super::db_writer::kept_event_forged("An expiry fold names a different event than its ordered predecessor"));
                     }
                     self.effects.push(Effect::FoldExpired {
-                        table: table.clone(), place: place.clone(), projection: *projection, events: events.clone(),
+                        table, place, projection, events,
                     });
                 }
             }
         }
-        self.fold_tallies()
+        self.fold_tallies()?;
+        Ok(typed_puts)
     }
 
     pub(super) fn record_binding_premises(
@@ -543,15 +559,22 @@ impl<'a> Candidate<'a> {
         } else {
             row.cells.sorted().into_iter().map(resolve).collect()
         };
+        let expires_at = self.admit_put_cells(table, &row.id, valid, definition, &mut cells)?;
+        Ok((valid, cells, expires_at))
+    }
+
+    fn admit_put_cells(&mut self, table: &TableRef, id: &EntityId, valid: Interval,
+        definition: &BranchTable, cells: &mut StructFields<Value>,
+    ) -> Result<Option<Timestamp>> {
         if cells.contains_key("_id") {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::RESERVED_FIELD, "The put supplies its ID separately"));
         }
-        definition.schema.admit_key(&row.id)?;
-        validate_cells(definition, &cells)?;
-        cells.insert("_id".into(), row.id.as_value());
-        let expires_at = definition.ttl_micros.map(|ttl| expiry(cut.system_time, ttl)).transpose()?;
-        self.authorize_write(table, &row.id, valid, definition, Some(&cells))?;
-        Ok((valid, cells, expires_at))
+        definition.schema.admit_key(id)?;
+        validate_cells(definition, cells)?;
+        cells.insert("_id".into(), id.as_value());
+        let expires_at = definition.ttl_micros.map(|ttl| expiry(self.cut.system_time, ttl)).transpose()?;
+        self.authorize_write(table, id, valid, definition, Some(cells))?;
+        Ok(expires_at)
     }
 
     /// A put that expires inside its valid interval is a put up to the expiry and a delete after it.

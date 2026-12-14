@@ -324,15 +324,9 @@ pub(in crate::transact) fn check_record(
             let mut written = BTreeSet::new();
             for op in lowered {
                 match op {
-                    LoweredOp::Row(RowEffect::Put { table, rows, .. }) => {
-                        for row in rows {
-                            let cells = row.cells.into_iter().filter_map(|(name, cell)| match cell {
-                                Cell::Value(value) => Some((name, value)),
-                                Cell::TxTime | Cell::TxBasis => None,
-                            }).collect();
-                            if owns(&table, &row.id, Some(&cells))? {
-                                written.insert((table.clone(), row.id, 0u8, None));
-                            }
+                    LoweredOp::Put { table, id, cells, .. } => {
+                        if owns(&table, &id, Some(&cells))? {
+                            written.insert((table, id, 0u8, None));
                         }
                     }
                     LoweredOp::CloseUnits(units) => {

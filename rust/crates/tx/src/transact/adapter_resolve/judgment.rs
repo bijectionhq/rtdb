@@ -227,12 +227,12 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     // The tables the head places by their keys' places; a table this batch defines placed is placed from its define on.
     let placed = |table: &TableRef| view.head.snapshot().placement(table).placed_by_key_place();
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: batch.time() };
-    let (outcome, Decided { metadata, effects }) = match batch.outcome() {
+    let (outcome, Decided { metadata, effects }, positions) = match batch.outcome() {
         BatchOutcome::Writes { branch, writes, bindings, .. } => {
             let mut then = Candidate::new(view, cut, None)?;
 
             let closed = closed_units(submit, *branch)?;
-            then.execute_adapter(&lower(writes, &closed, position, cut.system_time, &placed)?)
+            let positions = then.execute_adapter(lower(writes, &closed, position, cut.system_time, &placed)?)
                 .map_err(|error| {
                     let resolved = error.erased_unit().is_some_and(|unit| {
                         bindings.iter().any(|verdict| verdict.verdict.unit().bytes() == unit)
@@ -265,11 +265,11 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             if let Some(settlement) = &adapter.publication_settlement {
                 decided.metadata.settle_staging(settlement.clone());
             }
-            (Outcome::Then, decided)
+            (Outcome::Then, decided, positions)
         }
         BatchOutcome::Refused(cause) => {
             let effects = reclaim_effects(batch.reclaimed_bounds(), cut)?;
-            (Outcome::Refused { error: recorded_refusal(cause) }, Decided { effects, ..Decided::default() })
+            (Outcome::Refused { error: recorded_refusal(cause) }, Decided { effects, ..Decided::default() }, BTreeMap::new())
         }
     };
     batch.set_metadata_digest(metadata.submit_digest()?);
@@ -287,10 +287,19 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         adapter: Some(evidence), reservation_guard: None, extension: None, cancelled_deadlines: Vec::new(), not_after: None,
     };
     let census_moment = census_moment.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
+    let fingerprint = *batch.fingerprint();
+    let mut typed_puts = BTreeMap::new();
+    if let BatchOutcome::Writes { writes, .. } = batch.into_outcome() {
+        for (index, write) in writes.into_iter().enumerate() {
+            if let Some(&effect) = positions.get(&index) && let adapter::Write::Put { row, .. } = write {
+                typed_puts.insert(effect, row);
+            }
+        }
+    }
     Ok(Decision::Append {
-        position,
+        position, typed_puts,
         tx: ResolvedTransact {
-            fingerprint: *batch.fingerprint(), receipt, metadata, effects, receipt_namespace: None, admitted_at: now, census_moment,
+            fingerprint, receipt, metadata, effects, receipt_namespace: None, admitted_at: now, census_moment,
             dated_units: Vec::new(),
             request: Some(input.canonical_request),
             adapter_frame: Some(frame), write_admission: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,

@@ -15,27 +15,27 @@ use rtdb_typed::summary_witness::SummaryWitness;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_index::occupancy;
-use rtdb_index::derive::{Asserted, IndexTarget, carries_valid_slices, signed, whole_slices};
-use rtdb_typed::index_projection::{Image, index_targets, maintained_keys, projection, router_target, section_keys};
-use rtdb_index::text::{epochs::{CorpusDelta, PartitionDelta, PlaceEpochs, SourceDeltas, TextLabel}, signed_corpus_delta};
+use rtdb_index::derive::{Asserted, IndexTarget, carries_valid_slices, signed};
+use rtdb_typed::index_projection::{Image, index_targets, maintained_keys, router_target, section_keys};
+use rtdb_index::text::{epochs::{PartitionDelta, PlaceEpochs, SourceDeltas, TextLabel}, signed_corpus_delta};
 use rtdb_fold_core::erasure::{LineageErasures, Slot};
-use rtdb_index::{projection::{Kind, Projection, VersionId}, section::{Section, SectionKey, Sign, SignedEntry, ValidSlice}};
+use rtdb_index::{projection::{Kind, VersionId}, section::{Section, SectionKey, Sign, SignedEntry, ValidSlice}};
 use std::sync::Arc;
 
-use rtdb_fold_persisted::{head::HeadState, index::{Maintained, Projections, SectionDerivation, derive::{derive_event, derive_events, derive_file, version_of}, sql::SqlDerivation}, live::StagedWrite, snapshot::Snapshot};
+use rtdb_fold_persisted::{head::HeadState, index::{Maintained, Projections, SectionDerivation, derive::{derive_events, derive_file, version_of}, sql::SqlDerivation}, live::StagedWrite, snapshot::Snapshot};
 use rtdb_fold_persisted::sections::{SqlTextWriteProjections, TextEraseSources, TextWriteEdit, TextWriteProjections, TextWriteUpdates};
 use rtdb_row_deadlines::ExpiryDeadline;
 use rtdb_index::section::IndexDelta;
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_index::read_token::TokenPayload;
-use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
 use rtdb_value::{
     coord::TimedCut,
     error::{Anomaly, Result},
     id::{Iid, TableRef},
     labels::{RowAccess, Visibility},
-    time::Interval,
+    time::EventOp,
     timestamp::Timestamp,
     unit_digest::UnitDigest,
     value::Value as Stored,
@@ -43,7 +43,7 @@ use rtdb_value::{
 
 use super::{cells, routers::{committed_routers, router_generations_table, router_models_table}};
 use rtdb_index::router::CommittedRouter;
-use rtdb_typed::model::{ColumnDef, ColumnType, Defined, F64, ID, IndexDef, IndexKind, Row, TableDef, TableName, Value};
+use rtdb_typed::model::{ColumnDef, Defined, ID, Row, TableName, Value};
 
 use crate::index_derive;
 
@@ -86,6 +86,18 @@ fn image(defined: &Defined, event: &StoredEvent, cells: &rtdb_value::ordered::St
         row.columns.insert(rtdb_typed::model::WRITTEN_COLUMN.into(), rtdb_typed::model::Value::Int64(written));
     }
     Ok(Image { row, version: version_of(event) })
+}
+
+/// The image of a staged put, selecting typed columns directly from the page.
+fn staged_image(defined: &Defined, event: &EventRef<'_>) -> Result<Image> {
+    let key = cells::event_binary(event, ID).ok_or_else(|| {
+        Anomaly::from_code(crate::errors::STORED_ROW, format!("A row of {} has no binary _id", defined.def.table))
+    })?;
+    let mut row = cells::event_row(defined, event, key)?;
+    if let Some(written) = cells::event_written_position(event).and_then(|position| i64::try_from(position).ok()) {
+        row.columns.insert(rtdb_typed::model::WRITTEN_COLUMN.into(), Value::Int64(written));
+    }
+    Ok(Image { row, version: event.header().version().into() })
 }
 
 /// The versions of one row whose entries are asserted at the head of `history` (newest first), as every read takes it:
@@ -298,23 +310,30 @@ pub(crate) fn derive_write(
         for router in routers.iter().filter(|router| router.key.generation == generation && router.key.table == *table) {
             indexes.extend(router_target(defined, router, time)?);
         }
-        let postings = delta.entry(occupancy::key(table.clone())).or_default();
+        let occupancy = occupancy::key(table.clone());
+        delta.entry(occupancy.clone()).or_default();
         let Some(batch) = write.tables().get(table).and_then(|written| written.batch()) else { continue };
-        let columns = [rtdb_typed::model::PLACE.to_owned(), rtdb_typed::model::UNITS.to_owned()];
-        let view = batch.view();
-        for row in 0..batch.len() {
-            let event = view.read_event_with_put_columns(row, Some(&columns))?;
-            postings.extend(occupancy_posting(&event, Some(at))?);
-        }
-        if indexes.is_empty() && !track_expiry { continue; }
+        let derives_images = !indexes.is_empty() || track_expiry;
         for target in &indexes { delta.entry(target.key.clone()).or_default(); }
         let mut rows: BTreeMap<Iid, Vec<Asserted<Image>>> = BTreeMap::new();
         let mut scheduled = BTreeSet::new();
         let mut labels = BTreeMap::new();
+        let view = batch.view();
         for row in 0..batch.len() {
-            let event = view.read_event(row)?;
-            if !rows.contains_key(&event.iid) {
-                let history = histories.history(table, event.iid)?;
+            let event = view.borrow_event(row)?;
+            let header = event.header();
+            if header.op == EventOp::Put {
+                let place = cells::event_binary(&event, rtdb_typed::model::PLACE).ok_or_else(|| {
+                    Anomaly::from_code(crate::errors::STORED_ROW, "A typed put has malformed place or attachment metadata")
+                })?;
+                let units = cells::event_units(&event, &defined.def.table)?.map(|unit| unit.map(UnitDigest::of))
+                    .collect::<Result<Vec<_>>>()?;
+                delta.get_mut(&occupancy).expect("occupancy section was inserted")
+                    .push(occupancy::posting(place, header.version().into(), at, units));
+            }
+            if !derives_images { continue; }
+            if let std::collections::btree_map::Entry::Vacant(entry) = rows.entry(header.iid) {
+                let history = histories.history(table, header.iid)?;
                 if epoch_eligible {
                     labels.extend(history.iter().filter_map(|event| statistics_label(event, visibility.as_ref(), snapshot)));
                 }
@@ -322,17 +341,25 @@ pub(crate) fn derive_write(
                 if track_expiry {
                     scheduled.extend(expiry_deadlines(table, &held));
                 }
-                rows.insert(event.iid, held);
+                entry.insert(held);
             }
-            if epoch_eligible {
-                labels.extend(statistics_label(&event, visibility.as_ref(), snapshot));
-            }
-            let held = rows.get_mut(&event.iid).unwrap_or_else(|| unreachable!("inserted above"));
-            let put = match &event.operation {
-                StoredOperation::Put(stored) => Some(image(defined, &event, stored)?),
-                _ => None,
+            let put = if header.op == EventOp::Put {
+                let image = staged_image(defined, &event)?;
+                if epoch_eligible {
+                    let label = visibility.as_ref().and_then(|visibility| cells::event_visibility_label(&event, &visibility.column))
+                        .map(|label| snapshot.lineage_keys().text_statistics_label(label));
+                    labels.insert(image.version, label);
+                }
+                Some(image)
+            } else {
+                None
             };
-            derive_event(held, &event, put, Some((at, time)), &indexes, &mut delta);
+            let span = match header.op {
+                EventOp::Erase => (i64::MIN, i64::MAX),
+                _ => (header.valid_time.lower().0, header.valid_time.upper().0),
+            };
+            rtdb_index::derive::derive_event(rows.get_mut(&header.iid).expect("row history was inserted"),
+                span, put, Some((at, time)), &indexes, &mut delta);
         }
         if track_expiry && let Some(changes) = automatic_expiries.as_deref_mut() {
             let remaining: BTreeSet<_> = rows.values().flat_map(|held| expiry_deadlines(table, held)).collect();
@@ -446,16 +473,18 @@ pub fn candidate_changes(
         let generation = base.meta.table(table).map_or(0, |definition| definition.generation);
         let change = changes.entry(name).or_default();
         let mut seen = BTreeSet::new();
+        let view = batch.view();
         for row in 0..batch.len() {
-            let event = batch.view().read_event(row)?;
-            if seen.insert(event.iid) {
-                let history = histories.history(table, event.iid)?;
+            let event = view.borrow_event(row)?;
+            let header = event.header();
+            if seen.insert(header.iid) {
+                let history = histories.history(table, header.iid)?;
                 for prior in asserted(defined, table, generation, &history, erasures)? {
                     change.images.push((at_version, prior.image.row));
                 }
             }
-            if let StoredOperation::Put(stored) = &event.operation {
-                change.images.push((at_version, image(defined, &event, stored)?.row));
+            if header.op == EventOp::Put {
+                change.images.push((at_version, staged_image(defined, &event)?.row));
             }
         }
     }
@@ -985,14 +1014,15 @@ impl TypedProjections {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_index::derive::entry_row;
+    use rtdb_fold_persisted::index::derive::derive_event;
+    use rtdb_index::{derive::entry_row, projection::Projection, text::epochs::CorpusDelta};
     use rtdb_index::ranked_sections::RankedSectionsAtPlace;
     use rtdb_index::section::{EraseMask, IndexRead, Section};
-    use rtdb_typed::{index_projection::section_key, query::Staged, text::{RankedText, TextRead}};
-    use rtdb_value::{position::TxId, time::EventPosition, timestamp::Timestamp};
+    use rtdb_typed::{index_projection::{projection, section_key}, query::Staged, text::{RankedText, TextRead}};
+    use rtdb_value::{position::TxId, time::{EventPosition, Interval}, timestamp::Timestamp};
 
     use super::*;
-    use rtdb_typed::{seek::ordered_prefix, model::{ColumnDef, ColumnType, IndexDef, ValidTime, Value}};
+    use rtdb_typed::{seek::ordered_prefix, model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, TableDef, ValidTime, Value}};
 
     fn rank_text<'r>(
         text: &TextRead<'_>, partitions: &[(&BTreeSet<Vec<u8>>, IndexRead<'_>)],

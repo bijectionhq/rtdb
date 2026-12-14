@@ -49,7 +49,7 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: time };
     let mut candidate = Candidate::new(view, cut, None)?;
     let ops = super::super::adapter_resolve::erasure::resolution_ops(view, &resolution.erase.units, cut.system_time)?;
-    candidate.execute_adapter(&ops)?;
+    candidate.execute_adapter(ops)?;
     candidate.resolve_family(&resolution.erase);
     let Decided { mut metadata, mut effects } = candidate.into_decided();
     effects.extend(super::router::erase_models(view, &resolution.erase.units, Version(position))?);
@@ -83,7 +83,7 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
         write_admission: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None,
         appended: None,
     };
-    Ok(Decision::Append { position, tx, cut })
+    Ok(Decision::Append { position, tx, cut, typed_puts: BTreeMap::new() })
 }
 
 /// The receipt of the member's resolution of the same erase, where it committed one: a resolution decides once.

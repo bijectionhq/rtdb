@@ -10,6 +10,11 @@ pub(in crate::transact) enum LoweredOp {
     TypedStorage {
         table: TableRef, columns: StructFields<LogicalType>,
     },
+    Put {
+        table: TableRef, id: EntityId, valid: Option<ValidTime>, cells: StructFields<Value>,
+        /// The typed write that supplied these cells. Derived postings and registry entries have no typed row.
+        source: Option<usize>,
+    },
     Row(RowEffect),
     EraseVersions {
         table: TableRef,
@@ -59,16 +64,14 @@ pub(in crate::transact) fn lower(
         ops.push(LoweredOp::CloseUnits(closed.clone()));
     }
     let mut defined_placed: BTreeSet<TableRef> = BTreeSet::new();
-    let put = |table: TableRef, id: &[u8], stored: StructFields<Value>, valid| RowEffect::Put {
-        table,
-        rows: vec![Row { id: entity_id(id), valid, cells: stored.into_iter().map(|(name, value)| (name, Cell::Value(value))).collect() }],
-        if_absent: false,
+    let put = |table: TableRef, id: &[u8], cells: StructFields<Value>, valid, source| LoweredOp::Put {
+        table, id: entity_id(id), valid, cells, source,
     };
     // The row `id` of a placed table, named with the locality value that places it: its key's place.
     let located = |id: &[u8], place: &[u8]| PlacedEntity { id: entity_id(id), locality: entity_id(place) };
     let entries = |ops: &mut Vec<LoweredOp>, entries: Vec<index::Entry>, permit: Option<[u8; 32]>, placed: bool, held: Option<&typed::Row>| {
         for entry in entries {
-            ops.push(LoweredOp::Row(match entry {
+            ops.push(match entry {
                 index::Entry::Put { index, key, row, place } => {
                     let mut cells = StructFields::from([(index::ROW_CELL.to_owned(), Value::Binary(row))]);
                     if placed { cells.insert(typed::PLACE.to_owned(), Value::Binary(place)); }
@@ -81,23 +84,24 @@ pub(in crate::transact) fn lower(
                         cells.insert(rtdb_typed::erase::HELD_POSTING_UNITS.to_owned(),
                             Value::list(held.units.iter().map(|unit| Value::Binary(rtdb_value::unit_digest::UnitDigest::of(unit).0.to_vec())).collect()));
                     }
-                    put(index, &key, cells, None)
+                    put(index, &key, cells, None, None)
                 }
                 index::Entry::Erase { index, key, place } if placed => {
-                    RowEffect::ErasePlaced { table: index, rows: vec![located(&key, &place)], permit_digest: permit }
+                    LoweredOp::Row(RowEffect::ErasePlaced { table: index, rows: vec![located(&key, &place)], permit_digest: permit })
                 }
-                index::Entry::Erase { index, key, .. } => RowEffect::Erase { table: index, ids: vec![entity_id(&key)], permit_digest: permit },
-                index::Entry::End { index, key, place } if placed => RowEffect::DeletePlaced {
+                index::Entry::Erase { index, key, .. } =>
+                    LoweredOp::Row(RowEffect::Erase { table: index, ids: vec![entity_id(&key)], permit_digest: permit }),
+                index::Entry::End { index, key, place } if placed => LoweredOp::Row(RowEffect::DeletePlaced {
                     table: index, rows: vec![located(&key, &place)], valid: Some(ValidTime::Literal(rtdb_value::time::Interval::ALL)),
-                },
-                index::Entry::End { index, key, .. } => RowEffect::Delete {
+                }),
+                index::Entry::End { index, key, .. } => LoweredOp::Row(RowEffect::Delete {
                     table: index, ids: vec![entity_id(&key)], valid: Some(ValidTime::Literal(rtdb_value::time::Interval::ALL)),
-                },
-            }));
+                }),
+            });
         }
         Ok::<(), Anomaly>(())
     };
-    for write in writes {
+    for (source, write) in writes.iter().enumerate() {
         match write {
             adapter::Write::Define { def, lineage, visibility, uncovered_fields } => {
                 let table = def.table.table_ref();
@@ -124,7 +128,7 @@ pub(in crate::transact) fn lower(
                 }
                 let id = cells::definition_id(&def.table);
                 let stored = cells::encode_definition(&lineage.defined(def.clone(), position, uncovered_fields.clone()))?;
-                ops.push(LoweredOp::Row(put(registry.clone(), &id, StructFields::from([(cells::DEFINITION_CELL.to_owned(), stored)]), None)));
+                ops.push(put(registry.clone(), &id, StructFields::from([(cells::DEFINITION_CELL.to_owned(), stored)]), None, None));
             }
             adapter::Write::Drop(table) => {
                 ops.push(LoweredOp::Catalog(CatalogEffect::Declare { table: table.table_ref(), change: Declaration::Drop }));
@@ -141,7 +145,7 @@ pub(in crate::transact) fn lower(
                 } else {
                     ValidTime::Literal(Interval::from_micros(row.valid.from, row.valid.to.unwrap_or(i64::MAX))?)
                 };
-                ops.push(LoweredOp::Row(put(table.table_ref(), &row.key(), stored, Some(valid))));
+                ops.push(put(table.table_ref(), &row.key(), stored, Some(valid), Some(source)));
                 // An escrowed bound's rows are read by key alone and declare no index (SHARD-v2 R59): a block lies at its own
                 // shard, and no index entry of it lies anywhere else.
                 if !is_bound {

@@ -18,6 +18,7 @@ pub(crate) enum Decision {
     /// `cut` is where the record publishes: its own position.
     Append {
         position: u64, tx: ResolvedTransact, cut: Cut,
+        typed_puts: BTreeMap<usize, rtdb_typed::model::Row>,
     },
 }
 
@@ -133,7 +134,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         fingerprint, receipt, metadata, effects, receipt_namespace, admitted_at: now, census_moment,
         request: Some(canonical_request), adapter_frame: None, write_admission: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
-    Ok(Decision::Append { position, tx, cut })
+    Ok(Decision::Append { position, tx, cut, typed_puts: BTreeMap::new() })
 }
 
 pub(super) struct OpsDecisionInput<'a> {

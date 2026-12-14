@@ -17,7 +17,6 @@ use rtdb_value::{
     coord::Cut as Basis,
     decimal_text::DecimalValue,
     error::{Anomaly, Result},
-    id::TableRef,
     list_value::ListValue,
     logical::TimeUnit,
     ordered::StructFields,
@@ -28,11 +27,22 @@ use rtdb_value::{
 
 use rtdb_typed::model::{ColumnType, Defined, EXPIRES, F32, F64, MAX_DECIMAL_PRECISION, PLACE, Row, TableDef, TableName, UNITS, ValidTime, Value};
 
+mod columnar;
+mod encode;
+
+pub(crate) use encode::document;
+
+pub(crate) use columnar::{event_binary, event_row, event_units, event_visibility_label, event_written_position};
+
+const LONGITUDE: &str = "lon";
+const LATITUDE: &str = "lat";
+const UTC: &str = "UTC";
+
 pub use rtdb_fold_persisted::typed_definition::{DEFINITION_CELL, decode_definition, definition_id, definitions, encode_definition};
 
 fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::errors::STORED_ROW, message.into()) }
 
-fn timestamp(micros: i64) -> Stored { Stored::Timestamp { value: micros, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) } }
+fn timestamp(micros: i64) -> Stored { Stored::Timestamp { value: micros, unit: TimeUnit::Microsecond, timezone: Some(UTC.into()) } }
 
 fn micros(stored: &Stored) -> Option<i64> {
     match stored {
@@ -62,7 +72,7 @@ pub fn stored(value: &Value) -> Result<Stored> {
         Value::Binary(value) | Value::Id(value) => Stored::Binary(value.clone()),
         Value::Timestamp(value) => timestamp(*value),
         Value::Vector(values) => Stored::List(ListValue::try_from_cells(values.iter().map(|value| Ok(Stored::F32(value.0))))?),
-        Value::Point { lon, lat } => Stored::Struct(StructFields::from([("lon".to_owned(), Stored::F64(lon.0)), ("lat".to_owned(), Stored::F64(lat.0))])),
+        Value::Point { lon, lat } => Stored::Struct(StructFields::from([(LONGITUDE.to_owned(), Stored::F64(lon.0)), (LATITUDE.to_owned(), Stored::F64(lat.0))])),
         Value::List(values) => Stored::List(ListValue::try_from_cells(values.iter().map(stored))?),
         Value::Struct(fields) => Stored::Struct(fields.iter().filter(|(_, value)| !value.is_null())
             .map(|(name, value)| Ok((name.clone(), stored(value)?))).collect::<Result<_>>()?),
@@ -71,7 +81,7 @@ pub fn stored(value: &Value) -> Result<Stored> {
 
 /// The value of a stored cell of type `ty`.
 pub fn value(ty: &ColumnType, cell: &Stored) -> Result<Value> {
-    let mismatch = || invalid(format!("A stored cell does not have its column's type {ty:?}"));
+    let mismatch = || type_mismatch(ty);
     let float = |cell: &Stored| match cell {
         Stored::F64(value) => Some(*value),
         Stored::F32(value) => Some(f64::from(*value)),
@@ -83,11 +93,8 @@ pub fn value(ty: &ColumnType, cell: &Stored) -> Result<Value> {
         (ColumnType::Int64, Stored::I64(value)) => Value::Int64(*value),
         (ColumnType::Float64, cell) => Value::Float64(F64(float(cell).ok_or_else(mismatch)?)),
         (ColumnType::Decimal { .. }, Stored::Decimal(decimal)) if decimal.bit_width == 128 => {
-            let scale = u8::try_from(decimal.scale).map_err(|_| mismatch())?;
             let unscaled = i128::from_be_bytes(decimal.unscaled.as_slice().try_into().map_err(|_| mismatch())?);
-            let value = Value::Decimal { scale, unscaled };
-            if !ty.admits(&value) { return Err(mismatch()); }
-            value
+            decimal_value(ty, decimal.scale, unscaled)?
         }
         (ColumnType::Utf8, Stored::Utf8(value)) => Value::Utf8(value.clone()),
         (ColumnType::Binary, Stored::Binary(value)) => Value::Binary(value.clone()),
@@ -97,7 +104,7 @@ pub fn value(ty: &ColumnType, cell: &Stored) -> Result<Value> {
             .map(|value| float(value.as_ref()).map(|float| F32(float as f32)).ok_or_else(mismatch)).collect::<Result<_>>()?),
         (ColumnType::Point, Stored::Struct(fields)) => {
             let coordinate = |name: &str| fields.get(name).and_then(float).map(F64).ok_or_else(mismatch);
-            Value::Point { lon: coordinate("lon")?, lat: coordinate("lat")? }
+            Value::Point { lon: coordinate(LONGITUDE)?, lat: coordinate(LATITUDE)? }
         }
         (ColumnType::List(item), Stored::List(values)) => Value::List(values.iter().map(|value| self::value(item, value.as_ref())).collect::<Result<_>>()?),
         (ColumnType::Struct(fields), Stored::Struct(cells)) => Value::Struct(fields.iter().filter_map(|field| {
@@ -154,34 +161,60 @@ pub(crate) fn attached_units(cells: &StructFields<Stored>, table: &TableName) ->
 /// The typed row a stored version holds, read under `defined`, with its valid time from the stored `valid` interval: a
 /// column the version predates reads its backfill, and every other column the version's own cell.
 pub fn row(defined: &Defined, key: &[u8], valid: Interval, cells: &StructFields<Stored>) -> Result<Row> {
+    let place = match cells.get(PLACE) { Some(Stored::Binary(place)) => Some(place.as_slice()), _ => None };
+    read_row(defined, key, valid, place,
+        || attached_units(cells, &defined.def.table),
+        || expiry(cells),
+        written_position(cells),
+        |name, ty| cells.get(name).map_or(Ok(Value::Null), |cell| value(ty, cell)),
+    )
+}
+
+fn type_mismatch(ty: &ColumnType) -> Anomaly {
+    invalid(format!("A stored cell does not have its column's type {ty:?}"))
+}
+
+fn decimal_value(ty: &ColumnType, scale: i32, unscaled: i128) -> Result<Value> {
+    let value = Value::Decimal { scale: u8::try_from(scale).map_err(|_| type_mismatch(ty))?, unscaled };
+    if !ty.admits(&value) { return Err(type_mismatch(ty)); }
+    Ok(value)
+}
+
+fn read_row(
+    defined: &Defined, key: &[u8], valid: Interval, place: Option<&[u8]>,
+    units: impl FnOnce() -> Result<BTreeSet<Vec<u8>>>,
+    expires: impl FnOnce() -> Result<Option<i64>>,
+    written: Option<u64>,
+    value: impl Fn(&str, &ColumnType) -> Result<Value>,
+) -> Result<Row> {
     let def = &defined.def;
     let (keyed, id) = rtdb_value::place::split_key(key).ok_or_else(|| invalid(format!("A row of {} has no place in its key", def.table)))?;
-    let place = match cells.get(PLACE) {
-        Some(Stored::Binary(place)) if place.as_slice() == keyed => place.clone(),
-        _ => return Err(invalid(format!("A row of {} has no place, or another than its key's", def.table))),
-    };
-    let units = attached_units(cells, &def.table)?;
-    let expires = expiry(cells)?;
+    if place != Some(keyed) {
+        return Err(invalid(format!("A row of {} has no place, or another than its key's", def.table)));
+    }
+    let units = units()?;
+    let expires = expires()?;
     let valid = if def.valid_time {
         ValidTime { from: valid.lower().0, to: (valid.upper() != Timestamp::MAX).then_some(valid.upper().0) }
     } else {
         ValidTime::ALWAYS
     };
-    let written = written_position(cells);
-    let columns = def.columns.iter().map(|column| -> Result<(String, Value)> {
-        let read = match cells.get(&column.name) {
-            _ if defined.predates(&column.name, written) => column.backfill.clone().unwrap_or(Value::Null),
-            Some(cell) => value(&column.ty, cell)?,
-            None => Value::Null,
+    let mut columns = BTreeMap::new();
+    for column in &def.columns {
+        let cell = if defined.predates(&column.name, written) {
+            column.backfill.clone().unwrap_or(Value::Null)
+        } else {
+            value(&column.name, &column.ty)?
         };
-        Ok((column.name.clone(), read))
-    }).filter(|entry| !matches!(entry, Ok((_, Value::Null)))).collect::<Result<_>>()?;
-    let mut columns: BTreeMap<String, Value> = columns;
+        if !cell.is_null() {
+            columns.insert(column.name.clone(), cell);
+        }
+    }
     // SHARD-v2 R60: a table with an index over the version filled at commit reads it as `_written`, from the written basis.
     if def.reads_written() && let Some(written) = written.and_then(|position| i64::try_from(position).ok()) {
         columns.insert(rtdb_typed::model::WRITTEN_COLUMN.to_owned(), Value::Int64(written));
     }
-    Ok(Row { id: id.to_vec(), place, units, valid, expires: expires.filter(|_| def.expires), columns })
+    Ok(Row { id: id.to_vec(), place: keyed.to_vec(), units, valid, expires: expires.filter(|_| def.expires), columns })
 }
 
 /// The stored typed row encoding's payload-free kept groups (SHARD-v2 R44): the version is read as a typed row under its
@@ -272,6 +305,87 @@ mod tests {
         let valid = interval(&def(), row.valid).unwrap();
         let key = rtdb_value::place::row_key(&row.place, &row.id);
         assert_eq!(self::row(&Defined::fresh(def()), &key, valid, &stored).unwrap(), row);
+    }
+
+    #[test]
+    fn direct_typed_event_round_trips_match_the_durable_cells() {
+        use std::sync::Arc;
+        use arrow_array::Array;
+        use rtdb_budget::memory::MemoryBudget;
+        use rtdb_format::batch::{EventBatch, build_event_batch, funded_put_batch};
+        use rtdb_value::id::Iid;
+
+        let mut defined = backfilled();
+        defined.def.columns.push(ColumnDef {
+            name: "amount".into(), ty: ColumnType::Decimal { precision: 9, scale: 3 },
+            nullable: true, backfill: None,
+        });
+        defined.def.columns.push(ColumnDef {
+            name: "items".into(), ty: ColumnType::List(Box::new(ColumnType::Struct(vec![
+                FieldType { name: "z".into(), ty: ColumnType::Binary, nullable: true },
+                FieldType { name: "a".into(), ty: ColumnType::Bool, nullable: true },
+            ]))),
+            nullable: true, backfill: None,
+        });
+        let columns = BTreeMap::from([
+            ("items".into(), Value::List(vec![
+                Value::Struct(BTreeMap::from([("z".into(), Value::Binary(vec![1, 2]))])),
+                Value::Struct(BTreeMap::from([("a".into(), Value::Bool(true))])),
+            ])),
+            ("owner".into(), Value::Id(b"owner".to_vec())),
+            ("at".into(), Value::Timestamp(-12)),
+            ("amount".into(), Value::Decimal { scale: 3, unscaled: -1_234_567 }),
+            ("where_".into(), Value::Point { lon: F64(-0.0), lat: F64(42.5) }),
+            ("embedding".into(), Value::Vector(vec![F32(-0.0), F32(f32::NAN)])),
+            ("tags".into(), Value::List(vec![Value::Utf8("typed".into())])),
+            ("extra".into(), Value::Struct(BTreeMap::from([("n".into(), Value::Int64(3))]))),
+        ]);
+        let prior = Row {
+            id: b"k".to_vec(), place: b"p".to_vec(), units: BTreeSet::from([b"u".to_vec()]),
+            valid: ValidTime { from: -10, to: Some(20) }, expires: Some(99), columns,
+        };
+        let later = Row {
+            id: b"k".to_vec(), place: b"p".to_vec(), units: BTreeSet::new(),
+            valid: ValidTime { from: 20, to: None }, expires: None,
+            columns: BTreeMap::from([("extra".into(), Value::Struct(BTreeMap::new()))]),
+        };
+        let mut events = Vec::new();
+        for (row, position) in [(&prior, 4), (&later, 5)] {
+            let mut cells = cells(row).unwrap();
+            cells.sort_keys();
+            cells.insert("_id".into(), Stored::Binary(row.key()));
+            cells.insert(SystemColumn::WrittenBasis.name().into(), Stored::Binary(Basis::new([0; 16], position).to_bytes().to_vec()));
+            events.push(StoredEvent {
+                position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([0; 16]),
+                system_from: Timestamp(position as i64), valid_time: interval(&defined.def, row.valid).unwrap(),
+                operation: StoredOperation::Put(cells), recency: None,
+            });
+        }
+        let memory = MemoryBudget::new(1 << 20);
+        for (index, (row, stored)) in [&prior, &later].into_iter().zip(&events).enumerate() {
+            let StoredOperation::Put(cells) = &stored.operation else { unreachable!() };
+            let layout = cells.iter().map(|(name, value)| (name.clone(), value.logical_type())).collect();
+            let batch = EventBatch::new(build_event_batch(std::slice::from_ref(stored), Some(layout), None).unwrap()).unwrap();
+            let event = batch.borrow_event(0).unwrap();
+            let document = batch.read_put_document(0).unwrap();
+            let direct = event_row(&defined, &event, &row.key()).unwrap();
+            let expected = self::row(&defined, &row.key(), event.header().valid_time, &document).unwrap();
+            let header = event.header();
+            let bytes = Basis::new([0; 16], index as u64 + 4);
+            let authored = self::document(row, &row.key(), bytes, &memory).unwrap();
+            assert_eq!(authored.array().data_type(), batch.put_document().unwrap().unwrap().data_type());
+            let authored = funded_put_batch(Arc::clone(authored.array()), &[header], &memory).unwrap();
+            let authored = EventBatch::new(authored.as_record_batch().clone()).unwrap();
+            let authored_event = authored.borrow_event(0).unwrap();
+            assert_eq!(authored_event.header(), header);
+            assert_eq!(direct, expected);
+            let direct = event_row(&defined, &authored_event, &row.key()).unwrap();
+            assert_eq!(direct, expected);
+            assert_eq!((&direct.place, &direct.units, direct.expires, direct.valid), (&row.place, &row.units, row.expires, row.valid));
+            assert_eq!(direct.columns.get("count"), (index == 0).then_some(&Value::Int64(7)));
+            assert_eq!(event_row(&defined, &event, &rtdb_value::place::row_key(b"other", &row.id)).unwrap_err().code,
+                crate::errors::STORED_ROW);
+        }
     }
 
     #[test]

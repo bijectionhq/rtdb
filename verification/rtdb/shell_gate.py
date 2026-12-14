@@ -2011,8 +2011,8 @@ class ShellTests(unittest.TestCase):
     def test_retained_place_census(self):
         for law, original, mutants in (
             ("every retained put contributes even when its table declares no indexes (R77)",
-             "postings.extend(occupancy_posting(&event, Some(at))?);",
-             ("if !indexes.is_empty() { let _ = occupancy_posting(&event, Some(at))?; }",)),
+             "if header.op == EventOp::Put {\n                let place = cells::event_binary",
+             ("if header.op == EventOp::Put && derives_images {\n                let place = cells::event_binary",)),
             ("a filtered fork derives occupancy from all retained birth versions (R77)",
              "let postings = occupancy_section(&events)?.into_entries();",
              ("let postings = Vec::new();",)),
@@ -8606,7 +8606,7 @@ class ShellTests(unittest.TestCase):
             ("a record closes the units whose marker rows it puts into the marker table",
              "if *put == table =>", "if *put != table =>"),
             ("an erase by unit closes each of its units in its own decision",
-             "                        self.close_unit(unit)?;\n", "                        let _ = unit;\n"),
+             "                        self.close_unit(&unit)?;\n", "                        let _ = unit;\n"),
             ("a submit's erases close their units before any of its rows are lowered",
              "        ops.push(LoweredOp::CloseUnits(closed.clone()));\n", ""),
             ("a typed submit reads the marker of every unit it puts in its first round",
@@ -19470,7 +19470,7 @@ class ShellTests(unittest.TestCase):
              "None => meta.settle_kept_event(&identity, floor)?,",
              "None => meta.keep_total_count(&identity.table, &identity.place, identity.projection, 1, floor)?,"),
             ("an expiry fold authenticates the exact predecessor event before authoring an effect",
-             "if !super::adapter_resolve::verify_expiry_transfers(self.view, table, *projection, events, cut.system_time)?",
+             "if !super::adapter_resolve::verify_expiry_transfers(self.view, &table, projection, &events, cut.system_time)?",
              "if false"),
             ("expiry evidence contains the predecessor version ordinal and its elapsed deadline",
              "iid: event.iid.0, system_from: event.system_from.0, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),",
@@ -19492,8 +19492,8 @@ class ShellTests(unittest.TestCase):
              "resolution_ops(view, &resolution.erase.units, cut.system_time)?",
              "resolution_ops(view, &resolution.erase.units, now)?"),
             ("the family resolution applies the carry at the assigned erase cut",
-             "candidate.execute_adapter(&ops)?;",
-             "candidate.execute_adapter(&[])?;"),
+             "candidate.execute_adapter(ops)?;",
+             "candidate.execute_adapter(Vec::new())?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
