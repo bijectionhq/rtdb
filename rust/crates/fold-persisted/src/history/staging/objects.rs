@@ -145,7 +145,7 @@ where F: Future<Output = Result<bool>> + Send,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_cow_tree::{Edit, NoSummary, PackedPageStore};
+    use rtdb_cow_tree::{Edit, PackedPageStore};
     use rtdb_format::cow_page::Row;
 
     struct DirectoryOnly<'a> {
@@ -173,10 +173,10 @@ mod tests {
             &pages, &memory, body, StagingPartRef::digest_body(body), BTreeSet::new(),
         ).await.unwrap();
         let directory = rtdb_cow_tree::apply(
-            &pages, None, vec![Edit::Put(Row { key: vec![1], value: part.encode() })], &NoSummary, &memory,
+            &pages, None, vec![Edit::Put(Row { key: vec![1], value: part.encode() })], &memory,
         ).await.unwrap().unwrap();
         let custody = rtdb_cow_tree::apply(
-            &pages, None, vec![Edit::Put(Row { key: vec![2], value: vec![3] })], &NoSummary, &memory,
+            &pages, None, vec![Edit::Put(Row { key: vec![2], value: vec![3] })], &memory,
         ).await.unwrap().unwrap();
         let key = ObjectKey::new(custody.object_key()).unwrap();
         let root = StagingRoot::new(Some(directory), 1, None, Some(custody)).unwrap();
@@ -198,7 +198,7 @@ mod tests {
             &pages, &memory, body, StagingPartRef::digest_body(body), BTreeSet::new(),
         ).await.unwrap();
         let directory = rtdb_cow_tree::apply(
-            &pages, None, vec![Edit::Put(Row { key: vec![1], value: part.encode() })], &NoSummary, &memory,
+            &pages, None, vec![Edit::Put(Row { key: vec![1], value: part.encode() })], &memory,
         ).await.unwrap().unwrap();
         let key = ObjectKey::new(directory.object_key()).unwrap();
         let root = StagingRoot::new(Some(directory.clone()), 1, None, None).unwrap();

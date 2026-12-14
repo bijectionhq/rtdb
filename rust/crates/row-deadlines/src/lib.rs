@@ -22,7 +22,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, index_key::
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use rtdb_cow_tree::{AllocatedPageStore, Edit, NoSummary, PageReader};
+use rtdb_cow_tree::{AllocatedPageStore, Edit, PageReader};
 
 const ROW_DEADLINE_INDEX_FORMAT: u32 = 4;
 const ROW_DEADLINE_SLOT_FORMAT: u32 = 5;
@@ -354,7 +354,7 @@ impl<'a> RowDeadlineIndex<'a> {
             const PAGE: usize = 32;
             let mut rows = Vec::new();
             let slots = RowRange { table: None, start: &[], end: None }.fired_keys();
-            rtdb_cow_tree::visit(&self.pages, &root, start.max(slots.start)..slots.end, &|_| true, self.memory, |row| {
+            rtdb_cow_tree::visit(&self.pages, &root, start.max(slots.start)..slots.end, self.memory, |row| {
                 rows.push(row);
                 Ok(rows.len() < PAGE)
             }).await?;
@@ -382,7 +382,7 @@ impl<'a> RowDeadlineIndex<'a> {
             const PAGE: usize = 32;
             let mut rows = Vec::new();
             let slots = RowRange { table: None, start: &[], end: None }.fired_keys();
-            rtdb_cow_tree::visit(&self.pages, &root, start.max(slots.start)..slots.end, &|_| true, self.memory, |row| {
+            rtdb_cow_tree::visit(&self.pages, &root, start.max(slots.start)..slots.end, self.memory, |row| {
                 rows.push(row);
                 Ok(rows.len() < PAGE)
             }).await?;
@@ -406,7 +406,7 @@ impl<'a> RowDeadlineIndex<'a> {
 
     async fn read_table_rows(&self, root: &RootRef, table: &TableRef) -> Result<Vec<RowAddress>> {
         let mut rows = Vec::new();
-        rtdb_cow_tree::visit(&self.pages, root, table_rows(table), &|_| true, self.memory, |row| {
+        rtdb_cow_tree::visit(&self.pages, root, table_rows(table), self.memory, |row| {
             let (address, _): (RowAddress, Slots) = decode_envelope(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
             rows.push(address);
             Ok(true)
@@ -574,7 +574,7 @@ impl<'a> RowDeadlineIndex<'a> {
                 .chain(removals.rows.iter().filter(|row| !removals.tables.contains(&row.table)).map(row_prefix));
             for prefix in prefixes {
                 let keys = prefix_keys(automatic_prefix(prefix));
-                rtdb_cow_tree::visit(&self.pages, root, keys, &|_| true, self.memory, |row| {
+                rtdb_cow_tree::visit(&self.pages, root, keys, self.memory, |row| {
                     let deadline: ExpiryDeadline = decode_envelope(EXPIRY_DEADLINE_FORMAT, &row.value)?;
                     if deadline.row_key() != row.key { return Err(invalid("The expiry address differs from its row key")); }
                     edits.insert(row.key, None);
@@ -589,7 +589,7 @@ impl<'a> RowDeadlineIndex<'a> {
                 let mut unchanged = encoded.is_none();
                 if let Some(root) = &base {
                     let range = key.clone()..strictly_after(key.clone());
-                    rtdb_cow_tree::visit(&self.pages, root, range, &|_| true, self.memory, |row| {
+                    rtdb_cow_tree::visit(&self.pages, root, range, self.memory, |row| {
                         unchanged = encoded.as_deref() == Some(row.value.as_slice());
                         Ok(false)
                     }).await?;
@@ -630,7 +630,7 @@ impl<'a> RowDeadlineIndex<'a> {
         }
         if start >= end { return Ok(Vec::new()); }
         let mut deadlines = Vec::new();
-        rtdb_cow_tree::visit(&self.pages, &root, start..end, &|_| true, self.memory, |row| {
+        rtdb_cow_tree::visit(&self.pages, &root, start..end, self.memory, |row| {
             let deadline: ExpiryDeadline = decode_envelope(EXPIRY_DEADLINE_FORMAT, &row.value)?;
             if deadline.time_key() != row.key { return Err(invalid("The expiry address differs from its time key")); }
             deadlines.push(deadline);
@@ -645,7 +645,7 @@ impl<'a> RowDeadlineIndex<'a> {
     ) -> Result<BTreeSet<ExpiryDeadline>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(BTreeSet::new()); };
         let mut deadlines = BTreeSet::new();
-        rtdb_cow_tree::visit(&self.pages, &root, prefix_keys(vec![AUTOMATIC_BY_ROW]), &|_| true, self.memory, |row| {
+        rtdb_cow_tree::visit(&self.pages, &root, prefix_keys(vec![AUTOMATIC_BY_ROW]), self.memory, |row| {
             let deadline: ExpiryDeadline = decode_envelope(EXPIRY_DEADLINE_FORMAT, &row.value)?;
             if deadline.row_key() != row.key { return Err(invalid("The expiry address differs from its row key")); }
             if moved(&deadline) { deadlines.insert(deadline); }
@@ -678,7 +678,7 @@ impl<'a> RowDeadlineIndex<'a> {
         let Some(root) = self.pages.root(root).await? else { return Ok(()) };
         let mut range = rows.fired_keys();
         if let Some(after) = after { range.start = range.start.max(strictly_after(after.as_bytes().to_vec())); }
-        rtdb_cow_tree::visit(&self.pages, &root, range, &|_| true, self.memory, |row| {
+        rtdb_cow_tree::visit(&self.pages, &root, range, self.memory, |row| {
             let fired: FiredRow = decode_envelope(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
             if fired.key().as_bytes() != row.key.as_slice() { return Err(invalid("The fired address differs from its indexed key")); }
             if !rows.contains(&fired.row) { return Ok(true); }
@@ -692,7 +692,7 @@ impl<'a> RowDeadlineIndex<'a> {
             Some(value) => Edit::Put(Row { key, value }),
             None => Edit::Delete(key),
         }).collect();
-        let root = rtdb_cow_tree::apply(&self.pages, base, edits, &NoSummary, self.memory).await?;
+        let root = rtdb_cow_tree::apply(&self.pages, base, edits, self.memory).await?;
         let Some(root) = root else { return Ok(None) };
         let bytes = Bytes::from(root.encode());
         let digest = digest(&bytes);

@@ -36,22 +36,6 @@ impl Edit {
     }
 }
 
-pub trait Summary: Send + Sync {
-    fn leaf(&self, rows: &[Row]) -> Vec<u8>;
-    fn branch(&self, children: &[&[u8]]) -> Vec<u8>;
-}
-
-pub struct NoSummary;
-
-impl Summary for NoSummary {
-    fn leaf(&self, _: &[Row]) -> Vec<u8> {
-        Vec::new()
-    }
-    fn branch(&self, _: &[&[u8]]) -> Vec<u8> {
-        Vec::new()
-    }
-}
-
 #[async_trait::async_trait]
 pub trait PageReader: Send + Sync {
     async fn get_page(&self, page: &RootRef) -> Result<Bytes>;
@@ -96,7 +80,6 @@ async fn load(
 }
 
 struct Writer<'a> {
-    summary: &'a dyn Summary,
     memory: &'a Arc<MemoryBudget>,
     store: &'a dyn AllocatedPageStore,
     admit_leaf_edits: bool,
@@ -104,25 +87,15 @@ struct Writer<'a> {
 
 impl Writer<'_> {
     async fn write(&mut self, page: Page, height: u8) -> Result<Edge> {
-        let (estimated, summary) = match &page {
-            Page::Leaf(rows) => (
-                rows.iter()
-                    .map(|r| r.key.len() + r.value.len() + 32)
-                    .sum::<usize>(),
-                self.summary.leaf(rows),
-            ),
-            Page::Branch(children) => (
-                children
-                    .iter()
-                    .map(|e| e.first.len() + e.last.len() + e.root.summary.len() + 80)
-                    .sum::<usize>(),
-                self.summary.branch(
-                    &children
-                        .iter()
-                        .map(|e| e.root.summary.as_slice())
-                        .collect::<Vec<_>>(),
-                ),
-            ),
+        let estimated = match &page {
+            Page::Leaf(rows) => rows
+                .iter()
+                .map(|r| r.key.len() + r.value.len() + 32)
+                .sum::<usize>(),
+            Page::Branch(children) => children
+                .iter()
+                .map(|e| e.first.len() + e.last.len() + e.root.summary.len() + 80)
+                .sum::<usize>(),
         };
         if estimated as u64 > MAX_PAGE_BYTES {
             return Err(invalid("Page exceeds maximum encoded size"));
@@ -143,7 +116,7 @@ impl Writer<'_> {
             digest: descriptor.digest,
             length: descriptor.length,
             height,
-            summary,
+            summary: Vec::new(),
         };
         let (first, last) = page.fences();
         Ok(Edge {
@@ -309,10 +282,9 @@ pub async fn apply(
     store: &dyn AllocatedPageStore,
     base: Option<&RootRef>,
     edits: Vec<Edit>,
-    summary: &dyn Summary,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Option<RootRef>> {
-    apply_edits(base, edits, None, summary, memory, store).await
+    apply_edits(base, edits, None, memory, store).await
 }
 
 /// Applies sorted edits whose key, value and vector allocations are already admitted.
@@ -321,17 +293,15 @@ pub async fn apply_admitted(
     base: Option<&RootRef>,
     edits: Vec<Edit>,
     input: Arc<MemoryReservation>,
-    summary: &dyn Summary,
 ) -> Result<Option<RootRef>> {
     let memory = Arc::clone(input.budget());
-    apply_edits(base, edits, Some(input), summary, &memory, store).await
+    apply_edits(base, edits, Some(input), &memory, store).await
 }
 
 async fn apply_edits(
     base: Option<&RootRef>,
     edits: Vec<Edit>,
     input: Option<Arc<MemoryReservation>>,
-    summary: &dyn Summary,
     memory: &Arc<MemoryBudget>,
     store: &dyn AllocatedPageStore,
 ) -> Result<Option<RootRef>> {
@@ -381,7 +351,6 @@ async fn apply_edits(
     };
     let _workspace = memory.reserve(workspace)?;
     let mut writer = Writer {
-        summary,
         memory,
         store,
         admit_leaf_edits,
@@ -414,19 +383,9 @@ pub async fn scan(
     range: Range<Vec<u8>>,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Vec<Row>> {
-    scan_where(store, root, range, &|_| true, memory).await
-}
-
-pub async fn scan_where(
-    store: &dyn PageReader,
-    root: &RootRef,
-    range: Range<Vec<u8>>,
-    admit: &(dyn Fn(&[u8]) -> bool + Send + Sync),
-    memory: &Arc<MemoryBudget>,
-) -> Result<Vec<Row>> {
     let mut rows = Vec::new();
     let mut charge = memory.reserve(0)?;
-    visit(store, root, range, admit, memory, |row| {
+    visit(store, root, range, memory, |row| {
         let allocation = Arc::get_mut(&mut charge).expect("unpublished rows own their reservation");
         allocation.grow_to(
             allocation
@@ -446,14 +405,13 @@ pub async fn visit(
     store: &dyn PageReader,
     root: &RootRef,
     range: Range<Vec<u8>>,
-    admit: &(dyn Fn(&[u8]) -> bool + Send + Sync),
     memory: &Arc<MemoryBudget>,
     mut row: impl FnMut(Row) -> Result<bool> + Send,
 ) -> Result<()> {
-    if range.start >= range.end || !admit(&root.summary) {
+    if range.start >= range.end {
         return Ok(());
     }
-    visit_page(store, root, None, Some(&range), admit, memory, &mut row).await?;
+    visit_page(store, root, None, Some(&range), memory, &mut row).await?;
     Ok(())
 }
 
@@ -462,7 +420,7 @@ pub async fn visit_all(
     store: &dyn PageReader, root: &RootRef, memory: &Arc<MemoryBudget>,
     mut row: impl FnMut(Row) -> Result<bool> + Send,
 ) -> Result<()> {
-    visit_page(store, root, None, None, &|_| true, memory, &mut row).await?;
+    visit_page(store, root, None, None, memory, &mut row).await?;
     Ok(())
 }
 
@@ -471,7 +429,6 @@ fn visit_page<'a, F: FnMut(Row) -> Result<bool> + Send + 'a>(
     root: &'a RootRef,
     edge: Option<&'a Edge>,
     range: Option<&'a Range<Vec<u8>>>,
-    admit: &'a (dyn Fn(&[u8]) -> bool + Send + Sync),
     memory: &'a Arc<MemoryBudget>,
     row: &'a mut F,
 ) -> Pin<Box<dyn Future<Output = Result<bool>> + Send + 'a>> {
@@ -489,8 +446,8 @@ fn visit_page<'a, F: FnMut(Row) -> Result<bool> + Send + 'a>(
             DecodedPage::Branch(children) => {
                 // Child fetches may need the cache reservation released by consuming the branch.
                 let children = children.into_edges(range);
-                for child in children.iter().filter(|child| admit(&child.root.summary)) {
-                    if !visit_page(store, &child.root, Some(child), range, admit, memory, row)
+                for child in &children {
+                    if !visit_page(store, &child.root, Some(child), range, memory, row)
                         .await?
                     {
                         return Ok(false);
@@ -622,7 +579,7 @@ mod packed_tests {
         let edits: Vec<_> = (0u32..40)
             .map(|i| Edit::Put(Row { key: i.to_be_bytes().to_vec(), value: vec![i as u8; 8] }))
             .collect();
-        let root = apply(&packed, None, edits, &NoSummary, &memory).await.unwrap().unwrap();
+        let root = apply(&packed, None, edits, &memory).await.unwrap().unwrap();
         let mut bytes = packed.into_bytes();
         bytes.extend_from_slice(b"TRAILER!");
 
@@ -681,15 +638,6 @@ mod tests {
         }
     }
 
-    struct Maximum;
-    impl Summary for Maximum {
-        fn leaf(&self, rows: &[Row]) -> Vec<u8> {
-            rows.iter().map(|row| &row.value).max().unwrap().clone()
-        }
-        fn branch(&self, children: &[&[u8]]) -> Vec<u8> {
-            children.iter().max().unwrap().to_vec()
-        }
-    }
     fn key(i: usize) -> Vec<u8> {
         (i as u32).to_be_bytes().to_vec()
     }
@@ -704,11 +652,11 @@ mod tests {
     async fn allocated_pages_with_equal_bytes_retire_independently() {
         let store = AllocatedPages::default();
         let memory = MemoryBudget::new(16 << 20);
-        let first = apply(&store, None, vec![put(0)], &NoSummary, &memory)
+        let first = apply(&store, None, vec![put(0)], &memory)
             .await
             .unwrap()
             .unwrap();
-        let second = apply(&store, None, vec![put(0)], &NoSummary, &memory)
+        let second = apply(&store, None, vec![put(0)], &memory)
             .await
             .unwrap()
             .unwrap();
@@ -733,7 +681,6 @@ mod tests {
             &store,
             None,
             (0..=MAX_LEAF_ROWS).map(put).collect(),
-            &NoSummary,
             &memory,
         )
         .await
@@ -802,7 +749,6 @@ mod tests {
             &store,
             None,
             (0..count).map(put).collect(),
-            &Maximum,
             &memory,
         )
         .await
@@ -815,18 +761,8 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(exact.len(), MAX_LEAF_ROWS);
-        assert_eq!(
-            scan_where(
-                &store,
-                &root,
-                key(0)..key(count),
-                &|summary| summary >= cutoff.as_slice(),
-                &memory
-            )
-            .await
-            .unwrap(),
-            exact
-        );
+        assert_eq!(exact.first().unwrap().key, cutoff);
+        assert_eq!(exact.last().unwrap().key, key(count - 1));
         let next = apply(
             &store,
             Some(&root),
@@ -834,7 +770,6 @@ mod tests {
                 key: key(0),
                 value: key(11),
             })],
-            &Maximum,
             &memory,
         )
         .await
@@ -859,6 +794,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn new_references_leave_summary_bytes_empty_and_reused_references_keep_them() {
+        let store = AllocatedPages::default();
+        let memory = MemoryBudget::new(16 << 20);
+        let mut children = Vec::new();
+        for index in 0..2 {
+            let mut root = apply(&store, None, vec![put(index)], &memory)
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(root.summary.is_empty());
+            root.summary = vec![index as u8];
+            children.push(Edge {
+                first: key(index),
+                last: key(index),
+                root,
+            });
+        }
+        let bytes = encode(&Page::Branch(children), 1).unwrap();
+        let descriptor = PageDescriptor {
+            digest: digest(&bytes),
+            length: bytes.len() as u64,
+            height: 1,
+        };
+        let address = store.put_allocated(descriptor, bytes).await.unwrap();
+        let root = RootRef {
+            address,
+            digest: descriptor.digest,
+            length: descriptor.length,
+            height: 1,
+            summary: vec![2],
+        };
+        let root = RootRef::decode(&root.encode()).unwrap();
+        assert_eq!(root.summary, [2]);
+        let rows = scan(&store, &root, key(0)..key(2), &memory).await.unwrap();
+        assert_eq!(rows.len(), 2);
+
+        let next = apply(
+            &store,
+            Some(&root),
+            vec![Edit::Put(Row {
+                key: key(0),
+                value: key(2),
+            })],
+            &memory,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(next.summary.is_empty());
+        let bytes = store.get_page(&next).await.unwrap();
+        let children = page_children(bytes, next.descriptor()).unwrap();
+        assert!(children[0].summary.is_empty());
+        assert_eq!(children[1].summary, [1]);
+    }
+
+    #[tokio::test]
     async fn deletes_merge_leaves_and_remove_an_empty_root() {
         let store = AllocatedPages::default();
         let memory = MemoryBudget::new(16 << 20);
@@ -866,7 +857,6 @@ mod tests {
             &store,
             None,
             (0..MAX_LEAF_ROWS + 1).map(put).collect(),
-            &NoSummary,
             &memory,
         )
         .await
@@ -877,7 +867,6 @@ mod tests {
             &store,
             Some(&root),
             vec![Edit::Delete(key(0)), Edit::Delete(key(1))],
-            &NoSummary,
             &memory,
         )
         .await
@@ -890,7 +879,6 @@ mod tests {
             (2..MAX_LEAF_ROWS + 1)
                 .map(|i| Edit::Delete(key(i)))
                 .collect(),
-            &NoSummary,
             &memory,
         )
         .await
@@ -906,7 +894,6 @@ mod tests {
             &store,
             None,
             (0..MAX_LEAF_ROWS + 1).map(put).collect(),
-            &NoSummary,
             &memory,
         )
         .await

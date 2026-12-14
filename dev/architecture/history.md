@@ -24,6 +24,8 @@ A persisted name can be removed through schema evolution only when the owning fa
 Open admits the current `rtdb.fold.TxBatch` descriptor for every database.
 Every transaction entry frames its batch under that descriptor after its metadata sections.
 `rtdb-format` owns trie encodings, copy-on-write page decoding and plaintext log record encoding.
+`rtdb-cow-tree` traverses pages by key and writes empty summary bytes for newly allocated references.
+The `RTDBCOW2` root reference and the Arrow branch page retain their existing summary fields, with the original bytes carried forward for reused child references.
 `rtdb-fold-core` computes pure fold, temporal visibility, and erase-mask decisions; `rtdb-fold-persisted` applies them to `IndexHead` and `DbHead`.
 `IndexHead` holds registers only.
 The installed `HeadState` holds the rows it reads (`IndexRows`: the live index over the resident files of the folded catalog, and that catalog) beside the head at the same cut; a holder whose metadata runs ahead of the installed rows (speculation, a candidate, a staged or pending cut, a flush command, a shard's home, an image reader) holds a rowless head at its own cut.

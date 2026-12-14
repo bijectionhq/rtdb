@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, ops::Range, sync::
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::LedgerMark;
-use rtdb_cow_tree::{AllocatedPageStore, Edit, NoSummary};
+use rtdb_cow_tree::{AllocatedPageStore, Edit};
 use rtdb_fold_persisted::{
     history::{DbHead, StagedFoldSet, StagedUnchangedPrefix, StagingDisposition, StagingPartRef, StagingRelease,
         StagingRoot, StagingRootEdit, unit_custody_key as custody_key},
@@ -207,7 +207,7 @@ impl<'a> Directory<'a> {
         }).collect();
         rows.sort_unstable_by(|left, right| left.key.cmp(&right.key));
         let edits = rows.into_iter().map(Edit::Put).collect();
-        rtdb_cow_tree::apply(self.pages, root.release_ledger(), edits, &NoSummary, self.memory).await
+        rtdb_cow_tree::apply(self.pages, root.release_ledger(), edits, self.memory).await
     }
 
     /// Retires a bounded prefix strictly below the durable History floor.
@@ -220,7 +220,7 @@ impl<'a> Directory<'a> {
         if limit == 0 { return Ok(None); }
         let mut candidates = Vec::new();
         rtdb_cow_tree::visit(self.pages, ledger, vec![RELEASE_RETIREMENT]..release_retirement_key(floor, &[]),
-            &|_| true, self.memory, |row| {
+            self.memory, |row| {
                 candidates.push(row);
                 Ok(candidates.len() < limit)
             }).await?;
@@ -238,7 +238,7 @@ impl<'a> Directory<'a> {
         if retired_keys.is_empty() { return Ok(None); }
         retired_keys.sort_unstable();
         let edits = retired_keys.into_iter().map(Edit::Delete).collect();
-        let ledger = rtdb_cow_tree::apply(self.pages, Some(ledger), edits, &NoSummary, self.memory).await?;
+        let ledger = rtdb_cow_tree::apply(self.pages, Some(ledger), edits, self.memory).await?;
         Ok(Some(StagingRootEdit::new(root.clone(), root.clone().with_releases(ledger))))
     }
 
@@ -432,8 +432,8 @@ impl<'a> Directory<'a> {
     async fn edit(
         &self, root: &StagingRoot, edits: Vec<Edit>, custody_edits: Vec<Edit>, charge: u64, releases: Option<RootRef>,
     ) -> Result<StagingRootEdit> {
-        let directory = rtdb_cow_tree::apply(self.pages, root.directory(), edits, &NoSummary, self.memory).await?;
-        let custody = rtdb_cow_tree::apply(self.pages, root.unit_custody(), custody_edits, &NoSummary, self.memory).await?;
+        let directory = rtdb_cow_tree::apply(self.pages, root.directory(), edits, self.memory).await?;
+        let custody = rtdb_cow_tree::apply(self.pages, root.unit_custody(), custody_edits, self.memory).await?;
         let next = StagingRoot::new(directory, charge, releases, custody)?;
         Ok(StagingRootEdit::new(root.clone(), next))
     }

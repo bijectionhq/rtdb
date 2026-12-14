@@ -48,7 +48,7 @@ impl RowDeadlineIndex<'_> {
     async fn first_armed_due(&self, root: &RootRef, place: &ReactionDebtSelection) -> Result<Option<i64>> {
         let prefix = due_prefix(place);
         let mut first = None;
-        rtdb_cow_tree::visit(&self.pages, root, prefix_keys(prefix.clone()), &|_| true, self.memory, |row| {
+        rtdb_cow_tree::visit(&self.pages, root, prefix_keys(prefix.clone()), self.memory, |row| {
             let at = row.key.get(prefix.len()..prefix.len() + 8)
                 .and_then(|bytes| bytes.try_into().ok())
                 .map(u64::from_be_bytes)
@@ -109,7 +109,7 @@ impl RowDeadlineIndex<'_> {
     ) -> Result<BTreeMap<ReactionDebtSelection, ReactionDebtCounts>> {
         let mut counts = BTreeMap::new();
         let slots = RowRange { table: None, start: &[], end: None }.fired_keys();
-        rtdb_cow_tree::visit(&self.pages, root, slots, &|_| true, self.memory, |row| {
+        rtdb_cow_tree::visit(&self.pages, root, slots, self.memory, |row| {
             let (address, state): (RowAddress, Slots) = decode_envelope(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
             if row.key != row_prefix(&address) {
                 return Err(invalid("The deadline slot differs from its address"));

@@ -6,7 +6,7 @@ use rtdb_format::cow_page::{self, PageDescriptor, RootRef, Row};
 use rtdb_value::{error::{Anomaly, Result}, hash::Digest, unit_digest::{ProtectedUnits, UnitDigest}};
 use sha2::{Digest as _, Sha256};
 
-use rtdb_cow_tree::{AllocatedPageStore, Edit, NoSummary, PageReader};
+use rtdb_cow_tree::{AllocatedPageStore, Edit, PageReader};
 
 use super::{PartBody, StagingPartRef};
 
@@ -58,7 +58,7 @@ impl StagingPartRef {
         let edits = bytes.chunks(BODY_PAGE_BYTES).chain(bytes.is_empty().then_some(&[][..])).enumerate()
             .map(|(index, chunk)| Edit::Put(Row { key: (index as u64).to_be_bytes().to_vec(), value: chunk.to_vec() }))
             .collect();
-        let root = rtdb_cow_tree::apply(pages, None, edits, &NoSummary, memory).await?
+        let root = rtdb_cow_tree::apply(pages, None, edits, memory).await?
             .ok_or_else(|| invalid("A staged part has no body pages"))?;
         Ok(Self { body: PartBody::Tree(root), digest, body_bytes: bytes.len() as u64, units,
             unchanged_prefix: None, decision_fold_set: None, lease_until: None })
@@ -153,7 +153,7 @@ mod tests {
             let PartBody::Tree(root) = &reference.body else { panic!("clear staged body") };
             let trailing = rtdb_cow_tree::apply(&pages, Some(root), vec![Edit::Put(Row {
                 key: vec![255; 8], value: Vec::new(),
-            })], &NoSummary, &memory).await.unwrap().unwrap();
+            })], &memory).await.unwrap().unwrap();
             let changed = StagingPartRef { body: PartBody::Tree(trailing), ..reference };
             assert!(changed.open_body(&pages, &memory).await.is_err());
         }
