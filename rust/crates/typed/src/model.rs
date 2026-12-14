@@ -95,7 +95,7 @@ macro_rules! total_float {
         impl Ord for $name {
             fn cmp(&self, other: &Self) -> Ordering {
                 // Widening f32 preserves finite order and signed zero. NaN payloads do not participate.
-                rtdb_value::value::float_order(f64::from(self.0), f64::from(other.0))
+                rtdb_value::float_order::cmp_f64(f64::from(self.0), f64::from(other.0))
             }
         }
 
@@ -129,7 +129,7 @@ mod float_tests {
             f64::from_bits(0xfff0_0000_0000_0001), f64::from_bits(0x7ff8_0000_0000_1234)];
         for left in values.map(F64) {
             for right in values.map(F64) {
-                assert_eq!(left.cmp(&right), rtdb_value::value::float_order(left.0, right.0));
+                assert_eq!(left.cmp(&right), rtdb_value::float_order::cmp_f64(left.0, right.0));
                 assert_eq!(left == right, left.cmp(&right).is_eq());
                 if left == right {
                     assert_eq!(hashes.hash_one(left), hashes.hash_one(right));
@@ -141,7 +141,7 @@ mod float_tests {
             f32::from_bits(0xff80_0001), f32::from_bits(0x7fc0_1234)];
         for left in values.map(F32) {
             for right in values.map(F32) {
-                assert_eq!(left.cmp(&right), rtdb_value::value::float_order(f64::from(left.0), f64::from(right.0)));
+                assert_eq!(left.cmp(&right), rtdb_value::float_order::cmp_f64(f64::from(left.0), f64::from(right.0)));
                 assert_eq!(left == right, left.cmp(&right).is_eq());
                 if left == right {
                     assert_eq!(hashes.hash_one(left), hashes.hash_one(right));

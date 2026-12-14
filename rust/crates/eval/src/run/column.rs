@@ -554,8 +554,8 @@ impl ProgramRun<'_> {
             return self.eval_unary(op, bound, &value, ctx).map(BatchValue::Scalar);
         }
         let len = mask.len();
-        match op {
-            UnaryOp::IsNull | UnaryOp::IsNotNull | UnaryOp::IsUnknown => {
+        match (op, bound.and_then(|bound| bound.column)) {
+            (UnaryOp::IsNull | UnaryOp::IsNotNull | UnaryOp::IsUnknown, _) => {
                 let _scratch = bitmap_scratch(len, ctx)?;
                 let present = input.present(len);
                 let bits = if op == UnaryOp::IsNotNull {
@@ -565,7 +565,7 @@ impl ProgramRun<'_> {
                 };
                 boolean_result(BooleanArray::new(bits, None), ctx)
             }
-            UnaryOp::Not => {
+            (UnaryOp::Not, _) => {
                 let _scratch = bitmap_scratch(len, ctx)?;
                 let input = input.boolean(len, ctx, "NOT requires a boolean operand")?;
                 boolean_result(
@@ -573,13 +573,12 @@ impl ProgramRun<'_> {
                     ctx,
                 )
             }
-            UnaryOp::IsTrue | UnaryOp::IsFalse | UnaryOp::Negate
-                if let Some(handle) = bound.and_then(|bound| bound.column)
-                    && !input.is_polymorphic() =>
+            (UnaryOp::IsTrue | UnaryOp::IsFalse | UnaryOp::Negate, Some(handle))
+                if !input.is_polymorphic() =>
             {
                 self.invoke_kernel(&ComputeDispatch::Single(handle), &[input], ty, len, ctx)
             }
-            UnaryOp::IsTrue | UnaryOp::IsFalse | UnaryOp::Negate | UnaryOp::BitNot => {
+            (UnaryOp::IsTrue | UnaryOp::IsFalse | UnaryOp::Negate | UnaryOp::BitNot, _) => {
                 evaluate_rows(ty, len, ctx, |row| {
                     self.eval_unary(op, bound, &input.read(row)?, ctx)
                 })
