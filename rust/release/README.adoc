@@ -56,7 +56,9 @@ Download the release's zip, check it against its `.sha256`, and pass its path as
 
 `capabilities.json` declares what this source revision implements for a Store client: `{"api": "rtdb.adapter.v1", "features": [...]}`, the features sorted, unique and named `<area>.<feature>` in lowercase letters, digits and hyphens.
 `build.py` stamps it, canonical (keys sorted, no insignificant whitespace), as the node image's `io.rtdb.capabilities` label, records it in the image's `build.json` and `package.json`, and refuses an image whose label differs from the file at the archived revision.
-The commit that lands or removes a capability edits `capabilities.json` in the same commit; a consumer checks that its required features are a subset of the label.
+Insert new capabilities in lexicographic order and remove retired capabilities in the commit that changes them.
+The release check `test_the_checked_in_capabilities_are_well_formed` validates the list before packaging.
+A consumer checks that its required features are a subset of the label.
 A feature name is a semantic contract.
 Any change to its meaning ships under a new name, even if the protobuf stays the same.
 Removing a feature removes its name.
