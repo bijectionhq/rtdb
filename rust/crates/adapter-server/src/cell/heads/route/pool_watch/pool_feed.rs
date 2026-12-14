@@ -144,7 +144,8 @@ impl PoolWatch {
 
 fn feed_end_refusal(end: FeedEnd) -> Option<Reason> {
     Some(match end {
-        end @ (FeedEnd::NotInScope | FeedEnd::MalformedRequest) => reason_for_anomaly(&end.into_anomaly()),
+        FeedEnd::NotInScope => Reason::Forbidden(Empty {}),
+        end @ FeedEnd::MalformedRequest => reason_for_anomaly(&end.into_anomaly()),
         FeedEnd::Unavailable { .. } => Reason::Unavailable(Empty {}),
         FeedEnd::Corrupted | FeedEnd::MalformedFrame { .. } => incomplete(),
         FeedEnd::Cancelled => return None,
@@ -155,6 +156,12 @@ fn feed_end_refusal(end: FeedEnd) -> Option<Reason> {
 #[test]
 fn a_malformed_keeper_request_ends_the_pool_watch_with_an_internal_refusal() {
     assert_eq!(feed_end_refusal(FeedEnd::MalformedRequest), Some(Reason::Internal(Empty {})));
+}
+
+#[cfg(test)]
+#[test]
+fn a_keeper_scope_denial_ends_the_pool_watch_with_a_forbidden_refusal() {
+    assert_eq!(feed_end_refusal(FeedEnd::NotInScope), Some(Reason::Forbidden(Empty {})));
 }
 
 /// Where one wire page of a feed subscription goes, and the state its delivery updates.

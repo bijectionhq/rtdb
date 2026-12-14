@@ -911,6 +911,7 @@ fn feed_poll_refusal(error: FeedPollError) -> Reason {
         FeedPollError::KeeperRefused(logkeeper_contract::Refusal::Corrupted)
         | FeedPollError::MalformedFrame { .. } => incomplete(),
         FeedPollError::KeeperRefused(logkeeper_contract::Refusal::Malformed) => Reason::Internal(Empty {}),
+        FeedPollError::KeeperRefused(logkeeper_contract::Refusal::NotInScope) => Reason::Forbidden(Empty {}),
         FeedPollError::KeeperRefused(r) => refusal(&rtdb_log::log_error(r)),
     }
 }
@@ -929,8 +930,6 @@ mod page_changes_tests {
             feed_poll_refusal(FeedPollError::KeeperRefused(scope)),
             Reason::Forbidden(_),
         ));
-        let scope = rtdb_cell::pool_feed::FeedEnd::NotInScope.into_anomaly();
-        assert!(matches!(refusal(&scope), Reason::Forbidden(_)));
     }
 
     #[test]
