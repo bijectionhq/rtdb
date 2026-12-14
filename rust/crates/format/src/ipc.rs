@@ -4,6 +4,7 @@ use rtdb_value::error::Anomaly;
 
 pub mod admission;
 mod canonical;
+pub mod copy_input;
 pub mod copy_stream;
 mod decoded_schema;
 mod event_projection;

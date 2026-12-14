@@ -1,10 +1,11 @@
 use std::fs::File;
-use std::io::{Cursor, Read, Seek, SeekFrom, Write};
+use std::io::{Cursor, Seek, SeekFrom, Write};
 use std::sync::Arc;
 use arrow_array::RecordBatch;
 use bytes::Bytes;
 use rtdb_columnar::{DeclaredSchema, FundedBatch};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_format::ipc::copy_input::{CopyInputError, file_decoder_bound, stream_decoder_bound};
 use rtdb_format::ipc::copy_stream::{COPY_STREAM_END, CopyStreamEncoder, CopyStreamMessage};
 use rtdb_session::session::Session;
 use rtdb_session::host::SessionHost;
@@ -302,10 +303,10 @@ impl CopyInput {
                 if autocommit || !extended {
                     let mut cursor = Cursor::new(retained.as_ref());
                     let admission = if is_file {
-                        arrow_file_allocation(&mut cursor, length, memory)
+                        file_decoder_bound(&mut cursor, length, memory)
                     } else {
-                        arrow_stream_allocation(&mut cursor, length, memory, None)
-                    }.and_then(|bound| memory.reserve(bound));
+                        stream_decoder_bound(&mut cursor, length, memory, |_, _, _| {})
+                    }.map_err(copy_preflight_error).and_then(|bound| memory.reserve(bound));
                     match admission {
                         Ok(decoder) => {
                             // Explicit transactions can retain decoded batches after COPY releases its input scratch.
@@ -340,10 +341,12 @@ impl CopyInput {
         let mut headers = StreamHeaders::default();
         let spooled_length = file.metadata().map_err(io_error)?.len();
         let bound = if is_file {
-            arrow_file_allocation(&mut file, spooled_length, memory)?
+            file_decoder_bound(&mut file, spooled_length, memory)
         } else {
-            arrow_stream_allocation(&mut file, spooled_length, memory, Some(&mut headers))?
-        };
+            stream_decoder_bound(&mut file, spooled_length, memory, |offset, prefix, metadata| {
+                headers.retain(offset, prefix, metadata);
+            })
+        }.map_err(copy_preflight_error)?;
         let decoder = memory.reserve(bound)?;
         file.seek(SeekFrom::Start(0)).map_err(io_error)?;
         #[cfg(unix)]
@@ -390,96 +393,14 @@ fn spill(prefix: &[u8], bytes: &[u8]) -> Result<File> {
     Ok(file)
 }
 
-fn arrow_file_allocation(file: &mut (impl Read + Seek), length: u64, memory: &Arc<MemoryBudget>) -> Result<usize> {
-    let mut permanent = 65_536usize; let mut record = 0usize;
-    if length < 10 { return Err(protocol("Arrow file has no footer")); }
-    file.seek(SeekFrom::End(-10)).map_err(io_error)?; let mut tail = [0; 10]; file.read_exact(&mut tail).map_err(io_error)?;
-    let size = arrow_ipc::reader::read_footer_length(tail).map_err(io_error)?;
-    let start = length.checked_sub(size as u64 + 10).ok_or_else(|| protocol("Arrow footer exceeds file"))?;
-    let _footer = memory.reserve(size.checked_mul(64).and_then(|n| n.checked_add(65_536)).ok_or_else(|| protocol("Arrow footer allocation overflow"))?)?;
-    let mut bytes = vec![0; size]; file.seek(SeekFrom::Start(start)).map_err(io_error)?; file.read_exact(&mut bytes).map_err(io_error)?;
-    let footer = arrow_ipc::root_as_footer(&bytes).map_err(io_error)?; permanent = add(permanent, size.checked_mul(64).ok_or_else(|| protocol("Arrow footer overflow"))?)?;
-    rtdb_format::ipc::validate_decimal_metadata(footer.schema().ok_or_else(|| protocol("Arrow footer has no schema"))?)?;
-    for (dictionary, blocks) in [(true, footer.dictionaries()), (false, footer.recordBatches())] {
-        if let Some(blocks) = blocks {
-            for block in blocks {
-                let offset = u64::try_from(block.offset()).map_err(io_error)?;
-                file.seek(SeekFrom::Start(offset)).map_err(io_error)?;
-                let (bound, end, _) = message_allocation(file, start, memory, None)?
-                    .ok_or_else(|| protocol("Missing Arrow file message"))?;
-                if end > start { return Err(protocol("Arrow block exceeds footer")); }
-                if dictionary { permanent = add(permanent, bound)?; } else { record = record.max(bound); }
-            }
-        }
+fn copy_preflight_error(error: CopyInputError) -> Anomaly {
+    match error {
+        CopyInputError::Framing(message) => protocol(message),
+        CopyInputError::Read(message) => io_error(message),
+        CopyInputError::Admission(error) => error,
     }
-    add(permanent, record)
 }
 
-fn arrow_stream_allocation(
-    reader: &mut (impl Read + Seek), length: u64, memory: &Arc<MemoryBudget>, mut headers: Option<&mut StreamHeaders>,
-) -> Result<usize> {
-    let mut permanent = 65_536usize;
-    let mut record = 0usize;
-    reader.seek(SeekFrom::Start(0)).map_err(io_error)?;
-    while let Some((bound, _, dictionary)) = message_allocation(reader, length, memory, headers.as_deref_mut())? {
-        if dictionary { permanent = add(permanent, bound)?; } else { record = record.max(bound); }
-    }
-    add(permanent, record)
-}
-
-fn message_allocation(
-    reader: &mut (impl Read + Seek), end: u64, memory: &Arc<MemoryBudget>, headers: Option<&mut StreamHeaders>,
-) -> Result<Option<(usize, u64, bool)>> {
-    let offset = reader.stream_position().map_err(io_error)?;
-    if offset == end { return Ok(None); }
-    let mut prefix = [0; 8];
-    reader.read_exact(&mut prefix[..4]).map_err(io_error)?;
-    let mut length = i32::from_le_bytes(prefix[..4].try_into().unwrap());
-    let prefix = if length == -1 {
-        reader.read_exact(&mut prefix[4..]).map_err(io_error)?;
-        length = i32::from_le_bytes(prefix[4..].try_into().unwrap());
-        &prefix[..]
-    } else {
-        &prefix[..4]
-    };
-    if length == 0 {
-        if let Some(headers) = headers { headers.retain(offset, prefix, &[]); }
-        return Ok(None);
-    }
-    let length = usize::try_from(length).map_err(io_error)?;
-    let _metadata = memory.reserve(length.checked_mul(64).and_then(|n| n.checked_add(8192)).ok_or_else(|| protocol("IPC metadata allocation overflow"))?)?;
-    let mut metadata = vec![0; length]; reader.read_exact(&mut metadata).map_err(io_error)?;
-    let message = arrow_ipc::root_as_message(&metadata).map_err(io_error)?;
-    if let Some(schema) = message.header_as_schema() { rtdb_format::ipc::validate_decimal_metadata(schema)?; }
-    let body = reader.stream_position().map_err(io_error)?; let body_length = u64::try_from(message.bodyLength()).map_err(io_error)?; let next = body.checked_add(body_length).filter(|next| *next <= end).ok_or_else(|| protocol("IPC body exceeds file"))?;
-    let dictionary = message.header_as_record_batch().is_none();
-    let batch = message.header_as_record_batch().or_else(|| message.header_as_dictionary_batch().and_then(|dictionary| dictionary.data()));
-    let mut bound = add(length.checked_mul(64).ok_or_else(|| protocol("IPC metadata allocation overflow"))?, usize::try_from(body_length).map_err(io_error)?.checked_mul(4).ok_or_else(|| protocol("IPC body allocation overflow"))?)?;
-    if let Some(batch) = batch {
-        if !dictionary && batch.compression().is_none()
-            && let Ok(descriptors) = rtdb_format::ipc::record_batch_descriptor_bound(batch)
-        {
-            bound = add(bound, descriptors)?;
-        } else if let Some(nodes) = batch.nodes() {
-            for node in nodes {
-                let rows = usize::try_from(node.length()).map_err(io_error)?;
-                let descriptors = rows.checked_add(1).and_then(|n| n.checked_mul(4096))
-                    .ok_or_else(|| protocol("IPC node allocation overflow"))?;
-                bound = add(bound, descriptors)?;
-            }
-        }
-        if let Some(buffers) = batch.buffers() { for buffer in buffers {
-            let start = u64::try_from(buffer.offset()).map_err(io_error)?; let size = u64::try_from(buffer.length()).map_err(io_error)?;
-            if start.checked_add(size).is_none_or(|end| end > body_length) { return Err(protocol("Arrow buffer exceeds IPC body")); }
-            let decoded = if batch.compression().is_some() && size != 0 { if size < 8 { return Err(protocol("Compressed Arrow buffer has no length")); } reader.seek(SeekFrom::Start(body + start)).map_err(io_error)?; let mut value = [0; 8]; reader.read_exact(&mut value).map_err(io_error)?; let value = i64::from_le_bytes(value); if value == -1 { size - 8 } else { u64::try_from(value).map_err(io_error)? } } else { size };
-            bound = add(bound, usize::try_from(decoded).map_err(io_error)?.checked_mul(4).and_then(|n| n.checked_add(512)).ok_or_else(|| protocol("Arrow decompression allocation overflow"))?)?;
-        } }
-    }
-    reader.seek(SeekFrom::Start(next)).map_err(io_error)?;
-    if let Some(headers) = headers { headers.retain(offset, prefix, &metadata); }
-    Ok(Some((bound, next, dictionary)))
-}
-fn add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(|| protocol("COPY allocation overflow")) }
 fn io_error(error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::COPY_INPUT, error.to_string()) }
 
 #[cfg(test)]
@@ -487,10 +408,11 @@ mod tests {
     use super::{
         COPY_STREAM_END, COPY_CHUNK_BYTES, COPY_INPUT_SCRATCH_BYTES, COPY_RETAINED_STREAM_BYTES,
         CopyStreamEncoder, CopyFormat, CopyInput, CopyStorage, Cursor, Frame, MemoryBudget,
-        Read, RecordBatch, Seek, SeekFrom, StreamHeaders, Write, Writer,
-        arrow_file_allocation, arrow_output_error, arrow_stream_allocation, copy_output_size, send_copy_arrow,
+        RecordBatch, Seek, SeekFrom, StreamHeaders, Write, Writer,
+        arrow_output_error, copy_output_size, file_decoder_bound, send_copy_arrow, stream_decoder_bound,
     };
     use rtdb_value::value::Value;
+    use std::io::Read;
     use std::sync::Arc;
     use tempfile::NamedTempFile;
 
@@ -528,7 +450,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20); let mut file = NamedTempFile::new().unwrap();
         file.write_all(&(-1i32).to_le_bytes()).unwrap(); file.write_all(&i32::MAX.to_le_bytes()).unwrap();
         let mut input = file.reopen().unwrap();
-        assert!(arrow_stream_allocation(&mut input, 8, &memory, Some(&mut StreamHeaders::default())).is_err());
+        assert!(stream_decoder_bound(&mut input, 8, &memory, |_, _, _| {}).is_err());
         assert_eq!(memory.used_bytes(), 0);
     }
     #[test]
@@ -544,8 +466,10 @@ mod tests {
                 let mut file = NamedTempFile::new().unwrap(); file.write_all(&bytes).unwrap();
                 let mut input = file.reopen().unwrap();
                 let mut headers = StreamHeaders::default();
-                let bound = if is_file { arrow_file_allocation(&mut input, bytes.len() as u64, &memory) }
-                    else { arrow_stream_allocation(&mut input, bytes.len() as u64, &memory, Some(&mut headers)) }.unwrap();
+                let bound = if is_file { file_decoder_bound(&mut input, bytes.len() as u64, &memory) }
+                    else { stream_decoder_bound(&mut input, bytes.len() as u64, &memory, |offset, prefix, metadata| {
+                        headers.retain(offset, prefix, metadata);
+                    }) }.unwrap();
                 let reservation = memory.reserve(bound).unwrap(); input.seek(SeekFrom::Start(0)).unwrap();
                 let page = if is_file { rtdb_format::ipc::ArrowFile::from_reader(input, None).unwrap().next().unwrap().unwrap() }
                     else { rtdb_format::ipc::ArrowStream::from_reader(headers.replay(input), None).unwrap().next().unwrap().unwrap() };
@@ -661,7 +585,7 @@ mod tests {
         let payload = vec![42; COPY_INPUT_SCRATCH_BYTES];
         let batch = RecordBatch::try_from_iter([("payload", Arc::new(BinaryArray::from(vec![Some(payload.as_slice())])) as ArrayRef)]).unwrap();
         let bytes = rtdb_format::ipc::write_stream(batch.schema_ref(), &[batch.clone(), batch.clone()]).unwrap();
-        let bound = arrow_stream_allocation(&mut Cursor::new(&bytes), bytes.len() as u64, &memory, None).unwrap();
+        let bound = stream_decoder_bound(&mut Cursor::new(&bytes), bytes.len() as u64, &memory, |_, _, _| {}).unwrap();
 
         for pressure in [None, Some("append"), Some("preflight")] {
             let table = rtdb_value::id::TableRef::new("public", "docs");
@@ -777,6 +701,80 @@ mod tests {
         let error = copy.arrow_reader(&memory, true).err().unwrap();
         assert_eq!(error, super::protocol("IPC body exceeds file"));
         assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn copy_preflight_reserves_the_largest_record_before_opening_a_spooled_reader() {
+        use arrow_array::{ArrayRef, BinaryArray};
+        use arrow_ipc::writer::StreamWriter;
+        use rtdb_value::error::{BusyKind, Kind};
+
+        let payload = vec![42; 8 << 20];
+        let first = RecordBatch::try_from_iter([(
+            "payload",
+            Arc::new(BinaryArray::from(vec![Some(&b"first"[..])])) as ArrayRef,
+        )]).unwrap();
+        let last = RecordBatch::try_new(
+            Arc::clone(first.schema_ref()),
+            vec![Arc::new(BinaryArray::from(vec![Some(payload.as_slice())]))],
+        ).unwrap();
+        let mut writer = StreamWriter::try_new(Vec::new(), first.schema_ref()).unwrap();
+        writer.write(&first).unwrap();
+        writer.write(&last).unwrap();
+        let bytes = writer.into_inner().unwrap();
+
+        for limit in [4 << 20, 128 << 20] {
+            let memory = MemoryBudget::new(limit);
+            let table = rtdb_value::id::TableRef::new("public", "docs");
+            let mut copy = CopyInput::new(table, CopyFormat::ArrowStream, &memory, bytes.len() as u64, true).unwrap();
+            append(&mut copy, &bytes).unwrap();
+            assert!(matches!(&copy.storage, CopyStorage::Spool(_)));
+            if limit == 4 << 20 {
+                let error = copy.arrow_reader(&memory, true).err().unwrap();
+                assert!(error.is(&Kind::Busy(BusyKind::ResourceExhausted)));
+                assert_eq!(crate::error::state(&error), "53000");
+            } else {
+                let mut reader = copy.arrow_reader(&memory, true).unwrap();
+                assert!(reader._decoder.bytes() >= (32 << 20) + (64 << 10));
+                assert_eq!(reader.batches.next().unwrap().unwrap(), first);
+                assert_eq!(reader.batches.next().unwrap().unwrap(), last);
+                assert!(reader.batches.next().is_none());
+            }
+            assert_eq!(memory.used_bytes(), 0);
+        }
+    }
+
+    #[test]
+    fn copy_preflight_leaves_utf8_validation_at_the_second_page_decode() {
+        use arrow_array::{ArrayRef, StringArray};
+        use arrow_ipc::writer::StreamWriter;
+
+        let batch = |text| RecordBatch::try_from_iter([(
+            "payload",
+            Arc::new(StringArray::from(vec![text])) as ArrayRef,
+        )]).unwrap();
+        let first = batch("first");
+        let last = batch("second-page-sentinel");
+        let mut writer = StreamWriter::try_new(Vec::new(), first.schema_ref()).unwrap();
+        writer.write(&first).unwrap();
+        writer.write(&last).unwrap();
+        let mut bytes = writer.into_inner().unwrap();
+        let sentinel = b"second-page-sentinel";
+        let payload = bytes.windows(sentinel.len()).position(|candidate| candidate == sentinel).unwrap();
+        bytes[payload] = 0xff;
+
+        for autocommit in [true, false] {
+            let memory = MemoryBudget::new(1 << 20);
+            let table = rtdb_value::id::TableRef::new("public", "docs");
+            let mut copy = CopyInput::new(table, CopyFormat::ArrowStream, &memory, bytes.len() as u64, autocommit).unwrap();
+            append(&mut copy, &bytes).unwrap();
+            let mut reader = copy.arrow_reader(&memory, autocommit).unwrap();
+            assert_eq!(reader.batches.next().unwrap().unwrap(), first);
+            assert!(reader.batches.next().unwrap().is_err());
+            assert!(reader.batches.next().is_none());
+            drop(reader);
+            assert_eq!(memory.used_bytes(), 0);
+        }
     }
 
     #[tokio::test]

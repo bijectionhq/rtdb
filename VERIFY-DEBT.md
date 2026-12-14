@@ -9,6 +9,10 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Standing items
 
+- pc-d24 COPY stream and file structural preflight.
+  Run `cargo test --locked -p rtdb-pgwire --lib copy::` and `cargo test --locked -p rtdb-format --lib arrow_stream_retries_interrupted_message_prefix_reads`.
+  Qualify the 8 MiB later-record pre-submit budget refusal, no-EOS and post-EOS behavior, bounded cache replay, truncation versus late UTF-8 failure and successful-prefix behavior through the pgwire session.
+
 - pc-d24 COPY stream output framing and shared IPC record encoding.
   Run `cargo test --locked -p rtdb-pgwire --lib copy_to_`, `cargo test --locked -p rtdb-format --lib ipc::`, and `cargo test --locked -p rtdb-grpc --lib arrow::`.
   Qualify the separate Flight and COPY dictionary profiles, independent Arrow IPC bytes, encoding refusal mapping, and memory retention through the live COPY output.

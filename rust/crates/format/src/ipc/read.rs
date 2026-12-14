@@ -882,13 +882,38 @@ fn stream_body_alignment(schema: &Schema) -> usize {
     if schema.fields().iter().any(|field| wide(field.data_type())) { std::mem::align_of::<u128>() } else { std::mem::align_of::<u64>() }
 }
 
+pub(super) struct MessagePrefix {
+    bytes: [u8; 8],
+    extent: usize,
+    pub metadata_length: i32,
+}
+
+impl MessagePrefix {
+    pub(super) fn bytes(&self) -> &[u8] { &self.bytes[..self.extent] }
+}
+
+pub(super) fn read_message_prefix(
+    reader: &mut (impl Read + ?Sized),
+    first_word: [u8; 4],
+) -> std::io::Result<MessagePrefix> {
+    let mut bytes = [0; 8];
+    bytes[..4].copy_from_slice(&first_word);
+    let mut metadata_length = i32::from_le_bytes(first_word);
+    let mut extent = 4;
+    if metadata_length == -1 {
+        reader.read_exact(&mut bytes[4..])?;
+        metadata_length = i32::from_le_bytes(bytes[4..].try_into().unwrap());
+        extent = 8;
+    }
+    Ok(MessagePrefix { bytes, extent, metadata_length })
+}
+
 fn read_message_header(reader: &mut (impl Read + ?Sized)) -> Result<Option<(Vec<u8>, usize, bool)>> {
     let Some(first) = (&mut *reader).bytes().next().transpose().map_err(invalid)? else { return Ok(None); };
-    let mut prefix = [0; 4];
-    prefix[0] = first;
-    reader.read_exact(&mut prefix[1..]).map_err(invalid)?;
-    let mut length = i32::from_le_bytes(prefix);
-    if length == -1 { reader.read_exact(&mut prefix).map_err(invalid)?; length = i32::from_le_bytes(prefix); }
+    let mut word = [0; 4];
+    word[0] = first;
+    reader.read_exact(&mut word[1..]).map_err(invalid)?;
+    let length = read_message_prefix(reader, word).map_err(invalid)?.metadata_length;
     if length == 0 { return Ok(None); }
     let mut metadata = vec![0; usize::try_from(length).map_err(invalid)?]; reader.read_exact(&mut metadata).map_err(invalid)?;
     let message = arrow_ipc::root_as_message(&metadata).map_err(invalid)?;

@@ -368,7 +368,7 @@ fn record_field_bound(mut bound: usize, batch: arrow_ipc::RecordBatch<'_>, field
 
 /// Bounds field descriptors and validity bitmap scratch for record decoding.
 /// The caller also reserves IPC buffer storage and any compression workspace.
-pub fn record_batch_descriptor_bound(batch: arrow_ipc::RecordBatch<'_>) -> Result<usize> {
+pub(super) fn record_batch_descriptor_bound(batch: arrow_ipc::RecordBatch<'_>) -> Result<usize> {
     record_field_bound(0, batch, arrow_descriptors)
 }
 
