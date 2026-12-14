@@ -1833,6 +1833,8 @@ message SubmitFrame {
     repeated RowDeadlineCancelled cancelled = 6;
     repeated AddResult condition_adds = 7;
     repeated BoundGroup fit_denials = 8;
+    // The selected request arm orders reactions as the batch's sole effect.
+    bool reaction_only = 9;
   }
   optional bytes database_id = 1;
   optional uint64 predecessor_position = 2;

@@ -10138,7 +10138,7 @@ class ShellTests(unittest.TestCase):
         condition = (
             "|| ((manifest.is_some() || submit.has_fence_writes() || !adapter.fences.is_empty()\n"
             "            || submit.binding_points().next().is_some() || adapter.custody_edep.is_some()\n"
-            "            || submit.fit_condition().is_some()\n"
+            "            || submit.fit_condition().is_some() || submit.has_reaction_edits()\n"
             "            || [adapter::Branch::Primary, adapter::Branch::Alternative].into_iter()\n"
             "                .flat_map(|branch| submit.selected_adds(branch)).any(|add| !add.bound_debits.is_empty())\n"
             "            || submit.all_ops().filter_map(adapter::Mutation::bound_debits).any(|debits| !debits.is_empty())\n"
@@ -10153,6 +10153,7 @@ class ShellTests(unittest.TestCase):
                 condition.replace("manifest.is_some() || ", ""),
                 condition.replace(" || submit.binding_points().next().is_some()", ""),
                 condition.replace(" || adapter.custody_edep.is_some()", ""),
+                condition.replace(" || submit.has_reaction_edits()", ""),
                 condition.replace(" | adapter::Mutation::SettleOwnerCounter(_)", ""),
                 condition.replace("!debits.is_empty()", "debits.is_empty()"),
                 condition.replace("!add.bound_debits.is_empty()", "add.bound_debits.is_empty()"),

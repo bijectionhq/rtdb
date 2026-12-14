@@ -46,7 +46,7 @@ pub(in crate::transact) fn check_record(
         })
         || ((manifest.is_some() || submit.has_fence_writes() || !adapter.fences.is_empty()
             || submit.binding_points().next().is_some() || adapter.custody_edep.is_some()
-            || submit.fit_condition().is_some()
+            || submit.fit_condition().is_some() || submit.has_reaction_edits()
             || [adapter::Branch::Primary, adapter::Branch::Alternative].into_iter()
                 .flat_map(|branch| submit.selected_adds(branch)).any(|add| !add.bound_debits.is_empty())
             || submit.all_ops().filter_map(adapter::Mutation::bound_debits).any(|debits| !debits.is_empty())
@@ -104,10 +104,8 @@ pub(in crate::transact) fn check_record(
                 return Err(invalid_record());
             }
             let page = submit.sweep_entries();
-            let ops = match branch {
-                adapter::Branch::Primary => submit.ops.as_slice(),
-                adapter::Branch::Alternative => &submit.alternative.as_ref().ok_or_else(invalid_record)?.on_false,
-            };
+            let ops = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
+            frame.check_reaction_order(ops)?;
             check_binding_writes(ops, writes, &tx.effects, receipt.basis.version(), view, runtime, partial,
                 tx.kept_owner.filter(|_| partial))?;
             let operations = super::super::fences::selected_fence_operations(ops);

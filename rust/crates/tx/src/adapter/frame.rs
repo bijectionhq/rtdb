@@ -24,6 +24,7 @@ pub struct SubmitFrame {
     fences: Option<Vec<rtdb_typed::fence::FenceState>>,
     outcome: BatchOutcome,
     reclaimed_bounds: Vec<Write>,
+    reaction_only: bool,
 }
 
 impl SubmitFrame {
@@ -42,6 +43,7 @@ impl SubmitFrame {
             fences: None,
             reclaimed_bounds: batch.reclaimed_bounds().to_vec(),
             outcome: batch.into_outcome(),
+            reaction_only: false,
         }
     }
 
@@ -56,6 +58,23 @@ impl SubmitFrame {
 
     pub(crate) fn set_metadata_digest(&mut self, digest: Option<Digest>) {
         self.metadata_digest = digest;
+    }
+
+    pub(crate) fn bind_reaction_order(&mut self, ops: &[rtdb_typed::submit::Mutation]) {
+        self.reaction_only = self.needs_reaction_order() && orders_reactions(ops);
+    }
+
+    pub(crate) fn check_reaction_order(&self, ops: &[rtdb_typed::submit::Mutation]) -> Result<()> {
+        if self.reaction_only != (self.needs_reaction_order() && orders_reactions(ops)) {
+            return Err(invalid_frame());
+        }
+        Ok(())
+    }
+
+    fn needs_reaction_order(&self) -> bool {
+        self.publication_manifest.is_none() && self.metadata_digest.is_none() && self.fences.is_none()
+            && matches!(&self.outcome, BatchOutcome::Writes { writes, adds, row_deadlines, erasures, fit_denials, .. }
+                if writes.is_empty() && adds.is_empty() && row_deadlines.is_empty() && erasures.is_empty() && fit_denials.is_empty())
     }
 
     pub(crate) fn set_time_assignment(&mut self, time: crate::transact::GrantedTime) {
@@ -91,6 +110,7 @@ impl SubmitFrame {
             time_assignment: None,
             fences: None,
             reclaimed_bounds: Vec::new(),
+            reaction_only: false,
             fingerprint: super::ordered_fingerprint(submission, &submission.submit)
                 .map(|digest| submission.visibility.bind_submit_fingerprint(digest))
                 .map_err(|_| invalid_frame())?,
@@ -115,6 +135,7 @@ impl SubmitFrame {
                 row_deadlines: row_deadlines.iter().map(typed::row_deadline).collect(),
                 erasures: erasures.iter().map(|id| id.to_vec()).collect(),
                 cancelled: cancelled.iter().map(typed::row_deadline_cancelled).collect(),
+                reaction_only: self.reaction_only,
             }),
             BatchOutcome::Refused(Refusal::OutsideWindow(WindowSide::Early)) => refused(proto::TimeRefusal::OutsideEarly),
             BatchOutcome::Refused(Refusal::OutsideWindow(WindowSide::Late)) => refused(proto::TimeRefusal::OutsideLate),
@@ -196,8 +217,10 @@ impl SubmitFrame {
         {
             return Err(invalid_frame());
         }
+        let mut reaction_only = false;
         let outcome = match present(frame.outcome)? {
             Outcome::Writes(applied) => {
+                reaction_only = applied.reaction_only;
                 let branch = typed::branch_of(applied.branch).map_err(|_| invalid_frame())?;
                 let writes = applied.writes.into_iter().map(typed::write_of).collect::<Result<Vec<_>>>().map_err(|_| invalid_frame())?;
                 let adds = applied.adds.into_iter().map(typed::add_result_of).collect::<Result<Vec<_>>>().map_err(|_| invalid_frame())?;
@@ -213,11 +236,7 @@ impl SubmitFrame {
                     .map_err(|_| invalid_frame())?;
                 let addresses = cancelled.iter().map(|ended| (&ended.address.key, &ended.address.role))
                     .collect::<std::collections::BTreeSet<_>>();
-                if writes.is_empty() && (
-                    publication_manifest.is_none() && metadata_digest.is_none() && frame.fences.is_none()
-                        && row_deadlines.is_empty() && adds.is_empty() && erasures.is_empty() && fit_denials.is_empty()
-                    || adds.iter().any(|add| add.effective_delta != 0)
-                )
+                if writes.is_empty() && adds.iter().any(|add| add.effective_delta != 0)
                     || !fit_denials.is_empty() && branch != rtdb_typed::submit::Branch::Alternative
                     || adds.windows(2).any(|adds| adds[0].mutation_ordinal >= adds[1].mutation_ordinal)
                     || erasures.windows(2).any(|ids| ids[0] >= ids[1])
@@ -274,7 +293,7 @@ impl SubmitFrame {
         {
             return Err(invalid_frame());
         }
-        Ok(Self {
+        let opened = Self {
             predecessor,
             position: Version(position),
             time,
@@ -288,7 +307,12 @@ impl SubmitFrame {
             fences,
             outcome,
             reclaimed_bounds,
-        })
+            reaction_only,
+        };
+        if opened.needs_reaction_order() != reaction_only {
+            return Err(invalid_frame());
+        }
+        Ok(opened)
     }
 
     pub fn predecessor(&self) -> Head {
@@ -365,6 +389,10 @@ impl SubmitFrame {
     }
 }
 
+fn orders_reactions(ops: &[rtdb_typed::submit::Mutation]) -> bool {
+    ops.iter().any(|op| matches!(op, rtdb_typed::submit::Mutation::Reaction(_)))
+}
+
 /// A field the frame needs, refusing its absence.
 fn present<T>(field: Option<T>) -> Result<T> {
     field.ok_or_else(invalid_frame)
@@ -421,6 +449,7 @@ mod tests {
                 row_deadlines: Vec::new(),
                 erasures: Vec::new(),
                 cancelled: Vec::new(),
+                reaction_only: false,
             })),
             ..valid()
         }
@@ -448,6 +477,19 @@ mod tests {
         opened.check_metadata_digest(Some([7; 32])).unwrap();
         assert!(opened.check_metadata_digest(Some([8; 32])).is_err());
         assert!(opened.check_metadata_digest(None).is_err());
+    }
+
+    #[test]
+    fn a_reaction_only_submit_binds_its_selected_edit() {
+        use rtdb_typed::submit::{Mutation, reaction::ReactionMutation};
+
+        let mut frame = applied(Vec::new(), Vec::new());
+        let Some(proto::submit_frame::Outcome::Writes(writes)) = &mut frame.outcome else { unreachable!() };
+        writes.reaction_only = true;
+        let opened = SubmitFrame::decode(&frame.encode_to_vec()).unwrap();
+        let ops = [Mutation::Reaction(ReactionMutation::Withdraw(uuid::Uuid::from_u128(1)))];
+        opened.check_reaction_order(&ops).unwrap();
+        assert!(opened.check_reaction_order(&[]).is_err());
     }
 
     #[test]

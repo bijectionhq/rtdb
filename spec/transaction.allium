@@ -47,6 +47,8 @@
 -- A fence whose value differs or whose lineage is unconfirmed produces one refused receipt and no branch writes.
 -- An owner without the current open's enrollment confirmation returns a retryable refusal without allocating a receipt.
 -- The fence edit section folds an admitted mutation batch atomically at its ordered version.
+-- A successful Submit can order reaction edits without changing rows.
+-- Its frame records the reaction order and replay checks it against the selected request arm.
 -- Owners fold the same tenure fence edit at the home's version before later grants.
 -- A fence edit cannot install a generation below the local stamp floor, even if its authorization read preceded a lineage swap.
 -- A fence-only batch that changes nothing reads back its answer from the committed register and allocates no position.
