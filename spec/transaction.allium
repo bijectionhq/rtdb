@@ -612,6 +612,8 @@ entity TypedSubmit {
 -- Every page is covered by the serving writer binding and the request's delivery admission.
 -- Data.Publish takes the exact manifest, optional terminal part, optional common global expectations, and optional history-time window as decision inputs.
 -- Data.Abandon acknowledges the released stock for the exact manifest.
+-- An acknowledged staging release remains available throughout its retry window.
+-- History can retire an expired release once its disposition is strictly below the durable floor.
 -- Hosted single-log part admission accepts protected payloads under their staged allocation keys.
 -- Hosted part admission refuses a part that itself carries an erase.
 

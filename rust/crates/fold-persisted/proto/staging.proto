@@ -33,4 +33,6 @@ message StagingRootEdit {
   optional StagingRoot next = 2;
   optional sint64 decision_micros = 3;
   optional sint64 lease_cutoff_micros = 4;
+  // Timed decisions without a lease explicitly carry true.
+  optional bool unbounded_time = 5;
 }

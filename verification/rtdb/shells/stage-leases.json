@@ -81,6 +81,26 @@
       "require": {
         "leased Publish orders lapse at its assigned time before deciding": "(?s)if let Some\\(cutoff\\) = request\\.publication_live_until\\(\\) \\{\\s*let at = self\\.database\\.publication_decision_time\\(witnessed\\.upper\\(\\)\\)\\.await\\?;\\s*self\\.database\\.require_live_publication_time\\(at, cutoff\\)\\.await\\?;\\s*at"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/staging.rs"
+      ],
+      "require": {
+        "a leased edit records its cutoff independently of the unbounded marker": "lease_cutoff_micros: self\\.time\\.and_then\\(\\|time\\| time\\.lease_cutoff\\)\\.map\\(\\|cutoff\\| cutoff\\.0\\),\\s*unbounded_time: self\\.time\\.filter\\(\\|time\\| time\\.lease_cutoff\\.is_none\\(\\)\\)\\.map\\(\\|_\\| true\\)",
+        "replay requires a strict cutoff or an explicit unbounded decision when timed": "(?s)match \\(wire\\.decision_micros, wire\\.lease_cutoff_micros, wire\\.unbounded_time\\) \\{\\s*\\(Some\\(at\\), Some\\(cutoff\\), None\\) => edit\\.at_stage_decision\\(Timestamp\\(at\\), Some\\(Timestamp\\(cutoff\\)\\)\\),\\s*\\(Some\\(at\\), None, Some\\(true\\)\\) => edit\\.at_stage_decision\\(Timestamp\\(at\\), None\\),\\s*\\(None, None, None\\) => Ok\\(edit\\),\\s*_ => Err\\(invalid\\(\\)\\)"
+      },
+      "forbid": {
+        "a timed edit cannot replay with both cutoff and unbounded marker omitted": "\\(Some\\(\\w+\\),\\s*None,\\s*None\\)\\s*=>"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/publication.rs"
+      ],
+      "require": {
+        "Stage append refuses a leased edit without a cutoff": "if lease_until\\.is_some\\(\\) != lease_cutoff\\.is_some\\(\\) \\{\\s*return Err\\("
+      }
     }
   ]
 }

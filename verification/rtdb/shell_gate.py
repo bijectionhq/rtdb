@@ -9058,6 +9058,32 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_staged_renewal_refuses_an_omitted_cutoff(self):
+        self.check_rejected_replacements(
+            "stage-leases", "a leased edit records its cutoff independently of the unbounded marker",
+            "lease_cutoff_micros: self.time.and_then(|time| time.lease_cutoff).map(|cutoff| cutoff.0),",
+            ("lease_cutoff_micros: None,",),
+        )
+        self.check_rejected_replacements(
+            "stage-leases", "replay requires a strict cutoff or an explicit unbounded decision when timed",
+            "(Some(at), None, Some(true)) => edit.at_stage_decision(Timestamp(at), None),",
+            ("(Some(at), None, _) => edit.at_stage_decision(Timestamp(at), None),",),
+        )
+
+    def test_staging_release_retirement_preserves_the_floor_and_retry_window(self):
+        self.check_rejected_replacements(
+            "staged-publication", "staging release retirement scans a bounded prefix strictly below the History floor",
+            "release_retirement_key(floor, &[])", ("release_retirement_key(floor.saturating_add(1), &[])",),
+        )
+        self.check_rejected_replacements(
+            "staged-publication", "staging release retirement scans a bounded prefix strictly below the History floor",
+            "Ok(candidates.len() < limit)", ("Ok(true)",),
+        )
+        self.check_rejected_replacements(
+            "staged-publication", "retirement preserves a release retained under its retry window and deletes both exact ledger entries",
+            "Ok(()) => break,", ("Ok(()) => {},",),
+        )
+
     def test_control_writer_laws(self):
         for law, original, replacement in (
             ("An Unknown reseals the capability before a retry (R87 SL′)",

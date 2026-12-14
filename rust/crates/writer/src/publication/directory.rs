@@ -166,7 +166,7 @@ impl<'a> Directory<'a> {
         Ok((released, edit))
     }
 
-    /// The current branch's newest matching release. Expired facts stay as tombstones.
+    /// The current branch's newest matching release.
     pub(crate) async fn release_for(
         &self, head: &DbHead, id: &PublicationId, slot: ReleaseSlot, retention: std::time::Duration,
     ) -> Result<Option<StagingRelease>> {
@@ -198,10 +198,61 @@ impl<'a> Directory<'a> {
     async fn record_releases(
         &self, root: &StagingRoot, records: impl IntoIterator<Item = (Vec<u8>, StagingRelease)>,
     ) -> Result<Option<RootRef>> {
-        let edits = records.into_iter().map(|(key, release)| {
-            Edit::Put(Row { key: release_key(&key, release), value: release.encode() })
+        let edits = records.into_iter().flat_map(|(key, release)| {
+            let key = release_key(&key, release);
+            [
+                Edit::Put(Row { key: release_retirement_key(release.position, &key), value: Vec::new() }),
+                Edit::Put(Row { key, value: release.encode() }),
+            ]
         }).collect();
         cow_tree::apply(self.pages, root.release_ledger(), edits, &NoSummary, self.memory).await
+    }
+
+    /// Retires a bounded prefix strictly below the durable History floor.
+    /// A release still inside its retry window stops retirement at its position.
+    pub(crate) async fn retire_releases_before(
+        &self, head: &DbHead, floor: u64, retention: std::time::Duration, limit: usize,
+    ) -> Result<Option<StagingRootEdit>> {
+        let root = head.staging_root();
+        let Some(ledger) = root.release_ledger() else { return Ok(None); };
+        if limit == 0 { return Ok(None); }
+        let mut candidates = Vec::new();
+        cow_tree::visit(self.pages, ledger, vec![RELEASE_RETIREMENT]..release_retirement_key(floor, &[]),
+            &|_| true, self.memory, |row| {
+                candidates.push(row);
+                Ok(candidates.len() < limit)
+            }).await?;
+        let mut edits = Vec::new();
+        for row in candidates {
+            let (primary, release) = self.retirement_release(ledger, &row).await?;
+            match rtdb_tx::transact::require_retained_staging_release(release, retention, head.witnessed_lo()) {
+                Ok(()) => break,
+                Err(error) if error.kind == Kind::NotFound(rtdb_value::error::NotFoundKind::KeyExpired) => {}
+                Err(error) => return Err(error),
+            }
+            edits.push(Edit::Delete(primary));
+            edits.push(Edit::Delete(row.key));
+        }
+        if edits.is_empty() { return Ok(None); }
+        let ledger = cow_tree::apply(self.pages, Some(ledger), edits, &NoSummary, self.memory).await?;
+        Ok(Some(StagingRootEdit::new(root.clone(), root.clone().with_releases(ledger))))
+    }
+
+    async fn retirement_release(&self, ledger: &RootRef, index: &Row) -> Result<(Vec<u8>, StagingRelease)> {
+        let invalid_address = || invalid("A staging release retirement address does not match its release");
+        let primary = index.key.get(9..).ok_or_else(invalid_address)?;
+        let key = primary.get(1..33).ok_or_else(invalid_address)?;
+        let mut end = primary.to_vec();
+        end.push(0);
+        let rows = cow_tree::scan(self.pages, ledger, primary.to_vec()..end, self.memory).await?;
+        let [row] = rows.as_slice() else { return Err(invalid_address()); };
+        let release = StagingRelease::decode(&row.value)?;
+        if !index.value.is_empty() || row.key != release_key(key, release)
+            || index.key != release_retirement_key(release.position, primary)
+        {
+            return Err(invalid_address());
+        }
+        Ok((row.key.clone(), release))
     }
 
     async fn remove(
@@ -474,6 +525,16 @@ fn release_key(key: &[u8], release: StagingRelease) -> Vec<u8> {
     key
 }
 
+const RELEASE_RETIREMENT: u8 = 2;
+
+fn release_retirement_key(position: u64, primary: &[u8]) -> Vec<u8> {
+    let mut key = Vec::with_capacity(9 + primary.len());
+    key.push(RELEASE_RETIREMENT);
+    key.extend_from_slice(&position.to_be_bytes());
+    key.extend_from_slice(primary);
+    key
+}
+
 fn keyed_range(key: &[u8]) -> Range<Vec<u8>> {
     let mut start = key.to_vec();
     start.push(0);
@@ -534,6 +595,58 @@ mod tests {
         let edit = StagingRootEdit::new(StagingRoot::EMPTY, root.clone());
         let section = rtdb_value::schema::Framed::encode(&edit).unwrap().into_untyped();
         DbHead::genesis([1; 16]).fold_control(&section, 8).unwrap()
+    }
+
+    #[tokio::test]
+    async fn staging_release_retirement_is_bounded_and_stops_before_the_history_floor() {
+        let pages = PackedPageStore::default();
+        let memory = MemoryBudget::new(1 << 20);
+        let directory = Directory::new(&pages, &memory);
+        let releases = [1u8, 2, 3, 4].map(|position| {
+            let id = PublicationId { database: LogId([1; 16]), principal: [1; 32], key: vec![position; 16] };
+            let key = publication::receipt_key(&id.principal, &id.key);
+            let release = release_fact([position; 32], 10, u64::from(position),
+                Timestamp(i64::from(position) * 10), StagingDisposition::Abandoned).unwrap();
+            (key, release)
+        });
+        let root = StagingRoot::EMPTY.with_releases(directory.record_releases(&StagingRoot::EMPTY, releases.clone()).await.unwrap());
+        let retention = std::time::Duration::from_micros(10);
+
+        let lookup = |position: usize| {
+            let (key, release) = &releases[position - 1];
+            let primary = release_key(key, *release);
+            (primary.clone(), release_retirement_key(release.position, &primary))
+        };
+        let check = |root: StagingRoot, remaining: Vec<usize>| {
+            let pages = &pages;
+            let memory = &memory;
+            async move {
+                let ledger = root.release_ledger().unwrap();
+                let rows = cow_tree::scan(pages, ledger, vec![0]..vec![RELEASE_RETIREMENT + 1], memory).await.unwrap();
+                let actual = rows.into_iter().map(|row| row.key).collect::<BTreeSet<_>>();
+                let expected: BTreeSet<_> = remaining.into_iter().flat_map(|position| {
+                    let (primary, index) = lookup(position);
+                    [primary, index]
+                }).collect();
+                assert_eq!(actual, expected);
+            }
+        };
+
+        let head = with_staging(&root).witnessed(Timestamp(35));
+        let first = directory.retire_releases_before(&head, 4, retention, 1).await.unwrap().unwrap();
+        let first = first.apply(&root).unwrap();
+        check(first.clone(), vec![2, 3, 4]).await;
+        let head = with_staging(&first).witnessed(Timestamp(35));
+        let second = directory.retire_releases_before(&head, 4, retention, 8).await.unwrap().unwrap();
+        let second = second.apply(&first).unwrap();
+        check(second.clone(), vec![3, 4]).await;
+
+        let head = with_staging(&second).witnessed(Timestamp(100));
+        let last = directory.retire_releases_before(&head, 4, retention, 8).await.unwrap().unwrap();
+        let last = last.apply(&second).unwrap();
+        check(last.clone(), vec![4]).await;
+        let head = with_staging(&last).witnessed(Timestamp(100));
+        assert!(directory.retire_releases_before(&head, 4, retention, 8).await.unwrap().is_none());
     }
 
     #[tokio::test]

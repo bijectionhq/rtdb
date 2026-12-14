@@ -305,6 +305,24 @@ impl WriterCore {
         )
     }
 
+    pub(in crate::pipeline) async fn retire_staging_releases(&mut self, epoch: super::super::AppendAuthority) -> Result<()> {
+        const BATCH: usize = 128;
+
+        let meta = &self.durable_transactions().head().meta;
+        if meta.staging_root().release_ledger().is_none() || !self.flush_read().settled_for_flush(epoch)? {
+            return Ok(());
+        }
+        let log = &self.db_log.seat().ok_or_else(no_writer)?.log;
+        let floor = super::super::flush::history_floor_in_force(log).await?;
+        let pages = self.publication_pages()?;
+        let directory = Directory::new(&pages, &self.options.memory);
+        let Some(edit) = directory.retire_releases_before(meta, floor, self.publication_release_retention(), BATCH).await? else {
+            return Ok(());
+        };
+        pages.finish().await?;
+        self.writes().append_sections(epoch, rtdb_history::Entry::single(&edit)?).await
+    }
+
     async fn require_unreleased_publication(&self, id: &rtdb_tx::publication::PublicationId, manifest: [u8; 32]) -> Result<()> {
         let pages = self.publication_pages()?;
         let directory = Directory::new(&pages, &self.options.memory);
@@ -475,6 +493,10 @@ impl WriterCore {
         }
         let edit = match install {
             StagingRootInstall::Stage { lease_until, lease_cutoff, .. } => {
+                if lease_until.is_some() != lease_cutoff.is_some() {
+                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::INVALID_SECTION,
+                        "A leased Stage must bind its ordered cutoff"));
+                }
                 let witnessed = self.write_state.writer.as_ref().ok_or_else(no_writer)?.keeper_time.witness().await?;
                 let at = self.publication_decision_time(witnessed.upper()).await?;
                 if let Some(cutoff) = lease_cutoff {

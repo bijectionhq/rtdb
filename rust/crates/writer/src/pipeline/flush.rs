@@ -286,11 +286,12 @@ impl FlushWriter<'_> {
 
     /// Publishes a replayed floor raise that a previous writer did not finish.
     pub(super) async fn finish_raised_floor(&mut self, writer_epoch: AppendAuthority) -> Result<Option<Lsn>> {
-        if !self.database.floor_raise_pending().await? {
-            return Ok(None);
+        let raised = self.database.floor_raise_pending().await?;
+        if raised {
+            self.database.flush_read().advance_history_floor(writer_epoch).await?;
         }
-        self.database.flush_read().advance_history_floor(writer_epoch).await?;
-        self.publish_raised_floor(writer_epoch).await.map(Some)
+        self.database.retire_staging_releases(writer_epoch).await?;
+        if raised { self.publish_raised_floor(writer_epoch).await.map(Some) } else { Ok(None) }
     }
 
     /// Once its log rolled (IDEAL §0.1, every `D_SEG`), the writer cuts a root at its head if no checkpoint yet covers

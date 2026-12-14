@@ -494,6 +494,31 @@
       "require": {
         "family erase replay admits only its usual metadata and the committed erase release": "(?s)\\|\\| tx\\.metadata\\.has_non_staging_edits\\(\\) \\|\\| tx\\.metadata\\.generation_floors\\(\\)\\.is_some\\(\\)\\s*\\|\\| \\(tx\\.staging_settlement\\(\\)\\.is_some\\(\\) && !tx\\.has_erasure_staging_release\\(\\)\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/publication/directory.rs"
+      ],
+      "require": {
+        "staging release retirement scans a bounded prefix strictly below the History floor": "(?s)cow_tree::visit\\(self\\.pages, ledger, vec!\\[RELEASE_RETIREMENT\\]\\.\\.release_retirement_key\\(floor, &\\[\\]\\),.*?Ok\\(candidates\\.len\\(\\) < limit\\)",
+        "retirement preserves a release retained under its retry window and deletes both exact ledger entries": "(?s)let \\(primary, release\\) = self\\.retirement_release\\(ledger, &row\\)\\.await\\?;.*?require_retained_staging_release\\(release, retention, head\\.witnessed_lo\\(\\)\\) \\{\\s*Ok\\(\\(\\)\\) => break,.*?edits\\.push\\(Edit::Delete\\(primary\\)\\);\\s*edits\\.push\\(Edit::Delete\\(row\\.key\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/publication.rs"
+      ],
+      "require": {
+        "the writer retires staging releases against the keeper-backed History floor": "(?s)let floor = super::super::flush::history_floor_in_force\\(log\\)\\.await\\?;.*?directory\\.retire_releases_before\\(meta, floor, self\\.publication_release_retention\\(\\), BATCH\\)\\.await\\?.*?pages\\.finish\\(\\)\\.await\\?;\\s*self\\.writes\\(\\)\\.append_sections"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/flush.rs"
+      ],
+      "require": {
+        "flush and explicit floor raises run bounded release retirement": "(?s)pub\\(super\\) async fn finish_raised_floor\\(.*?self\\.database\\.flush_read\\(\\)\\.advance_history_floor\\(writer_epoch\\)\\.await\\?;.*?self\\.database\\.retire_staging_releases\\(writer_epoch\\)\\.await\\?;"
+      }
     }
   ]
 }

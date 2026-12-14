@@ -316,6 +316,7 @@ impl Schema for StagingRootEdit {
             predecessor: Some(self.predecessor.wire()?), next: Some(self.next.wire()?),
             decision_micros: self.decision_time().map(|at| at.0),
             lease_cutoff_micros: self.time.and_then(|time| time.lease_cutoff).map(|cutoff| cutoff.0),
+            unbounded_time: self.time.filter(|time| time.lease_cutoff.is_none()).map(|_| true),
         }.encode_to_vec())
     }
 
@@ -325,10 +326,11 @@ impl Schema for StagingRootEdit {
             StagingRoot::from_wire(wire.predecessor.ok_or_else(invalid)?)?,
             StagingRoot::from_wire(wire.next.ok_or_else(invalid)?)?,
         );
-        match (wire.decision_micros, wire.lease_cutoff_micros) {
-            (Some(at), cutoff) => edit.at_stage_decision(Timestamp(at), cutoff.map(Timestamp)),
-            (None, None) => Ok(edit),
-            (None, Some(_)) => Err(invalid()),
+        match (wire.decision_micros, wire.lease_cutoff_micros, wire.unbounded_time) {
+            (Some(at), Some(cutoff), None) => edit.at_stage_decision(Timestamp(at), Some(Timestamp(cutoff))),
+            (Some(at), None, Some(true)) => edit.at_stage_decision(Timestamp(at), None),
+            (None, None, None) => Ok(edit),
+            _ => Err(invalid()),
         }
     }
 }
@@ -359,6 +361,28 @@ mod tests {
 
         let empty = Framed::encode(&StagingRoot::EMPTY)?.into_untyped();
         assert_eq!(StagingRoot::restore_snapshot(&Entry::new(vec![empty])?).unwrap_err().code, crate::errors::INVALID_FOLD);
+        Ok(())
+    }
+
+    #[test]
+    fn replay_refuses_a_renewal_omitting_its_recorded_cutoff() -> Result<()> {
+        let directory = |sequence| RootRef {
+            address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(2), sequence },
+            digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
+        };
+        let held = StagingRoot::new(Some(directory(3)), 2048, None, None)?;
+        let renewed = StagingRoot::new(Some(directory(4)), 2048, None, None)?;
+        let open = Framed::encode(&StagingRootEdit::new(StagingRoot::EMPTY, held.clone()))?.into_untyped();
+        let head = crate::history::DbHead::genesis([1; 16]).fold_control(&open, 1)?;
+        let renewal = StagingRootEdit::new(held.clone(), renewed.clone()).at_stage_decision(Timestamp(20), Some(Timestamp(30)))?;
+        let section = Framed::encode(&renewal)?.into_untyped();
+        assert_eq!(head.clone().fold_control(&section, 2)?.staging_root(), &renewed);
+
+        let mut wire = proto::StagingRootEdit::decode(renewal.encode()?.as_slice()).unwrap();
+        wire.lease_cutoff_micros = None;
+        let omitted = Framed::from_parts(StagingRootEdit::NAME.into(), StagingRootEdit::ID, wire.encode_to_vec());
+        assert_eq!(head.clone().fold_control(&omitted, 2).unwrap_err().code, crate::errors::INVALID_SECTION);
+        assert_eq!(head.staging_root(), &held);
         Ok(())
     }
 

@@ -6921,3 +6921,9 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-database --lib a_changes_floor_inside_an_undone_interval_reports_the_restore_marker`.
 - Updated and unrun: `cargo test --locked -p rtdb-database --lib a_changes_floor_keeps_the_first_retained_version_at_a_tie` and `cargo test --locked -p rtdb-fold-persisted --lib a_time_selector_includes_the_last_tied_version_on_an_offset_stream`.
 - Qualify the rebound `version-time` controls for the raw-batch fallback and the positional-floor clamp.
+
+## Small-batch Wave 3 · staging decision and release retirement
+
+- Written and unrun: `cargo test --locked -p rtdb-fold-persisted --lib replay_refuses_a_renewal_omitting_its_recorded_cutoff` and `cargo test --locked -p rtdb-writer --lib staging_release_retirement_is_bounded_and_stops_before_the_history_floor`.
+- At qualification run the unexecuted `test_staged_renewal_refuses_an_omitted_cutoff` and `test_staging_release_retirement_preserves_the_floor_and_retry_window` source mutants.
+- Qualify the staging-root schema cut on replay, recovery and hosted golden recapture.

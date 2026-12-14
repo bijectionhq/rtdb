@@ -674,11 +674,16 @@ rule RootImageRecordsTheHeadsRegisterSnapshots {
     -- Checkpoint preserves the authenticated release ledger outside the open directory.
     -- A disposition in a restore's undone interval cannot answer a retry.
     -- A surviving disposition retains its original cut, manifest, released bytes and retention origin.
+    -- Each ordered retirement pass removes a bounded prefix strictly below the durable History floor.
+    -- Retirement stops at a release still inside its retry window.
+    -- The ordered position index and the exact release fact change in the same root edit.
     -- Checkpoints preserve retained abandonment receipts with the staged directory and its charge.
     -- Replay and recovery open staged-directory edits, snapshots and transaction batches only at their current schema identities.
     -- Replay hands the original transaction record bytes from a current batch to the transaction decoder.
     -- Both roots of a staging edit decode under the current staging root rules.
     -- A timed Stage edit binds its decision time and any strict lease cutoff in the same authenticated DATA record.
+    -- A timed edit without a lease explicitly records that it is unbounded.
+    -- Replay refuses a timed renewal missing its recorded cutoff.
     -- Replay and checkpoint preserve that time independently of the visible row cut, including a time-only lapse record.
     -- A restore preserves monotone ordered time even when it rewinds the row cut.
     -- A current checkpoint reaches its directory pages, the body pages named by its part references, and retained receipt pages.

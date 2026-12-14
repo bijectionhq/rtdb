@@ -221,6 +221,9 @@ The sequence must match the declared length and digest, with fixed-size chunks a
 The staging root also owns a reverse custody tree keyed by digests of the units in pending row data.
 It checkpoints both the part descriptors' unit digest lists and the reverse index that locates those parts.
 Current catalog roots reach the staging tree, its live part bodies and its retained abandonment receipts.
+The release ledger indexes the same facts by ordered version so a retirement edit can remove a bounded prefix strictly below the keeper-backed History floor.
+Retirement stops at a release inside its retry window and deletes the index entry and exact release together.
+A timed edit records either its strict cutoff or an explicit unbounded decision.
 Fork birth references exclude the parent's staging graph.
 When a checkpoint supersedes that graph, its retirement record compares the objects reachable from the two checkpoints.
 Its control edit compares the exact predecessor and advances the register without moving the visible row cut.
