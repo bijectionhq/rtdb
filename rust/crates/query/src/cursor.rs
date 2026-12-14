@@ -89,21 +89,22 @@ impl PreparedQuery {
         };
         let mut plan_reservation = reserve_plan(&relation, &prepared.settings, memory)?;
         let mut join_statistics = JoinStatistics::default();
-        let relation = match catalog {
+        let physical = match catalog {
             Some(catalog) => {
                 let reservation = Arc::get_mut(&mut plan_reservation).expect("Preparing the plan owns its reservation");
-                rtdb_plan::prepare_with_statistics(relation, decorrelates(), &mut RecordStatistics { catalog, counts: &mut join_statistics, reservation })?
+                let path = |scan: &rtdb_plan::Scan| {
+                    if matches!(mode, Some(rtdb_plan::ExplainMode::Plan)) {
+                        crate::point_read::access_path::AccessPathSelection::planned(scan, catalog)
+                    } else {
+                        rtdb_plan::ScanPath::planned(&scan.access)
+                    }
+                };
+                rtdb_plan::prepare_with_statistics(relation, decorrelates(),
+                    &mut RecordStatistics { catalog, counts: &mut join_statistics, reservation }, path)?
             }
-            None => rtdb_plan::prepare(relation, decorrelates())?,
+            None => PhysicalNode::lower(rtdb_plan::prepare(relation, decorrelates())?),
         };
-        let physical = match (mode, catalog) {
-            (Some(rtdb_plan::ExplainMode::Plan), Some(catalog)) => {
-                PhysicalNode::lower_with_scan_paths(Arc::clone(&relation), &|scan| {
-                    crate::point_read::access_path::AccessPathSelection::planned(scan, catalog)
-                })
-            }
-            _ => PhysicalNode::lower(Arc::clone(&relation)),
-        };
+        let relation = physical.logical();
         let output = match mode {
             None => QueryOutput::Rows,
             Some(rtdb_plan::ExplainMode::Plan) => QueryOutput::Plan(rtdb_plan::ExplainPlan::new(&physical, memory)?),

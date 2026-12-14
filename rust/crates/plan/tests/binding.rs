@@ -137,15 +137,15 @@ fn raw_record_packing_requires_existing_columns_and_unique_output_names() {
 #[test]
 fn constant_filter_elimination_keeps_schema_and_multiplicity() {
     let unit = Arc::new(Relation::unit());
-    let pass = simplify(Arc::new(unit.clone().filter(Expr::Literal(Value::Bool(true))).unwrap())).unwrap();
+    let pass = prepare(Arc::new(unit.clone().filter(Expr::Literal(Value::Bool(true))).unwrap()), true).unwrap();
     assert_eq!(pass, unit);
-    let empty = simplify(Arc::new(unit.clone().filter(Expr::Literal(Value::Null)).unwrap())).unwrap();
+    let empty = prepare(Arc::new(unit.clone().filter(Expr::Literal(Value::Null)).unwrap()), true).unwrap();
     assert_eq!(empty.schema(), unit.schema());
     assert!(matches!(empty.node(), RelationNode::Values { rows } if rows.is_empty()));
 }
 
 #[test]
-fn nonconstant_filter_remains_above_temporal_scan() {
+fn nonconstant_filter_remains_in_the_temporal_scan() {
     let catalog = CatalogFixture { database: "xtdb".into(), oid: 9, ty: LogicalType::Scalar(ScalarType::I64) };
     let table = resolve_table(&catalog, &[Identifier::unquoted("prices")], &["public".into()]).unwrap();
     let mut binder = Binder::default();
@@ -155,9 +155,9 @@ fn nonconstant_filter_remains_above_temporal_scan() {
         system_time: TemporalFilter::All, clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(),
     }).unwrap());
     let filtered = Arc::new(scan.clone().filter(Expr::binary(BinaryOp::Gt, price.expression(), Expr::Literal(Value::I64(100)))).unwrap());
-    let simplified = simplify(filtered.clone()).unwrap();
-    assert_eq!(simplified, filtered);
-    assert!(matches!(simplified.node(), RelationNode::Filter { input, .. } if input == &scan));
+    let optimized = prepare(filtered, true).unwrap();
+    assert!(matches!(optimized.node(), RelationNode::Scan(scan)
+        if scan.valid_time == TemporalFilter::All && scan.system_time == TemporalFilter::All && scan.predicates.len() == 1));
 }
 
 #[test]

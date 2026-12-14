@@ -24,7 +24,7 @@ pub use rtdb_lang::{
 pub use rtdb_text::Analyzer;
 pub use relation::*;
 pub use physical::{
-    EmissionMode, PhysicalNode, PhysicalOperator, ScanPath, WindowInputOrder, WindowKeyLayout,
+    EmissionMode, JoinBuildReason, JoinPlanEvidence, PhysicalNode, PhysicalOperator, ScanPath, WindowInputOrder, WindowKeyLayout,
     WindowNumericOrder, WindowNumericOrderColumn, WindowRowNumberLimit,
 };
 pub use statement::*;
@@ -41,5 +41,5 @@ mod rewrite;
 pub mod errors;
 
 pub use decorrelate::{decorrelate, filtered_left_unnest_source};
-pub use optimize::{TableStatistics, order_joins, prepare, prepare_with_statistics};
+pub use optimize::{TableStatistics, prepare, prepare_with_statistics};
 pub use rewrite::{Ids, with_children};

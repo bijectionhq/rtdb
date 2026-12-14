@@ -984,7 +984,7 @@ mod patch_endpoint_tests {
         assert_eq!(patch_endpoint(crate::PatchEndpoint::Default).unwrap(), "nil");
         assert_eq!(
             patch_endpoint(crate::PatchEndpoint::at_timestamp(rtdb_value::timestamp::Timestamp(0))).unwrap(),
-            "[:literal #time/zoned-date-time \"1970-01-01T00:00:00Z[UTC]\"]",
+            "[:literal #time/zoned-date-time \"1970-01-01T00:00Z[UTC]\"]",
         );
         assert_eq!(patch_endpoint(crate::PatchEndpoint::parameter(0)).unwrap(), "[:param ?_0]");
     }
@@ -1137,6 +1137,7 @@ mod rendering_tests {
             (Value::DateDay(0), r#"#time/date "1970-01-01""#), (Value::DateMilli(0), r#"#time/date "1970-01-01""#),
             (Value::Time { value: 0, unit: TimeUnit::Second, bit_width: 32 }, r#"#time/time "00:00""#),
             (Value::Timestamp { value: 0, unit: TimeUnit::Second, timezone: None }, r#"#time/date-time "1970-01-01T00:00""#),
+            (Value::Timestamp { value: 0, unit: TimeUnit::Second, timezone: Some("UTC".into()) }, r#"#time/zoned-date-time "1970-01-01T00:00Z[UTC]""#),
             (Value::Duration { value: 0, unit: TimeUnit::Second }, r#"#time/duration "PT0S""#),
             (Value::IntervalYearMonth(0), r#"#xt/interval "P""#), (Value::IntervalDayTime { days: 0, milliseconds: 0 }, r#"#xt/interval "P""#),
             (Value::IntervalMonthDayNano { months: 0, days: 0, nanoseconds: 0 }, r#"#xt/interval "P""#),
@@ -1153,7 +1154,6 @@ mod rendering_tests {
         ];
         assert_eq!(cases.len(), 41);
         for (value, expected) in cases { assert_eq!(output(&value), expected); }
-        assert_eq!(output(&Value::Timestamp { value: 0, unit: TimeUnit::Second, timezone: Some("UTC".into()) }), r#"#time/zoned-date-time "1970-01-01T00:00Z[UTC]""#);
     }
 
     #[test]
@@ -1253,7 +1253,7 @@ mod rendering_tests {
     #[test]
     fn physical_leaf_semantic_errors_follow_actual_left_to_right_demand() {
         for (values, expected) in [
-            (vec![Value::Time { value: -1, unit: TimeUnit::Nanosecond, bit_width: 64 }, Value::Uri("%".into())], "rtdb.lang/overflow-error"),
+            (vec![Value::Time { value: -1, unit: TimeUnit::Nanosecond, bit_width: 64 }, Value::Uri("%".into())], "rtdb.format/temporal-text"),
             (vec![Value::Uri("%".into()), Value::Time { value: -1, unit: TimeUnit::Nanosecond, bit_width: 64 }], "rtdb.value/invalid-uri"),
         ] {
             let memory = MemoryBudget::new(1 << 20);

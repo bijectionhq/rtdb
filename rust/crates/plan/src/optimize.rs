@@ -1,20 +1,42 @@
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet, HashMap}, sync::Arc};
 use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, JoinBuildReason, JoinKind, JoinPlanEvidence, NamedExpr, QualifiedTable, Relation, RelationNode, Schema, WindowFunction};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
-use crate::{Ids, decorrelate, with_children};
+use crate::{Ids, PhysicalNode, Scan, ScanPath, decorrelate, with_children};
 
 pub fn prepare(relation: Arc<Relation>, decorrelates: bool) -> Result<Arc<Relation>> {
     let mut ids = Ids::after(&relation)?;
-    let relation = if decorrelates { decorrelate(relation, &mut ids)? } else { relation };
-    prepare_with(relation, &mut ids)
+    let mut relation = if decorrelates {
+        decorrelate(rewrite_finite_identity_membership(relation)?, &mut ids)?
+    } else {
+        relation
+    };
+    const MAX_PASSES: usize = 6;
+    for _ in 0..MAX_PASSES {
+        let next = prepare_with(Arc::clone(&relation), &mut ids)?;
+        if Arc::ptr_eq(&relation, &next) || stacker::maybe_grow(512 * 1024, 16 * 1024 * 1024, || relation == next) {
+            return Ok(next);
+        }
+        relation = next;
+    }
+    Ok(relation)
 }
 
 /// The row counts of the tables a plan scans, and the distinct values of their columns, which order its joins.
-pub fn prepare_with_statistics(relation: Arc<Relation>, decorrelates: bool,
-    statistics: &mut dyn TableStatistics,
-) -> Result<Arc<Relation>> {
-    order_joins(prepare(relation, decorrelates)?, statistics)
+pub fn prepare_with_statistics(
+    relation: Arc<Relation>, decorrelates: bool, statistics: &mut dyn TableStatistics,
+    scan_path: impl Fn(&Scan) -> ScanPath,
+) -> Result<Arc<PhysicalNode>> {
+    let mut planning = JoinPlanning { statistics, evidence: HashMap::new() };
+    let relation = order_joins(prepare(relation, decorrelates)?, &mut planning)?;
+    Ok(PhysicalNode::lower_with_strategies(relation, &scan_path, &|node| {
+        planning.evidence.get(&std::ptr::from_ref(node)).map(|(_, evidence)| *evidence)
+    }))
+}
+
+struct JoinPlanning<'a> {
+    statistics: &'a mut dyn TableStatistics,
+    evidence: HashMap<*const Relation, (Arc<Relation>, JoinPlanEvidence)>,
 }
 
 pub trait TableStatistics {
@@ -237,24 +259,24 @@ fn literal_i64_keys(mut relation: &Relation, mut key: ColumnId) -> Option<(&[Vec
 }
 
 /// Reorders each run of inner joins in the plan, dependent plans included, by its inputs' estimated rows.
-pub fn order_joins(relation: Arc<Relation>, statistics: &mut dyn TableStatistics) -> Result<Arc<Relation>> {
+fn order_joins(relation: Arc<Relation>, planning: &mut JoinPlanning<'_>) -> Result<Arc<Relation>> {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || {
         if reorderable_join(&relation) {
-            let ordered = order_within_leaves(&relation, statistics)?;
-            return reorder_by(ordered, Some(statistics));
+            let ordered = order_within_leaves(&relation, planning)?;
+            return reorder_by(ordered, Some(planning));
         }
-        with_children(&relation, |child| order_joins(Arc::clone(child), statistics))
+        with_children(&relation, |child| order_joins(Arc::clone(child), planning))
     })
 }
 
-fn order_within_leaves(relation: &Arc<Relation>, statistics: &mut dyn TableStatistics) -> Result<Arc<Relation>> {
+fn order_within_leaves(relation: &Arc<Relation>, planning: &mut JoinPlanning<'_>) -> Result<Arc<Relation>> {
     if !reorderable_join(relation) {
-        return order_joins(Arc::clone(relation), statistics);
+        return order_joins(Arc::clone(relation), planning);
     }
     let RelationNode::Join { left, right, kind, condition } = relation.node() else {
         unreachable!("A reorderable join has two inputs")
     };
-    let (ordered_left, ordered_right) = (order_within_leaves(left, statistics)?, order_within_leaves(right, statistics)?);
+    let (ordered_left, ordered_right) = (order_within_leaves(left, planning)?, order_within_leaves(right, planning)?);
     if Arc::ptr_eq(&ordered_left, left) && Arc::ptr_eq(&ordered_right, right) { return Ok(Arc::clone(relation)); }
     Ok(Arc::new(Relation::new(relation.schema().clone(), RelationNode::Join { left: ordered_left, right: ordered_right, kind: *kind, condition: condition.clone() })?))
 }
@@ -262,37 +284,6 @@ fn order_within_leaves(relation: &Arc<Relation>, statistics: &mut dyn TableStati
 fn prepare_with(relation: Arc<Relation>, ids: &mut Ids) -> Result<Arc<Relation>> {
     let required = relation.schema().ids();
     prune(relation, &required, ids)
-}
-
-/// Prunes the scan a predicate was pushed into, through the nodes `select` pushes through, so that a column only a pushed MATCH read goes.
-fn prune_pushed(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Ids) -> Result<Arc<Relation>> {
-    let node = match relation.node() {
-        RelationNode::Scan(_) => return prune(relation, required, ids),
-        RelationNode::Filter { input, predicate } => {
-            let mut columns = required.clone(); columns.extend(predicate.referenced_columns());
-            return Ok(Arc::new(prune_pushed(Arc::clone(input), &columns, ids)?.filter(predicate.clone())?));
-        }
-        RelationNode::Extend { input, expressions } => {
-            let mut columns = required.clone(); columns.extend(expressions.iter().flat_map(|named| named.expr.referenced_columns()));
-            return Ok(Arc::new(prune_pushed(Arc::clone(input), &columns, ids)?.extend(expressions.clone())?));
-        }
-        RelationNode::Project { input, expressions } => {
-            let columns = expressions.iter().flat_map(|named| named.expr.referenced_columns()).collect();
-            RelationNode::Project { input: prune_pushed(Arc::clone(input), &columns, ids)?, expressions: expressions.clone() }
-        }
-        RelationNode::Rename { input, prefix, expressions } => {
-            let columns = expressions.iter().flat_map(|named| named.expr.referenced_columns()).collect();
-            RelationNode::Rename { input: prune_pushed(Arc::clone(input), &columns, ids)?, prefix: prefix.clone(), expressions: expressions.clone() }
-        }
-        _ => return Ok(relation),
-    };
-    Ok(Arc::new(Relation::new(relation.schema().clone(), node)?))
-}
-
-fn has_match(predicate: &Expr) -> bool {
-    let mut found = false;
-    predicate.visit(&mut |expression| { if let Expr::Call { dispatch, .. } = expression { found |= dispatch.scalar_id() == crate::ScalarId::Match; } });
-    found
 }
 
 fn prune(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Ids) -> Result<Arc<Relation>> {
@@ -324,8 +315,7 @@ fn prune_at(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Id
         RelationNode::Filter { input, predicate } => {
             let mut columns = required.clone(); columns.extend(predicate.referenced_columns());
             let input = prune(Arc::clone(input), &columns, ids)?;
-            let selected = reorder_selected(select(input, predicate.clone())?)?;
-            if has_match(predicate) { prune_pushed(selected, required, ids) } else { Ok(selected) }
+            select(input, predicate.clone())
         }
         RelationNode::Scan(scan) => {
             let mut scan = scan.clone();
@@ -513,6 +503,31 @@ fn filter(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
     }
 }
 
+// A finite identity selection can become a single scan predicate before generic decorrelation
+// turns its Mark into a semi join.
+fn rewrite_finite_identity_membership(relation: Arc<Relation>) -> Result<Arc<Relation>> {
+    stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || {
+        let relation = with_children(&relation, |child| rewrite_finite_identity_membership(Arc::clone(child)))?;
+        if let RelationNode::Filter { input, predicate } = relation.node()
+            && let Some(rewritten) = finite_identity_selection(input, predicate)?
+        {
+            return Ok(rewritten);
+        }
+        Ok(relation)
+    })
+}
+
+fn finite_identity_selection(input: &Relation, predicate: &Expr) -> Result<Option<Arc<Relation>>> {
+    let RelationNode::Mark { input, dependent, arguments, condition: None, comparison, output } = input.node()
+        else { return Ok(None); };
+    if !arguments.is_empty() || !matches!(predicate, Expr::Column { id, .. } if *id == output.id) {
+        return Ok(None);
+    }
+    let Some(disjunction) = id_in_mark_disjunction(input, dependent, comparison) else { return Ok(None); };
+    let filtered = select(Arc::clone(input), disjunction)?;
+    Ok(Some(Arc::new(filtered.extend(vec![NamedExpr { field: output.clone(), expr: Expr::Literal(Value::Bool(true)) }])?)))
+}
+
 fn select(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || select_at(input, predicate))
 }
@@ -521,17 +536,24 @@ fn select_at(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
     if predicate.volatility().is_volatile() {
         return Ok(Arc::new(input.filter(predicate)?));
     }
-    if matches!(predicate, Expr::Binary { op: BinaryOp::And, .. }) {
-        let mut remaining = vec![predicate];
-        let mut conjuncts = Vec::new();
-        while let Some(expression) = remaining.pop() {
-            match expression {
-                Expr::Binary { op: BinaryOp::And, left, right } => { remaining.push(*right); remaining.push(*left); },
-                atom => conjuncts.push((atom.referenced_columns().len(), atom)),
+    if let Expr::Literal(value) = &predicate {
+        match value {
+            Value::Bool(true) => return Ok(input),
+            Value::Bool(false) | Value::Null
+                if matches!(input.node(), RelationNode::Values { rows }
+                    if rows.iter().flatten().all(|cell| matches!(cell, Expr::Literal(_)))) =>
+            {
+                return Ok(Arc::new(Relation::empty(input.schema().clone())));
             }
+            _ => {}
         }
-        conjuncts.sort_by_key(|(width, _)| *width);
-        return conjuncts.into_iter().try_fold(input, |relation, (_, atom)| select(relation, atom));
+    }
+    if matches!(predicate, Expr::Binary { op: BinaryOp::And, .. }) {
+        let mut conjuncts = conjuncts(predicate);
+        let implied = equality_literals(&conjuncts, input.schema());
+        conjuncts.extend(implied);
+        conjuncts.sort_by_cached_key(|atom| atom.referenced_columns().len());
+        return conjuncts.into_iter().try_fold(input, select);
     }
     let columns = predicate.referenced_columns();
     if columns.is_empty() {
@@ -571,6 +593,23 @@ fn select_at(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
             }
             let within = |side: &Relation| columns.iter().all(|id| side.schema().get(*id).is_some());
             let (in_left, in_right) = (within(left), within(right));
+            if (in_left || in_right) && *kind == JoinKind::Inner && literal_equality(&predicate).is_some()
+                && let Some(condition) = condition
+                && !has_volatile_input(&input)
+            {
+                let mut atoms = conjuncts(condition.clone());
+                atoms.push(predicate.clone());
+                let derived = equality_literals(&atoms, input.schema());
+                let mut left = Arc::clone(left);
+                let mut right = Arc::clone(right);
+                for atom in std::iter::once(predicate).chain(derived) {
+                    let Some((id, _)) = literal_equality(&atom) else { unreachable!() };
+                    if left.schema().get(id).is_some() { left = select(left, atom)?; }
+                    else if right.schema().get(id).is_some() { right = select(right, atom)?; }
+                }
+                return Ok(Arc::new(Relation::new(input.schema().clone(),
+                    RelationNode::Join { left, right, kind: *kind, condition: Some(condition.clone()) })?));
+            }
             if in_left && matches!(kind, JoinKind::Inner | JoinKind::Cross | JoinKind::Left | JoinKind::Semi | JoinKind::Anti | JoinKind::Single) {
                 let left = select(Arc::clone(left), predicate)?;
                 return Ok(Arc::new(Relation::new(input.schema().clone(), RelationNode::Join { left, right: Arc::clone(right), kind: *kind, condition: condition.clone() })?));
@@ -594,22 +633,14 @@ fn select_at(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
             };
             Ok(Arc::new(Relation::new(input.schema().clone(), node)?))
         }
-        RelationNode::Mark { input: child, dependent, arguments, condition: None, comparison, output }
-            if matches!(&predicate, Expr::Column { id, .. } if *id == output.id)
-                && arguments.is_empty() =>
-        {
-            if let Some(disjunction) = id_in_mark_disjunction(child, dependent, comparison) {
-                let filtered = select(Arc::clone(child), disjunction)?;
-                return Ok(Arc::new(filtered.extend(vec![NamedExpr {
-                    field: output.clone(),
-                    expr: Expr::Literal(Value::Bool(true)),
-                }])?));
-            }
-            filter(input, predicate)
-        }
+        RelationNode::Mark { .. } => match finite_identity_selection(&input, &predicate)? {
+            Some(rewritten) => Ok(rewritten),
+            None => filter(input, predicate),
+        },
         RelationNode::Scan(scan) if columns.len() == 1 => {
             let mut scan = scan.clone();
             if let Some(existing) = scan.predicates.iter_mut().find(|existing| existing.referenced_columns() == columns) {
+                if conjuncts(existing.clone()).contains(&predicate) { return Ok(input); }
                 *existing = Expr::binary(BinaryOp::And, predicate, existing.clone());
             } else { scan.predicates.push(predicate); }
             scan.predicates.sort_by_key(|predicate| scan.columns.iter().position(|field| predicate.referenced_columns().contains(&field.id)));
@@ -617,6 +648,84 @@ fn select_at(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
         }
         _ => filter(input, predicate),
     }
+}
+
+fn conjuncts(predicate: Expr) -> Vec<Expr> {
+    let mut atoms = Vec::new();
+    let mut pending = vec![predicate];
+    while let Some(expr) = pending.pop() {
+        match expr {
+            Expr::Binary { op: BinaryOp::And, left, right } => { pending.push(*right); pending.push(*left); }
+            _ => atoms.push(expr),
+        }
+    }
+    atoms
+}
+
+fn exact_equality_type(ty: &LogicalType) -> Option<ScalarType> {
+    let ty = match ty { LogicalType::Maybe(inner) => inner, ty => ty };
+    match ty {
+        LogicalType::Scalar(ty @ (ScalarType::Bool | ScalarType::I8 | ScalarType::I16 | ScalarType::I32
+            | ScalarType::I64 | ScalarType::Utf8 | ScalarType::Uuid)) => Some(ty.clone()),
+        _ => None,
+    }
+}
+
+fn literal_equality(expr: &Expr) -> Option<(ColumnId, &Value)> {
+    let Expr::Binary { op: BinaryOp::Eq, left, right } = expr else { return None; };
+    let (Expr::Column { id, data_type }, Expr::Literal(value)) = (if matches!(left.as_ref(), Expr::Column { .. }) {
+        (left.as_ref(), right.as_ref())
+    } else {
+        (right.as_ref(), left.as_ref())
+    }) else { return None; };
+    let ty = exact_equality_type(data_type)?;
+    (exact_equality_type(&value.logical_type()) == Some(ty)).then_some((*id, value))
+}
+
+fn equality_literals(atoms: &[Expr], schema: &Schema) -> Vec<Expr> {
+    fn root(parents: &mut BTreeMap<ColumnId, ColumnId>, id: ColumnId) -> ColumnId {
+        let mut root = id;
+        while let Some(&next) = parents.get(&root) { root = next; }
+        let mut member = id;
+        while let Some(next) = parents.insert(member, root) {
+            if member == root { break; }
+            member = next;
+        }
+        parents.remove(&root);
+        root
+    }
+
+    let mut parents = BTreeMap::new();
+    for atom in atoms {
+        let Expr::Binary { op: BinaryOp::Eq, left, right } = atom else { continue; };
+        let (Expr::Column { id: a, data_type: a_type }, Expr::Column { id: b, data_type: b_type }) =
+            (left.as_ref(), right.as_ref()) else { continue; };
+        if let Some(ty) = exact_equality_type(a_type)
+            && exact_equality_type(b_type) == Some(ty)
+            && schema.get(*a).is_some_and(|field| field.data_type == *a_type)
+            && schema.get(*b).is_some_and(|field| field.data_type == *b_type)
+        {
+            let (a, b) = (root(&mut parents, *a), root(&mut parents, *b));
+            if a != b { parents.insert(a.max(b), a.min(b)); }
+        }
+    }
+    if parents.is_empty() { return Vec::new(); }
+    let mut members = BTreeMap::<ColumnId, Vec<_>>::new();
+    for field in schema.fields() {
+        members.entry(root(&mut parents, field.id)).or_default().push(field);
+    }
+    let mut derived = Vec::new();
+    let known: Vec<_> = atoms.iter().filter_map(literal_equality).collect();
+    for &(id, value) in &known {
+        if let Some(class) = members.get(&root(&mut parents, id)) {
+            for field in class {
+                if known.contains(&(field.id, value)) { continue; }
+                let predicate = Expr::binary(BinaryOp::Eq, field.expression(), Expr::Literal(value.clone()));
+                if !derived.contains(&predicate) { derived.push(predicate); }
+            }
+        }
+    }
+    derived
 }
 
 fn reorderable_join(relation: &Relation) -> bool {
@@ -725,18 +834,6 @@ fn join_tree(relation: &Arc<Relation>, required: &BTreeSet<ColumnId>, outermost:
     if outermost && reorderable_join(&joined) { reorder(joined) } else { Ok(joined) }
 }
 
-/// Reorders the join run a selection was promoted into, beneath at most one column-preserving wrapper.
-fn reorder_selected(relation: Arc<Relation>) -> Result<Arc<Relation>> {
-    if reorderable_join(&relation) { return reorder(relation); }
-    let node = match relation.node() {
-        RelationNode::Project { input, expressions } if reorderable_join(input) => RelationNode::Project { input: reorder(Arc::clone(input))?, expressions: expressions.clone() },
-        RelationNode::Extend { input, expressions } if reorderable_join(input) => RelationNode::Extend { input: reorder(Arc::clone(input))?, expressions: expressions.clone() },
-        RelationNode::Rename { input, prefix, expressions } if reorderable_join(input) => RelationNode::Rename { input: reorder(Arc::clone(input))?, prefix: prefix.clone(), expressions: expressions.clone() },
-        _ => return Ok(relation),
-    };
-    Ok(Arc::new(Relation::new(relation.schema().clone(), node)?))
-}
-
 fn reorder(relation: Arc<Relation>) -> Result<Arc<Relation>> { reorder_by(relation, None) }
 
 struct JoinInput { plan: Arc<Relation>, rows: Option<u64> }
@@ -747,22 +844,23 @@ impl JoinInput {
     }
 
     /// `statistics` is present where the run is ordered by estimates, and gives the join key's distinct values.
-    fn join(self, other: Self, kind: JoinKind, condition: Option<Expr>, statistics: Option<&mut (dyn TableStatistics + '_)>) -> Result<Self> {
-        let estimate = statistics.is_some();
+    fn join(self, other: Self, kind: JoinKind, condition: Option<Expr>, mut planning: Option<&mut JoinPlanning<'_>>) -> Result<Self> {
+        let estimate = planning.is_some();
         let direct = estimate && condition.as_ref().is_some_and(|expr| direct_equijoin(expr, self.plan.schema(), other.plan.schema()));
         let build_left = !direct || self.rank() <= other.rank();
         let (build_rows, probe_rows) = if build_left { (self.rows, other.rows) } else { (other.rows, self.rows) };
         let literal_rows = if direct { literal_equijoin_rows(&self.plan, &other.plan, condition.as_ref()) } else { None };
-        let key_values = match (statistics, condition.as_ref().and_then(direct_join_columns)) {
-            (Some(statistics), Some((a, b))) if direct => {
+        let key_values = match (planning.as_deref_mut(), condition.as_ref().and_then(direct_join_columns)) {
+            (Some(planning), Some((a, b))) if direct => {
+                let statistics = &mut *planning.statistics;
                 let (own, others) = if self.plan.schema().get(a).is_some() { (a, b) } else { (b, a) };
                 column_distinct(&self.plan, own, statistics)?.max(column_distinct(&other.plan, others, statistics)?)
             }
             _ => None,
         };
         let rows = literal_rows.or_else(|| joined_rows(self.rows, other.rows, direct, key_values));
-        let mut plan = Relation::join(self.plan, other.plan, kind, condition)?;
-        if estimate && kind == JoinKind::Inner {
+        let plan = Arc::new(Relation::join(self.plan, other.plan, kind, condition)?);
+        if let Some(planning) = planning.filter(|_| kind == JoinKind::Inner) {
             let reason = match (build_rows, probe_rows) {
                 (Some(build), Some(probe)) if build < probe => JoinBuildReason::SmallerInput,
                 (Some(build), Some(probe)) if build == probe => JoinBuildReason::StableTie,
@@ -770,9 +868,10 @@ impl JoinInput {
                 (None, None) => JoinBuildReason::UnknownInputs,
                 _ => JoinBuildReason::ExistingOrder,
             };
-            plan = plan.with_join_evidence(JoinPlanEvidence { build_left, build_rows, probe_rows, reason });
+            let evidence = JoinPlanEvidence { build_left, build_rows, probe_rows, reason };
+            planning.evidence.insert(Arc::as_ptr(&plan), (Arc::clone(&plan), evidence));
         }
-        Ok(Self { plan: Arc::new(plan), rows })
+        Ok(Self { plan, rows })
     }
 }
 
@@ -791,7 +890,7 @@ fn has_volatile_input(relation: &Relation) -> bool {
 }
 
 /// Greedily joins connected inputs in stable rank order, then crosses the disconnected groups.
-fn reorder_by(relation: Arc<Relation>, mut statistics: Option<&mut dyn TableStatistics>) -> Result<Arc<Relation>> {
+fn reorder_by(relation: Arc<Relation>, mut planning: Option<&mut JoinPlanning<'_>>) -> Result<Arc<Relation>> {
     fn flatten(relation: &Arc<Relation>, leaves: &mut Vec<Arc<Relation>>, conditions: &mut Vec<Expr>) {
         stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || match relation.node() {
             RelationNode::Join { left, right, condition, .. } if reorderable_join(relation) => {
@@ -808,16 +907,16 @@ fn reorder_by(relation: Arc<Relation>, mut statistics: Option<&mut dyn TableStat
     }
     let (mut leaves, mut conditions) = (Vec::new(), Vec::new());
     flatten(&relation, &mut leaves, &mut conditions);
-    let estimate = statistics.is_some();
-    let mut inputs = match statistics.as_deref_mut() {
+    let estimate = planning.is_some();
+    let mut inputs = match planning.as_deref_mut() {
         None => {
             if leaves.len() < 3 { return Ok(relation); }
             leaves.into_iter().map(|plan| JoinInput { plan, rows: None }).collect::<Vec<_>>()
         }
-        Some(statistics) => {
+        Some(planning) => {
             if leaves.iter().any(|leaf| has_volatile_input(leaf)) { return Ok(relation); }
             let inputs = leaves.into_iter().map(|plan| {
-                let rows = estimated_rows(&plan, statistics)?;
+                let rows = estimated_rows(&plan, planning.statistics)?;
                 Ok(JoinInput { plan, rows })
             }).collect::<Result<Vec<_>>>()?;
             let consider_builds = !conditions.is_empty() && conditions.iter().all(|condition| direct_join_columns(condition).is_some());
@@ -850,19 +949,19 @@ fn reorder_by(relation: Arc<Relation>, mut statistics: Option<&mut dyn TableStat
             let (used, kept): (Vec<_>, Vec<_>) = conditions.into_iter().partition(|(columns, _)| !columns.is_empty() && columns.is_subset(&joined));
             conditions = kept;
             let condition = used.into_iter().map(|(_, condition)| condition).reduce(|first, second| Expr::binary(BinaryOp::And, first, second));
-            plan = plan.join(candidate, JoinKind::Inner, condition, statistics.as_deref_mut())?;
+            plan = plan.join(candidate, JoinKind::Inner, condition, planning.as_deref_mut())?;
         }
         groups.push(plan);
     }
     let last = groups.pop().expect("a join has relations");
     let mut groups = groups.into_iter();
     let crossed = match groups.next() {
-        Some(first) => Some(groups.try_fold(first, |left, right| left.join(right, JoinKind::Cross, None, statistics.as_deref_mut()))?),
+        Some(first) => Some(groups.try_fold(first, |left, right| left.join(right, JoinKind::Cross, None, planning.as_deref_mut()))?),
         None => None,
     };
     let condition = conditions.into_iter().map(|(_, condition)| condition).reduce(|first, second| Expr::binary(BinaryOp::And, first, second));
     let reordered = match crossed {
-        Some(crossed) => crossed.join(last, if condition.is_some() { JoinKind::Inner } else { JoinKind::Cross }, condition, statistics.as_deref_mut())?.plan,
+        Some(crossed) => crossed.join(last, if condition.is_some() { JoinKind::Inner } else { JoinKind::Cross }, condition, planning.as_deref_mut())?.plan,
         None => match condition { Some(condition) => Arc::new(last.plan.filter(condition)?), None => last.plan },
     };
     if reordered.schema().fields().iter().map(|field| field.id).eq(relation.schema().fields().iter().map(|field| field.id)) { return Ok(reordered); }
@@ -884,11 +983,14 @@ fn join(left: Arc<Relation>, right: Arc<Relation>, kind: JoinKind, condition: Op
         // the build would evaluate rows beyond that decision.
         JoinKind::Full | JoinKind::Cross | JoinKind::Single => (false, false),
     };
+    let mut atoms = condition.map_or_else(Vec::new, conjuncts);
+    if kind == JoinKind::Inner && !has_volatile_input(&left) && !has_volatile_input(&right) {
+        let derived = equality_literals(&atoms, &left.schema().concat(right.schema())?);
+        atoms.extend(derived);
+    }
     let (mut left, mut right) = (left, right);
     let mut kept = Vec::new();
-    let mut remaining: Vec<Expr> = condition.into_iter().collect();
-    while let Some(expression) = remaining.pop() {
-        if let Expr::Binary { op: BinaryOp::And, left, right } = expression { remaining.push(*right); remaining.push(*left); continue; }
+    for expression in atoms {
         let columns = expression.referenced_columns();
         let within = |side: &Relation| !columns.is_empty() && columns.iter().all(|id| side.schema().get(*id).is_some());
         if push_left && within(&left) { left = select(left, expression)?; }
@@ -956,8 +1058,13 @@ mod tests {
         super::prepare(relation, true)
     }
 
-    fn prepare_with_statistics(relation: Arc<Relation>, statistics: &mut dyn TableStatistics) -> Result<Arc<Relation>> {
-        order_joins(prepare(relation)?, statistics)
+    fn prepare_with_statistics(relation: Arc<Relation>, statistics: &mut dyn TableStatistics) -> Result<Arc<PhysicalNode>> {
+        super::prepare_with_statistics(relation, true, statistics, |scan| ScanPath::planned(&scan.access))
+    }
+
+    fn physical_join(mut node: &PhysicalNode) -> &PhysicalNode {
+        while matches!(node.operator(), crate::PhysicalOperator::Project { .. }) { node = &node.children()[0]; }
+        node
     }
 
     fn field(id: u32) -> Field {
@@ -1039,11 +1146,25 @@ mod tests {
         Arc::new(Relation::join(left, right, JoinKind::Inner, Some(on)).unwrap())
     }
 
-    fn through_projection(relation: &Relation) -> &Relation {
-        match relation.node() {
-            RelationNode::Project { input, .. } => through_projection(input),
-            _ => relation,
+    #[test]
+    fn exact_equalities_push_a_literal_through_a_transitive_inner_join() {
+        let [a, b, c] = [0, 1, 2].map(field);
+        let crossed = Arc::new(Relation::join(named_scan("a", &a), named_scan("b", &b), JoinKind::Cross, None).unwrap());
+        let crossed = Arc::new(Relation::join(crossed, named_scan("c", &c), JoinKind::Cross, None).unwrap());
+        let equality = |left: &Field, right: &Field| Expr::binary(BinaryOp::Eq, left.expression(), right.expression());
+        let predicate = conjunction(vec![equality(&a, &b), equality(&b, &c), equals(&a, 5)]);
+        let planned = prepare(Arc::new(crossed.filter(predicate).unwrap())).unwrap();
+        let mut pending = vec![planned.as_ref()];
+        let mut scanned = 0;
+        while let Some(node) = pending.pop() {
+            if let RelationNode::Scan(scan) = node.node() {
+                assert_eq!(scan.predicates, [equals(&scan.columns[0], 5)]);
+                scanned += 1;
+            }
+            pending.extend(node.children().into_iter().map(Arc::as_ref));
         }
+        assert_eq!(scanned, 3);
+        assert_eq!(prepare(Arc::clone(&planned)).unwrap(), planned);
     }
 
     #[test]
@@ -1059,8 +1180,8 @@ mod tests {
             let mut statistics = TableCounts(BTreeMap::from([("a", 101), ("b", 75)]));
             let planned = prepare_with_statistics(Arc::clone(&join), &mut statistics).unwrap();
             assert_eq!(planned.schema(), join.schema());
-            let hash = through_projection(&planned);
-            assert!(matches!(hash.node(), RelationNode::Join { left, .. } if left.schema().get(a.id).is_some()));
+            let hash = physical_join(&planned);
+            assert!(matches!(hash.logical().node(), RelationNode::Join { left, .. } if left.schema().get(a.id).is_some()));
             assert_eq!(hash.join_evidence(), Some(JoinPlanEvidence {
                 build_left: true, build_rows: Some(estimate), probe_rows: Some(75), reason: JoinBuildReason::SmallerInput,
             }));
@@ -1087,8 +1208,8 @@ mod tests {
             let join = equijoin(named_scan("a", &a), bounded, &a, &b);
             let planned = prepare_with_statistics(Arc::clone(&join), &mut TableCounts(BTreeMap::new())).unwrap();
             assert_eq!(planned.schema(), join.schema());
-            let hash = through_projection(&planned);
-            assert!(matches!(hash.node(), RelationNode::Join { left, right, .. }
+            let hash = physical_join(&planned);
+            assert!(matches!(hash.logical().node(), RelationNode::Join { left, right, .. }
                 if left.schema().get(b.id).is_some() && right.schema().get(a.id).is_some()));
             assert_eq!(hash.join_evidence(), Some(JoinPlanEvidence {
                 build_left: true, build_rows: Some(fetch as u64), probe_rows: None, reason: JoinBuildReason::KnownInput,
@@ -1110,7 +1231,7 @@ mod tests {
             let mut statistics = TableCounts(BTreeMap::from([("a", 1), ("b", b_rows), ("c", 10)]));
             let planned = prepare_with_statistics(Arc::clone(&join), &mut statistics).unwrap();
             assert_eq!(planned.schema(), join.schema());
-            let RelationNode::Join { left, right, .. } = planned.node() else { panic!("Expected the connected join"); };
+            let RelationNode::Join { left, right, .. } = planned.logical().node() else { panic!("Expected the connected join"); };
             assert_eq!(left.schema().ids(), BTreeSet::from([a.id, b.id]));
             assert_eq!(right.schema().ids(), BTreeSet::from([c.id]));
             assert_eq!(planned.join_evidence(), Some(evidence));
@@ -1143,8 +1264,8 @@ mod tests {
             let join = equijoin(first, values(&c, (1..=5).map(key).collect()), &b, &c);
             let planned = prepare_with_statistics(Arc::clone(&join), &mut statistics).unwrap();
             assert_eq!(planned.schema(), join.schema());
-            let hash = through_projection(&planned);
-            let RelationNode::Join { left, right, kind: JoinKind::Inner, .. } = hash.node() else { panic!("Expected the connected join"); };
+            let hash = physical_join(&planned);
+            let RelationNode::Join { left, right, kind: JoinKind::Inner, .. } = hash.logical().node() else { panic!("Expected the connected join"); };
             assert_eq!(left.schema().ids(), BTreeSet::from([a.id, b.id]));
             assert_eq!(right.schema().ids(), BTreeSet::from([c.id]));
             let (build_rows, probe_rows) = if build_left { (intermediate_rows, 5) } else { (5, intermediate_rows) };
@@ -1163,7 +1284,7 @@ mod tests {
         let volatile = Arc::new(named_scan("a", &a).filter(pred).unwrap());
         let inner = equijoin(volatile, named_scan("b", &b), &a, &b);
         let planned = prepare_with_statistics(Arc::clone(&inner), &mut statistics).unwrap();
-        assert_eq!(planned, prepare(inner).unwrap());
+        assert_eq!(planned.logical(), &prepare(inner).unwrap());
         assert!(planned.join_evidence().is_none());
 
         for kind in [JoinKind::Left, JoinKind::Right, JoinKind::Full] {
@@ -1171,7 +1292,7 @@ mod tests {
             let outer = Arc::new(Relation::join(named_scan("a", &a), named_scan("b", &b), kind, Some(condition)).unwrap());
             let planned = prepare_with_statistics(Arc::clone(&outer), &mut statistics).unwrap();
             assert_eq!(planned.schema(), outer.schema());
-            assert_eq!(planned, prepare(outer).unwrap());
+            assert_eq!(planned.logical(), &prepare(outer).unwrap());
             assert!(planned.join_evidence().is_none());
         }
     }
@@ -1301,18 +1422,17 @@ mod tests {
     }
 
     #[test]
-    fn counting_matching_rows_reads_no_column_but_the_scans_own_match() {
+    fn counting_matching_rows_reads_only_the_predicates_column() {
         let body = Field { name: "body".into(), data_type: LogicalType::Scalar(ScalarType::Utf8).maybe(), ..field(1) };
         let matching = Expr::call(crate::ScalarId::Match, vec![body.expression(), Expr::Literal(Value::Utf8("overdue".into()))]).unwrap();
-        let filtered = Arc::new(base_scan(vec![field(0), body.clone()]).filter(matching).unwrap());
+        let filtered = Arc::new(base_scan(vec![field(0), body.clone()]).filter(matching.clone()).unwrap());
         let count = crate::AggregateExpr { field: field(5), function: crate::AggregateFunction::CountStar, argument: None, distinct: false, filter: None, order_by: vec![] };
         let aggregate = Arc::new(Relation::new(Schema::new(vec![field(5)]).unwrap(), RelationNode::Aggregate { input: filtered, groups: vec![], aggregates: vec![count] }).unwrap());
         let prepared = prepare(aggregate).unwrap();
         let RelationNode::Aggregate { input, .. } = prepared.node() else { panic!("Expected the aggregate") };
-        let RelationNode::Project { input, expressions } = input.node() else { panic!("Expected the scan's projection, not {:?}", input.node()) };
-        let RelationNode::Scan(scan) = input.node() else { panic!("Expected the scan") };
-        assert!(expressions.is_empty());
-        assert_eq!(scan.columns.iter().map(|field| field.name.as_str()).collect::<Vec<_>>(), ["match(body)"]);
+        let RelationNode::Scan(scan) = input.node() else { panic!("Expected the scan"); };
+        assert_eq!(scan.predicates, [matching]);
+        assert_eq!(scan.columns, [body]);
     }
 
     #[test]

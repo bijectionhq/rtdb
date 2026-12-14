@@ -246,6 +246,30 @@ fn replayable(mut input: &PhysicalNode) -> bool {
     }
 }
 
+/// Why the physical planner chose a join build input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JoinBuildReason { SmallerInput, KnownInput, StableTie, UnknownInputs, ExistingOrder }
+
+impl JoinBuildReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::SmallerInput => "smaller-input",
+            Self::KnownInput => "known-input",
+            Self::StableTie => "stable-tie",
+            Self::UnknownInputs => "unknown-inputs",
+            Self::ExistingOrder => "existing-order",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JoinPlanEvidence {
+    pub build_left: bool,
+    pub build_rows: Option<u64>,
+    pub probe_rows: Option<u64>,
+    pub reason: JoinBuildReason,
+}
+
 /// A lowered operator tree with operator arguments and schemas backed by the bound relation.
 #[derive(Debug)]
 pub struct PhysicalNode {
@@ -267,6 +291,7 @@ enum Shape {
     Leaf,
     Unary([Arc<PhysicalNode>; 1]),
     Binary([Arc<PhysicalNode>; 2]),
+    Join { inputs: [Arc<PhysicalNode>; 2], evidence: Option<JoinPlanEvidence> },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -333,8 +358,14 @@ impl PhysicalNode {
     }
 
     pub fn lower_with_scan_paths(relation: Arc<Relation>, select: &impl Fn(&Scan) -> ScanPath) -> Arc<Self> {
+        Self::lower_with_strategies(relation, select, &|_| None)
+    }
+
+    pub(crate) fn lower_with_strategies(
+        relation: Arc<Relation>, select: &impl Fn(&Scan) -> ScanPath, evidence: &impl Fn(&Relation) -> Option<JoinPlanEvidence>,
+    ) -> Arc<Self> {
         stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || {
-            let lower = |input: &Arc<Relation>| Self::lower_with_scan_paths(Arc::clone(input), select);
+            let lower = |input: &Arc<Relation>| Self::lower_with_strategies(Arc::clone(input), select, evidence);
             let shape = match relation.node() {
                 RelationNode::Scan(scan) => Shape::Scan(select(scan)),
                 RelationNode::Filter { input, predicate } => {
@@ -347,6 +378,10 @@ impl PhysicalNode {
                     let input_order = WindowInputOrder::plan(&child, partition_by, order_by);
                     Shape::Window { input: [child], input_order }
                 }
+                RelationNode::Join { left, right, .. } => Shape::Join {
+                    inputs: [lower(left), lower(right)],
+                    evidence: evidence(&relation),
+                },
                 _ => match relation.children().as_slice() {
                     [] => Shape::Leaf,
                     [input] => Shape::Unary([lower(input)]),
@@ -358,6 +393,10 @@ impl PhysicalNode {
         })
     }
 
+    pub fn join_evidence(&self) -> Option<JoinPlanEvidence> {
+        match self.shape { Shape::Join { evidence, .. } => evidence, _ => None }
+    }
+
     pub fn logical(&self) -> &Arc<Relation> { &self.relation }
     pub fn schema(&self) -> &Schema { self.relation.schema() }
 
@@ -365,7 +404,7 @@ impl PhysicalNode {
         match &self.shape {
             Shape::Leaf | Shape::Scan(_) => &[],
             Shape::Unary(children) | Shape::Filter { input: children, .. } | Shape::Window { input: children, .. } => children,
-            Shape::Binary(children) => children,
+            Shape::Binary(children) | Shape::Join { inputs: children, .. } => children,
         }
     }
 
@@ -494,7 +533,7 @@ mod tests {
                     None,
                     Default::default(),
                 ),
-                columns: Vec::new(),
+                columns: vec![part.clone(), ord.clone()],
                 valid_time: TemporalFilter::Default,
                 system_time: TemporalFilter::Default,
                 clamp_valid_time: false,

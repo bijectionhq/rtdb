@@ -372,7 +372,7 @@ fn relations_without_estimates_keep_the_written_order() {
     };
     let crossed = Arc::new(Relation::join(Arc::new(Relation::join(scan(&a), scan(&b), JoinKind::Cross, None).unwrap()), scan(&c), JoinKind::Cross, None).unwrap());
     let relation = select(crossed, Expr::binary(BinaryOp::And, equals(a.expression(), b.expression()), equals(b.expression(), c.expression())));
-    assert_eq!(prepare_with_statistics(Arc::clone(&relation), true, &mut Unknown).unwrap(), prepare(relation).unwrap());
+    assert_eq!(prepare_with_statistics(Arc::clone(&relation), true, &mut Unknown, |scan| rtdb_plan::ScanPath::planned(&scan.access)).unwrap().logical(), &prepare(relation).unwrap());
 }
 
 #[test]

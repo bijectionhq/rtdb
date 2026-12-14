@@ -53,3 +53,9 @@
 
 -- SELECT can evaluate several window functions with independently ordered partitions.
 -- A named window definition belongs to its SELECT and may inherit an earlier definition in that SELECT.
+
+
+---- Relational rewrites
+
+-- An inner join can infer a literal equality for another column in the same equality class when the bound types share an exact equality domain.
+-- A derived predicate leaves the original comparisons in place and does not cross a null-preserving outer join boundary.

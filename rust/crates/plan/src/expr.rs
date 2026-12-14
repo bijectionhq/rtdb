@@ -230,9 +230,14 @@ impl Expr {
     }
 
     pub fn data_type(&self) -> LogicalType {
-        stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || self.data_type_at())
+        self.data_type_with(&BuiltinTypes::default())
     }
-    fn data_type_at(&self) -> LogicalType {
+
+    fn data_type_with(&self, builtins: &BuiltinTypes) -> LogicalType {
+        stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || self.data_type_at(builtins))
+    }
+
+    fn data_type_at(&self, builtins: &BuiltinTypes) -> LogicalType {
         use BinaryOp as B;
         use UnaryOp as U;
         match self {
@@ -242,7 +247,7 @@ impl Expr {
             | Self::Correlated { data_type, .. }
             | Self::Field { data_type, .. } => data_type.clone(),
             Self::Subscript { expr, index, .. } => {
-                match select_subscript(FunctionCatalog::shared_builtins(), expr, index) {
+                match select_subscript_with(builtins, expr, index) {
                     Ok(Selected::Compute { result_type, .. }) => result_type,
                     _ => LogicalType::Nothing,
                 }
@@ -251,47 +256,52 @@ impl Expr {
             Self::Call { return_type, .. } => return_type.clone(),
             Self::Unary { op: U::IsNull | U::IsNotNull | U::IsTrue | U::IsFalse | U::IsUnknown, .. } => LogicalType::Scalar(ScalarType::Bool),
             Self::Unary { op: U::Not, expr } => {
-                let ty = expr.data_type();
+                let ty = expr.data_type_with(builtins);
                 if is_null_only(&ty) { LogicalType::Null } else { boolean_type(ty.nullable()) }
             }
             Self::Unary { op: U::BitNot, expr } => {
-                FunctionCatalog::shared_builtins()
-                    .select_scalar(ScalarId::BitNot, &[expr.data_type()])
+                builtins.catalog()
+                    .select_scalar(ScalarId::BitNot, &[expr.data_type_with(builtins)])
                     .ok()
                     .and_then(|s| match s { Selected::Compute { result_type, .. } => Some(result_type), _ => None })
                     .unwrap_or(LogicalType::Nothing)
             }
-            Self::Unary { expr, .. } => expr.data_type(),
+            Self::Unary { expr, .. } => expr.data_type_with(builtins),
             Self::Binary { op: B::IsDistinctFrom | B::IsNotDistinctFrom, left, right } => {
                 let mut nullable = false;
-                for left in left.data_type().legs().into_iter().filter(|ty| *ty != LogicalType::Null) {
-                    for right in right.data_type().legs().into_iter().filter(|ty| *ty != LogicalType::Null) {
+                let right = right.data_type_with(builtins);
+                for left in left.data_type_with(builtins).legs().into_iter().filter(|ty| *ty != LogicalType::Null) {
+                    for right in right.legs().into_iter().filter(|ty| *ty != LogicalType::Null) {
                         nullable |= equality_nullable(&left, &right);
                     }
                 }
                 boolean_type(nullable)
             }
             Self::Binary { op: B::Eq | B::NotEq, left, right } => {
-                let (left, right) = (left.data_type(), right.data_type());
+                let (left, right) = (left.data_type_with(builtins), right.data_type_with(builtins));
                 if is_null_only(&left) || is_null_only(&right) { LogicalType::Null }
                 else { boolean_type(equality_nullable(&left, &right)) }
             }
             Self::Binary { op: B::Lt | B::LtEq | B::Gt | B::GtEq, left, right } => {
-                let (left, right) = (left.data_type(), right.data_type());
+                let (left, right) = (left.data_type_with(builtins), right.data_type_with(builtins));
                 if is_null_only(&left) || is_null_only(&right) { LogicalType::Null }
                 else { boolean_type(left.nullable() || right.nullable()) }
             }
-            Self::Binary { op: B::And | B::Or, left, right } => boolean_type(left.data_type().nullable() || right.data_type().nullable()),
-            Self::In { expr, values, .. } => boolean_type(values.iter().any(|value| equality_nullable(&expr.data_type(), &value.data_type()))),
+            Self::Binary { op: B::And | B::Or, left, right } => boolean_type(left.data_type_with(builtins).nullable() || right.data_type_with(builtins).nullable()),
+            Self::In { expr, values, .. } => {
+                let input = expr.data_type_with(builtins);
+                boolean_type(values.iter().any(|value| equality_nullable(&input, &value.data_type_with(builtins))))
+            }
             Self::Like { expr, pattern, .. } => {
-                let (l, r) = (expr.data_type(), pattern.data_type());
+                let (l, r) = (expr.data_type_with(builtins), pattern.data_type_with(builtins));
                 if is_null_only(&l) || is_null_only(&r) { LogicalType::Null }
                 else { boolean_type(l.nullable() || r.nullable()) }
             }
             Self::Binary { op: B::Concat, left, right } => {
                 let mut results = Vec::new();
-                for left in left.data_type().legs() {
-                    for right in right.data_type().legs() {
+                let right = right.data_type_with(builtins);
+                for left in left.data_type_with(builtins).legs() {
+                    for right in right.legs() {
                         results.push(match (&left, &right) {
                             (LogicalType::Null, _) | (_, LogicalType::Null) => LogicalType::Null,
                             (LogicalType::Scalar(ScalarType::Binary), LogicalType::Scalar(ScalarType::Binary)) => LogicalType::Scalar(ScalarType::Binary),
@@ -303,24 +313,24 @@ impl Expr {
                 LogicalType::join_all(&results)
             }
             Self::Binary { op, left, right } => {
-                let types = [left.data_type(), right.data_type()];
-                let result = arithmetic_type(*op, &types[0], &types[1]);
+                let types = [left.data_type_with(builtins), right.data_type_with(builtins)];
+                let result = arithmetic_type_with(builtins, *op, &types[0], &types[1]);
                 if types.iter().any(LogicalType::nullable) { result.maybe() } else { result }
             }
             Self::Case { branches, otherwise } | Self::SimpleCase { branches, otherwise, .. } => {
-                let types: Vec<_> = branches.iter().map(|(_, value)| value.data_type()).chain([otherwise.data_type()]).collect();
+                let types: Vec<_> = branches.iter().map(|(_, value)| value.data_type_with(builtins)).chain([otherwise.data_type_with(builtins)]).collect();
                 LogicalType::join_all(&types)
             }
-            Self::Between { operand,low,high,.. } => boolean_type(operand.data_type().nullable() || low.data_type().nullable() || high.data_type().nullable()),
+            Self::Between { operand,low,high,.. } => boolean_type(operand.data_type_with(builtins).nullable() || low.data_type_with(builtins).nullable() || high.data_type_with(builtins).nullable()),
             Self::Coalesce(args) => {
-                let types: Vec<_> = args.iter().map(Self::data_type).collect();
+                let types: Vec<_> = args.iter().map(|arg| arg.data_type_with(builtins)).collect();
                 LogicalType::join_all(&types)
             }
             Self::List(args) => {
-                let types: Vec<_> = args.iter().map(Self::data_type).collect();
+                let types: Vec<_> = args.iter().map(|arg| arg.data_type_with(builtins)).collect();
                 LogicalType::list(LogicalType::join_all(&types))
             }
-            Self::Struct(fields) => LogicalType::Struct(fields.iter().map(|(name, expr)| (name.clone(), expr.data_type())).collect()),
+            Self::Struct(fields) => LogicalType::Struct(fields.iter().map(|(name, expr)| (name.clone(), expr.data_type_with(builtins))).collect()),
             Self::RowCopy(fields) => LogicalType::Struct(fields.iter().map(|field| (field.name.clone(), field.data_type.clone())).collect()),
         }
     }
@@ -419,11 +429,11 @@ impl Expr {
     }
 
     pub fn validate_columns(&self, columns: &BTreeSet<ColumnId>) -> Result<()> {
-        validate_equality_expression(self)?;
+        let builtins = &BuiltinTypes::default();
+        validate_equality_expression_with(self, builtins)?;
         if let Some(missing) = self.referenced_columns().difference(columns).next() {
             return Err(Anomaly::from_code(crate::errors::UNBOUND_COLUMN, format!("Column {} is outside the input schema", missing.0)));
         }
-        let catalog = FunctionCatalog::shared_builtins();
         let mut failure = None;
         self.visit(&mut |expr| {
             if let Self::RowCopy(fields) = expr {
@@ -433,19 +443,21 @@ impl Expr {
                 }
             }
             if let Self::Binary { op, left, right } = expr {
+                let (left, right) = (left.data_type_with(builtins), right.data_type_with(builtins));
                 if matches!(op, BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq) {
-                    if let Err(error) = rtdb_lang::validate_predicate_comparison_types(&left.data_type(), &right.data_type()) {
+                    if let Err(error) = rtdb_lang::validate_predicate_comparison_types(&left, &right) {
                         failure = Some(error);
                     }
                 }
                 if let Some(id) = bitwise_scalar_id(*op) {
-                    if let Err(error) = catalog.select_scalar(id, &[left.data_type(), right.data_type()]) {
+                    if let Err(error) = builtins.catalog().select_scalar(id, &[left.clone(), right.clone()]) {
                         failure = Some(error);
                     }
                 }
-                for left in left.data_type().legs() {
-                    for right in right.data_type().legs() {
-                        if let (LogicalType::Scalar(ScalarType::Decimal { scale: left, .. }), LogicalType::Scalar(ScalarType::Decimal { scale: right, .. })) = (&left, &right) {
+                let right_legs = right.legs();
+                for left in left.legs() {
+                    for right in &right_legs {
+                        if let (LogicalType::Scalar(ScalarType::Decimal { scale: left, .. }), LogicalType::Scalar(ScalarType::Decimal { scale: right, .. })) = (&left, right) {
                             if let Err(error) = decimal_arithmetic_scale(*op, *left, *right) {
                                 failure = Some(error);
                             }
@@ -455,24 +467,24 @@ impl Expr {
             }
             if let Self::Between { operand, low, high, .. } = expr {
                 for bound in [low, high] {
-                    if let Err(error) = rtdb_lang::validate_predicate_comparison_types(&operand.data_type(), &bound.data_type()) {
+                    if let Err(error) = rtdb_lang::validate_predicate_comparison_types(&operand.data_type_with(builtins), &bound.data_type_with(builtins)) {
                         failure = Some(error);
                     }
                 }
             }
             if let Self::Unary { op: UnaryOp::BitNot, expr } = expr {
-                if let Err(error) = catalog.select_scalar(ScalarId::BitNot, &[expr.data_type()]) {
+                if let Err(error) = builtins.catalog().select_scalar(ScalarId::BitNot, &[expr.data_type_with(builtins)]) {
                     failure = Some(error);
                 }
             }
             if let Self::Like { expr, pattern, case_insensitive, .. } = expr {
                 let id = if *case_insensitive { ScalarId::Ilike } else { ScalarId::Like };
-                if let Err(error) = catalog.select_scalar(id, &[expr.data_type(), pattern.data_type()]) {
+                if let Err(error) = builtins.catalog().select_scalar(id, &[expr.data_type_with(builtins), pattern.data_type_with(builtins)]) {
                     failure = Some(error);
                 }
             }
             if let Self::Subscript { expr, index, .. } = expr {
-                if let Err(error) = select_subscript(catalog, expr, index) {
+                if let Err(error) = select_subscript_with(builtins, expr, index) {
                     failure = Some(error);
                 }
             }
@@ -482,36 +494,54 @@ impl Expr {
     }
 }
 
+#[derive(Default)]
+struct BuiltinTypes {
+    catalog: std::cell::OnceCell<&'static FunctionCatalog>,
+}
+
+impl BuiltinTypes {
+    fn catalog(&self) -> &FunctionCatalog { self.catalog.get_or_init(FunctionCatalog::shared_builtins) }
+}
+
 fn select_subscript(catalog: &FunctionCatalog, source: &Expr, index: &Expr) -> Result<Selected> {
-    catalog.select_scalar(ScalarId::Nth, &[source.data_type(), index.data_type()])
+    let builtins = &BuiltinTypes::default();
+    catalog.select_scalar(ScalarId::Nth, &[source.data_type_with(builtins), index.data_type_with(builtins)])
+}
+
+fn select_subscript_with(builtins: &BuiltinTypes, source: &Expr, index: &Expr) -> Result<Selected> {
+    builtins.catalog().select_scalar(ScalarId::Nth, &[source.data_type_with(builtins), index.data_type_with(builtins)])
 }
 
 /// Validates equality operand types across every equality operator in `expr`.
 pub fn validate_equality_expression(expr: &Expr) -> Result<()> {
+    validate_equality_expression_with(expr, &BuiltinTypes::default())
+}
+
+fn validate_equality_expression_with(expr: &Expr, builtins: &BuiltinTypes) -> Result<()> {
     let mut failure = None;
     expr.visit(&mut |node| {
         if failure.is_some() { return; }
         match node {
             Expr::Binary { op: BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom, left, right } => {
-                if let Err(e) = rtdb_lang::validate_equality_types(&left.data_type(), &right.data_type()) { failure = Some(e); }
+                if let Err(e) = rtdb_lang::validate_equality_types(&left.data_type_with(builtins), &right.data_type_with(builtins)) { failure = Some(e); }
             }
             Expr::SimpleCase { operand, branches, .. } => {
-                let op_ty = operand.data_type();
+                let op_ty = operand.data_type_with(builtins);
                 for (cand, _) in branches {
-                    if let Err(e) = rtdb_lang::validate_equality_types(&op_ty, &cand.data_type()) { failure = Some(e); return; }
+                    if let Err(e) = rtdb_lang::validate_equality_types(&op_ty, &cand.data_type_with(builtins)) { failure = Some(e); return; }
                 }
             }
             Expr::In { expr, values, .. } => {
-                let ty = expr.data_type();
+                let ty = expr.data_type_with(builtins);
                 for v in values {
-                    if let Err(e) = rtdb_lang::validate_equality_types(&ty, &v.data_type()) { failure = Some(e); return; }
+                    if let Err(e) = rtdb_lang::validate_equality_types(&ty, &v.data_type_with(builtins)) { failure = Some(e); return; }
                 }
             }
             Expr::Call { dispatch, args, .. }
                 if matches!(dispatch.scalar_id(), ScalarId::NullEq | ScalarId::DistinctFrom | ScalarId::Nullif)
                     && args.len() == 2 =>
             {
-                if let Err(e) = rtdb_lang::validate_equality_types(&args[0].data_type(), &args[1].data_type()) { failure = Some(e); }
+                if let Err(e) = rtdb_lang::validate_equality_types(&args[0].data_type_with(builtins), &args[1].data_type_with(builtins)) { failure = Some(e); }
             }
             _ => (),
         }
@@ -600,8 +630,12 @@ fn equality_nullable(left: &LogicalType, right: &LogicalType) -> bool {
 }
 
 pub fn arithmetic_type(op: BinaryOp, left: &LogicalType, right: &LogicalType) -> LogicalType {
+    arithmetic_type_with(&BuiltinTypes::default(), op, left, right)
+}
+
+fn arithmetic_type_with(builtins: &BuiltinTypes, op: BinaryOp, left: &LogicalType, right: &LogicalType) -> LogicalType {
     if let Some(id) = bitwise_scalar_id(op) {
-        return FunctionCatalog::shared_builtins()
+        return builtins.catalog()
             .select_scalar(id, &[left.clone(), right.clone()])
             .ok()
             .and_then(|s| match s { Selected::Compute { result_type, .. } => Some(result_type), _ => None })

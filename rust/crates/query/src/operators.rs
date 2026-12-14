@@ -479,7 +479,7 @@ async fn build_batches_at(
             let [left, right] = physical.children() else { unreachable!("a join has two inputs") };
             let (left, right) = (left.logical(), right.logical());
             let (Some(build_projected),Some(probe_projected)) = (batch_shape(&runtime.child(0)?)?,batch_shape(&runtime.child(1)?)?) else { return Ok(None) };
-            let swapped = match physical.logical().join_evidence() {
+            let swapped = match physical.join_evidence() {
                 Some(evidence) if kind == rtdb_plan::JoinKind::Inner => !evidence.build_left,
                 _ => !crate::join::build_left(left, right, kind, &execution)?,
             };
