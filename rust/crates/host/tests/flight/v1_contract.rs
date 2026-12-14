@@ -1556,6 +1556,13 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
 async fn rtdb_v1_sql_parameters_search_nearest_and_history() {
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = V1::connect(&running.server, None).await;
+    for declaration in [
+        "CREATE SEARCH INDEX wire_docs_text ON wire_docs (body)",
+        "CREATE SEARCH INDEX wire_docs_stemmed ON wire_docs (body) WITH (analyzer = 'english')",
+        "CREATE VECTOR INDEX wire_docs_embedding ON wire_docs (embedding) WITH (dimensions = 2)",
+    ] {
+        client.update(declaration, None).await;
+    }
     client.update("INSERT INTO wire_docs (_id, body, embedding) VALUES (1, 'red invoice', ARRAY[1.0, 0.0]), (2, 'blue receipts', ARRAY[0.0, 1.0])", None).await;
     client
         .update(
@@ -1863,6 +1870,24 @@ fn scalar_cell(value: arrow_array::ArrayRef) -> v1::Cell {
 async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = V1::connect(&running.server, None).await;
+    let declarations = [
+        ("ranked_text", v1::IndexKind::Search, "body", None),
+        ("ranked_geometry", v1::IndexKind::Spatial, "geometry", None),
+        ("ranked_embedding", v1::IndexKind::Vector, "embedding", Some(v1::index::Options::Vector(
+            v1::VectorIndexOptions { method: "ivf".into(), dimensions: 2, recall: 0.9 },
+        ))),
+    ].into_iter().map(|(name, kind, column, options)| v1::Op {
+        op: Some(v1::op::Op::Declare(v1::Declare {
+            table: "public.ranked_rows".into(),
+            change: Some(v1::declare::Change::Index(v1::Index {
+                name: name.into(), kind: kind as i32, columns: vec![column.into()], options,
+            })),
+        })),
+    }).collect();
+    let defined = transact_wire(&mut client, v1::TransactRequest {
+        key: vec![3; 16], require: vec!["declare.ranked-index".into()], ops: declarations, ..Default::default()
+    }).await.unwrap();
+    assert!(matches!(defined.outcome, Some(v1::receipt::Outcome::Then(()))), "{defined:?}");
     let geometry = [0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     let row = |id, text, vector: [f32; 2]| {
         let embedding = arrow_array::ListArray::from_iter_primitive::<arrow_array::types::Float32Type, _, _>([
@@ -2022,7 +2047,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
         ..Default::default()
     }).await.unwrap();
     let mut read = input("SELECT COUNT(*) FROM xt.indexes WHERE name = 'events_by_partition' \
-        AND \"table\" = 'public.events' AND kind = 'ordered-index' AND columns = ARRAY['partition_key', 'sequence_no']");
+        AND \"table\" = 'public/events' AND kind = 'ordered-index' AND columns = ARRAY['partition_key', 'sequence_no']");
     read.source.as_mut().unwrap().at = Some(v1::At { selection: first.basis.clone().map(Selection::AtLeast) });
     let (rows, trailer) = query(&mut client, read).await;
     assert_eq!(ints(&rows), [1]);
@@ -2053,7 +2078,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
         ..Default::default()
     }).await.unwrap();
     assert!(matches!(ranked.outcome, Some(v1::receipt::Outcome::Then(()))));
-    let mut read = input("SELECT COUNT(*) FROM xt.indexes WHERE \"table\" = 'public.events' AND (
+    let mut read = input("SELECT COUNT(*) FROM xt.indexes WHERE \"table\" = 'public/events' AND (
         (name = 'events_text' AND kind = 'search' AND columns = ARRAY['body'])
         OR (name = 'events_places' AND kind = 'spatial' AND columns = ARRAY['geometry'])
         OR (name = 'events_vectors' AND kind = 'vector' AND columns = ARRAY['embedding']))");
@@ -2070,7 +2095,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
         ops: vec![declare_index("events_by_sequence", &["sequence_no", "partition_key"])],
         ..Default::default()
     }).await.unwrap();
-    let mut read = input("SELECT COUNT(*) FROM xt.indexes WHERE \"table\" = 'public.events' AND kind = 'ordered-index'");
+    let mut read = input("SELECT COUNT(*) FROM xt.indexes WHERE \"table\" = 'public/events' AND kind = 'ordered-index'");
     read.source.as_mut().unwrap().at = Some(v1::At { selection: second.basis.map(Selection::AtLeast) });
     assert_eq!(ints(&query(&mut client, read.clone()).await.0), [2]);
     read.source.as_mut().unwrap().at = Some(v1::At { selection: first.basis.map(Selection::Exactly) });
