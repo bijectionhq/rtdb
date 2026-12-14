@@ -161,7 +161,7 @@ impl AdapterWitnessHead {
 pub enum AttachmentAccess {
     Open,
     Closed,
-    Restricted { realm: CellName, identities: rtdb_domain::tenant::TenantSelectors },
+    Restricted { realm: CellName, identities: rtdb_domain::tenant::TenantSelectors, ceilings: rtdb_domain::tenant::ExplicitCeilings },
 }
 
 impl AttachmentAccess {
@@ -169,7 +169,15 @@ impl AttachmentAccess {
         match tenant {
             crate::attached::TenantAccess::Hidden => Self::Closed,
             crate::attached::TenantAccess::Open => Self::Open,
-            crate::attached::TenantAccess::Restricted { identities } => Self::Restricted { realm, identities },
+            crate::attached::TenantAccess::Restricted { identities, ceilings } => Self::Restricted { realm, identities, ceilings },
+        }
+    }
+
+    /// The birth's explicit Erase and Export extensions, under which a capability is authorized at this attachment.
+    pub fn explicit_ceilings(&self) -> &rtdb_domain::tenant::ExplicitCeilings {
+        match self {
+            Self::Restricted { ceilings, .. } => ceilings,
+            Self::Open | Self::Closed => &rtdb_domain::tenant::ExplicitCeilings::NONE,
         }
     }
 
@@ -190,7 +198,7 @@ impl AttachmentAccess {
         match self {
             Self::Open => true,
             Self::Closed => false,
-            Self::Restricted { realm, identities } => principal.is_some_and(|member| identities.admits(realm, member)),
+            Self::Restricted { realm, identities, .. } => principal.is_some_and(|member| identities.admits(realm, member)),
         }
     }
 }
@@ -215,7 +223,7 @@ mod attachment_access_tests {
         let identities = rtdb_domain::tenant::TenantSelectors::try_from([
             rtdb_domain::tenant::TenantSelector::CapabilityKey { cell: realm.clone(), key_digest: key },
         ].into_iter().collect::<BTreeSet<_>>()).unwrap();
-        let access = AttachmentAccess::from_birth(realm.clone(), TenantAccess::Restricted { identities });
+        let access = AttachmentAccess::from_birth(realm.clone(), TenantAccess::restricted(identities, Default::default()));
         assert!(access.admits(member));
         assert!(!access.admits(None));
         assert!(!access.admits(Some(TenantMember::Local("cell"))));
@@ -227,7 +235,7 @@ mod attachment_access_tests {
             rtdb_domain::tenant::TenantSelector::Local { realm: realm.clone(), subject: "tenant".to_owned() },
             None,
         ).unwrap();
-        assert!(!AttachmentAccess::from_birth(realm.clone(), TenantAccess::restricted(identities)).admits(member));
+        assert!(!AttachmentAccess::from_birth(realm.clone(), TenantAccess::restricted(identities, Default::default())).admits(member));
     }
 }
 
@@ -435,6 +443,11 @@ impl HostedDatabase {
 
     pub fn capability_scope(&self) -> Option<(&str, &[u8])> {
         self.capability_scope.as_ref().map(|(pool, key)| (pool.as_str(), key.as_slice()))
+    }
+
+    /// The birth's explicit Erase and Export extensions, under which a capability is authorized here.
+    pub fn explicit_ceilings(&self) -> &rtdb_domain::tenant::ExplicitCeilings {
+        self.access.explicit_ceilings()
     }
 
     pub fn authorize_provisioned(&self, principal: Option<TenantMember<'_>>) -> Result<()> {

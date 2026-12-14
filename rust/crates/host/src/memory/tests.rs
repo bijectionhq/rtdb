@@ -253,6 +253,7 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
                 pool: Pool::new("pool-a"),
                 stale_work_bound_micros: None,
                 tenant_grants: None,
+                explicit_ceilings: Default::default(),
             }],
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
@@ -462,7 +463,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
         disposition: Some(proto::tenant_disposition::Disposition::Restricted(proto::RestrictedTenant {
             identities: vec![proto::IdentitySelector { identity: Some(proto::identity_selector::Identity::Local(proto::identity_selector::Local {
                 realm: "cell".into(), subject: "recipient".into(),
-            })) }],
+            })) }], explicit_ceilings: Vec::new(),
         })),
     });
     let reply = client.attach(with_chain(fresh, &publish)).await.unwrap().into_inner();
@@ -1173,6 +1174,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
                         key_digest: [11; 32],
                     },
                 ])).unwrap()),
+                explicit_ceilings: Default::default(),
             }],
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),

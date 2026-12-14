@@ -254,6 +254,7 @@ impl TrustRootFreshness {
         let (roots, fresh_until) = self.snapshot()
             .map_err(|error| chain.root().refused(error, chain.root_version(), None))?;
         let (leaf, tenant_member_key) = chain.verify_member(&roots, proved_key, Timestamp(upper.as_micros()))?;
+        let birth_gated = chain.birth_gated(&roots, &leaf);
         let remaining = leaf.expires_at.0.checked_sub(upper.as_micros()).and_then(|micros| u64::try_from(micros).ok())
             .filter(|&micros| micros > 0).ok_or_else(invalid_grant)?;
         let proof_until = admitted_at.checked_add(Duration::from_micros(remaining)).ok_or_else(invalid_grant)?;
@@ -262,6 +263,7 @@ impl TrustRootFreshness {
             pool: roots.pool().clone(),
             leaf,
             tenant_member_key,
+            birth_gated,
             signed_chain: Arc::from(chain.encode_cbor()),
             chain_digest: chain.digest(),
             fresh_until: fresh_until.min(proof_until),
@@ -279,6 +281,8 @@ pub struct AdmittedCapability {
     pool: PoolName,
     leaf: Leaf,
     tenant_member_key: Option<KeyDigest>,
+    /// The leaf's rights beyond its root's ceiling, which apply only at a birth extending them to the member key.
+    birth_gated: RightSet,
     signed_chain: Arc<[u8]>,
     chain_digest: [u8; 32],
     fresh_until: Tick,
@@ -348,11 +352,35 @@ impl AdmittedCapability {
         &self.leaf.coverage
     }
 
-    /// The leaf's rights on a database, narrowed by its access.
+    /// The leaf's rights on a database, narrowed by its access. A birth-gated right is absent: it applies only at a
+    /// birth that extends it ([`Self::rights_at_birth`]).
     pub fn rights(&self) -> RightSet {
+        self.rights_at_birth(&rtdb_domain::tenant::ExplicitCeilings::NONE)
+    }
+
+    /// Every right the leaf holds at some birth, birth-gated ones included: an actor check before the exact target's
+    /// authorization ([`Self::rights_at_birth`]), never a grant.
+    pub fn held_rights(&self) -> RightSet {
         match self.leaf.access {
             None => self.leaf.rights,
             Some(access) => access.database_rights(self.leaf.rights),
+        }
+    }
+
+    /// The leaf's rights at a database birth with explicit `ceilings`, narrowed by its access: a birth-gated right
+    /// applies only where the birth names this chain's stable assigned key for it.
+    pub fn rights_at_birth(&self, ceilings: &rtdb_domain::tenant::ExplicitCeilings) -> RightSet {
+        let extended = self.tenant_member_key.map_or(rtdb_domain::tenant::ExtendedRights::NONE,
+            |key| ceilings.rights_of(self.cell(), key));
+        let withheld: RightSet = self.birth_gated.iter().filter(|right| match right {
+            crate::rights::Right::Erase => !extended.erase,
+            crate::rights::Right::Export => !extended.export,
+            _ => true,
+        }).collect();
+        let rights: RightSet = self.leaf.rights.iter().filter(|right| !withheld.contains(*right)).collect();
+        match self.leaf.access {
+            None => rights,
+            Some(access) => access.database_rights(rights),
         }
     }
 
@@ -428,16 +456,19 @@ impl AdmittedCapability {
         if !self.leaf.coverage.admits(target) {
             return Ok(RightSet::NONE);
         }
+        // A birth-gated right applies only at an exact birth's authorization, never to a target named here.
+        let rights: RightSet = self.leaf.rights.iter().filter(|right| !self.birth_gated.contains(*right)).collect();
         Ok(match (self.leaf.access, target) {
-            (None, _) => self.leaf.rights,
-            (Some(access), AccessTarget::Feed(_) | AccessTarget::FeedOf { .. }) => access.feed_rights(self.leaf.rights),
-            (Some(access), _) => access.database_rights(self.leaf.rights),
+            (None, _) => rights,
+            (Some(access), AccessTarget::Feed(_) | AccessTarget::FeedOf { .. }) => access.feed_rights(rights),
+            (Some(access), _) => access.database_rights(rights),
         })
     }
 
     /// Admits export of a complete source birth under the same signed assignment as the inherited-history effects.
     pub fn authorize_copy_export(
-        &self, pool: &str, id: [u8; 16], birth_key: &[u8], actor: rtdb_domain::tenant::TenantSelector, now: WallTime,
+        &self, pool: &str, id: [u8; 16], birth_key: &[u8], ceilings: &rtdb_domain::tenant::ExplicitCeilings,
+        actor: rtdb_domain::tenant::TenantSelector, now: WallTime,
     ) -> Result<Authorized<authorization::CopyExportTarget>> {
         use crate::{capability::LabelCoverage, rights::Right};
 
@@ -446,15 +477,17 @@ impl AdmittedCapability {
             return Err(invalid_grant());
         }
         let needed = RightSet::only(Right::Read).with(Right::ReadProtected).with(Right::Export);
-        authorization::authorize(current, pool, id, birth_key, needed)?
+        authorization::authorize(current, pool, id, birth_key, ceilings, needed)?
             .bind_copy_actor(actor, self.tenant_member_key().ok_or_else(invalid_grant)?)
     }
 
-    /// Admits the exact database birth in its current logical pool under the verified chain.
+    /// Admits the exact database birth, with its explicit `ceilings`, in its current logical pool under the verified
+    /// chain.
     pub fn authorize_database(
-        &self, pool: &str, id: [u8; 16], birth_key: &[u8], needed: RightSet, now: WallTime,
+        &self, pool: &str, id: [u8; 16], birth_key: &[u8], ceilings: &rtdb_domain::tenant::ExplicitCeilings,
+        needed: RightSet, now: WallTime,
     ) -> Result<Authorized<DatabaseTarget>> {
-        authorization::authorize(self.observed_roots(now)?, pool, id, birth_key, needed)
+        authorization::authorize(self.observed_roots(now)?, pool, id, birth_key, ceilings, needed)
     }
 }
 
@@ -534,12 +567,12 @@ mod tests {
         let (_, capability) = cached(Arc::clone(det.effects().monotonic()));
         let now = WallTime::from_micros(1);
         let right = RightSet::only(Right::Read);
-        assert!(capability.authorize_database("pool", [1; 16], &[0], right, now).is_ok());
+        assert!(capability.authorize_database("pool", [1; 16], &[0], &rtdb_domain::tenant::ExplicitCeilings::NONE, right, now).is_ok());
         for (pool, id, birth_key) in [("other", [1; 16], 0), ("pool", [1; 16], 1), ("pool", [2; 16], 0)] {
-            assert!(capability.authorize_database(pool, id, &[birth_key], right, now).is_err());
+            assert!(capability.authorize_database(pool, id, &[birth_key], &rtdb_domain::tenant::ExplicitCeilings::NONE, right, now).is_err());
         }
-        assert!(capability.authorize_database("pool", [1; 16], &[0], right.with(Right::RetirePool), now).is_err());
-        assert!(capability.authorize_database("pool", [1; 16], &[0], right, capability.expires_at()).is_err());
+        assert!(capability.authorize_database("pool", [1; 16], &[0], &rtdb_domain::tenant::ExplicitCeilings::NONE, right.with(Right::RetirePool), now).is_err());
+        assert!(capability.authorize_database("pool", [1; 16], &[0], &rtdb_domain::tenant::ExplicitCeilings::NONE, right, capability.expires_at()).is_err());
     }
 
     #[test]
@@ -565,15 +598,15 @@ mod tests {
         let chain = Chain::single_leaf(cell(), leaf.root.clone(), 1, Signed::sign(&leaf, &operator).unwrap()).unwrap();
         let capability = roots.admit(&chain, leaf.subject_key, now).unwrap();
         let actor = TenantSelector::Local { realm: cell(), subject: "writer".into() };
-        let read = capability.authorize_database("pool", [4; 16], &[8], RightSet::only(Right::Read), now).unwrap();
+        let read = capability.authorize_database("pool", [4; 16], &[8], &rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only(Right::Read), now).unwrap();
         assert!(read.into_write_admission(actor.clone()).is_err());
-        let write = capability.authorize_database("pool", [4; 16], &[8], RightSet::only(Right::Write), now).unwrap();
+        let write = capability.authorize_database("pool", [4; 16], &[8], &rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only(Right::Write), now).unwrap();
         let foreign = TenantSelector::Local { realm: CellName::try_from("other".to_owned()).unwrap(), subject: "writer".into() };
         assert!(write.into_write_admission(foreign).is_err());
-        let write = capability.authorize_database("pool", [4; 16], &[8], RightSet::only(Right::Write), now).unwrap();
+        let write = capability.authorize_database("pool", [4; 16], &[8], &rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only(Right::Write), now).unwrap();
         let unassigned = TenantSelector::CapabilityKey { cell: cell(), key_digest: [5; 32] };
         assert!(write.into_write_admission(unassigned).is_err(), "a key-only actor must be the chain's assigned stable key");
-        let write = capability.authorize_database("pool", [4; 16], &[8], RightSet::only(Right::Write), now).unwrap();
+        let write = capability.authorize_database("pool", [4; 16], &[8], &rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only(Right::Write), now).unwrap();
         let (scope, provenance) = write.into_write_admission(actor.clone()).unwrap();
         assert_eq!(provenance.position(), stream.position(1).unwrap());
         assert_eq!(provenance.origin(), &PermitOrigin::Capability { actor, member: capability.chain_digest() });
@@ -581,7 +614,7 @@ mod tests {
         assert_eq!(scope.bound_authority(), BoundAuthority::Write);
         assert!(scope.admits_write_label(b"writable"));
         assert!(!scope.admits_write_label(b"readable"));
-        let write = capability.authorize_database("pool", [4; 16], &[8], RightSet::only(Right::Write), now).unwrap();
+        let write = capability.authorize_database("pool", [4; 16], &[8], &rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only(Right::Write), now).unwrap();
         assert!(write.into_read_release_deadline().is_err());
     }
 
@@ -601,7 +634,7 @@ mod tests {
         };
         let chain = Chain::single_leaf(cell(), leaf.root.clone(), 1, Signed::sign(&leaf, &operator).unwrap()).unwrap();
         let capability = roots.admit(&chain, leaf.subject_key, now).unwrap();
-        let write = capability.authorize_database("pool", [4; 16], &[8], RightSet::only(Right::Write), now).unwrap();
+        let write = capability.authorize_database("pool", [4; 16], &[8], &rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only(Right::Write), now).unwrap();
         let actor = rtdb_domain::tenant::TenantSelector::Local { realm: cell(), subject: "writer".into() };
         assert!(write.into_write_admission(actor).is_err());
     }
@@ -613,7 +646,7 @@ mod tests {
         let (roots, capability) = cached(Arc::clone(&monotonic));
         let now = WallTime::from_micros(1);
         let right = RightSet::only(Right::Read);
-        let permit = capability.authorize_database("pool", [1; 16], &[0], right, now).unwrap();
+        let permit = capability.authorize_database("pool", [1; 16], &[0], &rtdb_domain::tenant::ExplicitCeilings::NONE, right, now).unwrap();
         let renewed = permit.advance(&capability, "pool", [1; 16], &[0], now).unwrap();
         assert_eq!(renewed.reader_scope(), permit.reader_scope());
         assert_eq!(renewed.fresh_until(), permit.fresh_until());
@@ -633,7 +666,7 @@ mod tests {
         assert!(permit.advance(&capability, "pool", [1; 16], &[0], now).is_err());
 
         let (_, expiring) = cached(Arc::clone(&monotonic));
-        let permit = expiring.authorize_database("pool", [1; 16], &[0], right, now).unwrap();
+        let permit = expiring.authorize_database("pool", [1; 16], &[0], &rtdb_domain::tenant::ExplicitCeilings::NONE, right, now).unwrap();
         assert!(permit.advance(&expiring, "pool", [1; 16], &[0], expiring.expires_at()).is_err());
     }
 
@@ -844,22 +877,22 @@ mod tests {
         let whole = admit(LabelCoverage::All, rights, access);
         use rtdb_domain::tenant::TenantSelector;
         let actor = TenantSelector::Local { realm: cell(), subject: "preparer".into() };
-        let permit = whole.authorize_copy_export("pool", source, &[9], actor.clone(), now).unwrap();
+        let permit = whole.authorize_copy_export("pool", source, &[9], &rtdb_domain::tenant::ExplicitCeilings::NONE, actor.clone(), now).unwrap();
         let provenance = permit.record_copy_export().unwrap();
         assert_eq!(provenance.position(), stream.position(1).unwrap());
         assert_eq!(provenance.origin(), &rtdb_domain::admission::PermitOrigin::Capability { actor: actor.clone(), member: whole.chain_digest() });
         let outside_epoch = closed.admit(&chain_of(LabelCoverage::All, rights, access), [8; 32], now).unwrap();
-        assert!(outside_epoch.authorize_copy_export("pool", source, &[9], actor.clone(), now).unwrap().record_copy_export().is_err());
-        assert!(whole.authorize_copy_export("other", source, &[9], actor.clone(), now).is_err());
-        assert!(whole.authorize_copy_export("pool", source, &[8], actor.clone(), now).is_err());
+        assert!(outside_epoch.authorize_copy_export("pool", source, &[9], &rtdb_domain::tenant::ExplicitCeilings::NONE, actor.clone(), now).unwrap().record_copy_export().is_err());
+        assert!(whole.authorize_copy_export("other", source, &[9], &rtdb_domain::tenant::ExplicitCeilings::NONE, actor.clone(), now).is_err());
+        assert!(whole.authorize_copy_export("pool", source, &[8], &rtdb_domain::tenant::ExplicitCeilings::NONE, actor.clone(), now).is_err());
         let key = |key_digest| TenantSelector::CapabilityKey { cell: cell(), key_digest };
         let proved = key(whole.tenant_member_key().unwrap());
-        let provenance = whole.authorize_copy_export("pool", source, &[9], proved.clone(), now).unwrap()
+        let provenance = whole.authorize_copy_export("pool", source, &[9], &rtdb_domain::tenant::ExplicitCeilings::NONE, proved.clone(), now).unwrap()
             .record_copy_export().unwrap();
         assert_eq!(provenance.origin(), &rtdb_domain::admission::PermitOrigin::Capability { actor: proved, member: whole.chain_digest() });
-        assert!(whole.authorize_copy_export("pool", source, &[9], key([99; 32]), now).is_err());
+        assert!(whole.authorize_copy_export("pool", source, &[9], &rtdb_domain::tenant::ExplicitCeilings::NONE, key([99; 32]), now).is_err());
         let wrong_realm = TenantSelector::Local { realm: CellName::try_from("other".to_owned()).unwrap(), subject: "preparer".into() };
-        assert!(whole.authorize_copy_export("pool", source, &[9], wrong_realm, now).is_err());
+        assert!(whole.authorize_copy_export("pool", source, &[9], &rtdb_domain::tenant::ExplicitCeilings::NONE, wrong_realm, now).is_err());
         let no_export = RightSet::only(Right::Read).with(Right::ReadProtected);
         let no_protected = RightSet::only(Right::Read).with(Right::Export);
         let scoped = LabelCoverage::Only(rtdb_value::labels::LabelScope { read: [b"one".to_vec()].into(), write: Default::default() });
@@ -869,10 +902,66 @@ mod tests {
             admit(scoped, rights, access),
             admit(LabelCoverage::All, rights, Access::READ.union(Access::SHAPE).union(Access::RECOVER)),
         ] {
-            assert!(refused.authorize_copy_export("pool", source, &[9], actor.clone(), now).is_err());
+            assert!(refused.authorize_copy_export("pool", source, &[9], &rtdb_domain::tenant::ExplicitCeilings::NONE, actor.clone(), now).is_err());
         }
-        assert!(whole.authorize_copy_export("pool", source, &[9], actor.clone(), WallTime::from_micros(10)).is_err());
-        assert!(whole.authorize_copy_export("pool", source, &[9], actor, now).is_err());
+        assert!(whole.authorize_copy_export("pool", source, &[9], &rtdb_domain::tenant::ExplicitCeilings::NONE, actor.clone(), WallTime::from_micros(10)).is_err());
+        assert!(whole.authorize_copy_export("pool", source, &[9], &rtdb_domain::tenant::ExplicitCeilings::NONE, actor, now).is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn erase_and_export_under_the_assignment_root_apply_only_where_the_birth_names_the_stable_key() {
+        use crate::access::{ASSIGNMENT_ROOT, AssignmentRoot};
+        use rtdb_domain::tenant::{ExplicitCeiling, ExplicitCeilings, ExtendedRights, TenantSelector, TenantSelectors};
+
+        let monotonic = rtdb_effects::system::monotonic();
+        let signer = PoolSigner::new(1, &[21; 32]);
+        let root = RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap();
+        let roots = RootSet::genesis().apply(RootTransition::Register {
+            id: root.clone(), ceiling: AssignmentRoot::ceiling(), rule: RootRule::Single { key: signer.slot().key().clone() },
+        }).unwrap();
+        let fresh = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+        let stream = crate::capability::RootStream::new([1; 32], [2; 16]).unwrap();
+        fresh.install(PoolRoots::new(cell(), pool(), roots, None).in_stream(stream), monotonic.now());
+        let now = WallTime::from_micros(1);
+        let database = [7; 16];
+        let rights = RightSet::DATABASE_ALL.with(Right::Erase).with(Right::Export);
+        let access = Access::READ.union(Access::WRITE).union(Access::SHAPE).union(Access::RECOVER)
+            .union(Access::ERASE).union(Access::EXPORT);
+        let leaf = Leaf {
+            pool_ceiling: crate::capability::PoolCeiling::CellWide,
+            cell: cell(), root: RootRef::Operator(root.clone()), root_version: 1,
+            parent_digest: [0; 32], subject_key: [8; 32], rights, access: Some(access),
+            coverage: Coverage::Database { id: database, birth_key: vec![9], labels: LabelCoverage::All }, expires_at: Timestamp(10),
+        };
+        let chain = Chain::single_leaf(cell(), leaf.root.clone(), 1, Signed::sign(&leaf, &signer).unwrap()).unwrap();
+        let admitted = fresh.admit(&chain, [8; 32], now).expect("the assignment root admits birth-gated rights in a chain");
+        let member = admitted.tenant_member_key().unwrap();
+        assert!(!admitted.rights().contains(Right::Erase) && !admitted.rights().contains(Right::Export),
+            "no birth means no gated right");
+        let erase = RightSet::only(Right::Erase);
+        let none = ExplicitCeilings::NONE;
+        assert!(admitted.authorize_database("pool", database, &[9], &none, erase, now).is_err());
+
+        let key = |key_digest| TenantSelector::CapabilityKey { cell: cell(), key_digest };
+        let audience = TenantSelectors::try_from([key(member), key([99; 32])].into_iter().collect::<std::collections::BTreeSet<_>>()).unwrap();
+        let declare = |identity, erase, export| ExplicitCeilings::declared(
+            vec![ExplicitCeiling { identity, rights: ExtendedRights { erase, export } }], &audience,
+        ).unwrap();
+        let erase_only = declare(key(member), true, false);
+        let permit = admitted.authorize_database("pool", database, &[9], &erase_only, erase, now).unwrap();
+        assert!(permit.advance(&admitted, "pool", database, &[9], now).is_ok());
+        assert!(admitted.authorize_database("pool", database, &[9], &erase_only, RightSet::only(Right::Export), now).is_err());
+        assert!(admitted.authorize_database("pool", database, &[9], &declare(key([99; 32]), true, true), erase, now).is_err(),
+            "another key's extension grants nothing");
+        assert!(admitted.rights_on(AccessTarget::Database { id: database, birth_key: &[9], labels: &LabelCoverage::All }, now)
+            .unwrap().iter().all(|right| !matches!(right, Right::Erase | Right::Export)));
+        assert!(ExplicitCeilings::declared(vec![ExplicitCeiling { identity: key([5; 32]), rights: ExtendedRights { erase: true, export: false } }], &audience).is_err(),
+            "an extension names an audience member");
+        assert!(ExplicitCeilings::declared(vec![ExplicitCeiling { identity: key(member), rights: ExtendedRights::NONE }], &audience).is_err(),
+            "an extension names at least one right");
+        let local = TenantSelector::Local { realm: cell(), subject: "alice".into() };
+        assert!(ExplicitCeilings::try_from(vec![ExplicitCeiling { identity: local, rights: ExtendedRights { erase: true, export: false } }]).is_err(),
+            "accounts take Erase and Export from their configured grants");
     }
 
     #[test]

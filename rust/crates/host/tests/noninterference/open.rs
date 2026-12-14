@@ -146,7 +146,7 @@ async fn database_read_permit_checks_full_capability_target() {
         let identities = TenantSelectors::provision(
             TenantSelector::CapabilityKey { cell: cell.clone(), key_digest }, None,
         ).unwrap();
-        AttachmentAccess::Restricted { realm: cell.clone(), identities }
+        AttachmentAccess::Restricted { realm: cell.clone(), identities, ceilings: Default::default() }
     };
     let replica = ExactReplicaTarget {
         database: "replica".into(), id: database.database_id(), birth_key: birth.to_vec(),

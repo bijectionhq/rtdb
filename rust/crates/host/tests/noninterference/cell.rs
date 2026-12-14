@@ -135,7 +135,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
             &cell,
             db,
             &NamedRecord {
-                birth_access: Some(TenantAccess::restricted(allowed)),
+                birth_access: Some(TenantAccess::restricted(allowed, Default::default())),
                 ..NamedRecord::new(TENANT)
             },
         )

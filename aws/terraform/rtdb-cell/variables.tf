@@ -246,9 +246,27 @@ variable "genesis_databases" {
       cell       = optional(string)
       key_digest = optional(string)
     })))
+    explicit_ceilings = optional(list(object({
+      cell       = string
+      key_digest = string
+      rights     = list(string)
+    })))
   }))
   default  = []
   nullable = false
+  validation {
+    condition = alltrue([for database in var.genesis_databases : database.explicit_ceilings == null ? true :
+      length(database.explicit_ceilings) > 0 &&
+      length(distinct([for ceiling in database.explicit_ceilings : "${ceiling.cell}/${ceiling.key_digest}"])) == length(database.explicit_ceilings) &&
+      alltrue([for ceiling in database.explicit_ceilings :
+        can(regex("^[a-z0-9-]{1,63}$", ceiling.cell)) && can(regex("^[0-9a-f]{64}$", ceiling.key_digest)) &&
+        length(ceiling.rights) > 0 && length(distinct(ceiling.rights)) == length(ceiling.rights) &&
+        alltrue([for right in ceiling.rights : contains(["erase", "export"], right)]) &&
+        contains([for selector in coalesce(database.tenant_grants, []) : "${selector.kind}/${coalesce(selector.cell, "")}/${coalesce(selector.key_digest, "")}"],
+          "capability_key/${ceiling.cell}/${ceiling.key_digest}")
+    ])])
+    error_message = "Each explicit_ceilings entry names a distinct capability_key of the database's tenant_grants and one or more of erase and export; no aggregate is accepted."
+  }
   validation {
     condition = alltrue([for database in var.genesis_databases : database.stale_work_bound_micros == null ? true : (
       database.stale_work_bound_micros == floor(database.stale_work_bound_micros) &&

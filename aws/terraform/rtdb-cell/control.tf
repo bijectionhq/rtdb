@@ -44,6 +44,11 @@ locals {
           tenantGrants = [for selector in local.genesis_declarations[key].tenant_grants : {
             for field, value in selector : field => value if value != null
           }]
+          }, local.genesis_declarations[key].explicit_ceilings == null ? {} : {
+          explicitCeilings = [for ceiling in local.genesis_declarations[key].explicit_ceilings : {
+            identity = { kind = "capability_key", cell = ceiling.cell, key_digest = ceiling.key_digest }
+            rights   = ceiling.rights
+          }]
         })]
       })
     }

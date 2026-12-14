@@ -739,6 +739,13 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- The same assignment carries Read, ReadProtected and unrestricted raw label scope over that source.
 -- Signed assignment access contains Read, Shape, Recover and Export together.
 -- Aggregate grants and the bootstrap assignment ceiling exclude Export.
+-- A database birth may declare explicit ceiling extensions beside its restricted audience, each naming one capability key of that audience with Erase, Export or both.
+-- An extension is an immutable birth fact: Control stores it with the birth access, inherited Attach and Fork keep the source's, and a fresh audience carries only its own.
+-- An inherited Attach may restate its source's extensions but never widens them; a Create, Attach or genesis entry outside the audience, with no right or with a repeated identity refuses as an invalid tenant disposition or configuration.
+-- A chain under the assignment root may carry Erase and Export beyond the unchanged root ceiling only as birth-gated rights.
+-- A birth-gated right applies only at an exact birth that names the chain's stable assigned key for it, and every signed link must carry the right with its Access bit.
+-- Every other use of the chain's rights, and every target named without the birth, sees no birth-gated right; an actor pre-check never grants one.
+-- Local and OIDC accounts take Erase and Export from their configured grants; no aggregate, all or bootstrap grant yields either right.
 -- The admitting authority is live against the same observed roots as the exact birth decision.
 -- Source export seals the authenticated actor in the Permit before recording provenance.
 -- A key-only actor matches the verified stable assignment key in the exact cell.

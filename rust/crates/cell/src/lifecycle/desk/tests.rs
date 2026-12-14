@@ -107,7 +107,7 @@ async fn a_prepared_fork_is_adopted_before_its_first_route_is_published() {
     }).await.unwrap();
     let request = LifecycleRequest::Attach {
         child, name: None, pool: source.clone(), placement: destination.clone(), reservation_receipt: owner.clone(),
-        audience: rtdb_domain::tenant::TenantSelectors::for_local(desk.cell().as_str().to_owned().try_into().unwrap(), "admin", None).unwrap(),
+        audience: rtdb_domain::tenant::TenantSelectors::for_local(desk.cell().as_str().to_owned().try_into().unwrap(), "admin", None).unwrap(), ceilings: Default::default(),
     };
     let retry = ReceiptKey { key: "attach".into(), ..owner };
     let outcome = desk.admit(&caller, &retry, 1_001, request.clone()).await.unwrap();
@@ -213,7 +213,7 @@ async fn genesis_finishes_a_lost_reply_and_never_recreates_a_disposed_name() {
     let pool = Pool::new("p1");
     let name = DatabaseName::parse("genesis.cell.indexer").unwrap();
     let db = Db(Uuid::from_u128(12));
-    let database = GenesisDatabase { name: name.clone(), database_id: db, pool: pool.clone(), access: GenesisCreator::for_principal("rtdb"), stale_work_bound_micros: None, tenant_grants: None };
+    let database = GenesisDatabase { name: name.clone(), database_id: db, pool: pool.clone(), access: GenesisCreator::for_principal("rtdb"), stale_work_bound_micros: None, tenant_grants: None, explicit_ceilings: Default::default() };
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let dispatcher = Arc::new(FlakyDispatcher(parking_lot::Mutex::new(Vec::new())));
     let desk = LifecycleDesk::new(cell.clone(), records.clone(), HistoryPolicy::default(), 30_000,
@@ -249,6 +249,7 @@ async fn genesis_refuses_a_name_and_id_born_under_another_creator() {
     let db = Db(Uuid::from_u128(12));
     let database = GenesisDatabase {
         name: name.clone(), database_id: db, pool: pool.clone(), access: GenesisCreator::for_principal("alice"), stale_work_bound_micros: None, tenant_grants: None,
+        explicit_ceilings: Default::default(),
     };
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     records.create_named(&cell, db, &rtdb_cell_records::records::NamedRecord {
@@ -256,7 +257,7 @@ async fn genesis_refuses_a_name_and_id_born_under_another_creator() {
             rtdb_domain::tenant::TenantSelector::Local {
                 realm: rtdb_domain::names::CellName::try_from(cell.to_string()).unwrap(), subject: "bob".to_owned(),
             }, None,
-        ).unwrap())),
+        ).unwrap(), Default::default())),
         ..rtdb_cell_records::records::NamedRecord::new(name.as_str())
     }).await.unwrap();
     records.bind_name(&cell, &pool, name.as_str(), db, rtdb_cell_records::records::RouteClaim::Claim).await.unwrap();
@@ -327,7 +328,7 @@ async fn a_create_claims_its_id_on_its_receipts_first_dispatch_only() {
         history_window: None,
         planned: Db(Uuid::from_u128(12)),
         class: DatabaseClass::Data,
-        census: CensusRegister::ungrouped(),
+        census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
     desk.admit(&caller, &key, 1_000, request.clone()).await.unwrap_err();
     let mut changed = request.clone();
@@ -365,7 +366,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
         history_window: Some(Duration::from_secs(7200)),
         planned: db,
         class: DatabaseClass::Data,
-        census: CensusRegister::ungrouped(),
+        census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
 
     // First call dispatches once and persists the typed receipt.
@@ -387,9 +388,30 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
         history_window: None,
         planned: Db(Uuid::from_u128(11)),
         class: DatabaseClass::Data,
-        census: CensusRegister::ungrouped(),
+        census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
     assert_eq!(desk.admit(&caller, &key, 1_002, conflict).await.unwrap_err().code.name, "rtdb.multi/retry-conflict");
+
+    // An explicit ceiling must name a capability key of the restricted audience, refused before dispatch.
+    let key_selector = |key_digest| rtdb_domain::tenant::TenantSelector::CapabilityKey { cell: "c1".to_owned().try_into().unwrap(), key_digest };
+    let outside = rtdb_domain::tenant::ExplicitCeilings::try_from(vec![rtdb_domain::tenant::ExplicitCeiling {
+        identity: key_selector([4; 32]), rights: rtdb_domain::tenant::ExtendedRights { erase: true, export: false },
+    }]).unwrap();
+    let outside_ceiling = LifecycleRequest::Create {
+        founder: FounderProvision::Declare { stale_work_bound_micros: None },
+        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", None).unwrap(),
+        custody_edep: None,
+        name: DatabaseName::parse("erasable").unwrap(),
+        pool: Pool::new("p1"),
+        history_window: None,
+        planned: Db(Uuid::from_u128(12)),
+        class: DatabaseClass::Data,
+        census: CensusRegister::ungrouped(), ceilings: outside,
+    };
+    let other_key = ReceiptKey { key: "req-ceiling".into(), ..key.clone() };
+    assert_eq!(desk.admit(&caller, &other_key, 1_002, outside_ceiling).await.unwrap_err().code,
+        rtdb_domain::tenant::INVALID_TENANT_SELECTOR);
+    assert_eq!(dispatcher.0.load(Ordering::SeqCst), 1);
 
     // Window exceeding policy is refused before dispatch.
     let bad_window = LifecycleRequest::Create {
@@ -401,7 +423,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
         history_window: Some(Duration::from_secs(90_000)),
         planned: Db(Uuid::from_u128(12)),
         class: DatabaseClass::Data,
-        census: CensusRegister::ungrouped(),
+        census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
     let key2 = ReceiptKey { issued_at_millis: 1_002, principal: "alice".into(), key: "req-2".into() };
     assert_eq!(desk.admit(&caller, &key2, 1_002, bad_window).await.unwrap_err().code.name, "rtdb.multi/history-window");
@@ -425,7 +447,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
         history_window: None,
         planned: Db(Uuid::from_u128(13)),
         class: DatabaseClass::Data,
-        census: CensusRegister::ungrouped(),
+        census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
     assert_eq!(denied_desk.admit(&caller, &key2, 1_002, req3).await.unwrap_err().code.name, "rtdb.auth/access-denied");
 }
@@ -488,7 +510,7 @@ async fn concurrent_retry_race_returns_the_recorded_outcome_to_both_callers() {
         history_window: None,
         planned: db,
         class: DatabaseClass::Data,
-        census: CensusRegister::ungrouped(),
+        census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
 
     let (a, b) = tokio::join!(
@@ -544,7 +566,7 @@ async fn expired_key_retry_is_refused_and_not_redispatched_even_across_stale_wat
         history_window: None,
         planned: Db(Uuid::from_u128(99)),
         class: DatabaseClass::Data,
-        census: CensusRegister::ungrouped(),
+        census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
 
     let err = desk.admit(&caller, &expired_key, 6_000, req.clone()).await.unwrap_err();
@@ -836,7 +858,7 @@ fn a_create_fingerprint_binds_its_database_class() {
         history_window: None,
         planned: Db(Uuid::from_u128(1)),
         class: DatabaseClass::Data,
-        census: CensusRegister::ungrouped(),
+        census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
     let LifecycleRequest::Create { name, pool, history_window, planned, census, .. } = data.clone() else {
         unreachable!()
@@ -850,7 +872,7 @@ fn a_create_fingerprint_binds_its_database_class() {
         history_window,
         planned,
         class: DatabaseClass::Ledger,
-        census: census.clone(),
+        census: census.clone(), ceilings: Default::default(),
     };
     assert_ne!(data.fingerprint().unwrap(), ledger.fingerprint().unwrap());
 }

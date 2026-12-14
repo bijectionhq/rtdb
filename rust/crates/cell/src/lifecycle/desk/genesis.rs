@@ -37,6 +37,9 @@ pub struct GenesisDatabase {
     pub stale_work_bound_micros: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "TenantSelectors::deserialize_present")]
     pub tenant_grants: Option<TenantSelectors>,
+    /// Explicit Erase and Export extensions for stable assigned keys of the restricted audience.
+    #[serde(default, skip_serializing_if = "rtdb_domain::tenant::ExplicitCeilings::is_empty")]
+    pub explicit_ceilings: rtdb_domain::tenant::ExplicitCeilings,
 }
 
 impl GenesisDatabase {
@@ -51,6 +54,13 @@ impl GenesisDatabase {
                     "Genesis databases need distinct names and distinct, non-nil database ids"));
             }
             database.creator()?;
+            // The creator is a local account, so every capability key an extension names is one of the tenant grants.
+            let granted = database.explicit_ceilings.is_empty() || database.tenant_grants.as_ref()
+                .is_some_and(|grants| database.explicit_ceilings.require_within(grants).is_ok());
+            if !granted {
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::CONFIGURATION,
+                    "A genesis explicit ceiling names a distinct capability key of the database's tenant grants"));
+            }
         }
         Ok(())
     }
@@ -70,12 +80,14 @@ impl GenesisDatabase {
             .ok_or_else(invalid)
     }
 
+    fn audience(&self, cell: &Cell) -> Result<TenantSelectors> {
+        TenantSelectors::for_local(rtdb_domain::names::CellName::try_from(cell.to_string())?, self.creator()?, self.tenant_grants.clone())
+    }
+
     pub(super) fn birth_access(&self, cell: &Cell) -> Result<TenantAccess> {
-        let creator = self.creator()?;
-        let identities = TenantSelectors::for_local(
-            rtdb_domain::names::CellName::try_from(cell.to_string())?, creator, self.tenant_grants.clone(),
-        )?;
-        Ok(TenantAccess::Restricted { identities })
+        let identities = self.audience(cell)?;
+        self.explicit_ceilings.require_within(&identities)?;
+        Ok(TenantAccess::restricted(identities, self.explicit_ceilings.clone()))
     }
 
     pub(crate) fn matches_birth(name: &DatabaseName, access: &TenantAccess, birth: &NamedRecord) -> bool {

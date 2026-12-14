@@ -6141,3 +6141,19 @@ The behaviour is unchanged: `stable_actor` is exactly `TenantSelector::from_memb
 | `authz-admin-work-classes` · Admin checks the exact proved actor and erasure before dispatch | REBOUND, STRENGTHENED. | Binds `principal.stable_actor(&realm).ok_or_else(deny)?` immediately followed by `authority.authorize(&actor, …)`. Mutants restore the inline derivation or name another realm. |
 | `authz-deny-by-default` · installation creation carries the receipt owner and the authenticated tenant member | REBOUND. | Binds the same call. Mutants restore the inline derivation or name another realm. |
 | `authz-deny-by-default` · Cell lifecycle derives the creator from the same proved tenant member used by reads | REBOUND. | Binds `principal.stable_actor(capability.cell())?`. Mutants derive from a local user, restore the inline derivation, or name another cell. |
+
+## Explicit Erase/Export ceilings (authz root item 5)
+
+| Law | Disposition | Binding and mutation |
+| --- | --- | --- |
+| `authz-erasure` · the assignment root admits only Erase and Export beyond its ceiling, as birth-gated rights | **ADDED** | Widening the birth-gated set, or extending any root's ceiling, fails. |
+| `authz-erasure` · a birth-gated right applies only where the exact birth names the chain's stable key | **ADDED** | Releasing a gated Erase regardless of the birth's extension fails. |
+| `authz-erasure` · rights named without a birth never include a birth-gated right | **ADDED** | Substituting the held rights fails. |
+| `authz-erasure` · database authorization takes the exact birth's explicit ceilings | **ADDED** | Authorizing on the held rights fails. |
+| `authz-erasure` · an inherited Attach never widens its source's explicit ceilings | **ADDED** | Dropping the coverage check fails. |
+| `authz-erasure` · Control admits only extensions naming members of the final audience | **ADDED** | Removing the membership check fails. |
+| `authz-copy-export-authority` · Export uses exact birth admission and both full-read rights | **REBOUND** | The authorization also takes the source birth's ceilings; the birth-key substitution remains the mutation. |
+| `authz-copy-publication` · first attachment requires explicit Export before resolving a fresh source; Control verifies the source route and signed chain before admitting Export; the exact published Copy stores the evidence in the same disposition as its audience | **REBOUND** | The pre-check reads the held rights (Control decides the gated Export at the source birth), Control passes the source binding's ceilings, and the publication record carries its ceilings. Existing mutations remain applicable. |
+| `authz-deny-by-default` · nine laws over the chain root parent, exact replicas, birth lookup, create, genesis, placement, retry identity, Data binding and database admission | **REBOUND** | Each binds the same check with the ceilings now threaded beside the audience or birth; every existing mutation remains applicable. |
+| `authz-signed-pools`, `owner-feed-routed`, `scoped-feed-frontier` · owner feed admission | **REBOUND** | A Read is never birth-gated, so the owner feed passes no extension; the pool and database substitutions remain the mutations. |
+| `exact-replica-admission`, `place-census`, `submit-reader-scope`, `founder-authority`, `threshold-root` | **REBOUND** | Each now names the attachment's or birth's ceilings (or the admin create's extensions); the existing mutations remain applicable. |

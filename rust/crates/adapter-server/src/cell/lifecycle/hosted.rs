@@ -295,6 +295,7 @@ impl LifecycleApi {
                     name: req.name,
                     reservation,
                     audience,
+                    ceilings: req.ceilings,
                 };
                 match self.placement.attach(request).await {
                     Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),

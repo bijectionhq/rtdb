@@ -872,3 +872,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - Built: no. Run `cargo check --locked -p rtdb-adapter-server`.
 - Run `cargo test --locked -p rtdb-adapter-server admin` and `cargo test --locked -p rtdb-adapter-server cell::lifecycle` (behaviour-preserving: the installation actor and the lifecycle creator are the same selector, with the same refusals).
+
+## Root authorization · explicit Erase/Export ceilings
+
+- Written and unrun: `cargo test --locked -p rtdb-trust erase_and_export_under_the_assignment_root_apply_only_where_the_birth_names_the_stable_key`, `cargo test --locked -p rtdb-cell operator_create_spells_explicit_ceilings_as_exact_rights_of_one_capability_key`, and the extended desk test `cargo test --locked -p rtdb-cell --lib lifecycle::desk::tests` (an extension outside the audience refuses before dispatch).
+- Compile-check every crate touched by the new `authorize_database`/`authorize_copy_export` ceilings parameter, `TenantAccess::Restricted.ceilings`, `AttachmentAccess::Restricted.ceilings`, `PlacedCreate.ceilings`, `PlacedAttach.ceilings`, `LifecycleRequest::{Create,Attach}.ceilings`, `ForkPublication.ceilings`, `GenesisDatabase.explicit_ceilings`, admin `Request::Create.explicit_ceilings` and `RestrictedTenant.explicit_ceilings` (`rtdb-domain`, `rtdb-trust`, `rtdb-auth`, `rtdb-database`, `rtdb-cell-records`, `rtdb-cell`, `rtdb-session`, `rtdb-adapter-server`, `rtdb-host`).
+- Owed: an end-to-end Cell Create with `explicit_ceilings` followed by a capability Erase and Export, an inherited Attach that keeps the source's extensions, and a fresh-audience Attach that carries only its own; `terraform validate` and the `cell.tftest.hcl` run for `genesis_databases[].explicit_ceilings`.

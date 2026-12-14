@@ -382,13 +382,13 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
         let agent = self.agent()?;
         use rtdb_adapter_server::data::adapter::{WriterPurpose, WriterTarget};
         let reads = agent.residency().reads();
-        let (db_id, _) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
+        let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
         if purpose == WriterPurpose::Erasure {
             principal.revalidate(rtdb_value::timestamp::Timestamp(self.wall.now().as_micros())).await?;
             principal.require_erasure(name)?;
             if let Some(capability) = principal.capability() {
                 let birth_key = reads.feed_key(db_id).await?;
-                capability.authorize_database(self.pool.as_str(), db_id.0, &birth_key,
+                capability.authorize_database(self.pool.as_str(), db_id.0, &birth_key, access.explicit_ceilings(),
                     rtdb_auth::RightSet::only(rtdb_auth::Right::Erase), self.wall.now())?;
             }
         }

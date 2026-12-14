@@ -463,7 +463,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
                 subject: "alice".to_owned(),
             },
             None,
-        ).unwrap(),
+        ).unwrap(), ceilings: Default::default(),
     };
     assert_eq!(desk.admit(&bob, &attach_bob_key, 1_010, attach_req.clone()).await.unwrap_err().code.name, "rtdb.auth/access-denied");
 
@@ -474,7 +474,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
     ).unwrap();
     let LifecycleRequest::Attach { child, name, pool, placement, reservation_receipt, .. } = attach_req.clone()
         else { unreachable!() };
-    let exceeds_source = LifecycleRequest::Attach { child, name, pool, placement, reservation_receipt, audience: excluded };
+    let exceeds_source = LifecycleRequest::Attach { child, name, pool, placement, reservation_receipt, audience: excluded, ceilings: Default::default() };
     let excluded_receipt = ReceiptKey { key: "att-denied".into(), ..attach_key.clone() };
     assert_eq!(desk.admit(&caller, &excluded_receipt, 1_020, exceeds_source).await.unwrap_err().code,
         rtdb_cell_records::errors::ACCESS_DENIED);
@@ -509,7 +509,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
                 subject: "alice".to_owned(),
             },
             None,
-        ).unwrap(),
+        ).unwrap(), ceilings: Default::default(),
     };
     assert_eq!(desk.admit(&caller, &attach_key_3, 1_040, conflict_attach).await.unwrap_err().code.name, "rtdb.multi/retry-conflict");
 }
@@ -546,7 +546,7 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
                 subject: "alice".to_owned(),
             },
             None,
-        ).unwrap(),
+        ).unwrap(), ceilings: Default::default(),
     };
     let outcome = desk.admit(&caller, &retry, 1_030, attach.clone()).await.unwrap();
     assert!(matches!(outcome, LifecycleOutcome::Created { database, .. } if database == child));
@@ -572,7 +572,7 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
                 subject: "alice".to_owned(),
             },
             None,
-        ).unwrap(),
+        ).unwrap(), ceilings: Default::default(),
     };
     assert_eq!(desk.admit(&other_caller, &other, 1_031, forged).await.unwrap_err().code, rtdb_cell_records::errors::RETRY_CONFLICT);
 }

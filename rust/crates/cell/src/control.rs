@@ -80,15 +80,18 @@ pub struct PlacedCreate<A = rtdb_domain::tenant::TenantSelectors> {
     pub class: DatabaseClass,
     pub census: CensusRegister,
     pub audience: A,
+    /// The birth's explicit Erase and Export extensions, each naming a stable assigned key of the final audience.
+    #[serde(default, skip_serializing_if = "rtdb_domain::tenant::ExplicitCeilings::is_empty")]
+    pub ceilings: rtdb_domain::tenant::ExplicitCeilings,
     pub feed_key: Vec<u8>,
 }
 
 impl<A> PlacedCreate<A> {
     pub fn map_audience<B>(self, admit: impl FnOnce(A) -> Result<B>) -> Result<PlacedCreate<B>> {
-        let Self { custody_edep, stale_work_bound_micros, ordering, pool_class, name, database, history_window, class, census, audience, feed_key } = self;
+        let Self { custody_edep, stale_work_bound_micros, ordering, pool_class, name, database, history_window, class, census, audience, ceilings, feed_key } = self;
         Ok(PlacedCreate {
             custody_edep, stale_work_bound_micros, ordering, pool_class, name, database, history_window, class, census,
-            audience: admit(audience)?, feed_key,
+            audience: admit(audience)?, ceilings, feed_key,
         })
     }
 }
@@ -133,6 +136,8 @@ impl InstallationCreate {
             census: CensusRegister::ungrouped(),
             custody_edep: None,
             audience,
+            // An installation's audience is its proved account, which takes Erase and Export from configured grants.
+            ceilings: rtdb_domain::tenant::ExplicitCeilings::NONE,
         };
         let outcome = desk.admit(&caller, order, now, request).await;
         records.require_current_actor(cell, &self.actor).await.map_err(Anomaly::with_prior_use_unknown)?;
@@ -147,6 +152,10 @@ pub struct PlacedAttach {
     pub name: Option<DatabaseName>,
     pub reservation: ReceiptKey,
     pub audience: PlacedAttachAudience,
+    /// The extensions this Attach declares: a fresh audience carries only these, and inherited history keeps its
+    /// source's, which a declaration may restate but never widen.
+    #[serde(default, skip_serializing_if = "rtdb_domain::tenant::ExplicitCeilings::is_empty")]
+    pub ceilings: rtdb_domain::tenant::ExplicitCeilings,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -531,6 +540,7 @@ impl ControlPlane {
         if db.0.is_nil() {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::DATABASE_ID, "A placed database needs a nonzero id"));
         }
+        request.ceilings.require_within(&request.audience)?;
         let canonical = serde_json::to_vec(&request)
             .map_err(|error| Anomaly::from_code(rtdb_cell_records::errors::REQUEST_FINGERPRINT, error.to_string()))?;
         let fingerprint = rtdb_value::ordered_hex::hex_bytes(&Sha256::digest(canonical));
@@ -548,7 +558,7 @@ impl ControlPlane {
                     owner: owner.clone(), request: fingerprint.clone(), pool,
                     stale_work_bound_micros: request.stale_work_bound_micros,
                 }),
-                birth_access: Some(rtdb_database::attached::TenantAccess::restricted(request.audience.clone())),
+                birth_access: Some(rtdb_database::attached::TenantAccess::restricted(request.audience.clone(), request.ceilings.clone())),
                 ..NamedRecord::new(request.name.as_str())
             };
             records.create_named(cell, db, &record).await?;
@@ -573,6 +583,7 @@ impl ControlPlane {
             founder: FounderProvision::Reserved(reserved),
             name: request.name, pool, history_window: request.history_window, planned: db,
             class: request.class, census: request.census, custody_edep: request.custody_edep, audience: request.audience,
+            ceilings: request.ceilings,
         }).await
     }
 
@@ -614,7 +625,7 @@ impl ControlPlane {
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         self.desk.admit_publication(&caller, &order, now, LifecycleRequest::Attach {
             child: request.child, name: request.name, pool, placement,
-            reservation_receipt: request.reservation, audience,
+            reservation_receipt: request.reservation, audience, ceilings: request.ceilings,
         }, copy_permit, budget).await
     }
 
@@ -915,12 +926,13 @@ impl ControlPlane {
                 let issuer = stamp.issuer();
                 Ok(Reply::FenceRegistersRebuilt { issuer })
             }
-            Request::Create { name, pool, window_secs, stale_work_bound_micros, tenant_grants } => {
+            Request::Create { name, pool, window_secs, stale_work_bound_micros, tenant_grants, explicit_ceilings } => {
                 rtdb_cell_records::pool_name::data_pool(pool.as_str())?;
                 let db_name = DatabaseName::parse(&name)?;
                 asked_window(self.desk.policy(), window_secs)?;
                 let (now, key) = self.framed_receipt_key(operator).await?;
                 let audience = operator.audience(tenant_grants)?;
+                explicit_ceilings.require_within(&audience)?;
                 let outcome = self
                     .desk
                     .admit_until(
@@ -937,6 +949,7 @@ impl ControlPlane {
                             class: DatabaseClass::Data,
                             census: CensusRegister::ungrouped(),
                             audience,
+                            ceilings: explicit_ceilings,
                         },
                         budget,
                     )

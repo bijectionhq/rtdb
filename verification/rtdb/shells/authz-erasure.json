@@ -60,6 +60,47 @@
       "require": {
         "the shared writer route opens the declared scoped right and seat": "(?s)async fn unary_writer_write(?:(?!\\n    pub\\(super\\) async fn ).)*?match route\\.access \\{\\s*WriterAccess::Scoped\\(right\\) => right,.*?let placed = self\\.writer\\(&admitted, &route\\.name, route\\.epoch, right, route\\.purpose\\)\\.await"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/capability.rs"
+      ],
+      "require": {
+        "the assignment root admits only Erase and Export beyond its ceiling, as birth-gated rights": "(?s)pub const BIRTH_GATED: RightSet = RightSet::only\\(Right::Erase\\)\\.with\\(Right::Export\\);.*?let rights = if assigned \\{ ceiling\\.rights\\.union\\(BIRTH_GATED\\) \\} else \\{ ceiling\\.rights \\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/trust_roots.rs"
+      ],
+      "require": {
+        "a birth-gated right applies only where the exact birth names the chain's stable key": "(?s)pub fn rights_at_birth\\(.*?crate::rights::Right::Erase => !extended\\.erase,\\s*crate::rights::Right::Export => !extended\\.export,",
+        "rights named without a birth never include a birth-gated right": "pub fn rights\\(&self\\) -> RightSet \\{\\s*self\\.rights_at_birth\\(&rtdb_domain::tenant::ExplicitCeilings::NONE\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/authorization.rs"
+      ],
+      "require": {
+        "database authorization takes the exact birth's explicit ceilings": "let rights = capability\\.rights_at_birth\\(ceilings\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk/operations.rs"
+      ],
+      "require": {
+        "an inherited Attach never widens its source's explicit ceilings": "let inherited = source\\.access\\.explicit_ceilings\\(\\)\\.within\\(audience\\);\\s*if !inherited\\.covers\\(declared\\) \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control.rs"
+      ],
+      "require": {
+        "Control admits only extensions naming members of the final audience": "request\\.ceilings\\.require_within\\(&request\\.audience\\)\\?;"
+      }
     }
   ]
 }

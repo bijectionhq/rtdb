@@ -304,7 +304,8 @@ fn authorize(admitted: &Admitted, name: &str, needed: Right, pool: Option<&str>)
     let principal = admitted.principal();
     match principal.capability() {
         Some(capability) => {
-            if !capability.rights().contains(needed) {
+            // A birth-gated Erase is decided at the exact birth when the call binds its attachment.
+            if !capability.held_rights().contains(needed) {
                 return Err(forbidden_status(match needed {
                     Right::Read => "The capability does not grant read access",
                     Right::ReadFootprint => "The capability does not grant footprint access",

@@ -144,6 +144,8 @@ pub enum LifecycleRequest {
         class: DatabaseClass,
         census: CensusRegister,
         audience: rtdb_domain::tenant::TenantSelectors,
+        /// Explicit Erase and Export extensions, each naming a stable assigned key of `audience`.
+        ceilings: rtdb_domain::tenant::ExplicitCeilings,
     },
     Fork {
         custody_edep: Option<u64>,
@@ -179,6 +181,9 @@ pub enum LifecycleRequest {
         placement: Pool,
         reservation_receipt: ReceiptKey,
         audience: rtdb_domain::tenant::TenantSelectors,
+        /// The extensions this Attach declares: a fresh audience carries only these; inherited history keeps its
+        /// source's, which a declaration never widens.
+        ceilings: rtdb_domain::tenant::ExplicitCeilings,
     },
     DiscardFork {
         child: DatabaseName,
@@ -394,7 +399,7 @@ impl LifecycleRequest {
         h.update(self.pool().as_str().as_bytes());
         h.update([0]);
         match self {
-            Self::Create { founder, history_window, planned, class, census, audience, .. } => {
+            Self::Create { founder, history_window, planned, class, census, audience, ceilings, .. } => {
                 h.update(planned.0.as_bytes());
                 window(&mut h, *history_window);
                 h.update([match class {
@@ -403,6 +408,10 @@ impl LifecycleRequest {
                 }]);
                 json(&mut h, census)?;
                 json(&mut h, audience)?;
+                // A birth without extensions keeps its original fingerprint.
+                if !ceilings.is_empty() {
+                    json(&mut h, ceilings)?;
+                }
                 match founder {
                     FounderProvision::Declare { stale_work_bound_micros } => {
                         h.update([0]);
@@ -525,10 +534,13 @@ impl LifecycleRequest {
                 h.update(feed_key);
                 window(&mut h, *history_window);
             }
-            Self::Attach { child, reservation_receipt, audience, .. } => {
+            Self::Attach { child, reservation_receipt, audience, ceilings, .. } => {
                 h.update(child.0.as_bytes());
                 json(&mut h, reservation_receipt)?;
                 json(&mut h, audience)?;
+                if !ceilings.is_empty() {
+                    json(&mut h, ceilings)?;
+                }
             }
         }
         let custody_edep = match self {

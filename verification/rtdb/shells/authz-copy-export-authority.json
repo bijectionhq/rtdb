@@ -22,7 +22,7 @@
       ],
       "require": {
         "Export requires unrestricted raw scope and signed access": "(?s)fn authorize_copy_export\\(.*?let current = self.observed_roots\\(now\\)\\?;\\s*if !self.access\\(\\).is_some_and\\(Access::admits_copy_export\\) \\|\\| self.label_coverage\\(\\) != &LabelCoverage::All \\{\\s*return Err\\(invalid_grant\\(\\)\\);",
-        "Export uses exact birth admission and both full-read rights": "(?s)fn authorize_copy_export\\(.*?let needed = RightSet::only\\(Right::Read\\).with\\(Right::ReadProtected\\).with\\(Right::Export\\);\\s*authorization::authorize\\(current, pool, id, birth_key, needed\\)"
+        "Export uses exact birth admission and both full-read rights": "(?s)fn authorize_copy_export\\(.*?let needed = RightSet::only\\(Right::Read\\).with\\(Right::ReadProtected\\).with\\(Right::Export\\);\\s*authorization::authorize\\(current, pool, id, birth_key, ceilings, needed\\)"
       }
     }
   ]

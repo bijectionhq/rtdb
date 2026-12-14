@@ -4,7 +4,7 @@
       "paths": ["rust/crates/session/src/admission.rs"],
       "require": {
         "exact replica admission proves tenant membership before checking rights": "if !target\\.access\\.admits\\(principal\\.tenant_member\\(\\)\\) \\{\\s*return Err\\(catalog_not_admitted\\(\\)\\);\\s*\\}\\s*if let Some\\(capability\\)",
-        "exact replica capability admission shares the cell pool and birth decision": "if capability\\.cell\\(\\) != &target\\.cell \\{\\s*return Err\\(catalog_not_admitted\\(\\)\\);\\s*\\}\\s*capability\\.authorize_database\\(\\s*target\\.pool\\.as_str\\(\\), target\\.id, &target\\.birth_key, RightSet::only\\(Right::Read\\)"
+        "exact replica capability admission shares the cell pool and birth decision": "if capability\\.cell\\(\\) != &target\\.cell \\{\\s*return Err\\(catalog_not_admitted\\(\\)\\);\\s*\\}\\s*capability\\.authorize_database\\(\\s*target\\.pool\\.as_str\\(\\), target\\.id, &target\\.birth_key, target\\.access\\.explicit_ceilings\\(\\), RightSet::only\\(Right::Read\\)"
       }
     },
     {

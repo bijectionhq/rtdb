@@ -283,7 +283,8 @@ impl Call<()> {
             let (pool, birth_key) = attachment.capability_scope().ok_or_else(|| {
                 Anomaly::from_code(rtdb_auth::errors::CAPABILITY_TARGET, "The database birth and pool are unavailable")
             })?;
-            Some(capability.authorize_database(pool, attachment.database_id(), birth_key, RightSet::only(needed), wall.now())?)
+            Some(capability.authorize_database(pool, attachment.database_id(), birth_key, attachment.explicit_ceilings(),
+                RightSet::only(needed), wall.now())?)
         } else {
             None
         };
@@ -562,7 +563,7 @@ impl ReadCall {
             let denied = || Reason::Unauthorized(Default::default());
             let attachment = self.attachment();
             let (pool, birth_key) = attachment.capability_scope().ok_or_else(denied)?;
-            capability.authorize_database(pool, attachment.database_id(), birth_key,
+            capability.authorize_database(pool, attachment.database_id(), birth_key, attachment.explicit_ceilings(),
                 RightSet::only(Right::Read).with(Right::ReadFootprint), self.wall.now())
                 .map_err(|error| refusal_of(&error))?;
         } else {
@@ -1276,7 +1277,7 @@ impl WriteCall {
         if let Some(capability) = self.principal.capability() {
             let attachment = self.attachment();
             let (pool, birth_key) = attachment.capability_scope().ok_or_else(|| Reason::Unauthorized(Default::default()))?;
-            return capability.authorize_database(pool, attachment.database_id(), birth_key, rights, self.wall.now())
+            return capability.authorize_database(pool, attachment.database_id(), birth_key, attachment.explicit_ceilings(), rights, self.wall.now())
                 .map(Some).map_err(|error| refusal_of(&error));
         }
         for right in rights.iter() {

@@ -1107,7 +1107,7 @@ impl Coordinates {
         &self, delegations: &Delegations, ceiling: &RootCeiling, root_rule: &RootRule, now: Timestamp,
     ) -> Result<(KeyDigest, Delegation)> {
         let mut link = root_rule.verify(&delegations.first).ok_or_else(invalid_capability)?;
-        self.admit_delegation(&link, Parent::root(ceiling), now)?;
+        self.admit_delegation(&link, Parent::root(ceiling, self.assigned()), now)?;
         let member = link.delegate.digest();
         for signed in &delegations.rest {
             let child = signed.verify(&link.delegate).map_err(|_| invalid_capability())?;
@@ -1184,9 +1184,16 @@ struct Parent<'a> {
     access: Option<Access>,
 }
 
+/// The rights a chain under the assignment root may carry beyond its ceiling. Each applies at a database only where
+/// that exact birth extends it to the chain's stable assigned key ([`Chain::birth_gated`]); the ceiling never grants
+/// either, and no aggregate includes them.
+pub const BIRTH_GATED: RightSet = RightSet::only(Right::Erase).with(Right::Export);
+
 impl<'a> Parent<'a> {
-    fn root(ceiling: &'a RootCeiling) -> Self {
-        Self { digest: [0; 32], pool_ceiling: &ceiling.pool_ceiling, coverage: &ceiling.coverage, rights: ceiling.rights, expiry: i64::MAX, access: None }
+    /// The root as a parent: under the assignment root a link may also carry the birth-gated rights.
+    fn root(ceiling: &'a RootCeiling, assigned: bool) -> Self {
+        let rights = if assigned { ceiling.rights.union(BIRTH_GATED) } else { ceiling.rights };
+        Self { digest: [0; 32], pool_ceiling: &ceiling.pool_ceiling, coverage: &ceiling.coverage, rights, expiry: i64::MAX, access: None }
     }
 
     fn delegation(link: &'a Delegation) -> Self {
@@ -1437,6 +1444,14 @@ impl Chain {
         self.verify_member(roots, proved_key, now).map(|(leaf, _)| leaf)
     }
 
+    /// The rights of `leaf` beyond its root's ceiling. Only a chain under the assignment root has any, and only the
+    /// [`BIRTH_GATED`] rights.
+    pub(crate) fn birth_gated(&self, roots: &PoolRoots, leaf: &Leaf) -> RightSet {
+        if !self.coordinates.assigned() { return RightSet::NONE; }
+        let Some((_, ceiling, _)) = roots.resolve(self.root()) else { return BIRTH_GATED };
+        BIRTH_GATED.iter().filter(|right| leaf.rights.contains(*right) && !ceiling.rights.contains(*right)).collect()
+    }
+
     pub(crate) fn verify_member(
         &self, roots: &PoolRoots, proved_key: KeyDigest, now: Timestamp,
     ) -> Result<(Leaf, Option<KeyDigest>)> {
@@ -1453,7 +1468,7 @@ impl Chain {
         let (leaf, parent, member) = match &self.links {
             Links::Leaf(leaf) => (
                 root_rule.verify(leaf).ok_or_else(invalid_capability)?,
-                Parent::root(&ceiling),
+                Parent::root(&ceiling, self.coordinates.assigned()),
                 proved_key,
             ),
             Links::Delegated { delegations, leaf } => {

@@ -95,7 +95,8 @@ impl ControlPlane {
         {
             return Err(not_admitted());
         }
-        let permit = capability.authorize_copy_export(pool.as_str(), source.parent.0.into_bytes(), &binding.birth.feed_key, proof.actor.clone(), now)
+        let permit = capability.authorize_copy_export(pool.as_str(), source.parent.0.into_bytes(), &binding.birth.feed_key,
+            binding.access.explicit_ceilings(), proof.actor.clone(), now)
             .map_err(|_| not_admitted())?;
         let expiry = capability.expires_at();
         let fresh_until = permit.fresh_until();

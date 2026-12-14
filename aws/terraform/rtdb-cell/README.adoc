@@ -38,7 +38,7 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 | `genesis_pools` | Initial data pool name by pool class for classes named by `genesis_databases`. Use those same names when applying the independent pool roots.
 | `configured_access` | Optional YAML text in the exact shape of the node engine `authn` section, whose digest the control process records as the cell's configured policy revision.
 Every node whose own `authn` grants differ refuses configured-grant reads and writes; null records the default `authn`, which configures no account.
-| `genesis_databases` | Optional list of declarations with distinct `role` and `pool_class` pairs, a `creator`, optional `tenant_grants`, and optional `stale_work_bound_micros`.
+| `genesis_databases` | Optional list of declarations with distinct `role` and `pool_class` pairs, a `creator`, optional `tenant_grants`, optional `explicit_ceilings`, and optional `stale_work_bound_micros`.
 Each class must exist in the release manifest's `pool_classes` and have an entry in `genesis_pools`.
 An omitted bound commissions a signed founder entry with an absent bound.
 | `control_tasks` | The control service's replica `count`, task size, and `operator_security_group_ids` that may reach the control listener besides the nodes.
@@ -164,6 +164,8 @@ The fixed namespaces are `cell` and `tenant` respectively, preserving the UUID r
 Keep the Terraform state and the genesis declarations for the lifetime of the cell.
 The module passes the exact UUIDs, names, pools and tenant declarations to the control process through `process.control.genesisDatabases`.
 The birth grants the creator and each additional identity in `tenant_grants`.
+Each `explicit_ceilings` entry (`cell`, `key_digest`, `rights`) extends Erase, Export or both, spelled `erase` and `export`, to one capability key of `tenant_grants`.
+A chain under the assignment root gains that right on this database only when every signed link carries it with its Access bit; no aggregate grants either right.
 Use `{kind = "capability_key", cell = "production", key_digest = "<64 lowercase hexadecimal characters>"}` for a key-only capability holder.
 The digest names the first delegated SPKI authenticated by the cell's grant root, or the proved holder key in a directly issued operator leaf.
 Local account selectors use `kind = "local"`, the deployment cell as `realm`, and `subject`.

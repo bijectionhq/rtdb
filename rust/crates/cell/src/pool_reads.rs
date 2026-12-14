@@ -182,7 +182,7 @@ mod tests {
         records.create_named(&cell, provisioned, &NamedRecord {
             birth_access: Some(TenantAccess::restricted(rtdb_domain::tenant::TenantSelectors::for_local(
                 rtdb_domain::names::CellName::try_from(cell.to_string()).unwrap(), "alice", None,
-            ).unwrap())),
+            ).unwrap(), Default::default())),
             ..NamedRecord::new("provisioned")
         }).await.unwrap();
         for (name, db) in [("unprovisioned", unprovisioned), ("provisioned", provisioned)] {

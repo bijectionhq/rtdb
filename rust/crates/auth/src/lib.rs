@@ -1115,9 +1115,10 @@ impl Principal {
         self.rights_on(database).contains(Right::HandoffWriter)
     }
 
-    /// Checks the actor and raw label entitlement. Capability callers still admit the exact target.
+    /// Checks the actor and raw label entitlement. Capability callers still admit the exact target, whose birth decides
+    /// a birth-gated Erase.
     pub fn require_erasure(&self, database: &str) -> Result<()> {
-        let rights = self.capability().map_or_else(|| self.rights_on(database), AdmittedCapability::rights);
+        let rights = self.capability().map_or_else(|| self.rights_on(database), AdmittedCapability::held_rights);
         if self.tenant_member().is_some() && rights.contains(Right::Erase) && self.labels_on(database) == &LabelCoverage::All {
             return Ok(());
         }

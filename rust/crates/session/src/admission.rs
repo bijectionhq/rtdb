@@ -128,7 +128,7 @@ impl ServiceAdmission {
                 return Err(catalog_not_admitted());
             }
             capability.authorize_database(
-                target.pool.as_str(), target.id, &target.birth_key, RightSet::only(Right::Read),
+                target.pool.as_str(), target.id, &target.birth_key, target.access.explicit_ceilings(), RightSet::only(Right::Read),
                 WallTime::from_micros(self.node.now().0),
             ).map(Authorized::into_reader_scope).map_err(|_| catalog_not_admitted())
         } else {
@@ -163,7 +163,8 @@ pub fn catalog_not_admitted() -> Anomaly {
 pub(crate) fn authorize_database_request(principal: &Principal, name: &str, right: Right, now: Timestamp) -> Result<()> {
     let result = if let Some(capability) = principal.capability() {
         capability.check(WallTime::from_micros(now.0)).and_then(|()| {
-            if capability.rights().contains(right) { Ok(()) } else { Err(catalog_not_admitted()) }
+            // A birth-gated right is decided at the exact birth ([`authorize_principal`]).
+            if capability.held_rights().contains(right) { Ok(()) } else { Err(catalog_not_admitted()) }
         })
     } else {
         principal.authorize_scoped(name, right).map(|_| ())
@@ -181,7 +182,8 @@ pub(crate) fn authorize_principal(
 ) -> Result<DatabaseAdmission> {
     if let Some(capability) = principal.capability() {
         let (pool, birth_key) = database.serving().placed().capability_scope().ok_or_else(catalog_not_admitted)?;
-        capability.authorize_database(pool, database.database_id(), birth_key, RightSet::only(right), WallTime::from_micros(now.0))
+        let ceilings = database.serving().placed().explicit_ceilings();
+        capability.authorize_database(pool, database.database_id(), birth_key, ceilings, RightSet::only(right), WallTime::from_micros(now.0))
             .map(DatabaseAdmission::Capability)
     } else {
         principal.authorize_scoped(database.name(), right).map(DatabaseAdmission::Configured)

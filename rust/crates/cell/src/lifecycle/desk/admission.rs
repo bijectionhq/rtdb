@@ -217,7 +217,8 @@ impl LifecycleDesk {
 
         // Check HistoryPolicy at admission before writing a receipt or dispatching an act (T6).
         let act = match &request {
-            LifecycleRequest::Create { name, history_window, planned, class, census, custody_edep, audience, .. } => {
+            LifecycleRequest::Create { name, history_window, planned, class, census, custody_edep, audience, ceilings, .. } => {
+                ceilings.require_within(audience)?;
                 let window = self.policy.resolve(*history_window)?;
                 LifecycleAct::Create {
                     custody_edep: *custody_edep,
@@ -226,7 +227,7 @@ impl LifecycleDesk {
                     window,
                     class: *class,
                     census: census.clone(),
-                    access: TenantAccess::restricted(audience.clone()),
+                    access: TenantAccess::restricted(audience.clone(), ceilings.clone()),
                     claim: IdClaim::First,
                 }
             }
@@ -322,7 +323,7 @@ impl LifecycleDesk {
             if matches!(request_ref, LifecycleRequest::Create { .. } | LifecycleRequest::Fork { .. }) {
                 self.records.require_open_route_pool(&self.cell, pool_ref).await?;
             }
-            if let LifecycleRequest::Create { founder, planned, name, class, audience, .. } = request_ref {
+            if let LifecycleRequest::Create { founder, planned, name, class, audience, ceilings, .. } = request_ref {
                 let owner = rtdb_cell_records::records::RetryId::new(caller.principal(), receipt_key.key.as_bytes());
                 let provision = match founder {
                     FounderProvision::Declare { stale_work_bound_micros } => {
@@ -334,7 +335,7 @@ impl LifecycleDesk {
                         };
                         let birth = rtdb_cell_records::records::NamedRecord {
                             class: *class,
-                            birth_access: Some(TenantAccess::restricted(audience.clone())),
+                            birth_access: Some(TenantAccess::restricted(audience.clone(), ceilings.clone())),
                             provisioned: Some(provision.clone()),
                             ..rtdb_cell_records::records::NamedRecord::new(name.as_str())
                         };
@@ -355,8 +356,8 @@ impl LifecycleDesk {
             }
 
             let act = if created_fresh { act } else { act.retried() };
-            if let LifecycleRequest::Attach { child, name, placement, reservation_receipt, audience, .. } = request_ref {
-                self.claim_attach(caller, pool_ref, *child, name.as_ref(), reservation_receipt, audience, export, watermark).await?;
+            if let LifecycleRequest::Attach { child, name, placement, reservation_receipt, audience, ceilings, .. } = request_ref {
+                self.claim_attach(caller, pool_ref, *child, name.as_ref(), reservation_receipt, audience, ceilings, export, watermark).await?;
                 return self.complete_attach(pool_ref, placement, name.clone(), *child, budget).await;
             }
             self.dispatch(pool_ref, act, budget).await

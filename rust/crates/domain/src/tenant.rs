@@ -123,6 +123,124 @@ impl TenantSelectors {
     }
 }
 
+/// The rights a database birth extends beyond the assignment root's ceiling, spelled as the list of `erase` and
+/// `export`. Neither is ever implied by an aggregate: no other spelling, and no `all`, is accepted.
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[serde(try_from = "Vec<String>", into = "Vec<String>")]
+pub struct ExtendedRights {
+    pub erase: bool,
+    pub export: bool,
+}
+
+impl TryFrom<Vec<String>> for ExtendedRights {
+    type Error = Anomaly;
+
+    fn try_from(spellings: Vec<String>) -> Result<Self> {
+        let mut rights = Self::NONE;
+        for spelling in spellings {
+            let right = match spelling.as_str() {
+                "erase" => &mut rights.erase,
+                "export" => &mut rights.export,
+                _ => return Err(invalid_ceilings()),
+            };
+            if std::mem::replace(right, true) { return Err(invalid_ceilings()); }
+        }
+        Ok(rights)
+    }
+}
+
+impl From<ExtendedRights> for Vec<String> {
+    fn from(rights: ExtendedRights) -> Self {
+        [(rights.erase, "erase"), (rights.export, "export")].into_iter()
+            .filter_map(|(held, spelling)| held.then(|| spelling.to_owned())).collect()
+    }
+}
+
+impl ExtendedRights {
+    pub const NONE: Self = Self { erase: false, export: false };
+
+    pub const fn is_empty(self) -> bool { !self.erase && !self.export }
+}
+
+/// One exact stable assigned key of a restricted audience and the rights the birth extends to it.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExplicitCeiling {
+    pub identity: TenantSelector,
+    pub rights: ExtendedRights,
+}
+
+/// A birth's explicit Erase and Export ceiling extensions: an immutable birth fact beside its restricted audience.
+/// Each entry names a distinct capability key that is also in the audience and at least one right; local and OIDC
+/// accounts take Erase and Export from their configured grants instead.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "Vec<ExplicitCeiling>", into = "Vec<ExplicitCeiling>")]
+pub struct ExplicitCeilings(Vec<ExplicitCeiling>);
+
+impl TryFrom<Vec<ExplicitCeiling>> for ExplicitCeilings {
+    type Error = Anomaly;
+
+    fn try_from(mut entries: Vec<ExplicitCeiling>) -> Result<Self> {
+        entries.sort();
+        let distinct = entries.windows(2).all(|pair| pair[0].identity != pair[1].identity);
+        if !distinct || entries.iter().any(|entry| {
+            !matches!(entry.identity, TenantSelector::CapabilityKey { .. }) || entry.rights.is_empty()
+        }) {
+            return Err(invalid_ceilings());
+        }
+        Ok(Self(entries))
+    }
+}
+
+impl From<ExplicitCeilings> for Vec<ExplicitCeiling> {
+    fn from(ceilings: ExplicitCeilings) -> Self { ceilings.0 }
+}
+
+impl ExplicitCeilings {
+    pub const NONE: Self = Self(Vec::new());
+
+    /// The extensions a birth with restricted `audience` declares, each naming an audience member.
+    pub fn declared(entries: Vec<ExplicitCeiling>, audience: &TenantSelectors) -> Result<Self> {
+        let ceilings = Self::try_from(entries)?;
+        ceilings.require_within(audience)?;
+        Ok(ceilings)
+    }
+
+    /// Refuses an extension naming an identity outside the restricted `audience`.
+    pub fn require_within(&self, audience: &TenantSelectors) -> Result<()> {
+        if self.0.iter().any(|entry| !audience.0.contains(&entry.identity)) {
+            return Err(invalid_ceilings());
+        }
+        Ok(())
+    }
+
+    /// Whether every extension of `declared` is also one of these: an inherited birth never widens its source's.
+    pub fn covers(&self, declared: &Self) -> bool {
+        declared.0.iter().all(|entry| self.0.iter().any(|kept| kept.identity == entry.identity
+            && (kept.rights.erase || !entry.rights.erase) && (kept.rights.export || !entry.rights.export)))
+    }
+
+    /// The extensions kept by a narrower or equal audience: inherited history keeps only its members' entries.
+    pub fn within(&self, audience: &TenantSelectors) -> Self {
+        Self(self.0.iter().filter(|entry| audience.0.contains(&entry.identity)).cloned().collect())
+    }
+
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+
+    pub fn entries(&self) -> &[ExplicitCeiling] { &self.0 }
+
+    /// The rights this birth extends to the stable assigned key `key_digest` of `realm`.
+    pub fn rights_of(&self, realm: &CellName, key_digest: [u8; 32]) -> ExtendedRights {
+        let identity = TenantSelector::CapabilityKey { cell: realm.clone(), key_digest };
+        self.0.iter().find(|entry| entry.identity == identity).map_or(ExtendedRights::NONE, |entry| entry.rights)
+    }
+}
+
+fn invalid_ceilings() -> Anomaly {
+    Anomaly::from_code(INVALID_TENANT_SELECTOR,
+        "An explicit ceiling names a distinct capability key of the restricted audience and at least one right")
+}
+
 mod key_hex {
     use serde::{Deserialize, Deserializer, Serializer};
 

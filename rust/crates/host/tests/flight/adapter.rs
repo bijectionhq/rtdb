@@ -1341,7 +1341,7 @@ mod pool_desk {
                 },
                 name: request.name, pool: Pool::new("p"), history_window: request.history_window,
                 planned: request.database, class: request.class, census: request.census, custody_edep: request.custody_edep,
-                audience: request.audience,
+                audience: request.audience, ceilings: Default::default(),
             }).await
         }
 

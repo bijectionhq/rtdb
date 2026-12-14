@@ -256,6 +256,7 @@ impl LifecycleDesk {
         name: Option<&DatabaseName>,
         reservation_receipt: &ReceiptKey,
         audience: &rtdb_domain::tenant::TenantSelectors,
+        declared: &rtdb_domain::tenant::ExplicitCeilings,
         copy: Option<crate::control::CopyAttachPermit>,
         watermark: i64,
     ) -> Result<()> {
@@ -290,6 +291,19 @@ impl LifecycleDesk {
                     .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "The child has no prepared source"))?;
                 let source = self.records.binding(&self.cell, prepared.parent).await?
                     .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "No published fork source admits the requested audience"))?;
+                // A fresh audience carries only its declared extensions; inherited history keeps its source's, which
+                // a declaration may restate but never widen.
+                let ceilings = if copy.is_some() {
+                    declared.require_within(audience)?;
+                    declared.clone()
+                } else {
+                    let inherited = source.access.explicit_ceilings().within(audience);
+                    if !inherited.covers(declared) {
+                        return Err(Anomaly::from_code(rtdb_domain::tenant::INVALID_TENANT_SELECTOR,
+                            "An inherited Attach keeps its source's explicit ceilings and never widens them"));
+                    }
+                    inherited
+                };
                 let export = if let Some(copy) = copy {
                     let export = copy.source(child, name, reservation_receipt, audience)?;
                     if prepared != export.source || source.birth.feed_key != export.birth_key
@@ -308,6 +322,7 @@ impl LifecycleDesk {
                 let binding = ForkPublication {
                     name: route_name.map(str::to_owned),
                     audience: audience.clone(),
+                    ceilings,
                     owner: reservation_receipt.clone(),
                     birth_bytes,
                     export,

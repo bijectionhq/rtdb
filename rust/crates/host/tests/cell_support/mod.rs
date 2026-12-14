@@ -272,7 +272,7 @@ impl ForkDesk {
             child,
             name: Some(DatabaseName::parse(name)?),
             reservation: reservation_receipt,
-            audience: PlacedAttachAudience::Inherited(self.audience.clone()),
+            audience: PlacedAttachAudience::Inherited(self.audience.clone()), ceilings: Default::default(),
         };
         // Control discovers new pools on its census tick. Keep the same
         // reservation while waiting for the fixture's pool to be admitted.
@@ -438,6 +438,7 @@ impl Cell {
             window_secs: Some(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW.as_secs()),
             stale_work_bound_micros: None,
             tenant_grants: Some(tenant_grants),
+            explicit_ceilings: Default::default(),
         }).await?;
         match reply {
             Reply::Created { name: created, db, scope }

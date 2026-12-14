@@ -13,6 +13,7 @@ locals {
       creator                 = database.creator
       stale_work_bound_micros = database.stale_work_bound_micros
       tenant_grants           = database.tenant_grants
+      explicit_ceilings       = database.explicit_ceilings
     } if try(database.role != null && contains(keys(local.genesis_namespaces), database.pool_class), false)
   }
 

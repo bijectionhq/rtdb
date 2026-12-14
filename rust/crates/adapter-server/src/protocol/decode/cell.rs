@@ -526,6 +526,24 @@ fn tenant_disposition(
     TenantSelectors::try_from(identities).map(Some)
 }
 
+/// The explicit Erase and Export extensions of a restricted disposition, structurally checked: each names a distinct
+/// capability key with at least one right. Control checks that each also names a member of the final audience.
+fn explicit_ceilings(
+    disposition: Option<&proto::TenantDisposition>,
+) -> rtdb_value::error::Result<rtdb_domain::tenant::ExplicitCeilings> {
+    use proto::tenant_disposition::Disposition;
+    use rtdb_domain::tenant::{ExplicitCeiling, ExplicitCeilings, ExtendedRights};
+
+    let Some(Disposition::Restricted(restricted)) = disposition.and_then(|disposition| disposition.disposition.as_ref()) else {
+        return Ok(ExplicitCeilings::NONE);
+    };
+    let entries = restricted.explicit_ceilings.iter().map(|ceiling| Ok(ExplicitCeiling {
+        identity: identity_selector(ceiling.identity.clone().unwrap_or_default())?,
+        rights: ExtendedRights { erase: ceiling.erase, export: ceiling.export },
+    })).collect::<rtdb_value::error::Result<Vec<_>>>()?;
+    ExplicitCeilings::try_from(entries)
+}
+
 /// One exact identity selector, decoded as written. Whether it is a valid member of a realm is the caller's judgment.
 pub(crate) fn identity_selector(
     selector: proto::IdentitySelector,
@@ -599,6 +617,7 @@ impl TryFrom<proto::CreateRequest> for DecodedCreate {
             database,
             class,
             census,
+            ceilings: explicit_ceilings(request.tenant_disposition.as_ref()).map_err(invalid)?,
             audience: tenant_disposition(request.tenant_disposition).map_err(invalid)?,
             feed_key: request.feed_key.to_vec(),
         };
@@ -614,7 +633,7 @@ fn restricted_test_audience(subjects: &[&str]) -> proto::TenantDisposition {
                 identity: Some(proto::identity_selector::Identity::Local(proto::identity_selector::Local {
                     realm: "cell".to_owned(), subject: (*subject).to_owned(),
                 })),
-            }).collect(),
+            }).collect(), explicit_ceilings: Vec::new(),
         })),
     }
 }
@@ -662,6 +681,8 @@ pub struct DecodedAttach {
     pub fork_retry_key: ForkRetryKey,
     pub name: Option<DatabaseName>,
     pub audience: AttachAudience,
+    /// The extensions this Attach declares in its inherited or fresh disposition.
+    pub ceilings: rtdb_domain::tenant::ExplicitCeilings,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -768,6 +789,8 @@ impl TryFrom<proto::AttachRequest> for DecodedAttach {
         require(request.tenant_disposition.is_none() || request.fresh_tenant_disposition.is_none(),
             "inherited and fresh tenant dispositions are mutually exclusive").map_err(Malformed)?;
         let invalid = |error| Invalid { database: child, error };
+        let ceilings = explicit_ceilings(request.fresh_tenant_disposition.as_ref().or(request.tenant_disposition.as_ref()))
+            .map_err(invalid)?;
         let audience = match request.fresh_tenant_disposition {
             Some(fresh) => {
                 let audience = tenant_disposition(Some(fresh)).map_err(invalid)?
@@ -781,6 +804,7 @@ impl TryFrom<proto::AttachRequest> for DecodedAttach {
             fork_retry_key,
             name,
             audience,
+            ceilings,
         })
     }
 }
@@ -1031,7 +1055,7 @@ mod tests {
             disposition: Some(Disposition::Restricted(proto::RestrictedTenant {
                 identities: vec![proto::IdentitySelector {
                     identity: Some(Identity::CapabilityKey(CapabilityKey { cell: "cell".into(), key_digest: key_digest.into() })),
-                }],
+                }], explicit_ceilings: Vec::new(),
             })),
         };
         assert!(tenant_disposition(Some(declaration(vec![7; 31]))).is_err());

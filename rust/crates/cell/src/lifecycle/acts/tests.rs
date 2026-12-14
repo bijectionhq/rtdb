@@ -389,7 +389,7 @@ impl HeadAuthority for Trace {
 fn test_birth_access(cell: &Cell, subject: &str) -> rtdb_database::attached::TenantAccess {
     let realm = rtdb_domain::names::CellName::try_from(cell.to_string()).unwrap();
     rtdb_database::attached::TenantAccess::restricted(
-        rtdb_domain::tenant::TenantSelectors::for_local(realm, subject, None).unwrap(),
+        rtdb_domain::tenant::TenantSelectors::for_local(realm, subject, None).unwrap(), Default::default(),
     )
 }
 

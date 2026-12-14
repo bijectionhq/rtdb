@@ -553,6 +553,9 @@ pub struct Provisioned {
 pub struct ForkPublication {
     pub name: Option<String>,
     pub audience: rtdb_domain::tenant::TenantSelectors,
+    /// The publication's explicit Erase and Export extensions for stable assigned keys of `audience`.
+    #[serde(default, skip_serializing_if = "rtdb_domain::tenant::ExplicitCeilings::is_empty")]
+    pub ceilings: rtdb_domain::tenant::ExplicitCeilings,
     pub owner: ReceiptKey,
     pub birth_bytes: Vec<u8>,
     pub export: Option<ExportedSource>,
@@ -912,7 +915,7 @@ impl ControlRecords {
             match self.fork_disposition(pool, db).await?.map(|disposition| disposition.value) {
                 Some(ForkDisposition::Attached { binding, .. }) => {
                     named.name = binding.name;
-                    access = Some(TenantAccess::Restricted { identities: binding.audience });
+                    access = Some(TenantAccess::restricted(binding.audience, binding.ceilings));
                 }
                 _ => access = Some(TenantAccess::Hidden),
             }

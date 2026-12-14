@@ -122,7 +122,7 @@ impl rtdb_cell::control::BirthPlacement for PlaceInPool {
             custody_edep: None,
             name: request.name, pool: Pool::new("chosen"), history_window: request.history_window,
             planned: request.database, class: request.class, census: request.census,
-            audience: request.audience,
+            audience: request.audience, ceilings: Default::default(),
         }).await
     }
 
@@ -143,7 +143,7 @@ impl rtdb_cell::control::BirthPlacement for PlaceInPool {
         let now = rtdb_effects::system::wall().now().as_millis();
         self.desk.admit(&caller, &order, now, LifecycleRequest::Attach {
             child: request.child, name: request.name, pool: Pool::new("pool-1"), placement: Pool::new("chosen"),
-            reservation_receipt: request.reservation, audience,
+            reservation_receipt: request.reservation, audience, ceilings: Default::default(),
         }).await
     }
 }

@@ -30,6 +30,9 @@ pub enum Request {
         stale_work_bound_micros: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "TenantSelectors::deserialize_present")]
         tenant_grants: Option<TenantSelectors>,
+        /// Explicit Erase and Export extensions, each `{identity, rights}` naming a capability key of the audience.
+        #[serde(default, skip_serializing_if = "rtdb_domain::tenant::ExplicitCeilings::is_empty")]
+        explicit_ceilings: rtdb_domain::tenant::ExplicitCeilings,
     },
     /// End the database `name` binds; disposal follows from its timer.
     Drop { name: String },
@@ -233,12 +236,30 @@ mod tests {
         assert!(serde_json::from_str::<Request>(r#"{"operation":"set_tier","name":"orders","tier":"free"}"#).is_err());
         let request: Request = serde_json::from_str(r#"{"operation":"create","name":"x","pool":"p"}"#).unwrap();
         assert_eq!(request, Request::Create {
-            name: "x".into(), pool: Pool::new("p"), window_secs: None, stale_work_bound_micros: None, tenant_grants: None,
+            name: "x".into(), pool: Pool::new("p"), window_secs: None, stale_work_bound_micros: None, tenant_grants: None, explicit_ceilings: Default::default(),
         });
         let request: Request = serde_json::from_str(r#"{"operation":"fork","parent":"x","child":"y","window_secs":60}"#).unwrap();
         assert_eq!(request, Request::Fork { parent: "x".into(), child: "y".into(), as_of_micros: None, window_secs: Some(60) });
         let request: Request = serde_json::from_str(r#"{"operation":"pool_signer","name":"x","pool":"p"}"#).unwrap();
         assert_eq!(request, Request::PoolSigner { name: "x".into(), pool: Pool::new("p") });
+    }
+
+    #[test]
+    fn operator_create_spells_explicit_ceilings_as_exact_rights_of_one_capability_key() {
+        let key = "07".repeat(32);
+        let wire = format!(r#"{{"operation":"create","name":"orders","pool":"p","tenant_grants":[{{"kind":"capability_key","cell":"cell","key_digest":"{key}"}}],"explicit_ceilings":[{{"identity":{{"kind":"capability_key","cell":"cell","key_digest":"{key}"}},"rights":["erase","export"]}}]}}"#);
+        let request: Request = serde_json::from_str(&wire).unwrap();
+        let Request::Create { explicit_ceilings, .. } = &request else { panic!("a create") };
+        let [ceiling] = explicit_ceilings.entries() else { panic!("one extension") };
+        assert!(ceiling.rights.erase && ceiling.rights.export);
+        assert_eq!(serde_json::to_string(&request).unwrap(), wire);
+        for refused in [r#"["all"]"#, r#"["read"]"#, r#"["erase","erase"]"#, "[]"] {
+            let wire = wire.replace(r#"["erase","export"]"#, refused);
+            assert!(serde_json::from_str::<Request>(&wire).is_err(), "{refused}");
+        }
+        let local = wire.replace(&format!(r#"{{"identity":{{"kind":"capability_key","cell":"cell","key_digest":"{key}"}}"#),
+            r#"{"identity":{"kind":"local","realm":"cell","subject":"alice"}"#);
+        assert!(serde_json::from_str::<Request>(&local).is_err(), "an account takes Erase and Export from configured grants");
     }
 
     #[test]

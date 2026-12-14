@@ -183,7 +183,8 @@ impl LifecycleActs {
         let binding = self.records.binding(&self.cell, source).await?;
         Ok(match binding.map(|binding| binding.access) {
             Some(AttachmentAccess::Open) => TenantAccess::Open,
-            Some(AttachmentAccess::Restricted { identities, .. }) => TenantAccess::restricted(identities),
+            // Inherited history keeps its source's explicit ceilings with its audience.
+            Some(AttachmentAccess::Restricted { identities, ceilings, .. }) => TenantAccess::restricted(identities, ceilings),
             Some(AttachmentAccess::Closed) | None => TenantAccess::Hidden,
         })
     }

@@ -32,7 +32,7 @@
         "rust/crates/trust/src/capability.rs"
       ],
       "require": {
-        "creator membership stays pinned to the first verified delegator": "fn verify_delegations\\([\\s\\S]+?let mut link = root_rule\\.verify\\(&delegations\\.first\\)\\.ok_or_else\\(invalid_capability\\)\\?;\\s*self\\.admit_delegation\\(&link, Parent::root\\(ceiling\\), now\\)\\?;\\s*let member = link\\.delegate\\.digest\\(\\);[\\s\\S]+?Ok\\(\\(member, link\\)\\)"
+        "creator membership stays pinned to the first verified delegator": "fn verify_delegations\\([\\s\\S]+?let mut link = root_rule\\.verify\\(&delegations\\.first\\)\\.ok_or_else\\(invalid_capability\\)\\?;\\s*self\\.admit_delegation\\(&link, Parent::root\\(ceiling, self\\.assigned\\(\\)\\), now\\)\\?;\\s*let member = link\\.delegate\\.digest\\(\\);[\\s\\S]+?Ok\\(\\(member, link\\)\\)"
       }
     },
     {
@@ -113,7 +113,7 @@
         "rust/crates/session/src/admission.rs"
       ],
       "require": {
-        "exact replicas use the admitted scoped right": "capability\\.authorize_database\\(\\s*target\\.pool\\.as_str\\(\\), target\\.id, &target\\.birth_key, RightSet::only\\(Right::Read\\),[\\s\\S]*?\\}\\s+else\\s+\\{\\s+principal\\.authorize_scoped\\(\\&target\\.database,\\s+Right::Read\\)\\.map_err\\(\\|_\\| catalog_not_admitted\\(\\)\\)\\s+\\}",
+        "exact replicas use the admitted scoped right": "capability\\.authorize_database\\(\\s*target\\.pool\\.as_str\\(\\), target\\.id, &target\\.birth_key, target\\.access\\.explicit_ceilings\\(\\), RightSet::only\\(Right::Read\\),[\\s\\S]*?\\}\\s+else\\s+\\{\\s+principal\\.authorize_scoped\\(\\&target\\.database,\\s+Right::Read\\)\\.map_err\\(\\|_\\| catalog_not_admitted\\(\\)\\)\\s+\\}",
         "session admission uses the scoped right and preserves receipt projection": "pub fn admit_database[\\s\\S]*?let principal = &caller\\.principal;\\s*let authority = authorize_principal\\(principal, database, right, node\\.now\\(\\)\\)\\?;[\\s\\S]*?let admitted = Admitted \\{ ports: Ports \\{ database, node, principal, cancellation \\}, authority, coordinates \\};[\\s\\S]*?fn authorize_principal[\\s\\S]*?principal\\.authorize_scoped\\(database\\.name\\(\\), right\\)\\.map\\(DatabaseAdmission::Configured\\)"
       }
     },
@@ -162,7 +162,7 @@
         "rust/crates/cell-records/src/records.rs"
       ],
       "require": {
-        "birth lookup resolves an explicit grant before the missing tenant policy": "let mut access = named\\.birth_access\\.clone\\(\\);[\\s\\S]*?access = Some\\(TenantAccess::Restricted \\{ identities: binding\\.audience \\}\\);[\\s\\S]*?access = Some\\(TenantAccess::Hidden\\)[\\s\\S]*?Some\\(tenant\\) => rtdb_database::serving::AttachmentAccess::from_birth\\(realm, tenant\\),\\s*None => rtdb_database::serving::AttachmentAccess::Closed,",
+        "birth lookup resolves an explicit grant before the missing tenant policy": "let mut access = named\\.birth_access\\.clone\\(\\);[\\s\\S]*?access = Some\\(TenantAccess::restricted\\(binding\\.audience, binding\\.ceilings\\)\\);[\\s\\S]*?access = Some\\(TenantAccess::Hidden\\)[\\s\\S]*?Some\\(tenant\\) => rtdb_database::serving::AttachmentAccess::from_birth\\(realm, tenant\\),\\s*None => rtdb_database::serving::AttachmentAccess::Closed,",
         "a birth grant cannot be rewritten": "if\\s+current\\.value\\.birth_access\\s+!=\\s+record\\.birth_access\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::CONFIGURATION,\\s+\"The\\s+birth\\s+tenant\\s+access\\s+is\\s+immutable\"\\)\\);\\s+\\}"
       }
     },
@@ -196,7 +196,7 @@
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
-        "create binds the retry owner and records the admitted typed audience": "(?s)pub async fn admit\\(.*?if receipt_key\\.principal != caller\\.principal\\(\\) \\{.*?return Err\\(Anomaly::from_code\\(rtdb_cell_records::errors::ACCESS_DENIED,.*?LifecycleRequest::Create \\{[^}]*\\baudience\\b[^}]*\\} => \\{.*?access: TenantAccess::restricted\\(audience\\.clone\\(\\)\\),\\s*claim: IdClaim::First"
+        "create binds the retry owner and records the admitted typed audience": "(?s)pub async fn admit\\(.*?if receipt_key\\.principal != caller\\.principal\\(\\) \\{.*?return Err\\(Anomaly::from_code\\(rtdb_cell_records::errors::ACCESS_DENIED,.*?LifecycleRequest::Create \\{[^}]*\\baudience\\b[^}]*\\} => \\{.*?access: TenantAccess::restricted\\(audience\\.clone\\(\\), ceilings\\.clone\\(\\)\\),\\s*claim: IdClaim::First"
       }
     },
     {
@@ -204,7 +204,7 @@
         "rust/crates/cell/src/lifecycle/desk/genesis.rs"
       ],
       "require": {
-        "genesis requires one creator and dispatches its checked grant": "if principals\\.len\\(\\) != 1 \\{ return Err\\(invalid\\(\\)\\); \\}[\\s\\S]*?let creator = self\\.creator\\(\\)\\?;\\s*let identities = TenantSelectors::for_local\\(\\s*rtdb_domain::names::CellName::try_from\\(cell\\.to_string\\(\\)\\)\\?, creator, self\\.tenant_grants\\.clone\\(\\),\\s*\\)\\?;[\\s\\S]*?if current\\.value\\.database != \\*database \\{\\s*return Err\\(database\\.conflict\\(\\)\\);\\s*\\}[\\s\\S]*?access: access\\.clone\\(\\),\\s*claim: IdClaim::Genesis,",
+        "genesis requires one creator and dispatches its checked grant": "if principals\\.len\\(\\) != 1 \\{ return Err\\(invalid\\(\\)\\); \\}[\\s\\S]*?TenantSelectors::for_local\\(rtdb_domain::names::CellName::try_from\\(cell\\.to_string\\(\\)\\)\\?, self\\.creator\\(\\)\\?, self\\.tenant_grants\\.clone\\(\\)\\)\\s*\\}\\s*pub\\(super\\) fn birth_access\\(&self, cell: &Cell\\) -> Result<TenantAccess> \\{\\s*let identities = self\\.audience\\(cell\\)\\?;\\s*self\\.explicit_ceilings\\.require_within\\(&identities\\)\\?;[\\s\\S]*?if current\\.value\\.database != \\*database \\{\\s*return Err\\(database\\.conflict\\(\\)\\);\\s*\\}[\\s\\S]*?access: access\\.clone\\(\\),\\s*claim: IdClaim::Genesis,",
         "a genesis retry verifies the permanent birth grant before completing": "\\&\\&\\s+birth\\.birth_access\\.as_ref\\(\\)\\s+==\\s+Some\\(access\\)[\\s\\S]*?\\.is_some_and\\(\\|birth\\| GenesisDatabase::matches_birth\\(name, \\&access, \\&birth\\.value\\)\\)[\\s\\S]*?GenesisRecord\\s+\\{\\s+database:\\s+database\\.clone\\(\\),\\s+created:\\s+true\\s+\\}"
       }
     },
@@ -317,7 +317,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "logical pool placement records the audience before publishing the name": "(?s)async fn create_placed\\(.*?birth_access: Some\\(rtdb_database::attached::TenantAccess::restricted\\(request\\.audience\\.clone\\(\\)\\)\\).*?records\\.create_named\\(cell, db, &record\\)\\.await\\?;.*?records\\.reserve_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await\\?;.*?LifecycleRequest::Create \\{[^}]*audience: request\\.audience,"
+        "logical pool placement records the audience before publishing the name": "(?s)async fn create_placed\\(.*?birth_access: Some\\(rtdb_database::attached::TenantAccess::restricted\\(request\\.audience\\.clone\\(\\), request\\.ceilings\\.clone\\(\\)\\)\\).*?records\\.create_named\\(cell, db, &record\\)\\.await\\?;.*?records\\.reserve_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await\\?;.*?LifecycleRequest::Create \\{[^}]*audience: request\\.audience,"
       }
     },
     {
@@ -325,7 +325,7 @@
         "rust/crates/cell/src/lifecycle/desk.rs"
       ],
       "require": {
-        "create retry identity binds the typed audience": "(?s)Self::Create \\{ founder, history_window, planned, class, census, audience, \\.\\. \\} => \\{.*?json\\(&mut h, census\\)\\?;\\s*json\\(&mut h, audience\\)\\?;"
+        "create retry identity binds the typed audience": "(?s)Self::Create \\{ founder, history_window, planned, class, census, audience, ceilings, \\.\\. \\} => \\{.*?json\\(&mut h, census\\)\\?;\\s*json\\(&mut h, audience\\)\\?;"
       }
     },
     {
@@ -341,7 +341,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "Data binding takes the capability target from the exact attachment": "fn bind<D: Serves>[\\s\\S]+?let attachment = database\\.serving\\(\\);\\s*let \\(pool, birth_key\\) = attachment\\.capability_scope\\(\\)[\\s\\S]+?Some\\(capability\\.authorize_database\\(pool, attachment\\.database_id\\(\\), birth_key, RightSet::only\\(needed\\), wall\\.now\\(\\)\\)\\?\\)"
+        "Data binding takes the capability target from the exact attachment": "fn bind<D: Serves>[\\s\\S]+?let attachment = database\\.serving\\(\\);\\s*let \\(pool, birth_key\\) = attachment\\.capability_scope\\(\\)[\\s\\S]+?Some\\(capability\\.authorize_database\\(pool, attachment\\.database_id\\(\\), birth_key, attachment\\.explicit_ceilings\\(\\),\\s*RightSet::only\\(needed\\), wall\\.now\\(\\)\\)\\?\\)"
       }
     },
     {
@@ -349,7 +349,7 @@
         "rust/crates/trust/src/authorization.rs"
       ],
       "require": {
-        "database capability admission requires its verifying pool, exact birth and all rights": "fn authorize\\([\\s\\S]+?let target = AccessTarget::Database \\{ id, birth_key, labels \\};\\s*let rights = capability\\.rights\\(\\);[\\s\\S]*?if !decision::authorize\\(\\s*capability\\.pool\\(\\)\\.as_str\\(\\) == pool, capability\\.leaf\\(\\)\\.pool_ceiling\\.admits\\(capability\\.pool\\(\\)\\),\\s*id != \\[0; 16\\] && !birth_key\\.is_empty\\(\\),\\s*capability\\.coverage\\(\\)\\.admits\\(target\\), rights\\.bits\\(\\), needed\\.bits\\(\\),"
+        "database capability admission requires its verifying pool, exact birth and all rights": "fn authorize\\([\\s\\S]+?let target = AccessTarget::Database \\{ id, birth_key, labels \\};\\s*let rights = capability\\.rights_at_birth\\(ceilings\\);[\\s\\S]*?if !decision::authorize\\(\\s*capability\\.pool\\(\\)\\.as_str\\(\\) == pool, capability\\.leaf\\(\\)\\.pool_ceiling\\.admits\\(capability\\.pool\\(\\)\\),\\s*id != \\[0; 16\\] && !birth_key\\.is_empty\\(\\),\\s*capability\\.coverage\\(\\)\\.admits\\(target\\), rights\\.bits\\(\\), needed\\.bits\\(\\),"
       }
     },
     {

@@ -24,6 +24,8 @@ pub struct DatabaseTarget {
     pool: PoolName,
     id: [u8; 16],
     birth_key: Vec<u8>,
+    /// The exact birth's explicit ceilings, under which a birth-gated right was admitted; an advance keeps them.
+    ceilings: rtdb_domain::tenant::ExplicitCeilings,
     needed: RightSet,
     chain_digest: [u8; 32],
     member_key: Option<[u8; 32]>,
@@ -61,7 +63,7 @@ impl Authorized<DatabaseTarget> {
         ) {
             return Err(invalid_grant());
         }
-        authorize(current, pool, id, birth_key, self.target.needed)
+        authorize(current, pool, id, birth_key, &self.target.ceilings, self.target.needed)
     }
 
     pub fn reader_scope(&self) -> &ReaderScope {
@@ -137,12 +139,13 @@ impl Authorized<CopyExportTarget> {
 }
 
 pub(crate) fn authorize(
-    observation: CapabilityRootObservation<'_>, pool: &str, id: [u8; 16], birth_key: &[u8], needed: RightSet,
+    observation: CapabilityRootObservation<'_>, pool: &str, id: [u8; 16], birth_key: &[u8],
+    ceilings: &rtdb_domain::tenant::ExplicitCeilings, needed: RightSet,
 ) -> Result<Authorized<DatabaseTarget>> {
     let capability = observation.capability();
     let labels = capability.label_coverage();
     let target = AccessTarget::Database { id, birth_key, labels };
-    let rights = capability.rights();
+    let rights = capability.rights_at_birth(ceilings);
     if needed.contains(Right::Export) && (!capability.access().is_some_and(crate::access::Access::admits_copy_export)
         || labels != &crate::capability::LabelCoverage::All)
     {
@@ -157,7 +160,8 @@ pub(crate) fn authorize(
     }
     Ok(Authorized {
         target: DatabaseTarget {
-            cell: capability.cell().clone(), pool: capability.pool().clone(), id, birth_key: birth_key.to_vec(), needed,
+            cell: capability.cell().clone(), pool: capability.pool().clone(), id, birth_key: birth_key.to_vec(),
+            ceilings: ceilings.clone(), needed,
             chain_digest: capability.chain_digest(),
             member_key: capability.tenant_member_key(),
             roots: Arc::clone(capability.root_source()),

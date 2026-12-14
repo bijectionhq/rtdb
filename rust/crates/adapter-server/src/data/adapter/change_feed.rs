@@ -604,7 +604,7 @@ mod tenant_admission_tests {
         let restricted = |key_digest| AttachmentAccess::from_birth(cell.clone(), TenantAccess::Restricted {
             identities: TenantSelectors::try_from(std::collections::BTreeSet::from([
                 TenantSelector::CapabilityKey { cell: cell.clone(), key_digest },
-            ])).unwrap(),
+            ])).unwrap(), ceilings: Default::default(),
         });
         let interest = proto::InterestAuthority { capability_chain: chain.into(), writer_epoch: None };
         let granted = restricted(member.slot().key().digest());
@@ -617,7 +617,7 @@ mod tenant_admission_tests {
         for access in [
             AttachmentAccess::default(),
             AttachmentAccess::from_birth(cell.clone(), TenantAccess::Hidden),
-            AttachmentAccess::from_birth(cell.clone(), TenantAccess::restricted(TenantSelectors::for_local(cell.clone(), "orders", None).unwrap())),
+            AttachmentAccess::from_birth(cell.clone(), TenantAccess::restricted(TenantSelectors::for_local(cell.clone(), "orders", None).unwrap(), Default::default())),
             restricted(connection_key),
         ] {
             assert!(port(access, proof, birth_key.clone()).unwrap().admit_authority(&interest).await.is_err());

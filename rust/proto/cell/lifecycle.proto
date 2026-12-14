@@ -64,6 +64,18 @@ message TenantDisposition {
 message RestrictedTenant {
   // A present restriction must contain at least one valid identity.
   repeated IdentitySelector identities = 1;
+  // Per-principal Erase and Export ceiling extensions. Each names a distinct capability_key selector that is also in
+  // identities, with at least one right. No aggregate ever yields either right. A chain under the assignment root gains
+  // a right on this database only where its stable assigned key is named here and every signed link carries the right
+  // and its Access bit. Inherited history keeps its source's extensions; a fresh audience carries only its own. An
+  // invalid entry refuses as an invalid tenant disposition.
+  repeated ExplicitCeiling explicit_ceilings = 2;
+}
+
+message ExplicitCeiling {
+  IdentitySelector identity = 1;
+  bool erase = 2;
+  bool export = 3;
 }
 
 message IdentitySelector {

@@ -87,7 +87,9 @@ impl OwnerAuthority {
             return Err(Reason::Forbidden(Empty {}));
         }
         let birth_key = rtdb_log::feed_key::at_birth(&self.binding.feed_key, self.binding.database);
-        let scope = capability.authorize_database(owner_pool, self.database().0, &birth_key, RightSet::only(Right::Read), now)
+        // A Read is never birth-gated, so the binding's extensions do not enter this owner feed's admission.
+        let scope = capability.authorize_database(owner_pool, self.database().0, &birth_key,
+            &rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only(Right::Read), now)
             .map(|permit| permit.into_reader_scope())
             .map_err(|error| refusal(&error))?;
         crate::protocol::change_feed::require_feed_visibility(&scope)?;

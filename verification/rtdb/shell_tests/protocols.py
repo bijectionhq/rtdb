@@ -146,7 +146,7 @@ class ProtocolsShellTests(ShellCase):
             ("the two Attach dispositions are mutually exclusive",
              "request.tenant_disposition.is_none() || request.fresh_tenant_disposition.is_none()", "true"),
             ("first attachment requires explicit Export before resolving a fresh source",
-             "self.capability.rights().contains(rtdb_auth::Right::Export)", "self.capability.rights().contains(rtdb_auth::Right::Read)"),
+             "self.capability.held_rights().contains(rtdb_auth::Right::Export)", "self.capability.held_rights().contains(rtdb_auth::Right::Read)"),
             ("Control verifies the source route and signed chain before admitting Export",
              "current.admit(&chain, proof.subject_key, now)", "current.admit_unchecked(&chain, proof.subject_key, now)"),
             ("copy claims check the exact root observation and current terminal facts",
@@ -1429,8 +1429,8 @@ class ProtocolsShellTests(ShellCase):
             ("typed Submit consumes the exact capability projection for the effects that can be selected",
              "None if client_tag.is_some() => Err(Reason::Unavailable(proto::Empty {})),\n", ""),
             ("typed Submit consumes the exact capability projection for the effects that can be selected",
-             "capability.authorize_database(pool, attachment.database_id(), birth_key, rights, self.wall.now())",
-             "capability.authorize_database(pool, attachment.database_id(), birth_key, RightSet::only(Right::Write), self.wall.now())"),
+             "capability.authorize_database(pool, attachment.database_id(), birth_key, attachment.explicit_ceilings(), rights, self.wall.now())",
+             "capability.authorize_database(pool, attachment.database_id(), birth_key, attachment.explicit_ceilings(), RightSet::only(Right::Write), self.wall.now())"),
         ):
             self.check_rejected_replacements("submit-reader-scope", law, original, (mutant,))
 
@@ -1945,8 +1945,8 @@ class ProtocolsShellTests(ShellCase):
             ("RX1 a named owner pin binds regardless of the owner stream id",
              "if let Some(id) = open.pin_id {", "if let Some(id) = open.pin_id.filter(|_| snapshot.seat.database == open.database.uuid()) {"),
             ("RX1 coverage names the logical database and its birth key",
-             "authorize_database(owner_pool, self.database().0, &birth_key, RightSet::only(Right::Read), now)",
-             "authorize_database(owner_pool, stream.database, &birth_key, RightSet::only(Right::Read), now)"),
+             "authorize_database(owner_pool, self.database().0, &birth_key,\n            &rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only(Right::Read), now)",
+             "authorize_database(owner_pool, stream.database, &birth_key,\n            &rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only(Right::Read), now)"),
             ("RX1 each interest chain is readmitted against the routed proof",
              "chains.subscription(chain, origin.proof, opener, now)",
              "chains.subscription(chain, ConnectionProof::Keyed(chain_subject), opener, now)"),

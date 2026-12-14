@@ -319,16 +319,22 @@ pub fn placed_opens_for(memory_bytes: u64) -> usize {
 pub enum TenantAccess {
     Hidden,
     Open,
-    Restricted { identities: rtdb_domain::tenant::TenantSelectors },
+    Restricted {
+        identities: rtdb_domain::tenant::TenantSelectors,
+        /// The birth's explicit Erase and Export extensions for stable assigned keys of `identities`.
+        #[serde(default, skip_serializing_if = "rtdb_domain::tenant::ExplicitCeilings::is_empty")]
+        ceilings: rtdb_domain::tenant::ExplicitCeilings,
+    },
 }
 
 impl TenantAccess {
-    pub fn restricted(identities: rtdb_domain::tenant::TenantSelectors) -> Self {
-        Self::Restricted { identities }
+    pub fn restricted(identities: rtdb_domain::tenant::TenantSelectors, ceilings: rtdb_domain::tenant::ExplicitCeilings) -> Self {
+        Self::Restricted { identities, ceilings }
     }
 
     pub fn for_local(realm: rtdb_domain::names::CellName, subject: &str) -> Result<Self> {
-        rtdb_domain::tenant::TenantSelectors::for_local(realm, subject, None).map(Self::restricted)
+        rtdb_domain::tenant::TenantSelectors::for_local(realm, subject, None)
+            .map(|identities| Self::restricted(identities, rtdb_domain::tenant::ExplicitCeilings::NONE))
     }
 }
 

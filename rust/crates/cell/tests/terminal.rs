@@ -195,7 +195,7 @@ async fn terminal_retention_cannot_exceed_the_policy_cap() {
             history_window: None,
             planned: db,
             class: DatabaseClass::Data,
-            census: CensusRegister::ungrouped(),
+            census: CensusRegister::ungrouped(), ceilings: Default::default(),
         },
     )
     .await
@@ -243,7 +243,7 @@ async fn a_plain_drop_refuses_a_terminal_seal_without_creating_evidence() {
             history_window: None,
             planned: db,
             class: DatabaseClass::Data,
-            census: CensusRegister::ungrouped(),
+            census: CensusRegister::ungrouped(), ceilings: Default::default(),
         },
     )
     .await
