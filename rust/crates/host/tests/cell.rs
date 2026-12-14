@@ -1697,7 +1697,14 @@ async fn write_through_roll(node: &Node, db: Db, rows: &[(i64, &str)], key: [u8;
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     }).await;
-    assert!(result.is_ok(), "the keyed write for {rows:?} lands within 10s of the roll; last refusal: {last_refusal:?}");
+    if result.is_err() {
+        let head = node.head_version(db).await;
+        let writer = match node.seats().held(db) {
+            Some(seat) => Some(seat.handle().adapter_writer().await.map(|bound| bound.epoch)),
+            None => None,
+        };
+        panic!("the keyed write for {rows:?} timed out after the roll: {last_refusal:?}; latest head: {head:?}; local writer: {writer:?}");
+    }
 }
 
 fn retryable_roll_write(error: &rtdb_value::error::Anomaly) -> bool {
@@ -2290,7 +2297,12 @@ async fn storage_disposal_state(cell: &Cell, node: &Node, db: Db) -> String {
     let roots = disposal.has_registered_root(db.0).await.unwrap();
     let final_retirement = disposal.has_final_retirement(db.0).await.unwrap();
     let tombstones = disposal.tombstones(db.0).await.unwrap().len();
-    format!("{db}: end {:?}, newest root {root:?}, archive {certified:?}, registered roots {roots}, final retirement {final_retirement}, {tombstones} tombstones", end.recorded())
+    let lineage = rtdb_lineage::lineage::lineage(&objects, db.0).await.unwrap();
+    let edges = !lineage.edges.is_empty();
+    let children = lineage.has_live_children();
+    let pending_child = lineage.has_pending_child_edit();
+    let retirements = disposal.segment_retirements(db.0).await.unwrap();
+    format!("{db}: end {:?}, newest root {root:?}, archive {certified:?}, registered roots {roots}, final retirement {final_retirement}, {tombstones} tombstones, open fork edges {edges}, live children {children}, pending child edit {pending_child}, segment retirements {retirements:?}", end.recorded())
 }
 
 async fn under(cell: &Cell, prefix: &str) -> Vec<String> {
