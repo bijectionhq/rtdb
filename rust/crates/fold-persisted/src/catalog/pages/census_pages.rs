@@ -255,7 +255,9 @@ fn snapshot_key(catalog_id: SpaceId, names: &ObjectNameKey, digest: &Digest) -> 
         .map_err(|error| Anomaly::from_code(crate::errors::PAGE_KEY, error.to_string()))
 }
 
-fn pack_snapshot(pages: &mut BTreeMap<Digest, Bytes>, depth: usize, rows: Vec<(RowId, Row)>) -> Result<Digest> {
+fn pack_snapshot(
+    emit: &mut impl FnMut(Digest, Bytes), depth: usize, rows: Vec<(RowId, Row)>,
+) -> Result<Digest> {
     let page = if rows.len() <= LEAF_ROWS {
         SnapshotPage::Leaf(rows)
     } else {
@@ -264,13 +266,27 @@ fn pack_snapshot(pages: &mut BTreeMap<Digest, Bytes>, depth: usize, rows: Vec<(R
             groups.entry(key_at(id, depth)).or_default().push((id, row));
         }
         let children = groups.into_iter()
-            .map(|(key, rows)| Ok((key, pack_snapshot(pages, depth + 1, rows)?)))
+            .map(|(key, rows)| Ok((key, pack_snapshot(emit, depth + 1, rows)?)))
             .collect::<Result<Vec<_>>>()?;
         SnapshotPage::Branch(children)
     };
     let bytes = encode(&page)?;
     let digest = sha256(&bytes);
-    pages.entry(digest).or_insert(bytes);
+    emit(digest, bytes);
+    Ok(digest)
+}
+
+pub(super) fn encode_snapshot(
+    census: &CensusFold, mut emit: impl FnMut(Digest, Bytes),
+) -> Result<Digest> {
+    let rows = if census.rows().is_empty() {
+        None
+    } else {
+        Some(pack_snapshot(&mut emit, 0, census.rows().iter().map(|(&id, row)| (id, row.clone())).collect())?)
+    };
+    let root = encode(&SnapshotPage::Root { format: SNAPSHOT_FORMAT, summary: census.summary(), rows })?;
+    let digest = sha256(&root);
+    emit(digest, root);
     Ok(digest)
 }
 
@@ -281,14 +297,7 @@ pub(super) async fn write_snapshot(
     store: &Arc<UnitStore>,
 ) -> Result<(Digest, Vec<ObjectKey>)> {
     let mut pages = BTreeMap::new();
-    let rows = if census.rows().is_empty() {
-        None
-    } else {
-        Some(pack_snapshot(&mut pages, 0, census.rows().iter().map(|(&id, row)| (id, row.clone())).collect())?)
-    };
-    let root = encode(&SnapshotPage::Root { format: SNAPSHOT_FORMAT, summary: census.summary(), rows })?;
-    let digest = sha256(&root);
-    pages.entry(digest).or_insert(root);
+    let digest = encode_snapshot(census, |digest, bytes| { pages.entry(digest).or_insert(bytes); })?;
     let catalog_id = super::database_id(database);
     let mut keys = Vec::with_capacity(pages.len());
     for (page_digest, bytes) in pages {
