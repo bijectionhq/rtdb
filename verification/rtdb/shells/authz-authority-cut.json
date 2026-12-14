@@ -64,6 +64,50 @@
       "require": {
         "Control opens the authority epoch before its first grant root": "(?s)match plane\\.open_authority_epoch\\(\\)\\.await\\? \\{.*?if let Some\\(root\\) = &assignment_root \\{\\s*let genesis = plane\\.genesis\\(root\\)\\.await\\?;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/grant_roots.rs"
+      ],
+      "require": {
+        "every grant-root version carries a non-nil incarnation and only version zero is empty": "!incarnation\\.is_nil\\(\\) && roots\\.valid\\(\\) && \\(roots\\.version\\(\\) != 0 \\|\\| roots\\.roots\\(\\)\\.is_empty\\(\\)\\)",
+        "a root edit needs the installed stream predecessor": "\\.current\\(&self\\.grants\\.cell\\)\\.await\\?\\s*\\.ok_or_else\\(epoch_closed\\)\\?;",
+        "a successor keeps the observed incarnation": "GrantRootRegisters::encode\\(observed\\.incarnation, &value\\)\\?",
+        "the installed predecessor never changes incarnation": "Some\\(held\\) if held\\.value\\.incarnation == incarnation => Ok\\(\\(\\)\\),",
+        "a data host observes the stream it read": "PoolRoots::new\\(cell, pool, held\\.value\\.roots, signer\\)\\.in_stream\\(stream\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/records/authority_cut.rs"
+      ],
+      "require": {
+        "the stream predecessor is installed before activation": "install_epoch\\(cell, plan\\.successor\\)\\.await\\?;\\s*self\\.activate_authority_cut\\(cell, plan, closure\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/trust_roots.rs"
+      ],
+      "require": {
+        "a root monitor never switches streams": "last\\.stream\\(\\)\\.is_some_and\\(\\|stream\\| roots\\.stream\\(\\) != Some\\(stream\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/authorization.rs"
+      ],
+      "require": {
+        "provenance needs the observed stream position at the admitted version": "let position = database\\.position\\.ok_or_else\\(invalid_grant\\)\\?;\\s*if position\\.version\\(\\) != database\\.positions\\.cell \\{ return Err\\(invalid_grant\\(\\)\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/actor.rs"
+      ],
+      "require": {
+        "a configured grant id commits the account, key and contents": "(?s)b\\\"rtdb\\.authz/configured-grant/v1\\\\0\\\"\\);\\s*actor_fields\\(&mut hash, actor\\);\\s*text\\(&mut hash, database_key\\);\\s*hash\\.update\\(rights\\.bits\\(\\)\\.to_be_bytes\\(\\)\\);.*?hash\\.update\\(\\[u8::from\\(control\\)\\]\\);"
+      }
     }
   ]
 }

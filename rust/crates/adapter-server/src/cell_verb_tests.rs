@@ -45,6 +45,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let key = NodeKey::generate().unwrap();
     let root_id = RootId::try_from("billing".to_owned()).unwrap();
     let roots = GrantRoots::new(store, Cell::new("cell"));
+    roots.install_test_epoch().await.unwrap();
     roots.apply(1, RootTransition::Register {
         id: root_id.clone(),
         ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: coverage.clone(), rights: rights.with(Right::Read) },

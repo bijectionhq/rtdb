@@ -403,6 +403,7 @@ pub async fn route_feed_chains(fixture: &Fixture, store: rtdb_blob::RegisterSpac
 
     let key = NodeKey::generate().unwrap();
     let roots = GrantRoots::new(store, Cell::new("cell"));
+    roots.install_test_epoch().await.unwrap();
     let root_id = RootId::try_from("routes".to_owned()).unwrap();
     roots.apply(1, RootTransition::Register {
         id: root_id.clone(),

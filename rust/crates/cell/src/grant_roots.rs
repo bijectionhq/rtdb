@@ -10,24 +10,36 @@ use crate::records::ControlFamily;
 use rtdb_trust::{
     access::AssignmentRoot,
     admin::{Genesis, Held, RootRegisterWrite, SignerRegisterWrite, Successor, TrustRootAdmin},
-    capability::{PoolRoots, PoolSignerSlot, RootRegisterRead, RootSet, RootTransition, SignerCustody},
+    capability::{PoolRoots, PoolSignerSlot, RootRegisterRead, RootSet, RootStream, RootTransition, SignerCustody},
     rotation::Rotation,
 };
 use rtdb_value::{
     error::{Anomaly, Result},
+    hash::Digest,
     names::{CellName, PoolName},
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 const GRANT_ROOTS_FORMAT: u32 = ControlFamily::GrantRoots.declaration().format();
 const POOL_SIGNER_FORMAT: u32 = ControlFamily::PoolSigner.declaration().format();
 
+/// One version of the cell's grant-root stream inside the active authority incarnation.
+/// Version zero is the empty predecessor that Control installs when it activates the epoch.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Snapshot {
     write_id: Uuid,
+    incarnation: Uuid,
     roots: RootSet,
+}
+
+/// The cell's grant roots as read from its register, with the authority incarnation they belong to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldRoots {
+    pub incarnation: Uuid,
+    pub roots: RootSet,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -56,26 +68,44 @@ impl<'a> GrantRootRegisters<'a> {
         Ok(ControlFamily::PoolSigner.key(pool.as_str(), &["current"])?.into_string())
     }
 
-    pub fn encode(roots: &RootSet) -> Result<Vec<u8>> {
-        if roots.version() == 0 || !roots.valid() {
+    /// The authenticated source of the cell's grant-root stream.
+    pub fn stream(cell: &Cell) -> Result<Digest> {
+        Ok(Sha256::new_with_prefix(b"rtdb.authz/grant-root-source/v1\0").chain_update(Self::key(cell)?.as_bytes()).finalize().into())
+    }
+
+    pub fn encode(incarnation: Uuid, roots: &RootSet) -> Result<Vec<u8>> {
+        if !valid_snapshot(incarnation, roots) {
             return Err(invalid_roots());
         }
-        encode_envelope(GRANT_ROOTS_FORMAT, &Snapshot { write_id: Uuid::new_v4(), roots: roots.clone() })
+        encode_envelope(GRANT_ROOTS_FORMAT, &Snapshot { write_id: Uuid::new_v4(), incarnation, roots: roots.clone() })
+    }
+
+    /// Installs the empty predecessor of the grant-root stream for the activated `incarnation`, once.
+    /// A register already holding another incarnation keeps the epoch closed.
+    pub(crate) async fn install_epoch(&self, cell: &Cell, incarnation: Uuid) -> Result<()> {
+        let key = Self::key(cell)?;
+        if let CasOutcome::Applied(_) = self.store.create(&key, Self::encode(incarnation, &RootSet::genesis())?).await? {
+            return Ok(());
+        }
+        match self.current(cell).await? {
+            Some(held) if held.value.incarnation == incarnation => Ok(()),
+            _ => Err(invalid_roots()),
+        }
     }
 
     fn encode_signer(signer: &PoolSignerSlot) -> Result<Vec<u8>> {
         encode_envelope(POOL_SIGNER_FORMAT, &SignerSnapshot { write_id: Uuid::new_v4(), signer: signer.clone() })
     }
 
-    pub async fn current(&self, cell: &Cell) -> Result<Option<Tagged<RootSet>>> {
+    pub async fn current(&self, cell: &Cell) -> Result<Option<Tagged<HeldRoots>>> {
         let Some((bytes, tag)) = self.store.get_tagged(&Self::key(cell)?).await? else {
             return Ok(None);
         };
-        let Snapshot { write_id, roots } = decode_envelope::<Snapshot>(GRANT_ROOTS_FORMAT, &bytes)?;
-        if write_id.is_nil() || roots.version() == 0 || !roots.valid() {
+        let Snapshot { write_id, incarnation, roots } = decode_envelope::<Snapshot>(GRANT_ROOTS_FORMAT, &bytes)?;
+        if write_id.is_nil() || !valid_snapshot(incarnation, &roots) {
             return Err(invalid_roots());
         }
-        Ok(Some(Tagged { value: roots, tag }))
+        Ok(Some(Tagged { value: HeldRoots { incarnation, roots }, tag }))
     }
 
     pub async fn signer(&self, pool: &Pool) -> Result<Option<Tagged<PoolSignerSlot>>> {
@@ -88,6 +118,15 @@ impl<'a> GrantRootRegisters<'a> {
         }
         Ok(Some(Tagged { value: signer.checked().map_err(|_| invalid_roots())?, tag }))
     }
+}
+
+/// A nonzero version carries a valid set; version zero is only the empty predecessor.
+fn valid_snapshot(incarnation: Uuid, roots: &RootSet) -> bool {
+    !incarnation.is_nil() && roots.valid() && (roots.version() != 0 || roots.roots().is_empty())
+}
+
+fn epoch_closed() -> Anomaly {
+    Anomaly::from_code(crate::errors::GRANT_ROOTS, "The cell's root authority epoch is not active")
 }
 
 fn invalid_roots() -> Anomaly {
@@ -114,13 +153,24 @@ impl GrantRoots {
     }
 
     #[cfg(test)]
-    fn in_memory() -> Self {
-        Self { registers: Registers::in_memory(), cell: Cell::new("cell") }
+    async fn in_memory() -> Self {
+        let grants = Self { registers: Registers::in_memory(), cell: Cell::new("cell") };
+        GrantRootRegisters::new(grants.registers.objects()).install_epoch(&grants.cell, Uuid::from_u128(7)).await.unwrap();
+        grants
+    }
+
+    /// Installs the grant-root stream's empty predecessor for fixtures that bypass Control start.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn install_test_epoch(&self) -> Result<Uuid> {
+        let incarnation = Uuid::from_u128(7);
+        GrantRootRegisters::new(self.registers.objects()).install_epoch(&self.cell, incarnation).await?;
+        Ok(incarnation)
     }
 
     /// The cell's current grant root set, when it has published one.
     pub async fn current(&self) -> Result<Option<RootSet>> {
-        Ok(GrantRootRegisters::new(self.registers.objects()).current(&self.cell).await?.map(|held| held.value))
+        Ok(GrantRootRegisters::new(self.registers.objects()).current(&self.cell).await?
+            .map(|held| held.value.roots).filter(|roots| roots.version() != 0))
     }
 
     /// `pool`'s activated signer slot, when it has one.
@@ -153,24 +203,28 @@ struct CellRegister<'a> {
     grants: &'a GrantRoots,
 }
 
-impl RootRegisterWrite for CellRegister<'_> {
-    /// The tag the register held when read; `None` while it holds no roots, so the first publication creates it.
-    type Tag = Option<Tag>;
+/// The register version read and the active incarnation every successor keeps.
+struct Observed {
+    tag: Tag,
+    incarnation: Uuid,
+}
 
-    async fn current(&self) -> Result<Held<RootSet, Option<Tag>>> {
-        let held = GrantRootRegisters::new(self.grants.registers.objects()).current(&self.grants.cell).await?;
-        Ok(held.map_or_else(
-            || Held::new(RootSet::genesis(), None),
-            |held| Held::new(held.value, Some(held.tag)),
-        ))
+impl RootRegisterWrite for CellRegister<'_> {
+    /// Control writes the stream only after activating the epoch installed its empty predecessor.
+    type Tag = Observed;
+
+    async fn current(&self) -> Result<Held<RootSet, Observed>> {
+        let held = GrantRootRegisters::new(self.grants.registers.objects()).current(&self.grants.cell).await?
+            .ok_or_else(epoch_closed)?;
+        Ok(Held::new(held.value.roots, Observed { tag: held.tag, incarnation: held.value.incarnation }))
     }
 
-    async fn publish(&self, successor: Successor<RootSet, Option<Tag>>) -> Result<()> {
+    async fn publish(&self, successor: Successor<RootSet, Observed>) -> Result<()> {
         let (value, observed) = successor.into_parts();
         match self.grants.registers.objects().cas(
             &GrantRootRegisters::key(&self.grants.cell)?,
-            observed.as_ref(),
-            GrantRootRegisters::encode(&value)?,
+            Some(&observed.tag),
+            GrantRootRegisters::encode(observed.incarnation, &value)?,
         ).await? {
             CasOutcome::Applied(_) => Ok(()),
             CasOutcome::Conflict => Err(write_conflict()),
@@ -222,12 +276,16 @@ impl RootRegisterRead for GrantSource {
     async fn current(&self) -> Result<PoolRoots> {
         let registers = GrantRootRegisters::new(self.registers.objects());
         let (roots, signer) = tokio::try_join!(registers.current(&self.cell), registers.signer(&self.pool))?;
-        Ok(PoolRoots::new(
-            CellName::try_from(self.cell.as_str().to_owned())?,
-            PoolName::try_from(self.pool.as_str().to_owned())?,
-            roots.map_or_else(RootSet::genesis, |held| held.value),
-            signer.map(|held| held.value),
-        ))
+        let cell = CellName::try_from(self.cell.as_str().to_owned())?;
+        let pool = PoolName::try_from(self.pool.as_str().to_owned())?;
+        let signer = signer.map(|held| held.value);
+        Ok(match roots {
+            None => PoolRoots::new(cell, pool, RootSet::genesis(), signer),
+            Some(held) => {
+                let stream = RootStream::new(GrantRootRegisters::stream(&self.cell)?, held.value.incarnation.into_bytes())?;
+                PoolRoots::new(cell, pool, held.value.roots, signer).in_stream(stream)
+            }
+        })
     }
 }
 
@@ -259,7 +317,7 @@ mod tests {
 
     #[tokio::test]
     async fn operator_edits_publish_only_registration_widening_and_removal() {
-        let grants = GrantRoots::in_memory();
+        let grants = GrantRoots::in_memory().await;
         let pool = Pool::new("pool");
         let database_id = [8; 16];
         let custodian = RootId::try_from("custodian".to_owned()).unwrap();
@@ -309,7 +367,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_root_registered_once_for_the_cell_admits_its_chain_in_every_pool() {
-        let grants = GrantRoots::in_memory();
+        let grants = GrantRoots::in_memory().await;
         let issuer = PoolSigner::new(1, &[4; 32]);
         let id = RootId::try_from("assignment".to_owned()).unwrap();
         grants
@@ -343,7 +401,7 @@ mod tests {
 
     #[tokio::test]
     async fn genesis_publishes_the_assignment_root_as_the_cells_first_set_and_every_pool_admits_under_it() {
-        let grants = GrantRoots::in_memory();
+        let grants = GrantRoots::in_memory().await;
         let issuer = PoolSigner::new(1, &[5; 32]);
         let root = AssignmentRoot::new(issuer.slot().key().clone());
         assert!(grants.current().await.unwrap().is_none());
@@ -363,7 +421,7 @@ mod tests {
 
     #[tokio::test]
     async fn genesis_after_an_operator_edit_is_past() {
-        let grants = GrantRoots::in_memory();
+        let grants = GrantRoots::in_memory().await;
         grants
             .apply(1, RootTransition::Register {
                 id: RootId::try_from("gateway".to_owned()).unwrap(),
@@ -380,7 +438,7 @@ mod tests {
 
     #[tokio::test]
     async fn concurrent_admin_updates_publish_only_the_winning_version() {
-        let grants = GrantRoots::in_memory();
+        let grants = GrantRoots::in_memory().await;
         let register = |name: &str| RootTransition::Register {
             id: RootId::try_from(name.to_owned()).unwrap(),
             ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::only(Right::Read) },
@@ -398,7 +456,7 @@ mod tests {
 
     #[tokio::test]
     async fn pool_signer_rotation_refuses_old_chains_in_its_pool_and_leaves_other_pools_alone() {
-        let grants = GrantRoots::in_memory();
+        let grants = GrantRoots::in_memory().await;
         let pool = Pool::new("pool");
         let cell_name = CellName::try_from("cell".to_owned()).unwrap();
         let pool_name = PoolName::try_from("pool".to_owned()).unwrap();
@@ -422,14 +480,44 @@ mod tests {
 
     #[tokio::test]
     async fn root_set_format_refuses_the_previous_snapshot() {
+        #[derive(Serialize)]
+        struct Previous {
+            write_id: Uuid,
+            roots: RootSet,
+        }
         let store = RegisterStore::in_memory();
         let cell = Cell::new("c");
-        let legacy = Snapshot { write_id: Uuid::new_v4(), roots: RootSet::genesis() };
+        let legacy = Previous { write_id: Uuid::new_v4(), roots: RootSet::genesis() };
         store
-            .create(&GrantRootRegisters::key(&cell).unwrap(), encode_envelope(4, &legacy).unwrap())
+            .create(&GrantRootRegisters::key(&cell).unwrap(), encode_envelope(6, &legacy).unwrap())
             .await
             .unwrap();
         let error = GrantRootRegisters { store: &store }.current(&cell).await.err().unwrap();
         assert_eq!(error.code.name, "rtdb.directory/format-unsupported");
+    }
+
+    #[tokio::test]
+    async fn the_stream_belongs_to_the_activated_incarnation_and_stays_closed_before_it() {
+        let closed = GrantRoots { registers: Registers::in_memory(), cell: Cell::new("cell") };
+        let root = AssignmentRoot::new(PoolSigner::new(1, &[5; 32]).slot().key().clone());
+        assert!(closed.genesis(&root).await.is_err());
+        let observed = source(&closed, "pool").current().await.unwrap();
+        assert!(observed.stream().is_none() && observed.position().is_none());
+
+        let grants = GrantRoots::in_memory().await;
+        let registers = GrantRootRegisters::new(grants.registers.objects());
+        registers.install_epoch(&grants.cell, Uuid::from_u128(7)).await.unwrap();
+        assert!(registers.install_epoch(&grants.cell, Uuid::from_u128(8)).await.is_err());
+        assert!(grants.current().await.unwrap().is_none());
+        let stream = RootStream::new(GrantRootRegisters::stream(&grants.cell).unwrap(), Uuid::from_u128(7).into_bytes()).unwrap();
+        let empty = source(&grants, "pool").current().await.unwrap();
+        assert_eq!(empty.position().unwrap().unwrap(), stream.position(0).unwrap());
+
+        assert_eq!(grants.genesis(&root).await.unwrap(), Genesis::Registered);
+        let held = registers.current(&grants.cell).await.unwrap().unwrap().value;
+        assert_eq!((held.incarnation, held.roots.version()), (Uuid::from_u128(7), 1));
+        assert_eq!(source(&grants, "pool").current().await.unwrap().position().unwrap().unwrap(), stream.position(1).unwrap());
+        assert!(GrantRootRegisters::encode(Uuid::nil(), &held.roots).is_err());
+        assert!(GrantRootRegisters::encode(Uuid::from_u128(7), &RootSet::genesis()).is_ok());
     }
 }

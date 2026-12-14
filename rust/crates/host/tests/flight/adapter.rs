@@ -1604,7 +1604,9 @@ async fn grant_roots_answers_without_credentials_and_serves_only_verification_ma
     let pool = Pool::new("pool");
     let seed = [9u8; 32];
     let assignment = AssignmentRoot::new(PoolSigner::new(1, &seed).slot().key().clone());
-    GrantRoots::new(store.space().clone(), cell.clone()).genesis(&assignment).await.unwrap();
+    let grants = GrantRoots::new(store.space().clone(), cell.clone());
+    grants.install_test_epoch().await.unwrap();
+    grants.genesis(&assignment).await.unwrap();
     let effects = rtdb_effects::system::effects();
     let source = GrantSource::new(rtdb_log::terminal_register::Registers::new(store.space().clone()), cell, pool);
     let freshness = Arc::new(TrustRootFreshness::new(Arc::clone(effects.monotonic())));
@@ -1700,6 +1702,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     let (a, b, next) = (PoolSigner::new(1, &[1; 32]), PoolSigner::new(1, &[2; 32]), PoolSigner::new(1, &[3; 32]));
     let root_id = RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap();
     let ceiling = AssignmentRoot::ceiling();
+    rtdb_cell::grant_roots::GrantRoots::new(store.space().clone(), cell.clone()).install_test_epoch().await.unwrap();
     plane.edit_grant_root(1, RootTransition::Register {
         id: root_id.clone(), ceiling: ceiling.clone(),
         rule: RootRule::Threshold(ThresholdRule::new(2, vec![a.slot().key().clone(), b.slot().key().clone()]).unwrap()),

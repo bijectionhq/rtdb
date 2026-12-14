@@ -29,6 +29,7 @@ pub struct DatabaseTarget {
     chain_digest: [u8; 32],
     roots: Arc<TrustRootFreshness>,
     positions: RootVersions,
+    position: Option<AuthorityPosition>,
     fresh_until: Tick,
     visibility: DecisionVisibility,
 }
@@ -109,9 +110,11 @@ impl Authorized<CopyExportTarget> {
 
     pub fn fresh_until(&self) -> Tick { self.target.database.fresh_until }
 
-    /// Records the sealed export actor under the exact authority revision that admitted the source.
-    pub fn record_copy_export(self, position: AuthorityPosition) -> Result<PermitProvenance> {
+    /// Records the sealed export actor at the grant-root stream position that admitted the source.
+    /// An observation outside the active authority epoch records nothing.
+    pub fn record_copy_export(self) -> Result<PermitProvenance> {
         let CopyExportTarget { database, actor } = self.target;
+        let position = database.position.ok_or_else(invalid_grant)?;
         if position.version() != database.positions.cell { return Err(invalid_grant()); }
         PermitProvenance::recorded(&database.cell, PermitProvenance::VERSION, position,
             PermitOrigin::Capability { actor, member: database.chain_digest })
@@ -143,6 +146,7 @@ pub(crate) fn authorize(
             chain_digest: capability.chain_digest(),
             roots: Arc::clone(capability.root_source()),
             positions: observation.versions(),
+            position: observation.position(),
             fresh_until: observation.fresh_until(),
             visibility: labels.decision_visibility(rights),
         },

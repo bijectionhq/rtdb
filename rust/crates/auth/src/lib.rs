@@ -309,6 +309,13 @@ impl AccessPolicy {
         self.grant_on(database).rights
     }
 
+    /// The stable identity of the configured entry that decides `database` for the proved `actor`.
+    pub fn grant_id_on(&self, actor: &rtdb_value::tenant::TenantSelector, database: &str) -> [u8; 32] {
+        let (key, grant) = self.overrides.get_key_value(database)
+            .map_or(("*", &self.default), |(key, grant)| (key.as_str(), grant));
+        rtdb_trust::actor::configured_grant(actor, key, grant.rights, &grant.labels, grant.control == DatabaseControl::Granted)
+    }
+
     pub fn labels_on(&self, database: &str) -> &LabelCoverage {
         &self.grant_on(database).labels
     }
@@ -1086,6 +1093,20 @@ mod tests {
     use rtdb_value::names::{CellName, PoolName, RootId};
 
     use super::*;
+
+    #[test]
+    fn a_configured_grant_id_names_the_deciding_entry() {
+        let realm = CellName::try_from("cell".to_owned()).unwrap();
+        let alice = rtdb_value::tenant::TenantSelector::Local { realm, subject: "alice".into() };
+        let read = PolicyGrant::rights(RightSet::only(Right::Read));
+        let policy = AccessPolicy::with_labels(read.clone(), [("orders".to_owned(), read.clone().with_control().unwrap())].into());
+        let default = policy.grant_id_on(&alice, "other");
+        assert_eq!(default, policy.grant_id_on(&alice, "third"));
+        assert_eq!(default, rtdb_trust::actor::configured_grant(&alice, "*", RightSet::only(Right::Read), &LabelCoverage::All, false));
+        let orders = policy.grant_id_on(&alice, "orders");
+        assert_ne!(orders, default);
+        assert_eq!(orders, rtdb_trust::actor::configured_grant(&alice, "orders", RightSet::only(Right::Read), &LabelCoverage::All, true));
+    }
 
     struct TestMonotonic;
     impl Monotonic for TestMonotonic {

@@ -111,7 +111,7 @@ rcgen = "=0.14.10"
 rtdb-adapter-api.workspace = true
 rtdb-blob.workspace = true
 rtdb-adapter-server.workspace = true
-rtdb-cell.workspace = true
+rtdb-cell = { workspace = true, features = ["test-support"] }
 rtdb-columnar.workspace = true
 rtdb-crypto.workspace = true
 rtdb-erasure.workspace = true

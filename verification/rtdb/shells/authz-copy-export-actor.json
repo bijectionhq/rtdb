@@ -1,16 +1,21 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/trust/src/authorization.rs"],
+      "paths": [
+        "rust/crates/trust/src/authorization.rs"
+      ],
       "require": {
         "the export permit binds a realm-checked actor and the verified member key": "let member = actor\\.member_in\\(&database\\.cell\\)\\.ok_or_else\\(invalid_grant\\)\\?;[\\s\\S]+?matches!\\(member, TenantMember::CapabilityKey \\{ key_digest, \\.\\. \\} if key_digest != verified_member\\)[\\s\\S]+?Ok\\(Authorized \\{ target: CopyExportTarget \\{ database, actor \\} \\}\\)",
-        "recorded provenance consumes the same actor and root position": "pub fn record_copy_export\\(self, position: AuthorityPosition\\) -> Result<PermitProvenance> \\{\\s*let CopyExportTarget \\{ database, actor \\} = self\\.target;\\s*if position\\.version\\(\\) != database\\.positions\\.cell \\{ return Err\\(invalid_grant\\(\\)\\); \\}\\s*PermitProvenance::recorded\\(&database\\.cell, PermitProvenance::VERSION, position,\\s*PermitOrigin::Capability \\{ actor, member: database\\.chain_digest \\}\\)"
+        "recorded provenance consumes the same actor and root position": "pub fn record_copy_export\\(self\\) -> Result<PermitProvenance> \\{\\s*let CopyExportTarget \\{ database, actor \\} = self\\.target;\\s*let position = database\\.position\\.ok_or_else\\(invalid_grant\\)\\?;\\s*if position\\.version\\(\\) != database\\.positions\\.cell \\{ return Err\\(invalid_grant\\(\\)\\); \\}\\s*PermitProvenance::recorded\\(&database\\.cell, PermitProvenance::VERSION, position,\\s*PermitOrigin::Capability \\{ actor, member: database\\.chain_digest \\}\\)"
       }
     },
     {
-      "paths": ["rust/crates/cell/src/control/copy_export.rs"],
+      "paths": [
+        "rust/crates/cell/src/control/copy_export.rs"
+      ],
       "require": {
-        "the publication opens provenance from the sealed source permit": "let provenance = permit\\.record_copy_export\\(position\\)\\.map_err"
+        "the publication opens provenance from the sealed source permit": "let provenance = permit\\.record_copy_export\\(\\)\\.map_err",
+        "the recorded position is the cell's grant-root stream in the active incarnation": "if \\*provenance\\.position\\(\\)\\.source\\(\\) != GrantRootRegisters::stream\\(cell\\)\\? \\|\\| \\*provenance\\.position\\(\\)\\.incarnation\\(\\) != incarnation\\.into_bytes\\(\\) \\{\\s*return Err\\(not_admitted\\(\\)\\);"
       }
     }
   ]

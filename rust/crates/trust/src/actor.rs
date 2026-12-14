@@ -3,6 +3,8 @@
 use rtdb_value::{admission::PermitOrigin, hash::Digest as ActorDigest, names::CellName, tenant::TenantSelector};
 use sha2::{Digest, Sha256};
 
+use crate::{capability::LabelCoverage, rights::RightSet};
+
 /// A durable purpose selects a prefix before the same canonical actor fields.
 pub enum Purpose {
     ReceiptOwner,
@@ -19,6 +21,11 @@ pub fn digest(purpose: Purpose, actor: &TenantSelector) -> ActorDigest {
         Purpose::TerminalRevocation => b"rtdb.authz/terminal-actor/v1\0",
     };
     let mut hash = Sha256::new_with_prefix(domain);
+    actor_fields(&mut hash, actor);
+    hash.finalize().into()
+}
+
+fn actor_fields(hash: &mut Sha256, actor: &TenantSelector) {
     match actor {
         TenantSelector::Local { realm, subject } => {
             hash.update([0]);
@@ -36,6 +43,32 @@ pub fn digest(purpose: Purpose, actor: &TenantSelector) -> ActorDigest {
             hash.update(key_digest);
         }
     }
+}
+
+/// The stable identity of one configured grant entry for a proved account.
+/// It commits the account, the configured database key (a name or `*`) and the entry's exact contents, so an edit
+/// to any of them names a different grant.
+pub fn configured_grant(
+    actor: &TenantSelector, database_key: &str, rights: RightSet, labels: &LabelCoverage, control: bool,
+) -> ActorDigest {
+    let mut hash = Sha256::new_with_prefix(b"rtdb.authz/configured-grant/v1\0");
+    actor_fields(&mut hash, actor);
+    text(&mut hash, database_key);
+    hash.update(rights.bits().to_be_bytes());
+    match labels {
+        LabelCoverage::All => hash.update([0]),
+        LabelCoverage::Only(scope) => {
+            hash.update([1]);
+            for set in [&scope.read, &scope.write] {
+                hash.update((set.len() as u64).to_be_bytes());
+                for label in set {
+                    hash.update((label.len() as u64).to_be_bytes());
+                    hash.update(label);
+                }
+            }
+        }
+    }
+    hash.update([u8::from(control)]);
     hash.finalize().into()
 }
 
@@ -76,6 +109,31 @@ mod tests {
     use rtdb_value::names::CellName;
 
     use super::*;
+
+    #[test]
+    fn a_configured_grant_id_is_stable_and_names_every_coordinate() {
+        use crate::{capability::LabelCoverage, rights::{Right, RightSet}};
+        let realm = CellName::try_from("east".to_owned()).unwrap();
+        let local = TenantSelector::Local { realm: realm.clone(), subject: "service".to_owned() };
+        let read = RightSet::only(Right::Read);
+        let scoped = |label: &[u8]| LabelCoverage::Only(rtdb_value::labels::LabelScope {
+            read: [label.to_vec()].into(), write: Default::default(),
+        });
+        let base = configured_grant(&local, "orders", read, &LabelCoverage::All, false);
+        assert_eq!(base, configured_grant(&local, "orders", read, &LabelCoverage::All, false));
+        let others = [
+            configured_grant(&TenantSelector::Oidc { issuer: "east".into(), subject: "service".into() }, "orders", read, &LabelCoverage::All, false),
+            configured_grant(&TenantSelector::Local { realm, subject: "other".into() }, "orders", read, &LabelCoverage::All, false),
+            configured_grant(&local, "*", read, &LabelCoverage::All, false),
+            configured_grant(&local, "orders", read.with(Right::Write), &LabelCoverage::All, false),
+            configured_grant(&local, "orders", read, &scoped(b"a"), false),
+            configured_grant(&local, "orders", read, &scoped(b"b"), false),
+            configured_grant(&local, "orders", read, &LabelCoverage::All, true),
+            digest(Purpose::TerminalRevocation, &local),
+        ];
+        let distinct: std::collections::BTreeSet<_> = others.iter().chain([&base]).collect();
+        assert_eq!(distinct.len(), others.len() + 1);
+    }
 
     #[test]
     fn terminal_tombstones_do_not_cross_realms_issuers_or_key_actor_kinds() {

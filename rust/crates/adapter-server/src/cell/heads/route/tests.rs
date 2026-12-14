@@ -239,6 +239,7 @@ async fn the_root_set_is_answered_to_any_caller_and_carries_only_public_verifica
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
     let grants = GrantRoots::new(store, Cell::new("cell"));
+    grants.install_test_epoch().await.unwrap();
     let watch = fixture.heads.pool_watch.as_ref().unwrap();
     let signer = PoolSigner::new(1, &[1; 32]);
     let assignment = AssignmentRoot::new(PoolSigner::new(1, &[9; 32]).slot().key().clone());
@@ -717,6 +718,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
     let roots = GrantRoots::new(store, Cell::new("cell"));
+    roots.install_test_epoch().await.unwrap();
     let pool = Pool::new("pool");
     let key = NodeKey::generate().unwrap();
     let coverage = Coverage::KeyRanges { ranges: vec![KeyRange::bounded(b"a".to_vec(), b"b".to_vec()).unwrap()] };
@@ -921,6 +923,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
     };
 
     let roots = GrantRoots::new(store, Cell::new("cell"));
+    roots.install_test_epoch().await.unwrap();
     let pool = Pool::new("pool");
     let key = NodeKey::generate().unwrap();
     let coverage = Coverage::KeyRanges { ranges: vec![KeyRange::bounded(b"a".to_vec(), b"b".to_vec()).unwrap()] };
@@ -1950,6 +1953,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
 
     let key = NodeKey::generate().unwrap();
     let roots = GrantRoots::new(store, Cell::new("cell"));
+    roots.install_test_epoch().await.unwrap();
     let root_id = RootId::try_from("billing".to_owned()).unwrap();
     let rights = RightSet::only(Right::ReadFootprint);
     roots.apply(1, RootTransition::Register {
@@ -2270,6 +2274,7 @@ async fn feed_range_reader(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -
     use rtdb_value::{key_range::KeyRange, names::{CellName, RootId}};
 
     let roots = GrantRoots::new(store, Cell::new("cell"));
+    roots.install_test_epoch().await.unwrap();
     let key = NodeKey::generate().unwrap();
     let coverage = Coverage::KeyRanges { ranges: vec![KeyRange::bounded(b"a".to_vec(), b"b".to_vec()).unwrap()] };
     let rights = RightSet::only(Right::Read).with(Right::ReadProtected);

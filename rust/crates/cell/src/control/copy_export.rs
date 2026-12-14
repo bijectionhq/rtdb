@@ -9,12 +9,11 @@ use rtdb_trust::{
     trust_roots::TrustRootFreshness,
 };
 use rtdb_value::{
-    admission::{AuthorityPosition, WriteAdmission},
+    admission::WriteAdmission,
     error::{Anomaly, Result},
     names::CellName,
     tenant::{TenantMember, TenantSelector, TenantSelectors},
 };
-use sha2::{Digest, Sha256};
 
 use crate::{grant_roots::{GrantRootRegisters, GrantSource}, name::DatabaseName, records::{Cell, ControlRecords, Db, ExportedSource}};
 
@@ -98,12 +97,12 @@ impl ControlPlane {
         }
         let permit = capability.authorize_copy_export(pool.as_str(), source.parent.0.into_bytes(), &binding.birth.feed_key, proof.actor.clone(), now)
             .map_err(|_| not_admitted())?;
-        let stream = Sha256::new_with_prefix(b"rtdb.authz/grant-root-source/v1\0").chain_update(GrantRootRegisters::key(cell)?.as_bytes())
-            .finalize().into();
-        let position = AuthorityPosition::from_coordinates(1, stream, incarnation.into_bytes(), permit.observed_cell_version())?;
         let expiry = capability.expires_at();
         let fresh_until = permit.fresh_until();
-        let provenance = permit.record_copy_export(position).map_err(|_| not_admitted())?;
+        let provenance = permit.record_copy_export().map_err(|_| not_admitted())?;
+        if *provenance.position().source() != GrantRootRegisters::stream(cell)? || *provenance.position().incarnation() != incarnation.into_bytes() {
+            return Err(not_admitted());
+        }
         let revocations = [actor::digest(Purpose::TerminalRevocation, &proof.actor), actor::authority_revocation(&realm, provenance.origin())];
 
         records.claim_with_terminal_revocations(cell, |snapshot| {

@@ -12,6 +12,7 @@ use rtdb_crypto::{
     signed::{Signable, Signed},
 };
 use rtdb_value::{
+    admission::AuthorityPosition,
     error::{Anomaly, Result},
     key_range::{KeyRange, MAX_KEY_RANGE_BYTES},
     labels::{BoundAuthority, DecisionVisibility, LabelScope, ReaderScope, WriteLabels},
@@ -725,6 +726,30 @@ impl RootVersions {
     }
 }
 
+/// The authenticated grant-root stream and the active authority incarnation that one observation belongs to.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RootStream {
+    source: [u8; 32],
+    incarnation: [u8; 16],
+}
+
+impl RootStream {
+    /// The root authority epoch that every grant-root stream position belongs to.
+    pub const EPOCH: u64 = 1;
+
+    pub fn new(source: [u8; 32], incarnation: [u8; 16]) -> Result<Self> {
+        if source == [0; 32] || incarnation == [0; 16] {
+            return Err(invalid_transition());
+        }
+        Ok(Self { source, incarnation })
+    }
+
+    /// The stream position of the root set at `version`; version zero is the authenticated empty predecessor.
+    pub fn position(self, version: u64) -> Result<AuthorityPosition> {
+        AuthorityPosition::from_coordinates(Self::EPOCH, self.source, self.incarnation, version)
+    }
+}
+
 /// What one pool's nodes admit chains under: the cell's grant root set, shared by every pool, and the pool's own
 /// signer slot, which only this pool trusts.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -733,11 +758,28 @@ pub struct PoolRoots {
     pool: PoolName,
     roots: RootSet,
     signer: Option<PoolSignerSlot>,
+    stream: Option<RootStream>,
 }
 
 impl PoolRoots {
+    /// An observation outside any active authority epoch: it admits no use that records a stream position.
     pub fn new(cell: CellName, pool: PoolName, roots: RootSet, signer: Option<PoolSignerSlot>) -> Self {
-        Self { cell, pool, roots, signer }
+        Self { cell, pool, roots, signer, stream: None }
+    }
+
+    /// The observation as read from the active epoch's authenticated grant-root stream.
+    pub fn in_stream(mut self, stream: RootStream) -> Self {
+        self.stream = Some(stream);
+        self
+    }
+
+    pub fn stream(&self) -> Option<RootStream> {
+        self.stream
+    }
+
+    /// The observed root set's position in the active epoch's grant-root stream.
+    pub fn position(&self) -> Option<Result<AuthorityPosition>> {
+        self.stream.map(|stream| stream.position(self.roots.version))
     }
 
     pub fn cell(&self) -> &CellName {

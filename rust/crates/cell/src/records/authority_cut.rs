@@ -260,20 +260,25 @@ impl ControlRecords {
                 }
                 Some(CutState::Closing { plan }) => {
                     let Some(closure) = fresh_closure(cell, &plan) else { return Ok(AuthorityEpoch::LegacyClosed) };
-                    self.activate_authority_cut(cell, &plan, &closure).await?;
-                    return Ok(AuthorityEpoch::Active(plan.successor));
+                    return self.activate_fresh(cell, &plan, &closure).await;
                 }
                 None => {
                     let Some(plan) = self.fresh_plan(cell).await? else { return Ok(AuthorityEpoch::LegacyClosed) };
                     if self.begin_authority_cut(cell, &plan).await.is_ok() {
                         let closure = fresh_closure(cell, &plan).ok_or_else(unavailable)?;
-                        self.activate_authority_cut(cell, &plan, &closure).await?;
-                        return Ok(AuthorityEpoch::Active(plan.successor));
+                        return self.activate_fresh(cell, &plan, &closure).await;
                     }
                 }
             }
         }
         Err(unavailable())
+    }
+
+    /// The successor grant-root stream installs its empty predecessor under the plan's incarnation before activation.
+    async fn activate_fresh(&self, cell: &Cell, plan: &CutPlan, closure: &CutClosure) -> Result<AuthorityEpoch> {
+        crate::grant_roots::GrantRootRegisters::new(self.store()).install_epoch(cell, plan.successor).await?;
+        self.activate_authority_cut(cell, plan, closure).await?;
+        Ok(AuthorityEpoch::Active(plan.successor))
     }
 
     /// The fresh plan when two complete scans of every family's evidence find no record.
@@ -418,6 +423,8 @@ mod tests {
         records.require_active_authority_cut(&cell).await.unwrap();
         assert_eq!(records.active_authority_incarnation(&cell).await.unwrap(), incarnation);
         records.open_active_authority(&cell, incarnation, grant_root_owner(&cell), empty_predecessor(&cell)).await.unwrap();
+        let stream = crate::grant_roots::GrantRootRegisters::new(&store).current(&cell).await.unwrap().unwrap().value;
+        assert_eq!((stream.incarnation, stream.roots.version()), (incarnation, 0));
 
         seed(&store, ControlFamily::GrantRoots, "home").await;
         let restarted = ControlRecords::on(store);

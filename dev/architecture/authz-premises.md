@@ -53,6 +53,7 @@ Opening the active cut after restore requires authenticated replay evidence thro
 The provider's conditional write orders the cell's activation record across Control replicas.
 A fresh cell's first Control start relies on the complete register listing: every authority record lives under its evidence family's Control register, and data-host resources and serving holders exist only under a routed birth or a published grant root.
 A pool signer provisioned before that start has signed nothing usable, because no database exists before a routed birth.
+Data hosts read the grant-root register as written by Control, so its stream incarnation is the active cut's successor.
 The managed bucket policy grants only Control access to the cut record and denies deletion of the record and its versions for every runtime role.
 
 For F2, the owner supplies the exact birth, authority epoch and configured grant identity through its authenticated boundary.

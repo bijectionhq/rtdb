@@ -3,6 +3,7 @@ use std::{sync::{Arc, Mutex}, time::Duration};
 use rtdb_crypto::{KeyDigest, signed::Signed};
 use rtdb_effects::{Monotonic, Tick, WallTime};
 use rtdb_value::{
+    admission::AuthorityPosition,
     error::{Anomaly, Result},
     names::{CellName, PoolName},
     timestamp::Timestamp,
@@ -134,7 +135,10 @@ impl TrustRootFreshness {
         let until = read_started.saturating_add(ROOT_SET_REFRESH);
         self.observation.send_if_modified(|observation| {
             if !roots.versions().reach(observation.required())
-                || observation.last().is_some_and(|last| last.cell() != roots.cell() || last.pool() != roots.pool())
+                || observation.last().is_some_and(|last| {
+                    last.cell() != roots.cell() || last.pool() != roots.pool()
+                        || last.stream().is_some_and(|stream| roots.stream() != Some(stream))
+                })
             {
                 return false;
             }
@@ -287,6 +291,7 @@ pub struct AdmittedCapability {
 pub struct CapabilityRootObservation<'a> {
     capability: &'a AdmittedCapability,
     versions: RootVersions,
+    position: Option<AuthorityPosition>,
     root_version: u64,
     fresh_until: Tick,
 }
@@ -295,6 +300,9 @@ impl CapabilityRootObservation<'_> {
     pub fn capability(&self) -> &AdmittedCapability { self.capability }
 
     pub fn versions(&self) -> RootVersions { self.versions }
+
+    /// The observed cell root set's position in the active epoch's grant-root stream, absent outside an epoch.
+    pub fn position(&self) -> Option<AuthorityPosition> { self.position }
 
     pub fn root_version(&self) -> u64 { self.root_version }
 
@@ -412,7 +420,8 @@ impl AdmittedCapability {
         if sample >= fresh_until {
             return Err(root.refused(invalid_grant(), version, current));
         }
-        Ok(CapabilityRootObservation { capability: self, versions: observed.versions(), root_version, fresh_until })
+        let position = observed.position().transpose().map_err(|error| root.refused(error, version, current))?;
+        Ok(CapabilityRootObservation { capability: self, versions: observed.versions(), position, root_version, fresh_until })
     }
 
     pub fn rights_on(&self, target: AccessTarget<'_>, now: WallTime) -> Result<RightSet> {
@@ -780,36 +789,42 @@ mod tests {
             id: root.clone(), ceiling: RootCeiling { pool_ceiling: crate::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights },
             rule: RootRule::Single { key: signer.slot().key().clone() },
         }).unwrap();
+        let stream = crate::capability::RootStream::new([1; 32], [2; 16]).unwrap();
         let fresh = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-        fresh.install(PoolRoots::new(cell(), pool(), roots, None), monotonic.now());
+        fresh.install(PoolRoots::new(cell(), pool(), roots.clone(), None).in_stream(stream), monotonic.now());
+        let substituted = crate::capability::RootStream::new([1; 32], [3; 16]).unwrap();
+        fresh.install(PoolRoots::new(cell(), pool(), roots.clone(), None).in_stream(substituted), monotonic.now());
+        assert_eq!(fresh.observed().unwrap().stream(), Some(stream));
+        let closed = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+        closed.install(PoolRoots::new(cell(), pool(), roots, None), monotonic.now());
         let now = WallTime::from_micros(1);
         let source = [7; 16];
         let access = Access::READ.union(Access::SHAPE).union(Access::RECOVER).union(Access::EXPORT);
-        let admit = |labels, rights, access| {
+        let chain_of = |labels, rights, access| {
             let leaf = Leaf {
                 pool_ceiling: crate::capability::PoolCeiling::CellWide,
                 cell: cell(), root: RootRef::Operator(root.clone()), root_version: 1,
                 parent_digest: [0; 32], subject_key: [8; 32], rights, access: Some(access),
                 coverage: Coverage::Database { id: source, birth_key: vec![9], labels }, expires_at: Timestamp(10),
             };
-            let chain = Chain::single_leaf(cell(), leaf.root.clone(), 1, Signed::sign(&leaf, &signer).unwrap()).unwrap();
-            fresh.admit(&chain, leaf.subject_key, now).unwrap()
+            Chain::single_leaf(cell(), leaf.root.clone(), 1, Signed::sign(&leaf, &signer).unwrap()).unwrap()
         };
+        let admit = |labels, rights, access| fresh.admit(&chain_of(labels, rights, access), [8; 32], now).unwrap();
         let whole = admit(LabelCoverage::All, rights, access);
         use rtdb_value::tenant::TenantSelector;
         let actor = TenantSelector::Local { realm: cell(), subject: "preparer".into() };
-        let position = |version| rtdb_value::admission::AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], version).unwrap();
         let permit = whole.authorize_copy_export("pool", source, &[9], actor.clone(), now).unwrap();
-        let provenance = permit.record_copy_export(position(1)).unwrap();
-        assert_eq!(provenance.position(), position(1));
+        let provenance = permit.record_copy_export().unwrap();
+        assert_eq!(provenance.position(), stream.position(1).unwrap());
         assert_eq!(provenance.origin(), &rtdb_value::admission::PermitOrigin::Capability { actor: actor.clone(), member: whole.chain_digest() });
-        assert!(whole.authorize_copy_export("pool", source, &[9], actor.clone(), now).unwrap().record_copy_export(position(2)).is_err());
+        let outside_epoch = closed.admit(&chain_of(LabelCoverage::All, rights, access), [8; 32], now).unwrap();
+        assert!(outside_epoch.authorize_copy_export("pool", source, &[9], actor.clone(), now).unwrap().record_copy_export().is_err());
         assert!(whole.authorize_copy_export("other", source, &[9], actor.clone(), now).is_err());
         assert!(whole.authorize_copy_export("pool", source, &[8], actor.clone(), now).is_err());
         let key = |key_digest| TenantSelector::CapabilityKey { cell: cell(), key_digest };
         let proved = key(whole.tenant_member_key().unwrap());
         let provenance = whole.authorize_copy_export("pool", source, &[9], proved.clone(), now).unwrap()
-            .record_copy_export(position(1)).unwrap();
+            .record_copy_export().unwrap();
         assert_eq!(provenance.origin(), &rtdb_value::admission::PermitOrigin::Capability { actor: proved, member: whole.chain_digest() });
         assert!(whole.authorize_copy_export("pool", source, &[9], key([99; 32]), now).is_err());
         let wrong_realm = TenantSelector::Local { realm: CellName::try_from("other".to_owned()).unwrap(), subject: "preparer".into() };

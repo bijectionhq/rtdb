@@ -2497,8 +2497,8 @@ class ShellTests(unittest.TestCase):
     def test_root_observation_cell_mutants(self):
         for law, original, mutant in (
             ("observations use the authenticated source cell and signer pool",
-             "CellName::try_from(self.cell.as_str().to_owned())?,\n            PoolName::try_from(self.pool.as_str().to_owned())?,",
-             "CellName::try_from(self.pool.as_str().to_owned())?,\n            PoolName::try_from(self.pool.as_str().to_owned())?,"),
+             "let cell = CellName::try_from(self.cell.as_str().to_owned())?;\n        let pool = PoolName",
+             "let cell = CellName::try_from(self.pool.as_str().to_owned())?;\n        let pool = PoolName"),
             ("the shared chain and prefix verifier refuses foreign cells before looking up roots",
              "if self.cell != *roots.cell() {", "if false {"),
             ("advancing one cell's observation cannot use another cell's higher version",
@@ -2597,7 +2597,11 @@ class ShellTests(unittest.TestCase):
              "PermitOrigin::Capability { actor, member: database.chain_digest }",
              "PermitOrigin::Capability { actor: substituted_actor, member: database.chain_digest }"),
             ("the publication opens provenance from the sealed source permit",
-             "permit.record_copy_export(position)", "permit.record_copy_export(proof.actor.clone(), position)"),
+             "permit.record_copy_export()", "permit.record_copy_export_as(proof.actor.clone())"),
+            ("recorded provenance consumes the same actor and root position",
+             "let position = database.position.ok_or_else(invalid_grant)?;", "let position = database.position.unwrap_or(fallback);"),
+            ("the recorded position is the cell's grant-root stream in the active incarnation",
+             " || *provenance.position().incarnation() != incarnation.into_bytes()", ""),
         ):
             self.check_rejected_replacements("authz-copy-export-actor", law, original, (mutant,))
 
@@ -2787,6 +2791,24 @@ class ShellTests(unittest.TestCase):
             ("any other closing plan stays closed",
              "let Some(closure) = fresh_closure(cell, &plan) else { return Ok(AuthorityEpoch::LegacyClosed) };",
              "let closure = CutClosure { legacy: Vec::new(), installed: Vec::new() };"),
+            ("every grant-root version carries a non-nil incarnation and only version zero is empty",
+             "(roots.version() != 0 || roots.roots().is_empty())", "true"),
+            ("a root edit needs the installed stream predecessor",
+             ".ok_or_else(epoch_closed)?;", ".unwrap_or_else(|| unreachable!());"),
+            ("a successor keeps the observed incarnation",
+             "GrantRootRegisters::encode(observed.incarnation, &value)?", "GrantRootRegisters::encode(Uuid::new_v4(), &value)?"),
+            ("the installed predecessor never changes incarnation",
+             "Some(held) if held.value.incarnation == incarnation => Ok(()),", "Some(_) => Ok(()),"),
+            ("a data host observes the stream it read",
+             "PoolRoots::new(cell, pool, held.value.roots, signer).in_stream(stream)", "PoolRoots::new(cell, pool, held.value.roots, signer)"),
+            ("the stream predecessor is installed before activation",
+             "install_epoch(cell, plan.successor).await?;", ""),
+            ("a root monitor never switches streams",
+             "|| last.stream().is_some_and(|stream| roots.stream() != Some(stream))", ""),
+            ("provenance needs the observed stream position at the admitted version",
+             "if position.version() != database.positions.cell { return Err(invalid_grant()); }", ""),
+            ("a configured grant id commits the account, key and contents",
+             "hash.update(rights.bits().to_be_bytes());", ""),
             ("Control opens the authority epoch before its first grant root",
              "match plane.open_authority_epoch().await? {", "match Ok::<_, Anomaly>(rtdb_cell::records::AuthorityEpoch::LegacyClosed)? {"),
         ):
@@ -17613,7 +17635,8 @@ class ShellTests(unittest.TestCase):
     def test_capability_root_observation_samples_one_validated_snapshot(self):
         law = "one fresh snapshot supplies both root register positions and validates the leaf root"
         for original, replacement in (
-            ("versions: observed.versions(), root_version, fresh_until", "versions: self.roots.versions(), root_version, fresh_until"),
+            ("versions: observed.versions(), position, root_version, fresh_until", "versions: self.roots.versions(), position, root_version, fresh_until"),
+            ("let position = observed.position().transpose()", "let position = None::<Result<_>>.transpose()"),
             ("let current = observed.root_version(root);", "let current = Some(version);"),
             ("authorization::decision::root_live(root_version, version, upper.as_micros(), self.leaf.expires_at.0)",
              "authorization::decision::root_live(root_version, version, upper.as_micros(), i64::MAX)"),

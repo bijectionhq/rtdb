@@ -798,3 +798,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib records::authority_cut`. It covers fresh activation with an idempotent restart, legacy closure for each evidence family scope, crash completion of the durable fresh plan, and closure of legacy, foreign-owner and unscanned plans.
 - Compile-check `rtdb-host` for the Control start call to `open_authority_epoch` before the grant-root genesis.
+
+## Root authorization · grant-root stream incarnation and configured grant ids
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib grant_roots` (the stream stays closed before activation, the installed incarnation and positions 0 and 1, refusal of the format 6 snapshot) and `cargo test --locked -p rtdb-cell --lib records::authority_cut` (activation installs the version-zero stream).
+- Written and unrun: `cargo test --locked -p rtdb-trust export_admission_needs_the_whole_exact_source_and_explicit_assignment` (recorded position, stream substitution ignored, an observation outside the epoch records nothing) and `cargo test --locked -p rtdb-trust a_configured_grant_id_is_stable_and_names_every_coordinate`.
+- Written and unrun: `cargo test --locked -p rtdb-auth a_configured_grant_id_names_the_deciding_entry`.
+- Compile and rerun the adapter-server route and cell-verb tests and the host flight adapter tests, which now install the test epoch through the `rtdb-cell/test-support` feature before writing grant roots.

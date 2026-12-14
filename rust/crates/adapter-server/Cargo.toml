@@ -58,6 +58,7 @@ logkeeper.workspace = true
 rcgen = "=0.14.10"
 rtdb-blob.workspace = true
 rtdb-catalog.workspace = true
+rtdb-cell = { workspace = true, features = ["test-support"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-erase-ledger.workspace = true
 rtdb-erasure.workspace = true

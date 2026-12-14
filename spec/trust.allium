@@ -776,3 +776,9 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- That fresh plan has no legacy item, and its one successor owner is the cell's grant-root stream installed on its authenticated empty predecessor.
 -- A crash after the durable fresh plan completes that same plan, and a concurrent Control completes whichever fresh plan was recorded first.
 -- A cell holding any legacy authority record without a recorded cut, or with any other Closing plan, stays closed.
+-- Before activating a fresh plan, Control installs version zero of the cell's grant-root stream under the plan's incarnation as its authenticated empty predecessor.
+-- Every later grant-root version keeps that incarnation, and a cell without the installed predecessor refuses every root edit and genesis.
+-- A data host's root observation carries the stream source and incarnation read with the roots, and its position is epoch 1, that source and incarnation, and the root set version.
+-- An observation outside the active epoch has no position and admits no use that records provenance.
+-- A root monitor never replaces an observation's stream with another stream or with none.
+-- A configured grant's stable identity commits the proved account, the configured database key, and the entry's rights, label coverage and control.
