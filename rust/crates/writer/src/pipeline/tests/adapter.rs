@@ -3840,6 +3840,7 @@ async fn an_erase_staged_after_a_puts_snapshot_refuses_the_put_and_a_put_ordered
         else { panic!("a put of an unrelated unit is unaffected by the erase staged since its snapshot") };
 
     writer.writes().commit_group(writer_epoch, vec![erased, unrelated]).await.unwrap();
+    writer.erasure_work().finish_owed_erasure().await.unwrap();
     assert_eq!(adapter_rows(&writer).await, [(b"unrelated".to_vec(), b"third".to_vec())],
         "the put ordered before the erase was erased by it, and the late put never landed");
 }
