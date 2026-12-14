@@ -29,9 +29,9 @@
 -- The original replacement revision settles an ambiguous membership reply even after the quorum advances again.
 -- The old identity is fenced before its replacement may vote.
 
--- S3 conditional reads, create-only puts, tag replacement and tagged deletion use Logkeeper's S3 object adapter.
+-- S3 conditional reads, create-only puts, tag replacement and tagged deletion use native preconditions and preserve typed provider failures.
 -- S3 blob and register inventories use Logkeeper's bounded object page before projecting keys and metadata.
--- A truncated inventory page without an advancing continuation refuses the listing.
+-- A truncated inventory page without an advancing continuation refuses the listing, including when S3 version inventory lacks a key marker.
 -- S3 direct-child name listings read one provider page and retain the evidence of each usable name.
 -- Unclear continuation evidence leaves name coverage unknown.
 -- An echoed listing scope or request marker must agree with the authenticated request before it can establish coverage or advance the cursor.

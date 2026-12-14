@@ -6,8 +6,7 @@
 //! [`NamespaceId`] from the probed facts.
 
 use std::{
-    fs::File,
-    io::Read,
+    error::Error as StdError,
     num::NonZeroUsize,
     ops::Range,
     sync::Arc,
@@ -34,8 +33,8 @@ use aws_sdk_s3::{
 use base64::Engine as _;
 use bytes::Bytes;
 use sha2::{Digest, Sha256};
-use logkeeper_net::{Continuation, ListError, S3Objects, list_page};
-use logkeeper_proto::{Condition, Objects as _, RegisterError, TaggedObject};
+use logkeeper_net::{Continuation, ListError, list_page};
+use logkeeper_proto::TaggedObject;
 use rtdb_blob::{
     BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, Durability, EraseOutcome,
     ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, Holds, IoRegion,
@@ -52,6 +51,7 @@ use rtdb_value::{
 };
 use rtdb_outbound::AwsHttpClient;
 use serde::{Deserialize, Serialize};
+use tokio::{fs::File, io::AsyncReadExt};
 use url::Url;
 
 use crate::{S3Config, credential_port::S3CredentialPort};
@@ -106,7 +106,6 @@ struct S3UploadTokenPayload {
 /// [`VersionInventory`], and [`RetentionHolds`].
 pub struct S3BlobStore {
     client: Client,
-    objects: S3Objects,
     bucket: String,
     prefix: Option<ObjectKey>,
     namespace: NamespaceId,
@@ -116,10 +115,83 @@ pub struct S3BlobStore {
 
 impl S3BlobStore {
     fn physical_key(&self, key: &ObjectKey) -> Result<ObjectKey> {
-        match &self.prefix {
-            Some(prefix) => prefix.join(key),
-            None => Ok(key.clone()),
+        let physical = match &self.prefix {
+            Some(prefix) => prefix.join(key)?,
+            None => key.clone(),
+        };
+        if physical.as_str().len() > 1024 {
+            return Err(Error::InvalidKey(physical.to_string()));
         }
+        Ok(physical)
+    }
+
+    async fn read_observed(
+        &self,
+        key: &ObjectKey,
+        range: Option<Range<u64>>,
+        ctx: &ReadContext,
+    ) -> Result<(Bytes, Option<PhysicalObjectVersion>)> {
+        if let Some(r) = &range {
+            if r.start > r.end {
+                return Err(Error::InvalidRange {
+                    key: key.to_string(),
+                    start: r.start,
+                    end: r.end,
+                    length: 0,
+                });
+            }
+            if r.is_empty() {
+                let meta = self.head(key, ctx).await?;
+                if r.end > meta.size {
+                    return Err(Error::InvalidRange {
+                        key: key.to_string(),
+                        start: r.start,
+                        end: r.end,
+                        length: meta.size,
+                    });
+                }
+                return Ok((Bytes::new(), meta.version));
+            }
+        }
+        let physical = self.physical_key(key)?;
+        let client = self.client.clone();
+        let bucket = self.bucket.clone();
+        let key_owned = key.clone();
+        let s3_ns = self.s3_namespace.clone();
+        let bytes_hint = range.as_ref().map_or(0, |r| r.end - r.start);
+        self.io
+            .run_async_sized(ctx, bytes_hint, async move {
+                let mut req = client.get_object().bucket(&bucket).key(physical.as_str());
+                if let Some(r) = &range {
+                    req = req.range(format!("bytes={}-{}", r.start, r.end - 1));
+                }
+                let out = req.send().await.map_err(|error| map_sdk_error(&key_owned, error))?;
+                let version = out
+                    .version_id()
+                    .filter(|v| crate::valid_object_version(v.as_bytes()))
+                    .map(|v| PhysicalObjectVersion {
+                        namespace: s3_ns,
+                        key: physical.to_string(),
+                        version: v.to_owned(),
+                    });
+                let collected = out.body.collect().await.map_err(|error| Error::Remote {
+                    key: key_owned.to_string(),
+                    message: error.to_string(),
+                })?;
+                let bytes = collected.into_bytes();
+                if let Some(r) = &range {
+                    if bytes.len() as u64 != r.end - r.start {
+                        return Err(Error::InvalidRange {
+                            key: key_owned.to_string(),
+                            start: r.start,
+                            end: r.end,
+                            length: r.start.saturating_add(bytes.len() as u64),
+                        });
+                    }
+                }
+                Ok((bytes, version))
+            })
+            .await
     }
 
     async fn read_conditional(
@@ -127,15 +199,31 @@ impl S3BlobStore {
     ) -> Result<TaggedObject> {
         let physical = self.physical_key(key)?;
         let known = known.map(|tag| require_strong_etag(key, Some(&tag.0))).transpose()?;
-        let _admission = self.io.admit_scheduled(ctx, 0).await?;
-        let result = match self.objects.get_if_changed(physical.as_str(), known.as_ref()).await {
-            Ok(TaggedObject::Changed(bytes, tag)) => require_strong_etag(key, Some(&tag.0))
-                .map(|tag| TaggedObject::Changed(bytes, tag)),
-            result => result.map_err(|error| conditional_error(key, error)),
-        };
-        match ctx.lease() {
-            Some(lease) => lease.classify(result),
-            None => result,
+        let client = self.client.clone();
+        let bucket = self.bucket.clone();
+        let key = key.clone();
+        let conditional = known.is_some();
+        let result = self.io.run_async(ctx, async move {
+            let response = client.get_object().bucket(bucket).key(physical.as_str())
+                .set_if_none_match(known.map(|tag| tag.0))
+                .send().await;
+            match response {
+                Ok(out) => {
+                    let tag = require_strong_etag(&key, out.e_tag())?;
+                    let bytes = out.body.collect().await.map_err(|error| Error::Remote {
+                        key: key.to_string(),
+                        message: error.to_string(),
+                    })?.into_bytes();
+                    Ok(TaggedObject::Changed(bytes, tag))
+                }
+                Err(error) if conditional && sdk_status(&error) == Some(304) => Ok(TaggedObject::Unchanged),
+                Err(error) => Err(map_sdk_error(&key, error)),
+            }
+        }).await;
+        // A missing result remains an error until the I/O region has checked the lease.
+        match result {
+            Err(Error::MissingObject(_)) => Ok(TaggedObject::Missing),
+            result => result,
         }
     }
 
@@ -216,10 +304,7 @@ async fn open_probed(
     if config.bucket.is_empty() {
         return Err(Error::probe_refused("s3", "S3 bucket name is empty"));
     }
-    let prefix = match config.prefix.as_deref().filter(|p| !p.is_empty()) {
-        Some(p) => Some(ObjectKey::new(p)?),
-        None => None,
-    };
+    let prefix = config.object_prefix(&StorageRoot::root())?;
     let endpoint = validate_endpoint(config.endpoint.as_deref())?;
     let initial_region = config
         .region
@@ -340,7 +425,6 @@ async fn open_probed(
     };
 
     let store = Arc::new(S3BlobStore {
-        objects: S3Objects::new(client.clone(), &config.bucket),
         client,
         bucket: config.bucket.clone(),
         prefix,
@@ -368,28 +452,45 @@ async fn open_probed(
     Ok((store, profile))
 }
 
+fn sdk_status<E>(error: &SdkError<E>) -> Option<u16> {
+    error.raw_response().map(|response| response.status().as_u16())
+}
+
 fn describe_sdk_error<E: ProvideErrorMetadata + std::fmt::Debug>(error: &SdkError<E>) -> String {
-    let status = error.raw_response().map(|r| r.status().as_u16());
+    let status = sdk_status(error);
     let code = error.as_service_error().and_then(ProvideErrorMetadata::code);
     let msg = error.as_service_error().and_then(ProvideErrorMetadata::message);
     format!("status={status:?} code={code:?} message={msg:?}")
 }
 
-fn map_sdk_error<E: ProvideErrorMetadata + std::fmt::Debug>(key: &ObjectKey, error: SdkError<E>) -> Error {
-    let status = error.raw_response().map(|r| r.status().as_u16());
+fn map_sdk_error<E: ProvideErrorMetadata + StdError + 'static>(key: &ObjectKey, error: SdkError<E>) -> Error {
+    let status = sdk_status(&error);
     let code = error.as_service_error().and_then(ProvideErrorMetadata::code);
+    let mut source = error.source();
+    while let Some(cause) = source {
+        if cause.is::<CredentialsError>() {
+            return Error::PermissionDenied {
+                key: key.to_string(),
+                message: "S3 credential resolution failed".into(),
+            };
+        }
+        source = cause.source();
+    }
     match (status, code) {
+        (Some(401 | 403), _)
+        | (_, Some("AccessDenied" | "ExpiredToken" | "InvalidAccessKeyId" | "InvalidToken" | "SignatureDoesNotMatch")) => {
+            Error::PermissionDenied { key: key.to_string(), message: describe_sdk_error(&error) }
+        }
+        (Some(429 | 503), _)
+        | (_, Some("ConditionalRequestConflict" | "SlowDown" | "ServiceUnavailable" | "Throttling" | "ThrottlingException")) => {
+            Error::IoLaneFull
+        }
         (Some(404), _) | (_, Some("NoSuchKey" | "NotFound")) => Error::MissingObject(key.to_string()),
         (Some(416), _) | (_, Some("InvalidRange")) => Error::InvalidRange {
             key: key.to_string(),
             start: 0,
             end: 0,
             length: 0,
-        },
-        (Some(503), _) | (_, Some("SlowDown" | "ServiceUnavailable")) => Error::IoLaneFull,
-        (Some(403), _) | (_, Some("AccessDenied")) => Error::PermissionDenied {
-            key: key.to_string(),
-            message: describe_sdk_error(&error),
         },
         _ => Error::Remote {
             key: key.to_string(),
@@ -430,13 +531,20 @@ impl VersionMarkers {
         }
     }
 
-    fn after(page: &ListObjectVersionsOutput) -> Option<Self> {
-        if !page.is_truncated().unwrap_or(false) {
-            return None;
+    fn after(page: &ListObjectVersionsOutput, previous: Option<&Self>, key: &ObjectKey) -> Result<Option<Self>> {
+        if page.is_truncated() != Some(true) {
+            return Ok(None);
         }
-        Some(Self {
-            key: page.next_key_marker()?.to_owned(),
-            version: page.next_version_id_marker().map(str::to_owned),
+        let next = page.next_key_marker().filter(|marker| !marker.is_empty());
+        let version = page.next_version_id_marker().filter(|marker| !marker.is_empty());
+        if let Some(next) = next {
+            if previous.is_none_or(|previous| previous.key != next || previous.version.as_deref() != version) {
+                return Ok(Some(Self { key: next.to_owned(), version: version.map(str::to_owned) }));
+            }
+        }
+        Err(Error::Remote {
+            key: key.to_string(),
+            message: "truncated S3 version listing lacks an advancing marker".into(),
         })
     }
 
@@ -506,16 +614,6 @@ fn require_strong_etag(key: &ObjectKey, raw: Option<&str>) -> Result<Tag> {
         })
 }
 
-fn conditional_error(key: &ObjectKey, error: RegisterError) -> Error {
-    match error {
-        RegisterError::Busy => Error::IoLaneFull,
-        RegisterError::Ambiguous => Error::Remote { key: key.to_string(), message: "The S3 conditional write has an unknown outcome".into() },
-        RegisterError::Lost => Error::Remote { key: key.to_string(), message: "The S3 precondition failed".into() },
-        RegisterError::Failed(message) => Error::Remote { key: key.to_string(), message },
-        RegisterError::Refused { code, detail } => Error::Task(format!("{key}: {code}: {detail}")),
-    }
-}
-
 fn sha256_b64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(sha256(bytes))
 }
@@ -529,12 +627,16 @@ impl BlobStore for S3BlobStore {
     async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
         let physical = self.physical_key(key)?;
         let key = key.clone();
-        let objects = self.objects.clone();
+        let client = self.client.clone();
+        let bucket = self.bucket.clone();
         self.io.run_async(&ReadContext::foreground(), async move {
-            match objects.put_if(physical.as_str(), bytes, Condition::Absent).await {
-                Ok(tag) => Ok(CreateOutcome::Created(require_strong_etag(&key, Some(&tag.0))?)),
-                Err(RegisterError::Lost) => Ok(CreateOutcome::Occupied),
-                Err(error) => Err(conditional_error(&key, error)),
+            match client.put_object().bucket(bucket).key(physical.as_str())
+                .if_none_match("*").body(ByteStream::from(bytes)).send().await
+            {
+                Ok(out) => Ok(CreateOutcome::Created(require_strong_etag(&key, out.e_tag())?)),
+                Err(error) if sdk_status(&error) == Some(412) => Ok(CreateOutcome::Occupied),
+                Err(error) if sdk_status(&error) == Some(409) => Err(Error::IoLaneFull),
+                Err(error) => Err(map_sdk_error(&key, error)),
             }
         }).await
     }
@@ -543,12 +645,16 @@ impl BlobStore for S3BlobStore {
         let physical = self.physical_key(key)?;
         let tag = require_strong_etag(key, Some(&tag.0))?;
         let key = key.clone();
-        let objects = self.objects.clone();
+        let client = self.client.clone();
+        let bucket = self.bucket.clone();
         self.io.run_async(&ReadContext::foreground(), async move {
-            match objects.put_if(physical.as_str(), bytes, Condition::Matches(tag)).await {
-                Ok(tag) => Ok(ReplaceOutcome::Replaced(require_strong_etag(&key, Some(&tag.0))?)),
-                Err(RegisterError::Lost) => Ok(ReplaceOutcome::Conflict),
-                Err(error) => Err(conditional_error(&key, error)),
+            match client.put_object().bucket(bucket).key(physical.as_str())
+                .if_match(tag.0).body(ByteStream::from(bytes)).send().await
+            {
+                Ok(out) => Ok(ReplaceOutcome::Replaced(require_strong_etag(&key, out.e_tag())?)),
+                Err(error) if sdk_status(&error) == Some(412) => Ok(ReplaceOutcome::Conflict),
+                Err(error) if sdk_status(&error) == Some(409) => Err(Error::IoLaneFull),
+                Err(error) => Err(map_sdk_error(&key, error)),
             }
         }).await
     }
@@ -557,74 +663,24 @@ impl BlobStore for S3BlobStore {
         let physical = self.physical_key(key)?;
         let tag = require_strong_etag(key, Some(&tag.0))?;
         let key = key.clone();
-        let objects = self.objects.clone();
+        let client = self.client.clone();
+        let bucket = self.bucket.clone();
         self.io.run_async(&ReadContext::foreground(), async move {
-            match objects.delete_if_match(physical.as_str(), &tag).await {
-                Ok(()) => Ok(true),
-                Err(RegisterError::Lost) => Ok(false),
-                Err(error) => Err(conditional_error(&key, error)),
+            match client.delete_object().bucket(bucket).key(physical.as_str())
+                .if_match(tag.0).send().await
+            {
+                Ok(_) => Ok(true),
+                Err(error) if matches!(sdk_status(&error), Some(404 | 412)) => Ok(false),
+                Err(error) if sdk_status(&error) == Some(409) => Err(Error::IoLaneFull),
+                Err(error) => Err(map_sdk_error(&key, error)),
             }
         }).await
     }
 
     async fn read(
-        &self,
-        key: &ObjectKey,
-        range: Option<Range<u64>>,
-        ctx: &ReadContext,
+        &self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext,
     ) -> Result<Bytes> {
-        if let Some(r) = &range {
-            if r.start > r.end {
-                return Err(Error::InvalidRange {
-                    key: key.to_string(),
-                    start: r.start,
-                    end: r.end,
-                    length: 0,
-                });
-            }
-            if r.is_empty() {
-                let meta = self.head(key, ctx).await?;
-                if r.end > meta.size {
-                    return Err(Error::InvalidRange {
-                        key: key.to_string(),
-                        start: r.start,
-                        end: r.end,
-                        length: meta.size,
-                    });
-                }
-                return Ok(Bytes::new());
-            }
-        }
-        let physical = self.physical_key(key)?;
-        let client = self.client.clone();
-        let bucket = self.bucket.clone();
-        let key_owned = key.clone();
-        let bytes_hint = range.as_ref().map_or(0, |r| r.end - r.start);
-        self.io
-            .run_async_sized(ctx, bytes_hint, async move {
-                let mut req = client.get_object().bucket(&bucket).key(physical.as_str());
-                if let Some(r) = &range {
-                    req = req.range(format!("bytes={}-{}", r.start, r.end - 1));
-                }
-                let out = req.send().await.map_err(|error| map_sdk_error(&key_owned, error))?;
-                let collected = out.body.collect().await.map_err(|error| Error::Remote {
-                    key: key_owned.to_string(),
-                    message: error.to_string(),
-                })?;
-                let bytes = collected.into_bytes();
-                if let Some(r) = &range {
-                    if bytes.len() as u64 != r.end - r.start {
-                        return Err(Error::InvalidRange {
-                            key: key_owned.to_string(),
-                            start: r.start,
-                            end: r.end,
-                            length: r.start + bytes.len() as u64,
-                        });
-                    }
-                }
-                Ok(bytes)
-            })
-            .await
+        self.read_observed(key, range, ctx).await.map(|(bytes, _)| bytes)
     }
 
     async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
@@ -826,7 +882,10 @@ impl BlobStore for S3BlobStore {
         }
         let observed = match meta.sha256 {
             Some(digest) => digest,
-            None => sha256(&self.read(token.key(), None, &ctx).await?),
+            None => match self.get_tagged(token.key(), &ctx).await? {
+                Some((bytes, tag)) if tag == meta.tag => sha256(&bytes),
+                _ => return Ok(None),
+            },
         };
         Ok((observed == payload.digest).then_some(meta))
     }
@@ -839,8 +898,7 @@ impl BlobStore for S3BlobStore {
         let namespace = self.namespace.clone();
         let ctx = ReadContext::foreground();
         self.io.run_async(&ctx, async move {
-            let upload_id = allocate_multipart(&client, &bucket, &physical, &key).await
-                .map_err(|_| fork_multipart_error(&key, "fork multipart allocation did not return a usable reply"))?;
+            let upload_id = allocate_multipart(&client, &bucket, &physical, &key).await?;
             if upload_id.is_empty() {
                 return Err(fork_multipart_error(&key, "fork multipart allocation returned an empty upload ID"));
             }
@@ -859,10 +917,10 @@ impl BlobStore for S3BlobStore {
         let ctx = ReadContext::foreground();
         self.io.run_async(&ctx, async move {
             let (parts, digest, size) = upload_parts(&client, &bucket, &physical, &key, &upload_id, payload)
-                .await.map_err(|_| fork_multipart_error(&key, "fork multipart transfer did not return a usable reply"))?;
+                .await?;
             expected.check(&key, digest, size)?;
             complete_multipart(&client, &bucket, &physical, &key, &upload_id, parts)
-                .await.map_err(|_| fork_multipart_error(&key, "fork multipart completion did not return a usable reply"))
+                .await
         }).await
     }
 
@@ -875,7 +933,7 @@ impl BlobStore for S3BlobStore {
         let ctx = ReadContext::foreground();
         self.io.run_async(&ctx, async move {
             abort_multipart(&client, &bucket, &physical, &key, &upload_id)
-                .await.map_err(|_| fork_multipart_error(&key, "fork multipart cancellation did not return a usable reply"))
+                .await
         }).await?;
         // An abort reply alone cannot rule out in-flight parts or completion.
         Ok(ForkCancellation::Unconfirmed)
@@ -924,11 +982,11 @@ async fn upload_parts(
             }
         }
         StagePayload::File(path) => {
-            let mut file = File::open(&path).map_err(|error| Error::io(&path, error))?;
+            let mut file = File::open(&path).await.map_err(|error| Error::io(&path, error))?;
             let mut buf = vec![0u8; MULTIPART_PART_BYTES];
             let mut part_no = 1i32;
             loop {
-                let read = read_full_chunk(&mut file, &mut buf).map_err(|error| Error::io(&path, error))?;
+                let read = read_full_chunk(&mut file, &mut buf).await.map_err(|error| Error::io(&path, error))?;
                 if read == 0 {
                     if parts.is_empty() {
                         let etag = upload_one_part(client, bucket, physical, key, upload_id, 1, Bytes::new()).await?;
@@ -1028,10 +1086,10 @@ async fn abort_multipart(
     }
 }
 
-fn read_full_chunk(file: &mut File, buf: &mut [u8]) -> std::io::Result<usize> {
+async fn read_full_chunk(file: &mut File, buf: &mut [u8]) -> std::io::Result<usize> {
     let mut filled = 0;
     while filled < buf.len() {
-        match file.read(&mut buf[filled..]) {
+        match file.read(&mut buf[filled..]).await {
             Ok(0) => break,
             Ok(n) => filled += n,
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
@@ -1052,41 +1110,7 @@ impl VersionInventory for S3BlobStore {
         key: &ObjectKey,
         range: Option<Range<u64>>,
     ) -> Result<(Bytes, Option<PhysicalObjectVersion>)> {
-        let physical = self.physical_key(key)?;
-        let client = self.client.clone();
-        let bucket = self.bucket.clone();
-        let key_owned = key.clone();
-        let s3_ns = self.s3_namespace.clone();
-        let ctx = ReadContext::foreground();
-        self.io
-            .run_async(&ctx, async move {
-                let mut req = client.get_object().bucket(&bucket).key(physical.as_str());
-                if let Some(r) = &range {
-                    if !r.is_empty() {
-                        req = req.range(format!("bytes={}-{}", r.start, r.end - 1));
-                    }
-                }
-                let out = req.send().await.map_err(|error| map_sdk_error(&key_owned, error))?;
-                let version = out
-                    .version_id()
-                    .filter(|v| crate::valid_object_version(v.as_bytes()))
-                    .map(|v| PhysicalObjectVersion {
-                        namespace: s3_ns,
-                        key: physical.as_str().to_owned(),
-                        version: v.to_owned(),
-                    });
-                let bytes = out
-                    .body
-                    .collect()
-                    .await
-                    .map_err(|error| Error::Remote {
-                        key: key_owned.to_string(),
-                        message: error.to_string(),
-                    })?
-                    .into_bytes();
-                Ok((bytes, version))
-            })
-            .await
+        self.read_observed(key, range, &ReadContext::foreground()).await
     }
 
     async fn list_versions(
@@ -1129,7 +1153,7 @@ impl VersionInventory for S3BlobStore {
                         is_delete_marker: version.is_delete_marker,
                     });
                 }
-                let next = VersionMarkers::after(&page).map(VersionMarkers::encode);
+                let next = VersionMarkers::after(&page, markers.as_ref(), &err_key)?.map(VersionMarkers::encode);
                 Ok(VersionPage { entries, next })
             })
             .await
@@ -1204,6 +1228,7 @@ impl BlobRetirement for S3BlobStore {
                     let page = list_version_page(
                         &client, &bucket, Some(physical.as_str()), 1000, markers.as_ref(), &key_owned,
                     ).await?;
+                    let next = VersionMarkers::after(&page, markers.as_ref(), &key_owned)?;
                     let targets = NativeVersion::listed(&page)
                         .filter(|version| version.key == Some(physical.as_str()))
                         .map(|version| version.valid_id().map(str::to_owned));
@@ -1245,7 +1270,7 @@ impl BlobRetirement for S3BlobStore {
                             Err(error) => return Err(map_sdk_error(&key_owned, error)),
                         }
                     }
-                    markers = VersionMarkers::after(&page);
+                    markers = next;
                     if markers.is_none() {
                         break;
                     }
@@ -1419,6 +1444,38 @@ mod tests {
     }
 
     #[test]
+    fn truncated_version_inventory_requires_an_advancing_key_marker() {
+        let key = ObjectKey::new("directory").unwrap();
+        let truncated = ListObjectVersionsOutput::builder().is_truncated(true).build();
+        assert!(VersionMarkers::after(&truncated, None, &key).is_err());
+        let repeated = ListObjectVersionsOutput::builder().is_truncated(true)
+            .next_key_marker("directory/key").next_version_id_marker("version").build();
+        let first = VersionMarkers::after(&repeated, None, &key).unwrap();
+        assert!(VersionMarkers::after(&repeated, first.as_ref(), &key).is_err());
+    }
+
+    #[test]
+    fn response_statuses_preserve_permission_and_throttling() {
+        use aws_sdk_s3::{config::http::HttpResponse, operation::get_object::GetObjectError, primitives::SdkBody};
+
+        let key = ObjectKey::new("key").unwrap();
+        let reply = |status: u16| {
+            let response = HttpResponse::new(status.try_into().unwrap(), SdkBody::empty());
+            SdkError::<GetObjectError>::response_error("fixture error", response)
+        };
+        assert!(matches!(map_sdk_error(&key, reply(401)), Error::PermissionDenied { .. }));
+        assert!(matches!(map_sdk_error(&key, reply(429)), Error::IoLaneFull));
+    }
+
+    #[test]
+    fn credential_resolution_errors_are_permission_denials() {
+        use aws_sdk_s3::operation::get_object::GetObjectError;
+        let error = SdkError::<GetObjectError>::construction_failure(CredentialsError::not_loaded("fixture"));
+        assert!(matches!(map_sdk_error(&ObjectKey::new("key").unwrap(), error),
+            Error::PermissionDenied { .. }));
+    }
+
+    #[test]
     fn version_inventory_carries_native_markers_and_delete_entries() {
         use aws_sdk_s3::types::{DeleteMarkerEntry, ObjectVersion};
 
@@ -1431,7 +1488,7 @@ mod tests {
             .delete_markers(DeleteMarkerEntry::builder()
                 .key("directory/key").version_id("marker-version").is_latest(true).build())
             .build();
-        let cursor = VersionMarkers::after(&page).unwrap().encode();
+        let cursor = VersionMarkers::after(&page, None, &ObjectKey::new("directory").unwrap()).unwrap().unwrap().encode();
         assert_eq!(cursor.as_str(), "directory/key\0marker-version");
         let markers = VersionMarkers::decode(&cursor);
         assert_eq!(markers.key, "directory/key");
