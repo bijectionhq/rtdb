@@ -128,7 +128,7 @@ impl Fixture {
     }
 
     fn bound_fit(&self) -> [Vector; 2] {
-        let case = |name, table, features, limits: &[(&str, i64)]| {
+        let case = |name, table, features, limits: &[(&str, u64)]| {
             let mut def = self.def(table);
             def.columns = vec![column("amount", ColumnType::Int64, false, None)];
             def.indexes = limits.iter().map(|(index, maximum)| IndexDef {
@@ -155,7 +155,7 @@ impl Fixture {
                 alternative: Some(Alternative { condition: condition.clone(), on_false: vec![insert(fallback, 0)] }),
                 ..self.batch(retry, vec![insert(id, amount)])
             };
-            let full = limits.last().unwrap().1;
+            let full = i64::try_from(limits.last().unwrap().1).unwrap();
             let partial_denial = reserve(3, 2, 1, 4);
             let full_denial = reserve(4, 3, 6, 5);
             let row_at = |id, amount| (HERE.to_vec(), vec![id], BTreeMap::from([("amount".into(), Value::Int64(amount))]));
