@@ -188,13 +188,13 @@ impl FenceEnrollments {
         let cursor = self.cutover.key(self.cell.as_str(), &[DISPOSAL_INDEX_CUTOVER])?;
         let prefix = self.store.prefix(self.cell.as_str(), &[])?;
         loop {
-            let progress = self.cutover.read(&cursor).await?;
+            let progress = self.cutover.read(&cursor).await.map_err(register_error)?;
             let continuation = match progress.as_ref().map(|progress| &progress.value) {
                 Some(EnrollmentCutover::Complete) => return Ok(()),
                 Some(EnrollmentCutover::Scanning(next)) => Some(next),
                 Some(EnrollmentCutover::RestartBackfill(_)) | None => None,
             };
-            let (page, next) = self.store.scan_page(&prefix, continuation, ENROLLMENT_PAGE_SIZE).await?;
+            let (page, next) = self.store.scan_page(&prefix, continuation, ENROLLMENT_PAGE_SIZE).await.map_err(register_error)?;
             for key in page {
                 let (namespace, enrollment) = key.as_str().strip_prefix(prefix.as_str())
                     .and_then(|suffix| suffix.split_once('/')).ok_or_else(invalid_record)?;
@@ -205,7 +205,7 @@ impl FenceEnrollments {
             }
             let next = next.map_or(EnrollmentCutover::Complete, EnrollmentCutover::Scanning);
             let done = matches!(next, EnrollmentCutover::Complete);
-            let advanced = self.cutover.cas(&cursor, progress.as_ref().map(|held| &held.tag), &next).await?;
+            let advanced = self.cutover.cas(&cursor, progress.as_ref().map(|held| &held.tag), &next).await.map_err(register_error)?;
             if done && matches!(advanced, CasOutcome::Applied(_)) { return Ok(()); }
         }
     }
@@ -216,14 +216,14 @@ impl FenceEnrollments {
         let prefix = self.disposal_index.prefix(self.cell.as_str(), &[ENROLLMENTS_BY_DATABASE, &database.hex()])?;
         let mut continuation = None;
         loop {
-            let (page, next) = self.disposal_index.scan_page(&prefix, continuation.as_ref(), ENROLLMENT_PAGE_SIZE).await?;
+            let (page, next) = self.disposal_index.scan_page(&prefix, continuation.as_ref(), ENROLLMENT_PAGE_SIZE).await.map_err(register_error)?;
             for key in page {
                 let (namespace, ledger) = key.as_str().strip_prefix(prefix.as_str())
                     .and_then(|suffix| suffix.split_once('/')).ok_or_else(invalid_record)?;
                 let namespace = parse_namespace(namespace).ok_or_else(invalid_record)?;
                 let ledger = parse_database(ledger).ok_or_else(invalid_record)?;
-                self.store.delete(&self.enrollment_key(namespace, FenceEnrollment { ledger, database })?).await?;
-                self.disposal_index.delete(&key).await?;
+                self.store.delete(&self.enrollment_key(namespace, FenceEnrollment { ledger, database })?).await.map_err(register_error)?;
+                self.disposal_index.delete(&key).await.map_err(register_error)?;
             }
             let Some(next) = next else { return Ok(()) };
             continuation = Some(next);

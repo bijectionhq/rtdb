@@ -250,6 +250,8 @@ impl NodeServing {
         let db = Db(db_id.uuid());
         loop {
             let finished = self.residency.parking_finished.notified();
+            tokio::pin!(finished);
+            finished.as_mut().enable();
             let (entered, usage, withdrawn) = {
                 let mut holdings = self.residency.holdings.lock();
                 let entered = holdings.enter(db_id, matches!(kind, WakeKind::Erasure));

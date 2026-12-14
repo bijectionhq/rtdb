@@ -170,6 +170,7 @@ impl PoolRecovery<'_> {
     }
 }
 
+#[cfg(test)]
 async fn writer_member(
     records: &ControlRecords, pool: &Pool, writer: [u8; 32], wall: &dyn WallClock, budget: DispatchBudget,
 ) -> Result<MemberStatus> {
@@ -180,20 +181,39 @@ async fn writer_member(
 #[async_trait]
 impl FenceRebuildPools for PoolRecovery<'_> {
     async fn homes(&self) -> Result<Vec<FenceHome>> {
-        let mut homes = Vec::new();
         let records = self.plane.desk.records();
         let cell = self.plane.desk.cell();
-        for home in self.observed_homes().await? {
-            let Head::Hot { genesis, .. } = &home.observed.head.value else { continue };
-            let route = self.budget.run(records.read_route(cell, Db(home.database.uuid()))).await
+        let hot: Vec<_> = self.observed_homes().await?.into_iter()
+            .filter_map(|home| match &home.observed.head.value {
+                Head::Hot { genesis, .. } => Some((home.pool, home.database, home.observed.writer_epoch, genesis.writer)),
+                _ => None,
+            })
+            .collect();
+        let mut views = BTreeMap::new();
+        for (pool, _, _, _) in &hot {
+            if !views.contains_key(pool) {
+                let view = self.budget.run(Membership::published(records, pool)).await.ok_or_else(registers_unavailable)??;
+                views.insert(pool.clone(), view);
+            }
+        }
+        let now = crate::wall_millis(self.plane.wall.as_ref());
+        let mut checks = stream::iter(hot).map(|(pool, database, writer_epoch, writer)| async move {
+            let route = self.budget.run(records.read_route(cell, Db(database.uuid()))).await
                 .ok_or_else(registers_unavailable)??;
-            if route.is_none_or(|route| route.value.pool != home.pool) { continue; }
-            let presence = match writer_member(records, &home.pool, genesis.writer, self.plane.wall.as_ref(), self.budget).await? {
+            if route.is_none_or(|route| route.value.pool != pool) { return Ok(None); }
+            Ok(Some((pool, database, writer_epoch, writer)))
+        }).buffered(RECOVERY_HEAD_READS);
+        let mut homes = Vec::new();
+        while let Some(checked) = checks.next().await {
+            let Some((pool, database, writer_epoch, writer)) = checked? else { continue };
+            let status = views.get(&pool).and_then(|view| view.as_ref())
+                .map_or(MemberStatus::Unknown, |view| view.by_writer_key(writer, now));
+            let presence = match status {
                 MemberStatus::Live(_) => FenceHomePresence::Live,
                 MemberStatus::Absent => FenceHomePresence::Absent,
                 MemberStatus::Unknown => FenceHomePresence::Unknown,
             };
-            homes.push(FenceHome { pool: home.pool, database: home.database, writer_epoch: home.observed.writer_epoch, presence });
+            homes.push(FenceHome { pool, database, writer_epoch, presence });
         }
         Ok(homes)
     }
@@ -218,32 +238,48 @@ impl FenceRebuildPools for PoolRecovery<'_> {
     async fn marked_ledgers(
         &self, namespace: FenceNamespace, drained: &BTreeMap<DatabaseId, Lsn>,
     ) -> Result<Vec<FenceLedgerListing>> {
+        let cell = CellId::new(self.plane.desk.cell().as_str()).ok_or_else(invalid_record)?;
+        let observed = self.observed_homes().await?;
+        let mut annexes = stream::iter(observed).map(|home| {
+            let address = DbRef {
+                cell: cell.clone(),
+                pool: home.observed.head.pool.clone(),
+                db: DbId(home.database.uuid().as_u128()),
+            };
+            async move {
+                let annex = self.budget.run(self.plane.heads.read_annex(&address, &home.observed.head.annex)).await
+                    .ok_or_else(registers_unavailable)?.map_err(rtdb_log::log_error)?;
+                Ok::<_, Anomaly>(annex.lineage_stamps.contains(&namespace.0).then_some(home))
+            }
+        }).buffered(RECOVERY_HEAD_READS);
         let mut marked = BTreeMap::new();
-        for home in self.observed_homes().await? {
-            let address = self.budget.run(self.address(&home.pool, home.database)).await.ok_or_else(registers_unavailable)??;
-            let annex = self.budget.run(self.plane.heads.read_annex(&address, &home.observed.head.annex)).await
-                .ok_or_else(registers_unavailable)?.map_err(rtdb_log::log_error)?;
-            if annex.lineage_stamps.contains(&namespace.0) {
+        while let Some(found) = annexes.next().await {
+            if let Some(home) = found? {
                 marked.insert((home.pool.clone(), home.database), home);
             }
         }
-        let mut listings = Vec::new();
-        for home in marked.values() {
+        let mut reads = stream::iter(marked.into_values()).map(|home| async move {
             let through = drained.get(&home.database).copied().unwrap_or(Lsn(0));
-            listings.push(self.ledger(home, namespace, through).await?);
+            self.ledger(&home, namespace, through).await
+        }).buffered(RECOVERY_HEAD_READS);
+        let mut listings = Vec::new();
+        while let Some(listing) = reads.next().await {
+            listings.push(listing?);
         }
         Ok(listings)
     }
 
     async fn readable_enrollments(&self, namespace: FenceNamespace) -> Result<Vec<FenceEnrollment>> {
-        let mut entries = Vec::new();
         let records = self.plane.desk.records();
-        for home in self.observed_homes().await? {
-            let route = self.budget.run(records.read_route(self.plane.desk.cell(), Db(home.database.uuid()))).await
+        let cell = self.plane.desk.cell();
+        let candidates: Vec<_> = self.observed_homes().await?.into_iter()
+            .filter(|home| !matches!(home.observed.head.value, Head::End { .. }))
+            .collect();
+        let mut scans = stream::iter(candidates).map(|home| async move {
+            let route = self.budget.run(records.read_route(cell, Db(home.database.uuid()))).await
                 .ok_or_else(registers_unavailable)??;
-            if route.is_none_or(|route| route.value.pool != home.pool) || matches!(home.observed.head.value, Head::End { .. }) {
-                continue;
-            }
+            if route.is_none_or(|route| route.value.pool != home.pool) { return Ok(Vec::new()); }
+            let mut found = Vec::new();
             let mut after = None;
             loop {
                 let request = FenceRecoveryRequest::Directory { database: home.database, namespace, after };
@@ -253,10 +289,15 @@ impl FenceRebuildPools for PoolRecovery<'_> {
                 if next.is_some_and(|next| Some(&next) != ledgers.last() || after.is_some_and(|after| next <= after)) {
                     return Err(invalid_record());
                 }
-                entries.extend(ledgers.into_iter().map(|ledger| FenceEnrollment { ledger, database: home.database }));
+                found.extend(ledgers.into_iter().map(|ledger| FenceEnrollment { ledger, database: home.database }));
                 let Some(next) = next else { break };
                 after = Some(next);
             }
+            Ok(found)
+        }).buffered(RECOVERY_HEAD_READS);
+        let mut entries = Vec::new();
+        while let Some(found) = scans.next().await {
+            entries.extend(found?);
         }
         Ok(entries)
     }
