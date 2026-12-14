@@ -21310,6 +21310,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
 
+    def test_checked_recovery_image_mutants(self):
+        for law, original, mutant in (
+            ("both registered regional readbacks and the keeper tenure precede signing",
+             "drop(check_recovery_image(&body, &chain, opened, builder, authority).await?);", "drop(opened);"),
+            ("checked log position and database identity precede issuer replay",
+             "physical != Lsn(self.through) || logical.basis.database_id() != *self.bucket.database.as_bytes()",
+             "logical.basis.database_id() != *self.bucket.database.as_bytes()"),
+            ("checked image admission verifies every committed issuer state and later retirement",
+             "for header in chain {", "for header in chain.iter().skip(1) {"),
+        ):
+            self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
+
     def test_n1_idle_floor_mutants(self):
         shell = "n1-idle-floor"
         for law, original, mutant in (

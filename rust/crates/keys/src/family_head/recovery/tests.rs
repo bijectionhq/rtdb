@@ -55,6 +55,78 @@ fn exact_inventory_covers_one_bucket_and_rejects_a_gap_or_expiry_change() {
     assert!(body.check(window(), CERTIFICATE_LOCATOR).is_err());
 }
 
+#[tokio::test]
+async fn recovery_image_requires_the_exact_log_cut_and_retirement_coverage_at_the_certified_head() {
+    #[derive(Clone, Copy)]
+    struct Image {
+        physical: Lsn,
+        logical: TimedCut,
+        has_retirement: bool,
+    }
+
+    impl RecoveryImage for Image {
+        fn cut(&self) -> (Lsn, TimedCut) { (self.physical, self.logical) }
+        fn base_issuer_marks(&self) -> &[IssuerMark] { &[] }
+        fn apply_closure(&mut self, _: Uuid, _: u64, _: &[u8]) -> Result<()> { unreachable!() }
+        fn certified_basis_covers_retirement(&self, effect: [u8; 32]) -> Result<bool> {
+            Ok(self.has_retirement && effect == [5; 32])
+        }
+    }
+
+    #[async_trait]
+    impl RecoveryImageBuilder for Image {
+        type Image = Self;
+        async fn build(&self, _: &Bucket, _: &Object, _: &[Object], _: Vec<Zeroizing<Vec<u8>>>) -> Result<Self> {
+            Ok(*self)
+        }
+    }
+
+    struct Authority;
+    #[async_trait]
+    impl RecoveryAuthority for Authority {
+        async fn eligible_bucket(&self, _: &Bucket) -> Result<EligibleBucket> { unreachable!() }
+        async fn open_regional_bucket(&self, _: &Bucket, _: &RegionalKey) -> Result<EligibleBucket> { unreachable!() }
+        async fn tenure(&self, _: &Bucket, _: NonZeroU64) -> Result<Tenure> { unreachable!() }
+        async fn committed_state(&self, _: &FamilyHeader) -> Result<CommittedRecoveryState> {
+            Ok(CommittedRecoveryState { issuer_marks: BTreeMap::new(), retired_effects: vec![[5; 32]] })
+        }
+        async fn closure_interval(&self, _: IssuerMark, _: IssuerMark) -> Result<Vec<ClosureReplay>> { unreachable!() }
+        async fn register_exposure(&self, _: RecoveryExposure<'_>) -> Result<Exposure> { unreachable!() }
+    }
+
+    let bucket = bucket();
+    let family = FamilyAddress { domain: StorageDomain::new(bucket.domain.as_str()).unwrap(), founder: bucket.founder };
+    let revision = FamilyHeader::successor(family, None, [3; 32], [4; 32]).unwrap();
+    let body = CertificateBody {
+        bucket,
+        writer_epoch: NonZeroU64::MIN,
+        through: 7,
+        through_time: Timestamp(19),
+        base: object("recovery/family/window/base", 7, 7, b"base"),
+        base_marks: vec![],
+        suffix: vec![],
+        certified: revision.identity(),
+    };
+    let chain = [revision];
+    let image = Image {
+        physical: Lsn(7),
+        logical: TimedCut { basis: Cut::new(*body.bucket.database.as_bytes(), 45), system_time: body.through_time },
+        has_retirement: true,
+    };
+    assert!(check_recovery_image(&body, &chain, vec![], &image, &Authority).await.is_ok());
+
+    let wrong_lsn = Image { physical: Lsn(6), ..image };
+    assert!(check_recovery_image(&body, &chain, vec![], &wrong_lsn, &Authority).await.is_err());
+    let wrong_database = Image { logical: TimedCut { basis: Cut::new([9; 16], 45), ..image.logical }, ..image };
+    assert!(check_recovery_image(&body, &chain, vec![], &wrong_database, &Authority).await.is_err());
+    let wrong_time = Image { logical: TimedCut { system_time: Timestamp(18), ..image.logical }, ..image };
+    assert!(check_recovery_image(&body, &chain, vec![], &wrong_time, &Authority).await.is_err());
+
+    let missing = Image { has_retirement: false, ..image };
+    let result = check_recovery_image(&body, &chain, vec![], &missing, &Authority).await;
+    assert!(matches!(result, Err(error) if error.kind == Kind::NotFound(NotFoundKind::CutRetired)));
+}
+
 #[test]
 fn recovery_inventory_rejects_objects_outside_its_readable_prefix() {
     let mut body = CertificateBody {

@@ -5783,6 +5783,7 @@ No shared descriptor source changed in S3E.
 | `recovery-certificate` · exact bucket evidence | STRENGTHENED | Each returned disposition must match its registered bucket and generations. A missing outage timestamp stays pending. |
 | `recovery-certificate` · signed restorable floor | STRENGTHENED | Each live bucket opening checks the covered cut against the same signed floor before regional publication or restore reads. A later charged read reopens the floor before releasing bytes to the builder. |
 | `recovery-certificate` · eligibility at publication | STRENGTHENED | The publisher reopens bucket eligibility after the exact partner readback before reporting coverage. The written Rust control expires the bucket or advances the signed floor during the readback. |
+| `recovery-certificate` · certified image and issuer intervals | STRENGTHENED | Preparation and restore share one checked image opening. They bind the database, keeper position and time and require coverage for retirements starting at the certified revision. The independent database version can differ from the keeper position. Preparation checks eligibility and verifies both regional readbacks before signing. |
 
 ## Cell membership dispatch and caller deadline
 

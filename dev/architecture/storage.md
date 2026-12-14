@@ -187,7 +187,11 @@ The production activation remains closed until the owner completes the E2 qualif
 Bucketed recovery prepares a certificate from the exact family revision, checked base and ordered suffix.
 The certificate's object prefix contains its full signed inventory for that database cut.
 Preparation and opening check the same prefix before the objects can be copied or restored.
+Both verify the checked image's database, keeper position and cut time, then open its independently authenticated issuer marks and compare the committed closure intervals.
+The checked image supplies the logical history version independently of the keeper position.
+A retirement at any checked revision requires coverage in the original certified basis.
 Each listed object has exact create-only readback in both registered regions, and the certificate is written last.
+The signer reopens eligibility after the covered object readbacks.
 After the partner reads back the certificate, the publisher reopens the live bucket against the destruction journal, fixed expiry and signed restorable floor before reporting the cut.
 The writer key must match a keeper-authenticated tenure containing the certified cut.
 Before restore exposure, the recovery protocol opens the certified revision from the witness, confirms a fresh quorum tip and checks every closure chain against committed state.

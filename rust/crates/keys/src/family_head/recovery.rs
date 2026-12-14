@@ -5,7 +5,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc};
 use async_trait::async_trait;
 use rtdb_blob::ObjectKey;
 use rtdb_crypto::{PublicKey, Signer};
-use rtdb_value::{coord::Cut, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
+use rtdb_value::{coord::{Cut, Lsn, TimedCut}, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -211,6 +211,15 @@ impl CertificateBody {
         }
         Ok(applied.iter().map(|mark| (mark.issuer, *mark)).collect())
     }
+
+    fn check_image_cut(&self, physical: Lsn, logical: TimedCut) -> Result<()> {
+        if physical != Lsn(self.through) || logical.basis.database_id() != *self.bucket.database.as_bytes()
+            || logical.system_time != self.through_time
+        {
+            return Err(fault("The checked recovery image disagrees with the certified database, log cut or time"));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -277,17 +286,17 @@ impl CertifiedShipment {
     }
 }
 
-pub async fn prepare_shipment(
+pub async fn prepare_shipment<B: RecoveryImageBuilder>(
     active: &RecoveryActivation, family: &FamilyHead, body: CertificateBody,
     writer: &dyn Signer, custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority, locator: &str,
-    sealed_objects: &BTreeMap<String, Vec<u8>>,
+    sealed_objects: &BTreeMap<String, Vec<u8>>, builder: &B,
 ) -> Result<CertifiedShipment> {
     require_bucket_family(&family.family, &body.bucket)?;
     let live = authority.eligible_bucket(&body.bucket).await?;
     live.check_cut(&body.bucket, body.through)?;
     body.check(live.window, locator)?;
     let tenure = authority.tenure(&body.bucket, body.writer_epoch).await?;
-    RegionalFamilyRead::new(family.family.clone(), family.witness.clone(), family.serving.clone())
+    let chain = RegionalFamilyRead::new(family.family.clone(), family.witness.clone(), family.serving.clone())
         .recovery_chain(body.certified).await?;
     if !tenure.covers(&body) || tenure.signer.digest() != writer.key_digest() {
         return Err(fault("The recovery signing key is outside its keeper tenure"));
@@ -295,16 +304,26 @@ pub async fn prepare_shipment(
     if sealed_objects.contains_key(locator) || sealed_objects.len() != body.suffix.len() + 1 {
         return Err(fault("Recovery shipment has an invalid certificate locator or object count"));
     }
-    custody.register_shipment(&body, locator).await?;
-    for object in std::iter::once(&body.base).chain(&body.suffix) {
+    let inventory = std::iter::once(&body.base).chain(&body.suffix).map(|object| {
         let sealed = sealed_objects.get(&object.locator).ok_or_else(|| fault("Recovery shipment lacks a covered object"))?;
-        object.verify(sealed)?;
-        // Check the outer AEAD before certifying that the object is under this bucket key.
-        open_object(active, &body.bucket, object, &live.key, sealed)?;
+        Ok((object, sealed.as_slice()))
+    }).collect::<Result<Vec<_>>>()?;
+    let opened = inventory.iter().map(|(object, sealed)| {
+        open_object(active, &body.bucket, object, &live.key, sealed)
+    }).collect::<Result<Vec<_>>>()?;
+    drop(live);
+    drop(check_recovery_image(&body, &chain, opened, builder, authority).await?);
+
+    authority.eligible_bucket(&body.bucket).await?.check_cut(&body.bucket, body.through)?;
+    custody.register_shipment(&body, locator).await?;
+    for (object, sealed) in inventory {
         for region in &body.bucket.regional_keys {
             ship_exact(custody, &body.bucket, &region.region, &object.locator, sealed).await?;
         }
     }
+    let live = authority.eligible_bucket(&body.bucket).await?;
+    live.check_cut(&body.bucket, body.through)?;
+    body.check(live.window, locator)?;
     let signature = writer.sign(&canonical(CERTIFICATE, &body)?)?;
     let certificate = Certificate { body, signature };
     let envelope = canonical(CERTIFICATE, &certificate)?;
@@ -550,7 +569,8 @@ pub struct ClosureReplay {
 }
 
 pub trait RecoveryImage: Send {
-    fn cut_time(&self) -> Timestamp;
+    /// Exact keeper position and logical history cut opened from this image's authenticated frames.
+    fn cut(&self) -> (Lsn, TimedCut);
     /// Applied issuer marks authenticated by the base image, sorted by issuer before any suffix replay.
     fn base_issuer_marks(&self) -> &[IssuerMark];
     fn apply_closure(&mut self, issuer: Uuid, position: u64, bytes: &[u8]) -> Result<()>;
@@ -595,7 +615,8 @@ pub struct RecoveryExposure<'a> {
 pub trait RecoveryImageBuilder: Send + Sync {
     type Image: RecoveryImage;
 
-    /// Build the checked PC-D1 image and derive the applied marks from the base independently.
+    /// Build the checked PC-D1 image, opening its exact keeper and history coordinates from authenticated bytes.
+    /// Derive the applied marks from the base independently.
     /// The opened objects are in inventory order, with the base first and the contiguous suffix after it.
     async fn build(
         &self, bucket: &Bucket, base: &Object, suffix: &[Object], objects: Vec<Zeroizing<Vec<u8>>>,
@@ -667,20 +688,17 @@ async fn check_recovery_image<B: RecoveryImageBuilder>(
     builder: &B, authority: &dyn RecoveryAuthority,
 ) -> Result<B::Image> {
     let mut image = builder.build(&body.bucket, &body.base, &body.suffix, objects).await?;
-    if image.cut_time() != body.through_time {
-        return Err(fault("The checked recovery image disagrees with the certified cut time"));
-    }
+    let (physical, logical) = image.cut();
+    body.check_image_cut(physical, logical)?;
     let mut marks = body.open_base_marks(image.base_issuer_marks())?;
-    for (index, header) in chain.iter().enumerate() {
+    for header in chain {
         let state = authority.committed_state(header).await?;
-        if index != 0 {
-            for effect in &state.retired_effects {
-                if !image.certified_basis_covers_retirement(*effect)? {
-                    return Err(Anomaly::from_code(
-                        Kind::NotFound(NotFoundKind::CutRetired).code(),
-                        "A retired family effect is absent from the certified recovery basis",
-                    ));
-                }
+        for effect in &state.retired_effects {
+            if !image.certified_basis_covers_retirement(*effect)? {
+                return Err(Anomaly::from_code(
+                    Kind::NotFound(NotFoundKind::CutRetired).code(),
+                    "A retired family effect is absent from the certified recovery basis",
+                ));
             }
         }
         apply_closures(authority, &mut image, &mut marks, state.issuer_marks).await?;
