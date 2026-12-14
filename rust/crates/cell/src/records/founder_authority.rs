@@ -685,7 +685,9 @@ mod tests {
             let retry = ReceiptKey { issued_at_millis: 100, principal: "operator".into(), key: "first".into() };
             let first = FounderRaise { expected_revision: NonZeroU64::MIN, bound_micros: 10 };
             let raise = |key, request| records.raise_stale_work_bound(&cell, founder, request, key, 102, 1_000, &identity);
-            assert_eq!(raise(&retry, first).await.unwrap_err().code, rtdb_store::errors::OUTCOME_UNKNOWN);
+            let lost = raise(&retry, first).await.unwrap_err();
+            assert_eq!(lost.kind, rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::OutcomeUnknown));
+            assert_eq!(lost.effect(), OutcomeEffect::MayHaveApplied);
             let original = records.founder_authority(&cell, founder).await.unwrap();
             assert_eq!(original.stale_work_bound(), StaleWorkBound::Declared(10));
 
