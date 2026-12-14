@@ -29,7 +29,8 @@ The typed write and replay adapter is `rtdb-tx::typed::derive`.
 `rtdb-tx::index_derive` adapts SQL writes.
 Each index is a place-partitioned derived ordered structure whose entries are a deterministic function of one row version.
 The four kinds differ only in key, payload, group bound and residual check.
-The index crate owns the passive AES-SIV envelope for derived witnesses, recorded answers and section cursors.
+The index crate binds the database, generation and purpose of derived witnesses, recorded answers and section cursors to a deterministic `rtdb-seal::Record`.
+An outer locator carries the database, generation and purpose digest for validation before key acquisition.
 Hosted callers supply key material from storage key custody.
 
 - A `Projection` carries an index's full identity: its `Kind` (columns and analyzer), its filter fields, its partition fields and its summed columns.

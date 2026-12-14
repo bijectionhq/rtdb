@@ -243,6 +243,8 @@ entity TypedRead {
     -- A fused answer keeps the dependencies of every component read under its own projection and selection.
     -- A derived witness envelope authenticates the database, cut, incarnation, section identities, valid selector and effective read scope.
     -- A witness can be opened with a readable token key and the same database, incarnation and read scope.
+    -- Each read token carries a deterministic Record that authenticates its database, key generation and purpose.
+    -- The opener checks the token's framing and payload bound before acquiring its named key generation.
     -- The judge requires the sealed exact cut to survive above or at the retained floor, including when a hold keeps the cut past the usual readable window.
     -- The judge refuses a retired or undone cut at registration and at each subsequent evaluation.
     -- The sealer can use compact integer and length encodings to keep all exact evidence inside the bound.

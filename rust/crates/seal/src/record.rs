@@ -66,25 +66,44 @@ impl Record {
         binding: &Binding,
         sealed: &Sealed<S>,
     ) -> Result<Zeroizing<Vec<u8>>> {
-        let raw = sealed.as_bytes();
-        let rest = raw.strip_prefix(MAGIC).ok_or_else(invalid_record)?;
-        let (&format, rest) = rest.split_first().ok_or_else(invalid_record)?;
-        if format != RECORD_FORMAT {
-            return Err(invalid_record());
-        }
-        let (&mode, _) = rest.split_first().ok_or_else(invalid_record)?;
-        let header_len = match mode {
-            MODE_DERIVED => FIXED_HEADER_BYTES,
-            MODE_RANDOM => FIXED_HEADER_BYTES + NONCE_BYTES,
-            _ => return Err(invalid_record()),
-        };
-        let (header, ciphertext) = raw
-            .split_at_checked(header_len)
-            .ok_or_else(invalid_record)?;
+        Self::open_bytes(key, binding, sealed.as_bytes())
+    }
+
+    /// Authenticates a record embedded in a borrowed wire envelope.
+    pub fn open_bytes<S: KeySource>(
+        key: &KeyMaterial<S>,
+        binding: &Binding,
+        bytes: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>> {
+        let (_, header, ciphertext) = record_parts(bytes).ok_or_else(invalid_record)?;
         siv(key)?
             .open(&[header, S::DOMAIN.as_bytes(), binding.as_bytes()], ciphertext)
             .map_err(|_| invalid_record())
     }
+
+    /// The unverified payload length of a structurally valid deterministic record.
+    pub fn derived_payload_size(sealed: &[u8]) -> Option<usize> {
+        let (mode, _, ciphertext) = record_parts(sealed)?;
+        if mode != MODE_DERIVED {
+            return None;
+        }
+        ciphertext.len().checked_sub(SIV_TAG_BYTES)
+    }
+}
+
+fn record_parts(raw: &[u8]) -> Option<(u8, &[u8], &[u8])> {
+    let (&format, rest) = raw.strip_prefix(MAGIC)?.split_first()?;
+    if format != RECORD_FORMAT {
+        return None;
+    }
+    let (&mode, _) = rest.split_first()?;
+    let header_len = match mode {
+        MODE_DERIVED => FIXED_HEADER_BYTES,
+        MODE_RANDOM => FIXED_HEADER_BYTES + NONCE_BYTES,
+        _ => return None,
+    };
+    let (header, ciphertext) = raw.split_at_checked(header_len)?;
+    Some((mode, header, ciphertext))
 }
 
 fn siv<S: KeySource>(key: &KeyMaterial<S>) -> Result<Aes256Siv> {

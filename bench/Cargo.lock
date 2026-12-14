@@ -3995,12 +3995,12 @@ dependencies = [
 name = "rtdb-index"
 version = "0.1.0"
 dependencies = [
- "aes-siv",
  "arrow-buffer",
  "bincode",
  "imbl",
  "rtdb-crypto",
  "rtdb-geometry",
+ "rtdb-seal",
  "rtdb-text",
  "rtdb-value",
  "serde",

@@ -33,6 +33,12 @@ impl<S: KeySource> KeyMaterial<S> {
         Self { bytes, _source: PhantomData }
     }
 
+    pub fn copy_from(bytes: &[u8; 32]) -> Self {
+        let mut material = Zeroizing::new([0; 32]);
+        material.copy_from_slice(bytes);
+        Self::from_zeroizing(material)
+    }
+
     pub fn random(entropy: &dyn Entropy) -> Result<Self> {
         let mut bytes = Zeroizing::new([0u8; 32]);
         entropy.fill_bytes(&mut *bytes)?;

@@ -77,7 +77,7 @@
         "rust/crates/index/src/read_token.rs"
       ],
       "require": {
-        "one four MiB read envelope also bounds the sealed recipe including its framing": "(?s)pub const READ_ENVELOPE_BYTES: usize = 4 \\* 1024 \\* 1024;.*?impl TokenPayload for AnswerRecipeToken \\{.*?const MAX_BYTES: usize = READ_ENVELOPE_BYTES - HEADER_BYTES - TAG_BYTES;"
+        "one four MiB read envelope also bounds the sealed recipe including its framing": "(?s)pub const READ_ENVELOPE_BYTES: usize = 4 \\* 1024 \\* 1024;.*?impl TokenPayload for AnswerRecipeToken \\{.*?const MAX_BYTES: usize = READ_ENVELOPE_BYTES - TOKEN_OVERHEAD;"
       }
     },
     {

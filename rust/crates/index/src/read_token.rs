@@ -1,15 +1,19 @@
 use std::marker::PhantomData;
 
-use aes_siv::{KeyInit, siv::Aes256Siv};
+use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
 
-const FORMAT: &[u8] = b"RTDBT\x03";
-const DERIVATION_CONTEXT: &[u8] = b"rtdb.v1/aes-siv-512/1";
-const HEADER_BYTES: usize = FORMAT.len() + 16 + 8 + 32;
-const TAG_BYTES: usize = 16;
+const LOCATOR_BYTES: usize = 16 + 8 + 32;
+const TOKEN_OVERHEAD: usize = LOCATOR_BYTES + Record::sealed_size(false, 0).unwrap();
+
+struct ReadTokenKey;
+
+impl KeySource for ReadTokenKey {
+    const DOMAIN: &'static str = "rtdb.read/token-key/v1";
+}
 
 /// Byte budget for a typed read request or the sealed answer recipes replayed by a Submit.
 pub const READ_ENVELOPE_BYTES: usize = 4 * 1024 * 1024;
@@ -18,7 +22,7 @@ pub trait TokenPayload {
     const PURPOSE: &'static str;
     const MAX_BYTES: usize;
     /// The largest token including its wire envelope.
-    const MAX_SEALED_BYTES: usize = Self::MAX_BYTES + HEADER_BYTES + TAG_BYTES;
+    const MAX_SEALED_BYTES: usize = Self::MAX_BYTES + TOKEN_OVERHEAD;
 
     fn invalid() -> Anomaly;
 }
@@ -51,7 +55,7 @@ pub struct AnswerRecipeToken;
 
 impl TokenPayload for AnswerRecipeToken {
     const PURPOSE: &'static str = "rtdb.read/answer-recipe/v1";
-    const MAX_BYTES: usize = READ_ENVELOPE_BYTES - HEADER_BYTES - TAG_BYTES;
+    const MAX_BYTES: usize = READ_ENVELOPE_BYTES - TOKEN_OVERHEAD;
 
     fn invalid() -> Anomaly { AnswerReadToken::invalid() }
 }
@@ -121,45 +125,48 @@ impl TokenSealer {
         if payload.len() > P::MAX_BYTES {
             return Err(P::invalid());
         }
-        let mut bytes = Vec::with_capacity(HEADER_BYTES + payload.len() + TAG_BYTES);
-        bytes.extend_from_slice(FORMAT);
+        let binding = self.binding::<P>(generation);
+        let sealed = Record::seal(&KeyMaterial::<ReadTokenKey>::copy_from(key), &binding, NonceMode::Derived, payload)
+            .map_err(|_| P::invalid())?;
+
+        let mut bytes = Vec::with_capacity(LOCATOR_BYTES + sealed.len());
         bytes.extend_from_slice(&self.database);
         bytes.extend_from_slice(&generation.to_be_bytes());
         bytes.extend_from_slice(&Sha256::digest(P::PURPOSE.as_bytes()));
-        let sealed = cipher(key).encrypt([bytes.as_slice(), P::PURPOSE.as_bytes()], payload).map_err(|_| P::invalid())?;
-        bytes.extend_from_slice(&sealed);
+        bytes.extend_from_slice(sealed.as_bytes());
         Ok(Sealed { bytes, payload: PhantomData })
     }
 
     pub fn generation<P: TokenPayload>(&self, bytes: &[u8]) -> Result<u64> {
-        let (header, encrypted) = bytes.split_at_checked(HEADER_BYTES).ok_or_else(P::invalid)?;
-        if !(TAG_BYTES..=P::MAX_BYTES.saturating_add(TAG_BYTES)).contains(&encrypted.len()) {
-            return Err(P::invalid());
-        }
-        let fields = header.strip_prefix(FORMAT).ok_or_else(P::invalid)?;
-        let (database, fields) = fields.split_first_chunk::<16>().ok_or_else(P::invalid)?;
-        let (generation, purpose) = fields.split_first_chunk::<8>().ok_or_else(P::invalid)?;
-        let expected_purpose: [u8; 32] = Sha256::digest(P::PURPOSE.as_bytes()).into();
-        if database != &self.database || purpose != expected_purpose {
-            return Err(P::invalid());
-        }
-        Ok(u64::from_be_bytes(*generation))
+        self.parts::<P>(bytes).map(|(generation, _)| generation)
     }
 
     pub fn open<P: TokenPayload>(&self, generation: u64, key: &[u8; 32], bytes: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
-        if self.generation::<P>(bytes)? != generation {
+        let (stored_generation, record) = self.parts::<P>(bytes)?;
+        if stored_generation != generation {
             return Err(P::invalid());
         }
-        let (header, encrypted) = bytes.split_at(HEADER_BYTES);
-        let plaintext = cipher(key).decrypt([header, P::PURPOSE.as_bytes()], encrypted).map_err(|_| P::invalid())?;
-        Ok(Zeroizing::new(plaintext))
+        Record::open_bytes(&KeyMaterial::<ReadTokenKey>::copy_from(key), &self.binding::<P>(generation), record)
+            .map_err(|_| P::invalid())
     }
-}
 
-fn cipher(key: &[u8; 32]) -> Aes256Siv {
-    let output = rtdb_crypto::symmetric::hkdf_sha256::<64>(DERIVATION_CONTEXT, key, &[DERIVATION_CONTEXT])
-        .expect("A 64-byte read-token key fits HKDF-SHA256");
-    Aes256Siv::new((&*output).into())
+    fn parts<'a, P: TokenPayload>(&self, bytes: &'a [u8]) -> Result<(u64, &'a [u8])> {
+        let (locator, record) = bytes.split_at_checked(LOCATOR_BYTES).ok_or_else(P::invalid)?;
+        let payload_size = Record::derived_payload_size(record).ok_or_else(P::invalid)?;
+        if payload_size > P::MAX_BYTES {
+            return Err(P::invalid());
+        }
+        let (database, fields) = locator.split_first_chunk::<16>().ok_or_else(P::invalid)?;
+        let (generation, purpose) = fields.split_first_chunk::<8>().ok_or_else(P::invalid)?;
+        if database != &self.database || purpose != Sha256::digest(P::PURPOSE.as_bytes()).as_slice() {
+            return Err(P::invalid());
+        }
+        Ok((u64::from_be_bytes(*generation), record))
+    }
+
+    fn binding<P: TokenPayload>(&self, generation: u64) -> Binding {
+        Binding::new(P::PURPOSE).with_part(&self.database).with_u64(generation)
+    }
 }
 
 #[cfg(test)]
@@ -190,12 +197,20 @@ mod tests {
         assert_eq!(sealer.open::<First>(3, &key, &bytes).unwrap().as_slice(), b"body");
         assert!(sealer.seal::<First>(3, &key, b"too long").is_err());
         assert!(sealer.open::<First>(4, &key, &bytes).is_err());
+        let mut changed_generation = bytes.clone();
+        changed_generation[16..24].copy_from_slice(&4_u64.to_be_bytes());
+        assert_eq!(sealer.generation::<First>(&changed_generation).unwrap(), 4);
+        assert!(sealer.open::<First>(4, &key, &changed_generation).is_err());
         assert!(sealer.open::<First>(3, &[5; 32], &bytes).is_err());
-        assert!(TokenSealer::new([6; 16]).open::<First>(3, &key, &bytes).is_err());
+        let other_database = TokenSealer::new([6; 16]);
+        assert!(other_database.open::<First>(3, &key, &bytes).is_err());
+        let mut moved = bytes.clone();
+        moved[..16].copy_from_slice(&[6; 16]);
+        assert!(other_database.open::<First>(3, &key, &moved).is_err());
         assert!(sealer.generation::<Second>(&bytes).is_err());
 
         let mut relabeled = bytes;
-        relabeled[HEADER_BYTES - 32..HEADER_BYTES].copy_from_slice(&Sha256::digest(Second::PURPOSE.as_bytes()));
+        relabeled[LOCATOR_BYTES - 32..LOCATOR_BYTES].copy_from_slice(&Sha256::digest(Second::PURPOSE.as_bytes()));
         assert!(sealer.open::<Second>(3, &key, &relabeled).is_err());
     }
 
@@ -205,10 +220,10 @@ mod tests {
             let sealed = sealer.seal::<P>(3, &[2; 32], b"body").unwrap().into_bytes();
             let purpose_digest: [u8; 32] = Sha256::digest(purpose.as_bytes()).into();
             let expected = [
-                b"RTDBT\x03".as_slice(),
-                &[1; 16],
+                [1; 16].as_slice(),
                 &3_u64.to_be_bytes(),
                 &purpose_digest,
+                b"RTDBR\x01\x00",
             ].concat();
             assert!(sealed.starts_with(&expected));
             sealed
@@ -224,17 +239,24 @@ mod tests {
     }
 
     #[test]
-    fn token_sealer_refuses_the_retired_purpose_byte_header() {
-        let mut old = b"RTDBT\x01".to_vec();
-        old.extend_from_slice(&[1; 16]);
-        old.extend_from_slice(&3_u64.to_be_bytes());
-        old.push(2);
-        old.extend_from_slice(&[0; 20]);
+    fn token_sealer_refuses_previous_formats_and_oversize_records_before_key_lookup() {
         let sealer = TokenSealer::new([1; 16]);
+        let key = [2; 32];
+        let bytes = sealer.seal::<First>(3, &key, b"body").unwrap().into_bytes();
+        assert_eq!(bytes.len(), First::MAX_SEALED_BYTES);
+        assert_eq!(sealer.generation::<First>(&bytes).unwrap(), 3);
+
+        let mut old = b"RTDBT\x03".to_vec();
+        old.extend_from_slice(&bytes[..LOCATOR_BYTES]);
+        old.extend_from_slice(&[0; 20]);
         assert!(sealer.generation::<First>(&old).is_err());
 
-        let mut wrong_format = sealer.seal::<First>(3, &[2; 32], b"body").unwrap().into_bytes();
-        wrong_format[FORMAT.len() - 1] = 1;
+        let mut oversized = bytes.clone();
+        oversized.push(0);
+        assert!(sealer.generation::<First>(&oversized).is_err());
+
+        let mut wrong_format = bytes;
+        wrong_format[LOCATOR_BYTES + b"RTDBR".len()] ^= 1;
         assert!(sealer.generation::<First>(&wrong_format).is_err());
     }
 }

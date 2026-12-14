@@ -47,7 +47,7 @@ fn deps_stay_within_the_kernel_dag() {
         ("rtdb-format", &["rtdb-budget", "rtdb-columnar", "rtdb-seal", "rtdb-value"][..]),
         ("rtdb-geometry", &["rtdb-value"][..]),
         ("rtdb-history", &["rtdb-value"][..]),
-        ("rtdb-index", &["rtdb-crypto", "rtdb-geometry", "rtdb-text", "rtdb-value"][..]),
+        ("rtdb-index", &["rtdb-crypto", "rtdb-geometry", "rtdb-seal", "rtdb-text", "rtdb-value"][..]),
         ("rtdb-keys", &["rtdb-blob", "rtdb-crypto", "rtdb-effects", "rtdb-index", "rtdb-reclaim", "rtdb-seal", "rtdb-value"][..]),
         ("rtdb-lineage", &[
             "rtdb-blob", "rtdb-budget", "rtdb-effects", "rtdb-format", "rtdb-keys", "rtdb-store", "rtdb-unit-store", "rtdb-value",
