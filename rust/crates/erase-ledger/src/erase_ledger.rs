@@ -416,14 +416,25 @@ pub async fn listed(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<Vec
 
 async fn retained_positions(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<(Option<u64>, Vec<u64>)> {
     let before = retirement::frontier(store, domain, issuer).await?;
-    let mut positions = stored_positions(store, domain, issuer).await?;
-    let after = retirement::frontier(store, domain, issuer).await?;
-    if before != after {
+    let retired = before.map(|record| record.through);
+    let positions = positions_above(store, domain, issuer, retired).await?;
+    require_frontier(store, domain, issuer, before).await?;
+    Ok((retired, positions))
+}
+
+async fn require_frontier(
+    store: &UnitStore, domain: &str, issuer: Uuid, before: Option<retirement::Retirement>,
+) -> Result<()> {
+    if retirement::frontier(store, domain, issuer).await? != before {
         return Err(retirement::erase_retired());
     }
-    let retired = after.map(|record| record.through);
+    Ok(())
+}
+
+async fn positions_above(store: &UnitStore, domain: &str, issuer: Uuid, retired: Option<u64>) -> Result<Vec<u64>> {
+    let mut positions = stored_positions(store, domain, issuer).await?;
     positions.retain(|position| Some(*position) > retired);
-    Ok((retired, positions))
+    Ok(positions)
 }
 
 fn committed_prefix(mut positions: Vec<u64>, issuer: Uuid, through: u64, retired: Option<u64>) -> Result<Vec<u64>> {
@@ -469,13 +480,29 @@ async fn publish_entry_keys(
 pub async fn resolution(store: &UnitStore, domain: &str, member: Uuid, issuer: Uuid, position: u64) -> Result<Option<u64>> {
     retirement::require_entry(store, domain, issuer, position).await?;
     let erase = (*issuer.as_bytes(), position);
-    for at in listed(store, domain, member).await? {
-        if entry(store, domain, member, at).await?.resolves.contains(&erase) {
-            return Ok(Some(at));
+    let before = retirement::frontier(store, domain, member).await?;
+    let resolved = async {
+        for at in positions_above(store, domain, member, before.map(|record| record.through)).await? {
+            if open_entry(store, domain, member, at).await?.resolves.contains(&erase) {
+                return Ok(Some(at));
+            }
         }
-    }
+        Ok(None)
+    }.await;
+    // The head fences the ordered scan and every entry it opened, even when a read failed.
+    require_frontier(store, domain, member, before).await?;
     retirement::require_entry(store, domain, issuer, position).await?;
-    Ok(None)
+    resolved
+}
+
+fn decode_entry(bytes: &[u8]) -> Result<Entry> {
+    ciborium::from_reader(bytes).map_err(corrupt)
+}
+
+/// Opens an entry for a scan whose caller fences retirement across the whole read.
+async fn open_entry(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<Entry> {
+    let bytes = store.read_object(&entry_key(domain, issuer, position)?, ObjectRead::Whole).await?;
+    decode_entry(&bytes)
 }
 
 /// `issuer`'s entry at `position`, where it is written yet.
@@ -484,7 +511,7 @@ pub async fn written_entry(store: &UnitStore, domain: &str, issuer: Uuid, positi
     let read = store.read_object(&entry_key(domain, issuer, position)?, ObjectRead::Whole).await;
     retirement::require_entry(store, domain, issuer, position).await?;
     match read {
-        Ok(bytes) => ciborium::from_reader(bytes.as_ref()).map(Some).map_err(corrupt),
+        Ok(bytes) => decode_entry(&bytes).map(Some),
         Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
     }
@@ -492,9 +519,7 @@ pub async fn written_entry(store: &UnitStore, domain: &str, issuer: Uuid, positi
 
 /// One page of an entry's subjects, each with its erase's event ordinal, and its exact versions.
 async fn page(store: &UnitStore, domain: &str, issuer: Uuid, position: u64, table: usize, page: u32) -> Result<PageSubjects> {
-    let read = store.read_object(&page_key(domain, issuer, position, table, page)?, ObjectRead::Whole).await;
-    retirement::require_entry(store, domain, issuer, position).await?;
-    let bytes = read?;
+    let bytes = store.read_object(&page_key(domain, issuer, position, table, page)?, ObjectRead::Whole).await?;
     let Page { subjects, versions } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
     Ok((
         subjects.into_iter().map(|(iid, ordinal)| (Iid(iid), ordinal)).collect(),
@@ -505,7 +530,15 @@ async fn page(store: &UnitStore, domain: &str, issuer: Uuid, position: u64, tabl
 /// Every subject of `issuer`'s erase at `position`, with its admission time: the iids its entry names, each with its
 /// erase's ordinal.
 pub async fn subjects(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<(Entry, ErasedSubjects)> {
-    let entry = entry(store, domain, issuer, position).await?;
+    retirement::require_entry(store, domain, issuer, position).await?;
+    let read = open_subjects(store, domain, issuer, position).await;
+    retirement::require_entry(store, domain, issuer, position).await?;
+    read
+}
+
+/// Opens an entry and its pages for a scan whose caller fences retirement across the whole read.
+async fn open_subjects(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<(Entry, ErasedSubjects)> {
+    let entry = open_entry(store, domain, issuer, position).await?;
     let mut tables: BTreeMap<TableRef, BTreeMap<Iid, u64>> = BTreeMap::new();
     let mut versions: BTreeMap<TableRef, BTreeMap<Iid, BTreeSet<EraseMark>>> = BTreeMap::new();
     for (index, (table, pages)) in entry.tables.iter().enumerate() {
@@ -807,11 +840,11 @@ impl ExactMasking for ExactMaskWitness {
 
 #[derive(Debug, Default)]
 struct LedgerCache {
-    ledgers: BTreeMap<Uuid, CapturedLedger>,
+    ledgers: BTreeMap<Uuid, Arc<CapturedLedger>>,
     current: Option<Arc<LineageErasures>>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct CapturedLedger {
     positions: Vec<u64>,
     retired: Option<u64>,
@@ -953,16 +986,16 @@ impl ErasureReader {
         Ok(false)
     }
 
-    /// Re-reads the ledgers of `chain`, the database and every database whose erase reaches it, every entry of each
-    /// whether it was issued before or after the fork.
+    /// Refreshes the ledgers of `chain`, the database and every database whose erase reaches it.
+    /// Reads only the suffix of a cached ledger while its retirement frontier is unchanged.
     /// Refuses `Overloaded{erase}`, keeping the erasures it last held, once the chain's erased iids cost more than
     /// `limit` bytes.
     /// With masking marks configured, a ledger is listed only once its database's masking mark is past what was last
     /// read of it: `own`'s mark read afresh, each other database's as `ancestors` says.
     pub async fn refresh(&self, chain: &[Uuid], limit: u64, ancestors: AncestorMarks) -> Result<Arc<LineageErasures>> {
-        let cached_frontiers: BTreeMap<Uuid, (Option<u64>, Option<u64>)> = {
+        let captured = {
             let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            cache.ledgers.iter().map(|(db, ledger)| (*db, (ledger.newest(), ledger.retired))).collect()
+            cache.ledgers.clone()
         };
         let mut masked = BTreeMap::new();
         if let Some(marks) = &self.marks {
@@ -979,31 +1012,50 @@ impl ErasureReader {
         let domain = self.domain.as_str();
         let mut read = BTreeMap::new();
         for db in chain {
-            let cached = cached_frontiers.get(db).copied();
-            let retired = retirement::frontier(store, domain, *db).await?.map(|record| record.through);
+            let before = retirement::frontier(store, domain, *db).await?;
+            let retired = before.map(|record| record.through);
+            let cached = captured.get(db).filter(|ledger| ledger.retired == retired);
             if let Some(mark) = masked.get(db)
-                && cached.is_some_and(|(newest, old_retired)| mark.erase.max(retired) <= newest && retired == old_retired)
+                && cached.is_some_and(|ledger| mark.erase.max(retired) <= ledger.newest())
             {
                 continue;
             }
-            let (retired, positions) = retained_positions(store, domain, *db).await?;
-            let positions = match masked.get(db) {
-                Some(MaskingMark { erase: Some(through) }) => committed_prefix(positions, *db, (*through).max(retired.unwrap_or(0)), retired)?,
-                Some(_) => Vec::new(),
-                None => positions,
-            };
-            let newest = positions.last().copied().max(retired);
-            if cached == Some((newest, retired)) { continue; }
-            let mut erased = LineageErasures::default();
-            if retired.is_some() {
-                erased.close_generations(&retirement::generations(store, domain, *db).await?);
+            let advance = async {
+                let positions = positions_above(store, domain, *db, retired).await?;
+                let positions = match masked.get(db) {
+                    Some(MaskingMark { erase: Some(through) }) => committed_prefix(positions, *db, (*through).max(retired.unwrap_or(0)), retired)?,
+                    Some(_) => Vec::new(),
+                    None => positions,
+                };
+                let newest = positions.last().copied().max(retired);
+                if cached.is_some_and(|ledger| newest <= ledger.newest()) {
+                    return Ok(None);
+                }
+                let (mut ledger, suffix) = match cached {
+                    Some(ledger) => {
+                        let start = positions.partition_point(|position| Some(*position) <= ledger.newest());
+                        (ledger.as_ref().clone(), &positions[start..])
+                    }
+                    None => {
+                        let mut masks = LineageErasures::default();
+                        if retired.is_some() {
+                            masks.close_generations(&retirement::generations(store, domain, *db).await?);
+                        }
+                        (CapturedLedger { positions: Vec::new(), retired, masks }, positions.as_slice())
+                    }
+                };
+                for &position in suffix {
+                    let (entry, subjects) = open_subjects(store, domain, *db, position).await?;
+                    entry.read_into(store, domain, &mut ledger.masks, *db, position, &subjects, limit).await?;
+                    within(ledger.masks.subjects(), limit)?;
+                }
+                ledger.positions.extend_from_slice(suffix);
+                Ok::<_, Anomaly>(Some(Arc::new(ledger)))
+            }.await;
+            require_frontier(store, domain, *db, before).await?;
+            if let Some(ledger) = advance? {
+                read.insert(*db, ledger);
             }
-            for &position in &positions {
-                let (entry, subjects) = subjects(store, domain, *db, position).await?;
-                entry.read_into(store, domain, &mut erased, *db, position, &subjects, limit).await?;
-                within(erased.subjects(), limit)?;
-            }
-            read.insert(*db, CapturedLedger { positions, retired, masks: erased });
         }
         // Nothing changes until every ledger is read and the whole fits, so that `mark` never names an entry whose
         // erases `current` does not hold.
@@ -1013,11 +1065,11 @@ impl ErasureReader {
                 && (ledger.newest(), ledger.retired) != (current.newest(), current.retired)
         }));
         let dropped = cache.ledgers.keys().any(|db| !chain.contains(db));
+        let held = |db: &Uuid| read.get(db).or_else(|| cache.ledgers.get(db)).map(|ledger| ledger.masks.subjects()).unwrap_or(0);
+        within(chain.iter().map(held).sum(), limit)?;
         if let Some(current) = &cache.current && read.is_empty() && !dropped {
             return Ok(Arc::clone(current));
         }
-        let held = |db: &Uuid| read.get(db).or_else(|| cache.ledgers.get(db)).map(|ledger| ledger.masks.subjects()).unwrap_or(0);
-        within(chain.iter().map(held).sum(), limit)?;
         cache.ledgers.retain(|db, _| chain.contains(db));
         cache.ledgers.extend(read);
         let mut merged = LineageErasures::default();
@@ -1467,6 +1519,60 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn refresh_opens_only_the_ledger_suffix_and_publishes_all_ledgers_together() {
+        let memory = rtdb_unit_store::memory::MemoryUnits::new();
+        let probe = rtdb_blob::probe::Probe::new();
+        let store = Arc::new(memory.reader(|leaf| probe.decorate(leaf)));
+        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+        let (parent, child) = (Uuid::from_u128(62), Uuid::from_u128(63));
+        let docs = TableRef::new("public", "docs");
+        let (first, second, third) = (Iid([1; 16]), Iid([2; 16]), Iid([3; 16]));
+        write(memory.writer(), "test", parent, 1, Timestamp(10), Timestamp(20), &[(docs.clone(), first, 0)],
+            &[], &[], &[], &[parent, child], None, EraseInflight::default()).await.unwrap();
+        marks.advance(parent, MaskingMark { erase: Some(1) }).await.unwrap();
+        let reader = ErasureReader::new(store, "test".into(), child, Some(marks.clone()));
+        let chain = [child, parent];
+        let initial = reader.refresh(&chain, u64::MAX, AncestorMarks::Fresh).await.unwrap();
+        let initial_mark = reader.mark();
+        let first_key = Raw::at(&entry_key("test", parent, 1).unwrap());
+        let first_page = Raw::at(&page_key("test", parent, 1, 0, 0).unwrap());
+        let entry_reads = probe.reads_under(&first_key);
+        let page_reads = probe.reads_under(&first_page);
+        assert!(entry_reads > 0 && page_reads > 0);
+
+        for (database, position, iid) in [(parent, 4, second), (child, 7, third)] {
+            write(memory.writer(), "test", database, position, Timestamp(20), Timestamp(30), &[(docs.clone(), iid, 0)],
+                &[], &[], &[], &[database], None, EraseInflight::default()).await.unwrap();
+            marks.advance(database, MaskingMark { erase: Some(position) }).await.unwrap();
+        }
+        let new_key = Raw::at(&entry_key("test", parent, 4).unwrap());
+        let new_page = Raw::at(&page_key("test", parent, 4, 0, 0).unwrap());
+        let parent_head = ObjectKey::new(format!("{}/lineage/{}/erase-retirement/test/head", rtdb_blob::REGISTER_SPACE_PREFIX, parent.simple())).unwrap();
+        let limit = 2 * initial.subjects() as u64 * SUBJECT_BYTES;
+        assert!(reader.refresh(&chain, limit, AncestorMarks::Fresh).await.is_err());
+        assert!(Arc::ptr_eq(&reader.current(), &initial));
+        assert_eq!(reader.mark(), initial_mark);
+
+        let (new_entry_reads, new_page_reads) = (probe.reads_under(&new_key), probe.reads_under(&new_page));
+        let head_reads = probe.reads_under(&parent_head);
+        let refreshed = reader.refresh(&chain, u64::MAX, AncestorMarks::Fresh).await.unwrap();
+        assert_eq!(reader.mark().newest(*parent.as_bytes()), Some(4));
+        assert_eq!(reader.mark().newest(*child.as_bytes()), Some(7));
+        for iid in [first, second, third] {
+            assert!(refreshed.erases(&docs, iid, Timestamp(10), 0, 0));
+        }
+        assert_eq!(probe.reads_under(&first_key), entry_reads);
+        assert_eq!(probe.reads_under(&first_page), page_reads);
+        assert!(probe.reads_under(&new_key) > new_entry_reads);
+        assert!(probe.reads_under(&new_page) > new_page_reads);
+        assert_eq!(probe.reads_under(&parent_head), head_reads + 2);
+
+        let steady = reader.refresh(&chain, u64::MAX, AncestorMarks::Fresh).await.unwrap();
+        assert!(Arc::ptr_eq(&refreshed, &steady));
+        assert_eq!(probe.reads_under(&parent_head), head_reads + 3);
+    }
+
+    #[tokio::test]
     async fn exact_mirror_masking_observes_an_ancestor_commit_during_a_mark_lease() {
         let store = rtdb_unit_store::memory::writer();
         let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
@@ -1721,5 +1827,25 @@ mod tests {
         let inherited = below.refresh(&[grandchild, member, root], limit, AncestorMarks::Fresh).await.unwrap();
         assert_eq!(inherited.unresolved().len(), 1, "a member's resolution is no resolution of its fork's own history");
         assert!(inherited.erases(&docs, Iid([5; 16]), version.time, version.version, version.ordinal), "the fork reads its parent's version as erased");
+    }
+
+    #[tokio::test]
+    async fn resolution_fences_the_ordered_scan_once_and_stops_at_the_first_match() {
+        let memory = rtdb_unit_store::memory::MemoryUnits::new();
+        let probe = rtdb_blob::probe::Probe::new();
+        let store = memory.reader(|leaf| probe.decorate(leaf));
+        let (issuer, member) = (Uuid::from_u128(93), Uuid::from_u128(94));
+        let erase = [(*issuer.as_bytes(), 3)];
+        for (at, resolves) in [(1, &[][..]), (4, &erase[..]), (7, &erase[..])] {
+            write(memory.writer(), "test", member, at, Timestamp(20), Timestamp(30), &[], &[], &[], resolves,
+                &[member], None, EraseInflight::default()).await.unwrap();
+        }
+        let head = ObjectKey::new(format!("{}/lineage/{}/erase-retirement/test/head", rtdb_blob::REGISTER_SPACE_PREFIX, member.simple())).unwrap();
+        assert_eq!(resolution(&store, "test", member, issuer, 3).await.unwrap(), Some(4));
+        assert_eq!(probe.reads_under(&head), 2);
+        for at in [1, 4] {
+            assert!(probe.reads_under(&Raw::at(&entry_key("test", member, at).unwrap())) > 0);
+        }
+        assert_eq!(probe.reads_under(&Raw::at(&entry_key("test", member, 7).unwrap())), 0);
     }
 }
