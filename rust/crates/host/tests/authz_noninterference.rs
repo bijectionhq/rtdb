@@ -176,10 +176,18 @@ impl World {
     async fn seed_main(&self, hidden: bool) {
         let mut writer = self.pg_client(OWNER, MAIN).await;
         apply(&mut writer, "CREATE TABLE visible_rows (_id BIGINT, body TEXT, divisor BIGINT)").await;
-        apply(&mut writer, "CREATE TABLE governed_rows (_id BIGINT, label BYTEA, body TEXT, divisor BIGINT)").await;
         apply(&mut writer, "INSERT INTO visible_rows (_id, body, divisor) VALUES (1, 'visible report', 2)").await;
-        apply(&mut writer, "CREATE SEARCH INDEX by_body ON governed_rows (body)").await;
 
+        // Native declares the required label and keeps the schema identical in both worlds.
+        use arrow_schema::{DataType, Field, Schema};
+        let schema = Schema::new(vec![
+            Field::new("_id", DataType::Int64, false),
+            Field::new("label", DataType::Binary, false),
+            Field::new("body", DataType::Utf8, true),
+            Field::new("divisor", DataType::Int64, true),
+            Field::new("hidden_only", DataType::Utf8, true),
+        ]);
+        let arrow_schema_ipc = rtdb_format::ipc::write_schema_message(&schema).unwrap();
         let mut rows = vec![protected_row(1, b"private-a", "one report", 1, None)];
         if hidden {
             rows.push(protected_row(2, b"private-b", "report report report", 0, Some("hidden_only")));
@@ -192,6 +200,12 @@ impl World {
                     database: MAIN.into(),
                     key: vec![3; 16],
                     ops: vec![
+                        native::Op {
+                            op: Some(native::op::Op::Declare(native::Declare {
+                                table: format!("public.{GOVERNED}"),
+                                change: Some(native::declare::Change::Schema(native::Schema { arrow_schema_ipc })),
+                            })),
+                        },
                         native::Op {
                             op: Some(native::op::Op::Declare(native::Declare {
                                 table: format!("public.{GOVERNED}"),
@@ -215,6 +229,7 @@ impl World {
             .unwrap()
             .into_inner();
         assert!(matches!(reply.outcome, Some(native::receipt::Outcome::Then(_))), "{reply:?}");
+        apply(&mut writer, "CREATE SEARCH INDEX by_body ON governed_rows (body)").await;
 
         self.seed_data(MAIN, OWNER, TYPED_PUBLIC, TypedVisibility::Public, false).await;
         self.seed_data(MAIN, OWNER, TYPED_GOVERNED, TypedVisibility::Label, hidden).await;
@@ -423,6 +438,7 @@ async fn apply(client: &mut PgClient, sql: &str) {
 fn protected_row(id: i64, label: &'static [u8], body: &str, divisor: i64, extra: Option<&str>) -> native::Row {
     let mut cells = HashMap::from([
         ("_id".into(), scalar(Arc::new(Int64Array::from(vec![id])))),
+        ("_valid_from".into(), scalar(Arc::new(Int64Array::from(vec![0])))),
         ("label".into(), scalar(Arc::new(BinaryArray::from_vec(vec![label])))),
         ("body".into(), scalar(Arc::new(StringArray::from(vec![body])))),
         ("divisor".into(), scalar(Arc::new(Int64Array::from(vec![divisor])))),
