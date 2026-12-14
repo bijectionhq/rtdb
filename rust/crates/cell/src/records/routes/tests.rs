@@ -412,6 +412,9 @@ async fn a_late_settler_never_applies_its_entry_over_a_later_state() {
     records.bind_name(&cell, &pool, "orders", db(1), RouteClaim::Claim).await.unwrap();
     let claimed = page(&records, &cell, &pool, RoutePosition::ORIGIN, 1).await.remove(0);
     let stamp = records.read_named_route(&cell, "orders").await.unwrap().unwrap().value.stamp();
+    records.drop_name(&pool, "orders", db(1)).await.unwrap();
+    let dropped = records.name(&pool, "orders").await.unwrap().unwrap();
+    records.forget_name(&pool, "orders", &dropped).await.unwrap();
     records.forget_route(&cell, &pool, db(1), stamp).await.unwrap();
     let gone = page(&records, &cell, &pool, RoutePosition(1), 1).await.remove(0);
 
