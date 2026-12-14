@@ -33,6 +33,29 @@ pub const SCRATCH_BLOCK_OVERHEAD: u64 = SINGLE_CHUNK_OVERHEAD;
 /// Exact on-disk byte length of one full sealed block.
 pub const SEALED_FULL_BLOCK_BYTES: u64 = SCRATCH_BLOCK_BYTES as u64 + SCRATCH_BLOCK_OVERHEAD;
 
+struct AbortBlocking<T>(tokio::task::JoinHandle<T>);
+
+impl<T> Drop for AbortBlocking<T> {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// Runs blocking scratch I/O off the async worker pool, aborting the task if the future is dropped.
+pub async fn offload_blocking<T: Send + 'static>(
+    work: impl FnOnce() -> RtdbResult<T> + Send + 'static,
+) -> std::result::Result<RtdbResult<T>, String> {
+    let mut task = AbortBlocking(tokio::task::spawn_blocking(work));
+    (&mut task.0).await.map_err(|error| error.to_string())
+}
+
+/// Drops a blocking scratch handle off the async worker pool when inside a Tokio runtime.
+pub fn drop_blocking<T: Send + 'static>(value: T) {
+    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+        runtime.spawn_blocking(move || drop(value));
+    }
+}
+
 /// Process-only ephemeral key source for scratch files.
 pub struct EphemeralScratchKey;
 

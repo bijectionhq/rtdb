@@ -1165,15 +1165,10 @@ fn sealed_spill_files_hold_no_readable_rows_and_replay_from_any_offset() {
     assert_eq!(memory.used_bytes(), 0);
 }
 
-struct AbortBlocking<T>(tokio::task::JoinHandle<T>);
-
-impl<T> Drop for AbortBlocking<T> {
-    fn drop(&mut self) { self.0.abort(); }
-}
-
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
-    let mut task = AbortBlocking(tokio::task::spawn_blocking(work));
-    (&mut task.0).await.map_err(|error| invalid(crate::errors::SPILL_IO, error))?
+    rtdb_scratch::offload_blocking(work)
+        .await
+        .map_err(|error| invalid(crate::errors::SPILL_IO, error))?
 }
 
 // The blocking task owns the cursor until the operation completes. Cancelling its caller retires
@@ -1228,9 +1223,7 @@ impl SpillWriter {
 impl Drop for SpillWriter {
     fn drop(&mut self) {
         if let Some(writer) = self.0.take() {
-            if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-                runtime.spawn_blocking(move || drop(writer));
-            }
+            rtdb_scratch::drop_blocking(writer);
         }
     }
 }

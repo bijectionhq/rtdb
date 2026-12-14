@@ -284,7 +284,7 @@
   "rtdb.fold.TxBatch": {
    "crate": "rtdb-fold-persisted",
    "type": "TxBatch",
-   "schema_id": "proto:56ef3f7999730835a32840216197c1a119c6b9d67c3582d85402c2e33b333c62",
+   "schema_id": "proto:ad87c60d6683ef39b8499ce4713598d85f635b5192889842b15701fab7fecd19",
    "proto_scope": "rtdb.fold.TxBatch"
   },
   "rtdb.format.ShardOperation": {
@@ -7317,11 +7317,6 @@
    "rtdb.fold.DefinedEntry",
    "rtdb.fold.DefinitionsSnapshot",
    "rtdb.fold.DroppedSketches",
-   "rtdb.fold.EdepCoverRegister",
-   "rtdb.fold.EdepCoverRegister.Increase",
-   "rtdb.fold.EdepCoverStamp",
-   "rtdb.fold.EdepCoverStamp.Entry",
-   "rtdb.fold.EdepCoverStamp.Floor",
    "rtdb.fold.EdepHeadRestore",
    "rtdb.fold.EmptyType",
    "rtdb.fold.EraseDeadlineEntry",
@@ -16332,6 +16327,16 @@
     "serde.variant Mutation::RaiseGenerationFloor"
    ],
    "reason": "Retire the explicit generation floor raise: the generation publication admits sealed puts and only exact purges raise a floor"
+  },
+  {
+   "names": [
+    "proto.message rtdb.fold.EdepCoverRegister",
+    "proto.message rtdb.fold.EdepCoverRegister.Increase",
+    "proto.message rtdb.fold.EdepCoverStamp",
+    "proto.message rtdb.fold.EdepCoverStamp.Entry",
+    "proto.message rtdb.fold.EdepCoverStamp.Floor"
+   ],
+   "reason": "Remove uncompiled orphaned fold-persisted/proto/edep_cover.proto"
   }
  ]
 }
