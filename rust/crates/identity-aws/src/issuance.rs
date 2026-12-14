@@ -510,4 +510,28 @@ mod tests {
         assert!(issued_task(&issuance, &caller("rtdb.cell-a.control")).await.is_ok());
     }
 
+    #[tokio::test]
+    async fn a_denied_account_read_answers_the_caller_a_definite_storage_denial_before_signing() {
+        struct Denied;
+
+        #[async_trait::async_trait]
+        impl CellAccountSource for Denied {
+            async fn current(&self, _: &AccountId) -> Result<Option<rtdb_value::cell_account::CellAccount>> {
+                Err(Anomaly::from(rtdb_blob::Error::PermissionDenied {
+                    key: "registers/rtdb/cell/cell-a/cell-admin/rtdb-identity/member-account/222233334444".into(),
+                    message: "AccessDenied".into(),
+                }))
+            }
+        }
+
+        let issuance = Issuance::new(AwsAttestation::new(AccountId::parse("111122223333").unwrap(), Arc::new(Denied), "cell-a"));
+        let ca = Ca(Default::default());
+        let arn = caller_in("222233334444", "rtdb.cell-a.m-222233334444-app.node");
+        let response = handle(&issuance, &ca, &event(&arn, &csr(&rcgen::KeyPair::generate().unwrap(), &[])),
+            rtdb_effects::WallTime::UNIX_EPOCH).await;
+        assert_eq!(response["statusCode"], 403);
+        assert_eq!(response["body"], r#"{"code":"rtdb.storage/permission-denied"}"#);
+        assert!(ca.0.into_inner().unwrap().is_empty());
+    }
+
 }

@@ -808,14 +808,14 @@ run "the_issuer_reads_home_membership_and_pool_domain_without_write_access" {
       one(aws_lambda_function.issuer[0].environment).variables.RTDB_ISSUER_STORAGE_DOMAIN == var.storage.domain &&
       alltrue([
         for grant in jsondecode(one(aws_iam_role_policy.issuer).policy).Statement :
-        alltrue([for action in flatten([grant.Action]) : contains(["s3:GetObject", "s3:ListBucket"], action)])
+        alltrue([for action in flatten([grant.Action]) : action == "s3:GetObject"])
         if anytrue([for action in flatten([grant.Action]) : startswith(action, "s3:")])
       ]) &&
-      alltrue([for sid in ["ReadMemberAccount", "ReadIssuerPoolDomain", "FindIssuerPoolDomain"] :
+      alltrue([for sid in ["ReadMemberAccount", "ReadIssuerPoolDomain"] :
         contains([for grant in jsondecode(one(aws_iam_role_policy.issuer).policy).Statement : grant.Sid], sid)
       ])
     )
-    error_message = "The Lambda bootstrap uses the home bucket through read-only grants for its admission records."
+    error_message = "The Lambda bootstrap point-reads its admission records in the home bucket and holds no list grant to infer their absence."
   }
 }
 

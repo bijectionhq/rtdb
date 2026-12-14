@@ -5404,6 +5404,21 @@ class ShellTests(unittest.TestCase):
                 "principal_org_id         = local.member_org\n  invoked_via_function_url = true",
                 "principal_org_id         = local.member_org\n  invoked_via_function_url = false",
             ),
+            (
+                "a denied issuer point read is the typed storage denial, never absence",
+                "return Err(Anomaly::from(rtdb_blob::Error::PermissionDenied { key: key.to_owned(), message: error.to_string() }));",
+                "return Ok(None);",
+            ),
+            (
+                "a denied issuer point read is the typed storage denial, never absence",
+                "return Err(Anomaly::from(rtdb_blob::Error::PermissionDenied { key: key.to_owned(), message: error.to_string() }));",
+                "return Err(unavailable(error));",
+            ),
+            (
+                "the issuer holds only point-read grants of its admission records and no list grant",
+                'Statement::allow(read.into(), vec!["s3:GetObject"], vec![access.resource()], None)',
+                'Statement::allow(read.into(), vec!["s3:GetObject", "s3:ListBucket"], vec![access.resource()], None)',
+            ),
         ):
             self.check_rejected_replacements("member-account-issuer", law, original, (mutant,))
 

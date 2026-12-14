@@ -290,10 +290,6 @@ fn the_issuer_can_read_cell_accounts_and_control_cannot_delete_them() {
     assert_eq!(scope.len(), 1);
     assert!(covers(&scope[0], &resource));
     assert!(!covers(&scope[0], &format!("{REGISTERS}/registers/rtdb/cell/c2/cell-admin/rtdb-identity/member-account/000011112222")));
-    let list = statement(&issuer, "FindMemberAccount");
-    assert_eq!(strings(&list["Action"]), ["s3:ListBucket"]);
-    let bucket_prefix = format!("{REGISTERS}/");
-    assert_eq!(list["Condition"]["StringLike"]["s3:prefix"], json!([scope[0].strip_prefix(bucket_prefix.as_str()).unwrap()]));
 
     let bucket = section(None, "bucket");
     let writes = statement(&bucket, "DenyForeignMemberAccountWrites");
@@ -309,23 +305,26 @@ fn the_issuer_can_read_cell_accounts_and_control_cannot_delete_them() {
 }
 
 #[test]
-fn the_issuer_can_only_read_and_confirm_absence_of_pool_domain_records() {
+fn the_issuer_can_only_point_read_pool_domain_records() {
     use rtdb_issuer_records::PoolDomainRecord;
 
     let issuer = section(None, "issuer");
     let read = statement(&issuer, "ReadIssuerPoolDomain");
-    let list = statement(&issuer, "FindIssuerPoolDomain");
     assert_eq!(strings(&read["Action"]), ["s3:GetObject"]);
-    assert_eq!(strings(&list["Action"]), ["s3:ListBucket"]);
     let [resource] = <[String; 1]>::try_from(strings(&read["Resource"])).unwrap();
-    let bucket_prefix = format!("{REGISTERS}/");
-    let prefix = resource.strip_prefix(bucket_prefix.as_str()).unwrap();
-    assert_eq!(list["Condition"]["StringLike"]["s3:prefix"], json!([prefix]));
     let key = PoolDomainRecord::key("p1").unwrap();
     assert!(covers(&resource, &format!("{REGISTERS}/registers/{key}")));
     assert!(!covers(&resource, &format!("{REGISTERS}/registers/{key}-other")));
+}
+
+#[test]
+fn the_issuer_holds_no_list_grant_to_infer_a_records_absence() {
+    let issuer = section(None, "issuer");
+    assert_eq!(issuer.iter().map(|statement| statement["Sid"].as_str().unwrap()).collect::<Vec<_>>(),
+        ["ReadMemberAccount", "ReadIssuerPoolDomain"]);
     for statement in issuer {
-        assert!(strings(&statement["Action"]).iter().all(|action| action == "s3:GetObject" || action == "s3:ListBucket"));
+        assert_eq!(strings(&statement["Action"]), ["s3:GetObject"], "{statement}");
+        assert!(statement.get("Condition").is_none(), "{statement}");
     }
 }
 

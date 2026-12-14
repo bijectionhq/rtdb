@@ -810,6 +810,8 @@ Each issue or renewal of a data-pool certificate also reads that pool's create-o
 The [trust subsystem](trust.md) defines the signed domain name and the refusal on disagreement with the deployment.
 Membership performs constant work for each account edit or issuance and has no whole-cell materialization or restart dependency.
 An unreadable member record fails admission closed.
+The issuer never infers a record's absence: a storage 403 on its point read is the typed `rtdb.storage/permission-denied` denial, never retried, which the function URL answers 403 with that code instead of a retryable 503.
+Absence is decided only by Control's create-only writes of the records it provisions; the issuer's role holds `s3:GetObject` on those families and no `s3:ListBucket`, so an unprovisioned record refuses as a denial.
 The cell CA and issuer, the control identity and the KMS administration authority stay in home.
 
 ## Reservation limits

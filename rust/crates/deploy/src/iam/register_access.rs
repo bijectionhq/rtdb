@@ -60,15 +60,15 @@ pub(super) fn break_glass() -> Vec<Statement> {
     )]
 }
 
+/// The issuer's point reads of Control's provisioned admission records. It holds no list grant: a denied read is a
+/// definite storage denial, never confirmed absent by listing.
 pub(super) fn issuer() -> Vec<Statement> {
     [
-        (&ACCOUNT, "ReadMemberAccount", "FindMemberAccount"),
-        (&POOL_BINDING, "ReadIssuerPoolDomain", "FindIssuerPoolDomain"),
-    ].into_iter().flat_map(|(access, read, list)| [
-        Statement::allow(read.into(), vec!["s3:GetObject"], vec![access.resource()], None),
-        Statement::allow(list.into(), vec!["s3:ListBucket"], vec![Resource::Bucket],
-            Some(Condition::Prefixes(vec![access.resource()]))),
-    ]).collect()
+        (&ACCOUNT, "ReadMemberAccount"),
+        (&POOL_BINDING, "ReadIssuerPoolDomain"),
+    ].into_iter().map(|(access, read)| {
+        Statement::allow(read.into(), vec!["s3:GetObject"], vec![access.resource()], None)
+    }).collect()
 }
 
 pub(super) fn bucket_denials() -> Vec<Statement> {
