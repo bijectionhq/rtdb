@@ -7176,16 +7176,14 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun: `cargo test --locked -p rtdb-value --lib a_matching_identity_under_another_family_is_refused_before_the_schema_check` and `cargo test --locked -p rtdb-fold-persisted --lib a_cursorless_history_pin_requires_its_exact_current_descriptor`.
 - The named-pin replacement requirement still needs the witness-selected replacement qualification, including a signed pin held at the old exact cut and an unresolved original opening that blocks activation.
-## PC-D17 Wave 4 · indivisible typed row delivery
+## PC-D17 Wave 4 · indivisible row and Cell deliveries
 
 - Round 3 oversized-item regressions are written and unrun. Run `cargo test --locked -p rtdb-adapter-protocol --lib positioned_page_counts_a_fragmented_before_and_put_projection_once_at_byte_equality`, `cargo test --locked -p rtdb-adapter-protocol --lib hosted_changes_bound_count_and_bytes_inside_one_commit`, `cargo test --locked -p rtdb-adapter-server --lib positioned_change_reply_checks_delivery_count_and_shared_image_bytes`, and `cargo test --locked -p rtdb-adapter-cell --lib oversized_first_cell_change_is_alone_or_refused_at_its_keeper_position`.
 - Qualify exact-framed Data Changes with and without seals, unary PoolWatch, PoolHeadReplay and both WatchSession commands with an oversized first item and a following item.
 - Run the written change-feed and pool-feed packing and definite-refusal source mutations in qualification.
 - The new positioned refusal payloads are included in the unrun `cargo test --locked -p rtdb-adapter-protocol --lib every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_status`.
 
-- Written and unrun: `cargo test --locked -p rtdb-adapter-server --lib positioned_page_counts_a_fragmented_before_and_put_projection_once_at_byte_equality`.
-- Written and unrun: `cargo test --locked -p rtdb-adapter-server --lib positioned_change_reply_checks_delivery_count_and_shared_image_bytes`.
-- Rerun `cargo test --locked -p rtdb-adapter-server --lib hosted_changes_bound_count_and_bytes_inside_one_commit` and qualify the updated `test_hosted_change_pages_check_fragment_limits_and_same_commit_progress` source controls.
+- Qualify the updated `test_hosted_change_pages_check_fragment_limits_and_same_commit_progress` source controls.
 
 ## Erase B Wave 3 · operator declaration entry
 
@@ -7209,19 +7207,22 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib cancellation_releases_a_pending_keeper_page_read`.
 - Qualify cancellation during route discovery, Keeper page reads and expiry repair, and rerun the source controls for cancellation precedence and the held-wait resumption behavior.
 
-## PC-D17 Wave 4 · stationary keeper page
+## PC-D17 Wave 4 · keeper rollover and keyed Repartition
 
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib sampled_keeper_split_or_merge_without_rollover_evidence_keeps_the_gap` and `cargo test --locked -p rtdb-row-deadlines --lib a_keyed_feed_guard_requires_resampling_after_a_repartition_split_or_merge`.
 - Qualify the adapter projection to `PoolHeadReplayHistoryLoss` over the authorized intersection, and the keyed Data interest refusal before releasing an old-layout page.
 
+## PC-D17 Wave 4 · stationary keeper page
+
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib examined_keeper_page_with_an_unchanged_cursor_refuses_once`.
 - Qualify the source control that rejects publishing examined-but-stationary work as More.
+
 ## PC-D17 Wave 4 · ordered cursor pin
 
 - Extended and unrun after the SHARD round 3 ruling. Run `cargo test --locked -p rtdb-writer --lib a_cursor_pin_clamps_retention_at_its_acknowledged_commit_after_reseat` for retries below and at the raised floor, unchanged keeper position and fixed deadline, and lapse of both retries.
 
-- Updated and unrun: `cargo test --locked -p rtdb-writer --lib a_cursor_pin_clamps_retention_at_its_acknowledged_commit_after_reseat`.
 - Qualify the `change-feed` source controls for refusing above-head acknowledgements and settling older eligible acknowledgements without a record after an intervening forward acknowledgement.
+
 ## PC-D5 Wave 4 · catalog file section references
 
 - Extended and unrun: `cargo test --locked -p rtdb-maintenance --lib a_sidecar_publishes_all_runs_once_and_clears_the_file_failure` checks both advertised runs, wrong-projection and wrong-generation decoys, and equality at the generation boundary.
