@@ -589,7 +589,7 @@ mod tests {
     use super::*;
     use rtdb_blob::key::ObjectKey;
     use rtdb_fold_persisted::cow_tree::PackedPageStore;
-    use rtdb_value::{cell::Cell, coord::LogId};
+    use rtdb_value::{cell::Cell, coord::{DatabaseId, LogId}};
 
     fn with_staging(root: &StagingRoot) -> DbHead {
         let edit = StagingRootEdit::new(StagingRoot::EMPTY, root.clone());
@@ -603,7 +603,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let directory = Directory::new(&pages, &memory);
         let releases = [1u8, 2, 3, 4].map(|position| {
-            let id = PublicationId { database: LogId([1; 16]), principal: [1; 32], key: vec![position; 16] };
+            let id = PublicationId { database: LogId::of(DatabaseId([1; 16])), principal: [1; 32], key: vec![position; 16] };
             let key = publication::receipt_key(&id.principal, &id.key);
             let release = release_fact([position; 32], 10, u64::from(position),
                 Timestamp(i64::from(position) * 10), StagingDisposition::Abandoned).unwrap();
