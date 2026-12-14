@@ -197,6 +197,6 @@ fn resume_outcome(completed: &CompletedResume) -> LifecycleOutcome {
     }
 }
 
-fn resume_unsettled() -> Anomaly {
+pub(super) fn resume_unsettled() -> Anomaly {
     Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, "The original Resume successor has not been confirmed")
 }

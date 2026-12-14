@@ -6,6 +6,7 @@ use tokio::sync::Notify;
 use uuid::Uuid;
 
 use super::*;
+use super::suspension::resume_unsettled;
 use crate::due::DuePurpose;
 use crate::lifecycle::desk::{DropScope, IdClaim, LifecycleAct};
 use crate::records::{DatabaseClass, ForkDiscard, ForkDisposition, MoveAdmission, MoveReservation, Relocation, RouteClaim, RouteGeneration};
@@ -536,8 +537,9 @@ async fn suspend_releases_tenancy_once_park_lands_even_if_exact_report_or_hygien
     let id = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"park-report-fail".to_vec() };
     let err = acts.suspend(db, id, DueSet::empty()).await.unwrap_err();
     assert_eq!(err.category(), AnomalyCategory::Unavailable);
-    assert!(tenancy.is_released(), "tenancy must be released once park seal lands");
+    assert!(matches!(tenancy.state(), TenancyState::Released), "tenancy must be released once park seal lands");
     assert!(residency.held_databases().is_empty(), "suspended database must not remain held");
+    drop(tenancy);
     assert!(residency.get(db).is_none(), "released tenancy must be pruned from Residency");
     assert!(matches!(
         trace.standing.lock().2,
@@ -556,8 +558,9 @@ async fn suspend_releases_tenancy_once_park_lands_even_if_exact_report_or_hygien
     let id2 = SuspensionId { database_id: db2.0, writer_epoch: 4, retry_key: b"park-hygiene-fail".to_vec() };
     let err2 = acts.suspend(db2, id2, DueSet::empty()).await.unwrap_err();
     assert_eq!(err2.category(), AnomalyCategory::Unavailable);
-    assert!(tenancy2.is_released(), "tenancy must be released even if hygiene fails after park");
+    assert!(matches!(tenancy2.state(), TenancyState::Released), "tenancy must be released even if hygiene fails after park");
     assert!(residency.held_databases().is_empty());
+    drop(tenancy2);
     assert!(residency.get(db2).is_none());
     assert_eq!(*trace.events.lock(), vec!["cover:v5", "seal:v5", "exact:v5", "hygiene-failed"]);
 }
