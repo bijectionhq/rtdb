@@ -205,9 +205,8 @@ Wait for that zone to finish and advertise healthy keepers before refreshing the
 Keepers ship container output to `/ec2/<name>/logkeeper` in CloudWatch Logs and the host monitors the loopback metrics endpoint for container health.
 Auto Scaling gives each terminating instance a lifecycle interval in which the host enters Logkeeper drain and stops the container.
 Set `keepers.packages_prebaked` when the AMI already includes the host packages required by the fleet.
-The keeper instance role can list the cell's hint and storage-domain directory prefixes for bootstrap.
-Hosted bootstrap requires a missing-key `GetObject` in these scopes to return `NoSuchKey` (404) under the actual keeper role.
-If the provider returns 403, bootstrap must fail as a storage permission misconfiguration.
+Keepers create the empty directory head and the empty zone root using conditional writes before reading either.
+The keeper role lists only RTDB pool bindings.
 Keepers hold no keys and store ciphertext only.
 The keeper groups require private IPv6-enabled subnets in `serving_network.vpc_id`, in the home VPC at bootstrap or the shared member VPC after transit is configured.
 Each keeper listens on IPv6 TCP port 5448 and publishes its IPv6 endpoint in its `hints.advertise` list.

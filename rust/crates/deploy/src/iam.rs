@@ -311,7 +311,8 @@ fn role_statements(principal: Principal) -> Vec<Statement> {
         if let Some(reach) = grant.read {
             let resource = register_resource(RegisterNamespace::Class(class), reach, RegisterSelection::Descendants);
             let (actions, resources) = match class {
-                GrantClass::SelfOwned => (vec!["s3:GetObject", "s3:ListBucket"], vec![Resource::Bucket, resource]),
+                GrantClass::SelfOwned if !matches!(principal, Principal::Node | Principal::Follower) =>
+                    (vec!["s3:GetObject", "s3:ListBucket"], vec![Resource::Bucket, resource]),
                 _ => (vec!["s3:GetObject"], vec![resource]),
             };
             statements.push(Statement::allow(format!("{}{}Read", principal.sid(), class_sid(class)), actions, resources, None));
@@ -349,7 +350,7 @@ fn role_statements(principal: Principal) -> Vec<Statement> {
         prefixes.extend(listed_cell_classes.into_iter().map(|class| {
             register_resource(RegisterNamespace::Class(class), Reach::Scope, RegisterSelection::Descendants)
         }));
-        prefixes.extend([every(ScopeKind::Domain, Reach::Scope), Resource::Hints]);
+        prefixes.push(every(ScopeKind::Domain, Reach::Scope));
         statements.push(Statement::allow(
             format!("{}BucketList", principal.sid()), vec!["s3:ListBucket"], vec![Resource::Bucket],
             Some(Condition::Prefixes(prefixes)),

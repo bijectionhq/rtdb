@@ -46,8 +46,10 @@
 -- Read, Tail, held Tail, Replay, ReplayCursor and Routes preserve the keeper's typed refusal.
 -- The shipped cell passes every registered data pool to the keeper advance directory.
 -- The keeper role may read and conditionally write those pool directory prefixes.
--- In the hosted AWS deployment, keeper bootstrap requires missing objects in its granted hint and directory scopes to return S3 NoSuchKey (404).
--- An S3 403 is a permission misconfiguration refusal during bootstrap and supplies no evidence of an empty directory or missing hint.
+-- Keepers provision the epoch-zero directory head and the empty zone root by create-only writes.
+-- A denied store operation refuses definitively with its operation and object.
+-- Missing required register data is a permanent integrity failure.
+-- A client encountering an HTTP 403 while reading hints in an unprovisioned zone receives the typed storage denial.
 -- An owner-feed Malformed is a definite, non-retryable refusal of the request.
 -- A keeper's Malformed on quorum and segment paths counts as unavailable.
 -- Corrupted reports failed integrity checks on evidence, order, reply shape or the expiry floor.

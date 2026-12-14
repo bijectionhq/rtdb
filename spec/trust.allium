@@ -141,8 +141,8 @@ rule RetireTokenKeyGeneration {
 -- Renewal repeats the placement check, preserving the instance-derived node and its zone.
 -- Hosted keeper bootstrap and renewal sign the issuer URL request with IMDSv2 instance-profile credentials.
 -- The keeper role can invoke only its issuer function URL for issuance.
--- The hosted keeper role requires s3:ListBucket on its home registers bucket, conditioned on the cell's hint prefix and the exact configured pool directory prefixes.
--- Listing needs a matching prefix and establishes no RTDB authorization or credential issuance authority.
+-- The hosted keeper role may list only the RTDB pool bindings used to discover its configured pools.
+-- The keeper role reads and conditionally writes its hint and owner directory objects.
 -- A keeper installs a leaf only after verifying the cell chain, its own key and the complete node, cell, keeper pool and local AZ ID SAN set.
 -- Renewal verifies the persisted node and local AZ ID before replacing the certificate over the same key.
 -- At keeper transport startup, the certificate's storage domain must agree with the domain of the pool's key home.

@@ -437,6 +437,13 @@ fn logkeeper_heads_are_read_created_and_swapped_only_within_the_nodes_domain() {
     let follower_read = statement(&follower, "FollowerKeeperHeadsAndHints");
     assert_eq!(strings(&follower_read["Action"]), ["s3:GetObject"]);
     assert_eq!(strings(&follower_read["Resource"]), strings(&read["Resource"]));
+    for policy in [&node, &follower] {
+        for prefix in ["", "hint/c1/", "dir/c1/d1/"] {
+            let context = [("aws:SecureTransport", "true"), ("s3:prefix", prefix)];
+            assert!(!s3_allowed(policy, "s3:ListBucket", REGISTERS, &context), "{prefix}");
+        }
+        assert!(!s3_allowed(policy, "s3:ListBucket", REGISTERS, &[]));
+    }
 
     for (namespace, domain, expected) in [
         ("head", "d1", vec!["NodeKeeperHeadCreate", "NodeKeeperHeadSwap"]),
@@ -488,7 +495,7 @@ fn pool_members_read_the_control_roster_and_only_their_own_pool_self_owned_membe
     ] {
         let statements = section(Some("p1"), role);
         let read = statement(&statements, self_read);
-        assert_eq!(strings(&read["Action"]), ["s3:GetObject", "s3:ListBucket"]);
+        assert_eq!(strings(&read["Action"]), ["s3:GetObject"]);
         let resources = strings(&read["Resource"]);
         let own = format!("{REGISTERS}/registers/rtdb/pool/p1/self/rtdb-cell/member/n1");
         assert!(resources.iter().any(|resource| covers(resource, &own)));

@@ -69,9 +69,9 @@ An IAM document read-back establishes the installed configuration.
 The provider can still evaluate a subsequent request against an earlier revision.
 An operation denied under an independently confirmed grant is retryable `Unavailable` within the operation's existing bound.
 
-The keeper's instance role requires `s3:ListBucket` on the home registers bucket, conditioned on the cell's hint prefix and the exact configured pool directory prefixes.
-The installed deployment must yield `NoSuchKey` (404) for an absent object in those scopes under the actual keeper principal.
-Bootstrap treats a 403 as a storage permission misconfiguration and may initialize an empty directory only from a genuine missing-key observation.
+No keeper, node or follower role may list the hint or directory prefixes.
+Absence is never inferred from a read: keepers provision the epoch-zero directory head and each zone's hint root with create-only writes, and a missing key under these roles reads as a typed storage denial.
+A missing provisioned object is a permanent integrity failure, never an empty directory or zone.
 
 ## Compiler call-graph coverage
 

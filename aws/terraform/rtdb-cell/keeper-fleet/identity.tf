@@ -122,13 +122,6 @@ resource "aws_iam_role_policy" "keeper_registers" {
         Resource = "${local.registers_arn}/${local.keeper_directory_prefix}*"
       },
       {
-        Sid       = "KeeperBootstrapList"
-        Effect    = "Allow"
-        Action    = ["s3:ListBucket"]
-        Resource  = local.registers_arn
-        Condition = { StringLike = { "s3:prefix" = ["${local.keeper_prefix}*", "${local.keeper_directory_prefix}*"] } }
-      },
-      {
         Sid      = "FindKeeperPoolBindings"
         Effect   = "Allow"
         Action   = "s3:ListBucket"

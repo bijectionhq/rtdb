@@ -125,7 +125,7 @@ run "keeper_hints_and_directories_stay_in_the_cell_and_storage_domain" {
     condition = (
       aws_iam_role_policy.keeper_registers.role == aws_iam_role.keeper.name &&
       toset(jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement[*].Sid) ==
-      toset(["KeeperHints", "KeeperAdvanceDirectory", "KeeperBootstrapList", "FindKeeperPoolBindings", "ReadKeeperPoolBindings"]) &&
+      toset(["KeeperHints", "KeeperAdvanceDirectory", "FindKeeperPoolBindings", "ReadKeeperPoolBindings"]) &&
       one([for grant in jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement :
       grant.Resource if grant.Sid == "KeeperHints"]) == "arn:aws:s3:::cell.registers/hint/c1/*" &&
       one([for grant in jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement :
@@ -135,20 +135,6 @@ run "keeper_hints_and_directories_stay_in_the_cell_and_storage_domain" {
       length(aws_iam_role_policy.keeper_registers.policy) <= 10240
     )
     error_message = "The keeper role grants constant-size access to the cell's hints, domain directories and durable pool bindings."
-  }
-
-  assert {
-    condition = one([
-      for grant in jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement : grant
-      if grant.Sid == "KeeperBootstrapList"
-    ]) == jsondecode(jsonencode({
-      Sid       = "KeeperBootstrapList"
-      Effect    = "Allow"
-      Action    = ["s3:ListBucket"]
-      Resource  = "arn:aws:s3:::cell.registers"
-      Condition = { StringLike = { "s3:prefix" = ["hint/c1/*", "dir/c1/d1/*"] } }
-    }))
-    error_message = "Keeper bootstrap can list the cell's hints and only its owner-feed storage domain."
   }
 
   assert {
