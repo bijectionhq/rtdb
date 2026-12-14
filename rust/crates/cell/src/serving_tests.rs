@@ -19,6 +19,7 @@ async fn the_placed_handle_reports_the_writer_epoch_and_confirmed_basis() {
         Role::Writer(epoch) => epoch.0,
         Role::Follower => panic!("test writer was opened as a follower"),
     };
+    let expected_cut = writer.confirm_read().await.unwrap();
     let buffers = writer.buffers();
     let handle = DatabaseHandle::open(std::sync::Arc::new(writer));
     let files = handle.files();
@@ -28,7 +29,12 @@ async fn the_placed_handle_reports_the_writer_epoch_and_confirmed_basis() {
     assert!(matches!(handle.status(), AttachmentHealth::Writing { writer_epoch, .. } if writer_epoch == expected_epoch));
     let confirmed = handle.linearizable_head().await.unwrap();
     assert_eq!(confirmed.cut().basis.database_id(), *id.as_bytes());
-    assert_eq!(read_capture::resolve(&confirmed, &files, ReadSelector::latest()).await.unwrap(), confirmed.cut());
+    let latest = read_capture::resolve(&confirmed, &files, ReadSelector::latest()).await.unwrap();
+    assert_eq!(latest.basis.database_id(), *id.as_bytes());
+    assert_eq!(latest.basis.position(), expected_cut.position().0);
+    assert!(latest.basis > confirmed.cut().basis);
+    assert_eq!(latest.system_time, confirmed.cut().system_time);
+    assert_eq!(confirmed.read(latest, &[]).await.unwrap().tx_basis(), None);
 }
 
 #[tokio::test]
