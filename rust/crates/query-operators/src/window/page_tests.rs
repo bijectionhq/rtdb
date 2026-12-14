@@ -396,6 +396,59 @@ async fn later_nonempty_page_after_a_short_page_replays_the_same_keyed_stream() 
 }
 
 #[tokio::test]
+async fn late_window_inventory_refusal_reaches_replay_reservation_before_the_tail() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use rtdb_plan::{Expr, RelationNode};
+
+    struct PressuredInput {
+        pages: VecDeque<ColumnBatch>,
+        pulls: Arc<AtomicUsize>,
+        memory: Arc<MemoryBudget>,
+        _pressure: Option<Arc<MemoryReservation>>,
+    }
+
+    #[async_trait]
+    impl BatchCursor for PressuredInput {
+        async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
+            if self.pulls.fetch_add(1, Ordering::Relaxed) == 1 {
+                self._pressure = Some(self.memory.reserve(self.memory.available_bytes())?);
+            }
+            Ok(self.pages.pop_front())
+        }
+    }
+
+    let execution = execution(1);
+    let memory = &execution.context.memory;
+    let baseline = memory.used_bytes();
+    let schema = schema();
+    let order_by = vec![SortExpr { expr: schema.fields()[0].expression(), descending: false, nulls_first: false }];
+    let rows = [row(1, 10), row(2, 20), row(3, 30)];
+    let pages = rows.iter().map(|row| ColumnBatch::from_rows(std::slice::from_ref(row), memory).unwrap()).collect::<VecDeque<_>>();
+    let source = Arc::new(Relation::new(schema.clone(), RelationNode::Values {
+        rows: rows.into_iter().map(|row| row.into_iter().map(Expr::Literal).collect()).collect(),
+    }).unwrap());
+    let sorted = Arc::new(Relation::new(schema.clone(), RelationNode::Sort { input: source, order_by: order_by.clone() }).unwrap());
+    let runtime = EmittedRelation::derive(sorted, execution.expressions.parameters.types(), memory).unwrap();
+    let planned = rtdb_plan::WindowInputOrder::plan(runtime.physical(), &[], &order_by).unwrap();
+    let proof = InputOrder::from_plan(&planned, memory).unwrap();
+    assert!(pages.iter().all(|page| proof.admits(page)));
+    let pulls = Arc::new(AtomicUsize::new(0));
+    let input = PressuredInput { pages, pulls: Arc::clone(&pulls), memory: Arc::clone(memory), _pressure: None };
+    let mut cursor = BatchWindow::with_input_order(Box::new(input), schema, &[], order_by,
+        &expressions(&[WindowFunction::RowNumber]), false, execution.clone(), false, Some(proof)).unwrap();
+
+    let error = cursor.next_batch().await.err().expect("the replay reservation must refuse before ranks are emitted");
+    assert_eq!(error.code, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED);
+    let limit = memory.limit_bytes();
+    assert_eq!(error.message, Some(format!("Cannot reserve 256 bytes from budget {limit} with {limit} retained")));
+    assert!(cursor.next_batch().await.unwrap().is_none());
+    assert_eq!(pulls.load(Ordering::Relaxed), 2);
+    assert_eq!(execution.context.spill_peak_bytes(), 0);
+    drop((cursor, runtime));
+    assert_eq!(memory.used_bytes(), baseline);
+}
+
+#[tokio::test]
 async fn later_selected_window_key_checks_each_backing_layout_before_any_output() {
     use rtdb_columnar::{EXTENSION_NAME_KEY, gather_column_cells};
     use rtdb_plan::{WindowInputOrder, WindowKeyLayout};
