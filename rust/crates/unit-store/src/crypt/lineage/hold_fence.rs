@@ -739,6 +739,27 @@ pub async fn delete_lease(store: &UnitStore, family: Uuid, stream: Uuid) -> Resu
     crate::passthrough::delete_missing_ok(store, &lease_key(family, stream)?).await
 }
 
+/// Retires a dead family's slot after destroying its lineage secret.
+/// The caller has removed the last member and fenced new births.
+pub(in crate::crypt) async fn retire_slot(
+    store: &UnitStore, family: Uuid, destroy: impl std::future::Future<Output = Result<()>>,
+) -> Result<()> {
+    let slot = SlotRecord::read(store, family).await?;
+    let leases = Passthrough::register_entry(Register::Lineage, &format!("{}/hold-leases", family.simple()))?;
+    if slot.as_ref().is_some_and(|(slot, _)| !slot.instances.is_empty() || !slot.hold_queue.is_empty())
+        || !store.list_page(leases.key(), None, 1).await?.is_empty()
+    {
+        return Err(Anomaly::from_code(Kind::Busy(BusyKind::ErasureFenced).code(),
+            "The family fence cannot retire while an instance, waiter or lease remains"));
+    }
+    destroy.await?;
+    if let Some((_, tag)) = slot && !store.delete_tagged(&slot_key(family)?, &tag).await? {
+        return Err(Anomaly::from_code(rtdb_store::errors::CONTENDED,
+            "The family fence changed during retirement"));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -749,6 +770,36 @@ mod tests {
             identity: fence.identity(), added_at, phase: FencePhase::Arming, held: HeldUnits::Units(BTreeSet::new()),
             subtree: Vec::new(), coordinator: None, ticket: None,
         }
+    }
+
+    #[tokio::test]
+    async fn retirement_waits_for_every_hold_instance_waiter_and_lease() {
+        let store = crate::memory::units();
+        let family = Uuid::from_u128(1);
+        let stream = Uuid::from_u128(2);
+        let key = slot_key(family).unwrap();
+        let mut slot = SlotRecord { version: 3, gating_gen: 1, instances: vec![instance(1)], hold_queue: Vec::new() };
+        let tag = write_hold_record(&store, &key, None, SLOT_FORMAT, &slot).await.unwrap().unwrap();
+        let refuse = async || {
+            let destroy = async { panic!("a family with outstanding hold work cannot be destroyed") };
+            assert!(retire_slot(&store, family, destroy).await.unwrap_err().is(&Kind::Busy(BusyKind::ErasureFenced)));
+        };
+        refuse().await;
+
+        slot.instances.clear();
+        slot.hold_queue.push(HoldWaiter { issuer: family, party: HoldParty::Restore });
+        let tag = write_hold_record(&store, &key, Some(&tag), SLOT_FORMAT, &slot).await.unwrap().unwrap();
+        refuse().await;
+
+        slot.hold_queue.clear();
+        write_hold_record(&store, &key, Some(&tag), SLOT_FORMAT, &slot).await.unwrap().unwrap();
+        HoldLease { epoch: 1, seq: 1, state: HoldLeaseState::Ended { last: Lsn(0) } }
+            .write(&store, family, stream, None).await.unwrap().unwrap();
+        refuse().await;
+
+        delete_lease(&store, family, stream).await.unwrap();
+        retire_slot(&store, family, async { Ok(()) }).await.unwrap();
+        assert!(SlotRecord::read(&store, family).await.unwrap().is_none());
     }
 
     #[test]

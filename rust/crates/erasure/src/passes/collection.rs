@@ -1579,14 +1579,14 @@ impl Reclamation<'_> {
         refuse_owner_references(store, db_id).await?;
         let reference = lineage::incoming_birth_catalog(store, db_id).await?;
         let parent = tombstone.parent();
-        if parent.is_none() && lineage_secrets::is_founder(store, db_id).await? {
-            self.storage.families().destroy(db_id).await?;
-        }
+        let last_member = parent.is_none() && lineage_secrets::is_founder(store, db_id).await?;
         if let Some(parent) = parent {
             lineage::hold_disposing_child(store, parent, db_id).await?;
             lineage::forget_child(store, parent, db_id).await?;
         }
-        lineage_secrets::forget_birth(store, db_id).await?;
+        if !last_member {
+            lineage_secrets::forget_birth(store, db_id).await?;
+        }
         if let Some((owner, _)) = reference {
             lineage::release_birth_root(store, owner, db_id).await?;
         }
@@ -1638,6 +1638,11 @@ impl Reclamation<'_> {
             }
         }
         lineage::remove(store, db_id).await?;
+        if last_member {
+            // The founder birth record lets a retry find this step until the secret and slot are both gone.
+            self.storage.families().destroy_last_member(db_id).await?;
+            lineage_secrets::forget_birth(store, db_id).await?;
+        }
         if let Some(parent) = parent {
             collection.forget_left_child(parent, db_id).await?;
         } else {

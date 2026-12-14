@@ -105,6 +105,11 @@ impl KeyHomeLineageSecrets {
         self.0.keys.delete(LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))
     }
 
+    /// Destroys the family secret and retires the idle hold fence after the last member is removed.
+    pub async fn destroy_last_member(&self, founder: Uuid) -> Result<()> {
+        super::lineage::hold_fence::retire_slot(self.0.store.as_ref(), founder, self.destroy(founder)).await
+    }
+
     /// Checks for a key-home destruction of the entire lineage of `database`.
     pub async fn database_destroyed(&self, database: Uuid) -> Result<bool> {
         let Some(founder) = birth_founder(self.0.store.as_ref(), database).await? else { return Ok(false); };

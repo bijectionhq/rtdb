@@ -3169,17 +3169,12 @@ async fn listed(cell: &Cell, prefix: &str) -> Vec<rtdb_blob::key::ObjectKey> {
 async fn disposal_enrolls_the_terminal_segment_and_waits_for_its_key_lease() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let (writer, _, _) = flushed(&cell).await;
-    drop(writer);
+    let (mut writer, _, _) = flushed(&cell).await;
     let log = cell.logs.observer(DATABASE);
-    let current = log.head().await.unwrap();
-    let last = current.value.segment().unwrap().id;
-    let end = cell.committed(DATABASE).await;
-    let ended = log.seal(current.version, rtdb_log::terminal::drop_seal(end))
-        .await.unwrap().into_head();
-    let ended = rtdb_log::ended::LogEnded::checked(
-        DATABASE, rtdb_log::ended::EndWitness::Drop(&ended.value),
-    ).unwrap();
+    let last = log.head().await.unwrap().value.segment().unwrap().id;
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let ended = cell.end(DATABASE).await;
 
     let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE));
     let unused = log.sibling(Uuid::new_v4());
@@ -3412,7 +3407,8 @@ async fn root_the_successor(cell: &Cell) {
     let mut successor = cell.writer(CHILD, 1).await;
     successor.writes().transact(&put(3, 3, "successor")).await.unwrap();
     successor.forks().retained_root(None).await.unwrap();
-    successor.flush_writer().park().await.unwrap();
+    let parked = successor.seat_lifecycle().park_cold().await.unwrap();
+    successor.seat_lifecycle().seal_parked(parked).await.unwrap();
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
 }
 
