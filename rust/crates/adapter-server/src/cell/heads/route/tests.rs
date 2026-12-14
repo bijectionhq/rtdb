@@ -1918,7 +1918,7 @@ async fn heads_reads_the_awake_restorable_floor_from_one_register_version() {
     let (hot, writer) = log.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
     let writer = writer.unwrap();
     writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &9i64.to_be_bytes())]).unwrap().await.unwrap();
-    let seal = writer.committed_seal(Lsn(1)).unwrap();
+    let seal = fixture.log.seal_holding(writer.segment(), Lsn(1)).await.unwrap();
     let key = head_key(&address);
     let (old, _) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
     let raised = log.raise_restorable_floor(log.observe_head().await.unwrap(),
