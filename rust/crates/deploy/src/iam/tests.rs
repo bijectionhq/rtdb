@@ -280,11 +280,22 @@ fn the_issuer_can_only_read_and_confirm_absence_of_pool_domain_records() {
 }
 
 #[test]
-fn a_worker_writes_only_its_own_member_key() {
-    let worker = section(Some("p1"), "worker");
-    assert_eq!(worker.len(), 3, "{worker:?}");
-    let write = statement(&worker, "WorkerPoolSelfWrite");
-    assert_eq!(strings(&write["Resource"]), [format!("{REGISTERS}/registers/rtdb/pool/p1/self/*/${{aws:PrincipalTag/rtdb_node}}")]);
+fn a_worker_writes_membership_only_in_its_pool() {
+    let member = format!("{REGISTERS}/registers/rtdb/pool/p1/self/rtdb-cell/member/n1");
+    let other_pool = member.replace("/p1/", "/p2/");
+    let mut policy = section(Some("p1"), "worker");
+    assert_eq!(policy.len(), 4, "{policy:?}");
+    policy.extend(section(None, "bucket"));
+    let etag = [("s3:if-match", "observed"), ("aws:SecureTransport", "true")];
+    let create = [("s3:if-none-match", "*"), ("aws:SecureTransport", "true")];
+    let unconditional = [("aws:SecureTransport", "true")];
+    assert!(s3_allowed(&policy, "s3:PutObject", &member, &create));
+    assert!(s3_allowed(&policy, "s3:PutObject", &member, &etag));
+    assert!(s3_allowed(&policy, "s3:DeleteObject", &member, &etag));
+    assert!(!s3_allowed(&policy, "s3:PutObject", &member, &unconditional));
+    assert!(!s3_allowed(&policy, "s3:DeleteObject", &member, &unconditional));
+    assert!(!s3_allowed(&policy, "s3:DeleteObject", &member, &[("aws:SecureTransport", "true"), ("s3:if-match", "*")]));
+    assert!(!s3_allowed(&policy, "s3:PutObject", &other_pool, &create));
 }
 
 #[test]
@@ -504,7 +515,7 @@ fn each_roots_terraform_template_is_its_rendered_policy() {
 }
 
 #[test]
-fn a_follower_reads_what_a_node_reads_and_writes_only_its_own_member_record() {
+fn a_follower_reads_data_and_writes_only_membership_in_its_pool() {
     let follower = section(Some("p1"), "follower");
     let node = section(Some("p1"), "node");
     let reads = |statements: &[Value]| {
@@ -515,12 +526,13 @@ fn a_follower_reads_what_a_node_reads_and_writes_only_its_own_member_record() {
         reads.sort();
         reads
     };
-    assert_eq!(reads(&follower), reads(&node));
+    let node_data_grants = node.into_iter().filter(|statement| statement["Sid"] != "NodeCellTrustCreateRead").collect::<Vec<_>>();
+    assert_eq!(reads(&follower), reads(&node_data_grants));
     for statement in &follower {
         let writes = strings(&statement["Action"]).into_iter().filter(|action| matches!(action.as_str(), "s3:PutObject" | "s3:DeleteObject")).count();
         if writes > 0 {
-            assert_eq!(statement["Sid"], "FollowerPoolSelfWrite", "{statement}");
-            assert_eq!(strings(&statement["Resource"]), [format!("{REGISTERS}/registers/rtdb/pool/p1/self/*/${{aws:PrincipalTag/rtdb_node}}")]);
+            assert!(matches!(statement["Sid"].as_str(), Some("FollowerPoolSelfWrite" | "FollowerPoolSelfDelete")), "{statement}");
+            assert_eq!(strings(&statement["Resource"]), [format!("{REGISTERS}/registers/rtdb/pool/p1/self/*")]);
         }
     }
     assert_eq!(strings(&statement(&follower, "FollowerKeeperHeadsAndHints")["Action"]), ["s3:GetObject"]);
@@ -540,7 +552,7 @@ fn s3_decisions<'a>(
                             "Null" => actual.is_none().to_string() == *expected,
                             "StringEquals" | "Bool" => actual == Some(expected.as_str()),
                             "StringLike" | "ArnLike" => actual.is_some_and(|actual| covers(expected, actual)),
-                            "ArnNotEquals" => actual != Some(expected.as_str()),
+                            "ArnNotEquals" | "StringNotEquals" => actual != Some(expected.as_str()),
                             _ => panic!("unhandled IAM operator {operator}"),
                         })
                     })

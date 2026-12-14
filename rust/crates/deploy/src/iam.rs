@@ -32,7 +32,7 @@ mod tests;
 pub enum Principal {
     Node,
     Worker,
-    /// A read follower: it reads what a node reads and writes only its own member record.
+    /// A read follower: it reads what a node reads and writes membership only in its own pool.
     Follower,
     Ingress,
     Control,
@@ -104,8 +104,8 @@ pub enum Write {
     CreateOnly,
     /// Put and delete; the bucket policy refuses every unconditional put.
     Conditional,
-    /// Put and delete of the principal's own key only, confined by its `rtdb_node` principal tag.
-    OwnKey,
+    /// Put subject to the bucket policy and delete under an observed ETag.
+    Membership,
 }
 
 /// One principal's access to one grant class.
@@ -133,7 +133,7 @@ pub const fn grant(principal: Principal, class: GrantClass) -> Grant {
     use Principal::*;
     use Reach::*;
     match (principal, class) {
-        (Node | Follower | Worker, SelfOwned) => Grant::write(OwnPool, Write::OwnKey, OwnPool),
+        (Node | Follower | Worker, SelfOwned) => Grant::write(OwnPool, Write::Membership, OwnPool),
         (Node, PoolCreateOnly) => Grant::write(EveryPool, Write::CreateOnly, OwnPool),
         (Node, PoolMutable) => Grant::write(EveryPool, Write::Conditional, OwnPool),
         (Node, CellCreateOnly) => Grant::write(Scope, Write::CreateOnly, Scope),
@@ -154,8 +154,6 @@ pub const fn grant(principal: Principal, class: GrantClass) -> Grant {
     }
 }
 
-/// The IAM variable confining a principal to its own self-owned key.
-const OWN_KEY: &str = "${aws:PrincipalTag/rtdb_node}";
 const MEMBER_POOL: &str = "${aws:PrincipalTag/rtdb_pool}";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -171,7 +169,6 @@ enum RegisterSelection {
     Exact,
     Child(&'static str),
     Descendants,
-    OwnKey,
 }
 
 /// One managed register locator with the policy selection applied after binding its scope.
@@ -200,7 +197,6 @@ impl RegisterLocator {
             RegisterSelection::Exact => String::new(),
             RegisterSelection::Child(child) => format!("/{child}"),
             RegisterSelection::Descendants => "/*".into(),
-            RegisterSelection::OwnKey => format!("/*/{OWN_KEY}"),
         };
         let mount = managed_register_prefix();
         let before_scope = serialize_literal(&before_scope);
@@ -245,6 +241,8 @@ enum Condition {
     CreateOnly,
     /// The put swaps under an observed ETag: `s3:if-match` is present.
     CompareAndSwap,
+    /// A delete carrying a specific ETag.
+    TaggedDelete,
     /// The request is not over TLS.
     InsecureTransport,
     /// The put carries neither `If-None-Match` nor `If-Match`.
@@ -314,15 +312,19 @@ fn role_statements(principal: Principal) -> Vec<Statement> {
             statements.push(Statement::allow(format!("{}{}Read", principal.sid(), class_sid(class)), actions, resources, None));
         }
         if let Some((write, reach)) = grant.write {
-            let (actions, selection, condition) = match write {
-                Write::CreateOnly => (vec!["s3:PutObject"], RegisterSelection::Descendants, Some(Condition::CreateOnly)),
-                Write::Conditional => (vec!["s3:PutObject", "s3:DeleteObject"], RegisterSelection::Descendants, None),
-                Write::OwnKey => (vec!["s3:PutObject", "s3:DeleteObject"], RegisterSelection::OwnKey, None),
+            let resource = register_resource(RegisterNamespace::Class(class), reach, RegisterSelection::Descendants);
+            let sid = format!("{}{}", principal.sid(), class_sid(class));
+            let (actions, condition) = match write {
+                Write::CreateOnly => (vec!["s3:PutObject"], Some(Condition::CreateOnly)),
+                Write::Conditional => (vec!["s3:PutObject", "s3:DeleteObject"], None),
+                Write::Membership => {
+                    statements.push(Statement::allow(
+                        format!("{sid}Delete"), vec!["s3:DeleteObject"], vec![resource.clone()], Some(Condition::TaggedDelete),
+                    ));
+                    (vec!["s3:PutObject"], None)
+                }
             };
-            statements.push(Statement::allow(
-                format!("{}{}Write", principal.sid(), class_sid(class)), actions,
-                vec![register_resource(RegisterNamespace::Class(class), reach, selection)], condition,
-            ));
+            statements.push(Statement::allow(format!("{sid}Write"), actions, vec![resource], condition));
         }
     }
     statements.push(Statement::allow(
@@ -417,7 +419,7 @@ fn node_protected() -> Vec<Resource> {
     CLASSES.into_iter()
         .filter(|class| {
             let grant = grant(Principal::Node, *class);
-            grant.read.is_some() && !matches!(grant.write, Some((Write::Conditional | Write::OwnKey, _)))
+            grant.read.is_some() && !matches!(grant.write, Some((Write::Conditional | Write::Membership, _)))
         })
         .map(|class| {
             let reach = match class.scope_kind() { ScopeKind::Pool => Reach::EveryPool, ScopeKind::Cell | ScopeKind::Domain => Reach::Scope };
@@ -589,6 +591,7 @@ impl Condition {
         match self {
             Self::CreateOnly => json!({"StringEquals": {"s3:if-none-match": "*"}}),
             Self::CompareAndSwap => json!({"Null": {"s3:if-match": "false"}}),
+            Self::TaggedDelete => json!({"Null": {"s3:if-match": "false"}, "StringNotEquals": {"s3:if-match": "*"}}),
             Self::InsecureTransport => json!({"Bool": {"aws:SecureTransport": "false"}}),
             Self::Unconditional => json!({"Null": {"s3:if-none-match": "true", "s3:if-match": "true"}}),
             Self::NodeCompareAndSet => json!({"ArnLike": {"aws:PrincipalArn": facts.node_roles}, "Null": {"s3:if-match": "false"}}),
@@ -604,6 +607,7 @@ impl Condition {
         match self {
             Self::CreateOnly => r#"{"StringEquals": {"s3:if-none-match": "*"}}"#.into(),
             Self::CompareAndSwap => r#"{"Null": {"s3:if-match": "false"}}"#.into(),
+            Self::TaggedDelete => r#"{"Null": {"s3:if-match": "false"}, "StringNotEquals": {"s3:if-match": "*"}}"#.into(),
             Self::InsecureTransport => r#"{"Bool": {"aws:SecureTransport": "false"}}"#.into(),
             Self::Unconditional => r#"{"Null": {"s3:if-none-match": "true", "s3:if-match": "true"}}"#.into(),
             Self::NodeCompareAndSet => r#"{"ArnLike": {"aws:PrincipalArn": ${jsonencode(node_roles)}}, "Null": {"s3:if-match": "false"}}"#.into(),

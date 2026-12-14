@@ -160,16 +160,20 @@ locals {
   # writes also use the key through S3, under S3's own encryption context: `GenerateDataKey` for any object write
   # (data files, catalog pages, key objects), `Decrypt` for any object read. This is S3's use of the
   # key on the caller's behalf, not key generation: `kms:ViaService` confines both to S3.
-  bucket_encryption = [{
+  bucket_encryption_read = [{
     Sid      = "BucketEncryption"
     Effect   = "Allow"
-    Action   = ["kms:GenerateDataKey", "kms:Decrypt"]
+    Action   = ["kms:Decrypt"]
     Resource = local.domain_keys
     Condition = { StringEquals = { "kms:ViaService" = [
-      "s3.${local.region}.amazonaws.com",
-      "s3.${data.aws_region.replica.region}.amazonaws.com",
+      "s3.${local.region}.${local.aws_suffix}",
+      "s3.${data.aws_region.replica.region}.${local.aws_suffix}",
     ] } }
   }]
+
+  bucket_encryption_write = [for statement in local.bucket_encryption_read : merge(statement, {
+    Action = ["kms:GenerateDataKey", "kms:Decrypt"]
+  })]
 
   grants = {
     # Node: reads and writes its domain's objects, the key home and the domain key. Its deletes are in
@@ -218,7 +222,7 @@ locals {
       local.key_describe,
       # Wrap and unwrap the pool KEKs and token-key generations.
       { Sid = "DomainKeyUse", Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = local.domain_keys, Condition = local.key_context },
-    ], local.bucket_encryption)
+    ], local.bucket_encryption_write)
 
     # Worker: reads and creates its domain's objects; reads the key home, publishes its jobs' keyrings and records
     # erasures in them, and unwraps lineage keys but wraps none. It may NOT delete (OD-SP14) and does not collect or
@@ -260,7 +264,7 @@ locals {
       local.key_describe,
       # Unwrap the birth pool's lineage KEK for the keyrings the worker opens or writes.
       { Sid = "LineageKekUnwrap", Effect = "Allow", Action = "kms:Decrypt", Resource = local.domain_keys, Condition = local.key_context },
-    ], local.bucket_encryption)
+    ], local.bucket_encryption_write)
 
     # Read follower: the node's reads and nothing else. Every write and delete in the data and key buckets is denied,
     # whatever else grants it; it unwraps keys but wraps none.
@@ -285,7 +289,7 @@ locals {
       },
       local.key_describe,
       { Sid = "DomainKeyUnwrap", Effect = "Allow", Action = "kms:Decrypt", Resource = local.domain_keys, Condition = local.key_context },
-    ], local.bucket_encryption)
+    ], local.bucket_encryption_read)
 
     # Disposal deletes data objects and retires keys with conditional puts.
     # The key buckets are unversioned, so a settled tombstone leaves no readable key object.

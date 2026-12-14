@@ -181,6 +181,6 @@ resource "aws_iam_role_policy" "control_due_signing" {
           StringLike = { "kms:EncryptionContext:keyhome-context" = "727464622f6b6579686f6d652f6475652d7369676e696e672f763100*" }
         }
       },
-    ], local.bucket_encryption)
+    ], local.bucket_encryption_write)
   })
 }

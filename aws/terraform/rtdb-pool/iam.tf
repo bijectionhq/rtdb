@@ -14,9 +14,13 @@ locals {
     domain     = var.cell.domain
     pool       = var.pool
   }))
+  # The task role identifies a pool shared by its replicas. Member records are keyed by certificate identity.
   task_trust = jsonencode({
-    Version   = "2012-10-17"
-    Statement = [{ Effect = "Allow", Principal = { Service = "ecs-tasks.amazonaws.com" }, Action = "sts:AssumeRole" }]
+    Version = "2012-10-17"
+    Statement = [{ Effect = "Allow", Principal = { Service = "ecs-tasks.amazonaws.com" }, Action = "sts:AssumeRole", Condition = {
+      StringEquals = { "aws:SourceAccount" = local.account }
+      ArnLike      = { "aws:SourceArn" = "arn:${data.aws_partition.current.partition}:ecs:${var.cell.region}:${local.account}:*" }
+    } }]
   })
 }
 
