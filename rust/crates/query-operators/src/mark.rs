@@ -1,3 +1,4 @@
+use crate::{BatchInput, BatchShape};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -108,7 +109,7 @@ pub struct BatchMembership {
 
 enum MembershipState {
     Build { build: ProbeInput, probe: ProbeInput },
-    Memory { probe: BoxBatchCursor, projected: bool, index: BatchKeyIndex },
+    Memory { probe: BoxBatchCursor, shape: BatchShape, index: BatchKeyIndex },
     Spill(MembershipSpill),
     Done,
 }
@@ -152,7 +153,7 @@ impl BatchMembership {
         }
     }
 
-    async fn open(input: ProbeInput) -> Result<(BoxBatchCursor, bool)> {
+    async fn open(input: ProbeInput) -> Result<BatchInput> {
         input.open().await?
             .ok_or_else(|| invalid(crate::errors::MARK_INPUT, "Membership input cannot open as Arrow"))
     }
@@ -168,7 +169,7 @@ impl BatchMembership {
         let memory = context.memory();
         let (probe_key, build_key) = self.keys;
         let schema = Schema::new(vec![build.schema().fields()[build_key].clone()])?;
-        let (mut build, projected) = Self::open(build).await?;
+        let BatchInput { batches: mut build, shape } = Self::open(build).await?;
         let mut index = BatchKeyIndex::vector_hashing(context)?;
         let mut held = Vec::new();
         let mut inventory = memory.reserve(0)?;
@@ -185,7 +186,7 @@ impl BatchMembership {
             let key = membership_build_key(&batch, build_key, memory)?;
             drop(batch);
             if !self.spill {
-                index.build(key, projected, context)?;
+                index.build(key, shape, context)?;
                 continue;
             }
             if let Some(writer) = &mut writer {
@@ -206,13 +207,13 @@ impl BatchMembership {
         }
         drop(build);
         let Some(build) = writer else {
-            for key in held { index.build(key, projected, context)?; }
-            let (probe, projected) = Self::open(probe).await?;
-            return Ok(MembershipState::Memory { probe, projected, index });
+            for key in held { index.build(key, shape, context)?; }
+            let BatchInput { batches: probe, shape } = Self::open(probe).await?;
+            return Ok(MembershipState::Memory { probe, shape, index });
         };
         let build = build.finish(context).await?.shuffle(1, context, |batch, row| membership_hash(batch, row, 0, context)).await?;
         let schema = probe.schema().clone();
-        let (mut probe, _) = Self::open(probe).await?;
+        let BatchInput { batches: mut probe, .. } = Self::open(probe).await?;
         let mut writer = BlockWriter::new(&schema, context).await?;
         while let Some(batch) = poll_nested_batch(probe.as_mut()).await? {
             batch.validate_readable(context)?;
@@ -223,7 +224,7 @@ impl BatchMembership {
         Ok(MembershipState::Spill(disk))
     }
 
-    fn mark_batch(&self, mut batch: ColumnBatch, index: &mut BatchKeyIndex, projected: bool) -> Result<ColumnBatch> {
+    fn mark_batch(&self, mut batch: ColumnBatch, index: &mut BatchKeyIndex, shape: BatchShape) -> Result<ColumnBatch> {
         let context = self.work.as_ref();
         let memory = context.memory();
         let probe_key = self.keys.0;
@@ -232,7 +233,7 @@ impl BatchMembership {
         let mut marks = arrow_array::builder::BooleanBuilder::with_capacity(batch.len);
         for row in 0..batch.len {
             context.check_cancelled_at(row)?;
-            match index.mark_column(&batch, probe_key, row, projected, context)? {
+            match index.mark_column(&batch, probe_key, row, shape, context)? {
                 Some(true) => marks.append_value(true),
                 equal if !self.facts.empty && (self.facts.null || equal.is_none()) => marks.append_null(),
                 _ => marks.append_value(false),
@@ -271,7 +272,7 @@ impl MembershipSpill {
                     if let Some(stats) = &mut mark.spill_replay {
                         stats.build_frame(batch.len);
                     }
-                    index.build(batch, false, context)?;
+                    index.build(batch, BatchShape::Native, context)?;
                 }
                 self.index = Some(index);
             }
@@ -286,7 +287,7 @@ impl MembershipSpill {
                 if let Some(stats) = &mut mark.spill_replay {
                     stats.probe_frame();
                 }
-                ready.push_back(mark.mark_batch(batch, index, false)?);
+                ready.push_back(mark.mark_batch(batch, index, BatchShape::Native)?);
             }
             self.probe_partition += 1;
             self.ready = Some((ready, reservation));
@@ -295,7 +296,7 @@ impl MembershipSpill {
 }
 
 pub fn membership_hash(batch: &ColumnBatch, row: usize, key: usize, context: &dyn KeyWork) -> Result<u32> {
-    Key::for_columns(batch, row, false, &[key], context)?.vector_hash()
+    Key::for_columns(batch, row, BatchShape::Native, &[key], context)?.vector_hash()
 }
 
 fn mark_size() -> Anomaly {
@@ -315,12 +316,12 @@ impl BatchCursor for BatchMembership {
                 MembershipState::Build { build, probe } => {
                     self.state = self.build(build, probe).await?;
                 }
-                MembershipState::Memory { mut probe, projected, mut index } => {
+                MembershipState::Memory { mut probe, shape, mut index } => {
                     while let Some(batch) = poll_nested_batch(probe.as_mut()).await? {
                         if batch.len == 0 { continue; }
                         batch.validate_readable(self.work.as_ref())?;
-                        let output = self.mark_batch(batch, &mut index, projected)?;
-                        self.state = MembershipState::Memory { probe, projected, index };
+                        let output = self.mark_batch(batch, &mut index, shape)?;
+                        self.state = MembershipState::Memory { probe, shape, index };
                         return Ok(Some(output));
                     }
                     return Ok(None);
@@ -494,7 +495,7 @@ impl SharedBatchMark {
         let context = self.work.as_ref();
         let memory = context.memory();
         let schema = Arc::new(build.schema().clone());
-        let (mut input, _) = BatchMembership::open(build).await?;
+        let BatchInput { batches: mut input, .. } = BatchMembership::open(build).await?;
         let mut batches = Vec::new();
         let mut rows = 0i64;
         let mut multiple_pages = false;
@@ -602,7 +603,7 @@ impl BatchCursor for SharedBatchMark {
             match std::mem::replace(&mut self.state, SharedState::Done) {
                 SharedState::Unopened { build, probe } => {
                     let candidates = self.candidates(build).await?;
-                    let (probe, _) = BatchMembership::open(probe).await?;
+                    let probe = BatchMembership::open(probe).await?.batches;
                     self.state = SharedState::Open { candidates, probe };
                 }
                 SharedState::Open { candidates, mut probe } => {

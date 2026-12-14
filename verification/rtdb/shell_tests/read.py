@@ -682,8 +682,8 @@ class ReadShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "sort-cutoff", "a sorted run stops early only when its prefix precedes the remaining bound",
-            "&& candidates.prefix_precedes(&self.plan, &self.key_columns, self.projected, limit, &bound)?",
-            ("&& !candidates.positions.is_empty()", "&& (limit > 0 || candidates.prefix_precedes(&self.plan, &self.key_columns, self.projected, limit, &bound)?)"),
+            "&& candidates.prefix_precedes(&self.plan, &self.key_columns, self.shape, limit, &bound)?",
+            ("&& !candidates.positions.is_empty()", "&& (limit > 0 || candidates.prefix_precedes(&self.plan, &self.key_columns, self.shape, limit, &bound)?)"),
         )
         self.check_rejected_replacements(
             "sort-cutoff", "ordered text bounds use the admitted scorer and the signed posting's frequency and length",

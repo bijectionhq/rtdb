@@ -1,3 +1,4 @@
+use crate::BatchShape;
 use std::{collections::HashMap, mem::size_of, sync::Arc};
 
 use arrow_array::{cast::AsArray, types::{
@@ -25,7 +26,7 @@ fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> An
 #[derive(Clone, Copy)]
 pub struct Rows<'a> {
     pub batch: &'a ColumnBatch,
-    pub projected: bool,
+    pub shape: BatchShape,
     pub memory: &'a Arc<MemoryBudget>,
 }
 
@@ -44,13 +45,13 @@ impl AsRef<Value> for AggregateCell<'_> {
 }
 
 impl<'a> Rows<'a> {
-    pub fn columns(batch: &'a ColumnBatch, positions: &[usize], projected: bool, work: &'a impl BatchWork) -> Result<Self> {
+    pub fn columns(batch: &'a ColumnBatch, positions: &[usize], shape: BatchShape, work: &'a impl BatchWork) -> Result<Self> {
         if batch.len != 0 {
             for &position in positions {
                 Self::validate_column(&batch.columns[position], batch.len, work)?;
             }
         }
-        Ok(Self { batch, projected, memory: work.memory() })
+        Ok(Self { batch, shape, memory: work.memory() })
     }
 
     fn validate_column(column: &Column, len: usize, work: &impl BatchWork) -> Result<()> {
@@ -134,7 +135,7 @@ impl<'a> Rows<'a> {
         };
         let reservation = if inline { None } else { Some(self.memory.reserve(column.bound(row)?)?) };
         let mut value = column.value(row)?;
-        if self.projected { value.admit_expression_dates()?; }
+        if self.shape.admits_dates() { value.admit_expression_dates()?; }
         Ok(AggregateCell::Read { value, _reservation: reservation })
     }
 

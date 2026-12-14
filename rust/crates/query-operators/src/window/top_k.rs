@@ -1,3 +1,4 @@
+use crate::{BatchInput, BatchShape};
 use rtdb_columnar::gather::{GatherCustody, gather_rows};
 use std::{
     cmp::Ordering,
@@ -102,19 +103,20 @@ pub struct TopKWindow {
     limit: RowNumberLimit,
     positions: Vec<usize>,
     rank_name: String,
-    projected: bool,
+    shape: BatchShape,
     context: Arc<dyn KeyWork + Send>,
     options: SortOptions,
     observation: Arc<dyn crate::trace::OperatorObservation>,
 }
 
 impl TopKWindow {
-    pub fn new(input: BoxBatchCursor, schema: &Schema, partition_by: &[rtdb_plan::ColumnId], rank: &WindowExpr,
-        projected: bool, context: Arc<dyn KeyWork + Send>, options: SortOptions, limit: RowNumberLimit, reopen: ReopenWindow,
+    pub fn new(input: BatchInput, schema: &Schema, partition_by: &[rtdb_plan::ColumnId], rank: &WindowExpr,
+        context: Arc<dyn KeyWork + Send>, options: SortOptions, limit: RowNumberLimit, reopen: ReopenWindow,
     ) -> Result<Self> {
         let partitions = WindowPartitions::new(schema, partition_by, context.as_ref())?;
+        let BatchInput { batches: input, shape } = input;
         Ok(Self { state: State::Pending { input, partitions, reopen }, limit, positions: (0..schema.len()).collect(),
-            rank_name: rank.field.name.clone(), projected, context, options,
+            rank_name: rank.field.name.clone(), shape, context, options,
             observation: crate::trace::discarding_operator_observation() })
     }
 
@@ -139,7 +141,7 @@ impl TopKWindow {
             let batch = Arc::new(batch);
             let readers = order.map(|column| bind_numeric_batch(column, &batch));
             let mut compatible = true;
-            partitions.identify(&batch, self.projected, context, |row, group, first| {
+            partitions.identify(&batch, self.shape, context, |row, group, first| {
                 if !compatible { return Ok(()); }
                 let Some(key) = row_key(&readers, row) else {
                     compatible = false;

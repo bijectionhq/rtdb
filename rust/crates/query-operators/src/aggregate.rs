@@ -1,3 +1,4 @@
+use crate::{BatchInput, BatchShape};
 use std::{collections::{HashMap, HashSet}, mem::size_of, sync::Arc};
 
 use async_trait::async_trait;
@@ -41,11 +42,9 @@ pub trait AggregateWork: KeyWork + Send + Clone + 'static {
     fn scope(&self) -> Result<rtdb_budget::allocation::AllocationScope> { rtdb_budget::allocation::AllocationScope::new(self.memory()) }
 }
 
-struct AggregateInput { batches: rtdb_columnar::BoxBatchCursor, projected: bool }
-
 pub struct AggregateCursor<W: AggregateWork> {
-    input: Option<AggregateInput>,
-    partitions: Option<(HashPartitions<1>, bool)>,
+    input: Option<BatchInput>,
+    partitions: Option<(HashPartitions<1>, BatchShape)>,
     schema: Schema, groups: Vec<NamedExpr>, aggregates: Vec<AggregateExpr>,
     /// Each aggregate's `FILTER`, bound once when the operator is built; a bind error fails the build.
     filters: Vec<Option<rtdb_eval::Program>>,
@@ -66,11 +65,7 @@ struct GroupSpill {
 }
 
 impl<W: AggregateWork> AggregateCursor<W> {
-    /// `projected` when the batches passed through a column projection, which admits each cell's dates as it copies it.
-    pub fn from_batches(input: rtdb_columnar::BoxBatchCursor, projected: bool, schema: Schema, groups: Vec<NamedExpr>, aggregates: Vec<AggregateExpr>, runtime: Arc<dyn AggregateSchema>, execution: W) -> Result<Self> {
-        Self::with_input(AggregateInput { batches: input, projected }, schema, groups, aggregates, runtime, execution)
-    }
-    fn with_input(input: AggregateInput, schema: Schema, groups: Vec<NamedExpr>, mut aggregates: Vec<AggregateExpr>, runtime: Arc<dyn AggregateSchema>, execution: W) -> Result<Self> {
+    pub fn from_batches(input: BatchInput, schema: Schema, groups: Vec<NamedExpr>, mut aggregates: Vec<AggregateExpr>, runtime: Arc<dyn AggregateSchema>, execution: W) -> Result<Self> {
         if runtime.aggregates()?.len() != aggregates.len() { return Err(invalid(crate::errors::RUNTIME_PLAN, "Aggregate factories disagree with their expressions")); }
         for aggregate in &mut aggregates {
             if let AggregateFunction::Percentile { fraction, .. } = &mut aggregate.function {
@@ -114,14 +109,14 @@ impl<W: AggregateWork> AggregateCursor<W> {
         Some(positions)
     }
 
-    async fn reduce_global(&mut self, input: AggregateInput) -> Result<(Vec<AggregateColumn>, Arc<rtdb_budget::memory::MemoryReservation>)> {
-        let AggregateInput { mut batches, projected } = input;
+    async fn reduce_global(&mut self, input: BatchInput) -> Result<(Vec<AggregateColumn>, Arc<rtdb_budget::memory::MemoryReservation>)> {
+        let BatchInput { mut batches, shape } = input;
         let (mut columns, reservation) = self.accumulators()?;
         let positions = Self::positions(&self.schema, &self.groups, &self.aggregates);
         while let Some(batch) = batches.next_batch().await? {
             let mapping = GroupMapping::Global(batch.len);
             let positions = positions.as_ref().ok_or_else(|| invalid(crate::errors::AGGREGATE_INPUT, "A batch input reached an aggregate that reads whole rows"))?;
-            let rows = Rows::columns(&batch, positions, projected, &self.execution)?;
+            let rows = Rows::columns(&batch, positions, shape, &self.execution)?;
             self.execution.check_cancelled()?;
             for (((column, aggregate), filter), types) in columns.iter_mut().zip(&self.aggregates).zip(&self.filters).zip(self.runtime.aggregates()?) {
                 column.aggregate(rows, mapping, 1, aggregate, filter.as_ref(), types, &self.schema, &self.execution).await?;
@@ -139,9 +134,9 @@ impl<W: AggregateWork> AggregateCursor<W> {
     }
 
     async fn reduce_grouped(
-        &self, input: AggregateInput, mut spill: Option<GroupSpill>,
+        &mut self, input: BatchInput, mut spill: Option<GroupSpill>,
     ) -> Result<(Option<ReducedGroups>, Option<HashPartitions<1>>)> {
-        let AggregateInput { mut batches, projected } = input;
+        let BatchInput { mut batches, shape } = input;
         let context = &self.execution;
         let memory = context.memory();
         let group_width = self.groups.len();
@@ -164,7 +159,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
             let keys = KeyColumns::projection(&batch, group_positions);
             let mut mapping = Vec::with_capacity(batch.len);
             let mut admitted = Vec::with_capacity(batch.len);
-            index.admit_groups(keys, projected, context, &key_schema, |row, ordinal, first| {
+            index.admit_groups(keys, shape, context, &key_schema, |row, ordinal, first| {
                 // Once a key is deferred, freeze admissions so its later rows also go to spill.
                 let keep = if let Some(allowance) = &mut allowance && first {
                     let bytes = group_positions.iter().try_fold(192 + 64 * self.aggregates.len(), |bytes, &position| {
@@ -203,7 +198,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
                 batch.select_predicate(&selection, memory)?
             };
             let mapping = GroupMapping::Grouped(&mapping);
-            let rows = Rows::columns(&batch, arguments, projected, context)?;
+            let rows = Rows::columns(&batch, arguments, shape, context)?;
             for (((column, aggregate), filter), types) in columns.iter_mut().zip(&self.aggregates).zip(&self.filters).zip(self.runtime.aggregates()?) {
                 column.aggregate(rows, mapping, index.len(), aggregate, filter.as_ref(), types, &self.schema, context).await?;
             }
@@ -234,21 +229,21 @@ impl<W: AggregateWork> BatchCursor for AggregateCursor<W> {
             }
             let positions = Self::positions(&self.schema, &self.groups, &self.aggregates)
                 .ok_or_else(|| invalid(crate::errors::AGGREGATE_INPUT, "Arrow group key column is absent"))?;
-            let projected = input.projected;
+            let shape = input.shape;
             let memory = self.execution.memory();
             let spill = GroupSpill {
                 layout: HashLayout::groups(Arc::new(self.schema.clone()), positions[..self.groups.len()].into(),
-                    projected, self.aggregates.len()),
+                    shape, self.aggregates.len()),
                 access: self.execution.spill_access(), limit: hash_spill::hash_memory(memory), baseline: memory.used_bytes(),
                 writer: None,
             };
             let (groups, partitions) = self.reduce_grouped(input, Some(spill)).await?;
-            self.partitions = partitions.map(|partitions| (partitions, projected));
+            self.partitions = partitions.map(|partitions| (partitions, shape));
             if let Some(output) = self.finish_groups(groups).await? { return Ok(Some(output)); }
         }
-        while let Some((partitions, projected)) = &mut self.partitions {
+        while let Some((partitions, shape)) = &mut self.partitions {
             let Some([batches]) = partitions.next(&self.execution).await? else { self.partitions = None; break; };
-            let input = AggregateInput { batches, projected: *projected };
+            let input = BatchInput { batches, shape: *shape };
             let (groups, _) = self.reduce_grouped(input, None).await?;
             if let Some(output) = self.finish_groups(groups).await? { return Ok(Some(output)); }
         }
@@ -257,7 +252,7 @@ impl<W: AggregateWork> BatchCursor for AggregateCursor<W> {
 }
 
 impl<W: AggregateWork> AggregateCursor<W> {
-    async fn finish_groups(&self, groups: Option<ReducedGroups>) -> Result<Option<ColumnBatch>> {
+    async fn finish_groups(&mut self, groups: Option<ReducedGroups>) -> Result<Option<ColumnBatch>> {
         let Some(ReducedGroups { keys: mut batch, columns, _reservation }) = groups else {
             for (aggregate, types) in self.aggregates.iter().zip(self.runtime.aggregates()?) {
                 validate_collection_order(aggregate, types, &self.schema, &self.execution)?;
@@ -385,10 +380,10 @@ impl DistinctSeen {
             }
             match self {
                 Self::Columns(index) => {
-                    let (Rows { batch, projected, .. }, Some(argument)) = (input, argument) else {
+                    let (Rows { batch, shape, .. }, Some(argument)) = (input, argument) else {
                         return Err(invalid(crate::errors::AGGREGATE_INPUT, "A distinct batch argument is absent"));
                     };
-                    *selected = index.insert_distinct_argument(batch, argument, row, group, projected, typed.as_ref(), &mut retained_source, execution)?;
+                    *selected = index.insert_distinct_argument(batch, argument, row, group, shape, typed.as_ref(), &mut retained_source, execution)?;
                 }
                 Self::Rows { index, values } => {
                     let cell = input.value(row, argument)?;
@@ -489,7 +484,7 @@ impl AggregateColumn {
                 states.aggregate(input,mapping,|row| mask.contains(row),group_count,argument,aggregate,types,&scope,execution,execution.timezone())?;
             }
             Accumulation::Vectors(vectors) => {
-                let Rows { batch, projected, .. } = input;
+                let Rows { batch, shape, .. } = input;
                 let argument = argument.ok_or_else(|| invalid(crate::errors::AGGREGATE_STATE, "Collected aggregate argument is absent"))?;
                 if matches!(aggregate.function, AggregateFunction::Percentile { .. }) {
                     for (row, selected) in mask.flags(input.len(), &scope)?.iter_mut().enumerate() {
@@ -497,7 +492,7 @@ impl AggregateColumn {
                         if *selected { *selected = count_is_present(input, row, Some(argument))?; }
                     }
                 }
-                vectors.append(batch, argument, mapping, |row| mask.contains(row), group_count, projected, execution)?;
+                vectors.append(batch, argument, mapping, |row| mask.contains(row), group_count, shape, execution)?;
             }
         }
         Ok(())
@@ -526,17 +521,17 @@ struct CollectionVectors {
     present: bool,
     reservation: Arc<rtdb_budget::memory::MemoryReservation>,
     order: Option<CollectionOrder>,
-    projected: bool,
+    shape: BatchShape,
 }
 
 impl CollectionVectors {
     fn new(memory: &Arc<rtdb_budget::memory::MemoryBudget>, order: Option<CollectionOrder>) -> Result<Self> {
-        Ok(Self { batches: Vec::new(), groups: Vec::new(), selected: 0, present: false, reservation: memory.reserve(4096)?, order, projected: false })
+        Ok(Self { batches: Vec::new(), groups: Vec::new(), selected: 0, present: false, reservation: memory.reserve(4096)?, order, shape: BatchShape::Native })
     }
 
-    fn append(&mut self, batch: &ColumnBatch, position: usize, mapping: GroupMapping<'_>, selected: impl Fn(usize) -> bool + Copy, groups: usize, projected: bool, context: &impl AggregateWork) -> Result<()> {
+    fn append(&mut self, batch: &ColumnBatch, position: usize, mapping: GroupMapping<'_>, selected: impl Fn(usize) -> bool + Copy, groups: usize, shape: BatchShape, context: &impl AggregateWork) -> Result<()> {
         self.present |= batch.len != 0;
-        self.projected |= projected;
+        self.shape = self.shape.merge(shape);
         if let Some(order) = &self.order {
             if batch.len == 0 { return Ok(()); }
             let batch = order.page(batch, mapping, selected, context)?;
@@ -628,7 +623,7 @@ impl CollectionVectors {
         let mut winners = Vec::with_capacity(if borrow_winners { groups } else { 0 });
         let batches = Arc::new(self.batches);
         let mut positions = self.groups.into_iter();
-        let read = |(batch, row): (usize, usize)| Rows { batch: &batches[batch], projected: self.projected, memory }.value(row, Some(0));
+        let read = |(batch, row): (usize, usize)| Rows { batch: &batches[batch], shape: self.shape, memory }.value(row, Some(0));
         let read_number = |position: (usize, usize)| -> Result<f64> {
             let cell = read(position)?;
             number(cell.as_ref()).ok_or_else(|| invalid(crate::errors::PERCENTILE_INPUT, "Continuous percentile requires numeric values"))
@@ -652,7 +647,7 @@ impl CollectionVectors {
                     work: execution.clone(),
                     start: 0,
                     ranking,
-                    projected: self.projected,
+                    shape: self.shape,
                     _reservation: Arc::clone(&self.reservation),
                 };
                 Self::spilled_ranks(input, low as u64, high as u64, descending, &input_type).await?
@@ -721,8 +716,8 @@ impl CollectionVectors {
         let rows = Arc::clone(&input.rows);
         let order = vec![SortExpr { expr: key.expression(), descending, nulls_first: false }];
         let work = input.work.sort_work();
-        let projected = input.projected;
-        let mut sorted = BatchSort::new(Box::new(input), schema, order, work, projected, low, high + 1)?;
+        let shape = input.shape;
+        let mut sorted = BatchSort::new(BatchInput { batches: Box::new(input), shape }, schema, order, work, low, high + 1)?;
         let mut first = None;
         let mut last = None;
         while let Some(batch) = sorted.next_batch().await? {
@@ -803,7 +798,7 @@ struct PercentileInput<W: AggregateWork> {
     work: W,
     start: usize,
     ranking: Option<PercentileRanking>,
-    projected: bool,
+    shape: BatchShape,
     _reservation: Arc<MemoryReservation>,
 }
 
@@ -823,7 +818,7 @@ impl<W: AggregateWork> BatchCursor for PercentileInput<W> {
             let _key_reservation = memory.reserve(rows.len() * size_of::<Value>())?;
             let keys = rows.iter().map(|&(page, row)| {
                 let batch = &self.batches[page];
-                ranking.key(Rows { batch, projected: self.projected, memory }.value(row, Some(0))?.as_ref())
+                ranking.key(Rows { batch, shape: self.shape, memory }.value(row, Some(0))?.as_ref())
             }).collect::<Result<Vec<_>>>()?;
             rtdb_columnar::pack_evaluated_column(&keys, memory)?
         } else {
@@ -885,7 +880,7 @@ impl CollectionOrder {
         let mut output = CollectionVectors::new(memory, None)?;
         output.present = input.present;
         let source = Box::new(CollectionInput { batches: input.batches.into_iter(), _reservation: input.reservation });
-        let mut sorted = BatchSort::new(source, self.schema, order.to_vec(), execution.sort_work(), input.projected, 0, i64::MAX as u64)?.in_memory();
+        let mut sorted = BatchSort::new(BatchInput { batches: source, shape: input.shape }, self.schema, order.to_vec(), execution.sort_work(), 0, i64::MAX as u64)?.in_memory();
         while let Some(batch) = sorted.next_batch().await? {
             let group_at = |row| -> Result<Option<usize>> {
                 Ok(match batch.columns[group].arrow_cell(row).and_then(ScalarKey::read) {

@@ -1,6 +1,7 @@
 //! Stable sorting of batch positions using exact `rtdb-value::order::OrderKey` and sealed spill
 //! run states (Pass I §3.4, §3.6, I06-17, I06-41).
 
+use crate::{BatchInput, BatchShape};
 use std::{cmp::Ordering, mem::size_of, sync::Arc};
 
 use async_trait::async_trait;
@@ -28,7 +29,7 @@ pub struct BatchSort {
     plan: SortPlan,
     key_columns: Vec<usize>,
     projection: Vec<usize>,
-    projected: bool,
+    shape: BatchShape,
     offset: u64,
     input: Option<BoxBatchCursor>,
     output: Option<Sorted>,
@@ -50,11 +51,10 @@ impl BatchSort {
     }
 
     pub fn new(
-        input: BoxBatchCursor,
+        input: BatchInput,
         schema: Schema,
         order: Vec<SortExpr>,
         work: Arc<dyn SortWork>,
-        projected: bool,
         offset: u64,
         limit: u64,
     ) -> Result<Self> {
@@ -66,12 +66,13 @@ impl BatchSort {
             })
             .collect::<Option<Vec<_>>>()
             .ok_or_else(|| invalid(crate::errors::SORT_STATE, "Expected sort key columns"))?;
+        let BatchInput { batches: input, shape } = input;
         let projection = (0..schema.len()).collect();
         Ok(Self {
             plan: SortPlan { schema: Arc::new(schema), order, limit, work },
             key_columns,
             projection,
-            projected,
+            shape,
             offset,
             input: Some(input),
             output: None,
@@ -144,7 +145,7 @@ impl BatchSort {
                     Self::spill(
                         &self.plan,
                         &self.projection,
-                        full.order(&self.plan, &self.key_columns, self.projected)?,
+                        full.order(&self.plan, &self.key_columns, self.shape)?,
                     )
                     .await?,
                 )?;
@@ -153,7 +154,7 @@ impl BatchSort {
                 batch,
                 row_bytes,
                 &self.key_columns,
-                self.projected,
+                self.shape,
                 &mut key_types,
                 &self.plan,
             )?;
@@ -169,9 +170,9 @@ impl BatchSort {
             {
                 key_types.validate()?;
                 let full = std::mem::replace(&mut block, Block::new(context.memory())?);
-                let mut candidates = full.order(&self.plan, &self.key_columns, self.projected)?;
+                let mut candidates = full.order(&self.plan, &self.key_columns, self.shape)?;
                 if let Some(bound) = remaining
-                    && candidates.prefix_precedes(&self.plan, &self.key_columns, self.projected, limit, &bound)?
+                    && candidates.prefix_precedes(&self.plan, &self.key_columns, self.shape, limit, &bound)?
                 {
                     return Ok(Sorted::Memory(candidates));
                 }
@@ -181,7 +182,7 @@ impl BatchSort {
                         rows,
                         row_bytes,
                         &self.key_columns,
-                        self.projected,
+                        self.shape,
                         &mut key_types,
                         &self.plan,
                     )?;
@@ -199,7 +200,7 @@ impl BatchSort {
         }
         let spill_tail =
             !self.in_memory && !block.positions.is_empty() && block.working_set().saturating_add(ordering_bytes(block.positions.len())) > context.options().memory_bytes;
-        let tail = block.order(&self.plan, &self.key_columns, self.projected)?;
+        let tail = block.order(&self.plan, &self.key_columns, self.shape)?;
         if runs.files.is_empty() && !spill_tail {
             return Ok(Sorted::Memory(tail));
         }
@@ -435,7 +436,7 @@ impl Block {
         batch: ColumnBatch,
         row_bytes: usize,
         columns: &[usize],
-        projected: bool,
+        shape: BatchShape,
         types: &mut KeyTypes,
         plan: &SortPlan,
     ) -> Result<()> {
@@ -446,7 +447,7 @@ impl Block {
             .ok_or_else(sort_size_error)?;
         let scratch = Arc::get_mut(&mut self.scratch).expect("sort block owns its reservation");
         scratch.grow_to(scratch.bytes().checked_add(base).ok_or_else(sort_size_error)?)?;
-        observe_scalar_keys(&batch, columns, projected, types, plan)?;
+        observe_scalar_keys(&batch, columns, shape, types, plan)?;
         self.positions.reserve_exact(batch.len);
         let source = self.batches.len();
         self.positions.extend((0..batch.len).map(|row| (source, row)));
@@ -455,7 +456,7 @@ impl Block {
         Ok(())
     }
 
-    fn order(self, plan: &SortPlan, key_columns: &[usize], projected: bool) -> Result<MemoryRun> {
+    fn order(self, plan: &SortPlan, key_columns: &[usize], shape: BatchShape) -> Result<MemoryRun> {
         let context = plan.work.as_ref();
         let len = self.positions.len();
         let row_at = |index: usize| {
@@ -475,7 +476,7 @@ impl Block {
             comparisons += 1;
             keys.compare(left_index, right_index, plan, &|index| {
                 let (batch, row) = row_at(index);
-                comparison_key(batch, row, plan, key_columns, projected)
+                comparison_key(batch, row, plan, key_columns, shape)
             })
         };
         let mut order: Vec<_> = (0..len).collect();
@@ -521,7 +522,7 @@ impl Block {
 fn observe_scalar_keys(
     batch: &ColumnBatch,
     columns: &[usize],
-    projected: bool,
+    shape: BatchShape,
     types: &mut KeyTypes,
     plan: &SortPlan,
 ) -> Result<()> {
@@ -541,14 +542,14 @@ fn observe_scalar_keys(
             .reserve(key_bound(batch, columns, row, size_of::<KeyObservation>())?)?;
         let values = columns
             .iter()
-            .map(|&column| observe_key(&batch.columns[column], row, projected))
+            .map(|&column| observe_key(&batch.columns[column], row, shape))
             .collect::<Result<Vec<_>>>()?;
         types.observe(&values, plan)?;
     }
     Ok(())
 }
 
-fn observe_key(column: &Column, row: usize, projected: bool) -> Result<KeyObservation> {
+fn observe_key(column: &Column, row: usize, shape: BatchShape) -> Result<KeyObservation> {
     if let Some(Some((array, field, logical, offset))) = column.arrow_cell(row)
         && matches!(field.data_type(), arrow_schema::DataType::Utf8 | arrow_schema::DataType::Binary)
         && let Some(reader) = ScalarColumn::bind(array, field, logical)
@@ -560,7 +561,7 @@ fn observe_key(column: &Column, row: usize, projected: bool) -> Result<KeyObserv
             _ => (),
         }
     }
-    column.execution_value(row, projected).map(KeyObservation::Decoded)
+    column.execution_value(row, shape.admits_dates()).map(KeyObservation::Decoded)
 }
 
 fn covered_arrow_key(
@@ -678,7 +679,7 @@ impl MemoryRun {
         &self,
         plan: &SortPlan,
         columns: &[usize],
-        projected: bool,
+        shape: BatchShape,
         limit: usize,
         bound: &OrderBound,
     ) -> Result<bool> {
@@ -702,7 +703,7 @@ impl MemoryRun {
             .work
             .memory()
             .reserve(key_bound(batch, columns, row, size_of::<Value>())?)?;
-        let value = batch.columns[columns[0]].execution_value(row, projected)?;
+        let value = batch.columns[columns[0]].execution_value(row, shape.admits_dates())?;
         let key = OrderKey::from_value(&value, ZoneId::parse(plan.work.timezone())?)?;
         let order = bound_cutoff::Comparison::from(direction.compare_key(&key, bound.key()));
         let row_iid = match tail {
@@ -715,7 +716,7 @@ impl MemoryRun {
                 if !bound_cutoff::iid_tie(direction.descending, tie.descending, is_iid) {
                     return Ok(false);
                 }
-                let Value::FixedSizeBinary(iid) = batch.columns[iid_column].execution_value(row, projected)? else {
+                let Value::FixedSizeBinary(iid) = batch.columns[iid_column].execution_value(row, shape.admits_dates())? else {
                     return Ok(false);
                 };
                 Some(u128::from_be_bytes(*Iid::from_slice(&iid)?.as_bytes()))
@@ -924,7 +925,7 @@ impl Run {
         loop {
             self.state = match self.reader.read_columns(plan.schema.len()).await? {
                 Some(batch) if batch.len > 0 => {
-                    let key = comparison_key(&batch, 0, plan, columns, false)?;
+                    let key = comparison_key(&batch, 0, plan, columns, BatchShape::Native)?;
                     RunState::Ready { batch, row: 0, key }
                 }
                 Some(_) => continue,
@@ -959,7 +960,7 @@ impl Run {
             self.state = RunState::Drained { batch };
             Ok((row, true))
         } else {
-            let key = comparison_key(&batch, next_row, plan, columns, false)?;
+            let key = comparison_key(&batch, next_row, plan, columns, BatchShape::Native)?;
             self.state = RunState::Ready { batch, row: next_row, key };
             Ok((row, false))
         }
@@ -977,7 +978,7 @@ fn comparison_key(
     row: usize,
     plan: &SortPlan,
     columns: &[usize],
-    projected: bool,
+    shape: BatchShape,
 ) -> Result<Key> {
     let reservation = plan
         .work
@@ -987,7 +988,7 @@ fn comparison_key(
     let cells = columns
         .iter()
         .map(|&column| {
-            let value = batch.columns[column].execution_value(row, projected)?;
+            let value = batch.columns[column].execution_value(row, shape.admits_dates())?;
             Ok(OrderKey::from_value(&value, zone)?.into_owned())
         })
         .collect::<Result<Vec<_>>>()?;
@@ -1150,10 +1151,10 @@ fn limited_block_drops_unselected_payload_and_releases_each_consumed_source() {
         )
         .unwrap();
         let bytes = batch.working_set_bytes(memory).unwrap();
-        block.append(batch, bytes, &[0], false, &mut key_types, &plan).unwrap();
+        block.append(batch, bytes, &[0], BatchShape::Native, &mut key_types, &plan).unwrap();
     }
     let before_prune = memory.used_bytes();
-    let mut run = block.order(&plan, &[0], false).unwrap();
+    let mut run = block.order(&plan, &[0], BatchShape::Native).unwrap();
     assert!(before_prune - memory.used_bytes() >= 1 << 18);
     let before_gather = memory.used_bytes();
     let first = run.next(&plan, &[0, 1], 1).unwrap().unwrap();
@@ -1220,8 +1221,8 @@ fn sort_keys_compare_high_precision_decimals_exactly_without_f64_rounding() {
     let base: i128 = (1i128 << 53) + 1;
     let (col, lease) = rtdb_columnar::pack_evaluated_column(&[dec(base + 1), dec(base)], memory).unwrap();
     let batch = ColumnBatch::settled(vec![col], 2, lease).unwrap();
-    let k0 = comparison_key(&batch, 0, &plan, &[0], false).unwrap();
-    let k1 = comparison_key(&batch, 1, &plan, &[0], false).unwrap();
+    let k0 = comparison_key(&batch, 0, &plan, &[0], BatchShape::Native).unwrap();
+    let k1 = comparison_key(&batch, 1, &plan, &[0], BatchShape::Native).unwrap();
     assert_eq!(k1.compare(&k0, &plan).unwrap(), Ordering::Less);
 }
 
@@ -1321,7 +1322,7 @@ mod bound_tests {
                 remaining: None,
                 polls: Arc::clone(&polls),
             };
-            let mut sort = BatchSort::new(Box::new(pages), schema.clone(), order.clone(), Arc::new(TestWork(Arc::clone(&memory))), false, 1, 3).unwrap();
+            let mut sort = BatchSort::new(BatchInput::native(Box::new(pages)), schema.clone(), order.clone(), Arc::new(TestWork(Arc::clone(&memory))), 1, 3).unwrap();
             let result = sort.next_batch().await.unwrap().unwrap();
             assert_eq!(result.len, 2);
             assert_eq!(result.columns[0].value(0).unwrap(), Value::I64(2));
@@ -1361,7 +1362,7 @@ mod bound_tests {
                 remaining: None,
                 polls: Arc::clone(&polls),
             };
-            let mut sort = BatchSort::new(Box::new(pages), schema.clone(), order.clone(), Arc::new(TestWork(Arc::clone(&memory))), false, 0, 2).unwrap();
+            let mut sort = BatchSort::new(BatchInput::native(Box::new(pages)), schema.clone(), order.clone(), Arc::new(TestWork(Arc::clone(&memory))), 0, 2).unwrap();
             let result = sort.next_batch().await.unwrap().unwrap();
             assert_eq!(result.columns[1].value(0).unwrap(), Value::FixedSizeBinary(vec![5; 16]));
             assert_eq!(result.columns[1].value(1).unwrap(), Value::FixedSizeBinary(vec![2; 16]));

@@ -1,3 +1,6 @@
+mod batch_input;
+pub use batch_input::{BatchInput, BatchShape};
+
 mod compiled;
 mod runtime_schema;
 mod row_batch_policy;

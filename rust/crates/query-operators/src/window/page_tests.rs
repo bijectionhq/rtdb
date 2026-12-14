@@ -44,7 +44,7 @@ async fn window_shift_keeps_identity_and_cross_page_spans_after_cursor_drop() {
         vec![row(1, 30), row(1, 40), row(1, 50), row(1, 60)],
         vec![row(1, 70), row(1, 80)],
     ];
-    let mut cursor = BatchWindow::new(input(pages, &execution), schema(), &[], vec![], &expressions, false, execution.clone(), false).unwrap();
+    let mut cursor = BatchWindow::new(BatchInput::native(input(pages, &execution)), schema(), &[], vec![], &expressions, execution.clone(), false).unwrap();
     let first = cursor.next_batch().await.unwrap().unwrap();
     let middle = cursor.next_batch().await.unwrap().unwrap();
     let last = cursor.next_batch().await.unwrap().unwrap();
@@ -85,7 +85,7 @@ async fn window_shifts_keep_compact_runs_and_unpolled_source_pages_alive() {
     let pages = [0..2, 2..258, 258..322, 322..386, 386..450].into_iter()
         .map(|rows| rows.map(|value| row(1, value)).collect()).collect();
     let mut cursor = BatchWindow::new(
-        input(pages, &execution), schema(), &[], vec![], &expressions(&functions), false, execution.clone(), false,
+        BatchInput::native(input(pages, &execution)), schema(), &[], vec![], &expressions(&functions), execution.clone(), false,
     ).unwrap();
     let first = cursor.next_batch().await.unwrap().unwrap();
     let shifted = cursor.next_batch().await.unwrap().unwrap();
@@ -118,7 +118,7 @@ async fn window_shifts_keep_both_partition_edges_within_one_output_page() {
     let pages = [0..3, 3..6, 6..9, 9..10].into_iter()
         .map(|rows| rows.map(|value| row(value / 5, value)).collect()).collect();
     let mut cursor = BatchWindow::new(
-        input(pages, &execution), schema(), &[ColumnId(0)], vec![], &expressions(&functions), false, execution.clone(), false,
+        BatchInput::native(input(pages, &execution)), schema(), &[ColumnId(0)], vec![], &expressions(&functions), execution.clone(), false,
     ).unwrap();
     let first = cursor.next_batch().await.unwrap().unwrap();
     let boundary = cursor.next_batch().await.unwrap().unwrap();
@@ -145,7 +145,7 @@ async fn window_shift_gathers_mixed_source_layouts_in_order() {
     let mut shifts = expressions(&functions);
     shifts[0].field.data_type = functions[0].result_type(&schema).unwrap();
     let pages = vec![vec![row(1, 0), row(1, 1)], vec![row(1, 2)], vec![vec![Value::I64(1), Value::Bool(true)]]];
-    let mut cursor = BatchWindow::new(input(pages, &execution), schema, &[], vec![], &shifts, false, execution.clone(), false).unwrap();
+    let mut cursor = BatchWindow::new(BatchInput::native(input(pages, &execution)), schema, &[], vec![], &shifts, execution.clone(), false).unwrap();
     let first = cursor.next_batch().await.unwrap().unwrap();
     drop(cursor);
     assert_eq!(first.len, 2);
@@ -181,7 +181,7 @@ async fn window_shift_packs_only_the_borrowed_evaluated_span() {
     let second = batch(vec![Value::Bool(true), text.clone(), Value::Null, Value::Bool(false)]);
     let source = Arc::downgrade(second.column_reservation(0));
     let input = Box::new(Batches(VecDeque::from([first, second])));
-    let mut cursor = BatchWindow::new(input, schema, &[], vec![], &shifts, false, execution.clone(), false).unwrap();
+    let mut cursor = BatchWindow::new(BatchInput::native(input), schema, &[], vec![], &shifts, execution.clone(), false).unwrap();
     let first = cursor.next_batch().await.unwrap().unwrap();
     let second = cursor.next_batch().await.unwrap().unwrap();
     assert!(cursor.next_batch().await.unwrap().is_none());
@@ -212,8 +212,8 @@ async fn columnar_window_validates_unprojected_bottom_cells_before_emitting_ordi
     let field = rtdb_columnar::to_field("bottom", &logical).unwrap();
     let column = Column::Arrow { array: Arc::new(NullArray::new(1)), field: Arc::new(field), logical: Some(logical) };
     let batch = ColumnBatch::settled(vec![column], 1, execution.context.memory.reserve(1024).unwrap()).unwrap();
-    let mut cursor = BatchWindow::new(Box::new(Batches(Some(batch))), Schema::default(), &[], vec![],
-        &expressions(&[WindowFunction::RowNumber]), false, execution.clone(), false).unwrap();
+    let mut cursor = BatchWindow::new(BatchInput::native(Box::new(Batches(Some(batch)))), Schema::default(), &[], vec![],
+        &expressions(&[WindowFunction::RowNumber]), execution.clone(), false).unwrap();
     assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "rtdb.columnar/zero-leg-read");
     assert!(cursor.next_batch().await.unwrap().is_none());
     drop(cursor);
@@ -226,7 +226,7 @@ async fn window_columns_share_complete_partitioned_input_and_publish_once() {
         let execution = execution(batch_rows);let baseline = execution.context.memory.used_bytes();
         let order = vec![SortExpr { expr: schema().fields()[1].expression(),descending: false,nulls_first: false }];
         let functions = [WindowFunction::RowNumber,WindowFunction::Lead { column: ColumnId(1),offset: 1 },WindowFunction::Lag { column: ColumnId(1),offset: 1 }];
-        let mut cursor = BatchWindow::new(input(vec![vec![row(1,3),row(2,4)],vec![],vec![row(1,1),row(2,2)]],&execution),schema(), &[ColumnId(0)], order, &expressions(&functions), false, execution.clone(), false).unwrap();
+        let mut cursor = BatchWindow::new(BatchInput::native(input(vec![vec![row(1,3),row(2,4)],vec![],vec![row(1,1),row(2,2)]],&execution)),schema(), &[ColumnId(0)], order, &expressions(&functions), execution.clone(), false).unwrap();
         let mut actual = Vec::new();
         while let Some(batch) = cursor.next_batch().await.unwrap() {
             actual.extend((0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>()));
@@ -246,7 +246,7 @@ async fn window_columns_share_complete_partitioned_input_and_publish_once() {
 async fn later_window_column_overflow_discards_completed_prior_column_and_sorted_input() {
     let execution = execution(1);let baseline = execution.context.memory.used_bytes();
     let functions = [WindowFunction::RowNumber,WindowFunction::Lead { column: ColumnId(1),offset: i64::MAX as u64 }];
-    let mut cursor = BatchWindow::new(input(vec![vec![row(1,1)],vec![row(1,2)]],&execution),schema(), &[], vec![], &expressions(&functions), false, execution.clone(), false).unwrap();
+    let mut cursor = BatchWindow::new(BatchInput::native(input(vec![vec![row(1,1)],vec![row(1,2)]],&execution)),schema(), &[], vec![], &expressions(&functions), execution.clone(), false).unwrap();
     assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.query/window-offset");
     assert!(cursor.next_batch().await.unwrap().is_none());drop(cursor);
     assert_eq!(execution.context.spill_bytes(),0);assert_eq!(execution.context.memory.used_bytes(),baseline);
@@ -264,8 +264,8 @@ async fn partition_hash_precedes_cross_unit_timestamp_equality() {
     key.data_type = first.logical_type().join(&second.logical_type());
     let schema = Schema::new(vec![key]).unwrap();
     let input = input(vec![vec![vec![first], vec![second]]], &execution);
-    let mut window = BatchWindow::new(input, schema, &[ColumnId(0)], vec![],
-        &expressions(&[WindowFunction::RowNumber]), false, execution.clone(), false).unwrap();
+    let mut window = BatchWindow::new(BatchInput::native(input), schema, &[ColumnId(0)], vec![],
+        &expressions(&[WindowFunction::RowNumber]), execution.clone(), false).unwrap();
     let mut ranks = Vec::new();
     while let Some(batch) = window.next_batch().await.unwrap() {
         ranks.extend((0..batch.len).map(|row| batch.columns[1].value(row).unwrap()));
@@ -285,8 +285,8 @@ async fn window_assigns_nullable_composite_partitions_in_first_seen_order() {
     fields[1].data_type = fields[1].data_type.clone().maybe();
     let schema = Schema::new(fields).unwrap();
     let mut cursor = BatchWindow::new(
-        input(pages, &execution), schema, &[ColumnId(1), ColumnId(0)], vec![],
-        &expressions(&[WindowFunction::RowNumber]), false, execution.clone(), false,
+        BatchInput::native(input(pages, &execution)), schema, &[ColumnId(1), ColumnId(0)], vec![],
+        &expressions(&[WindowFunction::RowNumber]), execution.clone(), false,
     ).unwrap();
     let mut actual = Vec::new();
     while let Some(batch) = cursor.next_batch().await.unwrap() {
@@ -326,8 +326,7 @@ async fn incompatible_physical_window_order_key_replays_the_prefix_and_tail() {
     let proof = InputOrder::from_plan(&planned, &execution.context.memory).unwrap();
     let pages = vec![vec![row(1, 10)], vec![vec![Value::I64(1), Value::I32(2)]], vec![row(2, 3)]];
     let mut cursor = BatchWindow::with_input_order(
-        input(pages, &execution), schema, &partition_by, order_by, &expressions(&[WindowFunction::RowNumber]),
-        false, execution.clone(), false, Some(proof),
+        BatchInput::native(input(pages, &execution)), schema, &partition_by, order_by, &expressions(&[WindowFunction::RowNumber]), execution.clone(), false, Some(proof),
     ).unwrap();
     let mut result = Vec::new();
     while let Some(batch) = cursor.next_batch().await.unwrap() {
@@ -377,8 +376,8 @@ async fn later_nonempty_page_after_a_short_page_replays_the_same_keyed_stream() 
             let proof = try_reuse.then(|| InputOrder::from_plan(&planned, memory).unwrap());
             let pulls = Arc::new(AtomicUsize::new(0));
             let source = Box::new(CountedInput { cursor: input(pages.clone(), &execution), pulls: Arc::clone(&pulls) });
-            let mut cursor = BatchWindow::with_input_order(source, schema.clone(), &[], order_by.clone(),
-                &expressions(&[WindowFunction::RowNumber]), false, execution.clone(), false, proof).unwrap();
+            let mut cursor = BatchWindow::with_input_order(BatchInput::native(source), schema.clone(), &[], order_by.clone(),
+                &expressions(&[WindowFunction::RowNumber]), execution.clone(), false, proof).unwrap();
             let mut rows = Vec::new();
             while let Some(batch) = cursor.next_batch().await.unwrap() {
                 rows.extend((0..batch.len).map(|row| (batch.columns[1].value(row).unwrap(), batch.columns[2].value(row).unwrap())));
@@ -434,8 +433,8 @@ async fn late_window_inventory_refusal_reaches_replay_reservation_before_the_tai
     assert!(pages.iter().all(|page| proof.admits(page)));
     let pulls = Arc::new(AtomicUsize::new(0));
     let input = PressuredInput { pages, pulls: Arc::clone(&pulls), memory: Arc::clone(memory), _pressure: None };
-    let mut cursor = BatchWindow::with_input_order(Box::new(input), schema, &[], order_by,
-        &expressions(&[WindowFunction::RowNumber]), false, execution.clone(), false, Some(proof)).unwrap();
+    let mut cursor = BatchWindow::with_input_order(BatchInput::native(Box::new(input)), schema, &[], order_by,
+        &expressions(&[WindowFunction::RowNumber]), execution.clone(), false, Some(proof)).unwrap();
 
     let error = cursor.next_batch().await.err().expect("the replay reservation must refuse before ranks are emitted");
     assert_eq!(error.code, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED);
@@ -486,8 +485,8 @@ async fn later_selected_window_key_checks_each_backing_layout_before_any_output(
         for try_reuse in [false, true] {
             let proof = try_reuse.then(|| InputOrder::from_plan(&WindowInputOrder { keys: vec![(0, WindowKeyLayout::Utf8)] }, memory).unwrap());
             let pages = [start.try_clone(memory).unwrap(), later.try_clone(memory).unwrap()];
-            let mut cursor = BatchWindow::with_input_order(Box::new(Pages(pages.into())), schema.clone(), &[], order_by.clone(),
-                &expressions(&[WindowFunction::RowNumber]), false, execution.clone(), false, proof).unwrap();
+            let mut cursor = BatchWindow::with_input_order(BatchInput::native(Box::new(Pages(pages.into()))), schema.clone(), &[], order_by.clone(),
+                &expressions(&[WindowFunction::RowNumber]), execution.clone(), false, proof).unwrap();
             let error = cursor.next_batch().await.err().expect("the mixed key storage must refuse before ranks are emitted");
             assert_eq!(error.code, rtdb_lang::errors::FUNCTION_TYPE_MISMATCH);
             failures.push(error);
@@ -536,8 +535,7 @@ async fn timestamp_partition_order_reuses_stable_peers_across_pages() {
     }
     let observation = Arc::new(ReusedObservation(std::sync::atomic::AtomicU64::new(0)));
     let mut cursor = BatchWindow::with_input_order(
-        input(pages, &execution), schema, &partition_by, vec![], &expressions(&[WindowFunction::RowNumber]),
-        false, execution.clone(), true, Some(proof),
+        BatchInput::native(input(pages, &execution)), schema, &partition_by, vec![], &expressions(&[WindowFunction::RowNumber]), execution.clone(), true, Some(proof),
     ).unwrap().observing(Arc::clone(&observation) as Arc<dyn crate::trace::OperatorObservation>);
     let mut rows = Vec::new();
     while let Some(batch) = cursor.next_batch().await.unwrap() {

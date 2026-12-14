@@ -1,3 +1,4 @@
+use crate::BatchShape;
 use rtdb_columnar::gather::{GatherCustody, gather_rows};
 use std::{mem::size_of, sync::Arc};
 
@@ -287,7 +288,7 @@ impl SpilledBlocks {
     }
 
     pub async fn shuffle_keys(
-        self, minimum: usize, context: &dyn JoinWork, positions: &[usize], projected: bool, hashing: JoinHash,
+        self, minimum: usize, context: &dyn JoinWork, positions: &[usize], shape: BatchShape, hashing: JoinHash,
         total: Option<&mut u64>,
     ) -> Result<Partitions> {
         self.shuffle_with(minimum, context, total, |batch, partitions| {
@@ -300,7 +301,7 @@ impl SpilledBlocks {
                 return partition_rows(batch.len, partitions, context, |row| Ok(hashes[row]));
             }
             partition_rows(batch.len, partitions, context, |row| {
-                hash_join_row(batch, row, positions, projected, hashing, context)
+                hash_join_row(batch, row, positions, shape, hashing, context)
             })
         }).await
     }

@@ -716,8 +716,8 @@ fn spill_positions_name_their_run_and_certified_end() {
     assert!(reader.read_frame(1).unwrap().is_none());
     reader.seek(&head).unwrap();
     assert_eq!(reader.read_frame(1).unwrap().unwrap().0, b"first");
-    let physical = std::fs::File::options().write(true).open(first.file.path()).unwrap();
-    physical.set_len(first.file.sealed_bytes() + 1).unwrap();
+    let physical = std::fs::File::options().write(true).open(first.scratch().path()).unwrap();
+    physical.set_len(first.scratch().sealed_bytes() + 1).unwrap();
     assert_eq!(reader.read_frame(1).err().unwrap().code, crate::errors::SPILL_IO);
     drop((reader, first, second));
     assert_eq!(memory.used_bytes(), 0);
@@ -1258,8 +1258,8 @@ impl SpillReader {
 
 impl Drop for SpillReader {
     fn drop(&mut self) {
-        if let Some(reader) = self.0.take() {
-            rtdb_scratch::drop_blocking(reader);
+        if let Some(BlockingReader { file, .. }) = self.0.take() {
+            rtdb_scratch::drop_blocking(file);
         }
     }
 }

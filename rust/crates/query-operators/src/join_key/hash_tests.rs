@@ -1,3 +1,4 @@
+use crate::BatchShape;
 use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
 use crate::keys::{KeyWork, NullEquality};
@@ -47,10 +48,10 @@ fn mixed_join_hash_borrows_list_and_timestamp_under_the_decode_budget() {
     let canonical = hash_values([&timestamp, &Value::F64(0.0), &fallback, &list]).unwrap();
     assert_ne!(raw, canonical);
     let positions = [2, 1, 3, 0];
-    assert_eq!(hash_join_row(&batch, 0, &positions, false, JoinHash::Vector, context).unwrap(), raw);
-    assert_eq!(hash_join_row(&batch, 0, &positions, false, JoinHash::CanonicalZero, context).unwrap(), canonical);
+    assert_eq!(hash_join_row(&batch, 0, &positions, BatchShape::Native, JoinHash::Vector, context).unwrap(), raw);
+    assert_eq!(hash_join_row(&batch, 0, &positions, BatchShape::Native, JoinHash::CanonicalZero, context).unwrap(), canonical);
 
-    let key = Key::for_columns(&batch, 0, false, &positions, context).unwrap();
+    let key = Key::for_columns(&batch, 0, BatchShape::Native, &positions, context).unwrap();
     assert!(key.cached(0).is_none());
     assert_eq!(key.cached(2), Some(&fallback));
     assert!(key.cached(3).is_none());
@@ -73,7 +74,7 @@ fn mixed_join_hash_reports_a_later_read_error_before_an_earlier_hash_error() {
     let mut batch = ColumnBatch::settled(vec![f16_col], 1, f16_charge).unwrap();
     let empty_selected = rtdb_columnar::SelectedColumn::new(vec![None], Arc::new(Vec::new()));
     batch.append_column(Column::Selected(empty_selected), context.0.reserve(256).unwrap(), &context.0).unwrap();
-    let hash = |positions: &[usize]| hash_join_row(&batch, 0, positions, false, JoinHash::Vector, context);
+    let hash = |positions: &[usize]| hash_join_row(&batch, 0, positions, BatchShape::Native, JoinHash::Vector, context);
     hash(&[0]).expect("half-precision floats hash natively");
     {
         let _injected = hash_failure::fail_after(0);
@@ -103,8 +104,8 @@ fn mixed_list_hash_collision_compares_children_without_decoding_either_list() {
     let floats = page(&floats);
     let bytes = page(&bytes);
     let _held = memory.reserve(memory.available_bytes() - 4096).unwrap();
-    let left = Key::for_columns(&floats, 0, false, &[0], context).unwrap();
-    let right = Key::for_columns(&bytes, 0, false, &[0], context).unwrap();
+    let left = Key::for_columns(&floats, 0, BatchShape::Native, &[0], context).unwrap();
+    let right = Key::for_columns(&bytes, 0, BatchShape::Native, &[0], context).unwrap();
     assert_eq!(left.vector_hash().unwrap(), right.vector_hash().unwrap());
     assert_eq!(left.equal_at(&right, 0, NullEquality::Unknown, context, None).unwrap(), Some(false));
 }

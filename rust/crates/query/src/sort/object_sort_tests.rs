@@ -1,3 +1,4 @@
+use rtdb_query_operators::BatchInput;
 use super::*;
 use rtdb_query_operators::sort::{BatchSort, sort_ordinals};
 use rtdb_value::value::Value;
@@ -116,7 +117,7 @@ async fn arrow_wave4_sort_matches_scalar_keys_for_decimals_in_memory_and_spill()
                 }).collect();
                 batches.push_back(ColumnBatch::settled(columns, values.len(), context.memory.reserve(4096).unwrap()).unwrap());
             }
-            let mut sort = BatchSort::new(Box::new(Batches(batches)), schema.clone(), order, SortRuntime::new(execution.clone()), false, 0, limit).unwrap();
+            let mut sort = BatchSort::new(BatchInput::native(Box::new(Batches(batches))), schema.clone(), order, SortRuntime::new(execution.clone()), 0, limit).unwrap();
             let mut actual = Vec::new();
             while let Some(batch) = sort.next_batch().await.unwrap() {
                 for row in 0..batch.len {
@@ -184,7 +185,7 @@ async fn sorted_output_keeps_equal_key_order_and_memory_and_spill_page_sizes() {
             ColumnBatch::settled(columns, 3, context.memory.reserve(4096).unwrap()).unwrap()
         };
         let input = Batches(VecDeque::from([make_page(0), make_page(3)]));
-        let sort = BatchSort::new(Box::new(input), schema, order, SortRuntime::new(execution.clone()), false, 0, u64::MAX).unwrap();
+        let sort = BatchSort::new(BatchInput::native(Box::new(input)), schema, order, SortRuntime::new(execution.clone()), 0, u64::MAX).unwrap();
         let mut sort = if preserving_pages { sort.preserving_pages() } else { sort };
         let mut actual = Vec::new();
         let mut sizes = Vec::new();
@@ -253,7 +254,7 @@ use rtdb_value::value::Value;
         let ordinal = field(1, "ordinal", LogicalType::Scalar(ScalarType::I64));
         let schema = Schema::new(vec![key.clone(), ordinal]).unwrap();
         let input = pages(execution, &key, keys, 64);
-        let mut sort = BatchSort::new(Box::new(input), schema, vec![order], SortRuntime::new(execution.clone()), false, 0, limit)?;
+        let mut sort = BatchSort::new(BatchInput::native(Box::new(input)), schema, vec![order], SortRuntime::new(execution.clone()), 0, limit)?;
         let mut ids = Vec::new();
         while let Some(batch) = sort.next_batch().await? {
             for row in 0..batch.len {
@@ -373,7 +374,7 @@ use rtdb_value::value::Value;
                         ColumnBatch::settled(columns, page.len(), context.memory.reserve(0).unwrap()).unwrap()
                     }).collect();
                     let mut sort = BatchSort::new(
-                        Box::new(Batches(pages)), schema.clone(), order.clone(), SortRuntime::new(execution.clone()), false, 2, limit,
+                        BatchInput::native(Box::new(Batches(pages))), schema.clone(), order.clone(), SortRuntime::new(execution.clone()), 2, limit,
                     ).unwrap();
                     let mut actual = Vec::new();
                     while let Some(batch) = sort.next_batch().await.unwrap() {
@@ -429,7 +430,7 @@ use rtdb_value::value::Value;
     async fn sorted_lazily(execution: &Execution, key: &Field, keys: &Arc<[Value]>, order: SortExpr, limit: u64, cancel_after: Option<usize>) -> Result<Vec<usize>> {
         let schema = Schema::new(vec![key.clone(), field(1, "ordinal", LogicalType::Scalar(ScalarType::I64))]).unwrap();
         let input = Generated { keys: Arc::clone(keys), key: key.clone(), next: 0, cancel_after, context: Arc::clone(&execution.context) };
-        let mut sort = BatchSort::new(Box::new(input), schema, vec![order], SortRuntime::new(execution.clone()), false, 0, limit)?;
+        let mut sort = BatchSort::new(BatchInput::native(Box::new(input)), schema, vec![order], SortRuntime::new(execution.clone()), 0, limit)?;
         let mut ids = Vec::new();
         while let Some(batch) = sort.next_batch().await? {
             for row in 0..batch.len {

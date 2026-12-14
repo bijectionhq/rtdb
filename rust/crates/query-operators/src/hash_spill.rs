@@ -1,3 +1,4 @@
+use crate::BatchShape;
 use std::{collections::VecDeque, mem::size_of, sync::Arc};
 
 use async_trait::async_trait;
@@ -31,18 +32,18 @@ pub(crate) fn batch_cost(batch: &ColumnBatch, memory: &Arc<MemoryBudget>) -> Res
 pub(crate) struct HashLayout {
     schema: Arc<Schema>,
     positions: Option<Arc<[usize]>>,
-    projected: bool,
+    shape: BatchShape,
     hashing: KeyHash,
     row_cost: usize,
 }
 
 impl HashLayout {
-    pub(crate) fn set(schema: Arc<Schema>, projected: bool) -> Self {
-        Self { schema, positions: None, projected, hashing: KeyHash::Set, row_cost: 192 }
+    pub(crate) fn set(schema: Arc<Schema>, shape: BatchShape) -> Self {
+        Self { schema, positions: None, shape, hashing: KeyHash::Set, row_cost: 192 }
     }
 
-    pub(crate) fn groups(schema: Arc<Schema>, positions: Arc<[usize]>, projected: bool, aggregates: usize) -> Self {
-        Self { schema, positions: Some(positions), projected, hashing: KeyHash::Vector,
+    pub(crate) fn groups(schema: Arc<Schema>, positions: Arc<[usize]>, shape: BatchShape, aggregates: usize) -> Self {
+        Self { schema, positions: Some(positions), shape, hashing: KeyHash::Vector,
             row_cost: 192usize.saturating_add(64usize.saturating_mul(aggregates)) }
     }
 
@@ -172,7 +173,7 @@ impl HashWriter {
             let scratch = count.saturating_mul(size_of::<u32>() + 4 * size_of::<(usize, usize)>());
             let _reservation = memory.reserve(scratch)?;
             let mut hashes = vec![0; count];
-            partition_hashes(&window, self.layout.positions.as_deref(), self.layout.projected, self.layout.hashing, &mut hashes, work)?;
+            partition_hashes(&window, self.layout.positions.as_deref(), self.layout.shape, self.layout.hashing, &mut hashes, work)?;
             let mut picks: [Vec<(usize, usize)>; PARTITIONS] = Default::default();
             for (row, hash) in hashes.iter_mut().enumerate() {
                 // A bijective mix improves distribution of low-entropy keys without changing equality.
@@ -375,7 +376,7 @@ mod tests {
             data_type: LogicalType::Scalar(ScalarType::I64),
         }]).unwrap());
         let spill = work.spill_access();
-        let mut writer = HashWriter::new(HashLayout::set(schema, false), 0, &spill, work.memory()).await.unwrap();
+        let mut writer = HashWriter::new(HashLayout::set(schema, BatchShape::Native), 0, &spill, work.memory()).await.unwrap();
         for _ in 0..17 {
             let batch = ColumnBatch::from_rows(&vec![vec![Value::I64(5)]; 64], work.memory()).unwrap();
             writer.append(batch, &work).await.unwrap();

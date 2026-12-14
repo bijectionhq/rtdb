@@ -1,3 +1,4 @@
+use crate::{BatchInput, BatchShape};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -88,22 +89,23 @@ pub struct BatchDistinct {
     schema: Arc<RuntimeSchema>,
     context: Arc<dyn KeyWork + Send>,
     layout: HashLayout,
-    projected: bool,
+    shape: BatchShape,
     spill: SpillAccess,
     memory_limit: usize,
 }
 
 impl BatchDistinct {
-    pub fn new(input: BoxBatchCursor, schema: Arc<RuntimeSchema>, context: Arc<dyn KeyWork + Send>, projected: bool, spill: SpillAccess) -> Result<Self> {
+    pub fn new(input: BatchInput, schema: Arc<RuntimeSchema>, context: Arc<dyn KeyWork + Send>, spill: SpillAccess) -> Result<Self> {
         let seen = BatchKeyIndex::new(context.as_ref())?;
         let memory_limit = hash_memory(context.memory());
-        let layout = HashLayout::set(Arc::new(schema.schema().clone()), projected);
-        Ok(Self { state: DistinctState::Streaming { input, seen }, schema, context, layout, projected, spill, memory_limit })
+        let BatchInput { batches: input, shape } = input;
+        let layout = HashLayout::set(Arc::new(schema.schema().clone()), shape);
+        Ok(Self { state: DistinctState::Streaming { input, seen }, schema, context, layout, shape, spill, memory_limit })
     }
 
     fn select(&self, seen: &mut BatchKeyIndex, batch: &ColumnBatch) -> Result<PredicateSelection> {
         PredicateSelection::build(batch.len, self.context.memory(), |bits| {
-            seen.distinct(batch, self.projected, bits, self.context.as_ref(), self.schema.schema(), |_, _| Ok(true))
+            seen.distinct(batch, self.shape, bits, self.context.as_ref(), self.schema.schema(), |_, _| Ok(true))
         })
     }
 
@@ -161,7 +163,7 @@ impl BatchCursor for BatchDistinct {
                             let Some([mut seeds, unseen]) = partitions.next(self.context.as_ref()).await? else { return Ok(None); };
                             let mut seen = BatchKeyIndex::new(self.context.as_ref())?;
                             while let Some(seed) = seeds.next_batch().await? {
-                                seen.build(seed, self.projected, self.context.as_ref())?;
+                                seen.build(seed, self.shape, self.context.as_ref())?;
                             }
                             (unseen, seen)
                         }
@@ -212,7 +214,7 @@ struct SetRun {
 
 pub struct BatchSet {
     state: SetState,
-    projected: [bool; 2],
+    shape: [BatchShape; 2],
     operator: SetOperator,
     all: bool,
     runtime: Arc<EmittedRelation>,
@@ -221,12 +223,12 @@ pub struct BatchSet {
 }
 
 impl BatchSet {
-    pub fn new(left: (BoxBatchCursor, bool), right: (BoxBatchCursor, bool), operator: SetOperator,
+    pub fn new(left: BatchInput, right: BatchInput, operator: SetOperator,
         all: bool, runtime: Arc<EmittedRelation>, context: Arc<dyn KeyWork + Send>, spill: SpillAccess,
     ) -> Self {
-        let (left, left_projected) = left;
-        let (right, right_projected) = right;
-        Self { state: SetState::Inputs([left, right]), projected: [left_projected, right_projected],
+        let BatchInput { batches: left, shape: left_shape } = left;
+        let BatchInput { batches: right, shape: right_shape } = right;
+        Self { state: SetState::Inputs([left, right]), shape: [left_shape, right_shape],
             operator, all, runtime, context, spill }
     }
 
@@ -234,15 +236,15 @@ impl BatchSet {
         let work = self.context.as_ref();
         let mut built = BatchKeyIndex::new(work)?;
         while let Some(batch) = poll_nested_batch(right.as_mut()).await? {
-            built.build(batch, self.projected[1], work)?;
+            built.build(batch, self.shape[1], work)?;
         }
         Ok(SetRun { left, seen: BatchKeyIndex::new(work)?, built })
     }
 
     async fn prepare(&mut self, [left, right]: [BoxBatchCursor; 2]) -> Result<SetState> {
         let work = self.context.as_ref();
-        let left_layout = HashLayout::set(Arc::new(self.runtime.child(0)?.schema().clone()), self.projected[0]);
-        let right_layout = HashLayout::set(Arc::new(self.runtime.child(1)?.schema().clone()), self.projected[1]);
+        let left_layout = HashLayout::set(Arc::new(self.runtime.child(0)?.schema().clone()), self.shape[0]);
+        let right_layout = HashLayout::set(Arc::new(self.runtime.child(1)?.schema().clone()), self.shape[1]);
         let limit = hash_memory(work.memory());
         let right = hash_spill::buffer(right, &right_layout, limit / 2, work, &self.spill).await?;
         let left = hash_spill::buffer(left, &left_layout, limit / 2, work, &self.spill).await?;
@@ -280,11 +282,11 @@ impl BatchSet {
                 if self.all {
                     for row in 0..batch.len {
                         context.check_cancelled_at(row)?;
-                        bits.append(run.built.matches(&batch, row, self.projected[0], true, context)? == intersect);
+                        bits.append(run.built.matches(&batch, row, self.shape[0], true, context)? == intersect);
                     }
                     Ok(())
                 } else {
-                    run.seen.distinct(&batch, self.projected[0], bits, context, self.runtime.child(0)?.schema(), |hash, key| {
+                    run.seen.distinct(&batch, self.shape[0], bits, context, self.runtime.child(0)?.schema(), |hash, key| {
                         Ok(run.built.matches_key(hash, key, false, context)? == intersect)
                     })
                 }
@@ -332,18 +334,18 @@ pub struct BatchUnnest {
     position: Option<usize>,
     expr: Expr,
     schema: Schema,
-    projected: bool,
+    shape: BatchShape,
     ordinality: Option<String>,
     outer: bool,
     execution: ExpressionExecution,
 }
 
 impl BatchUnnest {
-    pub fn new(input: BoxBatchCursor, expr: Expr, schema: Schema, projected: bool,
+    pub fn new(input: BatchInput, expr: Expr, schema: Schema,
         ordinality: Option<String>, outer: bool, execution: ExpressionExecution,
     ) -> Self {
         let position = match &expr { Expr::Column { id, .. } => schema.position(*id), _ => None };
-        Self { input, position, expr, schema, projected, ordinality, outer, execution }
+        Self { input: input.batches, position, expr, schema, shape: input.shape, ordinality, outer, execution }
     }
 }
 
@@ -398,7 +400,7 @@ impl BatchUnnest {
         for row in 0..batch.len {
             context.check_cancelled_at(row)?;
             let evaluation = self.execution.scope()?;
-            let input = BatchRow { batch, row, admit_dates: self.projected };
+            let input = BatchRow { batch, row, admit_dates: self.shape.admits_dates() };
             let child = match self.execution.evaluate_list_capture(
                 &evaluation, &invocation, rtdb_eval::ExpressionRow::Borrowed(&input),
             )? {

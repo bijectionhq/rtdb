@@ -55,13 +55,13 @@ impl CompiledQuery {
 /// What building one emitted node's operator decides from the plan and its types alone, decided once per node.
 #[derive(Default)]
 pub struct Operators {
-    shape: OnceLock<Result<Option<bool>>>,
+    shape: OnceLock<Result<Option<crate::BatchShape>>>,
     state_bound: OnceLock<Result<usize>>,
     template: OnceLock<Arc<OperatorTemplate>>,
 }
 
 impl Operators {
-    pub fn shape(&self, derive: impl FnOnce() -> Result<Option<bool>>) -> Result<Option<bool>> {
+    pub fn shape(&self, derive: impl FnOnce() -> Result<Option<crate::BatchShape>>) -> Result<Option<crate::BatchShape>> {
         if let Some(shape) = self.shape.get() { return shape.clone(); }
         let shape = derive();
         self.shape.get_or_init(|| shape).clone()
@@ -199,7 +199,7 @@ mod tests {
         let operators = Operators::default();
         let error = crate::invalid(rtdb_value::error::Code::new("rtdb.query/runtime-plan", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "Runtime relation child is absent");
         assert_eq!(operators.shape(|| Err(error.clone())).unwrap_err(), error);
-        assert_eq!(operators.shape(|| Ok(Some(true))).unwrap_err(), error);
+        assert_eq!(operators.shape(|| Ok(Some(crate::BatchShape::Projected))).unwrap_err(), error);
         assert_eq!(operators.state_bound(|| Ok(7)).unwrap(), 7);
         assert_eq!(operators.state_bound(|| Ok(8)).unwrap(), 7);
     }

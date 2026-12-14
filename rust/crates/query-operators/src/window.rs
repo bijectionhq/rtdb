@@ -1,3 +1,4 @@
+use crate::{BatchInput, BatchShape};
 use std::{collections::VecDeque, ops::Range, sync::Arc};
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryReservation;
@@ -32,15 +33,16 @@ impl BatchWindow {
             && (order_by.is_empty() || BatchSort::supports(schema, order_by))
     }
 
-    pub fn new(input: BoxBatchCursor, schema: Schema, partition_by: &[ColumnId], order_by: Vec<SortExpr>, expressions: &[WindowExpr],
-        projected: bool, work: Arc<dyn SortWork>, observes_operators: bool) -> Result<Self> {
-        Self::with_input_order(input, schema, partition_by, order_by, expressions, projected, work, observes_operators, None)
+    pub fn new(input: BatchInput, schema: Schema, partition_by: &[ColumnId], order_by: Vec<SortExpr>, expressions: &[WindowExpr],
+        work: Arc<dyn SortWork>, observes_operators: bool) -> Result<Self> {
+        Self::with_input_order(input, schema, partition_by, order_by, expressions, work, observes_operators, None)
     }
 
     pub fn with_input_order(
-        input: BoxBatchCursor, schema: Schema, partition_by: &[ColumnId], mut order_by: Vec<SortExpr>, expressions: &[WindowExpr],
-        projected: bool, work: Arc<dyn SortWork>, observes_operators: bool, input_order: Option<InputOrder>,
+        input: BatchInput, schema: Schema, partition_by: &[ColumnId], mut order_by: Vec<SortExpr>, expressions: &[WindowExpr],
+        work: Arc<dyn SortWork>, observes_operators: bool, input_order: Option<InputOrder>,
     ) -> Result<Self> {
+        let BatchInput { batches: input, shape } = input;
         let mut input: BoxBatchCursor = Box::new(WindowInput { input, context: Arc::clone(&work) });
         let mut sort_schema = schema.clone();
         let partition_column = if partition_by.is_empty() { None } else {
@@ -51,11 +53,11 @@ impl BatchWindow {
             let arrow = Arc::new(rtdb_columnar::to_field(&field.name, &logical)?);
             let context = Arc::clone(&work);
             let partitions = WindowPartitions::new(&schema, partition_by, context.as_ref())?;
-            input = Box::new(PartitionBatches { input, context, partitions, arrow, logical, projected });
+            input = Box::new(PartitionBatches { input, context, partitions, arrow, logical, shape });
             sort_schema = schema.concat(&Schema::new(vec![field])?)?;
             Some(schema.len())
         };
-        let sort = WindowSort { schema: sort_schema, order_by, projected };
+        let sort = WindowSort { schema: sort_schema, order_by, shape };
         let (input, ordered_input) = match input_order {
             Some(proof) => (input, Some((proof, sort))),
             None => (sort.open(input, Arc::clone(&work))?, None),
@@ -237,13 +239,13 @@ fn pack_shifted_text_span(
 struct WindowSort {
     schema: Schema,
     order_by: Vec<SortExpr>,
-    projected: bool,
+    shape: BatchShape,
 }
 
 impl WindowSort {
     fn open(self, input: BoxBatchCursor, work: Arc<dyn SortWork>) -> Result<BoxBatchCursor> {
         if self.order_by.is_empty() { return Ok(input); }
-        Ok(Box::new(BatchSort::new(input, self.schema, self.order_by, work, self.projected, 0, i64::MAX as u64)?))
+        Ok(Box::new(BatchSort::new(BatchInput { batches: input, shape: self.shape }, self.schema, self.order_by, work, 0, i64::MAX as u64)?))
     }
 }
 
@@ -273,7 +275,7 @@ struct PartitionBatches {
     partitions: WindowPartitions,
     arrow: Arc<arrow_schema::Field>,
     logical: LogicalType,
-    projected: bool,
+    shape: BatchShape,
 }
 
 struct WindowPartitions {
@@ -298,10 +300,10 @@ impl WindowPartitions {
         crate::keys::validate_distinct_types(&self.keys)
     }
 
-    fn identify(&mut self, batch: &ColumnBatch, projected: bool, context: &dyn KeyWork,
+    fn identify(&mut self, batch: &ColumnBatch, shape: BatchShape, context: &dyn KeyWork,
         visit: impl FnMut(usize, usize, bool) -> Result<()>,
     ) -> Result<()> {
-        self.index.identify(KeyColumns::projection(batch, &self.positions), projected, context, &self.keys, visit)
+        self.index.identify(KeyColumns::projection(batch, &self.positions), shape, context, &self.keys, visit)
     }
 }
 
@@ -315,7 +317,7 @@ impl BatchCursor for PartitionBatches {
             let bytes = batch.len.checked_mul(std::mem::size_of::<i64>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(window_size)?;
             let reservation = memory.reserve(bytes)?;
             let mut groups = Vec::with_capacity(batch.len);
-            self.partitions.identify(&batch, self.projected, self.context.as_ref(), |_, group, _| {
+            self.partitions.identify(&batch, self.shape, self.context.as_ref(), |_, group, _| {
                 groups.push(i64::try_from(group).map_err(|_| invalid(crate::errors::WINDOW_COUNT, "Window partition count overflow"))?);
                 Ok(())
             })?;

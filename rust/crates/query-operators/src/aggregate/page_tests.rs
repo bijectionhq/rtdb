@@ -73,7 +73,7 @@ fn cursor(execution: &TestExecution,schema: Schema,pages: Vec<Vec<Vec<Value>>>,g
     let runtime = EmittedRelation::derive(Arc::new(relation),execution.expressions.parameters.types(),&execution.context.memory).unwrap();
     let polls = Arc::new(AtomicUsize::new(0));
     let input = Box::new(Input { pages: pages.into(),fail_after,polls: Arc::clone(&polls),memory: Arc::clone(&execution.context.memory), width: schema.len() });
-    (AggregateCursor::from_batches(input, false,schema,groups,aggregates,runtime,execution.clone()).unwrap(),polls)
+    (AggregateCursor::from_batches(BatchInput::native(input),schema,groups,aggregates,runtime,execution.clone()).unwrap(),polls)
 }
 fn batch_row(batch: &ColumnBatch, row: usize) -> Vec<Value> {
     batch.columns.iter().map(|column| column.value(row).unwrap()).collect()
@@ -112,7 +112,7 @@ async fn empty_arrow_groups_validate_aggregate_order_types() {
         input: child, groups: vec![group.clone()], aggregates: vec![aggregate.clone()],
     }).unwrap());
     let runtime = EmittedRelation::derive(relation, &[], &execution.context.memory).unwrap();
-    let mut cursor = AggregateCursor::from_batches(Box::new(Batches(None)), false, schema, vec![group], vec![aggregate], runtime, execution).unwrap();
+    let mut cursor = AggregateCursor::from_batches(BatchInput::native(Box::new(Batches(None))), schema, vec![group], vec![aggregate], runtime, execution).unwrap();
     assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "rtdb.lang/function-type-mismatch");
 }
 
@@ -138,7 +138,7 @@ async fn grouping_wide_arrow_lists_reuses_the_input_reservation() {
     let arrow_schema = Arc::new(arrow_schema::Schema::new(vec![to_field(&input_field.name, &ty).unwrap()]));
     let batch = RecordBatch::try_new(arrow_schema, vec![keys]).unwrap();
     let batch = ColumnBatch::from_funded(FundedBatch::admit_raw(batch, memory).unwrap(), memory).unwrap();
-    let mut cursor = AggregateCursor::from_batches(Box::new(Batches(Some(batch))), false, schema,
+    let mut cursor = AggregateCursor::from_batches(BatchInput::native(Box::new(Batches(Some(batch)))), schema,
         vec![group], vec![aggregate], runtime, execution.clone()).unwrap();
     let _pressure = memory.reserve(memory.limit_bytes() - memory.used_bytes() - (1 << 19)).unwrap();
     let result = cursor.next_batch().await.unwrap().unwrap();
@@ -169,7 +169,7 @@ async fn grouping_materialized_keys_only_packs_representatives() {
     let (c1, l1) = rtdb_columnar::pack_evaluated_column(&keys, memory).unwrap();
     let mut batch = ColumnBatch::settled(vec![c0], 64, l0).unwrap();
     batch.append_column(c1, l1, memory).unwrap();
-    let mut cursor = AggregateCursor::from_batches(Box::new(Batches(Some(batch))), false, schema,
+    let mut cursor = AggregateCursor::from_batches(BatchInput::native(Box::new(Batches(Some(batch)))), schema,
         vec![group], vec![aggregate], runtime, execution.clone()).unwrap();
     let pressure = memory.reserve(memory.available_bytes() - (1 << 19)).unwrap();
     let result = cursor.next_batch().await.unwrap().unwrap();
@@ -207,7 +207,7 @@ async fn global_reductions_emit_arrow_vectors_for_nullable_and_empty_inputs() {
         let physical = Arc::new(ArrowSchema::new(vec![ArrowField::new("c0", DataType::Float64, true)]));
         let batch = RecordBatch::try_new(physical, vec![Arc::new(Float64Array::from(values))]).unwrap();
         let batch = ColumnBatch::from_funded(rtdb_columnar::FundedBatch::admit_raw(batch, memory).unwrap(), memory).unwrap();
-        let mut cursor = AggregateCursor::from_batches(Box::new(Batches(Some(batch))), false, schema.clone(), vec![],
+        let mut cursor = AggregateCursor::from_batches(BatchInput::native(Box::new(Batches(Some(batch)))), schema.clone(), vec![],
             aggregates.clone(), runtime.clone(), execution.clone()).unwrap();
         let result = cursor.next_batch().await.unwrap().unwrap();
         assert_eq!(result.len, 1);
@@ -251,7 +251,7 @@ async fn selected_global_reductions_fit_without_materializing_row_masks() {
         None,
     ], Arc::new([(0, 0), (0, 1), (1, 0), (2, 0)].into_iter().cycle().take(len).collect()));
     let input = ColumnBatch::settled(vec![Column::Selected(selected)], len, memory.reserve(0).unwrap()).unwrap();
-    let mut cursor = AggregateCursor::from_batches(Box::new(Batches(Some(input))), false,
+    let mut cursor = AggregateCursor::from_batches(BatchInput::native(Box::new(Batches(Some(input)))),
         schema, vec![], aggregates, runtime, execution.clone()).unwrap();
     let pressure = memory.reserve(memory.available_bytes() - 16 * 1024).unwrap();
     let result = cursor.next_batch().await.unwrap().unwrap();
@@ -304,7 +304,7 @@ async fn grouped_floating_reductions_keep_input_order_across_selected_and_value_
         vec![Value::I64(1), Value::F64(8.0)],
         vec![Value::I64(7), Value::Null],
     ], memory).unwrap();
-    let mut cursor = AggregateCursor::from_batches(Box::new(Pages([first, second].into())), false,
+    let mut cursor = AggregateCursor::from_batches(BatchInput::native(Box::new(Pages([first, second].into()))),
         schema, vec![group], aggregates, runtime, execution.clone()).unwrap();
     let result = cursor.next_batch().await.unwrap().unwrap();
     assert_eq!(result.len, 3);
@@ -349,7 +349,7 @@ async fn selected_decimal_and_text_reductions_keep_exact_values_and_nulls() {
     };
     let input = ColumnBatch::settled(vec![selected(decimals, "c0", decimal), selected(strings, "c1", text)],
         picks.len(), memory.reserve(4096).unwrap()).unwrap();
-    let mut cursor = AggregateCursor::from_batches(Box::new(Batches(Some(input))), false,
+    let mut cursor = AggregateCursor::from_batches(BatchInput::native(Box::new(Batches(Some(input)))),
         schema, vec![], aggregates, runtime, execution.clone()).unwrap();
     let result = cursor.next_batch().await.unwrap().unwrap();
     assert_eq!(batch_row(&result, 0),
@@ -378,7 +378,7 @@ async fn global_counts_fit_without_a_group_ordinal_for_each_row() {
         let field = Arc::new(rtdb_columnar::to_field("c0", &logical).unwrap());
         let input = ColumnBatch::settled(vec![Column::Arrow { array, field, logical: Some(logical) }],
             len, memory.reserve(0).unwrap()).unwrap();
-        let mut cursor = AggregateCursor::from_batches(Box::new(Batches(Some(input))), false,
+        let mut cursor = AggregateCursor::from_batches(BatchInput::native(Box::new(Batches(Some(input)))),
             schema, vec![], vec![aggregate], runtime, execution.clone()).unwrap();
         let pressure = memory.reserve(memory.available_bytes() - 128 * 1024).unwrap();
         let result = cursor.next_batch().await.unwrap().unwrap();
@@ -424,7 +424,7 @@ async fn grouped_count_excludes_null_runs_with_or_without_a_filter() {
         let batch = RecordBatch::try_new(physical, vec![Arc::new(Float64Array::from(vec![1.0; 3])), Arc::new(values)]).unwrap();
         let batch = ColumnBatch::from_funded(rtdb_columnar::FundedBatch::admit_raw(batch, memory).unwrap(), memory).unwrap();
         let mut cursor = AggregateCursor::from_batches(
-            Box::new(Batches(Some(batch))), false, schema.clone(), groups.clone(), aggregates, runtime, execution.clone(),
+            BatchInput::native(Box::new(Batches(Some(batch)))), schema.clone(), groups.clone(), aggregates, runtime, execution.clone(),
         ).unwrap();
         let result = cursor.next_batch().await.unwrap().unwrap();
         assert_eq!(result.len, 1);
@@ -450,7 +450,7 @@ fn count_does_not_use_the_parent_bitmap_for_nested_cells_that_can_fail_to_read()
     let column = Column::Arrow { array, field, logical: Some(logical) };
     assert!(column.value(0).is_err());
     let batch = ColumnBatch::settled(vec![column], 1, execution.context.memory.reserve(256).unwrap()).unwrap();
-    assert!(Rows::columns(&batch, &[0], false, &execution.context).is_err());
+    assert!(Rows::columns(&batch, &[0], BatchShape::Native, &execution.context).is_err());
 }
 
 #[test]
@@ -503,12 +503,12 @@ fn aggregate_preflight_reads_selected_cells_in_page_order() {
     let valid = [(3, 0), (1, 1), (2, 0), (1, 1), (2, 0)];
     let batch = page(valid.to_vec());
     let baseline = context.memory.used_bytes();
-    assert!(Rows::columns(&batch, &[0], false, context).is_ok());
+    assert!(Rows::columns(&batch, &[0], BatchShape::Native, context).is_ok());
     assert_eq!(context.memory.used_bytes(), baseline);
 
     for (tail, expected) in [([(1, 0), (0, 0)], uri_error), ([(0, 0), (1, 0)], "rtdb.columnar/zero-leg-read")] {
         let batch = page(valid.into_iter().chain(tail).collect());
-        assert_eq!(Rows::columns(&batch, &[0], false, context).err().unwrap().code.name, expected);
+        assert_eq!(Rows::columns(&batch, &[0], BatchShape::Native, context).err().unwrap().code.name, expected);
     }
 }
 
@@ -534,7 +534,7 @@ async fn fallback_argument_preflight_precedes_aggregate_filters() {
     let expected = rtdb_columnar::read_value(&field, array.as_ref(), 1).unwrap_err().code;
     let column = Column::Arrow { array, field, logical: None };
     let batch = ColumnBatch::settled(vec![column], 2, memory.reserve(4096).unwrap()).unwrap();
-    let mut cursor = AggregateCursor::from_batches(Box::new(Batches(Some(batch))), false, schema,
+    let mut cursor = AggregateCursor::from_batches(BatchInput::native(Box::new(Batches(Some(batch)))), schema,
         vec![], aggregates, runtime, execution.clone()).unwrap();
     assert_eq!(cursor.next_batch().await.err().unwrap().code, expected);
 }
@@ -575,11 +575,11 @@ async fn percentile_collects_arrow_positions_before_sorting_the_group() {
                 self.0.take().map(Some).ok_or_else(|| Anomaly::from_code(rtdb_value::error::Code::new("test/later-page", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "Later input page failed"))
             }
         }
-        let mut failed = AggregateCursor::from_batches(Box::new(FailAfterBatch(Some(batch()))), false,
+        let mut failed = AggregateCursor::from_batches(BatchInput::native(Box::new(FailAfterBatch(Some(batch())))),
             schema.clone(), vec![], aggregates.clone(), runtime.clone(), execution.clone()).unwrap();
         assert_eq!(failed.next_batch().await.err().unwrap().code.name, "test/later-page");
         drop(failed);
-        let mut sorted = AggregateCursor::from_batches(Box::new(Batches(Some(batch()))), false,
+        let mut sorted = AggregateCursor::from_batches(BatchInput::native(Box::new(Batches(Some(batch())))),
             schema, vec![], aggregates, runtime.clone(), execution.clone()).unwrap();
         let result = sorted.next_batch().await.unwrap().unwrap();
         assert_eq!(result.columns[0].value(0).unwrap(), Value::F64(25_600.0));
@@ -777,7 +777,7 @@ async fn discrete_unsigned_percentiles_write_signed_winners_at_their_original_wi
         };
         let batch = ColumnBatch::settled(vec![keys, ranks], 3, memory.reserve(4096).unwrap()).unwrap();
         let owner = Arc::downgrade(batch.column_reservation(1));
-        let mut cursor = AggregateCursor::from_batches(Box::new(Batches(Some(batch))), false,
+        let mut cursor = AggregateCursor::from_batches(BatchInput::native(Box::new(Batches(Some(batch)))),
             schema, vec![group], vec![aggregate.clone()], runtime, execution.clone()).unwrap();
         let result = cursor.next_batch().await.unwrap().unwrap();
         drop(cursor);
@@ -834,7 +834,7 @@ async fn grouped_discrete_percentile(execution: &TestExecution, ty: &LogicalType
         field: Arc::new(ArrowField::new("c0", DataType::Int64, false)), logical: None,
     };
     let batch = ColumnBatch::settled(vec![keys, values], len, memory.reserve(4096).unwrap()).unwrap();
-    let mut cursor = AggregateCursor::from_batches(Box::new(Batches(Some(batch))), false,
+    let mut cursor = AggregateCursor::from_batches(BatchInput::native(Box::new(Batches(Some(batch)))),
         schema, vec![group], vec![aggregate], runtime, execution.clone()).unwrap();
     cursor.next_batch().await.map(|batch| batch.expect("A grouped percentile emits a page"))
 }
@@ -1075,7 +1075,7 @@ async fn an_aggregate_filter_that_does_not_bind_fails_the_build_even_over_absent
         let output = Schema::new(groups.iter().map(|group| group.field.clone()).chain(aggregates.iter().map(|aggregate| aggregate.field.clone())).collect()).unwrap();
         let relation = Relation::new(output, RelationNode::Aggregate { input, groups: groups.clone(), aggregates: aggregates.clone() }).unwrap();
         let runtime = EmittedRelation::derive(Arc::new(relation), &[], &execution.context.memory).unwrap();
-        let error = AggregateCursor::from_batches(Box::new(Batches(None)), false, schema, groups, aggregates, runtime, execution.clone())
+        let error = AggregateCursor::from_batches(BatchInput::native(Box::new(Batches(None))), schema, groups, aggregates, runtime, execution.clone())
             .err().expect("a filter that does not bind is an error, never a per-row fallback");
         assert_eq!(error.code.name, "rtdb.lang/invalid-escape-sequence");
         assert_eq!(execution.context.memory.used_bytes(), baseline);
@@ -1248,7 +1248,7 @@ async fn ordered_array_agg_lends_small_backing_and_detaches_wide_sort_keys() {
             Column::Arrow { array: Arc::clone(&values), field: Arc::new(rtdb_columnar::to_field("c0", &ty).unwrap()), logical: Some(ty) },
             Column::Arrow { array: key, field: Arc::new(rtdb_columnar::to_field("c1", &key_ty).unwrap()), logical: Some(key_ty) },
         ], 3, memory.reserve(0).unwrap()).unwrap();
-        let mut cursor = AggregateCursor::from_batches(Box::new(Batches(Some(input))), false, schema,
+        let mut cursor = AggregateCursor::from_batches(BatchInput::native(Box::new(Batches(Some(input)))), schema,
             vec![], vec![aggregate], runtime, execution.clone()).unwrap();
         let result = cursor.next_batch().await.unwrap().unwrap();
         drop(cursor);
@@ -1366,7 +1366,7 @@ fn aggregate_input_inline_extrema_and_boolean_fit_in_reserved_group_state() {
         let picks = Arc::new(vec![(0, 2), (1, 0), (0, 0), (0, 1), (0, 2)]);
         let selected = SelectedColumn::new(vec![Some((array, arrow_field, Some(input.clone()), None)), None], picks);
         let batch = ColumnBatch::settled(vec![Column::Selected(selected)], 5, memory.reserve(4096).unwrap()).unwrap();
-        let page = Rows::columns(&batch, &[0], true, &execution.context).unwrap();
+        let page = Rows::columns(&batch, &[0], BatchShape::Projected, &execution.context).unwrap();
         let scope = execution.scope().unwrap();
         for (function, expected) in functions.into_iter().zip([lesser.clone(), greater.clone()]) {
             let aggregate = AggregateExpr {
@@ -1429,7 +1429,7 @@ fn signed_extrema_widen_arrow_operands_and_validate_reached_narrowing() {
         source(wide.clone(), &[Value::I64(i64::MIN), Value::Null]),
     ], Arc::new(vec![(0, 0), (1, 0), (0, 1), (1, 1)]));
     let batch = ColumnBatch::settled(vec![Column::Selected(selected)], 4, memory.reserve(4096).unwrap()).unwrap();
-    let page = Rows::columns(&batch, &[0], false, &execution.context).unwrap();
+    let page = Rows::columns(&batch, &[0], BatchShape::Native, &execution.context).unwrap();
     let aggregate = |function, ty: LogicalType| AggregateExpr {
         field: field(1, ty.clone().maybe()), function, argument: Some(field(0, ty).expression()),
         distinct: false, filter: None, order_by: vec![],
@@ -1498,7 +1498,7 @@ fn variance_and_average_read_nullable_numeric_runs() {
     ).unwrap();
     let field = Arc::new(ArrowField::new("c0", array.data_type().clone(), false));
     let batch = ColumnBatch::settled(vec![Column::Arrow { array: Arc::new(array), field, logical: None }], 5, memory.reserve(4096).unwrap()).unwrap();
-    let rows = Rows::columns(&batch, &[0], false, &execution.context).unwrap();
+    let rows = Rows::columns(&batch, &[0], BatchShape::Native, &execution.context).unwrap();
     let scope = execution.scope().unwrap();
     assert_eq!(rows.value(2, Some(0)).unwrap().as_ref(), &Value::Null);
     assert_eq!(square_column(rows, Some(0), &input, &scope, &execution.context).unwrap(), vec![Some(25.0), Some(25.0), None, Some(4.0), Some(4.0)]);
@@ -1536,7 +1536,7 @@ fn variance_and_count_read_active_numeric_union_cells() {
     assert_eq!(input, LogicalType::Scalar(ScalarType::I64).maybe());
     let batch = ColumnBatch::settled(vec![Column::Arrow { array: Arc::new(array), field, logical: None }],
         len, memory.reserve(4096).unwrap()).unwrap();
-    let page = Rows::columns(&batch, &[0], false, &execution.context).unwrap();
+    let page = Rows::columns(&batch, &[0], BatchShape::Native, &execution.context).unwrap();
     let scope = execution.scope().unwrap();
     let scratch = len * size_of::<Option<f64>>() + 256;
     let pressure = memory.reserve(memory.available_bytes() - scratch).unwrap();
@@ -1639,7 +1639,7 @@ fn aggregate_input_duration_sum_preserves_the_reached_null_index_and_wrapping() 
         let selected = SelectedColumn::new(vec![Some((array, arrow_field, None, None)), None, Some((millis, millis_field, None, None))],
             Arc::new(vec![(0, 0), (1, 0), (2, 0)]));
         let batch = ColumnBatch::settled(vec![Column::Selected(selected)], 3, memory.reserve(4096).unwrap()).unwrap();
-        let page = Rows::columns(&batch, &[0], false, &execution.context).unwrap();
+        let page = Rows::columns(&batch, &[0], BatchShape::Native, &execution.context).unwrap();
         let scope = execution.scope().unwrap();
         for selected in [false, true] {
             let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
@@ -1677,7 +1677,7 @@ fn decimal_average_reads_the_annotated_scale_before_rounding_to_double() {
     let array = rtdb_columnar::copy_array(&input, &values).unwrap();
     let batch = ColumnBatch::settled(vec![Column::Arrow { array, field: arrow_field, logical: Some(input.clone()) }],
         2, memory.reserve(4096).unwrap()).unwrap();
-    let rows = Rows::columns(&batch, &[0], false, &execution.context).unwrap();
+    let rows = Rows::columns(&batch, &[0], BatchShape::Native, &execution.context).unwrap();
     let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
     states.ensure(1).unwrap();
     let output = LogicalType::Scalar(ScalarType::F64);
@@ -1711,7 +1711,7 @@ fn decimal_sum_to_f32_rounds_once_at_the_logical_scale() {
         let array = rtdb_columnar::copy_array(&input, &values).unwrap();
         let batch = ColumnBatch::settled(vec![Column::Arrow { array, field, logical: Some(input.clone()) }],
             values.len(), memory.reserve(4096).unwrap()).unwrap();
-        let rows = Rows::columns(&batch, &[0], false, &execution.context).unwrap();
+        let rows = Rows::columns(&batch, &[0], BatchShape::Native, &execution.context).unwrap();
         let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
         states.ensure(2).unwrap();
         let output = LogicalType::Scalar(ScalarType::F32);
@@ -1769,7 +1769,7 @@ fn duration_average_skips_a_null_in_an_admitted_union() {
     ];
     let selected = SelectedColumn::new(sources, Arc::new(vec![(0, 0), (2, 0), (1, 0)]));
     let batch = ColumnBatch::settled(vec![Column::Selected(selected)], 3, memory.reserve(4096).unwrap()).unwrap();
-    let rows = Rows::columns(&batch, &[0], false, &execution.context).unwrap();
+    let rows = Rows::columns(&batch, &[0], BatchShape::Native, &execution.context).unwrap();
     let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
     states.ensure(1).unwrap();
     let factory = SumFactory::new(&input, &millis).unwrap();
@@ -1809,7 +1809,7 @@ async fn aggregate_input_timestamp_extremum_keeps_units_and_casts_each_reached_v
         };
         let second = ColumnBatch::settled(vec![column], 1, memory.reserve(4096).unwrap()).unwrap();
         let mut cursor = primitive_cursor(&execution, AggregateFunction::Min, declared.clone(), declared.clone(), vec![], None);
-        cursor.input = Some(AggregateInput { batches: Box::new(Pages([first, second].into())), projected: true });
+        cursor.input = Some(BatchInput { batches: Box::new(Pages([first, second].into())), shape: BatchShape::Projected });
         if is_overflow {
             assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "rtdb.lang/overflow-error");
         } else {
@@ -1822,7 +1822,7 @@ async fn aggregate_input_timestamp_extremum_keeps_units_and_casts_each_reached_v
 async fn page_extremum(execution: &TestExecution, function: AggregateFunction, ty: &LogicalType, column: Column, len: usize) -> Result<Value> {
     let batch = ColumnBatch::settled(vec![column], len, execution.context.memory.reserve(4096).unwrap()).unwrap();
     let mut cursor = primitive_cursor(execution, function, ty.clone(), ty.clone(), vec![], None);
-    cursor.input = Some(AggregateInput { batches: Box::new(Pages([batch].into())), projected: true });
+    cursor.input = Some(BatchInput { batches: Box::new(Pages([batch].into())), shape: BatchShape::Projected });
     let page = cursor.next_batch().await?.expect("A global extremum emits a page");
     page.columns[0].value(0)
 }
@@ -1913,7 +1913,7 @@ async fn aggregate_input_binary_extrema_compare_unsigned_bytes_across_pages() {
             field: Arc::new(rtdb_columnar::to_field("c0", &ty).unwrap()), logical: Some(ty.clone()),
         }], values.len(), memory.reserve(4096).unwrap()).unwrap();
         let mut cursor = primitive_cursor(&execution, function, ty.clone(), ty.clone(), vec![], None);
-        cursor.input = Some(AggregateInput { batches: Box::new(Pages([first, second].into())), projected: false });
+        cursor.input = Some(BatchInput { batches: Box::new(Pages([first, second].into())), shape: BatchShape::Native });
         assert_eq!(primitive_result(cursor).await, Value::Binary(expected));
     }
     assert_eq!(memory.used_bytes(), baseline);
@@ -1940,7 +1940,7 @@ fn keyword_extrema_fund_winners_and_borrow_losing_and_equal_names() {
         let selected = SelectedColumn::new(vec![Some((array, source_field, Some(ty.clone()), None)), None],
             Arc::new(vec![(0, 0), (0, 1), (1, 0), (0, 2), (0, 3), (0, 4)]));
         let batch = ColumnBatch::settled(vec![Column::Selected(selected)], 6, memory.reserve(1 << 17).unwrap()).unwrap();
-        let page = Rows::columns(&batch, &[0], false, context).unwrap();
+        let page = Rows::columns(&batch, &[0], BatchShape::Native, context).unwrap();
         let aggregate = AggregateExpr {
             field: field(1, ty.clone()), function, argument: Some(field(0, ty.clone()).expression()),
             distinct: false, filter: None, order_by: vec![],
@@ -2000,7 +2000,7 @@ async fn keyword_extrema_keep_casted_and_tagged_spellings_across_pages() {
         let mut cursor = primitive_cursor(&execution, function, keyword.clone(), keyword.clone(), vec![], None);
         let untagged = page(&LogicalType::Scalar(ScalarType::Utf8), ":ns/a");
         let tagged = page(&keyword, ":ns/z");
-        cursor.input = Some(AggregateInput { batches: Box::new(Pages([untagged, tagged].into())), projected: false });
+        cursor.input = Some(BatchInput { batches: Box::new(Pages([untagged, tagged].into())), shape: BatchShape::Native });
 
         let result = cursor.next_batch().await.unwrap().unwrap();
         assert!(cursor.next_batch().await.unwrap().is_none());
@@ -2043,7 +2043,7 @@ async fn uri_extrema_compare_raw_spellings_and_validate_losing_inputs() {
             let batch = ColumnBatch::settled(vec![Column::Arrow { array, field, logical: Some(ty.clone()) }],
                 2, memory.reserve(4096).unwrap()).unwrap();
             let mut cursor = primitive_cursor(&execution, function.clone(), ty.clone(), ty.clone(), vec![], filter);
-            cursor.input = Some(AggregateInput { batches: Box::new(Batches(Some(batch))), projected: false });
+            cursor.input = Some(BatchInput { batches: Box::new(Batches(Some(batch))), shape: BatchShape::Native });
             let error = cursor.next_batch().await.err().unwrap();
             assert_eq!(error.code, expected.code);
             assert_eq!(error.message, expected.message);
@@ -2070,7 +2070,7 @@ fn uri_extrema_fund_replacements_and_borrow_losing_and_equal_spellings() {
         let field_type = Arc::new(rtdb_columnar::to_field("arg", &ty).unwrap());
         let batch = ColumnBatch::settled(vec![Column::Arrow { array, field: field_type, logical: Some(ty.clone()) }],
             5, memory.reserve(1 << 17).unwrap()).unwrap();
-        let page = Rows::columns(&batch, &[0], false, context).unwrap();
+        let page = Rows::columns(&batch, &[0], BatchShape::Native, context).unwrap();
         let aggregate = AggregateExpr {
             field: field(1, ty.clone()), function, argument: Some(field(0, ty.clone()).expression()),
             distinct: false, filter: None, order_by: vec![],
@@ -2108,10 +2108,10 @@ async fn uri_extrema_keep_utf8_casts_and_all_null_result_layout() {
     };
     let plain = LogicalType::Scalar(ScalarType::Utf8);
     let mut mixed = primitive_cursor(&execution, AggregateFunction::Min, ty.clone(), ty.clone(), vec![], None);
-    mixed.input = Some(AggregateInput { batches: Box::new(Pages([
+    mixed.input = Some(BatchInput { batches: Box::new(Pages([
         page(&ty, Some("https://example.test/z")),
         page(&plain, Some("HTTP://EXAMPLE.test/%ab")),
-    ].into())), projected: false });
+    ].into())), shape: BatchShape::Native });
     let result = mixed.next_batch().await.unwrap().unwrap();
     let Column::Arrow { field, logical, .. } = &result.columns[0] else { panic!("Expected tagged Arrow URI"); };
     assert_eq!(logical.as_ref(), Some(&LogicalType::Scalar(ScalarType::Uri)));
@@ -2119,7 +2119,7 @@ async fn uri_extrema_keep_utf8_casts_and_all_null_result_layout() {
     assert_eq!(result.columns[0].value(0).unwrap(), Value::Uri("HTTP://EXAMPLE.test/%ab".into()));
 
     let mut nulls = primitive_cursor(&execution, AggregateFunction::Max, ty.clone(), ty.clone(), vec![], None);
-    nulls.input = Some(AggregateInput { batches: Box::new(Batches(Some(page(&ty, None)))), projected: false });
+    nulls.input = Some(BatchInput { batches: Box::new(Batches(Some(page(&ty, None)))), shape: BatchShape::Native });
     let result = nulls.next_batch().await.unwrap().unwrap();
     let Column::Arrow { field, logical, .. } = &result.columns[0] else { panic!("Expected Arrow Null"); };
     assert_eq!(field.as_ref(), &rtdb_columnar::to_field("value", &LogicalType::Null).unwrap());
@@ -2337,7 +2337,7 @@ fn failing_duration_average_sum_does_not_start_the_count_pass() {
     let rows = vec![vec![Value::Duration { value: 10,unit: TimeUnit::Millisecond }], vec![Value::Null]];
     let page = ColumnBatch::from_rows(&rows, &execution.context.memory).unwrap();let scope = execution.scope().unwrap();
     let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
-    assert_eq!(states.aggregate(Rows { batch: &page, projected: false, memory: &execution.context.memory },GroupMapping::Global(2),|_| true,1,Some(0),&aggregate,&types,&scope,&execution.context, &execution.context.timezone).unwrap_err().code.name,"rtdb.query-operators/unknown");
+    assert_eq!(states.aggregate(Rows { batch: &page, shape: BatchShape::Native, memory: &execution.context.memory },GroupMapping::Global(2),|_| true,1,Some(0),&aggregate,&types,&scope,&execution.context, &execution.context.timezone).unwrap_err().code.name,"rtdb.query-operators/unknown");
     assert_eq!(states.values[0].count,0);
     assert!(matches!(states.values[0].accumulator, ScalarState::Duration(10, TimeUnit::Millisecond)));
     drop(states);drop(scope);drop(page);
@@ -2374,7 +2374,7 @@ async fn variance_preserves_full_column_square_values_and_nullable_group_counts(
             &execution.context.memory,
         ).unwrap();
         let scope = execution.scope().unwrap();
-        assert_eq!(square_column(Rows { batch: &page, projected: false, memory: &execution.context.memory },Some(0),&ty,&scope,&execution.context).unwrap(),[Some(9.0),None,Some(16.0)]);
+        assert_eq!(square_column(Rows { batch: &page, shape: BatchShape::Native, memory: &execution.context.memory },Some(0),&ty,&scope,&execution.context).unwrap(),[Some(9.0),None,Some(16.0)]);
         drop(scope);drop(page);
         assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
     }
@@ -2436,7 +2436,7 @@ async fn arrow_wave4_numeric_aggregates_match_scalar_rows_and_float_bits() {
                 field: Arc::new(rtdb_columnar::to_field(&input_field.name, &ty).unwrap()),
                 logical: Some(ty.clone()),
             }], values.len(), context.memory.reserve(4096).unwrap()).unwrap();
-            let mut vector = AggregateCursor::from_batches(Box::new(Batches(Some(batch))), false, schema.clone(), vec![], vec![aggregate.clone()], runtime, execution.clone()).unwrap();
+            let mut vector = AggregateCursor::from_batches(BatchInput::native(Box::new(Batches(Some(batch)))), schema.clone(), vec![], vec![aggregate.clone()], runtime, execution.clone()).unwrap();
             let expected = primitive_result(cursor(&execution, schema.clone(),
                 vec![values.iter().cloned().map(|value| vec![value]).collect()], vec![], vec![aggregate], None).0).await;
             let output = vector.next_batch().await.unwrap().unwrap();
