@@ -398,6 +398,10 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
     assert!(driver.feed().changes_scoped(changes(), &scope, &cancel).await.unwrap().groups.is_empty());
     let mut replayed = refused;
     replayed.replayed = true;
+    if let Outcome::Refused { error } = &mut replayed.outcome {
+        // Stored anomalies retain the public kind and use its canonical code on decode.
+        error.code = error.kind.code();
+    }
     let retry = driver.write().transact_scoped(transaction.clone().into(), scope.clone(), &cancel).await.unwrap();
     assert_eq!(retry, replayed);
     assert_eq!(driver.write().tx_status_scoped(&transaction.key, &scope, &cancel).await.unwrap(), replayed);
