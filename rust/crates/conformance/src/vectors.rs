@@ -53,6 +53,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.extend(f.bound_prefixes());
     vectors.push(f.answer_guard());
     vectors.push(f.global_guard_ordinal());
+    vectors.push(f.named_global_changes());
     vectors.push(f.place_census());
     vectors.push(f.complete_summary_witnesses());
     vectors.push(f.empty_range_witness());
@@ -1104,6 +1105,37 @@ impl Fixture {
                 },
             ],
         }
+    }
+
+    fn named_global_changes(&self) -> Vector {
+        const COMMITS: [Mark; 17] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17"];
+        let (alpha, omega, ignored) = (b"named-feed-alpha", b"named-feed-omega", b"named-feed-ignored");
+        let keys = BTreeSet::from([alpha.to_vec(), omega.to_vec()]);
+        let set = |key: &[u8], digest| Mutation::SetGlobal { key: key.to_vec(), value_digest: [digest; 32] };
+        let page = |resume, save, through, edits| Check {
+            operation: Operation::GlobalChanges { keys: keys.clone(), resume, save },
+            expected: Expected::GlobalChanges { through, edits },
+        };
+        let mut operation = vec![
+            applied(self.batch(1, vec![set(alpha, 1)]), "opened"),
+            page(None, "initial", "opened", vec![]),
+        ];
+        for (index, mark) in COMMITS.into_iter().enumerate() {
+            let retry = index as u8 + 2;
+            let mut edits = vec![set(alpha, retry)];
+            if mark == "16" { edits.insert(0, set(omega, retry)); }
+            operation.push(applied(self.batch(retry, edits), mark));
+        }
+        operation.push(applied(self.batch(19, vec![set(ignored, 19)]), "head"));
+        let mut expected = COMMITS[..16].iter().map(|&mark| (alpha.to_vec(), mark)).collect::<Vec<_>>();
+        expected.push((omega.to_vec(), "16"));
+        operation.extend([
+            page(Some("initial"), "first-page", "16", expected),
+            page(Some("first-page"), "current", "head", vec![(alpha.to_vec(), "17")]),
+            page(Some("current"), "caught-up", "head", vec![]),
+        ]);
+        Vector { name: "named global pages keep same-commit changes whole and resume exclusively", features: &["typed.named-global-changes"],
+            setup: vec![], operation }
     }
 
     fn global_guard_ordinal(&self) -> Vector {

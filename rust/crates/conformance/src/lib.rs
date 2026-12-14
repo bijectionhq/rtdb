@@ -10,7 +10,7 @@ mod memory;
 mod refusal;
 mod vectors;
 
-use std::{collections::BTreeMap, future::Future, num::NonZeroUsize};
+use std::{collections::{BTreeMap, BTreeSet}, future::Future, num::NonZeroUsize};
 
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
@@ -19,7 +19,7 @@ use rtdb_typed::{
     model::{Row, TableDef, TableName, Value},
     query::{Group, Query},
     read::Described,
-    submit::{GlobalRef, Guard, HistoryWindow, Mutation, Refusal},
+    submit::{GlobalRef, Guard, HistoryWindow, Mutation, Refusal, global_changes},
 };
 use rtdb_value::{coord::Version, timestamp::Timestamp, unit_digest::GenerationUnit};
 
@@ -131,6 +131,11 @@ pub enum Operation {
     GlobalGenerations {
         at: Mark,
         records: Vec<GlobalRef>,
+    },
+    GlobalChanges {
+        keys: BTreeSet<Vec<u8>>,
+        resume: Option<Mark>,
+        save: Mark,
     },
     PlaceCensus {
         at: Mark,
@@ -265,6 +270,7 @@ pub enum Expected {
     Changes(Vec<(Vec<u8>, Vec<u8>)>),
     ChangeImages(Vec<Change>),
     GlobalGenerations(Vec<Option<Mark>>),
+    GlobalChanges { through: Mark, edits: Vec<(Vec<u8>, Mark)> },
     CensusPages(Vec<Vec<Vec<u8>>>),
     FirstOccupied(Option<Mark>),
     Dues(Vec<Due>),
@@ -301,6 +307,9 @@ pub trait Runner {
         at: u64,
         records: &[GlobalRef],
     ) -> impl Future<Output = Result<Vec<(GlobalRef, Option<Version>)>>>;
+    fn global_changes(
+        &mut self, keys: &BTreeSet<Vec<u8>>, resume: Option<global_changes::Cursor>,
+    ) -> impl Future<Output = Result<global_changes::Page>>;
     fn place_census(
         &mut self,
         table: &TableName,
@@ -328,6 +337,7 @@ struct Observations {
     receipts: BTreeMap<Mark, Receipt>,
     stages: BTreeMap<Mark, ([u8; 32], SectionCoverage)>,
     witnesses: BTreeMap<Mark, Vec<u8>>,
+    global_cursors: BTreeMap<Mark, global_changes::Cursor>,
 }
 
 impl Observations {
@@ -524,6 +534,19 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                     assert_eq!(record, requested);
                     assert_eq!(*generation, mark.map(|mark| Version(observed.position(mark))));
                 }
+            }
+            Operation::GlobalChanges { keys, resume, save } => {
+                let Expected::GlobalChanges { through, edits } = expected else { panic!("expected named global changes") };
+                let after = resume.map(|mark| observed.global_cursors[mark]);
+                let page = runner.global_changes(keys, after).await?;
+                assert_eq!(page.cursor.position, Version(observed.position(through)));
+                if let Some(after) = after {
+                    assert_eq!(page.cursor.incarnation, after.incarnation);
+                }
+                assert_eq!(page.changes, edits.iter().map(|(key, mark)| global_changes::Change {
+                    key: key.clone(), generation: Version(observed.position(mark)),
+                }).collect::<Vec<_>>());
+                assert!(observed.global_cursors.insert(*save, page.cursor).is_none());
             }
             Operation::PlaceCensus { at, table, witness } => {
                 use rtdb_typed::place_census::{Next, Start};

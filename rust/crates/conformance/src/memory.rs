@@ -1,4 +1,4 @@
-use std::num::NonZeroUsize;
+use std::{collections::BTreeSet, num::NonZeroUsize};
 
 use rtdb_typed_memory::memory::{MemoryDatabase, SubmitOrder};
 use rtdb_history::row_deadline::RowRange;
@@ -10,7 +10,7 @@ use rtdb_typed::{
     place_census::{Request, Start},
     query::{Answer, Query},
     reservation::Order,
-    submit::{Evidence, GlobalRef, Submit},
+    submit::{Evidence, GlobalRef, Submit, global_changes},
 };
 use rtdb_value::{
     coord::{Cut, DatabaseId, LogId, Version},
@@ -193,6 +193,10 @@ impl Runner for Memory {
                 })
             })
             .collect()
+    }
+
+    async fn global_changes(&mut self, keys: &BTreeSet<Vec<u8>>, resume: Option<global_changes::Cursor>) -> Result<global_changes::Page> {
+        Ok(self.parent.named_global_changes(keys, resume, &ReaderScope::Unrestricted)?)
     }
 
     async fn global_generations(&mut self, at: u64, records: &[GlobalRef]) -> Result<Vec<(GlobalRef, Option<Version>)>> {

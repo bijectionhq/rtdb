@@ -354,6 +354,34 @@ impl Runner for Adapter {
         }
     }
 
+    async fn global_changes(
+        &mut self, keys: &std::collections::BTreeSet<Vec<u8>>, resume: Option<rtdb_typed::submit::global_changes::Cursor>,
+    ) -> Result<rtdb_typed::submit::global_changes::Page> {
+        use rtdb_typed::submit::global_changes::{Change, Cursor, Page};
+
+        let body = wire::SubscribeGlobalChangesRequest {
+            database: self.target.name.clone(), database_id: Bytes::copy_from_slice(&self.target.id),
+            writer_epoch: self.target.writer_epoch, keys: keys.iter().map(|key| Bytes::copy_from_slice(key)).collect(),
+            resume: resume.map(|cursor| wire::GlobalChangesCursor {
+                position: cursor.position.0, incarnation: cursor.incarnation.bytes().to_vec().into(),
+            }),
+        };
+        let request = self.request(body);
+        let mut pages = self.data.subscribe_global_changes(request).await?.into_inner();
+        let page = pages.message().await?.ok_or("named global subscription has no first page")?;
+        let cursor = page.cursor.ok_or("named global page has no cursor")?;
+        let incarnation = typed::fences::incarnation(&cursor.incarnation)?;
+        if incarnation.database.0 != self.target.id {
+            return Err("named global cursor carries another database's incarnation".into());
+        }
+        Ok(Page {
+            cursor: Cursor { position: Version(cursor.position), incarnation },
+            changes: page.changes.into_iter().map(|change| Change {
+                key: change.key.to_vec(), generation: Version(change.generation),
+            }).collect(),
+        })
+    }
+
     async fn global_generations(&mut self, at: u64, records: &[GlobalRef]) -> Result<Vec<(GlobalRef, Option<Version>)>> {
         let request = self.request(wire::ReadGlobalGenerationsRequest {
             database: self.target.name.clone(), database_id: Bytes::copy_from_slice(&self.target.id),
