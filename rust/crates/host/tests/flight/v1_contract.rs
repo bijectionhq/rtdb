@@ -1559,7 +1559,7 @@ async fn rtdb_v1_sql_parameters_search_nearest_and_history() {
     for declaration in [
         "CREATE SEARCH INDEX wire_docs_text ON wire_docs (body)",
         "CREATE SEARCH INDEX wire_docs_stemmed ON wire_docs (body) WITH (analyzer = 'english')",
-        "CREATE VECTOR INDEX wire_docs_embedding ON wire_docs (embedding) WITH (dimensions = 2)",
+        "CREATE VECTOR INDEX wire_docs_embedding ON wire_docs (embedding) WITH (dimensions = 2, method = 'ivf', recall = 0.9)",
     ] {
         client.update(declaration, None).await;
     }
@@ -1871,7 +1871,9 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = V1::connect(&running.server, None).await;
     let declarations = [
-        ("ranked_text", v1::IndexKind::Search, "body", None),
+        ("ranked_text", v1::IndexKind::Search, "body", Some(v1::index::Options::Search(
+            v1::SearchIndexOptions { analyzer: "simple".into(), history: false },
+        ))),
         ("ranked_geometry", v1::IndexKind::Spatial, "geometry", None),
         ("ranked_embedding", v1::IndexKind::Vector, "embedding", Some(v1::index::Options::Vector(
             v1::VectorIndexOptions { method: "ivf".into(), dimensions: 2, recall: 0.9 },
@@ -2046,6 +2048,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
         ops: vec![declare_index("events_by_partition", &["partition_key", "sequence_no"])],
         ..Default::default()
     }).await.unwrap();
+    assert!(matches!(first.outcome, Some(v1::receipt::Outcome::Then(()))), "{first:?}");
     let mut read = input("SELECT COUNT(*) FROM xt.indexes WHERE name = 'events_by_partition' \
         AND \"table\" = 'public/events' AND kind = 'ordered-index' AND columns = ARRAY['partition_key', 'sequence_no']");
     read.source.as_mut().unwrap().at = Some(v1::At { selection: first.basis.clone().map(Selection::AtLeast) });
@@ -2095,6 +2098,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
         ops: vec![declare_index("events_by_sequence", &["sequence_no", "partition_key"])],
         ..Default::default()
     }).await.unwrap();
+    assert!(matches!(second.outcome, Some(v1::receipt::Outcome::Then(()))), "{second:?}");
     let mut read = input("SELECT COUNT(*) FROM xt.indexes WHERE \"table\" = 'public/events' AND kind = 'ordered-index'");
     read.source.as_mut().unwrap().at = Some(v1::At { selection: second.basis.map(Selection::AtLeast) });
     assert_eq!(ints(&query(&mut client, read.clone()).await.0), [2]);

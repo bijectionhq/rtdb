@@ -254,8 +254,13 @@ async fn query_info_pins_read_only_and_published_schema_matches_redeemed_rows() 
 
 #[tokio::test]
 async fn query_ticket_keeps_an_empty_cut_and_the_original_clock() {
-    let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = Client::connect(&running.server, None).await;
+    let running = Running::start_with_grpc(
+        None, FlightTransport::default(), FlightPorts::default(),
+        support::Grpc { auth: Some(fixtures::authz::catalog_authentication()), ..Default::default() },
+        &[],
+    ).await;
+    let basic = format!("rtdb:{}", fixtures::authz::CATALOG_PASSWORD);
+    let mut client = Client::connect(&running.server, Some(&basic)).await;
     let clock = client.info("SELECT CURRENT_TIMESTAMP(6) AS held_clock", None).await;
     let before = client.redeem(&clock).await;
     let query = "SELECT count(*) AS n FROM information_schema.tables \
