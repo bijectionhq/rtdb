@@ -438,9 +438,11 @@ async fn rewind_fork_floor(move_pools: bool) {
 
     let destination = if move_pools {
         let destination = cell.start_node_in(OTHER_POOL).await.unwrap();
-        let source = node.log().database(child.0);
         cell.move_to(child, "child", &destination).await.unwrap();
-        logkeeper_proto::Bucket::delete(cell.head_objects(), &logkeeper::head_key(&source.db)).await.unwrap();
+        let source = node.log().database(child.0);
+        let adopted = destination.log().database(child.0);
+        assert_eq!(logkeeper::head_key(&source.db), logkeeper::head_key(&adopted.db), "the move adopts the shared head");
+        assert_eq!(adopted.head().await.unwrap().pool.name.as_str(), OTHER_POOL);
         Some(destination)
     } else { None };
     let serving = destination.as_ref().unwrap_or(&node);
