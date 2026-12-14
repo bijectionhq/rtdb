@@ -41,11 +41,6 @@
       "history_floor_refuses": "RTDB.Reclaim.belowHistoryFloor"
     }
   },
-  "envelope": {
-    "verification/verus/envelope/proof.rs": {
-      "context_suffix": "RTDB.Erase.Keys.context_suffix"
-    }
-  },
   "key_state": {
     "rust/crates/keys/src/key_state.rs": {
       "creation_tag": "RTDB.Erase.Keys.creation_tag",

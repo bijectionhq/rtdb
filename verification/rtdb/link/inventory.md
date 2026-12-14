@@ -32,7 +32,6 @@ Area owners can register additional links as the source definitions and projecti
 | `trie_leaf_load` | `Repr.Layout` row and path validity | Ready for index bounds and range membership. | Project Arrow lengths, slices and run-end tables. |
 | `reclaim_kernel` | `Reclaim.belowHistoryFloor` over `reclaim/src/history.rs` `below_history_floor` | Ready over positions, an optional cap and the floor time. | The rest of the old reclaim kernel was deleted at `d2aee7a227`; see [Retired link areas](#retired-link-areas). The Pass D decision kernel links through `reclaim_kernel_step`. |
 | `key_state` | `Erase.Keys` generation ownership and legal transitions | Ready with state, generation and key-reference variants. | KeyService cryptographic trust belongs to the platform. |
-| `envelope` | `Erase.Keys` and `Erase.Receipts` authenticated binding | Ready for first-order AAD field projections and version guards. | Serialization and randomized authenticated encryption by differential and native crypto contracts. |
 
 For projected maps, prove the relevant lookup and update commutation before linking any decision that reads them.
 For each differential-only surface, compare the owner's Lean `Exec` twin against Rust using regenerated seeded fixtures.
@@ -69,7 +68,6 @@ These names come from the current area manifests and their matching equivalence 
 | `codec` | `link_supported_codec` |
 | `compaction_heap` | `link_all_heads` |
 | `compaction_step` | `link_earlier`, `link_marker_may_elide`, `link_precedes`, `link_visible_cell`, `link_below_erase_position`, `link_cell_closed_by_horizon` |
-| `envelope` | `link_context_suffix` |
 | `fold` | `link_may_acknowledge`, `link_published_in_evidence`, `link_first_suffix_position`, `link_advances_coordinate_order`, `link_next_ordinal`, `link_eligible_position`, `link_readiness_code`, `link_decision_code`, `link_claim_code` |
 | `iid_partition` | `link_valid_path` |
 | `interval_intersection` | `link_intersects`, `link_project` |

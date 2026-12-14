@@ -14,7 +14,7 @@ use rtdb_value::error::Result;
 use crate::{
     DataKey, GenerationState, KeyFailure, KeyRetirement, KeyService, Qualification, ServiceId, key_state,
     keyrings::{LeaseClock, UnitKeyrings},
-    random_key, unwrap_wrapped_key, wrap_with_key, wrapped_data_key_size,
+    random_key, unwrap_wrapped_key, wrap_with_key,
 };
 
 enum Slot {
@@ -87,9 +87,6 @@ impl KeyService for LocalKeyService {
         self.service_id
     }
 
-    fn max_wrapped_key_bytes(&self) -> Option<usize> {
-        wrapped_data_key_size()
-    }
 
     fn qualification(&self) -> Qualification {
         Qualification {

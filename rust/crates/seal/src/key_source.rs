@@ -33,6 +33,10 @@ impl<S: KeySource> KeyMaterial<S> {
         Self { bytes, _source: PhantomData }
     }
 
+    pub fn from_secret(bytes: Zeroizing<[u8; 32]>) -> Self {
+        Self::from_zeroizing(bytes)
+    }
+
     pub fn copy_from(bytes: &[u8; 32]) -> Self {
         let mut material = Zeroizing::new([0; 32]);
         material.copy_from_slice(bytes);

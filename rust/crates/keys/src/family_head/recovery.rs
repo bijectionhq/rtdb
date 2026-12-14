@@ -3,6 +3,8 @@
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
+use rtdb_effects::system::SystemEffects;
+use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
 use rtdb_blob::ObjectKey;
 use rtdb_crypto::{PublicKey, Signer};
 use rtdb_value::{coord::{DatabaseId, Lsn, TimedCut}, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
@@ -11,14 +13,19 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::{DataKey, Generation, StorageDomain, aead, errors::{KEY_HOME, KEY_HOME_FAULT}};
+use crate::{DataKey, StorageDomain, errors::{KEY_HOME, KEY_HOME_FAULT}};
 use super::{FamilyAddress, FamilyHead, FamilyHeader, FamilyMaterialRead, FamilyWitnessRead, HeadIdentity, open_checked};
 
 pub mod membership;
 pub mod cell;
 
 const CERTIFICATE: &[u8] = b"rtdb.recovery-certificate/v2\0";
-const BUCKET: &[u8] = b"rtdb.recovery-bucket/v1\0";
+const BUCKET: &str = "rtdb.recovery-bucket/v2";
+
+struct RecoveryBucketKey;
+impl KeySource for RecoveryBucketKey {
+    const DOMAIN: &'static str = "rtdb/recovery/bucket-key/v2";
+}
 const CHAIN: &[u8] = b"rtdb.recovery-issuer-chain/v1\0";
 
 /// The owner releases this gate after the qualification recorded in VERIFY-DEBT.
@@ -33,6 +40,13 @@ impl RecoveryActivation {
 #[cfg(test)]
 pub(super) fn activation_for_test() -> RecoveryActivation {
     RecoveryActivation(())
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Generation {
+    pub database: Uuid,
+    pub number: u64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -87,8 +101,8 @@ impl Bucket {
         Ok(())
     }
 
-    fn aad(&self, locator: &str) -> Result<Vec<u8>> {
-        canonical(BUCKET, &(self, locator))
+    fn binding(&self, locator: &str) -> Result<Binding> {
+        Ok(Binding::new(BUCKET).with_part(&canonical(b"", &(self, locator))?))
     }
 }
 
@@ -332,7 +346,7 @@ pub async fn prepare_shipment<B: RecoveryImageBuilder>(
     let signature = writer.sign(&canonical(CERTIFICATE, &body)?)?;
     let certificate = Certificate { body, signature };
     let envelope = canonical(CERTIFICATE, &certificate)?;
-    let sealed = aead::seal(&live.key, &certificate.body.bucket.aad(locator)?, &envelope)?;
+    let sealed = seal_object(active, &certificate.body.bucket, locator, &live.key, &envelope)?;
     Ok(CertifiedShipment { body: certificate.body, locator: locator.to_owned(), sealed })
 }
 
@@ -341,7 +355,7 @@ fn open_certificate(
     _active: &RecoveryActivation, expected: &Bucket, live: &EligibleBucket, tenure: &Tenure,
     locator: &str, sealed: &[u8],
 ) -> Result<CertificateBody> {
-    let opened = aead::open(&live.key, &expected.aad(locator)?, sealed)?;
+    let opened = open_bucket_record(expected, locator, &live.key, sealed)?;
     let bytes = opened.strip_prefix(CERTIFICATE).ok_or_else(invalid_bucket)?;
     let certificate: Certificate = serde_json::from_slice(bytes).map_err(|_| invalid_bucket())?;
     if canonical(CERTIFICATE, &certificate)?.as_slice() != opened.as_slice()
@@ -899,14 +913,21 @@ async fn apply_closures(
 pub fn seal_object(
     _active: &RecoveryActivation, bucket: &Bucket, locator: &str, key: &DataKey, bytes: &[u8],
 ) -> Result<Vec<u8>> {
-    aead::seal(key, &bucket.aad(locator)?, bytes)
+    let key = KeyMaterial::<RecoveryBucketKey>::from_secret(key.clone());
+    Ok(Record::seal(&key, &bucket.binding(locator)?, NonceMode::Random(&SystemEffects), bytes)?
+        .into_bytes().to_vec())
 }
 
 pub fn open_object(
     _active: &RecoveryActivation, bucket: &Bucket, object: &Object, key: &DataKey, sealed: &[u8],
 ) -> Result<Zeroizing<Vec<u8>>> {
     object.verify(sealed)?;
-    aead::open(key, &bucket.aad(&object.locator)?, sealed)
+    open_bucket_record(bucket, &object.locator, key, sealed)
+}
+
+fn open_bucket_record(bucket: &Bucket, locator: &str, key: &DataKey, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+    let key = KeyMaterial::<RecoveryBucketKey>::from_secret(key.clone());
+    Record::open(&key, &bucket.binding(locator)?, &Sealed::from_bytes(sealed.to_vec()))
 }
 
 fn canonical<T: Serialize>(domain: &[u8], value: &T) -> Result<Vec<u8>> {

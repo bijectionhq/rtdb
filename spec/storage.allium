@@ -13,7 +13,7 @@
 -- The live family transition and its provider wiring arrive in a separate activation.
 -- Bucketed recovery remains unavailable until the qualified family-witness, restore and destruction gates open.
 -- A bucket has a fixed expiry from its class policy and covers one half-open witnessed time interval.
--- All recovery objects, including the certificate and copies of manifests and closure effects, are authenticated under the bucket key.
+-- All recovery objects, including the certificate and copies of manifests and closure effects, are authenticated with a Record under the bucket key.
 -- Regional shipments are registered before copying and are certified only after exact create-only readback in both regions.
 -- The first region in the signed pair fixes the certificate bytes by create-only publication after both inventories settle.
 -- A retry authenticates that certificate against the exact cut and publishes those same bytes in the partner region before reporting coverage.
@@ -143,6 +143,7 @@ entity PublicationReceipt {
 -- Definite renewal refusals retain their typed kind, and retryable renewal failures fence the append.
 -- A family or collection register CAS retry waits with bounded jitter before rereading.
 -- A fresh keyring lease starts before the key home read and admits the reply only before the lease ends.
+-- Wrapped generation data keys and local domain-key ciphertexts use Record envelopes bound to their exact contexts.
 -- An unwrapped generation master key may be cached for at most L_KEY from before the bucket read.
 -- A serving-region generation tombstone prevents a fresh unwrap, and a node with a prior lease stops using its master key when that lease ends.
 -- A fresh keyring lease, including one issued for a publication assignment, starts before the key home read and admits the reply only before the lease ends.

@@ -30,6 +30,7 @@ use std::{collections::BTreeMap, fmt, sync::Arc};
 use async_trait::async_trait;
 use keyhome::{BootClock, L_KEY};
 use rtdb_value::error::{BusyKind, Kind};
+use rtdb_seal::{Binding, KeySource};
 
 use crate::keyrings::leases::Leases;
 use parking_lot::Mutex;
@@ -38,10 +39,10 @@ use zeroize::Zeroizing;
 
 use {
     crate::{
-        DataKey, aead,
+        DataKey, random_key,
         service::{
             GenerationState, KeyFailure, KeyRetirement, KeyService, Qualification, ServiceId,
-            RetirementBackend, unwrap_wrapped_key, wrap_with_key, wrapped_data_key_size,
+            RetirementBackend, unwrap_wrapped_key, wrap_with_key,
         },
     },
     crate::names::KeyName as ServiceGeneration,
@@ -90,6 +91,17 @@ impl fmt::Display for StorageDomain {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)
     }
+}
+
+struct DomainMaterial;
+impl KeySource for DomainMaterial {
+    const DOMAIN: &'static str = "rtdb/keys/local-domain-key/v1";
+}
+
+fn bind(label: &'static str, context: &EncryptionContext) -> Binding {
+    context.iter().fold(Binding::new(label), |binding, (key, value)| {
+        binding.with_str(key).with_str(value)
+    })
 }
 
 /// What a provider reports about one key bucket.
@@ -363,8 +375,8 @@ impl BucketKeyService {
             .await
             .map_err(KeyFailure::Unavailable)?;
         let mut master = DataKey::new([0; 32]);
-        let bytes = plaintext.as_slice().first_chunk::<32>().filter(|_| plaintext.len() == 32)
-            .ok_or_else(|| KeyFailure::InvalidEnvelope(Anomaly::from_code(
+        let bytes: &[u8; 32] = plaintext.as_slice().try_into()
+            .map_err(|_| KeyFailure::InvalidEnvelope(Anomaly::from_code(
                 crate::errors::KEY_OBJECT,
                 "A stored generation does not decrypt to a 32-byte key",
             )))?;
@@ -408,9 +420,6 @@ impl KeyService for BucketKeyService {
         }
     }
 
-    fn max_wrapped_key_bytes(&self) -> Option<usize> {
-        wrapped_data_key_size()
-    }
 
     async fn create(&self, generation: ServiceGeneration) -> Result<()> {
         self.require_qualified()?;
@@ -426,7 +435,7 @@ impl KeyService for BucketKeyService {
                     return self.mirror(&name, &Stored::live(&ciphertext)).await;
                 }
                 None => {
-                    let master = aead::random_key()?;
+                    let master = random_key()?;
                     let ciphertext = self
                         .primary
                         .key

@@ -7,12 +7,15 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_value::error::Result;
 use zeroize::Zeroizing;
+use rtdb_effects::system::SystemEffects;
+use rtdb_seal::{KeyMaterial, NonceMode, Record, Sealed};
+use super::{DomainMaterial, bind};
 
 use super::{
     BucketKeyService, BucketPosture, DomainKey, EncryptionContext, KeyBucket, KeyPosture, Medium,
     StorageDomain,
 };
-use crate::{DataKey, aead};
+use crate::random_key;
 
 /// A key bucket. `set_posture` simulates drift.
 pub struct MemoryBucket {
@@ -68,13 +71,13 @@ impl KeyBucket for MemoryBucket {
     }
 }
 
-const MEMORY_KMS: &[u8] = b"rtdb/memory-kms/v1\0";
+const MEMORY_KMS: &str = "rtdb/memory-kms/v1";
 
 /// One region's replica of a multi-Region domain key. Replicas made by
 /// `pair` share key material, as KMS multi-Region keys do.
 pub struct MemoryDomainKey {
     posture: Mutex<KeyPosture>,
-    material: Arc<DataKey>,
+    material: Arc<KeyMaterial<DomainMaterial>>,
 }
 
 impl MemoryDomainKey {
@@ -83,7 +86,7 @@ impl MemoryDomainKey {
         primary_region: impl Into<String>,
         replica_region: impl Into<String>,
     ) -> Result<(Self, Self)> {
-        let material = Arc::new(aead::random_key()?);
+        let material = Arc::new(KeyMaterial::from_secret(random_key()?));
         let key_id = key_id.into();
         let replica = |region: String| Self {
             posture: Mutex::new(KeyPosture {
@@ -103,18 +106,6 @@ impl MemoryDomainKey {
     }
 }
 
-/// The AEAD associated data for a KMS-style encryption context under `label`.
-pub(super) fn bind(label: &[u8], context: &EncryptionContext) -> Vec<u8> {
-    let mut bytes = label.to_vec();
-    for (key, value) in context {
-        bytes.extend_from_slice(key.as_bytes());
-        bytes.push(0);
-        bytes.extend_from_slice(value.as_bytes());
-        bytes.push(0);
-    }
-    bytes
-}
-
 #[async_trait]
 impl DomainKey for MemoryDomainKey {
     async fn posture(&self) -> Result<KeyPosture> {
@@ -122,7 +113,8 @@ impl DomainKey for MemoryDomainKey {
     }
 
     async fn encrypt(&self, plaintext: &[u8], context: &EncryptionContext) -> Result<Vec<u8>> {
-        aead::seal(&self.material, &bind(MEMORY_KMS, context), plaintext)
+        Ok(Record::seal(&self.material, &bind(MEMORY_KMS, context), NonceMode::Random(&SystemEffects), plaintext)?
+            .into_bytes().to_vec())
     }
 
     async fn decrypt(
@@ -130,7 +122,7 @@ impl DomainKey for MemoryDomainKey {
         ciphertext: &[u8],
         context: &EncryptionContext,
     ) -> Result<Zeroizing<Vec<u8>>> {
-        aead::open(&self.material, &bind(MEMORY_KMS, context), ciphertext)
+        Record::open(&self.material, &bind(MEMORY_KMS, context), &Sealed::from_bytes(ciphertext.to_vec()))
     }
 }
 

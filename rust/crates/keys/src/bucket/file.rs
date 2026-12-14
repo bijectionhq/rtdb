@@ -23,14 +23,17 @@ use std::{
 use async_trait::async_trait;
 use rtdb_value::error::{Anomaly, Result};
 use zeroize::Zeroizing;
+use rtdb_effects::system::SystemEffects;
+use rtdb_seal::{KeyMaterial, NonceMode, Record, Sealed};
+use super::{DomainMaterial, bind};
 
 use super::{
     BucketKeyService, BucketPosture, DomainKey, EncryptionContext, KeyBucket, KeyPosture, Medium,
-    StorageDomain, memory::bind,
+    StorageDomain,
 };
-use crate::{DataKey, aead, service::Qualification};
+use crate::{DataKey, random_key, service::Qualification};
 
-const FILE_KMS: &[u8] = b"rtdb/file-kms/v1\0";
+const FILE_KMS: &str = "rtdb/file-kms/v1";
 const PRIMARY_REGION: &str = "local-primary";
 const REPLICA_REGION: &str = "local-replica";
 const KEY_FILE: &str = "domain.key";
@@ -141,7 +144,7 @@ impl KeyBucket for FileBucket {
 pub struct FileDomainKey {
     key_id: String,
     region: String,
-    material: DataKey,
+    material: KeyMaterial<DomainMaterial>,
 }
 
 impl FileDomainKey {
@@ -151,7 +154,7 @@ impl FileDomainKey {
         let material = match read_key(path) {
             Ok(material) => material,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                let created = aead::random_key()?;
+                let created = random_key()?;
                 let directory = parent(path).map_err(|error| io_failure("create the domain key", &error))?;
                 if !create_file(directory, path, &*created)
                     .map_err(|error| io_failure("create the domain key", &error))?
@@ -167,7 +170,7 @@ impl FileDomainKey {
         Ok(Self {
             key_id: format!("file:{}", path.display()),
             region: region.into(),
-            material,
+            material: KeyMaterial::from_secret(material),
         })
     }
 }
@@ -185,7 +188,8 @@ impl DomainKey for FileDomainKey {
     }
 
     async fn encrypt(&self, plaintext: &[u8], context: &EncryptionContext) -> Result<Vec<u8>> {
-        aead::seal(&self.material, &bind(FILE_KMS, context), plaintext)
+        Ok(Record::seal(&self.material, &bind(FILE_KMS, context), NonceMode::Random(&SystemEffects), plaintext)?
+            .into_bytes().to_vec())
     }
 
     async fn decrypt(
@@ -193,7 +197,7 @@ impl DomainKey for FileDomainKey {
         ciphertext: &[u8],
         context: &EncryptionContext,
     ) -> Result<Zeroizing<Vec<u8>>> {
-        aead::open(&self.material, &bind(FILE_KMS, context), ciphertext)
+        Record::open(&self.material, &bind(FILE_KMS, context), &Sealed::from_bytes(ciphertext.to_vec()))
     }
 }
 

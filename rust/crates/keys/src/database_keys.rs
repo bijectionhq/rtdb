@@ -1,22 +1,9 @@
 use std::sync::Arc;
 
-use crate::names::KeyName;
+use crate::{GenerationState, KeyRetirement, KeyService, names::KeyName};
 use rtdb_reclaim::CondemnedSeries;
-use rtdb_value::coord::SpaceId;
-use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{coord::SpaceId, error::{Anomaly, Result}};
 use uuid::Uuid;
-use zeroize::Zeroizing;
-
-use crate::{
-    Context, GenerationState, KeyRetirement, KeyService, ServicePlaintext,
-    aead::{self, SystemEntropy},
-    envelope::{Envelope, open_with_service, seal_with_service, sealed_service_record_size_bound},
-    invalid_envelope,
-    sources::{DatabaseLogKey, DatabaseReclaimKey},
-};
-
-const RECORD_HEADER: &[u8; 6] = b"RTDBR1";
 
 /// One database's dense generation series in its domain's key service (Pass L §3.4, X13-g'').
 ///
@@ -100,110 +87,6 @@ impl DatabaseKeys {
         self.service.state(self.name(generation)).await
     }
 
-    /// Seal once and keep the returned bytes for retries of the same append or put.
-    pub async fn seal(&self, generation: u64, context: Context, plaintext: &[u8]) -> Result<Vec<u8>> {
-        Ok(seal_with_service(self.service.as_ref(), self.name(generation), context, plaintext)
-            .await?
-            .into_bytes())
-    }
-
-    /// Refuses `rtdb/unit-unreadable` (`Fault`) once the envelope's generation has been destroyed.
-    pub async fn open(&self, context: Context, envelope: &[u8]) -> Result<ServicePlaintext> {
-        open_with_service(self.service.as_ref(), self.domain, context, envelope)
-            .await
-            .map_err(|failure| match failure {
-                crate::KeyFailure::Destroyed => Anomaly::from_code(
-                    rtdb_blob::error::UNIT_UNREADABLE,
-                    "The record's key generation has been destroyed",
-                ),
-                failure => failure.into(),
-            })
-    }
-
-    /// Seals an outer log frame under `generation` with `rtdb-seal::Record(Random)` typed by
-    /// [`DatabaseLogKey`] (Pass L §3.4).
-    pub async fn seal_log_frame(
-        &self,
-        generation: u64,
-        binding: &Binding,
-        plaintext: &[u8],
-    ) -> Result<Sealed<DatabaseLogKey>> {
-        self.seal_typed::<DatabaseLogKey>(generation, binding, plaintext).await
-    }
-
-    /// Opens an outer log frame sealed by [`Self::seal_log_frame`].
-    pub async fn open_log_frame(
-        &self,
-        binding: &Binding,
-        sealed: &Sealed<DatabaseLogKey>,
-    ) -> Result<Zeroizing<Vec<u8>>> {
-        self.open_typed::<DatabaseLogKey>(binding, sealed).await
-    }
-
-    /// Seals a reclaim value under `generation` with `rtdb-seal::Record(Random)` typed by
-    /// [`DatabaseReclaimKey`] (Pass L §3.4).
-    pub async fn seal_reclaim(
-        &self,
-        generation: u64,
-        binding: &Binding,
-        plaintext: &[u8],
-    ) -> Result<Sealed<DatabaseReclaimKey>> {
-        self.seal_typed::<DatabaseReclaimKey>(generation, binding, plaintext).await
-    }
-
-    /// Opens a reclaim value sealed by [`Self::seal_reclaim`].
-    pub async fn open_reclaim(
-        &self,
-        binding: &Binding,
-        sealed: &Sealed<DatabaseReclaimKey>,
-    ) -> Result<Zeroizing<Vec<u8>>> {
-        self.open_typed::<DatabaseReclaimKey>(binding, sealed).await
-    }
-
-    async fn seal_typed<S: KeySource>(
-        &self,
-        generation: u64,
-        binding: &Binding,
-        plaintext: &[u8],
-    ) -> Result<Sealed<S>> {
-        let name = self.name(generation);
-        let data_key = aead::random_key()?;
-        let wrap_context = typed_wrap_context::<S>(name, binding);
-        let wrapped = self.service.wrap(name, &data_key, &wrap_context).await?;
-        let material = KeyMaterial::<S>::new(*data_key);
-        let ciphertext = Record::seal(&material, binding, NonceMode::Random(&SystemEntropy), plaintext)?;
-        let encoded = Envelope::encode(RECORD_HEADER, generation, &wrapped, ciphertext.as_bytes())?;
-        Ok(Sealed::from_bytes(encoded))
-    }
-
-    async fn open_typed<S: KeySource>(
-        &self,
-        binding: &Binding,
-        sealed: &Sealed<S>,
-    ) -> Result<Zeroizing<Vec<u8>>> {
-        let parsed = Envelope::parse(RECORD_HEADER, sealed.as_bytes())?;
-        let name = self.name(parsed.number);
-        let wrap_context = typed_wrap_context::<S>(name, binding);
-        let data_key = self
-            .service
-            .unwrap(name, parsed.wrapped, &wrap_context)
-            .await
-            .map_err(|failure| match failure {
-                crate::KeyFailure::Destroyed => Anomaly::from_code(
-                    rtdb_blob::error::UNIT_UNREADABLE,
-                    "The record's key generation has been destroyed",
-                ),
-                other => other.into(),
-            })?;
-        let material = KeyMaterial::<S>::new(*data_key);
-        let inner = Sealed::<S>::from_bytes(parsed.ciphertext.to_vec());
-        Record::open(&material, binding, &inner).map_err(|_| invalid_envelope())
-    }
-
-    pub fn sealed_size_bound(&self, plaintext_bytes: usize) -> Option<usize> {
-        sealed_service_record_size_bound(self.service.as_ref(), plaintext_bytes)
-    }
-
     /// Destroys this database's entire dense generation series `1, 2, ...` under `grant`
     /// (Pass L X13-g'').
     ///
@@ -254,16 +137,6 @@ impl DatabaseKeys {
             })?;
         }
     }
-}
-
-fn typed_wrap_context<S: KeySource>(name: KeyName, binding: &Binding) -> Vec<u8> {
-    let mut ctx = Vec::with_capacity(S::DOMAIN.len() + 1 + 32 + 8 + binding.as_bytes().len());
-    ctx.extend_from_slice(S::DOMAIN.as_bytes());
-    ctx.push(0);
-    ctx.extend_from_slice(&name.space.0);
-    ctx.extend_from_slice(&name.generation.to_be_bytes());
-    ctx.extend_from_slice(binding.as_bytes());
-    ctx
 }
 
 #[cfg(test)]
@@ -360,10 +233,8 @@ mod tests {
 
             keys.create_next().await.unwrap();
             // Fault fires on the decorated service's wrap path.
-            let err = keys
-                .seal_log_frame(1, &Binding::new("log-frame").with_str("lsn").with_u64(1), b"payload")
-                .await
-                .unwrap_err();
+            let err = keys.service().wrap(keys.name(1), &crate::random_key().unwrap(), b"log/frame")
+                .await.unwrap_err();
             assert_eq!(err.code.name, "rtdb.test/key-wrap-fault");
 
             keys.destroy_series_in(&retirement, SpaceId::catalog(db31.into())).await.unwrap();
@@ -376,29 +247,4 @@ mod tests {
         }));
     }
 
-    #[tokio::test]
-    async fn typed_record_sealing_round_trips_and_separates_purposes() {
-        let (service, retirement) = LocalKeyService::default().with_retirement();
-        let db41 = Uuid::from_bytes([41; 16]);
-        let keys = DatabaseKeys::new(service, db41, SpaceId::catalog(db41.into()));
-        keys.create_next().await.unwrap();
-
-        let binding = Binding::new("entry").with_str("seq").with_u64(7);
-        let sealed_log = keys.seal_log_frame(1, &binding, b"frame-bytes").await.unwrap();
-        let sealed_reclaim = keys.seal_reclaim(1, &binding, b"reclaim-bytes").await.unwrap();
-
-        assert_eq!(keys.open_log_frame(&binding, &sealed_log).await.unwrap().as_slice(), b"frame-bytes");
-        assert_eq!(keys.open_reclaim(&binding, &sealed_reclaim).await.unwrap().as_slice(), b"reclaim-bytes");
-
-        // Cross-purpose opening fails because the key-source domain is bound into wrap context + Record AAD.
-        let cross = Sealed::<DatabaseReclaimKey>::from_bytes(sealed_log.as_bytes().to_vec());
-        assert!(keys.open_reclaim(&binding, &cross).await.is_err());
-
-        // Destroyed series refuses reads with rtdb/unit-unreadable.
-        keys.destroy_series_in(&retirement, SpaceId::catalog(db41.into())).await.unwrap();
-        assert_eq!(
-            keys.open_log_frame(&binding, &sealed_log).await.unwrap_err().code.name,
-            "rtdb/unit-unreadable"
-        );
-    }
 }

@@ -14,7 +14,7 @@ use {
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use {rtdb_keys::{KeyService, aead, record_key_failure}, rtdb_keys::names::KeyName as ServiceGeneration};
+use {rtdb_keys::{KeyService, random_key, record_key_failure}, rtdb_keys::names::KeyName as ServiceGeneration};
 
 const KEY_FORMAT: &[u8] = b"RTDBT\x02";
 const WRAPPING_CONTEXT: &[u8] = b"rtdb.v1/token-key/2";
@@ -31,7 +31,7 @@ impl TokenKey {
     /// and keeps it only wrapped under that generation.
     pub async fn create(keys: &dyn KeyService, generation: ServiceGeneration) -> Result<Self> {
         keys.create(generation).await?;
-        let key = aead::random_key()?;
+        let key = random_key()?;
         let wrapped = keys
             .wrap(generation, &key, &wrapping_context(generation))
             .await?;

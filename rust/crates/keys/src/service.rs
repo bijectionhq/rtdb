@@ -5,7 +5,17 @@ use crate::names::{ErasureProfile, KeyName as ServiceGeneration};
 use rtdb_effects::deterministic::{CallSite, Consultation, ProcessIdentity};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::{DataKey, aead, invalid_envelope};
+use rtdb_effects::{Entropy, system::SystemEffects};
+use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
+use zeroize::Zeroizing;
+
+pub type DataKey = Zeroizing<[u8; 32]>;
+
+pub fn random_key() -> Result<DataKey> {
+    let mut key = DataKey::new([0; 32]);
+    SystemEffects.fill_bytes(key.as_mut())?;
+    Ok(key)
+}
 
 /// What a key service guarantees (SPEC P5 `qualification()`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -120,10 +130,6 @@ pub trait KeyService: Send + Sync {
 
     fn qualification(&self) -> Qualification;
 
-    fn max_wrapped_key_bytes(&self) -> Option<usize> {
-        None
-    }
-
     async fn create(&self, generation: ServiceGeneration) -> Result<()>;
 
     async fn wrap(
@@ -190,10 +196,6 @@ impl KeyService for FaultyKeyService {
 
     fn qualification(&self) -> Qualification {
         self.inner.qualification()
-    }
-
-    fn max_wrapped_key_bytes(&self) -> Option<usize> {
-        self.inner.max_wrapped_key_bytes()
     }
 
     async fn create(&self, generation: ServiceGeneration) -> Result<()> {
@@ -311,25 +313,44 @@ impl KeyRetirement {
     }
 }
 
-pub fn wrapped_data_key_size() -> Option<usize> {
-    aead::sealed_size(std::mem::size_of::<[u8; 32]>())
+struct MasterKey;
+impl KeySource for MasterKey {
+    const DOMAIN: &'static str = "rtdb/keys/generation-master/v1";
 }
 
-pub fn wrap_with_key(master: &DataKey, key: &DataKey, context: &[u8]) -> Result<Vec<u8>> {
-    aead::seal(master, context, &**key)
+pub(crate) fn wrap_with_key(master: &DataKey, key: &DataKey, context: &[u8]) -> Result<Vec<u8>> {
+    let master = KeyMaterial::<MasterKey>::from_secret(master.clone());
+    let binding = Binding::new("rtdb/keys/wrapped-data-key/v1").with_part(context);
+    Ok(Record::seal(&master, &binding, NonceMode::Random(&SystemEffects), key.as_slice())?
+        .into_bytes().to_vec())
 }
 
-pub fn unwrap_wrapped_key(
+pub(crate) fn unwrap_wrapped_key(
     master: &DataKey,
     wrapped: &[u8],
     context: &[u8],
 ) -> std::result::Result<DataKey, KeyFailure> {
-    let bytes = aead::open(master, context, wrapped).map_err(KeyFailure::InvalidEnvelope)?;
-    bytes
-        .as_slice()
-        .try_into()
-        .map(DataKey::new)
-        .map_err(|_| KeyFailure::InvalidEnvelope(invalid_envelope()))
+    let master = KeyMaterial::<MasterKey>::from_secret(master.clone());
+    let binding = Binding::new("rtdb/keys/wrapped-data-key/v1").with_part(context);
+    let sealed = Sealed::from_bytes(wrapped.to_vec());
+    let bytes = Record::open(&master, &binding, &sealed).map_err(KeyFailure::InvalidEnvelope)?;
+    let bytes: &[u8; 32] = bytes.as_slice().try_into().map_err(|_| KeyFailure::InvalidEnvelope(
+        Anomaly::from_code(crate::errors::KEY_OBJECT, "A wrapped data key must contain 32 bytes"),
+    ))?;
+    let mut key = DataKey::new([0; 32]);
+    key.copy_from_slice(bytes);
+    Ok(key)
+}
+
+/// Records under an erased generation are unreadable under the current view.
+pub fn record_key_failure(failure: KeyFailure) -> Anomaly {
+    match failure {
+        KeyFailure::Destroyed => Anomaly::from_code(
+            rtdb_blob::error::ERASED_UNDER_VIEW,
+            "The view requires an erased key generation",
+        ),
+        failure => failure.into(),
+    }
 }
 
 #[cfg(test)]

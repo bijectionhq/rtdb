@@ -1,17 +1,13 @@
 //! Key management crate (Pass L §3.3, X13): publication keyrings, dense per-database generation
 //! series, lineage derivation, `KeyService`, `FaultyKeyService`, and `KeyRetirement`.
 
-#[cfg(test)]
-extern crate self as rtdb_keys;
-
-pub mod aad;
-pub mod aead;
 pub mod bucket;
+pub(crate) use service::{unwrap_wrapped_key, wrap_with_key};
 pub mod claims;
 pub mod contract;
 pub mod database_keys;
-pub mod envelope;
 pub mod family_head;
+pub use family_head::recovery::Generation;
 pub mod key_state;
 pub mod keyrings;
 pub mod lineage;
@@ -19,26 +15,14 @@ pub mod memory;
 pub mod names;
 pub mod pool_lineage;
 pub mod service;
-pub mod sources;
 pub mod tokens;
 
-pub use aead::random_key;
 pub use bucket::{
     BucketKeyService, BucketPosture, DomainKey, KeyBucket, KeyPosture, Medium, StorageDomain,
 };
-pub use envelope::{
-    Context, DataKey, Generation, Plaintext, SealedRecord, ServicePlaintext, invalid_envelope,
-    open, open_in_generation, open_with_service, record_key_failure, seal, seal_record,
-    seal_with_service, sealed_record_size_bound, sealed_service_record_size_bound,
-    stored_frame_digest,
-};
 pub use service::{
     ErasureRequirement, FaultyKeyService, GenerationState, KeyFailure, KeyRetirement, KeyService,
-    Qualification, ServiceId, qualify_key_service, unwrap_wrapped_key, wrap_with_key, wrapped_data_key_size,
+    Qualification, ServiceId, DataKey, qualify_key_service, random_key, record_key_failure,
 };
 
-#[cfg(test)]
-mod crypt_tests;
 pub mod errors;
-#[cfg(test)]
-mod record_tests;
