@@ -14,7 +14,8 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_crypto::{ConnectionProof, KeyDigest};
 use rtdb_effects::{Monotonic, WallTime};
 use rtdb_trust::{
-    capability::{Chain, RootRef, RootVersions},
+    capability::{Chain, RootVersions},
+    receipt_namespace,
     trust_roots::{AdmittedCapability, TrustRootFreshness},
 };
 use rtdb_value::{
@@ -32,6 +33,7 @@ pub use password::PasswordHash;
 pub use rtdb_trust::{
     authorization::{Authorized, DatabaseTarget},
     capability::{AccessTarget, Coverage, LabelCoverage},
+    receipt_namespace::ReceiptNamespace,
     rights::{Right, RightSet},
 };
 
@@ -48,8 +50,6 @@ pub fn require_unrestricted_read(scope: &ReaderScope) -> Result<()> {
         .with_context("feature", ROW_VISIBILITY.into()))
 }
 
-const DOMAIN_CAPABILITY: &[u8] = b"rtdb.auth/receipt-namespace/capability/v1\0";
-const DOMAIN_CONFIGURED: &[u8] = b"rtdb.auth/receipt-namespace/configured/v1\0";
 
 #[async_trait]
 pub trait TrustRootLookup: std::fmt::Debug + Send + Sync {
@@ -881,19 +881,6 @@ pub enum ChainBearer {
     KeyOnly,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub struct ReceiptNamespace([u8; 32]);
-
-impl ReceiptNamespace {
-    pub fn as_bytes(&self) -> &[u8; 32] {
-        &self.0
-    }
-
-    pub fn into_bytes(self) -> [u8; 32] {
-        self.0
-    }
-}
-
 enum Authority {
     Configured {
         account: AccountIdentity,
@@ -916,35 +903,7 @@ enum AccountProof {
 impl Authority {
     fn receipt_namespace(&self) -> ReceiptNamespace {
         match self {
-            Self::Capability { capability, .. } => match capability.coverage() {
-                Coverage::Database { id, birth_key, labels } => {
-                    capability_receipt_namespace(capability.root(), capability.subject_key(), *id, birth_key, labels)
-                }
-                Coverage::Cell => {
-                    capability_receipt_namespace(capability.root(), capability.subject_key(), [0; 16], &[], &LabelCoverage::All)
-                }
-                Coverage::KeyRanges { ranges } => {
-                    let mut hash = Sha256::new();
-                    hash.update(DOMAIN_CAPABILITY);
-                    hash_root_ref(&mut hash, capability.root());
-                    hash.update(capability.subject_key());
-                    hash.update([2u8]);
-                    hash.update((ranges.len() as u64).to_be_bytes());
-                    for range in ranges {
-                        hash.update((range.start().len() as u64).to_be_bytes());
-                        hash.update(range.start());
-                        match range.end() {
-                            Some(end) => {
-                                hash.update([1u8]);
-                                hash.update((end.len() as u64).to_be_bytes());
-                                hash.update(end);
-                            }
-                            None => hash.update([0u8]),
-                        }
-                    }
-                    ReceiptNamespace(hash.finalize().into())
-                }
-            },
+            Self::Capability { capability, .. } => receipt_namespace::for_capability(capability),
             Self::Configured { account, .. } => {
                 configured_receipt_namespace(account, [0; 16], &[], &LabelCoverage::All)
             }
@@ -958,9 +917,8 @@ impl Authority {
         labels: &LabelCoverage,
     ) -> ReceiptNamespace {
         match self {
-            Self::Capability { capability, .. } => {
-                capability_receipt_namespace(capability.root(), capability.subject_key(), database_id, birth_key, labels)
-            }
+            Self::Capability { capability, .. } =>
+                receipt_namespace::capability_database(capability.root(), capability.subject_key(), database_id, birth_key, labels),
             Self::Configured { account, .. } => {
                 configured_receipt_namespace(account, database_id, birth_key, labels)
             }
@@ -968,78 +926,15 @@ impl Authority {
     }
 }
 
-fn capability_receipt_namespace(
-    root: &RootRef,
-    subject_key: KeyDigest,
-    database_id: [u8; 16],
-    birth_key: &[u8],
-    labels: &LabelCoverage,
-) -> ReceiptNamespace {
-    let mut hash = Sha256::new();
-    hash.update(DOMAIN_CAPABILITY);
-    hash_root_ref(&mut hash, root);
-    hash.update(subject_key);
-    hash_database_target(&mut hash, database_id, birth_key, labels);
-    ReceiptNamespace(hash.finalize().into())
-}
-
 fn configured_receipt_namespace(
-    account: &AccountIdentity,
-    database_id: [u8; 16],
-    birth_key: &[u8],
-    labels: &LabelCoverage,
+    account: &AccountIdentity, database_id: [u8; 16], birth_key: &[u8], labels: &LabelCoverage,
 ) -> ReceiptNamespace {
-    let mut hash = Sha256::new();
-    hash.update(DOMAIN_CONFIGURED);
-    match account {
-        AccountIdentity::Local(name) => {
-            hash.update([0u8]);
-            hash.update((name.as_str().len() as u64).to_be_bytes());
-            hash.update(name.as_str().as_bytes());
-        }
-        AccountIdentity::Oidc { issuer, sub } => {
-            hash.update([1u8]);
-            hash.update((issuer.as_str().len() as u64).to_be_bytes());
-            hash.update(issuer.as_str().as_bytes());
-            hash.update((sub.as_str().len() as u64).to_be_bytes());
-            hash.update(sub.as_str().as_bytes());
-        }
-    }
-    hash_database_target(&mut hash, database_id, birth_key, labels);
-    ReceiptNamespace(hash.finalize().into())
-}
-
-fn hash_root_ref(hash: &mut Sha256, root: &RootRef) {
-    match root {
-        RootRef::PoolSigner { .. } => hash.update([0u8]),
-        RootRef::Operator(id) => {
-            hash.update([1u8]);
-            hash.update((id.as_str().len() as u64).to_be_bytes());
-            hash.update(id.as_str().as_bytes());
-        }
-    }
-}
-
-fn hash_database_target(hash: &mut Sha256, database_id: [u8; 16], birth_key: &[u8], labels: &LabelCoverage) {
-    hash.update(database_id);
-    hash.update((birth_key.len() as u64).to_be_bytes());
-    hash.update(birth_key);
-    match labels {
-        LabelCoverage::All => hash.update([0u8]),
-        LabelCoverage::Only(scope) => {
-            hash.update([1u8]);
-            hash.update((scope.read.len() as u64).to_be_bytes());
-            for label in &scope.read {
-                hash.update((label.len() as u64).to_be_bytes());
-                hash.update(label);
-            }
-            hash.update((scope.write.len() as u64).to_be_bytes());
-            for label in &scope.write {
-                hash.update((label.len() as u64).to_be_bytes());
-                hash.update(label);
-            }
-        }
-    }
+    let identity = match account {
+        AccountIdentity::Local(name) => receipt_namespace::ConfiguredAccount::Local(name.as_str()),
+        AccountIdentity::Oidc { issuer, sub } =>
+            receipt_namespace::ConfiguredAccount::Oidc { issuer: issuer.as_str(), subject: sub.as_str() },
+    };
+    receipt_namespace::configured(identity, database_id, birth_key, labels)
 }
 
 pub struct Principal {
@@ -1666,7 +1561,7 @@ mod tests {
         roots.install(shared.observed(), monotonic.now());
         let leaf = Leaf {
             cell: cell.clone(),
-            root: RootRef::Operator(op_id),
+            root: rtdb_trust::capability::RootRef::Operator(op_id),
             root_version: 1,
             parent_digest: [0; 32],
             subject_key: key,

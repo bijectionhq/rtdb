@@ -39,6 +39,8 @@ The provider's positive `expires_in` supplies the lifetime from the start of the
 UserInfo must complete strictly before that deadline, and a cached token requires revalidation once the deadline is reached.
 Verified login results keep their renewable proof through configured admission, capability admission and watch subscription renewal.
 A capability that carries an OIDC account revalidates the account proof as well as the chain.
+Trust owns the byte encoding of receipt namespaces.
+Authentication supplies the configured identity or the verified capability and keeps the namespace stable for retained receipts.
 A configured account has no rights on a database unless its grants name that database or include an explicit wildcard.
 An operation without a row filter requires unrestricted reader scope after checking the required configured right.
 Public-only grants and selected label grants receive the same typed `Unsupported(row-visibility)` refusal at that boundary.

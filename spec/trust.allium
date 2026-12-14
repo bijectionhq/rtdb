@@ -157,6 +157,8 @@ rule RetireTokenKeyGeneration {
 -- Converting a verified OIDC login into a configured principal or attaching its account to a verified chain retains that login's renewable credential proof.
 -- Revalidation of an account-bearing capability requires both its live chain and the retained provider proof.
 -- A reissued watch subscription carries the original account's provider proof.
+-- Trust derives receipt namespace bytes from the authenticated identity or capability and raw coverage.
+-- A change to reader projection alone leaves those bytes unchanged.
 -- The configured single-root mode grants its built-in local account access independently of user-list and OIDC grants.
 -- With client listeners enabled the host requires a root password or an explicit authentication configuration.
 -- Passwordless single-root mode requires explicit operator opt-in, loopback listener binds, and a known loopback peer at login.

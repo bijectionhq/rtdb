@@ -1,0 +1,12 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/trust/src/receipt_namespace.rs"],
+      "require": {
+        "an exact receipt namespace frames the original birth key": "hash\\.update\\(database_id\\);\\s*hash\\.update\\(\\(birth_key\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*hash\\.update\\(birth_key\\);",
+        "OIDC receipt namespaces frame the issuer and exact subject independently": "ConfiguredAccount::Oidc \\{ issuer, subject \\} => \\{\\s*hash\\.update\\(\\[1u8\\]\\);\\s*hash\\.update\\(\\(issuer\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*hash\\.update\\(issuer\\.as_bytes\\(\\)\\);\\s*hash\\.update\\(\\(subject\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*hash\\.update\\(subject\\.as_bytes\\(\\)\\);",
+        "a receipt namespace encodes both raw label sets": "hash\\.update\\(\\(scope\\.read\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*for label in &scope\\.read \\{\\s*hash\\.update\\(\\(label\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*hash\\.update\\(label\\);\\s*\\}\\s*hash\\.update\\(\\(scope\\.write\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*for label in &scope\\.write"
+      }
+    }
+  ]
+}

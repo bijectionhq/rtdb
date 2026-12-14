@@ -1980,6 +1980,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("terminal-principal-revocations", law, original, mutants)
 
+    def test_receipt_namespace_encoding_mutants(self):
+        for law, original, mutant in (
+            ("an exact receipt namespace frames the original birth key",
+             "hash.update(birth_key);", "hash.update([]);"),
+            ("OIDC receipt namespaces frame the issuer and exact subject independently",
+             "hash.update(issuer.as_bytes());", "hash.update(subject.as_bytes());"),
+            ("a receipt namespace encodes both raw label sets",
+             "for label in &scope.write {", "for label in &scope.read {"),
+        ):
+            self.check_rejected_replacements("receipt-namespace-encoding", law, original, (mutant,))
+
     def test_oidc_proof_is_preserved_in_login_and_chain_mutants(self):
         for law, original, mutant in (
             ("the verified account passes its credential proof into configured admission",
