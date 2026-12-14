@@ -21,9 +21,7 @@ use rtdb_store::register::Db;
 use rtdb_value::coord::{Cut, DatabaseId, TimedCut, Version};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::timestamp::Timestamp;
-use rtdb_writer::runtime::{
-    ForkImageRequest, ForkRequest, RuntimeBundle,
-};
+use rtdb_writer::{WriterHandle, runtime::{ForkImageRequest, ForkRequest, RuntimeBundle}};
 
 use super::Seats;
 use crate::decide::{self, Place};
@@ -96,7 +94,6 @@ impl Seats {
             Anomaly::from_code(crate::errors::UNKNOWN_DATABASE, format!("{parent} does not exist"))
         })?;
         let moving = self.require_fork_parent(&parent_log, &observed, version).await?;
-        let move_parent = moving.then_some(&observed);
         let current = observed.head.clone();
         let place = decide::place(&current, self.me, &self.pool);
         match &place {
@@ -111,6 +108,7 @@ impl Seats {
             }
             Place::Here | Place::Parked { .. } => {}
         }
+        let fixed_parent = (moving || matches!(&current.value, Head::End { .. })).then_some(&observed);
         if let Some(mark) = observed.undone_restore(&parent_log.db, rtdb_value::coord::Version(fork.cut.position))? {
             let cap_time = (mark.position > 0 && mark.cap != Timestamp::MIN).then_some(mark.cap.0);
             return Err(Anomaly::cut_undone(*parent.0.as_bytes(), mark.at, mark.position, cap_time));
@@ -155,7 +153,7 @@ impl Seats {
         });
         let (root, basis) = self
             .write_fork_staging(child, |staging| async move {
-                let cold = self.ordinary_fork_image(parent, child, from, fork.window, filter_arg, staging.clone(), move_parent).await?;
+                let cold = self.ordinary_fork_image(parent, child, from, fork.window, filter_arg, staging.clone(), fixed_parent).await?;
                 self.publish_staged_fork_birth(parent, child, cold.with_birth_custody_edep(fork.custody_edep)?, selection.as_ref(), Some(staging)).await
             })
             .await?;
@@ -173,9 +171,9 @@ impl Seats {
 
     pub(super) async fn ordinary_fork_image(
         &self, parent: Db, child: Db, from: ForkFrom, window: Duration, selection: Option<(ForkFilter, TimedCut)>,
-        staging: WritingForkStaging, move_parent: Option<&rtdb_log::scoped_head::HeadObservation>,
+        staging: WritingForkStaging, fixed_parent: Option<&rtdb_log::scoped_head::HeadObservation>,
     ) -> Result<RootImage> {
-        if let Some(observed) = move_parent {
+        if let Some(observed) = fixed_parent {
             let log = self.log(parent);
             let runtime = self.open_fork_runtime(&log, observed).await?;
             let birth_time = rtdb_log::KeeperTime::new(&log).witness().await?.upper();
@@ -488,9 +486,7 @@ impl Seats {
     ) -> Result<Option<i64>> {
         if version == Version(0) { return Ok(None); }
         let log = self.log(db);
-        let storage = self.databases.opener();
-        let buffers = storage.buffers();
-        let reader = storage.reader_at_head(log, observed.head.clone(), buffers.object_store().as_ref(), None).await?;
+        let reader = self.open_fork_reader(&log, observed).await?;
         Ok(reader.restore_cap_time(version).await?.map(|time| time.0))
     }
 
@@ -524,15 +520,20 @@ impl Seats {
     async fn open_fork_runtime(
         &self, log: &rtdb_log::DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation,
     ) -> Result<RuntimeBundle> {
+        let reader = self.open_fork_reader(log, observed).await?;
+        self.databases.opener().runtime(Arc::new(reader)).await
+    }
+
+    async fn open_fork_reader(
+        &self, log: &DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation,
+    ) -> Result<WriterHandle> {
         let storage = self.databases.opener();
-        let buffers = storage.buffers();
-        let reader = match &observed.head.value {
-            Head::End { root: Some(_), .. } => storage.sealed_reader_at_head(log.clone(), observed.head.clone()).await?,
-            Head::End { root: None, .. } => storage.ended_member_reader(log.clone(), observed.head.clone()).await?,
+        match &observed.head.value {
+            Head::End { root: Some(_), .. } => storage.sealed_reader_at_head(log.clone(), observed.head.clone()).await,
+            Head::End { root: None, .. } => storage.ended_member_reader(log.clone(), observed.head.clone()).await,
             Head::Hot { .. } | Head::Cold(_) => storage.reader_at_head(
-                log.clone(), observed.head.clone(), buffers.object_store().as_ref(), None,
-            ).await?,
-        };
-        storage.runtime(Arc::new(reader)).await
+                log.clone(), observed.head.clone(), storage.buffers().object_store().as_ref(), None,
+            ).await,
+        }
     }
 }
