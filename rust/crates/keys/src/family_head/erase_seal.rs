@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use rtdb_value::{
     coord::{DatabaseId, LogId, Lsn, Version, WriterEpoch},
     error::{Anomaly, Result},
+    timestamp::Timestamp,
     unit_digest::UnitDigest,
 };
 use sha2::{Digest, Sha256};
@@ -30,6 +31,8 @@ pub struct AppendGroup {
     pub tenure: WriterEpoch,
     pub first: Lsn,
     pub end_exclusive: Lsn,
+    /// The minimum fixed request and unit expiry from ordered admission.
+    pub admit_before: Timestamp,
     pub effect: [u8; 32],
     pub units: BTreeSet<UnitDigest>,
 }
@@ -55,14 +58,28 @@ pub enum SealRefusal {
     HeadMoved { winner: HeadIdentity },
 }
 
+#[derive(Clone, Copy)]
+pub enum TargetClosure {
+    Open,
+    Closed,
+}
+
+pub struct TargetEvidence {
+    pub retired_through: Option<Timestamp>,
+    pub witnessed_lower: Option<Timestamp>,
+    pub closure: TargetClosure,
+}
+
 /// Opens the complete scoped closure and reachability material committed by
 /// the supplied header. Both calls judge the exact group, after its local
 /// ordered checks and caller authorization.
 #[async_trait]
 pub trait SealMaterial: Send + Sync {
-    /// Check target closure, the committed retirement floor, a fresh keeper
-    /// witness, and the target tenure's existing custody for this group.
-    async fn check_target(&self, head: &FamilyHeader, group: &AppendGroup) -> std::result::Result<(), SealRefusal>;
+    /// Open the exact target scope and retirement floor from this committed
+    /// head, and the fresh keeper witness for its registered target tenure.
+    /// Check that the existing custody covers this group.
+    async fn open_target(&self, head: &FamilyHeader, group: &AppendGroup)
+        -> std::result::Result<TargetEvidence, SealRefusal>;
 
     /// Check every named source's scope and its unreplaced issuance at this
     /// head, including its qualified History basis and surviving custody.
@@ -117,6 +134,7 @@ impl FamilyHead {
         sources: BTreeSet<SourceIssuance>,
     ) -> std::result::Result<SealPreparation, SealRefusal> {
         if group.database.0 == [0; 16] || group.tenure.0 == 0 || group.first >= group.end_exclusive
+            || group.admit_before == Timestamp::MIN || group.admit_before == Timestamp::MAX
             || sources.iter().any(|source| {
                 source.position.0 == 0 || source.database.0 == [0; 16] || !group.units.contains(&source.unit)
             })
@@ -124,7 +142,8 @@ impl FamilyHead {
             return Err(SealRefusal::InvalidGroup);
         }
         let head = self.read().await.map_err(SealRefusal::AuthorityUnavailable)?;
-        material.check_target(&head, &group).await?;
+        let target = material.open_target(&head, &group).await?;
+        check_target(group.admit_before, target)?;
         if sources.is_empty() {
             return Ok(SealPreparation::Sealed(EraseSeal {
                 family: self.family.clone(),
@@ -162,14 +181,30 @@ impl FamilyHead {
     }
 }
 
+fn check_target(admit_before: Timestamp, target: TargetEvidence) -> std::result::Result<(), SealRefusal> {
+    let lower = target.witnessed_lower.filter(|time| *time != Timestamp::MIN && *time != Timestamp::MAX)
+        .ok_or_else(|| SealRefusal::AuthorityUnavailable(Anomaly::from_code(
+            KEY_HOME, "Erase seal needs a fresh keeper time for the target tenure",
+        )))?;
+    let bound = target.retired_through.map_or(lower, |retired| lower.max(retired));
+    if admit_before <= bound {
+        return Err(SealRefusal::Expired);
+    }
+    match target.closure {
+        TargetClosure::Open => Ok(()),
+        TargetClosure::Closed => Err(SealRefusal::Closed),
+    }
+}
+
 fn source_operation(group: &AppendGroup, sources: &BTreeSet<SourceIssuance>) -> [u8; 32] {
     let mut digest = Sha256::new();
-    digest.update(b"rtdb.family-source-use/v1\0");
+    digest.update(b"rtdb.family-source-use/v2\0");
     digest.update(group.database.0);
     digest.update(group.log.bytes());
     digest.update(group.tenure.0.to_be_bytes());
     digest.update(group.first.0.to_be_bytes());
     digest.update(group.end_exclusive.0.to_be_bytes());
+    digest.update(group.admit_before.0.to_be_bytes());
     digest.update(group.effect);
     digest.update((group.units.len() as u64).to_be_bytes());
     for unit in &group.units {

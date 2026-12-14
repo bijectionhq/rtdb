@@ -33,6 +33,9 @@
 -- A source-backed group checks the target and each source scope and prepares its registrations from the same committed head.
 -- It seals only when the family CAS against that head commits the exact registrations, reach additions and guard invalidations.
 -- The seal names the family, target log, exact tenure and position range, effect digest and unit set.
+-- It carries the minimum fixed unit and request expiry as the group's exclusive send cutoff.
+-- Fresh admission requires that cutoff above both the exact head's retirement floor and the fresh keeper lower bound for the target tenure.
+-- A missing keeper witness supplies no seal.
 -- A source registration names the source log, position, effect digest and issuance proof and binds the seal to the CAS predecessor and winner.
 -- Retrying a prepared source registration consults the original witness revision before any new admission, even after a later closure advances the head.
 -- A different winner requires fresh admission, while unavailable quorum leaves the original attempt unresolved.

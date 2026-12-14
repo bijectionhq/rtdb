@@ -20536,6 +20536,12 @@ class ShellTests(unittest.TestCase):
              "AdvanceOutcome::Committed(prepared.header.identity())"),
             ("the registration digest commits the full group and each source proof",
              "digest.update(source.proof);", ""),
+            ("the registration digest commits the full group and each source proof",
+             "digest.update(group.admit_before.0.to_be_bytes());", ""),
+            ("a fresh erase seal requires time and an exclusive cutoff beyond the retirement floor",
+             "target.retired_through.map_or(lower, |retired| lower.max(retired))", "lower"),
+            ("a fresh erase seal requires time and an exclusive cutoff beyond the retirement floor",
+             "if admit_before <= bound", "if admit_before < bound"),
         ):
             self.check_rejected_replacements("family-erase-seal", law, original, (mutant,))
 

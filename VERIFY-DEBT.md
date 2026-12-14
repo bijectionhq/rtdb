@@ -7649,6 +7649,9 @@ Rust regressions and the new static mutation control are written and remain unru
   Mount the checked closed pages, guarded-source state and registered tenure custody on the family head.
   Exercise recovery of the original prepared successor after process loss, expiry while waiting for the keeper, local closure order, late accepted prefixes, and exact fenced append outcomes before release of source custody.
   Run the written static mutation controls in `ShellTests.test_family_erase_seal_mutants`.
+- Written and unrun: `cargo test --locked -p rtdb-keys --lib erase_seal_rejects_expiry_at_the_committed_retirement_floor`.
+  Qualify exact cutoff expiry at the keeper after a previously admitted seal and before admission of any late group.
+- Run `dev/lint-vocabulary.sh` in the final phase because it invokes Cargo metadata.
 
 ## Erase B Wave 3 · pending Replica transport
 

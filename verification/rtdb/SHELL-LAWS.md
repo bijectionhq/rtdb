@@ -5755,6 +5755,7 @@ No shared descriptor source changed in S3E.
 | `family-erase-seal` · one live head | ADDED BINDING | The quorum-selected header supplies the target and source checks, and source preparation is bound to the selected predecessor. |
 | `family-erase-seal` · one source registration and seal decision | ADDED BINDING | The family witness decides the exact successor. A superseded preparation yields its original winner and grants no seal. |
 | `family-erase-seal` · exact source group | ADDED BINDING | The operation commits the exact log, tenure, position range, effect, units and each issuance proof. Existing D1 and R97 laws remain bound in the current epoch. |
+| `family-erase-seal` · exclusive append cutoff | STRENGTHENED | A fresh seal requires the ordered cutoff to exceed the fresh keeper lower bound and the same head's committed retirement floor. Source registration commits that exact cutoff with the group. |
 
 ## Erase B E1 · fixed expiry judgment
 

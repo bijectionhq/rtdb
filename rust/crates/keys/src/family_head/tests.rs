@@ -5,9 +5,10 @@ use parking_lot::Mutex;
 use super::*;
 use super::erase_seal::{
     AppendGroup, EraseActivation, SealMaterial, SealPoint, SealPreparation, SealRefusal, SourceIssuance,
+    TargetClosure, TargetEvidence,
     activation_for_test,
 };
-use rtdb_value::{coord::{DatabaseId, LogId, Lsn, Version, WriterEpoch}, unit_digest::UnitDigest};
+use rtdb_value::{coord::{DatabaseId, LogId, Lsn, Version, WriterEpoch}, timestamp::Timestamp, unit_digest::UnitDigest};
 use std::collections::BTreeSet;
 
 struct Journal {
@@ -152,9 +153,13 @@ struct EraseMaterial;
 
 #[async_trait]
 impl SealMaterial for EraseMaterial {
-    async fn check_target(&self, head: &FamilyHeader, _: &AppendGroup) -> std::result::Result<(), SealRefusal> {
-        if head.operation() == [2; 32] { return Err(SealRefusal::Closed); }
-        Ok(())
+    async fn open_target(&self, head: &FamilyHeader, _: &AppendGroup) -> std::result::Result<TargetEvidence, SealRefusal> {
+        let operation = head.operation();
+        Ok(TargetEvidence {
+            retired_through: (operation == [4; 32]).then_some(Timestamp(200)),
+            witnessed_lower: (operation != [5; 32]).then_some(Timestamp(100)),
+            closure: if operation == [2; 32] { TargetClosure::Closed } else { TargetClosure::Open },
+        })
     }
 
     async fn prepare_sources(
@@ -169,7 +174,7 @@ fn erase_group() -> AppendGroup {
     let database = DatabaseId([4; 16]);
     AppendGroup {
         database, log: LogId::of(database), tenure: WriterEpoch(10), first: Lsn(20), end_exclusive: Lsn(23),
-        effect: [42; 32], units: BTreeSet::from([UnitDigest([50; 32])]),
+        admit_before: Timestamp(200), effect: [42; 32], units: BTreeSet::from([UnitDigest([50; 32])]),
     }
 }
 
@@ -207,6 +212,36 @@ async fn erase_seal_admission_uses_the_quorum_selected_closure() {
         home.prepare_erase_seal(&active, &EraseMaterial, group, BTreeSet::new()).await,
         Err(SealRefusal::AuthorityUnavailable(_))
     ));
+}
+
+#[tokio::test]
+async fn erase_seal_rejects_expiry_at_the_committed_retirement_floor() {
+    let active = activation_for_test();
+    let (home, journal, _, _) = family_head();
+    let floor = successor(&home, None, 4);
+    home.commit(&floor).await.unwrap();
+    let group = erase_group();
+    let sources = BTreeSet::from([source_issuance()]);
+    assert!(matches!(
+        home.prepare_erase_seal(&active, &EraseMaterial, group.clone(), BTreeSet::new()).await,
+        Err(SealRefusal::Expired)
+    ));
+    assert!(matches!(
+        home.prepare_erase_seal(&active, &EraseMaterial, group.clone(), sources).await,
+        Err(SealRefusal::Expired)
+    ));
+    let live = AppendGroup { admit_before: Timestamp(201), ..group };
+    assert!(matches!(
+        home.prepare_erase_seal(&active, &EraseMaterial, live.clone(), BTreeSet::new()).await,
+        Ok(SealPreparation::Sealed(_))
+    ));
+    let no_time = successor(&home, Some(floor.identity()), 5);
+    home.commit(&no_time).await.unwrap();
+    assert!(matches!(
+        home.prepare_erase_seal(&active, &EraseMaterial, live, BTreeSet::new()).await,
+        Err(SealRefusal::AuthorityUnavailable(_))
+    ));
+    assert_eq!(journal.entries.lock().len(), 2);
 }
 
 #[tokio::test]
@@ -271,7 +306,7 @@ async fn earlier_source_disposal_supersedes_a_preparation_and_blocks_a_fresh_sea
 async fn replica_settlement_requires_the_committed_frozen_inventory_and_its_exact_buckets() {
     use std::num::NonZeroU64;
     use crate::Generation;
-    use rtdb_value::{coord::Cut, timestamp::Timestamp};
+    use rtdb_value::coord::Cut;
     use super::recovery::{
         Bucket, BucketSettlement, RegionalKey, RegionalSettlement, ReplicaJournal, ReplicaSettlement,
     };
