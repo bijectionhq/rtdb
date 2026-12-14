@@ -229,6 +229,10 @@ rule RetireTokenKeyGeneration {
 -- Exact database authorization requires the requested pool to equal the verifying pool and to belong to the signed leaf ceiling.
 -- Route metadata checks the signed pool of the binding or departure, and a cell-wide route journal requires a cell-wide pool ceiling.
 -- An owner feed verifies the leaf in the serving owner pool and requires signed coverage of the Home pool.
+-- A member delegation commits the proved realm-qualified actor and complete chain with the request digest, member and expiry.
+-- The issuing node checks the exact connection key before signing, and the receiving pool verifies its current signer before opening the delegated actor or admitting the chain.
+-- A named or malformed actor refuses, and a capability actor's stable member key must match the verified chain.
+-- The same signed actor governs direct family reads and descendant point probes.
 -- An open attachment still requires the separate right or capability for the operation.
 -- A feed interest checks the birth key and logical pool under its own capability and rechecks membership before delivery.
 -- Cell heads and pool reads return the same typed Gone refusal for an absent database and a denied tenant.

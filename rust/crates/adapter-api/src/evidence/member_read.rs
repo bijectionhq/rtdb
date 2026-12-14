@@ -4,7 +4,7 @@ use minicbor::{Decoder, Encoder};
 use prost::Message;
 use rtdb_crypto::signed::{Signable, Signed};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
-use rtdb_value::error::{Anomaly, ForbiddenKind, Kind, Result};
+use rtdb_value::{error::{Anomaly, ForbiddenKind, Kind, Result}, names::CellName, tenant::TenantSelector};
 use sha2::{Digest, Sha256};
 
 use crate::data::v1::{DescendantBindingProbeRequest, MemberReadDelegation, ReadRequest};
@@ -18,7 +18,7 @@ struct Statement {
 }
 
 impl Signable for Statement {
-    const DOMAIN: &'static str = "rtdb.data.v1/member-read/v1";
+    const DOMAIN: &'static str = "rtdb.data.v1/member-read/v2";
     const MAX_PAYLOAD_BYTES: usize = 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
@@ -69,7 +69,7 @@ pub fn message_digest(request: &impl Message) -> [u8; 32] {
 pub fn descendant_probe_digest(request: &DescendantBindingProbeRequest) -> [u8; 32] {
     let mut unsigned = request.clone();
     unsigned.delegation = None;
-    Sha256::new_with_prefix(b"rtdb.data.v1/descendant-binding-probe/v1\0")
+    Sha256::new_with_prefix(b"rtdb.data.v1/descendant-binding-probe/v2\0")
         .chain_update(unsigned.encode_to_vec()).finalize().into()
 }
 
@@ -79,6 +79,8 @@ pub fn seal(
     pool: &str,
     signer: &PoolSigner,
 ) -> Result<()> {
+    let realm = CellName::try_from(cell.to_owned()).map_err(|_| invalid())?;
+    rtdb_wire::admission::open_proved_actor(delegation.admission.as_ref().ok_or_else(invalid)?, &realm)?;
     let statement = Statement {
         cell: cell.into(),
         pool: pool.into(),
@@ -99,9 +101,12 @@ fn invalid() -> Anomaly {
 /// A delegation authenticated for one request and member. Expiry uses the member's skew ceiling.
 pub struct VerifiedDelegation {
     not_after: i64,
+    actor: TenantSelector,
 }
 
 impl VerifiedDelegation {
+    pub fn actor(&self) -> &TenantSelector { &self.actor }
+
     pub fn require_live(&self, now: i64, skew_ceil_micros: i64) -> Result<()> {
         if now > self.not_after.saturating_add(skew_ceil_micros) {
             return Err(invalid());
@@ -130,9 +135,9 @@ pub fn verify(
     {
         return Err(invalid());
     }
-    Ok(VerifiedDelegation {
-        not_after: delegation.not_after,
-    })
+    let realm = CellName::try_from(cell.to_owned()).map_err(|_| invalid())?;
+    let actor = rtdb_wire::admission::open_proved_actor(delegation.admission.as_ref().ok_or_else(invalid)?, &realm)?;
+    Ok(VerifiedDelegation { not_after: delegation.not_after, actor })
 }
 
 #[cfg(test)]
@@ -148,7 +153,8 @@ mod tests {
         };
         let member = [7; 16];
         let mut delegation = MemberReadDelegation {
-            principal: vec![1; 32].into(),
+            admission: Some(rtdb_wire::admission::proved_actor(&CellName::try_from("cell".to_owned()).unwrap(),
+                rtdb_value::tenant::TenantMember::Oidc { issuer: "https://identity.example/realm", subject: "reader" }).unwrap()),
             grant_chain: vec![2; 32].into(),
             request_digest: request_digest(&request).to_vec().into(),
             member: member.to_vec().into(),
@@ -158,6 +164,7 @@ mod tests {
         seal(&mut delegation, "cell", "pool", &signer).unwrap();
         let slot = signer.slot();
         let verified = verify(&delegation, request_digest(&request), member, "cell", "pool", &slot).unwrap();
+        assert_eq!(verified.actor(), &TenantSelector::Oidc { issuer: "https://identity.example/realm".into(), subject: "reader".into() });
         assert!(verified.require_live(105, 5).is_ok());
         assert!(verified.require_live(106, 5).is_err());
         assert!(verify(&delegation, request_digest(&request), member, "cell", "other", &slot).is_err());
@@ -173,7 +180,18 @@ mod tests {
             )
             .is_err()
         );
-        delegation.grant_chain = vec![3; 32].into();
+        let mut changed_chain = delegation.clone();
+        changed_chain.grant_chain = vec![3; 32].into();
+        assert!(verify(&changed_chain, request_digest(&request), member, "cell", "pool", &slot).is_err());
+        let realm = CellName::try_from("cell".to_owned()).unwrap();
+        let substituted = rtdb_wire::admission::proved_actor(&realm, rtdb_value::tenant::TenantMember::Local("reader")).unwrap();
+        delegation.admission = Some(substituted);
+        assert!(verify(&delegation, request_digest(&request), member, "cell", "pool", &slot).is_err());
+
+        delegation.admission.as_mut().unwrap().proof = rtdb_wire::admission::v1::Proof::Named.into();
+        assert!(seal(&mut delegation, "cell", "pool", &signer).is_err());
+        let statement = Statement { cell: "cell".into(), pool: "pool".into(), activation: signer.version(), digest: digest(&delegation) };
+        delegation.signature = Signed::sign(&statement, &signer).unwrap().into_bytes().into();
         assert!(verify(&delegation, request_digest(&request), member, "cell", "pool", &slot).is_err());
     }
 }

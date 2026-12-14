@@ -1,6 +1,6 @@
 //! An issuance-bounded family scan and the receiving member exchanges.
 
-use rtdb_value::tenant::TenantMember;
+use rtdb_value::tenant::{TenantMember, TenantSelector};
 use rtdb_adapter_api::evidence::edep;
 use std::{num::NonZeroU32, sync::Arc, time::Duration};
 
@@ -176,7 +176,6 @@ fn wire_position(position: MemberSubjectPosition) -> proto::FamilyMemberPosition
 enum MemberAuthority<'a> {
     Delegated {
         capability: AdmittedCapability,
-        account: Option<&'a str>,
         delegation: member_read::VerifiedDelegation,
     },
     Client {
@@ -199,14 +198,17 @@ impl MemberAuthority<'_> {
     fn tenant_member(&self) -> Option<TenantMember<'_>> {
         match self {
             Self::Client { member, .. } => *member,
-            Self::Delegated { account: Some(_), .. } => None,
-            Self::Delegated { capability, account: None, .. } =>
-                capability.tenant_member_key().map(|key_digest| TenantMember::CapabilityKey {
-                    cell: capability.cell(),
-                    key_digest,
-                }),
+            Self::Delegated { capability, delegation } => delegation.actor().member_in(capability.cell()),
         }
     }
+}
+
+fn delegating_actor(admitted: &Admitted, capability: &AdmittedCapability) -> rtdb_value::error::Result<rtdb_wire::admission::v1::Actor> {
+    if admitted.origin().proof.key() != Some(capability.subject_key()) {
+        return Err(ProtectedRowUnreadable.into());
+    }
+    let member = admitted.principal().tenant_member().ok_or(ProtectedRowUnreadable)?;
+    rtdb_wire::admission::proved_actor(capability.cell(), member)
 }
 
 struct OwnerGrant<'a> {
@@ -390,14 +392,11 @@ impl FamilySubjects {
             .get(rtdb_auth::CAPABILITY_CHAIN_HEADER)
             .ok_or_else(protected)?
             .as_encoded_bytes();
-        let account = admitted.principal().user_id();
-        let mut principal = capability.subject_key().to_vec();
-        if let Some(account) = account {
-            principal.extend_from_slice(account.as_bytes());
-        }
+        let admission = delegating_actor(&admitted, capability).map_err(member_error)?;
         let not_after = self.wall
             .now()
             .saturating_add(timeout(&metadata))
+            .min(capability.expires_at())
             .as_micros();
         let request_digest = member_read::request_digest(&body);
         let (root, tokens) = routing
@@ -453,7 +452,7 @@ impl FamilySubjects {
             }
             let signer = capability.pool_signer().ok_or_else(incomplete)?;
             let mut delegation = proto::MemberReadDelegation {
-                principal: Bytes::copy_from_slice(&principal),
+                admission: Some(admission.clone()),
                 grant_chain: Bytes::copy_from_slice(grant),
                 request_digest: Bytes::copy_from_slice(&request_digest),
                 member: Bytes::copy_from_slice(&member.0),
@@ -567,15 +566,6 @@ impl FamilySubjects {
         member: DatabaseId,
         needed: Right,
     ) -> Result<MemberAuthority<'a>, Status> {
-        let (key, account) = delegation
-            .principal
-            .split_first_chunk::<32>()
-            .ok_or_else(protected)?;
-        let account = if account.is_empty() {
-            None
-        } else {
-            Some(std::str::from_utf8(account).map_err(|_| protected())?)
-        };
         let chains = &self.chains;
         let (chain, roots) = chains
             .member_grant_roots(&delegation.grant_chain)
@@ -596,15 +586,18 @@ impl FamilySubjects {
             &slot,
         )
         .map_err(member_error)?;
-        let capability = roots.admit(&chain, *key, now).map_err(member_error)?;
+        // The current pool signature covers the full grant chain and the actor whose connection proved this leaf.
+        let key = chain.unverified_leaf().map_err(member_error)?.subject_key;
+        let capability = roots.admit(&chain, key, now).map_err(member_error)?;
         if capability.pool().as_str() != pool || !capability.rights().contains(needed) {
             return Err(protected());
         }
-        Ok(MemberAuthority::Delegated {
-            capability,
-            account,
-            delegation,
-        })
+        if let TenantSelector::CapabilityKey { key_digest, .. } = delegation.actor()
+            && capability.tenant_member_key() != Some(*key_digest)
+        {
+            return Err(protected());
+        }
+        Ok(MemberAuthority::Delegated { capability, delegation })
     }
 
     fn client_member_authority<'a>(

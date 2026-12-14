@@ -1013,6 +1013,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("authz-signed-pools", law, original, (mutant,))
 
+    def test_signed_member_actor_mutants(self):
+        for law, original, mutant in (
+            ("the signed member actor replaces the retired unqualified principal field",
+             'reserved "principal";', 'bytes principal = 1;'),
+            ("delegated actor decoding requires the proved arm and checks the realm",
+             "wire.proof != i32::from(v1::Proof::Proved)", "wire.proof == i32::from(v1::Proof::Unspecified)"),
+            ("member admission commits actor and grant under new signature and probe domains",
+             '"rtdb.data.v1/member-read/v2"', '"rtdb.data.v1/member-read/v1"'),
+            ("the issuing node copies only the authenticated actor after checking the proved leaf key",
+             "admitted.origin().proof.key() != Some(capability.subject_key())", "false"),
+            ("the receiver verifies the pool proof before binding the holder and stable member key",
+             "&& capability.tenant_member_key() != Some(*key_digest)", "&& false"),
+            ("descendant probes sign the same admitted actor as family pages",
+             "admission: Some(admission),", "admission: None,"),
+        ):
+            self.check_rejected_replacements("authz-member-actor", law, original, (mutant,))
+
     def test_keeper_certified_zone_and_scoped_cas_mutants(self):
         for shell, law, original, mutant in (
             ("keeper-certified-zones", "the ASG keys and tags use subnet AZ IDs",

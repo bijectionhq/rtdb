@@ -10,6 +10,8 @@ pub mod error {
     }
 }
 
+pub mod admission;
+
 pub mod session {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/rtdb.session.v1.rs"));

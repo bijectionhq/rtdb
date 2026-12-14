@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package rtdb.data.v1;
 
+import "rtdb.admission.v1.proto";
+
 // The typed-table data seam is the gRPC service rtdb.data.v1.Data, served on the
 // pool's one HTTP/2 listener beside Flight SQL and rtdb.cell.v1.Cell, routed by
 // path:
@@ -2236,12 +2238,15 @@ message ReadIndexReply {
 
 // Internal exchange between members of the same pool.
 message MemberReadDelegation {
-  bytes principal = 1;
+  reserved 1;
+  reserved "principal";
   bytes grant_chain = 2;
   bytes request_digest = 3;
   bytes member = 4;
   sint64 not_after = 5;
   bytes signature = 6;
+  // The issuer-qualified proved actor, bound by the pool signature.
+  rtdb.admission.v1.Actor admission = 7;
 }
 
 // A client-authenticated member exchange through the same cell's ingress.

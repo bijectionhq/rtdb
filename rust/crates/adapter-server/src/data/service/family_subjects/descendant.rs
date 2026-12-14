@@ -59,14 +59,14 @@ impl FamilySubjects {
         &self, admitted: &Admitted, metadata: &MetadataMap, request_digest: [u8; 32],
     ) -> Option<Arc<dyn DescendantBindingReader>> {
         self.routing()?;
-        admitted.principal().capability()?;
+        let capability = admitted.principal().capability()?;
         let grant = metadata.get(rtdb_auth::CAPABILITY_CHAIN_HEADER)?;
         Some(Arc::new(MemberProbe {
             service: self.clone(),
             admitted: admitted.clone(),
             grant_chain: Bytes::copy_from_slice(grant.as_encoded_bytes()),
             request_digest,
-            not_after: self.wall.now().saturating_add(timeout(metadata)).as_micros(),
+            not_after: self.wall.now().saturating_add(timeout(metadata)).min(capability.expires_at()).as_micros(),
         }))
     }
 
@@ -147,8 +147,7 @@ impl DescendantBindingReader for MemberProbe {
         let capability = principal.capability().ok_or(ProtectedRowUnreadable)?;
         capability.check(self.service.wall.now())?;
         let signer = capability.pool_signer().ok_or_else(|| anomaly(incomplete()))?;
-        let mut identity = capability.subject_key().to_vec();
-        if let Some(account) = principal.user_id() { identity.extend_from_slice(account.as_bytes()); }
+        let admission = delegating_actor(&self.admitted, capability)?;
         let mut request = proto::DescendantBindingProbeRequest {
             delegation: None,
             parent_request_digest: Bytes::copy_from_slice(&self.request_digest),
@@ -156,7 +155,7 @@ impl DescendantBindingReader for MemberProbe {
             routed: None,
         };
         let mut delegation = proto::MemberReadDelegation {
-            principal: identity.into(),
+            admission: Some(admission),
             grant_chain: self.grant_chain.clone(),
             request_digest: Bytes::copy_from_slice(&member_read::descendant_probe_digest(&request)),
             member: Bytes::copy_from_slice(&descendant.0),
