@@ -5,12 +5,12 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "every collector reaches a root's files through the one reachable_files (SHARD-v2 §2, K11)": "async fn visit_catalog_objects<F>\\([\\s\\S]*?let\\s+files\\s+=\\s+BoundedCatalog::reachable_files\\(\\*root,\\s+storage\\.store\\(\\)\\.clone\\(\\),\\s+names,\\s+Arc::clone\\(cache\\),\\s*storage\\.head_codec\\(\\)\\);\\s+futures::pin_mut!\\(files\\);\\s+while\\s+let\\s+Some\\(descriptor\\)\\s+=\\s+files\\.next\\(\\)\\.await\\s+\\{\\s+let\\s+descriptor\\s+=\\s+descriptor\\?;",
-        "an object collection keeps is never punctured (SHARD-v2 §2, K11)": "\\.filter\\(\\|\\(key, _\\)\\| !added\\.contains\\(key\\) && \\(!left \\|\\| deleted\\.contains\\(key\\)\\)\\)",
+        "every collector reaches a root's files through the one reachable_files (SHARD-v2 \u00a72, K11)": "async fn visit_catalog_objects<F>\\([\\s\\S]*?let\\s+files\\s+=\\s+BoundedCatalog::reachable_files\\(\\*root,\\s+storage\\.store\\(\\)\\.clone\\(\\),\\s+names,\\s+Arc::clone\\(cache\\),\\s*storage\\.head_codec\\(\\)\\);\\s+futures::pin_mut!\\(files\\);\\s+while\\s+let\\s+Some\\(descriptor\\)\\s+=\\s+files\\.next\\(\\)\\.await\\s+\\{\\s+let\\s+descriptor\\s+=\\s+descriptor\\?;",
+        "an object collection keeps is never punctured (SHARD-v2 \u00a72, K11)": "\\.filter\\(\\|\\(key, _\\)\\| !added\\.contains\\(key\\) && \\(!left \\|\\| deleted\\.contains\\(key\\)\\)\\)",
         "an exact object the same record adds stays out of collection": "for key in retired\\.into_iter\\(\\)\\.filter\\(\\|key\\| !added\\.contains\\(key\\)\\) \\{\\s*family\\.refresh\\(db\\)\\.await\\?;\\s*match family\\.decide\\(db, &key, at, &no_claims, false, ReachReaders::OtherThan\\(db\\)\\)\\.await\\?"
       },
       "forbid": {
-        "collection keeps no file reach of its own beside reachable_files (SHARD-v2 §2, K11)": "\\.live_files\\(\\)|\\.descriptors\\(\\)"
+        "collection keeps no file reach of its own beside reachable_files (SHARD-v2 \u00a72, K11)": "\\.live_files\\(\\)|\\.descriptors\\(\\)"
       }
     },
     {
@@ -18,7 +18,7 @@
         "rust/crates/reclaim-ledger/src/collection.rs"
       ],
       "require": {
-        "a retirement record never retires a key it adds (SHARD-v2 §2, K11)": "\\.filter\\(\\|object\\| !object\\.as_ref\\(\\)\\.is_ok_and\\(\\|object\\| added\\.contains\\(object\\)\\)\\)"
+        "a retirement record never retires a key it adds (SHARD-v2 \u00a72, K11)": "\\.filter\\(\\|object\\| !object\\.as_ref\\(\\)\\.is_ok_and\\(\\|object\\| added\\.contains\\(object\\)\\)\\)"
       }
     },
     {
@@ -27,14 +27,6 @@
       ],
       "require": {
         "a raised floor can replace local root evidence only under aligned admission": "if let Some\\(raised\\) = meta\\.as_ref\\(\\)\\.and_then\\(\\|meta\\| meta\\.raised_floor\\(\\)\\)\\s*&& meta\\.as_ref\\(\\)\\.is_some_and\\(\\|meta\\| !meta\\.placed\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/erasure/src/passes/collection/erase_retirement.rs"
-      ],
-      "require": {
-        "a placed lineage member cannot supply an aligned signed floor": "if meta\\.placed\\(\\) \\{\\s*return Ok\\(SignedLineageFloor::Placed\\);\\s*\\}"
       }
     },
     {

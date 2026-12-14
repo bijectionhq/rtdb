@@ -271,8 +271,10 @@ impl<'a> EraseProgressRecords<'a> {
     pub async fn write(&self, issuer: Uuid, position: u64, value: &EraseProgress) -> Result<()> {
         let (bytes, digest) = canonical_bytes(value)?;
         let key = self.record_key(issuer, position, &digest)?;
-        erase_ledger::put_unit(self.store, key, Bytes::from(bytes)).await?;
-        Ok(())
+        match erase_ledger::put_unit(self.store, key, Bytes::from(bytes)).await {
+            Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),
+            Err(error) => Err(error.into()),
+        }
     }
 
     /// Reads and verifies every progress record for `issuer`'s erase at `position`.

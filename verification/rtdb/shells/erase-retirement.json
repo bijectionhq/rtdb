@@ -5,10 +5,10 @@
         "rust/crates/erase-ledger/src/retirement.rs"
       ],
       "require": {
-        "only a position strictly below the signed family floor can retire": "if position >= floor \\|\\| previous\\.is_some_and",
         "exact retirement evidence is checked before a missing entry can be returned": "pub async fn require_entry[\\s\\S]*?if at\\(store, domain, issuer, position\\)\\.await\\?\\.is_some\\(\\) \\{\\s*return Err\\(erase_retired\\(\\)\\);",
         "physical retirement requires a published exact record": "let Some\\(record\\) = at\\(store, domain, issuer, position\\)\\.await\\? else \\{ return Err\\(invalid\\(\\)\\) \\};\\s*for object in store\\.list",
-        "retirement needs both elapsed windows against the witnessed lower bound": "age >= self\\.witness\\.as_micros\\(\\) && age >= self\\.decision\\.as_micros\\(\\) \\+ self\\.skew\\.as_micros\\(\\)[\\s\\S]*?windows, now\\.lower\\(\\), previous"
+        "retirement needs both elapsed windows against the witnessed lower bound": "age > self\\.witness\\.as_micros\\(\\) && age >= self\\.decision\\.as_micros\\(\\) \\+ self\\.skew\\.as_micros\\(\\)",
+        "retirement advances strictly monotonically with checked floor above through": "if previous\\.is_some_and\\(\\|record\\| position <= record\\.through\\) \\|\\| !windows\\.elapsed\\(entry, lower\\) \\{\\s*return None;\\s*\\}\\s*let floor = position\\.checked_add\\(1\\)\\?;"
       }
     },
     {
@@ -24,7 +24,7 @@
         "rust/crates/erasure/src/passes/collection/erase_retirement.rs"
       ],
       "require": {
-        "the signed floor covers recursive forks and applies the least checked published floor": "while let Some\\(member\\) = pending\\.pop\\(\\) \\{\\s*if !members\\.insert\\(member\\) \\{ continue; \\}\\s*pending\\.extend\\(lineage::children\\(store, member\\)\\.await\\?\\);\\s*pending\\.extend\\(lineage::disposing_children\\(store, member\\)\\.await\\?\\);[\\s\\S]*?for &member in &family[\\s\\S]*?checkpoint\\.verify_evidence\\(log\\.verifier\\.as_ref\\(\\)\\)\\.is_err\\(\\)[\\s\\S]*?registry\\.root_published\\(\\)\\.any[\\s\\S]*?floor = floor\\.min\\(root\\.root_publish\\.writer_history_floor\\);[\\s\\S]*?if family_members\\(store, issuer\\)\\.await\\? != family"
+        "time-only retirement checks resolved ancestors before advancing the frontier": "for &\\(ancestor, erase\\) in &entry\\.resolves \\{\\s*if retirement::at\\(store, domain, Uuid::from_bytes\\(ancestor\\), erase\\)\\.await\\?\\.is_none\\(\\)"
       }
     },
     {
@@ -48,7 +48,7 @@
         "rust/crates/erasure/src/passes/collection/erase_retirement.rs"
       ],
       "require": {
-        "the collector reads an archived receipt and publishes the retirement before deleting its entry": "let archived = archive\\.read\\(issuer, position\\)\\.await\\?;[\\s\\S]*?let Some\\(eligible\\) = retirement::retire_through\\(issuer, position, &entry, &subjects, floor, archived\\.as_ref\\(\\), enabled, now, previous\\) else[\\s\\S]*?let record = retirement::publish\\(store, domain, eligible\\)\\.await\\?;\\s*retirement::remove\\(store, objects, domain, issuer, position\\)\\.await\\?;"
+        "the collector reads an archived receipt and publishes the retirement before deleting its entry": "let archived = archive\\.read\\(issuer, position\\)\\.await\\?;\\s*retirement::retire_through\\(issuer, position, &entry, &subjects, archived\\.as_ref\\(\\), enabled, now, previous\\)[\\s\\S]*?let record = retirement::publish\\(store, domain, eligible\\)\\.await\\?;\\s*retirement::remove\\(store, objects, domain, issuer, position\\)\\.await\\?;"
       }
     }
   ]

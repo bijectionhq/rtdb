@@ -5,7 +5,7 @@
         "rust/crates/erase-ledger/src/retirement.rs"
       ],
       "require": {
-        "BK2 ordinary retirement requires an entry without a bulk closure": "if\\s+entry\\.bulk_closure\\.is_some\\(\\)\\s+\\|\\|\\s+now\\.lower\\(\\)\\s+<=\\s+entry\\.inflight\\(\\)\\.ok\\(\\)\\?\\.deadline\\(entry\\.t_e\\)\\s+\\{\\s+return\\s+None;\\s+\\}"
+        "BK2 ordinary retirement requires an entry without a bulk closure": "let\\s+units:\\s+BTreeSet<_>\\s*=\\s*entry\\.ordinary_purge_units\\(\\)\\?\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\);"
       }
     },
     {

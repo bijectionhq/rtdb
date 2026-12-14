@@ -46,7 +46,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
-        "AD1 hosted creation carries its own witness even with retirement disabled": "predecessor\\.binding_time = rtdb_typed::erase::binding::BindingTime::new\\(witnessed_lower,\\s*adapter\\.binding_retirement\\.map\\(\\|windows\\| \\(binding_commit, windows\\.w_floor, windows\\.skew_ceil\\)\\)\\);"
+        "AD1 hosted creation carries its own witness even with retirement disabled": "predecessor\\.binding_time = rtdb_typed::erase::binding::BindingTime::new\\(witnessed_lower,\\s*adapter\\.binding_retirement\\.map\\(\\|retirement\\| \\{\\s*let commit = binding_commit\\.max\\(retirement\\.retired_through\\.unwrap_or\\(Timestamp::MIN\\)\\);\\s*\\(commit, retirement\\.windows\\.w_floor, retirement\\.windows\\.skew_ceil\\)\\s*\\}\\)\\);"
       }
     },
     {
@@ -70,7 +70,7 @@
         "rust/crates/writer/src/pipeline/erasure/adoption.rs"
       ],
       "require": {
-        "AD1 existing retirement heads activate the horizon when configuration is absent": "let mut windows = options\\.reclaim\\.erase_retirement_windows\\(\\)\\.map\\(RetirementWindows::from_config\\);\\s*let mut adoption = AdoptionEvidence::default\\(\\);\\s*for issuer in self\\.database\\.chain_of\\(ancestors\\)\\.await\\? \\{\\s*if let Some\\(\\(frontier, durable\\)\\) = retirement::frontier_with_windows[\\s\\S]*?windows = Some\\(windows\\.map_or\\(durable, \\|current\\| current\\.join\\(durable\\)\\)\\);",
+        "AD1 existing retirement heads activate the horizon when configuration is absent": "let mut windows = options\\.reclaim\\.erase_retirement_windows\\(\\)\\.map\\(RetirementWindows::from_config\\);\\s*let mut retired_through = None;\\s*let mut adoption = AdoptionEvidence::default\\(\\);\\s*for issuer in self\\.database\\.chain_of\\(ancestors\\)\\.await\\? \\{\\s*if let Some\\(frontier\\) = retirement::admission_frontier[\\s\\S]*?windows = Some\\(windows\\.map_or\\(frontier\\.windows, \\|current\\| current\\.join\\(frontier\\.windows\\)\\)\\);",
         "AD1 a disposing or disposed descendant cannot admit an adoption": "if disposition\\.is_disposed\\(descendant\\.uuid\\(\\)\\)\\.await\\? \\|\\| disposition\\.disposal_settled\\(descendant\\.uuid\\(\\)\\)\\.await\\?\\.is_some\\(\\) \\{\\s*return Ok\\(None\\);"
       }
     },
@@ -79,7 +79,7 @@
         "rust/crates/erase-ledger/src/retirement.rs"
       ],
       "require": {
-        "AD1 the retirement head commits the minimum window and maximum skew with its frontier": "w_floor: self\\.w_floor\\.min\\(other\\.w_floor\\), skew_ceil: self\\.skew_ceil\\.max\\(other\\.skew_ceil\\)[\\s\\S]*?windows = windows\\.join\\(old\\.windows\\);[\\s\\S]*?into_writer\\(&Head \\{ retirement: record, generations, windows \\}, &mut body\\)[\\s\\S]*?store\\.replace\\(&head, &tag, bytes\\)\\.await\\?"
+        "AD1 the retirement head commits the minimum window and maximum skew with its frontier": "w_floor: self\\.w_floor\\.min\\(other\\.w_floor\\), skew_ceil: self\\.skew_ceil\\.max\\(other\\.skew_ceil\\)[\\s\\S]*?windows = windows\\.join\\(old\\.windows\\);[\\s\\S]*?into_writer\\(&Head \\{ retirement: record, generations, windows, retired_through \\}, &mut body\\)[\\s\\S]*?store\\.replace\\(&head, &tag, bytes\\)\\.await\\?"
       }
     },
     {
