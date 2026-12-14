@@ -67,7 +67,7 @@ impl ScanFixture {
         let root_id = RootId::try_from("scan-reader".to_owned()).unwrap();
         let root_set = RootSet::genesis().apply(RootTransition::Register {
             id: root_id.clone(),
-            ceiling: RootCeiling { coverage: Coverage::Cell, rights },
+            ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights },
             rule: RootRule::Single { key: slot.key().clone() },
         }).unwrap();
         let monotonic = rtdb_effects::system::monotonic();
@@ -86,6 +86,7 @@ impl ScanFixture {
         let root = RootRef::Operator(root_id);
         let grant_expiry = Timestamp(running.node.now().0 + 60_000_000);
         let leaf = Leaf {
+            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
             cell: cell_name.clone(), root: root.clone(), root_version: 1, parent_digest: [0; 32], subject_key,
             coverage: Coverage::Cell, rights, expires_at: grant_expiry, access: None,
         };

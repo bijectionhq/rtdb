@@ -290,6 +290,7 @@ mod tests {
         grants.activate_signer(&pool, 1, &SeedCustody(1)).await.unwrap();
         let rule = PoolSigner::new(2, &[2; 32]).slot().rule();
         let narrow = RootCeiling {
+            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
             coverage: Coverage::Database { id: database_id, birth_key: vec![3], labels: LabelCoverage::All },
             rights: RightSet::only(Right::Read),
         };
@@ -304,11 +305,13 @@ mod tests {
         grants.apply(1, register()).await.unwrap();
         assert!(grants.apply(2, register()).await.is_err());
         let outside = RootCeiling {
+            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
             coverage: Coverage::KeyRanges { ranges: vec![KeyRange::bounded(vec![4], vec![9]).unwrap()] },
             rights: RightSet::only(Right::Read),
         };
         assert!(grants.apply(2, widen(outside)).await.is_err());
         let wide = RootCeiling {
+            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
             coverage: Coverage::KeyRanges { ranges: vec![KeyRange::bounded(vec![2], vec![4]).unwrap()] },
             rights: RightSet::only(Right::Read).with(Right::ReadFootprint),
         };
@@ -335,13 +338,14 @@ mod tests {
         grants
             .apply(1, RootTransition::Register {
                 id: id.clone(),
-                ceiling: RootCeiling { coverage: Coverage::Cell, rights: RightSet::only(Right::Read) },
+                ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::only(Right::Read) },
                 rule: RootRule::Single { key: issuer.slot().key().clone() },
             })
             .await
             .unwrap();
         let cell = CellName::try_from("cell".to_owned()).unwrap();
         let leaf = Leaf {
+            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
             cell: cell.clone(),
             root: RootRef::Operator(id),
             root_version: 1,
@@ -386,7 +390,7 @@ mod tests {
         grants
             .apply(1, RootTransition::Register {
                 id: RootId::try_from("gateway".to_owned()).unwrap(),
-                ceiling: RootCeiling { coverage: Coverage::Cell, rights: RightSet::only(Right::Read) },
+                ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::only(Right::Read) },
                 rule: RootRule::Single { key: PoolSigner::new(1, &[7; 32]).slot().key().clone() },
             })
             .await
@@ -403,7 +407,7 @@ mod tests {
         let rotations = GrantRotations::new(grants.registers.clone(), grants.cell.clone(), Pool::new("pool"));
         let register = |name: &str| RootTransition::Register {
             id: RootId::try_from(name.to_owned()).unwrap(),
-            ceiling: RootCeiling { coverage: Coverage::Cell, rights: RightSet::only(Right::Read) },
+            ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::only(Right::Read) },
             rule: RootRule::Single { key: PoolSigner::new(1, &[1; 32]).slot().key().clone() },
         };
         let (one, other) = tokio::join!(grants.apply(1, register("root")), grants.apply(1, register("root")));

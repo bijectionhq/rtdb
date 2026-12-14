@@ -93,7 +93,7 @@ mod tests {
     fn a_published_root_reads_back_as_its_registration_carried_it() {
         let issuer = PoolSigner::new(1, &[6; 32]).slot();
         let rule = RootRule::Single { key: PublicKey::from_spki(issuer.key().spki()).unwrap() };
-        let ceiling = RootCeiling { coverage: Coverage::Cell, rights: RightSet::only(Right::Read) };
+        let ceiling = RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::only(Right::Read) };
         let roots = RootSet::genesis()
             .apply(RootTransition::Register {
                 id: RootId::try_from("issuer".to_owned()).unwrap(),

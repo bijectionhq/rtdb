@@ -524,7 +524,7 @@ async fn narrowed_replica_capability_is_refused(
     let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
     let roots = RootSet::genesis().apply(RootTransition::Register {
         id: root_id.clone(),
-        ceiling: RootCeiling { coverage: Coverage::Cell, rights },
+        ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights },
         rule: RootRule::Single { key: signer.slot().key().clone() },
     }).unwrap();
     let monotonic = rtdb_effects::system::monotonic();
@@ -548,6 +548,7 @@ async fn narrowed_replica_capability_is_refused(
     let mut native = NativeClient::new(channel);
     let cell = CellName::try_from("cell".to_owned()).unwrap();
     let leaf = Leaf {
+        pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
         cell: cell.clone(), root: RootRef::Operator(root_id), root_version: 1, parent_digest: [0; 32], subject_key,
         coverage: Coverage::Database {
             id, birth_key: id.to_vec(),
@@ -2433,7 +2434,7 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
             1,
             RootTransition::Register {
                 id: op_id.clone(),
-                ceiling: RootCeiling { coverage: coverage.clone(), rights: RightSet::only(Right::Read) },
+                ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: coverage.clone(), rights: RightSet::only(Right::Read) },
                 rule: RootRule::Single { key: PublicKey::from_spki(op_signer.slot().key().spki()).unwrap() },
             },
         )
@@ -2446,6 +2447,7 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
     let key: KeyDigest = [9u8; 32];
     let now = running.node.now();
     let leaf = Leaf {
+        pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
         cell: cell.clone(),
         root: RootRef::Operator(op_id),
         root_version: 1,
@@ -2709,7 +2711,7 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
     let protected = read.with(Right::ReadProtected);
     let root_set = RootSet::genesis().apply(RootTransition::Register {
         id: root_id.clone(),
-        ceiling: RootCeiling { coverage: Coverage::Cell, rights: protected },
+        ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: protected },
         rule: RootRule::Single { key: root_key.slot().key().clone() },
     }).unwrap();
     let monotonic = node.monotonic();
@@ -2721,6 +2723,7 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
     let expires_at = Timestamp(node.now().0 + 100_000_000);
     let root = RootRef::Operator(root_id);
     let delegation = Delegation {
+        pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
         cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest: [0; 32],
         delegate: delegate.slot().key().clone(), coverage: Coverage::Cell, rights: protected,
         expires_at, access: None,
@@ -2731,6 +2734,7 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
 
     for (rights, expected) in [(read, Vec::new()), (protected, vec![1])] {
         let leaf = Leaf {
+            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
             cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest, subject_key: subject,
             coverage: Coverage::Cell, rights, expires_at, access: None,
         };

@@ -364,6 +364,7 @@ impl<T: Signable> RootSigned<T> {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RootCeiling {
+    pub pool_ceiling: PoolCeiling,
     pub coverage: Coverage,
     pub rights: RightSet,
 }
@@ -374,11 +375,61 @@ impl RootCeiling {
     }
 
     pub fn contains(&self, narrower: &Self) -> bool {
-        self.coverage.contains(&narrower.coverage) && narrower.rights.is_subset_of(self.rights)
+        self.pool_ceiling.contains(&narrower.pool_ceiling)
+            && self.coverage.contains(&narrower.coverage) && narrower.rights.is_subset_of(self.rights)
     }
 
     pub fn strictly_wider_than(&self, prior: &Self) -> bool {
         self.contains(prior) && self != prior
+    }
+}
+
+/// A separate ceiling on logical serving pools, independent of database and feed coverage.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PoolCeiling {
+    CellWide,
+    Pools { pools: NonemptyPools },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "Vec<PoolName>", into = "Vec<PoolName>")]
+pub struct NonemptyPools(Vec<PoolName>);
+
+impl TryFrom<Vec<PoolName>> for NonemptyPools {
+    type Error = Anomaly;
+
+    fn try_from(mut pools: Vec<PoolName>) -> Result<Self> {
+        pools.sort_unstable();
+        if pools.is_empty() || pools.windows(2).any(|pair| pair[0] == pair[1]) {
+            return Err(invalid_capability());
+        }
+        Ok(Self(pools))
+    }
+}
+
+impl From<NonemptyPools> for Vec<PoolName> {
+    fn from(pools: NonemptyPools) -> Self { pools.0 }
+}
+
+impl PoolCeiling {
+    pub fn only(pool: PoolName) -> Self {
+        Self::Pools { pools: NonemptyPools(vec![pool]) }
+    }
+
+    pub fn admits(&self, pool: &PoolName) -> bool {
+        match self {
+            Self::CellWide => true,
+            Self::Pools { pools } => pools.0.binary_search(pool).is_ok(),
+        }
+    }
+
+    pub fn contains(&self, child: &Self) -> bool {
+        match (self, child) {
+            (Self::CellWide, _) => true,
+            (Self::Pools { .. }, Self::CellWide) => false,
+            (Self::Pools { .. }, Self::Pools { pools }) => pools.0.iter().all(|pool| self.admits(pool)),
+        }
     }
 }
 
@@ -435,9 +486,9 @@ impl PoolSignerSlot {
         &self.key
     }
 
-    /// Every database of the cell: the signer's chains still admit only in its own pool, at its own databases.
-    pub fn ceiling(&self) -> RootCeiling {
-        RootCeiling { coverage: Coverage::Cell, rights: PoolSigner::RIGHTS }
+    /// The signer's ceiling in its authenticated logical pool.
+    fn ceiling(&self, pool: PoolName) -> RootCeiling {
+        RootCeiling { pool_ceiling: PoolCeiling::only(pool), coverage: Coverage::Cell, rights: PoolSigner::RIGHTS }
     }
 
     pub fn rule(&self) -> RootRule {
@@ -708,7 +759,7 @@ impl PoolRoots {
     fn resolve(&self, root: &RootRef) -> Option<(u64, RootCeiling, RootRule)> {
         match root {
             RootRef::PoolSigner { pool } if *pool == self.pool => {
-                self.signer.as_ref().map(|slot| (slot.version, slot.ceiling(), slot.rule()))
+                self.signer.as_ref().map(|slot| (slot.version, slot.ceiling(pool.clone()), slot.rule()))
             }
             RootRef::PoolSigner { .. } => None,
             RootRef::Operator(id) => self.roots.roots.get(id).map(|root| (root.version, root.ceiling.clone(), root.rule.clone())),
@@ -737,6 +788,7 @@ pub struct Delegation {
     pub root_version: u64,
     pub parent_digest: [u8; 32],
     pub delegate: PublicKey,
+    pub pool_ceiling: PoolCeiling,
     pub coverage: Coverage,
     pub rights: RightSet,
     pub expires_at: Timestamp,
@@ -745,7 +797,7 @@ pub struct Delegation {
 }
 
 impl Signable for Delegation {
-    const DOMAIN: &'static str = "rtdb.trust/capability-delegation/v2";
+    const DOMAIN: &'static str = "rtdb.trust/capability-delegation/v3";
     const MAX_PAYLOAD_BYTES: usize = 8 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
@@ -757,6 +809,7 @@ impl Signable for Delegation {
             .and_then(|e| e.bytes(&self.parent_digest))
             .and_then(|e| e.bytes(self.delegate.spki()))
             .expect("Vec write");
+        encode_pool_ceiling(&mut encoder, &self.pool_ceiling).expect("Vec write");
         encode_coverage(&mut encoder, &self.coverage).expect("Vec write");
         encoder.u16(self.rights.bits()).and_then(|e| e.i64(self.expires_at.0)).expect("Vec write");
         encode_access(&mut encoder, self.access).expect("Vec write");
@@ -771,6 +824,7 @@ impl Signable for Delegation {
         let root_version = decoder.u64().ok()?;
         let parent_digest = decoder.bytes().ok()?.try_into().ok()?;
         let delegate = PublicKey::from_spki(decoder.bytes().ok()?).ok()?;
+        let pool_ceiling = decode_pool_ceiling(&mut decoder)?;
         let coverage = decode_coverage(&mut decoder)?;
         let rights = RightSet::from_bits(decoder.u16().ok()?)?;
         let expires_at = Timestamp(decoder.i64().ok()?);
@@ -778,7 +832,7 @@ impl Signable for Delegation {
         if decoder.position() != bytes.len() || root_version == 0 || !coverage.valid() || rights.is_empty() || expires_at.0 <= 0 {
             return None;
         }
-        Some(Self { cell, root, root_version, parent_digest, delegate, coverage, rights, expires_at, access })
+        Some(Self { cell, root, root_version, parent_digest, delegate, pool_ceiling, coverage, rights, expires_at, access })
     }
 }
 
@@ -789,6 +843,7 @@ pub struct Leaf {
     pub root_version: u64,
     pub parent_digest: [u8; 32],
     pub subject_key: KeyDigest,
+    pub pool_ceiling: PoolCeiling,
     pub coverage: Coverage,
     pub rights: RightSet,
     pub expires_at: Timestamp,
@@ -798,15 +853,15 @@ pub struct Leaf {
 
 impl Leaf {
     /// A cell-wide lifecycle grant must expressly name pool retirement.
-    pub fn admits_pool_retirement(&self) -> bool {
-        self.coverage.admits(AccessTarget::Cell)
+    pub fn admits_pool_retirement(&self, pool: &PoolName) -> bool {
+        self.pool_ceiling.admits(pool) && self.coverage.admits(AccessTarget::Cell)
             && self.rights.contains(Right::RetirePool)
             && self.access.is_none_or(|access| access.contains(Access::RECOVER))
     }
 }
 
 impl Signable for Leaf {
-    const DOMAIN: &'static str = "rtdb.trust/capability-leaf/v2";
+    const DOMAIN: &'static str = "rtdb.trust/capability-leaf/v3";
     const MAX_PAYLOAD_BYTES: usize = 8 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
@@ -818,6 +873,7 @@ impl Signable for Leaf {
             .and_then(|e| e.bytes(&self.parent_digest))
             .and_then(|e| e.bytes(&self.subject_key))
             .expect("Vec write");
+        encode_pool_ceiling(&mut encoder, &self.pool_ceiling).expect("Vec write");
         encode_coverage(&mut encoder, &self.coverage).expect("Vec write");
         encoder.u16(self.rights.bits()).and_then(|e| e.i64(self.expires_at.0)).expect("Vec write");
         encode_access(&mut encoder, self.access).expect("Vec write");
@@ -832,6 +888,7 @@ impl Signable for Leaf {
         let root_version = decoder.u64().ok()?;
         let parent_digest = decoder.bytes().ok()?.try_into().ok()?;
         let subject_key = decoder.bytes().ok()?.try_into().ok()?;
+        let pool_ceiling = decode_pool_ceiling(&mut decoder)?;
         let coverage = decode_coverage(&mut decoder)?;
         let rights = RightSet::from_bits(decoder.u16().ok()?)?;
         let expires_at = Timestamp(decoder.i64().ok()?);
@@ -839,12 +896,11 @@ impl Signable for Leaf {
         if decoder.position() != bytes.len() || root_version == 0 || !coverage.valid() || rights.is_empty() || expires_at.0 <= 0 {
             return None;
         }
-        Some(Self { cell, root, root_version, parent_digest, subject_key, coverage, rights, expires_at, access })
+        Some(Self { cell, root, root_version, parent_digest, subject_key, pool_ceiling, coverage, rights, expires_at, access })
     }
 }
 
-/// A capability chain under one root of its cell. It names no pool: a chain under a cell root admits in every pool of
-/// the cell, and one under a pool signer only in the pool its root names.
+/// A capability chain under one root of its cell, with every link signing its logical pool ceiling.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Chain {
     coordinates: Coordinates,
@@ -898,7 +954,7 @@ impl Coordinates {
         }
         let (observed_version, ceiling, root_rule) = roots.resolve(&self.root)
             .ok_or_else(|| self.root.refused(invalid_capability(), self.root_version, None))?;
-        let verified = if self.root_version == observed_version {
+        let verified = if self.root_version == observed_version && ceiling.pool_ceiling.admits(roots.pool()) {
             verify(ceiling, root_rule)
         } else {
             Err(invalid_capability())
@@ -925,6 +981,7 @@ impl Coordinates {
             || link.root != self.root
             || link.root_version != self.root_version
             || link.parent_digest != parent.digest
+            || !parent.pool_ceiling.contains(&link.pool_ceiling)
             || !parent.coverage.contains(&link.coverage)
             || !link.rights.is_subset_of(parent.rights)
             || link.expires_at.0 > parent.expiry
@@ -979,6 +1036,7 @@ impl Delegations {
 /// What admission carries from one link to the next: the parent's content digest, ceiling, expiry and access.
 struct Parent<'a> {
     digest: [u8; 32],
+    pool_ceiling: &'a PoolCeiling,
     coverage: &'a Coverage,
     rights: RightSet,
     expiry: i64,
@@ -987,12 +1045,13 @@ struct Parent<'a> {
 
 impl<'a> Parent<'a> {
     fn root(ceiling: &'a RootCeiling) -> Self {
-        Self { digest: [0; 32], coverage: &ceiling.coverage, rights: ceiling.rights, expiry: i64::MAX, access: None }
+        Self { digest: [0; 32], pool_ceiling: &ceiling.pool_ceiling, coverage: &ceiling.coverage, rights: ceiling.rights, expiry: i64::MAX, access: None }
     }
 
     fn delegation(link: &'a Delegation) -> Self {
         Self {
             digest: Chain::link_digest(link),
+            pool_ceiling: &link.pool_ceiling,
             coverage: &link.coverage,
             rights: link.rights,
             expiry: link.expires_at.0,
@@ -1106,8 +1165,8 @@ impl Prefix {
     /// Verifies the prefix against the current roots and returns its last delegation.
     pub fn verify(&self, roots: &PoolRoots, now: Timestamp) -> Result<Delegation> {
         self.coordinates.verify_at_root(roots, |ceiling, root_rule| {
-            self.coordinates.verify_delegations(&self.delegations, &ceiling, &root_rule, now)
-                .map(|(_, last)| last)
+            let (_, last) = self.coordinates.verify_delegations(&self.delegations, &ceiling, &root_rule, now)?;
+            last.pool_ceiling.admits(roots.pool()).then_some(last).ok_or_else(invalid_capability)
         })
     }
 }
@@ -1241,7 +1300,8 @@ impl Chain {
         &self, roots: &PoolRoots, proved_key: KeyDigest, now: Timestamp,
     ) -> Result<(Leaf, Option<KeyDigest>)> {
         self.coordinates.verify_at_root(roots, |ceiling, root_rule| {
-            self.verify_links(ceiling, root_rule, proved_key, now)
+            let verified = self.verify_links(ceiling, root_rule, proved_key, now)?;
+            verified.0.pool_ceiling.admits(roots.pool()).then_some(verified).ok_or_else(invalid_capability)
         })
     }
 
@@ -1271,6 +1331,7 @@ impl Chain {
             || leaf.root_version != self.root_version()
             || leaf.parent_digest != parent.digest
             || leaf.subject_key != proved_key
+            || !parent.pool_ceiling.contains(&leaf.pool_ceiling)
             || !parent.coverage.contains(&leaf.coverage)
             || !leaf.rights.is_subset_of(parent.rights)
             || leaf.expires_at.0 > parent.expiry
@@ -1419,6 +1480,7 @@ impl PoolSigner {
             root_version: self.version,
             parent_digest: [0; 32],
             subject_key,
+            pool_ceiling: PoolCeiling::only(pool.clone()),
             coverage: Coverage::Database { id: database_id, birth_key, labels: LabelCoverage::All },
             rights: Self::RIGHTS,
             expires_at,
@@ -1447,9 +1509,9 @@ impl Signer for PoolSigner {
     }
 }
 
-/// A signed link's CBOR array length: eight elements, and a ninth, the access bits, only when present.
+/// A signed link carries nine mandatory fields and an optional assignment access bitset.
 fn link_len(access: Option<Access>) -> u64 {
-    if access.is_some() { 9 } else { 8 }
+    if access.is_some() { 10 } else { 9 }
 }
 
 fn encode_access(
@@ -1462,11 +1524,11 @@ fn encode_access(
     Ok(())
 }
 
-/// The access a link of `len` elements carries: none at eight, a nonzero closed bit set at nine.
+/// A link with ten fields must carry a valid assignment access bitset.
 fn decode_access(decoder: &mut Decoder<'_>, len: u64) -> Option<Option<Access>> {
     match len {
-        8 => Some(None),
-        9 => Access::from_bits(decoder.u8().ok()?).map(Some),
+        9 => Some(None),
+        10 => Access::from_bits(decoder.u8().ok()?).map(Some),
         _ => None,
     }
 }
@@ -1619,20 +1681,60 @@ pub(crate) fn encode_ceiling(
     encoder: &mut Encoder<Vec<u8>>,
     ceiling: &RootCeiling,
 ) -> std::result::Result<(), encode::Error<Infallible>> {
-    encoder.array(2)?;
+    encoder.array(4)?.u8(1)?;
+    encode_pool_ceiling(encoder, &ceiling.pool_ceiling)?;
     encode_coverage(encoder, &ceiling.coverage)?;
     encoder.u16(ceiling.rights.bits())?;
     Ok(())
 }
 
 pub(crate) fn decode_ceiling(decoder: &mut Decoder<'_>) -> Option<RootCeiling> {
-    if decoder.array().ok()? != Some(2) {
+    if decoder.array().ok()? != Some(4) || decoder.u8().ok()? != 1 {
         return None;
     }
+    let pool_ceiling = decode_pool_ceiling(decoder)?;
     let coverage = decode_coverage(decoder)?;
     let rights = RightSet::from_bits(decoder.u16().ok()?)?;
-    let ceiling = RootCeiling { coverage, rights };
+    let ceiling = RootCeiling { pool_ceiling, coverage, rights };
     ceiling.valid().then_some(ceiling)
+}
+
+fn encode_pool_ceiling(
+    encoder: &mut Encoder<Vec<u8>>, ceiling: &PoolCeiling,
+) -> std::result::Result<(), encode::Error<Infallible>> {
+    match ceiling {
+        PoolCeiling::CellWide => { encoder.array(1)?.u8(0)?; }
+        PoolCeiling::Pools { pools } => {
+            encoder.array(2)?.u8(1)?.array(pools.0.len() as u64)?;
+            for pool in &pools.0 {
+                encoder.str(pool.as_str())?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn decode_pool_ceiling(decoder: &mut Decoder<'_>) -> Option<PoolCeiling> {
+    let length = decoder.array().ok()??;
+    match (decoder.u8().ok()?, length) {
+        (0, 1) => Some(PoolCeiling::CellWide),
+        (1, 2) => {
+            let count = usize::try_from(decoder.array().ok()??).ok()?;
+            if count == 0 || count > decoder.input().len().saturating_sub(decoder.position()) {
+                return None;
+            }
+            let mut pools = Vec::new();
+            for _ in 0..count {
+                let pool = PoolName::try_from(decoder.str().ok()?.to_owned()).ok()?;
+                if pools.last().is_some_and(|prior| prior >= &pool) {
+                    return None;
+                }
+                pools.push(pool);
+            }
+            Some(PoolCeiling::Pools { pools: NonemptyPools(pools) })
+        }
+        _ => None,
+    }
 }
 
 pub(crate) fn encode_rule(

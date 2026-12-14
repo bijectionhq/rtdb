@@ -72,7 +72,8 @@ pub(crate) fn authorize(
     let target = AccessTarget::Database { id, birth_key, labels };
     let rights = capability.rights();
     if !decision::authorize(
-        capability.pool().as_str() == pool, id != [0; 16] && !birth_key.is_empty(),
+        capability.pool().as_str() == pool, capability.leaf().pool_ceiling.admits(capability.pool()),
+        id != [0; 16] && !birth_key.is_empty(),
         capability.coverage().admits(target), rights.bits(), needed.bits(),
     ) {
         return Err(invalid_grant());

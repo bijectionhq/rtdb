@@ -6,9 +6,9 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
     pub open spec fn allows(
-        same_pool: bool, exact_birth: bool, covered: bool, granted: u16, required: u16,
+        same_pool: bool, signed_pool: bool, exact_birth: bool, covered: bool, granted: u16, required: u16,
     ) -> bool {
-        same_pool && exact_birth && covered && required != 0 && granted & required == required
+        same_pool && signed_pool && exact_birth && covered && required != 0 && granted & required == required
     }
 
     pub open spec fn covers(
@@ -19,12 +19,12 @@ verus! {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == allows(same_pool, exact_birth, covered, granted, required),
+    ensures out == allows(same_pool, signed_pool, exact_birth, covered, granted, required),
 ))]
 pub(crate) fn authorize(
-    same_pool: bool, exact_birth: bool, covered: bool, granted: u16, required: u16,
+    same_pool: bool, signed_pool: bool, exact_birth: bool, covered: bool, granted: u16, required: u16,
 ) -> bool {
-    same_pool && exact_birth && covered && required != 0 && granted & required == required
+    same_pool && signed_pool && exact_birth && covered && required != 0 && granted & required == required
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

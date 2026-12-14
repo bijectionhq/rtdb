@@ -234,6 +234,9 @@ impl FamilySubjectGrant for OwnerGrant<'_> {
             self.routing.admit_routed_family(*root, root_name.as_deref(), self.member, home, account, capability.coverage()).await?;
         }
         self.routing.admit_family_member(self.member, account, capability.coverage()).await?;
+        if self.routing.family_member_pool(self.member).await? != *capability.pool() {
+            return Err(Anomaly::from_code(rtdb_auth::errors::CAPABILITY_TARGET, "The member's logical pool changed"));
+        }
         let now = self.wall.now();
         if let MemberAuthority::Delegated { delegation, .. } = &self.authority {
             delegation.require_live(now.as_micros(), self.skew_ceil_micros)?;
@@ -423,6 +426,9 @@ impl FamilySubjects {
         let context = context.finalize().into();
         let mut run_member = async |member: DatabaseId, ceiling, rows_scanned, position: Option<proto::FamilyMemberPosition>| {
             let pool = routing.family_member_pool(member).await.map_err(member_error)?;
+            if !capability.leaf().pool_ceiling.admits(&pool) {
+                return Err(protected());
+            }
             if &pool != capability.pool() {
                 let relay = relay.as_mut().ok_or_else(|| {
                     unsupported_status(FAMILY_RELAY_FEATURE, "Cross-pool family reads require cell ingress")
@@ -614,6 +620,7 @@ impl FamilySubjects {
         let local = self.ingress.pool();
         if !matches!(capability.root(), rtdb_trust::capability::RootRef::Operator(_))
             || capability.pool().as_str() != local
+            || !capability.leaf().pool_ceiling.admits(&home)
             || !capability.rights().contains(needed)
             || origin.proof.key() != Some(capability.subject_key())
             || (!origin.relayed && origin.authorized_pool.as_ref() != Some(&home))

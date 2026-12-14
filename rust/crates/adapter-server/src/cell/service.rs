@@ -340,8 +340,13 @@ impl CellService {
                 Ok(proto::PoolRetirementMode::BeginDrain) => PoolRetirement::BeginDrain,
                 Err(_) => return Err(Reason::InvalidRequest(Empty {})),
             };
+            let pool = rtdb_cell::peer::data_pool(&body.pool).map_err(|error| {
+                anomaly_refusal(&error).unwrap_or(Reason::InvalidRequest(Empty {}))
+            })?;
+            let target = rtdb_value::names::PoolName::try_from(pool.as_str().to_owned())
+                .map_err(|_| Reason::InvalidRequest(Empty {}))?;
             let capability = admitted.principal().capability()
-                .filter(|capability| capability.leaf().admits_pool_retirement())
+                .filter(|capability| capability.leaf().admits_pool_retirement(&target))
                 .ok_or(Reason::Unauthorized(Default::default()))?;
             let proved_key = admitted.origin().proof.key()
                 .filter(|key| *key == capability.subject_key())
@@ -350,9 +355,6 @@ impl CellService {
                 anomaly_refusal(&error).unwrap_or_else(|| Reason::Unauthorized(Default::default()))
             })?;
             let chain = chain.ok_or(Reason::Unauthorized(Default::default()))?;
-            let pool = rtdb_cell::peer::data_pool(&body.pool).map_err(|error| {
-                anomaly_refusal(&error).unwrap_or(Reason::InvalidRequest(Empty {}))
-            })?;
             let backend = self.0.routes.control_lifecycle.as_ref().ok_or(Reason::Unsupported(proto::refusal::Unsupported {
                 feature: "RetirePool".into(),
             }))?;

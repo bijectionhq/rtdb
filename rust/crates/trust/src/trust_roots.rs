@@ -450,7 +450,7 @@ mod tests {
         let roots = RootSet::genesis()
             .apply(RootTransition::Register {
                 id: root_id(),
-                ceiling: RootCeiling { coverage: Coverage::Cell, rights: RightSet::ALL },
+                ceiling: RootCeiling { pool_ceiling: crate::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::ALL },
                 rule: RootRule::Single { key: key.slot().key().clone() },
             })
             .unwrap();
@@ -556,12 +556,13 @@ mod tests {
         let first = with_operator(&signer, &operator);
         let second = first.roots().apply(RootTransition::Register {
             id: RootId::try_from("other".to_owned()).unwrap(),
-            ceiling: RootCeiling { coverage: Coverage::Cell, rights: RightSet::ALL },
+            ceiling: RootCeiling { pool_ceiling: crate::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::ALL },
             rule: RootRule::Single { key: signer.slot().key().clone() },
         }).unwrap();
         roots.install(first, monotonic.now());
 
         let leaf = Leaf {
+            pool_ceiling: crate::capability::PoolCeiling::CellWide,
             cell: cell(),
             root: RootRef::Operator(root_id()),
             root_version: 1,
@@ -713,7 +714,7 @@ mod tests {
         let set = RootSet::genesis()
             .apply(RootTransition::Register {
                 id: assignment.clone(),
-                ceiling: RootCeiling { coverage: Coverage::Cell, rights: RightSet::DATABASE_ALL.with(Right::HandoffWriter) },
+                ceiling: RootCeiling { pool_ceiling: crate::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::DATABASE_ALL.with(Right::HandoffWriter) },
                 rule: RootRule::Single { key: key.slot().key().clone() },
             })
             .unwrap();
@@ -722,6 +723,7 @@ mod tests {
         let now = WallTime::from_micros(1);
         let admit = |coverage: Coverage, access: Access| {
             let leaf = Leaf {
+                pool_ceiling: crate::capability::PoolCeiling::CellWide,
                 cell: cell(),
                 root: RootRef::Operator(assignment.clone()),
                 root_version: 1,
@@ -771,12 +773,13 @@ mod tests {
         let set = RootSet::genesis()
             .apply(RootTransition::Register {
                 id: assignment.clone(),
-                ceiling: RootCeiling { coverage: Coverage::Cell, rights: RightSet::DATABASE_ALL.with(Right::HandoffWriter) },
+                ceiling: RootCeiling { pool_ceiling: crate::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::DATABASE_ALL.with(Right::HandoffWriter) },
                 rule: RootRule::Single { key: key.slot().key().clone() },
             })
             .unwrap();
         let now = WallTime::from_micros(1);
         let leaf = Leaf {
+            pool_ceiling: crate::capability::PoolCeiling::CellWide,
             cell: cell(),
             root: RootRef::Operator(assignment),
             root_version: 1,
@@ -820,7 +823,7 @@ mod tests {
         let set = RootSet::genesis()
             .apply(RootTransition::Register {
                 id: assignment.clone(),
-                ceiling: RootCeiling { coverage: Coverage::Cell, rights: RightSet::DATABASE_ALL.with(Right::HandoffWriter) },
+                ceiling: RootCeiling { pool_ceiling: crate::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::DATABASE_ALL.with(Right::HandoffWriter) },
                 rule: RootRule::Single { key: key.slot().key().clone() },
             })
             .unwrap();
@@ -828,6 +831,7 @@ mod tests {
         roots.install(PoolRoots::new(cell(), pool(), set, None), monotonic.now());
         let now = WallTime::from_micros(1);
         let leaf = Leaf {
+            pool_ceiling: crate::capability::PoolCeiling::CellWide,
             cell: cell(),
             root: RootRef::Operator(assignment),
             root_version: 1,

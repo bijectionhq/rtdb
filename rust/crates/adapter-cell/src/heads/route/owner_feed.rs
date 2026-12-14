@@ -11,7 +11,6 @@ use rtdb_grpc::origin::RequestOrigin;
 use rtdb_auth::RightSet;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant};
 use rtdb_index::witness::PlaceCensusHold;
-use rtdb_trust::capability::RootRef;
 use rtdb_typed::{
     changes::{WriterChangeCursor, lanes::Lane},
     interest::{IndexedSelection, Selection as Rows},
@@ -76,23 +75,21 @@ impl OwnerAuthority {
         Reason::Moved(proto::refusal::Moved { pool: seat.pool.name.to_string(), route_generation: self.generation.0 })
     }
 
-    fn admit_reader(&self, principal: &Principal, now: WallTime) -> Reply<rtdb_value::labels::ReaderScope> {
+    fn admit_reader(&self, principal: &Principal, owner_pool: &str, now: WallTime) -> Reply<rtdb_value::labels::ReaderScope> {
         let Some(capability) = principal.capability() else {
             let scope = principal.authorize_scoped(self.name(), Right::Read).map_err(|error| refusal(&error))?;
             crate::protocol::change_feed::require_feed_visibility(&scope)?;
             return Ok(scope);
         };
-        // A cell root carries the same authority at Home and at the owner; the owner's own signer cannot authorize Home.
-        if matches!(capability.root(), RootRef::PoolSigner { pool } if pool.as_str() != self.binding.pool) {
+        let home = rtdb_value::names::PoolName::try_from(self.binding.pool.clone())
+            .map_err(|_| Reason::Forbidden(Empty {}))?;
+        if !capability.leaf().pool_ceiling.admits(&home) {
             return Err(Reason::Forbidden(Empty {}));
         }
         let birth_key = rtdb_log::feed_key::at_birth(&self.binding.feed_key, self.binding.database);
-        let target = AccessTarget::Database {
-            id: self.database().0, birth_key: &birth_key, labels: capability.label_coverage(),
-        };
-        let admitted = principal.authorize_capability(target, RightSet::only(Right::Read), now)
+        let scope = capability.authorize_database(owner_pool, self.database().0, &birth_key, RightSet::only(Right::Read), now)
+            .map(|permit| permit.into_reader_scope())
             .map_err(|error| refusal(&error))?;
-        let scope = admitted.reader_scope();
         crate::protocol::change_feed::require_feed_visibility(&scope)?;
         Ok(scope)
     }
@@ -181,7 +178,7 @@ impl OwnerFeedPort {
         let wall = Arc::clone(&watch.wall);
         let authority = heads.owner_authority(&opener, open.database, open.name).await?;
         authority.require_route_pool(authorized_pool)?;
-        authority.admit_reader(&opener, wall.now())?;
+        authority.admit_reader(&opener, &local_pool, wall.now())?;
         let OwnerFeedOpen { after, scope, .. } = open;
         let snapshot = OwnerSnapshot::capture(&heads, &authority, &local_pool, &scope, after).await?;
         snapshot.selection(&scope)?;
@@ -279,7 +276,7 @@ impl OwnerFeedPort {
         if binding != self.authority {
             return Err(Reason::Forbidden(Empty {}));
         }
-        binding.admit_reader(principal, self.wall.now())
+        binding.admit_reader(principal, &self.local_pool, self.wall.now())
     }
 
     async fn read_page(
@@ -421,7 +418,7 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_crypto::{ConnectionProof, signed::Signed};
     use rtdb_trust::{
-        capability::{Chain, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRule, RootSet, RootTransition, RootVersions},
+        capability::{Chain, LabelCoverage, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule, RootSet, RootTransition, RootVersions},
         trust_roots::TrustRootFreshness,
     };
     use rtdb_value::names::{CellName, PoolName, RootId};
@@ -444,6 +441,7 @@ mod tests {
         let cell = CellName::try_from("cell".to_owned()).unwrap();
         let root = RootRef::Operator(RootId::try_from("operator".to_owned()).unwrap());
         let leaf = Leaf {
+            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
             cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest: [0; 32], subject_key: key,
             coverage, rights: RightSet::only(Right::Read).with(Right::ReadProtected), expires_at, access: None,
         };
@@ -459,7 +457,7 @@ mod tests {
         let cell = CellName::try_from("cell".to_owned()).unwrap();
         let roots = RootSet::genesis().apply(RootTransition::Register {
             id: RootId::try_from("operator".to_owned()).unwrap(),
-            ceiling: RootCeiling { coverage: Coverage::Cell, rights: RightSet::only(Right::Read).with(Right::ReadProtected) },
+            ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::only(Right::Read).with(Right::ReadProtected) },
             rule: RootRule::Single { key: operator.slot().key().clone() },
         }).unwrap();
         let monotonic = rtdb_effects::system::monotonic();
@@ -502,7 +500,7 @@ mod tests {
             MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None,
         ).await.unwrap();
         let principal = auth.verify_password("reader", "secret").await.unwrap();
-        assert!(matches!(home().admit_reader(&principal, WallTime::from_micros(1)),
+        assert!(matches!(home().admit_reader(&principal, "home", WallTime::from_micros(1)),
             Err(Reason::Unsupported(unsupported)) if unsupported.feature == rtdb_auth::ROW_VISIBILITY));
     }
 
@@ -532,10 +530,11 @@ mod tests {
         let now = WallTime::from_micros(1);
         let admit = |coverage| auth.admit_capability_chain(&chain_for(coverage, KEY, Timestamp(20)).encode_cbor(),
             ConnectionProof::Keyed(KEY), ChainBearer::KeyOnly, &roots, now).unwrap();
-        authority.admit_reader(&admit(coverage(authority.binding.database)), now).unwrap();
-        assert!(authority.admit_reader(&admit(coverage(owner_db)), now).is_err());
+        authority.admit_reader(&admit(coverage(authority.binding.database)), "owner", now).unwrap();
+        assert!(authority.admit_reader(&admit(coverage(authority.binding.database)), "third", now).is_err());
+        assert!(authority.admit_reader(&admit(coverage(owner_db)), "owner", now).is_err());
         let wrong_birth = Coverage::Database { id: authority.database().0, birth_key: vec![0], labels: LabelCoverage::All };
-        assert!(authority.admit_reader(&admit(wrong_birth), now).is_err());
+        assert!(authority.admit_reader(&admit(wrong_birth), "owner", now).is_err());
     }
 
     #[tokio::test]

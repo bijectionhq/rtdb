@@ -342,10 +342,12 @@ mod tests {
         let signed = PoolSigner::new(1, &[3; 32]).slot().rule();
         let root_id = "custodian".to_owned();
         let narrow = RootCeiling {
+            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
             coverage: Coverage::Database { id: [1; 16], birth_key: vec![1], labels: LabelCoverage::All },
             rights: RightSet::only(Right::Read),
         };
         let wide = RootCeiling {
+            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
             coverage: Coverage::Cell,
             rights: RightSet::only(Right::Read).with(Right::Write),
         };

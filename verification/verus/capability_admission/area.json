@@ -15,7 +15,8 @@
     "proof::laws::missing_or_uncovered_birth_refuses": "verification/verus/capability_admission/laws.rs",
     "proof::laws::one_bit_of_a_compound_demand_is_insufficient": "verification/verus/capability_admission/laws.rs",
     "proof::laws::deny_rollback_even_during_an_unrelated_advance": "verification/verus/capability_admission/laws.rs",
-    "proof::laws::changed_use_refuses_at_even_a_newer_position": "verification/verus/capability_admission/laws.rs"
+    "proof::laws::changed_use_refuses_at_even_a_newer_position": "verification/verus/capability_admission/laws.rs",
+    "proof::laws::unsigned_pool_refuses": "verification/verus/capability_admission/laws.rs"
   },
   "controls": {
     "use_foreign_pool": {
@@ -23,8 +24,8 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "    same_pool && exact_birth && covered && required != 0 && granted & required == required\n}",
-          "replace": "    exact_birth && covered && required != 0 && granted & required == required\n}"
+          "find": "    same_pool && signed_pool && exact_birth && covered && required != 0 && granted & required == required\n}",
+          "replace": "    signed_pool && exact_birth && covered && required != 0 && granted & required == required\n}"
         }
       ],
       "expect": [
@@ -40,8 +41,8 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "    same_pool && exact_birth && covered && required != 0 && granted & required == required\n}",
-          "replace": "    same_pool && covered && required != 0 && granted & required == required\n}"
+          "find": "    same_pool && signed_pool && exact_birth && covered && required != 0 && granted & required == required\n}",
+          "replace": "    same_pool && signed_pool && covered && required != 0 && granted & required == required\n}"
         }
       ],
       "expect": [
@@ -57,8 +58,8 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "    same_pool && exact_birth && covered && required != 0 && granted & required == required\n}",
-          "replace": "    same_pool && exact_birth && required != 0 && granted & required == required\n}"
+          "find": "    same_pool && signed_pool && exact_birth && covered && required != 0 && granted & required == required\n}",
+          "replace": "    same_pool && signed_pool && exact_birth && required != 0 && granted & required == required\n}"
         }
       ],
       "expect": [
@@ -74,8 +75,8 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "    same_pool && exact_birth && covered && required != 0 && granted & required == required\n}",
-          "replace": "    same_pool && exact_birth && covered && granted & required == required\n}"
+          "find": "    same_pool && signed_pool && exact_birth && covered && required != 0 && granted & required == required\n}",
+          "replace": "    same_pool && signed_pool && exact_birth && covered && granted & required == required\n}"
         }
       ],
       "expect": [
@@ -91,8 +92,8 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "    same_pool && exact_birth && covered && required != 0 && granted & required == required\n}",
-          "replace": "    same_pool && exact_birth && covered && required != 0 && granted & required != 0\n}"
+          "find": "    same_pool && signed_pool && exact_birth && covered && required != 0 && granted & required == required\n}",
+          "replace": "    same_pool && signed_pool && exact_birth && covered && required != 0 && granted & required != 0\n}"
         }
       ],
       "expect": [
@@ -184,6 +185,23 @@
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
           "function": "root_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_signed_pool_ceiling": {
+      "defect": "A capability is admitted in its presenting pool although the leaf does not sign that pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    same_pool && signed_pool && exact_birth && covered && required != 0 && granted & required == required\n}",
+          "replace": "    same_pool && exact_birth && covered && required != 0 && granted & required == required\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "authorize",
           "category": "postcondition not satisfied"
         }
       ]

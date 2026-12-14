@@ -711,7 +711,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     let root_id = RootId::try_from("range-reader".to_owned()).unwrap();
     roots.apply(1, RootTransition::Register {
         id: root_id.clone(),
-        ceiling: RootCeiling { coverage: coverage.clone(), rights },
+        ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: coverage.clone(), rights },
         rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap() },
     }).await.unwrap();
     let watch = fixture.heads.pool_watch.get().unwrap();
@@ -719,6 +719,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     let now = rtdb_value::timestamp::Timestamp(watch.wall.now().as_micros());
     let cell = CellName::try_from("cell".to_owned()).unwrap();
     let leaf = Leaf {
+        pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
         cell: cell.clone(),
         root: RootRef::Operator(root_id),
         root_version: 1,
@@ -914,7 +915,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
     let root_id = RootId::try_from("range-reader".to_owned()).unwrap();
     roots.apply(1, RootTransition::Register {
         id: root_id.clone(),
-        ceiling: RootCeiling { coverage: coverage.clone(), rights },
+        ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: coverage.clone(), rights },
         rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap() },
     }).await.unwrap();
     let watch = fixture.heads.pool_watch.get().unwrap();
@@ -922,6 +923,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
     let now = rtdb_value::timestamp::Timestamp(watch.wall.now().as_micros());
     let cell = CellName::try_from("cell".to_owned()).unwrap();
     let leaf = Leaf {
+        pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
         cell: cell.clone(),
         root: RootRef::Operator(root_id),
         root_version: 1,
@@ -1936,7 +1938,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     let rights = RightSet::only(Right::ReadFootprint);
     roots.apply(1, RootTransition::Register {
         id: root_id.clone(),
-        ceiling: RootCeiling { coverage: Coverage::Cell, rights },
+        ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights },
         rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap() },
     }).await.unwrap();
     let watch = fixture.heads.pool_watch.get().unwrap();
@@ -1949,6 +1951,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     let cell_name = CellName::try_from("cell".to_owned()).unwrap();
     let issue = |coverage: Coverage| {
         let leaf = Leaf {
+            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
             cell: cell_name.clone(),
             root: RootRef::Operator(root_id.clone()),
             root_version: 1,
@@ -2251,7 +2254,7 @@ async fn feed_range_reader(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -
     let root_id = RootId::try_from("range-reader".to_owned()).unwrap();
     roots.apply(1, RootTransition::Register {
         id: root_id.clone(),
-        ceiling: RootCeiling { coverage: coverage.clone(), rights },
+        ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: coverage.clone(), rights },
         rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap() },
     }).await.unwrap();
     let watch = fixture.heads.pool_watch.get().unwrap();
@@ -2259,6 +2262,7 @@ async fn feed_range_reader(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -
     let now = rtdb_value::timestamp::Timestamp(watch.wall.now().as_micros());
     let cell = CellName::try_from("cell".to_owned()).unwrap();
     let leaf = Leaf {
+        pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
         cell: cell.clone(),
         root: RootRef::Operator(root_id),
         root_version: 1,

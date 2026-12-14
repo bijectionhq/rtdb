@@ -138,7 +138,7 @@
         "rust/crates/adapter-cell/src/heads/route/owner_feed.rs"
       ],
       "require": {
-        "owner feed interests project under their admitted scoped right": "(?s)let scope = principal\\.authorize_scoped\\(self\\.name\\(\\), Right::Read\\)\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?;\\s*crate::protocol::change_feed::require_feed_visibility\\(&scope\\)\\?;.*?binding\\.admit_reader\\(principal,\\s+self\\.wall\\.now\\(\\)\\).*?let\\s+scope\\s+=\\s+self\\.check_interest\\(\\&principal\\)\\.await\\?;"
+        "owner feed interests project under their admitted scoped right": "(?s)let scope = principal\\.authorize_scoped\\(self\\.name\\(\\), Right::Read\\)\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?;\\s*crate::protocol::change_feed::require_feed_visibility\\(&scope\\)\\?;.*?binding\\.admit_reader\\(principal,\\s*&self\\.local_pool,\\s+self\\.wall\\.now\\(\\)\\).*?let\\s+scope\\s+=\\s+self\\.check_interest\\(\\&principal\\)\\.await\\?;"
       }
     },
     {
@@ -341,7 +341,7 @@
         "rust/crates/trust/src/authorization.rs"
       ],
       "require": {
-        "database capability admission requires its verifying pool, exact birth and all rights": "fn authorize\\([\\s\\S]+?let target = AccessTarget::Database \\{ id, birth_key, labels \\};\\s*let rights = capability\\.rights\\(\\);\\s*if !decision::authorize\\(\\s*capability\\.pool\\(\\)\\.as_str\\(\\) == pool, id != \\[0; 16\\] && !birth_key\\.is_empty\\(\\),\\s*capability\\.coverage\\(\\)\\.admits\\(target\\), rights\\.bits\\(\\), needed\\.bits\\(\\),"
+        "database capability admission requires its verifying pool, exact birth and all rights": "fn authorize\\([\\s\\S]+?let target = AccessTarget::Database \\{ id, birth_key, labels \\};\\s*let rights = capability\\.rights\\(\\);\\s*if !decision::authorize\\(\\s*capability\\.pool\\(\\)\\.as_str\\(\\) == pool, capability\\.leaf\\(\\)\\.pool_ceiling\\.admits\\(capability\\.pool\\(\\)\\),\\s*id != \\[0; 16\\] && !birth_key\\.is_empty\\(\\),\\s*capability\\.coverage\\(\\)\\.admits\\(target\\), rights\\.bits\\(\\), needed\\.bits\\(\\),"
       }
     },
     {

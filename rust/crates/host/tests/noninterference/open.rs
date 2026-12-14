@@ -121,7 +121,7 @@ async fn database_read_permit_checks_full_capability_target() {
     let roots = RootSet::genesis()
         .apply(RootTransition::Register {
             id: root.clone(),
-            ceiling: RootCeiling { coverage: Coverage::Cell, rights: right },
+            ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: right },
             rule: RootRule::Single { key: issuer.slot().key().clone() },
         })
         .unwrap();
@@ -135,6 +135,7 @@ async fn database_read_permit_checks_full_capability_target() {
             node.monotonic().now(),
         );
         let leaf = Leaf {
+            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
             cell: cell.clone(),
             root: RootRef::Operator(root.clone()),
             root_version: 1,

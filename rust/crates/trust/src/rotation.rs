@@ -75,7 +75,7 @@ pub struct RotationStatement {
 }
 
 impl Signable for RotationStatement {
-    const DOMAIN: &'static str = "rtdb.trust/root-rotation/v3";
+    const DOMAIN: &'static str = "rtdb.trust/root-rotation/v4";
     const MAX_PAYLOAD_BYTES: usize = 16 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {

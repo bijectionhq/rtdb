@@ -209,7 +209,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
     let protected = read.with(Right::ReadProtected);
     let root_set = RootSet::genesis().apply(RootTransition::Register {
         id: root_id.clone(),
-        ceiling: RootCeiling { coverage: Coverage::Cell, rights: protected },
+        ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: protected },
         rule: RootRule::Single { key: signer.slot().key().clone() },
     }).unwrap();
     let monotonic = rtdb_effects::system::monotonic();
@@ -235,6 +235,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
     let expires_at = Timestamp(running.node.now().0 + 60_000_000);
     let chain = |rights| {
         let leaf = Leaf {
+            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
             cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest: [0; 32], subject_key,
             coverage: Coverage::Cell, rights, expires_at, access: None,
         };
@@ -1707,6 +1708,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     assert_eq!(plane.grant_root_set().await.unwrap().version(), 2);
 
     let leaf = Leaf {
+        pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
         cell: own.cell, root: RootRef::Operator(root_id.clone()), root_version: 2, parent_digest: [0; 32],
         subject_key: [4; 32], coverage: Coverage::Cell, rights: RightSet::only(Right::Read),
         expires_at: Timestamp(60_000_000), access: Some(Access::READ),

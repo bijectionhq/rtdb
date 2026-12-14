@@ -44,7 +44,7 @@ impl AssignmentRoot {
     pub fn ceiling() -> RootCeiling {
         let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::HandoffWriter)
             .with(Right::ReadFootprint).with(Right::ReadProtected).with(Right::Span).with(Right::RetirePool);
-        RootCeiling { coverage: Coverage::Cell, rights }
+        RootCeiling { pool_ceiling: crate::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights }
     }
 
     /// The registration of this key as the cell's assignment root.
@@ -187,7 +187,7 @@ mod tests {
             panic!("the assignment root is registered");
         };
         assert_eq!(id.as_str(), ASSIGNMENT_ROOT);
-        assert_eq!(ceiling, RootCeiling { coverage: Coverage::Cell, rights: RightSet::ALL });
+        assert_eq!(ceiling, RootCeiling { pool_ceiling: crate::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::ALL });
         assert_eq!(rule, RootRule::Single { key });
         for refused in ["", "not base64", &STANDARD.encode([4; 65])] {
             assert!(AssignmentRoot::try_from(refused.to_owned()).is_err(), "{refused}");

@@ -775,6 +775,7 @@ mod tests {
             root_id: rtdb_value::names::RootId::try_from("assignment".to_owned()).unwrap(),
             from_version: 1,
             ceiling: rtdb_trust::capability::RootCeiling {
+                pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
                 coverage: rtdb_trust::capability::Coverage::Cell,
                 rights: rtdb_trust::rights::RightSet::only(rtdb_trust::rights::Right::Read),
             },

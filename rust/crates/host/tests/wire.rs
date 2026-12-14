@@ -2693,7 +2693,7 @@ async fn start_chain_server(registered: &PoolSigner) -> (Running, CertificateDer
     let tls = rustls::ServerConfig::builder_with_provider(Arc::clone(&provider)).with_safe_default_protocol_versions().unwrap()
         .with_client_cert_verifier(rtdb_tls::validation::optional_client_possession(&provider))
         .with_single_cert(vec![certificate.clone()], key).unwrap();
-    let ceiling = RootCeiling { coverage: Coverage::Cell, rights: RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected) };
+    let ceiling = RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected) };
     let set = RootSet::genesis().apply(RootTransition::Register {
         id: client_issuer_root(),
         ceiling,
@@ -2774,6 +2774,7 @@ async fn chain_startup(registered_seed: u8, client: ClientKey, leaf_micros: i64)
     let expires_at = Timestamp(running.node.now().0 + leaf_micros);
     let frames = match chain_client(&running.server, certificate, client, |subject_key| {
         let leaf = Leaf {
+            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
             cell: CellName::try_from("cell".to_owned()).unwrap(),
             root: RootRef::Operator(client_issuer_root()),
             root_version: 1,
@@ -2857,6 +2858,7 @@ async fn pgwire_filters_queries_and_refuses_decisions_when_a_delegated_leaf_omit
     let read = RightSet::only(Right::Read);
     let protected = read.with(Right::ReadProtected);
     let parent = Delegation {
+        pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
         cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest: [0; 32],
         delegate: delegate.slot().key().clone(), coverage: Coverage::Cell, rights: protected.with(Right::Write),
         expires_at, access: None,
@@ -2868,6 +2870,7 @@ async fn pgwire_filters_queries_and_refuses_decisions_when_a_delegated_leaf_omit
             .then(|| vec![vec![Some(b"1".to_vec())]]).unwrap_or_default();
         let mut client = chain_client(&running.server, certificate.clone(), ClientKey::Bound, |subject_key| {
             let leaf = Leaf {
+                pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
                 cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest, subject_key,
                 coverage: Coverage::Cell, rights, expires_at, access: None,
             };

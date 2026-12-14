@@ -1503,7 +1503,7 @@ mod tests {
                 1,
                 RootTransition::Register {
                     id: op_id.clone(),
-                    ceiling: RootCeiling { coverage: coverage.clone(), rights: RightSet::only(Right::Read) },
+                    ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: coverage.clone(), rights: RightSet::only(Right::Read) },
                     rule: RootRule::Single { key: PublicKey::from_spki(op_signer.slot().key().spki()).unwrap() },
                 },
             )
@@ -1511,6 +1511,7 @@ mod tests {
             .unwrap();
         roots.install(shared.observed(), monotonic.now());
         let leaf = Leaf {
+            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
             cell: cell.clone(),
             root: rtdb_trust::capability::RootRef::Operator(op_id),
             root_version: 1,

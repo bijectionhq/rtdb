@@ -40,7 +40,7 @@ fn register_root(rule: RootRule, coverage: Coverage, rights: RightSet) -> RootSe
     RootSet::genesis()
         .apply(RootTransition::Register {
             id: root_id("custodian"),
-            ceiling: RootCeiling { coverage, rights },
+            ceiling: RootCeiling { pool_ceiling: crate::capability::PoolCeiling::CellWide, coverage, rights },
             rule,
         })
         .unwrap()
@@ -58,6 +58,7 @@ fn delegated_chain(
 ) -> Chain {
     let root = RootRef::Operator(root_id("custodian"));
     let first = Delegation {
+        pool_ceiling: crate::capability::PoolCeiling::CellWide,
         cell: cell(),
         root: root.clone(),
         root_version: 1,
@@ -72,6 +73,7 @@ fn delegated_chain(
     let first = Signed::sign(&first, root_signer).unwrap();
     let leaf = Signed::sign(
         &Leaf {
+            pool_ceiling: crate::capability::PoolCeiling::CellWide,
             cell: cell(),
             root: root.clone(),
             root_version: 1,
@@ -193,6 +195,7 @@ fn a_delegate_signs_each_later_link_and_a_chain_has_at_most_eight_links() {
     for hop in 0..MAX_DELEGATIONS {
         let next_key = signer(20 + hop as u8);
         let link = Delegation {
+            pool_ceiling: crate::capability::PoolCeiling::CellWide,
             cell: cell(),
             root: root.clone(),
             root_version: 1,
@@ -209,6 +212,7 @@ fn a_delegate_signs_each_later_link_and_a_chain_has_at_most_eight_links() {
     }
     let final_leaf = Signed::sign(
         &Leaf {
+            pool_ceiling: crate::capability::PoolCeiling::CellWide,
             cell: cell(),
             root: root.clone(),
             root_version: 1,
@@ -240,6 +244,7 @@ fn threshold(k: usize, signers: &[&PoolSigner]) -> RootRule {
 
 fn custodian_leaf(rights: RightSet) -> Leaf {
     Leaf {
+        pool_ceiling: crate::capability::PoolCeiling::CellWide,
         cell: cell(),
         root: RootRef::Operator(root_id("custodian")),
         root_version: 1,
@@ -402,6 +407,7 @@ fn a_threshold_root_signs_the_first_delegation_and_its_digest_ignores_how_many_s
     let roots = register_root(threshold(2, &[&k1, &k2]), Coverage::Cell, RightSet::only(Right::Read));
     let root = RootRef::Operator(root_id("custodian"));
     let first = Delegation {
+        pool_ceiling: crate::capability::PoolCeiling::CellWide,
         cell: cell(),
         root: root.clone(),
         root_version: 1,
@@ -449,6 +455,7 @@ fn leafless_prefix_verifies_round_trips_and_extends_to_a_complete_chain() {
     let rights = RightSet::only(Right::Read);
     let roots = in_pool(&register_root(threshold(2, &[&issuer, &cosigner]), Coverage::Cell, rights));
     let first = Delegation {
+        pool_ceiling: crate::capability::PoolCeiling::CellWide,
         cell: cell(),
         root: RootRef::Operator(root_id("custodian")),
         root_version: 1,
@@ -547,8 +554,10 @@ fn prefix_refuses_noncanonical_empty_and_oversized_encodings() {
 }
 
 #[test]
-fn capability_v2_matches_published_golden_vectors() {
+fn capability_v3_matches_golden_vectors_and_rejects_v2_signatures() {
     let vectors: serde_json::Value =
+        serde_json::from_str(include_str!("../../testdata/capability-v3.json")).unwrap();
+    let retired: serde_json::Value =
         serde_json::from_str(include_str!("../../testdata/capability-v2.json")).unwrap();
     let (assignment_key, k1, k2, delegate) = (signer(7), signer(1), signer(2), signer(3));
     let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
@@ -557,24 +566,27 @@ fn capability_v2_matches_published_golden_vectors() {
     let threshold_issuers = [&k1, &k2];
     let cases = [
         ("assignment", ASSIGNMENT_ROOT, single(&assignment_key), assignment_issuers.as_slice(),
-            rights.with(Right::Write), 1_000, Some(assignment_access)),
+            rights.with(Right::Write), 1_000, Some(assignment_access), PoolCeiling::CellWide),
         ("operator_threshold", "usher", threshold(2, &threshold_issuers), threshold_issuers.as_slice(),
-            RightSet::ALL, 300_000_010, None),
+            RightSet::ALL, 300_000_010, None, PoolCeiling::only(pool())),
     ];
-    for (name, root_name, rule, issuers, delegation_rights, delegation_expiry, access) in cases {
+    for (name, root_name, rule, issuers, delegation_rights, delegation_expiry, access, pool_ceiling) in cases {
         let expected = &vectors[name];
         let prefix_bytes = URL_SAFE_NO_PAD.decode(expected["prefix_cbor_base64url"].as_str().unwrap()).unwrap();
         let chain_bytes = URL_SAFE_NO_PAD.decode(expected["chain_cbor_base64url"].as_str().unwrap()).unwrap();
         let id = root_id(root_name);
         let roots = RootSet::genesis().apply(RootTransition::Register {
             id: id.clone(),
-            ceiling: RootCeiling { coverage: Coverage::Cell, rights: RightSet::ALL },
+            ceiling: RootCeiling { pool_ceiling: crate::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::ALL },
             rule,
         }).unwrap();
         let roots = in_pool(&roots);
+        let old_chain = URL_SAFE_NO_PAD.decode(retired[name]["chain_cbor_base64url"].as_str().unwrap()).unwrap();
+        assert!(Chain::decode_cbor(&old_chain).and_then(|chain| chain.verify(&roots, SUBJECT_KEY, Timestamp(20))).is_err(), "{name}");
         let root = RootRef::Operator(id);
         let coverage = db_coverage(DB, &DB, LabelCoverage::All);
         let delegation = Delegation {
+            pool_ceiling: pool_ceiling.clone(),
             cell: cell(),
             root: root.clone(),
             root_version: 1,
@@ -589,6 +601,7 @@ fn capability_v2_matches_published_golden_vectors() {
         let digest_hex: String = parent_digest.iter().map(|byte| format!("{byte:02x}")).collect();
         assert_eq!(digest_hex, expected["parent_digest_hex"].as_str().unwrap(), "{name}");
         let leaf = Leaf {
+            pool_ceiling,
             cell: cell(),
             root: root.clone(),
             root_version: 1,
@@ -616,21 +629,76 @@ fn capability_v2_matches_published_golden_vectors() {
 
 #[test]
 fn root_ceiling_recognizes_live_rights_and_refuses_retired_bits() {
-    let ceiling = RootCeiling { coverage: Coverage::Cell, rights: RightSet::ALL };
+    let ceiling = RootCeiling { pool_ceiling: crate::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::ALL };
     let mut encoder = Encoder::new(Vec::new());
     encode_ceiling(&mut encoder, &ceiling).unwrap();
     let bytes = encoder.into_writer();
-    assert_eq!(bytes, [0x82, 0x81, 0, 0x18, 0x7f]);
+    assert_eq!(bytes, [0x84, 1, 0x81, 0, 0x81, 0, 0x18, 0x7f]);
     assert_eq!(decode_ceiling(&mut Decoder::new(&bytes)), Some(ceiling));
-    assert_eq!(decode_ceiling(&mut Decoder::new(&[0x82, 0x81, 0, 0x18, 0x80])), None);
-    assert_eq!(decode_ceiling(&mut Decoder::new(&[0x82, 0x81, 0, 0x19, 0x01, 0x00])), None);
-    assert_eq!(decode_ceiling(&mut Decoder::new(&[0x82, 0x81, 0, 0x19, 0x02, 0])), None);
+    assert_eq!(decode_ceiling(&mut Decoder::new(&[0x82, 0x81, 0, 0x18, 0x7f])), None);
+    assert_eq!(decode_ceiling(&mut Decoder::new(&[0x84, 1, 0x81, 0, 0x81, 0, 0x18, 0x80])), None);
+    assert_eq!(decode_ceiling(&mut Decoder::new(&[0x84, 1, 0x81, 0, 0x81, 0, 0x19, 0x01, 0x00])), None);
+}
+
+#[test]
+fn signed_pool_lists_require_nonempty_increasing_unique_names() {
+    let b = PoolName::try_from("b".to_owned()).unwrap();
+    let a = PoolName::try_from("a".to_owned()).unwrap();
+    let canonical = PoolCeiling::Pools { pools: NonemptyPools::try_from(vec![b, a.clone()]).unwrap() };
+    let mut encoder = Encoder::new(Vec::new());
+    encode_pool_ceiling(&mut encoder, &canonical).unwrap();
+    let bytes = encoder.into_writer();
+    assert_eq!(bytes, [0x82, 1, 0x82, 0x61, b'a', 0x61, b'b']);
+    assert_eq!(decode_pool_ceiling(&mut Decoder::new(&bytes)), Some(canonical));
+    for rejected in [
+        [0x82, 1, 0x82, 0x61, b'a', 0x61, b'a'].as_slice(),
+        [0x82, 1, 0x82, 0x61, b'b', 0x61, b'a'].as_slice(),
+        [0x82, 1, 0x80].as_slice(),
+    ] {
+        assert_eq!(decode_pool_ceiling(&mut Decoder::new(rejected)), None);
+    }
+    assert!(NonemptyPools::try_from(vec![a.clone(), a]).is_err());
+}
+
+#[test]
+fn a_fresh_capability_admission_cannot_widen_the_signed_pool_ceiling() {
+    let operator = signer(1);
+    let delegate = signer(2);
+    let rights = RightSet::only(Right::Read);
+    let home = in_pool(&register_root(single(&operator), Coverage::Cell, rights));
+    let remote_pool = PoolName::try_from("remote".to_owned()).unwrap();
+    let remote = PoolRoots::new(remote_pool.clone(), home.roots().clone(), None);
+    let allowed_pool = PoolCeiling::only(pool());
+    let root = RootRef::Operator(root_id("custodian"));
+    let signed = |parent_pool: PoolCeiling, leaf_pool| {
+        let parent = Delegation {
+            pool_ceiling: parent_pool, cell: cell(), root: root.clone(), root_version: 1,
+            parent_digest: [0; 32], delegate: delegate.public_key().clone(), coverage: Coverage::Cell,
+            rights, expires_at: Timestamp(100), access: None,
+        };
+        let leaf = Leaf {
+            pool_ceiling: leaf_pool, parent_digest: Chain::link_digest(&parent),
+            ..custodian_leaf(rights)
+        };
+        Chain::delegated(cell(), root.clone(), 1, Signed::sign(&parent, &operator).unwrap(), Vec::new(),
+            Signed::sign(&leaf, &delegate).unwrap()).unwrap()
+    };
+
+    let exact = signed(allowed_pool.clone(), allowed_pool.clone());
+    assert!(exact.verify(&home, SUBJECT_KEY, Timestamp(20)).is_ok());
+    assert!(exact.verify(&remote, SUBJECT_KEY, Timestamp(20)).is_err());
+    assert!(signed(allowed_pool.clone(), PoolCeiling::CellWide).verify(&home, SUBJECT_KEY, Timestamp(20)).is_err());
+    assert!(signed(allowed_pool, PoolCeiling::only(remote_pool)).verify(&remote, SUBJECT_KEY, Timestamp(20)).is_err());
+
+    let portable = signed(PoolCeiling::CellWide, PoolCeiling::CellWide);
+    assert!(portable.verify(&home, SUBJECT_KEY, Timestamp(20)).is_ok());
+    assert!(portable.verify(&remote, SUBJECT_KEY, Timestamp(20)).is_ok());
 }
 
 #[test]
 fn a_threshold_rotation_needs_k_distinct_signers_of_the_current_rule() {
     let (k1, k2, k3) = (signer(1), signer(2), signer(3));
-    let ceiling = RootCeiling { coverage: Coverage::Cell, rights: RightSet::only(Right::Read) };
+    let ceiling = RootCeiling { pool_ceiling: crate::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::only(Right::Read) };
     let id = root_id("custodian");
     let set = register_root(threshold(2, &[&k1, &k2, &k3]), Coverage::Cell, RightSet::only(Right::Read));
     let rotation = |signers: &[&PoolSigner]| {
@@ -663,7 +731,7 @@ fn assignment_roots(key: &PoolSigner) -> RootSet {
     RootSet::genesis()
         .apply(RootTransition::Register {
             id: root_id(crate::access::ASSIGNMENT_ROOT),
-            ceiling: RootCeiling { coverage: Coverage::Cell, rights: RightSet::DATABASE_ALL.with(Right::HandoffWriter) },
+            ceiling: RootCeiling { pool_ceiling: crate::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::DATABASE_ALL.with(Right::HandoffWriter) },
             rule: single(key),
         })
         .unwrap()
@@ -678,6 +746,7 @@ fn assigned_chain(
 ) -> Chain {
     let root = RootRef::Operator(root_id(crate::access::ASSIGNMENT_ROOT));
     let first = Delegation {
+        pool_ceiling: crate::capability::PoolCeiling::CellWide,
         cell: cell(),
         root: root.clone(),
         root_version: 1,
@@ -690,6 +759,7 @@ fn assigned_chain(
     };
     let leaf = Signed::sign(
         &Leaf {
+            pool_ceiling: crate::capability::PoolCeiling::CellWide,
             cell: cell(),
             root: root.clone(),
             root_version: 1,
@@ -727,9 +797,10 @@ fn an_assigned_chain_carries_access_on_every_link_never_wider_than_its_parent() 
 }
 
 #[test]
-fn access_is_a_ninth_link_element_only_when_present_and_refused_under_other_roots() {
+fn access_is_a_tenth_link_element_only_when_present_and_refused_under_other_roots() {
     let root_signer = signer(1);
     let leaf = |access| Leaf {
+        pool_ceiling: crate::capability::PoolCeiling::CellWide,
         cell: cell(),
         root: RootRef::Operator(root_id("custodian")),
         root_version: 1,
@@ -742,8 +813,8 @@ fn access_is_a_ninth_link_element_only_when_present_and_refused_under_other_root
     };
     let plain = leaf(None).encode_cbor();
     let assigned = leaf(Some(Access::SHAPE)).encode_cbor();
-    assert_eq!(plain[0], 0x88);
-    assert_eq!(assigned[0], 0x89);
+    assert_eq!(plain[0], 0x89);
+    assert_eq!(assigned[0], 0x8a);
     assert_eq!(&assigned[1..assigned.len() - 1], &plain[1..]);
     assert_eq!(*assigned.last().unwrap(), 4);
     assert_eq!(Leaf::decode_cbor(&assigned), Some(leaf(Some(Access::SHAPE))));
@@ -763,7 +834,7 @@ fn the_assignment_root_covers_the_cell() {
     assert!(RootSet::genesis()
         .apply(RootTransition::Register {
             id: root_id(crate::access::ASSIGNMENT_ROOT),
-            ceiling: RootCeiling { coverage: range(&[1], &[2]), rights: RightSet::only(Right::Read) },
+            ceiling: RootCeiling { pool_ceiling: crate::capability::PoolCeiling::CellWide, coverage: range(&[1], &[2]), rights: RightSet::only(Right::Read) },
             rule: single(&key),
         })
         .is_err());
@@ -775,6 +846,7 @@ fn root_set_transitions_enforce_product_order_widening_and_cose_rotation() {
     let k1 = signer(1);
     let k2 = signer(2);
     let initial_ceiling = RootCeiling {
+        pool_ceiling: crate::capability::PoolCeiling::CellWide,
         coverage: db_coverage(DB, &[15], LabelCoverage::All),
         rights: RightSet::only(Right::Read),
     };
@@ -792,10 +864,11 @@ fn root_set_transitions_enforce_product_order_widening_and_cose_rotation() {
     assert!(set
         .apply(RootTransition::Widen {
             id: root_id("custodian"),
-            ceiling: RootCeiling { coverage: range(&[20], &[30]), rights: RightSet::only(Right::Read) },
+            ceiling: RootCeiling { pool_ceiling: crate::capability::PoolCeiling::CellWide, coverage: range(&[20], &[30]), rights: RightSet::only(Right::Read) },
         })
         .is_err());
     let widened_ceiling = RootCeiling {
+        pool_ceiling: crate::capability::PoolCeiling::CellWide,
         coverage: range(&[10], &[20]),
         rights: RightSet::only(Right::Read).with(Right::ReadFootprint),
     };

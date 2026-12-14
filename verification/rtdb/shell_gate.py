@@ -992,6 +992,27 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("authz-erasure", law, original, (mutant,))
 
+    def test_signed_pool_ceiling_mutants(self):
+        for law, original, mutant in (
+            ("every signed link intersects its parent's pool ceiling",
+             "|| !parent.pool_ceiling.contains(&link.pool_ceiling)", ""),
+            ("every signed link intersects its parent's pool ceiling",
+             "|| !parent.pool_ceiling.contains(&leaf.pool_ceiling)", ""),
+            ("the presented pool must belong to both the root and the final leaf",
+             "verified.0.pool_ceiling.admits(roots.pool()).then_some(verified).ok_or_else(invalid_capability)",
+             "Ok(verified)"),
+            ("a pool signer issues a leaf fixed to its one logical pool",
+             "pool_ceiling: PoolCeiling::only(pool.clone()),", "pool_ceiling: PoolCeiling::CellWide,"),
+            ("the signed root ceiling requires version one and canonical nonempty pool sets",
+             "pools.last().is_some_and(|prior| prior >= &pool)", "pools.last().is_some_and(|prior| prior > &pool)"),
+            ("owner feeds require the signed Home pool and exact admission in the serving owner pool",
+             "authorize_database(owner_pool, self.database().0, &birth_key, RightSet::only(Right::Read), now)",
+             "authorize_database(capability.pool().as_str(), self.database().0, &birth_key, RightSet::only(Right::Read), now)"),
+            ("route and departure lookups require the resolved pool in the signed ceiling",
+             "if !capability.leaf().pool_ceiling.admits(&destination) {", "if false {"),
+        ):
+            self.check_rejected_replacements("authz-signed-pools", law, original, (mutant,))
+
     def test_keeper_certified_zone_and_scoped_cas_mutants(self):
         for shell, law, original, mutant in (
             ("keeper-certified-zones", "the ASG keys and tags use subnet AZ IDs",
@@ -1780,7 +1801,7 @@ class ShellTests(unittest.TestCase):
             ("hosted retirement requires its own live grant and forwards the proved key",
              ".filter(|key| *key == capability.subject_key())", ".filter(|_| true)"),
             ("hosted retirement requires its own live grant and forwards the proved key",
-             ".filter(|capability| capability.leaf().admits_pool_retirement())", ".filter(|_| true)"),
+             ".filter(|capability| capability.leaf().admits_pool_retirement(&target))", ".filter(|_| true)"),
             ("control verifies the live forwarding node and current client grant before pool retirement",
              "let leaf = chain.verify(&roots, proved_key, Timestamp(now.as_micros()))?;",
              "let leaf = trust_forwarded_chain(chain)?;"),
@@ -20587,8 +20608,8 @@ class ShellTests(unittest.TestCase):
             ("RX1 a named owner pin binds regardless of the owner stream id",
              "if let Some(id) = open.pin_id {", "if let Some(id) = open.pin_id.filter(|_| snapshot.seat.database == open.database.uuid()) {"),
             ("RX1 coverage names the logical database and its birth key",
-             "id: self.database().0, birth_key: &birth_key, labels: capability.label_coverage()",
-             "id: stream.database, birth_key: &birth_key, labels: capability.label_coverage()"),
+             "authorize_database(owner_pool, self.database().0, &birth_key, RightSet::only(Right::Read), now)",
+             "authorize_database(owner_pool, stream.database, &birth_key, RightSet::only(Right::Read), now)"),
             ("RX1 each interest chain is readmitted against the routed proof",
              "chains.subscription(chain, origin.proof, opener, now)",
              "chains.subscription(chain, ConnectionProof::Keyed(chain_subject), opener, now)"),

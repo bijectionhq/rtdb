@@ -29,7 +29,7 @@
         "rust/crates/adapter-cell/src/heads/route/owner_feed.rs"
       ],
       "require": {
-        "RX1 coverage names the logical database and its birth key": "id:\\ self\\.database\\(\\)\\.0,\\ birth_key:\\ \\&birth_key,\\ labels:\\ capability\\.label_coverage\\(\\)"
+        "RX1 coverage names the logical database and its birth key": "authorize_database\\(owner_pool, self\\.database\\(\\)\\.0, &birth_key, RightSet::only\\(Right::Read\\), now\\)"
       }
     },
     {

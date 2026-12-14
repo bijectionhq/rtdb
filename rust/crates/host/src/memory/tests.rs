@@ -151,6 +151,7 @@ fn assignment_chain(
         capability::{Chain, Leaf, RootRef},
     };
     let leaf = Leaf {
+        pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
         cell: rtdb_value::names::CellName::try_from(MEMORY_CELL.to_owned()).unwrap(),
         root: RootRef::Operator(rtdb_value::names::RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap()),
         root_version: 1, parent_digest: [0; 32], subject_key, coverage, rights,
@@ -355,7 +356,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
     GrantRoots::new(media.registers.clone(), cell.clone()).apply(2, RootTransition::Register {
         id: operator_root.clone(),
-        ceiling: RootCeiling { coverage: Coverage::Cell, rights },
+        ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights },
         rule: operator.slot().rule(),
     }).await.unwrap();
 
@@ -375,6 +376,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     let shape = assignment_chain(&signer, holder, Coverage::Cell, rights, Access::SHAPE, now);
     let delegate = PoolSigner::new(1, &[39; 32]);
     let membership = Delegation {
+        pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
         cell: CellName::try_from(MEMORY_CELL.to_owned()).unwrap(),
         root: RootRef::Operator(RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap()),
         root_version: 1,
@@ -388,6 +390,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     let signed_membership = Signed::sign(&membership, &signer).unwrap();
     let delegated = |subject_key, coverage, access| {
         let leaf = Leaf {
+            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
             cell: membership.cell.clone(), root: membership.root.clone(), root_version: membership.root_version,
             parent_digest: Chain::link_digest(&membership), subject_key, coverage, rights,
             access: Some(access), expires_at: Timestamp(now.as_micros() + 120_000_000),
@@ -403,6 +406,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
         id: *database.0.as_bytes(), birth_key: database.0.as_bytes().to_vec(), labels: LabelCoverage::All,
     }, rights, Access::RECOVER, now);
     let leaf = Leaf {
+        pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
         cell: CellName::try_from(MEMORY_CELL.to_owned()).unwrap(),
         root: RootRef::Operator(operator_root), root_version: 2, parent_digest: [0; 32],
         subject_key: holder, coverage: Coverage::Cell, rights, access: None,
@@ -528,6 +532,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
         coverage: birth.clone(), access: Some(Access::READ), ..membership.clone()
     };
     let replacement_leaf = Leaf {
+        pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
         cell: membership.cell.clone(), root: membership.root.clone(), root_version: membership.root_version,
         parent_digest: Chain::link_digest(&narrower), subject_key: rotated_holder, coverage: birth, rights,
         access: Some(Access::READ), expires_at: Timestamp(now.as_micros() + 120_000_000),

@@ -554,17 +554,19 @@ mod tenant_admission_tests {
         let coverage = Coverage::Database { id: *db.as_bytes(), birth_key: birth_key.clone(), labels: LabelCoverage::Only(scope.clone()) };
         let expires_at = Timestamp(now.as_micros() + 10_000_000);
         let first = Delegation {
+            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
             cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest: [0; 32],
             delegate: member.slot().key().clone(), coverage: Coverage::Cell, rights, expires_at, access: None,
         };
         let leaf = Leaf {
+            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
             cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest: Chain::link_digest(&first),
             subject_key: connection_key, coverage, rights, expires_at, access: None,
         };
         let chain = Chain::delegated(cell.clone(), root, 1, Signed::sign(&first, &issuer).unwrap(), Vec::new(),
             Signed::sign(&leaf, &member).unwrap()).unwrap().encode_cbor();
         let roots = RootSet::genesis().apply(RootTransition::Register {
-            id: root_id, ceiling: RootCeiling { coverage: Coverage::Cell, rights },
+            id: root_id, ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights },
             rule: RootRule::Single { key: issuer.slot().key().clone() },
         }).unwrap();
         let monotonic = Arc::clone(effects.monotonic());

@@ -46,7 +46,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let roots = GrantRoots::new(store, Cell::new("cell"));
     roots.apply(1, RootTransition::Register {
         id: root_id.clone(),
-        ceiling: RootCeiling { coverage: coverage.clone(), rights: rights.with(Right::Read) },
+        ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: coverage.clone(), rights: rights.with(Right::Read) },
         rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap() },
     }).await.unwrap();
     let (roots, wall) = fixture.watch_authority();
@@ -55,6 +55,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let now = rtdb_value::timestamp::Timestamp(wall_now.as_micros());
     let cell = CellName::try_from("cell".to_owned()).unwrap();
     let leaf = Leaf {
+        pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
         cell: cell.clone(),
         root: RootRef::Operator(root_id),
         root_version: 1,

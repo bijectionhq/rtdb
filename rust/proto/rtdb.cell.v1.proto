@@ -277,7 +277,7 @@ message GrantRootsReply {
 // lifecycle desk. The request names an installed root and the version to
 // replace. Its detached COSE_Sign1 envelopes sign canonical CBOR
 // [cell, root_id, from_version, maximum_scope, next_rule] in the domain
-// "rtdb.trust/root-rotation/v3" (rtdb_trust::rotation::Rotation::statement).
+// "rtdb.trust/root-rotation/v4" (rtdb_trust::rotation::Rotation::statement).
 // Each signatures entry is a tagged COSE_Sign1 envelope with a null payload,
 // as produced by Signed::sign(statement, signer)?.into_detached().
 // The current rule determines the required distinct signers. The unchanged

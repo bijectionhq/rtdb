@@ -158,17 +158,20 @@ A leafless `Prefix` carries one to seven delegations under a cell root as `[cell
 A link's `parent_digest` is SHA-256 of the parent's signing domain, a zero byte and its deterministic CBOR content, so it does not depend on how many signatures the parent carries.
 A leaf binds the SHA-256 of the client key's DER SubjectPublicKeyInfo, and a chain presented on a connection that proved another key, or none, is refused.
 A leaf admits only while it expires within `MAX_LEAF_MICROS` (5 minutes) of the admitting node's clock, so authority is the cell root, then delegations bound to the live tenure, then a per-use leaf.
-A link names its cell and no pool (signing domains `capability-delegation/v2`, `capability-leaf/v2`), so a chain under a cell root is the same authority in every pool of the cell.
+A link names its cell and signs a logical pool ceiling in signing domains `capability-delegation/v3` and `capability-leaf/v3`.
+The ceiling encodes cell-wide coverage as `[0]` and a nonempty sorted unique pool name set as `[1, [name, ...]]`.
+A child can preserve or narrow its signed ceiling, and a leaf is verified under the roots of the logical pool where it will be used.
+Root rotation signs `[1, pool_ceiling, coverage, rights]` under `root-rotation/v4`.
 The cell's `assignment` root's maximum scope is the cell (`Coverage::Cell`).
-Every link of a chain under it carries an access field (Read 1, Write 2, Shape 4, Recover 8), appended to the signed link as a ninth CBOR element, never wider than its parent's.
+Every link of a chain under it carries an access field (Read 1, Write 2, Shape 4, Recover 8), appended to the signed link as its tenth CBOR element, never wider than its parent's.
 `rtdb_trust::access::Access` narrows the leaf's rights per verb: Read keeps reads and feeds, Write keeps appends and handoff, Shape keeps feeds of the assigned interval, forks and splits, and Recover keeps lifecycle Create, Fork, Restore and Drop.
 The hosted cell checks the serving pool's admitted capability for freshness and cell coverage before dispatching database lifecycle requests.
 Fork access includes attaching or discarding a prepared fork.
-Pool retirement and drainage require a cell-wide leaf explicitly carrying `retire-pool`, plus Recover for a leaf under the assignment root.
+Pool retirement and drainage require cell resource coverage and a ceiling that admits the target pool, with explicit `retire-pool` and Recover for an assigned leaf.
 A feed-key interval leaf admits a database request only when the named database's birth feed key lies inside it.
 A footprint census client is an assigned leaf with `Coverage::Cell`, rights only `ReadFootprint` and access Read: it reads `RetainedFootprint` and `LogicalCensus` for every database of every pool and nothing else, so it needs no stored key and no root of its own.
 
-The [v2 wire vectors](../../rust/crates/trust/testdata/capability-v2.json) give the parent digest, leafless prefix and complete chain for a single-signature assignment and a two-signature operator delegation.
+The [v3 wire vectors](../../rust/crates/trust/testdata/capability-v3.json) give the parent digest, leafless prefix and complete chain for a cell-wide single-signature assignment and a pool-bound two-signature operator delegation.
 Both name cell `cell`, root version 1 and a database whose ID and birth key are 16 bytes of value 4.
 The assignment root uses the Ed25519 seed made of 32 bytes of value 7, and the threshold root uses the seeds of value 1 and 2.
 In both cases the delegate uses the seed of value 3, and the leaf names the 32-byte subject digest of value 9.
