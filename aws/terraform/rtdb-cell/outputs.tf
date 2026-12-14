@@ -5,26 +5,26 @@ output "pool_contract" {
     home control resources; `cluster_arn`, `cluster_name`, serving `subnet_ids`, `security_groups` and
     `execution_roles` are for Cell-owned pools; `member_transit` identifies the gateway set and the routes a member network joins; `registers_arn` the
     registers bucket its roles' statements name; `node_roles` the pattern every pool's node role matches; `domain` the
-    storage domain; `node_pools` the PoolDomain bindings used for head grants; `key_homes` the key home in each key bucket (a pool's due signing keys live under
+    storage domain; `key_homes` the key home in each key bucket (a pool's due signing keys live under
     `due-signing/v1/<cell>/<pool>/`); `deployment`, `trust` and `launcher` the configuration every process runs on;
     `domain_storage` the engine's `domainStorage` timings; `node_configuration_secret` the optional node engine
     settings; `grants` the storage statements of every pool's node, worker and follower roles (and the node's disposal);
     `client_hostname` the name under which clients reach pool `p` as `p.<client_hostname>`.
   EOT
   value = {
-    name                      = var.name
-    cell                      = var.cell
-    region                    = local.region
-    home_account              = local.account
+    name                       = var.name
+    cell                       = var.cell
+    region                     = local.region
+    home_account               = local.account
     cell_account_pools_enabled = var.cell_accounts != null
-    home_zones                = zipmap(data.aws_availability_zones.current.zone_ids, data.aws_availability_zones.current.names)
-    vpc_id                    = var.vpc_id
-    cluster_arn               = aws_ecs_cluster.cell.arn
-    cluster_name              = aws_ecs_cluster.cell.name
-    subnet_ids                = var.serving_network.subnet_ids
-    security_groups           = { for role in ["node", "worker", "follower"] : role => aws_security_group.role[role].id }
-    execution_roles           = { for role in ["node", "worker", "follower"] : role => aws_iam_role.execution[role].arn }
-    trusted_prefix_lists = var.trusted_prefix_lists
+    home_zones                 = zipmap(data.aws_availability_zones.current.zone_ids, data.aws_availability_zones.current.names)
+    vpc_id                     = var.vpc_id
+    cluster_arn                = aws_ecs_cluster.cell.arn
+    cluster_name               = aws_ecs_cluster.cell.name
+    subnet_ids                 = var.serving_network.subnet_ids
+    security_groups            = { for role in ["node", "worker", "follower"] : role => aws_security_group.role[role].id }
+    execution_roles            = { for role in ["node", "worker", "follower"] : role => aws_iam_role.execution[role].arn }
+    trusted_prefix_lists       = var.trusted_prefix_lists
     member_transit = var.member_transit == null ? null : {
       gateways = {
         for key, gateway in local.member_gateways : key => {
@@ -38,7 +38,6 @@ output "pool_contract" {
     registers_arn             = local.registers_arn
     node_roles                = local.node_pattern
     domain                    = local.domain
-    node_pools                = var.node_pools
     key_homes                 = local.key_homes
     deployment                = local.deployment
     trust                     = local.trust

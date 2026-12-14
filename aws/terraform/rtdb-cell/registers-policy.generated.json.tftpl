@@ -64,10 +64,8 @@
     {"Sid": "NodeDomainMutableRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/domain/${domain}/domain-mutable/*"])}},
     {"Sid": "NodeDomainMutableWrite", "Effect": "Allow", "Action": ["s3:PutObject", "s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/domain/${domain}/domain-mutable/*"])}},
     {"Sid": "NodeRegistersBucketProfile", "Effect": "Allow", "Action": ["s3:GetBucketVersioning", "s3:GetBucketObjectLockConfiguration", "s3:GetLifecycleConfiguration"], "Resource": ${jsonencode([registers])}},
-    {"Sid": "NodeBucketList", "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ${jsonencode([registers])}, "Condition": {"StringLike": {"s3:prefix": ${jsonencode(concat(["registers/rtdb/pool/${pool}/*"], ["registers/rtdb/cell/${cell}/*"], ["registers/rtdb/domain/${domain}/*"], ["hint/${cell}/*"]))}}}}
-  ],
-  "member_node_heads": [
     {"Sid": "NodeKeeperHeadsAndHints", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(concat(["${registers}/head/${domain}/*"], ["${registers}/head-annex/${domain}/*"], ["${registers}/hint/${cell}/*"]))}},
+    {"Sid": "NodeBucketList", "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ${jsonencode([registers])}, "Condition": {"StringLike": {"s3:prefix": ${jsonencode(concat(["registers/rtdb/pool/${pool}/*"], ["registers/rtdb/cell/${cell}/*"], ["registers/rtdb/domain/${domain}/*"], ["hint/${cell}/*"]))}}}},
     {"Sid": "NodeKeeperHeadCreate", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode(concat(["${registers}/head/${domain}/*"], ["${registers}/head-annex/${domain}/*"]))}, "Condition": {"StringEquals": {"s3:if-none-match": "*"}}},
     {"Sid": "NodeKeeperHeadSwap", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode(concat(["${registers}/head/${domain}/*"], ["${registers}/head-annex/${domain}/*"]))}, "Condition": {"Null": {"s3:if-match": "false"}}}
   ],
@@ -88,9 +86,7 @@
     {"Sid": "FollowerCellAdminRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/cell/${cell}/cell-admin/*"])}},
     {"Sid": "FollowerDomainMutableRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/domain/${domain}/domain-mutable/*"])}},
     {"Sid": "FollowerRegistersBucketProfile", "Effect": "Allow", "Action": ["s3:GetBucketVersioning", "s3:GetBucketObjectLockConfiguration", "s3:GetLifecycleConfiguration"], "Resource": ${jsonencode([registers])}},
+    {"Sid": "FollowerKeeperHeadsAndHints", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(concat(["${registers}/head/${domain}/*"], ["${registers}/head-annex/${domain}/*"], ["${registers}/hint/${cell}/*"]))}},
     {"Sid": "FollowerBucketList", "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ${jsonencode([registers])}, "Condition": {"StringLike": {"s3:prefix": ${jsonencode(concat(["registers/rtdb/pool/${pool}/*"], ["registers/rtdb/cell/${cell}/*"], ["registers/rtdb/domain/${domain}/*"], ["hint/${cell}/*"]))}}}}
-  ],
-  "member_follower_heads": [
-    {"Sid": "FollowerKeeperHeadsAndHints", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(concat(["${registers}/head/${domain}/*"], ["${registers}/head-annex/${domain}/*"], ["${registers}/hint/${cell}/*"]))}}
   ]
 }

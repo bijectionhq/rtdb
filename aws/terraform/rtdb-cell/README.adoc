@@ -22,7 +22,6 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 
 | `name` | Resource prefix, unique in the account and region.
 | `cell` | The cell's name; it scopes every role name (`rtdb.<cell>.…`) and certificate.
-| `node_pools` | Pool-to-storage-domain bindings from the cell's create-only PoolDomain records.
 | `image` | The `rtdb` image the ingress runs, by digest.
 | `vpc_id`, `private_subnet_ids` | The home VPC and private IPv6-enabled subnets for control.
 | `serving_network` | The serving VPC, its IPv6-enabled task `subnet_ids` for Store ingress and Cell-owned data pools, and its dual-stack `nlb_subnet_ids`. Use the home VPC for bootstrap and a shared member VPC with its accepted attachment once member transit is configured.
@@ -84,9 +83,9 @@ Terraform consumes the checked-in `registers-policy.generated.json.tftpl`.
 After changing the IAM owner, regenerate the template from the repository root with `rtdb iam-policy cell > aws/terraform/rtdb-cell/registers-policy.generated.json.tftpl`.
 The member statements use the task role's `rtdb_pool` tag where the pool root would use its own pool name.
 Run `rtdb bind-pool-domain --config FILE --pool POOL` under the home control role before deploying the pool.
-Run `rtdb pool-domains --config FILE --pools POOL[,POOL...]` with the full set of pools to produce the cell's JSON Terraform inputs for `node_pools`.
-Apply the cell root with those inputs, then use its refreshed `pool_contract` for the pool roots.
-Refresh the existing pool roles when the domain's pool set changes so every same-domain node has the new swap grants.
+Use the cell's existing `pool_contract` for the pool root.
+The issuer verifies that each data pool has a durable binding to `storage.domain` before issuing its certificate.
+Head grants use that same cell domain and the member account and pool role conditions, so adding or retiring a pool leaves the cell policy and existing pool roles unchanged.
 For a break-glass domain rebind, drain the pool and revoke grants using the old binding before deleting it or admitting the pool under another binding.
 `cargo test --locked -p rtdb-deploy --lib iam::tests` checks that the checked-in policy matches the IAM owner's rendering.
 
@@ -196,7 +195,7 @@ An external `identity` provider must implement the same keeper issuance contract
 The fleet grants access to owner-feed directories under `dir/<cell>/<storage.domain>/`.
 At startup, each keeper discovers application pools from the durable `PoolDomain` records in that domain.
 The pinned Logkeeper release loads this list at startup, so a pool added after startup requires a rolling keeper refresh to enable its owner feed on the running fleet.
-The keeper launch template and IAM policy require no change for a pool-set update.
+Pool-set changes require no cell apply.
 For a pool-set or launch-template change, start an ASG instance refresh for one availability zone at a time with `ScaleInProtectedInstances=Refresh` and `SkipMatching=false`.
 Wait for that zone to finish and advertise healthy keepers before refreshing the next zone.
 Keepers ship container output to `/ec2/<name>/logkeeper` in CloudWatch Logs and the host monitors the loopback metrics endpoint for container health.

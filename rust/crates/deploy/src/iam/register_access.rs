@@ -71,10 +71,20 @@ pub(super) fn issuer() -> Vec<Statement> {
     ]).collect()
 }
 
-pub(super) fn pool_domain() -> Resource {
-    POOL_BINDING.resource()
-}
-
-pub(super) fn cell_accounts() -> Resource {
-    ACCOUNT.resource()
+pub(super) fn bucket_denials() -> Vec<Statement> {
+    [
+        (&REVOCATION, "DenyForeignTerminalPrincipalRevocationWrites", Some("DenyTerminalPrincipalRevocationSwap"), Some("DenyTerminalPrincipalRevocationDelete")),
+        (&ACCOUNT, "DenyForeignMemberAccountWrites", None, Some("DenyMemberAccountDelete")),
+        (&POOL_BINDING, "DenyForeignPoolDomainWrites", Some("DenyPoolDomainSwap"), None),
+    ].into_iter().flat_map(|(access, foreign, swap, delete)| {
+        let foreign_actions = match delete {
+            Some(_) => vec!["s3:PutObject"],
+            None => vec!["s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"],
+        };
+        [
+            Some(Statement::deny(foreign, foreign_actions, vec![access.resource()], Condition::OutsideControl)),
+            swap.map(|sid| Statement::deny(sid, vec!["s3:PutObject"], vec![access.resource()], Condition::CompareAndSwap)),
+            delete.map(|sid| Statement::deny(sid, vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], vec![access.resource()], None)),
+        ].into_iter().flatten()
+    }).collect()
 }

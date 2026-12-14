@@ -26,18 +26,18 @@
     },
     {
       "paths": [
-        "rust/crates/deploy/src/iam.rs"
+        "rust/crates/deploy/src/iam/register_access.rs"
       ],
       "require": {
-        "cell account records can only be written by Control": "Statement::deny\\(\"DenyForeignMemberAccountWrites\",\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[cell_accounts\\(\\)\\],\\ Condition::OutsideControl\\)"
+        "cell account records can only be written by Control": "const\\ ACCOUNT:\\ RegisterAccess\\ =\\ cell_family\\(CELL_ACCOUNTS\\);[\\s\\S]*?\\(\\&ACCOUNT,\\ \"DenyForeignMemberAccountWrites\",\\ None,\\ Some\\(\"DenyMemberAccountDelete\"\\)\\),[\\s\\S]*?Some\\(_\\)\\ =>\\ vec!\\[\"s3:PutObject\"\\],[\\s\\S]*?Statement::deny\\(foreign,\\ foreign_actions,\\ vec!\\[access\\.resource\\(\\)\\],\\ Condition::OutsideControl\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/deploy/src/iam.rs"
+        "rust/crates/deploy/src/iam/register_access.rs"
       ],
       "require": {
-        "cell account closure records cannot be deleted": "Statement::deny\\(\"DenyMemberAccountDelete\",\\ vec!\\[\"s3:DeleteObject\",\\ \"s3:DeleteObjectVersion\"\\],\\ vec!\\[cell_accounts\\(\\)\\],\\ None\\)"
+        "cell account closure records cannot be deleted": "const\\ ACCOUNT:\\ RegisterAccess\\ =\\ cell_family\\(CELL_ACCOUNTS\\);[\\s\\S]*?\\(\\&ACCOUNT,\\ \"DenyForeignMemberAccountWrites\",\\ None,\\ Some\\(\"DenyMemberAccountDelete\"\\)\\),[\\s\\S]*?delete\\.map\\(\\|sid\\|\\ Statement::deny\\(sid,\\ vec!\\[\"s3:DeleteObject\",\\ \"s3:DeleteObjectVersion\"\\],\\ vec!\\[access\\.resource\\(\\)\\],\\ None\\)\\)"
       }
     },
     {

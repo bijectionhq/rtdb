@@ -1,39 +1,31 @@
 variable "cell" {
   description = "The cell this pool belongs to: the `pool_contract` output of the cell's `rtdb-cell` root, passed unchanged."
   type = object({
-    name                      = string
-    cell                      = string
-    region                    = string
-    home_account              = string
+    name                       = string
+    cell                       = string
+    region                     = string
+    home_account               = string
     cell_account_pools_enabled = bool
-    home_zones                = map(string)
-    vpc_id                    = string
-    cluster_arn               = string
-    cluster_name              = string
-    subnet_ids                = list(string)
-    security_groups           = object({ node = string, worker = string, follower = string })
-    execution_roles           = object({ node = string, worker = string, follower = string })
-    member_transit            = optional(object({ gateways = map(object({ gateway_id = string })) }))
-    registers_arn             = string
-    node_roles                = string
-    domain                    = string
-    node_pools                = map(string)
-    key_homes                 = list(string)
-    deployment                = string
-    trust                     = string
-    launcher                  = string
-    domain_storage            = string
-    node_configuration_secret = optional(string)
-    grants                    = object({ node = string, worker = string, follower = string, node_disposal = string })
-    client_hostname           = string
+    home_zones                 = map(string)
+    vpc_id                     = string
+    cluster_arn                = string
+    cluster_name               = string
+    subnet_ids                 = list(string)
+    security_groups            = object({ node = string, worker = string, follower = string })
+    execution_roles            = object({ node = string, worker = string, follower = string })
+    member_transit             = optional(object({ gateways = map(object({ gateway_id = string })) }))
+    registers_arn              = string
+    node_roles                 = string
+    domain                     = string
+    key_homes                  = list(string)
+    deployment                 = string
+    trust                      = string
+    launcher                   = string
+    domain_storage             = string
+    node_configuration_secret  = optional(string)
+    grants                     = object({ node = string, worker = string, follower = string, node_disposal = string })
+    client_hostname            = string
   })
-  validation {
-    condition = alltrue([for pool, domain in var.cell.node_pools :
-      can(regex("^[a-z0-9-]{1,63}$", pool)) && !contains(["control", "ingress", "keepers"], pool) &&
-      can(regex("^[a-z0-9-]{1,63}$", domain))
-    ])
-    error_message = "The cell's node_pools must contain valid data-pool and storage-domain names."
-  }
 }
 
 variable "cell_account_cluster_arn" {
@@ -108,10 +100,6 @@ variable "pool" {
   validation {
     condition     = length("rtdb.${var.cell.cell}.${var.pool}.follower") <= 64
     error_message = "Shorten the pool name so that rtdb.<cell>.<pool>.follower fits an IAM role name (64 characters)."
-  }
-  validation {
-    condition     = lookup(var.cell.node_pools, var.pool, null) == var.cell.domain
-    error_message = "Provision PoolDomain for this pool in the cell's storage domain and refresh the cell's node_pools."
   }
 }
 

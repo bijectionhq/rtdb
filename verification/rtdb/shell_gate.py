@@ -2064,8 +2064,8 @@ class ShellTests(unittest.TestCase):
             ),
             (
                 "the bucket denies writes by other principals and all swaps and deletions at the revocation prefix",
-                'Statement::deny("DenyTerminalPrincipalRevocationDelete", vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], vec![revocations], None),',
-                ('Statement::deny("DenyTerminalPrincipalRevocationDelete", vec!["s3:DeleteObject"], vec![revocations], None),', ""),
+                'delete.map(|sid| Statement::deny(sid, vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], vec![access.resource()], None))',
+                ('delete.map(|sid| Statement::deny(sid, vec!["s3:DeleteObject"], vec![access.resource()], None))', ""),
             ),
         ):
             self.check_rejected_replacements("terminal-principal-revocations", law, original, mutants)
@@ -4595,13 +4595,13 @@ class ShellTests(unittest.TestCase):
             ),
             (
                 "cell account records can only be written by Control",
-                "Statement::deny(\"DenyForeignMemberAccountWrites\", vec![\"s3:PutObject\"], vec![cell_accounts()], Condition::OutsideControl)",
-                "Statement::deny(\"DenyForeignMemberAccountWrites\", vec![\"s3:PutObject\"], vec![cell_accounts()], Condition::Node)",
+                'Statement::deny(foreign, foreign_actions, vec![access.resource()], Condition::OutsideControl)',
+                'Statement::deny(foreign, foreign_actions, vec![access.resource()], Condition::Node)',
             ),
             (
                 "cell account closure records cannot be deleted",
-                "Statement::deny(\"DenyMemberAccountDelete\", vec![\"s3:DeleteObject\", \"s3:DeleteObjectVersion\"], vec![cell_accounts()], None)",
-                "Statement::deny(\"DenyMemberAccountDelete\", vec![\"s3:DeleteObjectVersion\"], vec![cell_accounts()], None)",
+                'delete.map(|sid| Statement::deny(sid, vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], vec![access.resource()], None))',
+                'delete.map(|sid| Statement::deny(sid, vec!["s3:DeleteObjectVersion"], vec![access.resource()], None))',
             ),
             (
                 "unconditional typed register writes are denied in their physical space",
@@ -4942,19 +4942,28 @@ class ShellTests(unittest.TestCase):
             ("the node create requires absence within its registered domain",
              'vec![Resource::DomainHeads, Resource::DomainHeadAnnexes], Some(Condition::CreateOnly)',
              'vec![Resource::AllHeadObjects], Some(Condition::CreateOnly)'),
-            ("each member node caller and target head are scoped to one storage domain",
-             'domain => pool...', '"all" => pool...'),
-            ("the bucket uses the selected group domain for the target heads",
-             'merge(local.registers_facts, { domain = domain })', 'local.registers_facts'),
-            ("the bucket checks the caller pool against the same group",
-             '"aws:PrincipalTag/rtdb_pool" = pools', '"aws:PrincipalTag/rtdb_pool" = keys(var.node_pools)'),
-            ("the task role uses the durable domain of its own pool",
-             'lookup(var.cell.node_pools, var.pool, null) == var.cell.domain', 'true'),
-            ("the IAM map uses the deployed pools durable domain bindings",
+            ("the cell IAM domain comes from the declared storage domain",
+             'domain      = var.storage.domain', 'domain      = "other"'),
+            ("the cell renders member head grants in its single storage domain",
+             'domain       = local.domain', 'domain       = "other"'),
+            ("the cell renders member head grants in its single storage domain",
+             'node = concat(local.registers_policy.member_node,', 'node = concat(local.registers_policy.node,'),
+            ("member register grants preserve action conditions and match the account scoped role",
+             'op => merge(try(statement.Condition[op], {}), try(local.member_conditions[role][op], {}))',
+             'op => try(statement.Condition[op], {})'),
+            ("pool task role head grants inherit the cell domain",
+             'domain     = var.cell.domain', 'domain     = "other"'),
+            ("pool domain inspection reads the durable binding",
              'let domain = records.pool_domain(&pool).await?.ok_or_else(||',
              'let domain = Some(Domain::new("main")).ok_or_else(||'),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
+
+        self.check_forbidden_replacements(
+            shell, "cell and pool IAM do not enumerate a Terraform pool inventory",
+            'node = concat(local.registers_policy.member_node,',
+            ('node = concat(local.registers_policy.member_node, var.node_pools,',),
+        )
 
         swap_condition = '["${registers}/head/${domain}/*"], ["${registers}/head-annex/${domain}/*"]))}, "Condition": {"Null": {"s3:if-match": "false"'
         for root in ("cell", "pool"):

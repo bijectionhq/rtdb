@@ -338,7 +338,7 @@ fn every_section_is_rendered_in_exactly_one_root() {
         names.sort();
         names
     };
-    assert_eq!(names(Root::Cell), ["bucket", "control", "control_break_glass", "ingress", "issuer", "member_follower", "member_follower_heads", "member_node", "member_node_heads", "member_worker"]);
+    assert_eq!(names(Root::Cell), ["bucket", "control", "control_break_glass", "ingress", "issuer", "member_follower", "member_node", "member_worker"]);
     assert_eq!(names(Root::Pool), ["follower", "node", "worker"]);
     for principal in Principal::ALL {
         assert_eq!(Root::parse(Root::of(principal).as_str()), Some(Root::of(principal)));
@@ -352,10 +352,7 @@ fn member_resource_grants_use_the_same_scope_as_pool_identity_grants() {
     let pool: Value = serde_json::from_str(&pool.to_string().replace("/pool/p1/", &format!("/pool/{MEMBER_POOL}/"))).unwrap();
     for role in ["node", "worker", "follower"] {
         let section = format!("member_{role}");
-        let mut statements = cell[section.as_str()].as_array().unwrap().clone();
-        if let Some(heads) = cell.get(format!("member_{role}_heads")).and_then(Value::as_array) {
-            statements.extend(heads.iter().cloned());
-        }
+        let statements = cell[section.as_str()].as_array().unwrap().clone();
         let ids = |statements: &[Value]| statements.iter().map(|statement| statement["Sid"].as_str().unwrap().to_owned())
             .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(ids(&statements), ids(pool[role].as_array().unwrap()));

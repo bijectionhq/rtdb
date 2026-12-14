@@ -65,7 +65,6 @@ variables {
     registers_arn  = "arn:aws:s3:::rtdb-test-reg-123456789012-eu-north-1"
     node_roles     = "arn:aws:iam::123456789012:role/rtdb.cell-a.*.node"
     domain         = "main"
-    node_pools     = { app = "main", peer = "main", isolated = "elsewhere", m-234567890123-app = "main" }
     key_homes      = ["arn:aws:s3:::rtdb-test-keys-123456789012-eu-north-1/keys/main", "arn:aws:s3:::rtdb-test-keys-123456789012-eu-west-1/keys/main"]
     deployment     = "deployment:\n  cloud:\n    domain: main\n    metrics: {namespace: rtdb.test.metrics}\n"
     trust          = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
@@ -257,14 +256,6 @@ run "a_pool_named_keepers_is_refused" {
   command = plan
   variables {
     pool = "keepers"
-  }
-  expect_failures = [var.pool]
-}
-
-run "a_pool_in_another_storage_domain_is_refused" {
-  command = plan
-  variables {
-    pool = "isolated"
   }
   expect_failures = [var.pool]
 }

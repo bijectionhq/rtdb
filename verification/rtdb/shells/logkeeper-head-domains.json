@@ -26,10 +26,10 @@
     },
     {
       "paths": [
-        "aws/terraform/rtdb-cell/registers.tf"
+        "aws/terraform/rtdb-cell/main.tf"
       ],
       "require": {
-        "each member node caller and target head are scoped to one storage domain": "pools_by_domain\\ =\\ \\{\\ for\\ pool,\\ domain\\ in\\ var\\.node_pools\\ :\\ domain\\ =>\\ pool\\.\\.\\.\\ \\}"
+        "the cell IAM domain comes from the declared storage domain": "(?m)^\\s*domain\\s*= var\\.storage\\.domain$"
       }
     },
     {
@@ -37,23 +37,16 @@
         "aws/terraform/rtdb-cell/registers.tf"
       ],
       "require": {
-        "the bucket uses the selected group domain for the target heads": "merge\\(local\\.registers_facts,\\ \\{\\ domain\\ =\\ domain\\ \\}\\)"
+        "the cell renders member head grants in its single storage domain": "registers_facts\\s*=\\s*\\{[^}]*\\bdomain\\s*=\\s*local\\.domain\\b[^}]*\\}\\s*registers_policy\\s*=\\s*jsondecode\\(templatefile\\(local\\.registers_policy_document, local\\.registers_facts\\)\\)[\\s\\S]*?node\\s*=\\s*concat\\(local\\.registers_policy\\.member_node,[\\s\\S]*?follower\\s*=\\s*local\\.registers_policy\\.member_follower\\b",
+        "member register grants preserve action conditions and match the account scoped role": "for\\ role,\\ statements\\ in\\ local\\.member_register_grants\\ :\\ \\[[\\s\\S]*?for\\ op\\ in\\ setunion\\(keys\\(local\\.member_conditions\\[role\\]\\),\\ keys\\(try\\(statement\\.Condition,\\ \\{\\}\\)\\)\\)\\ :[\\s\\S]*?op\\ =>\\ merge\\(try\\(statement\\.Condition\\[op\\],\\ \\{\\}\\),\\ try\\(local\\.member_conditions\\[role\\]\\[op\\],\\ \\{\\}\\)\\)[\\s\\S]*?\\]\\ if\\ var\\.cell_accounts\\ !=\\ null"
       }
     },
     {
       "paths": [
-        "aws/terraform/rtdb-cell/registers.tf"
+        "aws/terraform/rtdb-pool/iam.tf"
       ],
       "require": {
-        "the bucket checks the caller pool against the same group": "StringEquals\\ =\\ merge\\(try\\(statement\\.Condition\\.StringEquals,\\ \\{\\}\\),\\ \\{\\ \"aws:PrincipalTag/rtdb_pool\"\\ =\\ pools\\ \\}\\)"
-      }
-    },
-    {
-      "paths": [
-        "aws/terraform/rtdb-pool/variables.tf"
-      ],
-      "require": {
-        "the task role uses the durable domain of its own pool": "lookup\\(var\\.cell\\.node_pools,\\ var\\.pool,\\ null\\)\\ ==\\ var\\.cell\\.domain"
+        "pool task role head grants inherit the cell domain": "(?m)^\\s*domain\\s*= var\\.cell\\.domain$"
       }
     },
     {
@@ -61,7 +54,17 @@
         "rust/crates/deploy/src/providers/registers.rs"
       ],
       "require": {
-        "the IAM map uses the deployed pools durable domain bindings": "let\\ domain\\ =\\ records\\.pool_domain\\(\\&pool\\)\\.await\\?\\.ok_or_else\\(\\|\\|"
+        "pool domain inspection reads the durable binding": "let\\ domain\\ =\\ records\\.pool_domain\\(\\&pool\\)\\.await\\?\\.ok_or_else\\(\\|\\|"
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/registers.tf",
+        "aws/terraform/rtdb-cell/keepers.tf",
+        "aws/terraform/rtdb-pool/variables.tf"
+      ],
+      "forbid": {
+        "cell and pool IAM do not enumerate a Terraform pool inventory": "\\bnode_pools\\b"
       }
     },
     {

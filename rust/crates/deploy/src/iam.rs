@@ -17,14 +17,12 @@
 //! `aws/terraform/rtdb-pool` render theirs with `templatefile`, and `rtdb iam-policy cell|pool` prints them.
 
 use rtdb_blob::{RegisterSpace, StorageRoot};
-use rtdb_cell::records::ControlFamily;
 use rtdb_log::scoped_head::{HEAD_ANNEX_PREFIX, HeadCensus};
 use rtdb_store::register::{GrantClass, RegisterNamespace, ScopeKind};
 use rtdb_value::{error::{Anomaly, Result}, names::{CellName, DomainName, PoolName}};
 use serde_json::{Map, Value, json};
 
 mod register_access;
-use register_access::{cell_accounts, pool_domain};
 
 #[cfg(test)]
 mod tests;
@@ -243,7 +241,7 @@ enum Condition {
     CreateOnly,
     /// The put swaps under an observed ETag: `s3:if-match` is present.
     CompareAndSwap,
-    /// A delete carrying a specific ETag.
+    /// Delete only with a specific ETag. S3 also accepts a wildcard that checks only existence.
     TaggedDelete,
     /// The request is not over TLS.
     InsecureTransport,
@@ -363,10 +361,6 @@ fn head_swap() -> Statement {
     )
 }
 
-fn cell_fence_family(family: ControlFamily) -> Resource {
-    register_resource(RegisterNamespace::Family(family.declaration()), Reach::Scope, RegisterSelection::Descendants)
-}
-
 /// The classes a node may read but never overwrite, over every scope it reads them in.
 fn node_protected() -> Vec<Resource> {
     CLASSES.into_iter()
@@ -383,21 +377,14 @@ fn node_protected() -> Vec<Resource> {
 
 /// The registers bucket's own policy.
 fn bucket_statements() -> Vec<Statement> {
-    let revocations = cell_fence_family(ControlFamily::TerminalPrincipalRevocation);
-    vec![
+    let mut statements = vec![
         Statement::deny("DenyInsecureTransport", vec!["s3:*"], vec![Resource::Bucket, Resource::Root("*")], Condition::InsecureTransport),
         Statement::deny("DenyUnconditionalWrites", vec!["s3:PutObject"], vec![Resource::TypedRegisters, Resource::AllHeadObjects, Resource::AllHeadAnnexes], Condition::Unconditional),
         Statement::deny("DenyNodeProtectedCompareAndSet", vec!["s3:PutObject"], node_protected(), Condition::NodeCompareAndSet),
         Statement::deny("DenyNodeProtectedDelete", vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], node_protected(), Condition::Node),
-        Statement::deny("DenyForeignTerminalPrincipalRevocationWrites", vec!["s3:PutObject"], vec![revocations.clone()], Condition::OutsideControl),
-        Statement::deny("DenyTerminalPrincipalRevocationSwap", vec!["s3:PutObject"], vec![revocations.clone()], Condition::CompareAndSwap),
-        Statement::deny("DenyTerminalPrincipalRevocationDelete", vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], vec![revocations], None),
-        Statement::deny("DenyForeignMemberAccountWrites", vec!["s3:PutObject"], vec![cell_accounts()], Condition::OutsideControl),
-        Statement::deny("DenyMemberAccountDelete", vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], vec![cell_accounts()], None),
-        Statement::deny("DenyForeignPoolDomainWrites", vec!["s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"],
-            vec![pool_domain()], Condition::OutsideControl),
-        Statement::deny("DenyPoolDomainSwap", vec!["s3:PutObject"], vec![pool_domain()], Condition::CompareAndSwap),
-    ]
+    ];
+    statements.extend(register_access::bucket_denials());
+    statements
 }
 
 /// The Terraform root a section is rendered in.
@@ -461,18 +448,11 @@ fn sections(root: Root) -> Vec<(&'static str, Vec<Statement>)> {
         sections.push(("control_break_glass", register_access::break_glass()));
         sections.push(("bucket", bucket_statements()));
         sections.push(("issuer", register_access::issuer()));
-        for (name, domain_name, principal) in [
-            ("member_node", Some("member_node_heads"), Principal::Node),
-            ("member_worker", None, Principal::Worker),
-            ("member_follower", Some("member_follower_heads"), Principal::Follower),
-        ] {
-            let (heads, other) = role_statements(principal).into_iter()
-                .partition(|statement| statement.resources.contains(&Resource::DomainHeads));
-            sections.push((name, other));
-            if let Some(domain_name) = domain_name {
-                sections.push((domain_name, heads));
-            }
-        }
+        sections.extend([
+            ("member_node", role_statements(Principal::Node)),
+            ("member_worker", role_statements(Principal::Worker)),
+            ("member_follower", role_statements(Principal::Follower)),
+        ]);
     }
     sections
 }

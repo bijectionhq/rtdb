@@ -869,13 +869,14 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- Customer workloads use separate per-member sandbox VPCs outside the trusted list and transit.
 -- Routed reachability gives no lifecycle or peer authority: the existing protocol checks still authenticate process, cell and pool where required.
 -- On AWS the home control role creates each deployed pool's PoolDomain binding before the pool starts.
--- The cell and pool IAM policies use the same pool-to-domain map read from these create-only records.
+-- The cell bucket and pool task roles scope head access to the cell's configured storage domain.
 -- The generated policies take their typed register scope, class and family addresses from the storage declarations.
 -- Resource matches for descendants and conditions for exact list operands retain their separate reach.
--- Nodes and read followers may get Logkeeper heads of every pool in the cell.
--- A node creates a head only in its own pool and only under If-None-Match: *.
--- A node swaps a head only under If-Match and only for a pool bound to the node's storage domain.
--- The home bucket checks both the member node's pool and the target head's pool against the same domain.
+-- Nodes and read followers may get Logkeeper heads and annexes in the cell's storage domain.
+-- Logkeeper authenticates the node's pool for protocol admission.
+-- S3 grants node head creation under If-None-Match: * and replacement under If-Match within the cell's storage domain.
+-- The home bucket grants member access to task roles in the cell OU whose pool tags match their account and role names.
+-- The home issuer checks each role's pool binding separately at certificate issuance and renewal.
 -- The home issuer derives a member's pool from the IAM task role in that account's namespace.
 -- A member issuance or renewal gets one current account view and may proceed only if the account is Open.
 -- AWS data-pool issuance and renewal also require the pool's permanent PoolDomain to match the issuer's deployment.

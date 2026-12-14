@@ -424,13 +424,13 @@ run "a_cell_gateway_cannot_publish_an_ipv4_range" {
   expect_failures = [var.member_transit]
 }
 
-run "member_head_swaps_bind_both_the_caller_and_target_to_the_same_domain" {
+run "member_head_access_uses_the_cell_storage_domain" {
   command = apply
   variables {
     serving_network = {
-      vpc_id                = "vpc-22222222"
-      subnet_ids            = ["subnet-33333333", "subnet-44444444"]
-      nlb_subnet_ids        = ["subnet-55555555", "subnet-66666666"]
+      vpc_id               = "vpc-22222222"
+      subnet_ids           = ["subnet-33333333", "subnet-44444444"]
+      nlb_subnet_ids       = ["subnet-55555555", "subnet-66666666"]
       member_attachment_id = "tgw-attach-22222222"
     }
     cell_accounts = {
@@ -449,9 +449,6 @@ run "member_head_swaps_bind_both_the_caller_and_target_to_the_same_domain" {
       }
       peerings = {}
     }
-    node_pools = {
-      app = "main", m-234567890123-app = "main", m-234567890124-app = "main2"
-    }
   }
   override_data {
     target = data.aws_ec2_transit_gateway_vpc_attachment.serving[0]
@@ -465,10 +462,10 @@ run "member_head_swaps_bind_both_the_caller_and_target_to_the_same_domain" {
   override_data {
     target = data.aws_subnet.serving
     values = {
-      vpc_id          = "vpc-22222222"
-      owner_id        = "234567890123"
-      cidr_block      = "10.64.1.0/24"
-      ipv6_cidr_block = "fd00:1:1::/64"
+      vpc_id                          = "vpc-22222222"
+      owner_id                        = "234567890123"
+      cidr_block                      = "10.64.1.0/24"
+      ipv6_cidr_block                 = "fd00:1:1::/64"
       map_public_ip_on_launch         = false
       assign_ipv6_address_on_creation = true
     }
@@ -477,7 +474,7 @@ run "member_head_swaps_bind_both_the_caller_and_target_to_the_same_domain" {
     condition = (
       length([for statement in local.grants.node_disposal : statement
         if contains(["SegmentKeyTombstone", "LineageTombstone"], statement.Sid) &&
-        statement.Action == "s3:PutObject" && try(statement.Condition == local.key_if_match, false)]) == 2 &&
+      statement.Action == "s3:PutObject" && try(statement.Condition == local.key_if_match, false)]) == 2 &&
       one([for statement in local.grants.node_disposal : statement.Effect if statement.Sid == "KeyHomesNeverDelete"]) == "Deny" &&
       toset(one([for statement in local.grants.node_disposal : statement.Resource if statement.Sid == "KeyHomesNeverDelete"])) ==
       toset([for home in local.key_homes : "${home}/*"])
@@ -485,77 +482,30 @@ run "member_head_swaps_bind_both_the_caller_and_target_to_the_same_domain" {
     error_message = "Node disposal can only retire key-home objects by conditional tombstone and cannot delete their paths."
   }
   assert {
-    condition = length(local.member_heads.node) == 6 && length(local.member_heads.follower) == 2 && alltrue([
-      for statement in local.member_register_policy :
-      toset(statement.Resource) == toset(flatten([
-        for pool in statement.Condition.StringEquals["aws:PrincipalTag/rtdb_pool"] : [
-          "${local.registers_arn}/head/${var.node_pools[pool]}/*",
-          "${local.registers_arn}/head-annex/${var.node_pools[pool]}/*",
-        ]
-      ])) &&
-      length(distinct([for pool in statement.Condition.StringEquals["aws:PrincipalTag/rtdb_pool"] : var.node_pools[pool]])) == 1 &&
-      statement.Condition.Null["s3:if-match"] == "false" &&
-      statement.Condition.StringEquals["aws:PrincipalOrgID"] == local.member_org
-      if startswith(statement.Sid, "NodeKeeperHeadSwap")
-    ])
-    error_message = "Each bucket grant limits member callers and swap targets to the same registered storage domain."
-  }
-  assert {
     condition = (
-      length([for statement in jsondecode(aws_s3_bucket_policy.registers.policy).Statement : statement
-        if startswith(statement.Sid, "FollowerKeeperHeadsAndHints")]) == 2 &&
+      length([for statement in jsondecode(aws_s3_bucket_policy.registers.policy).Statement : statement if statement.Sid == "FollowerKeeperHeadsAndHints"]) == 1 &&
+      length([for statement in jsondecode(aws_s3_bucket_policy.registers.policy).Statement : statement if contains(["NodeKeeperHeadCreate", "NodeKeeperHeadSwap"], statement.Sid)]) == 2 &&
       alltrue([
         for statement in jsondecode(aws_s3_bucket_policy.registers.policy).Statement :
         statement.Effect == "Allow" && statement.Principal == "*" &&
-        toset(statement.Action) == toset(["s3:GetObject"]) &&
-        toset(statement.Resource) == toset(concat(["${local.registers_arn}/hint/${var.cell}/*"], flatten([
-          for pool in statement.Condition.StringEquals["aws:PrincipalTag/rtdb_pool"] : [
-            "${local.registers_arn}/head/${var.node_pools[pool]}/*",
-            "${local.registers_arn}/head-annex/${var.node_pools[pool]}/*"
-          ]
-        ]))) &&
-        toset(statement.Condition.StringEquals["aws:PrincipalTag/rtdb_pool"]) ==
-        toset([for pool, domain in var.node_pools : pool
-          if domain == one(distinct([for bound in statement.Condition.StringEquals["aws:PrincipalTag/rtdb_pool"] : var.node_pools[bound]]))]) &&
-        statement.Condition.ArnLike["aws:PrincipalArn"] == "arn:aws:iam::*:role/rtdb.${var.cell}.${local.pool_tag}.follower" &&
-        statement.Condition.StringEquals["aws:PrincipalOrgID"] == "o-abcdefghij" &&
-        statement.Condition.StringNotEquals["aws:PrincipalAccount"] == "123456789012" &&
-        statement.Condition.StringLike["aws:PrincipalTag/rtdb_pool"] == "m-$${aws:PrincipalAccount}-*" &&
-        statement.Condition["ForAnyValue:StringEquals"]["aws:PrincipalOrgPaths"] == var.cell_accounts.organization_path
-        if startswith(statement.Sid, "FollowerKeeperHeadsAndHints")
-      ])
-    )
-    error_message = "The final home bucket policy requires the matching domain group, account-derived pool, follower role, organization and OU for annex reads."
-  }
-  assert {
-    condition = (
-      length([for statement in jsondecode(aws_s3_bucket_policy.registers.policy).Statement : statement
-        if startswith(statement.Sid, "NodeKeeperHeadCreate") || startswith(statement.Sid, "NodeKeeperHeadSwap")]) == 4 &&
-      alltrue([
-        for statement in jsondecode(aws_s3_bucket_policy.registers.policy).Statement :
-        statement.Effect == "Allow" && statement.Principal == "*" &&
-        toset(statement.Action) == toset(["s3:PutObject"]) &&
-        toset(statement.Resource) == toset(flatten([
-          for pool in statement.Condition.StringEquals["aws:PrincipalTag/rtdb_pool"] : [
-            "${local.registers_arn}/head/${var.node_pools[pool]}/*",
-            "${local.registers_arn}/head-annex/${var.node_pools[pool]}/*"
-          ]
-        ])) &&
-        toset(statement.Condition.StringEquals["aws:PrincipalTag/rtdb_pool"]) ==
-        toset([for pool, domain in var.node_pools : pool
-          if domain == one(distinct([for bound in statement.Condition.StringEquals["aws:PrincipalTag/rtdb_pool"] : var.node_pools[bound]]))]) &&
-        statement.Condition.ArnLike["aws:PrincipalArn"] == "arn:aws:iam::*:role/rtdb.${var.cell}.${local.pool_tag}.node" &&
+        toset(statement.Resource) == toset(concat(
+          ["${local.registers_arn}/head/${var.storage.domain}/*", "${local.registers_arn}/head-annex/${var.storage.domain}/*"],
+          statement.Sid == "FollowerKeeperHeadsAndHints" ? ["${local.registers_arn}/hint/${var.cell}/*"] : []
+        )) &&
+        statement.Condition.ArnLike["aws:PrincipalArn"] == "arn:aws:iam::*:role/rtdb.${var.cell}.${local.pool_tag}.${statement.Sid == "FollowerKeeperHeadsAndHints" ? "follower" : "node"}" &&
         statement.Condition.StringEquals["aws:PrincipalOrgID"] == "o-abcdefghij" &&
         statement.Condition.StringNotEquals["aws:PrincipalAccount"] == "123456789012" &&
         statement.Condition.StringLike["aws:PrincipalTag/rtdb_pool"] == "m-$${aws:PrincipalAccount}-*" &&
         statement.Condition["ForAnyValue:StringEquals"]["aws:PrincipalOrgPaths"] == var.cell_accounts.organization_path &&
-        (startswith(statement.Sid, "NodeKeeperHeadCreate") ?
-          try(statement.Condition.StringEquals["s3:if-none-match"] == "*", false) :
-          try(statement.Condition.Null["s3:if-match"] == "false", false))
-        if startswith(statement.Sid, "NodeKeeperHeadCreate") || startswith(statement.Sid, "NodeKeeperHeadSwap")
-      ])
+        (statement.Sid == "FollowerKeeperHeadsAndHints" ? toset(statement.Action) == toset(["s3:GetObject"]) :
+          toset(statement.Action) == toset(["s3:PutObject"]) &&
+          (statement.Sid == "NodeKeeperHeadCreate" ? try(statement.Condition.StringEquals["s3:if-none-match"] == "*", false) :
+            try(statement.Condition.Null["s3:if-match"] == "false", false)))
+        if contains(["FollowerKeeperHeadsAndHints", "NodeKeeperHeadCreate", "NodeKeeperHeadSwap"], statement.Sid)
+      ]) &&
+      length(aws_s3_bucket_policy.registers.policy) <= 20480
     )
-    error_message = "The final home bucket policy grants only conditional node writes over each matching caller and target group."
+    error_message = "The bucket grants account-scoped pool roles access to the cell's domain with constant-size statements and conditional writes."
   }
 }
 

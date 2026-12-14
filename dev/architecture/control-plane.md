@@ -735,14 +735,13 @@ No publisher arms a family resolution due.
 ## Deployment roots
 
 A cell deploys as one cell root and one root per pool (round 28 G2): `aws/terraform/rtdb-cell` holds the shared identity (cell CA and issuance function), the registers bucket and its control role, the storage domain, the keepers (Logkeeper's `logkeeper-cluster`, composed and placed by zone) and the edge; each pool is its own `aws/terraform/rtdb-pool` root, applied by Control over the cell root's `pool_contract` output.
-The cell root publishes the `node_pools` map from create-only `PoolDomain` records in its pool contract (Logkeeper R88 §2).
-Before starting a pool, the home control role records its binding with `rtdb bind-pool-domain`.
-`rtdb pool-domains` reads the binding of each deployed pool to render the next policy input and refuses a missing or invalid binding.
-General cell-wide grants keep wildcard pool prefixes and the role pattern `rtdb.<cell>.*.node`.
-Nodes and followers can read every pool's head and the cell's keeper hints.
-A node's create grant uses its own head prefix with `If-None-Match: *`.
-Its swap grant uses `If-Match` on the head prefixes for its own storage domain.
-The home bucket policy renders one member swap grant per storage domain, matching the authenticated node role's pool and the target head prefix using the same domain group.
+Before starting a pool, the home control role records its create-only `PoolDomain` binding with `rtdb bind-pool-domain`.
+The issuer reads the binding on each issuance or renewal and requires the cell's configured storage domain.
+Both Terraform roots render head and annex access from that one domain.
+The home bucket matches a member task role to its pool tag, account, organization and cell OU.
+Nodes and followers can read the heads and annexes in the cell's storage domain and the cell's keeper hints.
+A node's head and annex grants require `If-None-Match: *` for creation or `If-Match` for replacement.
+Changing the pool set leaves the cell policy and existing pool role policies unchanged.
 `rtdb_deploy::iam::Root` renders the home register bucket's member grants and the pool roles from the same register declarations.
 Its concrete and Terraform renderers share the storage owners' register prefix, scope, class and family parts.
 The deployment compiler chooses the action and reach, including which statements name an exact register or list operand and which cover descendants.

@@ -85,8 +85,8 @@ value KeyGeneration {
 -- The home issuer reads the account admission register in the physical register space and cannot write it.
 -- Only the home Control role can conditionally write a member account record, and closure records cannot be deleted.
 -- Only home administers the domain KMS key.
--- Nodes read, create if absent and replace if the tag matches under head/<registered-domain>/*.
--- Member bucket grants bind the caller pool tag to that same domain.
+-- Nodes read, create if absent and replace if the tag matches under head/<cell-domain>/* and head-annex/<cell-domain>/*.
+-- Member bucket grants bind the caller's role and pool tag to the owning account and cover the single storage domain of the cell.
 -- The fence-recovery grants for the cell Control role list at the physical Logkeeper census prefix `head/` and read objects under it.
 -- A typed register family's grant class determines its cell, pool or domain scope.
 -- Managed AWS object resources and typed listing conditions project the same register namespace used by the mounted storage port.
@@ -95,7 +95,7 @@ value KeyGeneration {
 -- Activation of the typed fork staging namespace requires stopping old workers and accounting for all attempts in the previous namespace.
 -- A typed register permits tagged replacement and deletion only when its write discipline authorizes that operation.
 -- Register inventories forward provider continuation tokens and refuse an empty or non-advancing continuation.
--- An externally configured storage root qualifies that register prefix without moving Logkeeper's bucket-root objects.
+-- Cloud deployments mount registers and Logkeeper media at their respective bucket-root namespaces.
 
 entity UnitStore {
     -- Owns sealed unit publication (Frames and Record AEAD) and conditional register CAS.

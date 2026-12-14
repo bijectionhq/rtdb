@@ -6,11 +6,11 @@
 # Terraform writes no statement of its own: `rtdb-deploy` renders the cell root's statements (ingress, control, the
 # control role's break-glass statement and the bucket policy) into `registers-policy.generated.json.tftpl`
 # (`rtdb iam-policy cell`), and `cargo test -p rtdb-deploy` fails when the checked-in template differs from the
-# rendering. The member head grants are rendered once per storage domain from the PoolDomain map.
+# rendering. The member head grants use the cell's one storage domain.
 # A pool's own role statements are the pool root's (rtdb-pool, `rtdb iam-policy pool`).
 
 locals {
-  registers_arn = aws_s3_bucket.registers.arn
+  registers_arn             = aws_s3_bucket.registers.arn
   registers_policy_document = "${path.module}/registers-policy.generated.json.tftpl"
   registers_facts = {
     registers    = local.registers_arn
@@ -27,7 +27,7 @@ locals {
     var.allow_domain_rebind ? local.registers_policy.control_break_glass : [],
   )
   member_register_grants = {
-    node = concat(local.registers_policy.member_node, local.member_heads.node, [
+    node = concat(local.registers_policy.member_node, [
       {
         Sid      = "ReadReservedForkReceipts"
         Effect   = "Allow"
@@ -43,22 +43,7 @@ locals {
       },
     ])
     worker   = local.registers_policy.member_worker
-    follower = concat(local.registers_policy.member_follower, local.member_heads.follower)
-  }
-  pools_by_domain = { for pool, domain in var.node_pools : domain => pool... }
-  member_heads = {
-    for role in ["node", "follower"] : role => flatten([
-      for domain, pools in local.pools_by_domain : [
-        for statement in jsondecode(templatefile(local.registers_policy_document,
-          merge(local.registers_facts, { domain = domain })
-        ))["member_${role}_heads"] : merge(statement, {
-          Sid       = "${statement.Sid}${index(keys(local.pools_by_domain), domain)}"
-          Condition = merge(try(statement.Condition, {}), {
-            StringEquals = merge(try(statement.Condition.StringEquals, {}), { "aws:PrincipalTag/rtdb_pool" = pools })
-          })
-        })
-      ]
-    ])
+    follower = local.registers_policy.member_follower
   }
   member_register_policy = flatten([
     for role, statements in local.member_register_grants : [

@@ -20,20 +20,6 @@ variable "cell" {
   }
 }
 
-variable "node_pools" {
-  description = "Pool-to-domain map emitted by rtdb pool-domains from the deployed pools' create-only PoolDomain records."
-  type        = map(string)
-  default     = {}
-  nullable    = false
-  validation {
-    condition = alltrue([for pool, domain in var.node_pools :
-      can(regex("^[a-z0-9-]{1,63}$", pool)) && !contains(["control", "ingress", "keepers"], pool) &&
-      can(regex("^[a-z0-9-]{1,63}$", domain))
-    ])
-    error_message = "Use data-pool and storage-domain names of 1–63 lowercase letters, digits or hyphens."
-  }
-}
-
 variable "image" {
   description = "Immutable Linux ARM64 `rtdb` image reference, built with the `aws` feature, that the ingress runs. The release manifest names it."
   type        = string
