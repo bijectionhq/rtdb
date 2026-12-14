@@ -98,7 +98,8 @@ pub struct FlushedDocs {
 
 impl FlushedDocs {
     pub async fn without_the_later_file() -> Self {
-        let store = memory_store();
+        let media = rtdb_unit_store::memory::MemoryUnits::new();
+        let store = Arc::clone(media.writer());
         let memory = MemoryBudget::new(1 << 22);
         let key = |tx: i64| TransactionKey { tx_id: TxId(tx), system_time: Timestamp(tx * 10) };
         let put = |tx: i64| {
@@ -127,7 +128,7 @@ impl FlushedDocs {
         for (at, record) in (7..).zip(later) {
             catalog = catalog.step(Version(at), &CatalogEvent::Publish(record)).unwrap();
         }
-        store.delete(&ObjectKey::new(published_object_key(data).unwrap()).unwrap()).await.unwrap();
+        media.retire(&ObjectKey::new(published_object_key(data).unwrap()).unwrap()).await.unwrap();
         let meta = DbHead::genesis([1; 16]).advance(Cut { basis: Basis::new([1; 16], 9), system_time: Timestamp(90) }).unwrap();
         let head = HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(key(6)), TrieConfig::default()), rtdb_keys::memory::lineage_keys()).unwrap();
         Self { head, storage: Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic())).into() }
