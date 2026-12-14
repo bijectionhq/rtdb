@@ -930,10 +930,10 @@ async fn bearer_cookie_disagreement_and_replayed_different_basic_header_are_reje
     assert_eq!(integer(&first.query("SELECT 42::bigint AS n").await[0], 0, 0), 42); running.stop().await;
 }
 
-fn assert_initial_sql_diagnostic(error: &Status, diagnostic: &str) {
+fn assert_sql_diagnostic(error: &Status, span: std::ops::Range<usize>, token: &str) {
     assert_eq!(error.code(), tonic::Code::InvalidArgument);
-    let prefix = format!("Errors parsing SQL statement:\n  - line 1:0 {diagnostic} expecting ");
-    assert!(error.message().starts_with(&prefix), "{}", error.message());
+    let message = format!("Errors parsing SQL statement:\n  - Syntax error at byte {}..{}: expected SELECT, FROM, VALUES, RECORDS, or parenthesized query, found '{token}'", span.start, span.end);
+    assert_eq!(error.message(), message);
     let detail = rtdb_wire::grpc::decode_status_anomaly(error).unwrap();
     assert_eq!(detail.kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
     assert_eq!(detail.code, detail.kind.code(), "no code name crosses the wire");
@@ -946,14 +946,14 @@ async fn initial_statement_reports_use_direct_parser_anomaly_metadata_on_remote_
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     for (sql, diagnostic) in [
-        ("SELEC 1", "mismatched input 'SELEC'"),
-        ("extra SELECT 1", "extraneous input 'extra'"),
+        ("SELEC 1", "SELEC"),
+        ("extra SELECT 1", "extra"),
     ] {
         let command = CommandStatementQuery { query: sql.into(), transaction_id: None };
         let descriptor = FlightDescriptor::new_cmd(command.as_any().encode_to_vec());
         let request = client.request(descriptor);
         let error = client.client.get_flight_info(request).await.unwrap_err();
-        assert_initial_sql_diagnostic(&error, diagnostic);
+        assert_sql_diagnostic(&error, 0..diagnostic.len(), diagnostic);
     }
     assert_eq!(integer(&client.query("SELECT 42::bigint AS answer").await[0], 0, 0), 42);
     running.stop().await;
@@ -964,17 +964,17 @@ async fn schema_and_prepare_report_direct_parser_errors_and_keep_the_flight_sess
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     for (sql, diagnostic) in [
-        ("SELEC 1", "mismatched input 'SELEC'"),
-        ("extra SELECT 1", "extraneous input 'extra'"),
+        ("SELEC 1", "SELEC"),
+        ("extra SELECT 1", "extra"),
     ] {
         let command = CommandStatementQuery { query: sql.into(), transaction_id: None };
         let request = client.request(FlightDescriptor::new_cmd(command.as_any().encode_to_vec()));
         let error = client.client.get_schema(request).await.unwrap_err();
-        assert_initial_sql_diagnostic(&error, diagnostic);
+        assert_sql_diagnostic(&error, 0..diagnostic.len(), diagnostic);
 
         let request = ActionCreatePreparedStatementRequest { query: sql.into(), transaction_id: None };
         let error = client.action("CreatePreparedStatement", request.as_any().encode_to_vec().into()).await.unwrap_err();
-        assert_initial_sql_diagnostic(&error, diagnostic);
+        assert_sql_diagnostic(&error, 0..diagnostic.len(), diagnostic);
     }
 
     let sql = "SELECT 42::bigint AS answer";
@@ -992,15 +992,15 @@ async fn uploaded_statement_errors_keep_direct_diagnostics_and_allow_the_next_up
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     for (sql, diagnostic) in [
-        ("SELEC 1", "mismatched input 'SELEC'"),
-        ("extra SELECT 1", "extraneous input 'extra'"),
+        ("SELEC 1", "SELEC"),
+        ("extra SELECT 1", "extra"),
     ] {
         let command = CommandStatementUpdate { query: sql.into(), transaction_id: None };
         let descriptor = FlightDescriptor::new_cmd(command.as_any().encode_to_vec());
         let data = arrow_flight::FlightData { flight_descriptor: Some(descriptor), ..Default::default() };
         let request = client.request(futures::stream::iter([data]));
         let error = client.client.do_put(request).await.unwrap_err();
-        assert_initial_sql_diagnostic(&error, diagnostic);
+        assert_sql_diagnostic(&error, 0..diagnostic.len(), diagnostic);
     }
     client.update("INSERT INTO docs (_id,n) VALUES (1,42)", None).await;
     assert_eq!(integer(&client.query("SELECT n FROM docs WHERE _id = 1").await[0], 0, 0), 42);
@@ -1014,11 +1014,7 @@ async fn get_schema_reports_a_later_statement_under_the_direct_grammar() {
     let command = CommandStatementQuery { query: "SELECT 1; SELEC 1".into(), transaction_id: None };
     let request = client.request(FlightDescriptor::new_cmd(command.as_any().encode_to_vec()));
     let error = client.client.get_schema(request).await.unwrap_err();
-    assert_eq!(error.code(), tonic::Code::InvalidArgument);
-    assert_eq!(error.message(), "Errors parsing SQL statement:\n  - line 1:10 mismatched input 'SELEC' expecting <EOF>");
-    let detail = rtdb_wire::grpc::decode_status_anomaly(&error).unwrap();
-    assert_eq!((detail.kind.clone(), detail.message.as_deref()), (rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid), Some(error.message())));
-    assert!(detail.context.is_empty());
+    assert_sql_diagnostic(&error, 10..15, "SELEC");
     running.stop().await;
 }
 
