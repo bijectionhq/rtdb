@@ -3163,6 +3163,7 @@ async fn an_exact_adapter_read_proves_a_cold_restore_marker() {
 async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_drop() {
     use rtdb_database::feeds::AdapterReadEvidence::Exact;
     use rtdb_typed::submit::Evidence;
+    use rtdb_value::coord::Version;
 
     let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
