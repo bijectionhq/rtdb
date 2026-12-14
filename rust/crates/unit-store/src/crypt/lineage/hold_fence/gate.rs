@@ -9,7 +9,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use tokio::sync::{OwnedRwLockReadGuard, RwLock, watch};
-use tokio::time::Instant;
+use rtdb_effects::{Monotonic, Tick};
+use rtdb_value::error::Retry;
+
+use crate::passthrough::CasBackoff;
 
 use super::*;
 use logkeeper_contract::Lsn as KeeperLsn;
@@ -55,7 +58,7 @@ struct GateState {
     /// Removed publications keep every unit gated until the issuer's refreshed mark reaches theirs (H.19 U5).
     draining: BTreeMap<Uuid, u64>,
     masks: BTreeMap<Uuid, AncestorMask>,
-    read_at: Option<Instant>,
+    read_at: Option<Tick>,
     lease: Option<(HoldLease, Tag)>,
 }
 
@@ -86,7 +89,8 @@ pub struct HoldGate {
     settled: watch::Sender<KeeperLsn>,
     recovery_due: watch::Sender<bool>,
     sent_through: Arc<AtomicU64>,
-    last_gated: Arc<std::sync::Mutex<Instant>>,
+    last_gated: Arc<std::sync::Mutex<Tick>>,
+    monotonic: Arc<dyn Monotonic>,
 }
 
 pub enum GateCheck {
@@ -98,7 +102,8 @@ pub enum GateCheck {
 /// `sent_through` to the group's last reserved LSN before the read guard is released (H.19 U1).
 pub struct GateTicket {
     sent_through: Arc<AtomicU64>,
-    last_gated: Arc<std::sync::Mutex<Instant>>,
+    last_gated: Arc<std::sync::Mutex<Tick>>,
+    monotonic: Arc<dyn Monotonic>,
     last: Option<KeeperLsn>,
     _state: OwnedRwLockReadGuard<GateState>,
 }
@@ -114,7 +119,7 @@ impl Drop for GateTicket {
     fn drop(&mut self) {
         if let Some(last) = self.last {
             self.sent_through.fetch_max(last.0, Ordering::AcqRel);
-            *self.last_gated.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Instant::now();
+            *self.last_gated.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = self.monotonic.now();
         }
     }
 }
@@ -124,7 +129,7 @@ impl HoldGate {
     #[allow(clippy::too_many_arguments)]
     pub fn descendant(
         store: Arc<UnitStore>, family: Uuid, member: Uuid, ancestors: Vec<Uuid>, stream: Uuid, epoch: u64, head: KeeperLsn,
-        interval: Duration, marks: Arc<dyn HoldMarks>,
+        interval: Duration, marks: Arc<dyn HoldMarks>, monotonic: Arc<dyn Monotonic>,
     ) -> Option<Arc<Self>> {
         (member != family && !ancestors.is_empty()).then(|| Arc::new(Self {
             store, family, ancestors, stream, epoch, interval, marks,
@@ -134,7 +139,8 @@ impl HoldGate {
             settled: watch::channel(head).0,
             recovery_due: watch::channel(false).0,
             sent_through: Arc::new(AtomicU64::new(head.0)),
-            last_gated: Arc::new(std::sync::Mutex::new(Instant::now())),
+            last_gated: Arc::new(std::sync::Mutex::new(monotonic.now())),
+            monotonic,
         }))
     }
 
@@ -145,7 +151,7 @@ impl HoldGate {
     }
 
     /// When the open lease may end: once its sent extent has settled and the stream sent no gated frame for L.
-    pub async fn idle_deadline(&self) -> Option<Instant> {
+    pub async fn idle_deadline(&self) -> Option<Tick> {
         let state = self.state.read().await;
         let (lease, _) = state.lease.as_ref()?;
         if matches!(lease.state, HoldLeaseState::Ended { .. }) || self.has_unsettled_tail() {
@@ -170,6 +176,7 @@ impl HoldGate {
         &self, frames: &GatedFrames, mark_read: impl Fn(usize, Uuid) -> Option<u64>, last: KeeperLsn,
     ) -> Result<GateCheck> {
         if frames.is_exempt() { return Ok(GateCheck::Exempt); }
+        let mut backoff = CasBackoff::new();
         loop {
             let state = Arc::clone(&self.state).read_owned().await;
             if self.current(&state) {
@@ -178,6 +185,7 @@ impl HoldGate {
                 return Ok(GateCheck::Admitted(GateTicket {
                     sent_through: Arc::clone(&self.sent_through),
                     last_gated: Arc::clone(&self.last_gated),
+                    monotonic: Arc::clone(&self.monotonic),
                     last: Some(last),
                     _state: state,
                 }));
@@ -185,7 +193,8 @@ impl HoldGate {
             drop(state);
             // A renewal never waits on a send: every ticket is released once its group is handed to the keeper
             // (H.15.1, H.19 U1). H.15.10: a renewal that fails refuses gated sends `Busy` until one succeeds.
-            self.renew().await.map_err(|_| fenced())?;
+            backoff.wait_on(self.monotonic.as_ref()).await;
+            self.renew().await.map_err(gate_error)?;
         }
     }
 
@@ -207,7 +216,7 @@ impl HoldGate {
     }
 
     fn current(&self, state: &GateState) -> bool {
-        state.read_at.is_some_and(|read_at| read_at.elapsed() < self.interval)
+        state.read_at.is_some_and(|read_at| self.monotonic.now() - read_at < self.interval)
             && state.lease.as_ref().is_some_and(|(lease, _)| matches!(lease.state, HoldLeaseState::Open { .. }))
     }
 
@@ -313,7 +322,7 @@ impl HoldGate {
         state.view = view;
         state.masks = masks;
         state.draining = draining;
-        state.read_at = Some(Instant::now());
+        state.read_at = Some(self.monotonic.now());
         Ok(())
     }
 
@@ -322,7 +331,9 @@ impl HoldGate {
     async fn open_lease(&self, state: &mut GateState) -> Result<()> {
         let opening = |seq| HoldLease { epoch: self.epoch, seq, state: HoldLeaseState::Opening { sent_through: Lsn(self.sent_through().0) } };
         let mut previous = state.lease.take();
+        let mut backoff = CasBackoff::new();
         loop {
+            backoff.wait_on(self.monotonic.as_ref()).await;
             if previous.is_none() {
                 previous = HoldLease::read(&self.store, self.family, self.stream).await?;
             }
@@ -343,7 +354,8 @@ impl HoldGate {
     /// with an unknown tail stays open until recovery settles it (H.19 U8), so an `Ended` lease is final.
     pub async fn end_idle(&self) -> Result<()> {
         let mut state = self.state.write().await;
-        if self.last_gated.lock().unwrap_or_else(std::sync::PoisonError::into_inner).elapsed() < self.interval {
+        let last_gated = *self.last_gated.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if self.monotonic.now() - last_gated < self.interval {
             return Ok(());
         }
         let Some((lease, tag)) = &state.lease else { return Ok(()); };
@@ -363,4 +375,30 @@ impl HoldGate {
     }
 
 
+}
+
+
+fn gate_error(error: Anomaly) -> Anomaly {
+    match error.retry() {
+        Retry::Later | Retry::Now => fenced(),
+        Retry::Never | Retry::ResolveFirst => error,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn renewal_preserves_definite_refusals() {
+        let unsupported = Anomaly::from_code(crate::errors::LINEAGE_MANIFEST_FORMAT, "unknown format");
+        let denied = Anomaly::from_code(rtdb_blob::error::PERMISSION_DENIED, "permission denied");
+        let corrupt = malformed();
+        for error in [unsupported, denied, corrupt] {
+            let code = error.code;
+            assert_eq!(gate_error(error).code, code);
+        }
+        let busy = Anomaly::from_code(rtdb_store::errors::CONTENDED, "lost the tag");
+        assert_eq!(gate_error(busy).code, fenced().code);
+    }
 }

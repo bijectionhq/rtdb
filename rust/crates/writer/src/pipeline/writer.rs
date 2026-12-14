@@ -1112,7 +1112,7 @@ impl Writer {
                         }
                         continue;
                     }
-                    () = async { tokio::time::sleep_until(hold_idle.expect("armed hold lease")).await }, if hold_idle.is_some() => {
+                    () = async { monotonic.sleep_until(hold_idle.expect("armed hold lease")).await }, if hold_idle.is_some() => {
                         if let Err(error) = hold_gate.as_ref().expect("armed hold gate").end_idle().await {
                             tracing::warn!(code = %error.code, "Could not end the idle family hold lease");
                             tokio::time::sleep(database.options.hold_lease).await;

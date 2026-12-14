@@ -105,7 +105,7 @@ impl WriterCore {
         descendant_hold_gate(
             Arc::clone(&self.store), self.options.domain.clone(), self.options.masking_marks.clone(),
             self.options.erase_ledger_bytes, self.family_lineage(), self.options.database, ancestors, stream, epoch, head,
-            self.options.hold_lease,
+            self.options.hold_lease, self.monotonic(),
         )
     }
 
@@ -594,9 +594,10 @@ impl HoldMarks for AncestorLedgers {
 pub fn descendant_hold_gate(
     store: Arc<UnitStore>, domain: String, marks: Option<MaskingMarks>, limit: u64, family: Uuid, member: Uuid,
     ancestors: Vec<Uuid>, stream: Uuid, epoch: u64, head: Lsn, interval: Duration,
+    monotonic: Arc<dyn rtdb_effects::Monotonic>,
 ) -> Option<Arc<HoldGate>> {
     let ledgers = Arc::new(AncestorLedgers { store: Arc::clone(&store), domain, marks, limit });
-    HoldGate::descendant(store, family, member, ancestors, stream, epoch, head, interval, ledgers)
+    HoldGate::descendant(store, family, member, ancestors, stream, epoch, head, interval, ledgers, monotonic)
 }
 
 /// `HOLD_ARM_WAIT` = 2·L + X8 (H.15.11).

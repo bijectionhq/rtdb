@@ -304,7 +304,7 @@ impl UnitStore {
     /// `key`'s plaintext from the cache, while the lease of the keyring that opened it runs.
     fn cached(&self, key: &ObjectKey, expected: Option<ExpectedDigest<'_>>) -> Option<Bytes> {
         let cache = self.plaintext.as_ref().filter(|_| KeyFamily::of(key).is_ok_and(KeyFamily::cacheable))?;
-        cache.get(key, self.keys.now(), expected, self.lineage)
+        cache.get(key, || self.keys.now(), expected, self.lineage)
     }
 
     /// Keeps `key`'s verified plaintext for the lease of the keyring that opened it, and returns it.

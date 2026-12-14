@@ -28,7 +28,7 @@ async fn end_idle_hold(writer: &WriterCore) {
     let gate = writer.write_state.writer.as_ref().unwrap().hold_gate.as_ref().unwrap();
     assert!(!gate.has_unsettled_tail());
     if let Some(deadline) = gate.idle_deadline().await {
-        tokio::time::sleep_until(deadline).await;
+        writer.monotonic().sleep_until(deadline).await;
         gate.end_idle().await.unwrap();
     }
 }

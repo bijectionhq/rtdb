@@ -194,7 +194,9 @@ impl<'a> Archive<'a> {
     }
 
     async fn index(&self, pack: Entry) -> Result<()> {
+        let mut backoff = crate::passthrough::CasBackoff::new();
         loop {
+            backoff.wait().await;
             let (mut manifest, tag) = self.manifest().await?;
             let range = pack.range;
             if range.last <= manifest.retired_through { return Ok(()); }
@@ -224,7 +226,9 @@ impl<'a> Archive<'a> {
 
     pub async fn forget_deleted(&self, deleted: &BTreeSet<&ObjectKey>) -> Result<()> {
         if deleted.is_empty() { return Ok(()); }
+        let mut backoff = crate::passthrough::CasBackoff::new();
         loop {
+            backoff.wait().await;
             let (mut manifest, tag) = self.manifest().await?;
             let mut count = 0;
             for pack in &manifest.packs {

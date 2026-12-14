@@ -184,7 +184,9 @@ impl SlotRecord {
     ) -> Result<(T, Self)> {
         let key = slot_key(family)?;
         let mut budget = DEFAULT_CAS_BUDGET;
+        let mut backoff = crate::passthrough::CasBackoff::new();
         loop {
+            backoff.wait().await;
             let read = read_hold_record::<Self>(store, &key, SLOT_FORMAT, "A family fence slot").await?;
             let (mut slot, tag) = match read {
                 Some((slot, tag)) => (slot, Some(tag)),

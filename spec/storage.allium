@@ -140,6 +140,9 @@ entity PublicationReceipt {
 -- RTDB owns publication keyrings, page leaves, fork-family lineage secrets and custody group keys.
 -- When the last member's lineage and leases have been removed, destroying the family lineage secret retires the empty hold-fence slot under its observed tag.
 -- A hold instance, queued waiter or remaining lease prevents family fence retirement.
+-- The descendant gate measures lease age and idle expiry on its injected monotonic clock.
+-- Definite renewal refusals retain their typed kind, and retryable renewal failures fence the append.
+-- A family or collection register CAS retry waits with bounded jitter before rereading.
 -- A fresh keyring lease starts before the key home read and admits the reply only before the lease ends.
 -- The shared two-bucket key home settles revisions and tombstones; Logkeeper owns its segment keys.
 -- Companion key destruction uses conditional tombstone writes on the same AWS object port and retries from fresh evidence after contention.
@@ -231,6 +234,8 @@ entity PublicationReceipt {
 -- The native completed stream requires EOS at the exact end.
 -- A later value decode refusal keeps the autocommitted page prefix and fails an explicit transaction, whose staged writes cannot commit.
 -- Opaque byte streams use fixed pages.
+-- Each locked plaintext cache allocation owns its pages and memory charge until the last reader releases it.
+-- A spill read authenticates into zeroized, charged memory and rechecks the original lease and cache revocation before delivery.
 -- A unit rejects column ordinals that cannot be represented distinctly in its chunk table.
 -- Fresh unit metadata bypasses all read tiers.
 -- A family directory inventory visits only that family's provider space.

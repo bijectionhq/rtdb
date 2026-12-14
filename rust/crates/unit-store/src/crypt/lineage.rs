@@ -155,7 +155,9 @@ impl Manifest {
 
     async fn remove(&self, store: &UnitStore) -> Result<()> {
         let key = self.key()?;
+        let mut backoff = crate::passthrough::CasBackoff::new();
         loop {
+            backoff.wait().await;
             let observed = self.read(store).await?;
             let Some(tag) = observed.tag.as_ref() else { return Ok(()) };
             let lineage = decode(observed.bytes.as_ref())?;
@@ -580,7 +582,9 @@ pub async fn forget_child(store: &UnitStore, parent: Uuid, child: Uuid) -> Resul
 
 async fn change_child(store: &UnitStore, parent: Uuid, child: Uuid, change: ChildChange) -> Result<()> {
     let register = manifest(parent);
+    let mut backoff = crate::passthrough::CasBackoff::new();
     loop {
+        backoff.wait().await;
         let observed = register.read(store).await?;
         let mut current = decode(observed.bytes.as_ref())?;
         if current.is_placed_tombstone() {
@@ -627,7 +631,9 @@ async fn finish_child_edit(store: &UnitStore, parent: Uuid, pending: ChildEdit) 
     let entry = child_entry(parent, CHILDREN, child)?;
     let loss = child_entry(parent, LOSSES, child)?;
     let register = manifest(parent);
+    let mut backoff = crate::passthrough::CasBackoff::new();
     loop {
+        backoff.wait().await;
         let observed = register.read(store).await?;
         let mut current = decode(observed.bytes.as_ref())?;
         if current.child_edit != Some(pending) { return Ok(()); }
@@ -670,7 +676,9 @@ async fn delete_child_entries(store: &UnitStore, parent: Uuid, child: Uuid) -> R
 
 async fn edit(store: &UnitStore, database: Uuid, mut change: impl FnMut(&mut Lineage) -> Result<bool>) -> Result<()> {
     let manifest = manifest(database);
+    let mut backoff = crate::passthrough::CasBackoff::new();
     loop {
+        backoff.wait().await;
         let observed = manifest.read(store).await?;
         let mut lineage = decode(observed.bytes.as_ref())?;
         if !change(&mut lineage)? { return Ok(()); }

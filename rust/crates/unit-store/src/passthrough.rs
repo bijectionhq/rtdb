@@ -105,6 +105,41 @@ fn segment(name: &str) -> Result<&str> {
     Ok(name)
 }
 
+/// Delays retries after a conditional write loses. The first attempt has no delay.
+pub struct CasBackoff {
+    jitter: u64,
+    ceiling_ms: u64,
+}
+
+impl CasBackoff {
+    pub fn new() -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Self { jitter: NEXT.fetch_add(1, Ordering::Relaxed), ceiling_ms: 0 }
+    }
+
+    pub async fn wait(&mut self) {
+        self.wait_on(&rtdb_effects::system::SystemEffects::new()).await;
+    }
+
+    pub async fn wait_on(&mut self, clock: &dyn rtdb_effects::Monotonic) {
+        let ceiling = self.ceiling_ms;
+        self.ceiling_ms = (ceiling * 2).clamp(2, 64);
+        if ceiling == 0 { return; }
+        self.jitter = self.jitter.wrapping_add(0x9e3779b97f4a7c15);
+        let mut sample = self.jitter;
+        sample = (sample ^ (sample >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+        sample = (sample ^ (sample >> 27)).wrapping_mul(0x94d049bb133111eb);
+        sample ^= sample >> 31;
+        let half = ceiling / 2;
+        clock.sleep(std::time::Duration::from_millis(half + sample % (half + 1))).await;
+    }
+}
+
+impl Default for CasBackoff {
+    fn default() -> Self { Self::new() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
