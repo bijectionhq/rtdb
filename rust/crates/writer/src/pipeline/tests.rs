@@ -3065,8 +3065,12 @@ async fn settled_disposal(cell: &Cell, db: Uuid) -> rtdb_reclaim_ledger::collect
     let log = cell.logs.observer(db);
     let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
     let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(db));
-    reclamation.collect_disposed(&log).await.unwrap();
-    let receipt = records.disposal_settled(db).await.unwrap().expect("the disposal has published its receipt");
+    let progress = reclamation.collect_disposed(&log).await.unwrap();
+    let Some(receipt) = records.disposal_settled(db).await.unwrap() else {
+        let retirements = records.segment_retirements(db).await.unwrap();
+        let tombstones = records.tombstones(db).await.unwrap();
+        panic!("disposal of {db} has no receipt after {progress:?}; tombstones {tombstones:?}; retired segments {retirements:?}");
+    };
     cell.reach(receipt.lease_deadline.as_micros());
     let progress = Reclamation::over(&cell.passes, cell.keeper_time(db)).collect_disposed(&log).await.unwrap();
     assert_eq!(progress, DisposalProgress::Gone(receipt));
@@ -3097,8 +3101,10 @@ async fn a_disposed_parents_birth_record_stays_while_its_fork_child_lives_and_go
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     child.apply_transaction(&put(2, 2, "child")).await.unwrap();
-    child.flush_writer().park().await.unwrap();
-    drop(parent);
+    let parked = child.seat_lifecycle().park_cold().await.unwrap();
+    child.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let parked = parent.seat_lifecycle().park_cold().await.unwrap();
+    parent.seat_lifecycle().seal_parked(parked).await.unwrap();
     let births = |cell: &Cell| {
         let store = cell.store.clone();
         async move { store.list(Some(&rtdb_blob::key::ObjectKey::new("family").unwrap())).await.unwrap().len() }
@@ -3147,8 +3153,11 @@ async fn the_family_lineage_secret_is_destroyed_with_its_last_member_and_never_c
     let (at, root) = parent.forks().retained_root(None).await.unwrap();
     parent.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
-    cell.writer(CHILD, 1).await.flush_writer().park().await.unwrap();
-    drop(parent);
+    let mut child = cell.writer(CHILD, 1).await;
+    let parked = child.seat_lifecycle().park_cold().await.unwrap();
+    child.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let parked = parent.seat_lifecycle().park_cold().await.unwrap();
+    parent.seat_lifecycle().seal_parked(parked).await.unwrap();
     let secret = || cell.passes.families().of(*CHILD.as_bytes());
     secret().lineage_secret().await.expect("a live family has its secret");
 
