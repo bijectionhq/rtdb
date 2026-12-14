@@ -11,6 +11,7 @@ use rtdb_format::derived::OwnerView;
 use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
+use rtdb_unit_store::keyrings::PublicationKeys;
 use {rtdb_budget::memory::MemoryBudget, rtdb_keys::names::UnitSeal, rtdb_value::{error::Result, id::TableRef}};
 use uuid::Uuid;
 
@@ -79,6 +80,7 @@ pub(super) enum Read {
 /// Where a [`ContentAudit`] records the objects it read clean.
 pub(super) struct AuditRecord<'a> {
     pub(super) store: Arc<UnitStore>,
+    pub(super) keys: &'a PublicationKeys,
     pub(super) domain: &'a str,
     pub(super) issuer: Uuid,
     pub(super) position: u64,
@@ -93,6 +95,8 @@ pub(super) struct ContentAudit<'a> {
     memory: Arc<MemoryBudget>,
     /// Each object read clean, by [`audited_name`]: by an earlier pass, or by this one.
     clean: BTreeSet<String>,
+    /// Clean verdicts read since the last checkpoint.
+    pending: BTreeSet<String>,
     /// Each object this pass found holding a subject, so that it is read once.
     held: BTreeSet<String>,
     record: Option<AuditRecord<'a>>,
@@ -114,18 +118,28 @@ impl<'a> ContentAudit<'a> {
         admitted
     }
 
-    async fn settle(&mut self, name: String, holds: bool, pages: usize) -> Result<Read> {
+    fn settle(&mut self, name: String, holds: bool, pages: usize) -> Read {
         self.remaining = self.remaining.saturating_sub(pages.max(1));
         if holds {
             self.held.insert(name);
-            return Ok(Read::Holds);
+            return Read::Holds;
         }
-        if let Some(record) = &self.record {
-            EraseProgressRecords::new(record.store.as_ref(), record.domain)
-                .write(record.issuer, record.position, &EraseProgress::Audited { object: name.clone() }).await?;
+        self.pending.insert(name);
+        Read::Clean
+    }
+
+    /// Publishes one sealed batch for this phase's clean reads so the next pass can resume from them.
+    pub(super) async fn checkpoint(&mut self) -> Result<()> {
+        let Some(record) = &self.record else { return Ok(()) };
+        if self.pending.is_empty() { return Ok(()) }
+        let batch = EraseProgress::AuditedBatch { objects: std::mem::take(&mut self.pending) };
+        EraseProgressRecords::new(record.store.as_ref(), record.domain)
+            .write(record.issuer, record.position, &batch).await?;
+        record.keys.publish().await?;
+        if let EraseProgress::AuditedBatch { objects } = batch {
+            self.clean.extend(objects);
         }
-        self.clean.insert(name);
-        Ok(Read::Clean)
+        Ok(())
     }
 
     /// Forgets what the pass read before its keyring swap, the pages it cached included: a page that held a subject
@@ -136,7 +150,7 @@ impl<'a> ContentAudit<'a> {
     }
 
     fn known(&self, name: &str) -> Option<Read> {
-        if self.clean.contains(name) { return Some(Read::Clean) }
+        if self.clean.contains(name) || self.pending.contains(name) { return Some(Read::Clean) }
         self.held.contains(name).then_some(Read::Holds)
     }
 
@@ -159,12 +173,12 @@ impl<'a> ContentAudit<'a> {
         let held_pages = if held {
             let found = content.held_versions(self.closed_units).await?;
             if !found.versions.is_empty() {
-                return self.settle(name, true, found.pages).await;
+                return Ok(self.settle(name, true, found.pages));
             }
             found.pages
         } else { 0 };
         let found = content.audit(&erased).await?;
-        self.settle(name, !found.holding.is_empty(), held_pages + found.read + found.sealed_off).await
+        Ok(self.settle(name, !found.holding.is_empty(), held_pages + found.read + found.sealed_off))
     }
 
     /// Whether an index section beside `file`, read through `store`, holds an entry or a retraction naming a version of a
@@ -190,7 +204,7 @@ impl<'a> ContentAudit<'a> {
                     let holds = section.entries().iter().any(|entry| {
                         erased.slot(table, rtdb_value::id::Iid(entry.version.iid), rtdb_value::timestamp::Timestamp(entry.version.system_from), entry.version.version, entry.version.ordinal).is_some()
                     });
-                    self.settle(name, holds, 1).await?
+                    self.settle(name, holds, 1)
                 }
             };
             read = match (read, found) {
@@ -232,7 +246,8 @@ impl<'a> ErasureAudit<'a> {
     ) -> ContentAudit<'content> {
         ContentAudit {
             subjects, closed_units, buffers: self.storage.unshared_buffers(self.storage.options().buffer_bytes), memory: Arc::clone(&self.storage.options().memory),
-            clean, held: BTreeSet::new(), record, remaining: self.storage.options().erase_audit_pages, unfinished: false,
+            clean, pending: BTreeSet::new(), held: BTreeSet::new(), record,
+            remaining: self.storage.options().erase_audit_pages, unfinished: false,
         }
     }
 

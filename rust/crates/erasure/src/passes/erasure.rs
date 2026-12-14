@@ -659,12 +659,12 @@ impl Collector {
             *owed = Some(still_owed(&[settled, vec![(position, entry.erase_by)]].concat(), &positions[index + 1..]));
             let Some(closed_units) = entry.ordinary_purge_units() else { continue };
             let progress = crate::progress::EraseProgressRecords::new(self.storage.store().as_ref(), &domain);
-            let prior = progress.evidence(issuer, position).await?;
+            let mut prior = progress.evidence(issuer, position).await?;
             let family_mask_digest = erase_ledger::family_mask_digest(issuer, closed_units, &subjects);
             let audited_mask = prior.audited_masks.contains(&family_mask_digest);
             let covered = if audited_mask { prior.covered.clone() } else { BTreeMap::new() };
-            let clean = prior.audited.clone();
-            let record = AuditRecord { store: Arc::clone(&marking), domain: &domain, issuer, position };
+            let clean = std::mem::take(&mut prior.audited);
+            let record = AuditRecord { store: Arc::clone(&marking), keys: marks.as_ref(), domain: &domain, issuer, position };
             let mut content = auditor.content_audit(&subjects, closed_units, clean, Some(record));
             let erased = Erased { issuer, position, subjects: &subjects, closed_units };
             let intent = swap::PunctureIntent { marking: marking.as_ref(), marks: marks.as_ref(), domain: &domain, issuer, position };
@@ -686,7 +686,13 @@ impl Collector {
                 records.write(issuer, position, &claim).await?;
                 marks.publish().await?;
             }
-            let mut outcome = swap.rebuild(&erased, &family, writer_epoch, &members, &covered, entry.erase_by, &mut content, &intent).await?;
+            let mut outcome = match swap.rebuild(&erased, &family, writer_epoch, &members, &covered, entry.erase_by, &mut content, &intent).await {
+                Ok(outcome) => outcome,
+                Err(error) => {
+                    content.checkpoint().await?;
+                    return Err(error);
+                }
+            };
             if let Some(rewrite_due) = &self.rewrite_due {
                 let margin = i64::try_from(DEADLINE_MARGIN.as_micros()).unwrap_or(i64::MAX);
                 let due = Timestamp(entry.erase_by.0.saturating_sub(margin));
@@ -705,6 +711,7 @@ impl Collector {
                     .write(issuer, position, &swept).await?;
                 marks.publish().await?;
             }
+            content.checkpoint().await?;
             swap.judge_punctures(marking.as_ref(), &domain, issuer, position, entry.erase_by, &mut outcome).await?;
             if !self.settle_recovery(marking.as_ref(), &domain, issuer, position).await? {
                 tracing::error!(metric = "rtdb_erasure_recovery_behind", %issuer, position,
@@ -723,7 +730,9 @@ impl Collector {
             }
             if !outcome.reached.is_empty() {
                 content.after_swap(self.storage.unshared_buffers(self.storage.options().buffer_bytes));
-                let audit = auditor.audit_erased_content(&erased, &family, &mut content).await?;
+                let audit = auditor.audit_erased_content(&erased, &family, &mut content).await;
+                content.checkpoint().await?;
+                let audit = audit?;
                 if audit.failed() {
                     tracing::error!(metric = "rtdb_erasure_audit_failed", %issuer, position, ?audit,
                         "An erased iid is still reachable after its erase job's pass; the job runs again");

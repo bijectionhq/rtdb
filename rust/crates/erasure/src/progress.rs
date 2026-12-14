@@ -29,6 +29,8 @@ pub enum EraseProgress {
     Covered { db: [u8; 16], through: u64 },
     /// The audit pass read the object named by its SHA-256 digest `object` clean.
     Audited { object: String },
+    /// The audit pass read these digest-based object names clean.
+    AuditedBatch { objects: BTreeSet<String> },
     /// Punctures for this erase landed without a keeper witness to judge them.
     Landed { landing: String },
     /// A later pass's keeper witness judged the earlier unjudged landing `landing`.
@@ -209,6 +211,9 @@ fn unhex_32(text: &str, key: &ObjectKey) -> Result<[u8; 32]> {
     if text.len() != 64 {
         return Err(fault(format!("Erase-progress key {} has a malformed value digest", key.as_str())));
     }
+    if !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(fault(format!("Erase-progress key {} has a non-hex value digest", key.as_str())));
+    }
     let mut out = [0u8; 32];
     for (index, byte) in out.iter_mut().enumerate() {
         *byte = u8::from_str_radix(&text[2 * index..2 * index + 2], 16)
@@ -266,10 +271,8 @@ impl<'a> EraseProgressRecords<'a> {
     pub async fn write(&self, issuer: Uuid, position: u64, value: &EraseProgress) -> Result<()> {
         let (bytes, digest) = canonical_bytes(value)?;
         let key = self.record_key(issuer, position, &digest)?;
-        match erase_ledger::put_unit(self.store, key, Bytes::from(bytes)).await {
-            Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),
-            Err(error) => Err(error.into()),
-        }
+        erase_ledger::put_unit(self.store, key, Bytes::from(bytes)).await?;
+        Ok(())
     }
 
     /// Reads and verifies every progress record for `issuer`'s erase at `position`.
@@ -310,6 +313,7 @@ impl<'a> EraseProgressRecords<'a> {
                     *entry = (*entry).max(through);
                 }
                 EraseProgress::Audited { object } => { out.audited.insert(object); }
+                EraseProgress::AuditedBatch { objects } => { out.audited.extend(objects); }
                 EraseProgress::Landed { landing } => { out.landed.insert(landing); }
                 EraseProgress::Judged { landing } => { out.judged.insert(landing); }
                 EraseProgress::Swept { pass, patched, punctured, sketch_pages, index_sections } => {
@@ -342,35 +346,22 @@ impl<'a> EraseProgressRecords<'a> {
         Ok(out)
     }
 
-    /// Every object digest the audit of `(issuer, position)` read clean, built strictly from opened
-    /// and verified [`EraseProgress::Audited`] units.
+    /// Every object digest the audit of `(issuer, position)` read clean, from verified audit facts and batches.
     pub async fn audited(&self, issuer: Uuid, position: u64) -> Result<BTreeSet<String>> {
         let mut out = BTreeSet::new();
         for record in self.read_all(issuer, position).await? {
-            if let EraseProgress::Audited { object } = record {
-                out.insert(object);
+            match record {
+                EraseProgress::Audited { object } => { out.insert(object); }
+                EraseProgress::AuditedBatch { objects } => { out.extend(objects); }
+                _ => {}
             }
         }
         Ok(out)
     }
 
-    /// Direct point-read check whether `object_digest` has an opened, digest-verified
-    /// [`EraseProgress::Audited`] unit for `(issuer, position)`.
+    /// Whether verified audit progress for `(issuer, position)` records `object_digest` as clean.
     pub async fn is_audited(&self, issuer: Uuid, position: u64, object_digest: &str) -> Result<bool> {
-        let expected = EraseProgress::Audited { object: object_digest.to_owned() };
-        let (_, digest) = canonical_bytes(&expected)?;
-        let key = self.record_key(issuer, position, &digest)?;
-        match self.store.read_object(&key, ObjectRead::Whole).await {
-            Ok(bytes) => {
-                let decoded = verify_and_decode(&key, digest, &bytes)?;
-                if decoded != expected {
-                    return Err(fault(format!("Erase-progress unit {} decoded to an unexpected value", key.as_str())));
-                }
-                Ok(true)
-            }
-            Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(false),
-            Err(error) => Err(error.into()),
-        }
+        Ok(self.audited(issuer, position).await?.contains(object_digest))
     }
 
     /// The landings of punctures for `(issuer, position)` that no witness has judged yet, built
@@ -382,7 +373,7 @@ impl<'a> EraseProgressRecords<'a> {
             match record {
                 EraseProgress::Landed { landing } => { landed.insert(landing); }
                 EraseProgress::Judged { landing } => { judged.insert(landing); }
-                EraseProgress::Covered { .. } | EraseProgress::Audited { .. } | EraseProgress::Swept { .. }
+                EraseProgress::Covered { .. } | EraseProgress::Audited { .. } | EraseProgress::AuditedBatch { .. } | EraseProgress::Swept { .. }
                 | EraseProgress::Settled { .. } | EraseProgress::Keyring { .. } | EraseProgress::RecoveryInStep { .. }
                 | EraseProgress::RouterRetired(_)
                 | EraseProgress::RewriteClaimed { .. }
@@ -625,6 +616,77 @@ mod tests {
             .write(issuer, 7, &EraseProgress::RecoveryInStep { keyrings: evidence.keyrings_digest() }).await.unwrap();
         keys.publish().await.unwrap();
         assert!(reader.evidence(issuer, 7).await.unwrap().recovery_settled());
+    }
+
+    #[tokio::test]
+    async fn one_sealed_batch_replaces_per_object_audit_records_and_merges_with_older_facts() {
+        let (_raw, units) = sealed_store().await;
+        let issuer = Uuid::from_u128(8);
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
+        let writer = EraseProgressRecords::new(sealing.as_ref(), "test");
+        let objects: BTreeSet<_> = (0..64)
+            .map(|index| audited_name(&ObjectKey::new(format!("~objects/files/{index}")).unwrap()))
+            .collect();
+        let legacy = audited_name(&ObjectKey::new("~objects/legacy/0").unwrap());
+        for object in objects.iter().chain(std::iter::once(&legacy)) {
+            writer.write(issuer, 7, &EraseProgress::Audited { object: object.clone() }).await.unwrap();
+        }
+        let first = objects.first().unwrap();
+        for object in [first, &legacy] {
+            writer.write(issuer, 8, &EraseProgress::Audited { object: object.clone() }).await.unwrap();
+        }
+        let batch = EraseProgress::AuditedBatch { objects: objects.clone() };
+        writer.write(issuer, 8, &batch).await.unwrap();
+        keys.publish().await.unwrap();
+
+        let (retry_keys, retry_sealing) = sealing_handle(&units, issuer).await;
+        EraseProgressRecords::new(retry_sealing.as_ref(), "test").write(issuer, 8, &batch).await.unwrap();
+        retry_keys.publish().await.unwrap();
+
+        let reader = EraseProgressRecords::new(units.as_ref(), "test");
+        assert_eq!(reader.read_all(issuer, 7).await.unwrap().len(), 65);
+        let records = reader.read_all(issuer, 8).await.unwrap();
+        assert_eq!(records.len(), 3);
+        assert!(records.contains(&batch));
+        let expected = reader.audited(issuer, 7).await.unwrap();
+        assert_eq!(reader.audited(issuer, 8).await.unwrap(), expected);
+        assert_eq!(reader.evidence(issuer, 8).await.unwrap().audited, expected);
+        assert!(reader.is_audited(issuer, 8, objects.last().unwrap()).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_sealed_audit_batch_requires_its_digest_and_closed_fields() {
+        #[derive(Serialize)]
+        enum UnknownField<'a> {
+            AuditedBatch { objects: &'a BTreeSet<String>, extra: bool },
+        }
+
+        let (_raw, units) = sealed_store().await;
+        let issuer = Uuid::from_u128(8);
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
+        let writer = EraseProgressRecords::new(sealing.as_ref(), "test");
+        let object = audited_name(&ObjectKey::new("~objects/files/0").unwrap());
+        let objects = BTreeSet::from([object.clone()]);
+        let mut bytes = Vec::new();
+        ciborium::into_writer(&UnknownField::AuditedBatch { objects: &objects, extra: true }, &mut bytes).unwrap();
+        let authentic_digest = Sha256::digest(&bytes).into();
+        let key = writer.record_key(issuer, 9, &authentic_digest).unwrap();
+        erase_ledger::put_unit(sealing.as_ref(), key, Bytes::from(bytes)).await.unwrap();
+
+        let expected = EraseProgress::AuditedBatch { objects };
+        let (_, digest) = canonical_bytes(&expected).unwrap();
+        let different = EraseProgress::AuditedBatch {
+            objects: BTreeSet::from([audited_name(&ObjectKey::new("~objects/files/1").unwrap())]),
+        };
+        let (body, _) = canonical_bytes(&different).unwrap();
+        let key = writer.record_key(issuer, 10, &digest).unwrap();
+        erase_ledger::put_unit(sealing.as_ref(), key, Bytes::from(body)).await.unwrap();
+        keys.publish().await.unwrap();
+
+        let reader = EraseProgressRecords::new(units.as_ref(), "test");
+        assert_eq!(reader.evidence(issuer, 9).await.unwrap_err().code, crate::errors::ERASE_PROGRESS);
+        assert_eq!(reader.is_audited(issuer, 10, &object).await.unwrap_err().code, crate::errors::ERASE_PROGRESS);
+        assert!(writer.write(issuer, 10, &expected).await.is_err());
     }
 
     #[tokio::test]
