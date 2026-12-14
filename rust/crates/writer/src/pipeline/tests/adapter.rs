@@ -1077,17 +1077,15 @@ async fn in_flight_append_retries_above_an_advanced_census_read_fence() {
     let fence = Arc::new(TestCensusFence::default());
     let shared_logs = cell.logs.with_storage(cell.storage.reattached(|ports| ports.census_fence_reader = Some(Arc::clone(&fence) as Arc<dyn crate::CensusFenceReader>)));
     shared_logs.create(DATABASE).await.unwrap();
-    shared_logs.set_time(10_000);
     let mut writer = shared_logs.writer(DATABASE, 1).await.unwrap();
     let epoch = define_rows(&cell, &mut writer).await;
-    let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k1", b"one")]);
     shared_logs.set_time(10_000);
+    let first = submission_with_current_clocks(&writer, 1, vec![], vec![put_value(b"k1", b"one")]);
     submit(&mut writer, epoch, first).await;
     assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp(10_000));
 
     // Decide an in-flight batch at keeper time 10_000, then advance the durable read fence to 75_000 before append.
-    let second = submission(&cell, &writer, 2, vec![], vec![put_value(b"k2", b"two")]);
-    shared_logs.set_time(10_000);
+    let second = submission_with_current_clocks(&writer, 2, vec![], vec![put_value(b"k2", b"two")]);
     let request = GuardedWrite::adapter(PRINCIPAL, second);
     let claims = rtdb_unit_store::crypt::tokens::verify_claims_in(
         writer.options.database, writer.tokens.as_ref(), std::iter::empty(), None,

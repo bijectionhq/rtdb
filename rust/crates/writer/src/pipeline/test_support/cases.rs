@@ -264,6 +264,10 @@ macro_rules! typed_submission_fixture {
         fn submission(cell: &Cell, writer: &WriterCore, retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Mutation>) -> adapter::Submit {
             let next = writer.head().cut().system_time.0.max(0) + 1;
             cell.reach(next);
+            submission_with_current_clocks(writer, retry, guards, ops)
+        }
+
+        fn submission_with_current_clocks(writer: &WriterCore, retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Mutation>) -> adapter::Submit {
             adapter::Submit {
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
                 retry_key: vec![retry; 16],
