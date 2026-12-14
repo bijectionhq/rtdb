@@ -1247,10 +1247,10 @@ mod tests {
         let parent = tokio_util::sync::CancellationToken::new();
         let context = QueryContext::new(empty_catalog()?, Arc::clone(&memory), Timestamp(10), "UTC", crate::QueryOptions::default(), &parent)?;
         let (advanced, reached) = oneshot::channel();
-        let charge = memory.reserve(256)?;
-        let retained = Arc::downgrade(&charge);
+        let later_page = ColumnBatch::settled(vec![], 1, memory.reserve(256)?)?;
+        let retained = Arc::downgrade(later_page.reservation());
         let input = QueryInput::Columns(ColumnOutput {
-            input: Box::new(Pages { advanced: Some(advanced), later_page: Some(ColumnBatch::settled(vec![], 1, charge)?) }),
+            input: Box::new(Pages { advanced: Some(advanced), later_page: Some(later_page) }),
             limit: usize::MAX,
             pending: None,
         });
