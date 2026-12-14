@@ -230,28 +230,21 @@ mod tests {
         });
 
         let pool = Pool::new("pool");
-        let registers = Registers::in_memory();
-        let records = registers.control_records();
-        let writer_record_id = rtdb_store::register::NodeId::new(writer.node().to_string());
-        for (node, role) in [
-            (writer_record_id.clone(), MemberRole::Node {
+        let now = wall.now().as_millis();
+        let members = [
+            (rtdb_store::register::NodeId::new(writer.node().to_string()), MemberRole::Node {
                 writer_key: writer.key_digest(), addr: "mem://writer".into(),
                 peer_cache: None, cache: None, schemas: Default::default(), draining: false,
             }),
             (rtdb_store::register::NodeId::new(worker.node().to_string()), MemberRole::Worker {
                 addr: address.into(), peer_cache: None, cache: None, schemas: Default::default(), draining: false,
             }),
-        ] {
-            let key = records.member_key(&pool, &node).unwrap();
-            let record = MemberRecord {
-                node, role, instance: Default::default(), zone: "zone".into(),
-                expires_at_millis: wall.now().as_millis() + 60_000, utilization: 0.0, writer_append_capacity: None, placement_load: None,
-            };
-            records.members().create(&key, &record).await.unwrap();
-        }
+        ].into_iter().map(|(node, role)| MemberRecord {
+            node, role, instance: Default::default(), zone: "zone".into(),
+            expires_at_millis: now + 60_000, utilization: 0.0, writer_append_capacity: None, placement_load: None,
+        }).collect();
         let membership = Arc::new(Membership::default());
-        let gossip = crate::membership::MembershipClient::new(net.clone(), "cell", authority.trust()).unwrap();
-        membership.refresh_node(&registers, &gossip, &pool, &writer_record_id, wall.as_ref(), Duration::from_secs(10), false).await.unwrap();
+        membership.replace(&pool, None, Some(crate::membership::PoolView::published(1, now, now + 60_000, members)));
         let workers = MemberWorkers::new(net, membership, &writer, wall).unwrap();
         let request = JobRequest {
             database_id: [1; 16],
