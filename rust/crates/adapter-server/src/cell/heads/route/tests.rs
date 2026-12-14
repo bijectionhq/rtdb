@@ -1325,8 +1325,8 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
     for at in 1_u64..=4 {
         writer.send(Lsn(at), vec![evidence_record(writer.segment().id, &at.to_be_bytes())]).unwrap().await.unwrap();
     }
-    let held_seal = fixture.log.seal_holding(&segment, Lsn(1)).await.unwrap();
-    let live_seal = fixture.log.seal_holding(&segment, Lsn(4)).await.unwrap();
+    let held_seal = writer.committed_seal_holding(Lsn(1)).unwrap();
+    let live_seal = writer.committed_seal_holding(Lsn(4)).unwrap();
     let verifier = fixture.heads.access.feed_verifier("pool").await.unwrap().unwrap();
     let observed = verifier.current_head(&db_address).await.unwrap();
     assert!(source.live.set(KeeperAdvance {
@@ -3478,10 +3478,11 @@ use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
 async fn hot_advance(
     fixture: &Fixture,
     db_address: &DbRef,
-    segment: &logkeeper_contract::SegmentRef,
+    writer: &dyn logkeeper_contract::Writer,
     at: u64,
 ) -> (rtdb_cell::pool_feed::KeeperAdvance, logkeeper_contract::BatchSeal) {
-    let seal = fixture.log.seal_holding(segment, Lsn(at)).await.unwrap();
+    let segment = writer.segment();
+    let seal = writer.committed_seal_holding(Lsn(at)).unwrap();
     let verifier = fixture.heads.access.feed_verifier("pool").await.unwrap().unwrap();
     let observed = verifier.current_head(db_address).await.unwrap();
     let advance = rtdb_cell::pool_feed::KeeperAdvance {
@@ -3517,14 +3518,14 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
     for at in 1_u64..=5 {
         writer.send(Lsn(at), vec![evidence_record(writer.segment().id, &at.to_be_bytes())]).unwrap().await.unwrap();
     }
-    let (repaired, repaired_seal) = hot_advance(&fixture, &db_address, &segment, 4).await;
+    let (repaired, repaired_seal) = hot_advance(&fixture, &db_address, writer.as_ref(), 4).await;
     assert_eq!(repaired_seal.previous_last, Lsn(3));
     *source.replayed.lock().unwrap() = Some(vec![repaired]);
 
     let verifier: PoolFeedVerifier = fixture.heads.access.feed_verifier("pool").await.unwrap().unwrap();
     let observed = verifier.current_head(&db_address).await.unwrap();
     let database_id = query(db).database_id;
-    let held_seal = fixture.log.seal_holding(&segment, Lsn(1)).await.unwrap();
+    let held_seal = writer.committed_seal_holding(Lsn(1)).unwrap();
     let held = proto::PoolWatchDatabaseCursor {
         database_id: database_id.clone(),
         head: Some(super::pool_watch::wire_head(&observed, &db_address, &database_id).unwrap()),
@@ -3570,7 +3571,7 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
         "only the expired range moves; the steady range keeps its cursor",
     );
 
-    let (next, next_seal) = hot_advance(&fixture, &db_address, &segment, 5).await;
+    let (next, next_seal) = hot_advance(&fixture, &db_address, writer.as_ref(), 5).await;
     source.live.lock().unwrap().insert(5, next);
     let resumed = backend.pool_watch(proto::PoolWatchRequest {
         owner_counters: false,
@@ -3598,12 +3599,11 @@ async fn pool_head_replay_delivers_the_changes_before_a_gap_as_more_then_refuses
     let fixture = Fixture::with_advance_source(Registers::new(store.clone()), None, source.clone());
     let db = fixture.create("orders", u128::from(b'a') << 120).await;
     let db_address = address(db);
-    let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None }))
+    let (_, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None }))
         .await.unwrap().into_parts();
-    let segment = hot.value.segment().unwrap();
     let writer = writer.unwrap();
     writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &1u64.to_be_bytes())]).unwrap().await.unwrap();
-    let (first, first_seal) = hot_advance(&fixture, &db_address, &segment, 1).await;
+    let (first, first_seal) = hot_advance(&fixture, &db_address, writer.as_ref(), 1).await;
     source.live.lock().unwrap().insert(1, first);
 
     let backend = Arc::clone(&fixture.heads).bind(feed_range_reader(&fixture, store).await, None);
