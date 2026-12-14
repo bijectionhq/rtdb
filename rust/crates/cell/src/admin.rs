@@ -1,7 +1,10 @@
 //! The operator's admin API on the control process (`peer::Request::Admin`): its requests and their answers, as an
 //! operator writes them and the peer protocol carries them.
 
+use std::num::NonZeroU64;
+
 use rtdb_store::register::{Db, Pool};
+use rtdb_tx::founder_authority::{FounderAuthority, StaleWorkBound};
 use rtdb_value::tenant::TenantSelectors;
 use serde::{Deserialize, Serialize};
 
@@ -69,6 +72,13 @@ pub enum Request {
     RestorePoints { name: String },
     /// Read the current database bound by a name without waking it.
     Resolve { name: String },
+    ReadStaleWorkBound { founder: Db },
+    RaiseStaleWorkBound {
+        founder: Db,
+        expected_revision: NonZeroU64,
+        bound_micros: u64,
+        retry_key: [u8; 32],
+    },
     /// Read the equivocation that quarantined the database without waking it.
     ReadQuarantine { name: String },
     /// Accept the verified held seal for a particular database.
@@ -104,6 +114,12 @@ pub enum Reply {
     Routed { name: String, pool: Pool, route_generation: crate::records::RouteGeneration },
     /// The name and its database, when it has a current binding.
     Resolved { name: String, db: Option<Db> },
+    StaleWorkBound {
+        founder: Db,
+        revision: NonZeroU64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        bound_micros: Option<u64>,
+    },
     Quarantine {
         db: Db,
         incident: Option<crate::records::QuarantineRecord>,
@@ -111,6 +127,19 @@ pub enum Reply {
     /// The pool-signer entry of a pool's current grant root set, for the database `name`.
     PoolSigner { name: String, pool_signer: PublishedPoolSigner },
     Extension(ExtensionPayload),
+}
+
+impl From<FounderAuthority> for Reply {
+    fn from(authority: FounderAuthority) -> Self {
+        Self::StaleWorkBound {
+            founder: Db(uuid::Uuid::from_bytes(authority.founder())),
+            revision: authority.entry_revision(),
+            bound_micros: match authority.stale_work_bound() {
+                StaleWorkBound::Undeclared => None,
+                StaleWorkBound::Declared(micros) => Some(micros),
+            },
+        }
+    }
 }
 
 /// The pool-signer entry of a pool's published grant root set: its cell, pool, activation version and key
@@ -169,6 +198,27 @@ mod tests {
         assert_eq!(request, Request::Fork { parent: "x".into(), child: "y".into(), as_of_micros: None, window_secs: Some(60) });
         let request: Request = serde_json::from_str(r#"{"operation":"pool_signer","name":"x","pool":"p"}"#).unwrap();
         assert_eq!(request, Request::PoolSigner { name: "x".into(), pool: Pool::new("p") });
+    }
+
+    #[test]
+    fn founder_raise_requires_the_exact_revision_and_stamped_key_shape() {
+        let founder = Db(uuid::Uuid::from_u128(5));
+        let retry_key = [1u8; 32];
+        let mut wire = serde_json::json!({
+            "operation": "raise_stale_work_bound",
+            "founder": founder,
+            "expected_revision": 1,
+            "bound_micros": 40,
+            "retry_key": retry_key,
+        });
+        assert_eq!(serde_json::from_value::<Request>(wire.clone()).unwrap(), Request::RaiseStaleWorkBound {
+            founder, expected_revision: NonZeroU64::MIN, bound_micros: 40, retry_key,
+        });
+        wire["expected_revision"] = 0.into();
+        assert!(serde_json::from_value::<Request>(wire.clone()).is_err());
+        wire["expected_revision"] = 1.into();
+        wire["retry_key"].as_array_mut().unwrap().pop();
+        assert!(serde_json::from_value::<Request>(wire).is_err());
     }
 
     #[test]

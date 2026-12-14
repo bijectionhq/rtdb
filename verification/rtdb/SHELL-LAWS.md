@@ -412,6 +412,7 @@ The SWB1–SWB2 rows retire the staged helper and its checks.
 | SWB2 family inheritance | **REDESIGNED** for the E1 family policy read. The member's immutable birth record addresses the same live signed founder declaration. The control substitutes the member's ID for the inherited founder. |
 | SWB1 founder initialization | The Control dispatcher creates the signed entry before a hosted Create goes to the pool. The control removes the create-time write. |
 | SWB1 raise-only declaration | **REDESIGNED** for the E1 Control register. `founder-authority` binds a lowering to its typed retained refusal and an equal raise to the unchanged signed revision. The former R130 helper remains retired. |
+| Operator raise admission | `founder-authority` binds the stamped operator key and principal to the existing authorized raise. The control substitutes a server-generated key, which would assign a new outcome on retry. |
 
 ## Governed live pending dues
 

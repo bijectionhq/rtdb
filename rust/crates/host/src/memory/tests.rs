@@ -1138,6 +1138,28 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
         else { panic!("expected the commissioned database") };
     assert!(records.binding(&cell, ledger).await.unwrap().unwrap().access.admits(Some(TenantMember::Local("kernel"))));
 
+    let revision = std::num::NonZeroU64::MIN;
+    let read = Request::ReadStaleWorkBound { founder: ledger };
+    assert_eq!(operator.request_admin(&address, read.clone()).await.unwrap(),
+        Reply::StaleWorkBound { founder: ledger, revision, bound_micros: None });
+    let now = media.effects.wall().now().as_millis();
+    let mut retry_key = [1; 32];
+    retry_key[..8].copy_from_slice(&now.to_be_bytes());
+    let raise = Request::RaiseStaleWorkBound {
+        founder: ledger, expected_revision: revision, bound_micros: 40, retry_key,
+    };
+    let first = Reply::StaleWorkBound { founder: ledger, revision: revision.checked_add(1).unwrap(), bound_micros: Some(40) };
+    assert_eq!(operator.request_admin(&address, raise.clone()).await.unwrap(), first);
+    assert_eq!(operator.request_admin(&address, raise).await.unwrap(), first);
+    assert_eq!(operator.request_admin(&address, read).await.unwrap(), first);
+
+    retry_key[31] = 2;
+    let lowered = Request::RaiseStaleWorkBound {
+        founder: ledger, expected_revision: revision.checked_add(1).unwrap(), bound_micros: 39, retry_key,
+    };
+    let refusal = operator.request_admin(&address, lowered).await.unwrap_err();
+    assert_eq!(refusal.kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::StaleWorkBoundLowered));
+
     let request = serde_json::from_str(r#"{"operation":"create","name":"other","pool":"pool-a"}"#).unwrap();
     let Reply::Created { db, .. } = operator.request_admin(&address, request).await.unwrap()
         else { panic!("expected the other database") };

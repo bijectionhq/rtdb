@@ -42,6 +42,9 @@ An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P}
 (tier, window_secs), restore (keep_undone), move (to_pool), declare_loss (keepers, terminated, statement, confirmed),\n\
 route, set_history_window (window_secs, bounded by the pool's HistoryPolicy)\n\
 resolve, restore_points or pool_signer (pool); see `admin::Request`.\n\
+read_stale_work_bound names a founder database UUID and reads its declaration and revision.\n\
+raise_stale_work_bound names founder, expected_revision, bound_micros and retry_key. The key is a JSON array of 32\n\
+byte values. The first eight encode the big-endian Unix millisecond issue time. The rest are the fixed caller nonce.\n\
 grant-root administers the cell's roots, whose capability chains every pool of the cell admits; a node's authn names no\n\
 account, so a client's authority is a chain from one of them. `show` prints the cell's root set; each edit names VERSION, the set's\n\
 next version (shown version + 1), and is refused if another edit landed first. RULE is the JSON signature rule\n\

@@ -21,6 +21,8 @@
 -- The family authority read uses that founder's current signed entry for ordinary forks and declared-loss successors, including after an intermediate parent is disposed.
 -- A missing birth or founder entry refuses the opening.
 -- The authenticated Control operator owns the retry key for the named cell founder.
+-- The same-cell Control peer admits an operator read of the current bound and revision by founder identity.
+-- An operator raise uses the authenticated Control principal and an exact 32-byte retry key with a nonnegative Unix millisecond issuance stamp.
 -- The founder's immutable commissioning pool supplies the receipt watermark throughout its life.
 -- Control verifies the entire CAS predecessor and checks the admitted key against the pool watermark.
 -- A matching retained key returns the original disposition before comparing the current revision or bound.

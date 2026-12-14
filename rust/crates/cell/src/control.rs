@@ -583,6 +583,27 @@ impl ControlPlane {
     pub async fn handle(&self, request: Request) -> Result<Reply> {
         let caller = self.admin_caller();
         match request {
+            Request::ReadStaleWorkBound { founder } => {
+                require_founder_id(founder)?;
+                let authority = self.desk.records()
+                    .founder_authority(self.desk.cell(), founder, self.dialer.identity().trust()).await?;
+                Ok(authority.into())
+            }
+            Request::RaiseStaleWorkBound { founder, expected_revision, bound_micros, retry_key } => {
+                require_founder_id(founder)?;
+                let (issued, _) = retry_key.split_first_chunk::<8>().expect("a 32-byte key has an 8-byte prefix");
+                let issued_at_millis = i64::from_be_bytes(*issued);
+                if issued_at_millis < 0 {
+                    return Err(Anomaly::from_code(crate::errors::RECEIPT_SKEW, "A founder retry key requires a nonnegative issuance time"));
+                }
+                let receipt = ReceiptKey {
+                    issued_at_millis,
+                    principal: caller.principal().to_owned(),
+                    key: rtdb_value::ordered_hex::hex_bytes(&retry_key),
+                };
+                let authority = self.raise_stale_work_bound(&caller, founder, expected_revision, bound_micros, &receipt).await?;
+                Ok(authority.into())
+            }
             Request::RebuildFenceRegisters { namespace, rebuild } => {
                 let stamp = self.rebuild_fence_registers(namespace, rebuild).await?;
                 let issuer = stamp.issuer();
@@ -1008,6 +1029,13 @@ impl ControlPlane {
             _ => None,
         })
     }
+}
+
+fn require_founder_id(founder: Db) -> Result<()> {
+    if founder.0.is_nil() {
+        return Err(Anomaly::from_code(crate::errors::DATABASE_ID, "A founder must have a nonzero database ID"));
+    }
+    Ok(())
 }
 
 /// Refuses a create's or fork's window past `policy`'s cap, before any route is written.
