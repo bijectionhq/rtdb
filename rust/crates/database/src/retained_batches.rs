@@ -9,7 +9,7 @@ use rtdb_fold_persisted::head::HeadState;
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_format::event::written_basis;
 use rtdb_fold_persisted::persisted::ReadKey;
-use super::{read_capture, read_files::DatabaseFiles};
+use super::{read_capture, read_files::{DatabaseFiles, ReadBudget}};
 use rtdb_fold_core::temporal::time_map;
 use {
     rtdb_value::{id::{EntityId, Iid, TableRef}, error::Result, timestamp::Timestamp, value::Value, coord::Version, coord::Cut as Basis},
@@ -18,7 +18,8 @@ use {
 use tokio_util::sync::CancellationToken;
 
 
-/// The bytes the rows, batch times and identities of one change read may hold; a read past it refuses `Overloaded`.
+/// The bytes the rows, batch times and identities of one change read may hold, charged to the caller's memory budget;
+/// a read past it, or past what that budget has left, refuses `ResourceExhausted`.
 const CHANGE_READ_BYTES: u64 = 32 << 20;
 
 /// One applied batch: its cut and the cut before it, both from `rtdb$batches`, and the rows it wrote.
@@ -98,7 +99,7 @@ pub async fn read_applied_batches(
     let snapshot = read_capture::read(head.fold(), current, &tables).await?;
     let snapshot = snapshot.engine_read();
     let erased = snapshot.lineage_erasures();
-    let mut admission = rtdb_fold_persisted::persisted::read_admission(CHANGE_READ_BYTES)?;
+    let mut admission = ReadBudget::bounded(memory, CHANGE_READ_BYTES)?;
     let cancellation = CancellationToken::new();
     let mut placed = Vec::<(u64, TableRef, StoredEvent)>::new();
     let mut unplaced = Vec::<(TableRef, StoredEvent)>::new();
@@ -147,13 +148,13 @@ pub async fn read_applied_batches(
         };
         placed.push((position, table, event));
     }
-    let ids = identities(head.fold(), storage, &placed).await?;
+    let ids = identities(head.fold(), storage, &placed, &mut admission).await?;
     let mut by_batch = BTreeMap::<u64, Vec<BatchWrite>>::new();
     for (position, table, event) in placed {
         let Some(id) = ids.get(&(table.clone(), event.iid)).cloned() else { continue };
         by_batch.entry(position).or_default().push(BatchWrite { table, id, event });
     }
-    let cuts = batch_cuts(head.fold(), storage, by_batch.keys().copied()).await?;
+    let cuts = batch_cuts(head.fold(), storage, by_batch.keys().copied(), &mut admission).await?;
     Ok(by_batch.into_iter().map(|(position, writes)| {
         let (cut, previous) = cuts[&position];
         AppliedBatch { cut, previous, writes }
@@ -162,7 +163,7 @@ pub async fn read_applied_batches(
 
 /// Each position's cut and the cut before it, from one read of `rtdb$batches`.
 async fn batch_cuts(
-    head: &HeadState, storage: &DatabaseFiles, positions: impl Iterator<Item = u64>,
+    head: &HeadState, storage: &DatabaseFiles, positions: impl Iterator<Item = u64>, admission: &mut ReadBudget,
 ) -> Result<BTreeMap<u64, (Cut, Cut)>> {
     let positions = positions.collect::<Vec<_>>();
     let mut found = BTreeMap::new();
@@ -171,7 +172,7 @@ async fn batch_cuts(
         .flat_map(|&position| [position, position.saturating_sub(1)])
         .map(|pos| ReadKey::BatchTime { pos })
         .collect::<BTreeSet<_>>();
-    let times = storage.read_with_limit(head, &keys, head.cut(), CHANGE_READ_BYTES).await?;
+    let times = storage.read_under(head, &keys, head.cut(), admission).await?;
     let database_id = head.cut().basis.database_id();
     let cut = |position: u64| -> Result<Cut> {
         Ok(Cut { basis: Basis::new(database_id, position), system_time: times.batch_time(position)?.unwrap_or(Timestamp::MIN) })
@@ -185,7 +186,7 @@ async fn batch_cuts(
 /// The `_id` of every entity in `written`: from the version itself, else from the entity's history at the head.
 /// An entity no version names, such as one erased whole, has none and is left out.
 async fn identities(
-    head: &HeadState, storage: &DatabaseFiles, written: &[(u64, TableRef, StoredEvent)],
+    head: &HeadState, storage: &DatabaseFiles, written: &[(u64, TableRef, StoredEvent)], admission: &mut ReadBudget,
 ) -> Result<BTreeMap<(TableRef, Iid), EntityId>> {
     let mut ids = BTreeMap::new();
     let mut unnamed = BTreeSet::new();
@@ -200,7 +201,7 @@ async fn identities(
         return Ok(ids);
     }
     let keys = unnamed.iter().map(|(table, iid)| ReadKey::Point { table: table.clone(), iid: *iid }).collect();
-    let histories = storage.read_with_limit(head, &keys, head.cut(), CHANGE_READ_BYTES).await?;
+    let histories = storage.read_under(head, &keys, head.cut(), admission).await?;
     for (table, iid) in unnamed {
         if let Some(id) = histories.point(&table, iid)?.iter().find_map(id_of) {
             ids.insert((table, iid), id);

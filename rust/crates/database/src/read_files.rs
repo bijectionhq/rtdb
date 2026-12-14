@@ -24,6 +24,12 @@ impl ReadBudget {
         persisted::read_admission(bytes).map(Self)
     }
 
+    /// A read's admission charged to `memory` and its ancestors, refusing past `bytes` or once `memory` has no room.
+    pub fn bounded(memory: &Arc<MemoryBudget>, bytes: u64) -> Result<Self> {
+        let bytes = usize::try_from(bytes).unwrap_or(usize::MAX);
+        Admission::read(&memory.scope_with_limit(bytes)).map(Self)
+    }
+
     pub fn charge(&mut self, bytes: u64) -> Result<()> {
         self.0.charge(bytes)
     }
@@ -103,6 +109,13 @@ impl DatabaseFiles {
         &self, head: &HeadState, keys: &BTreeSet<ReadKey>, at: Cut, bytes: u64,
     ) -> Result<ReadSet> {
         persisted::read_with_limit(head, &self.0, keys, at, bytes).await
+    }
+
+    /// Reads `keys` at `at`, charging what it holds to `budget`.
+    pub(crate) async fn read_under(
+        &self, head: &HeadState, keys: &BTreeSet<ReadKey>, at: Cut, budget: &mut ReadBudget,
+    ) -> Result<ReadSet> {
+        persisted::prefetch(head, &self.0, keys, at, &mut budget.0).await
     }
 
     pub async fn batch_time(&self, head: &CapturedHead, position: u64) -> Result<Timestamp> {

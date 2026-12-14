@@ -52,7 +52,7 @@ async fn an_applied_batch_read_stops_at_its_captured_head() {
 }
 
 #[tokio::test]
-async fn client_receipt_status_reads_only_its_tagged_key() {
+async fn client_receipt_status_reads_only_its_tagged_key_within_the_database_read_memory() {
     use rtdb_tx::{
         ledger::{LedgerKey, PrincipalKey, ReceiptStatus, RetryKey},
         transact::{Cell, Effects, Row, RowEffect},
@@ -101,4 +101,10 @@ async fn client_receipt_status_reads_only_its_tagged_key() {
     assert_eq!(handle.receipt_status(&other_client, Timestamp(10)).await.unwrap().status, ReceiptStatus::NotDecided);
     let session_key = LedgerKey::new(PrincipalKey::ANONYMOUS, RetryKey::session([1; 16]));
     assert_eq!(handle.receipt_status(&session_key, Timestamp(10)).await.unwrap().status, ReceiptStatus::NotDecided);
+
+    let files = handle.files();
+    let memory = files.engine_files().read_memory();
+    let _full = memory.reserve(memory.available_bytes()).unwrap();
+    let error = handle.receipt_status(&ledger_key, Timestamp(10)).await.unwrap_err();
+    assert_eq!(error.kind, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted));
 }

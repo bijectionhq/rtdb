@@ -224,6 +224,7 @@ entity TypedRead {
     -- The page cursor keeps both so that resumption can continue within a row's surviving valid slices.
     -- Its derived witness covers the planned ranges through one lookahead when more matches remain, or the rest of the selected ranges for a final page.
     -- Typed reads, including sealed reads, fund row histories and section views from the configured shared memory budget.
+    -- A change page's applied-batch read charges its rows, batch times and identities to the caller's memory budget under one per-read ceiling, and refuses ResourceExhausted past either.
     -- Retained read results hold their reservation through response projection.
     -- A typed text query reads its selected places' document and term sections under one captured cut, then seeks the rows its postings name.
     -- Statistics for scoring are independent of the row filter (index RankTextAtCut).

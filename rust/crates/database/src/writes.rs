@@ -1,7 +1,10 @@
 use rtdb_tx::transact::Receipt;
 use rtdb_value::{labels::{LabelScope, ReaderScope}, error::Result, id::Place, timestamp::Timestamp};
 
-use super::DatabaseHandle;
+use super::{DatabaseHandle, read_files::ReadBudget};
+
+/// The bytes one read-path receipt status lookup may hold, charged to the database's read memory.
+const RECEIPT_STATUS_READ_BYTES: u64 = 16 << 20;
 use super::transaction::{AnchorRouter, AnchoredRequest, OrderedReceipt, OrderedTransaction};
 
 impl DatabaseHandle {
@@ -116,13 +119,12 @@ impl DatabaseHandle {
         key: &rtdb_tx::ledger::LedgerKey,
         witnessed_lower: Timestamp,
     ) -> Result<rtdb_tx::ledger::StatusRead> {
-        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 24);
-        let mut admission = rtdb_catalog::Admission::read(&memory)?;
+        let mut admission = ReadBudget::bounded(self.buffers.read_memory(), RECEIPT_STATUS_READ_BYTES)?;
         let initial = std::collections::BTreeSet::from([key.read_key()]);
         let (status, _) = rtdb_tx::transact::read_until(
             head,
             &self.buffers,
-            &mut admission,
+            &mut admission.0,
             initial,
             |reads| rtdb_tx::ledger::read_receipt_status(head, reads, key, witnessed_lower, self.record_facts()),
         )

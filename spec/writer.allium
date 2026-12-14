@@ -27,6 +27,7 @@
 -- An anchored internal write follows the same seat route and carries its existing unnamespaced key in a distinct peer action.
 -- Anchor routing does not depend on whether the sender supplied explicit decision visibility.
 -- Captured client receipt status looks up only the client-tagged retry key in the caller's principal namespace.
+-- Captured client receipt status charges its rows to the database's shared read memory and refuses ResourceExhausted past its per-lookup ceiling or once that memory is full.
 -- Native receipt admission uses the authenticated principal namespace for all-label authority.
 -- Labelled receipt admission binds the authenticated database identity, birth key and raw label coverage before applying the effective reader projection.
 -- A labelled admission without the authenticated birth key is unavailable and can be retried.

@@ -83,6 +83,19 @@ async fn applied_batches_are_read_without_opening_files_that_start_after_the_upp
 }
 
 #[tokio::test]
+async fn applied_batches_charge_the_callers_memory_budget_and_refuse_when_it_is_full() {
+    let database = FlushedDocs::without_the_later_file().await;
+    let (head, storage) = (database.head(), database.storage());
+    let memory = MemoryBudget::new(1 << 20);
+    read_applied_batches(&head, storage, &memory, &BTreeSet::from([docs()]), 0, 2).await.unwrap();
+    assert!(memory.peak_bytes() > 0);
+
+    let full = MemoryBudget::new(64);
+    let error = read_applied_batches(&head, storage, &full, &BTreeSet::from([docs()]), 0, 2).await.err().unwrap();
+    assert_eq!(error.kind, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted));
+}
+
+#[tokio::test]
 async fn a_version_is_placed_at_the_batch_that_wrote_it_not_at_a_later_record_sharing_its_time() {
     use rtdb_database::{read_capture::resolve, read_selector::ReadSelector};
 
