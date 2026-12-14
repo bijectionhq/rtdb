@@ -141,6 +141,11 @@ The due runner fires lifecycle acts and the agent's mover and disposal runner, a
 `decide` is the pure core of the lifecycle act, with no consumer outside the lifecycle.
 `Seat` supervises one placed writer for the cell's residency, its only consumer.
 
+Two crates use one item each of `rtdb-cell`, and both uses stay.
+`rtdb-identity-issuer` reads `PoolDomainRecord`, whose key `ControlFamily::PoolDomain` builds under the `rtdb-cell` owner.
+`rtdb-edge` ranks candidates with `CellRouter::ranked_members` over the published `PoolView`, which is built from `MemberRecord`, the format of a control register family.
+Either cut would need an adapter trait or a record format split from its family.
+
 ## Pool membership as a log
 
 A pool's published membership is three register families, not one record.
