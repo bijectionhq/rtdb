@@ -3815,8 +3815,8 @@ async fn a_fork_created_after_the_erase_from_a_cut_before_it_refuses_the_unit() 
     assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
 
     let (mut fork, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::AsOf(cut)).await;
-    assert!(put_refused(&cell, &mut fork, epoch, 1, b"late", UNIT).await);
-    assert!(!put_refused(&cell, &mut fork, epoch, 2, b"free", b"unit/other").await);
+    assert!(put_refused(&cell, &mut fork, epoch, 3, b"late", UNIT).await);
+    assert!(!put_refused(&cell, &mut fork, epoch, 4, b"free", b"unit/other").await);
 }
 
 /// R5b: a restore of the root to a cut before its erase rewinds past the unit's marker, and the restored incarnation
