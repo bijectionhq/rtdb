@@ -103,6 +103,8 @@ impl rtdb_query_operators::aggregate::AggregateWork for Execution {
 
     fn sort_work(&self) -> Arc<dyn SortWork> { SortRuntime::new(self.clone()) }
 
+    fn spill_access(&self) -> rtdb_query_operators::spill::SpillAccess { self.context.spill_access() }
+
     fn filter_selection(&self, batch: &ColumnBatch, filter: &rtdb_eval::Program) -> Result<rtdb_columnar::PredicateSelection> {
         rtdb_query_operators::expressions::admitted_predicate_selection(batch, &self.expressions(), filter)
     }

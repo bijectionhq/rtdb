@@ -60,11 +60,10 @@ fn count(id: u32,filter: Option<Expr>) -> AggregateExpr {
 fn divide_filter() -> Expr {
     Expr::binary(BinaryOp::Eq,Expr::binary(BinaryOp::Divide,Expr::Literal(Value::I64(1)),Expr::Literal(Value::I64(0))),Expr::Literal(Value::I64(1)))
 }
-fn bad_regex() -> Expr {
+fn bad_regex(source: Expr) -> Expr {
+    let source = Expr::cast(source, rtdb_plan::CastTarget::Logical(LogicalType::Scalar(ScalarType::Utf8))).unwrap();
     Expr::binary(BinaryOp::Eq, Expr::call(rtdb_plan::ScalarId::RegexpReplace, vec![
-        Expr::Literal(Value::Utf8("a".into())),
-        Expr::Literal(Value::Utf8("[".into())),
-        Expr::Literal(Value::Utf8("x".into())),
+        source, Expr::Literal(Value::Utf8("[".into())), Expr::Literal(Value::Utf8("x".into())),
     ]).unwrap(), Expr::Literal(Value::Utf8("x".into())))
 }
 fn cursor(execution: &TestExecution,schema: Schema,pages: Vec<Vec<Vec<Value>>>,groups: Vec<NamedExpr>,aggregates: Vec<AggregateExpr>,fail_after: Option<usize>) -> (AggregateCursor<TestExecution>,Arc<AtomicUsize>) {
@@ -1012,7 +1011,8 @@ async fn aggregate_columns_complete_their_page_masks_before_the_next_column() {
         let schema = schema();
         let filter = Expr::Case { branches: vec![(Expr::binary(BinaryOp::Eq,schema.fields()[0].expression(),Expr::Literal(Value::I64(1))),Expr::Literal(Value::Bool(true)))],otherwise: Box::new(divide_filter()) };
         let groups = vec![NamedExpr { field: field(2,LogicalType::Scalar(ScalarType::I64)),expr: schema.fields()[0].expression() }];
-        let (mut cursor,_) = cursor(&execution,schema,vec![vec![row(1,1),row(2,2)]],groups,vec![count(3,Some(filter)),count(4,Some(bad_regex()))],None);
+        let later = bad_regex(schema.fields()[0].expression());
+        let (mut cursor,_) = cursor(&execution,schema,vec![vec![row(1,1),row(2,2)]],groups,vec![count(3,Some(filter)),count(4,Some(later))],None);
         assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.lang/division-by-zero");
         assert!(cursor.next_batch().await.unwrap().is_none());drop(cursor);
         assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
@@ -1044,13 +1044,13 @@ async fn a_global_count_is_zero_until_a_row_reaches_the_filter() {
     let execution = execution(1);
     let baseline = execution.context.memory.used_bytes();
     for input in [vec![vec![]], vec![]] {
-        let (mut cursor, _) = cursor(&execution, schema(), input, vec![], vec![count(2, Some(bad_regex()))], None);
+        let (mut cursor, _) = cursor(&execution, schema(), input, vec![], vec![count(2, Some(bad_regex(schema().fields()[0].expression())))], None);
         let page = cursor.next_batch().await.unwrap().unwrap();
         assert_eq!(batch_row(&page, 0), [Value::I64(0)]);
         assert!(cursor.next_batch().await.unwrap().is_none());
     }
-    let (mut reached, _) = cursor(&execution, schema(), vec![vec![row(1, 1)]], vec![], vec![count(2, Some(bad_regex()))], None);
-    assert_eq!(reached.next_batch().await.err().unwrap().code.name, "rtdb.regex/invalid-pattern");
+    let (mut reached, _) = cursor(&execution, schema(), vec![vec![row(1, 1)]], vec![], vec![count(2, Some(bad_regex(schema().fields()[0].expression())))], None);
+    assert_eq!(reached.next_batch().await.err().unwrap().code.name, "rtdb.lang/illegal-argument-exception");
     drop(reached);
     assert_eq!(execution.context.memory.used_bytes(), baseline);
     assert_eq!(execution.context.spill_bytes(), 0);
@@ -2501,26 +2501,22 @@ async fn grouping_holds_every_group_in_memory_and_never_spills() {
     assert_eq!(execution.context.memory.used_bytes(), baseline);
 }
 
-/// XTDB's group-by keeps its groups in memory and fails the query when its allocator refuses them; so does this.
 #[tokio::test]
-async fn grouping_past_the_query_budget_fails_rather_than_spilling() {
+async fn grouping_spills_under_tight_memory_and_preserves_reductions() {
     let (schema, pages) = spread_pages();
     let (groups, aggregates) = spread_aggregates(&schema);
-    let reference = execution_with_options(TestOptions { batch_rows: 50, ..Default::default() });
+    let options = || TestOptions { batch_rows: 50, ..Default::default() };
+    let reference = execution_with_options(options());
     let (mut grouped, _) = cursor(&reference, schema.clone(), pages.clone(), groups.clone(), aggregates.clone(), None);
-    drain_groups(&mut grouped).await;
+    let expected = drain_groups(&mut grouped).await;
     drop(grouped);
-    let peak = reference.context.memory.peak_bytes();
 
-    let execution = execution_with_budget(TestOptions { batch_rows: 50, ..Default::default() }, peak - 1);
+    let execution = execution_with_budget(options(), reference.context.memory.peak_bytes() - 1);
+    let baseline = execution.context.memory.used_bytes();
     let (mut grouped, _) = cursor(&execution, schema, pages, groups, aggregates, None);
-    let error = loop {
-        match grouped.next_batch().await {
-            Ok(Some(_)) => (),
-            Ok(None) => panic!("the grouping fits a budget below its peak"),
-            Err(error) => break error,
-        }
-    };
-    assert!(error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)), "{error:?}");
-    assert_eq!(execution.context.spill_peak_bytes(), 0);
+    assert_eq!(drain_groups(&mut grouped).await, expected);
+    assert!(execution.context.spill_peak_bytes() > 0);
+    drop(grouped);
+    assert_eq!(execution.context.spill_bytes(), 0);
+    assert_eq!(execution.context.memory.used_bytes(), baseline);
 }

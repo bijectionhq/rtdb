@@ -251,11 +251,13 @@ async fn build_batches_at(
                     Box::new(union)
                 };
                 if all { return Ok(Some(input)); }
-                let input = BatchDistinct::new(input, runtime.output(), execution.context, projected)?;
+                let spill = execution.context.spill_access();
+                let input = BatchDistinct::new(input, runtime.output(), execution.context, projected, spill)?;
                 return Ok(Some(Box::new(input)));
             }
+            let spill = execution.context.spill_access();
             let input = BatchSet::new((left, left_projected), (right, right_projected), operator,
-                all, runtime, execution.context)?;
+                all, runtime, execution.context, spill);
             Ok(Some(Box::new(input)))
         }
         Op::Limit { offset, fetch, .. } => {
@@ -326,7 +328,8 @@ async fn build_batches_at(
         }
         Op::Distinct => {
             let Some((input, projected)) = build_batch_input(runtime.child(0)?, execution.child(0), pushdowns).await? else { return Ok(None); };
-            let input = BatchDistinct::new(input, runtime.output(), execution.context, projected)?;
+            let spill = execution.context.spill_access();
+            let input = BatchDistinct::new(input, runtime.output(), execution.context, projected, spill)?;
             Ok(Some(Box::new(input)))
         }
         Op::Aggregate { groups, aggregates, .. } => {

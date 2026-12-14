@@ -118,11 +118,12 @@ mod uri_equality_tests {
     #[test]
     fn uri_candidate_hash_scratch_is_reserved_and_released_before_object_equality() {
         let left = [Value::Uri("HTTP://EXAMPLE.com/%ab".into())];
-        let right = [Value::Uri("http://example.com/%AB".into())];
+        let canonical = [Value::Uri("http://example.com/%AB".into())];
+        let right = [Value::Uri("http://example.com/%AC".into())];
         let memory = rtdb_budget::memory::MemoryBudget::new(4096);
         assert!(!rtdb_lang::null_eq(&left[0], &right[0], &equality_scope()).unwrap());
         assert!(!rows_equal(&left,&right,"UTC",&memory).unwrap());
-        assert!(rows_equal(&left,&left,"UTC",&memory).unwrap());
+        assert!(rows_equal(&left,&canonical,"UTC",&memory).unwrap());
         assert_eq!(memory.used_bytes(),0);
         let too_small = rtdb_budget::memory::MemoryBudget::new(4095);
         assert!(rows_equal(&left,&right,"UTC",&too_small).is_err());

@@ -1,0 +1,299 @@
+use std::{collections::VecDeque, mem::size_of, sync::Arc};
+
+use async_trait::async_trait;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, ColumnBatch, poll_nested_batch};
+use rtdb_columnar::gather::{GatherCustody, gather_rows};
+use rtdb_plan::Schema;
+use rtdb_value::error::Result;
+
+use crate::{
+    keys::{KeyHash, KeyWork, partition_hashes},
+    spill::{SpillAccess, SpillFile, SpillPosition, SpillReader, SpillWriter},
+};
+
+const HASH_RADIX_BITS: u32 = 4;
+const PARTITIONS: usize = 1 << HASH_RADIX_BITS;
+const HASH_MASK: u32 = PARTITIONS as u32 - 1;
+const FRAME_ROWS: usize = 1024;
+
+/// Keep the rest of the statement budget available for input, encoding, and the reducer's
+/// transient allocations. The bound is based on free query bytes when the hash operator opens.
+pub(crate) fn hash_memory(memory: &MemoryBudget) -> usize {
+    memory.limit_bytes().saturating_sub(memory.used_bytes()) / 4
+}
+
+pub(crate) fn batch_cost(batch: &ColumnBatch, memory: &Arc<MemoryBudget>) -> Result<usize> {
+    Ok(batch.working_set_bytes(memory)?.saturating_add(size_of::<ColumnBatch>()))
+}
+
+#[derive(Clone)]
+pub(crate) struct HashLayout {
+    schema: Arc<Schema>,
+    positions: Option<Arc<[usize]>>,
+    projected: bool,
+    hashing: KeyHash,
+    row_cost: usize,
+}
+
+impl HashLayout {
+    pub(crate) fn set(schema: Arc<Schema>, projected: bool) -> Self {
+        Self { schema, positions: None, projected, hashing: KeyHash::Set, row_cost: 192 }
+    }
+
+    pub(crate) fn groups(schema: Arc<Schema>, positions: Arc<[usize]>, projected: bool, aggregates: usize) -> Self {
+        Self { schema, positions: Some(positions), projected, hashing: KeyHash::Vector,
+            row_cost: 192usize.saturating_add(64usize.saturating_mul(aggregates)) }
+    }
+
+    pub(crate) fn cost(&self, batch: &ColumnBatch, memory: &Arc<MemoryBudget>) -> Result<usize> {
+        Ok(batch_cost(batch, memory)?.saturating_add(batch.len.saturating_mul(self.row_cost)))
+    }
+}
+
+pub(crate) enum BufferedInput {
+    Memory(BufferedPages),
+    Disk(PartitionFile),
+}
+
+pub(crate) struct BufferedPages {
+    pages: VecDeque<ColumnBatch>,
+    tail_error: Option<rtdb_value::error::Anomaly>,
+    _reservation: Arc<MemoryReservation>,
+}
+
+impl BufferedPages {
+    pub(crate) fn open(self) -> BoxBatchCursor { Box::new(self) }
+}
+
+#[async_trait]
+impl BatchCursor for BufferedPages {
+    async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
+        match self.pages.pop_front() {
+            Some(page) => Ok(Some(page)),
+            None => self.tail_error.take().map_or(Ok(None), Err),
+        }
+    }
+}
+
+pub(crate) async fn buffer(
+    input: BoxBatchCursor, layout: &HashLayout, limit: usize, work: &(dyn KeyWork + Send),
+    spill: &SpillAccess,
+) -> Result<BufferedInput> {
+    let mut input = input;
+    let mut buffered = BufferedPages { pages: VecDeque::new(), tail_error: None, _reservation: work.memory().reserve(0)? };
+    let mut estimate = 0usize;
+    loop {
+        work.check_cancelled()?;
+        let batch = match poll_nested_batch(input.as_mut()).await {
+            Ok(Some(batch)) => batch,
+            Ok(None) => break,
+            Err(error) => {
+                buffered.tail_error = Some(error);
+                break;
+            }
+        };
+        if batch.len == 0 { continue; }
+        estimate = estimate.saturating_add(layout.cost(&batch, work.memory())?);
+        let inventory = (buffered.pages.len() + 1).saturating_mul(2 * size_of::<ColumnBatch>());
+        if (estimate > limit && (!buffered.pages.is_empty() || batch.len >= 128)) || Arc::get_mut(&mut buffered._reservation)
+            .expect("Hash buffering owns its inventory").grow_to(inventory).is_err()
+        {
+            let mut writer = HashWriter::new(layout.clone(), 0, spill, work.memory()).await?;
+            while let Some(batch) = buffered.pages.pop_front() {
+                writer.append(batch, work).await?;
+            }
+            writer.append(batch, work).await?;
+            writer.extend(input, work).await?;
+            return writer.finish().await.map(BufferedInput::Disk);
+        }
+        buffered.pages.push_back(batch);
+    }
+    Ok(BufferedInput::Memory(buffered))
+}
+
+#[derive(Default)]
+struct Inventory {
+    offsets: Vec<SpillPosition>,
+    estimate: usize,
+    first_hash: Option<u32>,
+    varied: bool,
+}
+
+struct Manifest {
+    partitions: [Inventory; PARTITIONS],
+    reservation: Arc<MemoryReservation>,
+}
+
+pub(crate) struct HashWriter {
+    writer: SpillWriter,
+    layout: HashLayout,
+    shift: u32,
+    manifest: Manifest,
+}
+
+impl HashWriter {
+    pub(crate) async fn new(layout: HashLayout, shift: u32, spill: &SpillAccess, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let reservation = memory.reserve(size_of::<Manifest>())?;
+        let writer = spill.create(memory).await?;
+        Ok(Self { writer, layout, shift, manifest: Manifest { partitions: Default::default(), reservation } })
+    }
+
+    pub(crate) async fn extend(&mut self, mut input: BoxBatchCursor, work: &(dyn KeyWork + Send)) -> Result<()> {
+        while let Some(batch) = poll_nested_batch(input.as_mut()).await? {
+            self.append(batch, work).await?;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn append(&mut self, batch: ColumnBatch, work: &(dyn KeyWork + Send)) -> Result<()> {
+        if batch.len == 0 { return Ok(()); }
+        work.check_cancelled()?;
+        let memory = work.memory();
+        let _fields = memory.reserve(batch.columns.len().saturating_mul(size_of::<usize>()))?;
+        let fields: Vec<_> = (0..batch.columns.len()).collect();
+        for start in (0..batch.len).step_by(FRAME_ROWS) {
+            let count = (batch.len - start).min(FRAME_ROWS);
+            let window = batch.try_clone(memory)?.slice(start, count, memory)?;
+            let scratch = count.saturating_mul(size_of::<u32>() + 4 * size_of::<(usize, usize)>());
+            let _reservation = memory.reserve(scratch)?;
+            let mut hashes = vec![0; count];
+            partition_hashes(&window, self.layout.positions.as_deref(), self.layout.projected, self.layout.hashing, &mut hashes, work)?;
+            let mut picks: [Vec<(usize, usize)>; PARTITIONS] = Default::default();
+            for (row, hash) in hashes.iter_mut().enumerate() {
+                // A bijective mix improves distribution of low-entropy keys without changing equality.
+                *hash ^= *hash >> 16;
+                *hash = hash.wrapping_mul(0x7feb_352d);
+                *hash ^= *hash >> 15;
+                picks[((*hash >> self.shift) & HASH_MASK) as usize].push((0, row));
+            }
+            for (inventory, positions) in self.manifest.partitions.iter_mut().zip(picks) {
+                if positions.is_empty() { continue; }
+                work.check_cancelled()?;
+                for &(_, row) in &positions {
+                    let first = inventory.first_hash.get_or_insert(hashes[row]);
+                    inventory.varied |= *first != hashes[row];
+                }
+                let selected = gather_rows(&[&window], &positions, &fields, GatherCustody::Compact, memory)?;
+                let at = self.writer.position();
+                let estimate = self.layout.cost(&selected, memory)?;
+                let reservation = Arc::get_mut(&mut self.manifest.reservation).expect("Hash spill owns its inventory");
+                reservation.grow_to(reservation.bytes().checked_add(2 * size_of::<SpillPosition>()).ok_or_else(rtdb_columnar::size_error)?)?;
+                self.writer.write_columns(selected, Arc::clone(&self.layout.schema), memory).await?;
+                inventory.estimate = inventory.estimate.saturating_add(estimate);
+                inventory.offsets.push(at);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn finish(self) -> Result<PartitionFile> {
+        Ok(PartitionFile { file: self.writer.finish().await?, manifest: Arc::new(self.manifest), width: self.layout.schema.len() })
+    }
+}
+
+pub(crate) struct PartitionFile {
+    file: Arc<SpillFile>,
+    manifest: Arc<Manifest>,
+    width: usize,
+}
+
+impl PartitionFile {
+    fn partition(&self, index: usize) -> PartitionInput {
+        PartitionInput { file: Arc::clone(&self.file), manifest: Arc::clone(&self.manifest), index, width: self.width }
+    }
+}
+
+struct PartitionInput {
+    file: Arc<SpillFile>,
+    manifest: Arc<Manifest>,
+    index: usize,
+    width: usize,
+}
+
+impl PartitionInput {
+    fn inventory(&self) -> &Inventory { &self.manifest.partitions[self.index] }
+
+    fn open(self, spill: &SpillAccess, work: &dyn BatchWork) -> BoxBatchCursor {
+        Box::new(PartitionReader { input: self, next: 0, reader: None, spill: spill.clone(), memory: Arc::clone(work.memory()) })
+    }
+}
+
+struct PartitionReader {
+    input: PartitionInput,
+    next: usize,
+    reader: Option<SpillReader>,
+    spill: SpillAccess,
+    memory: Arc<MemoryBudget>,
+}
+
+#[async_trait]
+impl BatchCursor for PartitionReader {
+    async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
+        let Some(at) = self.input.inventory().offsets.get(self.next).cloned() else { return Ok(None); };
+        let reader = match &mut self.reader {
+            Some(reader) => reader,
+            empty => empty.insert(self.spill.reader(&self.input.file, Arc::clone(&self.memory)).await?),
+        };
+        let width = self.input.width;
+        let batch = reader.apply(move |reader| {
+            reader.seek(&at)?;
+            reader.read_columns(width)?.ok_or_else(|| crate::invalid(crate::errors::INVALID_SPILL, "Hash spill frame is absent"))
+        }).await?;
+        self.next += 1;
+        Ok(Some(batch))
+    }
+}
+
+/// A depth-first walk over corresponding partitions of one or more inputs, refining a large
+/// bucket by the remaining hash bits before opening its in-memory operator.
+pub(crate) struct HashPartitions<const INPUTS: usize> {
+    pending: Vec<(u32, [PartitionInput; INPUTS])>,
+    layouts: [HashLayout; INPUTS],
+    spill: SpillAccess,
+    limit: usize,
+    _reservation: Arc<MemoryReservation>,
+}
+
+impl<const INPUTS: usize> HashPartitions<INPUTS> {
+    pub(crate) fn new(
+        files: [PartitionFile; INPUTS], layouts: [HashLayout; INPUTS], spill: SpillAccess,
+        limit: usize, memory: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
+        let capacity = PARTITIONS + (u32::BITS / HASH_RADIX_BITS - 1) as usize * (PARTITIONS - 1);
+        let reservation = memory.reserve(capacity.saturating_mul(size_of::<(u32, [PartitionInput; INPUTS])>()))?;
+        let mut pending = Vec::with_capacity(capacity);
+        Self::push(&mut pending, 0, &files);
+        Ok(Self { pending, layouts, spill, limit, _reservation: reservation })
+    }
+
+    fn push(pending: &mut Vec<(u32, [PartitionInput; INPUTS])>, shift: u32, files: &[PartitionFile; INPUTS]) {
+        for index in (0..PARTITIONS).rev() {
+            if files.iter().all(|file| file.manifest.partitions[index].offsets.is_empty()) { continue; }
+            pending.push((shift, files.each_ref().map(|file| file.partition(index))));
+        }
+    }
+
+    pub(crate) async fn next(&mut self, work: &(dyn KeyWork + Send)) -> Result<Option<[BoxBatchCursor; INPUTS]>> {
+        while let Some((shift, inputs)) = self.pending.pop() {
+            work.check_cancelled()?;
+            let estimate = inputs.iter().fold(0usize, |total, input| total.saturating_add(input.inventory().estimate));
+            let first = inputs.iter().find_map(|input| input.inventory().first_hash);
+            let varied = inputs.iter().map(PartitionInput::inventory)
+                .any(|inventory| inventory.varied || inventory.first_hash.is_some_and(|hash| Some(hash) != first));
+            let next_shift = shift + HASH_RADIX_BITS;
+            if estimate <= self.limit || next_shift >= u32::BITS || !varied {
+                return Ok(Some(inputs.map(|input| input.open(&self.spill, work))));
+            }
+            let mut files = Vec::with_capacity(INPUTS);
+            for (input, layout) in inputs.into_iter().zip(&self.layouts) {
+                let mut writer = HashWriter::new(layout.clone(), next_shift, &self.spill, work.memory()).await?;
+                writer.extend(input.open(&self.spill, work), work).await?;
+                files.push(writer.finish().await?);
+            }
+            let files = files.try_into().ok().expect("One file per input");
+            Self::push(&mut self.pending, next_shift, &files);
+        }
+        Ok(None)
+    }
+}

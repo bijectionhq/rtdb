@@ -57,20 +57,16 @@ async fn distinct_holds_its_keys_in_memory_and_never_spills() {
     assert_eq!(context.memory.used_bytes(), 0);
 }
 
-/// XTDB's DISTINCT keeps its keys in a `DistinctRelationMap` and fails the query when its allocator refuses them; so
-/// does this, with no spill.
 #[tokio::test]
-async fn distinct_past_the_query_budget_fails_rather_than_spilling() {
+async fn distinct_spills_under_tight_memory_and_preserves_every_unique_row() {
     let reference = context(1 << 26);
-    rows(&reference).await;
-    let peak = reference.memory.peak_bytes();
-
-    let context = context(peak - 1);
-    let error = async {
-        let mut cursor = PreparedQuery::new(distinct_pairs())?.execute(Arc::clone(&context), vec![]).await?;
-        while cursor.next_batch().await?.is_some() {}
-        Ok::<_, rtdb_value::error::Anomaly>(())
-    }.await.expect_err("the distinct fits a budget below its peak");
-    assert!(error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)), "{error:?}");
-    assert_eq!(context.spill_peak_bytes(), 0);
+    let mut expected = rows(&reference).await;
+    expected.sort();
+    let context = context(reference.memory.peak_bytes() - 1);
+    let mut actual = rows(&context).await;
+    actual.sort();
+    assert_eq!(actual, expected);
+    assert!(context.spill_peak_bytes() > 0);
+    assert_eq!(context.spill_bytes(), 0);
+    assert_eq!(context.memory.used_bytes(), 0);
 }

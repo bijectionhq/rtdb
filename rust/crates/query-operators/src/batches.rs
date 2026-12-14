@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_plan::{Expr, Schema, SetOperator};
+use crate::{hash_spill::{self, BufferedInput, HashLayout, HashPartitions, HashWriter, hash_memory}, spill::SpillAccess};
 use crate::keys::{BatchKeyIndex, KeyWork};
 use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, ColumnBatch, PredicateSelection, poll_nested_batch};
 use rtdb_value::error::Result;
@@ -76,41 +77,115 @@ impl BatchCursor for BatchUnion {
     }
 }
 
-/// DISTINCT over its input, holding every key it has seen in memory, as XTDB's `DistinctRelationMap` does; it fails
-/// when the query budget cannot hold them rather than spilling.
+enum DistinctState {
+    Streaming { input: BoxBatchCursor, seen: BatchKeyIndex },
+    Partitioned { partitions: HashPartitions<2>, current: Option<(BoxBatchCursor, BatchKeyIndex)> },
+    Done,
+}
+
 pub struct BatchDistinct {
-    input: Option<BoxBatchCursor>,
-    seen: BatchKeyIndex,
+    state: DistinctState,
     schema: Arc<RuntimeSchema>,
     context: Arc<dyn KeyWork + Send>,
+    layout: HashLayout,
     projected: bool,
+    spill: SpillAccess,
+    memory_limit: usize,
 }
 
 impl BatchDistinct {
-    pub fn new(input: BoxBatchCursor, schema: Arc<RuntimeSchema>, context: Arc<dyn KeyWork + Send>, projected: bool) -> Result<Self> {
+    pub fn new(input: BoxBatchCursor, schema: Arc<RuntimeSchema>, context: Arc<dyn KeyWork + Send>, projected: bool, spill: SpillAccess) -> Result<Self> {
         let seen = BatchKeyIndex::new(context.as_ref())?;
-        Ok(Self { input: Some(input), seen, schema, context, projected })
+        let memory_limit = hash_memory(context.memory());
+        let layout = HashLayout::set(Arc::new(schema.schema().clone()), projected);
+        Ok(Self { state: DistinctState::Streaming { input, seen }, schema, context, layout, projected, spill, memory_limit })
+    }
+
+    fn select(&self, seen: &mut BatchKeyIndex, batch: &ColumnBatch) -> Result<PredicateSelection> {
+        PredicateSelection::build(batch.len, self.context.memory(), |bits| {
+            seen.distinct(batch, self.projected, bits, self.context.as_ref(), self.schema.schema(), |_, _| Ok(true))
+        })
+    }
+
+    async fn partition(&mut self, seen: BatchKeyIndex, batch: ColumnBatch, input: BoxBatchCursor) -> Result<DistinctState> {
+        let work = self.context.as_ref();
+        let memory = work.memory();
+        let mut seeds = HashWriter::new(self.layout.clone(), 0, &self.spill, memory).await?;
+        let (pages, inventory) = seen.into_pages();
+        for (page, _) in pages { seeds.append(page, work).await?; }
+        drop(inventory);
+        let seeds = seeds.finish().await?;
+        let mut unseen = HashWriter::new(self.layout.clone(), 0, &self.spill, memory).await?;
+        unseen.append(batch, work).await?;
+        unseen.extend(input, work).await?;
+        let unseen = unseen.finish().await?;
+        let partitions = HashPartitions::new([seeds, unseen], [self.layout.clone(), self.layout.clone()],
+            self.spill.clone(), self.memory_limit, memory)?;
+        Ok(DistinctState::Partitioned { partitions, current: None })
     }
 }
 
 #[async_trait]
 impl BatchCursor for BatchDistinct {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        while let Some(input) = self.input.as_mut() {
-            let Some(batch) = poll_nested_batch(input.as_mut()).await? else {
-                self.input = None;
-                break;
-            };
-            if batch.len == 0 { continue; }
-            let context = self.context.as_ref();
-            let memory = context.memory();
-            let selection = PredicateSelection::build(batch.len, memory, |bits| {
-                self.seen.distinct(&batch, self.projected, bits, context, self.schema.schema(), |_, _| Ok(true))
-            })?;
-            if !selection.is_empty() { return batch.select_predicate(&selection, memory).map(Some); }
+        let mut state = std::mem::replace(&mut self.state, DistinctState::Done);
+        loop {
+            self.context.check_cancelled()?;
+            match state {
+                DistinctState::Streaming { mut input, mut seen } => {
+                    let Some(batch) = poll_nested_batch(input.as_mut()).await? else { return Ok(None); };
+                    if batch.len == 0 { state = DistinctState::Streaming { input, seen }; continue; }
+                    let forced = (seen.len() > 0 || batch.len >= 128)
+                        && self.layout.cost(&batch, self.context.memory())?.saturating_add(seen.len().saturating_mul(192)) > self.memory_limit;
+                    let selection = if forced { None } else {
+                        match self.select(&mut seen, &batch) {
+                            Ok(selection) => Some(selection),
+                            Err(error) if memory_exhausted(&error) => None,
+                            Err(error) => return Err(error),
+                        }
+                    };
+                    if let Some(selection) = selection {
+                        state = DistinctState::Streaming { input, seen };
+                        if !selection.is_empty() {
+                            self.state = state;
+                            return batch.select_predicate(&selection, self.context.memory()).map(Some);
+                        }
+                    } else {
+                        state = self.partition(seen, batch, input).await?;
+                    }
+                }
+                DistinctState::Partitioned { mut partitions, current } => {
+                    let (mut input, mut seen) = match current {
+                        Some(current) => current,
+                        None => {
+                            let Some([mut seeds, unseen]) = partitions.next(self.context.as_ref()).await? else { return Ok(None); };
+                            let mut seen = BatchKeyIndex::new(self.context.as_ref())?;
+                            while let Some(seed) = seeds.next_batch().await? {
+                                seen.build(seed, self.projected, self.context.as_ref())?;
+                            }
+                            (unseen, seen)
+                        }
+                    };
+                    let Some(batch) = input.next_batch().await? else {
+                        state = DistinctState::Partitioned { partitions, current: None };
+                        continue;
+                    };
+                    let selection = self.select(&mut seen, &batch)?;
+                    state = DistinctState::Partitioned { partitions, current: Some((input, seen)) };
+                    if !selection.is_empty() {
+                        self.state = state;
+                        return batch.select_predicate(&selection, self.context.memory()).map(Some);
+                    }
+                }
+                DistinctState::Done => return Ok(None),
+            }
         }
-        Ok(None)
     }
+}
+
+fn memory_exhausted(error: &rtdb_value::error::Anomaly) -> bool {
+    use rtdb_value::error::{BusyKind, Kind};
+    error.is(&Kind::Busy(BusyKind::ResourceExhausted))
 }
 
 fn validate_set_types(runtime: &EmittedRelation) -> Result<()> {
@@ -122,63 +197,133 @@ fn validate_set_types(runtime: &EmittedRelation) -> Result<()> {
     Ok(())
 }
 
-pub struct BatchSet {
+enum SetState {
+    Inputs([BoxBatchCursor; 2]),
+    Memory(SetRun),
+    Disk { partitions: HashPartitions<2>, current: Option<SetRun> },
+    Done,
+}
+
+struct SetRun {
     left: BoxBatchCursor,
-    right: Option<(BoxBatchCursor, bool)>,
-    left_projected: bool,
+    seen: BatchKeyIndex,
+    built: BatchKeyIndex,
+}
+
+pub struct BatchSet {
+    state: SetState,
+    projected: [bool; 2],
     operator: SetOperator,
     all: bool,
-    seen: BatchKeyIndex,
-    built: Option<BatchKeyIndex>,
     runtime: Arc<EmittedRelation>,
     context: Arc<dyn KeyWork + Send>,
+    spill: SpillAccess,
 }
 
 impl BatchSet {
     pub fn new(left: (BoxBatchCursor, bool), right: (BoxBatchCursor, bool), operator: SetOperator,
-        all: bool, runtime: Arc<EmittedRelation>, context: Arc<dyn KeyWork + Send>,
-    ) -> Result<Self> {
-        let seen = BatchKeyIndex::new(context.as_ref())?;
+        all: bool, runtime: Arc<EmittedRelation>, context: Arc<dyn KeyWork + Send>, spill: SpillAccess,
+    ) -> Self {
         let (left, left_projected) = left;
-        Ok(Self { left, right: Some(right), left_projected, operator, all, seen, built: None, runtime, context })
+        let (right, right_projected) = right;
+        Self { state: SetState::Inputs([left, right]), projected: [left_projected, right_projected],
+            operator, all, runtime, context, spill }
     }
-}
 
-#[async_trait]
-impl BatchCursor for BatchSet {
-    async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
+    async fn build(&mut self, [left, mut right]: [BoxBatchCursor; 2]) -> Result<SetRun> {
+        let work = self.context.as_ref();
+        let mut built = BatchKeyIndex::new(work)?;
+        while let Some(batch) = poll_nested_batch(right.as_mut()).await? {
+            built.build(batch, self.projected[1], work)?;
+        }
+        Ok(SetRun { left, seen: BatchKeyIndex::new(work)?, built })
+    }
+
+    async fn prepare(&mut self, [left, right]: [BoxBatchCursor; 2]) -> Result<SetState> {
+        let work = self.context.as_ref();
+        let left_layout = HashLayout::set(Arc::new(self.runtime.child(0)?.schema().clone()), self.projected[0]);
+        let right_layout = HashLayout::set(Arc::new(self.runtime.child(1)?.schema().clone()), self.projected[1]);
+        let limit = hash_memory(work.memory());
+        let right = hash_spill::buffer(right, &right_layout, limit / 2, work, &self.spill).await?;
+        let left = hash_spill::buffer(left, &left_layout, limit / 2, work, &self.spill).await?;
+        let (left, right) = match (left, right) {
+            (BufferedInput::Memory(left), BufferedInput::Memory(right)) => {
+                return self.build([left.open(), right.open()]).await.map(SetState::Memory);
+            }
+            inputs => inputs,
+        };
+        let spill = &self.spill;
+        let partition = |input, layout: HashLayout| async move {
+            match input {
+                BufferedInput::Disk(file) => Ok(file),
+                BufferedInput::Memory(buffer) => {
+                    let mut writer = HashWriter::new(layout, 0, spill, work.memory()).await?;
+                    writer.extend(buffer.open(), work).await?;
+                    writer.finish().await
+                }
+            }
+        };
+        let left = partition(left, left_layout.clone()).await?;
+        let right = partition(right, right_layout.clone()).await?;
+        let partitions = HashPartitions::new([left, right], [left_layout, right_layout], self.spill.clone(), limit, work.memory())?;
+        Ok(SetState::Disk { partitions, current: None })
+    }
+
+    async fn next(&mut self, run: &mut SetRun) -> Result<Option<ColumnBatch>> {
         let context = self.context.as_ref();
         let memory = context.memory();
-        if let Some((mut right, projected)) = self.right.take() {
-            let mut built = BatchKeyIndex::new(context)?;
-            while let Some(batch) = poll_nested_batch(right.as_mut()).await? {
-                built.build(batch, projected, context)?;
-            }
-            self.built = Some(built);
-        }
-        while let Some(batch) = poll_nested_batch(self.left.as_mut()).await? {
+        while let Some(batch) = poll_nested_batch(run.left.as_mut()).await? {
             if batch.len == 0 { continue; }
             validate_set_types(&self.runtime)?;
             let selection = PredicateSelection::build(batch.len, memory, |bits| {
-                let built = self.built.as_mut().ok_or_else(|| invalid(crate::errors::SET_STATE, "Set input was not built"))?;
-                let left_projected = self.left_projected;
-                let all = self.all;
                 let intersect = self.operator == SetOperator::Intersect;
-                if all {
+                if self.all {
                     for row in 0..batch.len {
                         context.check_cancelled_at(row)?;
-                        bits.append(built.matches(&batch, row, left_projected, true, context)? == intersect);
+                        bits.append(run.built.matches(&batch, row, self.projected[0], true, context)? == intersect);
                     }
                     Ok(())
                 } else {
-                    self.seen.distinct(&batch, left_projected, bits, context, self.runtime.child(0)?.schema(), |hash, key| {
-                        Ok(built.matches_key(hash, key, false, context)? == intersect)
+                    run.seen.distinct(&batch, self.projected[0], bits, context, self.runtime.child(0)?.schema(), |hash, key| {
+                        Ok(run.built.matches_key(hash, key, false, context)? == intersect)
                     })
                 }
             })?;
             if !selection.is_empty() { return batch.select_predicate(&selection, memory).map(Some); }
         }
         Ok(None)
+    }
+}
+
+#[async_trait]
+impl BatchCursor for BatchSet {
+    async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
+        let mut state = std::mem::replace(&mut self.state, SetState::Done);
+        loop {
+            match state {
+                SetState::Inputs(inputs) => state = self.prepare(inputs).await?,
+                SetState::Memory(mut run) => {
+                    let batch = self.next(&mut run).await?;
+                    if batch.is_some() { self.state = SetState::Memory(run); }
+                    return Ok(batch);
+                }
+                SetState::Disk { mut partitions, current } => {
+                    let mut run = match current {
+                        Some(run) => run,
+                        None => {
+                            let Some(inputs) = partitions.next(self.context.as_ref()).await? else { return Ok(None); };
+                            self.build(inputs).await?
+                        }
+                    };
+                    if let Some(batch) = self.next(&mut run).await? {
+                        self.state = SetState::Disk { partitions, current: Some(run) };
+                        return Ok(Some(batch));
+                    }
+                    state = SetState::Disk { partitions, current: None };
+                }
+                SetState::Done => return Ok(None),
+            }
+        }
     }
 }
 

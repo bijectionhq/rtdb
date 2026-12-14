@@ -172,7 +172,7 @@ pub struct Key<'a> {
 }
 
 #[derive(Clone, Copy)]
-enum KeyHash {
+pub(crate) enum KeyHash {
     Set,
     Vector,
 }
@@ -862,6 +862,10 @@ impl BatchKeyIndex {
             hashing,
             decoded: DecodedKeys::default(),
         })
+    }
+
+    pub(crate) fn into_pages(self) -> (Vec<(ColumnBatch, bool)>, Arc<MemoryReservation>) {
+        (self.batches, self.reservation)
     }
 
     pub fn len(&self) -> usize {
@@ -2140,4 +2144,20 @@ mod tests {
         ));
     }
 
+}
+
+
+pub(crate) fn partition_hashes(
+    batch: &ColumnBatch, positions: Option<&[usize]>, projected: bool, hashing: KeyHash,
+    hashes: &mut [u32], work: &dyn KeyWork,
+) -> Result<()> {
+    let columns = KeyColumns { batch, positions };
+    if let Some(keys) = columns.bind_typed(work)? {
+        return keys.hash_for_index(hashes, work, hashing);
+    }
+    for (row, hash) in hashes.iter_mut().enumerate() {
+        work.check_cancelled_at(row)?;
+        *hash = Key::bind(columns, row, projected, work, hashing, true)?.0;
+    }
+    Ok(())
 }

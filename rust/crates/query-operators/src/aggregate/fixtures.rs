@@ -99,6 +99,10 @@ impl AggregateWork for TestExecution {
         SortOptions { batch_rows: options.batch_rows,
             memory_bytes: options.sort_memory_bytes, top_k_rows: 12_800 }
     }
+    fn spill_access(&self) -> crate::spill::SpillAccess {
+        crate::spill::SpillAccess::new(Arc::clone(&self.context.spill),
+            [self.context.cancellation.clone(), self.context.owner.clone()])
+    }
     fn sort_work(&self) -> Arc<dyn SortWork> { Arc::new(self.clone()) }
     fn filter_selection(&self, batch: &ColumnBatch, filter: &Program) -> Result<PredicateSelection> {
         admitted_predicate_selection(batch, &self.expressions, filter)

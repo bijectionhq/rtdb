@@ -485,6 +485,10 @@ impl QueryContext {
         file.reader(Arc::clone(&self.memory), [self.cancellation.clone(), self.owner_cancellation.clone()]).await
     }
 
+    pub(crate) fn spill_access(&self) -> rtdb_query_operators::spill::SpillAccess {
+        rtdb_query_operators::spill::SpillAccess::new(Arc::clone(&self.spill), [self.cancellation.clone(), self.owner_cancellation.clone()])
+    }
+
     pub fn spill_bytes(&self) -> u64 { self.spill.retained_bytes() }
     pub fn spill_peak_bytes(&self) -> u64 { self.spill.peak_bytes() }
     pub fn snapshot_token(&self) -> Option<&str> { self.snapshot_token.as_deref() }

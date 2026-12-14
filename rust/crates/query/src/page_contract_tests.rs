@@ -22,10 +22,12 @@ impl BatchCursor for Input {
         ColumnBatch::from_rows(&rows, &self.memory).map(Some)
     }
 }
-fn execution(batch_rows: usize) -> Execution {
+fn execution(batch_rows: usize) -> Execution { execution_with_memory(batch_rows, 1 << 26) }
+
+fn execution_with_memory(batch_rows: usize, bytes: usize) -> Execution {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)])).unwrap();
-    let context = QueryContext::new(catalog,MemoryBudget::new(1 << 26),Timestamp(0),"UTC", rtdb_value::labels::ReaderScope::Unrestricted,QueryOptions { batch_rows,..Default::default() },&CancellationToken::new()).unwrap();
+    let context = QueryContext::new(catalog,MemoryBudget::new(bytes),Timestamp(0),"UTC", rtdb_value::labels::ReaderScope::Unrestricted,QueryOptions { batch_rows,..Default::default() },&CancellationToken::new()).unwrap();
     Execution { parameters: Arc::new(BoundParameters::infer(vec![],&context.memory).unwrap()),outer: OuterRows::empty(&context.memory).unwrap(),context,bindings: None,analysis: None }
 }
 fn input(pages: Vec<Vec<i64>>,execution: &Execution) -> (BoxBatchCursor,Arc<AtomicUsize>) {
@@ -184,7 +186,7 @@ async fn union_and_distinct_keep_complete_nonempty_source_selections() {
     let runtime = RuntimeSchema::fixed(&schema(), &execution.context.memory).unwrap();
     let baseline = execution.context.memory.used_bytes();
     let input = Box::new(BatchUnion::new(left, right));
-    let mut cursor = BatchDistinct::new(input, Arc::clone(&runtime), Arc::clone(&execution.context) as Arc<dyn rtdb_query_operators::keys::KeyWork + Send>, false).unwrap();
+    let mut cursor = BatchDistinct::new(input, Arc::clone(&runtime), Arc::clone(&execution.context) as Arc<dyn rtdb_query_operators::keys::KeyWork + Send>, false, execution.context.spill_access()).unwrap();
     assert_eq!(values(cursor.next_batch().await.unwrap().unwrap()),[1,2]);
     assert_eq!(values(cursor.next_batch().await.unwrap().unwrap()),[3,4]);
     assert!(cursor.next_batch().await.unwrap().is_none());
@@ -207,11 +209,72 @@ async fn intersection_and_difference_preserve_left_pages_and_multiplicities() {
         let baseline = execution.context.memory.used_bytes();
         let mut cursor = BatchSet::new(
             (left, false), (right, false), operator, all, Arc::clone(&runtime), Arc::clone(&execution.context) as Arc<dyn rtdb_query_operators::keys::KeyWork + Send>,
-        ).unwrap();
+            execution.context.spill_access(),
+        );
         let mut observed = Vec::new();
         while let Some(page) = cursor.next_batch().await.unwrap() { observed.push(values(page)); }
         assert_eq!(observed,expected);
         drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+    }
+}
+
+#[tokio::test]
+async fn distinct_spill_never_reemits_a_key_from_a_streamed_page() {
+    let execution = execution_with_memory(128, 512 << 10);
+    let context = &execution.context;
+    let runtime = RuntimeSchema::fixed(&schema(), &context.memory).unwrap();
+    let baseline = context.memory.used_bytes();
+    let keys = (0..4096).collect::<Vec<_>>();
+    let pages = keys.chunks(128).map(<[i64]>::to_vec).chain(keys.chunks(128).map(<[i64]>::to_vec)).collect();
+    let (source, polls) = input(pages, &execution);
+    let mut distinct = BatchDistinct::new(source, runtime.clone(), context.clone(), false, context.spill_access()).unwrap();
+    let mut actual = values(distinct.next_batch().await.unwrap().unwrap());
+    assert_eq!(polls.load(Ordering::SeqCst), 1);
+    assert_eq!(actual, keys[..128]);
+    while let Some(page) = distinct.next_batch().await.unwrap() { actual.extend(values(page)); }
+    actual.sort_unstable();
+    assert_eq!(actual, keys);
+    assert!(context.spill_peak_bytes() > 0);
+    drop(distinct);
+    assert_eq!(context.spill_bytes(), 0);
+    assert_eq!(context.memory.used_bytes(), baseline);
+}
+
+#[tokio::test]
+async fn set_operations_spill_under_tight_memory_and_preserve_multiplicities() {
+    let pages = |range: std::ops::Range<i64>, repeat| {
+        let values = range.flat_map(|value| std::iter::repeat_n(value, repeat)).collect::<Vec<_>>();
+        values.chunks(128).map(<[i64]>::to_vec).collect()
+    };
+    for (operator, all) in [
+        (SetOperator::Intersect, true), (SetOperator::Intersect, false),
+        (SetOperator::Except, true), (SetOperator::Except, false),
+    ] {
+        let execution = execution_with_memory(128, 512 << 10);
+        let context = &execution.context;
+        let relation = Arc::new(Relation::new(schema(), RelationNode::Set {
+            left: Arc::new(Relation::empty(schema())), right: Arc::new(Relation::empty(schema())), operator, all,
+        }).unwrap());
+        let runtime = EmittedRelation::derive(relation, execution.parameters.types(), &context.memory).unwrap();
+        let baseline = context.memory.used_bytes();
+        let (left, _) = input(pages(0..4096, 2), &execution);
+        let (right, _) = input(pages(2048..6144, 1), &execution);
+        let mut cursor = BatchSet::new((left, false), (right, false), operator, all, Arc::clone(&runtime),
+            context.clone(), context.spill_access());
+        let mut actual = Vec::new();
+        while let Some(page) = cursor.next_batch().await.unwrap() { actual.extend(values(page)); }
+        actual.sort_unstable();
+        let expected = match (operator, all) {
+            (SetOperator::Intersect, _) => (2048..4096).collect(),
+            (SetOperator::Except, false) => (0..2048).collect(),
+            (SetOperator::Except, true) => (0..4096).flat_map(|value| std::iter::repeat_n(value, if value < 2048 { 2 } else { 1 })).collect::<Vec<_>>(),
+            _ => unreachable!(),
+        };
+        assert_eq!(actual, expected);
+        assert!(context.spill_peak_bytes() > 0);
+        drop(cursor);
+        assert_eq!(context.spill_bytes(), 0);
+        assert_eq!(context.memory.used_bytes(), baseline);
     }
 }
 

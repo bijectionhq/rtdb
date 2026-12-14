@@ -21,7 +21,7 @@ use rtdb_plan::EmissionMode;
 use crate::keys::{BatchKeyIndex, KeyColumns, compact_group_key_columns};
 use rtdb_columnar::gather::{SelectionCustody, project_columns};
 use crate::{invalid, sort::{SortOptions, SortWork}};
-use rtdb_columnar::BatchWork;
+use crate::{hash_spill::{self, BufferedInput, HashLayout, HashPartitions}, spill::SpillAccess};
 
 pub trait AggregateSchema: Send + Sync {
     fn schema(&self) -> &Schema;
@@ -33,6 +33,7 @@ pub trait AggregateWork: KeyWork + Send + Clone + 'static {
     fn parameter(&self, index: usize) -> Result<Option<&Value>>;
     fn sort_options(&self) -> SortOptions;
     fn sort_work(&self) -> Arc<dyn SortWork>;
+    fn spill_access(&self) -> SpillAccess;
     /// The rows of `batch` an aggregate's bound `FILTER` program selects.
     fn filter_selection(&self, batch: &ColumnBatch, filter: &rtdb_eval::Program) -> Result<PredicateSelection>;
     async fn evaluate_constant(&self, scope: &rtdb_budget::allocation::AllocationScope, expression: &rtdb_plan::Expr) -> Result<Value>;
@@ -43,7 +44,9 @@ pub trait AggregateWork: KeyWork + Send + Clone + 'static {
 struct AggregateInput { batches: rtdb_columnar::BoxBatchCursor, projected: bool }
 
 pub struct AggregateCursor<W: AggregateWork> {
-    input: Option<AggregateInput>, schema: Schema, groups: Vec<NamedExpr>, aggregates: Vec<AggregateExpr>,
+    input: Option<AggregateInput>,
+    partitions: Option<(HashPartitions<1>, bool)>,
+    schema: Schema, groups: Vec<NamedExpr>, aggregates: Vec<AggregateExpr>,
     /// Each aggregate's `FILTER`, bound once when the operator is built; a bind error fails the build.
     filters: Vec<Option<rtdb_eval::Program>>,
     runtime: Arc<dyn AggregateSchema>, execution: W,
@@ -78,7 +81,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
         let filters = aggregates.iter()
             .map(|aggregate| aggregate.filter.as_ref().map(|filter| rtdb_eval::Program::bind_builtin(filter, &schema)).transpose())
             .collect::<Result<_>>()?;
-        Ok(Self { input: Some(input), schema, groups, aggregates, filters, runtime, execution })
+        Ok(Self { input: Some(input), partitions: None, schema, groups, aggregates, filters, runtime, execution })
     }
     fn positions(schema: &Schema, groups: &[NamedExpr], aggregates: &[AggregateExpr]) -> Option<Vec<usize>> {
         let mut positions = Vec::new();
@@ -167,14 +170,32 @@ impl<W: AggregateWork> AggregateCursor<W> {
 impl<W: AggregateWork> BatchCursor for AggregateCursor<W> {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         self.execution.check_cancelled()?;
-        let Some(input) = self.input.take() else { return Ok(None); };
-        self.reduce(input).await
+        if let Some(input) = self.input.take() {
+            if self.groups.is_empty() { return self.reduce(input).await; }
+            let AggregateInput { batches, projected } = input;
+            let positions = Self::positions(&self.schema, &self.groups, &self.aggregates)
+                .ok_or_else(|| invalid(crate::errors::AGGREGATE_INPUT, "Arrow group key column is absent"))?;
+            let layout = HashLayout::groups(Arc::new(self.schema.clone()), positions[..self.groups.len()].into(),
+                projected, self.aggregates.len());
+            let spill = self.execution.spill_access();
+            let limit = hash_spill::hash_memory(self.execution.memory());
+            match hash_spill::buffer(batches, &layout, limit, &self.execution, &spill).await? {
+                BufferedInput::Memory(buffer) => return self.reduce(AggregateInput { batches: buffer.open(), projected }).await,
+                BufferedInput::Disk(file) => {
+                    self.partitions = Some((HashPartitions::new([file], [layout], spill, limit, self.execution.memory())?, projected));
+                }
+            }
+        }
+        while let Some((partitions, projected)) = &mut self.partitions {
+            let Some([batches]) = partitions.next(&self.execution).await? else { self.partitions = None; break; };
+            let projected = *projected;
+            if let Some(output) = self.reduce(AggregateInput { batches, projected }).await? { return Ok(Some(output)); }
+        }
+        Ok(None)
     }
 }
 
 impl<W: AggregateWork> AggregateCursor<W> {
-    /// Every group, held in memory until the input ends, as XTDB's group-by holds them; it fails when the query budget
-    /// cannot hold them rather than spilling.
     async fn reduce(&mut self, input: AggregateInput) -> Result<Option<ColumnBatch>> {
         let (mut batch, columns, _reservation) = if self.groups.is_empty() {
             let (columns, _reservation) = self.reduce_global(input).await?;

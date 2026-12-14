@@ -8,6 +8,8 @@ mod batch;
 mod equality;
 mod selection;
 
+pub(crate) use batch::{KeyHash, partition_hashes};
+
 pub use selection::compact_group_key_columns;
 
 pub use batch::{

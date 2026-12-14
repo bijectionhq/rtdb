@@ -57,6 +57,28 @@ impl SpillRegion {
     }
 }
 
+/// The operator's access to the statement spill region and both cancellation scopes.
+#[derive(Clone)]
+pub struct SpillAccess {
+    region: Arc<SpillRegion>,
+    cancellation: [CancellationToken; 2],
+}
+
+impl SpillAccess {
+    pub fn new(region: Arc<SpillRegion>, cancellation: [CancellationToken; 2]) -> Self {
+        Self { region, cancellation }
+    }
+
+    pub(crate) async fn create(&self, memory: &Arc<MemoryBudget>) -> Result<SpillWriter> {
+        check_cancelled(&self.cancellation)?;
+        self.region.create(memory).await
+    }
+
+    pub(crate) async fn reader(&self, file: &Arc<SpillFile>, memory: Arc<MemoryBudget>) -> Result<SpillReader> {
+        file.reader(memory, self.cancellation.clone()).await
+    }
+}
+
 /// The spill quota refusing more bytes: SQLSTATE 53400, which PostgreSQL reports when a query's temporary files
 /// exceed `temp_file_limit`.
 fn spill_limit(message: &str) -> rtdb_value::error::Anomaly {
