@@ -1,15 +1,14 @@
 //! The force arm of Data.SwapFenceLineage, served only on cell control mTLS.
 
-use std::{future::Future, pin::Pin, sync::Arc};
+use std::sync::Arc;
 
 use rtdb_adapter_api::{data::v1 as proto, data_paths};
 use rtdb_cell::control::ControlPlane;
-use tonic::{Request, Response, Status, body::Body, server::{Grpc, NamedService, UnaryService}};
+use tonic::{Request, Response, Status, body::Body, server::NamedService};
 use tonic_prost::ProstCodec;
 
 use crate::protocol::{RefusalEffect, fences, status::{status_from_anomaly, unsupported_status}};
 
-type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
 #[derive(Clone)]
 pub(super) struct OperatorFences(pub Option<Arc<ControlPlane>>);
@@ -18,35 +17,26 @@ impl NamedService for OperatorFences {
     const NAME: &'static str = data_paths::SERVICE;
 }
 
-impl UnaryService<proto::SwapFenceLineageRequest> for OperatorFences {
-    type Response = proto::SwapFenceLineageReply;
-    type Future = BoxFuture<Result<Response<Self::Response>, Status>>;
+impl OperatorFences {
+    async fn swap(&self, request: Request<proto::SwapFenceLineageRequest>) -> Result<Response<proto::SwapFenceLineageReply>, Status> {
+        let plane = self.0.as_ref().ok_or_else(|| unsupported_status("SwapFenceLineage", "This listener hosts no control plane"))?;
+        let request = request.into_inner();
+        let namespace = fences::operator_namespace(&request)?;
+        let proposal = fences::proposal(&request)?;
+        let swap = plane.force_swap_fence_lineage(namespace, &proposal).await
+            .map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;
+        Ok(Response::new(fences::reply(swap)))
+    }
 
-    fn call(&mut self, request: Request<proto::SwapFenceLineageRequest>) -> Self::Future {
-        let plane = self.0.clone();
-        Box::pin(async move {
-            let plane = plane.ok_or_else(|| unsupported_status("SwapFenceLineage", "This listener hosts no control plane"))?;
-            let request = request.into_inner();
-            let namespace = fences::operator_namespace(&request)?;
-            let proposal = fences::proposal(&request)?;
-            let swap = plane.force_swap_fence_lineage(namespace, &proposal).await
-                .map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;
-            Ok(Response::new(fences::reply(swap)))
-        })
+    fn dispatch(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
+        if request.uri().path() != data_paths::SWAP_FENCE_LINEAGE {
+            return Box::pin(async { Ok(unsupported_status("data.method", "Unknown operator data RPC").into_http()) });
+        }
+        crate::dispatch::unary_route!(
+            self.clone(), request, swap, proto::SwapFenceLineageRequest, proto::SwapFenceLineageReply,
+            ProstCodec::default(), Some(1024 * 1024), None
+        )
     }
 }
 
 crate::dispatch::http_service!(OperatorFences);
-
-impl OperatorFences {
-    fn dispatch(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
-        let service = self.clone();
-        Box::pin(async move {
-            if request.uri().path() != data_paths::SWAP_FENCE_LINEAGE {
-                return Ok(unsupported_status("data.method", "Unknown operator data RPC").into_http());
-            }
-            let mut grpc = Grpc::new(ProstCodec::default()).max_decoding_message_size(1024 * 1024);
-            Ok(grpc.unary(service, request).await)
-        })
-    }
-}

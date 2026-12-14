@@ -17729,16 +17729,8 @@ class ShellTests(unittest.TestCase):
              "check(body, &SCHEMAS[nested], mode, remaining)?;",
              ("",)),
             ("submit ingress uses the write frame codec",
-             "Box::pin(async move { service.submit(request).await })\n"
-             "                    }\n                }\n                Box::pin(async move {\n"
-             "                    let mut grpc = Grpc::new(CheckedRequestCodec::default())\n"
-             "                        .max_decoding_message_size(MAX_MESSAGE_BYTES)\n"
-             "                        .max_encoding_message_size(MAX_MESSAGE_BYTES);\n"
-             "                    Ok(grpc.streaming(Method(service), request).await)",
-             ("Box::pin(async move { service.submit(request).await })\n"
-              "                    }\n                }\n                Box::pin(async move {\n"
-              "                    let mut grpc = Grpc::new(ProstCodec::default());\n"
-              "                    Ok(grpc.streaming(Method(service), request).await)",)),
+             "streaming, request, move |request: Request<Streaming<SubmitRequest>>| async move { service.submit(request).await },\n                CheckedRequestCodec::default()",
+             ("streaming, request, move |request: Request<Streaming<SubmitRequest>>| async move { service.submit(request).await },\n                ProstCodec::default()",)),
             ("publication ingress uses the write frame codec for stage and both publish forms",
              "proto::AdmitPublicationPartReply, CheckedRequestCodec::default())",
              ("proto::AdmitPublicationPartReply, ProstCodec::default())",)),
@@ -17746,12 +17738,8 @@ class ShellTests(unittest.TestCase):
              "proto::SubmitReply, CheckedRequestCodec::default())",
              ("proto::SubmitReply, ProstCodec::default())",)),
             ("publication ingress uses the write frame codec for stage and both publish forms",
-             "let mut grpc = Grpc::new(CheckedRequestCodec::default())\n"
-             "                        .max_decoding_message_size(MAX_MESSAGE_BYTES)\n"
-             "                        .max_encoding_message_size(MAX_MESSAGE_BYTES);\n"
-             "                    Ok(grpc.server_streaming(Method(service), request).await)",
-             ("let mut grpc = Grpc::new(ProstCodec::default());\n"
-              "                    Ok(grpc.server_streaming(Method(service), request).await)",)),
+             "server_streaming, request, move |request: Request<proto::PublishRequest>| async move { service.publish_pages(request).await },\n                CheckedRequestCodec::default()",
+             ("server_streaming, request, move |request: Request<proto::PublishRequest>| async move { service.publish_pages(request).await },\n                ProstCodec::default()",)),
             ("the relay surfaces the rejected input after the preceding admitted replies",
              "if let Ok(error) = failed_input.try_recv() {\n                Err(error)?;",
              ("if let Ok(error) = failed_input.try_recv() {\n                let _ = error;",)),
@@ -18592,6 +18580,14 @@ class ShellTests(unittest.TestCase):
             ("Changes checks the encoded selection registration before charging feed memory",
              "&& bytes > rtdb_index::read_token::READ_ENVELOPE_BYTES",
              ("&& bytes > CHANGE_FEED_BYTES",)),
+            ("shared gRPC construction uses the selected codec and applies each configured limit",
+             "grpc = grpc.max_decoding_message_size(limit);", ("let _ = limit;",)),
+            ("shared gRPC construction uses the selected codec and applies each configured limit",
+             "grpc = grpc.max_encoding_message_size(limit);", ("let _ = limit;",)),
+            ("shared streaming dispatch forwards the bound method and request through the selected gRPC shape",
+             "Ok(grpc.$shape(method, request).await)", ("Ok(grpc.unary(method, request).await)",)),
+            ("shared unary dispatch supplies both standard limits and uses the selected codec",
+             "unary, $request, move |request: tonic::Request<$req>|", ("server_streaming, $request, move |request: tonic::Request<$req>|",)),
             ("SealedChanges uses the same byte-budgeted wire codec as Read",
              "proto::SealedChangesReply, ReadCodec::default()", ("proto::SealedChangesReply, ProstCodec::default()",)),
             ("read ingress checks the whole request byte budget before charging memory",
@@ -18601,7 +18597,8 @@ class ShellTests(unittest.TestCase):
              ("require_limit(true, proto::refusal::LimitKind::ReadRequestBytes,",
               "require_limit(bytes <= READ_ENVELOPE_BYTES, proto::refusal::LimitKind::BatchSize,")),
             ("both read RPCs use the byte-budgeted wire codec",
-             "let mut grpc = Grpc::new(ReadCodec::default())", ("let mut grpc = Grpc::new(ProstCodec::default())",)),
+             "server_streaming, request, move |request: Request<proto::ReadRequest>| async move { service.read(request).await },\n                ReadCodec::default()",
+             ("server_streaming, request, move |request: Request<proto::ReadRequest>| async move { service.read(request).await },\n                ProstCodec::default()",)),
             ("both read RPCs use the byte-budgeted wire codec",
              "proto::SealedReadReply, ReadCodec::default()", ("proto::SealedReadReply, ProstCodec::default()",)),
             ("a read frame checks its length before decoding protobuf",
@@ -21010,8 +21007,8 @@ class ShellTests(unittest.TestCase):
              '"/rtdb.data.v1.Data/DescendantBindingProbe" => Some(FAMILY_RELAY_FEATURE)',
              '"/rtdb.data.v1.Data/DescendantBindingProbe" | "/rtdb.data.v1.Data/Read" => Some(FAMILY_RELAY_FEATURE)'),
             ("FX6 the ingress family Read uses the standard byte-budgeted Read codec",
-             "Grpc::new(ReadCodec::default())\n        .max_decoding_message_size",
-             "Grpc::new(ProstCodec::default())\n        .max_decoding_message_size"),
+             "crate::dispatch::grpc(ReadCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES))",
+             "crate::dispatch::grpc(ProstCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES))"),
             ("FX6 only a cell ingress connection can drive a scan or its capability probe",
              "&& ingress.is_none()", "&& false"),
         ):

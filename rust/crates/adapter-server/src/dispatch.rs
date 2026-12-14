@@ -1,11 +1,114 @@
-//! The Tower HTTP service shared by the adapter bindings.
+//! Shared tonic dispatch for the adapter's HTTP services.
 
-use std::convert::Infallible;
+use std::{convert::Infallible, future::Future};
 
-use futures::future::BoxFuture;
-use tonic::body::Body;
+use futures::{Stream, future::BoxFuture};
+use tonic::{
+    Request, Response, Status, Streaming,
+    codec::Codec,
+    server::{Grpc, ServerStreamingService, StreamingService, UnaryService},
+};
 
-pub(crate) type HttpReply = BoxFuture<'static, Result<http::Response<Body>, Infallible>>;
+pub(crate) type HttpReply = BoxFuture<'static, Result<http::Response<tonic::body::Body>, Infallible>>;
+
+pub(crate) fn grpc<C: Codec>(codec: C, decode: Option<usize>, encode: Option<usize>) -> Grpc<C> {
+    let mut grpc = Grpc::new(codec);
+    if let Some(limit) = decode {
+        grpc = grpc.max_decoding_message_size(limit);
+    }
+    if let Some(limit) = encode {
+        grpc = grpc.max_encoding_message_size(limit);
+    }
+    grpc
+}
+
+pub(crate) struct Handler<F>(Option<F>);
+
+impl<F> Handler<F> {
+    pub(crate) fn new(call: F) -> Self {
+        Self(Some(call))
+    }
+
+    fn take(&mut self) -> F {
+        self.0.take().expect("tonic calls each dispatched handler once")
+    }
+}
+
+impl<M, R, F, Fut> UnaryService<M> for Handler<F>
+where
+    F: FnOnce(Request<M>) -> Fut,
+    Fut: Future<Output = Result<Response<R>, Status>>,
+{
+    type Response = R;
+    type Future = Fut;
+
+    fn call(&mut self, request: Request<M>) -> Fut {
+        self.take()(request)
+    }
+}
+
+impl<M, R, S, F, Fut> ServerStreamingService<M> for Handler<F>
+where
+    F: FnOnce(Request<M>) -> Fut,
+    Fut: Future<Output = Result<Response<S>, Status>>,
+    S: Stream<Item = Result<R, Status>>,
+{
+    type Response = R;
+    type ResponseStream = S;
+    type Future = Fut;
+
+    fn call(&mut self, request: Request<M>) -> Fut {
+        self.take()(request)
+    }
+}
+
+impl<M, R, S, F, Fut> StreamingService<M> for Handler<F>
+where
+    F: FnOnce(Request<Streaming<M>>) -> Fut,
+    Fut: Future<Output = Result<Response<S>, Status>>,
+    S: Stream<Item = Result<R, Status>>,
+{
+    type Response = R;
+    type ResponseStream = S;
+    type Future = Fut;
+
+    fn call(&mut self, request: Request<Streaming<M>>) -> Fut {
+        self.take()(request)
+    }
+}
+
+macro_rules! streaming_route {
+    ($shape:ident, $request:expr, $call:expr, $codec:expr, $decode:expr, $encode:expr) => {{
+        let method = $crate::dispatch::Handler::new($call);
+        let request = $request;
+        Box::pin(async move {
+            let mut grpc = $crate::dispatch::grpc($codec, $decode, $encode);
+            Ok(grpc.$shape(method, request).await)
+        })
+    }};
+}
+
+macro_rules! unary_route {
+    ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty) => {
+        $crate::dispatch::unary_route!($service, $request, $handler, $req, $reply, tonic_prost::ProstCodec::default())
+    };
+    ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty, $codec:expr) => {
+        $crate::dispatch::unary_route!(
+            $service, $request, $handler, $req, $reply, $codec,
+            Some($crate::protocol::change_feed::MAX_GRPC_MESSAGE_BYTES),
+            Some($crate::protocol::change_feed::MAX_GRPC_MESSAGE_BYTES)
+        )
+    };
+    ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty, $codec:expr, $decode:expr, $encode:expr) => {{
+        let service = $service;
+        $crate::dispatch::streaming_route!(
+            unary, $request, move |request: tonic::Request<$req>| async move {
+                let response: tonic::Response<$reply> = service.$handler(request).await?;
+                Ok(response)
+            }, $codec, $decode, $encode
+        )
+    }};
+}
 
 macro_rules! http_service {
     ($service:ty) => {
@@ -14,7 +117,7 @@ macro_rules! http_service {
             type Error = std::convert::Infallible;
             type Future = $crate::dispatch::HttpReply;
 
-            fn poll_ready(&mut self, _: &mut std::task::Context<'_>) -> std::task::Poll<std::result::Result<(), Self::Error>> {
+            fn poll_ready(&mut self, _: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Self::Error>> {
                 std::task::Poll::Ready(Ok(()))
             }
 
@@ -25,4 +128,4 @@ macro_rules! http_service {
     };
 }
 
-pub(crate) use http_service;
+pub(crate) use {http_service, streaming_route, unary_route};

@@ -7,9 +7,10 @@
 //! read, the request's `writer_epoch`), and answers through the transport-free verbs ([`crate::verbs`]). A
 //! directory read goes directly to its evidence route and wakes no database.
 
+use crate::dispatch::{streaming_route, unary_route};
+
 use std::{
     future::Future,
-    pin::Pin,
     sync::Arc,
 };
 
@@ -29,7 +30,7 @@ use rtdb_value::error::Anomaly;
 use tonic::{
     Request, Response, Status, Streaming,
     body::Body,
-    server::{Grpc, NamedService, StreamingService, UnaryService},
+    server::NamedService,
 };
 use tonic_prost::ProstCodec;
 
@@ -48,7 +49,6 @@ use crate::cell::lifecycle::{BoundLifecycle, PoolLifecycle};
 /// The largest request or reply message the service decodes or encodes.
 pub const MAX_MESSAGE_BYTES: usize = crate::protocol::change_feed::MAX_GRPC_MESSAGE_BYTES;
 
-type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 type Replies<T> = BoxStream<'static, Result<T, Status>>;
 
 /// The cell routes one node serves; an absent route's calls are refused `Unsupported`.
@@ -574,113 +574,73 @@ fn unimplemented() -> http::Response<Body> {
     unsupported_status("cell.method", "Unknown rtdb.cell.v1.Cell method").into_http()
 }
 
-macro_rules! unary {
-    ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty) => {
-        unary!($service, $request, $handler, $req, $reply, ProstCodec::default())
-    };
-    ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty, $codec:expr) => {{
-        struct Method(CellService);
-        impl UnaryService<$req> for Method {
-            type Response = $reply;
-            type Future = BoxFuture<Result<Response<$reply>, Status>>;
-            fn call(&mut self, request: Request<$req>) -> Self::Future {
-                let service = self.0.clone();
-                Box::pin(async move { service.$handler(request).await })
-            }
-        }
-        let service = $service;
-        let request = $request;
-        Box::pin(async move {
-            let mut grpc = Grpc::new($codec)
-                .max_decoding_message_size(MAX_MESSAGE_BYTES)
-                .max_encoding_message_size(MAX_MESSAGE_BYTES);
-            Ok(grpc.unary(Method(service), request).await)
-        })
-    }};
-}
-
 crate::dispatch::http_service!(CellService);
 
 impl CellService {
     fn dispatch(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
         let service = self.clone();
         match request.uri().path() {
-            cell_paths::WATCH_SESSION => {
-                struct Method(CellService);
-                impl StreamingService<proto::WatchSessionRequest> for Method {
-                    type Response = proto::WatchSessionReply;
-                    type ResponseStream = Replies<proto::WatchSessionReply>;
-                    type Future = BoxFuture<Result<Response<Self::ResponseStream>, Status>>;
-                    fn call(&mut self, request: Request<Streaming<proto::WatchSessionRequest>>) -> Self::Future {
-                        let service = self.0.clone();
-                        Box::pin(async move { service.watch_session(request).await })
-                    }
-                }
-                Box::pin(async move {
-                    // A command larger than a watch session admits is refused before it is decoded.
-                    let mut grpc = Grpc::new(ProstCodec::default())
-                        .max_decoding_message_size(crate::protocol::watch::MAX_WATCH_COMMAND_BYTES)
-                        .max_encoding_message_size(MAX_MESSAGE_BYTES);
-                    Ok(grpc.streaming(Method(service), request).await)
-                })
-            }
-            cell_paths::HEADS => unary!(service, request, heads, proto::HeadsRequest, proto::HeadsReply),
-            cell_paths::SEALS_AFTER => unary!(service, request, seals_after, proto::SealsAfterRequest, proto::SealsAfterReply),
+            cell_paths::WATCH_SESSION => streaming_route!(
+                streaming, request, move |request: Request<Streaming<proto::WatchSessionRequest>>| async move { service.watch_session(request).await },
+                ProstCodec::default(), Some(crate::protocol::watch::MAX_WATCH_COMMAND_BYTES), Some(MAX_MESSAGE_BYTES)
+            ),
+            cell_paths::HEADS => unary_route!(service, request, heads, proto::HeadsRequest, proto::HeadsReply),
+            cell_paths::SEALS_AFTER => unary_route!(service, request, seals_after, proto::SealsAfterRequest, proto::SealsAfterReply),
             cell_paths::RESTORE_CHAIN => {
-                unary!(service, request, restore_chain, proto::RestoreChainRequest, proto::RestoreChainReply)
+                unary_route!(service, request, restore_chain, proto::RestoreChainRequest, proto::RestoreChainReply)
             }
             cell_paths::FORK_FILTER_OPENING => {
-                unary!(service, request, fork_filter_opening, proto::ForkFilterOpeningRequest, proto::ForkFilterOpeningReply)
+                unary_route!(service, request, fork_filter_opening, proto::ForkFilterOpeningRequest, proto::ForkFilterOpeningReply)
             }
-            cell_paths::GRANT_ROOTS => unary!(service, request, grant_roots, proto::GrantRootsRequest, proto::GrantRootsReply),
-            cell_paths::ROTATE_GRANT_ROOT => unary!(service, request, rotate_grant_root, proto::RotateGrantRootRequest, proto::RotateGrantRootReply),
+            cell_paths::GRANT_ROOTS => unary_route!(service, request, grant_roots, proto::GrantRootsRequest, proto::GrantRootsReply),
+            cell_paths::ROTATE_GRANT_ROOT => unary_route!(service, request, rotate_grant_root, proto::RotateGrantRootRequest, proto::RotateGrantRootReply),
             cell_paths::FEED_POSITION => {
-                unary!(service, request, feed_position, proto::FeedPositionRequest, proto::FeedPositionReply)
+                unary_route!(service, request, feed_position, proto::FeedPositionRequest, proto::FeedPositionReply)
             }
-            cell_paths::POOL_WATCH => unary!(service, request, pool_watch, proto::PoolWatchRequest, proto::PoolWatchReply),
+            cell_paths::POOL_WATCH => unary_route!(service, request, pool_watch, proto::PoolWatchRequest, proto::PoolWatchReply),
             cell_paths::POOL_HEAD_REPLAY => {
-                unary!(service, request, pool_head_replay, proto::PoolHeadReplayRequest, proto::PoolHeadReplayReply)
+                unary_route!(service, request, pool_head_replay, proto::PoolHeadReplayRequest, proto::PoolHeadReplayReply)
             }
             cell_paths::ARMED_DEADLINES => {
-                unary!(service, request, armed_deadlines, proto::ArmedDeadlinesRequest, proto::ArmedDeadlinesReply)
+                unary_route!(service, request, armed_deadlines, proto::ArmedDeadlinesRequest, proto::ArmedDeadlinesReply)
             }
-            cell_paths::PENDING_OWNER_COUNTER_WAKES => unary!(
+            cell_paths::PENDING_OWNER_COUNTER_WAKES => unary_route!(
                 service, request, pending_owner_counter_wakes, proto::PendingOwnerCounterWakesRequest, proto::PendingOwnerCounterWakesPage
             ),
             cell_paths::FIRED_DEADLINES => {
-                unary!(service, request, fired_deadlines, proto::FiredDeadlinesRequest, proto::FiredDeadlinesReply)
+                unary_route!(service, request, fired_deadlines, proto::FiredDeadlinesRequest, proto::FiredDeadlinesReply)
             }
             cell_paths::SERVING_SCOPE => {
-                unary!(service, request, serving_scope, proto::ServingScopeRequest, proto::ServingScopeReply)
+                unary_route!(service, request, serving_scope, proto::ServingScopeRequest, proto::ServingScopeReply)
             }
-            cell_paths::ROUTE => unary!(service, request, database_route, proto::RouteRequest, proto::RouteReply),
-            cell_paths::RETIRE_POOL => unary!(service, request, retire_pool, proto::RetirePoolRequest, proto::RetirePoolReply),
+            cell_paths::ROUTE => unary_route!(service, request, database_route, proto::RouteRequest, proto::RouteReply),
+            cell_paths::RETIRE_POOL => unary_route!(service, request, retire_pool, proto::RetirePoolRequest, proto::RetirePoolReply),
             cell_paths::ROUTE_CHANGES => {
-                unary!(service, request, route_changes, proto::RouteChangesRequest, proto::RouteChangesReply)
+                unary_route!(service, request, route_changes, proto::RouteChangesRequest, proto::RouteChangesReply)
             }
             cell_paths::ROUTE_SNAPSHOT => {
-                unary!(service, request, route_snapshot, proto::RouteSnapshotRequest, proto::RouteSnapshotReply)
+                unary_route!(service, request, route_snapshot, proto::RouteSnapshotRequest, proto::RouteSnapshotReply)
             }
             cell_paths::POOL_ENVELOPE => {
-                unary!(service, request, pool_envelope, proto::PoolEnvelopeRequest, proto::PoolEnvelopeReply)
+                unary_route!(service, request, pool_envelope, proto::PoolEnvelopeRequest, proto::PoolEnvelopeReply)
             }
             cell_paths::CONFIRM_SCOPES => {
-                unary!(service, request, confirm_scopes, proto::ConfirmScopesRequest, proto::ConfirmScopesReply)
+                unary_route!(service, request, confirm_scopes, proto::ConfirmScopesRequest, proto::ConfirmScopesReply)
             }
-            cell_paths::CREATE => unary!(service, request, create, proto::CreateRequest, proto::CreateReply, crate::protocol::decode::data::CheckedRequestCodec::default()),
-            cell_paths::DROP => unary!(service, request, drop_database, proto::DropRequest, proto::DropReply),
-            cell_paths::FORK => unary!(service, request, fork, proto::ForkRequest, proto::ForkReply, crate::protocol::decode::data::CheckedRequestCodec::default()),
-            cell_paths::DISCARD_FORK => unary!(service, request, discard_fork, proto::ForkRequest, proto::ForkDiscardReply, crate::protocol::decode::data::CheckedRequestCodec::default()),
-            cell_paths::ATTACH => unary!(service, request, attach, proto::AttachRequest, proto::AttachReply),
-            cell_paths::RESTORE => unary!(service, request, restore, proto::RestoreRequest, proto::RestoreReply, crate::protocol::decode::data::CheckedRequestCodec::default()),
+            cell_paths::CREATE => unary_route!(service, request, create, proto::CreateRequest, proto::CreateReply, crate::protocol::decode::data::CheckedRequestCodec::default()),
+            cell_paths::DROP => unary_route!(service, request, drop_database, proto::DropRequest, proto::DropReply),
+            cell_paths::FORK => unary_route!(service, request, fork, proto::ForkRequest, proto::ForkReply, crate::protocol::decode::data::CheckedRequestCodec::default()),
+            cell_paths::DISCARD_FORK => unary_route!(service, request, discard_fork, proto::ForkRequest, proto::ForkDiscardReply, crate::protocol::decode::data::CheckedRequestCodec::default()),
+            cell_paths::ATTACH => unary_route!(service, request, attach, proto::AttachRequest, proto::AttachReply),
+            cell_paths::RESTORE => unary_route!(service, request, restore, proto::RestoreRequest, proto::RestoreReply, crate::protocol::decode::data::CheckedRequestCodec::default()),
             cell_paths::SEAL_TERMINAL => {
-                unary!(service, request, seal_terminal, proto::SealTerminalRequest, proto::SealTerminalReply)
+                unary_route!(service, request, seal_terminal, proto::SealTerminalRequest, proto::SealTerminalReply)
             }
-            cell_paths::SUSPEND => unary!(service, request, suspend, proto::SuspendRequest, proto::SuspendReply),
+            cell_paths::SUSPEND => unary_route!(service, request, suspend, proto::SuspendRequest, proto::SuspendReply),
             cell_paths::READ_SUSPENSION => {
-                unary!(service, request, read_suspension, proto::ReadSuspensionRequest, proto::ReadSuspensionReply)
+                unary_route!(service, request, read_suspension, proto::ReadSuspensionRequest, proto::ReadSuspensionReply)
             }
-            cell_paths::RESUME => unary!(service, request, resume, proto::ResumeRequest, proto::ResumeReply),
+            cell_paths::RESUME => unary_route!(service, request, resume, proto::ResumeRequest, proto::ResumeReply),
             _ => Box::pin(async move { Ok(unimplemented()) }),
         }
     }

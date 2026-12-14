@@ -13,7 +13,8 @@
         "rust/crates/adapter-server/src/admin/root_admin.rs"
       ],
       "require": {
-        "the operator validates the principal width before recording its immutable row": "impl UnaryService<proto::RevokePrincipalRequest> for RevokePrincipal[\\s\\S]+?let principal = request\\.principal\\.as_slice\\(\\)\\.try_into\\(\\)\\s*\\.map_err\\([^\\n]+\\)\\?;\\s*let revocation_id = control\\.revoke_principal\\(principal\\)\\.await\\s*\\.map_err\\([^\\n]+\\)\\?;[\\s\\S]+?revocation_id: revocation_id\\.into_bytes\\(\\)\\.to_vec\\(\\)"
+        "the operator validates the principal width before recording its immutable row": "async fn revoke\\(&self, request: Request<proto::RevokePrincipalRequest>\\) -> Result<Response<proto::PrincipalRevoked>, Status>[\\s\\S]+?let principal = request\\.principal\\.as_slice\\(\\)\\.try_into\\(\\)\\s*\\.map_err\\([^\\n]+\\)\\?;\\s*let revocation_id = control\\.revoke_principal\\(principal\\)\\.await\\s*\\.map_err\\([^\\n]+\\)\\?;[\\s\\S]+?revocation_id: revocation_id\\.into_bytes\\(\\)\\.to_vec\\(\\)",
+        "the root listener dispatches terminal revoke to that handler with its request ceiling": "admin_paths::REVOKE_PRINCIPAL\\s+=>\\s+unary_route!\\(\\s+service,\\s+req,\\s+revoke,\\s+proto::RevokePrincipalRequest,\\s+proto::PrincipalRevoked,\\s+ProstCodec::default\\(\\),\\s+Some\\(1024\\),\\s+None\\s+\\)"
       }
     },
     {

@@ -1,8 +1,6 @@
 //! Cell lifecycle operations on the same-cell control mTLS listener.
 
 use std::{
-    future::Future,
-    pin::Pin,
     sync::Arc,
 };
 
@@ -15,13 +13,13 @@ use rtdb_value::error::{Anomaly, OutcomeEffect};
 use tonic::{
     Request, Response, Status,
     body::Body,
-    server::{Grpc, NamedService, UnaryService},
+    server::NamedService,
 };
 use tonic_prost::ProstCodec;
+use crate::dispatch::streaming_route;
 
 use crate::protocol::{RefusalEffect, status::{status_from_anomaly, unsupported_status}};
 
-type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
 #[derive(Clone)]
 pub(super) struct CellOperatorService {
@@ -154,46 +152,53 @@ impl NamedService for CellOperatorService {
     const NAME: &'static str = cell_paths::SERVICE;
 }
 
-macro_rules! unary {
-    ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty, $limit:expr) => {{
-        struct Method(CellOperatorService);
-
-        impl UnaryService<$req> for Method {
-            type Response = $reply;
-            type Future = BoxFuture<Result<Response<Self::Response>, Status>>;
-
-            fn call(&mut self, request: Request<$req>) -> Self::Future {
-                let service = self.0.clone();
-                Box::pin(async move { service.$handler(request.into_inner()).await.map(Response::new) })
-            }
-        }
-
-        let method = Method($service);
-        let request = $request;
-        Box::pin(async move {
-            let mut grpc = Grpc::new(ProstCodec::default()).max_decoding_message_size($limit).max_encoding_message_size(crate::cell::service::MAX_MESSAGE_BYTES);
-            Ok(grpc.unary(method, request).await)
-        })
-    }};
-}
-
 crate::dispatch::http_service!(CellOperatorService);
 
 impl CellOperatorService {
     fn dispatch(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
         match request.uri().path() {
             cell_paths::SET_CELL_ACCOUNT =>
-                unary!(self.clone(), request, set, proto::SetCellAccountRequest, proto::SetCellAccountReply, 1024),
+                {
+                let service = self.clone();
+                streaming_route!(unary, request, move |request: Request<proto::SetCellAccountRequest>| async move {
+                    service.set(request.into_inner()).await.map(Response::new)
+                }, ProstCodec::default(), Some(1024), Some(crate::cell::service::MAX_MESSAGE_BYTES))
+            },
             cell_paths::GET_CELL_ACCOUNT =>
-                unary!(self.clone(), request, get, proto::GetCellAccountRequest, proto::GetCellAccountReply, 1024),
+                {
+                let service = self.clone();
+                streaming_route!(unary, request, move |request: Request<proto::GetCellAccountRequest>| async move {
+                    service.get(request.into_inner()).await.map(Response::new)
+                }, ProstCodec::default(), Some(1024), Some(crate::cell::service::MAX_MESSAGE_BYTES))
+            },
             cell_paths::LIST_CELL_ACCOUNTS =>
-                unary!(self.clone(), request, list, proto::ListCellAccountsRequest, proto::ListCellAccountsReply, 1024),
+                {
+                let service = self.clone();
+                streaming_route!(unary, request, move |request: Request<proto::ListCellAccountsRequest>| async move {
+                    service.list(request.into_inner()).await.map(Response::new)
+                }, ProstCodec::default(), Some(1024), Some(crate::cell::service::MAX_MESSAGE_BYTES))
+            },
             cell_paths::READ_CELL_RECOVERY =>
-                unary!(self.clone(), request, read_recovery, proto::ReadCellRecoveryRequest, proto::ReadCellRecoveryReply, 1024),
+                {
+                let service = self.clone();
+                streaming_route!(unary, request, move |request: Request<proto::ReadCellRecoveryRequest>| async move {
+                    service.read_recovery(request.into_inner()).await.map(Response::new)
+                }, ProstCodec::default(), Some(1024), Some(crate::cell::service::MAX_MESSAGE_BYTES))
+            },
             cell_paths::FENCE_REGION_LOSS =>
-                unary!(self.clone(), request, fence_recovery, proto::FenceRegionLossRequest, proto::RegionLossWriterFence, crate::cell::service::MAX_MESSAGE_BYTES),
+                {
+                let service = self.clone();
+                streaming_route!(unary, request, move |request: Request<proto::FenceRegionLossRequest>| async move {
+                    service.fence_recovery(request.into_inner()).await.map(Response::new)
+                }, ProstCodec::default(), Some(crate::cell::service::MAX_MESSAGE_BYTES), Some(crate::cell::service::MAX_MESSAGE_BYTES))
+            },
             cell_paths::IMPORT_REGION_LOSS =>
-                unary!(self.clone(), request, import_recovery, proto::RegionRecoveryImportRequest, proto::DeclaredLossBirth, crate::cell::service::MAX_MESSAGE_BYTES),
+                {
+                let service = self.clone();
+                streaming_route!(unary, request, move |request: Request<proto::RegionRecoveryImportRequest>| async move {
+                    service.import_recovery(request.into_inner()).await.map(Response::new)
+                }, ProstCodec::default(), Some(crate::cell::service::MAX_MESSAGE_BYTES), Some(crate::cell::service::MAX_MESSAGE_BYTES))
+            },
             _ => Box::pin(async { Ok(unsupported_status("cell.method", "Unknown cell operator RPC method").into_http()) }),
         }
     }

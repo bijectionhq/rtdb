@@ -11,7 +11,7 @@ use std::{
     task::{Context, Poll},
 };
 
-use futures::{Future, StreamExt};
+use futures::StreamExt;
 use rtdb_net::NetStream;
 use crate::admin::grant_roots::{self, GrantRootAdmin};
 use crate::protocol::status::{RefusalEffect, internal_status, status_from_anomaly};
@@ -28,39 +28,16 @@ use tokio_util::sync::CancellationToken;
 use tonic::{
     Request, Response, Status,
     body::Body,
-    server::{Grpc, NamedService, UnaryService},
+    server::NamedService,
     transport::{Server, server::Connected},
 };
 use tonic_prost::ProstCodec;
 
-type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
 #[derive(Clone)]
 struct RootAdminService {
     roots: Arc<dyn GrantRootAdmin>,
     control: Option<Arc<ControlPlane>>,
-}
-
-struct RevokePrincipal(Option<Arc<ControlPlane>>);
-impl UnaryService<proto::RevokePrincipalRequest> for RevokePrincipal {
-    type Response = proto::PrincipalRevoked;
-    type Future = BoxFuture<Result<Response<Self::Response>, Status>>;
-
-    fn call(&mut self, request: Request<proto::RevokePrincipalRequest>) -> Self::Future {
-        let control = self.0.clone();
-        Box::pin(async move {
-            let control = control.ok_or_else(|| rtdb_grpc::status::unavailable("Cell Control is unavailable"))?;
-            let request = request.into_inner();
-            let principal = request.principal.as_slice().try_into()
-                .map_err(|_| rtdb_adapter_api::status::invalid_request_status("A terminal revocation needs a 32-byte principal"))?;
-            let revocation_id = control.revoke_principal(principal).await
-                .map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;
-            Ok(Response::new(proto::PrincipalRevoked {
-                principal: request.principal,
-                revocation_id: revocation_id.into_bytes().to_vec(),
-            }))
-        })
-    }
 }
 
 impl NamedService for RootAdminService {
@@ -70,96 +47,59 @@ impl NamedService for RootAdminService {
 crate::dispatch::http_service!(RootAdminService);
 
 impl RootAdminService {
+    async fn read(&self, request: Request<proto::ReadGrantRootsRequest>) -> Result<Response<proto::GrantRootSet>, Status> {
+        Ok(Response::new(grant_roots::read(self.roots.as_ref(), request.into_inner()).await?))
+    }
+
+    async fn edit<M: prost::Message>(&self, request: Request<M>, name: &str) -> Result<Response<proto::GrantRootsEdited>, Status> {
+        let body = request.into_inner().encode_to_vec();
+        let reply = grant_roots::dispatch(self.roots.as_ref(), name, body.into()).await?;
+        let edited = prost::Message::decode(reply.as_slice())
+            .map_err(|error| internal_status(error.to_string(), RefusalEffect::MayHaveApplied))?;
+        Ok(Response::new(edited))
+    }
+
+    async fn revoke(&self, request: Request<proto::RevokePrincipalRequest>) -> Result<Response<proto::PrincipalRevoked>, Status> {
+        let control = self.control.as_ref().ok_or_else(|| rtdb_grpc::status::unavailable("Cell Control is unavailable"))?;
+        let request = request.into_inner();
+        let principal = request.principal.as_slice().try_into()
+            .map_err(|_| rtdb_adapter_api::status::invalid_request_status("A terminal revocation needs a 32-byte principal"))?;
+        let revocation_id = control.revoke_principal(principal).await
+            .map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;
+        Ok(Response::new(proto::PrincipalRevoked {
+            principal: request.principal,
+            revocation_id: revocation_id.into_bytes().to_vec(),
+        }))
+    }
+
     fn dispatch(&self, req: http::Request<Body>) -> crate::dispatch::HttpReply {
-        let backend = Arc::clone(&self.roots);
+        use crate::dispatch::{streaming_route, unary_route};
+
+        let service = self.clone();
         match req.uri().path() {
-            admin_paths::READ_GRANT_ROOTS => {
-                struct Method(Arc<dyn GrantRootAdmin>);
-                impl UnaryService<proto::ReadGrantRootsRequest> for Method {
-                    type Response = proto::GrantRootSet;
-                    type Future = BoxFuture<std::result::Result<Response<Self::Response>, Status>>;
-                    fn call(&mut self, request: Request<proto::ReadGrantRootsRequest>) -> Self::Future {
-                        let backend = Arc::clone(&self.0);
-                        Box::pin(async move {
-                            Ok(Response::new(grant_roots::read(backend.as_ref(), request.into_inner()).await?))
-                        })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default());
-                    Ok(grpc.unary(Method(backend), req).await)
-                })
-            }
-            admin_paths::REGISTER_GRANT_ROOT => {
-                struct Method(Arc<dyn GrantRootAdmin>);
-                impl UnaryService<proto::RegisterGrantRootRequest> for Method {
-                    type Response = proto::GrantRootsEdited;
-                    type Future = BoxFuture<std::result::Result<Response<Self::Response>, Status>>;
-                    fn call(&mut self, request: Request<proto::RegisterGrantRootRequest>) -> Self::Future {
-                        let backend = Arc::clone(&self.0);
-                        Box::pin(async move {
-                            let body = prost::Message::encode_to_vec(&request.into_inner());
-                            let reply = grant_roots::dispatch(backend.as_ref(), "rtdb.admin.v1.RegisterGrantRoot", body.into()).await?;
-                            let edited = prost::Message::decode(reply.as_slice())
-                                .map_err(|error| internal_status(error.to_string(), RefusalEffect::MayHaveApplied))?;
-                            Ok(Response::new(edited))
-                        })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default());
-                    Ok(grpc.unary(Method(backend), req).await)
-                })
-            }
-            admin_paths::WIDEN_GRANT_ROOT => {
-                struct Method(Arc<dyn GrantRootAdmin>);
-                impl UnaryService<proto::WidenGrantRootRequest> for Method {
-                    type Response = proto::GrantRootsEdited;
-                    type Future = BoxFuture<std::result::Result<Response<Self::Response>, Status>>;
-                    fn call(&mut self, request: Request<proto::WidenGrantRootRequest>) -> Self::Future {
-                        let backend = Arc::clone(&self.0);
-                        Box::pin(async move {
-                            let body = prost::Message::encode_to_vec(&request.into_inner());
-                            let reply = grant_roots::dispatch(backend.as_ref(), "rtdb.admin.v1.WidenGrantRoot", body.into()).await?;
-                            let edited = prost::Message::decode(reply.as_slice())
-                                .map_err(|error| internal_status(error.to_string(), RefusalEffect::MayHaveApplied))?;
-                            Ok(Response::new(edited))
-                        })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default());
-                    Ok(grpc.unary(Method(backend), req).await)
-                })
-            }
-            admin_paths::REMOVE_GRANT_ROOT => {
-                struct Method(Arc<dyn GrantRootAdmin>);
-                impl UnaryService<proto::RemoveGrantRootRequest> for Method {
-                    type Response = proto::GrantRootsEdited;
-                    type Future = BoxFuture<std::result::Result<Response<Self::Response>, Status>>;
-                    fn call(&mut self, request: Request<proto::RemoveGrantRootRequest>) -> Self::Future {
-                        let backend = Arc::clone(&self.0);
-                        Box::pin(async move {
-                            let body = prost::Message::encode_to_vec(&request.into_inner());
-                            let reply = grant_roots::dispatch(backend.as_ref(), "rtdb.admin.v1.RemoveGrantRoot", body.into()).await?;
-                            let edited = prost::Message::decode(reply.as_slice())
-                                .map_err(|error| internal_status(error.to_string(), RefusalEffect::MayHaveApplied))?;
-                            Ok(Response::new(edited))
-                        })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default());
-                    Ok(grpc.unary(Method(backend), req).await)
-                })
-            }
-            admin_paths::REVOKE_PRINCIPAL => {
-                let method = RevokePrincipal(self.control.clone());
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default()).max_decoding_message_size(1024);
-                    Ok(grpc.unary(method, req).await)
-                })
-            }
+            admin_paths::READ_GRANT_ROOTS => unary_route!(
+                service, req, read, proto::ReadGrantRootsRequest, proto::GrantRootSet,
+                ProstCodec::default(), None, None
+            ),
+            admin_paths::REGISTER_GRANT_ROOT => streaming_route!(
+                unary, req, move |request: Request<proto::RegisterGrantRootRequest>| async move {
+                    service.edit(request, "rtdb.admin.v1.RegisterGrantRoot").await
+                }, ProstCodec::default(), None, None
+            ),
+            admin_paths::WIDEN_GRANT_ROOT => streaming_route!(
+                unary, req, move |request: Request<proto::WidenGrantRootRequest>| async move {
+                    service.edit(request, "rtdb.admin.v1.WidenGrantRoot").await
+                }, ProstCodec::default(), None, None
+            ),
+            admin_paths::REMOVE_GRANT_ROOT => streaming_route!(
+                unary, req, move |request: Request<proto::RemoveGrantRootRequest>| async move {
+                    service.edit(request, "rtdb.admin.v1.RemoveGrantRoot").await
+                }, ProstCodec::default(), None, None
+            ),
+            admin_paths::REVOKE_PRINCIPAL => unary_route!(
+                service, req, revoke, proto::RevokePrincipalRequest, proto::PrincipalRevoked,
+                ProstCodec::default(), Some(1024), None
+            ),
             _ => Box::pin(async move {
                 let status = rtdb_wire::grpc::anomaly(rtdb_value::error::Anomaly::from_code(
                     rtdb_value::error::Code::new("rtdb.cell-api/unimplemented", rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::Unsupported)),

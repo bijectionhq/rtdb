@@ -6,6 +6,8 @@
 //! reaches the cell. The grant-root reads and edits the package also declares run only on the cell control listener
 //! ([`root_admin`]), so this listener answers them `UNIMPLEMENTED`.
 
+use crate::dispatch::unary_route;
+
 pub mod root_admin;
 mod cell_operator;
 mod operator_fences;
@@ -14,8 +16,6 @@ pub mod installation;
 pub mod grant_roots;
 
 use std::{
-    future::Future,
-    pin::Pin,
     sync::Arc,
 };
 
@@ -28,7 +28,7 @@ use rtdb_adapter_api::admin_paths;
 use tonic::{
     Request, Response, Status,
     body::Body,
-    server::{Grpc, NamedService, UnaryService},
+    server::NamedService,
 };
 use tonic_prost::ProstCodec;
 
@@ -39,7 +39,6 @@ use crate::protocol::{
 
 const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
 
-type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
 /// What the installation administration drives; an absent part refuses its calls `Unsupported`.
 #[derive(Clone, Default)]
@@ -131,28 +130,6 @@ fn unimplemented(path: &str) -> http::Response<Body> {
     unsupported_status("admin.method", message).into_http()
 }
 
-macro_rules! unary {
-    ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty) => {{
-        struct Method(AdminService);
-        impl UnaryService<$req> for Method {
-            type Response = $reply;
-            type Future = BoxFuture<Result<Response<$reply>, Status>>;
-            fn call(&mut self, request: Request<$req>) -> Self::Future {
-                let service = self.0.clone();
-                Box::pin(async move { service.$handler(request).await })
-            }
-        }
-        let service = $service;
-        let request = $request;
-        Box::pin(async move {
-            let mut grpc = Grpc::new(ProstCodec::default())
-                .max_decoding_message_size(MAX_MESSAGE_BYTES)
-                .max_encoding_message_size(MAX_MESSAGE_BYTES);
-            Ok(grpc.unary(Method(service), request).await)
-        })
-    }};
-}
-
 crate::dispatch::http_service!(AdminService);
 
 impl AdminService {
@@ -160,9 +137,9 @@ impl AdminService {
         let service = self.clone();
         match request.uri().path() {
             admin_paths::CREATE_INSTALLATION =>
-                unary!(service, request, create_installation, proto::CreateInstallationRequest, proto::Installation),
+                unary_route!(service, request, create_installation, proto::CreateInstallationRequest, proto::Installation, ProstCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
             admin_paths::DELETE_INSTALLATION =>
-                unary!(service, request, delete_installation, proto::DeleteInstallationRequest, proto::ErasureProof),
+                unary_route!(service, request, delete_installation, proto::DeleteInstallationRequest, proto::ErasureProof, ProstCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
             path => {
                 let answer = unimplemented(path);
                 Box::pin(async move { Ok(answer) })

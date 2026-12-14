@@ -62,7 +62,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "FX6 the ingress family Read uses the standard byte-budgeted Read codec": "pub async fn serve_forwarded_read[\\s\\S]*?Grpc::new\\(ReadCodec::default\\(\\)\\)\\s*\\.max_decoding_message_size\\(MAX_MESSAGE_BYTES\\)\\s*\\.max_encoding_message_size\\(MAX_MESSAGE_BYTES\\)\\s*\\.server_streaming\\(Method\\(Some\\(forward\\)\\), request\\)\\.await"
+        "FX6 the ingress family Read uses the standard byte-budgeted Read codec": "(?s)pub async fn serve_forwarded_read[^\\{]+\\{\\s*crate::dispatch::grpc\\(ReadCodec::default\\(\\),\\s+Some\\(MAX_MESSAGE_BYTES\\),\\s+Some\\(MAX_MESSAGE_BYTES\\)\\)\\s+\\.server_streaming\\(crate::dispatch::Handler::new\\(forward\\),\\s+request\\)\\.await"
       }
     }
   ]

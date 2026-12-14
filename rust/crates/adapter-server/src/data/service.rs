@@ -9,6 +9,8 @@
 //! attachment before it leaves, and every read page is handed to the connection's answer egress under its custody
 //! delivery grant.
 
+use crate::dispatch::{streaming_route, unary_route};
+
 mod publication;
 mod fences;
 mod globals;
@@ -28,7 +30,6 @@ use rtdb_adapter_api::status::invalid_request_status;
 use crate::protocol::database::to_wire;
 use std::{
     future::Future,
-    pin::Pin,
     sync::{Arc, Mutex},
 };
 
@@ -62,7 +63,7 @@ use tonic::{
     Request, Response, Status, Streaming,
     body::Body,
     metadata::MetadataMap,
-    server::{Grpc, NamedService, ServerStreamingService, StreamingService, UnaryService},
+    server::NamedService,
     transport::Channel,
 };
 use tonic_prost::ProstCodec;
@@ -79,7 +80,6 @@ const REQUIRE_FEATURES: &str = "x-rtdb-require";
 const READ_INDEX_HEADER: &str = "x-rtdb-read-index-bin";
 const READ_INDEX_COVERING_HEADER: &str = "x-rtdb-read-index-covering-bin";
 
-type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 type Replies<T> = BoxStream<'static, Result<T, Status>>;
 
 /// What a node's data service reaches beyond the bound database: every call drives the bound database's session
@@ -1483,31 +1483,6 @@ fn unimplemented() -> http::Response<Body> {
     crate::protocol::status::unsupported_status("rtdb.data.v1.Data", "Unknown rtdb.data.v1.Data method").into_http()
 }
 
-macro_rules! unary {
-    ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty) => {
-        unary!($service, $request, $handler, $req, $reply, ProstCodec::default())
-    };
-    ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty, $codec:expr) => {{
-        struct Method(DataService);
-        impl UnaryService<$req> for Method {
-            type Response = $reply;
-            type Future = BoxFuture<Result<Response<$reply>, Status>>;
-            fn call(&mut self, request: Request<$req>) -> Self::Future {
-                let service = self.0.clone();
-                Box::pin(async move { service.$handler(request).await })
-            }
-        }
-        let service = $service;
-        let request = $request;
-        Box::pin(async move {
-            let mut grpc = Grpc::new($codec)
-                .max_decoding_message_size(MAX_MESSAGE_BYTES)
-                .max_encoding_message_size(MAX_MESSAGE_BYTES);
-            Ok(grpc.unary(Method(service), request).await)
-        })
-    }};
-}
-
 /// Decode and encode a Read forwarded by a cell ingress using the ordinary Read budgets.
 pub async fn serve_forwarded_read<F, Fut, S>(request: http::Request<Body>, forward: F) -> http::Response<Body>
 where
@@ -1515,25 +1490,8 @@ where
     Fut: Future<Output = Result<Response<S>, Status>>,
     S: Stream<Item = Result<proto::ReadReply, Status>> + Send + 'static,
 {
-    struct Method<F>(Option<F>);
-    impl<F, Fut, S> ServerStreamingService<proto::ReadRequest> for Method<F>
-    where
-        F: FnOnce(Request<proto::ReadRequest>) -> Fut,
-        Fut: Future<Output = Result<Response<S>, Status>>,
-        S: Stream<Item = Result<proto::ReadReply, Status>> + Send + 'static,
-    {
-        type Response = proto::ReadReply;
-        type ResponseStream = S;
-        type Future = Fut;
-
-        fn call(&mut self, request: Request<proto::ReadRequest>) -> Fut {
-            self.0.take().expect("a Read has one request")(request)
-        }
-    }
-    Grpc::new(ReadCodec::default())
-        .max_decoding_message_size(MAX_MESSAGE_BYTES)
-        .max_encoding_message_size(MAX_MESSAGE_BYTES)
-        .server_streaming(Method(Some(forward)), request).await
+    crate::dispatch::grpc(ReadCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES))
+        .server_streaming(crate::dispatch::Handler::new(forward), request).await
 }
 
 /// Decode a routed member exchange at cell ingress before sending it to the target pool.
@@ -1544,23 +1502,8 @@ where
     F: FnOnce(Request<M>) -> Fut,
     Fut: Future<Output = Result<Response<R>, Status>>,
 {
-    struct Method<F>(Option<F>);
-    impl<M, R, F, Fut> UnaryService<M> for Method<F>
-    where
-        F: FnOnce(Request<M>) -> Fut,
-        Fut: Future<Output = Result<Response<R>, Status>>,
-    {
-        type Response = R;
-        type Future = Fut;
-
-        fn call(&mut self, request: Request<M>) -> Fut {
-            self.0.take().expect("a member exchange has one request")(request)
-        }
-    }
-    Grpc::new(ProstCodec::default())
-        .max_decoding_message_size(MAX_MESSAGE_BYTES)
-        .max_encoding_message_size(MAX_MESSAGE_BYTES)
-        .unary(Method(Some(forward)), request).await
+    crate::dispatch::grpc(ProstCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES))
+        .unary(crate::dispatch::Handler::new(forward), request).await
 }
 
 crate::dispatch::http_service!(DataService);
@@ -1572,168 +1515,84 @@ impl DataService {
         }
         let service = self.clone();
         match request.uri().path() {
-            data_paths::READ => {
-                struct Method(DataService);
-                impl ServerStreamingService<proto::ReadRequest> for Method {
-                    type Response = proto::ReadReply;
-                    type ResponseStream = Replies<proto::ReadReply>;
-                    type Future = BoxFuture<Result<Response<Self::ResponseStream>, Status>>;
-                    fn call(&mut self, request: Request<proto::ReadRequest>) -> Self::Future {
-                        let service = self.0.clone();
-                        Box::pin(async move { service.read(request).await })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(ReadCodec::default())
-                        .max_decoding_message_size(MAX_MESSAGE_BYTES)
-                        .max_encoding_message_size(MAX_MESSAGE_BYTES);
-                    Ok(grpc.server_streaming(Method(service), request).await)
-                })
-            }
-            data_paths::SUBMIT => {
-                struct Method(DataService);
-                impl StreamingService<SubmitRequest> for Method {
-                    type Response = proto::SubmitReply;
-                    type ResponseStream = Replies<proto::SubmitReply>;
-                    type Future = BoxFuture<Result<Response<Self::ResponseStream>, Status>>;
-                    fn call(&mut self, request: Request<Streaming<SubmitRequest>>) -> Self::Future {
-                        let service = self.0.clone();
-                        Box::pin(async move { service.submit(request).await })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(CheckedRequestCodec::default())
-                        .max_decoding_message_size(MAX_MESSAGE_BYTES)
-                        .max_encoding_message_size(MAX_MESSAGE_BYTES);
-                    Ok(grpc.streaming(Method(service), request).await)
-                })
-            }
-            data_paths::CHANGES => {
-                struct Method(DataService);
-                impl StreamingService<proto::ChangesCommand> for Method {
-                    type Response = proto::ChangesReply;
-                    type ResponseStream = Replies<proto::ChangesReply>;
-                    type Future = BoxFuture<Result<Response<Self::ResponseStream>, Status>>;
-                    fn call(&mut self, request: Request<Streaming<proto::ChangesCommand>>) -> Self::Future {
-                        let service = self.0.clone();
-                        Box::pin(async move { service.changes(request).await })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(CheckedRequestCodec::default())
-                        .max_decoding_message_size(MAX_MESSAGE_BYTES)
-                        .max_encoding_message_size(MAX_MESSAGE_BYTES);
-                    Ok(grpc.streaming(Method(service), request).await)
-                })
-            }
+            data_paths::READ => streaming_route!(
+                server_streaming, request, move |request: Request<proto::ReadRequest>| async move { service.read(request).await },
+                ReadCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
+            ),
+            data_paths::SUBMIT => streaming_route!(
+                streaming, request, move |request: Request<Streaming<SubmitRequest>>| async move { service.submit(request).await },
+                CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
+            ),
+            data_paths::CHANGES => streaming_route!(
+                streaming, request, move |request: Request<Streaming<proto::ChangesCommand>>| async move { service.changes(request).await },
+                CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
+            ),
             data_paths::SEALED_CHANGES => {
-                unary!(service, request, sealed_changes, proto::SealedChangesRequest, proto::SealedChangesReply, ReadCodec::default())
+                unary_route!(service, request, sealed_changes, proto::SealedChangesRequest, proto::SealedChangesReply, ReadCodec::default())
             }
             data_paths::ADMIT_PUBLICATION_PART => {
-                unary!(service, request, admit_publication_part, proto::AdmitPublicationPartRequest,
+                unary_route!(service, request, admit_publication_part, proto::AdmitPublicationPartRequest,
                     proto::AdmitPublicationPartReply, CheckedRequestCodec::default())
             }
             data_paths::PUBLISH => {
-                unary!(service, request, publish, proto::PublishRequest, proto::SubmitReply, CheckedRequestCodec::default())
+                unary_route!(service, request, publish, proto::PublishRequest, proto::SubmitReply, CheckedRequestCodec::default())
             }
-            data_paths::PUBLISH_PAGES => {
-                struct Method(DataService);
-                impl ServerStreamingService<proto::PublishRequest> for Method {
-                    type Response = proto::PublicationReplyPage;
-                    type ResponseStream = Replies<proto::PublicationReplyPage>;
-                    type Future = BoxFuture<Result<Response<Self::ResponseStream>, Status>>;
-                    fn call(&mut self, request: Request<proto::PublishRequest>) -> Self::Future {
-                        let service = self.0.clone();
-                        Box::pin(async move { service.publish_pages(request).await })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(CheckedRequestCodec::default())
-                        .max_decoding_message_size(MAX_MESSAGE_BYTES)
-                        .max_encoding_message_size(MAX_MESSAGE_BYTES);
-                    Ok(grpc.server_streaming(Method(service), request).await)
-                })
-            }
-            data_paths::ABANDON => unary!(service, request, abandon, proto::AbandonRequest, proto::AbandonReply),
-            data_paths::READ_INDEX => unary!(service, request, read_index, proto::ReadIndexRequest, proto::ReadIndexReply),
-            data_paths::FAMILY_RELAY_CAPABILITIES => unary!(service, request, family_relay_capabilities, proto::Empty, proto::Capabilities),
-            data_paths::FAMILY_SCAN => {
-                struct Method(DataService);
-                impl StreamingService<proto::FamilyScanCommand> for Method {
-                    type Response = proto::FamilyScanStep;
-                    type ResponseStream = Replies<proto::FamilyScanStep>;
-                    type Future = BoxFuture<Result<Response<Self::ResponseStream>, Status>>;
-                    fn call(&mut self, request: Request<Streaming<proto::FamilyScanCommand>>) -> Self::Future {
-                        let service = self.0.clone();
-                        Box::pin(async move { service.family_scan(request).await })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(CheckedRequestCodec::default())
-                        .max_decoding_message_size(MAX_MESSAGE_BYTES)
-                        .max_encoding_message_size(MAX_MESSAGE_BYTES);
-                    Ok(grpc.streaming(Method(service), request).await)
-                })
-            }
-            data_paths::FAMILY_MEMBER_PAGE => unary!(service, request, family_member_page, proto::FamilyMemberPageRequest, proto::FamilyMemberPageReply),
-            data_paths::DESCENDANT_BINDING_PROBE => unary!(service, request, descendant_binding_probe, proto::DescendantBindingProbeRequest, proto::DescendantBindingProbeReply),
-            data_paths::PLACE => unary!(service, request, place, proto::PlaceRequest, proto::PlaceReply),
-            data_paths::READ_FENCES => unary!(service, request, read_fences, proto::ReadFencesRequest, proto::FencePage),
-            data_paths::WATCH_INDEX_COVERAGE => unary!(service, request, watch_index_coverage, proto::WatchIndexCoverageRequest, proto::WatchIndexCoverageReply),
-            data_paths::SUBSCRIBE_GLOBAL_CHANGES => {
-                struct Method(DataService);
-                impl ServerStreamingService<proto::SubscribeGlobalChangesRequest> for Method {
-                    type Response = proto::GlobalChangesPage;
-                    type ResponseStream = Replies<proto::GlobalChangesPage>;
-                    type Future = BoxFuture<Result<Response<Self::ResponseStream>, Status>>;
-                    fn call(&mut self, request: Request<proto::SubscribeGlobalChangesRequest>) -> Self::Future {
-                        let service = self.0.clone();
-                        Box::pin(async move { service.subscribe_global_changes(request).await })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default())
-                        .max_decoding_message_size(MAX_MESSAGE_BYTES)
-                        .max_encoding_message_size(MAX_MESSAGE_BYTES);
-                    Ok(grpc.server_streaming(Method(service), request).await)
-                })
-            }
-            data_paths::OWNER_COUNTER_PAGE => unary!(service, request, owner_counter_page, proto::OwnerCounterPageRequest, proto::OwnerCounterPage),
-            data_paths::READ_GLOBAL_GENERATIONS => unary!(service, request, read_global_generations, proto::ReadGlobalGenerationsRequest, proto::ReadGlobalGenerationsReply),
-            data_paths::LIST_FENCE_ENROLLMENTS => unary!(service, request, list_fence_enrollments, proto::ListFenceEnrollmentsRequest, proto::ListFenceEnrollmentsReply),
-            data_paths::SWAP_FENCE_LINEAGE => unary!(service, request, swap_fence_lineage, proto::SwapFenceLineageRequest, proto::SwapFenceLineageReply),
-            data_paths::PLACE_CENSUS => unary!(service, request, place_census, proto::PlaceCensusRequest, proto::PlaceCensusReply),
+            data_paths::PUBLISH_PAGES => streaming_route!(
+                server_streaming, request, move |request: Request<proto::PublishRequest>| async move { service.publish_pages(request).await },
+                CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
+            ),
+            data_paths::ABANDON => unary_route!(service, request, abandon, proto::AbandonRequest, proto::AbandonReply),
+            data_paths::READ_INDEX => unary_route!(service, request, read_index, proto::ReadIndexRequest, proto::ReadIndexReply),
+            data_paths::FAMILY_RELAY_CAPABILITIES => unary_route!(service, request, family_relay_capabilities, proto::Empty, proto::Capabilities),
+            data_paths::FAMILY_SCAN => streaming_route!(
+                streaming, request, move |request: Request<Streaming<proto::FamilyScanCommand>>| async move { service.family_scan(request).await },
+                CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
+            ),
+            data_paths::FAMILY_MEMBER_PAGE => unary_route!(service, request, family_member_page, proto::FamilyMemberPageRequest, proto::FamilyMemberPageReply),
+            data_paths::DESCENDANT_BINDING_PROBE => unary_route!(service, request, descendant_binding_probe, proto::DescendantBindingProbeRequest, proto::DescendantBindingProbeReply),
+            data_paths::PLACE => unary_route!(service, request, place, proto::PlaceRequest, proto::PlaceReply),
+            data_paths::READ_FENCES => unary_route!(service, request, read_fences, proto::ReadFencesRequest, proto::FencePage),
+            data_paths::WATCH_INDEX_COVERAGE => unary_route!(service, request, watch_index_coverage, proto::WatchIndexCoverageRequest, proto::WatchIndexCoverageReply),
+            data_paths::SUBSCRIBE_GLOBAL_CHANGES => streaming_route!(
+                server_streaming, request, move |request: Request<proto::SubscribeGlobalChangesRequest>| async move { service.subscribe_global_changes(request).await },
+                ProstCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
+            ),
+            data_paths::OWNER_COUNTER_PAGE => unary_route!(service, request, owner_counter_page, proto::OwnerCounterPageRequest, proto::OwnerCounterPage),
+            data_paths::READ_GLOBAL_GENERATIONS => unary_route!(service, request, read_global_generations, proto::ReadGlobalGenerationsRequest, proto::ReadGlobalGenerationsReply),
+            data_paths::LIST_FENCE_ENROLLMENTS => unary_route!(service, request, list_fence_enrollments, proto::ListFenceEnrollmentsRequest, proto::ListFenceEnrollmentsReply),
+            data_paths::SWAP_FENCE_LINEAGE => unary_route!(service, request, swap_fence_lineage, proto::SwapFenceLineageRequest, proto::SwapFenceLineageReply),
+            data_paths::PLACE_CENSUS => unary_route!(service, request, place_census, proto::PlaceCensusRequest, proto::PlaceCensusReply),
             data_paths::SEALED_READ => {
-                unary!(service, request, sealed_read, proto::SealedReadRequest, proto::SealedReadReply, ReadCodec::default())
+                unary_route!(service, request, sealed_read, proto::SealedReadRequest, proto::SealedReadReply, ReadCodec::default())
             }
-            data_paths::LOOKUP_REACTION_LAYOUT => unary!(service, request, lookup_reaction_layout, proto::LookupReactionLayoutRequest, proto::LookupReactionLayoutReply),
-            data_paths::LOOKUP_REACTION_LANE => unary!(service, request, lookup_reaction_lane, proto::LookupReactionLaneRequest, proto::LookupReactionLaneReply),
+            data_paths::LOOKUP_REACTION_LAYOUT => unary_route!(service, request, lookup_reaction_layout, proto::LookupReactionLayoutRequest, proto::LookupReactionLayoutReply),
+            data_paths::LOOKUP_REACTION_LANE => unary_route!(service, request, lookup_reaction_lane, proto::LookupReactionLaneRequest, proto::LookupReactionLaneReply),
             data_paths::PENDING_ROW_DUES => {
-                unary!(service, request, pending_row_dues, proto::PendingRowDuesRequest, proto::PendingRowDuesReply)
+                unary_route!(service, request, pending_row_dues, proto::PendingRowDuesRequest, proto::PendingRowDuesReply)
             }
-            data_paths::REACTION_DEBT => unary!(service, request, reaction_debt, proto::ReactionDebtRequest, proto::ReactionDebtReply),
-            data_paths::PIN_FEED => unary!(service, request, pin_feed, proto::PinFeedRequest, proto::PinFeedReply),
-            data_paths::RELEASE_FEED_PIN => unary!(service, request, release_feed_pin, proto::ReleaseFeedPinRequest, proto::ReleaseFeedPinReply),
-            data_paths::HANDOFF => unary!(service, request, handoff, proto::HandoffRequest, proto::HandoffReply),
+            data_paths::REACTION_DEBT => unary_route!(service, request, reaction_debt, proto::ReactionDebtRequest, proto::ReactionDebtReply),
+            data_paths::PIN_FEED => unary_route!(service, request, pin_feed, proto::PinFeedRequest, proto::PinFeedReply),
+            data_paths::RELEASE_FEED_PIN => unary_route!(service, request, release_feed_pin, proto::ReleaseFeedPinRequest, proto::ReleaseFeedPinReply),
+            data_paths::HANDOFF => unary_route!(service, request, handoff, proto::HandoffRequest, proto::HandoffReply),
             data_paths::ERASE_STATUS => {
-                unary!(service, request, erase_status, proto::EraseStatusRequest, proto::EraseStatusReply)
+                unary_route!(service, request, erase_status, proto::EraseStatusRequest, proto::EraseStatusReply)
             }
             data_paths::RAISE_FLOOR => {
-                unary!(service, request, raise_floor, proto::RaiseFloorRequest, proto::RaiseFloorReply)
+                unary_route!(service, request, raise_floor, proto::RaiseFloorRequest, proto::RaiseFloorReply)
             }
             data_paths::RETAINED_FOOTPRINT => {
-                unary!(service, request, retained_footprint, proto::RetainedFootprintRequest, proto::RetainedFootprintReply)
+                unary_route!(service, request, retained_footprint, proto::RetainedFootprintRequest, proto::RetainedFootprintReply)
             }
             data_paths::RESTORABLE_FLOORS => {
-                unary!(service, request, restorable_floors, proto::RestorableFloorsRequest, proto::RestorableFloorsReply)
+                unary_route!(service, request, restorable_floors, proto::RestorableFloorsRequest, proto::RestorableFloorsReply)
             }
             data_paths::RETAINED_FLOOR => {
-                unary!(service, request, retained_floor, proto::RetainedFloorRequest, proto::RetainedFloorReply)
+                unary_route!(service, request, retained_floor, proto::RetainedFloorRequest, proto::RetainedFloorReply)
             }
             data_paths::LOGICAL_CENSUS => {
-                unary!(service, request, logical_census, proto::LogicalCensusRequest, proto::LogicalCensusReply)
+                unary_route!(service, request, logical_census, proto::LogicalCensusRequest, proto::LogicalCensusReply)
             }
-            data_paths::CAPABILITIES => unary!(service, request, capabilities, proto::Empty, proto::Capabilities),
+            data_paths::CAPABILITIES => unary_route!(service, request, capabilities, proto::Empty, proto::Capabilities),
             _ => Box::pin(async move { Ok(unimplemented()) }),
         }
     }
