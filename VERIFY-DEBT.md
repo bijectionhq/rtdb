@@ -7311,6 +7311,7 @@ Rust regressions and the new static mutation control are written and remain unru
 ## PC-D17 Wave 4 · keeper replay ceiling
 
 - Written and unrun: `cargo test --locked -p rtdb-host --features hosted --lib keeper_owner_feed_replay_refuses_substituted_nested_and_inverted_ceilings_before_io`.
+- Written and unrun: `cargo test --locked -p rtdb-pool-feed --lib replay_pages_stop_at_the_sampled_cursor_after_an_append` and `cargo test --locked -p rtdb-adapter-cell --lib pool_head_replay_repairs_only_through_the_sample_then_the_watch_resumes`.
 - Qualify resumed keeper repair with the original ceiling during owner and range changes, and use the nested ceiling and vector-order comparisons as negative controls.
 ## Erase B Wave 3 · founder declaration inheritance
 
@@ -7338,7 +7339,7 @@ Rust regressions and the new static mutation control are written and remain unru
 ## PC-D17 Wave 4 · historical keeper replay custody
 
 - Written and unrun: `cargo test --locked -p rtdb-host --features hosted --lib keeper_owner_feed_replay_cannot_substitute_a_current_head_for_a_selected_transition`.
-- Rerun `cargo test --locked -p rtdb-cell --lib continuous_changes_before_gap_are_delivered_first_then_reset` and `cargo test --locked -p rtdb-adapter-cell --lib pool_head_replay_delivers_the_changes_before_a_gap_as_more_then_refuses_only_the_lost_range`.
+- Rerun `cargo test --locked -p rtdb-pool-feed --lib continuous_changes_before_gap_are_delivered_first_then_reset` and `cargo test --locked -p rtdb-adapter-cell --lib pool_head_replay_delivers_the_changes_before_a_gap_as_more_then_refuses_only_the_lost_range`.
 - Qualify the `pool-feed` source controls for current-head substitution, selected history loss, bounded examination of excluded coordinates and original ceiling preservation.
 
 ## PC-D5 Wave 4 · shared live and overlay source selection
@@ -7384,22 +7385,22 @@ Rust regressions and the new static mutation control are written and remain unru
 
 ## PC-D17 Wave 4 · filtered keeper prefix
 
-- Written and unrun: `cargo test --locked -p rtdb-cell --lib filtered_keeper_prefix_advances_before_the_next_ranges_gap`.
+- Written and unrun: `cargo test --locked -p rtdb-pool-feed --lib filtered_keeper_prefix_advances_before_the_next_ranges_gap`.
 - Rerun the rebound `pool-feed` controls for publishing a settled empty prefix, distinguishing an idle watermark from progress, and leaving the lost range at its original cursor.
 
 ## PC-D17 Wave 4 · pending keeper page cancellation
 
-- Written and unrun: `cargo test --locked -p rtdb-cell --lib cancellation_releases_a_pending_keeper_page_read`.
+- Written and unrun: `cargo test --locked -p rtdb-pool-feed --lib cancellation_releases_a_pending_keeper_page_read`.
 - Qualify cancellation during route discovery, Keeper page reads and expiry repair, and rerun the source controls for cancellation precedence and the held-wait resumption behavior.
 
 ## PC-D17 Wave 4 · keeper rollover and keyed Repartition
 
-- Written and unrun: `cargo test --locked -p rtdb-cell --lib sampled_keeper_split_or_merge_without_rollover_evidence_keeps_the_gap` and `cargo test --locked -p rtdb-row-deadlines --lib a_keyed_feed_guard_requires_resampling_after_a_repartition_split_or_merge`.
+- Written and unrun: `cargo test --locked -p rtdb-pool-feed --lib sampled_keeper_split_or_merge_without_rollover_evidence_keeps_the_gap` and `cargo test --locked -p rtdb-row-deadlines --lib a_keyed_feed_guard_requires_resampling_after_a_repartition_split_or_merge`.
 - Qualify the adapter projection to `PoolHeadReplayHistoryLoss` over the authorized intersection, and the keyed Data interest refusal before releasing an old-layout page.
 
 ## PC-D17 Wave 4 · stationary keeper page
 
-- Written and unrun: `cargo test --locked -p rtdb-cell --lib examined_keeper_page_with_an_unchanged_cursor_refuses_once`.
+- Written and unrun: `cargo test --locked -p rtdb-pool-feed --lib examined_keeper_page_with_an_unchanged_cursor_refuses_once`.
 - Qualify the source control that rejects publishing examined-but-stationary work as More.
 
 ## PC-D17 Wave 4 · ordered cursor pin
