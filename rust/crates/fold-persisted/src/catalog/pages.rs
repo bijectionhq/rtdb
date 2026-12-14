@@ -349,6 +349,7 @@ pub struct ComposedBirth {
 pub struct CatalogFile {
     pub meta: FileMeta,
     pub descriptor: Arc<publication::File>,
+    pub(crate) metadata_followed: bool,
     /// The earliest row version in the file.
     pub first: Version,
     /// Admission in the reader's catalog, zero for inherited files.
@@ -381,6 +382,7 @@ impl TableTries {
                 let admitted = life.admitted_in(own);
                 CatalogFile {
                     meta: file.meta().clone(), descriptor: Arc::clone(file.descriptor()),
+                    metadata_followed: false,
                     first: life.first, admitted, source_catalog: life.source_catalog, producer: life.producer,
                     capped_at: if life.producer == own { admitted } else { file.through() },
                     serving_cells: leaf.masks.get(name).and_then(|mask| mask.owned.clone()),
@@ -395,6 +397,7 @@ impl TableTries {
         for file in &mut self.files {
             let descriptor = successors.follow(&file.descriptor).await?;
             descriptor.require_held_unit_evidence(&self.table)?;
+            file.metadata_followed = file.descriptor.metadata != descriptor.metadata;
             file.descriptor = descriptor;
         }
         Ok(self)

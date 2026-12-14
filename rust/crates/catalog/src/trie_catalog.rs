@@ -128,6 +128,7 @@ pub enum TrieObjects {
     Published {
         data: PublishedObject,
         metadata: PublishedObject,
+        owner_view: rtdb_format::derived::OwnerView,
         derived: Vec<(trie_pb::ArtefactRecord, PublishedObject)>,
         sections: TrieSections,
         unit_filter: Option<Arc<[u8]>>,
@@ -203,8 +204,13 @@ impl CatalogTrie {
             let record = file.metadata.clone().ok_or_else(|| invalid("A published derived file has no artefact record"))?;
             Ok((record, PublishedObject::of(&file.object, "derived")?))
         }).collect::<Result<Vec<_>>>()?;
+        let metadata = PublishedObject::of(&descriptor.metadata, "metadata")?;
+        let owner_view = match &metadata.view {
+            Some(_) => rtdb_format::derived::OwnerView::Patched { metadata_key: metadata.key.to_string() },
+            None => rtdb_format::derived::OwnerView::Stored,
+        };
         let objects = TrieObjects::Published {
-            data: PublishedObject::of(&descriptor.data, "data")?, metadata: PublishedObject::of(&descriptor.metadata, "metadata")?, derived,
+            data: PublishedObject::of(&descriptor.data, "data")?, metadata, owner_view, derived,
             sections: TrieSections::of(descriptor)?,
             unit_filter: descriptor.unit_filter.as_deref().map(Arc::from), unit_set,
         };
@@ -217,6 +223,14 @@ impl CatalogTrie {
     /// This trie with the lowest position whose rows it holds.
     pub fn with_first(mut self, first: Version) -> Self {
         self.first = Some(first);
+        self
+    }
+
+    /// Marks the physical metadata replacement selected by the authenticated successor walk.
+    pub fn with_followed_metadata(mut self) -> Self {
+        if let TrieObjects::Published { metadata, owner_view, .. } = &mut self.objects {
+            *owner_view = rtdb_format::derived::OwnerView::Patched { metadata_key: metadata.key.to_string() };
+        }
         self
     }
 
@@ -369,10 +383,7 @@ impl CatalogTrie {
     pub fn owner_view(&self) -> rtdb_format::derived::OwnerView {
         match &self.objects {
             TrieObjects::Keyed => rtdb_format::derived::OwnerView::Stored,
-            TrieObjects::Published { metadata, .. } => match &metadata.view {
-                Some(_) => rtdb_format::derived::OwnerView::Patched { metadata_key: metadata.key.as_str().to_owned() },
-                None => rtdb_format::derived::OwnerView::Stored,
-            },
+            TrieObjects::Published { owner_view, .. } => owner_view.clone(),
         }
     }
 

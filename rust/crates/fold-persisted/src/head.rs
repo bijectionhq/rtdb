@@ -798,8 +798,9 @@ fn absorbed(live: &LiveIndex, catalog: &BoundedCatalog, hi: Version) -> Result<O
 /// The files of `tries` as a scan reads them, each fork ancestor's under the cap `meta` records for it.
 fn scan_tries(tries: &TableTries, meta: &DbHead) -> Result<Vec<CatalogTrie>> {
     tries.files().iter().map(|file| {
-        Ok(CatalogTrie::published(&file.descriptor)?.with_first(file.first)
-            .with_fork_cap(meta.lineage().inherited_cap(file.capped_at)).with_owned(file.serving_cells.clone()))
+        let trie = CatalogTrie::published(&file.descriptor)?.with_first(file.first)
+            .with_fork_cap(meta.lineage().inherited_cap(file.capped_at)).with_owned(file.serving_cells.clone());
+        Ok(if file.metadata_followed { trie.with_followed_metadata() } else { trie })
     })
         .collect()
 }
@@ -1006,6 +1007,10 @@ mod tests {
         let resident = stepped.make_resident(&[docs()]).await.unwrap();
         assert_eq!(resident.snapshot().trie_entries(&docs()).len(), 1, "a resident head reads the file");
         assert!(!reads_unfollowed(&resident), "through its successor");
+        let [trie] = resident.snapshot().trie_entries(&docs())[..] else { panic!("one resident file") };
+        let rtdb_catalog::TrieObjects::Published { metadata, .. } = &trie.objects else { panic!("published metadata") };
+        assert!(metadata.view.is_none());
+        assert_eq!(trie.owner_view(), rtdb_format::derived::OwnerView::Patched { metadata_key: metadata.key.to_string() });
     }
 
     #[tokio::test]
