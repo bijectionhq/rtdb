@@ -351,7 +351,7 @@ mod tests {
         use rtdb_history::Entry;
 
         let directory = RootRef {
-            address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(2), sequence: 3 },
+            address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence: 3 },
             digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
         };
         let staged = StagingRoot::new(Some(directory), 2048, None, None)?;
@@ -367,7 +367,7 @@ mod tests {
     #[test]
     fn replay_refuses_a_renewal_omitting_its_recorded_cutoff() -> Result<()> {
         let directory = |sequence| RootRef {
-            address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(2), sequence },
+            address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence },
             digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
         };
         let held = StagingRoot::new(Some(directory(3)), 2048, None, None)?;
