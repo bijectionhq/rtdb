@@ -19,6 +19,23 @@
     },
     {
       "paths": [
+        "rust/crates/cell/src/control/fence_recovery.rs"
+      ],
+      "require": {
+        "both recovery paths send through the selected member identity": "async fn ask_member\\([\\s\\S]*?let writer = member\\.writer_key\\(\\)\\.ok_or_else\\(registers_unavailable\\)\\?;\\s*let answer = self\\.plane\\.dialer\\.request_member\\(member\\.addr\\(\\), pool, &member\\.node, writer, request\\)\\.await\\?;[\\s\\S]*?self\\.ask_member\\(pool, &candidate\\.record, &request\\)\\.await[\\s\\S]*?MemberStatus::Live\\(member\\) => self\\.ask_member\\(\\s*&home\\.pool, &member, &peer::Request::FenceRecovery\\(request\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/peer.rs"
+      ],
+      "require": {
+        "the selected pool node and writer key are authenticated before exchanging a member frame": "async fn request_member\\([\\s\\S]*?let \\(stream, peer\\) = self\\.dial\\(addr\\)\\.await\\?;\\s*if peer\\.role != PoolRole::Member \\|\\| peer\\.scope\\.pool\\(\\) != pool\\.as_str\\(\\)\\s*\\|\\| peer\\.node\\.to_string\\(\\) != node\\.as_str\\(\\) \\|\\| peer\\.key != key \\{\\s*return Err\\([\\s\\S]*?\\}\\s*self\\.exchange\\(stream, addr, request\\)\\.await",
+        "the framed TLS dial independently checks the cell": "if peer\\.scope\\.cell != self\\.identity\\.scope\\(\\)\\.cell \\{ return Err\\(unauthenticated\\(\\)\\); \\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/data/service/fences.rs"
       ],
       "require": {

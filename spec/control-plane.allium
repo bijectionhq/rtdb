@@ -292,6 +292,19 @@ entity MembershipLog {
     }
 }
 
+rule FenceRecoveryPeerDispatched {
+    -- Both writer-specific and pool-selected recovery requests authenticate the selected member before sending the request.
+    when: FenceRecoveryPeerWrite(candidate, peer, frame)
+    requires: peer.cell == candidate.cell
+        and peer.pool == candidate.pool
+        and peer.role == Member
+        and peer.node == candidate.node
+        and peer.key == candidate.writer_key
+
+    ensures:
+        frame.destination = peer
+}
+
 entity MembershipReader {
     -- A refresher, follower or cell edge holding a view of one pool's membership at a log version and summary version.
     -- A lookup by writer key or node in the view answers Live, Absent or Unknown.

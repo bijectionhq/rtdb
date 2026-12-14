@@ -936,6 +936,72 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_wrong_authenticated_member_receives_no_fence_recovery_frame() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        #[derive(Default)]
+        struct RecoveryFrames(AtomicUsize);
+
+        #[async_trait::async_trait]
+        impl Handler for RecoveryFrames {
+            async fn handle(&self, _: Certified, request: Request, mut stream: NetStream) {
+                assert!(matches!(request, Request::FenceRecovery(_)));
+                self.0.fetch_add(1, Ordering::SeqCst);
+                write_frame(&mut stream, &Answer::FenceRecovery(
+                    crate::fences::rebuild::peer::FenceRecoveryAnswer::Resumed,
+                )).await.unwrap();
+            }
+        }
+
+        let wall = rtdb_effects::system::wall();
+        let authority = rtdb_identity::local::LocalAuthority::new(
+            wall.clone(), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb(),
+        ).unwrap();
+        let now = wall.now().to_system_time().unwrap();
+        let obtain = async |number, pool| {
+            let node = NodeId::new(uuid::Uuid::from_u128(number)).unwrap();
+            let subject = rtdb_identity::NodeSubject::member(node, PoolAddress::new("cell-a", pool).unwrap());
+            NodeIdentity::obtain(&authority.caller(subject), authority.trust(), now).await.unwrap()
+        };
+        let server = obtain(1, "pool-a").await;
+        let alternate = obtain(2, "pool-a").await;
+        let control = obtain(3, CONTROL_POOL).await;
+        let clock = rtdb_effects::system::monotonic();
+        let net = Arc::new(rtdb_net::MemoryNetwork::new(clock.clone()));
+        let listener = net.bind(NetAddress::ephemeral_memory()).await.unwrap();
+        let address = listener.local_addr().to_string();
+        let cancel = CancellationToken::new();
+        let received = Arc::new(RecoveryFrames::default());
+        let serving = tokio::spawn(serve(
+            listener, clock, server.clone(), wall.clone(), received.clone(), cancel.clone(),
+        ));
+        let dialer = Dialer::new(net, control, REQUEST_WITHIN, wall).unwrap();
+        let pool = Pool::new("pool-a");
+        let node = rtdb_store::register::NodeId::new(uuid::Uuid::from_u128(1).to_string());
+        let wrong_node = rtdb_store::register::NodeId::new(uuid::Uuid::from_u128(2).to_string());
+        let key = server.key().digest();
+        let request = Request::FenceRecovery(crate::fences::rebuild::peer::FenceRecoveryRequest::SealAbsent {
+            database: DatabaseId::from_log_number(7), epoch: 1,
+        });
+
+        for (pool, node, key) in [
+            (Pool::new("pool-b"), &node, key),
+            (pool.clone(), &wrong_node, key),
+            (pool.clone(), &node, alternate.key().digest()),
+        ] {
+            let error = dialer.request_member(&address, &pool, node, key, &request).await.unwrap_err();
+            assert_eq!(error.code, crate::errors::WRITER_MOVING);
+        }
+        assert_eq!(received.0.load(Ordering::SeqCst), 0);
+        assert!(matches!(dialer.request_member(&address, &pool, &node, key, &request).await.unwrap(),
+            Answer::FenceRecovery(crate::fences::rebuild::peer::FenceRecoveryAnswer::Resumed)));
+        assert_eq!(received.0.load(Ordering::SeqCst), 1);
+
+        cancel.cancel();
+        serving.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
     async fn the_effects_wall_reverifies_authenticated_peer_chains_on_both_ends() {
         let wall = rtdb_effects::system::wall();
         let ttl = Duration::from_secs(60);

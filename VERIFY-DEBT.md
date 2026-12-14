@@ -7240,3 +7240,5 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-host --test wire arrow_copy_` checks low decoder credit and structural truncation before submission, budget versus footer-error precedence, and bad UTF-8 settlement in autocommit and explicit transactions.
 - Updated and unrun: `cargo test --locked -p rtdb-pgwire --lib copy::tests` covers both file and stream opening, clean EOF, ignored post-EOS bytes and the optional spool header cache.
 - Rerun `cargo test --locked -p rtdb-format --lib complete_stream` and `ShellTests.test_copy_opening_mutants` at qualification.
+- pc-d37 pre-send fence-recovery authentication.
+  Run `cargo test --locked -p rtdb-cell --lib a_wrong_authenticated_member_receives_no_fence_recovery_frame` and qualify the wrong-peer mutation through the Control dispatcher.

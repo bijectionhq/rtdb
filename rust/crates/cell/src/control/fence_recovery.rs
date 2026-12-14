@@ -68,15 +68,11 @@ impl PoolRecovery<'_> {
         }))
     }
 
-    async fn ask_at(
-        &self, pool: &Pool, target: &str, writer: Option<[u8; 32]>, request: &peer::Request,
+    async fn ask_member(
+        &self, pool: &Pool, member: &crate::records::MemberRecord, request: &peer::Request,
     ) -> Result<FenceRecoveryAnswer> {
-        let (answer, node) = self.plane.dialer.request(target, request).await?;
-        if node.scope.pool() != pool.as_str() || node.role != rtdb_identity::PoolRole::Member
-            || writer.is_some_and(|writer| writer != node.key)
-        {
-            return Err(Anomaly::from_code(crate::errors::PEER_IDENTITY, "The fence recovery peer has another pool or writer identity"));
-        }
+        let writer = member.writer_key().ok_or_else(registers_unavailable)?;
+        let answer = self.plane.dialer.request_member(member.addr(), pool, &member.node, writer, request).await?;
         match answer {
             Answer::FenceRecovery(answer) => Ok(answer),
             Answer::Refused(error) => Err(error),
@@ -89,7 +85,7 @@ impl PoolRecovery<'_> {
         let request = peer::Request::FenceRecovery(request);
         let mut unavailable = registers_unavailable();
         for candidate in self.plane.edge.ranked_members(pool.as_str(), &key).take(CANDIDATES) {
-            match self.ask_at(pool, candidate.record.addr(), None, &request).await {
+            match self.ask_member(pool, &candidate.record, &request).await {
                 Ok(answer) => return Ok(answer),
                 Err(error) => unavailable = error,
             }
@@ -107,8 +103,8 @@ impl PoolRecovery<'_> {
         if head.head.pool != address.pool || head.writer_epoch != home.writer_epoch { return Ok(None); }
         let Head::Hot { genesis, .. } = &head.head.value else { return Ok(None) };
         match self.writer_member(&home.pool, genesis.writer).await? {
-            MemberStatus::Live(member) => self.ask_at(
-                &home.pool, member.addr(), Some(genesis.writer), &peer::Request::FenceRecovery(request),
+            MemberStatus::Live(member) => self.ask_member(
+                &home.pool, &member, &peer::Request::FenceRecovery(request),
             ).await.map(Some),
             MemberStatus::Absent | MemberStatus::Unknown => Err(registers_unavailable()),
         }
