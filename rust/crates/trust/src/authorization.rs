@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rtdb_effects::{Tick, WallTime};
 use rtdb_value::{
     admission::{AuthorityPosition, PermitOrigin, PermitProvenance},
-    error::Result, labels::ReaderScope, names::{CellName, PoolName}, tenant::TenantSelector,
+    error::Result, labels::{DecisionVisibility, ReaderScope}, names::{CellName, PoolName}, tenant::TenantSelector,
 };
 
 use crate::{
@@ -30,7 +30,7 @@ pub struct DatabaseTarget {
     roots: Arc<TrustRootFreshness>,
     positions: RootVersions,
     fresh_until: Tick,
-    reader_scope: ReaderScope,
+    visibility: DecisionVisibility,
 }
 
 /// A checked grant for one target and one observation.
@@ -58,11 +58,19 @@ impl Authorized<DatabaseTarget> {
     }
 
     pub fn reader_scope(&self) -> &ReaderScope {
-        &self.target.reader_scope
+        self.target.visibility.read_scope()
     }
 
     pub fn into_reader_scope(self) -> ReaderScope {
-        self.target.reader_scope
+        self.target.visibility.read_scope().clone()
+    }
+
+    /// Projects the admitted grant's row scope into a decision with an admitted write or erasure effect.
+    pub fn into_write_visibility(self) -> Result<DecisionVisibility> {
+        if !self.target.needed.contains(Right::Write) && !self.target.needed.contains(Right::Erase) {
+            return Err(invalid_grant());
+        }
+        Ok(self.target.visibility)
     }
 
     pub fn fresh_until(&self) -> Tick {
@@ -75,7 +83,7 @@ impl Authorized<DatabaseTarget> {
     pub fn record_copy_export(self, actor: TenantSelector, position: AuthorityPosition) -> Result<PermitProvenance> {
         let target = self.target;
         let needed = RightSet::only(Right::Read).with(Right::ReadProtected).with(Right::Export);
-        if target.needed != needed || target.reader_scope != ReaderScope::Unrestricted
+        if target.needed != needed || *target.visibility.read_scope() != ReaderScope::Unrestricted
             || position.version() != target.positions.cell
         {
             return Err(invalid_grant());
@@ -111,7 +119,7 @@ pub(crate) fn authorize(
             roots: Arc::clone(capability.root_source()),
             positions: observation.versions(),
             fresh_until: observation.fresh_until(),
-            reader_scope: labels.reader_scope(rights),
+            visibility: labels.decision_visibility(rights),
         },
     })
 }

@@ -17081,6 +17081,21 @@ class ShellTests(unittest.TestCase):
             ("let mut submit = transaction.bind(rtdb_value::coord::LogId::from_bytes([0; 32]));",),
         )
 
+    def test_submit_permit_visibility_mutants(self):
+        for law, original, mutant in (
+            ("a sealed read-only permit cannot produce the database write projection",
+             "!self.target.needed.contains(Right::Write) && !self.target.needed.contains(Right::Erase)", "false"),
+            ("a sealed read-only permit cannot produce the database write projection",
+             "visibility: labels.decision_visibility(rights),", "visibility: DecisionVisibility::unrestricted(),"),
+            ("typed Submit consumes the exact capability projection for the effects that can be selected",
+             "Some(permit) => permit.into_write_visibility().map_err(|error| refusal_of(&error)),",
+             "Some(_) => Ok(self.principal.decision_visibility(self.database.name())),"),
+            ("typed Submit consumes the exact capability projection for the effects that can be selected",
+             "capability.authorize_database(pool, attachment.database_id(), birth_key, rights, self.wall.now())",
+             "capability.authorize_database(pool, attachment.database_id(), birth_key, RightSet::only(Right::Write), self.wall.now())"),
+        ):
+            self.check_rejected_replacements("submit-reader-scope", law, original, (mutant,))
+
     def test_p11_preserves_row_visibility_and_refuses_retired_scope_assertions(self):
         for law, original, mutants in (
             ('bound disposition authority comes from the effective database write grant (P11)',
@@ -17090,7 +17105,7 @@ class ShellTests(unittest.TestCase):
             ('retired state-bearing fields are refused throughout the typed request (P11)',
              'check(body, &SCHEMAS[nested], mode, remaining)?;', ('let _ = body;',)),
             ("Publish uses the authenticated principal's current decision visibility (P11)",
-             'let visibility = self.principal.decision_visibility(self.database.name());',
+             'let visibility = self.submit_visibility(RightSet::only(Right::Write)).map_err(publish_refusal)?;',
              ('let visibility = rtdb_value::labels::DecisionVisibility::unrestricted();',)),
             ('the embedded writer passes the admitted visibility into the serial judge',
              'GuardedWrite::adapter_admitted(principal, submit, visibility)',
@@ -17115,8 +17130,8 @@ class ShellTests(unittest.TestCase):
              "self.visibility.get(table).map(String::as_str).or_else(|| self.view.view.label_column(table))",
              "self.visibility.get(table).map(String::as_str)"),
             ("a typed submit places the admitted principal scope on the writer decision",
-             "visibility, turn, work, options, fences, order.custody_edep, self.descendant_reader.clone(), &self.cancellation",
-             "ReaderScope::Unrestricted.for_decision(), turn, work, progress, fences, order.custody_edep, self.descendant_reader.clone(), &self.cancellation"),
+             "visibility, turn, work, options, fences, order.custody_edep, order.client_admission_tag, self.descendant_reader.clone(), &self.cancellation",
+             "ReaderScope::Unrestricted.for_decision(), turn, work, options, fences, order.custody_edep, order.client_admission_tag, self.descendant_reader.clone(), &self.cancellation"),
         ):
             self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
 

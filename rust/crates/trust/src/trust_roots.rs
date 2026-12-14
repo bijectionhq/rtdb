@@ -534,6 +534,36 @@ mod tests {
     }
 
     #[test]
+    fn a_write_permit_keeps_the_raw_write_labels_when_protected_reads_are_absent() {
+        use rtdb_value::labels::{BoundAuthority, LabelScope, ReaderScope};
+
+        let det = DeterministicEffects::new(Seed(39), FaultPlan::empty()).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+        let now = WallTime::from_micros(1);
+        let operator = PoolSigner::new(9, &[9; 32]);
+        roots.install(with_operator(&PoolSigner::new(1, &[1; 32]), &operator), monotonic.now());
+        let leaf = Leaf {
+            cell: cell(), pool_ceiling: crate::capability::PoolCeiling::CellWide,
+            root: RootRef::Operator(root_id()), root_version: 1, parent_digest: [0; 32], subject_key: [2; 32],
+            coverage: Coverage::Database { id: [4; 16], birth_key: vec![8], labels: LabelCoverage::Only(LabelScope {
+                read: [b"readable".to_vec()].into(), write: [b"writable".to_vec()].into(),
+            }) },
+            rights: RightSet::only(Right::Read).with(Right::Write), expires_at: Timestamp(10_000_000), access: None,
+        };
+        let chain = Chain::single_leaf(cell(), leaf.root.clone(), 1, Signed::sign(&leaf, &operator).unwrap()).unwrap();
+        let capability = roots.admit(&chain, leaf.subject_key, now).unwrap();
+        let read = capability.authorize_database("pool", [4; 16], &[8], RightSet::only(Right::Read), now).unwrap();
+        assert!(read.into_write_visibility().is_err());
+        let write = capability.authorize_database("pool", [4; 16], &[8], RightSet::only(Right::Write), now).unwrap();
+        let scope = write.into_write_visibility().unwrap();
+        assert_eq!(scope.read_scope(), &ReaderScope::PublicOnly);
+        assert_eq!(scope.bound_authority(), BoundAuthority::Write);
+        assert!(scope.admits_write_label(b"writable"));
+        assert!(!scope.admits_write_label(b"readable"));
+    }
+
+    #[test]
     fn a_bound_database_decision_advances_only_for_the_original_live_use() {
         let det = DeterministicEffects::new(Seed(36), FaultPlan::empty()).unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());

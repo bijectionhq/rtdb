@@ -935,6 +935,7 @@ impl WriteCall {
             DataSubmitError::UnitIdTooShort => Reason::UnitIdTooShort(proto::Empty {}),
             DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
         })?;
+        let visibility = self.submit_visibility(transaction.required_rights())?;
         let fences = std::mem::take(&mut transaction.fences);
         let mut submit = transaction.bind(writer.db_log);
         submit.resolve_literal_unions();
@@ -943,7 +944,6 @@ impl WriteCall {
                 .map_err(|error| refusal_of(&error))?;
         }
         let turn = order.turn?;
-        let visibility = self.principal.decision_visibility(self.database.name());
         if visibility.bound_authority() != rtdb_value::labels::BoundAuthority::Write
             && !rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref())
         {
@@ -1186,7 +1186,7 @@ impl WriteCall {
 impl WriteCall {
     /// The status of an erase a typed submit recorded.
     pub(crate) async fn erase_status(&self, request: DecodedEraseStatus) -> Outcome<EraseStatus> {
-        self.require_submit_rights(RightSet::only(Right::Erase))?;
+        self.authorize_submit(RightSet::only(Right::Erase))?;
         self.bound_scope().await?;
         self.erase_status_bound(request).await
     }
@@ -1205,7 +1205,7 @@ impl WriteCall {
             return SubmitAnswer { outcome: Err(reason), work: None };
         }
         if let Ok(transaction) = &order.transaction
-            && let Err(reason) = self.require_submit_rights(transaction.required_rights())
+            && let Err(reason) = self.authorize_submit(transaction.required_rights())
         {
             return SubmitAnswer { outcome: Err(reason), work: None };
         }
@@ -1238,7 +1238,7 @@ impl WriteCall {
         SubmitAnswer { outcome, work }
     }
 
-    fn require_submit_rights(&self, rights: RightSet) -> Outcome<()> {
+    fn authorize_submit(&self, rights: RightSet) -> Outcome<Option<Authorized<DatabaseTarget>>> {
         let name = self.database.name();
         if rights.contains(Right::Erase) {
             self.principal.require_erasure(name).map_err(|error| refusal_of(&error))?;
@@ -1246,14 +1246,20 @@ impl WriteCall {
         if let Some(capability) = self.principal.capability() {
             let attachment = self.attachment();
             let (pool, birth_key) = attachment.capability_scope().ok_or_else(|| Reason::Unauthorized(Default::default()))?;
-            capability.authorize_database(pool, attachment.database_id(), birth_key, rights, self.wall.now())
-                .map_err(|error| refusal_of(&error))?;
-        } else {
-            for right in rights.iter() {
-                self.principal.authorize_scoped(name, right).map_err(|error| refusal_of(&error))?;
-            }
+            return capability.authorize_database(pool, attachment.database_id(), birth_key, rights, self.wall.now())
+                .map(Some).map_err(|error| refusal_of(&error));
         }
-        Ok(())
+        for right in rights.iter() {
+            self.principal.authorize_scoped(name, right).map_err(|error| refusal_of(&error))?;
+        }
+        Ok(None)
+    }
+
+    fn submit_visibility(&self, rights: RightSet) -> Outcome<rtdb_value::labels::DecisionVisibility> {
+        match self.authorize_submit(rights)? {
+            Some(permit) => permit.into_write_visibility().map_err(|error| refusal_of(&error)),
+            None => Ok(self.principal.decision_visibility(self.database.name())),
+        }
     }
 
     /// The writer handoff, and the deployment's placement of the successor's claim, if it places one.

@@ -5,6 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use bytes::Bytes;
 use prost::Message as _;
 use rtdb_adapter_api::status::invalid_request_status;
+use rtdb_auth::{Right, RightSet};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_tx::{anchors::StageBindingLocation, publication::{Part, PartCell, PartKey, PublicationId, StageLease}};
 use rtdb_typed::erase::binding::BindingRef;
@@ -224,7 +225,7 @@ impl WriteCall {
         }
         let principal = id.principal;
         let retry_key = rtdb_tx::publication::receipt_key(&id.principal, &id.key);
-        let visibility = self.principal.decision_visibility(self.database.name());
+        let visibility = self.submit_visibility(RightSet::only(Right::Write)).map_err(publish_refusal)?;
         let (receipt, exact) = self.attachment().adapter_publish(
             AdapterWriter { db_log: writer.db_log, epoch }, submit_grant(&self.principal),
             id, manifest, terminal.as_ref(), within, visibility, seal, turn, require_turn_support, custody_edep, tag, self.descendant_reader.clone(), &self.cancellation,

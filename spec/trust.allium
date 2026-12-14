@@ -675,6 +675,10 @@ invariant ScopedCredentialEnforcesScope {
 -- A verified capability proof keeps its monotonic expiration while authenticated root observations advance.
 -- A process projects the last trusted wall sample along its monotonic clock before verification, so re-admitting the same proof after a wall rollback cannot extend its lifetime.
 -- Independently sampled root sets within a Control process share the same capability proof clock for source publication and pool retirement.
+-- A sealed database capability carries the effective read and write projection of the raw covered labels.
+-- Typed Submit consumes that projection for its exact database birth and the rights of its possible effects.
+-- Publish consumes that projection for the write effect on the exact publication birth.
+-- A read-only Permit cannot supply a write projection.
 -- Reading an unprojected account catalog gives the same unsupported reply whether an unrelated account is configured or absent.
 
 -- Protected effects reached from any client entry require a phase-current consumer of the exact Permit.
