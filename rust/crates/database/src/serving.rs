@@ -579,7 +579,7 @@ impl HostedDatabase {
             let admission = self.handle.admit_replica_read(None).await?;
             let birth = head.fold().meta.inherited_birth_version().unwrap_or_default();
             let floor = Version(admission.floor_in_force().unwrap_or(0)).max(birth);
-            let page = head.fold().meta.named_global_changes(keys, floor, after)?;
+            let page = head.fold().meta.named_global_changes_through(keys, floor, after, head.fold().applied_version())?;
             Ok((page, progress))
         }).await
     }

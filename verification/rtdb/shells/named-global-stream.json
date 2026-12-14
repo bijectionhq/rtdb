@@ -5,7 +5,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "the existing single-log subscription uses the same generation register (SHARD-v2 section 9, R94)": "(?s)let head = self\\.linearizable_head\\(\\)\\.await\\?;.*?let page = head\\.fold\\(\\)\\.meta\\.named_global_changes\\(keys, floor, after\\)\\?;"
+        "the existing single-log subscription uses the same generation register (SHARD-v2 section 9, R94)": "(?s)let head = self\\.linearizable_head\\(\\)\\.await\\?;.*?let page = head\\.fold\\(\\)\\.meta\\.named_global_changes_through\\(keys, floor, after, head\\.fold\\(\\)\\.applied_version\\(\\)\\)\\?;"
       }
     },
     {

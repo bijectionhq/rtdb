@@ -18985,7 +18985,7 @@ class ShellTests(unittest.TestCase):
         shell = "named-global-stream"
         for law, original, mutant in (
             ("the existing single-log subscription uses the same generation register (SHARD-v2 section 9, R94)",
-             "let page = head.fold().meta.named_global_changes(keys, floor, after)?;", "let page = todo!();"),
+             "let page = head.fold().meta.named_global_changes_through(keys, floor, after, head.fold().applied_version())?;", "let page = todo!();"),
             ("the stream cursor takes the applied version and its restore incarnation (SHARD-v2 R60, R94)",
              "marker: Version(self.incarnation_at(through.0)),", "marker: Version(self.incarnation_at(self.head().basis.position())),"),
             ("both Home restore fold forms remove the undone generations (SHARD-v2 R60, R94)",

@@ -130,14 +130,6 @@ impl super::DbHead {
         history[..history.partition_point(|version| *version <= through)].last().copied()
     }
 
-    /// The ordered projection of selected named globals from one applied Home fold.
-    pub fn named_global_changes(
-        &self, keys: &std::collections::BTreeSet<Vec<u8>>, floor: Version,
-        after: Option<rtdb_typed::submit::global_changes::Cursor>,
-    ) -> Result<rtdb_typed::submit::global_changes::Page> {
-        self.named_global_changes_through(keys, floor, after, self.head().basis.version())
-    }
-
     /// The named-global projection through the applied version of this Home stream.
     /// On placed Home a control frame, including a restore, may advance the stream without a row batch.
     pub fn named_global_changes_through(
@@ -195,11 +187,11 @@ mod tests {
         let first = parent.advance(at(1)).unwrap().with_set_globals(&edit).unwrap();
         let second = first.advance(at(2)).unwrap().with_set_globals(&edit).unwrap();
         let keys = std::collections::BTreeSet::from([key.to_vec()]);
-        let from = parent.named_global_changes(&keys, Version(0), None).unwrap().cursor;
+        let from = parent.named_global_changes_through(&keys, Version(0), None, Version(0)).unwrap().cursor;
         let checkpoint = second.snapshots().unwrap();
         let loaded = DbHead::restore(&checkpoint, &base_inventory()).unwrap();
         assert_eq!(loaded.named_generation(key, Version(2)), Some(Version(2)));
-        let page = loaded.named_global_changes(&keys, Version(0), Some(from)).unwrap();
+        let page = loaded.named_global_changes_through(&keys, Version(0), Some(from), Version(2)).unwrap();
         assert_eq!(page.changes.iter().map(|change| change.generation).collect::<Vec<_>>(), [Version(1), Version(2)]);
         assert_eq!(page.cursor.position, Version(2));
         let rewind = Restore {
@@ -208,7 +200,8 @@ mod tests {
         };
         let restored = loaded.restored(rewind.clone()).unwrap();
         assert_eq!(restored.named_generation(key, Version(3)), Some(Version(1)));
-        assert!(restored.named_global_changes_through(&keys, Version(0), Some(page.cursor), Version(3)).is_err());
+        let refusal = restored.named_global_changes_through(&keys, Version(0), Some(page.cursor), Version(3)).unwrap_err();
+        assert_eq!(refusal.kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::IncarnationChanged));
         let start = restored.named_global_changes_through(&keys, Version(0), None, Version(3)).unwrap().cursor;
         let from_cap = rtdb_typed::submit::global_changes::Cursor { position: Version(1), ..start };
         let kept = restored.named_global_changes_through(&keys, Version(0), Some(from_cap), Version(3)).unwrap();

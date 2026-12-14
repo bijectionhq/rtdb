@@ -3751,6 +3751,30 @@ async fn adapter_changes_order_an_exact_family_erase_at_the_child_resolution() {
 }
 
 #[tokio::test]
+async fn named_global_feed_changes_incarnation_when_home_applies_a_restore() {
+    use rtdb_value::error::{ConflictKind, Kind};
+
+    let (cell, clock, attachment, seat) = clocked_writer().await;
+    let cancel = CancellationToken::new();
+    let first = attachment.write().transact(write(1, "kept", None).into(), &cancel).await.unwrap();
+    clock.advance_to(20);
+    let second = attachment.write().transact(write(2, "undone", None).into(), &cancel).await.unwrap();
+
+    let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+    let keys = BTreeSet::from([b"installed-program".to_vec()]);
+    let scope = ReaderScope::Unrestricted;
+    let (opened, _) = driver.named_global_changes(&keys, None, &scope).await.unwrap();
+    clock.advance_to(30);
+    seat.maintenance().restore_to(first.system_time, None).await.unwrap();
+
+    let refusal = driver.named_global_changes(&keys, Some(opened.cursor), &scope).await.err().unwrap();
+    assert_eq!(refusal.kind, Kind::Conflict(ConflictKind::IncarnationChanged));
+    let (reopened, _) = driver.named_global_changes(&keys, None, &scope).await.unwrap();
+    assert!(reopened.cursor.incarnation.marker > second.basis.version());
+    assert!(reopened.cursor.position >= reopened.cursor.incarnation.marker);
+}
+
+#[tokio::test]
 async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore() {
     use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
 
