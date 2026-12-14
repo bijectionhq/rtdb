@@ -93,7 +93,15 @@
         "src/writer/pipeline.rs"
       ],
       "require": {
-        "an append position matches the writer chain before the keeper can count toward its quorum": "if let Ok\\(SegReply::Accepted \\{ accepted, stamp \\}\\) = &answer\\s*&& \\(stamp\\.keeper != keeper \\|\\| stamp\\.accepted != \\*accepted \\|\\| stamp\\.nonce != \\[0; 32\\]\\s*\\|\\| stamp\\.state != logkeeper_contract::PositionState::Open\\s*\\|\\| !ends\\.binary_search_by_key\\(accepted, \\|end\\| end\\.last\\)\\.ok\\(\\)\\.is_some_and\\(\\|index\\| ends\\[index\\]\\.chain == stamp\\.chain\\)\\s*\\|\\| !stamp\\.verifies_member\\(self\\.segment\\.id, &self\\.segment\\.genesis\\.members, verifier\\)\\)"
+        "an append position matches the writer chain before the keeper can count toward its quorum": "if let Ok\\(SegReply::Accepted \\{ accepted, stamp \\}\\) = &answer\\s*&& \\(stamp\\.keeper != keeper \\|\\| stamp\\.accepted != \\*accepted\\s*\\|\\| stamp\\.state != logkeeper_contract::PositionState::Open\\s*\\|\\| !ends\\.binary_search_by_key\\(accepted, \\|end\\| end\\.last\\)\\.ok\\(\\)\\.is_some_and\\(\\|index\\| ends\\[index\\]\\.chain == stamp\\.chain\\)\\s*\\|\\| !stamp\\.verifies_member\\(\\s*self\\.segment\\.id,\\s*&self\\.segment\\.genesis\\.members,\\s*self\\.segment\\.genesis\\.base,\\s*self\\.segment\\.genesis\\.last_allowed,\\s*Some\\(&logkeeper_contract::ZERO_NONCE\\),\\s*verifier,\\s*\\)\\)\\s*\\{\\s*answer = Err\\(PortError::Unreachable\\);\\s*\\}[\\s\\S]*?if let Ok\\(SegReply::Accepted \\{ stamp, \\.\\. \\}\\) = &answer \\{\\s*pipeline\\.ack\\(stamp\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/segment.rs"
+      ],
+      "require": {
+        "signed member positions honor the requested nonce and the certified zone": "pub fn verifies_member\\([\\s\\S]*?base\\.0\\s*\\.checked_sub\\(1\\)\\s*\\.is_some_and\\(\\|empty\\| empty <= self\\.accepted\\.0\\)\\s*&& self\\.accepted <= last_allowed\\s*&& nonce\\.is_none_or\\(\\|nonce\\| self\\.nonce == \\*nonce\\)\\s*&& members\\.iter\\(\\)\\.any\\(\\|m\\| m\\.keeper == self\\.keeper\\)\\s*&& self\\.certified\\(segment, verifier\\)\\.is_some_and\\(\\|zone\\| \\{\\s*members\\s*\\.iter\\(\\)\\s*\\.any\\(\\|m\\| m\\.keeper == self\\.keeper && m\\.zone == zone\\)\\s*\\}\\)"
       }
     },
     {

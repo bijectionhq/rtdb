@@ -14859,6 +14859,23 @@ class ShellTests(unittest.TestCase):
             source_root=self.logkeeper_root, manifest=LOGKEEPER_ROLL,
         )
 
+    def test_logkeeper_counts_only_append_positions_on_its_writer_chain(self):
+        if self.logkeeper_root is None:
+            self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
+        append = "an append position matches the writer chain before the keeper can count toward its quorum"
+        member = "signed member positions honor the requested nonce and the certified zone"
+        for law, original, mutant in (
+            (append, "Some(&logkeeper_contract::ZERO_NONCE),", "None,"),
+            (append, "ends[index].chain == stamp.chain", "ends[index].last == *accepted"),
+            (append, "            answer = Err(PortError::Unreachable);", "            let _ = &answer;"),
+            (member, "&& nonce.is_none_or(|nonce| self.nonce == *nonce)", ""),
+            (member, "m.keeper == self.keeper && m.zone == zone", "m.keeper == self.keeper"),
+        ):
+            self.check_rejected_replacements(
+                "logkeeper-seat-roll", law, original, (mutant,),
+                source_root=self.logkeeper_root, manifest=LOGKEEPER_ROLL,
+            )
+
     def test_logkeeper_certifies_its_own_fence_end(self):
         if self.logkeeper_root is None:
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
