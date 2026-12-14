@@ -78,6 +78,11 @@ impl CellLogs {
         &self.storage
     }
 
+    #[cfg(test)]
+    pub(crate) fn segment_keys(&self) -> Arc<dyn logkeeper_contract::SegmentKeys> {
+        self.keepers.segment_keys()
+    }
+
     /// The domain's job planning and building, which a writer's job loop dispatches.
     pub fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> {
         &self.jobs

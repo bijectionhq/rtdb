@@ -3205,7 +3205,8 @@ async fn disposal_enrolls_the_terminal_segment_and_waits_for_its_key_lease() {
     cell.create(DATABASE).await;
     let (mut writer, _, _) = flushed(&cell).await;
     let log = cell.logs.observer(DATABASE);
-    let last = log.head().await.unwrap().value.segment().unwrap().id;
+    let last = log.head().await.unwrap().value.segment().unwrap();
+    let keys = cell.logs.segment_keys();
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let ended = cell.end(DATABASE).await;
@@ -3215,16 +3216,14 @@ async fn disposal_enrolls_the_terminal_segment_and_waits_for_its_key_lease() {
     assert!(matches!(reclamation.collect_disposed(&unused).await.unwrap(), DisposalProgress::Remaining { .. }));
     let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
     assert!(records.disposal_settled(DATABASE).await.unwrap().is_none());
+    assert!(keys.get(last.db(), last.id).await.is_ok());
 
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&log, ended).await.unwrap();
     assert!(matches!(reclamation.collect_disposed(&log).await.unwrap(), DisposalProgress::Remaining { .. }));
     let receipt = settled_disposal(&cell, DATABASE).await;
     assert_eq!(receipt.end, ended.end().0);
-    assert!(records.segment_retirements(DATABASE).await.unwrap().iter().any(|(id, retirement)| {
-        *id == Uuid::from_u128(last.0) && matches!(
-            retirement.state, rtdb_reclaim_ledger::collection::SegmentRetirementState::Settled(_)
-        )
-    }));
+    assert!(matches!(keys.get(last.db(), last.id).await, Err(logkeeper_contract::SegmentKeyError::Punctured)));
+    assert!(records.segment_retirements(DATABASE).await.unwrap().is_empty());
 }
 
 #[tokio::test]
