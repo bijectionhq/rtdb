@@ -237,10 +237,10 @@ mod tests {
         let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(MemoryBudget::new(1 << 20), 4, true, false).unwrap();
         let context = query_context().traced(Some(tracer.clone()), None);
         let query = QueryTrace::start(&context, None).unwrap();
-        let mut writer = context.spill.create(&context.memory).unwrap();
-        writer.write_frame(b"spill").unwrap();
+        let mut writer = context.spill.create(&context.memory).await.unwrap();
+        writer.write_frame(b"spill".to_vec()).await.unwrap();
         let framed_bytes = writer.plaintext_bytes();
-        let file = writer.finish().unwrap();
+        let file = writer.finish().await.unwrap();
         let stored_bytes = context.spill_bytes();
         assert!(stored_bytes > framed_bytes);
         drop(file);

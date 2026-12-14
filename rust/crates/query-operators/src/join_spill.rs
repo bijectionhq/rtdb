@@ -3,13 +3,13 @@ use std::{mem::size_of, sync::Arc};
 
 use arrow_array::{Array, RecordBatch, RecordBatchOptions};
 use arrow_schema::{Schema as ArrowSchema, SchemaRef};
-use rtdb_budget::memory::MemoryReservation;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::RecordSpans;
 use rtdb_plan::Schema;
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result};
 
 use {
-    crate::{batch_join::JoinWork, invalid, join_key::hash_join_row, spill::{SpillFile, SpillPosition, SpillReader, SpillWriter}},
+    crate::{batch_join::JoinWork, invalid, join_key::hash_join_row, spill::{BlockingReader, BlockingWriter,SpillFile, SpillPosition, SpillReader, SpillWriter}},
     rtdb_columnar::{Column, ColumnBatch, relayout_output}, crate::{keys::{JoinHash, KeyColumns}},
 };
 use crate::join_storage::partition_count;
@@ -70,7 +70,7 @@ pub fn layout_error() -> rtdb_value::error::Anomaly {
 
 struct SpillSchema {
     physical: SchemaRef,
-    logical: Schema,
+    logical: Arc<Schema>,
     batch_metadata: usize,
     _reservation: Arc<MemoryReservation>,
 }
@@ -87,7 +87,7 @@ impl SpillSchema {
             .and_then(|bytes| bytes.checked_add(logical_metadata)).ok_or_else(size_error)?;
         Ok(Self {
             physical: Arc::new(ArrowSchema::new(fields)),
-            logical: schema.clone(),
+            logical: Arc::new(schema.clone()),
             batch_metadata,
             _reservation: reservation,
         })
@@ -123,14 +123,24 @@ impl SpillSchema {
         Ok(Some((record, copied, reservation)))
     }
 
-    fn read(&self, reader: &mut SpillReader) -> Result<Option<ColumnBatch>> {
+    async fn read(&self, reader: &mut SpillReader, at: Option<SpillPosition>) -> Result<Option<ColumnBatch>> {
+        let physical = Arc::clone(&self.physical);
+        let width = self.logical.len();
+        let batch_metadata = self.batch_metadata;
+        reader.apply(move |reader| {
+            if let Some(position) = at { reader.seek(&position)?; }
+            Self::read_blocking(reader, &physical, batch_metadata, width)
+        }).await
+    }
+
+    fn read_blocking(reader: &mut BlockingReader, physical: &SchemaRef, batch_metadata: usize, width: usize) -> Result<Option<ColumnBatch>> {
         let Some((marker, _charge)) = reader.read_frame(1)? else { return Ok(None); };
         if marker == [3] {
-            let record = reader.read_record(&self.physical, self.batch_metadata)?
+            let record = reader.read_record(physical, batch_metadata)?
                 .ok_or_else(|| invalid(crate::errors::JOIN_SPILL, "Join spill ended before its frame"))?;
             return ColumnBatch::from_funded(record, reader.memory()).map(Some);
         }
-        reader.read_columns_frame(&marker, self.logical.len())
+        reader.read_columns_frame(&marker, width)
     }
 
 }
@@ -155,9 +165,9 @@ pub struct BlockWriter {
 }
 
 impl BlockWriter {
-    pub fn new(schema: &Schema, context: &dyn JoinWork) -> Result<Self> {
+    pub async fn new(schema: &Schema, context: &dyn JoinWork) -> Result<Self> {
         Ok(Self {
-            writer: context.create_spill()?,
+            writer: context.create_spill().await?,
             schema: SpillSchema::new(schema, context)?,
             blocks: 0,
             block_rows: 0,
@@ -169,7 +179,7 @@ impl BlockWriter {
         })
     }
 
-    pub fn append(&mut self, batch: ColumnBatch, context: &dyn JoinWork) -> Result<()> {
+    pub async fn append(&mut self, batch: ColumnBatch, context: &dyn JoinWork) -> Result<()> {
         if batch.len == 0 { return Ok(()); }
         let rows = i64::try_from(batch.len).map_err(|_| size_error())?;
         self.block_rows = self.block_rows.checked_add(rows).ok_or_else(size_error)?;
@@ -180,67 +190,76 @@ impl BlockWriter {
 
         let layout = if compatible_schema(&self.schema.logical) { self.schema.record(&batch, context)? } else { None };
         let Some((record, copied, reservation)) = layout else {
-            self.flush(context)?;
-            return self.writer.write_columns(&batch, &self.schema.logical, context.memory());
+            self.flush(context).await?;
+            return self.writer.write_columns(batch, Arc::clone(&self.schema.logical), context.memory()).await;
         };
         let record = SpillRecord { record, _source: batch, _copied: copied, _reservation: reservation };
         let rows = record.record.num_rows();
         let bytes = record.record.get_array_memory_size();
         if !self.queued.is_empty() && (self.queued_rows.saturating_add(rows) > FRAME_ROWS
             || self.queued_bytes.saturating_add(bytes) > context.memory().limit_bytes() / 16) {
-            self.flush(context)?;
+            self.flush(context).await?;
         }
         self.queued_rows = self.queued_rows.checked_add(rows).ok_or_else(size_error)?;
         self.queued_bytes = self.queued_bytes.checked_add(bytes).ok_or_else(size_error)?;
         if self.queued.is_empty() { self.queued.reserve_exact(FRAME_ROWS); }
         self.queued.push(record);
-        if self.queued_rows >= FRAME_ROWS { self.flush(context)?; }
+        if self.queued_rows >= FRAME_ROWS { self.flush(context).await?; }
         Ok(())
     }
 
-    fn flush(&mut self, context: &dyn JoinWork) -> Result<()> {
+    async fn flush(&mut self, context: &dyn JoinWork) -> Result<()> {
         context.check_cancelled()?;
-        match self.queued.as_slice() {
-            [] => return Ok(()),
-            [record] => self.writer.write_single_join_record(&record.record, context.memory())?,
-            many => {
-                let _references = context.memory().reserve(many.len().checked_mul(size_of::<&RecordBatch>()).ok_or_else(size_error)?)?;
-                let records = many.iter().map(|record| &record.record).collect::<Vec<_>>();
-                if let Some(spans) = RecordSpans::concat(&records, 64, context.memory())? {
-                    self.writer.write_spanned_join_record(&spans)?;
-                } else {
-                    write_compacted_records(&self.schema, &mut self.writer, &records, context)?;
+        if self.queued.is_empty() { return Ok(()); }
+        let queued = std::mem::take(&mut self.queued);
+        let memory = Arc::clone(context.memory());
+        let schema = Arc::clone(&self.schema.physical);
+        let inventory = Arc::clone(&self._inventory);
+        self.queued = self.writer.apply(move |writer| {
+            let _inventory = inventory;
+            match queued.as_slice() {
+                [record] => writer.write_single_join_record(&record.record, &memory)?,
+                many => {
+                    let _references = memory.reserve(many.len().checked_mul(size_of::<&RecordBatch>()).ok_or_else(size_error)?)?;
+                    let records = many.iter().map(|record| &record.record).collect::<Vec<_>>();
+                    if let Some(spans) = RecordSpans::concat(&records, 64, &memory)? {
+                        writer.write_spanned_join_record(&spans)?;
+                    } else {
+                        write_compacted_records(&schema, writer, &records, &memory)?;
+                    }
                 }
             }
-        }
-        self.queued.clear();
+            let mut queue = queued;
+            queue.clear();
+            Ok(queue)
+        }).await?;
         self.queued_rows = 0;
         self.queued_bytes = 0;
         Ok(())
     }
 
-    pub fn finish(self, context: &dyn JoinWork) -> Result<SpilledBlocks> {
-        self.finish_counted(context, None)
+    pub async fn finish(self, context: &dyn JoinWork) -> Result<SpilledBlocks> {
+        self.finish_counted(context, None).await
     }
 
-    pub fn finish_counted(mut self, context: &dyn JoinWork, total: Option<&mut u64>) -> Result<SpilledBlocks> {
-        self.flush(context)?;
+    pub async fn finish_counted(mut self, context: &dyn JoinWork, total: Option<&mut u64>) -> Result<SpilledBlocks> {
+        self.flush(context).await?;
         let blocks = self.blocks.checked_add(usize::from(self.block_rows != 0)).ok_or_else(size_error)?;
-        Ok(SpilledBlocks { file: finish_file(self.writer, total)?, blocks, schema: self.schema })
+        Ok(SpilledBlocks { file: finish_file(self.writer, total).await?, blocks, schema: self.schema })
     }
 }
 
-fn finish_file(writer: SpillWriter, total: Option<&mut u64>) -> Result<Arc<SpillFile>> {
+async fn finish_file(writer: SpillWriter, total: Option<&mut u64>) -> Result<Arc<SpillFile>> {
     let bytes = writer.plaintext_bytes();
-    let file = writer.finish()?;
+    let file = writer.finish().await?;
     if let Some(total) = total { *total = total.saturating_add(bytes); }
     Ok(file)
 }
 
 fn write_compacted_records(
-    schema: &SpillSchema, writer: &mut SpillWriter, records: &[&RecordBatch], context: &dyn JoinWork,
+    schema: &SchemaRef, writer: &mut BlockingWriter, records: &[&RecordBatch], memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
-    let batch = rtdb_columnar::kernel::concat_from_batches(&schema.physical, records, context.memory())
+    let batch = rtdb_columnar::kernel::concat_from_batches(schema, records, memory)
         .map_err(|error| {
             if matches!(error.kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(limit)) if limit != rtdb_value::error::LimitKind::Configuration) {
                 layout_error()
@@ -248,7 +267,7 @@ fn write_compacted_records(
                 error
             }
         })?;
-    writer.write_encoded_join_record(batch.as_record_batch(), context.memory())
+    writer.write_encoded_join_record(batch.as_record_batch(), memory)
 }
 
 pub struct SpilledBlocks {
@@ -258,16 +277,16 @@ pub struct SpilledBlocks {
 }
 
 impl SpilledBlocks {
-    pub fn shuffle(
+    pub async fn shuffle(
         self, minimum: usize, context: &dyn JoinWork,
-        hash: impl Fn(&ColumnBatch, usize) -> Result<u32>,
+        hash: impl Fn(&ColumnBatch, usize) -> Result<u32> + Send,
     ) -> Result<Partitions> {
-        self.shuffle_with(minimum, context, None, |batch, partitions| {
+        self.shuffle_with(minimum, context, None, move |batch, partitions| {
             partition_rows(batch.len, partitions, context, |row| hash(batch, row))
-        })
+        }).await
     }
 
-    pub fn shuffle_keys(
+    pub async fn shuffle_keys(
         self, minimum: usize, context: &dyn JoinWork, positions: &[usize], projected: bool, hashing: JoinHash,
         total: Option<&mut u64>,
     ) -> Result<Partitions> {
@@ -283,12 +302,12 @@ impl SpilledBlocks {
             partition_rows(batch.len, partitions, context, |row| {
                 hash_join_row(batch, row, positions, projected, hashing, context)
             })
-        })
+        }).await
     }
 
-    fn shuffle_with(
+    async fn shuffle_with(
         self, minimum: usize, context: &dyn JoinWork, total: Option<&mut u64>,
-        partition: impl Fn(&ColumnBatch, &mut [Vec<(usize, usize)>]) -> Result<()>,
+        partition: impl Fn(&ColumnBatch, &mut [Vec<(usize, usize)>]) -> Result<()> + Send,
     ) -> Result<Partitions> {
         let memory = context.memory();
         let count = partition_count(self.blocks, minimum)?;
@@ -299,9 +318,9 @@ impl SpilledBlocks {
         let width = self.schema.logical.len();
         let _columns = memory.reserve(width.checked_mul(size_of::<usize>()).ok_or_else(size_error)?)?;
         let positions: Vec<_> = (0..width).collect();
-        let mut input = context.spill_reader(&self.file)?;
-        let mut writer = context.create_spill()?;
-        while let Some(batch) = self.schema.read(&mut input)? {
+        let mut input = context.spill_reader(&self.file).await?;
+        let mut writer = context.create_spill().await?;
+        while let Some(batch) = self.schema.read(&mut input, None).await? {
             let scratch = count.checked_mul(size_of::<Vec<(usize, usize)>>())
                 .and_then(|bytes| batch.len.checked_mul(4 * size_of::<(usize, usize)>()).and_then(|rows| bytes.checked_add(rows)))
                 .ok_or_else(size_error)?;
@@ -315,16 +334,20 @@ impl SpilledBlocks {
                 let at = writer.position();
                 if compatible_schema(&self.schema.logical)
                     && let Some((record, _copied, _reservation)) = self.schema.record(&selected, context)? {
-                    writer.write_single_join_record(&record, memory)?;
+                    let memory = Arc::clone(memory);
+                    writer.apply(move |writer| {
+                        let _owned = (selected, _copied, _reservation);
+                        writer.write_single_join_record(&record, &memory)
+                    }).await?;
                 } else {
-                    writer.write_columns(&selected, &self.schema.logical, memory)?;
+                    writer.write_columns(selected, Arc::clone(&self.schema.logical), memory).await?;
                 }
                 let lease = Arc::get_mut(&mut reservation).expect("The shuffle owns its frame inventory");
                 lease.grow_to(lease.bytes().checked_add(4 * size_of::<SpillPosition>()).ok_or_else(size_error)?)?;
                 offsets.push(at);
             }
         }
-        Ok(Partitions { reader: context.spill_reader(&finish_file(writer, total)?)?, offsets, schema: self.schema, _reservation: reservation })
+        Ok(Partitions { reader: context.spill_reader(&finish_file(writer, total).await?).await?, offsets, schema: self.schema, _reservation: reservation })
     }
 }
 
@@ -351,11 +374,10 @@ impl Partitions {
     pub fn count(&self) -> usize { self.offsets.len() }
     pub fn frames(&self, partition: usize) -> usize { self.offsets[partition].len() }
 
-    pub fn read(&mut self, partition: usize, frame: usize) -> Result<ColumnBatch> {
+    pub async fn read(&mut self, partition: usize, frame: usize) -> Result<ColumnBatch> {
         let offset = self.offsets.get(partition).and_then(|frames| frames.get(frame))
             .ok_or_else(|| invalid(crate::errors::JOIN_SPILL, "Join spill frame is absent"))?;
-        self.reader.seek(offset)?;
-        self.schema.read(&mut self.reader)?
+        self.schema.read(&mut self.reader, Some(offset.clone())).await?
             .ok_or_else(|| invalid(crate::errors::JOIN_SPILL, "Join spill ended before its frame"))
     }
 }

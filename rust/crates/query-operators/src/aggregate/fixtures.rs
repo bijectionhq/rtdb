@@ -107,6 +107,7 @@ impl AggregateWork for TestExecution {
         self.expressions.evaluate(scope, expression, &Schema::default(), &[]).await
     }
 }
+#[async_trait::async_trait]
 impl SortWork for TestExecution {
     fn options(&self) -> SortOptions { self.sort_options() }
     fn declared_key_types(&self, schema: &Schema, order: &[SortExpr]) -> Result<Vec<LogicalType>> {
@@ -116,32 +117,35 @@ impl SortWork for TestExecution {
         scope.reserve(bound.checked_mul(16).and_then(|n| n.checked_add(4096)).ok_or_else(sort_size_error)?)?;
         Ok(order.iter().map(|order| order.expr.data_type()).collect())
     }
-    fn create_run(&self) -> Result<Box<dyn RunWriter>> {
-        Ok(Box::new(TestWriter { writer: self.context.spill.create(self.context.memory())?, context: Arc::clone(&self.context) }))
+    async fn create_run(&self) -> Result<Box<dyn RunWriter>> {
+        Ok(Box::new(TestWriter { writer: self.context.spill.create(self.context.memory()).await?, context: Arc::clone(&self.context) }))
     }
 }
 
 struct TestWriter { writer: SpillWriter, context: Arc<TestContext> }
+#[async_trait::async_trait]
 impl RunWriter for TestWriter {
-    fn write_columns(&mut self, batch: &ColumnBatch, schema: &Schema) -> Result<()> {
-        self.writer.write_columns(batch, schema, &self.context.memory)
+    async fn write_columns(&mut self, batch: ColumnBatch, schema: Arc<Schema>) -> Result<()> {
+        self.writer.write_columns(batch, schema, &self.context.memory).await
     }
-    fn finish(self: Box<Self>) -> Result<Box<dyn RunFile>> {
+    async fn finish(self: Box<Self>) -> Result<Box<dyn RunFile>> {
         let Self { writer, context } = *self;
-        Ok(Box::new(TestRun { file: writer.finish()?, context }))
+        Ok(Box::new(TestRun { file: writer.finish().await?, context }))
     }
 }
 struct TestRun { file: Arc<SpillFile>, context: Arc<TestContext> }
+#[async_trait::async_trait]
 impl RunFile for TestRun {
-    fn reader(&self) -> Result<Box<dyn RunReader>> {
+    async fn reader(&self) -> Result<Box<dyn RunReader>> {
         let reader = self.file.reader(Arc::clone(&self.context.memory),
-            [self.context.cancellation.clone(), self.context.owner.clone()])?;
+            [self.context.cancellation.clone(), self.context.owner.clone()]).await?;
         Ok(Box::new(TestReader(reader)))
     }
 }
 struct TestReader(SpillReader);
+#[async_trait::async_trait]
 impl RunReader for TestReader {
-    fn read_columns(&mut self, width: usize) -> Result<Option<ColumnBatch>> { self.0.read_columns(width) }
+    async fn read_columns(&mut self, width: usize) -> Result<Option<ColumnBatch>> { self.0.read_columns(width).await }
 }
 
 // Unit tests link their own aggregate crate instance. Re-derive its types

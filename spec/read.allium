@@ -535,6 +535,7 @@ entity SealedSnapshotRead {
 -- Before allocating a body, the reader checks its length against that frame's remaining extent after the prefix.
 -- A complete replay ends only at the certified frame count and physical extent.
 -- An incomplete append cannot publish a manifest.
+-- Spill file creation, frame encoding and writes, replay reads and seeks, and sealing run on the blocking I/O pool.
 -- A zero-copy parameter view keeps its original buffer owners only for covered ranges of their backing, including validity and child buffers.
 -- Query execution can retain a funded first-row view or copy the first row when that view would hold disproportionately large backing from later rows.
 -- A view of computed buffers outside the admitted parameters is copied into storage with its own charge.

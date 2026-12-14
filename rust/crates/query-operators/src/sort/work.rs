@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use rtdb_plan::{Schema, SortExpr};
 use rtdb_columnar::ColumnBatch;
 
@@ -11,21 +13,25 @@ pub struct SortOptions {
     pub top_k_rows: usize,
 }
 
+#[async_trait::async_trait]
 pub trait SortWork: KeyWork + Send {
     fn options(&self) -> SortOptions;
     fn declared_key_types(&self, schema: &Schema, order: &[SortExpr]) -> Result<Vec<LogicalType>>;
-    fn create_run(&self) -> Result<Box<dyn RunWriter>>;
+    async fn create_run(&self) -> Result<Box<dyn RunWriter>>;
 }
 
+#[async_trait::async_trait]
 pub trait RunWriter: Send {
-    fn write_columns(&mut self, batch: &ColumnBatch, schema: &Schema) -> Result<()>;
-    fn finish(self: Box<Self>) -> Result<Box<dyn RunFile>>;
+    async fn write_columns(&mut self, batch: ColumnBatch, schema: Arc<Schema>) -> Result<()>;
+    async fn finish(self: Box<Self>) -> Result<Box<dyn RunFile>>;
 }
 
+#[async_trait::async_trait]
 pub trait RunFile: Send + Sync {
-    fn reader(&self) -> Result<Box<dyn RunReader>>;
+    async fn reader(&self) -> Result<Box<dyn RunReader>>;
 }
 
+#[async_trait::async_trait]
 pub trait RunReader: Send {
-    fn read_columns(&mut self, width: usize) -> Result<Option<ColumnBatch>>;
+    async fn read_columns(&mut self, width: usize) -> Result<Option<ColumnBatch>>;
 }

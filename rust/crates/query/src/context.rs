@@ -481,8 +481,8 @@ impl QueryContext {
     pub fn check_cancelled_at(&self, index: usize) -> Result<()> {
         if index % 1024 == 0 { self.check_cancelled() } else { Ok(()) }
     }
-    pub(crate) fn spill_reader(&self, file: &Arc<SpillFile>) -> Result<SpillReader> {
-        file.reader(Arc::clone(&self.memory), [self.cancellation.clone(), self.owner_cancellation.clone()])
+    pub(crate) async fn spill_reader(&self, file: &Arc<SpillFile>) -> Result<SpillReader> {
+        file.reader(Arc::clone(&self.memory), [self.cancellation.clone(), self.owner_cancellation.clone()]).await
     }
 
     pub fn spill_bytes(&self) -> u64 { self.spill.retained_bytes() }
@@ -696,8 +696,8 @@ mod accelerator_tests {
 }
 
 #[cfg(test)]
-#[test]
-fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota() -> Result<()> {
+#[tokio::test]
+async fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota() -> Result<()> {
     use rtdb_unit_store::cache::BufferPool;
     use std::collections::BTreeMap;
 
@@ -709,21 +709,21 @@ fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota(
         let memory = MemoryBudget::new(1 << 20);
         let context = QueryContext::hosted(catalog, QueryHost::detached(), crate::Observation::unobserved(), crate::ReadSettings::at(rtdb_value::timestamp::Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted), Arc::clone(&memory), QueryOptions::default(), &parent, &owner)?;
         let execution = context.execution_child();
-        let mut writer = context.spill.create(&context.memory)?;
-        writer.write_frame(b"first")?;
-        writer.write_frame(&[0])?;
-        let file = writer.finish()?;
+        let mut writer = context.spill.create(&context.memory).await?;
+        writer.write_frame(b"first".to_vec()).await?;
+        writer.write_frame(vec![0]).await?;
+        let file = writer.finish().await?;
         let stored_bytes = context.spill_bytes();
         assert!(stored_bytes > 22);
-        let mut reader = execution.spill_reader(&file)?;
+        let mut reader = execution.spill_reader(&file).await?;
         let manifest_bytes = memory.used_bytes();
-        let (bytes, charge) = reader.read_frame(1)?.unwrap();
+        let (bytes, charge) = reader.read_frame(1).await?.unwrap();
         assert_eq!(bytes.as_slice(), b"first");
 
         if cancel_owner { owner.cancel(); } else { execution.cancellation.cancel(); }
         assert!(!context.cancellation.is_cancelled());
-        assert_eq!(reader.read_frame(1).err().unwrap(), cancelled());
-        assert_eq!(reader.read_columns(0).err().unwrap(), cancelled());
+        assert_eq!(reader.read_frame(1).await.err().unwrap(), cancelled());
+        assert_eq!(reader.read_columns(0).await.err().unwrap(), cancelled());
         assert!(manifest_bytes > 0);
         assert_eq!(memory.used_bytes(), manifest_bytes + charge.bytes());
         assert_eq!(context.spill_bytes(), stored_bytes);
@@ -754,17 +754,19 @@ impl ExpressionContext for QueryContext {
     fn observes_operators(&self) -> bool { crate::trace::operator_evidence_enabled(self) }
 }
 
+#[async_trait::async_trait]
 impl rtdb_query_operators::batch_join::JoinWork for QueryContext {
     fn join_build_rows(&self) -> i64 { self.options.join_build_rows }
-    fn create_spill(&self) -> Result<rtdb_query_operators::spill::SpillWriter> { self.spill.create(&self.memory) }
-    fn spill_reader(&self, file: &Arc<SpillFile>) -> Result<SpillReader> { self.spill_reader(file) }
+    async fn create_spill(&self) -> Result<rtdb_query_operators::spill::SpillWriter> { self.spill.create(&self.memory).await }
+    async fn spill_reader(&self, file: &Arc<SpillFile>) -> Result<SpillReader> { self.spill_reader(file).await }
 }
 
+#[async_trait::async_trait]
 impl rtdb_query_operators::materialized::MaterializedWork for QueryContext {
     fn materialized_spill_rows(&self) -> usize { self.options.materialized_spill_rows }
     fn materialized_memory_bytes(&self) -> usize { self.options.materialized_memory_bytes }
-    fn create_spill(&self) -> Result<rtdb_query_operators::spill::SpillWriter> { self.spill.create(&self.memory) }
-    fn spill_reader(&self, file: &Arc<SpillFile>) -> Result<SpillReader> { self.spill_reader(file) }
+    async fn create_spill(&self) -> Result<rtdb_query_operators::spill::SpillWriter> { self.spill.create(&self.memory).await }
+    async fn spill_reader(&self, file: &Arc<SpillFile>) -> Result<SpillReader> { self.spill_reader(file).await }
 }
 
 /// An in-memory database of committed writes with no persistent store behind it.

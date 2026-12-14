@@ -273,12 +273,12 @@ async fn canceled_reference_rejects_the_next_page_without_retaining_a_partial_pa
 #[tokio::test]
 async fn incomplete_framed_spill_is_rejected_without_retaining_output_rows() {
     let context = context(1);
-    let mut writer = context.spill.create(&context.memory).unwrap();
-    writer.write_frame(&[1]).unwrap();
-    let file = writer.finish().unwrap();
+    let mut writer = context.spill.create(&context.memory).await.unwrap();
+    writer.write_frame(vec![1]).await.unwrap();
+    let file = writer.finish().await.unwrap();
     let manifest_bytes = context.memory.used_bytes();
     let work: Arc<dyn MaterializedWork> = Arc::clone(&context) as Arc<dyn MaterializedWork>;
-    let mut cursor = ColumnReference::new(&file, &work, 1).unwrap();
+    let mut cursor = ColumnReference::new(&file, &work, 1).await.unwrap();
     assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "rtdb.query/invalid-spill");
     assert_eq!(context.memory.used_bytes(), manifest_bytes);
     drop(cursor);
@@ -306,6 +306,9 @@ async fn dropping_materialization_future_closes_input_and_deletes_partial_spill(
     opening.abort();
     match opening.await { Err(error) => assert!(error.is_cancelled()), Ok(_) => panic!("Materialization completed through a closed gate") }
     assert!(closed.load(Ordering::SeqCst));
-    assert_eq!(context.spill_bytes(), 0);
-    assert_eq!(context.memory.used_bytes(), 0);
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        while context.spill_bytes() != 0 || context.memory.used_bytes() != 0 {
+            tokio::task::yield_now().await;
+        }
+    }).await.unwrap();
 }

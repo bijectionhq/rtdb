@@ -189,14 +189,14 @@ impl BatchMembership {
                 continue;
             }
             if let Some(writer) = &mut writer {
-                writer.append(key, context)?;
+                writer.append(key, context).await?;
                 continue;
             }
             count = count.checked_add(i64::try_from(key.len).map_err(|_| mark_size())?).ok_or_else(mark_size)?;
             if count > context.join_build_rows() {
-                let mut spill = BlockWriter::new(&schema, context)?;
-                for key in held.drain(..) { spill.append(key, context)?; }
-                spill.append(key, context)?;
+                let mut spill = BlockWriter::new(&schema, context).await?;
+                for key in held.drain(..) { spill.append(key, context).await?; }
+                spill.append(key, context).await?;
                 writer = Some(spill);
             } else {
                 let bytes = (held.len() + 1).checked_mul(4 * std::mem::size_of::<ColumnBatch>()).ok_or_else(mark_size)?;
@@ -210,15 +210,15 @@ impl BatchMembership {
             let (probe, projected) = Self::open(probe).await?;
             return Ok(MembershipState::Memory { probe, projected, index });
         };
-        let build = build.finish(context)?.shuffle(1, context, |batch, row| membership_hash(batch, row, 0, context))?;
+        let build = build.finish(context).await?.shuffle(1, context, |batch, row| membership_hash(batch, row, 0, context)).await?;
         let schema = probe.schema().clone();
         let (mut probe, _) = Self::open(probe).await?;
-        let mut writer = BlockWriter::new(&schema, context)?;
+        let mut writer = BlockWriter::new(&schema, context).await?;
         while let Some(batch) = poll_nested_batch(probe.as_mut()).await? {
             batch.validate_readable(context)?;
-            writer.append(batch, context)?;
+            writer.append(batch, context).await?;
         }
-        let probe = writer.finish(context)?.shuffle(build.count(), context, |batch, row| membership_hash(batch, row, probe_key, context))?;
+        let probe = writer.finish(context).await?.shuffle(build.count(), context, |batch, row| membership_hash(batch, row, probe_key, context)).await?;
         let disk = MembershipSpill { build, probe, index: None, build_partition: 0, probe_partition: 0, ready: None };
         Ok(MembershipState::Spill(disk))
     }
@@ -246,7 +246,7 @@ impl BatchMembership {
 }
 
 impl MembershipSpill {
-    fn next(&mut self, mark: &mut BatchMembership) -> Result<Option<ColumnBatch>> {
+    async fn next(&mut self, mark: &mut BatchMembership) -> Result<Option<ColumnBatch>> {
         let context = mark.work.as_ref();
         loop {
             context.check_cancelled()?;
@@ -267,7 +267,7 @@ impl MembershipSpill {
                 }
                 for frame in 0..self.build.frames(self.build_partition) {
                     context.check_cancelled()?;
-                    let batch = self.build.read(self.build_partition, frame)?;
+                    let batch = self.build.read(self.build_partition, frame).await?;
                     if let Some(stats) = &mut mark.spill_replay {
                         stats.build_frame(batch.len);
                     }
@@ -282,7 +282,7 @@ impl MembershipSpill {
             let reservation = context.memory().reserve(bytes)?;
             let mut ready = std::collections::VecDeque::with_capacity(count);
             for frame in 0..count {
-                let batch = self.probe.read(partition, frame)?;
+                let batch = self.probe.read(partition, frame).await?;
                 if let Some(stats) = &mut mark.spill_replay {
                     stats.probe_frame();
                 }
@@ -326,7 +326,7 @@ impl BatchCursor for BatchMembership {
                     return Ok(None);
                 }
                 MembershipState::Spill(mut disk) => {
-                    let output = disk.next(self)?;
+                    let output = disk.next(self).await?;
                     if output.is_some() { self.state = MembershipState::Spill(disk); }
                     return Ok(output);
                 }
@@ -493,7 +493,7 @@ impl SharedBatchMark {
     async fn candidates(&mut self, build: ProbeInput) -> Result<CandidatePages> {
         let context = self.work.as_ref();
         let memory = context.memory();
-        let schema = build.schema().clone();
+        let schema = Arc::new(build.schema().clone());
         let (mut input, _) = BatchMembership::open(build).await?;
         let mut batches = Vec::new();
         let mut rows = 0i64;
@@ -506,12 +506,12 @@ impl SharedBatchMark {
             multiple_pages |= rows > 0;
             rows = rows.checked_add(i64::try_from(batch.len).map_err(|_| mark_size())?).ok_or_else(mark_size)?;
             if spill.is_none() && rows > context.join_build_rows() {
-                let mut writer = context.create_spill()?;
-                for held in batches.drain(..) { writer.write_columns(&held, &schema, memory)?; }
+                let mut writer = context.create_spill().await?;
+                for held in batches.drain(..) { writer.write_columns(held, Arc::clone(&schema), memory).await?; }
                 spill = Some(writer);
             }
             if let Some(writer) = &mut spill {
-                writer.write_columns(&batch, &schema, memory)?;
+                writer.write_columns(batch, Arc::clone(&schema), memory).await?;
             } else {
                 let bytes = (batches.len() + 1).checked_mul(4 * std::mem::size_of::<ColumnBatch>()).ok_or_else(mark_size)?;
                 Arc::get_mut(&mut inventory).expect("Mark owns its batch inventory").grow_to(bytes)?;
@@ -519,7 +519,7 @@ impl SharedBatchMark {
             }
         }
         match spill {
-            Some(writer) => Ok(CandidatePages::Spill { file: writer.finish()?, width: schema.len(), multiple_pages }),
+            Some(writer) => Ok(CandidatePages::Spill { file: writer.finish().await?, width: schema.len(), multiple_pages }),
             None => Ok(CandidatePages::Memory(batches, inventory)),
         }
     }
@@ -534,7 +534,7 @@ impl SharedBatchMark {
         let invocation = self.execution.prepare_expression(&self.comparison, &self.schema, &metadata)?;
         let mut marks = arrow_array::builder::BooleanBuilder::with_capacity(batch.len);
         let mut spill = match candidates {
-            CandidatePages::Spill { file, .. } => Some(context.spill_reader(file)?),
+            CandidatePages::Spill { file, .. } => Some(context.spill_reader(file).await?),
             _ => None,
         };
         let mut first_page = None;
@@ -551,15 +551,15 @@ impl SharedBatchMark {
                     let reader = spill.as_mut().expect("The mark opened its candidate spill");
                     let replay_frames = &mut self.candidate_replay_frames;
                     if first_page.is_none() {
-                        reader.rewind()?;
-                        first_page = read_mark_candidate(reader, *width, replay_frames)?;
+                        reader.rewind().await?;
+                        first_page = read_mark_candidate(reader, *width, replay_frames).await?;
                     }
                     if let Some(page) = &first_page {
                         compare_page(&probe, &page, &invocation, &mut mark, true, keys, &self.execution).await?;
                         if mark != Some(true) {
                             if *multiple_pages {
                                 drop(first_page.take());
-                                while let Some(page) = read_mark_candidate(reader, *width, replay_frames)? {
+                                while let Some(page) = read_mark_candidate(reader, *width, replay_frames).await? {
                                     compare_page(&probe, &page, &invocation, &mut mark, true, keys, &self.execution).await?;
                                     if mark == Some(true) { break; }
                                 }
@@ -582,10 +582,10 @@ impl SharedBatchMark {
     }
 }
 
-fn read_mark_candidate(
+async fn read_mark_candidate(
     reader: &mut SpillReader, width: usize, replay_frames: &mut Option<u64>,
 ) -> Result<Option<ColumnBatch>> {
-    let page = reader.read_columns(width)?;
+    let page = reader.read_columns(width).await?;
     if let Some(frames) = replay_frames
         && page.is_some()
     {

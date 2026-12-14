@@ -68,7 +68,7 @@ impl BatchSort {
             .ok_or_else(|| invalid(crate::errors::SORT_STATE, "Expected sort key columns"))?;
         let projection = (0..schema.len()).collect();
         Ok(Self {
-            plan: SortPlan { schema, order, limit, work },
+            plan: SortPlan { schema: Arc::new(schema), order, limit, work },
             key_columns,
             projection,
             projected,
@@ -238,7 +238,7 @@ impl BatchSort {
             .files
             .pop()
             .ok_or_else(|| invalid(crate::errors::SORT_STATE, "Sort spill has no output run"))?;
-        Ok(Sorted::Spill(file.reader()?))
+        Ok(Sorted::Spill(file.reader().await?))
     }
 
     async fn spill(
@@ -246,12 +246,12 @@ impl BatchSort {
         projection: &[usize],
         mut run: MemoryRun,
     ) -> Result<Box<dyn RunFile>> {
-        let mut writer = plan.work.create_run()?;
+        let mut writer = plan.work.create_run().await?;
         while let Some(batch) = run.next(plan, projection, plan.work.options().batch_rows)? {
-            writer.write_columns(&batch, &plan.schema)?;
+            writer.write_columns(batch, Arc::clone(&plan.schema)).await?;
             rtdb_effects::consume_budget().await;
         }
-        writer.finish()
+        writer.finish().await
     }
 
     async fn merge(
@@ -261,7 +261,7 @@ impl BatchSort {
         files: &[Box<dyn RunFile>],
     ) -> Result<Box<dyn RunFile>> {
         let context = plan.work.as_ref();
-        let mut writer = context.create_run()?;
+        let mut writer = context.create_run().await?;
         let _scratch = context.memory().reserve(
             context
                 .options()
@@ -269,14 +269,12 @@ impl BatchSort {
                 .saturating_mul(64)
                 .saturating_add(8192),
         )?;
-        let mut runs = files
-            .iter()
-            .map(|file| Ok(Run::new(file.reader()?)))
-            .collect::<Result<Vec<_>>>()?;
+        let mut runs = Vec::with_capacity(files.len());
+        for file in files { runs.push(Run::new(file.reader().await?)); }
         let mut remaining = plan.limit;
         while remaining != 0 {
             for run in &mut runs {
-                run.fill(plan, key_columns)?;
+                run.fill(plan, key_columns).await?;
             }
             let size = context
                 .options()
@@ -333,10 +331,10 @@ impl BatchSort {
                 run.release_if_drained();
             }
             remaining -= batch.len as u64;
-            writer.write_columns(&batch, &plan.schema)?;
+            writer.write_columns(batch, Arc::clone(&plan.schema)).await?;
             rtdb_effects::consume_budget().await;
         }
-        writer.finish()
+        writer.finish().await
     }
 }
 
@@ -362,8 +360,8 @@ impl BatchCursor for BatchSort {
                         rows,
                         self.projection.len(),
                         context,
-                    )?,
-                    None => reader.read_columns(self.projection.len())?,
+                    ).await?,
+                    None => reader.read_columns(self.projection.len()).await?,
                 },
             };
             let Some(batch) = batch else {
@@ -919,24 +917,21 @@ impl Run {
         Self { reader, state: RunState::Empty }
     }
 
-    fn fill(&mut self, plan: &SortPlan, columns: &[usize]) -> Result<()> {
+    async fn fill(&mut self, plan: &SortPlan, columns: &[usize]) -> Result<()> {
         if !matches!(self.state, RunState::Empty) {
             return Ok(());
         }
-        match self.reader.read_columns(plan.schema.len())? {
-            Some(batch) if batch.len > 0 => {
-                let key = comparison_key(&batch, 0, plan, columns, false)?;
-                self.state = RunState::Ready { batch, row: 0, key };
-            }
-            Some(_) => {
-                self.state = RunState::Empty;
-                return self.fill(plan, columns);
-            }
-            None => {
-                self.state = RunState::Exhausted;
-            }
+        loop {
+            self.state = match self.reader.read_columns(plan.schema.len()).await? {
+                Some(batch) if batch.len > 0 => {
+                    let key = comparison_key(&batch, 0, plan, columns, false)?;
+                    RunState::Ready { batch, row: 0, key }
+                }
+                Some(_) => continue,
+                None => RunState::Exhausted,
+            };
+            return Ok(());
         }
-        Ok(())
     }
 
     fn head(&self) -> Option<(usize, &Key)> {
@@ -999,7 +994,7 @@ fn comparison_key(
     Ok(Key { cells, _reservation: reservation })
 }
 
-fn read_semantic_page(
+async fn read_semantic_page(
     reader: &mut Box<dyn RunReader>,
     pending: &mut Option<(Arc<ColumnBatch>, usize)>,
     limit: usize,
@@ -1015,7 +1010,7 @@ fn read_semantic_page(
         let (batch, offset) = match pending.take() {
             Some(next) => next,
             None => {
-                let Some(batch) = reader.read_columns(width)? else {
+                let Some(batch) = reader.read_columns(width).await? else {
                     break;
                 };
                 if rows == 0 && batch.len == limit {
@@ -1141,7 +1136,7 @@ fn limited_block_drops_unselected_payload_and_releases_each_consumed_source() {
         ..key.clone()
     };
     let plan = SortPlan {
-        schema: Schema::new(vec![key.clone(), payload]).unwrap(),
+        schema: Arc::new(Schema::new(vec![key.clone(), payload]).unwrap()),
         limit: 2,
         order: vec![SortExpr { expr: key.expression(), descending: false, nulls_first: false }],
         work,
@@ -1208,7 +1203,7 @@ fn sort_keys_compare_high_precision_decimals_exactly_without_f64_rounding() {
         data_type: dec_ty,
     };
     let plan = SortPlan {
-        schema: Schema::new(vec![key.clone()]).unwrap(),
+        schema: Arc::new(Schema::new(vec![key.clone()]).unwrap()),
         limit: 10,
         order: vec![SortExpr { expr: key.expression(), descending: false, nulls_first: false }],
         work,
@@ -1253,6 +1248,7 @@ impl crate::keys::KeyWork for TestWork {
 }
 
 #[cfg(test)]
+#[async_trait]
 impl SortWork for TestWork {
     fn options(&self) -> super::SortOptions {
         super::SortOptions { batch_rows: 100, memory_bytes: 1 << 20, top_k_rows: 100 }
@@ -1274,7 +1270,7 @@ impl SortWork for TestWork {
             .collect()
     }
 
-    fn create_run(&self) -> Result<Box<dyn super::RunWriter>> {
+    async fn create_run(&self) -> Result<Box<dyn super::RunWriter>> {
         panic!("this kernel fixture sorts a block without spill")
     }
 }

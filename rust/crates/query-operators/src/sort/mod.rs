@@ -18,7 +18,7 @@ use rtdb_columnar::BatchWork;
 const BLOCK_ROWS: usize = 102_400;
 const MERGE_FAN_IN: usize = 4;
 
-struct SortPlan { schema: Schema, order: Vec<SortExpr>, limit: u64, work: Arc<dyn SortWork> }
+struct SortPlan { schema: Arc<Schema>, order: Vec<SortExpr>, limit: u64, work: Arc<dyn SortWork> }
 
 pub(crate) fn sort_scratch_bytes(len: usize) -> Result<usize> {
     len.checked_mul(std::mem::size_of::<usize>()).ok_or_else(sort_size_error)

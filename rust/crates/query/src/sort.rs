@@ -29,6 +29,7 @@ impl rtdb_query_operators::keys::KeyWork for SortRuntime {
     }
 }
 
+#[async_trait::async_trait]
 impl SortWork for SortRuntime {
     fn options(&self) -> SortOptions {
         sort_options(&self.0.context.options)
@@ -44,8 +45,8 @@ impl SortWork for SortRuntime {
         Ok(order.iter().map(|order| order.expr.data_type()).collect())
     }
 
-    fn create_run(&self) -> Result<Box<dyn RunWriter>> {
-        let writer = self.0.context.spill.create(&self.0.context.memory)?;
+    async fn create_run(&self) -> Result<Box<dyn RunWriter>> {
+        let writer = self.0.context.spill.create(&self.0.context.memory).await?;
         Ok(Box::new(SortWriter { writer, context: Arc::clone(&self.0.context) }))
     }
 }
@@ -55,14 +56,15 @@ struct SortWriter {
     context: Arc<QueryContext>,
 }
 
+#[async_trait::async_trait]
 impl RunWriter for SortWriter {
-    fn write_columns(&mut self, batch: &ColumnBatch, schema: &Schema) -> Result<()> {
-        self.writer.write_columns(batch, schema, &self.context.memory)
+    async fn write_columns(&mut self, batch: ColumnBatch, schema: Arc<Schema>) -> Result<()> {
+        self.writer.write_columns(batch, schema, &self.context.memory).await
     }
 
-    fn finish(self: Box<Self>) -> Result<Box<dyn RunFile>> {
+    async fn finish(self: Box<Self>) -> Result<Box<dyn RunFile>> {
         let Self { writer, context } = *self;
-        Ok(Box::new(SortRun { file: writer.finish()?, context }))
+        Ok(Box::new(SortRun { file: writer.finish().await?, context }))
     }
 }
 
@@ -71,9 +73,10 @@ struct SortRun {
     context: Arc<QueryContext>,
 }
 
+#[async_trait::async_trait]
 impl RunFile for SortRun {
-    fn reader(&self) -> Result<Box<dyn RunReader>> {
-        Ok(Box::new(self.context.spill_reader(&self.file)?))
+    async fn reader(&self) -> Result<Box<dyn RunReader>> {
+        Ok(Box::new(self.context.spill_reader(&self.file).await?))
     }
 }
 

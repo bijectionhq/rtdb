@@ -195,10 +195,11 @@ impl Residual {
     }
 }
 
+#[async_trait::async_trait]
 pub trait JoinWork: KeyWork + JoinProbe + Send {
     fn join_build_rows(&self) -> i64;
-    fn create_spill(&self) -> Result<SpillWriter>;
-    fn spill_reader(&self, file: &Arc<SpillFile>) -> Result<SpillReader>;
+    async fn create_spill(&self) -> Result<SpillWriter>;
+    async fn spill_reader(&self, file: &Arc<SpillFile>) -> Result<SpillReader>;
 }
 
 pub type OpenProbe = Pin<Box<dyn Future<Output = Result<Option<(BoxBatchCursor, bool)>>> + Send>>;
@@ -331,7 +332,7 @@ impl DiskJoin {
                 }
                 for frame in 0..count {
                     context.check_cancelled()?;
-                    let batch = self.build.read(self.build_partition, frame)?;
+                    let batch = self.build.read(self.build_partition, frame).await?;
                     if let Some(stats) = &mut spec.spill_stats {
                         stats.replay.build_frame(batch.len);
                     }
@@ -354,7 +355,7 @@ impl DiskJoin {
             // A probe partition's error must surface before any of its matches.
             for frame in 0..count {
                 context.check_cancelled()?;
-                let batch = self.probe.read(partition, frame)?;
+                let batch = self.probe.read(partition, frame).await?;
                 if let Some(stats) = &mut spec.spill_stats {
                     stats.replay.probe_frame();
                 }
@@ -584,28 +585,28 @@ impl Spec {
         &mut self, held: Vec<ColumnBatch>, mut rest: BoxBatchCursor, probe: ProbeInput, layout: &JoinLayout,
     ) -> Result<DiskJoin> {
         let context = self.work.as_ref();
-        let mut build = BlockWriter::new(&layout.left.schema, context)?;
-        for batch in held { build.append(batch, context)?; }
+        let mut build = BlockWriter::new(&layout.left.schema, context).await?;
+        for batch in held { build.append(batch, context).await?; }
         while let Some(batch) = poll_nested_batch(rest.as_mut()).await? {
             batch.validate_readable(context)?;
-            build.append(batch, context)?;
+            build.append(batch, context).await?;
         }
         drop(rest);
         let mut bytes_written = self.spill_stats.as_mut().map(|stats| &mut stats.bytes_written);
-        let build = build.finish_counted(context, bytes_written.as_deref_mut())?;
-        let build = build.shuffle_keys(1, context, &self.build_keys, self.projected[0], self.hash, bytes_written.as_deref_mut())?;
+        let build = build.finish_counted(context, bytes_written.as_deref_mut()).await?;
+        let build = build.shuffle_keys(1, context, &self.build_keys, self.projected[0], self.hash, bytes_written.as_deref_mut()).await?;
         let Some((input, projected)) = probe.open().await? else {
             return Err(crate::join_spill::layout_error());
         };
         if projected != self.projected[1] { return Err(crate::join_spill::layout_error()); }
         let mut input = layout.right.project_batches(input, &self.execution)?;
-        let mut probe = BlockWriter::new(&layout.right.schema, context)?;
+        let mut probe = BlockWriter::new(&layout.right.schema, context).await?;
         while let Some(batch) = poll_nested_batch(input.as_mut()).await? {
             batch.validate_readable(context)?;
-            probe.append(batch, context)?;
+            probe.append(batch, context).await?;
         }
-        let probe = probe.finish_counted(context, bytes_written.as_deref_mut())?;
-        let probe = probe.shuffle_keys(build.count(), context, &self.probe_keys, self.projected[1], self.hash, bytes_written)?;
+        let probe = probe.finish_counted(context, bytes_written.as_deref_mut()).await?;
+        let probe = probe.shuffle_keys(build.count(), context, &self.probe_keys, self.projected[1], self.hash, bytes_written).await?;
         Ok(DiskJoin { build, probe, table: None, build_partition: 0, probe_partition: 0, ready: None })
     }
 

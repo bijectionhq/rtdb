@@ -12,11 +12,12 @@ use crate::{
     spill::{SpillFile, SpillReader, SpillWriter},
 };
 
+#[async_trait]
 pub trait MaterializedWork: BatchWork + Send {
     fn materialized_spill_rows(&self) -> usize;
     fn materialized_memory_bytes(&self) -> usize;
-    fn create_spill(&self) -> Result<SpillWriter>;
-    fn spill_reader(&self, file: &Arc<SpillFile>) -> Result<SpillReader>;
+    async fn create_spill(&self) -> Result<SpillWriter>;
+    async fn spill_reader(&self, file: &Arc<SpillFile>) -> Result<SpillReader>;
 }
 
 pub struct BindingScope {
@@ -49,7 +50,7 @@ impl BindingScope {
         let context = &binding.context;
         match binding.replay().await? {
             Replay::Memory(replay) => Ok(Box::new(MemoryReference { replay, context: Arc::clone(context), next: 0 })),
-            Replay::Spill(file) => Ok(Box::new(ColumnReference::new(&file, context, definition.relation.schema().len())?)),
+            Replay::Spill(file) => Ok(Box::new(ColumnReference::new(&file, context, definition.relation.schema().len()).await?)),
         }
     }
 
@@ -132,6 +133,7 @@ impl ReplayBinding {
 
     async fn write(&self, mut input: BoxBatchCursor, schema: Schema) -> Result<Replay> {
         let memory = self.context.memory();
+        let schema = Arc::new(schema);
         let spill_rows = self.context.materialized_spill_rows();
         let memory_bytes = self.context.materialized_memory_bytes();
         let mut buffered = BufferedReplay { pages: Vec::new(), reservation: memory.reserve(0)? };
@@ -149,16 +151,16 @@ impl ReplayBinding {
                 None
             };
             if let Some(batch) = spill {
-                let mut writer = self.context.create_spill()?;
+                let mut writer = self.context.create_spill().await?;
                 for batch in buffered.pages.into_iter().chain(std::iter::once(batch)) {
                     self.context.check_cancelled()?;
-                    writer.write_columns(&batch, &schema, memory)?;
+                    writer.write_columns(batch, Arc::clone(&schema), memory).await?;
                 }
                 drop(buffered.reservation);
                 while let Some(batch) = self.next_batch(&mut input).await? {
-                    writer.write_columns(&batch, &schema, memory)?;
+                    writer.write_columns(batch, Arc::clone(&schema), memory).await?;
                 }
-                return writer.finish().map(Replay::Spill);
+                return writer.finish().await.map(Replay::Spill);
             }
         }
         Ok(Replay::Memory(Arc::new(buffered)))
@@ -197,8 +199,8 @@ pub struct ColumnReference {
 }
 
 impl ColumnReference {
-    pub fn new(file: &Arc<SpillFile>, context: &Arc<dyn MaterializedWork>, width: usize) -> Result<Self> {
-        Ok(Self { reader: context.spill_reader(file)?, context: Arc::clone(context), width })
+    pub async fn new(file: &Arc<SpillFile>, context: &Arc<dyn MaterializedWork>, width: usize) -> Result<Self> {
+        Ok(Self { reader: context.spill_reader(file).await?, context: Arc::clone(context), width })
     }
 }
 
@@ -206,7 +208,7 @@ impl ColumnReference {
 impl BatchCursor for ColumnReference {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         self.context.check_cancelled()?;
-        self.reader.read_columns(self.width)
+        self.reader.read_columns(self.width).await
     }
 }
 
