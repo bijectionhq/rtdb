@@ -192,7 +192,7 @@ rust/crates/multi/src/member_probe.rs	member_probe	verus	retire	eg-multi-route	h
 rust/crates/multi/src/replay_admission.rs	replay_admission	verus	retire	eg-multi-agent	tenure session and policy	design	retired
 rust/crates/multi/src/replay_deadline.rs	replay_deadline	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	retired
 rust/crates/node/src/node/owned_changes/group.rs	owned_change_group	verus	retire	eg-multi-serve	area owned_change_group deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
-verification/verus/ordered_replay/model.rs	ordered_replay	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
+verification/verus/ordered_replay/model.rs	ordered_replay	verus	retire	eg-multi-serve	shells/section-coverage.json: replay-block receipts gone by design at f3fb298eb6; retire with link area (PROOF-TASKS Wave 46 I9)	design	active
 rust/crates/plan/src/lookup_replay.rs	shared_plans	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/query-operators/src/sort/bound_cutoff.rs	bound_cutoff	verus	keep	pass-K	RTDB.Query.RankCutoff	design	active
 rust/crates/query-operators/src/sort/rank_cutoff.rs	rank_cutoff	verus	keep	r-w4-query	RTDB.Query	design	retired
@@ -226,8 +226,8 @@ rust/crates/replication/src/replay_progress.rs	replay_progress	verus	merge	r-w2-
 rust/crates/replication/src/retirement_receipt.rs	reclaim_kernel	verus	retire	r-w2-replication	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 rust/crates/replication/src/retirement_receipt.rs	trie_removal_receipt	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/s3/src/version_step.rs	reclaim_kernel	verus	keep	r-w3-storage	P25 retained source binding after classic replication removal	design	active
-verification/verus/search_member/model.rs	search_member	verus	keep	r-w4-query	RTDB.Query	design	active
-verification/verus/search_windows/model.rs	search_windows	verus	keep	r-w4-query	RTDB.Query	design	active
+verification/verus/search_member/model.rs	search_member	verus	retire	r-w4-query	none: owner-pack member offsets gone by design at f3fb298eb6; retire with link area (PROOF-TASKS Wave 46 I9)	design	active
+verification/verus/search_windows/model.rs	search_windows	verus	retire	r-w4-query	shells/sort-cutoff.json term_bound: ordinal windows gone by design at f3fb298eb6; retire with link area (PROOF-TASKS Wave 46 I9)	design	active
 rust/crates/search/src/rectangle.rs	search_visibility	verus	retire	r-w4-query	moved to fold-core/src/temporal/rectangle.rs (Pass J §3.3/§6)	design	retired
 rust/crates/server/src/multi/activation/retirement/decision.rs	replicated_terminal_disposal	verus	rewrite	eg-multi-agent	replacement disposal proof (ER-15); old activation removed in 693c12075e	design	retired
 rust/crates/session/src/connection/native/transaction_evidence.rs	hosted_transaction_evidence	verus	retire	eg-multi-serve	retire with the C.4 / D.3 mechanism	design	retired
@@ -713,11 +713,11 @@ verification/verus/native_append_projection/laws.rs	-	verus	merge	r-w2-fold	fram
 verification/verus/native_append_projection/laws.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	retired
 verification/verus/native_append_projection/proof.rs	-	verus	merge	r-w2-fold	framing_decoders	design	retired
 verification/verus/native_append_projection/proof.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	retired
-verification/verus/ordered_replay/area.json	-	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
-verification/verus/ordered_replay/area.json	ordered_replay	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
-verification/verus/ordered_replay/model.rs	-	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
-verification/verus/ordered_replay/proof.rs	-	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
-verification/verus/ordered_replay/proof.rs	ordered_replay	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
+verification/verus/ordered_replay/area.json	-	verus	retire	eg-multi-serve	shells/section-coverage.json: replay-block receipts gone by design at f3fb298eb6; retire with link area (PROOF-TASKS Wave 46 I9)	design	active
+verification/verus/ordered_replay/area.json	ordered_replay	verus	retire	eg-multi-serve	shells/section-coverage.json: replay-block receipts gone by design at f3fb298eb6; retire with link area (PROOF-TASKS Wave 46 I9)	design	active
+verification/verus/ordered_replay/model.rs	-	verus	retire	eg-multi-serve	shells/section-coverage.json: replay-block receipts gone by design at f3fb298eb6; retire with link area (PROOF-TASKS Wave 46 I9)	design	active
+verification/verus/ordered_replay/proof.rs	-	verus	retire	eg-multi-serve	shells/section-coverage.json: replay-block receipts gone by design at f3fb298eb6; retire with link area (PROOF-TASKS Wave 46 I9)	design	active
+verification/verus/ordered_replay/proof.rs	ordered_replay	verus	retire	eg-multi-serve	shells/section-coverage.json: replay-block receipts gone by design at f3fb298eb6; retire with link area (PROOF-TASKS Wave 46 I9)	design	active
 verification/verus/owned_change_group/area.json	-	verus	retire	r-w9-retire-docs	input deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 verification/verus/owned_change_group/area.json	owned_change_group	verus	retire	r-w9-retire-docs	area owned_change_group deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 verification/verus/owned_change_group/laws.rs	-	verus	retire	r-w9-retire-docs	input deleted at 55a5d21041; was: retire with the C.4 / D.3 mechanism	design	retired
@@ -950,26 +950,26 @@ verification/verus/sealed_stage_audit/laws.rs	-	verus	retire	r-w9-retire-docs	Fo
 verification/verus/sealed_stage_audit/laws.rs	sealed_stage_audit	verus	retire	r-w9-retire-docs	Format acceptance_stage decoder and named controls (72e2d93bd1)	design	retired
 verification/verus/sealed_stage_audit/proof.rs	-	verus	retire	r-w9-retire-docs	Format acceptance_stage decoder and named controls (72e2d93bd1)	design	retired
 verification/verus/sealed_stage_audit/proof.rs	sealed_stage_audit	verus	retire	r-w9-retire-docs	Format acceptance_stage decoder and named controls (72e2d93bd1)	design	retired
-verification/verus/search_member/area.json	-	verus	keep	r-w4-query	RTDB.Query	design	active
-verification/verus/search_member/area.json	search_member	verus	keep	r-w4-query	RTDB.Query	design	active
-verification/verus/search_member/laws.rs	-	verus	keep	r-w4-query	RTDB.Query	design	active
-verification/verus/search_member/laws.rs	search_member	verus	keep	r-w4-query	RTDB.Query	design	active
-verification/verus/search_member/model.rs	-	verus	keep	r-w4-query	RTDB.Query	design	active
-verification/verus/search_member/proof.rs	-	verus	keep	r-w4-query	RTDB.Query	design	active
-verification/verus/search_member/proof.rs	search_member	verus	keep	r-w4-query	RTDB.Query	design	active
+verification/verus/search_member/area.json	-	verus	retire	r-w4-query	none: owner-pack member offsets gone by design at f3fb298eb6; retire with link area (PROOF-TASKS Wave 46 I9)	design	active
+verification/verus/search_member/area.json	search_member	verus	retire	r-w4-query	none: owner-pack member offsets gone by design at f3fb298eb6; retire with link area (PROOF-TASKS Wave 46 I9)	design	active
+verification/verus/search_member/laws.rs	-	verus	retire	r-w4-query	none: owner-pack member offsets gone by design at f3fb298eb6; retire with link area (PROOF-TASKS Wave 46 I9)	design	active
+verification/verus/search_member/laws.rs	search_member	verus	retire	r-w4-query	none: owner-pack member offsets gone by design at f3fb298eb6; retire with link area (PROOF-TASKS Wave 46 I9)	design	active
+verification/verus/search_member/model.rs	-	verus	retire	r-w4-query	none: owner-pack member offsets gone by design at f3fb298eb6; retire with link area (PROOF-TASKS Wave 46 I9)	design	active
+verification/verus/search_member/proof.rs	-	verus	retire	r-w4-query	none: owner-pack member offsets gone by design at f3fb298eb6; retire with link area (PROOF-TASKS Wave 46 I9)	design	active
+verification/verus/search_member/proof.rs	search_member	verus	retire	r-w4-query	none: owner-pack member offsets gone by design at f3fb298eb6; retire with link area (PROOF-TASKS Wave 46 I9)	design	active
 verification/verus/search_visibility/area.json	-	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/search_visibility/area.json	search_visibility	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/search_visibility/laws.rs	-	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/search_visibility/laws.rs	search_visibility	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/search_visibility/proof.rs	-	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/search_visibility/proof.rs	search_visibility	verus	keep	r-w4-query	RTDB.Query	design	active
-verification/verus/search_windows/area.json	-	verus	keep	r-w4-query	RTDB.Query	design	active
-verification/verus/search_windows/area.json	search_windows	verus	keep	r-w4-query	RTDB.Query	design	active
-verification/verus/search_windows/laws.rs	-	verus	keep	r-w4-query	RTDB.Query	design	active
-verification/verus/search_windows/laws.rs	search_windows	verus	keep	r-w4-query	RTDB.Query	design	active
-verification/verus/search_windows/model.rs	-	verus	keep	r-w4-query	RTDB.Query	design	active
-verification/verus/search_windows/proof.rs	-	verus	keep	r-w4-query	RTDB.Query	design	active
-verification/verus/search_windows/proof.rs	search_windows	verus	keep	r-w4-query	RTDB.Query	design	active
+verification/verus/search_windows/area.json	-	verus	retire	r-w4-query	shells/sort-cutoff.json term_bound: ordinal windows gone by design at f3fb298eb6; retire with link area (PROOF-TASKS Wave 46 I9)	design	active
+verification/verus/search_windows/area.json	search_windows	verus	retire	r-w4-query	shells/sort-cutoff.json term_bound: ordinal windows gone by design at f3fb298eb6; retire with link area (PROOF-TASKS Wave 46 I9)	design	active
+verification/verus/search_windows/laws.rs	-	verus	retire	r-w4-query	shells/sort-cutoff.json term_bound: ordinal windows gone by design at f3fb298eb6; retire with link area (PROOF-TASKS Wave 46 I9)	design	active
+verification/verus/search_windows/laws.rs	search_windows	verus	retire	r-w4-query	shells/sort-cutoff.json term_bound: ordinal windows gone by design at f3fb298eb6; retire with link area (PROOF-TASKS Wave 46 I9)	design	active
+verification/verus/search_windows/model.rs	-	verus	retire	r-w4-query	shells/sort-cutoff.json term_bound: ordinal windows gone by design at f3fb298eb6; retire with link area (PROOF-TASKS Wave 46 I9)	design	active
+verification/verus/search_windows/proof.rs	-	verus	retire	r-w4-query	shells/sort-cutoff.json term_bound: ordinal windows gone by design at f3fb298eb6; retire with link area (PROOF-TASKS Wave 46 I9)	design	active
+verification/verus/search_windows/proof.rs	search_windows	verus	retire	r-w4-query	shells/sort-cutoff.json term_bound: ordinal windows gone by design at f3fb298eb6; retire with link area (PROOF-TASKS Wave 46 I9)	design	active
 verification/verus/shared_plans/README.md	-	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/shared_plans/area.json	-	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/shared_plans/area.json	shared_plans	verus	keep	r-w4-query	RTDB.Query	design	active

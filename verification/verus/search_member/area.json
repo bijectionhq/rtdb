@@ -1,5 +1,5 @@
 {
-  "summary": "A shared search document belongs to the last member that starts at or before its ordinal.",
+  "summary": "Model only: a shared search document belongs to the last member that starts at or before its ordinal. Owner-pack member offsets are gone by design (f3fb298eb6) and no product source remains; the area retires with its link area (PROOF-TASKS, Wave 46 I9).",
   "flags": [
     "--no-external-by-default",
     "--verify-module",

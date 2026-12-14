@@ -1,5 +1,5 @@
 {
-  "summary": "A posting's window scans the assigned document IDs and combines conservative impact bounds.",
+  "summary": "Model only: a posting's window scans the assigned document IDs and combines conservative impact bounds. Ordinal document windows are gone by design (f3fb298eb6) and no product source remains; the surviving impact bound is `Weights::term_bound` under `shells/sort-cutoff.json`, and the area retires with its link area (PROOF-TASKS, Wave 46 I9).",
   "flags": [
     "--no-external-by-default",
     "--verify-module",

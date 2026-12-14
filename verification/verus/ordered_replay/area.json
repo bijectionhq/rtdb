@@ -1,5 +1,5 @@
 {
-  "summary": "The adopted-block helper checks an exact block inventory and row coverage. Live pack publication and reads use structural coverage, linked in TRACE.md under P23.",
+  "summary": "Model only: the adopted-block helper checks an exact block inventory and row coverage. Replay-block receipts are gone by design (f3fb298eb6) and no product source remains; the surviving completeness obligation is signed-section coverage under `shells/section-coverage.json`, and the area retires with its link area (PROOF-TASKS, Wave 46 I9).",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
