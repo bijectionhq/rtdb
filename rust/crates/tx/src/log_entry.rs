@@ -648,7 +648,7 @@ fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
     }
     if tx.metadata().generation_floors().is_some()
         && tx.canonical_request().and_then(|request| request.decode().ok()).is_none_or(|request| {
-            request.adapter_submit().is_none_or(|(_, submit)| submit.explicitly_raises_generation_floor())
+            request.adapter_submit().is_none()
         })
     {
         return true;

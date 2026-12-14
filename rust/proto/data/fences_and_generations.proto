@@ -5,13 +5,6 @@ package rtdb.data.v1;
 import "data/evidence.proto";
 import "data/types.proto";
 
-// A writer raises the inclusive minimum for one wrapping protection.
-// A request below the current floor leaves the current floor in force.
-message RaiseGenerationFloor {
-  bytes protection = 1;
-  optional uint64 minimum_generation = 2;
-}
-
 message FenceValue {
   oneof v {
     uint64 at = 1;

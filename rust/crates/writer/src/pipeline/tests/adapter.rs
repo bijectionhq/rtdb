@@ -3774,41 +3774,6 @@ fn put_carrying(key: u8, id: i64, units: &[&[u8]]) -> GuardedWrite {
     transact
 }
 
-#[tokio::test]
-async fn standalone_generation_floor_raises_return_authenticated_applied_cuts() {
-    use rtdb_typed::generation_floor::GenerationFloor;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, epoch) = writer_with_history(&cell).await;
-    let protection = [7; 32];
-    let raise = |writer: &WriterCore, retry, minimum| submission(&cell, writer, retry, vec![], vec![
-        adapter::Mutation::RaiseGenerationFloor { protection, minimum },
-    ]);
-    let first = raise(&writer, 1, 7);
-    let first_position = writer.head().cut().basis.position() + 1;
-    let mut position = first_position;
-    for (retry, minimum) in [(1, 7), (2, 7), (3, 3)] {
-        let request = raise(&writer, retry, minimum);
-        let receipt = submit(&mut writer, epoch, request).await;
-        assert!(matches!(receipt.adapter, Some(Evidence::Applied { head, branch: Branch::Primary, .. })
-            if head.cut.through.0 == position && head.time == Some(receipt.system_time)), "{receipt:?}");
-        assert_eq!(receipt.basis.position(), position);
-        frame_sealed_exactly(writer.write_view().adapter_exact_seal(&receipt).await.unwrap(), position);
-        let head = writer.head();
-        assert_eq!(head.cut().basis, receipt.basis);
-        assert_eq!(head.meta.generation_floors().get(&protection), GenerationFloor::AtLeast(7));
-        position += 1;
-    }
-
-    let before_retry = writer.head().cut();
-    let replayed = submit(&mut writer, epoch, first).await;
-    assert!(replayed.replayed);
-    assert_eq!(replayed.basis.position(), first_position);
-    frame_sealed_exactly(writer.write_view().adapter_exact_seal(&replayed).await.unwrap(), first_position);
-    assert_eq!(writer.head().cut(), before_retry);
-}
-
 async fn under_publication(
     writer: &mut WriterCore, request: adapter::Submit, until: i64,
     allowed: impl IntoIterator<Item = rtdb_value::unit_digest::GenerationUnit>,
@@ -3862,8 +3827,6 @@ async fn generation_floor_is_judged_after_prefetch_and_raised_by_generation_purg
     })));
     assert!(adapter_rows(&writer).await.is_empty());
 
-    let raise = submission(&cell, &writer, 3, vec![], vec![adapter::Mutation::RaiseGenerationFloor { protection: [7; 32], minimum: 2 }]);
-    assert!(matches!(submit(&mut writer, epoch, raise).await.adapter, Some(Evidence::Applied { .. })));
     assert_eq!(writer.head().meta.generation_floors().get(&[7; 32]), GenerationFloor::AtLeast(5));
     row.units = [generation(7, 5), generation(9, 8)].into();
     let successor = submission(&cell, &writer, 4, vec![], vec![adapter::Mutation::Put { table, row }]);

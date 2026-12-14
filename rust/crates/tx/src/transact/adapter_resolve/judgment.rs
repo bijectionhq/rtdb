@@ -83,10 +83,6 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     if submit.sets_global() && *visibility.read_scope() != rtdb_value::labels::ReaderScope::Unrestricted {
         return Err(Anomaly::from_code(crate::errors::GLOBAL_WRITE_SCOPE, "Setting a named global requires unrestricted database authority"));
     }
-    if submit.explicitly_raises_generation_floor() && *visibility.read_scope() != rtdb_value::labels::ReaderScope::Unrestricted {
-        let kind = rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied);
-        return Err(Anomaly::from_code(kind.code(), "Raising a generation floor requires unrestricted database authority"));
-    }
     if submit.all_ops().any(|op| matches!(op, adapter::Mutation::SettleOwnerCounter(_)))
         && (!visibility.is_unrestricted() || adapter.publication_manifest.is_some()
             || adapter.fences.expected_incarnation.is_none())

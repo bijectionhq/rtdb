@@ -961,10 +961,6 @@ impl WriteCall {
         let fences = std::mem::take(&mut transaction.fences);
         let mut submit = transaction.bind(writer.db_log);
         submit.resolve_literal_unions();
-        if !self.principal.is_capability() && submit.explicitly_raises_generation_floor() {
-            rtdb_auth::require_unrestricted_read(&self.reader_scope())
-                .map_err(|error| refusal_of(&error))?;
-        }
         let turn = order.turn?;
         if visibility.bound_authority() != rtdb_value::labels::BoundAuthority::Write
             && !rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref())

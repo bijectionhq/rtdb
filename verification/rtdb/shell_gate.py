@@ -20215,9 +20215,9 @@ class ShellTests(unittest.TestCase):
             ("if let Write::Put { table, row } = &write {", "if let Write::Put { table, row } = &write && false {"),
             occurrences=2,
         )
-        append = "an accepted selected generation floor raise or reaction appends even without row writes or results"
+        append = "an accepted selected reaction appends even without row writes or results"
         requires_append = (
-            "Mutation::RaiseGenerationFloor { .. } | Mutation::Reaction(_) | Mutation::Fence(_) | "
+            "Mutation::Reaction(_) | Mutation::Fence(_) | "
             "Mutation::SetGlobal { .. } | "
             "Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => false,"
         )
@@ -20225,7 +20225,7 @@ class ShellTests(unittest.TestCase):
             shell, append, requires_append,
             tuple(
                 f"{operation} => true, {requires_append.replace(operation + ' | ', '')}"
-                for operation in ("Mutation::RaiseGenerationFloor { .. }", "Mutation::Reaction(_)", "Mutation::AddOwnerCounter(_)")
+                for operation in ("Mutation::Reaction(_)", "Mutation::AddOwnerCounter(_)")
             ) + (
                 requires_append.replace(" | Mutation::SettleOwnerCounter(_) => false,", " => false, Mutation::SettleOwnerCounter(_) => true,"),
             ),

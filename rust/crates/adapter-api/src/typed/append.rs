@@ -101,12 +101,6 @@ fn mutations(
                     "an erase names at least one unit",
                 )?;
             }
-            Some(Op::RaiseGenerationFloor(raise)) => {
-                require(
-                    raise.protection.len() == 32 && raise.minimum_generation.is_some(),
-                    "invalid generation floor raise",
-                )?;
-            }
             Some(Op::Floor(floor)) => {
                 table(floor.table.as_ref())?;
                 permit(&floor.permit_digest)?;

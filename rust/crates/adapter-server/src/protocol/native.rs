@@ -633,10 +633,6 @@ fn lower_mutations(
                 permit: permit(&erase.permit_digest)?,
                 hold: erase.hold.as_ref().map(lower_hold).transpose()?,
             })),
-            Some(Op::RaiseGenerationFloor(raise)) => Ok(tx::Mutation::RaiseGenerationFloor {
-                protection: raise.protection.as_ref().try_into().map_err(|_| invalid_request_status("invalid wrapping protection"))?,
-                minimum: raise.minimum_generation.ok_or_else(|| invalid_request_status("missing generation floor"))?,
-            }),
             Some(Op::RowDeadline(edit)) => Ok(tx::Mutation::RowDeadline(lower_row_deadline(edit)?)),
             Some(Op::Reaction(edit)) => Ok(tx::Mutation::Reaction(typed_wire::reaction_from_wire(edit)?)),
             Some(Op::RaiseFence(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::raise(wire)?)),
@@ -721,13 +717,12 @@ mod tests {
     }
 
     #[test]
-    fn public_generation_floor_raise_and_exact_purge_round_trip() {
+    fn public_exact_generation_purge_round_trips() {
         use rtdb_value::unit_digest::GenerationUnit;
 
         let database = DatabaseId([7; 16]);
         let old = GenerationUnit { protection: [5; 32], generation: 6 };
         let ops = vec![
-            tx::Mutation::RaiseGenerationFloor { protection: old.protection, minimum: 8 },
             tx::Mutation::Erase(tx::EraseUnits { units: [old.to_unit()].into(), permit: [9; 32], hold: None }),
         ];
         let submit = tx::Submit { database_id: LogId::of(database).bytes(), retry_key: vec![3; 16], guards: vec![],

@@ -1020,9 +1020,6 @@ fn mutation(mutation: &Mutation) -> proto::Mutation {
             key: Some(key.clone()), value_digest: Some(value_digest.to_vec()),
         }),
         Mutation::Fence(operation) => Kind::Fence(rtdb_fold_persisted::history::encode_fence_operation(operation)),
-        Mutation::RaiseGenerationFloor { protection, minimum } => Kind::RaiseGenerationFloor(proto::mutation::RaiseGenerationFloor {
-            protection: Some(protection.to_vec()), minimum: Some(*minimum),
-        }),
         Mutation::Erase(erase) => Kind::Erase(proto::EraseUnits {
             units: set(&erase.units),
             permit: Some(erase.permit.to_vec()),
@@ -1126,10 +1123,6 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
             value_digest: array(required(wire.value_digest, "a named global value digest")?, "global value digest")?,
         },
         Kind::Fence(operation) => Mutation::Fence(rtdb_fold_persisted::history::decode_fence_operation(operation)?),
-        Kind::RaiseGenerationFloor(raise) => Mutation::RaiseGenerationFloor {
-            protection: array(required(raise.protection, "a generation floor's protection")?, "wrapping protection")?,
-            minimum: required(raise.minimum, "a minimum wrapping generation")?,
-        },
         Kind::Erase(erase) => Mutation::Erase(EraseUnits {
             units: set_of(erase.units, "an erase's units")?,
             permit: array(required(erase.permit, "an erase's permit")?, "erase permit")?,

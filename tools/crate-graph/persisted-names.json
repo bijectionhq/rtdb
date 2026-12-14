@@ -3638,7 +3638,6 @@
    "rtdb.data.v1.Mutation.put=3",
    "rtdb.data.v1.Mutation.put_bound=22",
    "rtdb.data.v1.Mutation.raise_fence=14",
-   "rtdb.data.v1.Mutation.raise_generation_floor=13",
    "rtdb.data.v1.Mutation.reaction=12",
    "rtdb.data.v1.Mutation.require_unique=11",
    "rtdb.data.v1.Mutation.retract=9",
@@ -3977,8 +3976,6 @@
    "rtdb.data.v1.RaiseFloorRequest.database_id=1",
    "rtdb.data.v1.RaiseFloorRequest.floor=4",
    "rtdb.data.v1.RaiseFloorRequest.writer_epoch=3",
-   "rtdb.data.v1.RaiseGenerationFloor.minimum_generation=2",
-   "rtdb.data.v1.RaiseGenerationFloor.protection=1",
    "rtdb.data.v1.RaisedFloor.clamp=4",
    "rtdb.data.v1.RaisedFloor.floor=3",
    "rtdb.data.v1.RaisedFloor.raised_to=2",
@@ -5990,8 +5987,6 @@
    "rtdb.tx.Mutation.Put.table=1",
    "rtdb.tx.Mutation.PutBound.bindings=2",
    "rtdb.tx.Mutation.PutBound.carrier=1",
-   "rtdb.tx.Mutation.RaiseGenerationFloor.minimum=2",
-   "rtdb.tx.Mutation.RaiseGenerationFloor.protection=1",
    "rtdb.tx.Mutation.Retract.from=4",
    "rtdb.tx.Mutation.Retract.id=3",
    "rtdb.tx.Mutation.Retract.place=2",
@@ -6014,7 +6009,6 @@
    "rtdb.tx.Mutation.prepare_index=10",
    "rtdb.tx.Mutation.put=3",
    "rtdb.tx.Mutation.put_bound=19",
-   "rtdb.tx.Mutation.raise_generation_floor=14",
    "rtdb.tx.Mutation.reaction=13",
    "rtdb.tx.Mutation.require_unique=12",
    "rtdb.tx.Mutation.retract=9",
@@ -7092,7 +7086,6 @@
    "rtdb.data.v1.RaiseFence",
    "rtdb.data.v1.RaiseFloorReply",
    "rtdb.data.v1.RaiseFloorRequest",
-   "rtdb.data.v1.RaiseGenerationFloor",
    "rtdb.data.v1.RaisedFloor",
    "rtdb.data.v1.RangeProof",
    "rtdb.data.v1.RankedCursor",
@@ -7652,7 +7645,6 @@
    "rtdb.tx.Mutation.PrepareIndex",
    "rtdb.tx.Mutation.Put",
    "rtdb.tx.Mutation.PutBound",
-   "rtdb.tx.Mutation.RaiseGenerationFloor",
    "rtdb.tx.Mutation.Retract",
    "rtdb.tx.Mutation.SweepExpired",
    "rtdb.tx.Mutation.SweepExpired.Entry",
@@ -9471,7 +9463,6 @@
    "Mutation::PrepareIndex",
    "Mutation::Put",
    "Mutation::PutBound",
-   "Mutation::RaiseGenerationFloor",
    "Mutation::Reaction",
    "Mutation::RequireUnique",
    "Mutation::Retract",
@@ -16329,6 +16320,18 @@
     "error.code rtdb.lang/empty-dispatch"
    ],
    "reason": "Retire obsolete scalar diagnostics removed in tidy(lang)"
+  },
+  {
+   "names": [
+    "proto.field rtdb.data.v1.RaiseGenerationFloor.minimum_generation=2",
+    "proto.field rtdb.data.v1.RaiseGenerationFloor.protection=1",
+    "proto.field rtdb.tx.Mutation.RaiseGenerationFloor.minimum=2",
+    "proto.field rtdb.tx.Mutation.RaiseGenerationFloor.protection=1",
+    "proto.message rtdb.data.v1.RaiseGenerationFloor",
+    "proto.message rtdb.tx.Mutation.RaiseGenerationFloor",
+    "serde.variant Mutation::RaiseGenerationFloor"
+   ],
+   "reason": "Retire the explicit generation floor raise: the generation publication admits sealed puts and only exact purges raise a floor"
   }
  ]
 }

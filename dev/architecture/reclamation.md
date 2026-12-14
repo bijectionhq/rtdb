@@ -75,11 +75,9 @@ An owner's fold keeps a durable admission floor per wrapping protection (Bijecti
 Each update joins by the maximum for that protection, including an exhausted floor after the last representable generation.
 A checkpoint records every non-initial floor, and a fork inherits the floor at its birth root even if it reads an older cut of that root.
 Restoring rows to an earlier cut and compacting their history preserve this register.
-The shared typed judge uses the ordered owner's floor and raises of the selected arm for every unit of a new wrapped put or add.
-`RaiseGenerationFloor` orders an inclusive minimum under unrestricted database authority.
-A selected raise appends even without row effects and when the requested minimum is already satisfied.
-The applied receipt names its ordered cut, for which a hosted submit can request exact frame evidence.
-A reissue with a fresh retry key gets its own applied cut, while a retry under the original key returns the original receipt.
+The shared typed judge uses the ordered owner's floor and the exact purges of the selected arm for every unit of a new wrapped put or add.
+No writer raises a floor directly: only an exact generation purge raises one.
+A new wrapped unit also needs the trusted adapter's live generation publication naming its exact generation at the ordered time.
 An exact generation purge orders the successor of that generation in the same decision, even if it finds no matching row.
 The committed family erase ledger names the largest purged generation by protection digest.
 An existing descendant or loss successor uses that ledger at its ordered predecessor, so it cannot admit a lower generation merely because its own root predates the purge.

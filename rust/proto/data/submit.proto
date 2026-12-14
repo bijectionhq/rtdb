@@ -161,8 +161,8 @@ message UniqueGroup {
 }
 
 message Mutation {
-  reserved 19, 23, 27;
-  reserved "escrow_tenure", "set_tenancy", "operator_seal_fence_range";
+  reserved 13, 19, 23, 27;
+  reserved "raise_generation_floor", "escrow_tenure", "set_tenancy", "operator_seal_fence_range";
   oneof op {
     TableDef define = 1;
     DropTable drop_table = 2;
@@ -176,7 +176,6 @@ message Mutation {
     PrepareIndex prepare_index = 10;
     UniqueCondition require_unique = 11;
     ReactionEdit reaction = 12;
-    RaiseGenerationFloor raise_generation_floor = 13;
     RaiseFence raise_fence = 14;
     SealFenceRange seal_fence_range = 15;
     ConfirmFences confirm_fences = 16;

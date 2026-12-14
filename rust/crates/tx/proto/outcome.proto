@@ -1251,10 +1251,8 @@ message Mutation {
   reserved "move_bounds";
   reserved 16;
   reserved "escrow_tenure";
-  message RaiseGenerationFloor {
-    optional bytes protection = 1;
-    optional uint64 minimum = 2;
-  }
+  reserved 14;
+  reserved "raise_generation_floor";
   message PrepareIndex {
     reserved 1;
     reserved "table";
@@ -1323,7 +1321,6 @@ message Mutation {
     PrepareIndex prepare_index = 10;
     UniqueCondition require_unique = 12;
     ReactionEdit reaction = 13;
-    RaiseGenerationFloor raise_generation_floor = 14;
     rtdb.fold.FenceEdits.Operation fence = 15;
     SetGlobal set_global = 17;
     TypedGuard observe = 18;

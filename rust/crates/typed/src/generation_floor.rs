@@ -64,12 +64,11 @@ impl GenerationFloors {
         }
     }
 
-    /// The raises of the selected mutation arm, shared by judgement and the ordered fold.
+    /// The exact purges of the selected mutation arm, shared by judgement and the ordered fold.
     pub fn of_arm(ops: &[Mutation]) -> Self {
         let mut raised = Self::default();
         for op in ops {
             match op {
-                Mutation::RaiseGenerationFloor { protection, minimum } => raised.raise(*protection, GenerationFloor::AtLeast(*minimum)),
                 Mutation::Erase(erase) => {
                     for unit in erase.units.iter().filter_map(|unit| GenerationUnit::from_unit(unit)) {
                         raised.close(unit);

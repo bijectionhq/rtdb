@@ -127,9 +127,7 @@ pub(in crate::transact) fn check_record(
                 (None, None) if operations.is_empty() => {}
                 _ => return Err(invalid_record()),
             }
-            if tx.metadata.generation_floors().is_some()
-                || ops.iter().any(|op| matches!(op, adapter::Mutation::RaiseGenerationFloor { .. }))
-            {
+            if tx.metadata.generation_floors().is_some() {
                 let expected = rtdb_typed::generation_floor::GenerationFloors::of_arm(ops);
                 if tx.metadata.generation_floors() != (!expected.is_empty()).then_some(&expected) {
                     return Err(invalid_record());

@@ -747,7 +747,7 @@ fn writes_bounds(op: &Mutation) -> bool {
         | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => table,
         Mutation::Add(add) => &add.table,
         Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ExpireIndexStage(_) | Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Reaction(_)
-        | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => return false,
+        | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => return false,
     };
     crate::bound::is_bound_table(table)
 }
@@ -1305,11 +1305,6 @@ fn materialize<'v, V: Predecessor>(
                 emitted.push(Write::SetGlobal { key: key.clone(), value_digest: *value_digest });
             }
             Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Fence(_) => {}
-            Mutation::RaiseGenerationFloor { .. } => {
-                if *judged.visibility.read_scope() != rtdb_value::labels::ReaderScope::Unrestricted {
-                    return Err(Refusal::InvalidMutation { mutation });
-                }
-            }
             Mutation::SweepExpired(_) =>
                 return Err(Refusal::InvalidMutation { mutation }),
         }
@@ -1673,7 +1668,7 @@ impl SubmitJudge {
             | Mutation::ExpireIndexStage(_)
             | Mutation::Retract { .. }
             | Mutation::RequireUnique(_) | Mutation::Observe(_) => true,
-            Mutation::RaiseGenerationFloor { .. } | Mutation::Reaction(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => false,
+            Mutation::Reaction(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => false,
         };
         if writes.is_empty() && ops.is_empty() && submit.unique_conditions().is_empty() {
             return Ok(Resolution::Validated { head, branch });

@@ -403,8 +403,6 @@ pub enum Mutation {
     Delete { table: TableName, place: Vec<u8>, id: Vec<u8> },
     Add(BoundedAdd),
     Erase(EraseUnits),
-    /// Raise the minimum wrapping generation admitted for this protection.
-    RaiseGenerationFloor { protection: [u8; 32], minimum: u64 },
     RowDeadline(RowDeadlineEdit),
     Reaction(reaction::ReactionMutation),
     /// A page of the writer's expiry sweep (transaction.allium `SweepExpiredRows`).
@@ -714,7 +712,7 @@ pub fn row_addresses<'a>(
             Mutation::SweepExpired(entries) => rows.extend(entries.iter().map(|entry| (entry.table.clone(), entry.key.clone()))),
             Mutation::Add(add) => { rows.insert((add.table.clone(), row_key(&add.place, &add.id))); }
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_)
-            | Mutation::RequireUnique(_) | Mutation::Reaction(_) | Mutation::RaiseGenerationFloor { .. }
+            | Mutation::RequireUnique(_) | Mutation::Reaction(_)
             | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => {}
         }
     }
@@ -900,7 +898,7 @@ impl Submit {
                 Mutation::Reaction(reaction::ReactionMutation::Enroll(interest)) => { tables.insert(interest.table.clone()); }
                 Mutation::Reaction(reaction::ReactionMutation::Withdraw(_) | reaction::ReactionMutation::Advance { .. } | reaction::ReactionMutation::Lane(_) | reaction::ReactionMutation::Repartition { .. }) => {}
                 Mutation::RequireUnique(condition) => { tables.insert(condition.table.clone()); }
-                Mutation::Add(_) | Mutation::Erase(_) | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => {}
+                Mutation::Add(_) | Mutation::Erase(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => {}
             }
         }
         tables
@@ -916,11 +914,6 @@ impl Submit {
 
     /// Whether either branch erases by unit, which reads every typed table's versions of the erased units.
     pub fn erases(&self) -> bool { self.all_ops().any(|op| matches!(op, Mutation::Erase(_))) }
-
-    /// Whether a branch explicitly raises a wrapping protection's floor.
-    pub fn explicitly_raises_generation_floor(&self) -> bool {
-        self.all_ops().any(|op| matches!(op, Mutation::RaiseGenerationFloor { .. }))
-    }
 
     pub fn owner_counter_settlement(&self) -> Option<&crate::owner_counter::Settlement> {
         match (self.ops.as_slice(), &self.alternative) {
@@ -974,7 +967,7 @@ impl Submit {
             Mutation::DropTable { table, .. } => Some((table.clone(), None)),
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Add(_) | Mutation::Erase(_)
             | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ExpireIndexStage(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
-            | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => None,
+            | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => None,
         }).chain(self.sweep_entries().into_iter().flatten().map(|entry| (entry.table.clone(), Some(entry.key.clone()))))
             .collect()
     }

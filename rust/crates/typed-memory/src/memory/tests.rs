@@ -1027,42 +1027,7 @@ fn generation_purge_exhausts_protection_in_a_live_fork() {
 }
 
 #[test]
-fn standalone_generation_floor_raises_apply_and_retry_at_their_original_cut() {
-    use rtdb_typed::generation_floor::GenerationFloor;
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    apply(&mut db, 1, vec![definition()]);
-    let protection = [6; 32];
-    let raise = |key, minimum| Submit {
-        database_id: LogId::of(DatabaseId([1; 16])).bytes(), retry_key: vec![key; 16], guards: vec![],
-        ops: vec![Mutation::RaiseGenerationFloor { protection, minimum }], alternative: None, within: None,
-    };
-    let visibility = DecisionVisibility::unrestricted();
-    let first = raise(2, 7);
-    let applied = db.submit(&first, [4; 32], &visibility, Timestamp(2)).unwrap();
-    assert!(matches!(applied, Evidence::Applied { head, branch: Branch::Primary, .. }
-        if head.cut.through == Version(2) && head.time == Some(Timestamp(2))));
-
-    for (key, minimum) in [(3, 7), (4, 0)] {
-        let evidence = db.submit(&raise(key, minimum), [4; 32], &visibility, Timestamp(i64::from(key))).unwrap();
-        assert!(matches!(evidence, Evidence::Applied { head, branch: Branch::Primary, .. }
-            if head.cut.through == Version(u64::from(key)) && head.time == Some(Timestamp(i64::from(key)))));
-        assert_eq!(db.state.generation_floors.get(&protection), GenerationFloor::AtLeast(7));
-    }
-
-    let after = db.cut();
-    assert_eq!(db.submit(&first, [4; 32], &visibility, Timestamp(5)), Ok(applied));
-    assert_eq!(db.cut(), after);
-    let stale = Submit {
-        ops: vec![put(1, "stale", &GenerationUnit { protection, generation: 6 }.to_unit())],
-        retry_key: vec![5; 16], ..first
-    };
-    assert_eq!(db.submit(&stale, [4; 32], &visibility, Timestamp(5)),
-        Err(Refusal::GenerationBelowFloor { mutation: 0, protection, generation: 6, floor: GenerationFloor::AtLeast(7) }));
-}
-
-#[test]
-fn generation_floor_joins_selected_raises_and_spares_held_images() {
+fn generation_floor_joins_exact_purges_and_spares_held_images() {
     use rtdb_typed::{generation_floor::GenerationFloor, submit::{Hold, HoldAt}};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -1072,7 +1037,9 @@ fn generation_floor_joins_selected_raises_and_spares_held_images() {
     row.units.insert(old.to_unit());
     apply_with_generations(&mut db, 2, vec![Mutation::Put { table, row }], [old]);
     let original = db.head;
-    apply(&mut db, 3, vec![Mutation::RaiseGenerationFloor { protection: old.protection, minimum: 7 }]);
+    // An exact purge of a later generation closes the protection through it.
+    let purged = GenerationUnit { generation: 6, ..old };
+    apply(&mut db, 3, vec![Mutation::Erase(EraseUnits { units: [purged.to_unit()].into(), permit: [3; 32], hold: None })]);
     let mut child = db.fork([2; 16], original, [8; 32], None).unwrap();
     assert_eq!(child.state.generation_floors.get(&old.protection), GenerationFloor::AtLeast(7));
     apply(&mut db, 4, vec![Mutation::Erase(EraseUnits {
