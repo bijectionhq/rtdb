@@ -34,16 +34,15 @@ pub fn request(
     let mut require = request.require;
     require.sort_unstable();
     require.dedup();
+    let window = request.window.unwrap_or_default();
     Ok(ClientWrite {
         key: request.key,
         require,
-        window: request
-            .window
-            .map_or_else(Window::default, |window| Window {
-                not_before: window.not_before_micros.map(Timestamp),
-                before: window.before_micros.map(Timestamp),
-                not_after: None,
-            }),
+        window: Window {
+            not_before: window.not_before_micros.map(Timestamp),
+            before: window.before_micros.map(Timestamp),
+            not_after: request.not_after_micros.map(Timestamp),
+        },
         requires: request
             .requires
             .into_iter()
@@ -505,6 +504,26 @@ mod tests {
             let refused = entity(Some(wire), &memory).unwrap_err();
             assert_eq!((refused.code(), refused.message(), refused.details()),
                 (baseline.code(), baseline.message(), baseline.details()));
+        }
+    }
+
+    #[test]
+    fn a_native_retry_cutoff_reaches_the_writer_with_or_without_a_time_window() {
+        let memory = MemoryBudget::new(1 << 20);
+        let no_specs: IndexSpecValidator<'_> = &|_, _, _, _, _, _| Ok(Vec::new());
+        let before = 25;
+        let not_before = 10;
+        let cutoff = 40;
+        for (window, expected_window, horizon) in [
+            (None, (None, None), Some(cutoff)),
+            (Some(proto::Window { not_before_micros: Some(not_before), before_micros: Some(before) }),
+             (Some(Timestamp(not_before)), Some(Timestamp(before))), Some(cutoff)),
+            (None, (None, None), None),
+        ] {
+            let wire = proto::TransactRequest { key: vec![7; 16], window, not_after_micros: horizon, ..Default::default() };
+            let client = request(wire, None, &memory, no_specs).unwrap();
+            assert_eq!((client.window.not_before, client.window.before), expected_window);
+            assert_eq!(client.window.not_after, horizon.map(Timestamp));
         }
     }
 

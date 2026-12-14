@@ -411,6 +411,8 @@ invariant InvalidWindowNeverCommits {
 -- A reading transaction whose access is not declared has its access fixed by its first statement: a read pins it, a write makes it writing.
 -- A writing transaction alone carries a client retry key, declared before its first statement.
 -- A writing transaction's commit is sent to the writer under its client key with that key's not_after; a keyless commit is sent under a session key minted for that commit call, whose not_after is the commit start plus its resubmission budget, and which never leaves the call.
+-- Native Transact sends the supplied retry cutoff with its client key, with either an explicit execution window or its default.
+-- The writer applies the same retry horizon to fresh admission and the decided receipt's retention.
 -- The commit resubmits after retryable non-deciding writer replies and in-doubt sends, always under the same key, within the earlier of the statement deadline and the key's not_after, and never starts a wait that would cross that budget.
 -- UnitErasedSinceDecision requires re-planning, ErasureBehind leaves write backoff to the caller, and EraseStagingHeld is retried by reading receipt status.
 -- A bound put resolves its points only in the selected arm and appends the carrier with any create-only live bindings in one decision.

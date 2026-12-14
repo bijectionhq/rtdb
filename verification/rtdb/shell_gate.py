@@ -2663,6 +2663,12 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("authz-authority-cut", law, original, (mutant,))
 
+    def test_native_retry_cutoff_mutants(self):
+        self.check_rejected_replacements(
+            "window-pending", "Native passes the supplied retry cutoff even without a time window",
+            "not_after: request.not_after_micros.map(Timestamp),", ("not_after: None,",),
+        )
+
     def test_bound_reopen_admission_mutants(self):
         for law, original, mutant in (
             ("a reopen wait is bound to the same placement throughout",
