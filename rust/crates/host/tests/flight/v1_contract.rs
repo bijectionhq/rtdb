@@ -1678,7 +1678,7 @@ async fn rtdb_v1_changes_whole_groups_images_wait_and_expiry() {
         .unwrap_err();
     error(status, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
     let seat = running.seat("rtdb");
-    let floor = seat.maintenance().raise_floor(through.position()).await.unwrap();
+    let floor = seat.writer().raise_floor(through.position()).await.unwrap();
     assert_eq!(floor.raised_to, through.position());
     request.after = start.basis;
     let status = get::<_, v1::ChangesTrailer>(&mut reader, request)
