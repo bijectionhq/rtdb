@@ -41,9 +41,10 @@ mod tests {
     use rtdb_effects::deterministic::{
         DeterministicEffects, FaultPlan, ProcessIdentity, Seed,
     };
+    use rtdb_value::coord::DatabaseId;
 
     use super::*;
-    use crate::{FaultyKeyService, memory::LocalKeyService};
+    use crate::{BucketKeyService, FaultyKeyService, StorageDomain, memory::LocalKeyService};
 
     #[test]
     fn local_key_service_and_undecorated_faulty_pass_contract_suite() {
@@ -61,5 +62,43 @@ mod tests {
             exercise(&faulty, SpaceId([2; 32])).await;
         });
         assert!(!det.trace().is_empty());
+    }
+
+    #[tokio::test]
+    async fn file_backed_bucket_key_service_passes_contract_suite() {
+        let directory = tempfile::tempdir().unwrap();
+        let domain = StorageDomain::new("key-service-contract").unwrap();
+        let service = BucketKeyService::files(domain, directory.path())
+            .await
+            .unwrap();
+        exercise(&service, SpaceId::catalog(DatabaseId([1; 16]))).await;
+        directory.close().unwrap();
+    }
+
+    #[test]
+    fn faulty_file_backed_bucket_key_service_passes_contract_suite() {
+        let directory = tempfile::tempdir().unwrap();
+        let det = DeterministicEffects::new(Seed(30), FaultPlan::empty()).unwrap();
+        det.block_on(async {
+            let domain = StorageDomain::new("key-service-contract").unwrap();
+            let service = BucketKeyService::files(domain, directory.path())
+                .await
+                .unwrap();
+            let faulty = FaultyKeyService::new(
+                Arc::new(service),
+                det.consultation(),
+                ProcessIdentity::new("n1"),
+            );
+            exercise(&faulty, SpaceId::catalog(DatabaseId([1; 16]))).await;
+        });
+        assert!(!det.trace().is_empty());
+        directory.close().unwrap();
+    }
+
+    #[tokio::test]
+    async fn memory_backed_bucket_key_service_passes_contract_suite() {
+        let domain = StorageDomain::new("key-service-contract").unwrap();
+        let service = BucketKeyService::memory(domain).await.unwrap();
+        exercise(&service, SpaceId::catalog(DatabaseId([1; 16]))).await;
     }
 }
