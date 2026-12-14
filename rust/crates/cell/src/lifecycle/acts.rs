@@ -1331,7 +1331,7 @@ mod tests {
             custody_edep: None, name: name("orders"), db, window, class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(), claim: IdClaim::Again,
         }).await.unwrap_err();
-        assert_eq!(another_creator.code, crate::errors::CLAIMED_ID_TAKEN);
+        assert_eq!(another_creator.code, crate::errors::CLAIMED_ID_BOUND);
         assert_eq!(records.binding(&Cell::new("c1"), db).await.unwrap().unwrap().access, binding.access);
 
         let other = acts.act(LifecycleAct::Create { access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("billing"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap_err();
@@ -1382,7 +1382,7 @@ mod tests {
             .act(LifecycleAct::Create { access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("journal"), db: ledger, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First })
             .await
             .unwrap_err();
-        assert_eq!(reclassed.code, crate::errors::CLAIMED_ID_TAKEN);
+        assert_eq!(reclassed.code, crate::errors::CLAIMED_ID_BOUND);
         trace.events.lock().clear();
 
         let fork = acts
@@ -1800,6 +1800,7 @@ mod tests {
         let (trace, acts, records, _) = harness((4, 10, Standing::default()));
         let lost = Db(Uuid::from_u128(70));
         let successor = Db(Uuid::from_u128(71));
+        records.create_named(acts.cell(), lost, &crate::records::NamedRecord::new("orders")).await.unwrap();
         records.bind_name(&Cell::new("c1"), &Pool::new("p1"), "orders", lost, RouteClaim::Claim).await.unwrap();
 
         let request = LifecycleAct::DeclareLost {

@@ -15,7 +15,7 @@ use rtdb_cell::lifecycle::seats::{Reopening, Rolled, SeatKind};
 use rtdb_cell::name::DatabaseName;
 use rtdb_cell::records::{
     ControlRecords, ForkDiscard, ForkDiscardTarget, LifecycleOutcome, QuarantineEvidenceRecord,
-    RestoreReceipt, TerminalSealEvidenceRecord,
+    NamedRecord, RestoreReceipt, RouteClaim, TerminalSealEvidenceRecord,
 };
 use rtdb_cell::residency::Residency;
 use rtdb_standing::{Standing, TerminalDecision};
@@ -156,30 +156,36 @@ fn evidence() -> LossEvidence {
     }
 }
 
-fn harness(effects: &rtdb_effects::Effects) -> (Arc<QuietHeads>, Arc<LifecycleActs>) {
+fn harness(effects: &rtdb_effects::Effects) -> (Arc<QuietHeads>, Arc<LifecycleActs>, ControlRecords) {
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let heads = Arc::new(QuietHeads::new(Arc::clone(effects.monotonic())));
     let acts = Arc::new(LifecycleActs::new(
         Cell::new("c"),
         Pool::new("p"),
         Arc::new(Residency::new(16, 8)),
-        records,
+        records.clone(),
         Arc::new(NoopReporter),
         Arc::clone(&heads) as Arc<dyn HeadAuthority>,
         rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
     ));
-    (heads, acts)
+    (heads, acts, records)
+}
+
+async fn publish_source(heads: &QuietHeads, acts: &LifecycleActs, records: &ControlRecords, db: Db, name: &DatabaseName) {
+    records.create_named(acts.cell(), db, &NamedRecord::new(name.as_str())).await.unwrap();
+    records.bind_name(acts.cell(), acts.pool(), name.as_str(), db, RouteClaim::Claim).await.unwrap();
+    heads.insert_hot(db);
 }
 
 #[test]
 fn a_declared_loss_waits_out_the_segment_head_lease() {
     deterministic(|effects| {
         Box::pin(async move {
-            let (heads, acts) = harness(&effects);
+            let (heads, acts, records) = harness(&effects);
             let db = Db(Uuid::from_u128(1));
             let successor = Db(Uuid::from_u128(2));
-            heads.insert_hot(db);
             let name = DatabaseName::parse("lost").unwrap();
+            publish_source(&heads, &acts, &records, db, &name).await;
             let mut loss = std::pin::pin!(acts.declare_lost(
                 db,
                 &name,
@@ -201,11 +207,11 @@ fn a_declared_loss_waits_out_the_segment_head_lease() {
 fn a_declared_loss_leaves_the_database_turn_available_to_wake_while_waiting_quiet() {
     deterministic(|effects| {
         Box::pin(async move {
-            let (heads, acts) = harness(&effects);
+            let (heads, acts, records) = harness(&effects);
             let db = Db(Uuid::from_u128(3));
             let successor = Db(Uuid::from_u128(4));
-            heads.insert_hot(db);
             let name = DatabaseName::parse("lost").unwrap();
+            publish_source(&heads, &acts, &records, db, &name).await;
             let mut loss = std::pin::pin!(acts.declare_lost(
                 db,
                 &name,
@@ -229,15 +235,15 @@ fn a_declared_loss_leaves_the_database_turn_available_to_wake_while_waiting_quie
 fn a_declared_loss_waits_concurrently_with_another_databases_loss() {
     deterministic(|effects| {
         Box::pin(async move {
-            let (heads, acts) = harness(&effects);
+            let (heads, acts, records) = harness(&effects);
             let d1 = Db(Uuid::from_u128(11));
             let s1 = Db(Uuid::from_u128(12));
             let d2 = Db(Uuid::from_u128(21));
             let s2 = Db(Uuid::from_u128(22));
-            heads.insert_hot(d1);
-            heads.insert_hot(d2);
             let n1 = DatabaseName::parse("earlier").unwrap();
             let n2 = DatabaseName::parse("later").unwrap();
+            publish_source(&heads, &acts, &records, d1, &n1).await;
+            publish_source(&heads, &acts, &records, d2, &n2).await;
             let mut earlier = std::pin::pin!(acts.declare_lost(d1, &n1, (n1.clone(), s1), Duration::from_secs(60), evidence(), None));
             assert!(tokio::time::timeout(Duration::from_millis(40), &mut earlier).await.is_err());
             let mut later = std::pin::pin!(acts.declare_lost(d2, &n2, (n2.clone(), s2), Duration::from_secs(60), evidence(), None));
