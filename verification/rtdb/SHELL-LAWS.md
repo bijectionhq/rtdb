@@ -6095,3 +6095,19 @@ Every rebound law keeps its strength.
 | `authz-authority-cut` · a data host reads terminal revocations from its grant-root observation | **ADDED** | Reading none of the carried rows fails. |
 | `authz-authority-cut` · Control carries each recorded terminal revocation into the grant-root stream | **ADDED** | Removing the carry after the create-only row fails. |
 | `authz-authority-cut` · Control start carries its accepted terminal revocations | **ADDED** | Removing the start-time catch-up fails. |
+
+## Stable fence actor digest reads (`feat(fence)`, lane fence-actor)
+
+New laws only; no prior law changes.
+
+| Law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| `fence-actor` · an operator-named actor is a valid member of the operator's own realm | ADDED. | `named_stable_actor` is `from_member(realm, selector.member_in(realm)?)`; accepting the selector as written is killed. |
+| `fence-actor` · a bound principal's reported fence actor is the node's derivation for that principal | ADDED. | `BoundHeads::fence_actor` delegates to `NodeHeads::fence_actor`; a constant actor is killed. |
+| `fence-actor` · the operator fence actor read resolves a named identity in the control plane's own cell through the shared derivation | ADDED. | Realm from the plane's cell and `fence_actor_digest(named_stable_actor(..))`; a hard-coded realm and an unchecked selector are killed. |
+| `fence-actor` · swap and enrollment replies report the authenticated actor that keys their lineage | ADDED. | Replies take the actor from `heads.fence_actor()`; a namespace-as-actor and a zero actor are killed. |
+| `fence-actor` · the caller's fence actor read reports its own authenticated actor | ADDED. | `Data.ReadFenceActor` reads `self.heads(..)?.fence_actor()`; a refusal-only body is killed. |
+| `fence-actor` · the caller's fence actor read names nothing | ADDED. | `ReadFenceActorRequest` stays empty; a request field is killed. |
+| `fence-actor` · the data listener never builds a fence actor from request bytes | ADDED (forbid). | `FenceActor::new(` with a non-literal argument in `data/service/fences.rs`; an actor parsed from the request is killed. |
+
+`test_fence_actor_read_mutants` carries every mutant.

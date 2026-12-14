@@ -87,6 +87,20 @@ message IdentitySelector {
   }
 }
 
+// ResolveFenceActor, served only on the same-cell control listener: the stable fence actor digest of one identity in
+// this Cell, computed by the same derivation the identity's own authenticated calls use. A capability_key names
+// CapabilityKey{cell, first-delegated key digest}. A missing or malformed selector is refused InvalidRequest, and a
+// well-formed identity that is no member of this Cell (a Local realm or capability key of another Cell, an invalid
+// OIDC issuer) is refused rtdb.auth/no-stable-actor. Reading it grants no authority.
+message ResolveFenceActorRequest {
+  IdentitySelector identity = 1;
+}
+
+message ResolveFenceActorReply {
+  // The 32-byte digest, as SwapFenceLineageReply.fence_actor and ReadFenceActorReply.fence_actor carry it.
+  bytes fence_actor = 1;
+}
+
 // What a database is for, recorded immutably with its birth.
 enum DatabaseClass {
   // An ordinary database: it may be forked, restored, rewound and succeeded after a declared loss.

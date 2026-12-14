@@ -4201,3 +4201,38 @@ class ControlPlaneShellTests(ShellCase):
             "principal.fence_actor(&realm).map(rtdb_typed::fence::FenceActor::new)",
             ("principal.stable_actor(&realm).map(|actor| rtdb_typed::fence::FenceActor::new("
              "rtdb_trust::actor::digest(rtdb_trust::actor::Purpose::FenceActor, &actor))).ok_or_else(no_actor)",))
+
+    def test_fence_actor_read_mutants(self):
+        """The fence actor reads report the shared derivation's digest and never take one from a request."""
+        for law, original, mutant in (
+            ("an operator-named actor is a valid member of the operator's own realm",
+             "rtdb_domain::tenant::TenantSelector::from_member(realm, selector.member_in(realm)?)",
+             "Some(selector.clone())"),
+            ("a bound principal's reported fence actor is the node's derivation for that principal",
+             "    pub fn fence_actor(&self) -> Result<rtdb_typed::fence::FenceActor> {\n        self.heads.fence_actor(&self.principal)\n",
+             "    pub fn fence_actor(&self) -> Result<rtdb_typed::fence::FenceActor> {\n        Ok(rtdb_typed::fence::FenceActor::new([0; 32]))\n"),
+            ("the operator fence actor read resolves a named identity in the control plane's own cell through the shared derivation",
+             "rtdb_auth::fence_actor_digest(rtdb_auth::named_stable_actor(realm, &selector))",
+             "rtdb_auth::fence_actor_digest(Some(selector))"),
+            ("the operator fence actor read resolves a named identity in the control plane's own cell through the shared derivation",
+             "CellName::try_from(plane.desk().cell().as_str().to_owned())",
+             "CellName::try_from(\"cell\".to_owned())"),
+            ("swap and enrollment replies report the authenticated actor that keys their lineage",
+             "fences::reply(actor, namespace, swap)",
+             "fences::reply(FenceActor::new(namespace.0), namespace, swap)"),
+            ("swap and enrollment replies report the authenticated actor that keys their lineage",
+             "Ok(enrollment_page(entries, limit, actor))",
+             "Ok(enrollment_page(entries, limit, FenceActor::new([0; 32])))"),
+            ("the caller's fence actor read reports its own authenticated actor",
+             "let actor = self.heads(&admitted, None)?.fence_actor()",
+             "let actor = rtdb_auth::fence_actor_digest(None).map(FenceActor::new)"),
+            ("the caller's fence actor read names nothing",
+             "message ReadFenceActorRequest {}",
+             "message ReadFenceActorRequest {\n  bytes fence_actor = 1;\n}"),
+        ):
+            with self.subTest(law=law, mutant=mutant):
+                self.check_rejected_replacements("fence-actor", law, original, (mutant,))
+        self.check_forbidden_replacements(
+            "fence-actor", "the data listener never builds a fence actor from request bytes",
+            "let actor = heads.fence_actor().map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;",
+            ("let actor = FenceActor::new(body.lineage.as_bytes().try_into().unwrap_or_default());",))

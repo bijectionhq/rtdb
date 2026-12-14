@@ -843,7 +843,11 @@ An enrolled database stays in its cell when moved.
 The cell lineage register admits swaps by compare-and-set over the observed edition and keeps superseded ledger identities sealed.
 `Data.SwapFenceLineage` binds ordinary requests to the authenticated actor's named lineage and the proposed ledger's write authority.
 The cell-control mTLS listener admits a forced sibling switch for an explicit fence actor digest and lineage name, and the switch touches only that lineage.
-The reply carries the lineage namespace that fence ids and `Data.ReadFences` use.
+The reply carries the lineage namespace that fence ids and `Data.ReadFences` use, and `fence_actor`, the 32-byte digest that owns the lineage.
+`rtdb_auth::fence_actor_digest` is the one fence actor derivation; `Principal::fence_actor` passes its own `stable_actor`, and a lint forbids the fence digest purpose anywhere else.
+Clients learn the digest without re-deriving it: `Data.ListFenceEnrollments` and the swap reply carry it, and `Data.ReadFenceActor` (an empty request) returns the caller's own digest from `BoundHeads::fence_actor`, or `rtdb.auth/no-stable-actor`.
+On the cell-control mTLS listener, `Cell.ResolveFenceActor` takes one `IdentitySelector` and returns its digest in the control plane's own cell through `rtdb_auth::named_stable_actor` (the selector's member in that cell, exactly as a principal proving it would derive) and the same `fence_actor_digest`.
+These reads grant nothing; only the forced swap and `rebuild_fence_registers` accept a named digest, on the control path.
 The installation record outside the lineage key distinguishes a new namespace from one whose lineage register has disappeared.
 The reply gives the winning store edition and sealed sets to stamp before a sweep continues.
 The writer records a ledger stamp in its own history and marks its head annex so cell recovery can find ledger databases.

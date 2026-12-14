@@ -200,6 +200,11 @@ impl BoundHeads {
             })?.name.ok_or(Reason::Forbidden(Empty {}))
     }
 
+    /// The bound principal's stable fence actor in this node's cell, as lineage swaps and enrollment listings report it.
+    pub fn fence_actor(&self) -> Result<rtdb_typed::fence::FenceActor> {
+        self.heads.fence_actor(&self.principal)
+    }
+
     /// The bound principal's stable actor's lineage of `lineage`. The actor half is never taken from a request.
     pub fn fence_namespace(&self, lineage: &rtdb_typed::fence::FenceLineageName) -> Result<rtdb_typed::fence::FenceNamespace> {
         Ok(rtdb_typed::fence::FenceNamespace::of_lineage(self.heads.fence_actor(&self.principal)?, lineage))

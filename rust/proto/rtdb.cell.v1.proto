@@ -29,8 +29,8 @@ import public "cell/routing.proto";
 // or a capability chain (x-rtdb-capability-chain) bound to the TLS client key.
 // GrantRoots and RotateGrantRoot read no credential. Rotation is authorized
 // by the signatures in its request.
-// SetCellAccount, GetCellAccount and ListCellAccounts run only on the
-// control listener, under a certificate of this cell's control pool.
+// SetCellAccount, GetCellAccount, ListCellAccounts and ResolveFenceActor run
+// only on the control listener, under a certificate of this cell's control pool.
 // A directory request bound to a writer epoch names it in its writer_epoch
 // field. A watch session needs a direct TLS client certificate and binds no
 // writer epoch. The lifecycle actions require a named principal.
@@ -44,6 +44,7 @@ service Cell {
   rpc SetCellAccount(SetCellAccountRequest) returns (SetCellAccountReply);
   rpc GetCellAccount(GetCellAccountRequest) returns (GetCellAccountReply);
   rpc ListCellAccounts(ListCellAccountsRequest) returns (ListCellAccountsReply);
+  rpc ResolveFenceActor(ResolveFenceActorRequest) returns (ResolveFenceActorReply);
   rpc WatchSession(stream WatchSessionRequest) returns (stream WatchSessionReply);
   rpc Heads(HeadsRequest) returns (HeadsReply);
   rpc SealsAfter(SealsAfterRequest) returns (SealsAfterReply);

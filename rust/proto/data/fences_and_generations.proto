@@ -109,6 +109,8 @@ message Enrollment {
 message ListFenceEnrollmentsReply {
   repeated Enrollment enrollments = 1;
   optional bytes next = 2;
+  // The authenticated caller's 32-byte stable fence actor digest, whose lineage was listed.
+  bytes fence_actor = 3;
 }
 
 message SwapFenceLineageRequest {
@@ -134,6 +136,19 @@ message SwapFenceLineageReply {
   // The lineage's fence namespace, derived from the actor and the lineage name.
   // Use it as FenceId.namespace and ReadFencesRequest.namespace.
   bytes namespace = 4;
+  // The 32-byte stable fence actor digest that owns the lineage: the authenticated caller's on the data listener, the
+  // operator-named one on the control listener. It is the value an operator's forced swap names in
+  // SwapFenceLineageRequest.namespace and that admin rebuild_fence_registers names as its actor.
+  bytes fence_actor = 5;
+}
+
+// ReadFenceActor names nothing: the actor is always the authenticated caller's own.
+message ReadFenceActorRequest {}
+
+message ReadFenceActorReply {
+  // The caller's 32-byte stable fence actor digest in this Cell, the same digest its lineage swaps, enrollment
+  // listings and fence-writing submits use. Reading it grants no authority.
+  bytes fence_actor = 1;
 }
 
 // The selected mutation arm adds to the deciding owner's counter range.

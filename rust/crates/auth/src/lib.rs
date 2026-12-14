@@ -740,6 +740,15 @@ pub fn fence_actor_digest(actor: Option<rtdb_domain::tenant::TenantSelector>) ->
     Ok(rtdb_trust::actor::digest(rtdb_trust::actor::Purpose::FenceActor, &actor))
 }
 
+/// The stable actor that `selector` names in `realm`, exactly as [`Principal::stable_actor`] derives it for a principal
+/// proving that identity there; none when the selector is malformed or belongs to another realm (a Local account of
+/// another realm, a capability key of another cell). Naming a selector proves nothing: the result only feeds reads.
+pub fn named_stable_actor(
+    realm: &rtdb_domain::names::CellName, selector: &rtdb_domain::tenant::TenantSelector,
+) -> Option<rtdb_domain::tenant::TenantSelector> {
+    rtdb_domain::tenant::TenantSelector::from_member(realm, selector.member_in(realm)?)
+}
+
 /// Refuses a client admission tag on a write whose admitting authority has no ordered position to record with it.
 pub fn unrecorded_write_admission() -> Anomaly {
     rtdb_trust::trust_roots::unavailable()
@@ -1577,6 +1586,23 @@ mod tests {
         assert_eq!(principal.authorize_whole("absent", Right::Read).unwrap_err().code, crate::errors::DATABASE_NOT_GRANTED);
     }
 
+    #[test]
+    fn an_operator_named_actor_resolves_only_inside_its_own_realm() {
+        use rtdb_domain::tenant::TenantSelector;
+
+        let cell = CellName::try_from("cell".to_owned()).unwrap();
+        let other = CellName::try_from("other".to_owned()).unwrap();
+        let key = TenantSelector::CapabilityKey { cell: cell.clone(), key_digest: [7; 32] };
+        assert_eq!(named_stable_actor(&cell, &key), Some(key.clone()));
+        assert_eq!(named_stable_actor(&other, &key), None);
+        assert_eq!(named_stable_actor(&cell, &TenantSelector::Local { realm: other.clone(), subject: "alice".into() }), None);
+        let oidc = TenantSelector::Oidc { issuer: "https://issuer.example".into(), subject: "svc".into() };
+        assert_eq!(named_stable_actor(&cell, &oidc), Some(oidc.clone()));
+        assert_eq!(named_stable_actor(&cell, &TenantSelector::Oidc { issuer: "issuer".into(), subject: "svc".into() }), None);
+        assert_eq!(fence_actor_digest(None).unwrap_err().code, errors::NO_STABLE_ACTOR);
+        assert_ne!(fence_actor_digest(Some(key)).unwrap(), fence_actor_digest(Some(oidc)).unwrap());
+    }
+
     #[tokio::test]
     async fn a_service_keeps_one_fence_actor_across_its_grants_and_key_rotation() {
         use rtdb_trust::capability::{Delegation, PoolCeiling, RootRef};
@@ -1634,6 +1660,9 @@ mod tests {
         let other_cell = CellName::try_from("other".to_owned()).unwrap();
         assert!(ledger.fence_actor(&other_cell).is_err(), "a chain of one cell names no fence actor in another");
         assert_ne!(actor, ledger.receipt_namespace().into_bytes(), "the fence actor is not the receipt namespace");
+        let named = rtdb_domain::tenant::TenantSelector::CapabilityKey { cell: cell.clone(), key_digest: first_delegated };
+        assert_eq!(fence_actor_digest(named_stable_actor(&cell, &named)).unwrap(), actor,
+            "an operator naming the service's first-delegated key resolves the actor its own calls use");
 
         let alice = verified_user("alice", BTreeMap::new()).await;
         assert_eq!(alice.fence_actor(&cell).unwrap(), rtdb_trust::actor::digest(rtdb_trust::actor::Purpose::FenceActor,

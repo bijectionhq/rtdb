@@ -2590,3 +2590,17 @@ async fn pool_head_replay_delivers_the_changes_before_a_gap_as_more_then_refuses
         interval: Some(proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"a\x80")) }),
     })));
 }
+
+#[tokio::test]
+async fn a_bound_principal_reports_the_fence_actor_its_lineages_are_keyed_by() {
+    let fixture = Fixture::new();
+    let bound = fixture.heads.clone().bind(reader(&["orders"]).await, None);
+    let realm = rtdb_domain::names::CellName::try_from(fixture.heads.access.cell().to_owned()).unwrap();
+    let actor = bound.fence_actor().unwrap();
+    let own = rtdb_domain::tenant::TenantSelector::Local { realm: realm.clone(), subject: "reader".into() };
+    assert_eq!(actor.digest(), rtdb_auth::fence_actor_digest(Some(own.clone())).unwrap());
+    assert_eq!(actor.digest(), rtdb_auth::fence_actor_digest(rtdb_auth::named_stable_actor(&realm, &own)).unwrap(),
+        "the operator read of the same identity resolves the same digest");
+    let lineage = rtdb_typed::fence::FenceLineageName::new("installation-a").unwrap();
+    assert_eq!(bound.fence_namespace(&lineage).unwrap(), rtdb_typed::fence::FenceNamespace::of_lineage(actor, &lineage));
+}

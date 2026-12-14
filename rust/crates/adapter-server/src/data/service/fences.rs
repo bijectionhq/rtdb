@@ -3,7 +3,7 @@
 use bytes::Bytes;
 use rtdb_adapter_api::typed::fences::state_to_wire;
 use rtdb_cell_records::fences::{FenceEnrollment, FenceEnrollmentStatus};
-use rtdb_typed::fence::{FenceIncarnation, FenceKey, FenceNamespace, FenceRange, FenceRegister, FenceUpper};
+use rtdb_typed::fence::{FenceActor, FenceIncarnation, FenceKey, FenceNamespace, FenceRange, FenceRegister, FenceUpper};
 use rtdb_value::coord::{DatabaseId, TimedCut};
 
 use super::*;
@@ -23,6 +23,7 @@ impl DataService {
         let lineage = crate::protocol::fences::lineage_name(&body.lineage)?;
         let proposal = crate::protocol::fences::proposal(&body)?;
         let heads = self.heads(&admitted, None)?;
+        let actor = heads.fence_actor().map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
         let namespace = heads.fence_namespace(&lineage).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
         let refused = |why| refusal(Verb::SwapFenceLineage, why, "Fence lineage swap refused");
         let name = run(&admitted, heads.fence_ledger_name(proposal.next.ledger), RefusalEffect::NotApplied)
@@ -41,7 +42,18 @@ impl DataService {
         let effect = relay_effect(Verb::SwapFenceLineage);
         let swap = run(&admitted, heads.swap_fence_lineage(&lineage, &proposal, call.database().placed()), effect)
             .await?.map_err(|error| crate::protocol::status::status_from_verb_anomaly(Verb::SwapFenceLineage, error, true))?;
-        Ok(Response::new(crate::protocol::fences::reply(namespace, swap)))
+        Ok(Response::new(crate::protocol::fences::reply(actor, namespace, swap)))
+    }
+
+    /// The caller's own stable fence actor digest in this node's cell. The request names nothing, so the digest is
+    /// always the authenticated principal's, and reading it grants no authority.
+    pub(super) async fn read_fence_actor(
+        &self, request: Request<proto::ReadFenceActorRequest>,
+    ) -> Result<Response<proto::ReadFenceActorReply>, Status> {
+        let UnaryRequest { admitted, .. } = self.unary_request(request, UnaryBudget::Uncharged)?;
+        let actor = self.heads(&admitted, None)?.fence_actor()
+            .map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
+        Ok(Response::new(proto::ReadFenceActorReply { fence_actor: crate::protocol::fences::actor_to_wire(actor) }))
     }
 
     pub(super) async fn list_fence_enrollments(
@@ -55,10 +67,11 @@ impl DataService {
             return Err(invalid_request_status("An enrollment page limit must be from 1 to 256"));
         }
         self.unary_directory(Verb::ListFenceEnrollments, request, None, move |heads, _, admitted| async move {
+            let actor = heads.fence_actor().map_err(pre)?;
             let entries = heads.fence_enrollments(&lineage, after, limit + 1).await.map_err(pre)?;
             let now = rtdb_value::timestamp::Timestamp(self.0.wall.now().as_micros());
             admitted.principal().revalidate(now).await.map_err(pre)?;
-            Ok(enrollment_page(entries, limit))
+            Ok(enrollment_page(entries, limit, actor))
         }).await
     }
 
@@ -108,7 +121,7 @@ fn enrollment_cursor(wire: &[u8]) -> Result<FenceEnrollment, Status> {
     })
 }
 
-fn enrollment_page(mut entries: Vec<FenceEnrollmentStatus>, limit: usize) -> proto::ListFenceEnrollmentsReply {
+fn enrollment_page(mut entries: Vec<FenceEnrollmentStatus>, limit: usize, actor: FenceActor) -> proto::ListFenceEnrollmentsReply {
     let has_more = entries.len() > limit;
     entries.truncate(limit);
     let next = entries.last().filter(|_| has_more).map(|last| {
@@ -125,6 +138,7 @@ fn enrollment_page(mut entries: Vec<FenceEnrollmentStatus>, limit: usize) -> pro
             disposed: status.disposed,
         }).collect(),
         next,
+        fence_actor: crate::protocol::fences::actor_to_wire(actor),
     }
 }
 
@@ -184,11 +198,12 @@ mod tests {
         let listed = enrollment_page(vec![
             FenceEnrollmentStatus { enrollment: first, name: Some("first".into()), disposed: true },
             FenceEnrollmentStatus { enrollment: second, name: None, disposed: false },
-        ], 1);
+        ], 1, FenceActor::new([6; 32]));
         assert_eq!(enrollment_cursor(listed.next.as_deref().unwrap()).unwrap(), first);
         assert_eq!(listed.enrollments.len(), 1);
         assert_eq!(listed.enrollments[0].name.as_deref(), Some("first"));
         assert!(listed.enrollments[0].disposed);
+        assert_eq!(listed.fence_actor.as_ref(), &[6; 32], "the listing names the actor whose lineage it lists");
         assert!(enrollment_cursor(&[0; 31]).is_err());
     }
 

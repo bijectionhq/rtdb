@@ -165,7 +165,7 @@ impl AdmittedRoutes for DataService {
             | data_paths::WATCH_INDEX_COVERAGE | data_paths::LOOKUP_REACTION_LANE | data_paths::LOOKUP_REACTION_LAYOUT => Some(Route::Read),
             data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES | data_paths::REACTION_DEBT
             | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS
-            | data_paths::CAPABILITIES | data_paths::LIST_FENCE_ENROLLMENTS => Some(Route::Ordinary),
+            | data_paths::CAPABILITIES | data_paths::LIST_FENCE_ENROLLMENTS | data_paths::READ_FENCE_ACTOR => Some(Route::Ordinary),
             data_paths::CHANGES => Some(Route::OwnerChanges),
             data_paths::SEALED_CHANGES => Some(Route::OwnerSealedChanges),
             _ => None,
@@ -1519,6 +1519,7 @@ impl DataService {
             data_paths::READ_GLOBAL_GENERATIONS => unary_route!(service, request, read_global_generations, proto::ReadGlobalGenerationsRequest, proto::ReadGlobalGenerationsReply),
             data_paths::LIST_FENCE_ENROLLMENTS => unary_route!(service, request, list_fence_enrollments, proto::ListFenceEnrollmentsRequest, proto::ListFenceEnrollmentsReply),
             data_paths::SWAP_FENCE_LINEAGE => unary_route!(service, request, swap_fence_lineage, proto::SwapFenceLineageRequest, proto::SwapFenceLineageReply),
+            data_paths::READ_FENCE_ACTOR => unary_route!(service, request, read_fence_actor, proto::ReadFenceActorRequest, proto::ReadFenceActorReply),
             data_paths::PLACE_CENSUS => unary_route!(service, request, place_census, proto::PlaceCensusRequest, proto::PlaceCensusReply),
             data_paths::SEALED_READ => {
                 unary_route!(service, request, sealed_read, proto::SealedReadRequest, proto::SealedReadReply, ReadCodec::default())

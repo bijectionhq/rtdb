@@ -7,7 +7,8 @@
       "require": {
         "the fence actor is the fence-purpose digest of the proved stable selector in the realm": "pub fn fence_actor_digest\\(actor: Option<rtdb_domain::tenant::TenantSelector>\\) -> Result<rtdb_value::hash::Digest> \\{\\s*let actor = actor\\s*\\.ok_or_else\\([^;]*NO_STABLE_ACTOR[^;]*;\\s*Ok\\(rtdb_trust::actor::digest\\(rtdb_trust::actor::Purpose::FenceActor, &actor\\)\\)",
         "a principal's fence actor is the shared digest of its own stable actor": "pub fn fence_actor\\(&self, realm: &rtdb_domain::names::CellName\\) -> Result<rtdb_value::hash::Digest> \\{\\s*fence_actor_digest\\(self\\.stable_actor\\(realm\\)\\)\\s*\\}",
-        "capability provenance and fence lineages share one stable-actor derivation": "pub fn capability_actor\\(&self\\) -> Option<rtdb_domain::tenant::TenantSelector> \\{\\s*self\\.stable_actor\\(self\\.capability\\(\\)\\?\\.cell\\(\\)\\)\\s*\\}[\\s\\S]*?pub fn stable_actor\\(&self, realm: &rtdb_domain::names::CellName\\) -> Option<rtdb_domain::tenant::TenantSelector> \\{\\s*rtdb_domain::tenant::TenantSelector::from_member\\(realm, self\\.tenant_member\\(\\)\\?\\)\\s*\\}"
+        "capability provenance and fence lineages share one stable-actor derivation": "pub fn capability_actor\\(&self\\) -> Option<rtdb_domain::tenant::TenantSelector> \\{\\s*self\\.stable_actor\\(self\\.capability\\(\\)\\?\\.cell\\(\\)\\)\\s*\\}[\\s\\S]*?pub fn stable_actor\\(&self, realm: &rtdb_domain::names::CellName\\) -> Option<rtdb_domain::tenant::TenantSelector> \\{\\s*rtdb_domain::tenant::TenantSelector::from_member\\(realm, self\\.tenant_member\\(\\)\\?\\)\\s*\\}",
+        "an operator-named actor is a valid member of the operator's own realm": "pub fn named_stable_actor\\(\\s*realm: &rtdb_domain::names::CellName, selector: &rtdb_domain::tenant::TenantSelector,\\s*\\) -> Option<rtdb_domain::tenant::TenantSelector> \\{\\s*rtdb_domain::tenant::TenantSelector::from_member\\(realm, selector\\.member_in\\(realm\\)\\?\\)\\s*\\}"
       }
     },
     {
@@ -24,7 +25,8 @@
       ],
       "require": {
         "node heads derive the fence actor from the principal in the node's own cell": "pub fn fence_actor\\(&self, principal: &Principal\\) -> Result<rtdb_typed::fence::FenceActor> \\{\\s*let realm = rtdb_domain::names::CellName::try_from\\(self\\.access\\.cell\\(\\)\\.to_owned\\(\\)\\)\\?;\\s*principal\\.fence_actor\\(&realm\\)\\.map\\(rtdb_typed::fence::FenceActor::new\\)",
-        "every bound lineage swap and enrollment listing keys its lineage by the stable fence actor": "FenceNamespace::of_lineage\\(self\\.heads\\.fence_actor\\(&self\\.principal\\)\\?, lineage\\)[\\s\\S]*?swap_fence_lineage\\(self\\.fence_namespace\\(lineage\\)\\?, proposal, database\\)[\\s\\S]*?fence_enrollments\\(self\\.fence_namespace\\(lineage\\)\\?, after, limit\\)"
+        "every bound lineage swap and enrollment listing keys its lineage by the stable fence actor": "FenceNamespace::of_lineage\\(self\\.heads\\.fence_actor\\(&self\\.principal\\)\\?, lineage\\)[\\s\\S]*?swap_fence_lineage\\(self\\.fence_namespace\\(lineage\\)\\?, proposal, database\\)[\\s\\S]*?fence_enrollments\\(self\\.fence_namespace\\(lineage\\)\\?, after, limit\\)",
+        "a bound principal's reported fence actor is the node's derivation for that principal": "pub fn fence_actor\\(&self\\) -> Result<rtdb_typed::fence::FenceActor> \\{\\s*self\\.heads\\.fence_actor\\(&self\\.principal\\)\\s*\\}"
       }
     },
     {
@@ -99,6 +101,34 @@
       ],
       "forbid": {
         "no fence lineage is keyed by a receipt principal or grant-scoped namespace": "submit_principal|receipt_namespace\\(\\)|fence_namespace\\(\\s*\\*?\\s*(?:adapter\\.)?principal\\b|of_lineage\\(\\s*(?:\\*\\s*)?principal\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/admin/cell_operator.rs"
+      ],
+      "require": {
+        "the operator fence actor read resolves a named identity in the control plane's own cell through the shared derivation": "let realm = rtdb_domain::names::CellName::try_from\\(plane\\.desk\\(\\)\\.cell\\(\\)\\.as_str\\(\\)\\.to_owned\\(\\)\\)\\.map_err\\(not_applied\\)\\?;\\s*resolve_fence_actor\\(&realm, body\\)[\\s\\S]*?let actor = rtdb_auth::fence_actor_digest\\(rtdb_auth::named_stable_actor\\(realm, &selector\\)\\)\\.map_err\\(not_applied\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service/fences.rs"
+      ],
+      "require": {
+        "swap and enrollment replies report the authenticated actor that keys their lineage": "let actor = heads\\.fence_actor\\(\\)\\.map_err\\([^;]*;\\s*let namespace = heads\\.fence_namespace\\(&lineage\\)[\\s\\S]*?fences::reply\\(actor, namespace, swap\\)[\\s\\S]*?let actor = heads\\.fence_actor\\(\\)\\.map_err\\(pre\\)\\?;[\\s\\S]*?Ok\\(enrollment_page\\(entries, limit, actor\\)\\)",
+        "the caller's fence actor read reports its own authenticated actor": "async fn read_fence_actor\\([\\s\\S]*?let actor = self\\.heads\\(&admitted, None\\)\\?\\.fence_actor\\(\\)\\s*\\.map_err\\([^;]*;\\s*Ok\\(Response::new\\(proto::ReadFenceActorReply \\{ fence_actor: crate::protocol::fences::actor_to_wire\\(actor\\) \\}\\)\\)"
+      },
+      "forbid": {
+        "the data listener never builds a fence actor from request bytes": "FenceActor::new\\((?!\\[)"
+      }
+    },
+    {
+      "paths": [
+        "rust/proto/data/fences_and_generations.proto"
+      ],
+      "require": {
+        "the caller's fence actor read names nothing": "message ReadFenceActorRequest \\{\\}"
       }
     },
     {

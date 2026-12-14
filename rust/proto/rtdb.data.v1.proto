@@ -32,6 +32,9 @@ import public "data/types.proto";
 //     Handoff, EraseStatus, ReadRecoveryCertificate, RetainedFootprint, RestorableFloors, LogicalCensus
 //                                       unary: the same-named Request -> Reply
 //   /rtdb.data.v1.Data/Capabilities     unary: Empty -> Capabilities
+//   /rtdb.data.v1.Data/ReadFenceActor   unary: the caller's own stable fence actor
+//                                       digest in this Cell, or the
+//                                       rtdb.auth/no-stable-actor refusal
 // Cell lifecycle, head inspection, the watch session and the pool feed live in
 // rtdb.cell.v1.Cell.
 //
@@ -81,6 +84,7 @@ service Data {
   rpc SubscribeGlobalChanges(SubscribeGlobalChangesRequest) returns (stream GlobalChangesPage);
   rpc ListFenceEnrollments(ListFenceEnrollmentsRequest) returns (ListFenceEnrollmentsReply);
   rpc SwapFenceLineage(SwapFenceLineageRequest) returns (SwapFenceLineageReply);
+  rpc ReadFenceActor(ReadFenceActorRequest) returns (ReadFenceActorReply);
   rpc Read(ReadRequest) returns (stream ReadReply);
   rpc ReadIndex(ReadIndexRequest) returns (ReadIndexReply);
   rpc FamilyRelayCapabilities(Empty) returns (.rtdb.data.v1.Capabilities);

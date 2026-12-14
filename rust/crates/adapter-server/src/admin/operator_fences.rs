@@ -21,11 +21,12 @@ impl OperatorFences {
     async fn swap(&self, request: Request<proto::SwapFenceLineageRequest>) -> Result<Response<proto::SwapFenceLineageReply>, Status> {
         let plane = self.0.as_ref().ok_or_else(|| unsupported_status("SwapFenceLineage", "This listener hosts no control plane"))?;
         let request = request.into_inner();
+        let actor = fences::operator_actor(&request)?;
         let namespace = fences::operator_namespace(&request)?;
         let proposal = fences::proposal(&request)?;
         let swap = plane.force_swap_fence_lineage(namespace, &proposal).await
             .map_err(|error| status_from_verb_anomaly(Verb::SwapFenceLineage, error, true))?;
-        Ok(Response::new(fences::reply(namespace, swap)))
+        Ok(Response::new(fences::reply(actor, namespace, swap)))
     }
 
     fn dispatch(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {

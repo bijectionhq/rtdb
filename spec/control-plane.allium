@@ -111,7 +111,12 @@
 -- An ordinary lineage swap is bound to the authenticated actor's named lineage and the proposed ledger's in-cell write authority.
 -- An operator names the fence actor digest and the lineage name and forces a non-dominant swap only on the control listener for that cell.
 -- A swap, forced or not, reads and changes only the lineage it names, and the lineages of the same actor under other names are unchanged.
--- A swap reply carries the lineage namespace for fence ids and fence reads.
+-- A swap reply carries the lineage namespace for fence ids and fence reads, and the fence actor digest that owns the lineage.
+-- An enrollment listing carries the authenticated caller's fence actor digest beside its page.
+-- An authenticated caller can read its own fence actor digest with a request that names nothing, and a caller without a stable actor is refused no-stable-actor.
+-- The cell operator can read the fence actor digest of one named identity on the control listener for that cell, and an identity that is no member of that cell is refused no-stable-actor.
+-- Every reported fence actor digest comes from the one shared derivation over a stable actor, the operator read included, and no data-plane request field supplies one.
+-- Reading a fence actor digest grants no authority: only the operator's forced swap and register rebuild accept a named digest, and only on the control listener.
 -- The first lineage becomes visible only after a separate installation record is settled, and loss of its lineage object never authorizes fresh installation.
 -- A successful swap returns the entire register content for the winning ledger to stamp before it acts.
 -- Every successful non-idempotent swap advances generation once and retains the sealed ledger identities and any applicable sealed-prefix floor.

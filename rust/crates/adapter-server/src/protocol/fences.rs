@@ -34,20 +34,29 @@ pub fn operator_namespace(request: &proto::SwapFenceLineageRequest) -> Result<Fe
     Ok(FenceNamespace::of_lineage(operator_actor(request)?, &lineage_name(&request.lineage)?))
 }
 
-pub fn reply(namespace: FenceNamespace, swap: FenceLineageSwap) -> proto::SwapFenceLineageReply {
+/// The 32-byte wire form of a stable fence actor digest.
+pub fn actor_to_wire(actor: FenceActor) -> bytes::Bytes {
+    bytes::Bytes::copy_from_slice(&actor.digest())
+}
+
+/// A swap's reply: its outcome, the lineage namespace, and the stable fence actor that owns that lineage.
+pub fn reply(actor: FenceActor, namespace: FenceNamespace, swap: FenceLineageSwap) -> proto::SwapFenceLineageReply {
     use proto::swap_fence_lineage_reply::Outcome;
 
     let namespace = bytes::Bytes::copy_from_slice(&namespace.0);
+    let fence_actor = actor_to_wire(actor);
     match swap {
         FenceLineageSwap::Swapped(stamp) => proto::SwapFenceLineageReply {
             outcome: Some(Outcome::Swapped(stamp.issuer().generation.get())),
             stamp: Some(fences::stamp_to_wire(&stamp, true)),
             namespace,
+            fence_actor,
         },
         FenceLineageSwap::Current(issuer) => proto::SwapFenceLineageReply {
             outcome: Some(Outcome::Current(fences::issuer_to_wire(issuer))),
             stamp: None,
             namespace,
+            fence_actor,
         },
     }
 }
@@ -75,12 +84,28 @@ mod tests {
     }
 
     #[test]
-    fn a_swap_reply_carries_the_lineage_namespace_for_claims_and_reads() {
-        let namespace = FenceNamespace([4; 32]);
+    fn a_swap_reply_carries_the_lineage_namespace_and_its_fence_actor() {
+        let actor = FenceActor::new([3; 32]);
+        let namespace = FenceNamespace::of_lineage(actor, &FenceLineageName::new("installation-a").unwrap());
         let issuer = rtdb_typed::fence::FenceIssuer {
             store_epoch: 0, generation: std::num::NonZeroU64::MIN,
             lineage: rtdb_typed::fence::FenceLineage::first(rtdb_value::coord::DatabaseId([1; 16])),
         };
-        assert_eq!(reply(namespace, FenceLineageSwap::Current(issuer)).namespace.as_ref(), &[4; 32]);
+        let reply = reply(actor, namespace, FenceLineageSwap::Current(issuer));
+        assert_eq!(reply.namespace.as_ref(), &namespace.0);
+        assert_eq!(reply.fence_actor.as_ref(), &[3; 32]);
+    }
+
+    #[test]
+    fn a_forced_swap_reports_the_operator_named_actor_and_its_lineage() {
+        let request = proto::SwapFenceLineageRequest {
+            force: true, namespace: Some(vec![9; 32].into()), lineage: "installation-a".into(), ..Default::default()
+        };
+        let actor = operator_actor(&request).unwrap();
+        assert_eq!(actor, FenceActor::new([9; 32]));
+        assert_eq!(operator_namespace(&request).unwrap(),
+            FenceNamespace::of_lineage(actor, &FenceLineageName::new("installation-a").unwrap()));
+        assert!(operator_actor(&proto::SwapFenceLineageRequest { force: false, ..request.clone() }).is_err());
+        assert!(operator_actor(&proto::SwapFenceLineageRequest { namespace: Some(vec![9; 31].into()), ..request }).is_err());
     }
 }

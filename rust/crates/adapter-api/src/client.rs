@@ -38,6 +38,7 @@ pub mod data_paths {
     pub const READ_GLOBAL_GENERATIONS: &str = "/rtdb.data.v1.Data/ReadGlobalGenerations";
     pub const LIST_FENCE_ENROLLMENTS: &str = "/rtdb.data.v1.Data/ListFenceEnrollments";
     pub const SWAP_FENCE_LINEAGE: &str = "/rtdb.data.v1.Data/SwapFenceLineage";
+    pub const READ_FENCE_ACTOR: &str = "/rtdb.data.v1.Data/ReadFenceActor";
     pub const SUBMIT: &str = "/rtdb.data.v1.Data/Submit";
     pub const ADMIT_PUBLICATION_PART: &str = "/rtdb.data.v1.Data/AdmitPublicationPart";
     pub const PUBLISH: &str = "/rtdb.data.v1.Data/Publish";
@@ -78,6 +79,7 @@ pub mod cell_paths {
     pub const GRANT_ROOTS: &str = "/rtdb.cell.v1.Cell/GrantRoots";
     pub const SET_CELL_ACCOUNT: &str = "/rtdb.cell.v1.Cell/SetCellAccount";
     pub const GET_CELL_ACCOUNT: &str = "/rtdb.cell.v1.Cell/GetCellAccount";
+    pub const RESOLVE_FENCE_ACTOR: &str = "/rtdb.cell.v1.Cell/ResolveFenceActor";
     pub const LIST_CELL_ACCOUNTS: &str = "/rtdb.cell.v1.Cell/ListCellAccounts";
     pub const ROTATE_GRANT_ROOT: &str = "/rtdb.cell.v1.Cell/RotateGrantRoot";
     pub const FEED_POSITION: &str = "/rtdb.cell.v1.Cell/FeedPosition";
@@ -249,6 +251,10 @@ where
     unary!(read_global_generations, data_paths::READ_GLOBAL_GENERATIONS, data::ReadGlobalGenerationsRequest, data::ReadGlobalGenerationsReply);
     unary!(list_fence_enrollments, data_paths::LIST_FENCE_ENROLLMENTS, data::ListFenceEnrollmentsRequest, data::ListFenceEnrollmentsReply);
     unary!(swap_fence_lineage, data_paths::SWAP_FENCE_LINEAGE, data::SwapFenceLineageRequest, data::SwapFenceLineageReply);
+    unary!(
+        /// The caller's own stable fence actor digest in this Cell.
+        read_fence_actor, data_paths::READ_FENCE_ACTOR, data::ReadFenceActorRequest, data::ReadFenceActorReply
+    );
     unary!(sealed_changes, data_paths::SEALED_CHANGES, data::SealedChangesRequest, data::SealedChangesReply);
     unary!(
         /// Typed queries at an exact cut of a terminally sealed database, a split's sealed parent included, within its hold.
@@ -313,6 +319,10 @@ where
     unary!(grant_roots, cell_paths::GRANT_ROOTS, cell::GrantRootsRequest, cell::GrantRootsReply);
     unary!(set_cell_account, cell_paths::SET_CELL_ACCOUNT, cell::SetCellAccountRequest, cell::SetCellAccountReply);
     unary!(get_cell_account, cell_paths::GET_CELL_ACCOUNT, cell::GetCellAccountRequest, cell::GetCellAccountReply);
+    unary!(
+        /// The stable fence actor digest of one identity in this Cell, on the control listener only.
+        resolve_fence_actor, cell_paths::RESOLVE_FENCE_ACTOR, cell::ResolveFenceActorRequest, cell::ResolveFenceActorReply
+    );
     unary!(list_cell_accounts, cell_paths::LIST_CELL_ACCOUNTS, cell::ListCellAccountsRequest, cell::ListCellAccountsReply);
     unary!(rotate_grant_root, cell_paths::ROTATE_GRANT_ROOT, cell::RotateGrantRootRequest, cell::RotateGrantRootReply);
     unary!(feed_position, cell_paths::FEED_POSITION, cell::FeedPositionRequest, cell::FeedPositionReply);
@@ -456,6 +466,7 @@ mod tests {
         client.raise_floor(data::RaiseFloorRequest::default()).await.unwrap_err();
         client.logical_census(data::LogicalCensusRequest::default()).await.unwrap_err();
         client.capabilities(data::Empty::default()).await.unwrap_err();
+        client.read_fence_actor(data::ReadFenceActorRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
             data_paths::CHANGES, data_paths::READ, data_paths::SUBMIT, data_paths::ADMIT_PUBLICATION_PART, data_paths::PUBLISH, data_paths::PUBLISH_PAGES, data_paths::ABANDON,
             data_paths::SEALED_CHANGES, data_paths::SEALED_READ,
@@ -463,7 +474,7 @@ mod tests {
             data_paths::ERASE_STATUS, data_paths::READ_RECOVERY_CERTIFICATE,
             data_paths::READ_INDEX, data_paths::PLACE, data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR,
             data_paths::RAISE_FLOOR,
-            data_paths::LOGICAL_CENSUS, data_paths::CAPABILITIES,
+            data_paths::LOGICAL_CENSUS, data_paths::CAPABILITIES, data_paths::READ_FENCE_ACTOR,
         ]);
     }
 
@@ -507,6 +518,7 @@ mod tests {
         client.read_surviving_recovery_certificate(cell::ReadSurvivingRecoveryCertificateRequest::default()).await.unwrap_err();
         client.fence_region_loss(cell::FenceRegionLossRequest::default()).await.unwrap_err();
         client.import_region_loss(cell::RegionRecoveryImportRequest::default()).await.unwrap_err();
+        client.resolve_fence_actor(cell::ResolveFenceActorRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
             cell_paths::WATCH_SESSION, cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN,
             cell_paths::FORK_FILTER_OPENING, cell_paths::GRANT_ROOTS, cell_paths::SET_CELL_ACCOUNT,
@@ -517,7 +529,7 @@ mod tests {
             cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH, cell_paths::RESTORE,
             cell_paths::SEAL_TERMINAL, cell_paths::SUSPEND, cell_paths::READ_SUSPENSION, cell_paths::RESUME,
             cell_paths::READ_CELL_RECOVERY, cell_paths::READ_SURVIVING_RECOVERY_CERTIFICATE,
-            cell_paths::FENCE_REGION_LOSS, cell_paths::IMPORT_REGION_LOSS,
+            cell_paths::FENCE_REGION_LOSS, cell_paths::IMPORT_REGION_LOSS, cell_paths::RESOLVE_FENCE_ACTOR,
         ]);
     }
 

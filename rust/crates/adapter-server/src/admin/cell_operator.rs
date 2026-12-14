@@ -77,6 +77,15 @@ impl CellOperatorService {
         })
     }
 
+    /// The stable fence actor digest of one operator-named identity in this cell, by the same derivation that identity's
+    /// own authenticated calls use. It grants nothing: a forced swap or rebuild still names the digest explicitly.
+    async fn resolve_fence_actor(&self, body: proto::ResolveFenceActorRequest) -> Result<proto::ResolveFenceActorReply, Status> {
+        let (plane, _) = self.accounts.as_ref()
+            .ok_or_else(|| unsupported_status("ResolveFenceActor", "This listener hosts no control plane"))?;
+        let realm = rtdb_domain::names::CellName::try_from(plane.desk().cell().as_str().to_owned()).map_err(not_applied)?;
+        resolve_fence_actor(&realm, body)
+    }
+
     async fn read_recovery(&self, body: proto::ReadCellRecoveryRequest) -> Result<proto::ReadCellRecoveryReply, Status> {
         if body.source_cell.is_empty() { return Err(invalid_request_status("A source Cell is required")); }
         let port = self.recovery.service().map_err(not_applied)?;
@@ -160,6 +169,51 @@ mod tests {
             assert_eq!(refusal.code(), tonic::Code::Unavailable);
         }
     }
+
+    #[tokio::test]
+    async fn a_fence_actor_read_needs_the_control_plane() {
+        let service = CellOperatorService { accounts: None, recovery: OperatorRecovery::Disabled };
+        let refused = service.resolve_fence_actor(proto::ResolveFenceActorRequest::default()).await.unwrap_err();
+        assert_eq!(refused.code(), tonic::Code::Unimplemented);
+    }
+
+    #[test]
+    fn the_operator_fence_actor_read_resolves_the_digest_a_capability_holder_derives_for_itself() {
+        use proto::identity_selector::{CapabilityKey, Identity};
+        use rtdb_domain::{names::CellName, tenant::TenantSelector};
+
+        let cell = CellName::try_from("cell".to_owned()).unwrap();
+        let named = |cell: &str, key_digest: Vec<u8>| proto::ResolveFenceActorRequest {
+            identity: Some(proto::IdentitySelector {
+                identity: Some(Identity::CapabilityKey(CapabilityKey { cell: cell.into(), key_digest: key_digest.into() })),
+            }),
+        };
+        let resolved = resolve_fence_actor(&cell, named("cell", vec![7; 32])).unwrap();
+        let derived = rtdb_auth::fence_actor_digest(Some(TenantSelector::CapabilityKey { cell: cell.clone(), key_digest: [7; 32] }))
+            .unwrap();
+        assert_eq!(resolved.fence_actor.as_ref(), &derived);
+        assert_ne!(resolve_fence_actor(&cell, named("cell", vec![8; 32])).unwrap().fence_actor, resolved.fence_actor);
+
+        let elsewhere = resolve_fence_actor(&cell, named("other", vec![7; 32])).unwrap_err();
+        assert_eq!(elsewhere.code(), tonic::Code::PermissionDenied, "another cell's key has no stable actor here");
+        assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&elsewhere).unwrap().kind, rtdb_auth::errors::NO_STABLE_ACTOR.kind);
+        assert!(resolve_fence_actor(&cell, named("cell", vec![7; 31])).is_err(), "a key digest is 32 bytes");
+        assert_eq!(resolve_fence_actor(&cell, proto::ResolveFenceActorRequest::default()).unwrap_err().code(),
+            tonic::Code::InvalidArgument);
+    }
+}
+
+/// Decodes the named identity and resolves its fence actor in `realm`: a malformed selector is refused with its typed
+/// selector code, and one that is no member of `realm` with `rtdb.auth/no-stable-actor`.
+fn resolve_fence_actor(
+    realm: &rtdb_domain::names::CellName, body: proto::ResolveFenceActorRequest,
+) -> Result<proto::ResolveFenceActorReply, Status> {
+    let identity = body.identity.ok_or_else(|| invalid_request_status("A fence actor read names one identity"))?;
+    let selector = crate::protocol::decode::cell::identity_selector(identity).map_err(not_applied)?;
+    let actor = rtdb_auth::fence_actor_digest(rtdb_auth::named_stable_actor(realm, &selector)).map_err(not_applied)?;
+    Ok(proto::ResolveFenceActorReply {
+        fence_actor: crate::protocol::fences::actor_to_wire(rtdb_typed::fence::FenceActor::new(actor)),
+    })
 }
 
 fn required<T>(field: Option<&T>) -> Result<&T, Status> {
@@ -218,6 +272,13 @@ impl CellOperatorService {
                 let service = self.clone();
                 streaming_route!(unary, request, move |request: Request<proto::ListCellAccountsRequest>| async move {
                     service.list(request.into_inner()).await.map(Response::new)
+                }, ProstCodec::default(), Some(1024), Some(crate::cell::service::MAX_MESSAGE_BYTES))
+            },
+            cell_paths::RESOLVE_FENCE_ACTOR =>
+                {
+                let service = self.clone();
+                streaming_route!(unary, request, move |request: Request<proto::ResolveFenceActorRequest>| async move {
+                    service.resolve_fence_actor(request.into_inner()).await.map(Response::new)
                 }, ProstCodec::default(), Some(1024), Some(crate::cell::service::MAX_MESSAGE_BYTES))
             },
             cell_paths::READ_CELL_RECOVERY =>
