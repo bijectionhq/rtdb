@@ -462,12 +462,23 @@ impl PreparedSql {
         if arguments.as_record_batch().num_columns() != self.parameter_count() {
             return Err(parameter_error("Argument count differs from the prepared statement"));
         }
-        let arguments = if arguments.as_record_batch().num_rows() == 1 {
+        let binding = read.binding();
+        let arguments = if arguments.num_rows() == 1 {
             arguments.clone()
         } else {
-            arguments.slice(0, 1)?
+            let first = arguments.slice(0, 1)?;
+            const RETENTION_SLACK: usize = 4096;
+            let columns = first.as_record_batch().columns();
+            let backing = columns.iter().fold(0usize, |total, column| total.saturating_add(column.get_buffer_memory_size()));
+            let visible = columns.iter().try_fold(0usize, |total, column| {
+                column.to_data().get_slice_memory_size().map(|bytes| total.saturating_add(bytes))
+            });
+            if visible.is_ok_and(|visible| backing > visible.saturating_mul(2).saturating_add(RETENTION_SLACK)) {
+                arguments.select(&rtdb_columnar::Selection::Indices(vec![0]), binding.memory)?
+            } else {
+                first
+            }
         };
-        let binding = read.binding();
         let arguments = self.cast_arrow_arguments(arguments, types, binding)?;
         let query = deep(self.source(), || self.rebind(binding, types, true))?;
         let settings = arrow_execution_settings(&read, query.settings(), &arguments)?;

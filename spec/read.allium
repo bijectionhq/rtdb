@@ -550,6 +550,8 @@ entity SealedSnapshotRead {
 -- A complete replay ends only at the certified frame count and physical extent.
 -- An incomplete append cannot publish a manifest.
 -- A zero-copy parameter view keeps its original buffer owners only for covered ranges of their backing, including validity and child buffers.
+-- Query execution can retain a funded first-row view or copy the first row when that view would hold disproportionately large backing from later rows.
+-- The selected parameter row never evaluates an unreached expression operand.
 -- A view of computed buffers outside the admitted parameters is copied into storage with its own charge.
 -- An adapted parameter schema keeps the reservation that admitted its own descriptors.
 -- Signed index totals and text corpus statistics account only for versions admitted by the same visibility rule.
