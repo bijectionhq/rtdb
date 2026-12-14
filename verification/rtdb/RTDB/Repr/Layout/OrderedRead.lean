@@ -3,7 +3,7 @@ import Init
 /-!
 | Port source | Theorem mapping |
 | --- | --- |
-| `verification/ordered-index/OrderedRead.lean` | `RTDB.OrderedIndex.<name>` → `RTDB.Repr.Layout.OrderedRead.<name>` for each theorem below. |
+| retired standalone `OrderedRead` model | `RTDB.OrderedIndex.<name>` → `RTDB.Repr.Layout.OrderedRead.<name>` for each theorem below. |
 -/
 
 set_option autoImplicit false

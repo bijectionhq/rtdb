@@ -3,7 +3,7 @@ import Init
 /-!
 | Port source | Theorem mapping |
 | --- | --- |
-| `verification/ordered-index/DistinctPage.lean` | `RTDB.OrderedIndex.<name>` → `RTDB.Repr.Layout.DistinctPage.<name>` for each theorem below. |
+| retired standalone `DistinctPage` model | `RTDB.OrderedIndex.<name>` → `RTDB.Repr.Layout.DistinctPage.<name>` for each theorem below. |
 -/
 
 set_option autoImplicit false

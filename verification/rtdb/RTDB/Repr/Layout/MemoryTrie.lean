@@ -3,7 +3,7 @@ import Std
 /-!
 | Port source | Theorem mapping |
 | --- | --- |
-| `verification/lean/MemoryTrie.lean` | `RTDB.MemoryTrie.<name>` → `RTDB.Repr.Layout.MemoryTrie.<name>` for each theorem below. |
+| retired standalone `MemoryTrie` model | `RTDB.MemoryTrie.<name>` → `RTDB.Repr.Layout.MemoryTrie.<name>` for each theorem below. |
 -/
 
 namespace RTDB.Repr.Layout.MemoryTrie

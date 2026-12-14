@@ -3,7 +3,7 @@ import Init
 /-!
 | Port source | Theorem mapping |
 | --- | --- |
-| `verification/ordered-index/Buckets.lean` | `RTDB.OrderedIndex.<name>` → `RTDB.Repr.Layout.Buckets.<name>` for each theorem below. |
+| retired standalone `Buckets` model | `RTDB.OrderedIndex.<name>` → `RTDB.Repr.Layout.Buckets.<name>` for each theorem below. |
 -/
 
 set_option autoImplicit false

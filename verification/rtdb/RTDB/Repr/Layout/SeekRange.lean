@@ -3,7 +3,7 @@ import Init
 /-!
 | Port source | Theorem mapping |
 | --- | --- |
-| `verification/ordered-index/SeekRange.lean` | `RTDB.OrderedIndex.<name>` → `RTDB.Repr.Layout.SeekRange.<name>` for each theorem below. |
+| retired standalone `SeekRange` model | `RTDB.OrderedIndex.<name>` → `RTDB.Repr.Layout.SeekRange.<name>` for each theorem below. |
 -/
 
 set_option autoImplicit false

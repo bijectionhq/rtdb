@@ -3,7 +3,7 @@ import Std
 /-!
 | Port source | Theorem mapping |
 | --- | --- |
-| `verification/lean/CompactionMerge.lean` | `RTDB.CompactionMerge.<name>` → `RTDB.Repr.Heap.<name>` for each theorem below. |
+| retired standalone `CompactionMerge` model | `RTDB.CompactionMerge.<name>` → `RTDB.Repr.Heap.<name>` for each theorem below. |
 -/
 
 namespace RTDB.Repr.Heap

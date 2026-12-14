@@ -3,7 +3,7 @@ import RTDB.Core.Values
 /-!
 | Port source | Theorem mapping |
 | --- | --- |
-| `verification/lean/LeafRuns.lean` | `RTDB.LeafRuns.<name>` → `RTDB.Repr.Layout.LeafRuns.<name>` for each theorem below. |
+| retired standalone `LeafRuns` model | `RTDB.LeafRuns.<name>` → `RTDB.Repr.Layout.LeafRuns.<name>` for each theorem below. |
 -/
 
 namespace RTDB.Repr.Layout.LeafRuns

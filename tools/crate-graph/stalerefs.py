@@ -33,6 +33,12 @@ MODREF = re.compile(r'\brtdb_([a-z][a-z0-9_]*)((?:::[A-Za-z_][A-Za-z0-9_]*)+)')
 DECLARED = re.compile(rf'\b(?:fn|struct|enum|trait|type|const|static|mod|union|macro_rules!)\s+({cg.IDENT})|\bas\s+({cg.IDENT})\s*[;,}}]')
 PINNED_PROJECTIONS = {}
 BIJECTION_PROJECTIONS = set()
+# Paths in the Logkeeper repository's layout: its pinned Lake dependency and the vendored link runner's default package.
+LOGKEEPER_PATHS = {
+    'verification/rtdb/lakefile.lean': {'verification/lean'},
+    'verification/rtdb/lake-manifest.json': {'verification/lean'},
+    'verification/rtdb/link/vendor/run.py': {'verification/lean'},
+}
 RELATIVE_BASES = {
     # gate.py runs the oracle with the Lake project as its working directory.
     'verification/rtdb/oracle/Main.lean': 'verification/rtdb',
@@ -157,7 +163,7 @@ def scan(repo, crates):
                 bases = (base, os.path.splitext(os.path.join(repo, rel))[0])
                 if not any(ok(os.path.join(b, stem) + x) for b in bases for x in LINK_SUFFIXES): stale[rel].add(tok)
             elif first in top and first != 'src':
-                if first == tok.rstrip('/'): continue
+                if first == tok.rstrip('/') or tok.rstrip('/') in LOGKEEPER_PATHS.get(rel, ()): continue
                 revision = PINNED_PROJECTIONS.get(rel)
                 if tok.startswith('rust/crates/') and revision and exists_in_revision(revision, tok): continue
                 if not ok(os.path.join(repo, tok)): stale[rel].add(tok)

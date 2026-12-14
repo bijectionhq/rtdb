@@ -12,7 +12,7 @@ from gate import ERRORS, HERE, ROOT
 from run_area import area_inputs, manifests
 
 MODEL_ROOTS = (
-    *(f"verification/{tool}" for tool in ("lean", "multi", "ordered-index", "verus")),
+    "verification/verus",
     "verification/rtdb/shells/",
     "verification/rtdb/dependencies/",
     "verification/rtdb/selftest-stale.allow",

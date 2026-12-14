@@ -3,7 +3,7 @@ import Std
 /-!
 | Port source | Theorem mapping |
 | --- | --- |
-| `verification/lean/LiveRowAddress.lean` | `RTDB.LiveRowAddress.<name>` → `RTDB.Repr.Layout.LiveRowAddress.<name>` for each theorem below. |
+| retired standalone `LiveRowAddress` model | `RTDB.LiveRowAddress.<name>` → `RTDB.Repr.Layout.LiveRowAddress.<name>` for each theorem below. |
 -/
 
 namespace RTDB.Repr.Layout.LiveRowAddress

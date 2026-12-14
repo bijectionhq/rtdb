@@ -7,13 +7,6 @@ lean-catalog-floor-preservation-rewind-the-floor
 lean-catalog-recovery-baseline
 lean-catalog-recovery-forget-pending
 lean-catalog-recovery-query-next-block
-lean-checkpoint-copy-evidence-baseline
-lean-checkpoint-copy-evidence-erase-bound-metadata
-lean-checkpoint-copy-evidence-erase-physical-binding
-lean-checkpoint-copy-evidence-exclude-legacy-overhead
-lean-checkpoint-copy-evidence-skip-budget-debit
-lean-checkpoint-discovery-allow-same
-lean-checkpoint-discovery-baseline
 lean-checkpoint-metadata-retention-allow-stale-admission
 lean-checkpoint-metadata-retention-baseline
 lean-checkpoint-metadata-retention-ignore-existing-holds
@@ -63,23 +56,11 @@ lean-explicit-session-use-fresh-basis-instead-of-pin
 # Classic source at 96296767365: lean-fenced-term-admission-promote-after-nonempty-read
 # Classic source at 96296767365: lean-fenced-term-admission-promote-after-unrecognized-prefix
 # Classic source at 96296767365: lean-fenced-term-admission-promote-without-grant
-lean-fork-custody-baseline
-lean-fork-custody-dependent-fork-in-another-domain
-lean-fork-custody-export-before-reencryption
-lean-fork-custody-release-unpublished-stage
-lean-fork-custody-withdraw-while-held
-lean-gateway-replay-baseline
-lean-gateway-replay-malformed-skips-key
-lean-gateway-replay-renew-deadline
-lean-gateway-replay-reset-ordinal
 lean-generation-retention-authorize-current-generation-only
 lean-generation-retention-baseline
 lean-generation-retention-close-drops-inflight
 lean-generation-retention-finish-all-of-generation
 lean-generation-retention-publish-pending-object
-lean-group-publication-accept-unwitnessed-group
-lean-group-publication-baseline
-lean-group-publication-trust-any-member
 lean-hosted-trie-release-baseline
 lean-hosted-trie-release-discard-unfinished-plan
 lean-hosted-trie-release-lose-an-unreleased-file
@@ -90,9 +71,6 @@ lean-ignore-unexpanded-windows
 # Retired in b3da2f0dae: lean-iid-byte-order-older-row-first
 # Retired in b3da2f0dae: lean-iid-byte-order-rank-orders-oldest-first
 # Retired in b3da2f0dae: lean-iid-byte-order-reverse-head-order
-lean-installed-journal-guards-baseline
-lean-installed-journal-guards-drop-append-references
-lean-installed-journal-guards-ignore-reader-serial
 # Retired under E27, source at 59e70e3f53: lean-jvm-trie-pending-logs-baseline
 # Retired under E27, source at 59e70e3f53: lean-jvm-trie-pending-logs-copy-only-one-new-row
 # Retired under E27, source at 59e70e3f53: lean-jvm-trie-pending-logs-discard-parent-prefix
@@ -111,21 +89,6 @@ lean-limit-open-overflow-positive-acceptance
 lean-live-row-address-baseline
 lean-live-row-address-include-own-chunk-in-start
 lean-live-row-address-reverse-joined-chunks
-lean-logkeeper-audit-accept-without-quorum
-lean-logkeeper-audit-baseline
-lean-logkeeper-audit-restart-chain-on-every-page
-lean-logkeeper-promise-baseline
-lean-logkeeper-promise-ignore-promised-epoch
-lean-logkeeper-quorum
-lean-logkeeper-retirement-baseline
-lean-logkeeper-retirement-erase-tombstone-on-snapshot
-lean-logkeeper-retirement-retire-on-any-reply
-lean-logkeeper-timed-evidence-admit-a-carried-original
-lean-logkeeper-timed-evidence-baseline
-lean-logkeeper-timed-evidence-report-the-frame
-lean-logkeeper-timed-evidence-reseal-without-capture
-lean-logkeeper-winner-baseline
-lean-logkeeper-winner-prefer-smaller-rank
 lean-memory-admission-baseline
 lean-memory-admission-omit-parent-limit
 lean-memory-admission-omit-rollback
@@ -138,14 +101,6 @@ lean-message-position-short-epoch-spacing
 lean-monotone-reference-manifest-baseline
 lean-monotone-reference-manifest-omit-withdrawal
 lean-monotone-reference-manifest-prune-head
-lean-native-acknowledgement-acknowledge-enqueue
-lean-native-acknowledgement-baseline
-lean-observed-clock-and-retry-accept-unmarked-multirow-outcome
-lean-observed-clock-and-retry-allow-regressed-clock
-lean-observed-clock-and-retry-baseline
-lean-observed-clock-and-retry-erase-current-outcome
-lean-observed-clock-and-retry-keep-expired-rows
-lean-observed-clock-and-retry-rerun-original
 lean-outer-join-accept-unknown
 lean-outer-join-baseline
 lean-outer-join-lose-null-extension
@@ -156,24 +111,11 @@ lean-pack-publication-observation-trust-trailer
 lean-partitioned-top-k-baseline
 lean-partitioned-top-k-drop-ties
 lean-partitioned-top-k-ignore-offset
-lean-private-replay-baseline
-lean-private-replay-duplicate-side-effect
-lean-private-replay-execute-after-lookup-failure
-lean-private-replay-inclusive-cutoff
-lean-private-replay-install-aborted-marker
-lean-private-replay-point-lookup
-lean-private-replay-shorten-marker
 lean-progress-wait-baseline
 lean-progress-wait-cancel-the-other-wait
 lean-progress-wait-kotlin-ready-before-fault
 lean-progress-wait-native-fault-before-ready
 lean-progress-wait-return-newer-result
-lean-published-checkpoint-baseline
-lean-published-checkpoint-change-boundary-at-same-block
-lean-published-checkpoint-ignore-journal
-lean-published-checkpoint-retry-without-guard
-lean-published-checkpoint-reuse-boundary
-lean-published-checkpoint-unit-successors-only
 # Retired in c5906429b6: lean-queued-read-back-baseline
 # Retired in c5906429b6: lean-queued-read-back-discard-held-on-term-end
 # Retired in c5906429b6: lean-queued-read-back-replace-applied-prefix
@@ -189,36 +131,14 @@ lean-read-back-identity-ignore-queue-head
 # Retired in c5906429b6: lean-read-back-interleaving-expose-before-stamp
 # Retired in c5906429b6: lean-read-back-interleaving-hold-before-confirmation
 # Retired in c5906429b6: lean-read-back-interleaving-wait-for-append-receipt
-lean-read-currency-anchor-baseline
-lean-read-currency-anchor-confirm-early
-lean-read-currency-anchor-observe-without-frontier
-lean-read-currency-anchor-prefer-older-anchor
 lean-reader-reclamation-minimality-assume-drained
 lean-reader-reclamation-minimality-baseline
 lean-reader-reclamation-minimality-reap-too-early
 lean-reader-retention-baseline
 lean-reader-retention-drop-on-close
 lean-reader-retention-include-expiry
-lean-receipted-checkpoint-startup-baseline
-lean-receipted-checkpoint-startup-collect-during-startup
-lean-receipted-checkpoint-startup-ignore-trim-bound
-lean-recovery-custody-handoff-baseline
-lean-recovery-custody-handoff-leave-suffix-unchecked
-lean-reference-disposal-publication-baseline
-lean-reference-disposal-publication-do-not-advance-generation
-lean-reference-disposal-publication-ignore-preparation-generation
-lean-reference-disposal-publication-ignore-receipt-owner
-lean-reference-read-disposal-baseline
-lean-reference-read-disposal-ignore-held-reads
-lean-reference-read-disposal-release-pending
-lean-reference-read-disposal-skip-copy
 # Retired after ports 1638a73e30 and b07ed26d4a: lean-repair-anchor-retention-allow-older-anchor
 # Retired after ports 1638a73e30 and b07ed26d4a: lean-repair-anchor-retention-baseline
-lean-repair-archive-custody-admit-after-close
-lean-repair-archive-custody-baseline
-lean-repair-archive-custody-drop-repair
-lean-repair-archive-custody-erase-held-archive
-lean-repair-archive-custody-release-before-drain
 lean-replica-hold-close-baseline
 lean-replica-hold-close-drop-every-hold
 lean-replica-hold-close-leave-revision-unchanged
@@ -274,11 +194,6 @@ lean-snapshot-ownership-retain-retired-owner
 # Retired in b3da2f0dae: lean-staged-prefix-discard-applied-rows
 # Retired in b3da2f0dae: lean-staged-prefix-ignore-block
 # Retired in b3da2f0dae: lean-staged-prefix-publish-on-stage
-lean-survivor-checkpoint-accept-old-member
-lean-survivor-checkpoint-baseline
-lean-survivor-checkpoint-drop-marker
-lean-survivor-checkpoint-include-another-head
-lean-survivor-checkpoint-keep-erased-origin
 lean-table-slugs-baseline
 lean-table-slugs-omit-old-records
 lean-table-slugs-scope-too-few-candidates

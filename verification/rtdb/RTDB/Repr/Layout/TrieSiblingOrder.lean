@@ -3,7 +3,7 @@ import RTDB.Repr.Layout.LeafRuns
 /-!
 | Port source | Theorem mapping |
 | --- | --- |
-| `verification/lean/TrieSiblingOrder.lean` | `RTDB.TrieSiblingOrder.<name>` → `RTDB.Repr.Layout.TrieSiblingOrder.<name>` for each theorem below. |
+| retired standalone `TrieSiblingOrder` model | `RTDB.TrieSiblingOrder.<name>` → `RTDB.Repr.Layout.TrieSiblingOrder.<name>` for each theorem below. |
 -/
 
 namespace RTDB.Repr.Layout.TrieSiblingOrder

@@ -3,7 +3,7 @@ import Std
 /-!
 | Port source | Theorem mapping |
 | --- | --- |
-| `verification/lean/CompactionPlanner.lean` | `RTDB.CompactionPlanner.<name>` → `RTDB.Repr.Layout.Planner.<name>` for each theorem below. |
+| retired standalone `CompactionPlanner` model | `RTDB.CompactionPlanner.<name>` → `RTDB.Repr.Layout.Planner.<name>` for each theorem below. |
 -/
 
 namespace RTDB.Repr.Layout.Planner

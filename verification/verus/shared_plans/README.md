@@ -1,7 +1,7 @@
 # Shared plan cache
 
 The node's shared plan cache serves a plan built in one session to another.
-The area verifies the shipped decisions it rests on, and [`SharedPlans.lean`](../../lean/SharedPlans.lean) proves the cache laws over an abstract model of planning.
+The area verifies the shipped decisions it rests on, and [`SharedPlans.lean`](../../rtdb/RTDB/Query/SharedPlans.lean) proves the cache laws over an abstract model of planning.
 
 ## Verus
 

@@ -3,7 +3,7 @@ import Std
 /-!
 | Port source | Theorem mapping |
 | --- | --- |
-| `verification/lean/RunEncoding.lean` | `RTDB.RunEncoding.<name>` → `RTDB.Repr.Layout.RunEncoding.<name>` for each theorem below. |
+| retired standalone `RunEncoding` model | `RTDB.RunEncoding.<name>` → `RTDB.Repr.Layout.RunEncoding.<name>` for each theorem below. |
 -/
 
 namespace RTDB.Repr.Layout.RunEncoding

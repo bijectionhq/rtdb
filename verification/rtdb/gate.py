@@ -99,7 +99,7 @@ def selftest():
                          "RTDB_VERUS_VERSION", "RTDB_VERUS_RUST_VERSION", "RTDB_Z3_VERSION", "RTDB_LEAN_TOOLCHAIN"):
                 self.assertTrue(env[name], name)
             self.assertEqual(env["VERUS_Z3_PATH"], env["RTDB_Z3"])
-            self.assertFalse({name for name in env if "TLC" in name or "JAVA" in name})
+            self.assertFalse({name for name in env if "TLC" in name or "JAVA" in name or "LEGACY" in name})
 
         def test_guarded_commands_carry_the_owner_authorization(self):
             env = {"RTDB_HEAVY": "/heavy"}
