@@ -191,7 +191,7 @@ pub struct FiredDuePage {
 /// What a database's head says of one entry of the pool's fired index.
 enum FiredStanding {
     /// Its slot holds the entry's event fired and pending: it is listed.
-    Pending { writer_epoch: u64, owner: u32, slot: FiredPending },
+    Pending { writer_epoch: u64, slot: FiredPending },
     /// The fire or its new placement can still publish the event. Keep the entry hidden until then.
     Undecided,
     /// The head no longer holds the event (claimed, re-armed, cleared, its fire undone or lost) or can never be claimed
@@ -277,7 +277,7 @@ impl HeadAccess {
     /// reader never forgets a pending deadline.
     async fn verified_fired(&self, pool: &Pool, due: FiredDue) -> Result<Option<FiredRowDue>> {
         match self.fired_standing(pool, &due).await? {
-            FiredStanding::Pending { writer_epoch, owner, slot } => Ok(Some(listed(due, writer_epoch, owner, slot))),
+            FiredStanding::Pending { writer_epoch, slot } => Ok(Some(listed(due, writer_epoch, slot))),
             FiredStanding::Undecided => Ok(None),
             FiredStanding::Spurious => {
                 let fired = self.registers.fired_dues();
@@ -318,7 +318,7 @@ impl HeadAccess {
         let row = RowAddress { table: due.timer.table.clone(), row_key: due.timer.row_key.clone() };
         Ok(match index.slots(roots, &row).await?.get(&due.timer.role) {
             Some(Slot::FiredPending(slot)) if slot.armed.event_id == due.timer.event_id =>
-                FiredStanding::Pending { writer_epoch: observed.writer_epoch, owner: HOME_OWNER, slot },
+                FiredStanding::Pending { writer_epoch: observed.writer_epoch, slot },
             Some(Slot::Armed(armed)) if armed.event_id == due.timer.event_id => FiredStanding::Undecided,
             _ => FiredStanding::Spurious,
         })
@@ -563,10 +563,10 @@ impl PendingDuesRead<'_> {
     }
 }
 
-fn listed(due: FiredDue, writer_epoch: u64, owner: u32, slot: FiredPending) -> FiredRowDue {
+fn listed(due: FiredDue, writer_epoch: u64, slot: FiredPending) -> FiredRowDue {
     let FiredDue { db, timer } = due;
     FiredRowDue {
-        db, writer_epoch, owner,
+        db, writer_epoch, owner: HOME_OWNER,
         row: FiredRow { row: RowAddress { table: timer.table, row_key: timer.row_key }, role: timer.role, slot },
     }
 }
