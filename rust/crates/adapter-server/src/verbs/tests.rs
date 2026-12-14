@@ -18,6 +18,7 @@ use super::*;
 use crate::verbs;
 use crate::protocol::{
     change_feed::{self, CHANGE_FEED_BYTES}, interests::WatchedWitness,
+    decode::data::DecodedCensusRequest,
     watch::{watch_memory, watch_subscription_refusal},
 };
 
