@@ -4,7 +4,6 @@
 import datetime as dt
 import math
 import os
-import struct
 import sys
 from itertools import chain
 from pathlib import Path
@@ -89,10 +88,10 @@ def matching_rows(case, left, right):
         for index, (actual, expected) in enumerate(zip(left_row, right_row)):
             if actual == expected:
                 continue
-            if index not in reductions or actual["kind"] != "float64" or expected["kind"] != "float64":
+            if index not in reductions or actual["kind"] != "float" or expected["kind"] != "float":
                 return False
-            actual_float, = struct.unpack(">d", bytes.fromhex(actual["bits"]))
-            expected_float, = struct.unpack(">d", bytes.fromhex(expected["bits"]))
+            actual_float = float(actual["value"])
+            expected_float = float(expected["value"])
             if not math.isclose(actual_float, expected_float, **FLOAT_SUM_TOLERANCE):
                 return False
     return True
